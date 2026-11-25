@@ -13,6 +13,7 @@ import { LogOut } from "lucide-react";
 import Link from "next/link";
 
 import { AGENTS_ROW, OPERATIONS } from "../navigation";
+import type { Opening } from "../new-session";
 import type { NodeStatusView } from "../node-status";
 import { Scrim } from "../overlay";
 import type { ProjectSummary } from "../projects";
@@ -159,6 +160,7 @@ export const AppSidebar = ({
   focusedId,
   node,
   now,
+  onNewSession,
   onSignOut,
   projects,
   sessions,
@@ -170,6 +172,8 @@ export const AppSidebar = ({
   readonly node: NodeStatusView;
   /** The clock at the last read of the Sessions, in milliseconds. */
   readonly now: number;
+  /** Opens the New Session dialog from a "+" button. */
+  readonly onNewSession: (opening: Opening) => void;
   readonly onSignOut: () => void;
   readonly projects: readonly ProjectSummary[];
   readonly sessions: ReadonlyMap<string, readonly SessionEntry[]>;
@@ -201,6 +205,7 @@ export const AppSidebar = ({
             focusedId={focusedId}
             now={now}
             onNavigate={close}
+            onNewSession={onNewSession}
             projects={projects}
             sessions={sessions}
           />

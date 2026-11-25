@@ -15,7 +15,7 @@ import {
 import { displayUsage } from "../usage";
 
 import { AppSidebar } from "./app-sidebar";
-import { NEW_SESSION_HINT, THEME_DICTIONARY } from "./copy";
+import { THEME_DICTIONARY } from "./copy";
 
 const ignore = () => {
   // The markup alone is under test: nothing happens on a press.
@@ -80,6 +80,7 @@ const render = (props: Props) =>
           activeId={ONE.id}
           node={CONNECTED}
           now={NOW}
+          onNewSession={ignore}
           onSignOut={ignore}
           projects={[ONE, TWO]}
           sessions={new Map([[ONE.id, ENTRIES]])}
@@ -106,12 +107,23 @@ describe("the projects group", () => {
       'aria-label="Filter projects" aria-pressed="false"',
     );
     expect(markup).toMatch(
+      /<button[^>]*aria-haspopup="dialog"[^>]*aria-label="New Session"/u,
+    );
+    expect(markup).not.toMatch(
       /aria-disabled="true"[^>]*aria-label="New Session"/u,
     );
   });
 
-  it("tells a person why New Session does nothing yet", () => {
-    expect(NEW_SESSION_HINT).toContain("later version");
+  it("gives each Project a New Session button that names it", () => {
+    expect(markup).toMatch(
+      /aria-haspopup="dialog"[^>]*aria-label="New Session in web-fixture"/u,
+    );
+    expect(markup).toMatch(
+      /aria-haspopup="dialog"[^>]*aria-label="New Session in second"/u,
+    );
+  });
+
+  it("tells a person why a row waits for a later version", () => {
     expect(LATER_VERSION_HINT).toContain("later version");
   });
 
@@ -171,6 +183,7 @@ describe("the rows of a project", () => {
           <AppSidebar
             node={CONNECTED}
             now={NOW}
+            onNewSession={ignore}
             onSignOut={ignore}
             projects={[]}
             sessions={new Map()}
@@ -197,8 +210,8 @@ describe("the rest of the sidebar", () => {
     });
     expect(markup).toContain(AGENTS_ROW);
     expect(markup).toContain("Settings");
-    // Three operations, the agents row, Settings and the New Session button.
-    expect(markup.match(/aria-disabled="true"/gu)).toHaveLength(6);
+    // Three operations, the agents row and Settings.
+    expect(markup.match(/aria-disabled="true"/gu)).toHaveLength(5);
   });
 
   it("names the Node with a health dot, or says none is connected", () => {

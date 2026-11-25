@@ -8,7 +8,3 @@ export const THEME_DICTIONARY = {
     ["toggle_theme"]: "Toggle theme",
   },
 } as const;
-
-/** Why "New Session" does nothing yet. */
-export const NEW_SESSION_HINT =
-  "Starting a Session from the app arrives in a later version.";

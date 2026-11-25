@@ -2,7 +2,13 @@ import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { Connection, makeConnection } from "../connection";
-import { fakePage, refused, type Sent, succeeded } from "../testing/fake-page";
+import {
+  failedWith,
+  fakePage,
+  refused,
+  type Sent,
+  succeeded,
+} from "../testing/fake-page";
 
 import { readStream } from "./read";
 
@@ -98,5 +104,24 @@ describe("reading a Session's stream", () => {
     expect(result.fault).toBe("denied");
     expect(result.messages).toEqual([]);
     expect(result.activeTurn).toBeUndefined();
+  });
+
+  it("shows a Session that has not run as an empty transcript, not a Node that did not answer", async () => {
+    const { stream } = read((sent) =>
+      sent.body.includes("turn.queue.list")
+        ? succeeded(sent, QUIET)
+        : failedWith(
+            sent,
+            {
+              code: "resource_not_found",
+              message:
+                "The Session has no native Claude Code or Codex session yet.",
+            },
+            404,
+          ),
+    );
+    const result = await stream;
+    expect(result.fault).toBeUndefined();
+    expect(result.messages).toEqual([]);
   });
 });

@@ -81,17 +81,6 @@ test.describe("the web app shell on a test Node", () => {
     );
     // Playwright waits for an enabled element; the press is the point here.
     await rows[0]?.click({ force: true });
-    const newSession = page.getByRole("button", { name: "New Session" });
-    await newSession.click({ force: true });
-    await expect(newSession).toHaveAttribute("aria-disabled", "true");
-    await newSession.blur();
-    await newSession.focus();
-    await expect(page.getByRole("tooltip")).toContainText(
-      "Starting a Session from the app arrives in a later version.",
-    );
-    // An open tooltip floats outside every landmark, so it closes before the axe run.
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("tooltip")).toBeHidden();
     expect(page.url()).toBe(before);
     await closeSidebar(page);
     await Promise.all(

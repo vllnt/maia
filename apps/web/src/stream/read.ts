@@ -1,7 +1,17 @@
-import type { SessionHistoryMessage, TurnQueueListResult } from "@maiaos/sdk";
+import {
+  classifyClientError,
+  type SessionHistoryMessage,
+  type TurnQueueListResult,
+} from "@maiaos/sdk";
 import { Effect } from "effect";
 
-import { type Connection, type Fault, readNode } from "../connection";
+import {
+  attemptNode,
+  type Connection,
+  type Fault,
+  faultOf,
+  readNode,
+} from "../connection";
 
 /** The most messages one `session.history.read` returns. */
 const PAGE_SIZE = 50;
@@ -33,8 +43,8 @@ type Position = {
 const readPage = (
   sessionId: string,
   { kept, offset, page }: Position,
-): Effect.Effect<readonly SessionHistoryMessage[], Fault, Connection> =>
-  readNode((client, options) =>
+): Effect.Effect<readonly SessionHistoryMessage[], unknown, Connection> =>
+  attemptNode((client, options) =>
     client.readSessionHistory(
       { limit: PAGE_SIZE, offset, target: { kind: "session", sessionId } },
       options,
@@ -58,14 +68,19 @@ const readQueue = (sessionId: string) =>
 /**
  * One Session's transcript from `session.history.read` and its running turn
  * from `turn.queue.list`. Each read fails on its own: a Node with no history
- * for the Session still says whether a turn runs, and the reverse.
+ * for the Session still says whether a turn runs, and the reverse. A Session
+ * that has not run has no native session, so the Node finds no history: that
+ * is an empty transcript, not a fault.
  */
 export const readStream = (sessionId: string) =>
   Effect.all(
     {
       history: readPage(sessionId, { kept: [], offset: 0, page: 0 }).pipe(
         Effect.match({
-          onFailure: (fault) => ({ fault, messages: [] }),
+          onFailure: (error): Pick<Stream, "fault" | "messages"> =>
+            classifyClientError(error, { mutation: false }).kind === "not_found"
+              ? { messages: [] }
+              : { fault: faultOf(error), messages: [] },
           onSuccess: (messages) => ({ messages }),
         }),
       ),

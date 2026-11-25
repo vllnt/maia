@@ -1,10 +1,12 @@
 "use client";
 
+import { type ReactNode, useCallback, useState } from "react";
+
 import { SidebarProvider } from "@vllnt/ui";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
 
 import { useSessionActions } from "../host";
+import type { Opening } from "../new-session";
 import { useNodeStatus } from "../node-status";
 import { useProjectScope } from "../projects";
 import { useSelection, useSessionsScope } from "../sessions";
@@ -12,13 +14,16 @@ import { AppSidebar } from "../sidebar";
 import { currentVersion, useUpdatesScope } from "../updater";
 import { useUsage } from "../usage";
 
+import { ShellNewSession } from "./new-session";
+
 const NO_PROJECTS: readonly never[] = [];
 const NO_SESSIONS = new Map<never, never>();
 
 /**
  * The signed-in app: the sidebar beside the page, which brings its own top
- * bar. The sidebar's tree reads from the same followed Sessions as the page,
- * so a Session is never shown in two states.
+ * bar, and the New Session dialog that the sidebar's "+" buttons open. The
+ * sidebar's tree reads from the same followed Sessions as the page, so a
+ * Session is never shown in two states.
  */
 export const AppShell = ({ children }: { readonly children: ReactNode }) => {
   const { projects } = useProjectScope();
@@ -31,6 +36,11 @@ export const AppShell = ({ children }: { readonly children: ReactNode }) => {
   const usage = useUsage();
   const version =
     view.status === "ready" ? currentVersion(view.show.nodes) : undefined;
+  const [opening, setOpening] = useState<Opening>();
+  const close = useCallback(() => {
+    setOpening(undefined);
+  }, []);
+  const listed = projects.status === "ready" ? projects.value : NO_PROJECTS;
   return (
     <SidebarProvider>
       <div className="flex h-dvh overflow-hidden">
@@ -39,8 +49,9 @@ export const AppShell = ({ children }: { readonly children: ReactNode }) => {
           {...(focused === undefined ? {} : { focusedId: focused.session.id })}
           node={node}
           now={now}
+          onNewSession={setOpening}
           onSignOut={signOut}
-          projects={projects.status === "ready" ? projects.value : NO_PROJECTS}
+          projects={listed}
           sessions={
             sessions.status === "ready" ? sessions.value.byProject : NO_SESSIONS
           }
@@ -52,6 +63,11 @@ export const AppShell = ({ children }: { readonly children: ReactNode }) => {
         />
         {children}
       </div>
+      <ShellNewSession
+        onClose={close}
+        {...(opening === undefined ? {} : { opening })}
+        projects={listed}
+      />
     </SidebarProvider>
   );
 };

@@ -10,8 +10,10 @@ and every read and write reaches the Node through `@maiaos/sdk`.
 Sessions page is three panes in a dark monochrome workbench:
 
 - **Sidebar, 240 px.** The `PROJECTS` group (a muted header with a filter
-  button that filters the names in the page, and a disabled "+"): each Project
-  is `# slug`, and a click opens the Project's major Session. Under it, one
+  button that filters the names in the page, and a "+" that opens
+  [New Session](#new-session)): each Project is `# slug`, a click opens the
+  Project's major Session, and its own "+" (on hover, or always on a narrow
+  screen) opens New Session with that Project chosen. Under it, one
   truncated line per other Session, with a mark on the right (an amber `?` for
   a Session that waits on an answer or an approval, a red `!` for one that is
   blocked or failed) and its age (`19m`, `1h`, `12h`). A folded Project shows a
@@ -49,6 +51,35 @@ Session in one section from its `status`, its `state` and the Node's
 literal has no section. `majorSessionOf` picks the Project's major Session:
 its newest root Session. Every Session is a root today because the record has
 no parent field.
+
+## New Session
+
+The "+" of the `PROJECTS` header, or of a Project's row, opens a dialog in
+which a person creates a Session in a Project. Closing it (Cancel, Escape or the
+close button) gives focus back to the "+" that opened it. It has three fields,
+each fed from the Node:
+
+- **Project** (required): the Projects the app read. The header's "+" chooses
+  none; a row's "+" chooses its Project.
+- **Title** (optional): surrounding spaces go, an empty title is left out, and
+  `session.create`'s own schema checks any other before the page sends it
+  (one line of 1 to 80 characters).
+- **Harness**: the harnesses `harness.installed.list` found (the composer's
+  `harnessOptions`), after "Node default". The Node refuses that read to a
+  panel session today (`role_denied`), so the dialog shows no selector and
+  the Node picks the executor. The Node offers no model or effort for an
+  installed harness, so neither field appears.
+
+Create Session reads the Project's Workspaces (`workspace.list`, the first
+ready one in the SDK's `orderExecutionWorkspaces` order) and sends
+`session.create`, which records a Session in a Workspace (`confirmation:
+none`, `risk: reversible`). `session.spawn` starts a child of a parent Session,
+so it does not fit. A send of the same request as the last one reuses its
+command ID, so the Node answers a retry as the same command; a changed request
+takes a new one. On success the dialog closes and the centre opens the new
+Session; on a refusal the input stays and the dialog shows the Node's words.
+`newSessionForm` (`src/new-session`) is the one pure function behind the
+fields' problems and the request.
 
 ## Updates
 
@@ -325,6 +356,7 @@ decision for a slice that already renders per request.
 | `src/stream`        | One Session's transcript and running turn, and the transcript view                                      |
 | `src/composer`      | The composer: its field, the harness line, Send, and the queue, steer and send commands                 |
 | `src/threads`       | The right pane: Threads, Details and the Rename, Stop and Archive commands                              |
+| `src/new-session`   | The New Session dialog: its form, its state and the `session.create` command                            |
 | `src/session-state` | Pure Session logic: buckets, marks, the major Session, threads and ages                                 |
 | `src/sessions`      | The Sessions read, shared by the panes, and the Session the address names                               |
 | `src/projects`      | The Projects read and the active Project                                                                |
@@ -390,6 +422,11 @@ the built `maia panel open --origin <front> --json` prints.
   major Session, Threads with its counts, a thread opening as `#project ›
 title`, the right-pane toggle, Details, the confirmations, the composer
   states and Rename that survives a reload. It also takes the screenshots.
+- `e2e/new-session.spec.ts`: New Session from the header's "+" with the
+  keyboard and from a row's "+", a refused create that keeps the input and
+  gives focus back, the selector without the harness list, and the new
+  Session open in the centre. It takes the dialog's screenshots (empty,
+  filled, refused).
 - `e2e/updates.spec.ts`: Updates from the Node row, the version and the state,
   the channel, the running version, a release to install and "Up to date",
   each policy set and kept across a reload, the conflict of a stale revision,
@@ -426,6 +463,14 @@ the same `session.list` overlay as the other specs.
 
 ## Limits
 
+- `session.create` records a Session and does not start it, and the dialog
+  has no first message: `session.create` takes none, and `turn.send` needs a
+  running Session, which `session.start` admits. The new Session opens idle,
+  and its transcript read is refused ("no native session yet") until it runs.
+  The test Node starts no process, so the specs stop at the created record.
+- The harness ids of `harness.installed.list` (such as `codex`) are not the
+  executor kinds `session.create` takes (such as `codex-cli`), and the Node
+  refuses one it does not know; no read maps one to the other yet.
 - The Node status is one read when the page loads. It does not follow the
   Node's events yet, so a Node that stops later shows "Connected" until a
   reload (`PENDING`: the observation stream, as in the panel).

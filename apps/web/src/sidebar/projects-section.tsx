@@ -9,20 +9,16 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
   Input,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
 } from "@vllnt/ui";
 import { ChevronRight, ListFilter, Plus } from "lucide-react";
 import Link from "next/link";
 
 import { projectSlug } from "../navigation";
+import type { Opening } from "../new-session";
 import type { ProjectSummary } from "../projects";
 import { FOCUS, ROW } from "../rows";
 import type { SessionEntry, SessionMark } from "../session-state";
 import { treeOf, type TreeProject, type TreeSession } from "../tree";
-
-import { NEW_SESSION_HINT } from "./copy";
 
 /** What a mark says, in the glyph a row shows and the words a screen reader reads. */
 const MARKS: Readonly<
@@ -100,10 +96,12 @@ const SessionRow = ({
 const ProjectHeader = ({
   collapsed,
   onNavigate,
+  onNewSession,
   project,
 }: {
   readonly collapsed: boolean;
   readonly onNavigate: () => void;
+  readonly onNewSession: OpenNewSession;
   readonly project: TreeProject;
 }) => {
   const slug = projectSlug(project.name);
@@ -111,7 +109,7 @@ const ProjectHeader = ({
     <div
       className={cn(
         ROW,
-        "gap-1 pr-2",
+        "group/project gap-1 pr-1",
         project.current && "bg-accent text-foreground",
       )}
     >
@@ -149,6 +147,19 @@ const ProjectHeader = ({
           <span className="sr-only"> need you</span>
         </span>
       ) : null}
+      {/* Shown on hover or focus where a pointer hovers, and always on a narrow screen. */}
+      <Button
+        aria-haspopup="dialog"
+        aria-label={`New Session in ${slug}`}
+        className="size-6 shrink-0 lg:opacity-0 lg:focus-visible:opacity-100 lg:group-hover/project:opacity-100"
+        onClick={(event) => {
+          onNewSession({ projectId: project.id, trigger: event.currentTarget });
+        }}
+        size="icon"
+        variant="ghost"
+      >
+        <Plus aria-hidden="true" className="size-3.5" />
+      </Button>
     </div>
   );
 };
@@ -156,11 +167,13 @@ const ProjectHeader = ({
 const ProjectRows = ({
   collapsed,
   onNavigate,
+  onNewSession,
   onToggle,
   project,
 }: {
   readonly collapsed: boolean;
   readonly onNavigate: () => void;
+  readonly onNewSession: OpenNewSession;
   readonly onToggle: () => void;
   readonly project: TreeProject;
 }) => (
@@ -169,6 +182,7 @@ const ProjectRows = ({
       <ProjectHeader
         collapsed={collapsed}
         onNavigate={onNavigate}
+        onNewSession={onNewSession}
         project={project}
       />
       <CollapsibleContent>
@@ -188,36 +202,34 @@ const ProjectRows = ({
   </li>
 );
 
-/**
- * "New Session" waits for a later slice. It uses `aria-disabled` and not
- * `disabled`: a `disabled` button takes neither focus nor hover, so its
- * tooltip would stay out of reach of the keyboard and the pointer. It has no
- * click handler, so a press does nothing.
- */
-const NewSession = () => (
-  <Tooltip>
-    <TooltipTrigger asChild>
-      <Button
-        aria-disabled="true"
-        aria-label="New Session"
-        className="size-6 shrink-0 cursor-not-allowed"
-        size="icon"
-        variant="ghost"
-      >
-        <Plus aria-hidden="true" className="size-4" />
-      </Button>
-    </TooltipTrigger>
-    <TooltipContent>{NEW_SESSION_HINT}</TooltipContent>
-  </Tooltip>
+/** Opens the New Session dialog from the button pressed, so focus returns to it on close. */
+type OpenNewSession = (opening: Opening) => void;
+
+/** The "+" of the PROJECTS header: the New Session dialog, with no Project chosen. */
+const NewSession = ({ onOpen }: { readonly onOpen: OpenNewSession }) => (
+  <Button
+    aria-haspopup="dialog"
+    aria-label="New Session"
+    className="size-6 shrink-0"
+    onClick={(event) => {
+      onOpen({ trigger: event.currentTarget });
+    }}
+    size="icon"
+    variant="ghost"
+  >
+    <Plus aria-hidden="true" className="size-4" />
+  </Button>
 );
 
 /** The header of the group: its name, the filter toggle and "+". */
 const SectionHeader = ({
   filtering,
   onFilter,
+  onNewSession,
 }: {
   readonly filtering: boolean;
   readonly onFilter: () => void;
+  readonly onNewSession: OpenNewSession;
 }) => (
   <div className="flex h-7 items-center justify-between pl-1 pr-0">
     <h2
@@ -237,14 +249,15 @@ const SectionHeader = ({
       >
         <ListFilter aria-hidden="true" className="size-3.5" />
       </Button>
-      <NewSession />
+      <NewSession onOpen={onNewSession} />
     </div>
   </div>
 );
 
 /**
  * The PROJECTS group: a quiet header with a filter and "+", then each
- * Project with its sub-sessions. The filter runs in the page over the names
+ * Project with its sub-sessions and, on hover, its own "+" that opens New
+ * Session with that Project chosen. The filter runs in the page over the names
  * the Node listed; it never asks the Node.
  */
 export const ProjectsSection = ({
@@ -252,6 +265,7 @@ export const ProjectsSection = ({
   focusedId,
   now,
   onNavigate,
+  onNewSession,
   projects,
   sessions,
 }: {
@@ -259,6 +273,7 @@ export const ProjectsSection = ({
   readonly focusedId?: string;
   readonly now: number;
   readonly onNavigate: () => void;
+  readonly onNewSession: OpenNewSession;
   readonly projects: readonly ProjectSummary[];
   readonly sessions: ReadonlyMap<string, readonly SessionEntry[]>;
 }) => {
@@ -275,7 +290,11 @@ export const ProjectsSection = ({
   }, []);
   return (
     <section aria-labelledby="projects-heading">
-      <SectionHeader filtering={filtering} onFilter={toggleFilter} />
+      <SectionHeader
+        filtering={filtering}
+        onFilter={toggleFilter}
+        onNewSession={onNewSession}
+      />
       {filtering ? (
         <Input
           aria-label="Filter projects"
@@ -294,6 +313,7 @@ export const ProjectsSection = ({
             collapsed={folded.has(project.id)}
             key={project.id}
             onNavigate={onNavigate}
+            onNewSession={onNewSession}
             onToggle={() => {
               fold(project.id);
             }}
