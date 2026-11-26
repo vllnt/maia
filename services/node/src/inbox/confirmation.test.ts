@@ -234,14 +234,22 @@ describe("bot proposals (B4)", () => {
           permission: "bypassPermissions",
           workspaceId: "workspace_01",
         };
-        expect(
-          thrownCode(() =>
-            propose(database, bot, {
-              operation: "session.create",
-              parameters: wider,
-            }),
-          ),
-        ).toBe("role_denied");
+        // Host authority alone, a permission mode alone, and both, each refused.
+        const { hostAuthority, permission, ...within } = wider;
+        [
+          { ...within, hostAuthority },
+          { ...within, permission },
+          wider,
+        ].forEach((parameters) => {
+          expect(
+            thrownCode(() =>
+              propose(database, bot, {
+                operation: "session.create",
+                parameters,
+              }),
+            ),
+          ).toBe("role_denied");
+        });
         const revoke = yield* principals.previewPrincipal(PERSON, {
           change: { kind: "revoke", principalId: bot.principalId },
           commandId: "command_revoke_bot",
@@ -305,9 +313,10 @@ describe("bot proposals (B4)", () => {
             proposedBy: bot.principalId,
           },
         ]);
-        // A replay returns the decision and runs nothing again.
+        // A replay returns the decision, still naming the bot, and runs nothing again.
         expect(yield* inbox.respond(PERSON, answer, run)).toMatchObject({
           delivery: "duplicate",
+          receipt: { actorId: PERSON, proposedBy: bot.principalId },
         });
         expect(ran).toHaveLength(1);
         expect(

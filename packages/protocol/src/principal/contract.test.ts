@@ -6,6 +6,7 @@ import {
 } from "../local-node/index.js";
 
 import {
+  BOT_ROLE_SESSION_GRANTS,
   botConfirmationRequiredSchema,
   principalConfirmParametersSchema,
   principalConfirmResultSchema,
@@ -200,5 +201,12 @@ describe("principal contract", () => {
         status: "executed",
       }).success,
     ).toBe(false);
+  });
+
+  it("grants no bot role host authority, so no permission mode either (B4, D-180)", () => {
+    expect(BOT_ROLE_SESSION_GRANTS).toEqual({
+      operator: { hostAuthority: false },
+      reader: { hostAuthority: false },
+    });
   });
 });

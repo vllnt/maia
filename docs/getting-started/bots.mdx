@@ -92,6 +92,24 @@ The endpoint is `/mcp` on the Node's loopback address, on the same port as the N
 
 The private-network listener serves no MCP endpoint ([D-230](https://maia-os.vllnt.com/en/docs/decisions#d-230): it serves the operator's bearer alone). A bot on another machine reaches the loopback port through a port forward that you run yourself.
 
+## Recipe: a chat bot that drives a Session
+
+An always-on chat bot holds one `operator` token and drives Maia through `/mcp` alone. Reads run right away. Each change waits for the person who added the bot.
+
+| Step                      | Tool calls                                                         | Who acts                                 |
+| ------------------------- | ------------------------------------------------------------------ | ---------------------------------------- |
+| 1. List Sessions          | `project_list`, `workspace_list`, `session_list`                   | The bot                                  |
+| 2. Start one              | `session_create`, then `session_start` with the Session's revision | The bot proposes, a person confirms each |
+| 3. Send                   | `turn_send` with the running Session's revision                    | The bot proposes, a person confirms      |
+| 4. Read                   | `turn_wait`, then `turn_show` for the answer                       | The bot                                  |
+| 5. Ask for a confirmation | Any change, such as `session_stop`                                 | The bot proposes and waits               |
+
+Each proposal answers with `confirmation_required` and a preview, never a receipt. To learn what a confirmed change ran, the bot calls `receipt_get` with the `commandId` from `preview.input`: before the person confirms it fails with `resource_not_found`, and afterwards its `target` names the new Session or turn. A bot that polls `receipt_get` can tell its chat that it is waiting for a person, then go on when the change runs.
+
+The person confirms each change from their inbox (`maia inbox approve`, or `respondToInboxItem` in the SDK). In this recipe a person is in the loop for every start and every send: the bot role never runs a change itself.
+
+A test runs these five steps against a test Node on every change to the Node: `services/node/src/testing/bot-recipe.integration.test.ts`.
+
 ## Revoke a bot
 
 ```sh

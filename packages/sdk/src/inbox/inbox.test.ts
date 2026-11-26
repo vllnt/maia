@@ -192,6 +192,75 @@ void test("inbox SDK refuses an answer other than the one sent", async () => {
   );
 });
 
+/** B4: a person's decision on a bot's proposal, which ran the proposed operation. */
+const { approvalId: _approval, turnId: _turn, ...openItem } = open;
+const confirmationItem = { ...openItem, kind: "confirmation" } as const;
+const proposal = {
+  createdAt: at,
+  expiresAt: "2026-10-04T12:00:00.000Z",
+  input: {
+    commandId: "command_x",
+    expectedRevision: "3",
+    sessionId: "session_01",
+  },
+  inputDigest: "e".repeat(64),
+  itemId,
+  operation: "session.archive",
+  principalId: "principal_bot",
+  requestDigest: digest,
+  resolution: {
+    actorId: "actor_local_user",
+    executedReceiptId: "receipt_09",
+    resolvedAt: later,
+  },
+  revision: "3",
+  status: "confirmed",
+  targets: [{ id: "session_01", type: "session" }],
+} as const;
+const confirmed = {
+  commandId: respondInput.commandId,
+  confirmation: proposal,
+  delivery: "new",
+  executed: {
+    ...receiptOf("session.archive", "command_x", {
+      id: "session_01",
+      type: "session",
+    }),
+    proposedBy: "principal_bot",
+    receiptId: "receipt_09",
+  },
+  item: { ...confirmationItem, revision: "2", state: "settled" },
+  method: "inbox.respond",
+  receipt: {
+    ...receiptOf("inbox.respond", respondInput.commandId, {
+      id: itemId,
+      type: "inbox_item",
+    }),
+    proposedBy: "principal_bot",
+  },
+} as const;
+
+void test("inbox SDK refuses a decision on a bot's proposal other than the one read", async () => {
+  assert.deepEqual(
+    await clientFor(confirmed).respondToInboxItem(respondInput, options),
+    confirmed,
+  );
+  await assert.rejects(
+    clientFor(confirmed).respondToInboxItem(
+      { ...respondInput, requestDigest: `sha256:${"c".repeat(64)}` },
+      options,
+    ),
+    isOutcomeUnknown,
+  );
+  await assert.rejects(
+    clientFor(confirmed).respondToInboxItem(
+      { ...respondInput, decision: "deny" },
+      options,
+    ),
+    isOutcomeUnknown,
+  );
+});
+
 void test("inbox SDK refuses a change to another item or state", async () => {
   const input = {
     commandId: "command_02",
