@@ -1,4 +1,4 @@
-import { goalChangedSchema } from "../goal/index.js";
+import { goalChangedSchema, goalDriftChangedSchema } from "../goal/index.js";
 import {
   projectInstructionsChangedSchema,
   projectKnowledgeChangedSchema,
@@ -134,6 +134,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "worktree.remove.outcome_unknown",
     ],
   ],
+  ["drift", ["raised", "settled"]],
   ["goal", ["changed"]],
   ["hold", ["placed", "released"]],
   ["inbox", ["posted", "settled", "snoozed"]],
@@ -333,6 +334,20 @@ const OWN_PAYLOADS: ReadonlyMap<
     },
   ],
   [
+    "drift.raised",
+    {
+      maxPayloadBytes: GOAL_PAYLOAD_BYTES,
+      payloadSchema: goalDriftChangedSchema,
+    },
+  ],
+  [
+    "drift.settled",
+    {
+      maxPayloadBytes: GOAL_PAYLOAD_BYTES,
+      payloadSchema: goalDriftChangedSchema,
+    },
+  ],
+  [
     "goal.changed",
     { maxPayloadBytes: GOAL_PAYLOAD_BYTES, payloadSchema: goalChangedSchema },
   ],
@@ -442,6 +457,8 @@ const PUBLIC_KINDS: ReadonlySet<string> = new Set([
   "admission.refused",
   "approval.requested",
   "approval.resolved",
+  "drift.raised",
+  "drift.settled",
   "goal.changed",
   "interaction.answered",
   "interaction.cancelled",

@@ -9,11 +9,14 @@ import {
 } from "../local-node/index.js";
 
 import {
+  GOAL_DRIFT_KINDS,
+  GOAL_DRIFT_RULES,
   GOAL_STATES,
   GOAL_TRANSITION_STATES,
   goalChangedSchema as changed,
   goalClearParametersSchema as clear,
   goalClearResultSchema as clearResult,
+  goalDriftChangedSchema as driftChanged,
   goalMarkParametersSchema as mark,
   goalMarkResultSchema as markResult,
   goalSetParametersSchema as set,
@@ -486,6 +489,56 @@ describe("goal.changed", () => {
       { ...payload, previousRevision: "1", revision: "3" },
     ].forEach((candidate) => {
       expect(accepts(candidate)).toBe(false);
+    });
+  });
+});
+
+describe("drift.raised and drift.settled", () => {
+  const payload = { kind: "stall", rule: "S1", sessionId: "session_1" };
+
+  it("are public kinds of the drift source with the strict drift payload", () => {
+    ["drift.raised", "drift.settled"].forEach((kind) => {
+      expect(findEventKind(kind)).toMatchObject({
+        exposure: "public",
+        maxPayloadBytes: 512,
+        payloadSchema: driftChanged,
+        source: "drift",
+        version: 1,
+      });
+    });
+  });
+
+  it("carries a Session id, a state and a rule, for every state and rule", () => {
+    GOAL_DRIFT_KINDS.forEach((kind) => {
+      GOAL_DRIFT_RULES.forEach((rule) => {
+        expect(driftChanged.safeParse({ ...payload, kind, rule }).success).toBe(
+          true,
+        );
+      });
+    });
+  });
+
+  it("refuses any free-text field and any unknown state, rule or id", () => {
+    [
+      "path",
+      "command",
+      "title",
+      "text",
+      "message",
+      "summary",
+      "reason",
+    ].forEach((field) => {
+      expect(
+        driftChanged.safeParse({ ...payload, [field]: "<content>" }).success,
+      ).toBe(false);
+    });
+    [
+      { ...payload, kind: "off_goal" },
+      { ...payload, rule: "X1" },
+      { ...payload, sessionId: "a session with spaces" },
+      { kind: "stall", rule: "S1" },
+    ].forEach((candidate) => {
+      expect(driftChanged.safeParse(candidate).success).toBe(false);
     });
   });
 });

@@ -403,3 +403,19 @@ export const goalResultEffectSchema = Schema.Union([
   goalMarkResultEffectSchema,
   goalTransitionResultEffectSchema,
 ]);
+
+/** The states goal-drift detection raises on a Session (DRIFT, D-353). */
+export const GOAL_DRIFT_KINDS = ["drift", "stall", "waiting"] as const;
+/** The rule that raised a state: W1 waiting, S1 stall, D1 drift. */
+export const GOAL_DRIFT_RULES = ["D1", "S1", "W1"] as const;
+
+/**
+ * The payload of `drift.raised` and `drift.settled`: the Session, the state
+ * and the rule that raised it. Ids and kinds alone; never a path, a command or
+ * a text.
+ */
+export const goalDriftChangedEffectSchema = Schema.Struct({
+  kind: Schema.Literals(GOAL_DRIFT_KINDS),
+  rule: Schema.Literals(GOAL_DRIFT_RULES),
+  sessionId: id,
+});

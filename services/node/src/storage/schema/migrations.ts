@@ -132,6 +132,7 @@ import {
   migrationOneHundredEightSql,
   migrationOneHundredFiveSql,
   migrationOneHundredFourSql,
+  migrationOneHundredNineSql,
   migrationOneHundredOneSql,
   migrationOneHundredSevenSql,
   migrationOneHundredSixSql,
@@ -1441,6 +1442,12 @@ const migrations: readonly Migration[] = [
     name: "session-goal-dod",
     sql: migrationOneHundredEightSql,
     version: 108,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredNineSql),
+    name: "session-drift-states",
+    sql: migrationOneHundredNineSql,
+    version: 109,
   },
 ];
 

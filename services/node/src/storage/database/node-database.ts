@@ -104,6 +104,10 @@ import {
   makeDiscoveryDatabaseOperations,
 } from "../../discovery/index.js";
 import {
+  type DriftDatabaseOperations,
+  makeDriftDatabaseOperations,
+} from "../../drift/index.js";
+import {
   type EventJournalSnapshot,
   type EventPrunerStore,
   guardJournal,
@@ -449,6 +453,7 @@ export type DatabaseHealth = {
 type PreviewProofOperations = { readonly previewProofs: PreviewProofs };
 
 export type NodeDatabaseResource = AgentsDatabaseOperations &
+  DriftDatabaseOperations &
   GithubDatabaseOperations &
   GoalDatabaseOperations &
   ProjectKnowledgeDatabaseOperations &
@@ -2527,6 +2532,7 @@ const makeProjectPolicyOperations = (
   ...makeAgentsDatabaseOperations(database, semaphore),
   ...makeGithubDatabaseOperations({ database, semaphore }),
   ...makeGoalDatabaseOperations({ database, semaphore }),
+  ...makeDriftDatabaseOperations({ database, semaphore }),
   ...makeProjectKnowledgeDatabaseOperations({ database, semaphore }),
   ...makePairingDatabaseOperations(database, semaphore),
   ...makePrincipalDatabaseOperations(database, semaphore),

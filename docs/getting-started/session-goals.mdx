@@ -83,6 +83,20 @@ Claude Code and Codex Sessions receive the goal ahead of the next turn's text, o
 
 The `<maia-dod>` block appears when the goal has a definition of done, and a `state` attribute when the goal is not `active`. The stored turn stays as you wrote it. Each change also emits a `goal.changed` event with the revision and digest, never the text. A client reads the text with `maia goal show` or the SDK's `showGoal`.
 
+## Drift, stalls and waits
+
+The Node watches each `active` goal of a running Session, together with the Sessions under it (its spawned, created or delegated children, at any depth). Once a minute it checks three fixed rules against what it already records: turns, stream records, goal changes and prompts that wait for a person. No rule calls a model or reads a file name, a command or a text.
+
+| State     | Raised when                                                                                                                                   |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `waiting` | an approval, a question or an interaction under the goal has waited 2 minutes for a person                                                    |
+| `stall`   | for 3 minutes no turn waits or runs under the goal, nothing waits for a person and nothing happened                                           |
+| `drift`   | work goes on under the goal, but the goal has an unmarked line and has not changed for 60 minutes and 20 commands, file changes or tool calls |
+
+Setting, updating, marking or moving the goal restarts both clocks. A paused, blocked or ended goal, a stopped Session and a Session with no goal raise nothing. After a Node restart, quiet time counts from the restart.
+
+The Node raises each state once per Session while it holds, and settles it when the Session is back on goal or the goal stops being `active`; a restart raises nothing twice. Each change emits a `drift.raised` or `drift.settled` event carrying the Session id, the state and the rule (`W1`, `S1` or `D1`), never content. This is a source candidate: hooks, inbox items and a pause from a parent or a person follow.
+
 ## Native goal commands
 
 Claude Code and Codex each have a native `/goal` command. Maia declares it as a mutating native command on both executors: `maia session command send <session-id> goal --expected-revision <revision> --arguments "…"` previews it, a person confirms it, and it reaches the executor as a turn. It never writes the stored goal, so a native goal that disagrees with the store is not Maia's goal (D-235). Typed as plain turn text, `/goal …` is refused, as every declared native command is.

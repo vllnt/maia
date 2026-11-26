@@ -54,6 +54,7 @@ import {
   makeCodexThreadStore,
   sdkClaudeSessionStore,
 } from "../discovery/index.js";
+import { startDriftSweep } from "../drift/index.js";
 import { startEventPruner } from "../events/index.js";
 import {
   ExecutionCommandRunner,
@@ -736,6 +737,10 @@ const makeNodeApiServerInput = Effect.fn("DesktopNode.nodeApiServerInput")(
     };
   },
 );
+
+/** The Node's bounded background schedules: event retention and goal drift. */
+const startSweeps = (database: NodeDatabaseResource) =>
+  Effect.andThen(startEventPruner(database), startDriftSweep(database));
 
 const listenNodeApi = Effect.fn("DesktopNode.listenNodeApi")(function* (
   input: RuntimeInput,
@@ -1574,7 +1579,7 @@ const runObservedNode = Effect.fn("DesktopNode.runObserved")(function* (
   yield* waitAtTestStartupBarrier(input.paths);
   if (yield* Deferred.isDone(input.context.stopped)) return;
   yield* startSessionWakes(input, resources);
-  yield* startEventPruner(resources.database);
+  yield* startSweeps(resources.database);
   yield* publishReadiness(nodeApiInput);
   yield* announceReady(input, resources.database);
   yield* Deferred.await(input.context.stopped).pipe(

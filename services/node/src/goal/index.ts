@@ -5,6 +5,7 @@ export {
   type GoalRequest,
   type GoalResult,
   isGoalRequest,
+  SESSION_GOAL_AGGREGATE,
 } from "./contract.js";
 export {
   type GoalDatabaseOperations,

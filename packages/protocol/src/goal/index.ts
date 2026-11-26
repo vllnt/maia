@@ -1,6 +1,8 @@
 export {
   GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
   GOAL_BUDGET_UNITS,
+  GOAL_DRIFT_KINDS,
+  GOAL_DRIFT_RULES,
   GOAL_STATES,
   GOAL_TRANSITION_STATES,
   type GoalChanged,
@@ -9,6 +11,9 @@ export {
   goalClearParametersSchema,
   type GoalClearResult,
   goalClearResultSchema,
+  type GoalDriftChanged,
+  goalDriftChangedSchema,
+  type GoalDriftKind,
   type GoalMarkParameters,
   goalMarkParametersSchema,
   type GoalMarkResult,

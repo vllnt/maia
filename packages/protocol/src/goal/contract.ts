@@ -4,11 +4,14 @@ import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 import {
   GOAL_BUDGET_EXHAUSTED_ERROR_CODE as budgetExhaustedCode,
   GOAL_BUDGET_UNITS as budgetUnits,
+  GOAL_DRIFT_KINDS as driftKinds,
+  GOAL_DRIFT_RULES as driftRules,
   GOAL_STATES as states,
   GOAL_TRANSITION_STATES as transitionStates,
   goalChangedEffectSchema,
   goalClearParametersEffectSchema,
   goalClearResultEffectSchema,
+  goalDriftChangedEffectSchema,
   goalMarkParametersEffectSchema,
   goalMarkResultEffectSchema,
   goalSetParametersEffectSchema,
@@ -51,6 +54,18 @@ export const goalChangedSchema = makeEffectRuntimeSchema(
   goalChangedEffectSchema,
 );
 export type GoalChanged = InferRuntimeSchema<typeof goalChangedSchema>;
+
+/** A state goal-drift detection raises on a Session; see `GOAL_DRIFT_KINDS`. */
+export type GoalDriftKind = "drift" | "stall" | "waiting";
+export const GOAL_DRIFT_KINDS: readonly GoalDriftKind[] = driftKinds;
+export const GOAL_DRIFT_RULES: readonly ("D1" | "S1" | "W1")[] = driftRules;
+
+export const goalDriftChangedSchema = makeEffectRuntimeSchema(
+  goalDriftChangedEffectSchema,
+);
+export type GoalDriftChanged = InferRuntimeSchema<
+  typeof goalDriftChangedSchema
+>;
 
 export const goalSetParametersSchema = makeEffectRuntimeSchema(
   goalSetParametersEffectSchema,
