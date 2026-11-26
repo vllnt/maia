@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
 import { agentExposureOf } from "../feature/index.js";
-import { invocationContextShowResultSchema } from "../invocation-context/index.js";
+import {
+  invocationContextShowResultSchema,
+  MAX_INVOCATION_CONTEXT_ALLOWED_ACTIONS,
+  MAX_INVOCATION_CONTEXT_PROJECTION_BYTES,
+} from "../invocation-context/index.js";
 import {
   LOCAL_NODE_REQUEST_METHODS,
   localNodeRequestPayloadSchema,
@@ -26,7 +30,9 @@ import {
   SESSION_GUARD_ERROR_CODES,
   SESSION_ROLE_DENIED_ERROR_CODE,
   SESSION_ROLE_OPERATIONS,
+  SESSION_ROLES,
   sessionGuardLimitsSchema,
+  type SessionRole,
 } from "./contract.js";
 
 const limits = {
@@ -410,5 +416,62 @@ describe("registration", () => {
         schemaVersion: "maia.invocation-context/v1",
       }).success,
     ).toBe(false);
+  });
+});
+
+/** A Session's own context, with the longest IDs and revision it can carry. */
+const ownContext = (role: SessionRole, allowedActions: readonly string[]) => {
+  const id = `session_${"a".repeat(114)}`;
+  return {
+    actorId: `actor_${id}`,
+    allowedActions: [...allowedActions],
+    attachmentUsed: false,
+    contextRevision: "9223372036854775807",
+    credential: "session",
+    expiresAt: "2026-10-03T12:00:00.000Z",
+    issuedAt: "2026-10-02T12:00:00.000Z",
+    method: "context.show",
+    principal: { id, kind: "session" },
+    related: { sessionId: id, workspaceId: `workspace_${"b".repeat(118)}` },
+    role,
+    schemaVersion: "maia.invocation-context/v1",
+  } as const;
+};
+
+describe("a Session role's own context", () => {
+  it("carries every role's whole operation set within the projection bytes", () => {
+    SESSION_ROLES.forEach((role) => {
+      const context = ownContext(role, SESSION_ROLE_OPERATIONS[role]);
+      expect(
+        invocationContextShowResultSchema.parse(context).allowedActions,
+      ).toEqual([...SESSION_ROLE_OPERATIONS[role]]);
+      expect(
+        new TextEncoder().encode(JSON.stringify(context)).byteLength,
+      ).toBeLessThan(MAX_INVOCATION_CONTEXT_PROJECTION_BYTES);
+    });
+  });
+
+  it("bounds allowed actions at the largest role's set and names the field one past it", () => {
+    const sizes = SESSION_ROLES.map(
+      (role) => SESSION_ROLE_OPERATIONS[role].length,
+    );
+    sizes.forEach((size) => {
+      expect(size).toBeLessThanOrEqual(MAX_INVOCATION_CONTEXT_ALLOWED_ACTIONS);
+    });
+    expect(MAX_INVOCATION_CONTEXT_ALLOWED_ACTIONS).toBe(Math.max(...sizes));
+    const largest = SESSION_ROLES.find(
+      (role) =>
+        SESSION_ROLE_OPERATIONS[role].length ===
+        MAX_INVOCATION_CONTEXT_ALLOWED_ACTIONS,
+    );
+    expect(largest).toBeDefined();
+    const over = invocationContextShowResultSchema.safeParse(
+      ownContext(largest ?? "worker", [
+        ...SESSION_ROLE_OPERATIONS[largest ?? "worker"],
+        "synthetic.operation",
+      ]),
+    );
+    expect(over.success).toBe(false);
+    expect(over.success ? "" : String(over.error)).toMatch(/allowedActions/u);
   });
 });

@@ -9,6 +9,7 @@ import {
   Cause,
   Context,
   Crypto,
+  Data,
   Effect,
   Exit,
   Fiber,
@@ -91,24 +92,46 @@ const callFor = (
     : Effect.succeed(call);
 };
 
+/** This Session's own `context.show` failed, so the server cannot know which tools its role holds. */
+export class SessionRoleUnreadable extends Data.TaggedError(
+  "SessionRoleUnreadable",
+)<{ readonly message: string }> {}
+
+/** A credential the Node cannot use: every tool refuses with that same error, so the worker tools hide nothing. */
+const CREDENTIAL_FAILURES: ReadonlySet<string> = new Set([
+  "authentication_failed",
+  "configuration_invalid",
+]);
+
 /**
- * The Session credential's own role, read from the Node. Anything but a clear
- * `orchestrator` answer is the worker role, so a failed read never widens the tools.
+ * The Session credential's own role, read from the Node. A context with no
+ * clear `orchestrator` role is the worker role, so a read never widens the
+ * tools. Any other failed read fails the start with the Node's error, never
+ * serving fewer tools than the role holds in silence.
  */
 const sessionRole = (
   node: CliNodeOperations,
-): Effect.Effect<SessionRole, never, Crypto.Crypto> => {
+): Effect.Effect<SessionRole, SessionRoleUnreadable, Crypto.Crypto> => {
   const show = WORKER_CALLS.get("context.show");
   return show === undefined
     ? Effect.succeed("worker")
     : show(node, {}).pipe(
-        Effect.map((result) =>
-          result.ok &&
-          Predicate.hasProperty(result.value, "role") &&
-          result.value.role === "orchestrator"
-            ? "orchestrator"
-            : "worker",
+        Effect.flatMap((result) =>
+          result.ok || CREDENTIAL_FAILURES.has(result.error.code)
+            ? Effect.succeed<SessionRole>(
+                result.ok &&
+                  Predicate.hasProperty(result.value, "role") &&
+                  result.value.role === "orchestrator"
+                  ? "orchestrator"
+                  : "worker",
+              )
+            : Effect.fail(
+                new SessionRoleUnreadable({
+                  message: `This Session's context.show failed (${result.error.code}: ${result.error.message}), so its tools are unknown.`,
+                }),
+              ),
         ),
+        Effect.tapError((error) => Effect.logError(error.message)),
       );
 };
 
@@ -158,6 +181,8 @@ const registerTools = (
     );
   });
 
+type McpStartError = Cause.IllegalArgumentError | SessionRoleUnreadable;
+
 /**
  * The coordinator MCP server over any `Stdio`; `maia mcp` provides the process's own.
  * A worker asks the Node for its role before the server starts, so the first
@@ -171,7 +196,7 @@ export const coordinatorMcpLayer = (
     fleet,
     worker = false,
   }: { readonly fleet?: ToolFleet; readonly worker?: boolean } = {},
-): Layer.Layer<never, Cause.IllegalArgumentError, Crypto.Crypto | Stdio> =>
+): Layer.Layer<never, McpStartError, Crypto.Crypto | Stdio> =>
   Layer.unwrap(
     (worker
       ? Effect.map(sessionRole(node), workerToolDefinitions)

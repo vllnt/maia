@@ -192,7 +192,8 @@ const PACKED_CEILING_BYTES = 651 * 1024;
 // A6b: merged with main at b3095f7e (CAP, #547), the routine precheck in the protocol schemas and the routine text need 2049 KiB (2,097,305 bytes measured, the same in the CI run; +2,486 over main's 2,094,819 measured at b3095f7e).
 // CAP resume (D-336): merged with main at c8732ef5 (AUTH, #549), a resumed child's parent claim, read on every Node, needs 2051 KiB (2,098,860 bytes measured, plus 450 for the CI run; +1,555 over A6b's recorded 2,097,305, which includes #549).
 // X2b: merged with main at 0ee850b9 (A6b, #548, v107, and CAP resume, #550), the goal mark and transition leaves, the definition of done and the budget need 2064 KiB (2,112,650 bytes measured, plus 450 for the CI run; +13,790 over CAP resume's recorded 2,098,860; D-334).
-const UNPACKED_CEILING_BYTES = 2064 * 1024;
+// ORCH-CTX: merged with main at f4fa35a9 (CAP, #555), the error a Session's worker MCP names when its own context read fails needs 2065 KiB (2,113,217 bytes measured, plus 450 for the CI run; +1,639 over main's 2,111,578 measured at f4fa35a9).
+const UNPACKED_CEILING_BYTES = 2065 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -246,7 +247,8 @@ const UNPACKED_CEILING_BYTES = 2064 * 1024;
 // D-320: merged with main at 7fe5efd1 (X2a, #537), the spawn caps show and set leaves and the parent standing a spawn reads on every Node (CAP) need 357 KiB (365,557 bytes counted; +1,465 over X2a's recorded 364,092).
 // B4: merged with main at eaee57dd (CAP, #541, v105), the confirmation of a bot's proposal in `maia inbox` needs 359 KiB (366,734 bytes counted; +1,177 over CAP's recorded 365,557).
 // X2b: merged with main at 0ee850b9 (A6b, #548, v107, and CAP resume, #550), the goal mark and transition leaves, the definition of done and the budget need 360 KiB (368,609 bytes counted; +1,875 over B4's recorded 366,734; D-334).
-const STANDALONE_CEILING_BYTES = 360 * 1024;
+// ORCH-CTX: merged with main at f4fa35a9 (CAP, #555), the error a Session's worker MCP names when its own context read fails needs 361 KiB (368,930 bytes counted; +451 over main's 368,479 measured at f4fa35a9).
+const STANDALONE_CEILING_BYTES = 361 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

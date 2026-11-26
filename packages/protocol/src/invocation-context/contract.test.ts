@@ -76,7 +76,7 @@ describe("invocation-context Client projection", () => {
     expect(parsed.principal.kind).toBe("client");
   });
 
-  it("rejects more than 32 allowed actions and oversized projections", () => {
+  it("rejects more allowed actions than the bound and oversized projections", () => {
     const tooManyActions = {
       ...clientProjection,
       allowedActions: Array.from(

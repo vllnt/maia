@@ -27,12 +27,16 @@ import {
 } from "./testing/session-principal.js";
 
 describe("a worker Session's own credential", () => {
-  it.effect(
-    "shows the Session principal and its role, and nothing of the operator",
-    () =>
+  it.effect.each(["worker", "orchestrator"] as const)(
+    "shows the Session principal, its %s role and its operations, and nothing of the operator",
+    (role) =>
       Effect.gen(function* () {
         const fixture = yield* sessionPrincipalFixture;
-        const worker = yield* launched(fixture, "command_worker");
+        const worker = yield* launched(
+          fixture,
+          "command_worker",
+          role === "worker" ? undefined : role,
+        );
         const shown = yield* fixture.asSession(worker.credential, {
           method: "context.show",
           parameters: {},
@@ -41,7 +45,7 @@ describe("a worker Session's own credential", () => {
           ok: true,
           result: {
             actorId: `actor_${worker.sessionId}`,
-            allowedActions: [...SESSION_ROLE_OPERATIONS.worker],
+            allowedActions: [...SESSION_ROLE_OPERATIONS[role]],
             attachmentUsed: false,
             credential: "session",
             principal: { id: worker.sessionId, kind: "session" },
@@ -49,7 +53,7 @@ describe("a worker Session's own credential", () => {
               sessionId: worker.sessionId,
               workspaceId: fixture.workspaceId,
             },
-            role: "worker",
+            role,
           },
         });
       }).pipe(Effect.scoped),

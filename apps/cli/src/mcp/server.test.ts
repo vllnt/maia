@@ -40,6 +40,7 @@ import type { ToolReach } from "./routing.js";
 import {
   coordinatorMcpLayer,
   serveCoordinatorMcp,
+  SessionRoleUnreadable,
   type ToolFleet,
   toolResult,
 } from "./server.js";
@@ -228,8 +229,11 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     assert.match(JSON.stringify(invalid.content), /invalid_argument/u);
   }));
 
-/** A scripted Node whose `context.show` names `role` (or fails), refusing every other call. */
-const sessionNodeFor = (role?: "orchestrator" | "worker") =>
+/** A scripted Node whose `context.show` names `role` (or fails with `code`), refusing every other call. */
+const sessionNodeFor = (
+  role?: "orchestrator" | "worker",
+  code = "role_denied",
+) =>
   makeCliNodeOperations({
     connector: scriptedConnector(
       scriptedConnection(
@@ -259,7 +263,7 @@ const sessionNodeFor = (role?: "orchestrator" | "worker") =>
               }
             : {
                 error: {
-                  code: "role_denied",
+                  code,
                   message: "Not allowed.",
                   retryable: false,
                 },
@@ -271,15 +275,15 @@ const sessionNodeFor = (role?: "orchestrator" | "worker") =>
     discoveryOptions: {},
   });
 
-/** A Session's MCP server over a scripted Node whose `context.show` names `role` (or fails). */
-const listSessionTools = (role?: "orchestrator" | "worker") =>
+/** A Session's MCP server over a scripted Node whose `context.show` names `role` (or fails with `code`). */
+const listSessionTools = (role?: "orchestrator" | "worker", code?: string) =>
   runWithCliServices(
     Effect.scoped(
       Effect.gen(function* () {
         const { layer, wire } = yield* makeWire;
         yield* Effect.forkScoped(
           Layer.launch(
-            coordinatorMcpLayer(sessionNodeFor(role), "0.0.0-test", {
+            coordinatorMcpLayer(sessionNodeFor(role, code), "0.0.0-test", {
               worker: true,
             }).pipe(Layer.provide(layer)),
           ),
@@ -308,11 +312,11 @@ const CHILD_TOOLS = [
 void test("a Session's MCP server lists the child tools for the orchestrator role only", async () => {
   const orchestrator = await listSessionTools("orchestrator");
   const worker = await listSessionTools("worker");
-  const unknown = await listSessionTools();
+  const unusable = await listSessionTools(undefined, "authentication_failed");
+  assert.deepEqual(unusable.toSorted(), worker.toSorted());
   CHILD_TOOLS.forEach((name) => {
     assert.ok(orchestrator.includes(name), `orchestrator lacks ${name}`);
     assert.ok(!worker.includes(name), `worker has ${name}`);
-    assert.ok(!unknown.includes(name), `unresolved role has ${name}`);
   });
   assert.deepEqual(
     worker.toSorted(),
@@ -320,12 +324,31 @@ void test("a Session's MCP server lists the child tools for the orchestrator rol
       .map(({ name }) => name)
       .toSorted(),
   );
-  assert.deepEqual(unknown.toSorted(), worker.toSorted());
   assert.deepEqual(
     orchestrator.toSorted(),
     workerToolDefinitions("orchestrator")
       .map(({ name }) => name)
       .toSorted(),
+  );
+});
+
+void test("a Session's MCP server does not start when its context.show fails for another reason than its credential, and names the Node's error", async () => {
+  const failed = await runWithCliServices(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { layer } = yield* makeWire;
+        return yield* Layer.launch(
+          coordinatorMcpLayer(sessionNodeFor(), "0.0.0-test", {
+            worker: true,
+          }).pipe(Layer.provide(layer)),
+        ).pipe(Effect.flip);
+      }),
+    ).pipe(Effect.timeout("10 seconds")),
+  );
+  assert.ok(failed instanceof SessionRoleUnreadable);
+  assert.match(
+    failed.message,
+    /context\.show failed \(role_denied: Not allowed\.\)/u,
   );
 });
 

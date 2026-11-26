@@ -1167,13 +1167,18 @@ it.effect(
     }).pipe(Effect.scoped),
 );
 
-const workerMcpFixture = Effect.gen(function* () {
+const workerMcpFixture = Effect.fnUntraced(function* (
+  role: SessionRole = "worker",
+) {
   const { fixture, origin } = yield* serve;
   const created = yield* fixture.operator({
     method: "session.create",
     parameters: {
       commandId: "command_mcp_worker",
       expectedRevision: "0",
+      ...(role === "orchestrator"
+        ? { labels: { owner: "command_mcp_worker" }, role }
+        : {}),
       workspaceId: fixture.workspaceId,
     },
   });
@@ -1222,13 +1227,38 @@ const workerMcpTest = <TValue, TError>(
 // Each test spawns the built worker MCP: under 1 s idle, over 5 s under gate load.
 const WORKER_MCP_HANG_GUARD_MS = 20_000;
 
+(["worker", "orchestrator"] as const).forEach((role) => {
+  it.effect(
+    `the built worker MCP lists the ${role} role's tools, goal and child tools for an orchestrator alone`,
+    () =>
+      workerMcpTest(
+        Effect.gen(function* () {
+          const { environment, start } = yield* workerMcpFixture(role);
+          const mcp = yield* start(environment);
+          const names = (
+            (yield* mcp.listTools).tools as readonly { name: string }[]
+          ).map(({ name }) => name);
+          const projected = workerToolDefinitions(role).map(({ name }) => name);
+          expect(names.toSorted()).toEqual(projected.toSorted());
+          expect(
+            ["goal_set", "session_create"].every((name) =>
+              names.includes(name),
+            ),
+          ).toBe(role === "orchestrator");
+          expect(yield* mcp.close).toBe(0);
+        }),
+      ),
+    WORKER_MCP_HANG_GUARD_MS,
+  );
+});
+
 it.effect(
   "the built worker MCP uses its own Session through SQLite and loopback, then refuses a revoked credential",
   () =>
     workerMcpTest(
       Effect.gen(function* () {
         const { environment, launch, sessionId, start } =
-          yield* workerMcpFixture;
+          yield* workerMcpFixture();
         const mcp = yield* start(environment);
         const listed = yield* mcp.listTools;
         const names = (listed.tools as readonly { name: string }[]).map(
@@ -1271,7 +1301,7 @@ it.effect(
     workerMcpTest(
       Effect.gen(function* () {
         const { environment, fixture, sessionId, start } =
-          yield* workerMcpFixture;
+          yield* workerMcpFixture();
         const peer = yield* fixture.operator({
           method: "session.create",
           parameters: {
@@ -1330,7 +1360,7 @@ it.effect(
   () =>
     workerMcpTest(
       Effect.gen(function* () {
-        const { environment, start } = yield* workerMcpFixture;
+        const { environment, start } = yield* workerMcpFixture();
         const missingEnvironments: readonly Readonly<Record<string, string>>[] =
           [
             { ["MAIA_HOME"]: environment.MAIA_HOME },
@@ -1365,7 +1395,7 @@ it.effect(
     workerMcpTest(
       Effect.gen(function* () {
         const { environment, fixture, sessionId, start } =
-          yield* workerMcpFixture;
+          yield* workerMcpFixture();
         seedListedSessions(fixture);
         const mcp = yield* start(environment);
         const firstPage = { afterCursor: "0", limit: 10 };
