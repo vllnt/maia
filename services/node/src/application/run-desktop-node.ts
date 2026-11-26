@@ -289,6 +289,8 @@ export type TestNodeHost = {
     ProcessResourceManager,
     NodeRuntimeError
   >;
+  /** Admits Project commands, setup scripts and routine prechecks among them, as a source-candidate Node does. */
+  readonly projectCommands?: true;
   readonly secrets?: SecretStoreService;
 };
 
@@ -1816,6 +1818,11 @@ export const runDesktopNodeWithExecutors = (
 ): Effect.Effect<void, NodeRuntimeError> =>
   runDesktopNodeInternal({
     ...options,
+    ...(host.projectCommands === true
+      ? withExecutionCommandSourceCandidateTestAuthority((authority) => ({
+          executionCommandSourceCandidateTestAuthority: authority,
+        }))
+      : {}),
     installedHarnessStartup: captureInstalledHarnessStartup(),
     [testExecutorRuntimes]: executorRuntimes,
     [testHostCapacity]: host.capacity,

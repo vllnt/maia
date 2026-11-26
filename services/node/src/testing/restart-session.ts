@@ -147,7 +147,7 @@ export const cliResultOf = (
   });
 
 /** Reads the Node's database the way an operator would, through a second connection that cannot write. */
-const readNodeDatabase = <TValue>(
+export const readNodeDatabase = <TValue>(
   root: string,
   read: (database: DatabaseSync) => TValue,
 ): Effect.Effect<TValue> =>

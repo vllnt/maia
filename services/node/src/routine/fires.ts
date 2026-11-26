@@ -22,6 +22,10 @@ import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
 } from "../runtime/errors/index.js";
+import {
+  AUTO_RESUME_ACTOR_ID,
+  autoResumeCommandId,
+} from "../session/resume/index.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "../storage/journal/index.js";
 
 import type { RoutineRequest, RoutineResult } from "./contract.js";
@@ -202,23 +206,56 @@ export const listFires = (
   };
 };
 
-const UNSETTLED_TURN_STATES = new Set(["dispatching", "queued", "running"]);
+/**
+ * `fire_turns(fire_id, turn_id)`: the turns each fire `seed` selects started,
+ * its first turn and every automatic resume the Node sent after a restart cut
+ * one of them (D-345). Bind the resume prefix and the Node's actor as ?1, ?2.
+ */
+const fireTurns = (seed: string) => `WITH RECURSIVE
+  fire_turns(fire_id, session_id, turn_id) AS (
+    SELECT f.fire_id, f.session_id, f.turn_id FROM routine_fires f
+    WHERE f.turn_id IS NOT NULL AND ${seed}
+    UNION SELECT c.fire_id, c.session_id, t.turn_id FROM fire_turns c
+      JOIN session_turns t ON t.session_id = c.session_id
+        AND t.command_id = ?1 || c.turn_id
+      JOIN command_receipts r ON r.command_id = t.command_id
+        AND r.method = 'turn.send' AND r.actor_id = ?2)`;
 
-/** The newest started or launching fire decides: its turn must have settled. */
+const FIRE_TURN_PARAMETERS = [
+  autoResumeCommandId(""),
+  AUTO_RESUME_ACTOR_ID,
+] as const;
+
+const decodeNewest = Schema.decodeUnknownSync(
+  Schema.Struct({ fireId: Schema.String, outcome: Schema.String }),
+);
+
+/**
+ * The newest started or launching fire decides: that fire runs while it
+ * launches or while any turn it started, a resumed one too, is live.
+ */
 const previousFireUnsettled = (
   database: DatabaseSync,
   routineId: string,
 ): boolean => {
-  const row = statement(
-    database,
-    `${FIRE_SELECT} WHERE f.routine_id = ? AND f.outcome IN ('launching', 'started')
-     ORDER BY f.sequence DESC LIMIT 1`,
-  ).get(routineId);
+  const row = database
+    .prepare(
+      `SELECT fire_id AS fireId, outcome FROM routine_fires
+       WHERE routine_id = ? AND outcome IN ('launching', 'started')
+       ORDER BY sequence DESC LIMIT 1`,
+    )
+    .get(routineId);
   if (row === undefined) return false;
-  const fire = fireFromRow(row);
+  const newest = decodeNewest(row);
+  if (newest.outcome === "launching") return true;
   return (
-    fire.outcome === "launching" ||
-    (fire.turnState !== undefined && UNSETTLED_TURN_STATES.has(fire.turnState))
+    database
+      .prepare(
+        `${fireTurns("f.fire_id = ?3")} SELECT 1 FROM fire_turns c
+         JOIN session_turns t ON t.turn_id = c.turn_id
+         WHERE t.state IN ('dispatching', 'queued', 'running') LIMIT 1`,
+      )
+      .get(...FIRE_TURN_PARAMETERS, newest.fireId) !== undefined
   );
 };
 
@@ -894,12 +931,15 @@ const decodeFinished = Schema.decodeUnknownSync(
   }),
 );
 
+const LIVE_SESSION = `f.session_id IN (SELECT session_id FROM sessions
+  WHERE state IN ('recovering', 'running', 'starting'))`;
+
 /**
  * The live Sessions of settled fires with no turn in flight. A Session that
- * holds a turn other than its fire's own belongs to a person now, so it stays.
- * A routine that continues never appears: its Session is its Agent's home and
- * outlives every fire. Each carries the Session revision of this read, the
- * stop's compare-and-set.
+ * holds a turn the fire did not start, its first or a resume of it, belongs to
+ * a person now, so it stays. A routine that continues never appears: its
+ * Session is its Agent's home and outlives every fire. Each carries the Session
+ * revision of this read, the stop's compare-and-set.
  */
 export const finishedFireSessions = (
   database: DatabaseSync,
@@ -907,21 +947,23 @@ export const finishedFireSessions = (
 ): readonly FinishedFireSession[] =>
   database
     .prepare(
-      `SELECT f.fire_id AS fireId, f.session_id AS sessionId,
+      `${fireTurns(LIVE_SESSION)}
+       SELECT f.fire_id AS fireId, f.session_id AS sessionId,
          f.routine_id AS routineId, r.project_id AS projectId,
          CAST(s.revision AS TEXT) AS revision
        FROM sessions s JOIN routine_fires f ON f.session_id = s.session_id
          JOIN routines r ON r.routine_id = f.routine_id
-       WHERE s.state IN ('recovering', 'running', 'starting')
+       WHERE ${LIVE_SESSION}
          AND f.outcome IN ('failed', 'started')
          AND r.mode = 'new'
          AND NOT EXISTS (
            SELECT 1 FROM session_turns t WHERE t.session_id = s.session_id
              AND (t.state IN ('dispatching', 'queued', 'running')
-               OR t.turn_id IS NOT f.turn_id))
-       ORDER BY f.sequence LIMIT ?`,
+               OR t.turn_id NOT IN (SELECT turn_id FROM fire_turns c
+                 WHERE c.fire_id = f.fire_id)))
+       ORDER BY f.sequence LIMIT ?3`,
     )
-    .all(limit)
+    .all(...FIRE_TURN_PARAMETERS, limit)
     .map((row) => decodeFinished(row));
 
 /**

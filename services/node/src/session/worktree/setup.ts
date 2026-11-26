@@ -397,10 +397,11 @@ const VIEW_FLAGS = [
  * `hidden` folders and the scratch folder, empty and in memory, so the command
  * reads nothing of the user's home or the Node's private files and its scratch
  * vanishes with it. The worktree comes back writable, and the repository's Git
- * directory comes back write-protected so the command cannot commit, or stays
- * empty when its configuration holds a credential (the file system is
- * readable, so the directory needs a mask of its own, laid before the worktree
- * so a worktree inside it stays visible).
+ * directory comes back write-protected so the command cannot commit, or empty
+ * and write-protected when the command may not read it (the file system is
+ * readable, so the directory needs a mask of its own, laid after the worktree
+ * so the mask also covers a Git directory inside the worktree, as in a main
+ * checkout).
  * The command shares the network and the Node's abstract sockets, such as
  * X11's; the vendor sandbox work (S47b) owns both.
  */
@@ -417,7 +418,6 @@ const bubblewrapFlags = (
   ...ISOLATION_FLAGS,
   ...VIEW_FLAGS,
   ...hidden.flatMap((folder) => ["--tmpfs", folder]),
-  ...(launch.gitCommonReadable ? [] : ["--tmpfs", launch.gitCommonDirectory]),
   "--tmpfs",
   launch.temporaryDirectory,
   launch.readOnlyWorktree === true ? "--ro-bind" : "--bind",
@@ -425,7 +425,12 @@ const bubblewrapFlags = (
   launch.worktreeRoot,
   ...(launch.gitCommonReadable
     ? ["--ro-bind", launch.gitCommonDirectory, launch.gitCommonDirectory]
-    : []),
+    : [
+        "--tmpfs",
+        launch.gitCommonDirectory,
+        "--remount-ro",
+        launch.gitCommonDirectory,
+      ]),
   "--chdir",
   launch.worktreeRoot,
   "--",

@@ -180,6 +180,90 @@ const expectRefused = (
   expect(action).toThrow(expect.objectContaining({ code, retryable }));
 };
 
+/** A running Session of a fire, inserted the way a launch leaves it; the Session application holds the foreign keys. */
+const seedFireSession = (database: DatabaseSync, sessionId: string): void => {
+  const at = tick();
+  database.exec("PRAGMA foreign_keys = OFF");
+  database
+    .prepare(
+      `INSERT INTO sessions(session_id, workspace_id, workspace_revision, runtime,
+         profile, state, revision, created_at, updated_at)
+       VALUES (?, 'workspace_01', 1, 'pi', 'pi-rpc', 'running', 1, ?, ?)`,
+    )
+    .run(sessionId, at, at);
+  database.exec("PRAGMA foreign_keys = ON");
+};
+
+/** A restart cut `turnId` and a resume of it, sent by `sender`, runs in the same Session. */
+const seedResume = (
+  database: DatabaseSync,
+  input: {
+    readonly sender: string;
+    readonly sessionId: string;
+    readonly turnId: string;
+  },
+): void => {
+  const { sender, sessionId, turnId } = input;
+  const at = tick();
+  const commandId = `auto-resume.${turnId}`;
+  database
+    .prepare(
+      `UPDATE session_turns SET state = 'outcome-unknown', response_text = NULL,
+         failure_reason = 'runtime_exited' WHERE turn_id = ?`,
+    )
+    .run(turnId);
+  database.exec("PRAGMA foreign_keys = OFF");
+  database
+    .prepare(
+      `INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text,
+         runtime_turn_id, revision, session_revision, created_at, updated_at)
+       VALUES (?, ?, ?, 'running', 'Resume.', ?, 1, 1, ?, ?)`,
+    )
+    .run(
+      `resume_${turnId}`,
+      sessionId,
+      commandId,
+      `runtime_resume_${turnId}`,
+      at,
+      at,
+    );
+  database
+    .prepare(
+      `INSERT INTO command_receipts(command_id, receipt_id, method, request_digest,
+         result_json, event_cursor, created_at, actor_id, target_type, target_id)
+       VALUES (?, ?, 'turn.send', 'sha256:test', '{}', 1, ?, ?, 'session', ?)`,
+    )
+    .run(commandId, `receipt_${commandId}`, at, sender, sessionId);
+  database.exec("PRAGMA foreign_keys = ON");
+};
+
+/** A started fire whose first turn a restart cut, with a resume of it from `sender` running. */
+const startedThenResumed = (database: DatabaseSync, sender: string) => {
+  const { routine } = create(database, "command_routine_resumed");
+  const fire = claimFirst(database, routine.nextFireAt);
+  seedFireSession(database, "session_cut");
+  seedTurn(database, {
+    sessionId: "session_cut",
+    state: "running",
+    turnId: "turn_cut",
+  });
+  settleFire(database, {
+    fireId: fire.fireId,
+    now: tick(),
+    settlement: {
+      outcome: "started",
+      sessionId: "session_cut",
+      turnId: "turn_cut",
+    },
+  });
+  seedResume(database, {
+    sender,
+    sessionId: "session_cut",
+    turnId: "turn_cut",
+  });
+  return { fire, routine };
+};
+
 describe("routine store", () => {
   let database: DatabaseSync;
   beforeEach(() => {
@@ -544,6 +628,35 @@ describe("routine store", () => {
         routineId: routine.id,
       }),
     ).toThrow(conflict);
+  });
+
+  describe("a fire whose turn a restart cut", () => {
+    it("stays running while the Node's resume of that turn runs, and offers its Session to stop once the resume ends", () => {
+      const { fire, routine } = startedThenResumed(database, "node");
+      expect(
+        claimDueFires(database, String(nextFireAt(database)), 32).claimed,
+      ).toEqual([]);
+      expect(settledFires(database)).toEqual([
+        { outcome: "started", reason: "", routineId: routine.id },
+        { outcome: "skipped", reason: "overlap", routineId: routine.id },
+      ]);
+      expect(finishedFireSessions(database, 32)).toEqual([]);
+      completeTurn(database, "resume_turn_cut");
+      expect(finishedFireSessions(database, 32)).toMatchObject([
+        { fireId: fire.fireId, sessionId: "session_cut" },
+      ]);
+      expect(claimFirst(database, nextFireAt(database))).toMatchObject({
+        routineId: routine.id,
+      });
+    });
+
+    it("never counts a turn anyone else sent under a resume's command ID as the fire's", () => {
+      const { routine } = startedThenResumed(database, actorId);
+      expect(claimFirst(database, nextFireAt(database))).toMatchObject({
+        routineId: routine.id,
+      });
+      expect(finishedFireSessions(database, 32)).toEqual([]);
+    });
   });
 
   describe("disable", () => {

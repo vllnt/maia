@@ -172,7 +172,7 @@ it.effect(
 );
 
 it.effect(
-  "masks the Git directory, laid before the worktree, when the command may not read it",
+  "masks the Git directory empty and read-only, laid after the worktree, when the command may not read it",
   () =>
     Effect.gen(function* () {
       const folder = yield* pathFolder(true);
@@ -186,12 +186,14 @@ it.effect(
       // Everything after the view, which ends with the mask over /tmp.
       expect(arguments_.slice(arguments_.lastIndexOf("/tmp") + 1)).toEqual([
         "--tmpfs",
-        "/repo/.git",
-        "--tmpfs",
         "/node/tmp",
         "--bind",
         "/work/tree",
         "/work/tree",
+        "--tmpfs",
+        "/repo/.git",
+        "--remount-ro",
+        "/repo/.git",
         "--chdir",
         "/work/tree",
         "--",
