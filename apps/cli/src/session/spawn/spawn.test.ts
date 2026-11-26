@@ -112,21 +112,27 @@ const WITHIN_DEFAULT: ReadonlySet<unknown> = new Set([
   "untrusted",
 ]);
 
-/** The default fan-out cap (D-320): a destination refuses a ninth child, as the Node package tests it does. */
+/** The default fan-out and concurrency caps (D-320): a destination refuses a ninth child, or a fifth live one, as the Node package tests it does. */
 const FAN_OUT = 8;
+const CONCURRENCY = 4;
 
-/** The refusal a destination Node gives a child past the fan-out cap: the children the request carries from the other Nodes plus the `own` it holds (D-329). */
+/** The refusal a destination Node gives a child past the fan-out or the concurrency cap: the children the request carries from the other Nodes plus the ones it holds (D-329). */
 const capped = (
   parameters: unknown,
-  own: number,
+  own: { readonly live: number; readonly total: number },
 ): ScriptedAnswer | undefined => {
-  const total =
-    own +
-    Number(field(field(field(parameters, "parent"), "children"), "total"));
-  return total >= FAN_OUT
+  const claimed = field(field(parameters, "parent"), "children");
+  const total = own.total + Number(field(claimed, "total"));
+  const live = own.live + Number(field(claimed, "live"));
+  if (total >= FAN_OUT)
+    return refusal(
+      "spawn_fan_out_exceeded",
+      `The spawn fan-out cap is ${String(FAN_OUT)} children per parent Session, and this Session has ${String(total)}.`,
+    );
+  return live >= CONCURRENCY
     ? refusal(
-        "spawn_fan_out_exceeded",
-        `The spawn fan-out cap is ${String(FAN_OUT)} children per parent Session, and this Session has ${String(total)}.`,
+        "spawn_concurrency_exceeded",
+        `The spawn concurrency cap is ${String(CONCURRENCY)} live children per parent Session, and this Session has ${String(live)}.`,
       )
     : undefined;
 };
@@ -176,6 +182,7 @@ const world = ({
 }: Options = {}) => {
   const calls: string[] = [];
   const requests: { node: NodeName; parameters: unknown }[] = [];
+  const reach = { unreachable };
   const held = new Map<
     string,
     { node: NodeName; session: Record<string, unknown> }
@@ -227,27 +234,31 @@ const world = ({
         at === name && session.parentSessionId === sessionId,
     );
 
+  /** The children of a Session one Node counts for the caps: every one, and those that have not ended. */
+  const countOn = (name: NodeName, sessionId: string) => {
+    const children = childrenOn(name, sessionId);
+    return {
+      live: children.filter(
+        ({ session }) => !["failed", "stopped"].includes(String(session.state)),
+      ).length,
+      total: children.length,
+    };
+  };
+
   /** What one Node counts of a Session for the caps: its children there, and its depth on the Node that holds it. */
   const standingOn = (name: NodeName, sessionId: string): ScriptedAnswer => {
-    const children = childrenOn(name, sessionId);
     const holds = held.get(sessionId)?.node === name;
     return {
       ok: true,
       result: {
         caps: {
-          caps: { concurrency: 4, depth: 3, fanOut: FAN_OUT },
+          caps: { concurrency: CONCURRENCY, depth: 3, fanOut: FAN_OUT },
           revision: "0",
           source: "default",
         },
         method: "session.spawn-caps.show",
         standing: {
-          children: {
-            live: children.filter(
-              ({ session }) =>
-                !["failed", "stopped"].includes(String(session.state)),
-            ).length,
-            total: children.length,
-          },
+          children: countOn(name, sessionId),
           ...(holds ? { depth: sessionId === parentId ? 0 : 1 } : {}),
           sessionId,
         },
@@ -291,14 +302,14 @@ const world = ({
     const method = String(field(payload, "method"));
     const parameters = field(payload, "parameters");
     calls.push(`${name} ${method}`);
-    if (name === "worker" && unreachable) return unavailable;
+    if (name === "worker" && reach.unreachable) return unavailable;
     if (method === "session.spawn-caps.show")
       return standingOn(name, String(field(parameters, "sessionId")));
     requests.push({ node: name, parameters });
-    const own = childrenOn(
+    const own = countOn(
       name,
       String(field(field(parameters, "parent"), "sessionId")),
-    ).length;
+    );
     if (method === "session.spawn.preview")
       return (
         wider(parameters) ??
@@ -327,7 +338,7 @@ const world = ({
       reply({ method: "node.remote.list", nodes: [record("worker")] }),
     listSessions: (input) => {
       calls.push(`${name} session.list`);
-      if (name === "worker" && unreachable) return fail(unavailable);
+      if (name === "worker" && reach.unreachable) return fail(unavailable);
       return reply({
         items: [...held.values()]
           .filter(
@@ -343,7 +354,7 @@ const world = ({
     },
     showSession: (id) => {
       calls.push(`${name} session.show`);
-      if (name === "worker" && unreachable) return fail(unavailable);
+      if (name === "worker" && reach.unreachable) return fail(unavailable);
       const found = held.get(id);
       return found?.node === name
         ? reply({ method: "session.show", session: found.session })
@@ -364,7 +375,7 @@ const world = ({
     },
     stopSession: (input) => {
       calls.push(`${name} session.stop ${input.sessionId}`);
-      if (name === "worker" && unreachable) return fail(unavailable);
+      if (name === "worker" && reach.unreachable) return fail(unavailable);
       const found = held.get(input.sessionId);
       if (found?.node !== name) return fail(notFound());
       found.session.state = "stopped";
@@ -392,7 +403,7 @@ const world = ({
     [...held.entries()]
       .filter(([, { session }]) => session.parentSessionId === parentId)
       .map(([id, { node: at }]) => `${at} ${id}`);
-  return { calls, children, requests, resolver, running };
+  return { calls, children, reach, requests, resolver, running };
 };
 
 const run = async (
@@ -730,6 +741,57 @@ void test("counts the parent's children on every Node but the destination, which
   });
   assert.deepEqual(acts(fleet.calls), ["worker session.spawn.preview"]);
   assert.equal(fleet.children().length, 8);
+});
+
+void test("a preview confirmed after a child landed on another Node is refused, and the next preview names the concurrency cap (D-332)", async () => {
+  // 2 live children on this machine's Node, 1 on the worker, cap 4.
+  const fleet = world({ siblings: { local: 2, worker: 1 } });
+  const previewed = await run(fleet, ["--json", ...SPAWN, "--dry-run"]);
+  assert.equal(previewed.code, 0, previewed.stderr);
+  const elsewhere = await run(fleet, [
+    "--json",
+    ...SPAWN.slice(0, 7),
+    "--to-node",
+    "local",
+    "--command-id",
+    "spawn_a",
+    "--yes",
+  ]);
+  assert.equal(elsewhere.code, 0, elsewhere.stderr);
+  const stale = await run(
+    fleet,
+    ["--json", "session", "spawn", "--confirm-stdin", "--to-node", "worker"],
+    previewed.stdout,
+  );
+  assert.equal(stale.code, 70);
+  assert.equal(errorOf(stale.stderr).code, "storage_conflict");
+  assert.match(errorOf(stale.stderr).message, /; preview again\.$/u);
+  assert.equal(fleet.calls.includes("worker session.spawn.confirm"), false);
+  assert.equal(fleet.children().length, 4);
+  const again = await run(fleet, ["--json", ...SPAWN, "--dry-run"]);
+  assert.equal(again.code, 75);
+  assert.equal(errorOf(again.stderr).code, "spawn_concurrency_exceeded");
+});
+
+void test("a Node that stops answering between the preview and the confirmation refuses the confirmation and names it", async () => {
+  const fleet = world();
+  const toLocal = SPAWN.map((word) => (word === "worker" ? "local" : word));
+  const previewed = await run(fleet, ["--json", ...toLocal, "--dry-run"]);
+  assert.equal(previewed.code, 0, previewed.stderr);
+  fleet.reach.unreachable = true;
+  const confirmed = await run(
+    fleet,
+    ["--json", "session", "spawn", "--confirm-stdin", "--to-node", "local"],
+    previewed.stdout,
+  );
+  assert.equal(confirmed.code, 69);
+  assert.equal(errorOf(confirmed.stderr).code, "node_unavailable");
+  assert.match(
+    errorOf(confirmed.stderr).message,
+    /^Node worker did not count the children/u,
+  );
+  assert.equal(fleet.calls.includes("local session.spawn.confirm"), false);
+  assert.deepEqual(fleet.children(), []);
 });
 
 void test("a child's depth comes from the Node that holds its parent", async () => {

@@ -82,6 +82,19 @@ const sumChildren = (
   };
 };
 
+type Route = { readonly destination: string; readonly sessionId: string };
+
+/** The parent's children on this machine's Node and every registered one but the destination; a Node that does not answer refuses, naming it. */
+const readOtherChildren = (
+  everyNode: EveryNode<StandingDependencies>,
+  { destination, sessionId }: Route,
+): CliNodeEffect<ParentStanding["children"]> =>
+  Effect.map(
+    everyNode((node) => showOn(node, sessionId)),
+    (answers) =>
+      answers.ok ? sumChildren(answers.value, sessionId, destination) : answers,
+  );
+
 /**
  * The parent's depth, from the Node that holds it, and its children summed
  * over this machine's Node and every registered one but the destination,
@@ -92,20 +105,38 @@ const sumChildren = (
 export const readParentStanding = (
   holder: StandingDependencies,
   everyNode: EveryNode<StandingDependencies>,
-  {
-    destination,
-    sessionId,
-  }: { readonly destination: string; readonly sessionId: string },
+  route: Route,
 ): CliNodeEffect<ParentStanding> =>
   Effect.gen(function* () {
-    const depth = yield* heldDepth(holder, sessionId);
+    const depth = yield* heldDepth(holder, route.sessionId);
     if (!depth.ok) return depth;
-    const answers = yield* everyNode((node) => showOn(node, sessionId));
-    if (!answers.ok) return answers;
-    const children = sumChildren(answers.value, sessionId, destination);
+    const children = yield* readOtherChildren(everyNode, route);
     if (!children.ok) return children;
     return {
       ok: true,
       value: { children: children.value, depth: depth.value },
     };
+  });
+
+/**
+ * Counts the parent's children on the other Nodes again at the confirmation
+ * (D-332): a child created elsewhere after the preview would make the claim the
+ * preview sealed too low. A count that differs refuses the confirmation, so the
+ * person previews again; a Node that does not answer refuses it, as at the
+ * preview. A parent's depth never changes, so the confirmation keeps it.
+ */
+export const requireFreshChildren = (
+  everyNode: EveryNode<StandingDependencies>,
+  route: Route,
+  claimed: ParentStanding["children"],
+): CliNodeEffect<void> =>
+  Effect.map(readOtherChildren(everyNode, route), (fresh) => {
+    if (!fresh.ok) return fresh;
+    const { live, total } = fresh.value;
+    return live === claimed.live && total === claimed.total
+      ? { ok: true, value: undefined }
+      : refused(
+          "storage_conflict",
+          `Session ${route.sessionId} has ${String(total)} children on the other Nodes, ${String(live)} live, since the preview counted ${String(claimed.total)}, ${String(claimed.live)} live; preview again.`,
+        );
   });

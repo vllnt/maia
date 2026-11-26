@@ -37,7 +37,11 @@ import {
 } from "../../local-node/index.js";
 
 import type { EveryNode } from "./children.js";
-import { readParentStanding, type StandingDependencies } from "./standing.js";
+import {
+  readParentStanding,
+  requireFreshChildren,
+  type StandingDependencies,
+} from "./standing.js";
 
 type Child = LocalNodeCallParameters<"session.spawn.preview">;
 type Confirmed = LocalNodeCallResult<"session.spawn.confirm">;
@@ -218,22 +222,35 @@ const previewSpawn = (
   });
 };
 
-/** Creates the child on the destination Node, which checks the grant against the parent's again. */
+/**
+ * Creates the child on the destination Node, which checks the grant against
+ * the parent's again. The CLI first counts the parent's children on the other
+ * Nodes again, and a count that moved since the preview refuses (D-332).
+ */
 const confirmSpawn = (
-  destination: Destination,
+  { destination, everyNode }: Route,
   preview: object,
 ): Effect.Effect<CliNodeResult<Spawned>, CliArgumentError, Crypto.Crypto> =>
-  Effect.flatMap(
-    confirmParameters(sessionSpawnConfirmParametersSchema, preview),
-    (confirmation) =>
-      Effect.map(
-        destination.call("session.spawn.confirm", confirmation),
-        (created) =>
-          created.ok
-            ? { ok: true, value: spawned(destination.node, created.value) }
-            : created,
-      ),
-  );
+  Effect.gen(function* () {
+    const confirmation = yield* confirmParameters(
+      sessionSpawnConfirmParametersSchema,
+      preview,
+    );
+    const { children, sessionId } = confirmation.parent;
+    const fresh = yield* requireFreshChildren(
+      everyNode,
+      { destination: destination.node, sessionId },
+      children,
+    );
+    if (!fresh.ok) return fresh;
+    const created = yield* destination.call(
+      "session.spawn.confirm",
+      confirmation,
+    );
+    return created.ok
+      ? { ok: true, value: spawned(destination.node, created.value) }
+      : created;
+  });
 
 const spawned = (
   node: string,
@@ -340,7 +357,7 @@ export const runSessionSpawn = (
   if (everyNode === undefined)
     throw new CliArgumentError("Session spawn is unavailable.");
   return runTwoPhase({
-    confirm: (preview) => confirmSpawn(destination, preview),
+    confirm: (preview) => confirmSpawn({ destination, everyNode }, preview),
     context,
     mode,
     preview: () => previewSpawn(context, { destination, everyNode }, parsed),
