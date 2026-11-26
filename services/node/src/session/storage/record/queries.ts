@@ -13,6 +13,7 @@ import {
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import { ATTEMPT_FILTER } from "../../activity/index.js";
+import { childOfSql } from "../parent-link/index.js";
 import { projectStoredSession } from "../projection/index.js";
 
 import {
@@ -21,7 +22,6 @@ import {
   pendingApprovalSql,
   settledUnreviewedSql,
 } from "./attention-sql.js";
-import { childOfSql } from "./parent-sql.js";
 import {
   decodeSessionRow,
   noteSessionFailures,

@@ -33,6 +33,7 @@ import {
   sessionObserveResultEffectSchema,
 } from "./observation-effect-schema.js";
 import {
+  DEFAULT_SESSION_SPAWN_CAPS,
   MAX_SESSION_INBOX_CHECK_LIMIT,
   MAX_SESSION_LABEL_KEY_LENGTH,
   MAX_SESSION_LABEL_VALUE_LENGTH,
@@ -40,12 +41,16 @@ import {
   MAX_SESSION_MESSAGE_BODY_BYTES,
   MAX_SESSION_MESSAGE_SUBJECT_BYTES,
   MAX_SESSION_SETTLED_IDLE_SECONDS,
+  MAX_SESSION_SPAWN_CHILD_COUNT,
+  MAX_SESSION_SPAWN_DEPTH,
   MAX_SESSION_TITLE_LENGTH,
   MAX_SESSION_WAIT_MILLISECONDS,
   MAX_SESSION_WAIT_STATES,
   SESSION_ATTENTION_VALUES,
   SESSION_EFFORT_LEVELS,
   SESSION_PERMISSION_MODES,
+  SESSION_SPAWN_CAP_BOUNDS,
+  SESSION_SPAWN_CAPS_TARGET,
   SESSION_SPAWN_HARNESSES,
   sessionEffortLevels,
   sessionPermissionModes,
@@ -763,13 +768,158 @@ export const sessionSetupConfirmParametersEffectSchema = Schema.Struct(
   sessionSetupConfirmation,
 );
 
+const spawnCapBounded = (bounds: {
+  readonly maximum: number;
+  readonly minimum: number;
+}) => Schema.Int.check(Schema.isBetween(bounds));
+
+/** The three numbers a Node holds every spawned child to (CAP). */
+export const sessionSpawnCapsEffectSchema = Schema.Struct({
+  concurrency: spawnCapBounded(SESSION_SPAWN_CAP_BOUNDS.concurrency),
+  depth: spawnCapBounded(SESSION_SPAWN_CAP_BOUNDS.depth),
+  fanOut: spawnCapBounded(SESSION_SPAWN_CAP_BOUNDS.fanOut),
+});
+
+/** Revision `0` is the defaults of a Node whose caps no person has changed. */
+export const sessionSpawnCapsRecordEffectSchema = Schema.Struct({
+  caps: sessionSpawnCapsEffectSchema,
+  revision: aggregateRevisionEffectSchema,
+  source: Schema.Literals(["default", "node"]),
+  updatedAt: Schema.optional(recordedAtEffectSchema),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.source === "default"
+        ? value.revision === "0" &&
+          value.updatedAt === undefined &&
+          value.caps.concurrency === DEFAULT_SESSION_SPAWN_CAPS.concurrency &&
+          value.caps.depth === DEFAULT_SESSION_SPAWN_CAPS.depth &&
+          value.caps.fanOut === DEFAULT_SESSION_SPAWN_CAPS.fanOut
+        : value.revision !== "0" && value.updatedAt !== undefined,
+    {
+      expected:
+        "the default caps at revision 0 without updatedAt, or changed caps with both",
+    },
+  ),
+);
+
+const childCount = Schema.Int.check(
+  Schema.isBetween({ maximum: MAX_SESSION_SPAWN_CHILD_COUNT, minimum: 0 }),
+);
+
+/** A parent's children: every one it spawned (`total`), and those that have not ended (`live`). */
+export const sessionSpawnChildrenEffectSchema = Schema.Struct({
+  live: childCount,
+  total: childCount,
+}).check(
+  Schema.makeFilter((value) => value.live <= value.total, {
+    expected: "no more live children than children",
+  }),
+);
+
+/** A Session's spawn depth: the spawns between it and the Session at the root of its tree, which has depth 0. */
+export const sessionSpawnDepthEffectSchema = Schema.Int.check(
+  Schema.isBetween({ maximum: MAX_SESSION_SPAWN_DEPTH, minimum: 0 }),
+);
+
+export const sessionSpawnCapsShowParametersEffectSchema = Schema.Struct({
+  sessionId: Schema.optional(protocolIdentifierEffectSchema),
+});
+
+/**
+ * What one Session uses of the caps on this Node: its children here, and its
+ * depth when this Node holds it. A client adds the children of every Node.
+ */
+export const sessionSpawnStandingEffectSchema = Schema.Struct({
+  children: sessionSpawnChildrenEffectSchema,
+  depth: Schema.optional(sessionSpawnDepthEffectSchema),
+  sessionId: protocolIdentifierEffectSchema,
+});
+
+export const sessionSpawnCapsShowResultEffectSchema = Schema.Struct({
+  caps: sessionSpawnCapsRecordEffectSchema,
+  method: Schema.Literal("session.spawn-caps.show"),
+  standing: Schema.optional(sessionSpawnStandingEffectSchema),
+});
+
+const spawnCapsChange = {
+  caps: sessionSpawnCapsEffectSchema,
+  commandId: protocolIdentifierEffectSchema,
+  expectedRevision: aggregateRevisionEffectSchema,
+};
+
+/** What a caps preview seals and its confirmation repeats. */
+const spawnCapsConfirmation = {
+  inputDigest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+  proof: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+  validUntil: recordedAtEffectSchema,
+};
+
+/** A person previews new caps at the revision they read, then confirms that exact preview. */
+export const sessionSpawnCapsPreviewParametersEffectSchema =
+  Schema.Struct(spawnCapsChange);
+export const sessionSpawnCapsConfirmParametersEffectSchema = Schema.Struct({
+  ...spawnCapsChange,
+  ...spawnCapsConfirmation,
+});
+
+/** The caps now and the caps the confirmation would leave, sealed for it. */
+export const sessionSpawnCapsPreviewResultEffectSchema = Schema.Struct({
+  ...spawnCapsChange,
+  ...spawnCapsConfirmation,
+  current: sessionSpawnCapsRecordEffectSchema,
+  method: Schema.Literal("session.spawn-caps.preview"),
+});
+
+export const sessionSpawnCapsConfirmResultEffectSchema = Schema.Struct({
+  caps: sessionSpawnCapsRecordEffectSchema,
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.spawn-caps.confirm"),
+  receipt: commandReceiptEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (result) =>
+      result.caps.source === "node" &&
+      result.receipt.method === result.method &&
+      result.receipt.target.type === SESSION_SPAWN_CAPS_TARGET.type &&
+      result.receipt.target.id === SESSION_SPAWN_CAPS_TARGET.id &&
+      result.receipt.aggregateRevision === result.caps.revision,
+    { expected: "changed caps under their own receipt" },
+  ),
+);
+
+export const sessionSpawnCapsRequestEffectSchema = Schema.Union([
+  Schema.Struct({
+    method: Schema.Literal("session.spawn-caps.show"),
+    parameters: sessionSpawnCapsShowParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("session.spawn-caps.preview"),
+    parameters: sessionSpawnCapsPreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("session.spawn-caps.confirm"),
+    parameters: sessionSpawnCapsConfirmParametersEffectSchema,
+  }),
+]);
+
+export const sessionSpawnCapsResultEffectSchema = Schema.Union([
+  sessionSpawnCapsShowResultEffectSchema,
+  sessionSpawnCapsPreviewResultEffectSchema,
+  sessionSpawnCapsConfirmResultEffectSchema,
+]);
+
 /**
  * The grant a child's parent holds: host authority and the permission mode it
  * passes to its vendor CLI. The caller read it from the parent's own Node. A
  * Node that holds the parent checks it against the parent's record, and one
- * that does not cannot, so it applies the grant as given.
+ * that does not cannot, so it applies the grant as given. The parent's spawn
+ * depth and its children on every Node come the same way, for the caps
+ * (CAP): a Node holds the child to the larger of each claim and its own count.
  */
 const sessionSpawnParentEffectSchema = Schema.Struct({
+  children: sessionSpawnChildrenEffectSchema,
+  depth: sessionSpawnDepthEffectSchema,
   hostAuthority: Schema.optional(Schema.Literal(true)),
   permission: Schema.optional(sessionPermissionEffectSchema),
   sessionId: protocolIdentifierEffectSchema,

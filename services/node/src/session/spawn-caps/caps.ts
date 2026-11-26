@@ -1,0 +1,203 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import {
+  DEFAULT_SESSION_SPAWN_CAPS,
+  SESSION_SPAWN_CAP_ERROR_CODES,
+  SESSION_SPAWN_CAPS_TARGET,
+  type SessionSpawnCaps,
+  type SessionSpawnCapsRecord,
+  sessionSpawnCapsRecordSchema,
+} from "@maiaos/protocol";
+import { Schema } from "effect";
+
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { childOfSql } from "../storage/parent-link/index.js";
+
+/** A parent's children: every one it has, and those that have not ended. */
+export type SpawnChildren = { readonly live: number; readonly total: number };
+
+/** What a spawn request claims of its parent, read from the Nodes that hold the parent and its children. */
+export type SpawnClaim = {
+  readonly children: SpawnChildren;
+  readonly depth: number;
+  readonly sessionId: string;
+};
+
+/** The longest chain the depth walk follows; past it a cap refuses anyway. */
+const MAX_WALK = 64;
+
+const capsRowSchema = Schema.Struct({
+  concurrency: Schema.Number,
+  depth: Schema.Number,
+  fanOut: Schema.Number,
+  revision: Schema.NullOr(Schema.Union([Schema.Number, Schema.BigInt])),
+  updatedAt: Schema.String,
+});
+const decodeCapsRow = Schema.decodeUnknownSync(capsRowSchema);
+const depthRowSchema = Schema.Struct({ depth: Schema.Number });
+const parentRowSchema = Schema.Struct({ parent: Schema.String });
+const childrenRowSchema = Schema.Struct({
+  live: Schema.NullOr(Schema.Number),
+  total: Schema.Number,
+});
+
+const readCapsRow = (database: DatabaseSync) =>
+  database
+    .prepare(
+      `SELECT caps.max_concurrency AS concurrency, caps.max_depth AS depth,
+         caps.max_fan_out AS fanOut, revisions.revision AS revision,
+         caps.updated_at AS updatedAt
+       FROM session_spawn_caps AS caps
+       LEFT JOIN aggregate_revisions AS revisions
+         ON revisions.aggregate_type = ? AND revisions.aggregate_id = caps.stream
+       WHERE caps.stream = ?`,
+    )
+    .get(SESSION_SPAWN_CAPS_TARGET.type, SESSION_SPAWN_CAPS_TARGET.id);
+
+/** The caps a person set on this Node, or the defaults at revision 0. */
+export const readSpawnCaps = (
+  database: DatabaseSync,
+): SessionSpawnCapsRecord => {
+  const row = readCapsRow(database);
+  if (row === undefined)
+    return sessionSpawnCapsRecordSchema.parse({
+      caps: DEFAULT_SESSION_SPAWN_CAPS,
+      revision: "0",
+      source: "default",
+    });
+  const value = decodeCapsRow(row);
+  // Caps without their revision are not trusted, never read as defaults.
+  if (value.revision === null)
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The spawn caps have no revision.",
+    );
+  return sessionSpawnCapsRecordSchema.parse({
+    caps: {
+      concurrency: value.concurrency,
+      depth: value.depth,
+      fanOut: value.fanOut,
+    },
+    revision: value.revision.toString(),
+    source: "node",
+    updatedAt: value.updatedAt,
+  });
+};
+
+const holdsSession = (database: DatabaseSync, sessionId: string): boolean =>
+  database
+    .prepare("SELECT 1 FROM sessions WHERE session_id = ?")
+    .get(sessionId) !== undefined;
+
+const delegatedDepth = (
+  database: DatabaseSync,
+  sessionId: string,
+): number | undefined => {
+  const row = database
+    .prepare("SELECT depth FROM session_delegations WHERE child_session_id = ?")
+    .get(sessionId);
+  return row === undefined
+    ? undefined
+    : Schema.decodeUnknownSync(depthRowSchema)(row).depth;
+};
+
+/** The parent of a Session this Node created under it: an orchestrator's child or a Pi spawn. */
+const localParent = (
+  database: DatabaseSync,
+  sessionId: string,
+): string | undefined => {
+  const row = database
+    .prepare(
+      `SELECT parent_session_id AS parent FROM session_lineage
+         WHERE session_id = ? AND parent_session_id IS NOT NULL
+       UNION ALL
+       SELECT parent_session_id FROM session_spawns WHERE child_session_id = ?`,
+    )
+    .get(sessionId, sessionId);
+  return row === undefined
+    ? undefined
+    : Schema.decodeUnknownSync(parentRowSchema)(row).parent;
+};
+
+const walkDepth = (
+  database: DatabaseSync,
+  at: string,
+  hops: number,
+): number => {
+  if (hops >= MAX_WALK) return MAX_WALK;
+  const recorded = delegatedDepth(database, at);
+  if (recorded !== undefined) return hops + recorded;
+  const parent = localParent(database, at);
+  return parent === undefined ? hops : walkDepth(database, parent, hops + 1);
+};
+
+/**
+ * The spawn depth of a Session this Node holds, or undefined when it holds
+ * none: the hops up its local chain, plus the depth a delegated ancestor
+ * recorded for the part of the chain on other Nodes.
+ */
+export const readSpawnDepth = (
+  database: DatabaseSync,
+  sessionId: string,
+): number | undefined =>
+  holdsSession(database, sessionId)
+    ? walkDepth(database, sessionId, 0)
+    : undefined;
+
+/** The children this Node holds of one parent, through any parent link. */
+export const readSpawnChildren = (
+  database: DatabaseSync,
+  parentSessionId: string,
+): SpawnChildren => {
+  const row = database
+    .prepare(
+      `SELECT COUNT(*) AS total,
+         SUM(sessions.state NOT IN ('failed', 'stopped')) AS live
+       FROM sessions WHERE ${childOfSql}`,
+    )
+    .get(parentSessionId, parentSessionId, parentSessionId);
+  const value = Schema.decodeUnknownSync(childrenRowSchema)(row);
+  return { live: value.live ?? 0, total: value.total };
+};
+
+const capRefused = (
+  cap: keyof SessionSpawnCaps,
+  message: string,
+  retryable = false,
+) =>
+  makeNodeRuntimeError(SESSION_SPAWN_CAP_ERROR_CODES[cap], message, retryable);
+
+/**
+ * Whether the caps admit one more child of the claimed parent, and the depth
+ * that child takes. Each count is the larger of the claim, which spans every
+ * Node, and what this Node holds, so a claim never lowers a count this Node
+ * can see.
+ */
+export const requireSpawnCaps = (
+  database: DatabaseSync,
+  claim: SpawnClaim,
+): number => {
+  const { caps } = readSpawnCaps(database);
+  const held = readSpawnChildren(database, claim.sessionId);
+  const depth =
+    Math.max(claim.depth, readSpawnDepth(database, claim.sessionId) ?? 0) + 1;
+  if (depth > caps.depth)
+    throw capRefused(
+      "depth",
+      `The spawn depth cap is ${String(caps.depth)}; a child of this Session would have depth ${String(depth)}.`,
+    );
+  const total = Math.max(claim.children.total, held.total);
+  if (total >= caps.fanOut)
+    throw capRefused(
+      "fanOut",
+      `The spawn fan-out cap is ${String(caps.fanOut)} children per parent Session, and this Session has ${String(total)}.`,
+    );
+  const live = Math.max(claim.children.live, held.live);
+  if (live >= caps.concurrency)
+    throw capRefused(
+      "concurrency",
+      `The spawn concurrency cap is ${String(caps.concurrency)} live children per parent Session, and this Session has ${String(live)}.`,
+      true,
+    );
+  return depth;
+};

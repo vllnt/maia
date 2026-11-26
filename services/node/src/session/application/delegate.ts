@@ -19,6 +19,7 @@ import {
   requireHostAuthorityEnabled,
   requireHostAuthorityExecutor,
 } from "../host-authority/index.js";
+import type { SpawnClaim } from "../spawn-caps/index.js";
 
 /** What a Session holds beyond the sandbox, the pair the protocol compares. */
 type SessionGrant = Parameters<typeof sessionGrantWithin>[0];
@@ -33,9 +34,12 @@ type SpawnChild = Omit<
   "expectedRevision" | "inputDigest" | "proof" | "validUntil"
 >;
 
-/** What the delegation checks read: a Session by ID, and the Node's host-authority switch. */
+/** What the delegation checks read: a Session by ID, the spawn caps, and the Node's host-authority switch. */
 export type DelegationServices = {
   readonly database: {
+    readonly checkSpawnCaps: (
+      claim: SpawnClaim,
+    ) => Effect.Effect<void, NodeRuntimeError>;
     readonly showSession: (
       sessionId: string,
     ) => Effect.Effect<SessionShowResult, NodeRuntimeError>;
@@ -46,7 +50,7 @@ export type DelegationServices = {
 /** A Session in one of these states is over, as the child admission guard reads it (`session-guard`). */
 const ENDED_STATES: ReadonlySet<string> = new Set(["failed", "stopped"]);
 
-/** What a spawn preview binds: the operation, the actor, the command, the child, its grant and the parent grant it may not exceed. An unnamed permission mode is the empty text, which no mode is. */
+/** What a spawn preview binds: the operation, the actor, the command, the child, its grant, the parent grant it may not exceed and the parent's depth and children it claimed. An unnamed permission mode is the empty text, which no mode is. */
 export const spawnDigest = (
   actorId: string,
   input: SpawnChild & Pick<SpawnConfirmation, "expectedRevision">,
@@ -60,6 +64,8 @@ export const spawnDigest = (
       hostAuthority: input.hostAuthority === true,
       method: "session.spawn.confirm",
       parent: {
+        children: input.parent.children,
+        depth: input.parent.depth,
         hostAuthority: input.parent.hostAuthority === true,
         permission: input.parent.permission ?? "",
         sessionId: input.parent.sessionId,
@@ -82,12 +88,20 @@ export const spawnCreateRequest = (input: SpawnChild) => ({
   },
 });
 
-/** The parent link and the grant ceiling a created child records. */
+/** What the request claims of the parent for the spawn caps. */
+const spawnClaim = ({ parent }: SpawnChild): SpawnClaim => ({
+  children: parent.children,
+  depth: parent.depth,
+  sessionId: parent.sessionId,
+});
+
+/** The parent link, the grant ceiling and the caps claim a created child records. */
 export const spawnDelegation = (input: SpawnChild) => ({
   boundHostAuthority: input.parent.hostAuthority === true,
   ...(input.parent.permission === undefined
     ? {}
     : { boundPermission: input.parent.permission }),
+  claim: spawnClaim(input),
   parentSessionId: input.parent.sessionId,
 });
 
@@ -145,9 +159,9 @@ const parentCeiling = Effect.fn("Session.delegationCeiling")(function* (
 
 /**
  * Whether this Node admits the child: its grant stays inside the parent's
- * ceiling, and a host-authority child runs where the Node's owner enabled the
- * mode, on an executor that honors it. A request this Node cannot verify
- * fails closed.
+ * ceiling, the spawn caps admit one more child of the parent, and a
+ * host-authority child runs where the Node's owner enabled the mode, on an
+ * executor that honors it. A request this Node cannot verify fails closed.
  */
 export const requireDelegationAdmission = Effect.fn(
   "Session.requireDelegationAdmission",
@@ -167,6 +181,7 @@ export const requireDelegationAdmission = Effect.fn(
         "A child Session cannot hold more host authority or a wider permission mode than its parent.",
       ),
     );
+  yield* services.database.checkSpawnCaps(spawnClaim(input));
   if (input.hostAuthority !== true) return;
   yield* requireHostAuthorityEnabled(services.hostAuthority);
   yield* requireHostAuthorityExecutor(input.executor);

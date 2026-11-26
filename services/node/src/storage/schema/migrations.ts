@@ -129,6 +129,7 @@ import {
   migrationNinetyTwoSql,
 } from "../migrations/v090-v099/index.js";
 import {
+  migrationOneHundredFiveSql,
   migrationOneHundredFourSql,
   migrationOneHundredOneSql,
   migrationOneHundredSql,
@@ -1413,6 +1414,12 @@ const migrations: readonly Migration[] = [
     name: "bot-principals",
     sql: migrationOneHundredFourSql,
     version: 104,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFiveSql),
+    name: "session-spawn-caps",
+    sql: migrationOneHundredFiveSql,
+    version: 105,
   },
 ];
 

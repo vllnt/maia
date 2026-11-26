@@ -162,6 +162,43 @@ export const sessionGrantWithin = (
 export const SESSION_SPAWN_WIDER_ERROR_CODE = "session_spawn_wider" as const;
 
 /**
+ * The caps a Node holds every spawned child to (CAP, D-320), counted across
+ * Nodes: `depth` spawns below the root Session of a tree, `fanOut` children
+ * of one parent in any state, and `concurrency` children of one parent that
+ * have not ended. No ROADMAP row names a concurrency number; 4 is the stated
+ * default.
+ */
+export const DEFAULT_SESSION_SPAWN_CAPS = {
+  concurrency: 4,
+  depth: 3,
+  fanOut: 8,
+} as const;
+
+/** Inclusive bounds of each cap; a Node never accepts a cap outside them. */
+export const SESSION_SPAWN_CAP_BOUNDS = {
+  concurrency: { maximum: 64, minimum: 1 },
+  depth: { maximum: 8, minimum: 1 },
+  fanOut: { maximum: 64, minimum: 1 },
+} as const;
+
+/** Each cap refuses the next child with its own code, so the error names the cap. */
+export const SESSION_SPAWN_CAP_ERROR_CODES = {
+  concurrency: "spawn_concurrency_exceeded",
+  depth: "spawn_depth_exceeded",
+  fanOut: "spawn_fan_out_exceeded",
+} as const;
+
+/** The deepest a carried parent depth may claim and the most children a carried count may claim: past either, a cap refuses anyway. */
+export const MAX_SESSION_SPAWN_DEPTH = 64;
+export const MAX_SESSION_SPAWN_CHILD_COUNT = 100_000;
+
+/** The receipt target of a caps change: the Node's one caps stream, which a request names by method alone. */
+export const SESSION_SPAWN_CAPS_TARGET = {
+  id: "node",
+  type: "session-spawn-caps",
+} as const;
+
+/**
  * The effort levels each vendor CLI documents for an executor Session: Claude
  * Code 2.1.309 (`--effort`) and the Codex 0.163.0 model catalog (the union of
  * its models' `reasoning` levels; a model may support fewer). Maia passes a

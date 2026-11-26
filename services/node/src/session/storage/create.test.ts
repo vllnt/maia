@@ -222,6 +222,57 @@ describe("session creation", () => {
     });
   });
 
+  it("counts a delegated parent's children in the create transaction, whatever the claim says", () => {
+    const delegated = (index: number) => {
+      const parameters = {
+        commandId: `command_child_${String(index)}`,
+        expectedRevision: "0",
+        workspaceId: "workspace_01",
+      } as const;
+      return createSession(
+        database,
+        {
+          actorId,
+          delegation: {
+            boundHostAuthority: false,
+            // A claim read before the other children existed, as a race between two confirmations leaves it.
+            claim: {
+              children: { live: 0, total: 0 },
+              depth: 0,
+              sessionId: "session_parent_elsewhere",
+            },
+            parentSessionId: "session_parent_elsewhere",
+          },
+          parameters,
+          requestDigest: sessionCreateRequestDigest(parameters),
+        },
+        sessionTestRecordedAt,
+      );
+    };
+    [1, 2, 3, 4].forEach(delegated);
+
+    expect(() => delegated(5)).toThrow(
+      expect.objectContaining({ code: "spawn_concurrency_exceeded" }),
+    );
+    expect(
+      database
+        .prepare(
+          "SELECT count(*) AS children, min(depth) AS low, max(depth) AS high FROM session_delegations",
+        )
+        .get(),
+    ).toEqual({ children: 4, high: 1, low: 1 });
+    expect(
+      database.prepare("SELECT count(*) AS value FROM sessions").get(),
+    ).toEqual({ value: 4 });
+    expect(
+      database
+        .prepare(
+          "SELECT count(*) AS value FROM command_receipts WHERE command_id = 'command_child_5'",
+        )
+        .get(),
+    ).toEqual({ value: 0 });
+  });
+
   it("persists the fixed Pi compatibility identity", () => {
     const parameters = {
       commandId: "command_session_pi_rpc",

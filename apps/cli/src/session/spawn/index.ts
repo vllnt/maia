@@ -1,4 +1,9 @@
 export {
+  type CapsContext,
+  runSessionSpawnCapsSet,
+  runSessionSpawnCapsShow,
+} from "./caps.js";
+export {
   type ChildrenDependencies,
   type ChildStop,
   type EveryNode,

@@ -100,6 +100,19 @@ export {
   type SessionWorktree,
   sessionWorktreeSchema,
 } from "./contract.js";
+export {
+  type SessionSpawnCaps,
+  type SessionSpawnCapsConfirmParameters,
+  sessionSpawnCapsConfirmParametersSchema,
+  type SessionSpawnCapsConfirmResult,
+  type SessionSpawnCapsPreviewParameters,
+  sessionSpawnCapsPreviewParametersSchema,
+  type SessionSpawnCapsPreviewResult,
+  type SessionSpawnCapsRecord,
+  sessionSpawnCapsRecordSchema,
+  type SessionSpawnCapsShowParameters,
+  type SessionSpawnCapsShowResult,
+} from "./contract.js";
 export { SESSION_FEATURE } from "./feature.js";
 export {
   type SessionAttention,
@@ -120,6 +133,7 @@ export {
   DEFAULT_SESSION_INBOX_CHECK_LIMIT,
   DEFAULT_SESSION_LIST_PAGE_SIZE,
   DEFAULT_SESSION_SETTLED_IDLE_SECONDS,
+  DEFAULT_SESSION_SPAWN_CAPS,
   DEFAULT_SESSION_STALL_AFTER_SECONDS,
   EXECUTOR_HOST_ERROR_CODES,
   HOST_AUTHORITY_DISABLED_ERROR_CODE,
@@ -147,6 +161,9 @@ export {
   SESSION_ATTENTION_VALUES,
   SESSION_EFFORT_LEVELS,
   SESSION_PERMISSION_MODES,
+  SESSION_SPAWN_CAP_BOUNDS,
+  SESSION_SPAWN_CAP_ERROR_CODES,
+  SESSION_SPAWN_CAPS_TARGET,
   SESSION_SPAWN_HARNESSES,
   SESSION_SPAWN_WIDER_ERROR_CODE,
   sessionEffortLevels,

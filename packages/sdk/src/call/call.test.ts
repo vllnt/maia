@@ -242,7 +242,11 @@ void test("the typed call previews an executor spawn on a Node and accepts the c
     expectedRevision: "0",
     inputDigest: "a".repeat(64),
     method: "session.spawn.preview",
-    parent: { sessionId: "session_parent" },
+    parent: {
+      children: { live: 1, total: 2 },
+      depth: 1,
+      sessionId: "session_parent",
+    },
     proof: "B".repeat(43),
     validUntil: at,
     workspaceId: "workspace_01",
@@ -300,6 +304,83 @@ void test("the typed call previews an executor spawn on a Node and accepts the c
       { ...confirmation, commandId: "command_other" },
       options,
     ),
+    hasCode("outcome_unknown"),
+  );
+});
+
+void test("the typed call shows, previews and confirms a Node's spawn caps, and refuses a receipt for another stream", async () => {
+  const defaults = {
+    caps: { concurrency: 4, depth: 3, fanOut: 8 },
+    revision: "0",
+    source: "default",
+  } as const;
+  const shown = {
+    caps: defaults,
+    method: "session.spawn-caps.show",
+    standing: {
+      children: { live: 1, total: 2 },
+      depth: 1,
+      sessionId: "session_parent",
+    },
+  } as const;
+  assert.deepEqual(
+    await clientFor(shown).call(
+      "session.spawn-caps.show",
+      { sessionId: "session_parent" },
+      options,
+    ),
+    shown,
+  );
+  const change = {
+    caps: { concurrency: 4, depth: 3, fanOut: 12 },
+    commandId: "command_caps",
+    expectedRevision: "0",
+  } as const;
+  const previewed = {
+    ...change,
+    current: defaults,
+    inputDigest: "a".repeat(64),
+    method: "session.spawn-caps.preview",
+    proof: "B".repeat(43),
+    validUntil: at,
+  } as const;
+  assert.deepEqual(
+    await clientFor(previewed).call(
+      "session.spawn-caps.preview",
+      change,
+      options,
+    ),
+    previewed,
+  );
+  const { current: _current, method: _method, ...confirmation } = previewed;
+  const confirmed = {
+    caps: { caps: change.caps, revision: "1", source: "node", updatedAt: at },
+    delivery: "new",
+    method: "session.spawn-caps.confirm",
+    receipt: {
+      ...renamed.receipt,
+      aggregateRevision: "1",
+      commandId: change.commandId,
+      method: "session.spawn-caps.confirm",
+      target: { id: "node", type: "session-spawn-caps" },
+    },
+  } as const;
+  assert.deepEqual(
+    await clientFor(confirmed).call(
+      "session.spawn-caps.confirm",
+      confirmation,
+      options,
+    ),
+    confirmed,
+  );
+  await assert.rejects(
+    clientFor({
+      ...confirmed,
+      receipt: {
+        ...confirmed.receipt,
+        target: { id: "node", type: "session" },
+      },
+    }).call("session.spawn-caps.confirm", confirmation, options),
     hasCode("outcome_unknown"),
   );
 });
@@ -578,6 +659,9 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "turn.steer.confirm",
     "session.spawn.preview",
     "session.spawn.confirm",
+    "session.spawn-caps.show",
+    "session.spawn-caps.preview",
+    "session.spawn-caps.confirm",
     "connection.executors.list",
     "connection.executors.show",
     "reference.resolve",

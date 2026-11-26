@@ -49,6 +49,15 @@ import {
   sessionWaitParametersEffectSchema,
   sessionWaitResultEffectSchema,
 } from "./effect-schema.js";
+import {
+  sessionSpawnCapsConfirmParametersEffectSchema,
+  sessionSpawnCapsConfirmResultEffectSchema,
+  sessionSpawnCapsPreviewParametersEffectSchema,
+  sessionSpawnCapsPreviewResultEffectSchema,
+  sessionSpawnCapsRecordEffectSchema,
+  sessionSpawnCapsShowParametersEffectSchema,
+  sessionSpawnCapsShowResultEffectSchema,
+} from "./effect-schema.js";
 import type { SessionObserveResult } from "./observation-contract.js";
 import type { SessionPlacementShowResult } from "./placement/index.js";
 import type {
@@ -434,4 +443,49 @@ export const sessionRenameResultSchema = makeEffectRuntimeSchema(
 
 export type SessionRenameResult = InferRuntimeSchema<
   typeof sessionRenameResultSchema
+>;
+
+export const sessionSpawnCapsRecordSchema = makeEffectRuntimeSchema(
+  sessionSpawnCapsRecordEffectSchema,
+);
+export const sessionSpawnCapsShowParametersSchema = makeEffectRuntimeSchema(
+  sessionSpawnCapsShowParametersEffectSchema,
+);
+export const sessionSpawnCapsShowResultSchema = makeEffectRuntimeSchema(
+  sessionSpawnCapsShowResultEffectSchema,
+);
+export const sessionSpawnCapsPreviewParametersSchema = makeEffectRuntimeSchema(
+  sessionSpawnCapsPreviewParametersEffectSchema,
+);
+export const sessionSpawnCapsPreviewResultSchema = makeEffectRuntimeSchema(
+  sessionSpawnCapsPreviewResultEffectSchema,
+);
+export const sessionSpawnCapsConfirmParametersSchema = makeEffectRuntimeSchema(
+  sessionSpawnCapsConfirmParametersEffectSchema,
+);
+export const sessionSpawnCapsConfirmResultSchema = makeEffectRuntimeSchema(
+  sessionSpawnCapsConfirmResultEffectSchema,
+);
+
+export type SessionSpawnCapsRecord = InferRuntimeSchema<
+  typeof sessionSpawnCapsRecordSchema
+>;
+export type SessionSpawnCaps = SessionSpawnCapsRecord["caps"];
+export type SessionSpawnCapsShowParameters = InferRuntimeSchema<
+  typeof sessionSpawnCapsShowParametersSchema
+>;
+export type SessionSpawnCapsShowResult = InferRuntimeSchema<
+  typeof sessionSpawnCapsShowResultSchema
+>;
+export type SessionSpawnCapsPreviewParameters = InferRuntimeSchema<
+  typeof sessionSpawnCapsPreviewParametersSchema
+>;
+export type SessionSpawnCapsPreviewResult = InferRuntimeSchema<
+  typeof sessionSpawnCapsPreviewResultSchema
+>;
+export type SessionSpawnCapsConfirmParameters = InferRuntimeSchema<
+  typeof sessionSpawnCapsConfirmParametersSchema
+>;
+export type SessionSpawnCapsConfirmResult = InferRuntimeSchema<
+  typeof sessionSpawnCapsConfirmResultSchema
 >;

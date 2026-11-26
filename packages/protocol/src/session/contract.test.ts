@@ -1615,10 +1615,12 @@ describe("session.switch contract", () => {
 describe("session.spawn executor preview and confirmation", () => {
   const at = "2026-11-24T12:00:00.000Z";
 
+  const standing = { children: { live: 0, total: 0 }, depth: 0 } as const;
+
   const preview = {
     commandId: "command_spawn",
     executor: EXECUTOR_IDS.codex,
-    parent: { sessionId: "session_parent" },
+    parent: { ...standing, sessionId: "session_parent" },
     workspaceId: "workspace_01",
   } as const;
 
@@ -1626,6 +1628,7 @@ describe("session.spawn executor preview and confirmation", () => {
     ...preview,
     hostAuthority: true,
     parent: {
+      ...standing,
       hostAuthority: true,
       permission: "default",
       sessionId: "session_parent",
@@ -1681,19 +1684,40 @@ describe("session.spawn executor preview and confirmation", () => {
         (value) => sessionSpawnPreviewParametersSchema.safeParse(value).success,
       ),
     ).toEqual([true, true]);
-    const { parent: _parent, ...parentless } = preview;
+    const { parent, ...parentless } = preview;
     expect(
       [
         parentless,
         { ...preview, extra: true },
         { ...preview, executor: "Codex CLI" },
         { ...preview, workspaceId: "" },
-        { ...preview, parent: { sessionId: "" } },
-        { ...preview, parent: { extra: true, sessionId: "session_parent" } },
+        { ...preview, parent: { ...standing, sessionId: "" } },
+        {
+          ...preview,
+          parent: { ...standing, extra: true, sessionId: "session_parent" },
+        },
+        { ...preview, parent: { sessionId: "session_parent" } },
+        { ...preview, parent: { ...parent, depth: -1 } },
+        { ...preview, parent: { ...parent, depth: 65 } },
+        {
+          ...preview,
+          parent: { ...parent, children: { live: 2, total: 1 } },
+        },
       ].map(
         (value) => sessionSpawnPreviewParametersSchema.safeParse(value).success,
       ),
-    ).toEqual([false, false, false, false, false, false]);
+    ).toEqual([
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   it("allows a permission mode only with host authority and only one the executor kind defines", () => {
@@ -1704,7 +1728,11 @@ describe("session.spawn executor preview and confirmation", () => {
         { ...hostPreview, permission: "bogus" },
         {
           ...preview,
-          parent: { permission: "default", sessionId: "session_parent" },
+          parent: {
+            ...standing,
+            permission: "default",
+            sessionId: "session_parent",
+          },
         },
       ].map(
         (value) => sessionSpawnPreviewParametersSchema.safeParse(value).success,

@@ -26,9 +26,11 @@ import { findNode, treeNodes } from "./tree.js";
  * bytes; this review sets 3,584 (3.5 KiB) (decision in the pull request).
  * The `session command` group (X2a) on top of it takes it to 3,602 bytes;
  * this review sets 3,648 (3.5625 KiB) (decision in the pull request).
+ * `session spawn-caps` (CAP) on top of those takes it to 3,669 bytes; this
+ * review sets 3,712 (3.625 KiB) (D-320).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 3648;
+const NODE_HELP_BUDGET_BYTES = 3712;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -114,8 +116,11 @@ const NODE_HELP_BUDGET_BYTES = 3648;
  * The Session command commands (X2a) on top of those, with main at 1321322b
  * (B3, #523), reach 107,309 bytes with a nightly version; this review sets
  * 105 KiB (decision in the pull request).
+ * The spawn caps show and set leaves (CAP) on top of those, with main at
+ * 7fe5efd1 (X2a, #537), reach 108,231 bytes with a nightly version; this
+ * review sets 106 KiB (D-320).
  */
-const TREE_HELP_BUDGET_BYTES = 105 * 1024;
+const TREE_HELP_BUDGET_BYTES = 106 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

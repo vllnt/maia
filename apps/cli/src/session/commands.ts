@@ -77,7 +77,11 @@ import {
   formatSessionShow,
   writeSessionResult,
 } from "./output/index.js";
-import { type ChildStop, stopChildren } from "./spawn/index.js";
+import {
+  type ChildStop,
+  runSessionSpawn as runSpawn,
+  stopChildren,
+} from "./spawn/index.js";
 
 const EXIT_DEADLINE = 74;
 
@@ -1270,3 +1274,9 @@ export const runSessionInboxAck = (
       result: summarizeInboxAck(value),
     }));
   });
+
+/** `maia session spawn`, given the read of every Node that counts the parent's children for the spawn caps (D-320). */
+export const runSessionSpawn = (
+  tokens: readonly string[],
+  context: CommandContext,
+) => runSpawn(tokens, { ...context, everyNode: everyNode(context) });

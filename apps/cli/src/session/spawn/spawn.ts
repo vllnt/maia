@@ -36,20 +36,24 @@ import {
   commandIdentifier,
 } from "../../local-node/index.js";
 
+import type { EveryNode } from "./children.js";
+import { readParentStanding, type StandingDependencies } from "./standing.js";
+
 type Child = LocalNodeCallParameters<"session.spawn.preview">;
 type Confirmed = LocalNodeCallResult<"session.spawn.confirm">;
 type Preview = LocalNodeCallResult<"session.spawn.preview">;
 
 /** What `session spawn` asks of a Node; naming it keeps the command out of the command-tree cycle. */
-export type SpawnDependencies = {
+export type SpawnDependencies = StandingDependencies & {
   readonly call?: CliNodeCall;
   readonly showSession: (sessionId: string) => CliNodeEffect<SessionShowResult>;
 };
 
-/** The part of the CLI's context the spawn reads: where it writes, the Node it addresses and the Nodes it can bind. */
+/** The part of the CLI's context the spawn reads: where it writes, the Node it addresses, the Nodes it can bind and the read of every Node the session commands inject. */
 export type SpawnContext = OutputContext & {
   readonly bindNode?: (name: string) => SpawnDependencies;
   readonly dependencies: SpawnDependencies;
+  readonly everyNode?: EveryNode<StandingDependencies>;
   readonly node?: string;
 };
 
@@ -111,7 +115,11 @@ const readChild = ({ flags, options }: ParsedOptions): Child => {
     commandId: options.get("--command-id") ?? "command_validate",
     executor: requireOption(options, "--harness"),
     ...(hostAuthority ? { hostAuthority: true } : {}),
-    parent: { sessionId: "session_validate" },
+    parent: {
+      children: { live: 0, total: 0 },
+      depth: 0,
+      sessionId: "session_validate",
+    },
     ...(permission === undefined ? {} : { permission }),
     workspaceId: requireOption(options, "--workspace"),
   });
@@ -138,7 +146,9 @@ const destinationOf = (
 };
 
 /** The host authority and permission mode a Session holds, as a request carries them. */
-const grantOf = (session: Session): Child["parent"] => ({
+const grantOf = (
+  session: Session,
+): Omit<Child["parent"], "children" | "depth"> => ({
   sessionId: session.id,
   ...(session.containment === "none"
     ? {
@@ -158,7 +168,7 @@ const grantOf = (session: Session): Child["parent"] => ({
 const parentGrant = (
   dependencies: SpawnDependencies,
   sessionId: string,
-): CliNodeEffect<Child["parent"]> =>
+): CliNodeEffect<ReturnType<typeof grantOf>> =>
   Effect.map(dependencies.showSession(sessionId), (shown) => {
     if (!shown.ok) return shown;
     const { session } = shown.value;
@@ -174,9 +184,15 @@ const parentGrant = (
       : ({ ok: true, value: grantOf(session) } as const);
   });
 
+/** Where the child lands, and the read of every Node that counts its parent's children. */
+type Route = {
+  readonly destination: Destination;
+  readonly everyNode: EveryNode<StandingDependencies>;
+};
+
 const previewSpawn = (
   context: SpawnContext,
-  destination: Destination,
+  { destination, everyNode }: Route,
   parsed: ParsedOptions,
 ): CliNodeEffect<Preview> => {
   requirePositionals(parsed.positionals, 1);
@@ -188,10 +204,16 @@ const previewSpawn = (
     );
     const parent = yield* parentGrant(context.dependencies, sessionId);
     if (!parent.ok) return parent;
+    const standing = yield* readParentStanding(
+      context.dependencies,
+      everyNode,
+      sessionId,
+    );
+    if (!standing.ok) return standing;
     return yield* destination.call("session.spawn.preview", {
       ...child,
       commandId,
-      parent: parent.value,
+      parent: { ...parent.value, ...standing.value },
     });
   });
 };
@@ -314,11 +336,14 @@ export const runSessionSpawn = (
   const mode = readTwoPhaseMode(parsed.flags, context);
   if (mode === "confirm-stdin") requirePipedNodeOnly(parsed);
   const destination = destinationOf(context, parsed.options.get("--to-node"));
+  const { everyNode } = context;
+  if (everyNode === undefined)
+    throw new CliArgumentError("Session spawn is unavailable.");
   return runTwoPhase({
     confirm: (preview) => confirmSpawn(destination, preview),
     context,
     mode,
-    preview: () => previewSpawn(context, destination, parsed),
+    preview: () => previewSpawn(context, { destination, everyNode }, parsed),
     prompt: {
       describe: (preview) => previewText(preview, destination.node),
       question: `Spawn this child Session on Node ${destination.node}?`,

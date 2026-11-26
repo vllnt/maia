@@ -187,12 +187,18 @@ const fixture = Effect.gen(function* () {
 
 type Fixture = Effect.Success<typeof fixture>;
 
+/** What the client read of a parent with no children yet, at the root. */
+const rootStanding = { children: { live: 0, total: 0 }, depth: 0 } as const;
+
 type Ask = {
   readonly commandId?: string;
   readonly hostAuthority?: true;
   readonly parent?: {
+    readonly children: { readonly live: number; readonly total: number };
+    readonly depth: number;
     readonly hostAuthority?: true;
-    readonly permission?: "bypassPermissions" | "default" | "plan";
+    readonly permission?:
+      "bypassPermissions" | "default" | "plan" | "untrusted";
     readonly sessionId: string;
   };
   readonly permission?: "never" | "on-request" | "untrusted";
@@ -200,6 +206,7 @@ type Ask = {
 
 /** The grant of a parent as its own Node reads it. */
 const hostParent = ({ parent }: Fixture) => ({
+  ...rootStanding,
   hostAuthority: true as const,
   permission: "default" as const,
   sessionId: parent.id,
@@ -407,7 +414,7 @@ it.effect(
       const sandboxed = {
         commandId: "command_spawn",
         executor: EXECUTOR_IDS.codex,
-        parent: { sessionId: context.parent.id },
+        parent: { ...rootStanding, sessionId: context.parent.id },
         workspaceId: context.nodeB.workspaceId,
       };
       const offB = {
@@ -503,7 +510,7 @@ it.effect(
         workspaceId: context.nodeB.workspaceId,
       };
       const sandboxedParent = childOf(context, {
-        parent: { sessionId: context.parent.id },
+        parent: { ...rootStanding, sessionId: context.parent.id },
       });
 
       const refused = yield* Effect.all([
@@ -672,6 +679,7 @@ it.effect(
         childOf(context, {
           commandId: `command_${permission}`,
           parent: {
+            ...rootStanding,
             hostAuthority: true,
             permission: "plan",
             sessionId: local.id,
@@ -681,6 +689,7 @@ it.effect(
       const claimed = childOf(context, {
         commandId: "command_claim",
         parent: {
+          ...rootStanding,
           hostAuthority: true,
           permission: "bypassPermissions",
           sessionId: local.id,
@@ -729,6 +738,391 @@ it.effect(
       expect(ended).toMatchObject({
         code: "storage_conflict",
         message: "A Session that has ended cannot spawn children.",
+      });
+    }),
+);
+
+// CAP (D-320): the spawn caps, counted across both Nodes the way the CLI counts them.
+
+type Grant = {
+  readonly hostAuthority: true;
+  readonly permission: "default" | "untrusted";
+  readonly sessionId: string;
+};
+
+const capsShow = Effect.fn("capsShow")(function* (
+  node: TestNode,
+  sessionId: string,
+) {
+  const shown = yield* node.database.executeSpawnCapsRequest(actorId, {
+    method: "session.spawn-caps.show",
+    parameters: { sessionId },
+  });
+  if (shown.method !== "session.spawn-caps.show")
+    return yield* Effect.die("A caps show was expected.");
+  return shown;
+});
+
+/** What the CLI reads before a spawn: the parent's depth from the Node that holds it, its children summed over both Nodes. */
+const standingOf = Effect.fn("standingOf")(function* (
+  context: Fixture,
+  holder: TestNode,
+  sessionId: string,
+) {
+  const depth = (yield* capsShow(holder, sessionId)).standing?.depth;
+  if (depth === undefined)
+    return yield* Effect.die("The holder should report a depth.");
+  const counts = yield* Effect.forEach([context.nodeA, context.nodeB], (node) =>
+    capsShow(node, sessionId),
+  );
+  const sum = (key: "live" | "total") =>
+    counts.reduce(
+      (total, shown) => total + (shown.standing?.children[key] ?? 0),
+      0,
+    );
+  return { children: { live: sum("live"), total: sum("total") }, depth };
+});
+
+type Standing = Effect.Success<ReturnType<typeof standingOf>>;
+
+/** The spawn request under `grant` with the standing the CLI read for it. */
+const askUnder = (
+  context: Fixture,
+  grant: Grant,
+  ask: { readonly commandId: string; readonly standing: Standing },
+) =>
+  childOf(context, {
+    commandId: ask.commandId,
+    parent: { ...grant, ...ask.standing },
+  });
+
+/** Spawns one child on `on` under the parent `holder` holds, after the CLI's cross-Node read. */
+const spawnUnder = Effect.fn("spawnUnder")(function* (
+  context: Fixture,
+  parent: { readonly grant: Grant; readonly holder: TestNode },
+  spawn: { readonly commandId: string; readonly on: TestNode },
+) {
+  const standing = yield* standingOf(
+    context,
+    parent.holder,
+    parent.grant.sessionId,
+  );
+  const minted = yield* preview(
+    spawn.on,
+    askUnder(context, parent.grant, { commandId: spawn.commandId, standing }),
+  );
+  return (yield* confirmed(spawn.on, confirmation(minted))).session;
+});
+
+const childGrant = (sessionId: string): Grant => ({
+  hostAuthority: true,
+  permission: "untrusted",
+  sessionId,
+});
+
+/** A person sets the caps on one Node: preview, then confirmation at revision 0. */
+const setCaps = Effect.fn("setCaps")(function* (
+  node: TestNode,
+  caps: {
+    readonly concurrency: number;
+    readonly depth: number;
+    readonly fanOut: number;
+  },
+) {
+  const minted = yield* node.database.executeSpawnCapsRequest(actorId, {
+    method: "session.spawn-caps.preview",
+    parameters: { caps, commandId: "command_caps", expectedRevision: "0" },
+  });
+  if (minted.method !== "session.spawn-caps.preview")
+    return yield* Effect.die("A caps preview was expected.");
+  const { current: _current, method: _method, ...parameters } = minted;
+  yield* node.database.executeSpawnCapsRequest(actorId, {
+    method: "session.spawn-caps.confirm",
+    parameters,
+  });
+});
+
+const sealedConfirmation = (
+  node: TestNode,
+  parameters: ReturnType<typeof childOf>,
+) => {
+  const validUntil = "2026-11-24T10:00:30.000Z";
+  const inputDigest = spawnDigest(actorId, {
+    ...parameters,
+    expectedRevision: "0",
+  });
+  return {
+    ...parameters,
+    expectedRevision: "0" as const,
+    inputDigest,
+    proof: node.database.previewProofs.seal(
+      previewProofBinding(inputDigest, validUntil),
+    ),
+    validUntil,
+  };
+};
+
+it.effect(
+  "refuses the child past the depth cap of 3 on a chain that crosses both Nodes, naming the cap",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const root = { grant: hostParent(context), holder: context.nodeA };
+      const first = yield* spawnUnder(context, root, {
+        commandId: "command_d1",
+        on: context.nodeB,
+      });
+      const second = yield* spawnUnder(
+        context,
+        { grant: childGrant(first.id), holder: context.nodeB },
+        { commandId: "command_d2", on: context.nodeA },
+      );
+      const third = yield* spawnUnder(
+        context,
+        { grant: childGrant(second.id), holder: context.nodeA },
+        { commandId: "command_d3", on: context.nodeB },
+      );
+      const deepest = { grant: childGrant(third.id), holder: context.nodeB };
+      const standing = yield* standingOf(context, context.nodeB, third.id);
+
+      const refused = yield* Effect.flip(
+        preview(
+          context.nodeA,
+          askUnder(context, deepest.grant, {
+            commandId: "command_d4",
+            standing,
+          }),
+        ),
+      );
+      // The Node holding the parent counts its depth itself, whatever the claim says.
+      const lied = yield* Effect.flip(
+        preview(
+          context.nodeB,
+          askUnder(context, deepest.grant, {
+            commandId: "command_d4",
+            standing: { ...standing, depth: 0 },
+          }),
+        ),
+      );
+
+      expect(standing.depth).toBe(3);
+      expect(refused).toMatchObject({
+        code: "spawn_depth_exceeded",
+        message: expect.stringContaining("depth cap is 3"),
+      });
+      expect(lied.code).toBe("spawn_depth_exceeded");
+      expect(yield* sessionCount(context.nodeA)).toBe(2);
+      expect(yield* sessionCount(context.nodeB)).toBe(2);
+    }),
+);
+
+it.effect(
+  "refuses the child past the fan-out cap, counting the parent's children on both Nodes",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      yield* setCaps(context.nodeB, { concurrency: 4, depth: 3, fanOut: 3 });
+      const root = { grant: hostParent(context), holder: context.nodeA };
+      yield* spawnUnder(context, root, {
+        commandId: "command_f1",
+        on: context.nodeA,
+      });
+      yield* spawnUnder(context, root, {
+        commandId: "command_f2",
+        on: context.nodeA,
+      });
+      yield* spawnUnder(context, root, {
+        commandId: "command_f3",
+        on: context.nodeB,
+      });
+      const standing = yield* standingOf(
+        context,
+        context.nodeA,
+        context.parent.id,
+      );
+
+      const refused = yield* Effect.flip(
+        preview(
+          context.nodeB,
+          askUnder(context, root.grant, { commandId: "command_f4", standing }),
+        ),
+      );
+      const atConfirm = yield* Effect.flip(
+        confirm(
+          context.nodeB,
+          sealedConfirmation(
+            context.nodeB,
+            askUnder(context, root.grant, {
+              commandId: "command_f4",
+              standing,
+            }),
+          ),
+        ),
+      );
+
+      expect(standing.children).toEqual({ live: 3, total: 3 });
+      expect(yield* childrenOf(context.nodeB, context.parent.id)).toHaveLength(
+        1,
+      );
+      expect(refused).toMatchObject({
+        code: "spawn_fan_out_exceeded",
+        message: expect.stringContaining("fan-out cap is 3"),
+        retryable: false,
+      });
+      expect(atConfirm.code).toBe("spawn_fan_out_exceeded");
+      expect(yield* sessionCount(context.nodeB)).toBe(1);
+    }),
+);
+
+it.effect(
+  "refuses at the confirmation a child whose slot another took since its preview",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      yield* setCaps(context.nodeB, { concurrency: 4, depth: 3, fanOut: 2 });
+      const root = { grant: hostParent(context), holder: context.nodeA };
+      yield* spawnUnder(context, root, {
+        commandId: "command_s1",
+        on: context.nodeB,
+      });
+      const standing = yield* standingOf(
+        context,
+        context.nodeA,
+        context.parent.id,
+      );
+      const late = yield* preview(
+        context.nodeB,
+        askUnder(context, root.grant, { commandId: "command_late", standing }),
+      );
+      yield* spawnUnder(context, root, {
+        commandId: "command_s2",
+        on: context.nodeB,
+      });
+
+      const refused = yield* Effect.flip(
+        confirm(context.nodeB, confirmation(late)),
+      );
+
+      expect(refused.code).toBe("spawn_fan_out_exceeded");
+      expect(yield* childrenOf(context.nodeB, context.parent.id)).toHaveLength(
+        2,
+      );
+    }),
+);
+
+it.effect(
+  "refuses the child past the concurrency cap of 4 live children across both Nodes, and admits it once one ends",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const root = { grant: hostParent(context), holder: context.nodeA };
+      const first = yield* spawnUnder(context, root, {
+        commandId: "command_c1",
+        on: context.nodeA,
+      });
+      yield* spawnUnder(context, root, {
+        commandId: "command_c2",
+        on: context.nodeA,
+      });
+      yield* spawnUnder(context, root, {
+        commandId: "command_c3",
+        on: context.nodeB,
+      });
+      yield* spawnUnder(context, root, {
+        commandId: "command_c4",
+        on: context.nodeB,
+      });
+      const full = yield* standingOf(context, context.nodeA, context.parent.id);
+
+      const refused = yield* Effect.flip(
+        preview(
+          context.nodeB,
+          askUnder(context, root.grant, {
+            commandId: "command_c5",
+            standing: full,
+          }),
+        ),
+      );
+      const atConfirm = yield* Effect.flip(
+        confirm(
+          context.nodeB,
+          sealedConfirmation(
+            context.nodeB,
+            askUnder(context, root.grant, {
+              commandId: "command_c5",
+              standing: full,
+            }),
+          ),
+        ),
+      );
+      const started = yield* executeSessionRequest(context.nodeA.services, {
+        method: "session.start",
+        parameters: {
+          commandId: "command_start_c1",
+          expectedRevision: first.revision,
+          sessionId: first.id,
+        },
+      });
+      if (started.method !== "session.start")
+        return yield* Effect.die("A start result was expected.");
+      yield* executeSessionRequest(context.nodeA.services, {
+        method: "session.stop",
+        parameters: {
+          commandId: "command_stop_c1",
+          expectedRevision: started.session.revision,
+          sessionId: first.id,
+        },
+      });
+      const fifth = yield* spawnUnder(context, root, {
+        commandId: "command_c5",
+        on: context.nodeB,
+      });
+
+      expect(full.children).toEqual({ live: 4, total: 4 });
+      expect(refused).toMatchObject({
+        code: "spawn_concurrency_exceeded",
+        message: expect.stringContaining("concurrency cap is 4"),
+        retryable: true,
+      });
+      expect(atConfirm.code).toBe("spawn_concurrency_exceeded");
+      expect(fifth.parentSessionId).toBe(context.parent.id);
+    }),
+);
+
+it.effect(
+  "records the depth of a delegated child, and a raised cap admits it",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      yield* setCaps(context.nodeB, { concurrency: 4, depth: 4, fanOut: 8 });
+      const root = { grant: hostParent(context), holder: context.nodeA };
+      const standing = yield* standingOf(
+        context,
+        context.nodeA,
+        context.parent.id,
+      );
+      const deep = yield* confirmed(
+        context.nodeB,
+        confirmation(
+          yield* preview(
+            context.nodeB,
+            askUnder(context, root.grant, {
+              commandId: "command_deep",
+              standing: { ...standing, depth: 3 },
+            }),
+          ),
+        ),
+      );
+
+      expect(
+        (yield* capsShow(context.nodeB, deep.session.id)).standing?.depth,
+      ).toBe(4);
+      expect(
+        (yield* capsShow(context.nodeB, deep.session.id)).caps,
+      ).toMatchObject({
+        caps: { depth: 4 },
+        revision: "1",
+        source: "node",
       });
     }),
 );

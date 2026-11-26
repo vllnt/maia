@@ -36,6 +36,7 @@ import {
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
 import { markSessionActivity } from "../activity/index.js";
+import { requireSpawnCaps, type SpawnClaim } from "../spawn-caps/index.js";
 
 import {
   agentExecutor,
@@ -71,10 +72,11 @@ export type CreateSessionWorktree = NewSessionWorktree & {
   readonly workspaceId: string;
 };
 
-/** A delegated child's parent and the grant ceiling the parent's caller named. */
+/** A delegated child's parent, the grant ceiling the parent's caller named and what it claimed of the parent's depth and children for the spawn caps. */
 export type SessionDelegation = {
   readonly boundHostAuthority: boolean;
   readonly boundPermission?: string;
+  readonly claim: SpawnClaim;
   readonly parentSessionId: string;
 };
 
@@ -419,19 +421,24 @@ const insertExecutorBindingIfAny = (
   });
 };
 
-/** A delegated child links to the parent its caller named, which may live on another Node. */
+/**
+ * A delegated child links to the parent its caller named, which may live on
+ * another Node, at the depth the spawn caps admit it at. The caps count the
+ * parent's children before this link exists, in the transaction that writes it.
+ */
 const insertSessionDelegation = (
   database: DatabaseSync,
   session: StoredSession,
   delegation: SessionDelegation | undefined,
 ): void => {
   if (delegation === undefined) return;
+  const depth = requireSpawnCaps(database, delegation.claim);
   database
     .prepare(
       `INSERT INTO session_delegations(
         child_session_id, parent_session_id, bound_host_authority,
-        bound_permission_mode, created_at
-      ) VALUES (?, ?, ?, NULLIF(?, ''), ?)`,
+        bound_permission_mode, created_at, depth
+      ) VALUES (?, ?, ?, NULLIF(?, ''), ?, ?)`,
     )
     .run(
       session.id,
@@ -439,6 +446,7 @@ const insertSessionDelegation = (
       delegation.boundHostAuthority ? 1 : 0,
       delegation.boundPermission ?? "",
       session.createdAt,
+      depth,
     );
 };
 

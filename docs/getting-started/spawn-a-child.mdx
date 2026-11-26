@@ -1,6 +1,6 @@
 ---
 title: Spawn a child Session
-description: Start a child Session on another executor and another Node, bound by its parent's permissions, and stop the children with the parent.
+description: Start a child Session on another executor and another Node, bound by its parent's permissions and the Node's spawn caps, and stop the children with the parent.
 ---
 
 A parent Session can hand work to a child Session on any executor and any Node you have registered. A Claude Code parent on one machine can spawn a Codex child on another. The child is an ordinary Session: it has its own id, state and receipts, and it names its parent. These commands are a source candidate: built and tested, but not release-qualified.
@@ -46,6 +46,39 @@ A refusal is the error `session_spawn_wider`, exit code 77. The preview refuses 
 
 Nodes hold no credentials to each other. `maia` reads the parent's grant from the parent's own Node and carries it in the request to the destination Node. The destination Node checks the grant itself, at the preview and again at the confirmation, and fails closed when it cannot verify it. When the destination Node holds the parent, its own record of the parent wins over the claim, and a parent that has stopped or failed cannot spawn.
 
+## Caps on children
+
+Each Node caps the children a parent Session spawns. There are three caps:
+
+| Cap         | Default | Bounds | What it counts                                                         |
+| ----------- | ------- | ------ | ---------------------------------------------------------------------- |
+| Depth       | 3       | 1-8    | Spawns between the root Session of the tree and the new child.         |
+| Fan-out     | 8       | 1-64   | Children of one parent, in any state, on every Node.                   |
+| Concurrency | 4       | 1-64   | Children of one parent that have not stopped or failed, on every Node. |
+
+A Session you start yourself is the root, at depth 0, so with the default depth cap its children, grandchildren and great-grandchildren can run, and the next generation is refused. The concurrency default of 4 is Maia's own choice ([D-320](https://maia-os.vllnt.com/en/docs/decisions#d-320)).
+
+Before a spawn, `maia` reads the parent's depth from the Node that holds the parent and counts the parent's children on this machine's Node and on every registered Node, and carries both in the request. The destination Node holds the new child to the larger of each carried count and its own, at the preview and again when it creates the child, so a claim never lowers a count the Node can see. A Node that does not answer refuses the spawn and names that Node: a child it holds could pass a cap.
+
+The next child past a cap is refused with an error that names the cap:
+
+| Error                        | Exit code | Next step                                                        |
+| ---------------------------- | --------- | ---------------------------------------------------------------- |
+| `spawn_depth_exceeded`       | 70        | Spawn from a Session nearer the root, or raise the depth cap.    |
+| `spawn_fan_out_exceeded`     | 70        | Raise the fan-out cap; ended children still count.               |
+| `spawn_concurrency_exceeded` | 75        | Retry when a child stops or fails, or raise the concurrency cap. |
+
+### Show and change the caps
+
+```sh
+maia session spawn-caps show
+maia session spawn-caps set --max-depth 4 --max-fan-out 16 --max-concurrency 8 --expected-revision 0
+```
+
+`show` prints the caps of the Node the command addresses (`--node` picks another), with their revision and whether they are the defaults. `set` names all three caps. It previews the change beside the current caps and asks you to confirm; `--dry-run`, `--yes` and `--confirm-stdin` work as they do for `session spawn`. The confirmation is tied to the preview, expires after 30 seconds and applies only at the revision it expected, so a cap is never raised without a confirmation or over a change you did not see. The result is a `session.spawn-caps.confirm` receipt and a `session.spawn-caps.changed` event that records the caps before and after. Only a person changes the caps: a request from a Session credential may read them but not change them.
+
+Each Node keeps its own caps. To hold a whole fleet to the same caps, set them on each Node.
+
 ## Stop a parent and its children
 
 ```sh
@@ -57,5 +90,7 @@ maia session stop <parent-session-id> --expected-revision <revision> --children
 Without `--children`, a stop leaves the children running.
 
 ## Not yet built
+
+A child's approvals do not yet surface in its parent's approvals; that is a planned follow-up to the caps.
 
 Retrying a cancel to a Node that was unreachable, and marking such a child orphaned, are planned as D-SPAWN ([D-236](https://maia-os.vllnt.com/en/docs/decisions#d-236)). Until then, an unreachable destination refuses the spawn, and `--children` reports the Node as unreachable.

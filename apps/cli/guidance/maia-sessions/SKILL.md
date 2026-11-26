@@ -79,6 +79,14 @@ created. `session stop --children` stops the parent, then its running children
 on every Node; a child on a Node that did not answer is named with its error,
 never counted as stopped.
 
+Each Node caps spawned children: depth 3, fan-out 8 and 4 live children per
+parent by default, counted across every Node. The next child past a cap is
+refused with `spawn_depth_exceeded`, `spawn_fan_out_exceeded` (exit 70) or
+`spawn_concurrency_exceeded` (exit 75, retry once a child ends).
+`session spawn-caps show` prints the caps; only a person raises them, with
+`session spawn-caps set` and its confirmation. Never ask to raise a cap to fit
+your plan: split the work or wait for a child to end.
+
 ## Do not
 
 - `session observe` is one snapshot and exits 0. To watch a Session, re-run it

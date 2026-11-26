@@ -27,6 +27,7 @@ export {
   runSessionPlacementShow,
   runSessionResume,
   runSessionShow,
+  runSessionSpawn,
   runSessionStart,
   runSessionStop,
   runSessionWait,

@@ -232,6 +232,10 @@ import {
   type ResumeSender,
 } from "../../session/resume/index.js";
 import {
+  makeSpawnCapsDatabaseOperations,
+  type SpawnCapsDatabaseOperations,
+} from "../../session/spawn-caps/index.js";
+import {
   claimQueuedSessionActivation,
   claimReadySessionRecovery,
   completeSessionActivation,
@@ -465,6 +469,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   PiRpcAuthorizationDatabaseOperations &
   PlacementDatabaseOperations &
   ProjectInstructionsDatabaseOperations &
+  SpawnCapsDatabaseOperations &
   ProjectWorkspaceDatabaseOperations &
   ProjectGuardDatabaseOperations &
   RoutineDatabaseOperations &
@@ -2502,7 +2507,7 @@ const makeSessionStorageOperations = (
   previewProofs: makePreviewProofs(),
 });
 
-/** Project instructions confirm with the Session storage's one set of preview proofs: a second set would retire its open previews. */
+/** Project instructions and spawn caps confirm with the Session storage's one set of preview proofs: a second set would retire its open previews. */
 const makeSessionContextOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
@@ -2512,6 +2517,11 @@ const makeSessionContextOperations = (
   return {
     ...session,
     ...makeProjectInstructionsDatabaseOperations({
+      database,
+      previewProofs: session.previewProofs,
+      semaphore,
+    }),
+    ...makeSpawnCapsDatabaseOperations({
       database,
       previewProofs: session.previewProofs,
       semaphore,

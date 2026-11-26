@@ -20,11 +20,15 @@ import {
 const actorId = "actor_local_user";
 const createdAt = "2026-11-24T10:00:00.000Z";
 
+/** A parent with no children yet, at the root: well inside the default caps. */
+const standing = { children: { live: 0, total: 0 }, depth: 0 } as const;
+
 const child = {
   commandId: "command_spawn",
   executor: EXECUTOR_IDS.codex,
   hostAuthority: true,
   parent: {
+    ...standing,
     hostAuthority: true,
     permission: "default",
     sessionId: "session_parent",
@@ -50,6 +54,7 @@ const heldSession = (fields: Partial<Session>): Session => ({
 
 /** A Node that holds no Session, the way a destination Node sees a parent on another Node. */
 const holdsNothing: DelegationServices["database"] = {
+  checkSpawnCaps: () => Effect.void,
   showSession: () =>
     Effect.fail(
       makeNodeRuntimeError("resource_not_found", "The Session is not here."),
@@ -57,6 +62,7 @@ const holdsNothing: DelegationServices["database"] = {
 };
 
 const holding = (held: Session): DelegationServices["database"] => ({
+  checkSpawnCaps: () => Effect.void,
   showSession: () =>
     Effect.succeed({ method: "session.show" as const, session: held }),
 });
@@ -77,6 +83,8 @@ describe("spawn digest", () => {
         expectedRevision: "0",
         hostAuthority: true,
         parent: {
+          children: { live: 0, total: 0 },
+          depth: 0,
           hostAuthority: true,
           permission: "default",
           sessionId: "session_parent",
@@ -87,7 +95,7 @@ describe("spawn digest", () => {
     ).toBe(digest);
   });
 
-  it("binds the actor, command, executor, Workspace, grant and parent grant", () => {
+  it("binds the actor, command, executor, Workspace, grant, parent grant and parent standing", () => {
     const changed = [
       spawnDigest("actor_other", confirmation),
       spawnDigest(actorId, { ...confirmation, commandId: "command_other" }),
@@ -115,7 +123,19 @@ describe("spawn digest", () => {
       }),
       spawnDigest(actorId, {
         ...confirmation,
-        parent: { sessionId: confirmation.parent.sessionId },
+        parent: { ...standing, sessionId: confirmation.parent.sessionId },
+      }),
+      spawnDigest(actorId, {
+        ...confirmation,
+        parent: { ...confirmation.parent, depth: 1 },
+      }),
+      spawnDigest(actorId, {
+        ...confirmation,
+        parent: { ...confirmation.parent, children: { live: 0, total: 1 } },
+      }),
+      spawnDigest(actorId, {
+        ...confirmation,
+        parent: { ...confirmation.parent, children: { live: 1, total: 1 } },
       }),
     ];
     expect(new Set([spawnDigest(actorId, confirmation), ...changed]).size).toBe(
@@ -143,22 +163,31 @@ describe("spawn create and delegation", () => {
     const { parameters } = spawnCreateRequest({
       commandId: "command_spawn",
       executor: EXECUTOR_IDS.codex,
-      parent: { sessionId: "session_parent" },
+      parent: { ...standing, sessionId: "session_parent" },
       workspaceId: "workspace_b",
     });
     expect(parameters).not.toHaveProperty("hostAuthority");
     expect(parameters).not.toHaveProperty("permission");
   });
 
-  it("records the parent and the ceiling its grant gave", () => {
+  it("records the parent, the ceiling its grant gave and the standing it claimed", () => {
+    const claim = { ...standing, sessionId: "session_parent" };
     expect(spawnDelegation(child)).toEqual({
       boundHostAuthority: true,
       boundPermission: "default",
+      claim,
       parentSessionId: "session_parent",
     });
     expect(
-      spawnDelegation({ ...child, parent: { sessionId: "session_parent" } }),
-    ).toEqual({ boundHostAuthority: false, parentSessionId: "session_parent" });
+      spawnDelegation({
+        ...child,
+        parent: { ...standing, sessionId: "session_parent" },
+      }),
+    ).toEqual({
+      boundHostAuthority: false,
+      claim,
+      parentSessionId: "session_parent",
+    });
   });
 });
 
@@ -184,7 +213,7 @@ describe("delegation admission of a parent on another Node", () => {
           {
             commandId: "command_spawn",
             executor: EXECUTOR_IDS.codex,
-            parent: { sessionId: "session_parent" },
+            parent: { ...standing, sessionId: "session_parent" },
             workspaceId: "workspace_b",
           },
         );
@@ -199,7 +228,7 @@ describe("delegation admission of a parent on another Node", () => {
     ],
     [
       "host authority under a sandboxed parent",
-      { ...child, parent: { sessionId: "session_parent" } },
+      { ...child, parent: { ...standing, sessionId: "session_parent" } },
     ],
   ] as const)("refuses %s as a wider grant", ([, wider]) =>
     Effect.gen(function* () {
@@ -248,7 +277,7 @@ describe("delegation admission of a parent this Node holds", () => {
       const claims = [
         { ...child.parent, permission: "bypassPermissions" },
         { ...child.parent, permission: "plan" },
-        { sessionId: child.parent.sessionId },
+        { ...standing, sessionId: child.parent.sessionId },
       ] as const;
       const refused = yield* Effect.forEach(claims, (parent) =>
         Effect.flip(
@@ -281,9 +310,31 @@ describe("delegation admission of a parent this Node holds", () => {
       }),
   );
 
+  it.effect(
+    "passes a caps refusal through with the code that names the cap",
+    () =>
+      Effect.gen(function* () {
+        const capped: DelegationServices["database"] = {
+          ...holding(recorded),
+          checkSpawnCaps: (claim) =>
+            Effect.fail(
+              makeNodeRuntimeError(
+                "spawn_fan_out_exceeded",
+                `Session ${claim.sessionId} has reached the fan-out cap.`,
+              ),
+            ),
+        };
+        const refused = yield* Effect.flip(
+          requireDelegationAdmission(enabled(capped), child),
+        );
+        expect(refused.code).toBe("spawn_fan_out_exceeded");
+      }),
+  );
+
   it.effect("passes a failed lookup that is not a missing parent through", () =>
     Effect.gen(function* () {
       const broken: DelegationServices["database"] = {
+        checkSpawnCaps: () => Effect.void,
         showSession: () =>
           Effect.fail(makeNodeRuntimeError("storage_corrupt", "Unreadable.")),
       };

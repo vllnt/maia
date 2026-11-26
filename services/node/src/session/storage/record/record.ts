@@ -20,13 +20,13 @@ import {
   executorFromJson,
   sessionExecutorJsonColumn,
 } from "../executor/index.js";
+import { sessionParentSql } from "../parent-link/index.js";
 import {
   projectPersistedSession,
   requirePersistedSessionIdentity,
   type StoredSession,
 } from "../projection/index.js";
 
-import { sessionParentSql } from "./parent-sql.js";
 import { noteUnreadableFailure } from "./unreadable-failures.js";
 import {
   sessionWorktreeJsonColumn,

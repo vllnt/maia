@@ -57,7 +57,7 @@ const SKILL_COPIES = [
   },
   {
     bundle: "maia-sessions",
-    digest: "70b0b87822a6b8dab9751cb94c3f219bb9e62881d3230a0882a16c237bb8fc67",
+    digest: "0eb3b9927c8b491fe236aefd25a20fcb65096917f2a372967d911087a6bb4569",
   },
 ] as const;
 // The HPS0 contract fixtures cover these bundles; the others pin a digest here.
@@ -124,7 +124,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // D8-RT: merged with main at a1832fe7 (SEC, #518, v102), the session setup apply leaf needs 636 KiB (650,382 bytes measured, plus 500 for the CI run; +1,205 over SEC's recorded 649,177).
 // B3: merged with main at 9ec3c9f3 (D8-RT, #493, v103), the principal add, list and revoke leaves need 638 KiB (652,751 bytes measured, plus 500 for the CI run; +2,369 over D8-RT's recorded 650,382).
 // X2a: merged with main at 1321322b (B3, #523), the Session command leaves and their protocol scope need 641 KiB (654,872 bytes measured, plus 500 for the CI run; +2,121 over B3's recorded 652,751).
-const PACKED_CEILING_BYTES = 641 * 1024;
+// D-320: merged with main at 7fe5efd1 (X2a, #537), the spawn caps show and set leaves and the parent standing a spawn reads on every Node, with the sessions Skill note (CAP) need 644 KiB (658,650 bytes measured, plus 500 for the CI run; +3,778 over X2a's recorded 654,872).
+const PACKED_CEILING_BYTES = 644 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -183,7 +184,8 @@ const PACKED_CEILING_BYTES = 641 * 1024;
 // D8-RT: merged with main at a1832fe7 (SEC, #518, v102), the session setup apply leaf needs 2003 KiB (2,049,837 bytes measured, plus 450 for the CI run; +4,758 over SEC's recorded 2,045,079).
 // B3: merged with main at 9ec3c9f3 (D8-RT, #493, v103), the principal add, list and revoke leaves need 2015 KiB (2,062,562 bytes measured, plus 450 for the CI run; +12,725 over D8-RT's recorded 2,049,837).
 // X2a: merged with main at 1321322b (B3, #523), the Session command leaves and their protocol scope need 2023 KiB (2,070,891 bytes measured, plus 450 for the CI run; +8,329 over B3's recorded 2,062,562).
-const UNPACKED_CEILING_BYTES = 2023 * 1024;
+// D-320: merged with main at 7fe5efd1 (X2a, #537), the spawn caps show and set leaves and the parent standing a spawn reads on every Node, with the sessions Skill note (CAP) need 2035 KiB (2,082,850 bytes measured, plus 450 for the CI run; +11,959 over X2a's recorded 2,070,891).
+const UNPACKED_CEILING_BYTES = 2035 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -234,7 +236,8 @@ const UNPACKED_CEILING_BYTES = 2023 * 1024;
 // D8-RT: merged with main at a1832fe7 (SEC, #518, v102), the session setup apply leaf still fits 353 KiB (361,428 bytes counted; +542 over SEC's recorded 360,886).
 // B3: merged with main at 9ec3c9f3 (D8-RT, #493, v103), the principal add, list and revoke leaves need 355 KiB (362,666 bytes counted; +1,238 over D8-RT's recorded 361,428).
 // X2a: merged with main at 1321322b (B3, #523), the Session command leaves and their protocol scope need 356 KiB (364,092 bytes counted; +1,426 over B3's recorded 362,666).
-const STANDALONE_CEILING_BYTES = 356 * 1024;
+// D-320: merged with main at 7fe5efd1 (X2a, #537), the spawn caps show and set leaves and the parent standing a spawn reads on every Node (CAP) need 357 KiB (365,557 bytes counted; +1,465 over X2a's recorded 364,092).
+const STANDALONE_CEILING_BYTES = 357 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

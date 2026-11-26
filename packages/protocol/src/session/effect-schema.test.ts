@@ -1,0 +1,212 @@
+import { describe, expect, it } from "vitest";
+
+import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
+import {
+  localNodeRequestPayloadSchema,
+  localNodeSuccessResultSchema,
+} from "../local-node/index.js";
+
+import {
+  sessionSpawnCapsConfirmParametersSchema,
+  sessionSpawnCapsPreviewParametersSchema,
+  sessionSpawnCapsRecordSchema,
+} from "./contract.js";
+import {
+  DEFAULT_SESSION_SPAWN_CAPS,
+  SESSION_SPAWN_CAP_BOUNDS,
+  SESSION_SPAWN_CAP_ERROR_CODES,
+  SESSION_SPAWN_CAPS_TARGET,
+} from "./policy.js";
+
+const capsAt = "2026-11-25T08:00:00.000Z";
+const spawnCaps = { concurrency: 2, depth: 4, fanOut: 16 } as const;
+const capsChange = {
+  caps: spawnCaps,
+  commandId: "command_caps",
+  expectedRevision: "0",
+} as const;
+const sealed = {
+  inputDigest: "a".repeat(64),
+  proof: "B".repeat(43),
+  validUntil: capsAt,
+} as const;
+const defaults = {
+  caps: DEFAULT_SESSION_SPAWN_CAPS,
+  revision: "0",
+  source: "default",
+} as const;
+const changed = {
+  caps: spawnCaps,
+  revision: "1",
+  source: "node",
+  updatedAt: capsAt,
+} as const;
+
+describe("session spawn caps (CAP)", () => {
+  it("defaults to depth 3, fan-out 8 and concurrency 4, each refused under its own code", () => {
+    expect(DEFAULT_SESSION_SPAWN_CAPS).toEqual({
+      concurrency: 4,
+      depth: 3,
+      fanOut: 8,
+    });
+    expect(SESSION_SPAWN_CAP_ERROR_CODES).toEqual({
+      concurrency: "spawn_concurrency_exceeded",
+      depth: "spawn_depth_exceeded",
+      fanOut: "spawn_fan_out_exceeded",
+    });
+    expect(Object.keys(SESSION_SPAWN_CAP_BOUNDS).sort()).toEqual(
+      Object.keys(DEFAULT_SESSION_SPAWN_CAPS).sort(),
+    );
+  });
+
+  it("reads the defaults only at revision 0, and changed caps only with a revision and a time", () => {
+    expect(
+      [
+        defaults,
+        changed,
+        { ...defaults, revision: "1" },
+        { ...defaults, caps: spawnCaps },
+        { ...changed, revision: "0" },
+        { ...changed, updatedAt: undefined },
+        { ...changed, extra: true },
+      ].map((value) => sessionSpawnCapsRecordSchema.safeParse(value).success),
+    ).toEqual([true, true, false, false, false, false, false]);
+  });
+
+  it("previews caps within their bounds, and nothing else", () => {
+    const { maximum, minimum } = SESSION_SPAWN_CAP_BOUNDS.depth;
+    expect(
+      [
+        capsChange,
+        { ...capsChange, caps: { ...spawnCaps, depth: maximum } },
+        { ...capsChange, caps: { ...spawnCaps, depth: minimum - 1 } },
+        { ...capsChange, caps: { ...spawnCaps, depth: maximum + 1 } },
+        { ...capsChange, caps: { ...spawnCaps, fanOut: 1.5 } },
+        { ...capsChange, caps: { concurrency: 2, depth: 4 } },
+        { ...capsChange, caps: { ...spawnCaps, extra: 1 } },
+        { ...capsChange, expectedRevision: "-1" },
+        { caps: spawnCaps, expectedRevision: "0" },
+      ].map(
+        (value) =>
+          sessionSpawnCapsPreviewParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([true, true, false, false, false, false, false, false, false]);
+  });
+
+  it("confirms only the preview plus its digest, proof and expiry", () => {
+    expect(
+      [
+        { ...capsChange, ...sealed },
+        capsChange,
+        { ...capsChange, ...sealed, proof: "short" },
+        { ...capsChange, ...sealed, inputDigest: "sha256:" },
+      ].map(
+        (value) =>
+          sessionSpawnCapsConfirmParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([true, false, false, false]);
+  });
+
+  it("is a request and a result the Node API accepts", () => {
+    expect(
+      [
+        { method: "session.spawn-caps.show", parameters: {} },
+        {
+          method: "session.spawn-caps.show",
+          parameters: { sessionId: "session_parent" },
+        },
+        { method: "session.spawn-caps.preview", parameters: capsChange },
+        {
+          method: "session.spawn-caps.confirm",
+          parameters: { ...capsChange, ...sealed },
+        },
+      ].map(
+        (request) => localNodeRequestPayloadSchema.safeParse(request).success,
+      ),
+    ).toEqual([true, true, true, true]);
+    const receipt = {
+      actorId: "actor_local_user",
+      aggregateRevision: "1",
+      commandId: capsChange.commandId,
+      createdAt: capsAt,
+      eventCursor: "9",
+      method: "session.spawn-caps.confirm",
+      receiptId: "receipt_caps",
+      schemaVersion: 1,
+      state: "succeeded",
+      target: SESSION_SPAWN_CAPS_TARGET,
+      updatedAt: capsAt,
+    } as const;
+    expect(
+      [
+        {
+          caps: defaults,
+          method: "session.spawn-caps.show",
+          standing: {
+            children: { live: 1, total: 3 },
+            depth: 2,
+            sessionId: "session_parent",
+          },
+        },
+        {
+          ...capsChange,
+          ...sealed,
+          current: defaults,
+          method: "session.spawn-caps.preview",
+        },
+        {
+          caps: changed,
+          delivery: "new",
+          method: "session.spawn-caps.confirm",
+          receipt,
+        },
+        {
+          caps: changed,
+          delivery: "new",
+          method: "session.spawn-caps.confirm",
+          receipt: { ...receipt, aggregateRevision: "2" },
+        },
+        {
+          caps: { ...changed, revision: "0" },
+          delivery: "new",
+          method: "session.spawn-caps.confirm",
+          receipt,
+        },
+      ].map((result) => localNodeSuccessResultSchema.safeParse(result).success),
+    ).toEqual([true, true, true, false, false]);
+  });
+
+  it("raises a cap only through a person's confirmation, under its own receipt", () => {
+    const policies = Object.fromEntries(
+      MAIA_FEATURE_OPERATIONS.filter(({ method }) =>
+        method.startsWith("session.spawn-caps."),
+      ).map(({ method, policy, projections }) => [
+        method,
+        {
+          agent: projections.agent,
+          confirmation: policy.confirmation,
+          coordinator: projections.coordinator,
+          ownReceipt: policy.ownReceipt,
+          risk: policy.risk,
+        },
+      ]),
+    );
+    expect(Object.keys(policies).sort()).toEqual([
+      "session.spawn-caps.confirm",
+      "session.spawn-caps.preview",
+      "session.spawn-caps.show",
+    ]);
+    expect(policies["session.spawn-caps.confirm"]).toMatchObject({
+      agent: { access: "human-only" },
+      confirmation: "trusted-client-required",
+      coordinator: false,
+      ownReceipt: true,
+      risk: "consequential",
+    });
+    expect(policies["session.spawn-caps.preview"]).toMatchObject({
+      agent: { access: "human-only" },
+      coordinator: false,
+      risk: "reversible",
+    });
+  });
+});

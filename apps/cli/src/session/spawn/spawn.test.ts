@@ -43,6 +43,8 @@ type Options = {
   readonly holder?: NodeName;
   /** The parent runs in the Maia sandbox: it holds no host authority and no permission mode. */
   readonly sandboxed?: boolean;
+  /** Children the parent already has on each Node. */
+  readonly siblings?: Partial<Record<NodeName, number>>;
   /** The state the Claude Code parent is in. */
   readonly state?: string;
   /** The worker answers no request. */
@@ -110,6 +112,22 @@ const WITHIN_DEFAULT: ReadonlySet<unknown> = new Set([
   "untrusted",
 ]);
 
+/** The default fan-out cap (D-320): a destination refuses a ninth child, as the Node package tests it does. */
+const FAN_OUT = 8;
+
+/** The refusal a destination Node gives a child past the fan-out cap the parent standing the request carries reaches. */
+const capped = (parameters: unknown): ScriptedAnswer | undefined => {
+  const total = Number(
+    field(field(field(parameters, "parent"), "children"), "total"),
+  );
+  return total >= FAN_OUT
+    ? refusal(
+        "spawn_fan_out_exceeded",
+        `The spawn fan-out cap is ${String(FAN_OUT)} children per parent Session, and this Session has ${String(total)}.`,
+      )
+    : undefined;
+};
+
 /** The refusal a destination Node gives a child wider than the parent grant the request carries. */
 const wider = (parameters: unknown): ScriptedAnswer | undefined => {
   const carried = field(parameters, "parent");
@@ -149,6 +167,7 @@ const fail = (result: {
 const world = ({
   holder = "local",
   sandboxed = false,
+  siblings = {},
   state = "running",
   unreachable = false,
 }: Options = {}) => {
@@ -181,6 +200,53 @@ const world = ({
     },
   });
   const childIds = new Map<string, string>();
+  (["local", "worker"] as const).forEach((name) => {
+    Array.from({ length: siblings[name] ?? 0 }, (_, index) => {
+      const id = `session_${name === "local" ? "b" : "c"}${String(index).padStart(31, "0")}`;
+      held.set(id, {
+        node: name,
+        session: {
+          ...base,
+          id,
+          parentSessionId: parentId,
+          revision: "1",
+          state: "idle",
+        },
+      });
+      return id;
+    });
+  });
+
+  /** What one Node counts of a Session for the caps: its children there, and its depth on the Node that holds it. */
+  const standingOn = (name: NodeName, sessionId: string): ScriptedAnswer => {
+    const children = [...held.values()].filter(
+      ({ node: at, session }) =>
+        at === name && session.parentSessionId === sessionId,
+    );
+    const holds = held.get(sessionId)?.node === name;
+    return {
+      ok: true,
+      result: {
+        caps: {
+          caps: { concurrency: 4, depth: 3, fanOut: FAN_OUT },
+          revision: "0",
+          source: "default",
+        },
+        method: "session.spawn-caps.show",
+        standing: {
+          children: {
+            live: children.filter(
+              ({ session }) =>
+                !["failed", "stopped"].includes(String(session.state)),
+            ).length,
+            total: children.length,
+          },
+          ...(holds ? { depth: sessionId === parentId ? 0 : 1 } : {}),
+          sessionId,
+        },
+      },
+    };
+  };
 
   const create = (name: NodeName, parameters: unknown): ScriptedAnswer => {
     const commandId = String(field(parameters, "commandId"));
@@ -218,11 +284,14 @@ const world = ({
     const method = String(field(payload, "method"));
     const parameters = field(payload, "parameters");
     calls.push(`${name} ${method}`);
-    requests.push({ node: name, parameters });
     if (name === "worker" && unreachable) return unavailable;
+    if (method === "session.spawn-caps.show")
+      return standingOn(name, String(field(parameters, "sessionId")));
+    requests.push({ node: name, parameters });
     if (method === "session.spawn.preview")
       return (
-        wider(parameters) ?? {
+        wider(parameters) ??
+        capped(parameters) ?? {
           ok: true,
           result: {
             ...fieldsOf(parameters),
@@ -235,7 +304,9 @@ const world = ({
         }
       );
     if (method === "session.spawn.confirm")
-      return wider(parameters) ?? create(name, parameters);
+      return (
+        wider(parameters) ?? capped(parameters) ?? create(name, parameters)
+      );
     return refusal("command_not_implemented", `${method} is not scripted.`);
   };
 
@@ -348,12 +419,20 @@ const SPAWN = [
 ] as const;
 const HOST = ["--host-authority", "--permission", "untrusted"] as const;
 
-/** The requests that act on or ask the destination, without the routing reads that find the Node holding an ID. */
+/** The requests that act on or ask the destination, without the routing reads that find the Node holding an ID or count the parent's children. */
 const acts = (calls: readonly string[]) =>
   calls.filter(
     (call) =>
-      !call.endsWith(" session.show") && !call.endsWith(" session.list"),
+      !call.endsWith(" session.show") &&
+      !call.endsWith(" session.list") &&
+      !call.endsWith(" session.spawn-caps.show"),
   );
+
+/** The standing reads a spawn made, one per Node. */
+const standingReads = (calls: readonly string[]) =>
+  calls.filter((call) => call.endsWith(" session.spawn-caps.show"));
+
+const rootStanding = { children: { live: 0, total: 0 }, depth: 0 } as const;
 
 type Envelope = {
   readonly error?: { readonly code: string };
@@ -381,7 +460,12 @@ void test("previews a Codex child on the worker with the parent's grant read fro
     commandId: "spawn_1",
     executor: EXECUTOR_IDS.codex,
     hostAuthority: true,
-    parent: { hostAuthority: true, permission: "default", sessionId: parentId },
+    parent: {
+      ...rootStanding,
+      hostAuthority: true,
+      permission: "default",
+      sessionId: parentId,
+    },
     permission: "untrusted",
     workspaceId,
   });
@@ -586,7 +670,7 @@ void test("a parent that has ended spawns no child and no Node is asked to creat
   assert.deepEqual(acts(fleet.calls), []);
 });
 
-void test("an unreachable destination creates nothing and the failure names the Node's code", async () => {
+void test("an unreachable Node creates nothing: the spawn cannot count the parent's children there, and the failure names it", async () => {
   const fleet = world({ unreachable: true });
   const { code, stderr } = await run(fleet, [
     "--json",
@@ -597,8 +681,71 @@ void test("an unreachable destination creates nothing and the failure names the 
   ]);
   assert.equal(code, 69);
   assert.equal(errorOf(stderr).code, "node_unavailable");
+  assert.match(
+    errorOf(stderr).message,
+    /^Node worker did not count the children/u,
+  );
   assert.deepEqual(fleet.children(), []);
+  assert.deepEqual(acts(fleet.calls), []);
+});
+
+void test("counts the parent's children on every Node, and the destination's refusal names the cap", async () => {
+  const fleet = world({ siblings: { local: 5, worker: 3 } });
+  const { code, stderr } = await run(fleet, [
+    "--json",
+    ...SPAWN,
+    ...HOST,
+    "--yes",
+  ]);
+  assert.deepEqual(standingReads(fleet.calls).toSorted(), [
+    "local session.spawn-caps.show",
+    "local session.spawn-caps.show",
+    "worker session.spawn-caps.show",
+  ]);
+  assert.deepEqual(field(fleet.requests[0]?.parameters, "parent"), {
+    children: { live: 8, total: 8 },
+    depth: 0,
+    hostAuthority: true,
+    permission: "default",
+    sessionId: parentId,
+  });
+  assert.equal(code, 70);
+  assert.deepEqual(errorOf(stderr), {
+    code: "spawn_fan_out_exceeded",
+    message:
+      "The spawn fan-out cap is 8 children per parent Session, and this Session has 8.",
+    retryable: false,
+  });
   assert.deepEqual(acts(fleet.calls), ["worker session.spawn.preview"]);
+  assert.equal(fleet.children().length, 8);
+});
+
+void test("a child's depth comes from the Node that holds its parent", async () => {
+  const fleet = world();
+  const first = await run(fleet, ["--json", ...SPAWN, ...HOST, "--yes"]);
+  assert.equal(first.code, 0, first.stderr);
+  const child = String(envelope(first.stdout).result.result.sessionId);
+  const grandchild = await run(fleet, [
+    "--json",
+    "session",
+    "spawn",
+    child,
+    "--harness",
+    EXECUTOR_IDS.codex,
+    "--workspace",
+    workspaceId,
+    "--to-node",
+    "local",
+    "--command-id",
+    "spawn_2",
+    "--dry-run",
+  ]);
+  assert.equal(grandchild.code, 0, grandchild.stderr);
+  assert.deepEqual(field(fleet.requests.at(-1)?.parameters, "parent"), {
+    children: { live: 0, total: 0 },
+    depth: 1,
+    sessionId: child,
+  });
 });
 
 void test("a cancel with --children names the Node it could not ask and never reports its child stopped", async () => {
@@ -645,6 +792,7 @@ void test("a parent on the worker spawns a child on this machine's Node, and its
     ["local", "local"],
   );
   assert.deepEqual(field(fleet.requests[0]?.parameters, "parent"), {
+    ...rootStanding,
     hostAuthority: true,
     permission: "default",
     sessionId: parentId,

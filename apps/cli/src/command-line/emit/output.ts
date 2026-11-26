@@ -170,10 +170,12 @@ const writeError = (error: ProtocolError, context: ErrorContext): void => {
 };
 
 /**
- * `held` is the protocol's HOLD_ADMISSION_ERROR_CODE and the `guard_*`
- * codes its retryable SESSION_GUARD_ERROR_CODES; literals keep the SDK out
- * of startup. `guard_depth_exceeded` is absent and not retryable: a person
- * must raise the Project's depth guard, so it exits 70 like a conflict.
+ * `held` is the protocol's HOLD_ADMISSION_ERROR_CODE, the `guard_*` codes its
+ * retryable SESSION_GUARD_ERROR_CODES and `spawn_concurrency_exceeded` the
+ * retryable spawn cap (D-320); literals keep the SDK out of startup.
+ * `guard_depth_exceeded`, `spawn_depth_exceeded` and `spawn_fan_out_exceeded`
+ * are absent and not retryable: a person must raise the guard or cap, so they
+ * exit 70 like a conflict.
  */
 const TEMPORARY_ERROR_CODES: ReadonlySet<string> = new Set([
   "guard_leases_per_session_exceeded",
@@ -181,6 +183,7 @@ const TEMPORARY_ERROR_CODES: ReadonlySet<string> = new Set([
   "guard_messages_per_minute_exceeded",
   "held",
   "saturated",
+  "spawn_concurrency_exceeded",
 ]);
 
 /**

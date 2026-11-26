@@ -24,9 +24,9 @@ export type ChildrenDependencies = {
   }) => CliNodeEffect<SessionStopResult>;
 };
 
-/** One read on this machine's Node and every registered remote Node, each answer labeled with its Node. */
-export type EveryNode = <TValue>(
-  read: (dependencies: ChildrenDependencies) => CliNodeEffect<TValue>,
+/** One read on this machine's Node and every registered remote Node, each answer labeled with its Node; the caller injects it, which keeps the fleet out of the command-tree cycle. */
+export type EveryNode<TDependencies = ChildrenDependencies> = <TValue>(
+  read: (dependencies: TDependencies) => CliNodeEffect<TValue>,
 ) => CliNodeEffect<
   readonly {
     readonly node: string;

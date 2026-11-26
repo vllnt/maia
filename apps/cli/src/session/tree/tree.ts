@@ -23,6 +23,7 @@ export const SESSION_TREE: TreeFragment = {
     ["session message", "Messages between Sessions."],
     ["session agent-permission", "Agent permission grants."],
     ["session setup", "Project setup scripts of Session worktrees."],
+    ["session spawn-caps", "Child spawn caps."],
     ["session turn", "Turns sent to a Session."],
     ["session command", "Native slash commands."],
     ["session approval", "What a worker waits on a person for."],
@@ -158,7 +159,29 @@ export const SESSION_TREE: TreeFragment = {
           "maia --json session spawn session_1 --harness codex-cli --workspace workspace_2 --to-node worker-2 --dry-run",
         kind: "two-phase",
         route: "<session-id>",
-        run: [spawn, "runSessionSpawn"],
+        run: [session, "runSessionSpawn"],
+      },
+    ],
+    [
+      "session spawn-caps show",
+      1,
+      "session.spawn-caps.show",
+      "Show the depth, fan-out and concurrency caps of spawned children.",
+      {
+        example: "maia --json session spawn-caps show --node worker-2",
+        run: [spawn, "runSessionSpawnCapsShow"],
+      },
+    ],
+    [
+      "session spawn-caps set (--max-depth <1..8> --max-fan-out <1..64> --max-concurrency <1..64> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      ["session.spawn-caps.preview", "session.spawn-caps.confirm"],
+      "Change the spawn caps of a Node after a preview.",
+      {
+        example:
+          "maia --json session spawn-caps set --max-depth 4 --max-fan-out 8 --max-concurrency 4 --expected-revision 0 --dry-run",
+        kind: "two-phase",
+        run: [spawn, "runSessionSpawnCapsSet"],
       },
     ],
     [

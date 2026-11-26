@@ -2,6 +2,7 @@ import {
   localNodeRequestPayloadSchema,
   type LocalNodeSuccessResult,
   localNodeSuccessResultSchema,
+  SESSION_SPAWN_CAPS_TARGET,
 } from "@maiaos/protocol";
 import * as Effect from "effect/Effect";
 
@@ -28,12 +29,18 @@ const field = (value: unknown, name: string): unknown =>
     ? Reflect.get(value, name)
     : undefined;
 
+/** The one target of a Node-wide stream, which a request names by its method alone. */
+const nodeWideTargetId = (type: string): string | undefined =>
+  type === SESSION_SPAWN_CAPS_TARGET.type
+    ? SESSION_SPAWN_CAPS_TARGET.id
+    : undefined;
+
 /**
  * A command's receipt echoes the command ID sent and targets the resource the
- * request named (`sessionId` for a `session` target), or, when it belongs to
- * another operation, the resource the result carries. A result whose schema
- * lets it carry no receipt is a preview, which echoes the command ID instead.
- * Otherwise it fails closed.
+ * request named (`sessionId` for a `session` target) or the one target of a
+ * Node-wide stream, or, when it belongs to another operation, the resource the
+ * result carries. A result whose schema lets it carry no receipt is a preview,
+ * which echoes the command ID instead. Otherwise it fails closed.
  */
 const receiptMatches = (
   method: string,
@@ -49,7 +56,7 @@ const receiptMatches = (
   if (typeof type !== "string") return false;
   const expected =
     field(receipt, "method") === method
-      ? field(parameters, `${type}Id`)
+      ? (field(parameters, `${type}Id`) ?? nodeWideTargetId(type))
       : field(field(result, type), "id");
   return (
     field(receipt, "commandId") === commandId &&

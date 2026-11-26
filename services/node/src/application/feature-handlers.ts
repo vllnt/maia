@@ -86,6 +86,7 @@ import {
   type SessionRequestServices,
 } from "../session/application/index.js";
 import { executeSessionCommandRequest } from "../session/command/index.js";
+import { executeSpawnCapsRequest } from "../session/spawn-caps/index.js";
 import {
   executeTurnRequest,
   type TurnRequestServices,
@@ -728,6 +729,12 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   sessionAgentPermission: executeSessionAgentPermissionControlRequest,
   sessionCommand: executeSessionCommandControlRequest,
   sessionMailbox: executeSessionMailboxControlRequest,
+  sessionSpawnCaps: (services, request, context) =>
+    executeSpawnCapsRequest(
+      services.database,
+      request,
+      context.invocationCredential,
+    ),
   skillsSync: (services, request, context) =>
     executeSkillsSyncRequest(services, request, context.invocationCredential),
   teamWorkspace: (services, request) =>
