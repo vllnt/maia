@@ -205,6 +205,10 @@ every other rule still applies to it.
   also wraps `process.stdout.write` until the `Scope` closes: pi-tui writes
   its terminal modes to `process.stdout` itself, so the wrapper is the only
   way to record each mode it turns on and reset exactly those.
+- **Browser stream relay** (`packages/sdk/src/browser/observation.ts`): the
+  page's WebSocket stays in one function that wires its four events to the
+  SDK's `StreamRelay`; ticketing, decoding, cursor resumption and cleanup run
+  in Effect. It needs no allowance.
 - **Expo platform adapters** need no allowance today.
 
 A file that mixes an adapter callback with ordinary logic is not listed; its

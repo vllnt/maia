@@ -10,6 +10,12 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import type { MaiaClientError } from "../request/index.js";
+import { watchSessionStream } from "../session-watch/effect.js";
+import type {
+  SessionStreamCursor,
+  SessionWatchItem,
+  SessionWatchSubscribe,
+} from "../session-watch/index.js";
 import {
   decodeSubscriptionFrame,
   RESNAPSHOT,
@@ -101,3 +107,41 @@ export const watchNodeChangesStream = (
     ),
     Stream.flattenIterable,
   );
+
+/**
+ * The live sources of one Node a client codes against: change signals of
+ * the Node (lists, Inbox, health) and one Session's transcript items. Each
+ * platform implements it over its own relay (the browser over the panel's
+ * observation socket); the SDK validates every frame and resumes from the
+ * last cursor the same way on each.
+ */
+export type NodeChangeSource = {
+  readonly watchNodeChanges: (
+    instanceId: string,
+  ) => Stream.Stream<NodeChange, MaiaClientError>;
+  readonly watchSession: (
+    sessionId: string,
+    after?: SessionStreamCursor,
+  ) => Stream.Stream<SessionWatchItem, MaiaClientError>;
+};
+
+/** The platform relays a `NodeChangeSource` runs on, one per stream operation. */
+export type NodeChangeRelays = {
+  readonly changes: StreamRelay<NodeChangesSubscribe>;
+  readonly session: StreamRelay<SessionWatchSubscribe>;
+};
+
+/** A `NodeChangeSource` over a platform's relays; `nextId` names each subscription. */
+export const makeNodeChangeSource = (
+  relays: NodeChangeRelays,
+  nextId: (prefix: "request") => Effect.Effect<string>,
+): NodeChangeSource => ({
+  watchNodeChanges: (instanceId) =>
+    watchNodeChangesStream(relays.changes, { instanceId, nextId }),
+  watchSession: (sessionId, after) =>
+    watchSessionStream(relays.session, {
+      ...(after === undefined ? {} : { after }),
+      nextId,
+      sessionId,
+    }),
+});

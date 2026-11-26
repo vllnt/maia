@@ -841,6 +841,11 @@ export {
   type SessionViewItem,
   type SessionViewTurn,
 } from "./session-view/index.js";
+export type {
+  SessionStreamCursor,
+  SessionWatchItem,
+  SessionWatchSubscribe,
+} from "./session-watch/index.js";
 export {
   MAX_SKILLS_SYNC_NODES,
   SKILLS_SYNC_LIMITS,

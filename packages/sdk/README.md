@@ -53,7 +53,23 @@ ignore `deadlineAt`.
 browser's own cookie and the session value in the Node's panel header, and
 tells the page when the Node ends the session. `@maiaos/sdk/browser/effect`
 holds the page's Effect programs: the `#code=` sign-in, the pasted link or
-code, and the sign-out. The local web panel,
+code, and the sign-out. It also exports the Effect client
+(`createLocalNodeEffectClient`), browser-safe: a test fails if the entry
+reaches a Node built-in.
+
+For live updates instead of polling, `createBrowserNodeChangeSource` returns a
+`NodeChangeSource`: `watchNodeChanges(instanceId)` streams the Node's change
+signals (`observe.events`) and `watchSession(sessionId, after?)` one Session's
+transcript items (`session.attach`). Each subscription asks for its own
+one-use ticket, opens the panel's observation socket, checks every frame
+against the registry's schema and, after a dropped socket or the Node's
+`resync`, tickets again and resumes after the last record it handed on; a
+`resync` item tells the page to rebuild from the records that follow. Another
+platform implements the same interface over its own relay with
+`makeNodeChangeSource`. The Node's panel integration test
+(`services/node/src/runtime/node-api/panel/session.integration.test.ts`)
+proves it against the built Node and measures its latency. The local web
+panel,
 [`@maiaos/panel`](https://github.com/vllnt/maia/blob/main/apps/panel/README.md),
 is its first host.
 

@@ -12,3 +12,22 @@ export type BrowserTransportOptions = {
   /** The session value the sign-in returned, or none before a sign-in. */
   readonly session?: ReadSession;
 };
+
+/** The part of a platform WebSocket the stream relay uses. */
+export type BrowserWebSocket = {
+  readonly addEventListener: (
+    type: "close" | "error" | "message" | "open",
+    listener: (event: { readonly data?: unknown }) => void,
+  ) => void;
+  readonly close: (code?: number, reason?: string) => void;
+  readonly send: (data: string) => void;
+};
+
+/** What a host gives the browser stream relay: the transport's options and the socket it opens. */
+export type BrowserStreamOptions = BrowserTransportOptions & {
+  /** Replaces the platform `WebSocket`; a test passes its own. */
+  readonly webSocket?: (
+    url: string,
+    protocols: readonly string[],
+  ) => BrowserWebSocket;
+};

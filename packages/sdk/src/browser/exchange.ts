@@ -37,7 +37,7 @@ export const clientLayer = (fetch: typeof globalThis.fetch | undefined) =>
     Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, REQUEST_INIT)),
   );
 
-const failure = (message: string, cause: unknown) =>
+export const failure = (message: string, cause?: unknown) =>
   new MaiaClientError("transport_failure", message, { cause });
 
 /** The header the Node reads beside the cookie: the session value, or no header before a sign-in. */

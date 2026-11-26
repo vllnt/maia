@@ -1,3 +1,17 @@
+export {
+  createLocalNodeEffectClient,
+  type LocalNodeEffectClient,
+} from "../client/effect.js";
+export {
+  makeNodeChangeSource,
+  type NodeChangeRelays,
+  type NodeChangeSource,
+} from "../node-changes/effect.js";
+export {
+  createBrowserNodeChangeSource,
+  createBrowserStreamRelay,
+} from "./observation.js";
+export type { BrowserStreamOptions, BrowserWebSocket } from "./options.js";
 export { signInWithPaste } from "./paste.js";
 export {
   clearSession,

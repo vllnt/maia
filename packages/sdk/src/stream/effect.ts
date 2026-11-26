@@ -40,23 +40,23 @@ export const decodeSubscriptionFrame = <
 };
 
 /** What one frame means to a resumed stream. */
-export type ResumeStep =
-  | { readonly cursor?: string; readonly kind: "frame" }
+export type ResumeStep<TCursor = string> =
+  | { readonly cursor?: TCursor; readonly kind: "frame" }
   | { readonly error: ProtocolError; readonly kind: "error" }
   | { readonly kind: "resnapshot" };
 
 /** The signal a consumer gets when its copy must be rebuilt from a snapshot. */
 export const RESNAPSHOT = { kind: "resnapshot" } as const;
 
-export type Resumable<TSubscribe, TFrame> = {
+export type Resumable<TSubscribe, TFrame, TCursor = string> = {
   /** Where the first subscription starts, when the caller already holds a cursor. */
-  readonly after?: string;
+  readonly after?: TCursor;
   /** A frame of this subscription; none for an invalid or foreign one. */
   readonly decode: (text: string, messageId: string) => Option.Option<TFrame>;
   readonly nextId: (prefix: "request") => Effect.Effect<string>;
   readonly relay: StreamRelay<TSubscribe>;
-  readonly step: (frame: TFrame) => ResumeStep;
-  readonly subscribe: (messageId: string, cursor?: string) => TSubscribe;
+  readonly step: (frame: TFrame) => ResumeStep<TCursor>;
+  readonly subscribe: (messageId: string, cursor?: TCursor) => TSubscribe;
   readonly terminal: (frame: TFrame) => boolean;
 };
 
@@ -133,11 +133,11 @@ const subscribeFailed = (cause: unknown) =>
   );
 
 /** Calls the relay; its frames go to `queue`, and a failed subscribe fails it. */
-const relayInto = <TSubscribe, TFrame>(
-  input: Resumable<TSubscribe, TFrame>,
+const relayInto = <TSubscribe, TFrame, TCursor>(
+  input: Resumable<TSubscribe, TFrame, TCursor>,
   queue: FrameQueue<TFrame>,
   subscribe: {
-    readonly cursor?: string;
+    readonly cursor?: TCursor;
     readonly messageId: string;
   },
 ) =>
@@ -168,9 +168,9 @@ const relayInto = <TSubscribe, TFrame>(
  * One subscription's frames; it ends after a terminal frame. The relay runs
  * in a forked fiber, so a failed subscribe fails the queue itself.
  */
-const subscription = <TSubscribe, TFrame>(
-  input: Resumable<TSubscribe, TFrame>,
-  cursor: string | undefined,
+const subscription = <TSubscribe, TFrame, TCursor>(
+  input: Resumable<TSubscribe, TFrame, TCursor>,
+  cursor: TCursor | undefined,
 ) =>
   Stream.unwrap(
     Effect.map(input.nextId("request"), (messageId) =>
@@ -185,16 +185,16 @@ const subscription = <TSubscribe, TFrame>(
     ),
   );
 
-type Position = {
-  readonly cursor: Option.Option<string>;
+type Position<TCursor> = {
+  readonly cursor: Option.Option<TCursor>;
   readonly resnapshots: number;
 };
 
 /** Applies a frame's step: what the consumer receives, or why the stream fails. */
-const advance = <TFrame>(
-  position: Ref.Ref<Position>,
+const advance = <TFrame, TCursor>(
+  position: Ref.Ref<Position<TCursor>>,
   frame: TFrame,
-  step: ResumeStep,
+  step: ResumeStep<TCursor>,
 ): Effect.Effect<TFrame | typeof RESNAPSHOT, MaiaClientError> => {
   if (step.kind === "error")
     return Effect.fail(
@@ -214,7 +214,7 @@ const advance = <TFrame>(
 };
 
 /** Clears the cursor; a run of fresh snapshots with no frame between fails. */
-const resnapshot = (position: Ref.Ref<Position>) =>
+const resnapshot = <TCursor>(position: Ref.Ref<Position<TCursor>>) =>
   Effect.flatMap(
     Ref.updateAndGet(position, (current) => ({
       cursor: Option.none(),
@@ -235,9 +235,9 @@ const pause = (duration: Duration.Duration) =>
   Stream.drain(Stream.fromEffect(Effect.sleep(duration)));
 
 /** One subscription from the current cursor, each frame applied to the position. */
-const once = <TSubscribe, TFrame>(
-  input: Resumable<TSubscribe, TFrame>,
-  position: Ref.Ref<Position>,
+const once = <TSubscribe, TFrame, TCursor>(
+  input: Resumable<TSubscribe, TFrame, TCursor>,
+  position: Ref.Ref<Position<TCursor>>,
 ) =>
   Stream.unwrap(
     Effect.map(Ref.get(position), ({ cursor }) =>
@@ -255,12 +255,12 @@ const once = <TSubscribe, TFrame>(
  * row fail the stream. An invalid frame, the Node's error frame or a relay
  * that cannot subscribe fails it too. It ends when its consumer stops.
  */
-export const resumeStream = <TSubscribe, TFrame>(
-  input: Resumable<TSubscribe, TFrame>,
+export const resumeStream = <TSubscribe, TFrame, TCursor = string>(
+  input: Resumable<TSubscribe, TFrame, TCursor>,
 ): Stream.Stream<TFrame | typeof RESNAPSHOT, MaiaClientError> =>
   Stream.unwrap(
     Effect.map(
-      Ref.make<Position>({
+      Ref.make<Position<TCursor>>({
         cursor: Option.fromNullishOr(input.after),
         resnapshots: 0,
       }),
