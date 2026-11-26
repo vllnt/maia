@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import {
+  displayNameEffectSchema,
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
@@ -8,6 +9,7 @@ import { machinePrincipalEffectSchema } from "../machine-principal/effect-schema
 import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
 
 import {
+  INVOCATION_CONTEXT_ACTOR_LOCAL_USER,
   MAX_INVOCATION_CONTEXT_ALLOWED_ACTIONS,
   MAX_INVOCATION_CONTEXT_PROJECTION_BYTES,
 } from "./policy.js";
@@ -55,9 +57,14 @@ const invocationContextShowResultStructEffectSchema = Schema.Struct({
   machine: Schema.optional(machinePrincipalEffectSchema),
   method: Schema.Literal("context.show"),
   nodeId: Schema.optional(protocolIdentifierEffectSchema),
+  /**
+   * `person` when a paired client or a panel session asks: the person who
+   * paired it, by the actor ID their work carries and the name to show.
+   */
   principal: Schema.Struct({
+    displayName: Schema.optional(displayNameEffectSchema),
     id: protocolIdentifierEffectSchema,
-    kind: Schema.Literals(["client", "session", "machine"]),
+    kind: Schema.Literals(["client", "session", "machine", "person"]),
   }),
   related: Schema.optional(relatedIdsEffectSchema),
   /** The role of a Session credential; an Invocation attachment has none. */
@@ -119,6 +126,24 @@ const sessionProjectionIsExact = (
     value.related.runId === undefined &&
     value.related.taskId === undefined);
 
+/** A person carries a display name, and no other principal does. */
+const personProjectionIsExact = (
+  value: InvocationContextShowResultValue,
+): boolean =>
+  value.principal.kind === "person"
+    ? value.principal.displayName !== undefined &&
+      value.principal.id === INVOCATION_CONTEXT_ACTOR_LOCAL_USER &&
+      value.actorId === INVOCATION_CONTEXT_ACTOR_LOCAL_USER &&
+      !value.attachmentUsed &&
+      value.credential === undefined &&
+      value.role === undefined &&
+      value.deviceId === undefined &&
+      value.expiresAt === undefined &&
+      value.issuedAt === undefined &&
+      value.nodeId === undefined &&
+      value.related === undefined
+    : value.principal.displayName === undefined;
+
 const machineProjectionIsExact = (
   value: InvocationContextShowResultValue,
 ): boolean =>
@@ -151,6 +176,10 @@ export const invocationContextShowResultEffectSchema =
     Schema.makeFilter(sessionProjectionIsExact, {
       expected:
         "a Session Invocation-context projection, by attachment or by its own credential with its role and actor, with Session/Workspace related IDs",
+    }),
+    Schema.makeFilter(personProjectionIsExact, {
+      expected:
+        "a person Invocation-context projection by the paired person's actor ID and display name alone, with no Session or attachment fields",
     }),
     Schema.makeFilter(machineProjectionIsExact, {
       expected:

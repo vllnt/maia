@@ -19,6 +19,7 @@ import {
 } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { resolvePairedPersonContext } from "../../../invocation-context/index.js";
 import { makePairingDatabaseOperations } from "../../../pairing/index.js";
 import { makeSessionTestDatabase } from "../../../testing/database.js";
 import { freePort } from "../../../testing/listeners.js";
@@ -52,6 +53,13 @@ const write = {
   },
 } as const;
 const showPairings = { method: "node.pairing.show", parameters: {} } as const;
+const previewPairing = {
+  method: "node.pairing.preview",
+  parameters: {
+    change: { kind: "create", role: "reader" },
+    commandId: "command_pair_preview",
+  },
+} as const;
 const previewSecret = {
   method: "secret.set.preview",
   parameters: { name: "deploy_key" },
@@ -70,6 +78,7 @@ const confirmSecret = {
 
 type Payload =
   | typeof confirmSecret
+  | typeof previewPairing
   | typeof previewSecret
   | typeof read
   | typeof showPairings
@@ -144,6 +153,7 @@ const withNode = <TValue, TError>(
               Effect.andThen(base.executeRequest(request, token)),
             );
           },
+          person: resolvePairedPersonContext("Ada"),
           redeem: store.redeemPairing,
           resolve: store.resolvePairingSecret,
         }),
@@ -354,7 +364,9 @@ describe.skipIf(process.platform !== "linux")(
               error: { code: "role_denied" },
               status: 403,
             });
-            // Access setup stays with a person: the reach listener never serves it, and a loopback credential has no role for it.
+            // Access setup stays with a person: the reach listener never
+            // serves it, and a loopback credential reads the pairing list
+            // (WEB-R1a, #538) but has no role for a change.
             const setupOnReach = yield* node.send(
               node.reach,
               pairing(credential),
@@ -363,13 +375,20 @@ describe.skipIf(process.platform !== "linux")(
             expect(setupOnReach.error?.message).toContain(
               "is not served on the private-network listener",
             );
-            const setupOnLoopback = yield* node.send(
+            const changeOnLoopback = yield* node.send(
+              node.loopback,
+              pairing(credential),
+              previewPairing,
+            );
+            expect(changeOnLoopback.error?.code).toBe("role_denied");
+            expect(node.delegated).toEqual([]);
+            const listOnLoopback = yield* node.send(
               node.loopback,
               pairing(credential),
               showPairings,
             );
-            expect(setupOnLoopback.error?.code).toBe("role_denied");
-            expect(node.delegated).toEqual([]);
+            expect(listOnLoopback.status).toBe(200);
+            expect(node.delegated).toEqual(["node.pairing.show"]);
           }),
         ),
       ));

@@ -93,8 +93,9 @@ export type MaiaFeatureExposurePolicy = {
   /**
    * A paired client's credential may call it, as far as its role allows: the
    * reader role holds the read operations, the operator role every one.
-   * `false` keeps it away from both roles, for access setup and for any
-   * operation nobody has reviewed for a paired client.
+   * `false` keeps it away from both roles, for access setup changes and for
+   * any operation nobody has reviewed for a paired client. A paired client
+   * reads pairings and reach: neither lists a code, credential or digest.
    */
   readonly paired: boolean;
   readonly voice:

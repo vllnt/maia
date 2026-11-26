@@ -2,12 +2,16 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { normalizePanelOrigin } from "@maiaos/agent/config";
 import type {
+  InvocationContextShowResult,
   LocalNodeRequestPayload,
   LocalNodeSuccessResult,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { showAuthenticatedClientContext } from "../invocation-context/index.js";
+import {
+  showAuthenticatedClientContext,
+  showPairedPersonContext,
+} from "../invocation-context/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -106,9 +110,11 @@ export const executePairingRequest = Effect.fn("Pairing.executeRequest")(
 export const makePairingRequestExecutor = (
   database: PairingDatabaseOperations,
   delegate: PairingCredentialExecutorInput["delegate"],
+  person: InvocationContextShowResult,
 ) =>
   makePairingCredentialRequestExecutor({
     delegate,
+    person,
     redeem: database.redeemPairing,
     resolve: database.resolvePairingSecret,
   });
@@ -128,10 +134,12 @@ const panelSessionInvalid = () =>
 export const makePanelSessions = (
   database: PairingDatabaseOperations,
   delegate: PairingCredentialExecutorInput["delegate"],
+  person: InvocationContextShowResult,
 ) => ({
   end: database.endPanelSession,
   execute: makePairingCredentialRequestExecutor({
     delegate,
+    person,
     redeem: database.redeemPairing,
     resolve: database.resolvePairingDigest,
   }),
@@ -169,7 +177,8 @@ const configuredPanelOrigin = Effect.gen(function* () {
 
 /**
  * What a paired client and the local web panel reach: the operator's
- * operations, each behind the gate of the pairing's role.
+ * operations, each behind the gate of the pairing's role, as the person who
+ * paired them.
  */
 export const pairedClientServices = Effect.fn("Pairing.pairedClientServices")(
   function* (
@@ -177,15 +186,20 @@ export const pairedClientServices = Effect.fn("Pairing.pairedClientServices")(
     delegate: PairingCredentialExecutorInput["delegate"],
   ) {
     const origin = yield* configuredPanelOrigin;
+    const person = yield* showPairedPersonContext();
     return {
-      executePairingRequest: makePairingRequestExecutor(database, delegate),
+      executePairingRequest: makePairingRequestExecutor(
+        database,
+        delegate,
+        person,
+      ),
       panel: {
         assets: yield* installedPanelDirectory.pipe(
           Effect.flatMap(makePanelAssets),
           Effect.provide([NodeFileSystem.layer, NodePath.layer]),
         ),
         ...(origin === undefined ? {} : { origin }),
-        sessions: makePanelSessions(database, delegate),
+        sessions: makePanelSessions(database, delegate, person),
       },
     };
   },

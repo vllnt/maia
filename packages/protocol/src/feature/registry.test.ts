@@ -443,7 +443,7 @@ test("binds an SDK operation to every method except the protocol-only terminal m
   );
 });
 
-test("keeps access setup and every method nobody reviewed for a paired client away from its credential", () => {
+test("keeps access setup changes and every method nobody reviewed for a paired client away from its credential", () => {
   const paired = new Set(
     MAIA_FEATURE_OPERATIONS.filter(({ projections }) => projections.paired).map(
       ({ method }) => method,
@@ -458,6 +458,11 @@ test("keeps access setup and every method nobody reviewed for a paired client aw
     "board.task.plan",
     "board.task.promote",
     "board.thread.show",
+    "context.show",
+    "inbox.list",
+    "inbox.show",
+    "node.pairing.show",
+    "node.reach.show",
     "node.status",
     "session.list",
     "turn.cancel",
@@ -469,16 +474,23 @@ test("keeps access setup and every method nobody reviewed for a paired client aw
     "node.pairing.confirm",
     "node.pairing.preview",
     "node.pairing.redeem",
-    "node.pairing.show",
     "node.principal.confirm",
     "node.principal.preview",
     "node.principal.show",
     "node.reach.confirm",
     "node.reach.preview",
-    "node.reach.show",
     "node.shutdown",
     "execution.command.run",
+    // WEB-R1a (#538): reads a paired client does not get. A file read returns
+    // file contents; a probe launches the harness; a plan stores a record for
+    // `integration.apply`, which no paired credential reaches; the Node runs a
+    // knowledge search for a Session's own credential alone.
+    "execution.file.read",
     "hold.place.confirm",
+    "integration.plan.claude-code",
+    "integration.plan.codex",
+    "integration.plan.pi-rpc",
+    "project.knowledge.search",
     "runtime.probe",
   ].forEach((method) => {
     assert.equal(paired.has(method as never), false, method);
@@ -544,16 +556,31 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "container.index.list",
       "container.list",
       "container.show",
+      "context.show",
       "discovery.sessions.list",
       "events.read",
+      "execution.catalog.get",
+      "execution.checkpoint.show",
+      "execution.placement.show",
+      "execution.relocation.show",
+      "execution.worktree.status",
       "goal.clear",
       "goal.set",
       "goal.show",
       "goal.update",
+      "harness.installed.list",
+      "hold.list",
+      "inbox.list",
+      "inbox.show",
+      "integration.status.claude-code",
+      "integration.status.codex",
+      "integration.status.pi-rpc",
       "interaction.cancel",
       "interaction.list",
       "interaction.respond",
       "interaction.show",
+      "node.pairing.show",
+      "node.reach.show",
       "node.remote.list",
       "node.status",
       "node.update.apply.confirm",
@@ -577,6 +604,8 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "presentation.project-list.show",
       "presentation.session-list.show",
       "presentation.workspace-directory.show",
+      "project.context.list",
+      "project.context.show",
       "project.create.confirm",
       "project.create.preview",
       "project.guard.show",
@@ -593,6 +622,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "project.list",
       "project.register",
       "project.show",
+      "provider.pool.list",
       "receipt.get",
       "receipt.list",
       "reference.resolve",
@@ -684,6 +714,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "webhooks.deliveries",
       "webhooks.list",
       "workspace.context.show",
+      "workspace.execution.show",
       "workspace.list",
       "workspace.select",
       "workspace.show",

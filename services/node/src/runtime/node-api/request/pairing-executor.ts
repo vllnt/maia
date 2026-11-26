@@ -1,4 +1,5 @@
 import {
+  type InvocationContextShowResult,
   type LocalNodeRequestEnvelope,
   type PairingRedeemResult,
   SESSION_ROLE_DENIED_ERROR_CODE,
@@ -30,6 +31,8 @@ export type PairingCredentialExecutorInput = {
   readonly delegate: (
     request: LocalNodeRequestEnvelope,
   ) => Effect.Effect<LocalNodeRequestOutcome, NodeRuntimeError>;
+  /** What `context.show` answers a credential: the person who paired it, never the operator's own client. */
+  readonly person: InvocationContextShowResult;
   /** Uses up the code of one pairing for one client; a later call finds none. */
   readonly redeem: (input: {
     readonly clientId: string;
@@ -109,7 +112,8 @@ const redeemWithCode = (
 
 /**
  * Authenticates a pairing secret, then admits what that secret is for: a code
- * redeems once, a credential runs the operations of its role. The resolution
+ * redeems once, a credential runs the operations of its role, and its
+ * `context.show` names the person who paired it (#539). The resolution
  * and the role gate change nothing, so a refusal runs before any handler or
  * write to storage.
  */
@@ -123,6 +127,11 @@ export const makePairingCredentialRequestExecutor =
       const { method } = request.payload;
       if (!ROLE_OPERATIONS[principal.role].has(method))
         return yield* Effect.fail(roleDenied(principal.role, method));
+      if (method === "context.show")
+        return {
+          response: successResponse(input.person, request.messageId),
+          stop: false,
+        } satisfies LocalNodeRequestOutcome;
       return yield* input.delegate(request).pipe(
         Effect.annotateLogs({
           clientId: principal.clientId,

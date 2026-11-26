@@ -22,6 +22,7 @@ import {
 import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { resolvePairedPersonContext } from "../../../invocation-context/index.js";
 import {
   makePairingDatabaseOperations,
   makePanelSessions,
@@ -223,10 +224,13 @@ const openNode = (
               ...(options.origin === undefined
                 ? {}
                 : { origin: options.origin }),
-              sessions: makePanelSessions(store, (request) =>
-                options.seen === undefined
-                  ? base.executeRequest(request, token)
-                  : seeing(options.seen, base.executeRequest(request, token)),
+              sessions: makePanelSessions(
+                store,
+                (request) =>
+                  options.seen === undefined
+                    ? base.executeRequest(request, token)
+                    : seeing(options.seen, base.executeRequest(request, token)),
+                resolvePairedPersonContext("Ada"),
               ),
             },
           }),

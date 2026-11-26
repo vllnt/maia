@@ -140,6 +140,15 @@ Open the `Sign in` link in the browser on the other machine. The link works once
 - **To sign out,** use **Sign out** in the panel's header. The panel then shows **Sign in again**.
 - **To end a session from the Node's machine,** run `maia node pair list` to find the pairing, then `maia node pair revoke <pairing id>`. The pairing ID is the `Pairing` line above.
 
+## What a panel session reaches
+
+A panel session acts with the role of its pairing, through the same gate as a paired client's credential. The `reader` role holds the read operations that are marked for paired clients; the `operator` role holds every operation marked for them. An operation that is not marked is refused with `role_denied` before it runs.
+
+- **Who you are.** `context.show` names the person who paired the session: principal kind `person`, the actor ID `actor_local_user` that the person's work carries, and a display name, the name of the account the Node runs as. That account confirmed the pairing on the Node's machine.
+- **Your inbox.** `inbox.list` and `inbox.show` read the signed-in person's items alone. An item of another principal reads as `resource_not_found`, the same as an item that does not exist.
+- **Reads the web app uses.** `node.pairing.show`, `node.reach.show`, `harness.installed.list`, `provider.pool.list`, `execution.catalog.get`, `workspace.execution.show`, `execution.worktree.status`, `execution.checkpoint.show`, `execution.placement.show`, `execution.relocation.show`, `hold.list`, `project.context.list`, `project.context.show` and `integration.status.<executor>`. The pairing list never carries a code, a credential or a digest.
+- **Kept on the Node's machine.** `execution.file.read` returns file contents; `runtime.probe` starts the harness it probes; `integration.plan.<executor>` stores a plan that only `integration.apply.<executor>` uses, and no panel session reaches that; the Node runs `project.knowledge.search` for a Session's own credential alone. Pairing and reach changes, bot principals and secret changes stay with a person in a terminal on the Node's machine.
+
 ## Serve the web app and update it without downtime
 
 The web app (`apps/web`) is served behind the same HTTPS front, from one origin with `/panel/`. A small local proxy on `127.0.0.1:4380` sits between your front and two copies of the app, so an update starts the new copy, checks it and switches to it before it stops the old one. The web app is a source candidate, like the panel.

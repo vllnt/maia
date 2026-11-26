@@ -6,6 +6,7 @@ import {
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { resolvePairedPersonContext } from "../../../invocation-context/index.js";
 import { makeNodeRuntimeError } from "../../errors/index.js";
 
 import { successResponse } from "./executor.js";
@@ -39,9 +40,88 @@ const redeem = envelope({
   parameters: { clientId: "laptop", commandId: "command_02" },
 });
 const accessSetup = [
-  envelope({ method: "node.pairing.show", parameters: {} }),
-  envelope({ method: "node.reach.show", parameters: {} }),
+  envelope({
+    method: "node.pairing.preview",
+    parameters: {
+      change: { kind: "create", role: "reader" },
+      commandId: "command_04",
+    },
+  }),
+  envelope({
+    method: "node.reach.preview",
+    parameters: { change: {}, commandId: "command_05" },
+  }),
 ];
+const contextShow = envelope({ method: "context.show", parameters: {} });
+
+// WEB-R1a (#538): the reads a panel session gained, and the reads kept from
+// every paired credential.
+const BROWSER_READS: readonly LocalNodeRequestPayload[] = [
+  { method: "context.show", parameters: {} },
+  { method: "execution.catalog.get", parameters: {} },
+  {
+    method: "execution.checkpoint.show",
+    parameters: { checkpointId: "checkpoint_01" },
+  },
+  {
+    method: "execution.placement.show",
+    parameters: { kind: "session", ownerId: "session_01" },
+  },
+  {
+    method: "execution.relocation.show",
+    parameters: { relocationId: "relocation_01" },
+  },
+  {
+    method: "execution.worktree.status",
+    parameters: { workspaceId: "workspace_01" },
+  },
+  { method: "harness.installed.list", parameters: {} },
+  { method: "hold.list", parameters: { limit: 10 } },
+  { method: "inbox.list", parameters: { limit: 10 } },
+  { method: "inbox.show", parameters: { itemId: `inbox_${"0".repeat(32)}` } },
+  {
+    method: "integration.status.claude-code",
+    parameters: { integration: "claude-code" },
+  },
+  { method: "integration.status.codex", parameters: { integration: "codex" } },
+  {
+    method: "integration.status.pi-rpc",
+    parameters: { integration: "pi-rpc" },
+  },
+  { method: "node.pairing.show", parameters: {} },
+  { method: "node.reach.show", parameters: {} },
+  {
+    method: "project.context.list",
+    parameters: { limit: 10, projectId: "project_01" },
+  },
+  { method: "project.context.show", parameters: { noteId: "note_01" } },
+  { method: "provider.pool.list", parameters: {} },
+  {
+    method: "workspace.execution.show",
+    parameters: { workspaceId: "workspace_01" },
+  },
+];
+const NOT_BROWSER_READS: readonly LocalNodeRequestPayload[] = [
+  {
+    method: "execution.file.read",
+    parameters: {
+      commandId: "command_06",
+      expectedRevision: "1",
+      instanceId: "instance_01",
+      relativePath: "notes.md",
+    },
+  },
+  {
+    method: "integration.plan.claude-code",
+    parameters: { integration: "claude-code" },
+  },
+  { method: "integration.plan.codex", parameters: { integration: "codex" } },
+  { method: "integration.plan.pi-rpc", parameters: { integration: "pi-rpc" } },
+  { method: "project.knowledge.search", parameters: { query: "plan" } },
+  { method: "runtime.probe", parameters: { runtime: "codex" } },
+];
+
+const PERSON = resolvePairedPersonContext("Ada");
 const secretSetting = [
   envelope({
     method: "secret.set.preview",
@@ -86,6 +166,7 @@ const fixture = (principal: "refuse" | PairingSecretPrincipal) => {
       calls.delegate.push(request.payload.method);
       return Effect.succeed(delegated);
     },
+    person: PERSON,
     redeem: (input) => {
       calls.redeem.push(`${input.pairingId}:${input.clientId}`);
       return Effect.succeed({
@@ -147,7 +228,46 @@ describe("pairing credential request executor", () => {
     expect(calls.delegate).toEqual(["node.status", "workspace.context.show"]);
   });
 
-  it("lets an operator run registered operations, never access setup, a secret set or an unregistered one", async () => {
+  it.each([
+    ["reader", reader],
+    ["operator", operator],
+  ] as const)(
+    "lets the %s role reach every read the browser needs, and no read kept from paired clients",
+    async (_role, principal) => {
+      const { calls, refused, run } = fixture(principal);
+      await Promise.all(BROWSER_READS.map(envelope).map(run));
+      const errors = await Promise.all(
+        NOT_BROWSER_READS.map(envelope).map(refused),
+      );
+      errors.forEach((error) => {
+        expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+      });
+      expect(calls.delegate).toEqual(
+        BROWSER_READS.map(({ method }) => method).filter(
+          (method) => method !== "context.show",
+        ),
+      );
+    },
+  );
+
+  it("answers context.show with the person who paired the credential, never the operator's client", async () => {
+    const { calls, run } = fixture(reader);
+    const outcome = await run(contextShow);
+    expect(outcome.response.payload).toEqual({
+      ok: true,
+      result: {
+        ...PERSON,
+        principal: {
+          displayName: "Ada",
+          id: "actor_local_user",
+          kind: "person",
+        },
+      },
+    });
+    expect(calls.delegate).toEqual([]);
+  });
+
+  it("lets an operator run registered operations, never access setup changes, a secret set or an unregistered one", async () => {
     const { calls, refused, run } = fixture(operator);
     await run(read);
     await run(write);
@@ -164,7 +284,7 @@ describe("pairing credential request executor", () => {
   it("refuses a secret that does not resolve before any handler, naming why", async () => {
     const { calls, refused } = fixture("refuse");
     const errors = await Promise.all(
-      [status, read, write, redeem].map(refused),
+      [status, read, write, redeem, contextShow].map(refused),
     );
     errors.forEach((error) => {
       expect(error.code).toBe("authentication_failed");

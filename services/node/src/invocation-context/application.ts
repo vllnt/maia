@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { userInfo } from "node:os";
 
 import {
   INVOCATION_CONTEXT_ALLOWED_ACTION_SHOW,
@@ -6,7 +7,7 @@ import {
   invocationContextShowResultSchema,
 } from "@maiaos/protocol";
 import type { InvocationSessionAttachment } from "@maiaos/protocol/invocation-context-candidate";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -14,7 +15,10 @@ import {
 } from "../runtime/errors/index.js";
 
 import type { InvocationAttachmentStore } from "./attachment-channel.js";
-import { resolveAuthenticatedClientContext } from "./resolver.js";
+import {
+  resolveAuthenticatedClientContext,
+  resolvePairedPersonContext,
+} from "./resolver.js";
 
 export type UnsupervisedAttachmentKind = "dispatch" | "run" | "session";
 export type UnsupervisedAttachmentOperation = "issue" | "renew" | "revoke";
@@ -35,6 +39,26 @@ export const showAuthenticatedClientContext = Effect.fn(
         resolveAuthenticatedClientContext({ profile }),
       ),
   });
+});
+
+/** The name a person goes by when the Node cannot read its account's name, or that name is not one to show. */
+const OPERATOR_DISPLAY_NAME = "Operator";
+
+/**
+ * The paired person's context, read once when the Node starts: they go by the
+ * name of the account the Node runs as, the account that confirmed the
+ * pairing on loopback.
+ */
+export const showPairedPersonContext = Effect.fn(
+  "InvocationContext.showPairedPerson",
+)(function* (): Effect.fn.Return<InvocationContextShowResult> {
+  const account = yield* Effect.option(Effect.try(() => userInfo().username));
+  const named = invocationContextShowResultSchema.safeParse(
+    resolvePairedPersonContext(Option.getOrElse(account, () => "")),
+  );
+  return named.success
+    ? named.data
+    : resolvePairedPersonContext(OPERATOR_DISPLAY_NAME);
 });
 
 const attachmentAuthenticationFailed = () =>

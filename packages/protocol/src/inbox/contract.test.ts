@@ -232,16 +232,17 @@ describe("inbox operations", () => {
     ).toBe(false);
   });
 
-  it("keeps all five operations off a paired client's credential", () => {
-    // An item belongs to one person: a paired client never reads or answers it.
+  it("lets a paired client read the person's items and keeps the three changes off its credential", () => {
+    // A paired client acts for the person who paired it (WEB-R1a, #538): it
+    // reads that person's items and never answers or settles one.
     expect(
       INBOX_FEATURE.operations.map(({ method, projections }) => [
         method,
         projections.paired,
       ]),
     ).toEqual([
-      ["inbox.list", false],
-      ["inbox.show", false],
+      ["inbox.list", true],
+      ["inbox.show", true],
       ["inbox.respond", false],
       ["inbox.settle", false],
       ["inbox.snooze", false],

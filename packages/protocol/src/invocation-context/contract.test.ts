@@ -119,6 +119,51 @@ describe("invocation-context Client projection", () => {
   });
 });
 
+// WEB-R1b (#539): a paired client or a panel session names the person who paired it.
+const personProjection = {
+  ...clientProjection,
+  principal: {
+    displayName: "Ada",
+    id: "actor_local_user",
+    kind: "person",
+  },
+} as const;
+
+describe("invocation-context person projection", () => {
+  it("names the paired person by actor ID and display name", () => {
+    expect(invocationContextShowResultSchema.parse(personProjection)).toEqual(
+      personProjection,
+    );
+  });
+
+  it("refuses a person without a name, under another ID, attached or with Session fields, and a name on any other principal", () => {
+    const { displayName: _, ...nameless } = personProjection.principal;
+    [
+      { ...personProjection, principal: nameless },
+      {
+        ...personProjection,
+        principal: { ...personProjection.principal, id: "actor_other" },
+      },
+      { ...personProjection, actorId: "actor_other" },
+      { ...personProjection, attachmentUsed: true },
+      { ...personProjection, expiresAt: "2026-08-20T00:15:00.000Z" },
+      { ...personProjection, role: "worker" },
+      {
+        ...personProjection,
+        principal: { ...personProjection.principal, displayName: "a\nb" },
+      },
+      {
+        ...clientProjection,
+        principal: { ...clientProjection.principal, displayName: "Ada" },
+      },
+    ].forEach((value) => {
+      expect(invocationContextShowResultSchema.safeParse(value).success).toBe(
+        false,
+      );
+    });
+  });
+});
+
 const sessionProjection = {
   actorId: "actor_local_user",
   allowedActions: [INVOCATION_CONTEXT_ALLOWED_ACTION_SHOW],

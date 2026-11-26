@@ -42,7 +42,7 @@ export const PAIRING_FEATURE_OPERATIONS = [
       coordinator: false,
       desktop: false,
       mobile: false,
-      paired: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "showPairings" },
