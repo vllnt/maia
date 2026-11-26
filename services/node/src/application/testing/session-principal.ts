@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -11,10 +11,14 @@ import {
 } from "@maiaos/protocol";
 import { Effect, Exit, Scope } from "effect";
 
+import { CLAUDE_CODE_COMMANDS } from "../../harness/claude/index.js";
+import { CODEX_COMMANDS } from "../../harness/codex/index.js";
 import type {
   ActivationPreparation,
+  ExecutorRuntimeService,
   ExecutorSessionActivationInput,
 } from "../../harness/conversation/index.js";
+import { makeExecutorRegistry } from "../../harness/registry/index.js";
 import {
   makePortLeaseService,
   type PortProbe,
@@ -35,7 +39,7 @@ import {
 import { grantConnectionToProject } from "../../testing/connection-access.js";
 import {
   steerUnsupported,
-  testExecutorRegistry,
+  testRegistration,
 } from "../../testing/executor-registry.js";
 import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import {
@@ -98,17 +102,23 @@ const registerProject = (database: NodeDatabaseResource, ordinal = 1n) => {
 export const registerOtherWorkspace = (database: NodeDatabaseResource) =>
   Effect.map(registerProject(database, 2n), (other) => other.workspace.id);
 
+/** The harness version a fake runtime reports unless a test names one. */
+const TEST_HARNESS_VERSION = "0.0.0-test";
+
 /** The launch a fake runtime reports at once, through the Node's own start callback. */
-const reportStarted = (activation: {
-  readonly onStarted: (binding: {
-    readonly executableVersion: string;
-    readonly runtimeSessionId: string;
-    readonly runtimeThreadId: string;
-  }) => Effect.Effect<void, NodeRuntimeError>;
-  readonly sessionId: string;
-}) =>
+const reportStarted = (
+  activation: {
+    readonly onStarted: (binding: {
+      readonly executableVersion: string;
+      readonly runtimeSessionId: string;
+      readonly runtimeThreadId: string;
+    }) => Effect.Effect<void, NodeRuntimeError>;
+    readonly sessionId: string;
+  },
+  executableVersion: string,
+) =>
   activation.onStarted({
-    executableVersion: "0.0.0-test",
+    executableVersion,
     runtimeSessionId: `runtime_${activation.sessionId}`,
     runtimeThreadId: `thread_${activation.sessionId}`,
   });
@@ -119,7 +129,7 @@ type Launch = { role?: string; sessionId: string; skills: string[] };
 
 /** Runs the preparation as a runtime would, records the launch with the Skills it injected, and reports it started. */
 const recordLaunch =
-  (launched: Launch[]) =>
+  (launched: Launch[], executableVersion: string) =>
   (
     activation: Parameters<typeof reportStarted>[0] &
       Pick<ExecutorSessionActivationInput, "prepare" | "role">,
@@ -137,41 +147,67 @@ const recordLaunch =
           });
         }),
       ),
-      Effect.andThen(reportStarted(activation)),
+      Effect.andThen(reportStarted(activation, executableVersion)),
+    );
+
+/** Both vendor executors over one test runtime, each with its native command table. */
+const vendorRegistry = (runtime: ExecutorRuntimeService) =>
+  Effect.runSync(
+    makeExecutorRegistry([
+      {
+        ...testRegistration("claude-code", runtime),
+        commands: CLAUDE_CODE_COMMANDS,
+      },
+      { ...testRegistration("codex-cli", runtime), commands: CODEX_COMMANDS },
+    ]),
+  );
+
+type StopHooks = {
+  afterSelect: Effect.Effect<void, NodeRuntimeError>;
+};
+
+/** A stop that runs `hooks.afterSelect`, then confirms, and records the Session it stopped. */
+const recordStop =
+  (hooks: StopHooks, stopped: string[]) =>
+  (sessionId: string, confirm: Confirm = Effect.succeed(true)) =>
+    hooks.afterSelect.pipe(
+      Effect.andThen(confirm),
+      Effect.map((confirmed) => {
+        if (confirmed) stopped.push(sessionId);
+        return true;
+      }),
     );
 
 /**
  * A vendor runtime that launches nothing: it reports each Session started and
  * records each launch, stop and wake. A stop selects its activation, runs
- * `hooks.afterSelect`, then confirms, as the scheduler does.
+ * `hooks.afterSelect`, then confirms, as the scheduler does. Both vendor
+ * executors run it with their native command tables, which a Session holds
+ * once its reported `executableVersion` reaches the table's.
  */
-const makeFakeExecutors = () => {
+const makeFakeExecutors = (executableVersion: string) => {
   const launched: Launch[] = [];
   const stopped: string[] = [];
   const woken: string[] = [];
-  const hooks = {
-    afterSelect: Effect.void as Effect.Effect<void, NodeRuntimeError>,
-  };
+  const hooks: StopHooks = { afterSelect: Effect.void };
   const runtime = {
-    activateSession: recordLaunch(launched),
+    activateSession: recordLaunch(launched, executableVersion),
     interruptRunningTurn: () => Effect.die("A child test never interrupts."),
     observeSessions: Effect.succeed([]),
     steerRunningTurn: steerUnsupported,
-    stopSession: (sessionId: string, confirm: Confirm = Effect.succeed(true)) =>
-      hooks.afterSelect.pipe(
-        Effect.andThen(confirm),
-        Effect.map((confirmed) => {
-          if (confirmed) stopped.push(sessionId);
-          return true;
-        }),
-      ),
+    stopSession: recordStop(hooks, stopped),
     wakeSession: (sessionId: string) =>
       Effect.sync(() => {
         woken.push(sessionId);
       }),
   };
-  const executors = testExecutorRegistry({ ["codex-cli"]: runtime });
-  return { executors, hooks, launched, stopped, woken };
+  return {
+    executors: vendorRegistry(runtime),
+    hooks,
+    launched,
+    stopped,
+    woken,
+  };
 };
 
 const fakeWorktree = (
@@ -251,12 +287,13 @@ const controlServices = (
 /** The control services over the fake vendor runtime and worktrees, with what each recorded. */
 const makeFakeServices = (input: {
   readonly database: NodeDatabaseResource;
+  readonly executableVersion: string;
   readonly headroom: Effect.Effect<void, NodeRuntimeError>;
   readonly portLeases: NonNullable<ControlServices["portLeases"]>;
   readonly root: string;
   readonly workspaceId: string;
 }) => {
-  const { executors, ...recorded } = makeFakeExecutors();
+  const { executors, ...recorded } = makeFakeExecutors(input.executableVersion);
   const worktrees = makeFakeWorktrees(input.workspaceId);
   const secrets = makeMemorySecretStore();
   const services = controlServices(input.database, input.root, {
@@ -368,6 +405,7 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
     executeChildSessionDrive(input.services, child, actorId).pipe(
       Effect.provideService(RepositoryInspector, inspector),
     ),
+  goals: input.database,
   mailbox: input.database,
   portLeases: input.portLeases,
   readLineage: input.database.readSessionLineage,
@@ -375,6 +413,7 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   secretRecords: input.database.secretRecords,
   sessions: sessionListReads(input.database),
   showProjectGuard: input.database.showProjectGuard,
+  showSession: input.database.showSession,
   showTurn: input.database.showTurn,
 });
 
@@ -415,6 +454,10 @@ const asSession =
 
 const sessionHelpers = (input: HelperInput) => ({
   asSession: asSession(input),
+  /** Lets the Session's credential resolve, for a Session a real start already moved to `running`. */
+  hold: (sessionId: string) => {
+    input.active.add(sessionId);
+  },
   /** A launch in its own scope; `end` closes it as the runtime's end would. */
   launch: (sessionId: string) =>
     Effect.gen(function* () {
@@ -440,26 +483,43 @@ const sessionHelpers = (input: HelperInput) => ({
   },
 });
 
-/** Creates an executor Connection with a Session cap and, unless told otherwise, grants it to the fixture's Project. */
+/** The operator's `connection.create` for one executor's test account. */
+const createConnection = (
+  database: NodeDatabaseResource,
+  executor: "claude-code" | "codex-cli",
+  maxConcurrentSessions: number,
+) => {
+  const claude = executor === "claude-code";
+  return database.executeConnectionRequest("actor_local_user", {
+    method: "connection.create",
+    parameters: {
+      commandId: `command_s18_connection${claude ? "_claude" : ""}`,
+      configRootKind: "maia-managed",
+      executor,
+      maxConcurrentSessions,
+      name: claude ? "claude" : "coder",
+    },
+  });
+};
+
+/** Creates an executor Connection (Codex unless told otherwise) with a Session cap and, unless told otherwise, grants it to the fixture's Project. */
 const connectionHelper =
   (database: NodeDatabaseResource, projectId: string) =>
   (
     maxConcurrentSessions: number,
-    { granted = true }: { readonly granted?: boolean } = {},
+    {
+      executor = "codex-cli",
+      granted = true,
+    }: {
+      readonly executor?: "claude-code" | "codex-cli";
+      readonly granted?: boolean;
+    } = {},
   ) =>
     Effect.gen(function* () {
-      const result = yield* database.executeConnectionRequest(
-        "actor_local_user",
-        {
-          method: "connection.create",
-          parameters: {
-            commandId: "command_s18_connection",
-            configRootKind: "maia-managed",
-            executor: "codex-cli",
-            maxConcurrentSessions,
-            name: "coder",
-          },
-        },
+      const result = yield* createConnection(
+        database,
+        executor,
+        maxConcurrentSessions,
       );
       const connectionId =
         "connection" in result ? result.connection.connectionId : "";
@@ -489,6 +549,17 @@ const operatorHelpers = (
     ),
 });
 
+/** A second Node database over a copy of the file taken now, in the caller's scope. */
+const restartFrom = (raw: DatabaseSync, root: string) =>
+  Effect.gen(function* () {
+    const copy = join(root, "restarted");
+    yield* Effect.sync(() => {
+      mkdirSync(copy);
+      raw.exec(`VACUUM INTO '${join(copy, "maia.sqlite")}'`);
+    });
+    return yield* acquireDatabase(copy);
+  }).pipe(Effect.provide(NodeDatabase.layer));
+
 const acquirePrincipalContext = Effect.gen(function* () {
   const root = yield* acquireRoot;
   const database = yield* acquireDatabase(root);
@@ -510,16 +581,20 @@ const acquirePrincipalContext = Effect.gen(function* () {
  * control dispatch and the Session executor the Node API uses. `run` moves
  * a Session to `running` the way its launch would, on a second connection.
  * `executors` records the Sessions the fake vendor runtime launched (with
- * their role and injected Skills), stopped and woke.
+ * their role and injected Skills), stopped and woke; each launch reports
+ * `executableVersion`. `restart` opens a second Node database over a copy of
+ * this one's file, as the Node reads it after a restart.
  */
 export const sessionPrincipalFixtureWithHeadroom = (
   headroom: Effect.Effect<void, NodeRuntimeError>,
+  { executableVersion = TEST_HARNESS_VERSION } = {},
 ) =>
   Effect.gen(function* () {
     const context = yield* acquirePrincipalContext;
-    const { database, projectId, raw, root, workspaceId } = context;
+    const { database, projectId, raw, root } = context;
     const { executors, secrets, services, worktrees } = makeFakeServices({
       ...context,
+      executableVersion,
       headroom,
     });
     const { active, credentials } = yield* makeTestCredentials(database);
@@ -528,15 +603,12 @@ export const sessionPrincipalFixtureWithHeadroom = (
     return {
       ...sessionHelpers({ active, credentials, execute, raw }),
       ...operatorHelpers(database, services, projectId),
+      ...context,
       credentials,
-      database,
       executors,
-      projectId,
-      raw,
-      root,
+      restart: restartFrom(raw, root),
       secrets,
       sessionExecutor: execute,
-      workspaceId,
       worktrees,
     };
   }).pipe(Effect.provide(NodeDatabase.layer));

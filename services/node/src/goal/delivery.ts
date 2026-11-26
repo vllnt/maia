@@ -1,9 +1,27 @@
+import type { SessionGoal } from "@maiaos/protocol";
+
 import type { GoalRecord } from "./records.js";
 
 /** The block a turn leads with and the goal revision it carries. */
 export type GoalDelivery = {
   readonly block: string;
   readonly revision: string;
+};
+
+/**
+ * The goal as the agent reads it: the text, then each definition-of-done line
+ * with whether a person or the parent marked it done. A state other than
+ * `active` is an attribute; the agent never marks a line itself.
+ */
+const goalBlock = ({ dod, revision, state, text }: SessionGoal): string => {
+  const stateAttribute = state === "active" ? "" : ` state="${state}"`;
+  const lines = dod.map(
+    ({ done, line, text: lineText }) =>
+      `${String(line)}. [${done === null ? " " : "x"}] ${lineText}`,
+  );
+  const dodBlock =
+    lines.length === 0 ? "" : `\n<maia-dod>\n${lines.join("\n")}\n</maia-dod>`;
+  return `<maia-goal revision="${revision}"${stateAttribute}>\n${text}${dodBlock}\n</maia-goal>`;
 };
 
 /**
@@ -22,7 +40,7 @@ export const goalDeliveryFor = (
     block:
       record.goal === undefined
         ? `<maia-goal revision="${record.revision}" cleared="true"></maia-goal>`
-        : `<maia-goal revision="${record.revision}">\n${record.goal.text}\n</maia-goal>`,
+        : goalBlock(record.goal),
     revision: record.revision,
   };
 };

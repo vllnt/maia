@@ -129,6 +129,7 @@ import {
   migrationNinetyTwoSql,
 } from "../migrations/v090-v099/index.js";
 import {
+  migrationOneHundredEightSql,
   migrationOneHundredFiveSql,
   migrationOneHundredFourSql,
   migrationOneHundredOneSql,
@@ -1434,6 +1435,12 @@ const migrations: readonly Migration[] = [
     name: "routine-precheck",
     sql: migrationOneHundredSevenSql,
     version: 107,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredEightSql),
+    name: "session-goal-dod",
+    sql: migrationOneHundredEightSql,
+    version: 108,
   },
 ];
 

@@ -1,10 +1,14 @@
 import type {
   GoalClearParameters,
   GoalClearResult,
+  GoalMarkParameters,
+  GoalMarkResult,
   GoalSetParameters,
   GoalSetResult,
   GoalShowParameters,
   GoalShowResult,
+  GoalTransitionParameters,
+  GoalTransitionResult,
   GoalUpdateParameters,
   GoalUpdateResult,
 } from "@maiaos/protocol";
@@ -16,6 +20,10 @@ export type GoalClient = {
     parameters: GoalClearParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<GoalClearResult>;
+  readonly markGoal: (
+    parameters: GoalMarkParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<GoalMarkResult>;
   readonly setGoal: (
     parameters: GoalSetParameters,
     options: LocalNodeRequestOptions,
@@ -24,6 +32,10 @@ export type GoalClient = {
     parameters: GoalShowParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<GoalShowResult>;
+  readonly transitionGoal: (
+    parameters: GoalTransitionParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<GoalTransitionResult>;
   readonly updateGoal: (
     parameters: GoalUpdateParameters,
     options: LocalNodeRequestOptions,

@@ -44,6 +44,7 @@ import {
   nextSession,
   readSession,
   SESSION_AGGREGATE_TYPE,
+  sessionLifecycleRequestDigest,
   sessionRuntimeProfile,
   updateSessionState,
 } from "./record/index.js";
@@ -234,6 +235,28 @@ export const stopSession = (
         replayed(database, input, "session.stop") ??
         commitStop(database, input, recordedAt),
     ),
+  );
+
+/**
+ * A stop the Node makes on its own, such as for a goal that spent its budget
+ * (X2b): the stop's own lifecycle digest binds its command ID and revision,
+ * so a retry replays the first receipt.
+ */
+export const stopSessionByNode = (
+  database: DatabaseSync,
+  input: Omit<SessionLifecycleInput, "requestDigest">,
+  recordedAt: string,
+): SessionStopResult =>
+  stopSession(
+    database,
+    {
+      ...input,
+      requestDigest: sessionLifecycleRequestDigest(
+        "session.stop",
+        input.parameters,
+      ),
+    },
+    recordedAt,
   );
 
 const HOLD_FENCED_STATES = new Set<Session["state"]>(

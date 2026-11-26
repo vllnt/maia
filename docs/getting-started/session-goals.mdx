@@ -1,9 +1,9 @@
 ---
 title: Give a Session a goal
-description: Set, show, update and clear the goal a Claude Code or Codex Session works toward, from the maia command or the SDK.
+description: Set, show, mark, move and clear a Session's goal, its definition of done and its budget, from the maia command or the SDK.
 ---
 
-A goal tells a Session's agent what it is working toward. A person sets it on a Claude Code or Codex Session (a Pi Session refuses it), and the Node keeps it with the Session, so it survives a Node restart. These commands are a source candidate: built and tested, but not release-qualified.
+A goal tells a Session's agent what it is working toward. A person, or the Session's parent, sets it on a Claude Code or Codex Session (a Pi Session refuses it), and the Node keeps it with the Session, so it survives a Node restart. A goal can carry a numbered definition of done and a budget. These commands are a source candidate: built and tested, but not release-qualified.
 
 ## Set and show
 
@@ -15,7 +15,35 @@ maia goal show <session-id>
 
 The text comes from `--file <path>`, from `--file -` or from piped standard input. `maia` never prompts for it: on a terminal with no `--file`, it exits 64 and names the two ways to give it. A goal holds up to 128 KiB of UTF-8 text.
 
-`show` prints the text with its revision and digest. A Session that has no goal says so. Add `--json` to any of the four commands for the full result.
+`show` prints the text with its revision, state, budget and digest, then the definition of done. A Session that has no goal says so. Add `--json` to any goal command for the full result.
+
+## Definition of done and budget
+
+```sh
+maia goal set <session-id> --file GOAL.md \
+  --dod "Tests pass." --dod "Docs updated." --budget-turns 40
+maia goal mark <session-id> 1 --evidence "commit 1a2b3c4"
+```
+
+Each `--dod` adds one numbered line, in order, up to 32. A line is done once someone marks it with `goal mark` and an evidence reference: a commit, a pull request or a test run. The Node records who marked it and when. Only a person or the Session's parent marks a line or moves the goal; a Session never changes its own goal, so a child cannot report itself done.
+
+`--budget-turns <n>` caps the turns the Session may run toward the goal, from 1 to 10,000. Every turn the Node admits counts: a turn sent with `turn.send`, a native command and a run dispatch. The turn after the last one the budget allows is refused with `goal_budget_exhausted`, the goal moves to `budget` and the Node stops the Session. To continue, clear the goal and set a new one.
+
+## States
+
+A goal starts `active`. `goal transition <session-id> <state>` moves it:
+
+| From      | To                                                 |
+| --------- | -------------------------------------------------- |
+| `active`  | `paused`, `blocked`, `done`, `failed`, `cancelled` |
+| `paused`  | `active`, `blocked`, `failed`, `cancelled`         |
+| `blocked` | `active`, `paused`, `failed`, `cancelled`          |
+
+`done` needs every definition-of-done line marked. `done`, `failed`, `cancelled` and `budget` end the goal: it stays readable, but nothing moves it again until you clear it. Only the Node sets `budget`.
+
+## A parent and its children
+
+A parent Session reaches the goals of its own child Sessions through its own credential: an orchestrator may set, show, update, mark, move and clear them, and nothing else's. A child spawned on another Node gets its goal from a person on that Node with `maia goal set`, since the parent's credential reaches its own Node alone.
 
 ## Update in place
 
@@ -25,7 +53,7 @@ maia goal update <session-id> --file GOAL.md
 
 An update replaces the goal in one step. The Session keeps running: its id, its turns and its history stay as they were, and the agent receives the new goal on its next turn. If anything fails, the previous goal stays.
 
-Each change moves the goal's revision on by one. `update` reads the current revision and replaces the goal only at that revision, so if someone else changed it in between, the Node refuses with a conflict (exit 75). Run `maia goal show` and try again. To replace an exact revision, pass `--expected-revision <revision>`.
+Each change moves the goal's revision on by one. `update`, `mark`, `transition` and `clear` read the current revision and change the goal only at that revision, so if someone else changed it in between, the Node refuses with a conflict (exit 75). Run `maia goal show` and try again. To replace an exact revision, pass `--expected-revision <revision>`.
 
 ## Clear
 
@@ -37,7 +65,7 @@ Clearing removes the goal but keeps counting revisions, so a revision is never r
 
 ## Retries and receipts
 
-Each change prints a receipt. Repeat a command with the same `--command-id` and the Node returns the same receipt instead of acting twice. A retry of `update` or `clear` with `--command-id` also needs the `--expected-revision` of its first attempt.
+Each change prints a receipt. Repeat a command with the same `--command-id` and the Node returns the same receipt instead of acting twice. A retry of `update`, `mark`, `transition` or `clear` with `--command-id` also needs the `--expected-revision` of its first attempt.
 
 ## What the agent receives
 
@@ -46,7 +74,15 @@ Claude Code and Codex Sessions receive the goal ahead of the next turn's text, o
 ```text
 <maia-goal revision="3">
 …the goal text…
+<maia-dod>
+1. [x] Tests pass.
+2. [ ] Docs updated.
+</maia-dod>
 </maia-goal>
 ```
 
-The stored turn stays as you wrote it. Each change also emits a `goal.changed` event with the revision and digest, never the text. A client reads the text with `maia goal show` or the SDK's `showGoal`.
+The `<maia-dod>` block appears when the goal has a definition of done, and a `state` attribute when the goal is not `active`. The stored turn stays as you wrote it. Each change also emits a `goal.changed` event with the revision and digest, never the text. A client reads the text with `maia goal show` or the SDK's `showGoal`.
+
+## Native goal commands
+
+Claude Code and Codex each have a native `/goal` command. Maia declares it as a mutating native command on both executors: `maia session command send <session-id> goal --expected-revision <revision> --arguments "…"` previews it, a person confirms it, and it reaches the executor as a turn. It never writes the stored goal, so a native goal that disagrees with the store is not Maia's goal (D-235). Typed as plain turn text, `/goal …` is refused, as every declared native command is.

@@ -262,11 +262,52 @@ const SESSION_BOARD_TOOLS = [
   readonly operation: LocalNodeRequestMethod;
 }[];
 
+/**
+ * Goal tools of an orchestrator's credential (X2b, D-334): it sets, reads,
+ * marks and moves the goals of its own children, never its own.
+ */
+const SESSION_GOAL_TOOLS = [
+  {
+    description:
+      "Set a child Session's goal: sessionId, text (a prompt the child works toward), optional dod (numbered definition-of-done lines, at most 32), optional budget {unit: turns, limit} and a unique commandId. Refused while the child has a goal; clear it first.",
+    operation: "goal.set",
+  },
+  {
+    description:
+      "Show a child Session's goal: its text, state, budget and numbered definition-of-done lines with the evidence that marked each one done.",
+    operation: "goal.show",
+  },
+  {
+    description:
+      "Replace a child Session's goal text in place at expectedRevision (from goal_show) with a unique commandId; its lines, state and budget stay.",
+    operation: "goal.update",
+  },
+  {
+    description:
+      "Mark one definition-of-done line of a child's goal done: sessionId, line, evidence (a reference such as a commit, a pull request or a test run), expectedRevision and a unique commandId. Only you or a person marks a line; the child never does.",
+    operation: "goal.mark",
+  },
+  {
+    description:
+      "Move a child's goal to active, paused, blocked, done, failed or cancelled at expectedRevision with a unique commandId. done needs every line marked; budget is the Node's alone.",
+    operation: "goal.transition",
+  },
+  {
+    description:
+      "Clear a child Session's goal at expectedRevision with a unique commandId.",
+    operation: "goal.clear",
+  },
+] as const satisfies readonly {
+  readonly description: string;
+  readonly operation: LocalNodeRequestMethod;
+}[];
+
 const READ_ONLY_SESSION_TOOLS: ReadonlySet<LocalNodeRequestMethod> = new Set([
   "board.path.read",
   "board.task.list",
   "board.task.show",
   "board.thread.show",
+  "goal.show",
   "project.knowledge.search",
 ]);
 
@@ -276,6 +317,7 @@ const sessionMailboxToolDefinitions = (): readonly WorkerToolDefinition[] => {
     ...SESSION_MAILBOX_TOOLS,
     ...SESSION_SECRET_TOOLS,
     ...SESSION_BOARD_TOOLS,
+    ...SESSION_GOAL_TOOLS,
   ].map(({ description, operation }) => {
     const schema = parameters.get(operation);
     if (schema === undefined)
@@ -297,6 +339,12 @@ const CHILD_SCOPED_OPERATIONS: ReadonlySet<LocalNodeRequestMethod> = new Set([
   "approval.list",
   "approval.respond",
   "approval.show",
+  "goal.clear",
+  "goal.mark",
+  "goal.set",
+  "goal.show",
+  "goal.transition",
+  "goal.update",
   "session.create",
   "session.show",
   "session.start",

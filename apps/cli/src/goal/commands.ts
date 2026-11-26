@@ -16,8 +16,10 @@ import { readTextInput } from "../text-input/index.js";
 import type { GoalCliDependencies } from "./client.js";
 import {
   readGoalClear,
+  readGoalMark,
   readGoalSet,
   readGoalShow,
+  readGoalTransition,
   readGoalUpdate,
 } from "./input.js";
 import { formatGoalResult, type GoalResult } from "./output/index.js";
@@ -83,7 +85,7 @@ const revisionToReplace = (
       })
     : Effect.succeed({ ok: true, value: named });
 
-/** `maia goal set <session-id> [--file <path>] [--command-id <id>]`. */
+/** `maia goal set <session-id> [--file <path>] [--dod <line>...] [--budget-turns <n>] [--command-id <id>]`. */
 export const runGoalSet = (
   tokens: readonly string[],
   context: CommandContext,
@@ -91,12 +93,10 @@ export const runGoalSet = (
   Effect.gen(function* () {
     const set = context.dependencies.setGoal;
     if (set === undefined) return yield* unavailable();
-    const input = readGoalSet(tokens);
-    const text = yield* readTextInput(input.file, context.io, "goal");
-    const commandId = yield* commandIdentifier(input.commandId);
-    return write(context)(
-      yield* set({ commandId, sessionId: input.sessionId, text }),
-    );
+    const { commandId: named, file, ...input } = readGoalSet(tokens);
+    const text = yield* readTextInput(file, context.io, "goal");
+    const commandId = yield* commandIdentifier(named);
+    return write(context)(yield* set({ ...input, commandId, text }));
   });
 
 /** `maia goal show <session-id>`. */
@@ -156,6 +156,47 @@ export const runGoalClear = (
       commandId,
       expectedRevision: expected.value,
       sessionId: input.sessionId,
+    });
+    return write(context)(withStaleHint(result, input.sessionId));
+  });
+
+/** `maia goal mark <session-id> <line> --evidence <reference> [--expected-revision <revision>] [--command-id <id>]`. */
+export const runGoalMark = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { markGoal: mark, showGoal: show } = context.dependencies;
+    if (show === undefined || mark === undefined) return yield* unavailable();
+    const { commandId: named, revision, ...input } = readGoalMark(tokens);
+    const expected = yield* revisionToReplace(show, input.sessionId, revision);
+    if (!expected.ok) return write(context)(expected);
+    const commandId = yield* commandIdentifier(named);
+    const result = yield* mark({
+      ...input,
+      commandId,
+      expectedRevision: expected.value,
+    });
+    return write(context)(withStaleHint(result, input.sessionId));
+  });
+
+/** `maia goal transition <session-id> <state> [--expected-revision <revision>] [--command-id <id>]`. */
+export const runGoalTransition = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { showGoal: show, transitionGoal: transition } = context.dependencies;
+    if (show === undefined || transition === undefined)
+      return yield* unavailable();
+    const { commandId: named, revision, ...input } = readGoalTransition(tokens);
+    const expected = yield* revisionToReplace(show, input.sessionId, revision);
+    if (!expected.ok) return write(context)(expected);
+    const commandId = yield* commandIdentifier(named);
+    const result = yield* transition({
+      ...input,
+      commandId,
+      expectedRevision: expected.value,
     });
     return write(context)(withStaleHint(result, input.sessionId));
   });

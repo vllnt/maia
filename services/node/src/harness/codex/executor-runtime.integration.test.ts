@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection, ProjectInstructions, Turn } from "@maiaos/protocol";
-import { Deferred, Effect, FileSystem } from "effect";
+import { Deferred, Effect, FileSystem, Option } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { goalDeliveryFor, type GoalRecord } from "../../goal/index.js";
@@ -67,10 +67,13 @@ const goalRecord = (revision: string, text?: string): GoalRecord => ({
     text === undefined
       ? undefined
       : {
+          budget: Option.getOrNull(Option.none()),
           digest: `sha256:${"a".repeat(64)}`,
+          dod: [],
           revision,
           sessionId: "session_codex",
           setAt: "2026-11-22T10:00:00.000Z",
+          state: "active",
           text,
         },
   revision,

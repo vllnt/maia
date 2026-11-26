@@ -2,16 +2,20 @@ import { describe, expect, it } from "vitest";
 
 import { goalDeliveryFor } from "./delivery.js";
 import type { GoalRecord } from "./records.js";
+import { absent } from "./testing/store-fixture.js";
 
 const record = (revision: string, text?: string): GoalRecord => ({
   goal:
     text === undefined
       ? undefined
       : {
+          budget: absent,
           digest: `sha256:${"a".repeat(64)}`,
+          dod: [],
           revision,
           sessionId: "session_01",
           setAt: "2026-11-22T10:00:00.000Z",
+          state: "active",
           text,
         },
   revision,

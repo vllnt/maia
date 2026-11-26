@@ -124,11 +124,14 @@ export const makeClaudeExecutorRuntime = (
 /**
  * Claude Code's native commands. The Agent SDK takes a command as the text of
  * a prompt, so Maia sends the command line as the turn's text. `/compact`
- * rewrites the conversation; the refused ones change what Maia owns.
+ * rewrites the conversation; `/goal` sets the harness's own goal, which is
+ * never Maia's authority (D-235): the stored goal does not change. The
+ * refused ones change what Maia owns.
  */
 export const CLAUDE_CODE_COMMANDS: ExecutorCommands = {
   commands: [
     { class: "mutating", name: "compact" },
+    { class: "mutating", name: "goal" },
     { class: "refused", name: "add-dir", reason: "working-directory" },
     {
       class: "refused",

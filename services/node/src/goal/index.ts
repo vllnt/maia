@@ -1,8 +1,10 @@
 export { executeGoalRequest, type GoalRequestServices } from "./application.js";
-export type {
-  GoalMutationRequest,
-  GoalRequest,
-  GoalResult,
+export type { GoalBudgetSpend } from "./budget.js";
+export {
+  type GoalMutationRequest,
+  type GoalRequest,
+  type GoalResult,
+  isGoalRequest,
 } from "./contract.js";
 export {
   type GoalDatabaseOperations,

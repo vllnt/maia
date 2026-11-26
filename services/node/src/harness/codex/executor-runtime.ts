@@ -121,12 +121,14 @@ export const makeCodexExecutorRuntime = (
 
 /**
  * Codex's native commands. The app-server takes a command as a request, so
- * the adapter starts `/review` with `review/start`; the refused ones change
- * what Maia owns. They hold from the oldest app-server protocol Maia
+ * the adapter starts `/review` with `review/start`; `/goal` reaches the
+ * thread as text and is never Maia's authority (D-235); the refused ones
+ * change what Maia owns. They hold from the oldest app-server protocol Maia
  * qualified.
  */
 export const CODEX_COMMANDS: ExecutorCommands = {
   commands: [
+    { class: "mutating", name: "goal" },
     { class: "read-only", name: "review" },
     { class: "refused", name: "cd", reason: "working-directory" },
     { class: "refused", name: "logout", reason: "login" },

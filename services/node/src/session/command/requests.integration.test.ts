@@ -254,8 +254,8 @@ it.live.skipIf(
         ]),
       ).toEqual([
         ["0.0.0-echo", ["echo:read-only", "reset:mutating"]],
-        ["2.1.302", ["compact:mutating"]],
-        ["0.153.0", ["review:read-only"]],
+        ["2.1.302", ["compact:mutating", "goal:mutating"]],
+        ["0.153.0", ["goal:mutating", "review:read-only"]],
       ]);
 
       expect([

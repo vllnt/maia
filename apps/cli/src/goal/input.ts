@@ -12,11 +12,24 @@ const NONE: OptionSpec = {
   repeatable: new Set(),
 };
 
-/** The options each command takes. */
+const CHANGE: OptionSpec = {
+  ...NONE,
+  allowed: new Set(["--command-id", "--expected-revision"]),
+};
+
+/** The options each command takes; `goal set` also takes `--dod`, which repeats. */
 export const GOAL_OPTIONS = {
-  clear: { ...NONE, allowed: new Set(["--command-id", "--expected-revision"]) },
-  set: { ...NONE, allowed: new Set(["--command-id", "--file"]) },
+  clear: CHANGE,
+  mark: {
+    ...NONE,
+    allowed: new Set(["--command-id", "--evidence", "--expected-revision"]),
+  },
+  set: {
+    ...NONE,
+    allowed: new Set(["--budget-turns", "--command-id", "--file"]),
+  },
   show: NONE,
+  transition: CHANGE,
   update: {
     ...NONE,
     allowed: new Set(["--command-id", "--file", "--expected-revision"]),
@@ -39,12 +52,55 @@ const optionalRevision = (options: ReadonlyMap<string, string>) => {
     : readRevisionOption(value, "--expected-revision");
 };
 
-/** `goal set <session-id> [--file <path>] [--command-id <id>]`. */
+const DOD_VALUE_MISSING = "Option '--dod' requires a value.";
+
+type DodScan = {
+  readonly lines: readonly string[];
+  readonly pending: boolean;
+  readonly rest: readonly string[];
+};
+
+const scanDod = (scan: DodScan, token: string): DodScan => {
+  if (scan.pending) {
+    if (token.startsWith("--")) throw new CliArgumentError(DOD_VALUE_MISSING);
+    return { ...scan, lines: [...scan.lines, token], pending: false };
+  }
+  if (token === "--dod") return { ...scan, pending: true };
+  return token.startsWith("--dod=")
+    ? { ...scan, lines: [...scan.lines, token.slice("--dod=".length)] }
+    : { ...scan, rest: [...scan.rest, token] };
+};
+
+/**
+ * The `--dod` lines in order, and the other tokens. A line may hold a comma,
+ * so this reads them before the shared parser, which joins a repeated option
+ * with one.
+ */
+const takeDodLines = (tokens: readonly string[]) => {
+  const scan = tokens.reduce(scanDod, { lines: [], pending: false, rest: [] });
+  if (scan.pending) throw new CliArgumentError(DOD_VALUE_MISSING);
+  return scan;
+};
+
+const readBudgetTurns = (value: string | undefined) => {
+  if (value === undefined) return;
+  if (!/^[1-9]\d{0,8}$/u.test(value))
+    throw new CliArgumentError(
+      "Option '--budget-turns' must be a positive integer.",
+    );
+  return { limit: Number(value), unit: "turns" as const };
+};
+
+/** `goal set <session-id> [--file <path>] [--dod <line>...] [--budget-turns <n>] [--command-id <id>]`. */
 export const readGoalSet = (tokens: readonly string[]) => {
-  const { options, positionals } = parseOptionsWith(tokens, GOAL_OPTIONS.set);
+  const { lines, rest } = takeDodLines(tokens);
+  const { options, positionals } = parseOptionsWith(rest, GOAL_OPTIONS.set);
   requirePositionals(positionals, 1);
+  const budget = readBudgetTurns(options.get("--budget-turns"));
   return {
+    ...(budget === undefined ? {} : { budget }),
     commandId: options.get("--command-id"),
+    ...(lines.length === 0 ? {} : { dod: lines }),
     file: options.get("--file"),
     sessionId: positionals[0] ?? "",
   };
@@ -80,5 +136,41 @@ export const readGoalClear = (tokens: readonly string[]) => {
     commandId: options.get("--command-id"),
     revision: optionalRevision(options),
     sessionId: positionals[0] ?? "",
+  };
+};
+
+/** `goal mark <session-id> <line> --evidence <reference> [--expected-revision <revision>] [--command-id <id>]`. */
+export const readGoalMark = (tokens: readonly string[]) => {
+  const { options, positionals } = parseOptionsWith(tokens, GOAL_OPTIONS.mark);
+  requirePositionals(positionals, 2);
+  const line = positionals[1] ?? "";
+  if (!/^[1-9]\d{0,2}$/u.test(line))
+    throw new CliArgumentError(
+      "The line must be a definition-of-done line number, from 1.",
+    );
+  const evidence = options.get("--evidence");
+  if (evidence === undefined)
+    throw new CliArgumentError("Option '--evidence' is required.");
+  return {
+    commandId: options.get("--command-id"),
+    evidence,
+    line: Number(line),
+    revision: optionalRevision(options),
+    sessionId: positionals[0] ?? "",
+  };
+};
+
+/** `goal transition <session-id> <state> [--expected-revision <revision>] [--command-id <id>]`. */
+export const readGoalTransition = (tokens: readonly string[]) => {
+  const { options, positionals } = parseOptionsWith(
+    tokens,
+    GOAL_OPTIONS.transition,
+  );
+  requirePositionals(positionals, 2);
+  return {
+    commandId: options.get("--command-id"),
+    revision: optionalRevision(options),
+    sessionId: positionals[0] ?? "",
+    state: positionals[1] ?? "",
   };
 };

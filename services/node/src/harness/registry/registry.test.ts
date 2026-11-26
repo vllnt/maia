@@ -408,6 +408,7 @@ it.effect(
       ]);
       expect(at("claude-code", claude?.from)).toEqual([
         "compact:mutating",
+        "goal:mutating",
         "add-dir:refused:working-directory",
         "login:refused:login",
         "logout:refused:login",
@@ -415,6 +416,7 @@ it.effect(
         "permissions:refused:permissions",
       ]);
       expect(at("codex-cli", codex?.from)).toEqual([
+        "goal:mutating",
         "review:read-only",
         "cd:refused:working-directory",
         "logout:refused:login",

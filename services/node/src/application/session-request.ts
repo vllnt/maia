@@ -20,6 +20,11 @@ import {
   isBoardRequest,
 } from "../board/index.js";
 import {
+  type GoalDatabaseOperations,
+  type GoalRequest,
+  isGoalRequest,
+} from "../goal/index.js";
+import {
   isPortLeaseRequest,
   type PortLeaseRequest,
   type PortLeaseService,
@@ -77,6 +82,8 @@ export type SessionPrincipalServices = {
     request: ChildDriveRequest,
     actorId: string,
   ) => Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError>;
+  /** The goals of the principal's own children, changed as the parent (X2b). */
+  readonly goals: Pick<GoalDatabaseOperations, "executeGoalRequest">;
   readonly mailbox: SessionMailboxDatabaseOperations;
   readonly portLeases?: PortLeaseService;
   readonly readLineage: (
@@ -92,6 +99,13 @@ export type SessionPrincipalServices = {
   readonly showProjectGuard: (
     projectId: string,
   ) => Effect.Effect<ProjectGuardShowResult, NodeRuntimeError>;
+  /** A Session's parent, through any link: lineage, a Node spawn or a delegation (A7). */
+  readonly showSession: (
+    sessionId: string,
+  ) => Effect.Effect<
+    { readonly session: { readonly parentSessionId?: string } },
+    NodeRuntimeError
+  >;
   readonly showTurn: (
     turnId: string,
   ) => Effect.Effect<TurnShowResult, NodeRuntimeError>;
@@ -355,12 +369,44 @@ const searchOwnProjectKnowledge = (
     ? services.searchProjectKnowledge(principal.projectId, request.parameters)
     : roleDenied(principal, "searches its own Project's knowledge only.");
 
-/** A child's turn or approval, read or answered by its orchestrator; any other operation is not the role's. */
+/**
+ * The goal of one of the principal's own children, read or changed as its
+ * parent (D-334): the receipt and a marked line name the parent. Its own goal
+ * and any other Session's are `role_denied` alike, so the Session never
+ * marks its own work done.
+ */
+const executeChildGoal = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: GoalRequest,
+) =>
+  services.showSession(request.parameters.sessionId).pipe(
+    Effect.catchIf(
+      (error) => error.code === "resource_not_found",
+      () => roleDenied(principal, "reaches its own child Sessions only."),
+    ),
+    Effect.flatMap(({ session }) =>
+      session.parentSessionId === principal.sessionId
+        ? services.goals.executeGoalRequest(
+            sessionActorId(principal),
+            request,
+            principal.sessionId,
+          )
+        : roleDenied(
+            principal,
+            "reaches the goals of its own child Sessions only.",
+          ),
+    ),
+  );
+
+/** A child's goal, turn or approval, read or answered by its orchestrator; any other operation is not the role's. */
 const readOrSuperviseChild = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
   request: SessionControlRequest,
 ) => {
+  if (isGoalRequest(request))
+    return executeChildGoal(services, principal, request);
   if (isApprovalRequest(request))
     return superviseChildApproval(services, principal, request);
   return request.method === "turn.show"

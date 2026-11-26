@@ -8,7 +8,7 @@ import type {
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import type { Connection, ProjectInstructions, Turn } from "@maiaos/protocol";
-import { Deferred, Effect } from "effect";
+import { Deferred, Effect, Option } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { goalDeliveryFor, type GoalRecord } from "../../goal/index.js";
@@ -166,10 +166,13 @@ const goalRecord = (revision: string, text?: string): GoalRecord => ({
     text === undefined
       ? undefined
       : {
+          budget: Option.getOrNull(Option.none()),
           digest: `sha256:${"a".repeat(64)}`,
+          dod: [],
           revision,
           sessionId: "session_claude",
           setAt: "2026-11-22T10:00:00.000Z",
+          state: "active",
           text,
         },
   revision,

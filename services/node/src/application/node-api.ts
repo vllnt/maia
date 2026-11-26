@@ -197,6 +197,7 @@ const sessionPrincipalServices = (
     executeChildSessionDrive(controlServices(resources), child, actorId).pipe(
       Effect.provideService(RepositoryInspector, resources.inspector),
     ),
+  goals: resources.database,
   mailbox: resources.database,
   portLeases: resources.portLeases,
   readLineage: resources.database.readSessionLineage,
@@ -204,6 +205,7 @@ const sessionPrincipalServices = (
   secretRecords: resources.database.secretRecords,
   sessions: sessionListServices(resources),
   showProjectGuard: resources.database.showProjectGuard,
+  showSession: resources.database.showSession,
   showTurn: resources.database.showTurn,
 });
 

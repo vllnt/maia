@@ -5,8 +5,10 @@ import { it } from "@effect/vitest";
 import {
   goalChangedSchema,
   goalClearResultSchema,
+  goalMarkResultSchema,
   goalSetResultSchema,
   goalShowResultSchema,
+  goalTransitionResultSchema,
   goalUpdateResultSchema,
   MAX_GOAL_TEXT_BYTES,
 } from "@maiaos/protocol";
@@ -46,8 +48,12 @@ const decodeResult = (result: GoalResult): unknown => {
       return goalClearResultSchema.parse(result);
     case "goal.set":
       return goalSetResultSchema.parse(result);
+    case "goal.mark":
+      return goalMarkResultSchema.parse(result);
     case "goal.show":
       return goalShowResultSchema.parse(result);
+    case "goal.transition":
+      return goalTransitionResultSchema.parse(result);
     case "goal.update":
       return goalUpdateResultSchema.parse(result);
   }

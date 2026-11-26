@@ -102,6 +102,8 @@ const inventoryRows = [
   [1, "goal.show", "showGoal"],
   [1, "goal.update", "updateGoal"],
   [1, "goal.clear", "clearGoal"],
+  [1, "goal.mark", "markGoal"],
+  [1, "goal.transition", "transitionGoal"],
   [1, "webhooks.list", "listWebhooks"],
   [1, "webhooks.deliveries", "listWebhookDeliveries"],
   [1, "webhooks.change.preview", "previewWebhookChange"],

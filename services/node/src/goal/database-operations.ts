@@ -8,6 +8,7 @@ import {
 } from "../runtime/errors/index.js";
 import { wrapStoreWrite } from "../storage/journal/index.js";
 
+import { type GoalBudgetSpend, spendGoalBudget } from "./budget.js";
 import type { GoalRequest, GoalResult } from "./contract.js";
 import { type GoalRecord, readGoalRecord } from "./records.js";
 import { executeGoalStoreRequest } from "./store.js";
@@ -17,11 +18,16 @@ export type GoalDatabaseOperations = {
   readonly executeGoalRequest: (
     actorId: string,
     request: GoalRequest,
+    actingSessionId?: string,
   ) => Effect.Effect<GoalResult, NodeRuntimeError>;
   /** A Session's goal record, or none when no goal was ever set; the executor delivery reads it. */
   readonly readSessionGoal: (
     sessionId: string,
   ) => Effect.Effect<GoalRecord | undefined, NodeRuntimeError>;
+  /** Counts one new turn against the Session's goal budget; see `spendGoalBudget`. */
+  readonly spendGoalBudget: (
+    sessionId: string,
+  ) => Effect.Effect<GoalBudgetSpend, NodeRuntimeError>;
 };
 
 export type GoalDatabaseInput = {
@@ -34,9 +40,12 @@ export const makeGoalDatabaseOperations = ({
   database,
   semaphore,
 }: GoalDatabaseInput): GoalDatabaseOperations => ({
-  executeGoalRequest: (actorId, request) =>
+  executeGoalRequest: (actorId, request, actingSessionId) =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
-      executeGoalStoreRequest({ actorId, database, now }, request),
+      executeGoalStoreRequest(
+        { actingSessionId, actorId, database, now },
+        request,
+      ),
     ),
   readSessionGoal: (sessionId) =>
     Effect.try({
@@ -48,4 +57,8 @@ export const makeGoalDatabaseOperations = ({
         ),
       try: () => readGoalRecord(database, sessionId),
     }),
+  spendGoalBudget: (sessionId) =>
+    wrapStoreWrite(semaphore, Effect.void, (now) =>
+      spendGoalBudget(database, sessionId, now),
+    ),
 });

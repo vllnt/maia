@@ -7,7 +7,11 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
-import { selectSessionTurnRuntime, wakeQueuedTurn } from "../session/index.js";
+import {
+  admitGoalBudget,
+  selectSessionTurnRuntime,
+  wakeQueuedTurn,
+} from "../session/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import {
@@ -95,6 +99,7 @@ const dispatchRuntime = Effect.fn("RunLedger.dispatchRuntime")(function* (
     );
   const runtime = yield* selected;
   yield* services.memoryHeadroom ?? Effect.void;
+  yield* admitGoalBudget(services, request.parameters.sessionId, actorId);
   return runtime;
 });
 

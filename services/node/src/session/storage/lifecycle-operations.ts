@@ -22,6 +22,7 @@ import {
   resumeSession,
   type SessionLifecycleInput,
   stopSession,
+  stopSessionByNode,
 } from "./lifecycle-command.js";
 import { renameSession, type SessionRenameInput } from "./rename.js";
 
@@ -36,6 +37,10 @@ export type SessionLifecycleDatabaseOperations = {
   ) => Effect.Effect<SessionResumeResult, NodeRuntimeError>;
   readonly stopSession: (
     input: SessionLifecycleInput,
+  ) => Effect.Effect<SessionStopResult, NodeRuntimeError>;
+  /** A stop the Node makes on its own; see `stopSessionByNode`. */
+  readonly stopSessionByNode: (
+    input: Omit<SessionLifecycleInput, "requestDigest">,
   ) => Effect.Effect<SessionStopResult, NodeRuntimeError>;
 };
 
@@ -53,6 +58,24 @@ const withWrite = <TValue>(
       });
     }),
   );
+
+/** A stop, serialized with every other storage write. */
+const persistedStop =
+  <TInput>(
+    database: DatabaseSync,
+    semaphore: Semaphore.Semaphore,
+    stop: (
+      database: DatabaseSync,
+      input: TInput,
+      recordedAt: string,
+    ) => SessionStopResult,
+  ) =>
+  (input: TInput) =>
+    withWrite(
+      semaphore,
+      "The Maia session stop could not be persisted.",
+      (at) => stop(database, input, at),
+    );
 
 /** Session stop, resume and rename, serialized with every other storage write. */
 export const makeSessionLifecycleDatabaseOperations = (
@@ -73,10 +96,6 @@ export const makeSessionLifecycleDatabaseOperations = (
       "The Maia session resume could not be persisted.",
       (at) => resumeSession(database, { ...input, maximumActiveSessions }, at),
     ),
-  stopSession: (input) =>
-    withWrite(
-      semaphore,
-      "The Maia session stop could not be persisted.",
-      (at) => stopSession(database, input, at),
-    ),
+  stopSession: persistedStop(database, semaphore, stopSession),
+  stopSessionByNode: persistedStop(database, semaphore, stopSessionByNode),
 });

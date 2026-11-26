@@ -7,8 +7,10 @@ import type {
 
 const GOAL_METHODS = [
   "goal.clear",
+  "goal.mark",
   "goal.set",
   "goal.show",
+  "goal.transition",
   "goal.update",
 ] as const;
 
@@ -26,6 +28,8 @@ export type GoalResult = Extract<
 >;
 
 export type GoalStoreContext = {
+  /** The Session the actor acts as: a parent through its own credential; absent for a person. */
+  readonly actingSessionId?: string;
   readonly actorId: string;
   readonly database: DatabaseSync;
   readonly now: string;

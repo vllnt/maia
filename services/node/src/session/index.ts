@@ -60,6 +60,7 @@ export {
   statementWithBigInts,
 } from "./storage/index.js";
 export {
+  admitGoalBudget,
   executeTurnRequest,
   selectSessionTurnRuntime,
   wakeQueuedTurn,

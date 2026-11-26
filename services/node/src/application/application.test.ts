@@ -800,6 +800,7 @@ describe("a Session principal's Project list", () => {
             board: {} as never,
             createChild: unused,
             driveChild: unused,
+            goals: {} as never,
             mailbox: {} as never,
             readLineage: unused,
             searchProjectKnowledge: unused,
@@ -817,6 +818,7 @@ describe("a Session principal's Project list", () => {
                 }),
             },
             showProjectGuard: unused,
+            showSession: unused,
             showTurn: unused,
           },
           {

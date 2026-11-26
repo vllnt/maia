@@ -1,10 +1,14 @@
 import {
   type GoalClearParameters,
   goalClearResultSchema,
+  type GoalMarkParameters,
+  goalMarkResultSchema,
   type GoalSetParameters,
   goalSetResultSchema,
   type GoalShowParameters,
   goalShowResultSchema,
+  type GoalTransitionParameters,
+  goalTransitionResultSchema,
   type GoalUpdateParameters,
   goalUpdateResultSchema,
 } from "@maiaos/protocol";
@@ -31,7 +35,30 @@ const parseSet = (value: unknown, input: GoalSetParameters) => {
   requireMatch(
     result.commandId === input.commandId &&
       result.goal.sessionId === input.sessionId &&
-      result.goal.text === input.text,
+      result.goal.text === input.text &&
+      result.goal.dod.length === (input.dod?.length ?? 0),
+  );
+  return result;
+};
+
+const parseMark = (value: unknown, input: GoalMarkParameters) => {
+  const result = goalMarkResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.expectedRevision === input.expectedRevision &&
+      result.goal.sessionId === input.sessionId &&
+      result.goal.dod[input.line - 1]?.done?.evidence === input.evidence,
+  );
+  return result;
+};
+
+const parseTransition = (value: unknown, input: GoalTransitionParameters) => {
+  const result = goalTransitionResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.expectedRevision === input.expectedRevision &&
+      result.goal.sessionId === input.sessionId &&
+      result.goal.state === input.state,
   );
   return result;
 };
@@ -82,6 +109,34 @@ const clearGoal =
       options,
     );
 
+const markGoal =
+  <TError>(
+    request: LocalNodeEffectRequester<TError>,
+  ): GoalOperations<TError>["markGoal"] =>
+  (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "goal.mark", parameters },
+        { parse: (value) => parseMark(value, parameters) },
+        options,
+      ),
+      options,
+    );
+
+const transitionGoal =
+  <TError>(
+    request: LocalNodeEffectRequester<TError>,
+  ): GoalOperations<TError>["transitionGoal"] =>
+  (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "goal.transition", parameters },
+        { parse: (value) => parseTransition(value, parameters) },
+        options,
+      ),
+      options,
+    );
+
 const setGoal =
   <TError>(
     request: LocalNodeEffectRequester<TError>,
@@ -113,13 +168,15 @@ const updateGoal =
 /**
  * A Session's goal. A mutation with an unknown outcome reports
  * `outcome_unknown`; retry it with the same command ID. A Session without a
- * goal to update or clear answers `not_found`, a goal already set or a stale
- * revision answers `conflict`.
+ * goal to update, mark, move or clear answers `not_found`, a goal already
+ * set, a stale revision or a move its state does not allow answers
+ * `conflict`.
  */
 export const makeGoalOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): GoalOperations<TError> => ({
   clearGoal: clearGoal(request),
+  markGoal: markGoal(request),
   setGoal: setGoal(request),
   showGoal: (parameters, options) =>
     request(
@@ -127,5 +184,6 @@ export const makeGoalOperations = <TError>(
       { parse: (value) => parseShow(value, parameters) },
       options,
     ),
+  transitionGoal: transitionGoal(request),
   updateGoal: updateGoal(request),
 });

@@ -302,8 +302,11 @@ const fakeGoal = async (page: Page) => {
   };
   const full = (goal: HeldGoal) => ({
     ...goal,
+    budget: nil,
     digest: `sha256:${"c".repeat(64)}`,
+    dod: [],
     sessionId: SESSION_ID,
+    state: "active",
   });
   const receipt = (method: string, parameters: unknown) => {
     const commandId = String(field(parameters, "commandId"));

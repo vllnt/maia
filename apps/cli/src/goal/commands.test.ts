@@ -27,11 +27,28 @@ const NEXT_TEXT = "Ship the goal slice, then the CLI.\n";
 /** The protocol's absent value, taken from `Option` so no `null` literal appears. */
 const NONE = Option.getOrNull(Option.none());
 
+type Line = {
+  readonly done: null | {
+    readonly at: string;
+    readonly by: string;
+    readonly evidence: string;
+  };
+  readonly line: number;
+  readonly text: string;
+};
+
 type Goal = {
+  readonly budget: null | {
+    readonly limit: number;
+    readonly unit: "turns";
+    readonly used: number;
+  };
   readonly digest: string;
+  readonly dod: readonly Line[];
   readonly revision: string;
   readonly sessionId: string;
   readonly setAt: string;
+  readonly state: string;
   readonly text: string;
 };
 
@@ -73,18 +90,49 @@ const goalNode = (
 ) => {
   const state = { ...start };
   const advance = () => String(Number(state.revision ?? "0") + 1);
-  const apply = (text: null | string): void => {
+  const apply = (change: null | Partial<Goal>): void => {
     state.revision = advance();
     state.goal =
-      text === null
+      change === null
         ? NONE
         : {
+            budget: NONE,
             digest: DIGEST,
+            dod: [],
+            setAt: at,
+            state: "active",
+            text: "",
+            ...state.goal,
+            ...change,
             revision: state.revision,
             sessionId,
-            setAt: at,
-            text,
           };
+  };
+  /** What a change of `method` does to the goal; a mark fills its line with the evidence. */
+  const changeOf = (
+    method: string,
+    parameters: unknown,
+  ): null | Partial<Goal> => {
+    if (method === "goal.update")
+      return { text: textField(parameters, "text") };
+    if (method === "goal.transition")
+      return { state: textField(parameters, "state") };
+    if (method !== "goal.mark") return NONE;
+    const line = field(parameters, "line");
+    return {
+      dod: (state.goal?.dod ?? []).map((entry) =>
+        entry.line === line
+          ? {
+              ...entry,
+              done: {
+                at,
+                by: "actor_local_user",
+                evidence: textField(parameters, "evidence"),
+              },
+            }
+          : entry,
+      ),
+    };
   };
   const answer = (payload: unknown): ScriptedAnswer => {
     const parameters = field(payload, "parameters");
@@ -103,7 +151,23 @@ const goalNode = (
           "storage_conflict",
           "The Session already has a goal; use goal update.",
         );
-      apply(text);
+      const dod = field(parameters, "dod");
+      const budget = field(parameters, "budget");
+      apply({
+        budget:
+          budget === undefined
+            ? NONE
+            : { ...(budget as Goal["budget"] & object), used: 0 },
+        dod: Array.isArray(dod)
+          ? dod.map((line: string, index) => ({
+              done: NONE,
+              line: index + 1,
+              text: line,
+            }))
+          : [],
+        state: "active",
+        text,
+      });
       return {
         ok: true,
         result: {
@@ -123,20 +187,12 @@ const goalNode = (
         `The goal is at revision ${state.revision ?? ""}, not ${expectedRevision}.`,
         true,
       );
-    apply(method === "goal.update" ? text : NONE);
+    apply(changeOf(method, parameters));
     return {
       ok: true,
       result:
-        method === "goal.update"
+        method === "goal.clear"
           ? {
-              commandId,
-              delivery: "new",
-              expectedRevision,
-              goal: state.goal,
-              method,
-              receipt: receiptOf(method, commandId, state.revision ?? ""),
-            }
-          : {
               commandId,
               delivery: "new",
               expectedRevision,
@@ -144,6 +200,14 @@ const goalNode = (
               receipt: receiptOf(method, commandId, state.revision ?? ""),
               revision: state.revision,
               sessionId,
+            }
+          : {
+              commandId,
+              delivery: "new",
+              expectedRevision,
+              goal: state.goal,
+              method,
+              receipt: receiptOf(method, commandId, state.revision ?? ""),
             },
     };
   };
@@ -151,10 +215,13 @@ const goalNode = (
 };
 
 const goalAt = (revision: string, text = TEXT): Goal => ({
+  budget: NONE,
   digest: DIGEST,
+  dod: [],
   revision,
   sessionId,
   setAt: at,
+  state: "active",
   text,
 });
 
@@ -237,7 +304,7 @@ void test("goal set reads the text from --file, exactly as written, and prints o
     ]);
     assert.equal(
       output.stdout(),
-      `${sessionId}\trevision 1\t${DIGEST}\treceipt_goal1\tnew\n`,
+      `${sessionId}\trevision 1\tactive\t${DIGEST}\treceipt_goal1\tnew\n`,
     );
     assert.deepEqual(output.stdinRequests, []);
   });
@@ -413,7 +480,7 @@ void test("goal show prints the text with its revision, digest and time, control
   ]);
   assert.equal(
     output.stdout(),
-    `Revision: 3\nDigest:   ${DIGEST}\nSet:      ${at}\n\nLine one\nLine two\uFFFD[31m\n`,
+    `Revision: 3\nState:    active\nDigest:   ${DIGEST}\nSet:      ${at}\n\nLine one\nLine two\uFFFD[31m\n`,
   );
 });
 
@@ -481,7 +548,7 @@ void test("goal update without --expected-revision reads the current revision, t
     ]);
     assert.equal(
       output.stdout(),
-      `${sessionId}\trevision 3\t${DIGEST}\treceipt_goal1\tnew\n`,
+      `${sessionId}\trevision 3\tactive\t${DIGEST}\treceipt_goal1\tnew\n`,
     );
     assert.equal(node.state.goal?.text, NEXT_TEXT);
   });
@@ -712,6 +779,170 @@ void test("--expected-revision must be a revision, and every command takes one S
       );
       assert.equal(await output.run(argv), 64, argv.join(" "));
       assert.deepEqual(output.requests, [], argv.join(" "));
+    }),
+  );
+});
+
+const DOD_GOAL: Goal = {
+  ...goalAt("1"),
+  dod: [
+    { done: NONE, line: 1, text: "Tests pass, lint passes." },
+    { done: NONE, line: 2, text: "Docs updated." },
+  ],
+};
+
+void test("goal set sends each --dod line in order, a comma kept, and --budget-turns as a budget in turns", async () => {
+  await withFile(TEXT, async (path) => {
+    const output = fixture(goalNode(NO_GOAL).answer);
+    assert.equal(
+      await output.run([
+        "goal",
+        "set",
+        sessionId,
+        "--file",
+        path,
+        "--dod",
+        "Tests pass, lint passes.",
+        "--dod=Docs updated.",
+        "--budget-turns",
+        "40",
+        ...COMMAND,
+      ]),
+      0,
+    );
+    assert.deepEqual(parameters(output.requests[0]), {
+      budget: { limit: 40, unit: "turns" },
+      commandId: "command_goal1",
+      dod: ["Tests pass, lint passes.", "Docs updated."],
+      sessionId,
+      text: TEXT,
+    });
+    const shown = fixture(
+      goalNode({
+        goal: { ...DOD_GOAL, budget: { limit: 40, unit: "turns", used: 3 } },
+        revision: "1",
+      }).answer,
+    );
+    assert.equal(await shown.run(["goal", "show", sessionId]), 0);
+    assert.match(
+      shown.stdout(),
+      /^Revision: 1\nState: {4}active\nBudget: {3}3\/40 turns\n/u,
+    );
+    assert.match(
+      shown.stdout(),
+      /\n1\. \[ \] Tests pass, lint passes\.\n2\. \[ \] Docs updated\.\n$/u,
+    );
+  });
+});
+
+void test("goal mark reads the revision, marks the line with its evidence and prints the new state", async () => {
+  const node = goalNode({ goal: DOD_GOAL, revision: "1" });
+  const output = fixture(node.answer);
+  assert.equal(
+    await output.run([
+      "goal",
+      "mark",
+      sessionId,
+      "2",
+      "--evidence",
+      "commit 1a2b3c4",
+    ]),
+    0,
+  );
+  assert.deepEqual(output.methods(), ["goal.show", "goal.mark"]);
+  const sent = parameters(output.requests[1]);
+  assert.deepEqual(
+    { ...(sent as object), commandId: "" },
+    {
+      commandId: "",
+      evidence: "commit 1a2b3c4",
+      expectedRevision: "1",
+      line: 2,
+      sessionId,
+    },
+  );
+  assert.match(textField(sent, "commandId"), GENERATED_ID);
+  assert.equal(
+    output.stdout(),
+    `${sessionId}\trevision 2\tactive\t${DIGEST}\treceipt_goal1\tnew\n`,
+  );
+  assert.deepEqual(node.state.goal?.dod[1]?.done, {
+    at,
+    by: "actor_local_user",
+    evidence: "commit 1a2b3c4",
+  });
+});
+
+void test("goal transition moves the goal at the named revision, and a stale one points at goal show", async () => {
+  const node = goalNode({ goal: DOD_GOAL, revision: "1" });
+  const output = fixture(node.answer);
+  assert.equal(
+    await output.run([
+      "goal",
+      "transition",
+      sessionId,
+      "paused",
+      "--expected-revision",
+      "1",
+      ...COMMAND,
+    ]),
+    0,
+  );
+  assert.deepEqual(output.requests, [
+    {
+      method: "goal.transition",
+      parameters: {
+        commandId: "command_goal1",
+        expectedRevision: "1",
+        sessionId,
+        state: "paused",
+      },
+    },
+  ]);
+  assert.match(output.stdout(), /\trevision 2\tpaused\t/u);
+  const stale = fixture(node.answer);
+  assert.equal(
+    await stale.run([
+      "goal",
+      "transition",
+      sessionId,
+      "active",
+      "--expected-revision",
+      "1",
+    ]),
+    75,
+  );
+  assert.match(stale.stderr(), /maia goal show/u);
+});
+
+void test("goal mark and goal transition refuse a bad line, no evidence, budget or an unknown state before any request", async () => {
+  await Promise.all(
+    [
+      ["goal", "mark", sessionId, "0", "--evidence", "commit 1"],
+      ["goal", "mark", sessionId, "one", "--evidence", "commit 1"],
+      ["goal", "mark", sessionId, "1"],
+      ["goal", "mark", sessionId, "1", "--evidence", ""],
+      ["goal", "mark", sessionId, "--evidence", "commit 1"],
+      ["goal", "mark", sessionId, "1", "--evidence", "x", "--command-id", "c"],
+      ["goal", "transition", sessionId, "budget", "--expected-revision", "1"],
+      ["goal", "transition", sessionId, "archived", "--expected-revision", "1"],
+      ["goal", "transition", sessionId],
+      ["goal", "set", sessionId, "--dod"],
+      ["goal", "set", sessionId, "--dod", "--budget-turns", "1"],
+      ["goal", "set", sessionId, "--budget-turns", "0"],
+      ["goal", "set", sessionId, "--budget-turns", "ten"],
+      ["goal", "set", sessionId, "--budget-turns", "10001"],
+    ].map(async (argv) => {
+      const output = fixture(
+        goalNode({ goal: DOD_GOAL, revision: "1" }).answer,
+        { stdinIsTerminal: false },
+      );
+      assert.equal(await output.run(argv), 64, argv.join(" "));
+      assert.deepEqual(
+        output.methods().filter((method) => method !== "goal.show"),
+        [],
+        argv.join(" "),
+      );
     }),
   );
 });

@@ -2,20 +2,45 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
+  GOAL_BUDGET_EXHAUSTED_ERROR_CODE as budgetExhaustedCode,
+  GOAL_BUDGET_UNITS as budgetUnits,
+  GOAL_STATES as states,
+  GOAL_TRANSITION_STATES as transitionStates,
   goalChangedEffectSchema,
   goalClearParametersEffectSchema,
   goalClearResultEffectSchema,
+  goalMarkParametersEffectSchema,
+  goalMarkResultEffectSchema,
   goalSetParametersEffectSchema,
   goalSetResultEffectSchema,
   goalShowParametersEffectSchema,
   goalShowResultEffectSchema,
+  goalTransitionParametersEffectSchema,
+  goalTransitionResultEffectSchema,
   goalUpdateParametersEffectSchema,
   goalUpdateResultEffectSchema,
+  MAX_GOAL_BUDGET_TURNS as maximumBudgetTurns,
+  MAX_GOAL_DOD_LINES as maximumDodLines,
+  MAX_GOAL_LINE_BYTES as maximumLineBytes,
   MAX_GOAL_TEXT_BYTES as maximumGoalTextBytes,
   sessionGoalEffectSchema,
 } from "./effect-schema.js";
 
 export const MAX_GOAL_TEXT_BYTES: number = maximumGoalTextBytes;
+export const MAX_GOAL_DOD_LINES: number = maximumDodLines;
+export const MAX_GOAL_LINE_BYTES: number = maximumLineBytes;
+export const MAX_GOAL_BUDGET_TURNS: number = maximumBudgetTurns;
+
+/** Where a goal stands; see `GOAL_STATES`. */
+export type GoalState =
+  "active" | "blocked" | "budget" | "cancelled" | "done" | "failed" | "paused";
+export const GOAL_STATES: readonly GoalState[] = states;
+/** The states a person or a parent may move a goal to; `budget` is the Node's alone. */
+export const GOAL_TRANSITION_STATES: readonly Exclude<GoalState, "budget">[] =
+  transitionStates;
+export const GOAL_BUDGET_UNITS: readonly "turns"[] = budgetUnits;
+export const GOAL_BUDGET_EXHAUSTED_ERROR_CODE: "goal_budget_exhausted" =
+  budgetExhaustedCode;
 
 export const sessionGoalSchema = makeEffectRuntimeSchema(
   sessionGoalEffectSchema,
@@ -72,3 +97,27 @@ export const goalClearResultSchema = makeEffectRuntimeSchema(
   goalClearResultEffectSchema,
 );
 export type GoalClearResult = InferRuntimeSchema<typeof goalClearResultSchema>;
+
+export const goalMarkParametersSchema = makeEffectRuntimeSchema(
+  goalMarkParametersEffectSchema,
+);
+export type GoalMarkParameters = InferRuntimeSchema<
+  typeof goalMarkParametersSchema
+>;
+export const goalMarkResultSchema = makeEffectRuntimeSchema(
+  goalMarkResultEffectSchema,
+);
+export type GoalMarkResult = InferRuntimeSchema<typeof goalMarkResultSchema>;
+
+export const goalTransitionParametersSchema = makeEffectRuntimeSchema(
+  goalTransitionParametersEffectSchema,
+);
+export type GoalTransitionParameters = InferRuntimeSchema<
+  typeof goalTransitionParametersSchema
+>;
+export const goalTransitionResultSchema = makeEffectRuntimeSchema(
+  goalTransitionResultEffectSchema,
+);
+export type GoalTransitionResult = InferRuntimeSchema<
+  typeof goalTransitionResultSchema
+>;

@@ -127,7 +127,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // D-320: merged with main at 7fe5efd1 (X2a, #537), the spawn caps show and set leaves and the parent standing a spawn reads on every Node, with the sessions Skill note (CAP) need 644 KiB (658,650 bytes measured, plus 500 for the CI run; +3,778 over X2a's recorded 654,872).
 // B4: merged with main at eaee57dd (CAP, #541, v105), the confirmation of a bot's proposal in `maia inbox` and its protocol schemas need 646 KiB (660,842 bytes measured, plus 500 for the CI run; +2,192 over CAP's recorded 658,650).
 // CAP resume (D-336): merged with main at c8732ef5 (AUTH, #549), a resumed child's parent claim, read on every Node, needs 647 KiB (661,930 bytes measured, plus 500 for the CI run; +1,088 over B4's recorded 660,842, which includes #545, #547, #548 and #549).
-const PACKED_CEILING_BYTES = 647 * 1024;
+// X2b: merged with main at 0ee850b9 (A6b, #548, v107, and CAP resume, #550), the goal mark and transition leaves, the definition of done and the budget need 651 KiB (665,156 bytes measured, plus 500 for the CI run; +3,226 over CAP resume's recorded 661,930; D-334).
+const PACKED_CEILING_BYTES = 651 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -190,7 +191,8 @@ const PACKED_CEILING_BYTES = 647 * 1024;
 // B4: merged with main at eaee57dd (CAP, #541, v105), the confirmation of a bot's proposal in `maia inbox` and its protocol schemas need 2046 KiB (2,093,910 bytes measured, plus 450 for the CI run; +11,060 over CAP's recorded 2,082,850).
 // A6b: merged with main at b3095f7e (CAP, #547), the routine precheck in the protocol schemas and the routine text need 2049 KiB (2,097,305 bytes measured, the same in the CI run; +2,486 over main's 2,094,819 measured at b3095f7e).
 // CAP resume (D-336): merged with main at c8732ef5 (AUTH, #549), a resumed child's parent claim, read on every Node, needs 2051 KiB (2,098,860 bytes measured, plus 450 for the CI run; +1,555 over A6b's recorded 2,097,305, which includes #549).
-const UNPACKED_CEILING_BYTES = 2051 * 1024;
+// X2b: merged with main at 0ee850b9 (A6b, #548, v107, and CAP resume, #550), the goal mark and transition leaves, the definition of done and the budget need 2064 KiB (2,112,650 bytes measured, plus 450 for the CI run; +13,790 over CAP resume's recorded 2,098,860; D-334).
+const UNPACKED_CEILING_BYTES = 2064 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -243,7 +245,8 @@ const UNPACKED_CEILING_BYTES = 2051 * 1024;
 // X2a: merged with main at 1321322b (B3, #523), the Session command leaves and their protocol scope need 356 KiB (364,092 bytes counted; +1,426 over B3's recorded 362,666).
 // D-320: merged with main at 7fe5efd1 (X2a, #537), the spawn caps show and set leaves and the parent standing a spawn reads on every Node (CAP) need 357 KiB (365,557 bytes counted; +1,465 over X2a's recorded 364,092).
 // B4: merged with main at eaee57dd (CAP, #541, v105), the confirmation of a bot's proposal in `maia inbox` needs 359 KiB (366,734 bytes counted; +1,177 over CAP's recorded 365,557).
-const STANDALONE_CEILING_BYTES = 359 * 1024;
+// X2b: merged with main at 0ee850b9 (A6b, #548, v107, and CAP resume, #550), the goal mark and transition leaves, the definition of done and the budget need 360 KiB (368,609 bytes counted; +1,875 over B4's recorded 366,734; D-334).
+const STANDALONE_CEILING_BYTES = 360 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

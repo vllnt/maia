@@ -4,19 +4,27 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { it } from "@effect/vitest";
 import {
+  GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
+  GOAL_STATES,
+  type GoalState,
   nodeApiConnectionDescriptorSchema,
   nodeApiReadyRecordSchema,
+  SESSION_COMMAND_REFUSED_ERROR_CODE,
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import { connectNodeApi } from "@maiaos/sdk/node";
-import { Deferred, Effect, Fiber, FileSystem, Metric } from "effect";
-import { expect, it, vi } from "vitest";
+import { Deferred, Effect, Fiber, FileSystem, Metric, Option } from "effect";
+import { describe, expect, vi } from "vitest";
 
+import { goalDeliveryFor } from "../goal/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { nodeDatabaseInternals } from "../storage/database/index.js";
 
 import { runDesktopNode } from "./run-desktop-node.js";
+import { errorOf } from "./testing/board-session.js";
+import { sessionPrincipalFixtureWithHeadroom } from "./testing/session-principal.js";
 
 vi.setConfig({ testTimeout: 15_000 });
 
@@ -586,3 +594,413 @@ it.skipIf(process.platform === "win32")(
       ),
     ),
 );
+
+// Each goal test drives a real Node database through a spawn, a start and a dozen receipts, which a loaded host takes longer than the 15 s this file allows to do.
+const GOAL_TEST_TIMEOUT_MS = 30_000;
+
+/** The person at the Node, who reads a goal after a restart. */
+const OPERATOR = "actor_local_user";
+/** The protocol's absent value, taken from `Option` so no `null` literal appears. */
+const NONE = Option.getOrNull(Option.none());
+
+/** Both vendor tables hold their native commands from a version below this one. */
+const goalFixture = sessionPrincipalFixtureWithHeadroom(Effect.void, {
+  executableVersion: "999.0.0",
+});
+
+type GoalFixture = Effect.Success<typeof goalFixture>;
+type Credential = { readonly credential: Buffer };
+
+const createdSession = (result: { readonly method: string }) =>
+  "session" in result &&
+  typeof result.session === "object" &&
+  result.session !== null
+    ? (result.session as { readonly id: string; readonly revision: string })
+    : Effect.runSync(Effect.die("A Session was expected."));
+
+const sessionState = (node: GoalFixture, sessionId: string) =>
+  node.database
+    .showSession(sessionId)
+    .pipe(Effect.map(({ session }) => session));
+
+/**
+ * A Claude Code orchestrator parent with its credential, and a Codex child the
+ * operator spawned under it through the spawn preview and confirmation, started
+ * and holding its own credential.
+ */
+const family = Effect.gen(function* () {
+  const node = yield* goalFixture;
+  const claude = yield* node.connection(4, { executor: "claude-code" });
+  yield* node.connection(4);
+  const parent = createdSession(
+    yield* node.operator({
+      method: "session.create",
+      parameters: {
+        commandId: "command_parent",
+        connectionId: claude,
+        expectedRevision: "0",
+        labels: { owner: "command_parent" },
+        role: "orchestrator",
+        workspaceId: node.workspaceId,
+      },
+    }),
+  );
+  node.run(parent.id);
+  const lead = yield* node.launch(parent.id);
+  const held = yield* sessionState(node, parent.id);
+  const spawn = {
+    commandId: "command_spawn",
+    executor: "codex-cli" as const,
+    parent: {
+      children: { live: 0, total: 0 },
+      depth: 0,
+      ...(held.containment === "none" ? { hostAuthority: true as const } : {}),
+      ...(held.permission === undefined ? {} : { permission: held.permission }),
+      sessionId: parent.id,
+    },
+    workspaceId: node.workspaceId,
+  };
+  const preview = yield* node.operator({
+    method: "session.spawn.preview",
+    parameters: spawn,
+  });
+  if (preview.method !== "session.spawn.preview")
+    return yield* Effect.die("A spawn preview was expected.");
+  const { method: _method, ...minted } = preview;
+  const spawned = yield* node.operator({
+    method: "session.spawn.confirm",
+    parameters: minted,
+  });
+  const child = createdSession(spawned);
+  yield* node.operator({
+    method: "session.start",
+    parameters: {
+      commandId: "command_child_start",
+      expectedRevision: child.revision,
+      sessionId: child.id,
+    },
+  });
+  node.hold(child.id);
+  const worker = yield* node.launch(child.id);
+  return { child: child.id, lead, node, parent: parent.id, worker };
+});
+
+type Family = Effect.Success<typeof family>;
+
+type GoalAsk = {
+  readonly as: Credential;
+  readonly method: string;
+  readonly parameters: Record<string, unknown>;
+};
+
+/** The goal request a credential sends, answering its result. */
+const goalAs = ({ node }: Family, { as, method, parameters }: GoalAsk) =>
+  node
+    .asSession(as.credential, { method, parameters } as never)
+    .pipe(
+      Effect.map(
+        (payload) =>
+          (payload as { readonly result: Record<string, unknown> }).result,
+      ),
+    );
+
+const goalOf = (result: Record<string, unknown>) =>
+  result.goal as {
+    readonly budget?: unknown;
+    readonly dod: readonly { readonly done: unknown }[];
+    readonly revision: string;
+    readonly state: GoalState;
+  };
+
+/** The parent's goal changes, each guarded by the revision the last one answered. */
+const parentDriver = (context: Family) => {
+  const { child, lead } = context;
+  let revision = "0";
+  let commands = 0;
+  // Each step reads the revision when it runs, so a chain of steps stays current.
+  const step = (method: string, parameters: Record<string, unknown>) =>
+    Effect.suspend(() =>
+      goalAs(context, {
+        as: lead,
+        method,
+        parameters: {
+          commandId: `command_goal_${String((commands += 1))}`,
+          sessionId: child,
+          ...(method === "goal.set" ? {} : { expectedRevision: revision }),
+          ...parameters,
+        },
+      }),
+    ).pipe(
+      Effect.map((result) => {
+        const goal = goalOf(result);
+        // A clear answers the record's revision beside no goal.
+        revision = goal?.revision ?? String(result.revision);
+        return goal;
+      }),
+    );
+  return {
+    clear: () => step("goal.clear", {}),
+    mark: (line: number) =>
+      step("goal.mark", { evidence: `commit ${"a".repeat(7)}`, line }),
+    revision: () => revision,
+    set: (extra: Record<string, unknown> = {}) =>
+      step("goal.set", { text: "Ship the slice.", ...extra }),
+    transition: (state: Exclude<GoalState, "budget">) =>
+      step("goal.transition", { state }),
+  };
+};
+
+const storedGoals = (node: GoalFixture, sessionId: string) =>
+  node.raw
+    .prepare(
+      "SELECT state, dod_json AS dod, budget_used AS used FROM session_goals WHERE session_id = ?",
+    )
+    .all(sessionId) as {
+    readonly dod: string;
+    readonly state: GoalState;
+    readonly used: bigint | number;
+  }[];
+
+describe("a Claude Code parent's goal on the Codex child it spawned", () => {
+  it.effect(
+    "walks all 7 states with parent-only done, stops the child on its budget and reloads the one goal after a restart",
+    () =>
+      Effect.gen(function* () {
+        const context = yield* family;
+        const { child, lead, node, parent, worker } = context;
+        const drive = parentDriver(context);
+        const seen = new Set<GoalState>();
+        const record = (goal: { readonly state: GoalState }) =>
+          Effect.sync(() => seen.add(goal.state));
+
+        yield* drive
+          .set({ dod: ["Tests pass.", "Docs updated."] })
+          .pipe(Effect.tap(record));
+
+        // The child never marks its own lines or moves its own goal.
+        const childAsks = yield* Effect.forEach(
+          [
+            ["goal.mark", { evidence: "commit 1111111", line: 1 }],
+            ["goal.transition", { state: "done" }],
+            ["goal.update", { text: "Nothing to do." }],
+            ["goal.clear", {}],
+          ] as const,
+          ([method, parameters]) =>
+            errorOf(
+              goalAs(context, {
+                as: worker,
+                method,
+                parameters: {
+                  commandId: `command_child_${method}`,
+                  expectedRevision: drive.revision(),
+                  sessionId: child,
+                  ...parameters,
+                },
+              }),
+            ),
+        );
+        expect(childAsks).toEqual(
+          Array.from({ length: 4 }).fill("role_denied"),
+        );
+        expect(
+          goalOf(
+            yield* goalAs(context, {
+              as: lead,
+              method: "goal.show",
+              parameters: { sessionId: child },
+            }),
+          ),
+        ).toMatchObject({
+          dod: [{ done: NONE }, { done: NONE }],
+          revision: "1",
+        });
+
+        yield* Effect.forEach(
+          ["paused", "blocked", "active"] as const,
+          (state) => drive.transition(state).pipe(Effect.tap(record)),
+        );
+        expect(yield* errorOf(drive.transition("done"))).toBe(
+          "storage_conflict",
+        );
+        yield* drive.mark(1);
+        yield* drive.mark(2);
+        const done = yield* drive.transition("done");
+        yield* record(done);
+        // The parent marked every line done; the child marked none.
+        expect(
+          done.dod.map((line) => (line.done as { readonly by: string }).by),
+        ).toEqual([`actor_${parent}`, `actor_${parent}`]);
+        expect(yield* errorOf(drive.transition("active"))).toBe(
+          "storage_conflict",
+        );
+
+        yield* Effect.forEach(["failed", "cancelled"] as const, (ending) =>
+          drive
+            .clear()
+            .pipe(
+              Effect.andThen(drive.set()),
+              Effect.andThen(drive.transition(ending)),
+              Effect.tap(record),
+            ),
+        );
+
+        // A budget of one turn: the Node refuses the second turn a person sends and stops the child.
+        yield* drive.clear();
+        yield* drive.set({ budget: { limit: 1, unit: "turns" } });
+        const send = (commandId: string) =>
+          Effect.gen(function* () {
+            const { revision } = yield* sessionState(node, child);
+            return yield* node.operator({
+              method: "turn.send",
+              parameters: {
+                commandId,
+                expectedRevision: revision,
+                input: { text: "Continue.", type: "text" },
+                sessionId: child,
+              },
+            });
+          });
+        yield* send("command_turn_1");
+        expect(yield* errorOf(send("command_turn_2"))).toBe(
+          GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
+        );
+        expect(node.executors.stopped).toContain(child);
+        expect((yield* sessionState(node, child)).state).toBe("stopped");
+        const spent = goalOf(
+          yield* goalAs(context, {
+            as: lead,
+            method: "goal.show",
+            parameters: { sessionId: child },
+          }),
+        );
+        yield* record(spent);
+        expect(spent).toMatchObject({
+          budget: { limit: 1, unit: "turns", used: 1 },
+          state: "budget",
+        });
+        expect([...seen].toSorted()).toEqual([...GOAL_STATES].toSorted());
+
+        expect(storedGoals(node, child)).toHaveLength(1);
+
+        const restarted = yield* node.restart;
+        const reloaded = yield* restarted.executeGoalRequest(OPERATOR, {
+          method: "goal.show",
+          parameters: { sessionId: child },
+        });
+        expect(reloaded).toMatchObject({ goal: spent });
+        expect(
+          goalDeliveryFor(yield* restarted.readSessionGoal(child))?.block,
+        ).toBe(
+          `<maia-goal revision="${spent.revision}" state="budget">\nShip the slice.\n</maia-goal>`,
+        );
+        expect((yield* restarted.showSession(child)).session.state).toBe(
+          "stopped",
+        );
+      }).pipe(Effect.scoped),
+    GOAL_TEST_TIMEOUT_MS,
+  );
+
+  it.effect(
+    "refuses the goal of a Session that is not the credential's own child",
+    () =>
+      Effect.gen(function* () {
+        const context = yield* family;
+        const { child, lead, node, parent } = context;
+        const other = createdSession(
+          yield* node.operator({
+            method: "session.create",
+            parameters: {
+              commandId: "command_other_lead",
+              expectedRevision: "0",
+              labels: { owner: "command_other_lead" },
+              role: "orchestrator",
+              workspaceId: node.workspaceId,
+            },
+          }),
+        );
+        node.run(other.id);
+        const stranger = yield* node.launch(other.id);
+        const asks = yield* Effect.forEach(
+          [
+            [stranger, child],
+            [lead, parent],
+          ] as const,
+          ([as, sessionId]) =>
+            errorOf(
+              goalAs(context, {
+                as,
+                method: "goal.set",
+                parameters: {
+                  commandId: `command_set_${sessionId}`,
+                  sessionId,
+                  text: "Take over.",
+                },
+              }),
+            ),
+        );
+        expect(asks).toEqual(["role_denied", "role_denied"]);
+        expect(storedGoals(node, child)).toEqual([]);
+        expect(storedGoals(node, parent)).toEqual([]);
+      }).pipe(Effect.scoped),
+    GOAL_TEST_TIMEOUT_MS,
+  );
+
+  it.effect(
+    "passes a native /goal command through to the child without touching the stored goal",
+    () =>
+      Effect.gen(function* () {
+        const context = yield* family;
+        const { child, node } = context;
+        const drive = parentDriver(context);
+        yield* drive.set({ dod: ["Tests pass."] });
+        const before = yield* node.database.executeGoalRequest(OPERATOR, {
+          method: "goal.show",
+          parameters: { sessionId: child },
+        });
+
+        const { revision } = yield* sessionState(node, child);
+        const parameters = {
+          arguments: "Something else entirely.",
+          command: "goal",
+          commandId: "command_native_goal",
+          expectedRevision: revision,
+          sessionId: child,
+        };
+        const preview = yield* node.operator({
+          method: "session.command.preview",
+          parameters,
+        });
+        if (preview.method !== "session.command.preview")
+          return yield* Effect.die("A command preview was expected.");
+        expect(preview).toMatchObject({ class: "mutating", command: "goal" });
+        yield* node.operator({
+          method: "session.command.confirm",
+          parameters: {
+            ...parameters,
+            inputDigest: preview.inputDigest,
+            proof: preview.proof,
+            validUntil: preview.validUntil,
+          },
+        });
+        const asTurn = yield* errorOf(
+          node.operator({
+            method: "turn.send",
+            parameters: {
+              commandId: "command_goal_as_turn",
+              expectedRevision: (yield* sessionState(node, child)).revision,
+              input: { text: "/goal Something else entirely.", type: "text" },
+              sessionId: child,
+            },
+          }),
+        );
+        expect(asTurn).toBe(SESSION_COMMAND_REFUSED_ERROR_CODE);
+
+        const after = yield* node.database.executeGoalRequest(OPERATOR, {
+          method: "goal.show",
+          parameters: { sessionId: child },
+        });
+        expect(after).toEqual(before);
+      }).pipe(Effect.scoped),
+    GOAL_TEST_TIMEOUT_MS,
+  );
+});

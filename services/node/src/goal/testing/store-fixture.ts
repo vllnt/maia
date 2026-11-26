@@ -170,3 +170,39 @@ export const clearGoal = (input: {
 
 export const showGoal = (sessionId = "session_01") =>
   ({ method: "goal.show", parameters: { sessionId } }) as const;
+
+export const markGoal = (input: {
+  readonly commandId?: string;
+  readonly evidence?: string;
+  readonly expectedRevision: string;
+  readonly line: number;
+  readonly sessionId?: string;
+}) =>
+  ({
+    method: "goal.mark",
+    parameters: {
+      commandId: input.commandId ?? `command_mark_${String(input.line)}`,
+      evidence: input.evidence ?? `commit ${String(input.line).repeat(7)}`,
+      expectedRevision: input.expectedRevision,
+      line: input.line,
+      sessionId: input.sessionId ?? "session_01",
+    },
+  }) as const;
+
+export const transitionGoal = (input: {
+  readonly commandId?: string;
+  readonly expectedRevision: string;
+  readonly sessionId?: string;
+  readonly state:
+    "active" | "blocked" | "cancelled" | "done" | "failed" | "paused";
+}) =>
+  ({
+    method: "goal.transition",
+    parameters: {
+      commandId:
+        input.commandId ?? `command_${input.state}_${input.expectedRevision}`,
+      expectedRevision: input.expectedRevision,
+      sessionId: input.sessionId ?? "session_01",
+      state: input.state,
+    },
+  }) as const;

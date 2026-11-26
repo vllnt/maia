@@ -14,20 +14,30 @@ void test("names an exported runner for every goal leaf", async () => {
         : [row[0]];
     }),
   );
-  assert.equal(GOAL_TREE.leaves.length, 4);
+  assert.equal(GOAL_TREE.leaves.length, 6);
   assert.deepEqual(missing.flat(), []);
 });
 
-void test("offers exactly set, show, update and clear, each for one Session by its ID", () => {
+void test("offers exactly set, show, update, mark, transition and clear, each for one Session by its ID", () => {
   const goal = treeNodes().filter(({ path }) => path[0] === "goal");
   assert.deepEqual(
     goal.map(({ path }) => path.join(" ")),
-    ["goal", "goal set", "goal show", "goal update", "goal clear"],
+    [
+      "goal",
+      "goal set",
+      "goal show",
+      "goal update",
+      "goal mark",
+      "goal transition",
+      "goal clear",
+    ],
   );
   assert.deepEqual(goal.flatMap(({ operations }) => operations).toSorted(), [
     "goal.clear",
+    "goal.mark",
     "goal.set",
     "goal.show",
+    "goal.transition",
     "goal.update",
   ]);
   assert.deepEqual(

@@ -1,14 +1,14 @@
 const goal = () => import("../index.js");
 
-/** A Session's goal: the text a person sets for one Session, which its executor works toward. */
+/** A Session's goal: the text, numbered definition of done and budget a person or the Session's parent sets for one Session, which its executor works toward. */
 export const GOAL_TREE = {
   groups: [["goal", "A Session's goal."]],
   leaves: [
     [
-      "goal set <session-id> [--file <path>] [--command-id <id>]",
+      "goal set <session-id> [--file <path>] [--dod <line>...] [--budget-turns <n>] [--command-id <id>]",
       1,
       "goal.set",
-      "Set a Session's goal from a file or standard input.",
+      "Set a Session's goal, its definition of done and its budget.",
       { route: "<session-id>", run: [goal, "runGoalSet"] },
     ],
     [
@@ -24,6 +24,20 @@ export const GOAL_TREE = {
       "goal.update",
       "Replace a Session's goal.",
       { route: "<session-id>", run: [goal, "runGoalUpdate"] },
+    ],
+    [
+      "goal mark <session-id> <line> --evidence <reference> [--expected-revision <revision>] [--command-id <id>]",
+      1,
+      "goal.mark",
+      "Mark a definition-of-done line done, with its evidence.",
+      { route: "<session-id>", run: [goal, "runGoalMark"] },
+    ],
+    [
+      "goal transition <session-id> <state> [--expected-revision <revision>] [--command-id <id>]",
+      1,
+      "goal.transition",
+      "Pause, block, resume, finish, fail or cancel a Session's goal.",
+      { route: "<session-id>", run: [goal, "runGoalTransition"] },
     ],
     [
       "goal clear <session-id> [--expected-revision <revision>] [--command-id <id>]",

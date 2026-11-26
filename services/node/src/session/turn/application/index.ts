@@ -1,4 +1,5 @@
 export {
+  admitGoalBudget,
   executeTurnRequest,
   queueTurnRequest,
   selectSessionTurnRuntime,

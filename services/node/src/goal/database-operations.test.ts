@@ -16,11 +16,13 @@ import {
 import { sessionTestRecordedAt } from "../testing/database.js";
 
 import { makeGoalDatabaseOperations } from "./database-operations.js";
+import { goalDeliveryFor } from "./delivery.js";
 import {
   absent,
   clearGoal,
   insertSession,
   makeGoalTestStore,
+  markGoal,
   OPERATOR,
   setGoal,
   showGoal,
@@ -93,6 +95,72 @@ describe("goal storage across a restart", () => {
             goal: { revision: "3", text: "After restart." },
             receipt: { aggregateRevision: "3" },
           });
+          after.close();
+        }),
+      ),
+  );
+});
+
+describe("a goal with its definition of done across a restart", () => {
+  it.effect(
+    "reloads the one stored goal with its lines, state and spent budget, and delivers it to the next activation",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const directory = yield* temporaryDirectory;
+          const path = join(directory, "maia.sqlite");
+          yield* TestClock.setTime(Date.parse("2026-11-26T10:00:00.000Z"));
+          const before = openFile(path);
+          insertSession(before, "session_01", "codex-cli");
+          const first = makeGoalDatabaseOperations({
+            database: before,
+            semaphore: yield* Semaphore.make(1),
+          });
+          const set = setGoal({});
+          yield* first.executeGoalRequest(OPERATOR, {
+            ...set,
+            parameters: {
+              ...set.parameters,
+              budget: { limit: 5, unit: "turns" },
+              dod: ["Tests pass.", "Docs updated."],
+            },
+          });
+          yield* first.executeGoalRequest(
+            "actor_session_parent",
+            markGoal({ expectedRevision: "1", line: 1 }),
+          );
+          yield* first.spendGoalBudget("session_01");
+          const stored = yield* first.executeGoalRequest(OPERATOR, showGoal());
+          before.close();
+
+          const after = openFile(path);
+          const reopened = makeGoalDatabaseOperations({
+            database: after,
+            semaphore: yield* Semaphore.make(1),
+          });
+          const shown = yield* reopened.executeGoalRequest(
+            OPERATOR,
+            showGoal(),
+          );
+          expect(shown).toEqual(stored);
+          expect(shown).toMatchObject({
+            goal: {
+              budget: { limit: 5, unit: "turns", used: 1 },
+              dod: [{ done: { by: "actor_session_parent" } }, { done: absent }],
+              revision: "2",
+              state: "active",
+            },
+          });
+          const count = after
+            .prepare("SELECT count(*) AS n FROM session_goals")
+            .get();
+          expect(Number(count?.n)).toBe(1);
+          expect(
+            goalDeliveryFor(yield* reopened.readSessionGoal("session_01"))
+              ?.block,
+          ).toBe(
+            '<maia-goal revision="2">\nShip the slice.\n<maia-dod>\n1. [x] Tests pass.\n2. [ ] Docs updated.\n</maia-dod>\n</maia-goal>',
+          );
           after.close();
         }),
       ),

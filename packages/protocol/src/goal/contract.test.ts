@@ -9,15 +9,24 @@ import {
 } from "../local-node/index.js";
 
 import {
+  GOAL_STATES,
+  GOAL_TRANSITION_STATES,
   goalChangedSchema as changed,
   goalClearParametersSchema as clear,
   goalClearResultSchema as clearResult,
+  goalMarkParametersSchema as mark,
+  goalMarkResultSchema as markResult,
   goalSetParametersSchema as set,
   goalSetResultSchema as setResult,
   goalShowParametersSchema as show,
   goalShowResultSchema as showResult,
+  goalTransitionParametersSchema as transition,
+  goalTransitionResultSchema as transitionResult,
   goalUpdateParametersSchema as update,
   goalUpdateResultSchema as updateResult,
+  MAX_GOAL_BUDGET_TURNS,
+  MAX_GOAL_DOD_LINES,
+  MAX_GOAL_LINE_BYTES,
   MAX_GOAL_TEXT_BYTES,
   sessionGoalSchema,
 } from "./index.js";
@@ -27,10 +36,13 @@ const DIGEST = `sha256:${"a".repeat(64)}`;
 const NONE: unknown = JSON.parse("null");
 
 const goal = {
+  budget: NONE,
   digest: DIGEST,
+  dod: [],
   revision: "1",
   sessionId: "session_1",
   setAt: AT,
+  state: "active",
   text: "Ship the goal slice.",
 } as const;
 const receiptOf = (
@@ -523,14 +535,27 @@ describe("goal in the Node API", () => {
   });
 
   it("is human-only and journals a receipt for each mutation but not the read", () => {
-    ["goal.set", "goal.show", "goal.update", "goal.clear"].forEach((method) => {
+    [
+      "goal.set",
+      "goal.show",
+      "goal.update",
+      "goal.clear",
+      "goal.mark",
+      "goal.transition",
+    ].forEach((method) => {
       expect(
         MAIA_FEATURE_OPERATIONS.find((entry) => entry.method === method)
           ?.projections.agent.access,
       ).toBe("human-only");
     });
     expect(RECEIPT_LIST_FILTER_METHODS).toEqual(
-      expect.arrayContaining(["goal.set", "goal.update", "goal.clear"]),
+      expect.arrayContaining([
+        "goal.set",
+        "goal.update",
+        "goal.clear",
+        "goal.mark",
+        "goal.transition",
+      ]),
     );
     expect(RECEIPT_LIST_FILTER_METHODS).not.toContain("goal.show");
   });
@@ -540,6 +565,223 @@ describe("goal in the Node API", () => {
       MAIA_FEATURE_OPERATIONS.map(({ method }) => method)
         .filter((method) => method.startsWith("goal."))
         .toSorted(),
-    ).toEqual(["goal.clear", "goal.set", "goal.show", "goal.update"]);
+    ).toEqual([
+      "goal.clear",
+      "goal.mark",
+      "goal.set",
+      "goal.show",
+      "goal.transition",
+      "goal.update",
+    ]);
+  });
+});
+
+const acceptsChange = (value: unknown) => changed.safeParse(value).success;
+const line = (number: number, text: string, done: unknown = NONE) => ({
+  done,
+  line: number,
+  text,
+});
+const marked = {
+  at: AT,
+  by: "actor_session_parent",
+  evidence: "commit 1a2b3c4",
+};
+
+describe("a definition of done, state and budget", () => {
+  const parameters = {
+    commandId: "command_1",
+    sessionId: "session_1",
+    text: "Ship the goal slice.",
+  };
+
+  it("sets 1 to 32 lines and a budget in turns", () => {
+    expect(MAX_GOAL_DOD_LINES).toBe(32);
+    [
+      { ...parameters, dod: ["Tests pass."] },
+      {
+        ...parameters,
+        dod: Array.from({ length: MAX_GOAL_DOD_LINES }, () => "A line."),
+      },
+      { ...parameters, dod: ["x".repeat(MAX_GOAL_LINE_BYTES)] },
+      { ...parameters, budget: { limit: 1, unit: "turns" } },
+      {
+        ...parameters,
+        budget: { limit: MAX_GOAL_BUDGET_TURNS, unit: "turns" },
+      },
+    ].forEach((candidate) => {
+      expect(set.safeParse(candidate).success).toBe(true);
+    });
+    [
+      { ...parameters, dod: [] },
+      {
+        ...parameters,
+        dod: Array.from({ length: MAX_GOAL_DOD_LINES + 1 }, () => "A line."),
+      },
+      { ...parameters, dod: ["x".repeat(MAX_GOAL_LINE_BYTES + 1)] },
+      { ...parameters, dod: [" "] },
+      { ...parameters, dod: ["one\ntwo"] },
+      { ...parameters, budget: { limit: 0, unit: "turns" } },
+      {
+        ...parameters,
+        budget: { limit: MAX_GOAL_BUDGET_TURNS + 1, unit: "turns" },
+      },
+      { ...parameters, budget: { limit: 5, unit: "tokens" } },
+      { ...parameters, budget: { limit: 5 } },
+      { ...parameters, budget: { limit: 5, unit: "turns", used: 0 } },
+    ].forEach((candidate) => {
+      expect(set.safeParse(candidate).success).toBe(false);
+    });
+  });
+
+  it("numbers the lines from 1 in order and names the state and spent budget", () => {
+    expect(GOAL_STATES.toSorted()).toEqual([
+      "active",
+      "blocked",
+      "budget",
+      "cancelled",
+      "done",
+      "failed",
+      "paused",
+    ]);
+    const withDod = {
+      ...goal,
+      budget: { limit: 5, unit: "turns", used: 2 },
+      dod: [line(1, "Tests pass.", marked), line(2, "Docs updated.")],
+    };
+    expect(sessionGoalSchema.safeParse(withDod).success).toBe(true);
+    GOAL_STATES.forEach((state) => {
+      expect(sessionGoalSchema.safeParse({ ...goal, state }).success).toBe(
+        true,
+      );
+    });
+    [
+      { ...withDod, dod: [line(2, "Tests pass.")] },
+      { ...withDod, dod: [line(1, "A."), line(1, "B.")] },
+      { ...withDod, dod: [line(1, "A.", { ...marked, evidence: "" })] },
+      { ...withDod, budget: { limit: 5, unit: "turns" } },
+      { ...goal, state: "archived" },
+      { ...goal, state: undefined },
+    ].forEach((candidate) => {
+      expect(sessionGoalSchema.safeParse(candidate).success).toBe(false);
+    });
+  });
+
+  it("marks one line with its evidence at an exact revision", () => {
+    const request = {
+      commandId: "command_1",
+      evidence: "commit 1a2b3c4",
+      expectedRevision: "1",
+      line: 1,
+      sessionId: "session_1",
+    };
+    expect(mark.safeParse(request).success).toBe(true);
+    [
+      { ...request, evidence: undefined },
+      { ...request, evidence: "" },
+      { ...request, line: 0 },
+      { ...request, line: MAX_GOAL_DOD_LINES + 1 },
+      { ...request, line: "1" },
+      { ...request, expectedRevision: undefined },
+      { ...request, by: "actor_session_child" },
+      { ...request, all: true },
+    ].forEach((candidate) => {
+      expect(mark.safeParse(candidate).success).toBe(false);
+    });
+  });
+
+  it("moves to every state but budget, which only the Node sets", () => {
+    const request = {
+      commandId: "command_1",
+      expectedRevision: "1",
+      sessionId: "session_1",
+    };
+    expect(GOAL_TRANSITION_STATES.toSorted()).toEqual(
+      GOAL_STATES.filter((state) => state !== "budget").toSorted(),
+    );
+    GOAL_TRANSITION_STATES.forEach((state) => {
+      expect(transition.safeParse({ ...request, state }).success).toBe(true);
+    });
+    ["budget", "archived", undefined].forEach((state) => {
+      expect(transition.safeParse({ ...request, state }).success).toBe(false);
+    });
+  });
+
+  it("returns a mark and a transition one revision past the expected one", () => {
+    const after = {
+      ...goal,
+      dod: [line(1, "Tests pass.", marked)],
+      revision: "2",
+    };
+    const marking = {
+      commandId: "command_1",
+      delivery: "new",
+      expectedRevision: "1",
+      goal: after,
+      method: "goal.mark",
+      receipt: receiptOf("goal.mark", "session_1", "2"),
+    };
+    const moving = {
+      ...marking,
+      goal: { ...after, state: "done" },
+      method: "goal.transition",
+      receipt: receiptOf("goal.transition", "session_1", "2"),
+    };
+    expect(markResult.safeParse(marking).success).toBe(true);
+    expect(transitionResult.safeParse(moving).success).toBe(true);
+    [
+      { ...marking, expectedRevision: "2" },
+      { ...marking, receipt: receiptOf("goal.transition", "session_1", "2") },
+    ].forEach((candidate) => {
+      expect(markResult.safeParse(candidate).success).toBe(false);
+    });
+    expect(
+      transitionResult.safeParse({ ...moving, expectedRevision: "2" }).success,
+    ).toBe(false);
+    [
+      marking,
+      moving,
+      {
+        method: "goal.mark",
+        parameters: {
+          commandId: "command_1",
+          evidence: "commit 1a2b3c4",
+          expectedRevision: "1",
+          line: 1,
+          sessionId: "session_1",
+        },
+      },
+    ].forEach((value) => {
+      expect(
+        "parameters" in value
+          ? localNodeRequestPayloadSchema.safeParse(value).success
+          : localNodeSuccessResultSchema.safeParse(value).success,
+      ).toBe(true);
+    });
+  });
+
+  it("journals the line of a mark and the state of a transition, and nothing else", () => {
+    const accepts = acceptsChange;
+    const base = {
+      digest: DIGEST,
+      previousRevision: "1",
+      revision: "2",
+      sessionId: "session_1",
+    };
+    expect(accepts({ ...base, change: "marked", line: 1 })).toBe(true);
+    expect(accepts({ ...base, change: "transitioned", state: "budget" })).toBe(
+      true,
+    );
+    [
+      { ...base, change: "marked" },
+      { ...base, change: "marked", line: 1, state: "done" },
+      { ...base, change: "transitioned" },
+      { ...base, change: "transitioned", line: 1, state: "done" },
+      { ...base, change: "updated", line: 1 },
+      { ...base, change: "updated", state: "done" },
+      { ...base, change: "transitioned", state: "archived" },
+    ].forEach((candidate) => {
+      expect(accepts(candidate)).toBe(false);
+    });
   });
 });

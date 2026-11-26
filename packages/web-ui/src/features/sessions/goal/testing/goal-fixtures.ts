@@ -15,10 +15,13 @@ export const SESSION = "session_01";
 
 /** A goal as the Node answers it: every field the protocol requires, at revision 3. */
 export const GOAL: Goal = {
+  budget: nil,
   digest: `sha256:${"a".repeat(64)}`,
+  dod: [],
   revision: "3",
   sessionId: SESSION,
   setAt: "2026-11-23T09:30:00.000Z",
+  state: "active",
   text: "Ship the panel.",
 };
 

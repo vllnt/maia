@@ -119,8 +119,11 @@ const NODE_HELP_BUDGET_BYTES = 3712;
  * The spawn caps show and set leaves (CAP) on top of those, with main at
  * 7fe5efd1 (X2a, #537), reach 108,231 bytes with a nightly version; this
  * review sets 106 KiB (D-320).
+ * The goal mark and transition leaves (X2b) on top of those, with main at
+ * 0ee850b9 (A6b, #548, and CAP resume, #550), reach 108,988 bytes with a
+ * nightly version; this review sets 107 KiB (D-334).
  */
-const TREE_HELP_BUDGET_BYTES = 106 * 1024;
+const TREE_HELP_BUDGET_BYTES = 107 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

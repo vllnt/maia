@@ -1049,7 +1049,14 @@ const makeDefaultCliDependencies = (
     (module, node) => module.makeGoalCliClient(node),
     {
       ...binding,
-      names: ["clearGoal", "setGoal", "showGoal", "updateGoal"],
+      names: [
+        "clearGoal",
+        "markGoal",
+        "setGoal",
+        "showGoal",
+        "transitionGoal",
+        "updateGoal",
+      ],
     },
   ),
   ...lazyDependencies(

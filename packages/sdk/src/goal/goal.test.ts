@@ -17,10 +17,13 @@ const NEXT_TEXT = "Ship the goal slice, then the CLI.";
 const NONE: unknown = JSON.parse("null");
 
 const goal = {
+  budget: NONE,
   digest: DIGEST,
+  dod: [],
   revision: "1",
   sessionId: "session_01",
   setAt: AT,
+  state: "active",
   text: TEXT,
 } as const;
 const receiptOf = (method: string, aggregateRevision: string) =>
@@ -85,6 +88,51 @@ const clearResult = {
   sessionId: "session_01",
 } as const;
 
+const EVIDENCE = "commit 1a2b3c4";
+const dodGoal = {
+  ...goal,
+  dod: [{ done: NONE, line: 1, text: "Tests pass." }],
+} as const;
+const markInput = {
+  commandId: "command_01",
+  evidence: EVIDENCE,
+  expectedRevision: "1",
+  line: 1,
+  sessionId: "session_01",
+} as const;
+const markResult = {
+  commandId: "command_01",
+  delivery: "new",
+  expectedRevision: "1",
+  goal: {
+    ...dodGoal,
+    dod: [
+      {
+        done: { at: AT, by: "actor_local_user", evidence: EVIDENCE },
+        line: 1,
+        text: "Tests pass.",
+      },
+    ],
+    revision: "2",
+  },
+  method: "goal.mark",
+  receipt: receiptOf("goal.mark", "2"),
+} as const;
+const transitionInput = {
+  commandId: "command_01",
+  expectedRevision: "2",
+  sessionId: "session_01",
+  state: "done",
+} as const;
+const transitionResult = {
+  commandId: "command_01",
+  delivery: "new",
+  expectedRevision: "2",
+  goal: { ...markResult.goal, revision: "3", state: "done" },
+  method: "goal.transition",
+  receipt: receiptOf("goal.transition", "3"),
+} as const;
+
 const clientFor = (result: unknown, seen: unknown[] = []) =>
   createLocalNodeClient({
     request: (envelope) => {
@@ -120,7 +168,7 @@ const options = { messageId: "request_01" };
 const failsWith = (code: string) => (error: unknown) =>
   error instanceof MaiaClientError && error.code === code;
 
-void test("Goal SDK maps its four operations to their methods and parameters losslessly", async () => {
+void test("Goal SDK maps its set, show, update and clear operations to their methods and parameters losslessly", async () => {
   const seen: unknown[] = [];
   assert.deepEqual(
     await clientFor(setResult, seen).setGoal(setInput, options),
@@ -292,6 +340,8 @@ void test("a goal already set or a stale revision is storage_conflict, classifie
     (client: RefusingClient) => client.setGoal(setInput, options),
     (client: RefusingClient) => client.updateGoal(updateInput, options),
     (client: RefusingClient) => client.clearGoal(clearInput, options),
+    (client: RefusingClient) => client.markGoal(markInput, options),
+    (client: RefusingClient) => client.transitionGoal(transitionInput, options),
   ];
   await Promise.all(
     calls.map((call) =>
@@ -311,4 +361,73 @@ void test("a goal already set or a stale revision is storage_conflict, classifie
       ),
     ),
   );
+});
+
+void test("mark and transition map to their methods and check the line and state they answer", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(markResult, seen).markGoal(markInput, options),
+    markResult,
+  );
+  assert.deepEqual(
+    await clientFor(transitionResult, seen).transitionGoal(
+      transitionInput,
+      options,
+    ),
+    transitionResult,
+  );
+  assert.deepEqual(seen, [
+    { method: "goal.mark", parameters: markInput },
+    { method: "goal.transition", parameters: transitionInput },
+  ]);
+  await Promise.all([
+    assert.rejects(
+      clientFor(markResult).markGoal(
+        { ...markInput, evidence: "commit 9999999" },
+        options,
+      ),
+      failsWith("outcome_unknown"),
+    ),
+    assert.rejects(
+      clientFor({
+        ...markResult,
+        goal: { ...dodGoal, revision: "2" },
+      }).markGoal(markInput, options),
+      failsWith("outcome_unknown"),
+    ),
+    assert.rejects(
+      clientFor(transitionResult).transitionGoal(
+        { ...transitionInput, state: "failed" },
+        options,
+      ),
+      failsWith("outcome_unknown"),
+    ),
+    assert.rejects(
+      clientFor({ ...setResult, goal: dodGoal }).setGoal(setInput, options),
+      failsWith("outcome_unknown"),
+    ),
+  ]);
+});
+
+void test("a mark without evidence or a move to budget never leaves the client", async () => {
+  const seen: unknown[] = [];
+  const client = clientFor(markResult, seen);
+  await Promise.all([
+    assert.rejects(
+      client.markGoal({ ...markInput, evidence: "" }, options),
+      failsWith("invalid_request"),
+    ),
+    assert.rejects(
+      client.markGoal({ ...markInput, line: 0 }, options),
+      failsWith("invalid_request"),
+    ),
+    assert.rejects(
+      client.transitionGoal(
+        { ...transitionInput, state: "budget" as never },
+        options,
+      ),
+      failsWith("invalid_request"),
+    ),
+  ]);
+  assert.deepEqual(seen, []);
 });

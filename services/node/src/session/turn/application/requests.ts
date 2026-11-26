@@ -10,6 +10,7 @@ import type {
 } from "@maiaos/protocol";
 import {
   EXECUTOR_IDS,
+  GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
   parseSessionCommandLine,
   SESSION_COMMAND_REFUSED_ERROR_CODE,
 } from "@maiaos/protocol";
@@ -90,7 +91,14 @@ type TurnRequestDatabase = Pick<
   | "showTurn"
 > &
   Partial<
-    Pick<NodeDatabaseResource, "readSessionIdentity" | "turnAttachmentLimits">
+    Pick<
+      NodeDatabaseResource,
+      | "launches"
+      | "readSessionIdentity"
+      | "spendGoalBudget"
+      | "stopSessionByNode"
+      | "turnAttachmentLimits"
+    >
   > &
   TurnQueueDatabase;
 
@@ -321,6 +329,66 @@ export const sendTurnRequest = Effect.fn("Turn.send")(function* (
   return yield* queueTurnRequest(services, request, actorId);
 });
 
+/** The Session states a stop ends; a stopped or archived Session has nothing to end. */
+const STOPPABLE_STATES: ReadonlySet<Session["state"]> = new Set([
+  "failed",
+  "recovering",
+  "running",
+  "starting",
+]);
+
+/**
+ * Stops a Session whose goal spent its budget, as a person's stop would: the
+ * durable stop commits, then the runtime ends. The stop's command ID names
+ * the Session revision, so a retry finds its receipt instead of a second stop.
+ */
+const stopForGoalBudget = Effect.fn("Turn.stopForGoalBudget")(function* (
+  services: TurnRequestServices,
+  session: Session,
+  actorId: string,
+) {
+  const { launches, stopSessionByNode } = services.database;
+  if (stopSessionByNode !== undefined && STOPPABLE_STATES.has(session.state))
+    yield* stopSessionByNode({
+      actorId,
+      parameters: {
+        commandId: `goal_budget_${session.id}_${session.revision}`,
+        expectedRevision: session.revision,
+        sessionId: session.id,
+      },
+    });
+  const stillStopped = services.database
+    .showSession(session.id)
+    .pipe(Effect.map((shown) => shown.session.state === "stopped"));
+  if (launches !== undefined) yield* launches.cancel(session.id, stillStopped);
+  if (session.executor === undefined || services.executors === undefined)
+    return;
+  const runtime = yield* services.executors.runtime(session.executor.kind);
+  yield* runtime.stopSession(session.id, stillStopped);
+});
+
+/**
+ * Counts a new turn against the Session's goal budget (X2b). The Node refuses
+ * a turn past the budget and stops the Session: the goal stands at `budget`
+ * until a person or the parent clears it.
+ */
+export const admitGoalBudget = Effect.fn("Turn.admitGoalBudget")(function* (
+  services: TurnRequestServices,
+  sessionId: string,
+  actorId: string,
+) {
+  const spend = services.database.spendGoalBudget;
+  if (spend === undefined || (yield* spend(sessionId)) !== "exhausted") return;
+  const { session } = yield* services.database.showSession(sessionId);
+  yield* stopForGoalBudget(services, session, actorId);
+  return yield* Effect.fail(
+    makeNodeRuntimeError(
+      GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
+      "The Session's goal spent its budget, so the Node stopped the Session; clear the goal and set a new one to continue.",
+    ),
+  );
+});
+
 /**
  * Queues a turn whose text the caller already checked, or replays the one its
  * command ID recorded; `session.command.*` queues a command line through it.
@@ -342,6 +410,7 @@ export const queueTurnRequest = Effect.fn("Turn.queue")(function* (
     yield* requireAttachmentSupport(services, sessionId);
   const runtime = yield* selectTurnRuntime(services, sessionId);
   yield* services.memoryHeadroom ?? Effect.void;
+  yield* admitGoalBudget(services, sessionId, actorId);
   const result = yield* persistOrReplayTurn(
     services.database,
     request,

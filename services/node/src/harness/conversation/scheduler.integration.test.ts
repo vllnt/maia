@@ -1,6 +1,6 @@
 import { it as effectIt } from "@effect/vitest";
 import type { Turn } from "@maiaos/protocol";
-import { Deferred, Effect, Fiber, Ref } from "effect";
+import { Deferred, Effect, Fiber, Option, Ref } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { goalDeliveryFor, type GoalRecord } from "../../goal/index.js";
@@ -45,10 +45,13 @@ const goalRecord = (revision: string, text?: string): GoalRecord => ({
     text === undefined
       ? undefined
       : {
+          budget: Option.getOrNull(Option.none()),
           digest: `sha256:${"a".repeat(64)}`,
+          dod: [],
           revision,
           sessionId: "session_executor",
           setAt: "2026-11-22T10:00:00.000Z",
+          state: "active",
           text,
         },
   revision,

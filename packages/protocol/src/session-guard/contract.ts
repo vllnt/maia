@@ -145,8 +145,8 @@ const workerOperations = [
  * Project's guards, Session list and knowledge search, messages, secret
  * requests by name, and the board's tasks and threads in its own Workspace)
  * and, for an orchestrator, to its own child Sessions (D-151): it
- * creates, starts, steers, shows and stops those, and reads their turns, and no other
- * Session. It also lists and shows its children's approvals and answers
+ * creates, starts, steers, shows and stops those, reads their turns and
+ * sets, marks and moves their goals (D-334), and no other Session. It also lists and shows its children's approvals and answers
  * their questions, never an approval or a denial (D-186). Everything else is
  * `role_denied`.
  */
@@ -158,6 +158,12 @@ export const SESSION_ROLE_OPERATIONS: Readonly<
     "approval.list",
     "approval.respond",
     "approval.show",
+    "goal.clear",
+    "goal.mark",
+    "goal.set",
+    "goal.show",
+    "goal.transition",
+    "goal.update",
     "project.guard.show",
     "session.create",
     "session.show",

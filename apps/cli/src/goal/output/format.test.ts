@@ -11,10 +11,13 @@ const at = "2026-11-03T12:00:00.000Z";
 const DIGEST = `sha256:${"b".repeat(64)}`;
 const sessionId = `session_${"c".repeat(32)}`;
 const goal = (text: string) => ({
+  budget: NONE,
   digest: DIGEST,
+  dod: [],
   revision: "2",
   sessionId,
   setAt: at,
+  state: "active" as const,
   text,
 });
 const receipt = {
@@ -42,7 +45,7 @@ const shown = (text: string) =>
   });
 
 void test("a shown goal ends in one line break, whether or not its text did", () => {
-  const expected = `Revision: 2\nDigest:   ${DIGEST}\nSet:      ${at}\n\nShip it.\n`;
+  const expected = `Revision: 2\nState:    active\nDigest:   ${DIGEST}\nSet:      ${at}\n\nShip it.\n`;
   assert.equal(shown("Ship it."), expected);
   assert.equal(shown("Ship it.\n"), expected);
 });
@@ -64,7 +67,7 @@ void test("a Session without a goal says so, never an empty result", () => {
   );
 });
 
-void test("a set or an update is one line with its revision, digest, receipt and delivery", () => {
+void test("a set or an update is one line with its revision, state, digest, receipt and delivery", () => {
   assert.equal(
     formatGoalResult({
       command: "goal.update",
@@ -77,7 +80,7 @@ void test("a set or an update is one line with its revision, digest, receipt and
         receipt,
       },
     }),
-    `${sessionId}\trevision 2\t${DIGEST}\treceipt_1\tduplicate\n`,
+    `${sessionId}\trevision 2\tactive\t${DIGEST}\treceipt_1\tduplicate\n`,
   );
 });
 
@@ -96,5 +99,57 @@ void test("a clear is one line that says cleared and keeps the record's revision
       },
     }),
     `${sessionId}\tcleared\trevision 2\treceipt_1\tnew\n`,
+  );
+});
+
+void test("a shown goal names its state and spent budget, then numbers its definition of done with the evidence of each line done", () => {
+  const text = formatGoalResult({
+    command: "goal.show",
+    result: {
+      goal: {
+        ...goal("Ship it."),
+        budget: { limit: 10, unit: "turns", used: 3 },
+        dod: [
+          {
+            done: { at, by: "actor_local_user", evidence: "commit 1a2b3c4" },
+            line: 1,
+            text: "Tests pass.",
+          },
+          { done: NONE, line: 2, text: "Docs \u0007updated." },
+        ],
+        state: "paused",
+      },
+      method: "goal.show",
+      revision: "2",
+      sessionId,
+    },
+  });
+  assert.equal(
+    text,
+    `Revision: 2\nState:    paused\nBudget:   3/10 turns\nDigest:   ${DIGEST}\nSet:      ${at}\n\nShip it.\n1. [x] Tests pass. (commit 1a2b3c4, actor_local_user)\n2. [ ] Docs \uFFFDupdated.\n`,
+  );
+});
+
+void test("a mark and a transition are one line with the goal's new revision and state", () => {
+  const moved = {
+    commandId: "command_1",
+    delivery: "new" as const,
+    expectedRevision: "1",
+    goal: { ...goal("Ship it."), state: "done" as const },
+    receipt,
+  };
+  assert.equal(
+    formatGoalResult({
+      command: "goal.transition",
+      result: { ...moved, method: "goal.transition" },
+    }),
+    `${sessionId}\trevision 2\tdone\t${DIGEST}\treceipt_1\tnew\n`,
+  );
+  assert.equal(
+    formatGoalResult({
+      command: "goal.mark",
+      result: { ...moved, method: "goal.mark" },
+    }),
+    `${sessionId}\trevision 2\tdone\t${DIGEST}\treceipt_1\tnew\n`,
   );
 });

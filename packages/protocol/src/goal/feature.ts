@@ -4,15 +4,23 @@ import {
   type MaiaOperationsFeature,
 } from "../feature/descriptor/index.js";
 
+const PARENT_OR_PERSON = {
+  access: "human-only",
+  reason:
+    "A person or the Session's parent changes a Session's goal; the Session never changes its own.",
+} as const;
+
 /**
- * A Session's goal (GOAL-1): the text a person sets for one Session. The Node
- * keeps it in its database and hands it to the executor when an activation
- * starts and whenever it changes. A person sets, updates and clears it; an
- * agent never changes its own goal, so every operation needs a person.
+ * A Session's goal (GOAL-1, X2b): the text, numbered definition of done,
+ * state and budget a person or the Session's parent sets for one Session. The
+ * Node keeps it in its database and hands it to the executor when an
+ * activation starts and whenever it changes. A Session never changes its own
+ * goal: an orchestrator's credential reaches the goals of its own children
+ * alone (D-334), and no Agent definition requests these operations.
  *
- * Each change is reversible (`goal update`, `goal clear`), so it takes one step
- * with a command ID and a receipt, not a confirmation. An update and a clear
- * name the revision they replace.
+ * Each change is reversible (`goal clear`, then `goal set`), so it takes one
+ * step with a command ID and a receipt, not a confirmation. Every change but
+ * a set names the revision it replaces.
  */
 export const GOAL_FEATURE_OPERATIONS = [
   {
@@ -30,10 +38,7 @@ export const GOAL_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      agent: {
-        access: "human-only",
-        reason: "Only a person sets a Session's goal.",
-      },
+      agent: PARENT_OR_PERSON,
       cli: true,
       coordinator: false,
       desktop: false,
@@ -60,7 +65,8 @@ export const GOAL_FEATURE_OPERATIONS = [
     projections: {
       agent: {
         access: "human-only",
-        reason: "A Session's goal is a person's to read.",
+        reason:
+          "A person or the Session's parent reads a Session's goal; the Session receives it on its turns.",
       },
       cli: true,
       coordinator: false,
@@ -86,10 +92,7 @@ export const GOAL_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      agent: {
-        access: "human-only",
-        reason: "Only a person changes a Session's goal.",
-      },
+      agent: PARENT_OR_PERSON,
       cli: true,
       coordinator: false,
       desktop: false,
@@ -114,10 +117,7 @@ export const GOAL_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      agent: {
-        access: "human-only",
-        reason: "Only a person clears a Session's goal.",
-      },
+      agent: PARENT_OR_PERSON,
       cli: true,
       coordinator: false,
       desktop: false,
@@ -126,6 +126,60 @@ export const GOAL_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "clearGoal" },
+  },
+  {
+    method: "goal.mark",
+    nodeHandler: "goal",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A person or the Session's parent marks a definition-of-done line done, never the Session alone.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "markGoal" },
+  },
+  {
+    method: "goal.transition",
+    nodeHandler: "goal",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: PARENT_OR_PERSON,
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "transitionGoal" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 

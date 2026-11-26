@@ -186,10 +186,14 @@ import type {
 import type {
   GoalClearParameters,
   GoalClearResult,
+  GoalMarkParameters,
+  GoalMarkResult,
   GoalSetParameters,
   GoalSetResult,
   GoalShowParameters,
   GoalShowResult,
+  GoalTransitionParameters,
+  GoalTransitionResult,
   GoalUpdateParameters,
   GoalUpdateResult,
 } from "../goal/index.js";
@@ -807,8 +811,10 @@ export type LocalNodeRequestPayload =
       ExecutionWorktreeStatusParameters
     >
   | LocalNodeRequest<"goal.clear", GoalClearParameters>
+  | LocalNodeRequest<"goal.mark", GoalMarkParameters>
   | LocalNodeRequest<"goal.set", GoalSetParameters>
   | LocalNodeRequest<"goal.show", GoalShowParameters>
+  | LocalNodeRequest<"goal.transition", GoalTransitionParameters>
   | LocalNodeRequest<"goal.update", GoalUpdateParameters>
   | LocalNodeRequest<"harness.installed.list", InstalledHarnessListParameters>
   | LocalNodeRequest<"hold.list", HoldListParameters>
@@ -1376,8 +1382,10 @@ export type LocalNodeSuccessResult =
   | ExecutionResult
   | ExecutionWorktreeSuccessResult
   | GoalClearResult
+  | GoalMarkResult
   | GoalSetResult
   | GoalShowResult
+  | GoalTransitionResult
   | GoalUpdateResult
   | HoldListResult
   | HoldPlaceConfirmResult
