@@ -168,6 +168,21 @@ const capRefused = (
   makeNodeRuntimeError(SESSION_SPAWN_CAP_ERROR_CODES[cap], message, retryable);
 
 /**
+ * The one check at every point a child Session becomes live, a create or the
+ * resume of a stopped or failed child (D-336): the live children the claim
+ * names on the other Nodes plus the ones this Node holds now stay below the
+ * concurrency cap.
+ */
+const requireLiveSlot = (caps: SessionSpawnCaps, live: number): void => {
+  if (live >= caps.concurrency)
+    throw capRefused(
+      "concurrency",
+      `The spawn concurrency cap is ${String(caps.concurrency)} live children per parent Session, and this Session has ${String(live)}.`,
+      true,
+    );
+};
+
+/**
  * Whether the caps admit one more child of the claimed parent, and the depth
  * that child takes. Each count is the children the claim names on the other
  * Nodes plus the ones this Node holds now (D-329), so a claim never lowers a
@@ -193,12 +208,32 @@ export const requireSpawnCaps = (
       "fanOut",
       `The spawn fan-out cap is ${String(caps.fanOut)} children per parent Session, and this Session has ${String(total)}.`,
     );
-  const live = claim.children.live + held.live;
-  if (live >= caps.concurrency)
-    throw capRefused(
-      "concurrency",
-      `The spawn concurrency cap is ${String(caps.concurrency)} live children per parent Session, and this Session has ${String(live)}.`,
-      true,
-    );
+  requireLiveSlot(caps, claim.children.live + held.live);
   return depth;
+};
+
+/** What a resumed child claims of its parent: the parent, and its children on every Node but this one. */
+export type ResumeClaim = Pick<SpawnClaim, "children" | "sessionId">;
+
+/**
+ * Whether the concurrency cap admits a stopped or failed child of
+ * `parentSessionId` back to live, read in the transaction that resumes it
+ * (D-336). Depth and fan-out do not change: the resume creates no child. This
+ * Node refuses a resume without a claim, or with a claim for another parent,
+ * since it cannot count the parent's children on the other Nodes.
+ */
+export const requireResumeSlot = (
+  database: DatabaseSync,
+  parentSessionId: string,
+  claim: ResumeClaim | undefined,
+): void => {
+  if (claim?.sessionId !== parentSessionId)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      `This Session is a child of Session ${parentSessionId}, and a resume counts against its concurrency cap: carry the parent's children on the other Nodes, as 'maia session resume' does.`,
+    );
+  requireLiveSlot(
+    readSpawnCaps(database).caps,
+    claim.children.live + readSpawnChildren(database, parentSessionId).live,
+  );
 };

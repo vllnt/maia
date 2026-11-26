@@ -60,8 +60,6 @@ A Session you start yourself is the root, at depth 0, so with the default depth 
 
 Before a spawn, `maia` reads the parent's depth from the Node that holds the parent and counts the parent's children on this machine's Node and on every registered Node except the destination, and carries both in the request. The destination Node adds the children it holds now to each carried count, at the preview and again in the transaction that creates the child, so two spawns confirmed one after the other on the same Node cannot both take the last slot, and a claim never lowers a count the Node can see. At the confirmation `maia` counts the children on the other Nodes again instead of reusing the preview's count ([D-332](https://maia-os.vllnt.com/en/docs/decisions#d-332)). If a child was created or ended on another Node since the preview, the confirmation is refused with `storage_conflict` and you preview again, so the new preview counts that child. A Node that does not answer, at the preview or at the confirmation, refuses the spawn and names that Node: a child it holds could pass a cap.
 
-Two limits remain. A forged low claim from a client can still pass a cap: the destination cannot count children on other Nodes itself. Two confirmations that run at the same moment on different destination Nodes can each miss the other's new child: the count inside the create transaction closes that race on one Node only.
-
 The next child past a cap is refused with an error that names the cap:
 
 | Error                        | Exit code | Next step                                                        |
@@ -69,6 +67,22 @@ The next child past a cap is refused with an error that names the cap:
 | `spawn_depth_exceeded`       | 70        | Spawn from a Session nearer the root, or raise the depth cap.    |
 | `spawn_fan_out_exceeded`     | 70        | Raise the fan-out cap; ended children still count.               |
 | `spawn_concurrency_exceeded` | 75        | Retry when a child stops or fails, or raise the concurrency cap. |
+
+### A resumed child counts again
+
+A stopped or failed child that you resume is live again, so it counts against its parent's concurrency cap like a new child ([D-336](https://maia-os.vllnt.com/en/docs/decisions#d-336)):
+
+```sh
+maia session resume <child-session-id> --expected-revision <revision>
+```
+
+`maia` counts the parent's children on this machine's Node and on every registered Node except the one that holds the child, at the resume, and carries that count in the request. The Node that holds the child adds the live children it holds now, in the transaction that resumes it, and refuses the resume with `spawn_concurrency_exceeded` when the parent already has as many live children as the cap. For example, with the cap at 4: spawn 4 children, stop one, spawn a fifth, then resume the stopped one. The resume is refused, and the child stays stopped. A Node that does not answer refuses the resume and names that Node. A resume of a child that carries no count is refused, so a client that skips the count cannot pass the cap. Depth and fan-out do not change at a resume, because no new child is created. A Session with no parent, and a child that is still recovering, resume without a count.
+
+### Known limits
+
+- A forged low claim from a client can still pass a cap: a Node cannot count children on other Nodes itself.
+- Two confirmations or resumes that run at the same moment on different Nodes can each miss the other's child: the count inside the transaction closes that race on one Node only.
+- `maia` counts only the Nodes it has registered. A machine that has not registered every Node where the parent has children sends a count that is too low, the same as a forged claim.
 
 ### Show and change the caps
 

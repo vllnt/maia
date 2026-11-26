@@ -981,11 +981,27 @@ export const sessionRenameParametersEffectSchema = Schema.Struct({
   title: sessionTitleEffectSchema,
 });
 
-/** Stop and resume take the same compare-and-set input as start. */
+/** Stop takes the same compare-and-set input as start. */
 export const sessionStopParametersEffectSchema =
   sessionStartParametersEffectSchema;
-export const sessionResumeParametersEffectSchema =
-  sessionStartParametersEffectSchema;
+
+/**
+ * A stopped or failed child that resumes is live again, so it counts against
+ * its parent's concurrency cap (D-336). The caller reads the parent's children
+ * on every Node but the one that holds the child, as a spawn does, and the
+ * Node adds the live children it holds. The Node refuses a child without this
+ * claim; a Session with no parent needs none.
+ */
+const sessionResumeParentEffectSchema = Schema.Struct({
+  children: sessionSpawnChildrenEffectSchema,
+  sessionId: protocolIdentifierEffectSchema,
+});
+
+/** Resume takes the compare-and-set input of start, and the parent claim of a child. */
+export const sessionResumeParametersEffectSchema = Schema.Struct({
+  ...sessionStartParametersEffectSchema.fields,
+  parent: Schema.optional(sessionResumeParentEffectSchema),
+});
 
 export const sessionMessageSendParametersEffectSchema = Schema.Struct({
   body: mailboxBodyEffectSchema,

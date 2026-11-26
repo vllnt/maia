@@ -87,6 +87,36 @@ describe("Session stop and resume protocol", () => {
     ).toBe(true);
   });
 
+  it("carries a child's parent claim on resume alone, within the spawn child counts (D-336)", () => {
+    const lifecycle = {
+      commandId: "command_1",
+      expectedRevision: "1",
+      sessionId: "session_01",
+    };
+    const parent = (children: unknown, extra: object = {}) => ({
+      ...lifecycle,
+      parent: { children, sessionId: "session_parent", ...extra },
+    });
+    const claimed = parent({ live: 2, total: 3 });
+    expect(sessionResumeParametersSchema.parse(claimed)).toEqual(claimed);
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "session.resume",
+        parameters: claimed,
+      }).success,
+    ).toBe(true);
+    expect(sessionStopParametersSchema.safeParse(claimed).success).toBe(false);
+    expect(
+      [
+        parent({ live: 3, total: 2 }),
+        parent({ live: -1, total: 0 }),
+        parent({ live: 0 }),
+        parent({ live: 0, total: 0 }, { depth: 1 }),
+        { ...lifecycle, parent: { children: { live: 0, total: 0 } } },
+      ].map((value) => sessionResumeParametersSchema.safeParse(value).success),
+    ).toEqual([false, false, false, false, false]);
+  });
+
   it("rejects missing revisions, excess fields and payloads on the new events", () => {
     const invalid = [
       { commandId: "command_1", sessionId: "session_01" },

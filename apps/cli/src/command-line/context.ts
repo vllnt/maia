@@ -154,6 +154,7 @@ import type {
   DiffSessionInput,
   ListSessionsInput,
   makeSessionClient,
+  ResumeSessionInput,
   SessionAttachStream,
   StartSessionInput,
 } from "../session/index.js";
@@ -400,7 +401,7 @@ export type CliDependencies = Partial<
     input: Parameters<TerminalClient["resizeTerminal"]>[0],
   ) => CliNodeEffect<LiveTerminalResizeResult>;
   readonly resumeSession?: (
-    input: StartSessionInput,
+    input: ResumeSessionInput,
   ) => CliNodeEffect<SessionResumeResult>;
   readonly runAgent?: (
     arguments_: readonly string[],

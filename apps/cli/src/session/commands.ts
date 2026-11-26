@@ -41,6 +41,7 @@ import {
   exitCodeOf,
   formatRows,
   LABEL_OPTION,
+  LOCAL_NODE,
   type ParsedOptions,
   parseOptions,
   parseOptionsWith,
@@ -79,6 +80,7 @@ import {
 } from "./output/index.js";
 import {
   type ChildStop,
+  readResumeParent,
   runSessionSpawn as runSpawn,
   stopChildren,
 } from "./spawn/index.js";
@@ -1011,17 +1013,35 @@ export const runSessionStop = (
     return failed === undefined ? 0 : exitCodeOf(failed);
   });
 
-/** Relaunches a stopped or failed Session, on its recorded thread when it has one. */
+/**
+ * Relaunches a stopped or failed Session, on its recorded thread when it has
+ * one. A child carries its parent's children on the other Nodes, read fresh:
+ * it counts against the parent's concurrency cap again (D-336).
+ */
 export const runSessionResume = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
     const { input } = parseSessionLifecycle("resume", tokens);
-    const { resumeSession } = context.dependencies;
+    const { resumeSession, showSession } = context.dependencies;
     if (resumeSession === undefined)
       throw new CliArgumentError("Session resume is unavailable.");
-    const result = yield* resumeSession(input);
+    // A Session this read cannot show resumes without a claim: its Node refuses a child that carries none.
+    const shown = yield* showSession(input.sessionId);
+    const parent = shown.ok
+      ? yield* readResumeParent(
+          everyNode(context),
+          context.node ?? LOCAL_NODE,
+          shown.value.session,
+        )
+      : { ok: true as const, value: undefined };
+    const result = parent.ok
+      ? yield* resumeSession({
+          ...input,
+          ...(parent.value === undefined ? {} : { parent: parent.value }),
+        })
+      : parent;
     return writeSessionResult(result, context, (value) => ({
       command: "session.resume",
       result: summarizeSessionLifecycle(value),

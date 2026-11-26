@@ -1,4 +1,9 @@
-export { requireSpawnCaps, type SpawnClaim } from "./caps.js";
+export {
+  requireResumeSlot,
+  requireSpawnCaps,
+  type ResumeClaim,
+  type SpawnClaim,
+} from "./caps.js";
 export {
   executeSpawnCapsRequest,
   makeSpawnCapsDatabaseOperations,

@@ -1019,6 +1019,76 @@ void test("session.wait sends its bounded parameters and decodes whether the sta
   assert.equal(payloads.length, 1);
 });
 
+void test("session.resume carries a stopped child's parent claim and refuses a malformed one before sending (D-336)", async () => {
+  const payloads: unknown[] = [];
+  const session = {
+    createdAt: "2026-11-26T08:00:00.000Z",
+    id: "session_01",
+    projectId: "project_01",
+    revision: "4",
+    schemaVersion: 4,
+    state: "starting",
+    updatedAt: "2026-11-26T08:00:00.000Z",
+    workspaceId: "workspace_01",
+    workspaceRevision: "1",
+  } as const;
+  const client = createLocalNodeClient({
+    request(envelope) {
+      payloads.push(envelope.payload);
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: "response_session_resume",
+        payload: {
+          ok: true,
+          result: {
+            delivery: "new",
+            method: "session.resume",
+            receipt: {
+              actorId: "actor_local_user",
+              aggregateRevision: "4",
+              commandId: "command_resume",
+              createdAt: "2026-11-26T08:00:00.000Z",
+              eventCursor: "9",
+              method: "session.resume",
+              receiptId: "receipt_resume",
+              schemaVersion: 1,
+              state: "succeeded",
+              target: { id: "session_01", type: "session" },
+              updatedAt: "2026-11-26T08:00:00.000Z",
+            },
+            session,
+          },
+        },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+  const parameters = {
+    commandId: "command_resume",
+    expectedRevision: "3",
+    parent: { children: { live: 2, total: 3 }, sessionId: "session_parent" },
+    sessionId: "session_01",
+  } as const;
+
+  const result = await client.resumeSession(parameters, {
+    messageId: "request_session_resume",
+  });
+
+  assert.equal(result.session.state, "starting");
+  assert.deepEqual(payloads, [{ method: "session.resume", parameters }]);
+  await assert.rejects(
+    client.resumeSession(
+      {
+        ...parameters,
+        parent: { ...parameters.parent, children: { live: 4, total: 3 } },
+      },
+      { messageId: "request_session_resume_bad" },
+    ),
+  );
+  assert.equal(payloads.length, 1);
+});
+
 void test("passes the pruned-history markers through the client", async () => {
   const receipt = {
     actorId: "actor_local_user",

@@ -9,6 +9,7 @@ export {
   type CreateSessionInput,
   type ListSessionsInput,
   makeSessionClient,
+  type ResumeSessionInput,
   type StartSessionInput,
 } from "./client.js";
 export {

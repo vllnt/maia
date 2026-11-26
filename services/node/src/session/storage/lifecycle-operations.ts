@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type {
   SessionRenameResult,
+  SessionResumeParameters,
   SessionResumeResult,
   SessionStopResult,
 } from "@maiaos/protocol";
@@ -31,7 +32,7 @@ export type SessionLifecycleDatabaseOperations = {
     input: SessionRenameInput,
   ) => Effect.Effect<SessionRenameResult, NodeRuntimeError>;
   readonly resumeSession: (
-    input: SessionLifecycleInput,
+    input: SessionLifecycleInput<SessionResumeParameters>,
   ) => Effect.Effect<SessionResumeResult, NodeRuntimeError>;
   readonly stopSession: (
     input: SessionLifecycleInput,

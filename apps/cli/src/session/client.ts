@@ -12,6 +12,7 @@ import type {
   SessionListResult,
   SessionMessageSendResult,
   SessionObserveResult,
+  SessionResumeParameters,
   SessionResumeResult,
   SessionShowResult,
   SessionSpawnParameters,
@@ -112,6 +113,10 @@ export type StartSessionInput = {
   readonly expectedRevision: string;
   readonly sessionId: string;
 };
+
+/** A resume carries the parent claim of a stopped or failed child (D-336). */
+export type ResumeSessionInput = StartSessionInput &
+  Pick<SessionResumeParameters, "parent">;
 
 type SendAttachedSessionMessageInput = {
   readonly body: string;
@@ -337,7 +342,7 @@ export const makeSessionClient = (node: CliNodeOperations) => {
   };
 
   const resumeSession = (
-    input: StartSessionInput,
+    input: ResumeSessionInput,
   ): CliNodeEffect<SessionResumeResult> => {
     return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
       return node.runValidatedNodeOperation(
@@ -345,6 +350,7 @@ export const makeSessionClient = (node: CliNodeOperations) => {
           commandId,
           expectedRevision: input.expectedRevision,
           sessionId: input.sessionId,
+          ...(input.parent === undefined ? {} : { parent: input.parent }),
         },
         sessionResumeParametersSchema,
         (client, parameters, options) =>

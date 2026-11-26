@@ -1101,6 +1101,147 @@ it.effect(
     }),
 );
 
+/** Resumes a stopped child on `on` at its current revision, with the claim the CLI reads: the parent's children on the other Node (D-336). */
+const resumeChild = Effect.fn("resumeChild")(function* (
+  on: TestNode,
+  child: { readonly id: string },
+  parent?: {
+    readonly children: Standing["children"];
+    readonly sessionId: string;
+  },
+) {
+  const { session } = yield* on.database.showSession(child.id);
+  return yield* executeSessionRequest(on.services, {
+    method: "session.resume",
+    parameters: {
+      commandId: `command_resume_${child.id}`,
+      expectedRevision: session.revision,
+      sessionId: child.id,
+      ...(parent === undefined ? {} : { parent }),
+    },
+  });
+});
+
+/** The claim a resume on `on` carries: the parent's children on the other Node, read now. */
+const resumeClaim = Effect.fn("resumeClaim")(function* (
+  context: Fixture,
+  on: TestNode,
+) {
+  const { children } = yield* standingOf(context, context.nodeA, {
+    on,
+    sessionId: context.parent.id,
+  });
+  return { children, sessionId: context.parent.id };
+});
+
+const stateOf = (node: TestNode, sessionId: string) =>
+  node.database
+    .showSession(sessionId)
+    .pipe(Effect.map(({ session }) => session.state));
+
+it.effect(
+  "refuses the resume of a stopped child whose slot a fifth child took, naming the concurrency cap (D-336)",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const root = { grant: hostParent(context), holder: context.nodeA };
+      const spawned = yield* Effect.forEach([1, 2, 3, 4], (index) =>
+        spawnUnder(context, root, {
+          commandId: `command_r${String(index)}`,
+          on: context.nodeB,
+        }),
+      );
+      const first = spawned[0];
+      if (first === undefined)
+        return yield* Effect.die("A child was expected.");
+      yield* stopChild(context.nodeB, first);
+      yield* spawnUnder(context, root, {
+        commandId: "command_r5",
+        on: context.nodeB,
+      });
+
+      const refused = yield* Effect.flip(
+        resumeChild(
+          context.nodeB,
+          first,
+          yield* resumeClaim(context, context.nodeB),
+        ),
+      );
+      const live = (yield* capsShow(context.nodeB, context.parent.id)).standing
+        ?.children.live;
+      const second = spawned[1];
+      if (second === undefined)
+        return yield* Effect.die("A child was expected.");
+      yield* stopChild(context.nodeB, second);
+      const resumed = yield* resumeChild(
+        context.nodeB,
+        first,
+        yield* resumeClaim(context, context.nodeB),
+      );
+
+      expect(refused).toMatchObject({
+        code: "spawn_concurrency_exceeded",
+        message:
+          "The spawn concurrency cap is 4 live children per parent Session, and this Session has 4.",
+        retryable: true,
+      });
+      expect(live).toBe(4);
+      expect(resumed.method).toBe("session.resume");
+      expect(yield* stateOf(context.nodeB, first.id)).not.toBe("stopped");
+    }),
+);
+
+it.effect(
+  "counts the live children on the other Node at a resume, and refuses a child's resume that carries no claim or another parent's (D-336)",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const root = { grant: hostParent(context), holder: context.nodeA };
+      yield* Effect.forEach([1, 2, 3], (index) =>
+        spawnUnder(context, root, {
+          commandId: `command_x${String(index)}`,
+          on: context.nodeA,
+        }),
+      );
+      const onB = yield* spawnUnder(context, root, {
+        commandId: "command_x4",
+        on: context.nodeB,
+      });
+      yield* stopChild(context.nodeB, onB);
+      yield* spawnUnder(context, root, {
+        commandId: "command_x5",
+        on: context.nodeB,
+      });
+      const claim = yield* resumeClaim(context, context.nodeB);
+
+      const counted = yield* Effect.flip(
+        resumeChild(context.nodeB, onB, claim),
+      );
+      const unclaimed = yield* Effect.flip(resumeChild(context.nodeB, onB));
+      const otherParent = yield* Effect.flip(
+        resumeChild(context.nodeB, onB, {
+          children: { live: 0, total: 0 },
+          sessionId: onB.id,
+        }),
+      );
+
+      expect(claim.children).toEqual({ live: 3, total: 3 });
+      expect(counted).toMatchObject({
+        code: "spawn_concurrency_exceeded",
+        message: expect.stringContaining("this Session has 4"),
+      });
+      [unclaimed, otherParent].forEach((error) => {
+        expect(error).toMatchObject({
+          code: "storage_conflict",
+          message: expect.stringContaining(
+            `a child of Session ${context.parent.id}`,
+          ),
+        });
+      });
+      expect(yield* stateOf(context.nodeB, onB.id)).toBe("stopped");
+    }),
+);
+
 /**
  * Two previews on Node B for one slot, both read while Node A holds some of
  * the parent's children and B holds one, confirmed one after the other: B

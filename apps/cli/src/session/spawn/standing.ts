@@ -1,3 +1,4 @@
+import type { Session, SessionResumeParameters } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import type {
@@ -84,6 +85,9 @@ const sumChildren = (
 
 type Route = { readonly destination: string; readonly sessionId: string };
 
+/** What a resume of a stopped or failed child carries of its parent (D-336): the parent, and its children on every Node but the child's. */
+export type ResumeParent = NonNullable<SessionResumeParameters["parent"]>;
+
 /** The parent's children on this machine's Node and every registered one but the destination; a Node that does not answer refuses, naming it. */
 const readOtherChildren = (
   everyNode: EveryNode<StandingDependencies>,
@@ -140,3 +144,34 @@ export const requireFreshChildren = (
           `Session ${route.sessionId} has ${String(total)} children on the other Nodes, ${String(live)} live, since the preview counted ${String(claimed.total)}, ${String(claimed.live)} live; preview again.`,
         );
   });
+
+/** A child in one of these states has ended: its resume makes it live again. */
+const ENDED_STATES: ReadonlySet<string> = new Set(["failed", "stopped"]);
+
+/**
+ * The parent claim a resume carries (D-336). A stopped or failed child becomes
+ * live again, so the CLI counts its parent's children on every Node but
+ * `destination`, the Node that holds the child and counts its own, fresh at
+ * the resume. A Node that does not answer refuses the resume, naming it. A
+ * Session with no parent, or one still live, carries no claim.
+ */
+export const readResumeParent = (
+  everyNode: EveryNode<StandingDependencies>,
+  destination: string,
+  { parentSessionId, state }: Pick<Session, "parentSessionId" | "state">,
+): CliNodeEffect<ResumeParent | undefined> =>
+  parentSessionId === undefined || !ENDED_STATES.has(state)
+    ? Effect.succeed({ ok: true, value: undefined })
+    : Effect.map(
+        readOtherChildren(everyNode, {
+          destination,
+          sessionId: parentSessionId,
+        }),
+        (children) =>
+          children.ok
+            ? {
+                ok: true,
+                value: { children: children.value, sessionId: parentSessionId },
+              }
+            : children,
+      );

@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   EXECUTOR_IDS,
   type Session,
+  type SessionResumeParameters,
   type SessionResumeResult,
   sessionResumeResultSchema,
   type SessionStopParameters,
@@ -22,6 +23,7 @@ import {
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
+import { requireResumeSlot } from "../spawn-caps/index.js";
 import { rejectPendingSessionTurns } from "../turn/storage/index.js";
 
 import { requireStartCapacity } from "./activation-command.js";
@@ -49,12 +51,16 @@ import { requireNotArchived } from "./worktree/index.js";
 
 type LifecycleMethod = "session.resume" | "session.stop";
 
-export type SessionLifecycleInput = {
+export type SessionLifecycleInput<
+  TParameters extends SessionStopParameters = SessionStopParameters,
+> = {
   readonly actorId: string;
   readonly maximumActiveSessions?: number;
-  readonly parameters: SessionStopParameters;
+  readonly parameters: TParameters;
   readonly requestDigest: string;
 };
+
+type SessionResumeInput = SessionLifecycleInput<SessionResumeParameters>;
 
 const STOPPABLE_STATES = new Set<Session["state"]>([
   "failed",
@@ -62,6 +68,8 @@ const STOPPABLE_STATES = new Set<Session["state"]>([
   "running",
   "starting",
 ]);
+/** States in which a Session is over and no longer counts as a live child. */
+const ENDED_STATES = new Set<Session["state"]>(["failed", "stopped"]);
 /**
  * A recovering Session is resumable too: its runtime keeps ending before the
  * Session starts, and a resume gives it a fresh set of tries. The queue stays.
@@ -315,7 +323,7 @@ const reopenActivation = (input: {
 
 const prepareResume = (
   database: DatabaseSync,
-  input: SessionLifecycleInput,
+  input: SessionResumeInput,
   recordedAt: string,
 ) => {
   const current = requireLifecycleSession(
@@ -324,6 +332,13 @@ const prepareResume = (
     RESUMABLE_STATES,
   );
   requireNotArchived(database, current.id);
+  // A stopped or failed child becomes live again here (D-336); a recovering one is live already.
+  if (current.parentSessionId !== undefined && ENDED_STATES.has(current.state))
+    requireResumeSlot(
+      database,
+      current.parentSessionId,
+      input.parameters.parent,
+    );
   const activation = requireResumableActivation(database, current);
   requireStartCapacity(database, current, {
     recordedAt,
@@ -336,7 +351,7 @@ const prepareResume = (
 
 const commitResume = (
   database: DatabaseSync,
-  input: SessionLifecycleInput,
+  input: SessionResumeInput,
   recordedAt: string,
 ): PersistedCommandResult => {
   const { activation, current } = prepareResume(database, input, recordedAt);
@@ -364,7 +379,7 @@ const commitResume = (
  */
 export const resumeSession = (
   database: DatabaseSync,
-  input: SessionLifecycleInput,
+  input: SessionResumeInput,
   recordedAt: string,
 ): SessionResumeResult =>
   resumeResult(

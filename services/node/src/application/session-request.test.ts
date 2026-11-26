@@ -445,6 +445,12 @@ const receiptMethods = (fixture: Fixture, actorId: string): string[] =>
     .map((row) => (row as { readonly method: string }).method);
 
 /** A child its orchestrator started and stopped, with the stop request to replay. */
+/** What a resume of an orchestrator's stopped child carries on a one-Node fleet: no children on other Nodes (D-336). */
+const oneNodeClaim = (lead: { readonly sessionId: string }) => ({
+  children: { live: 0, total: 0 },
+  sessionId: lead.sessionId,
+});
+
 const stoppedChild = (fixture: Fixture) =>
   Effect.gen(function* () {
     yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
@@ -837,34 +843,13 @@ describe("an orchestrator Session's own children", () => {
     () =>
       Effect.gen(function* () {
         const fixture = yield* sessionPrincipalFixture;
-        yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
-        const connectionId = yield* fixture.connection(3);
-        const lead = yield* launched(fixture, "command_lead", "orchestrator");
-        const drive = driver(fixture, lead);
-        const child = yield* drive.create("command_child", { connectionId });
-        yield* drive.start(child, "command_child_start");
-        const running = sessionOf(
-          yield* fixture.asSession(lead.credential, {
-            method: "session.show",
-            parameters: { sessionId: child.id },
-          }),
-        );
-        const stop = {
-          method: "session.stop",
-          parameters: {
-            commandId: "command_child_stop",
-            expectedRevision: running.revision,
-            sessionId: child.id,
-          },
-        } as const;
-        const stopped = sessionOf(
-          yield* fixture.asSession(lead.credential, stop),
-        );
+        const { child, lead, stop, stopped } = yield* stoppedChild(fixture);
         yield* fixture.operator({
           method: "session.resume",
           parameters: {
             commandId: "command_resume",
             expectedRevision: stopped.revision,
+            parent: oneNodeClaim(lead),
             sessionId: child.id,
           },
         });
@@ -891,6 +876,7 @@ describe("an orchestrator Session's own children", () => {
               parameters: {
                 commandId: "command_resume",
                 expectedRevision: stopped.revision,
+                parent: oneNodeClaim(lead),
                 sessionId: child.id,
               },
             })
@@ -916,12 +902,13 @@ describe("an orchestrator Session's own children", () => {
     () =>
       Effect.gen(function* () {
         const fixture = yield* sessionPrincipalFixture;
-        const { child, stopped } = yield* stoppedChild(fixture);
+        const { child, lead, stopped } = yield* stoppedChild(fixture);
         const resume = {
           method: "session.resume",
           parameters: {
             commandId: "command_resume",
             expectedRevision: stopped.revision,
+            parent: oneNodeClaim(lead),
             sessionId: child.id,
           },
         } as const;
