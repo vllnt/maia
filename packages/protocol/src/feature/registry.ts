@@ -35,6 +35,7 @@ import { RUN_LEDGER_FEATURE } from "../run-ledger/index.js";
 import { RUNTIME_FEATURE } from "../runtime/index.js";
 import { SECRET_FEATURE } from "../secret/index.js";
 import { SESSION_FEATURE } from "../session/index.js";
+import { SESSION_COMMAND_FEATURE } from "../session-command/index.js";
 import { PROJECT_GUARD_FEATURE } from "../session-guard/index.js";
 import { SKILLS_SYNC_FEATURE } from "../skills-sync/index.js";
 import { TEAM_WORKSPACE_FEATURE } from "../team-workspace/index.js";
@@ -114,6 +115,7 @@ type RegisteredFeatures = readonly [
   typeof BOARD_FEATURE,
   typeof SKILLS_SYNC_FEATURE,
   typeof SECRET_FEATURE,
+  typeof SESSION_COMMAND_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -157,6 +159,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   BOARD_FEATURE,
   SKILLS_SYNC_FEATURE,
   SECRET_FEATURE,
+  SESSION_COMMAND_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

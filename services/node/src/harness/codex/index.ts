@@ -1,5 +1,6 @@
 export {
   authorizedCodexExecutable,
+  CODEX_COMMANDS,
   codexCliRegistration,
   makeCodexExecutorRegistration,
   makeCodexExecutorRuntime,

@@ -504,6 +504,60 @@ void test("the typed call refuses an operation that is not call-bound before sen
   assert.deepEqual(seen, []);
 });
 
+void test("a Session command sends with its turn's receipt, or returns a preview that echoes the command ID", async () => {
+  const command = {
+    command: "compact",
+    commandId: "command_compact",
+    expectedRevision: "2",
+    sessionId: "session_01",
+  } as const;
+  const turn = {
+    createdAt: at,
+    id: "turn_01",
+    input: { text: "/compact", type: "text" },
+    revision: "1",
+    schemaVersion: 1,
+    sessionId: "session_01",
+    sessionRevision: "3",
+    state: "queued",
+    updatedAt: at,
+  } as const;
+  const sent = {
+    class: "read-only",
+    delivery: "new",
+    method: "session.command.send",
+    outcome: "sent",
+    receipt: {
+      ...renamed.receipt,
+      commandId: command.commandId,
+      method: "turn.send",
+      target: { id: "turn_01", type: "turn" },
+    },
+    turn,
+  } as const;
+  const previewed = {
+    ...command,
+    class: "mutating",
+    inputDigest: "a".repeat(64),
+    method: "session.command.send",
+    outcome: "preview",
+    proof: "B".repeat(43),
+    validUntil: at,
+  } as const;
+  const call = (result: unknown) =>
+    clientFor(result).call("session.command.send", command, options);
+  assert.deepEqual(await call(sent), sent);
+  assert.deepEqual(await call(previewed), previewed);
+  await assert.rejects(
+    call({ ...previewed, commandId: "command_other" }),
+    hasCode("outcome_unknown"),
+  );
+  await assert.rejects(
+    call({ ...sent, receipt: { ...sent.receipt, commandId: "command_other" } }),
+    hasCode("outcome_unknown"),
+  );
+});
+
 void test("the call-bound operations are the descriptors that bind the typed call", () => {
   const complete: [
     Exclude<LocalNodeCallMethod, (typeof LOCAL_NODE_CALL_ENTRIES)[number][0]>,
@@ -528,6 +582,10 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "connection.executors.show",
     "reference.resolve",
     "events.read",
+    "session.command.list",
+    "session.command.send",
+    "session.command.preview",
+    "session.command.confirm",
   ]);
   assert.deepEqual(
     LOCAL_NODE_CALL_ENTRIES,

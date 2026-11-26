@@ -325,3 +325,67 @@ describe("Codex native steer", () => {
     expect(await turnMethods(harness.log)).toEqual(["turn/start"]);
   });
 });
+
+/** Runs one prompt on the shared fake and returns its settlement and the requests the fake received. */
+const promptOnce = (message: string) =>
+  setup("happy").then(({ dependencies, harness }) =>
+    Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: activation(harness.root),
+          dependencies,
+        }).pipe(
+          Effect.flatMap((conversation) =>
+            conversation.prompt({
+              message,
+              requestId: "codex.turn.command",
+              turnId: "turn_command",
+            }),
+          ),
+          Effect.flatMap((run) => run.settled),
+        ),
+      ),
+    ).then(async (settled) => ({ sent: await received(harness.log), settled })),
+  );
+
+const starts = (sent: Awaited<ReturnType<typeof received>>) =>
+  sent.filter(
+    ({ method }) => method === "turn/start" || method === "review/start",
+  );
+
+describe("Codex native commands", () => {
+  it("starts the declared /review command line with review/start, not as text", async () => {
+    const plain = await promptOnce("/review");
+    expect(plain.settled).toMatchObject({ responseText: "no findings" });
+    expect(starts(plain.sent)).toEqual([
+      {
+        id: expect.any(Number),
+        method: "review/start",
+        params: {
+          delivery: "inline",
+          target: { type: "uncommittedChanges" },
+          threadId: "thread_01",
+        },
+      },
+    ]);
+    const focused = await promptOnce("/review focus on the tests");
+    expect(starts(focused.sent)).toMatchObject([
+      {
+        method: "review/start",
+        params: {
+          target: { instructions: "focus on the tests", type: "custom" },
+        },
+      },
+    ]);
+  });
+
+  it("sends any other text, a slash word included, as a turn", async () => {
+    const { sent } = await promptOnce("/tmp is full");
+    expect(starts(sent)).toMatchObject([
+      {
+        method: "turn/start",
+        params: { input: [{ text: "/tmp is full", type: "text" }] },
+      },
+    ]);
+  });
+});

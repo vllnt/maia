@@ -12,6 +12,7 @@ import {
   type SessionConversation,
   type WorkerApprovals,
 } from "../harness/conversation/index.js";
+import type { ExecutorCommands } from "../harness/registry/index.js";
 import type { SessionRuntimeAdmission } from "../session/runtime/index.js";
 import type {
   SessionItemSink,
@@ -53,6 +54,25 @@ export const ECHO_EXECUTOR_ID = "test-echo";
 
 /** The same executor without `interrupt`, so a steer has no fallback to take. */
 export const QUIET_ECHO_EXECUTOR_ID = "test-echo-quiet";
+
+/**
+ * The echo executor's commands, one of each class: it echoes a command line
+ * like any prompt, so a test sees the exact line the Node sent.
+ */
+export const ECHO_COMMANDS: ExecutorCommands = {
+  commands: [
+    { class: "read-only", name: "echo" },
+    { class: "mutating", name: "reset" },
+    {
+      class: "refused",
+      name: "login",
+      operation: "connection.login.start",
+      reason: "login",
+    },
+  ],
+  from: "0.0.0",
+  transport: "echo",
+};
 
 /** What the Node gives the echo executor beside the admission; each is optional. */
 export type EchoServices = {
@@ -222,12 +242,14 @@ const echoExecutor = (
           : { streams: services.streams }),
       },
     ),
-    (runtime) =>
-      testRegistration(
+    (runtime) => ({
+      ...testRegistration(
         executor.id,
         runtime,
         echoCapabilities(executor, services),
       ),
+      commands: ECHO_COMMANDS,
+    }),
   );
 
 export const echoRegistration = (

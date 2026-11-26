@@ -1,7 +1,11 @@
 import { mkdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
-import type { Connection, FailureDetail } from "@maiaos/protocol";
+import {
+  type Connection,
+  type FailureDetail,
+  parseSessionCommandLine,
+} from "@maiaos/protocol";
 import {
   Clock,
   Deferred,
@@ -738,6 +742,29 @@ const turnParameters = (context: PromptContext, input: PromptInput) => ({
   threadId: context.threadId,
 });
 
+/**
+ * What starts the turn. Codex takes its native commands as requests, not as
+ * text: a turn that carries the declared `/review` command line starts a
+ * review on the thread, of the uncommitted changes or of the instructions
+ * after it, and Codex answers with the turn as it does `turn/start`.
+ */
+const startRequest = (context: PromptContext, input: PromptInput) => {
+  const command = parseSessionCommandLine(input.message);
+  if (command?.name !== "review")
+    return { method: "turn/start", params: turnParameters(context, input) };
+  return {
+    method: "review/start",
+    params: {
+      delivery: "inline",
+      target:
+        command.arguments === undefined
+          ? { type: "uncommittedChanges" }
+          : { instructions: command.arguments, type: "custom" },
+      threadId: context.threadId,
+    },
+  };
+};
+
 const startTurn = (context: PromptContext, input: PromptInput) => {
   context.usage.begin();
   const state = freshTurnState(context.usage);
@@ -761,11 +788,7 @@ const startTurn = (context: PromptContext, input: PromptInput) => {
     onRecord: observedBy(context, state, handler),
     onRequest: holdRequest(context, state, input.turnId),
   });
-  context.channel.send({
-    id: startId,
-    method: "turn/start",
-    params: turnParameters(context, input),
-  });
+  context.channel.send({ id: startId, ...startRequest(context, input) });
   return { deferreds, route, state };
 };
 

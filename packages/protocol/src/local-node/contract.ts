@@ -477,6 +477,16 @@ import type {
   SessionWaitParameters,
 } from "../session/index.js";
 import type {
+  SessionCommandConfirmParameters,
+  SessionCommandConfirmResult,
+  SessionCommandListParameters,
+  SessionCommandListResult,
+  SessionCommandPreviewParameters,
+  SessionCommandPreviewResult,
+  SessionCommandSendParameters,
+  SessionCommandSendResult,
+} from "../session-command/index.js";
+import type {
   ProjectGuardConfirmParameters,
   ProjectGuardConfirmResult,
   ProjectGuardPreviewParameters,
@@ -1053,6 +1063,10 @@ export type LocalNodeRequestPayload =
       AgentPermissionPreviewParameters
     >
   | LocalNodeRequest<"session.archive", SessionArchiveParameters>
+  | LocalNodeRequest<"session.command.confirm", SessionCommandConfirmParameters>
+  | LocalNodeRequest<"session.command.list", SessionCommandListParameters>
+  | LocalNodeRequest<"session.command.preview", SessionCommandPreviewParameters>
+  | LocalNodeRequest<"session.command.send", SessionCommandSendParameters>
   | LocalNodeRequest<"session.create", SessionCreateParameters>
   | LocalNodeRequest<"session.diff", SessionDiffParameters>
   | LocalNodeRequest<"session.events.list", SessionEventsListParameters>
@@ -1446,6 +1460,10 @@ export type LocalNodeSuccessResult =
   | SessionAdoptAlreadyAdopted
   | SessionAdoptConfirmResult
   | SessionAdoptPreviewResult
+  | SessionCommandConfirmResult
+  | SessionCommandListResult
+  | SessionCommandPreviewResult
+  | SessionCommandSendResult
   | SessionHistoryReadResult
   | SessionResult
   | SkillsSyncConfirmResult

@@ -494,3 +494,97 @@ void test("every worker tool is an orchestrator tool", () => {
     assert.ok(orchestrator.has(operation));
   });
 });
+
+void test("a coordinator lists and sends a Session's native commands: a mutating one returns its preview, an undeclared one fails naming it, and no tool confirms", async () => {
+  const seen: unknown[] = [];
+  const refusal = {
+    code: "session_command_refused",
+    message:
+      "The claude-code executor declares no /deploy command at harness version 2.1.302.",
+    retryable: false,
+  };
+  const { node } = nodeWith(
+    scriptedTransport((payload) => {
+      seen.push(payload);
+      const parameters: unknown = Predicate.hasProperty(payload, "parameters")
+        ? payload.parameters
+        : undefined;
+      if (
+        Predicate.hasProperty(payload, "method") &&
+        payload.method === "session.command.list"
+      )
+        return {
+          ok: true,
+          result: {
+            commands: [{ class: "mutating", name: "compact" }],
+            executor: "claude-code",
+            harnessVersion: "2.1.302",
+            method: "session.command.list",
+            sessionId: "session_a",
+            transport: "agent-sdk",
+          },
+        };
+      return Predicate.hasProperty(parameters, "command") &&
+        parameters.command === "compact"
+        ? {
+            ok: true,
+            result: {
+              class: "mutating",
+              command: "compact",
+              commandId: "command_compact",
+              expectedRevision: "4",
+              inputDigest: "a".repeat(64),
+              method: "session.command.send",
+              outcome: "preview",
+              proof: "B".repeat(43),
+              sessionId: "session_a",
+              validUntil: "2026-11-25T10:00:30.000Z",
+            },
+          }
+        : { error: refusal, ok: false };
+    }),
+  );
+  const send = (command: string) =>
+    runWithCliServices(
+      call("session.command.send")(node, {
+        command,
+        commandId: `command_${command}`,
+        expectedRevision: "4",
+        sessionId: "session_a",
+      }),
+    );
+
+  const listed = await runWithCliServices(
+    call("session.command.list")(node, { sessionId: "session_a" }),
+  );
+  const previewed = await send("compact");
+  const refused = await send("deploy");
+
+  const value = (result: typeof listed) =>
+    result.ok && Predicate.isObject(result.value) ? result.value : {};
+  assert.deepEqual(
+    [value(listed), value(previewed)].map((result) => [
+      Reflect.get(result, "method"),
+      Reflect.get(result, "outcome"),
+      "receipt" in result,
+    ]),
+    [
+      ["session.command.list", undefined, false],
+      ["session.command.send", "preview", false],
+    ],
+  );
+  assert.deepEqual(refused, { error: refusal, ok: false });
+  assert.equal(toolResult(refused).isError, true);
+  assert.deepEqual(
+    seen.map((payload) =>
+      Predicate.hasProperty(payload, "method") ? payload.method : undefined,
+    ),
+    ["session.command.list", "session.command.send", "session.command.send"],
+  );
+  assert.deepEqual(
+    [...COORDINATOR_CALLS.keys()].filter((operation) =>
+      operation.startsWith("session.command."),
+    ),
+    ["session.command.list", "session.command.send"],
+  );
+});

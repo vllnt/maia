@@ -23,7 +23,9 @@ import type {
 } from "../conversation/index.js";
 
 import {
+  commandsAt,
   declareCapabilities,
+  declaredCommands,
   makeExecutorRegistry,
   spawnHarnessRegistrations,
 } from "./index.js";
@@ -382,4 +384,49 @@ it.effect("a native fork declaration no adapter runs still fails closed", () =>
         "The test-native-fork executor declares fork natively, which no adapter runs on this node.",
     });
   }),
+);
+
+it.effect(
+  "each vendor declares its native commands from a harness version on, refusing what Maia owns",
+  () =>
+    Effect.gen(function* () {
+      const registry = yield* makeExecutorRegistry(
+        yield* testNodeRegistrations,
+      );
+      const at = (id: string, version?: string) =>
+        commandsAt(declaredCommands(registry, id), version).map((command) =>
+          command.class === "refused"
+            ? `${command.name}:refused:${command.reason}`
+            : `${command.name}:${command.class}`,
+        );
+      const claude = declaredCommands(registry, "claude-code");
+      const codex = declaredCommands(registry, "codex-cli");
+
+      expect([claude?.transport, codex?.transport]).toEqual([
+        "agent-sdk",
+        "app-server",
+      ]);
+      expect(at("claude-code", claude?.from)).toEqual([
+        "compact:mutating",
+        "add-dir:refused:working-directory",
+        "login:refused:login",
+        "logout:refused:login",
+        "mcp:refused:mcp-servers",
+        "permissions:refused:permissions",
+      ]);
+      expect(at("codex-cli", codex?.from)).toEqual([
+        "review:read-only",
+        "cd:refused:working-directory",
+        "logout:refused:login",
+        "mcp:refused:mcp-servers",
+        "permissions:refused:permissions",
+      ]);
+      expect([
+        at("claude-code", "2.1.301"),
+        at("codex-cli", "0.152.9"),
+        at("codex-cli"),
+        at("codex-cli", "unreadable"),
+        at("maia-agent", "1.0.0"),
+      ]).toEqual([[], [], [], [], []]);
+    }),
 );

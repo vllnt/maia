@@ -8,7 +8,11 @@ import type {
   TurnSteerConfirmResult,
   TurnSteerPreviewResult,
 } from "@maiaos/protocol";
-import { EXECUTOR_IDS } from "@maiaos/protocol";
+import {
+  EXECUTOR_IDS,
+  parseSessionCommandLine,
+  SESSION_COMMAND_REFUSED_ERROR_CODE,
+} from "@maiaos/protocol";
 import { Clock, Effect, Result } from "effect";
 
 import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
@@ -18,6 +22,7 @@ import type {
   ExecutorRuntimeService,
 } from "../../../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../../../harness/pi-managed/index.js";
+import { declaredCommands } from "../../../harness/registry/index.js";
 import {
   fenceUnknownOutcome,
   makeNodeRuntimeError,
@@ -264,11 +269,54 @@ export const selectSessionTurnRuntime = Effect.fn("Turn.selectDispatchRuntime")(
   },
 );
 
+/**
+ * The Node refuses, by name, a turn whose text is a command line naming a
+ * command the Session's executor declares: commands go through `session.command.*` alone,
+ * so no caller runs a refused command, or a mutating one without a person's
+ * confirmation, as a plain turn.
+ */
+const refuseDeclaredCommand = Effect.fn("Turn.refuseDeclaredCommand")(
+  function* (
+    services: TurnRequestServices,
+    { input, sessionId }: SendRequest["parameters"],
+  ) {
+    const line = parseSessionCommandLine(input.text);
+    if (line === undefined || services.executors === undefined) return;
+    const { executor } = (yield* services.database.showSession(sessionId))
+      .session;
+    if (executor === undefined) return;
+    const declared = declaredCommands(
+      services.executors,
+      executor.kind,
+    )?.commands;
+    if (declared?.some(({ name }) => name === line.name) !== true) return;
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        SESSION_COMMAND_REFUSED_ERROR_CODE,
+        `/${line.name} is a native command of the ${executor.kind} executor: send it with session.command.send, not as a turn.`,
+      ),
+    );
+  },
+);
+
 /** Sends a turn as `actorId`: the operator, or a parent Session steering its child (D-151). */
 export const sendTurnRequest = Effect.fn("Turn.send")(function* (
   services: TurnRequestServices,
-  request: Extract<TurnRequest, { readonly method: "turn.send" }>,
+  request: SendRequest,
   actorId: string = LOCAL_USER_ACTOR_ID,
+) {
+  yield* refuseDeclaredCommand(services, request.parameters);
+  return yield* queueTurnRequest(services, request, actorId);
+});
+
+/**
+ * Queues a turn whose text the caller already checked, or replays the one its
+ * command ID recorded; `session.command.*` queues a command line through it.
+ */
+export const queueTurnRequest = Effect.fn("Turn.queue")(function* (
+  services: TurnRequestServices,
+  request: SendRequest,
+  actorId: string,
 ) {
   const { attachments, sessionId } = request.parameters;
   yield* requireOperatorForHostSession(services.database, sessionId, actorId);

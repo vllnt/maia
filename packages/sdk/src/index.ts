@@ -1360,6 +1360,7 @@ export {
   sessionAttachFrameSchema,
   sessionBaseRefSchema,
   sessionBranchNameSchema,
+  sessionCommandConfirmParametersSchema,
   sessionCreateParametersSchema,
   sessionCreateResultSchema,
   sessionDiffParametersSchema,

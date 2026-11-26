@@ -112,6 +112,10 @@ process.stdin.on("data", (chunk) => {
       } else if (mode !== "interrupt" && mode !== "approval" && !mode.startsWith("ask-") && mode !== "retry-ask") {
         complete();
       }
+    } else if (message.method === "review/start") {
+      send({ id: message.id, result: { reviewThreadId: message.params.threadId, turn: { id: turnId(), status: "inProgress" } } });
+      send({ method: "item/completed", params: { item: { id: "item_review", text: "no findings", type: "agentMessage" } } });
+      send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "completed" } } });
     } else if (message.method === "turn/interrupt") {
       if (mode === "dying-auth") process.exit(1);
       send({ id: message.id, result: {} });

@@ -10,6 +10,7 @@ const turn = () => import("../turn/index.js");
 const approval = () => import("../approval/index.js");
 const interaction = () => import("../interaction/index.js");
 const discovery = () => import("../../import/index.js");
+const command = () => import("../command/index.js");
 
 /** Sessions with their turns, approvals and questions, the inbox over them, and session import. */
 export const SESSION_TREE: TreeFragment = {
@@ -23,6 +24,7 @@ export const SESSION_TREE: TreeFragment = {
     ["session agent-permission", "Agent permission grants."],
     ["session setup", "Project setup scripts of Session worktrees."],
     ["session turn", "Turns sent to a Session."],
+    ["session command", "Native slash commands."],
     ["session approval", "What a worker waits on a person for."],
     ["inbox", "What waits for you: approvals, questions and results."],
     ["session interaction", "Record-only questions to a person."],
@@ -97,6 +99,30 @@ export const SESSION_TREE: TreeFragment = {
         kind: "two-phase",
         route: "<session-id>",
         run: [setup, "runSessionSetupApply"],
+      },
+    ],
+    [
+      "session command list --session <session-id>",
+      1,
+      "session.command.list",
+      "List the native commands a Session's executor declares, by class.",
+      {
+        example: "maia --json session command list --session session_1",
+        route: "--session",
+        run: [command, "runSessionCommandList"],
+      },
+    ],
+    [
+      "session command send (<session-id> <command> --expected-revision <revision> [--arguments <text>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      ["session.command.preview", "session.command.confirm"],
+      "Send a declared native command to a Session after a preview.",
+      {
+        example:
+          "maia --json session command send session_1 compact --expected-revision 4 --dry-run",
+        kind: "two-phase",
+        route: "<session-id>",
+        run: [command, "runSessionCommandSend"],
       },
     ],
     [

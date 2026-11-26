@@ -14,13 +14,17 @@ import {
   type ExecutorSessionActivationInput,
   makeConversationRuntimeService,
 } from "../conversation/index.js";
-import { declareCapabilities } from "../registry/index.js";
+import {
+  declareCapabilities,
+  type ExecutorCommands,
+} from "../registry/index.js";
 import { requireExecutorHost } from "../sandbox-host/index.js";
 
 import {
   type CodexExecutorDependencies,
   openCodexConversation,
 } from "./session.js";
+import { MINIMUM_CODEX_SESSION_VERSION } from "./session-protocol.js";
 
 const turnRequestId = (turnId: string): string =>
   `codex.turn.${createHash("sha256").update(turnId).digest("hex").slice(0, 48)}`;
@@ -116,6 +120,24 @@ export const makeCodexExecutorRuntime = (
   );
 
 /**
+ * Codex's native commands. The app-server takes a command as a request, so
+ * the adapter starts `/review` with `review/start`; the refused ones change
+ * what Maia owns. They hold from the oldest app-server protocol Maia
+ * qualified.
+ */
+export const CODEX_COMMANDS: ExecutorCommands = {
+  commands: [
+    { class: "read-only", name: "review" },
+    { class: "refused", name: "cd", reason: "working-directory" },
+    { class: "refused", name: "logout", reason: "login" },
+    { class: "refused", name: "mcp", reason: "mcp-servers" },
+    { class: "refused", name: "permissions", reason: "permissions" },
+  ],
+  from: MINIMUM_CODEX_SESSION_VERSION.join("."),
+  transport: "app-server",
+};
+
+/**
  * What the Codex adapter implements today. `steer` is native: the running
  * turn takes the new input through `turn/steer` and ends once, with no
  * interrupt and no restart.
@@ -135,6 +157,7 @@ export const codexCliRegistration = (
     toolsAndMcp: true,
     turnStart: true,
   }),
+  commands: CODEX_COMMANDS,
   id: "codex-cli",
   runtime,
 });

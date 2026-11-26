@@ -31,7 +31,9 @@ const field = (value: unknown, name: string): unknown =>
 /**
  * A command's receipt echoes the command ID sent and targets the resource the
  * request named (`sessionId` for a `session` target), or, when it belongs to
- * another operation, the resource the result carries. Otherwise it fails closed.
+ * another operation, the resource the result carries. A result whose schema
+ * lets it carry no receipt is a preview, which echoes the command ID instead.
+ * Otherwise it fails closed.
  */
 const receiptMatches = (
   method: string,
@@ -41,6 +43,7 @@ const receiptMatches = (
   const commandId = field(parameters, "commandId");
   if (commandId === undefined) return true;
   const receipt = field(result, "receipt");
+  if (receipt === undefined) return field(result, "commandId") === commandId;
   const target = field(receipt, "target");
   const type = field(target, "type");
   if (typeof type !== "string") return false;

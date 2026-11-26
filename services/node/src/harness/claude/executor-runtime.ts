@@ -14,7 +14,10 @@ import {
   type ExecutorSessionActivationInput,
   makeConversationRuntimeService,
 } from "../conversation/index.js";
-import { declareCapabilities } from "../registry/index.js";
+import {
+  declareCapabilities,
+  type ExecutorCommands,
+} from "../registry/index.js";
 import { requireExecutorHost } from "../sandbox-host/index.js";
 
 import {
@@ -119,6 +122,29 @@ export const makeClaudeExecutorRuntime = (
   );
 
 /**
+ * Claude Code's native commands. The Agent SDK takes a command as the text of
+ * a prompt, so Maia sends the command line as the turn's text. `/compact`
+ * rewrites the conversation; the refused ones change what Maia owns.
+ */
+export const CLAUDE_CODE_COMMANDS: ExecutorCommands = {
+  commands: [
+    { class: "mutating", name: "compact" },
+    { class: "refused", name: "add-dir", reason: "working-directory" },
+    {
+      class: "refused",
+      name: "login",
+      operation: "connection.login.start",
+      reason: "login",
+    },
+    { class: "refused", name: "logout", reason: "login" },
+    { class: "refused", name: "mcp", reason: "mcp-servers" },
+    { class: "refused", name: "permissions", reason: "permissions" },
+  ],
+  from: "2.1.302",
+  transport: "agent-sdk",
+};
+
+/**
  * What the Claude Code adapter implements today. Steer is native: the message
  * joins the running turn, which keeps its in-flight work and settles once with
  * the steered answer. Plan mode is a host-authority permission value the vendor
@@ -139,6 +165,7 @@ export const claudeCodeRegistration = (
     toolsAndMcp: true,
     turnStart: true,
   }),
+  commands: CLAUDE_CODE_COMMANDS,
   id: "claude-code",
   runtime,
 });

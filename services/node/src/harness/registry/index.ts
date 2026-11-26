@@ -3,8 +3,11 @@ export {
   spawnHarnessRegistrations,
 } from "./node-registry.js";
 export {
+  commandsAt,
   declareCapabilities,
+  declaredCommands,
   type ExecutorCapabilities,
+  type ExecutorCommands,
   type ExecutorRegistration,
   type ExecutorRegistry,
   type FallbackCapability,

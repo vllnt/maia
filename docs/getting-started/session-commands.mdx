@@ -1,0 +1,53 @@
+---
+title: Send a Session a native command
+description: List the slash commands a Session's executor declares, send one from the maia command or a coordinator tool, and what the Node refuses.
+---
+
+An executor's own slash commands, such as `/compact` on Claude Code or `/review` on Codex, reach a Session through the Node. Each executor declares the commands it takes, from a harness version on, and a class for each. The Node runs no other command. These commands are a source candidate: built and tested, but not release-qualified.
+
+## Classes
+
+| Class       | What the Node does                                                                        |
+| ----------- | ----------------------------------------------------------------------------------------- |
+| `read-only` | Sends it as the Session's next turn.                                                      |
+| `mutating`  | Returns a preview. Only a person's confirmation sends it.                                 |
+| `refused`   | Never runs it. It names what it changes and, where one exists, the Maia operation to use. |
+
+A command that changes permissions, login, the working directory or the MCP servers is refused: Maia owns those. For example, `/login` names `connection.login.start`.
+
+## What each executor declares
+
+| Executor      | From version | Runs                 | Refused                                            |
+| ------------- | ------------ | -------------------- | -------------------------------------------------- |
+| `claude-code` | 2.1.302      | `compact` (mutating) | `add-dir`, `login`, `logout`, `mcp`, `permissions` |
+| `codex-cli`   | 0.153.0      | `review` (read-only) | `cd`, `logout`, `mcp`, `permissions`               |
+
+A Session lists its executor's commands once it reports a harness version, which it does when its executor starts. Before that, or below the version, it lists none and runs none. Other executors declare none.
+
+## List and send
+
+```sh
+maia session command list --session <session-id>
+maia session command send <session-id> compact --expected-revision 4 --dry-run
+maia session command send <session-id> compact --expected-revision 4 --yes
+maia session command send <session-id> review --arguments "focus on the tests" --expected-revision 4 --yes
+```
+
+`send` previews the command, then confirms it: at a terminal it asks you, `--yes` confirms at once, and `--dry-run` stops after the preview. Pipe that preview to `maia session command send --confirm-stdin` to confirm it later, within 30 seconds. Write the command without its slash; arguments go in `--arguments`. The confirmation prints the receipt of the turn that carries the command, which shows as `/compact` in the Session's history.
+
+`--expected-revision` is the Session's revision from `maia session show`. If the Session moved on, the Node refuses with a conflict (exit 75).
+
+## From a coordinator
+
+A coordinator's MCP server has two tools: `session_command_list` and `session_command_send`. A read-only command runs and returns its turn's receipt. A mutating one returns its preview, never a receipt, and waits for a person to confirm it with `maia session command send --confirm-stdin`. No tool confirms.
+
+## What the Node refuses
+
+A command the executor does not declare, or declares `refused`, fails with `session_command_refused` (exit 77) and the command's name:
+
+```text
+The claude-code executor declares no /review command at harness version 2.1.302.
+/login is refused: it changes login, which Maia owns; use connection.login.start.
+```
+
+A turn whose text starts with a declared command's name, such as `maia session turn send` with `/compact`, fails the same way, so a command never skips its class. Other text that starts with a slash, such as `/tmp is full`, stays an ordinary turn.

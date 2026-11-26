@@ -128,6 +128,7 @@ const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/secret/feature.ts",
   "packages/protocol/src/node-update/feature.ts",
   "packages/protocol/src/skills-sync/feature.ts",
+  "packages/protocol/src/session-command/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [

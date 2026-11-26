@@ -124,6 +124,8 @@ export const TOOL_ROUTES: ReadonlyMap<CoordinatorToolOperation, ToolRoute> =
     ["run.ledger.task.settle", LOCAL],
     ["run.ledger.task.show", LOCAL],
     ["session.archive", held("session", "sessionId")],
+    ["session.command.list", held("session", "sessionId")],
+    ["session.command.send", held("session", "sessionId")],
     ["session.create", held("workspace", "workspaceId")],
     ["session.diff", held("session", "sessionId")],
     ["session.events.list", held("session", "sessionId")],

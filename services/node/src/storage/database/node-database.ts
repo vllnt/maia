@@ -760,6 +760,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly executor: string;
       readonly recordedAt: string;
     }) => Effect.Effect<ReturnType<typeof readPlacement>, NodeRuntimeError>;
+    /** The harness version the Session's runtime last reported, if it reported one. */
+    readonly readSessionHarnessVersion: (
+      sessionId: string,
+    ) => Effect.Effect<string | undefined, NodeRuntimeError>;
     readonly readSessionIdentity: (
       sessionId: string,
     ) => Effect.Effect<PersistedSessionIdentity, NodeRuntimeError>;
@@ -1255,13 +1259,16 @@ type SessionActivationOperations = Pick<
   | "failSessionActivation"
   | "failSessionActivationRejectingTurns"
   | "listSessionActivations"
+  | "readSessionHarnessVersion"
   | "readSessionStopRevision"
   | "setRecoveryExhausted"
 >;
 
 type SessionActivationMutationOperations = Omit<
   SessionActivationOperations,
-  "listSessionActivations" | "readSessionStopRevision"
+  | "listSessionActivations"
+  | "readSessionHarnessVersion"
+  | "readSessionStopRevision"
 >;
 
 const makeSessionActivationClaimOperations = (
@@ -1368,6 +1375,10 @@ const makeSessionActivationOperations = (
   ...makeSessionRecoveryReasonOperation(database, semaphore),
   listSessionActivations: (status, limit) =>
     wrapSessionRead(() => listSessionActivations(database, status, limit)),
+  readSessionHarnessVersion: (sessionId) =>
+    wrapSessionRead(
+      () => readSessionActivation(database, sessionId)?.executableVersion,
+    ),
   readSessionStopRevision: (sessionId) =>
     wrapSessionRead(
       () => readSessionActivation(database, sessionId)?.stopRevision,

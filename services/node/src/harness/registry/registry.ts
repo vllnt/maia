@@ -1,5 +1,6 @@
 import {
   type ExecutorCapability,
+  type SessionCommand,
   sessionPermissionModes,
   VENDOR_EXECUTOR_IDS,
   type VendorExecutorId,
@@ -65,14 +66,61 @@ export const isVendorExecutor = (id: string): id is VendorExecutorKind =>
   VENDORS.includes(id);
 
 /**
+ * The native slash commands an executor takes on its one transport (D-235),
+ * by class, from the oldest harness version Maia verified them on: `from`.
+ * The Node runs no command the table does not hold as runnable.
+ */
+export type ExecutorCommands = {
+  readonly commands: readonly SessionCommand[];
+  readonly from: string;
+  readonly transport: string;
+};
+
+/**
  * One registered executor id. `runtime` is the adapter the Node opens Sessions
  * on; a harness that launches through another path (`session.spawn`) has none.
  * The adapter type stays open so the registry depends on no harness code.
  */
 export type ExecutorRegistration<TRuntime> = {
   readonly capabilities: ExecutorCapabilities;
+  /** Absent when the executor declares no native command. */
+  readonly commands?: ExecutorCommands;
   readonly id: string;
   readonly runtime?: TRuntime;
+};
+
+const VERSION_CORE = /^(\d+)\.(\d+)\.(\d+)/u;
+
+const coreOf = (version: string): readonly number[] | undefined =>
+  VERSION_CORE.exec(version)?.slice(1).map(Number);
+
+/** The native commands an executor declares; none for an id without a table or a registration. */
+export const declaredCommands = (
+  registry: {
+    readonly registrations: readonly ExecutorRegistration<unknown>[];
+  },
+  id: string,
+): ExecutorCommands | undefined =>
+  registry.registrations.find((registration) => registration.id === id)
+    ?.commands;
+
+/**
+ * The commands a declaration holds for a Session at `version`: every one
+ * from `from` on, by the version's major, minor and patch; none for an older
+ * version, one Maia cannot read, or a Session that reported none.
+ */
+export const commandsAt = (
+  declared: ExecutorCommands | undefined,
+  version: string | undefined,
+): readonly SessionCommand[] => {
+  const have = version === undefined ? undefined : coreOf(version);
+  const need = declared === undefined ? undefined : coreOf(declared.from);
+  if (declared === undefined || have === undefined || need === undefined)
+    return [];
+  const differing = have.findIndex((part, index) => part !== need[index]);
+  return differing < 0 || (have[differing] ?? 0) > (need[differing] ?? 0)
+    ? declared.commands
+    : [];
 };
 
 /**

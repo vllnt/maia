@@ -1,12 +1,18 @@
-import type { Approval } from "@maiaos/protocol";
+import { type Approval, EXECUTOR_IDS } from "@maiaos/protocol";
 import { Duration, Effect } from "effect";
 
 import type {
   ExecutorTestServices,
   MakeExecutorRuntimes,
 } from "../application/index.js";
-import { claudeCodeRegistration } from "../harness/claude/index.js";
-import { codexCliRegistration } from "../harness/codex/index.js";
+import {
+  CLAUDE_CODE_COMMANDS,
+  claudeCodeRegistration,
+} from "../harness/claude/index.js";
+import {
+  CODEX_COMMANDS,
+  codexCliRegistration,
+} from "../harness/codex/index.js";
 import {
   type ConversationPromptRun,
   type ExecutorKind,
@@ -51,6 +57,12 @@ export const fakeExecutorAnswer = (
 
 /** The vendors that raise approvals. */
 type FakeVendor = Approval["executor"];
+
+/** Each fake vendor reports the oldest version its commands hold for, so a Session lists them. */
+const FAKE_VERSIONS: Readonly<Record<FakeVendor, string>> = {
+  [EXECUTOR_IDS.claudeCode]: CLAUDE_CODE_COMMANDS.from,
+  [EXECUTOR_IDS.codex]: CODEX_COMMANDS.from,
+};
 
 type FakeSession = {
   readonly kind: FakeVendor;
@@ -142,6 +154,7 @@ const conversation = (session: FakeSession): SessionConversation => ({
     runtimeSessionId: `${session.kind}_thread_${session.sessionId}`,
     runtimeThreadId: `${session.kind}_thread_${session.sessionId}`,
   },
+  executableVersion: FAKE_VERSIONS[session.kind],
   failure: Effect.never,
   prompt: (input) => promptRun(session, input),
 });

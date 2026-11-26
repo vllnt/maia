@@ -85,6 +85,7 @@ import {
   type SessionMailboxRequest,
   type SessionRequestServices,
 } from "../session/application/index.js";
+import { executeSessionCommandRequest } from "../session/command/index.js";
 import {
   executeTurnRequest,
   type TurnRequestServices,
@@ -213,6 +214,16 @@ export const turnRequestServices = (
     : { memoryHeadroom: services.memoryHeadroom }),
   ...(services.pi === undefined ? {} : { pi: services.pi }),
 });
+
+/** Session commands read the Session's reported harness version beside what a turn needs. */
+const executeSessionCommandControlRequest = (
+  services: ControlServices,
+  request: FeatureControlRequest<"sessionCommand">,
+) =>
+  executeSessionCommandRequest(
+    { ...turnRequestServices(services), database: services.database },
+    request,
+  );
 
 const executeTurnControlRequest = (
   services: ControlServices,
@@ -715,6 +726,7 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     ),
   session: executeSessionControlRequest,
   sessionAgentPermission: executeSessionAgentPermissionControlRequest,
+  sessionCommand: executeSessionCommandControlRequest,
   sessionMailbox: executeSessionMailboxControlRequest,
   skillsSync: (services, request, context) =>
     executeSkillsSyncRequest(services, request, context.invocationCredential),

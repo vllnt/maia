@@ -964,6 +964,25 @@ const runClaude = Effect.fn("ClaudeSession.run")(function* (input: OpenInput) {
   return { process_, started };
 });
 
+/**
+ * The approved binary's version, which the Session reports as its harness
+ * version and its declared commands follow; none without a version reader
+ * or the binary's digest, or when the read finds none.
+ */
+const harnessVersion = Effect.fn("ClaudeSession.harnessVersion")(function* ({
+  executableVersion,
+  resolveExecutable,
+}: ClaudeExecutorDependencies) {
+  if (executableVersion === undefined) return {};
+  const { executable, executableSha256 } = yield* resolveExecutable();
+  if (executableSha256 === undefined) return {};
+  const version = yield* executableVersion({
+    path: executable,
+    sha256: executableSha256,
+  });
+  return Option.isSome(version) ? { executableVersion: version.value } : {};
+});
+
 /** Opens one Claude Code session for a durable Maia Session. */
 export const openClaudeConversation = Effect.fn("ClaudeSession.open")(
   function* (
@@ -975,6 +994,7 @@ export const openClaudeConversation = Effect.fn("ClaudeSession.open")(
         runtimeSessionId: started.sessionUuid,
         runtimeThreadId: started.sessionUuid,
       },
+      ...(yield* harnessVersion(input.dependencies)),
       failure: Deferred.await(started.turns.failure),
       observe: process_.latestSnapshot.pipe(
         Effect.map((snapshot) => ({

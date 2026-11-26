@@ -67,6 +67,8 @@ const REVIEWED_COORDINATOR_TOOLS = [
   ["run.ledger.task.settle", false, false],
   ["run.ledger.task.show", true, false],
   ["session.archive", false, true],
+  ["session.command.list", true, false],
+  ["session.command.send", false, false],
   ["session.create", false, false],
   ["session.diff", true, false],
   ["session.events.list", true, false],

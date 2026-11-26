@@ -47,11 +47,12 @@ import {
  * 1.5 KiB per result and a 15 KiB tool list. Polls (the same call repeated
  * while a Session starts or a turn runs) depend on machine speed, so a hang
  * guard bounds them instead. A change that adds round trips or bloats a result fails
- * here first; raise a budget together with its reason.
+ * here first; raise a budget together with its reason. The Session command
+ * tools (X2a) take the tool list to 41,881 bytes; this review sets 42 KiB.
  */
 const MAX_TOOL_CALLS = 35;
 const MAX_TOOL_RESULT_BYTES = 2048;
-const MAX_TOOL_LIST_BYTES = 40_960;
+const MAX_TOOL_LIST_BYTES = 43_008;
 
 const succeeded = (result: CoordinatorToolResult): unknown => {
   expect(result.isError, JSON.stringify(result.value)).toBe(false);

@@ -15,6 +15,8 @@ Maia runs a Codex Session by launching `codex app-server` from the executable a 
 
 The executor declares no native `steer`, `fork`, `contextHandoff` or `planMode` capability. The registry's declared fallbacks stand in for the first two: a steer interrupts the turn and restarts it with the new input, and a fork starts from a handoff of the source Session's turns.
 
+Native commands: `/review` runs as a review of the uncommitted changes, or of the instructions its arguments give; `/cd`, `/logout`, `/mcp` and `/permissions` are refused, from Codex 0.153.0 on. See [Send a Session a native command](../getting-started/session-commands.mdx).
+
 ## Where it is registered
 
 - Adapter: [`services/node/src/harness/codex`](https://github.com/vllnt/maia/tree/main/services/node/src/harness/codex).

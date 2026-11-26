@@ -98,17 +98,19 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * and 180). The secret scope (entry, contract and descriptor) adds three files
  * to both (215 and 183). The principal scope (entry, contract and descriptor)
  * adds three more to both, measured (218 and 186).
+ * The Session command scope (entry, contract, policy and descriptor) adds
+ * four more to both (222 and 190).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 218,
+      ["."]: 222,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 186,
+      ["./feature-registry"]: 190,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

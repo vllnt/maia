@@ -194,6 +194,7 @@ const PERMISSION_ERROR_CODES: ReadonlySet<string> = new Set([
   "authentication_failed",
   "context_override_forbidden",
   "role_denied",
+  "session_command_refused",
   "session_spawn_wider",
   "terminal_program_not_admitted",
 ]);
