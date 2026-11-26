@@ -1,7 +1,10 @@
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { nodeApiReadyRecordSchema } from "@maiaos/protocol";
+import {
+  type NodeApiEndpoint,
+  nodeApiReadyRecordSchema,
+} from "@maiaos/protocol";
 import { Deferred, Effect, Fiber, FileSystem } from "effect";
 import { constVoid } from "effect/Function";
 
@@ -102,8 +105,8 @@ const withTestMode = (variables: readonly (readonly [string, string])[]) =>
       }),
   );
 
-/** Node output that resolves `ready` with the Node API's origin once it reports readiness. */
-const readinessIo = (ready: Deferred.Deferred<string>) => {
+/** Node output that resolves `ready` with the Node API's endpoint once it reports readiness. */
+const readinessIo = (ready: Deferred.Deferred<NodeApiEndpoint>) => {
   const stdout = { text: "" };
   return {
     stderr: constVoid,
@@ -118,8 +121,7 @@ const readinessIo = (ready: Deferred.Deferred<string>) => {
         Deferred.doneUnsafe(
           ready,
           Effect.sync(
-            () =>
-              nodeApiReadyRecordSchema.parse(JSON.parse(line)).endpoint.origin,
+            () => nodeApiReadyRecordSchema.parse(JSON.parse(line)).endpoint,
           ),
         );
     },
@@ -128,7 +130,7 @@ const readinessIo = (ready: Deferred.Deferred<string>) => {
 
 /** Waits for the Node's readiness line; fails if the Node ends first. */
 const untilReady = (
-  ready: Deferred.Deferred<string>,
+  ready: Deferred.Deferred<NodeApiEndpoint>,
   node: Fiber.Fiber<unknown, unknown>,
 ) =>
   Deferred.await(ready).pipe(
@@ -155,7 +157,7 @@ export const startFakeExecutorNode = (
   Effect.gen(function* () {
     const host = yield* processHostOptions;
     yield* withTestMode(host.environment);
-    const ready = yield* Deferred.make<string>();
+    const ready = yield* Deferred.make<NodeApiEndpoint>();
     const options = {
       ...host.options,
       io: readinessIo(ready),
@@ -173,7 +175,8 @@ export const startFakeExecutorNode = (
       ),
       Fiber.interrupt,
     );
-    return { origin: yield* untilReady(ready, fiber) };
+    const endpoint = yield* untilReady(ready, fiber);
+    return { endpoint, origin: endpoint.origin };
   });
 
 const projectIdOf = (registered: unknown): string => {

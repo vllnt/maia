@@ -87,6 +87,7 @@ import {
 import { type BoardStore, makeBoardStore } from "../../board/index.js";
 import {
   listPersistedReceipts,
+  receiptNotFound,
   receiptResultFromCommand,
 } from "../../command-receipt/storage/index.js";
 import {
@@ -390,6 +391,7 @@ import {
   type ObservationCommitSignal,
   type PersistedCommand,
   type PersistedCommandResult,
+  withProposer,
 } from "../journal/index.js";
 import {
   applyMigrations,
@@ -1203,16 +1205,14 @@ const makeReceiptReader = (database: DatabaseSync) =>
           "storage_failed",
           "The Maia command receipt could not be read.",
         ),
-      try: () => getPersistedCommand(database, commandId),
+      try: () => {
+        const persisted = getPersistedCommand(database, commandId);
+        return persisted === undefined
+          ? undefined
+          : withProposer(database, persisted);
+      },
     });
-    if (result === undefined) {
-      return yield* Effect.fail(
-        makeNodeRuntimeError(
-          "resource_not_found",
-          "The command receipt was not found.",
-        ),
-      );
-    }
+    if (result === undefined) return yield* Effect.fail(receiptNotFound());
     const oldestEventCursor = yield* readOldestEventCursor(database);
     return yield* Effect.try({
       catch: () =>

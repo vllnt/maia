@@ -159,7 +159,7 @@ const conversation = (session: FakeSession): SessionConversation => ({
   prompt: (input) => promptRun(session, input),
 });
 
-/** Launch credentials of the orchestrators that opened a conversation, by Session. */
+/** Launch credentials of the Sessions that opened a conversation, by Session. */
 export type FakeLaunchCredentials = Map<
   string,
   Readonly<Record<string, string>>
@@ -183,7 +183,7 @@ const fakeRuntime = ({
       executableVersion: "0.0.0-fake",
       openConversation: ({ activation }) =>
         Effect.gen(function* () {
-          if (credentials !== undefined && activation.role === "orchestrator")
+          if (credentials !== undefined)
             credentials.set(
               activation.sessionId,
               yield* services.sessionCredential(activation.sessionId),
@@ -205,8 +205,8 @@ const fakeRuntime = ({
  * the Node's own scheduler, admission and turn ledger run unchanged, while
  * each conversation answers at once, holds a marked prompt until an
  * interrupt, or raises a question and answers with the reply. With
- * `credentials`, the runtime stores each orchestrator's launch credential
- * for the test to hand to a CLI. With `streams`, the echo executor reports its
+ * `credentials`, the runtime stores each Session's launch credential for the
+ * test to hand to a CLI. With `streams`, the echo executor reports its
  * items to them. Pass these runtimes to `runDesktopNodeWithExecutors`.
  */
 export const fakeExecutorRuntimes =

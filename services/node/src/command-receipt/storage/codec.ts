@@ -30,6 +30,13 @@ export type PersistedReceiptListRow = {
   readonly targetType: string;
 };
 
+/** A receipt the caller may not read answers like an unknown command ID. */
+export const receiptNotFound = (): NodeRuntimeError =>
+  makeNodeRuntimeError(
+    "resource_not_found",
+    "The command receipt was not found.",
+  );
+
 export const commandReceiptFromPersisted = (
   commandId: string,
   result: PersistedCommandResult,

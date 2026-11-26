@@ -280,8 +280,8 @@ export type MakeExecutorRuntimes = (
 /**
  * What a test's Node runs on besides its executors: the host it reads
  * (`capacity`) and, when it names one, the process manager (`processResources`),
- * such as the real process host holding its Terminals, instead of the one the
- * Node's options select.
+ * such as the real process host holding its Terminals, or the secret store
+ * (`secrets`), instead of the one the Node's options and profile select.
  */
 export type TestNodeHost = {
   readonly capacity: Layer.Layer<HostCapacity>;
@@ -289,6 +289,7 @@ export type TestNodeHost = {
     ProcessResourceManager,
     NodeRuntimeError
   >;
+  readonly secrets?: SecretStoreService;
 };
 
 /**
@@ -298,6 +299,7 @@ export type TestNodeHost = {
 const testExecutorRuntimes = Symbol("maia.node.test-executor-runtimes");
 const testHostCapacity = Symbol("maia.node.test-host-capacity");
 const testProcessResources = Symbol("maia.node.test-process-resources");
+const testSecrets = Symbol("maia.node.test-secrets");
 
 type InternalRunDesktopNodeOptions = RunDesktopNodeOptions & {
   readonly executionCommandSourceCandidateTestAuthority?: unknown;
@@ -312,6 +314,7 @@ type InternalRunDesktopNodeOptions = RunDesktopNodeOptions & {
     ProcessResourceManager,
     NodeRuntimeError
   >;
+  readonly [testSecrets]?: SecretStoreService;
 };
 
 type LifecycleActor = ActorRefFrom<typeof nodeLifecycleMachine>;
@@ -961,7 +964,9 @@ const acquireLocalPrerequisites = Effect.fn("DesktopNode.acquirePrerequisites")(
       input,
       baseManager,
     );
-    const secrets = yield* selectSecrets(input, processResources.manager);
+    const secrets =
+      input.options[testSecrets] ??
+      (yield* selectSecrets(input, processResources.manager));
     return {
       ...endings,
       execution,
@@ -1817,4 +1822,5 @@ export const runDesktopNodeWithExecutors = (
     ...(host.processResources === undefined
       ? {}
       : { [testProcessResources]: host.processResources }),
+    ...(host.secrets === undefined ? {} : { [testSecrets]: host.secrets }),
   });

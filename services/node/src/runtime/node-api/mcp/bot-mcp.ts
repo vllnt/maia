@@ -8,6 +8,7 @@ import {
   MAIA_PROTOCOL_VERSION,
   NODE_API_MCP_PATH,
   nodeApiHttpRequestSchema,
+  receiptGetResultSchema,
 } from "@maiaos/protocol";
 import { Context, Crypto, Effect, Layer, Predicate, Schema } from "effect";
 import * as McpProtocol from "effect/ai/McpProtocol";
@@ -17,6 +18,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import type * as HttpServerResponse from "effect/http/HttpServerResponse";
 
+import { receiptNotFound } from "../../../command-receipt/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -179,6 +181,29 @@ const runRead = (input: BotMcpInput, request: LocalNodeRequestEnvelope) =>
   );
 
 /**
+ * A bot reads the receipts it made or proposed (D-335). Another principal's
+ * receipt answers as an unknown command ID does, so the answer never shows
+ * that the receipt exists.
+ */
+const runReceiptRead = (
+  input: BotMcpInput,
+  caller: BotCaller,
+  request: LocalNodeRequestEnvelope,
+) =>
+  input.delegate(request).pipe(
+    Effect.map(({ response: { payload } }) => {
+      if (!payload.ok) return textResult({ error: payload.error }, true);
+      const read = receiptGetResultSchema.safeParse(payload.result);
+      const receipt = read.success ? read.data.receipt : undefined;
+      return receipt?.actorId === caller.principalId ||
+        receipt?.proposedBy === caller.principalId
+        ? textResult(payload.result)
+        : failure(receiptNotFound());
+    }),
+    Effect.catch((error) => Effect.succeed(failure(error))),
+  );
+
+/**
  * The read a change runs first, as the operator, so a request the Node would
  * refuse fails by name instead of reaching a person's inbox: an undeclared or
  * refused Session command fails with `session_command_refused` (D-327). The
@@ -221,9 +246,11 @@ const toolHandler =
       const { operation, readOnly } = definition;
       const parsed = yield* Effect.result(parseCall(operation, payload ?? {}));
       if (parsed._tag === "Failure") return failure(parsed.failure);
-      return yield* readOnly
-        ? runRead(input, parsed.success)
-        : checkThenPropose(input, caller, parsed.success);
+      if (!readOnly)
+        return yield* checkThenPropose(input, caller, parsed.success);
+      return yield* operation === "receipt.get"
+        ? runReceiptRead(input, caller, parsed.success)
+        : runRead(input, parsed.success);
     });
 
 const registerTools = (

@@ -90,8 +90,8 @@ const propose = (
     proposeBotChange(database, { bot, now: NOW, operation, parameters }),
   );
 
-/** What the operation stub saw, and the receipt it committed as the person. */
-const makeRun = (database: DatabaseSync) => {
+/** What the operation stub saw, and the receipt it committed as `actorId`, the person unless a test says otherwise. */
+const makeRun = (database: DatabaseSync, actorId: string = PERSON) => {
   const ran: LocalNodeRequestPayload[] = [];
   const run = (request: LocalNodeRequestPayload) =>
     Effect.sync(() => {
@@ -100,7 +100,7 @@ const makeRun = (database: DatabaseSync) => {
       const persisted = commitCommand(
         database,
         {
-          actorId: PERSON,
+          actorId,
           aggregateId: `terminal_${commandId}`,
           aggregateType: "terminal",
           commandId,
@@ -410,6 +410,40 @@ describe("bot proposals (B4)", () => {
           receipt: { actorId: PERSON, proposedBy: bot.principalId },
         });
         expect(denied).not.toHaveProperty("executed");
+      }),
+  );
+
+  it.effect(
+    "refuses to settle a proposal whose operation ran for another principal, and records no decision",
+    () =>
+      Effect.gen(function* () {
+        const { bot, database, inbox } = yield* setup;
+        const { confirmation, preview } = propose(database, bot);
+        // The stub's receipt names the bot, as an operation that ran as the
+        // wrong principal would: the decision must not record it as the person's.
+        const { run } = makeRun(database, bot.principalId);
+        expect(
+          yield* failureCode(
+            inbox.respond(
+              PERSON,
+              {
+                commandId: "command_person_decide",
+                decision: "approve",
+                itemId: confirmation.itemId,
+                requestDigest: preview.requestDigest,
+              },
+              run,
+            ),
+          ),
+        ).toBe("internal_error");
+        expect(
+          database
+            .prepare("SELECT status FROM inbox_confirmations WHERE item_id = ?")
+            .get(confirmation.itemId)?.status,
+        ).toBe("pending");
+        expect(
+          receipts(database).filter(({ method }) => method === "inbox.respond"),
+        ).toEqual([]);
       }),
   );
 });
