@@ -185,84 +185,7 @@ it.effect(
             },
           }).pipe(Effect.flip);
           expect(denied.code).toBe("command_not_implemented");
-          const spawnParameters = {
-            ...parameters,
-            commandId: "spawn_bound",
-            harness: "maia-agent" as const,
-            parentSessionId: result.session.id,
-          };
-          yield* Effect.forEach(
-            [
-              { key: "unknown" },
-              { version: "2" },
-              { contentDigest: `sha256:${"b".repeat(64)}` },
-            ],
-            (patch) =>
-              Effect.gen(function* () {
-                const error = yield* executeSessionRequest(services, {
-                  method: "session.spawn",
-                  parameters: {
-                    ...spawnParameters,
-                    definitionRef: { ...reference, ...patch },
-                  },
-                }).pipe(Effect.flip);
-                expect(error.code).toBe("resource_not_found");
-              }),
-            { discard: true },
-          );
-          yield* Effect.sync(() => {
-            const db = new DatabaseSync(paths.databasePath);
-            try {
-              [
-                "sessions",
-                "session_agent_definitions",
-                "session_mailboxes",
-                "command_receipts",
-              ].forEach((table) => {
-                expect(
-                  db.prepare(`SELECT count(*) AS n FROM ${table}`).get(),
-                ).toEqual({ n: 1 });
-              });
-              expect(
-                db.prepare("SELECT count(*) AS n FROM domain_events").get(),
-              ).toEqual({ n: 3 });
-              expect(
-                db.prepare("SELECT count(*) AS n FROM session_spawns").get(),
-              ).toEqual({ n: 0 });
-            } finally {
-              db.close();
-            }
-          });
-          const child = yield* executeSessionRequest(services, {
-            method: "session.spawn",
-            parameters: spawnParameters,
-          });
-          if (!("session" in child)) return yield* Effect.die("missing child");
-          expect(child.session.agentDefinitionRef).toEqual(reference);
-          expect(
-            (yield* database.showSession(child.session.id)).session,
-          ).toMatchObject(child.session);
-          expect(
-            (yield* database.listSessions({
-              afterCursor: "0",
-              limit: 10,
-              projectId: "project_01",
-            })).items,
-          ).toContainEqual({
-            ...child.session,
-            activity: "idle",
-            status: "idle",
-          });
-          const childDenied = yield* executeSessionRequest(services, {
-            method: "session.start",
-            parameters: {
-              commandId: "start_spawn_bound",
-              expectedRevision: "1",
-              sessionId: child.session.id,
-            },
-          }).pipe(Effect.flip);
-          expect(childDenied.code).toBe("command_not_implemented");
-          return { ...result, child };
+          return result;
         }),
       );
       yield* Effect.scoped(
@@ -279,36 +202,7 @@ it.effect(
             method: "session.create",
             parameters,
           });
-          const { child, ...creation } = created;
-          expect(replay).toEqual({ ...creation, delivery: "duplicate" });
-          const spawnParameters = {
-            ...parameters,
-            commandId: "spawn_bound",
-            harness: "maia-agent" as const,
-            parentSessionId: created.session.id,
-          };
-          expect(
-            yield* executeSessionRequest(services, {
-              method: "session.spawn",
-              parameters: spawnParameters,
-            }),
-          ).toEqual({ ...child, delivery: "duplicate" });
-          expect(
-            (yield* database.showSession(child.session.id)).session,
-          ).toMatchObject(child.session);
-          const spawnConflict = yield* executeSessionRequest(services, {
-            method: "session.spawn",
-            parameters: {
-              ...spawnParameters,
-              definitionRef: { ...reference, key: "other" },
-            },
-          }).pipe(Effect.flip);
-          expect(spawnConflict.code).toBe("storage_conflict");
-          const spawnUnavailable = yield* executeSessionRequest(services, {
-            method: "session.spawn",
-            parameters: { ...spawnParameters, commandId: "spawn_no_catalog" },
-          }).pipe(Effect.flip);
-          expect(spawnUnavailable.code).toBe("resource_not_found");
+          expect(replay).toEqual({ ...created, delivery: "duplicate" });
           const conflict = yield* executeSessionRequest(services, {
             method: "session.create",
             parameters: {
@@ -326,10 +220,6 @@ it.effect(
             const db = new DatabaseSync(paths.databasePath);
             try {
               configureDatabase(db);
-              expect(readDefinitionSnapshot(db, child.session.id)).toEqual({
-                definition,
-                reference,
-              });
               expect(readDefinitionSnapshot(db, created.session.id)).toEqual({
                 definition,
                 reference,

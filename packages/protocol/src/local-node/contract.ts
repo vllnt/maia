@@ -478,7 +478,6 @@ import type {
   SessionSpawnCapsShowParameters,
   SessionSpawnCapsShowResult,
   SessionSpawnConfirmParameters,
-  SessionSpawnParameters,
   SessionSpawnPreviewParameters,
   SessionStartParameters,
   SessionStopParameters,
@@ -1096,7 +1095,6 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.setup.confirm", SessionSetupConfirmParameters>
   | LocalNodeRequest<"session.setup.preview", SessionSetupPreviewParameters>
   | LocalNodeRequest<"session.show", SessionShowParameters>
-  | LocalNodeRequest<"session.spawn", SessionSpawnParameters>
   | LocalNodeRequest<
       "session.spawn-caps.confirm",
       SessionSpawnCapsConfirmParameters

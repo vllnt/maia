@@ -112,11 +112,21 @@ describe("spawn caps show", () => {
            VALUES ('session_parent', 'workspace_01', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?)`,
         )
         .run("2026-11-25T10:00:00.000Z", "2026-11-25T10:00:00.000Z");
+      // A Session with no lineage row reads as a worker (D-346 reports the role).
       expect((yield* show(context, "session_parent")).standing).toEqual({
         children: { live: 0, total: 0 },
         depth: 0,
+        role: "worker",
         sessionId: "session_parent",
       });
+      context.database
+        .prepare(
+          "INSERT INTO session_lineage(session_id, role, depth) VALUES ('session_parent', 'orchestrator', 1)",
+        )
+        .run();
+      expect((yield* show(context, "session_parent")).standing?.role).toBe(
+        "orchestrator",
+      );
       expect((yield* show(context, "session_elsewhere")).standing).toEqual({
         children: { live: 0, total: 0 },
         sessionId: "session_elsewhere",

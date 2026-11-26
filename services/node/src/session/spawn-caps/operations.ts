@@ -10,6 +10,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import { readSessionLineage } from "../../session-guard/index.js";
 import { wrapStoreRead, wrapStoreWrite } from "../../storage/journal/index.js";
 import type { PreviewProofs } from "../preview-proof/index.js";
 
@@ -17,6 +18,7 @@ import {
   readSpawnCaps,
   readSpawnChildren,
   readSpawnDepth,
+  requireSessionChildCaps,
   requireSpawnCaps,
   type SpawnClaim,
 } from "./caps.js";
@@ -32,6 +34,10 @@ type SpawnCapsResult = Extract<
 >;
 
 export type SpawnCapsDatabaseOperations = {
+  /** Reads whether the caps admit one more child a Session's credential creates under `parentSessionId` now; the create transaction decides. */
+  readonly checkSessionChildCaps: (
+    parentSessionId: string,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   /** Reads whether the caps admit one more child of the claimed parent now; the create transaction decides. */
   readonly checkSpawnCaps: (
     claim: SpawnClaim,
@@ -63,7 +69,9 @@ const show = (
     method: "session.spawn-caps.show",
     standing: {
       children: readSpawnChildren(database, sessionId),
-      ...(depth === undefined ? {} : { depth }),
+      ...(depth === undefined
+        ? {}
+        : { depth, role: readSessionLineage(database, sessionId).role }),
       sessionId,
     },
   };
@@ -75,6 +83,10 @@ export const makeSpawnCapsDatabaseOperations = ({
   previewProofs,
   semaphore,
 }: SpawnCapsDatabaseInput): SpawnCapsDatabaseOperations => ({
+  checkSessionChildCaps: (parentSessionId) =>
+    wrapStoreRead(() => {
+      requireSessionChildCaps(database, parentSessionId);
+    }),
   checkSpawnCaps: (claim) =>
     wrapStoreRead(() => {
       requireSpawnCaps(database, claim);

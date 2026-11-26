@@ -1410,31 +1410,4 @@ describe("local control feature dispatch", () => {
     );
     expect(calls).toEqual(["runtime.stop", "database.resume"]);
   });
-
-  it("keeps session.spawn on its explicit Session route", async () => {
-    const calls: string[] = [];
-    const failure = await executeWith(
-      withServices(makeInaccessibleServices(), {
-        database: recording("database", calls),
-        maiaVersion: "0.0.0",
-        runtimeDirectory: "/runtime",
-      }),
-      {
-        method: "session.spawn",
-        parameters: {
-          commandId: "command_spawn",
-          expectedRevision: "0",
-          harness: "pi",
-          parentSessionId: "session_parent",
-          workspaceId: "workspace_01",
-        },
-      },
-      "command_spawn",
-    );
-    expect(failure).toMatchObject({
-      code: "storage_conflict",
-      message: "database.findCommand",
-    });
-    expect(calls).toEqual(["database.findCommand"]);
-  });
 });

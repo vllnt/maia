@@ -78,7 +78,7 @@ export type ExecutorCommands = {
 
 /**
  * One registered executor id. `runtime` is the adapter the Node opens Sessions
- * on; a harness that launches through another path (`session.spawn`) has none.
+ * on; a Pi harness that launches through another path has none.
  * The adapter type stays open so the registry depends on no harness code.
  */
 export type ExecutorRegistration<TRuntime> = {

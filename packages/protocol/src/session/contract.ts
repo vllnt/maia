@@ -36,10 +36,8 @@ import {
   sessionShowResultEffectSchema,
   sessionSpawnConfirmParametersEffectSchema,
   sessionSpawnConfirmResultEffectSchema,
-  sessionSpawnParametersEffectSchema,
   sessionSpawnPreviewParametersEffectSchema,
   sessionSpawnPreviewResultEffectSchema,
-  sessionSpawnResultEffectSchema,
   sessionStartParametersEffectSchema,
   sessionStartResultEffectSchema,
   sessionSwitchConfirmParametersEffectSchema,
@@ -162,20 +160,6 @@ export type SessionWaitResult = InferRuntimeSchema<
   typeof sessionWaitResultSchema
 >;
 
-export const sessionSpawnParametersSchema = makeEffectRuntimeSchema(
-  sessionSpawnParametersEffectSchema,
-);
-export type SessionSpawnParameters = InferRuntimeSchema<
-  typeof sessionSpawnParametersSchema
->;
-
-export const sessionSpawnResultSchema = makeEffectRuntimeSchema(
-  sessionSpawnResultEffectSchema,
-);
-export type SessionSpawnResult = InferRuntimeSchema<
-  typeof sessionSpawnResultSchema
->;
-
 export const sessionEventsListParametersSchema = makeEffectRuntimeSchema(
   sessionEventsListParametersEffectSchema,
 );
@@ -266,7 +250,6 @@ export type SessionResult =
   | SessionShowResult
   | SessionSpawnConfirmResult
   | SessionSpawnPreviewResult
-  | SessionSpawnResult
   | SessionStartResult
   | SessionStopResult
   | SessionSwitchConfirmResult

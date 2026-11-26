@@ -240,6 +240,7 @@ describe("session creation", () => {
             claim: {
               children,
               depth: 0,
+              role: "worker",
               sessionId: "session_parent_elsewhere",
             },
             parentSessionId: "session_parent_elsewhere",

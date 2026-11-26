@@ -250,7 +250,6 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "session.setup.confirm",
   "session.setup.preview",
   "session.show",
-  "session.spawn",
   "session.spawn-caps.confirm",
   "session.spawn-caps.preview",
   "session.spawn-caps.show",

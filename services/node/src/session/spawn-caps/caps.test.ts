@@ -84,6 +84,7 @@ const claim = (
 ) => ({
   children: { live: fields.live ?? 0, total: fields.total ?? 0 },
   depth: fields.depth ?? 0,
+  role: "worker" as const,
   sessionId: "session_parent",
 });
 
@@ -260,6 +261,20 @@ describe("spawn caps admission", () => {
     expect(refusal(() => requireSpawnCaps(database, claim())).code).toBe(
       "spawn_depth_exceeded",
     );
+  });
+
+  it("refuses a child of an orchestrator another Node holds, and admits one of an orchestrator it holds (D-346)", () => {
+    const database = migrated();
+    const orchestrator = { ...claim(), role: "orchestrator" as const };
+    expect(
+      refusal(() => requireSpawnCaps(database, orchestrator)),
+    ).toMatchObject({
+      code: "storage_conflict",
+      message: expect.stringContaining("orchestrator on another Node"),
+    });
+    expect(requireSpawnCaps(database, claim())).toBe(1);
+    insertSession(database, "session_parent");
+    expect(requireSpawnCaps(database, orchestrator)).toBe(1);
   });
 
   it("applies the caps a person set", () => {

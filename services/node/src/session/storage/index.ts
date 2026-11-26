@@ -64,17 +64,11 @@ export {
   sessionCreateRequestDigest,
   type SessionListAttentionContext,
   sessionRuntimeProfile,
-  sessionSpawnRequestDigest,
   sessionStartRequestDigest,
   settledUnreviewedSql,
   showSession,
   statementWithBigInts,
 } from "./record/index.js";
-export {
-  sessionSpawnResultFromCommand,
-  spawnSession,
-  type SpawnSessionInput,
-} from "./spawn.js";
 export {
   type ArchiveSessionInput,
   type InjectedSkill,

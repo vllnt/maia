@@ -54,8 +54,6 @@ export {
   setRecoveryExhausted,
   settledUnreviewedSql,
   showSession,
-  spawnSession,
-  type SpawnSessionInput,
   startSession,
   statementWithBigInts,
 } from "./storage/index.js";

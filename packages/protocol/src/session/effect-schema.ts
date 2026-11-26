@@ -51,7 +51,6 @@ import {
   SESSION_PERMISSION_MODES,
   SESSION_SPAWN_CAP_BOUNDS,
   SESSION_SPAWN_CAPS_TARGET,
-  SESSION_SPAWN_HARNESSES,
   sessionEffortLevels,
   sessionPermissionModes,
 } from "./policy.js";
@@ -563,17 +562,6 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
   ),
 );
 
-const sessionSpawnHarnessEffectSchema = Schema.Literals(
-  SESSION_SPAWN_HARNESSES,
-);
-
-export const sessionSpawnParametersEffectSchema = Schema.Struct({
-  ...sessionCreateBaseFields,
-  definitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
-  harness: sessionSpawnHarnessEffectSchema,
-  parentSessionId: protocolIdentifierEffectSchema,
-});
-
 /**
  * One page of Sessions in creation order: of one Project, or of the whole
  * Node without `projectId`; without `afterCursor` the first page and without
@@ -828,11 +816,13 @@ export const sessionSpawnCapsShowParametersEffectSchema = Schema.Struct({
 
 /**
  * What one Session uses of the caps on this Node: its children here, and its
- * depth when this Node holds it. A client adds the children of every Node.
+ * depth and role when this Node holds it. A client adds the children of every
+ * Node; an orchestrator's children all live on its own Node (D-346).
  */
 export const sessionSpawnStandingEffectSchema = Schema.Struct({
   children: sessionSpawnChildrenEffectSchema,
   depth: Schema.optional(sessionSpawnDepthEffectSchema),
+  role: Schema.optional(sessionRoleEffectSchema),
   sessionId: protocolIdentifierEffectSchema,
 });
 
@@ -916,13 +906,17 @@ export const sessionSpawnCapsResultEffectSchema = Schema.Union([
  * that does not cannot, so it applies the grant as given. The parent's spawn
  * depth and its children on every other Node come the same way, for the caps
  * (CAP): a Node adds its own children of the parent to the claimed ones, and
- * holds the depth to the larger of the claim and its own (D-329).
+ * holds the depth to the larger of the claim and its own (D-329). The role
+ * comes from the parent's Node too: a Node that does not hold an orchestrator
+ * parent refuses its child, since an orchestrator's own Node counts every
+ * child it has (D-346).
  */
 const sessionSpawnParentEffectSchema = Schema.Struct({
   children: sessionSpawnChildrenEffectSchema,
   depth: sessionSpawnDepthEffectSchema,
   hostAuthority: Schema.optional(Schema.Literal(true)),
   permission: Schema.optional(sessionPermissionEffectSchema),
+  role: sessionRoleEffectSchema,
   sessionId: protocolIdentifierEffectSchema,
 }).check(
   Schema.makeFilter(
@@ -1266,32 +1260,6 @@ export const sessionSpawnConfirmResultEffectSchema = Schema.Struct({
   ),
 );
 
-const sessionSpawnResultStructEffectSchema = Schema.Struct({
-  delivery: Schema.Literals(["new", "duplicate"]),
-  harness: sessionSpawnHarnessEffectSchema,
-  method: Schema.Literal("session.spawn"),
-  parentSessionId: protocolIdentifierEffectSchema,
-  receipt: commandReceiptEffectSchema,
-  session: sessionEffectSchema,
-});
-
-export const sessionSpawnResultEffectSchema =
-  sessionSpawnResultStructEffectSchema.check(
-    Schema.makeFilter(
-      (value) =>
-        value.receipt.method === "session.spawn" &&
-        value.receipt.state === "succeeded" &&
-        value.receipt.target.id === value.session.id &&
-        value.receipt.target.type === "session" &&
-        value.session.id !== value.parentSessionId &&
-        value.session.workspaceId.length > 0,
-      {
-        expected:
-          "a spawned child Session receipt matching its parent and harness",
-      },
-    ),
-  );
-
 /** Why a listed Session needs a person now; a listed Session that needs nothing is absent. */
 const sessionListAttentionEffectSchema = Schema.Struct({
   attention: Schema.Literals(SESSION_ATTENTION_VALUES),
@@ -1433,10 +1401,6 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     parameters: sessionWaitParametersEffectSchema,
   }),
   Schema.Struct({
-    method: Schema.Literal("session.spawn"),
-    parameters: sessionSpawnParametersEffectSchema,
-  }),
-  Schema.Struct({
     method: Schema.Literal("session.events.list"),
     parameters: sessionEventsListParametersEffectSchema,
   }),
@@ -1523,7 +1487,6 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionObserveResultEffectSchema,
   sessionShowResultEffectSchema,
   sessionWaitResultEffectSchema,
-  sessionSpawnResultEffectSchema,
   sessionEventsListResultEffectSchema,
   sessionStartResultEffectSchema,
   sessionStopResultEffectSchema,

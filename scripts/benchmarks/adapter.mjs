@@ -50,7 +50,7 @@ export const UNSUPPORTED = {
   install:
     "no maia command installs Maia: it arrives through the package manager",
   spawn:
-    "no maia command spawns a child Session: session.spawn has no CLI leaf",
+    "no maia command spawns a child Session unattended: `session spawn` waits for a person to confirm",
   uninstall:
     "no maia command uninstalls Maia: removal goes through the package manager",
 };

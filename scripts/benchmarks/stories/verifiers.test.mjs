@@ -145,7 +145,7 @@ const sessionReplies = (id) => {
 /** A Node where every story's outcome holds, with `count` local Sessions and one remote. @param {number} count @returns {World} */
 const healthyWorld = (count) => {
   const locals = Array.from({ length: count }, (_, index) =>
-    row(`s${String(index + 1)}`),
+    row(`s${String(index + 1)}`, index === 1 ? { parentSessionId: "s1" } : {}),
   );
   const rows = [...locals, row("remote", { node: "node-a" })];
   const connections = ok("connection list", {
@@ -155,7 +155,6 @@ const healthyWorld = (count) => {
     ...rows.flatMap(({ id }) => sessionReplies(id)),
     [LIST, list(rows)],
     [receiptsKey("approval.respond"), someReceipts],
-    [receiptsKey("session.spawn"), someReceipts],
     [receiptsKey("turn.cancel"), someReceipts],
     ["connection list", connections],
     ["doctor", flat("doctor", { ok: true })],
@@ -254,7 +253,7 @@ const MUTATIONS = [
     [[turnKey("remote", true), turn("Reply with the word kumquat", "nope")]],
   ],
   ["steer", [[eventsKey("remote"), events(typical)]]],
-  ["sub-agent", [[receiptsKey("session.spawn"), noReceipts]]],
+  ["sub-agent", [[LIST, list([row("s1"), row("s2")])]]],
   ["token-efficiency", [[turnKey("s1"), turn("Fix it", "Done", 0)]]],
   ["unattended-goal", [[LIST, list(stuck)]]],
 ];

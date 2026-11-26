@@ -68,6 +68,14 @@ The next child past a cap is refused with an error that names the cap:
 | `spawn_fan_out_exceeded`     | 70        | Raise the fan-out cap; ended children still count.               |
 | `spawn_concurrency_exceeded` | 75        | Retry when a child stops or fails, or raise the concurrency cap. |
 
+### Children an orchestrator creates
+
+An orchestrator Session can also create children with its own credential, for example through its `maia` tools. Those children go through the same caps, in the transaction that creates them, beside the Project's Session guard ([D-151](https://maia-os.vllnt.com/en/docs/decisions#d-151)), and the lower limit wins ([D-338](https://maia-os.vllnt.com/en/docs/decisions#d-338)). The Session guard allows 8 live children by default and the concurrency cap 4, so an orchestrator has at most 4 live children by default. Its fifth is refused with `spawn_concurrency_exceeded`. A guard you set below the cap names its own limit, `guard_live_children_exceeded`.
+
+Every child of an orchestrator lives on its own Node ([D-346](https://maia-os.vllnt.com/en/docs/decisions#d-346)). The Node that holds a Session reports its role in `session spawn-caps show`, and `maia session spawn` carries that role in the request. A Node that does not hold an orchestrator parent refuses its child with `storage_conflict`: spawn the child on the parent's own Node instead, without `--to-node` or with `--to-node` naming that Node. That Node then counts every child the orchestrator has, whichever way each was made, so the children its credential creates need no count from other Nodes. A worker parent can still have children on any Node.
+
+For example, with the defaults: an orchestrator on `main` creates 2 children, then `maia session spawn <orchestrator> --to-node worker` is refused, then the orchestrator creates 2 more, and its fifth is refused with `spawn_concurrency_exceeded`.
+
 ### A resumed child counts again
 
 A stopped or failed child that you resume is live again, so it counts against its parent's concurrency cap like a new child ([D-336](https://maia-os.vllnt.com/en/docs/decisions#d-336)):

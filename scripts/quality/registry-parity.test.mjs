@@ -81,7 +81,7 @@ void test("locks the current public inventory from source registries", () => {
 });
 
 // The old 107 count missed project.context.{list,record,show} and session.spawn
-// in 0183124. Accepted containers add six; confirmed Project metadata adds
+// in 0183124; session.spawn was later deleted (D-338). Accepted containers add six; confirmed Project metadata adds
 // four; advisory port leases add four; gateway Connections add two; Project
 // guards add three; worker approvals add three, approval.respond with one
 // case per command (approve, deny, answer).
@@ -91,7 +91,6 @@ const OPERATIONS_SINCE_107 = [
   "project.context.list",
   "project.context.record",
   "project.context.show",
-  "session.spawn",
   "container.create.confirm",
   "container.create.preview",
   "container.list",

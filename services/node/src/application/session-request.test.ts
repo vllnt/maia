@@ -2,7 +2,6 @@ import { it } from "@effect/vitest";
 import {
   DEFAULT_SESSION_GUARD_LIMITS,
   SESSION_ROLE_OPERATIONS,
-  type SessionGuardLimits,
 } from "@maiaos/protocol";
 import { Deferred, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -12,86 +11,20 @@ import { insertSessionLineage } from "../session-guard/index.js";
 import { grantConnectionToProject } from "../testing/connection-access.js";
 
 import {
+  CODING_WORKTREE,
+  count,
+  createSession,
+  driver,
+  errorOf,
+  type Fixture,
+  launched,
+  sessionOf,
+  setGuards,
+} from "./testing/orchestrator.js";
+import {
   registerOtherWorkspace,
   sessionPrincipalFixture,
 } from "./testing/session-principal.js";
-
-type Fixture = Effect.Success<typeof sessionPrincipalFixture>;
-
-const createSession = (
-  fixture: Fixture,
-  commandId: string,
-  role?: "orchestrator",
-) =>
-  fixture
-    .operator({
-      method: "session.create",
-      parameters: {
-        commandId,
-        expectedRevision: "0",
-        ...(role === undefined ? {} : { labels: { owner: commandId }, role }),
-        workspaceId: fixture.workspaceId,
-      },
-    })
-    .pipe(
-      Effect.map((result) =>
-        "session" in result && typeof result.session === "object"
-          ? (result.session as { readonly id: string }).id
-          : "",
-      ),
-    );
-
-/** A Session created by the operator, running, with the credential its launch got. */
-const launched = (fixture: Fixture, commandId: string, role?: "orchestrator") =>
-  Effect.gen(function* () {
-    const sessionId = yield* createSession(fixture, commandId, role);
-    fixture.run(sessionId);
-    return { ...(yield* fixture.launch(sessionId)), sessionId };
-  });
-
-/** The operator previews the change and confirms that same preview. */
-const setGuards = (
-  fixture: Fixture,
-  limits: Partial<SessionGuardLimits>,
-  expectedRevision = "0",
-) =>
-  Effect.gen(function* () {
-    const parameters = {
-      commandId: `command_guard_${expectedRevision}`,
-      expectedRevision,
-      limits: { ...DEFAULT_SESSION_GUARD_LIMITS, ...limits },
-      projectId: fixture.projectId,
-    };
-    const preview = yield* fixture.operator({
-      method: "project.guard.preview",
-      parameters,
-    });
-    if (preview.method !== "project.guard.preview")
-      return yield* Effect.die("Expected a Project guard preview.");
-    return yield* fixture.operator({
-      method: "project.guard.confirm",
-      parameters: {
-        ...parameters,
-        inputDigest: preview.inputDigest,
-        proof: preview.proof,
-      },
-    });
-  });
-
-const errorOf = (effect: Effect.Effect<unknown, { readonly code: string }>) =>
-  effect.pipe(
-    Effect.flip,
-    Effect.map((error) => error.code),
-  );
-
-const count = (fixture: Fixture, sql: string, ...values: string[]): number =>
-  Number(
-    (
-      fixture.raw.prepare(sql).get(...values) as {
-        readonly count: bigint | number;
-      }
-    ).count,
-  );
 
 describe("a worker Session's own credential", () => {
   it.effect(
@@ -355,54 +288,6 @@ describe("a worker Session's own credential", () => {
         ).toBe("guard_leases_per_session_exceeded");
       }).pipe(Effect.scoped),
   );
-});
-
-type ChildSession = {
-  readonly id: string;
-  readonly revision: string;
-  readonly state: string;
-};
-
-const sessionOf = (payload: unknown): ChildSession =>
-  (payload as { readonly result: { readonly session: ChildSession } }).result
-    .session;
-
-const CODING_WORKTREE = { baseRef: "main" } as const;
-
-/** What an orchestrator does to its children, as the orchestrator Session. */
-const driver = (
-  fixture: Fixture,
-  lead: { readonly credential: Uint8Array },
-) => ({
-  /** Creates a child bound to `connectionId`, in the orchestrator's own Workspace. */
-  create: (
-    commandId: string,
-    extra: {
-      readonly connectionId?: string;
-      readonly role?: "orchestrator";
-      readonly worktree?: typeof CODING_WORKTREE;
-    } = {},
-  ) =>
-    fixture
-      .asSession(lead.credential, {
-        method: "session.create",
-        parameters: {
-          commandId,
-          expectedRevision: "0",
-          workspaceId: fixture.workspaceId,
-          ...extra,
-        },
-      })
-      .pipe(Effect.map(sessionOf)),
-  start: (child: ChildSession, commandId: string) =>
-    fixture.asSession(lead.credential, {
-      method: "session.start",
-      parameters: {
-        commandId,
-        expectedRevision: child.revision,
-        sessionId: child.id,
-      },
-    }),
 });
 
 /** A child the orchestrator created, started and sent one turn; answers that turn's id. */
@@ -1059,7 +944,7 @@ describe("an orchestrator Session's fan-out", () => {
   );
 
   it.effect(
-    "stops 100 concurrent child creates at the live-children limit with no partial Session",
+    "stops 100 concurrent child creates at the concurrency cap, 4 below the Session guard's 8, with no partial Session",
     () =>
       Effect.gen(function* () {
         const fixture = yield* sessionPrincipalFixture;
@@ -1086,21 +971,21 @@ describe("an orchestrator Session's fan-out", () => {
         );
         expect(
           outcomes.filter((outcome) => outcome === "created"),
-        ).toHaveLength(8);
+        ).toHaveLength(4);
         expect(
           outcomes.filter(
-            (outcome) => outcome === "guard_live_children_exceeded",
+            (outcome) => outcome === "spawn_concurrency_exceeded",
           ),
-        ).toHaveLength(92);
+        ).toHaveLength(96);
         const children = count(
           fixture,
           "SELECT COUNT(*) AS count FROM session_lineage WHERE parent_session_id = ?",
           lead.sessionId,
         );
-        expect(children).toBe(8);
+        expect(children).toBe(4);
         expect(
           count(fixture, "SELECT COUNT(*) AS count FROM sessions") - before,
-        ).toBe(8);
+        ).toBe(4);
         expect(
           count(
             fixture,
@@ -1112,7 +997,7 @@ describe("an orchestrator Session's fan-out", () => {
             lead.sessionId,
             `actor_${lead.sessionId}`,
           ),
-        ).toBe(8);
+        ).toBe(4);
         expect(
           count(
             fixture,

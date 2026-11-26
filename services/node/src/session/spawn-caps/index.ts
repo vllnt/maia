@@ -1,5 +1,6 @@
 export {
   requireResumeSlot,
+  requireSessionChildCaps,
   requireSpawnCaps,
   type ResumeClaim,
   type SpawnClaim,

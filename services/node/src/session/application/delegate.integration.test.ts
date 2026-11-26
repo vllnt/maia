@@ -4,7 +4,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
-import { EXECUTOR_IDS, SESSION_SPAWN_WIDER_ERROR_CODE } from "@maiaos/protocol";
+import {
+  DEFAULT_SESSION_GUARD_LIMITS,
+  EXECUTOR_IDS,
+  SESSION_SPAWN_WIDER_ERROR_CODE,
+} from "@maiaos/protocol";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { expect, vi } from "vitest";
@@ -31,7 +35,7 @@ import {
 import { previewProofBinding } from "../preview-proof/index.js";
 
 import { spawnDigest } from "./delegate.js";
-import { executeSessionRequest } from "./requests.js";
+import { createSessionRequest, executeSessionRequest } from "./requests.js";
 
 // Each test opens two Nodes on real SQLite, which a loaded host takes longer than the default 5 s to do.
 vi.setConfig({ testTimeout: 30_000 });
@@ -188,7 +192,11 @@ const fixture = Effect.gen(function* () {
 type Fixture = Effect.Success<typeof fixture>;
 
 /** What the client read of a parent with no children yet, at the root. */
-const rootStanding = { children: { live: 0, total: 0 }, depth: 0 } as const;
+const rootStanding = {
+  children: { live: 0, total: 0 },
+  depth: 0,
+  role: "worker",
+} as const;
 
 type Ask = {
   readonly commandId?: string;
@@ -199,6 +207,7 @@ type Ask = {
     readonly hostAuthority?: true;
     readonly permission?:
       "bypassPermissions" | "default" | "plan" | "untrusted";
+    readonly role: "orchestrator" | "worker";
     readonly sessionId: string;
   };
   readonly permission?: "never" | "on-request" | "untrusted";
@@ -769,9 +778,11 @@ const standingOf = Effect.fn("standingOf")(function* (
   holder: TestNode,
   { on, sessionId }: { readonly on: TestNode; readonly sessionId: string },
 ) {
-  const depth = (yield* capsShow(holder, sessionId)).standing?.depth;
-  if (depth === undefined)
-    return yield* Effect.die("The holder should report a depth.");
+  const held = (yield* capsShow(holder, sessionId)).standing;
+  const depth = held?.depth;
+  const role = held?.role;
+  if (depth === undefined || role === undefined)
+    return yield* Effect.die("The holder should report a depth and a role.");
   const counts = yield* Effect.forEach(
     [context.nodeA, context.nodeB].filter((node) => node !== on),
     (node) => capsShow(node, sessionId),
@@ -781,7 +792,11 @@ const standingOf = Effect.fn("standingOf")(function* (
       (total, shown) => total + (shown.standing?.children[key] ?? 0),
       0,
     );
-  return { children: { live: sum("live"), total: sum("total") }, depth };
+  return {
+    children: { live: sum("live"), total: sum("total") },
+    depth,
+    role,
+  };
 });
 
 type Standing = Effect.Success<ReturnType<typeof standingOf>>;
@@ -1366,4 +1381,149 @@ it.effect(
         source: "node",
       });
     }),
+);
+
+// D-346: an orchestrator's children all live on its own Node, so its Session path counts every one.
+
+/** A top-level orchestrator on `node`, whose Project lets a Session's credential create children (D-151). */
+const startOrchestrator = Effect.fn("startOrchestrator")(function* (
+  node: TestNode,
+) {
+  const guard = {
+    commandId: "command_guard",
+    expectedRevision: "0",
+    limits: { ...DEFAULT_SESSION_GUARD_LIMITS, maxDepth: 2 },
+    projectId: "project_01",
+  };
+  const previewed = yield* node.database.previewProjectGuard({
+    actorId,
+    parameters: guard,
+  });
+  yield* node.database.confirmProjectGuard({
+    actorId,
+    parameters: {
+      ...guard,
+      inputDigest: previewed.inputDigest,
+      proof: previewed.proof,
+    },
+  });
+  const created = yield* executeSessionRequest(node.services, {
+    method: "session.create",
+    parameters: {
+      commandId: "command_orchestrator",
+      expectedRevision: "0",
+      labels: { owner: "lead" },
+      role: "orchestrator",
+      workspaceId: node.workspaceId,
+    },
+  });
+  if (created.method !== "session.create")
+    return yield* Effect.die("A create result was expected.");
+  return created.session;
+});
+
+/** A child the orchestrator's own credential creates on its Node. */
+const sessionChild = (node: TestNode, parentSessionId: string, index: number) =>
+  createSessionRequest(
+    node.services,
+    {
+      method: "session.create",
+      parameters: {
+        commandId: `command_session_child_${String(index)}`,
+        expectedRevision: "0",
+        workspaceId: node.workspaceId,
+      },
+    },
+    { actorId: `actor_${parentSessionId}`, parentSessionId },
+  );
+
+/** A sandboxed child of `parent` on `on`, with the standing the CLI read. */
+const sandboxedUnder = (
+  on: TestNode,
+  parent: Standing & { readonly sessionId: string },
+  commandId: string,
+) => ({
+  commandId,
+  executor: EXECUTOR_IDS.codex,
+  parent,
+  workspaceId: on.workspaceId,
+});
+
+it.effect(
+  "refuses a delegation under an orchestrator on another Node, then stops its Session path at the concurrency cap (D-346)",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const { nodeA, nodeB } = context;
+      const lead = yield* startOrchestrator(nodeA);
+      yield* sessionChild(nodeA, lead.id, 1);
+      yield* sessionChild(nodeA, lead.id, 2);
+      const standing = yield* standingOf(context, nodeA, {
+        on: nodeB,
+        sessionId: lead.id,
+      });
+      expect(standing).toEqual({
+        children: { live: 2, total: 2 },
+        depth: 0,
+        role: "orchestrator",
+      });
+      const away = sandboxedUnder(
+        nodeB,
+        { ...standing, sessionId: lead.id },
+        "command_away",
+      );
+      const refusedPreview = yield* executeSessionRequest(nodeB.services, {
+        method: "session.spawn.preview",
+        parameters: away,
+      }).pipe(Effect.flip);
+      expect(refusedPreview.code).toBe("storage_conflict");
+      expect(refusedPreview.message).toMatch(
+        /orchestrator on another Node.*spawn the child on the parent's Node/u,
+      );
+      // A sealed confirmation fails closed in the create transaction too.
+      const validUntil = "2026-11-24T10:00:30.000Z";
+      const inputDigest = spawnDigest(actorId, {
+        ...away,
+        expectedRevision: "0",
+      });
+      const refusedConfirm = yield* executeSessionRequest(nodeB.services, {
+        method: "session.spawn.confirm",
+        parameters: {
+          ...away,
+          expectedRevision: "0",
+          inputDigest,
+          proof: nodeB.database.previewProofs.seal(
+            previewProofBinding(inputDigest, validUntil),
+          ),
+          validUntil,
+        },
+      }).pipe(Effect.flip);
+      expect(refusedConfirm.code).toBe("storage_conflict");
+      expect((yield* capsShow(nodeB, lead.id)).standing?.children).toEqual({
+        live: 0,
+        total: 0,
+      });
+      // The orchestrator's own Node admits a delegation, which counts.
+      const home = yield* standingOf(context, nodeA, {
+        on: nodeA,
+        sessionId: lead.id,
+      });
+      const minted = yield* executeSessionRequest(nodeA.services, {
+        method: "session.spawn.preview",
+        parameters: sandboxedUnder(
+          nodeA,
+          { ...home, sessionId: lead.id },
+          "command_home",
+        ),
+      });
+      if (minted.method !== "session.spawn.preview")
+        return yield* Effect.die("A preview was expected.");
+      yield* confirmed(nodeA, confirmation(minted));
+      yield* sessionChild(nodeA, lead.id, 3);
+      const refused = yield* sessionChild(nodeA, lead.id, 4).pipe(Effect.flip);
+      expect(refused.code).toBe("spawn_concurrency_exceeded");
+      expect(refused.message).toMatch(
+        /concurrency cap is 4 live children per parent Session, and this Session has 4/u,
+      );
+    }).pipe(Effect.scoped),
 );

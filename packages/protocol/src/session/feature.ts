@@ -961,35 +961,6 @@ export const SESSION_FEATURE_OPERATIONS = [
     sdk: { client: "local-node", operation: "sendSessionMessage" },
   },
   {
-    method: "session.spawn",
-    nodeHandler: "session",
-    policy: {
-      confirmation: "none",
-      effectClass: "native-reconcilable",
-      idempotency: "command-id",
-      ownReceipt: true,
-      receipt: "required",
-      releaseQualified: false,
-      revisionGuard: true,
-      risk: "reversible",
-    },
-    primitives: ["receipt"],
-    projections: {
-      agent: {
-        access: "unsupported",
-        reason:
-          "Child Session creation by an Agent is not reviewed for definitions yet.",
-      },
-      cli: false,
-      coordinator: false,
-      desktop: false,
-      mobile: false,
-      paired: false,
-      voice: false,
-    },
-    sdk: { client: "local-node", operation: "spawnSession" },
-  },
-  {
     method: "session.spawn.preview",
     nodeHandler: "session",
     policy: {

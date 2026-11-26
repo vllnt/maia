@@ -125,7 +125,6 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "session.rename",
   "session.resume",
   "session.setup.confirm",
-  "session.spawn",
   "session.spawn-caps.confirm",
   "session.start",
   "session.stop",

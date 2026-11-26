@@ -49,7 +49,6 @@ describe("canonical Agent request eligibility", () => {
         "project.context.list",
         "project.context.record",
         "project.context.show",
-        "session.spawn",
       ] as const
     ).forEach((method) => {
       expect(agentExposureOf(method).access).toBe("unsupported");

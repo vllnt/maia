@@ -50,7 +50,6 @@ import type {
   SessionListParameters,
   SessionListResult,
   SessionShowResult,
-  SessionSpawnResult,
   SessionStartParameters,
   SessionStartResult,
   TerminalCreateParameters,
@@ -257,8 +256,6 @@ import {
   type SessionRuntimeActivation,
   type SessionWorktreeStore,
   setRecoveryExhausted,
-  spawnSession,
-  type SpawnSessionInput,
   startSession,
   stopSessionForHold,
 } from "../../session/storage/index.js";
@@ -930,9 +927,6 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly showTurn: (
       turnId: string,
     ) => Effect.Effect<TurnShowResult, NodeRuntimeError>;
-    readonly spawnSession: (
-      input: SpawnSessionInput,
-    ) => Effect.Effect<SessionSpawnResult, NodeRuntimeError>;
     readonly startSession: (input: {
       readonly actorId: string;
       readonly parameters: SessionStartParameters;
@@ -1740,7 +1734,6 @@ type SessionLedgerOperations = Pick<
   | "sendTurn"
   | "showSession"
   | "showTurn"
-  | "spawnSession"
   | "startSession"
 >;
 
@@ -1837,12 +1830,6 @@ const makeSessionLedgerOperations: (
       "The Maia turn could not be persisted.",
       (recordedAt) =>
         sendTurn(database, { ...input, attachmentLimits }, recordedAt),
-    ),
-  spawnSession: (input) =>
-    withSessionWrite(
-      semaphore,
-      "The Maia session spawn could not be persisted.",
-      (recordedAt) => spawnSession(database, input, recordedAt),
     ),
   startSession: makeSessionStartOperation(database, semaphore, caps),
 });

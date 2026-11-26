@@ -41,6 +41,8 @@ type NodeName = "local" | "worker";
 type Options = {
   /** The Node holding the parent. */
   readonly holder?: NodeName;
+  /** The parent's role as its Node reports it; `none` is a Node that reports no role. */
+  readonly role?: "none" | "orchestrator" | "worker";
   /** The parent runs in the Maia sandbox: it holds no host authority and no permission mode. */
   readonly sandboxed?: boolean;
   /** Children the parent already has on each Node. */
@@ -175,6 +177,7 @@ const fail = (result: {
  */
 const world = ({
   holder = "local",
+  role = "worker",
   sandboxed = false,
   siblings = {},
   state = "running",
@@ -259,7 +262,13 @@ const world = ({
     };
   };
 
-  /** What one Node counts of a Session for the caps: its children there, and its depth on the Node that holds it. */
+  /** The role the holder reports: the parent's as the options set it, a child's as a worker. */
+  const roleOf = (sessionId: string) => {
+    if (sessionId !== parentId) return { role: "worker" };
+    return role === "none" ? {} : { role };
+  };
+
+  /** What one Node counts of a Session for the caps: its children there, and its depth and role on the Node that holds it. */
   const standingOn = (name: NodeName, sessionId: string): ScriptedAnswer => {
     const holds = held.get(sessionId)?.node === name;
     return {
@@ -274,6 +283,7 @@ const world = ({
         standing: {
           children: countOn(name, sessionId),
           ...(holds ? { depth: sessionId === parentId ? 0 : 1 } : {}),
+          ...(holds ? roleOf(sessionId) : {}),
           sessionId,
         },
       },
@@ -517,7 +527,11 @@ const acts = (calls: readonly string[]) =>
 const standingReads = (calls: readonly string[]) =>
   calls.filter((call) => call.endsWith(" session.spawn-caps.show"));
 
-const rootStanding = { children: { live: 0, total: 0 }, depth: 0 } as const;
+const rootStanding = {
+  children: { live: 0, total: 0 },
+  depth: 0,
+  role: "worker",
+} as const;
 
 type Envelope = {
   readonly error?: { readonly code: string };
@@ -793,6 +807,7 @@ void test("counts the parent's children on every Node but the destination, which
     depth: 0,
     hostAuthority: true,
     permission: "default",
+    role: "worker",
     sessionId: parentId,
   });
   assert.equal(code, 70);
@@ -1029,8 +1044,24 @@ void test("a child's depth comes from the Node that holds its parent", async () 
   assert.deepEqual(field(fleet.requests.at(-1)?.parameters, "parent"), {
     children: { live: 0, total: 0 },
     depth: 1,
+    role: "worker",
     sessionId: child,
   });
+});
+
+void test("the parent's role comes from the Node that holds it, and a Node that reports none refuses the spawn (D-346)", async () => {
+  const lead = world({ role: "orchestrator" });
+  const previewed = await run(lead, ["--json", ...SPAWN, ...HOST, "--dry-run"]);
+  assert.equal(previewed.code, 0, previewed.stderr);
+  assert.equal(
+    field(field(lead.requests[0]?.parameters, "parent"), "role"),
+    "orchestrator",
+  );
+  const silent = world({ role: "none" });
+  const refused = await run(silent, ["--json", ...SPAWN, ...HOST, "--dry-run"]);
+  assert.notEqual(refused.code, 0);
+  assert.equal(errorOf(refused.stderr).code, "resource_not_found");
+  assert.deepEqual(silent.requests, []);
 });
 
 void test("a cancel with --children names the Node it could not ask and never reports its child stopped", async () => {

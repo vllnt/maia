@@ -4,7 +4,6 @@ import type {
   SessionArchiveParameters,
   SessionCreateParameters,
   SessionRenameParameters,
-  SessionSpawnParameters,
   SessionStartParameters,
 } from "@maiaos/protocol";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
@@ -105,31 +104,6 @@ export const sessionCreateRequestDigest = (
               ],
             ]),
         ...optionalCreateDigestParts(parameters, parentSessionId),
-      ]),
-    )
-    .digest("hex");
-
-export const sessionSpawnRequestDigest = (
-  parameters: SessionSpawnParameters,
-): string =>
-  createHash("sha256")
-    .update(
-      JSON.stringify([
-        "session.spawn",
-        parameters.commandId,
-        parameters.expectedRevision,
-        parameters.harness,
-        parameters.parentSessionId,
-        parameters.workspaceId,
-        ...(parameters.definitionRef === undefined
-          ? []
-          : [
-              [
-                parameters.definitionRef.key,
-                parameters.definitionRef.version,
-                parameters.definitionRef.contentDigest,
-              ],
-            ]),
       ]),
     )
     .digest("hex");

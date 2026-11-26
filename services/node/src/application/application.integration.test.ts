@@ -656,6 +656,7 @@ const family = Effect.gen(function* () {
       depth: 0,
       ...(held.containment === "none" ? { hostAuthority: true as const } : {}),
       ...(held.permission === undefined ? {} : { permission: held.permission }),
+      role: "orchestrator" as const,
       sessionId: parent.id,
     },
     workspaceId: node.workspaceId,

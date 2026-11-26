@@ -245,6 +245,7 @@ void test("the typed call previews an executor spawn on a Node and accepts the c
     parent: {
       children: { live: 1, total: 2 },
       depth: 1,
+      role: "worker",
       sessionId: "session_parent",
     },
     proof: "B".repeat(43),
@@ -320,6 +321,7 @@ void test("the typed call shows, previews and confirms a Node's spawn caps, and 
     standing: {
       children: { live: 1, total: 2 },
       depth: 1,
+      role: "orchestrator",
       sessionId: "session_parent",
     },
   } as const;

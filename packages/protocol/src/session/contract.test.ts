@@ -1615,7 +1615,11 @@ describe("session.switch contract", () => {
 describe("session.spawn executor preview and confirmation", () => {
   const at = "2026-11-24T12:00:00.000Z";
 
-  const standing = { children: { live: 0, total: 0 }, depth: 0 } as const;
+  const standing = {
+    children: { live: 0, total: 0 },
+    depth: 0,
+    role: "worker",
+  } as const;
 
   const preview = {
     commandId: "command_spawn",
@@ -1699,6 +1703,8 @@ describe("session.spawn executor preview and confirmation", () => {
         { ...preview, parent: { sessionId: "session_parent" } },
         { ...preview, parent: { ...parent, depth: -1 } },
         { ...preview, parent: { ...parent, depth: 65 } },
+        { ...preview, parent: { ...parent, role: undefined } },
+        { ...preview, parent: { ...parent, role: "manager" } },
         {
           ...preview,
           parent: { ...parent, children: { live: 2, total: 1 } },
@@ -1707,6 +1713,8 @@ describe("session.spawn executor preview and confirmation", () => {
         (value) => sessionSpawnPreviewParametersSchema.safeParse(value).success,
       ),
     ).toEqual([
+      false,
+      false,
       false,
       false,
       false,

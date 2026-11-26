@@ -3,12 +3,7 @@ import test from "node:test";
 
 import * as Protocol from "@maiaos/protocol";
 
-import {
-  type SessionSpawnParameters,
-  sessionSpawnParametersSchema,
-  type SessionSpawnResult,
-  sessionSpawnResultSchema,
-} from "./index.js";
+import { sessionSpawnPreviewParametersSchema } from "./index.js";
 import {
   COORDINATOR_TOOL_OPERATIONS,
   coordinatorToolDefinitions,
@@ -24,20 +19,9 @@ import {
 } from "./index.js";
 
 void test("root exports the protocol-owned spawn contracts", () => {
-  const parameters: typeof Protocol.sessionSpawnParametersSchema =
-    sessionSpawnParametersSchema;
-  const result: typeof Protocol.sessionSpawnResultSchema =
-    sessionSpawnResultSchema;
-  const parameterTypeParity: SessionSpawnParameters extends Protocol.SessionSpawnParameters
-    ? true
-    : false = true;
-  const resultTypeParity: SessionSpawnResult extends Protocol.SessionSpawnResult
-    ? true
-    : false = true;
-  assert.equal(parameters, Protocol.sessionSpawnParametersSchema);
-  assert.equal(result, Protocol.sessionSpawnResultSchema);
-  assert.equal(parameterTypeParity, true);
-  assert.equal(resultTypeParity, true);
+  const parameters: typeof Protocol.sessionSpawnPreviewParametersSchema =
+    sessionSpawnPreviewParametersSchema;
+  assert.equal(parameters, Protocol.sessionSpawnPreviewParametersSchema);
 });
 
 void test("root exports the protocol-owned coordinator tool registry", () => {

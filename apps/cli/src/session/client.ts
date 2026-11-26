@@ -15,8 +15,6 @@ import type {
   SessionResumeParameters,
   SessionResumeResult,
   SessionShowResult,
-  SessionSpawnParameters,
-  SessionSpawnResult,
   SessionStartResult,
   SessionStopResult,
   SessionWaitResult,
@@ -32,7 +30,6 @@ import {
   sessionObserveParametersSchema,
   sessionResumeParametersSchema,
   sessionShowParametersSchema,
-  sessionSpawnParametersSchema,
   sessionStartParametersSchema,
   sessionStopParametersSchema,
   sessionWaitParametersSchema,
@@ -93,13 +90,6 @@ export type CreateSessionInput = {
   readonly role?: SessionCreateParameters["role"];
   /** Otherwise the Session takes the first line of its first turn. */
   readonly title?: string;
-  readonly workspaceId: string;
-};
-
-type SpawnSessionInput = {
-  readonly commandId?: string;
-  readonly harness: SessionSpawnParameters["harness"];
-  readonly parentSessionId: string;
   readonly workspaceId: string;
 };
 
@@ -285,26 +275,6 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     });
   };
 
-  const spawnSession = (
-    input: SpawnSessionInput,
-  ): CliNodeEffect<SessionSpawnResult> => {
-    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
-      return node.runValidatedNodeOperation(
-        {
-          commandId,
-          expectedRevision: "0",
-          harness: input.harness,
-          parentSessionId: input.parentSessionId,
-          workspaceId: input.workspaceId,
-        },
-        sessionSpawnParametersSchema,
-        (client, parameters, options) =>
-          client.spawnSession(parameters, options),
-        { commandId },
-      );
-    });
-  };
-
   const startSession = (
     input: StartSessionInput,
   ): CliNodeEffect<SessionStartResult> => {
@@ -412,7 +382,6 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     runSessions,
     sendAttachedSessionMessage,
     showSession,
-    spawnSession,
     startSession,
     stopSession,
     waitSession,

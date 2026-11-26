@@ -122,6 +122,7 @@ const readChild = ({ flags, options }: ParsedOptions): Child => {
     parent: {
       children: { live: 0, total: 0 },
       depth: 0,
+      role: "worker",
       sessionId: "session_validate",
     },
     ...(permission === undefined ? {} : { permission }),
@@ -152,7 +153,7 @@ const destinationOf = (
 /** The host authority and permission mode a Session holds, as a request carries them. */
 const grantOf = (
   session: Session,
-): Omit<Child["parent"], "children" | "depth"> => ({
+): Omit<Child["parent"], "children" | "depth" | "role"> => ({
   sessionId: session.id,
   ...(session.containment === "none"
     ? {

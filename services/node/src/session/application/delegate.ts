@@ -50,7 +50,7 @@ export type DelegationServices = {
 /** A Session in one of these states is over, as the child admission guard reads it (`session-guard`). */
 const ENDED_STATES: ReadonlySet<string> = new Set(["failed", "stopped"]);
 
-/** What a spawn preview binds: the operation, the actor, the command, the child, its grant, the parent grant it may not exceed and the parent's depth and children it claimed. An unnamed permission mode is the empty text, which no mode is. */
+/** What a spawn preview binds: the operation, the actor, the command, the child, its grant, the parent grant it may not exceed and the parent's depth, role and children it claimed. An unnamed permission mode is the empty text, which no mode is. */
 export const spawnDigest = (
   actorId: string,
   input: SpawnChild & Pick<SpawnConfirmation, "expectedRevision">,
@@ -68,6 +68,7 @@ export const spawnDigest = (
         depth: input.parent.depth,
         hostAuthority: input.parent.hostAuthority === true,
         permission: input.parent.permission ?? "",
+        role: input.parent.role,
         sessionId: input.parent.sessionId,
       },
       permission: input.permission ?? "",
@@ -92,6 +93,7 @@ export const spawnCreateRequest = (input: SpawnChild) => ({
 const spawnClaim = ({ parent }: SpawnChild): SpawnClaim => ({
   children: parent.children,
   depth: parent.depth,
+  role: parent.role,
   sessionId: parent.sessionId,
 });
 

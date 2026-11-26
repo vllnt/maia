@@ -48,7 +48,6 @@ import {
   sessionObserveResultSchema,
   sessionResumeResultSchema,
   sessionShowResultSchema,
-  sessionSpawnResultSchema,
   sessionStartResultSchema,
   sessionStopResultSchema,
   sessionWaitResultSchema,
@@ -659,7 +658,7 @@ const makeRuntimeOperations = (
 
 type SessionCommandOperations = Pick<
   LocalNodeEffectClient,
-  "createSession" | "spawnSession" | "startSession"
+  "createSession" | "startSession"
 >;
 
 const makeSessionCommandOperations = (
@@ -669,12 +668,6 @@ const makeSessionCommandOperations = (
     request(
       { method: "session.create", parameters },
       sessionCreateResultSchema,
-      options,
-    ),
-  spawnSession: (parameters, options) =>
-    request(
-      { method: "session.spawn", parameters },
-      sessionSpawnResultSchema,
       options,
     ),
   startSession: (parameters, options) =>

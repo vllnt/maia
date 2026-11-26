@@ -12,13 +12,10 @@ import {
   seedSessionTestWorkspace,
   sessionTestRecordedAt as at,
 } from "../../../testing/database.js";
-import { createSession, spawnSession } from "../index.js";
+import { createSession } from "../index.js";
 
 import { listSessions, showSession } from "./queries.js";
-import {
-  sessionCreateRequestDigest,
-  sessionSpawnRequestDigest,
-} from "./request-digest.js";
+import { sessionCreateRequestDigest } from "./request-digest.js";
 
 const operator = "actor_local_user";
 
@@ -80,7 +77,7 @@ const create = (
   );
 };
 
-/** A child `session.spawn` made (`session_spawns`). */
+/** A child the removed `session.spawn` made, as a stored `session_spawns` row (D-338). */
 const spawn = (
   database: DatabaseSync,
   commandId: string,
@@ -89,23 +86,21 @@ const spawn = (
     readonly workspaceId?: string;
   },
 ) => {
-  const parameters = {
-    commandId,
-    expectedRevision: "0" as const,
-    harness: "maia-agent" as const,
-    parentSessionId: placement.parentSessionId,
-    workspaceId: placement.workspaceId ?? "workspace_01",
-  };
-  return spawnSession(
+  const { id } = create(
     database,
-    {
-      actorId: operator,
-      parameters,
-      piDetected: false,
-      requestDigest: sessionSpawnRequestDigest(parameters),
-    },
-    at,
-  );
+    commandId,
+    placement.workspaceId === undefined
+      ? {}
+      : { workspaceId: placement.workspaceId },
+  ).session;
+  database
+    .prepare(
+      `INSERT INTO session_spawns(
+        child_session_id, parent_session_id, harness, command_id, created_at
+      ) VALUES (?, ?, 'maia-agent', ?, ?)`,
+    )
+    .run(id, placement.parentSessionId, commandId, at);
+  return showSession(database, id);
 };
 
 const idsOf = (page: { readonly items: readonly { readonly id: string }[] }) =>

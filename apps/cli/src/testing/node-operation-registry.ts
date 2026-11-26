@@ -339,12 +339,6 @@ const inventoryRows = [
     "probeRuntime",
     "SDK-only and release-disabled: probing one harness runtime has no command",
   ],
-  [
-    3,
-    "session.spawn",
-    "spawnSession",
-    "SDK-only and release-disabled: session create is the command that opens a Session",
-  ],
   [1, "session.archive", "archiveSession"],
   [0, "session.create", "createSession"],
   [1, "session.diff", "diffSession"],

@@ -135,7 +135,6 @@
       "services/node/src/session/storage/lifecycle-command.ts": 1,
       "services/node/src/session/storage/mailbox/mailbox.ts": 2,
       "services/node/src/session/storage/record/record.ts": 2,
-      "services/node/src/session/storage/spawn.ts": 2,
       "services/node/src/session/turn/storage/interrupt.ts": 1,
       "services/node/src/session/turn/storage/record.ts": 1,
       "services/node/src/session/turn/storage/send.ts": 2,

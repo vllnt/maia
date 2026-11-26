@@ -11,7 +11,6 @@ import {
   createSession,
   listSessionEvents,
   resumeSession,
-  spawnSession,
   startSession,
   stopSessionForHold,
 } from "../session/storage/index.js";
@@ -20,7 +19,6 @@ import {
   listHoldFenceSessions,
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
-  sessionSpawnRequestDigest,
   sessionStartRequestDigest,
   showSession,
 } from "../session/storage/record/index.js";
@@ -182,30 +180,6 @@ const makeReadySession = (database: DatabaseSync, suffix: string): string => {
   return sessionId;
 };
 
-const spawn = (
-  database: DatabaseSync,
-  parentSessionId: string,
-  commandId: string,
-) => {
-  const parameters = {
-    commandId,
-    expectedRevision: "0",
-    harness: "maia-agent",
-    parentSessionId,
-    workspaceId: "workspace_01",
-  } as const;
-  return spawnSession(
-    database,
-    {
-      actorId,
-      parameters,
-      piDetected: false,
-      requestDigest: sessionSpawnRequestDigest(parameters),
-    },
-    tick(),
-  );
-};
-
 const send = (database: DatabaseSync, sessionId: string, commandId: string) => {
   const parameters = {
     commandId,
@@ -260,9 +234,6 @@ describe("emergency hold store", () => {
     );
     expect(() => start(database, idle, "command_start_held")).toThrow(held);
     expect(() => send(database, sessionId, "command_turn_held")).toThrow(held);
-    expect(() => spawn(database, sessionId, "command_spawn_held")).toThrow(
-      held,
-    );
     expect(showSession(database, sessionId).session.state).toBe("running");
 
     expect(release(database, holdId, "command_release")).toMatchObject({
@@ -276,9 +247,6 @@ describe("emergency hold store", () => {
     );
     expect(send(database, sessionId, "command_turn_released").state).toBe(
       "queued",
-    );
-    expect(spawn(database, sessionId, "command_spawn_released").delivery).toBe(
-      "new",
     );
     const events = listObservationRecords(database, {
       afterCursor: "0",

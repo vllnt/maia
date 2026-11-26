@@ -12,10 +12,11 @@ import type { EveryNode } from "./children.js";
 /** What reading a parent's standing asks of one Node: the typed call. */
 export type StandingDependencies = { readonly call?: CliNodeCall };
 
-/** What a spawn claims of its parent for the caps (D-320): its depth, and its children on every Node but the destination, which counts its own (D-329). */
+/** What a spawn claims of its parent for the caps (D-320): its depth and role, and its children on every Node but the destination, which counts its own (D-329, D-346). */
 export type ParentStanding = {
   readonly children: { readonly live: number; readonly total: number };
   readonly depth: number;
+  readonly role: "orchestrator" | "worker";
 };
 
 const refused = (
@@ -31,20 +32,21 @@ const showOn = (dependencies: StandingDependencies, sessionId: string) =>
       )
     : dependencies.call("session.spawn-caps.show", { sessionId });
 
-/** The parent's depth, as the Node that holds it counts it. */
-const heldDepth = (
+/** The parent's depth and role, as the Node that holds it records them. */
+const heldStanding = (
   dependencies: StandingDependencies,
   sessionId: string,
-): CliNodeEffect<number> =>
+): CliNodeEffect<Omit<ParentStanding, "children">> =>
   Effect.map(showOn(dependencies, sessionId), (held) => {
     if (!held.ok) return held;
     const depth = held.value.standing?.depth;
-    return depth === undefined
+    const role = held.value.standing?.role;
+    return depth === undefined || role === undefined
       ? refused(
           "resource_not_found",
           `The Node addressed does not hold Session ${sessionId}.`,
         )
-      : { ok: true, value: depth };
+      : { ok: true, value: { depth, role } };
   });
 
 type Answer = {
@@ -100,7 +102,7 @@ const readOtherChildren = (
   );
 
 /**
- * The parent's depth, from the Node that holds it, and its children summed
+ * The parent's depth and role, from the Node that holds it, and its children summed
  * over this machine's Node and every registered one but the destination,
  * which adds its own count when it creates the child. A Node that does not
  * answer refuses the spawn, naming that Node: a child it holds could pass a
@@ -112,14 +114,11 @@ export const readParentStanding = (
   route: Route,
 ): CliNodeEffect<ParentStanding> =>
   Effect.gen(function* () {
-    const depth = yield* heldDepth(holder, route.sessionId);
-    if (!depth.ok) return depth;
+    const held = yield* heldStanding(holder, route.sessionId);
+    if (!held.ok) return held;
     const children = yield* readOtherChildren(everyNode, route);
     if (!children.ok) return children;
-    return {
-      ok: true,
-      value: { children: children.value, depth: depth.value },
-    };
+    return { ok: true, value: { children: children.value, ...held.value } };
   });
 
 /**

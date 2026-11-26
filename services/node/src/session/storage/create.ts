@@ -36,7 +36,11 @@ import {
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
 import { markSessionActivity } from "../activity/index.js";
-import { requireSpawnCaps, type SpawnClaim } from "../spawn-caps/index.js";
+import {
+  requireSessionChildCaps,
+  requireSpawnCaps,
+  type SpawnClaim,
+} from "../spawn-caps/index.js";
 
 import {
   agentExecutor,
@@ -381,21 +385,23 @@ const decodePersistedSessionCreate = (
 };
 
 /**
- * A child passes its parent's depth and live-children guards inside the
- * create transaction; an operator's Session starts a lineage at depth 1.
+ * A child a Session's credential creates passes its parent's Session guard
+ * (D-151) and the spawn caps (D-338) inside the create transaction, so the
+ * lower limit wins; an operator's Session starts a lineage at depth 1.
  */
 const admitLineage = (
   database: DatabaseSync,
   input: Pick<CreateSessionInput, "parameters" | "parentSessionId">,
 ): SessionLineage => {
   const role = input.parameters.role ?? "worker";
-  return input.parentSessionId === undefined
-    ? { depth: 1, role }
-    : requireChildAdmission(database, {
-        parentSessionId: input.parentSessionId,
-        role,
-        workspaceId: input.parameters.workspaceId,
-      });
+  if (input.parentSessionId === undefined) return { depth: 1, role };
+  const lineage = requireChildAdmission(database, {
+    parentSessionId: input.parentSessionId,
+    role,
+    workspaceId: input.parameters.workspaceId,
+  });
+  requireSessionChildCaps(database, input.parentSessionId);
+  return lineage;
 };
 
 /** The deferred foreign key lets the binding admit the reserved runtime pair. */
@@ -489,7 +495,7 @@ export const persistSessionAndMailbox = (
   });
 };
 
-export const requireDefinitionSnapshot = (
+const requireDefinitionSnapshot = (
   input: Pick<CreateSessionInput, "definitionSnapshot">,
   parameters: Pick<SessionCreateParameters, "definitionRef">,
 ) => {
@@ -513,7 +519,7 @@ export const requireDefinitionSnapshot = (
   return snapshot;
 };
 
-export const persistSessionDefinition = (
+const persistSessionDefinition = (
   database: DatabaseSync,
   sessionId: string,
   snapshot: AgentDefinitionSnapshot | undefined,

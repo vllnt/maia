@@ -1960,7 +1960,6 @@
           "static services/node/src/session/storage/lifecycle-operations.ts",
           "static services/node/src/session/storage/mailbox/index.ts",
           "static services/node/src/session/storage/record/index.ts",
-          "static services/node/src/session/storage/spawn.ts",
           "static services/node/src/session/storage/worktree/index.ts"
         ],
         "services/node/src/session/storage/lifecycle-command.ts": [
@@ -2000,11 +1999,6 @@
           "static services/node/src/session/storage/executor/index.ts"
         ],
         "services/node/src/session/storage/rename.ts": [
-          "static services/node/src/session/storage/record/index.ts"
-        ],
-        "services/node/src/session/storage/spawn.ts": [
-          "static services/node/src/session/storage/create.ts",
-          "static services/node/src/session/storage/mailbox/index.ts",
           "static services/node/src/session/storage/record/index.ts"
         ],
         "services/node/src/session/storage/worktree/command.ts": [

@@ -94,8 +94,6 @@ import type {
   SessionResumeResult,
   SessionShowParameters,
   SessionShowResult,
-  SessionSpawnParameters,
-  SessionSpawnResult,
   SessionStartParameters,
   SessionStartResult,
   SessionStopParameters,
@@ -515,10 +513,6 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: LiveTerminalSignalParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<LiveTerminalSignalResult>;
-    readonly spawnSession: (
-      parameters: SessionSpawnParameters,
-      options: LocalNodeRequestOptions,
-    ) => Promise<SessionSpawnResult>;
     readonly startSession: (
       parameters: SessionStartParameters,
       options: LocalNodeRequestOptions,

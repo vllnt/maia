@@ -4,6 +4,7 @@ import {
   DEFAULT_SESSION_SPAWN_CAPS,
   SESSION_SPAWN_CAP_ERROR_CODES,
   SESSION_SPAWN_CAPS_TARGET,
+  type SessionRole,
   type SessionSpawnCaps,
   type SessionSpawnCapsRecord,
   sessionSpawnCapsRecordSchema,
@@ -16,12 +17,16 @@ import { childOfSql } from "../storage/parent-link/index.js";
 /** A parent's children: every one it has, and those that have not ended. */
 export type SpawnChildren = { readonly live: number; readonly total: number };
 
-/** What a spawn request claims of its parent, read from the Nodes that hold the parent and its children: its depth, and its children on every Node but this one (D-329). */
+/** What a spawn request claims of its parent, read from the Nodes that hold the parent and its children: its depth and role, and its children on every Node but this one (D-329, D-346). */
 export type SpawnClaim = {
   readonly children: SpawnChildren;
   readonly depth: number;
+  readonly role: SessionRole;
   readonly sessionId: string;
 };
+
+/** No children on any other Node. */
+const NO_CHILDREN: SpawnChildren = { live: 0, total: 0 };
 
 /** The longest chain the depth walk follows; past it a cap refuses anyway. */
 const MAX_WALK = 64;
@@ -101,7 +106,7 @@ const delegatedDepth = (
     : Schema.decodeUnknownSync(depthRowSchema)(row).depth;
 };
 
-/** The parent of a Session this Node created under it: an orchestrator's child or a Pi spawn. */
+/** The parent of a Session this Node created under it: an orchestrator's child, or a stored spawn of the removed `session.spawn` (D-338). */
 const localParent = (
   database: DatabaseSync,
   sessionId: string,
@@ -183,6 +188,23 @@ const requireLiveSlot = (caps: SessionSpawnCaps, live: number): void => {
 };
 
 /**
+ * Until a signed home-Node grant (D-343) can carry an orchestrator's standing
+ * across Nodes, every child of an orchestrator lives on its own Node
+ * (D-346): that Node counts every child the orchestrator has, including the
+ * ones its Session credential creates, which carry no claim.
+ */
+const requireOrchestratorHome = (
+  database: DatabaseSync,
+  claim: SpawnClaim,
+): void => {
+  if (claim.role === "orchestrator" && !holdsSession(database, claim.sessionId))
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      `Session ${claim.sessionId} is an orchestrator on another Node, and every child of an orchestrator lives on its own Node: spawn the child on the parent's Node.`,
+    );
+};
+
+/**
  * Whether the caps admit one more child of the claimed parent, and the depth
  * that child takes. Each count is the children the claim names on the other
  * Nodes plus the ones this Node holds now (D-329), so a claim never lowers a
@@ -193,6 +215,7 @@ export const requireSpawnCaps = (
   database: DatabaseSync,
   claim: SpawnClaim,
 ): number => {
+  requireOrchestratorHome(database, claim);
   const { caps } = readSpawnCaps(database);
   const held = readSpawnChildren(database, claim.sessionId);
   const depth =
@@ -211,6 +234,23 @@ export const requireSpawnCaps = (
   requireLiveSlot(caps, claim.children.live + held.live);
   return depth;
 };
+
+/**
+ * The caps of a child a Session's own credential creates (D-338), read in the
+ * transaction that inserts it, beside the Session guard's own limits (D-151):
+ * the lower limit wins. The parent is an orchestrator this Node holds, and each
+ * of its children lives here (D-346), so this Node's count is the whole count.
+ */
+export const requireSessionChildCaps = (
+  database: DatabaseSync,
+  parentSessionId: string,
+): number =>
+  requireSpawnCaps(database, {
+    children: NO_CHILDREN,
+    depth: 0,
+    role: "orchestrator",
+    sessionId: parentSessionId,
+  });
 
 /** What a resumed child claims of its parent: the parent, and its children on every Node but this one. */
 export type ResumeClaim = Pick<SpawnClaim, "children" | "sessionId">;

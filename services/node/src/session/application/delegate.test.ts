@@ -21,7 +21,11 @@ const actorId = "actor_local_user";
 const createdAt = "2026-11-24T10:00:00.000Z";
 
 /** A parent with no children yet, at the root: well inside the default caps. */
-const standing = { children: { live: 0, total: 0 }, depth: 0 } as const;
+const standing = {
+  children: { live: 0, total: 0 },
+  depth: 0,
+  role: "worker",
+} as const;
 
 const child = {
   commandId: "command_spawn",
@@ -87,6 +91,7 @@ describe("spawn digest", () => {
           depth: 0,
           hostAuthority: true,
           permission: "default",
+          role: "worker",
           sessionId: "session_parent",
         },
         permission: confirmation.permission,
@@ -95,7 +100,7 @@ describe("spawn digest", () => {
     ).toBe(digest);
   });
 
-  it("binds the actor, command, executor, Workspace, grant, parent grant and parent standing", () => {
+  it("binds the actor, command, executor, Workspace, grant, parent grant and parent standing, its role among them", () => {
     const changed = [
       spawnDigest("actor_other", confirmation),
       spawnDigest(actorId, { ...confirmation, commandId: "command_other" }),
@@ -128,6 +133,10 @@ describe("spawn digest", () => {
       spawnDigest(actorId, {
         ...confirmation,
         parent: { ...confirmation.parent, depth: 1 },
+      }),
+      spawnDigest(actorId, {
+        ...confirmation,
+        parent: { ...confirmation.parent, role: "orchestrator" },
       }),
       spawnDigest(actorId, {
         ...confirmation,

@@ -42,14 +42,12 @@ import {
   type CreateSessionWorktree,
   sessionCreateResultFromCommand,
   type SessionDelegation,
-  sessionSpawnResultFromCommand,
   sessionStartResultFromCommand,
 } from "../storage/index.js";
 import {
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
   sessionRenameRequestDigest,
-  sessionSpawnRequestDigest,
   sessionStartRequestDigest,
 } from "../storage/record/index.js";
 import type { SessionWorktreeService } from "../worktree/index.js";
@@ -101,7 +99,6 @@ type SessionRequest = Extract<
       | "session.setup.confirm"
       | "session.setup.preview"
       | "session.show"
-      | "session.spawn"
       | "session.spawn.confirm"
       | "session.spawn.preview"
       | "session.start"
@@ -169,52 +166,6 @@ const resolveDefinitionSnapshot = (
     resolver.resolve(reference),
   ).pipe(Effect.provide(AgentDefinitionResolver.layer([])));
 };
-
-const decodePersistedSessionSpawn = Effect.fn("Session.decodePersistedSpawn")(
-  (
-    commandId: string,
-    persisted: Parameters<typeof sessionSpawnResultFromCommand>[1],
-  ) =>
-    Effect.try({
-      catch: () =>
-        makeNodeRuntimeError(
-          "storage_corrupt",
-          "The persisted session spawn result is invalid.",
-        ),
-      try: () => sessionSpawnResultFromCommand(commandId, persisted),
-    }),
-);
-
-const spawnSessionRequest = Effect.fn("Session.spawn")(function* (
-  services: SessionRequestServices,
-  request: Extract<SessionRequest, { readonly method: "session.spawn" }>,
-) {
-  const { database } = services;
-  const requestDigest = sessionSpawnRequestDigest(request.parameters);
-  const existing = yield* database.findCommand({
-    actorId: LOCAL_USER_ACTOR_ID,
-    commandId: request.parameters.commandId,
-    method: request.method,
-    requestDigest,
-  });
-  if (existing !== undefined) {
-    return yield* decodePersistedSessionSpawn(
-      request.parameters.commandId,
-      existing,
-    );
-  }
-  const definitionSnapshot = yield* resolveDefinitionSnapshot(
-    services,
-    request.parameters.definitionRef,
-  );
-  return yield* database.spawnSession({
-    ...(definitionSnapshot === undefined ? {} : { definitionSnapshot }),
-    actorId: LOCAL_USER_ACTOR_ID,
-    parameters: request.parameters,
-    piDetected: false,
-    requestDigest,
-  });
-});
 
 /** Who creates: the operator, or a Session's own credential creating a child. A spawn names its parent through `delegation`, which may live on another Node. */
 export type SessionCreator = {
@@ -506,6 +457,7 @@ const createChild = Effect.fn("Session.createChild")(function* (
     role: request.parameters.role ?? "worker",
     workspaceId: request.parameters.workspaceId,
   });
+  yield* services.database.checkSessionChildCaps(child.parentSessionId);
   return yield* child.create;
 });
 
@@ -1653,8 +1605,6 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
         return yield* renameSessionRequest(services, request);
       case "session.resume":
         return yield* resumeSessionRequest(services, request);
-      case "session.spawn":
-        return yield* spawnSessionRequest(services, request);
       case "session.start":
         return yield* startSessionRequest(services, request);
       case "session.stop":
