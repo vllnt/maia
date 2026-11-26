@@ -178,6 +178,39 @@ const runRead = (input: BotMcpInput, request: LocalNodeRequestEnvelope) =>
     Effect.catch((error) => Effect.succeed(failure(error))),
   );
 
+/**
+ * The read a change runs first, as the operator, so a request the Node would
+ * refuse fails by name instead of reaching a person's inbox: an undeclared or
+ * refused Session command fails with `session_command_refused` (D-327). The
+ * preview's seal never reaches the bot.
+ */
+const CHECKED_CHANGES: ReadonlyMap<string, string> = new Map([
+  ["session.command.send", "session.command.preview"],
+]);
+
+const checkThenPropose = (
+  input: BotMcpInput,
+  caller: BotCaller,
+  request: LocalNodeRequestEnvelope,
+) => {
+  const { method, parameters } = request.payload;
+  const check = CHECKED_CHANGES.get(method);
+  // The proposal stores an inbox item, so it waits for the check to pass.
+  const propose = Effect.suspend(() =>
+    proposeChange(input, caller, { operation: method, parameters }),
+  );
+  if (check === undefined) return propose;
+  return parseCall(check, parameters).pipe(
+    Effect.flatMap(input.delegate),
+    Effect.flatMap(({ response: { payload } }) =>
+      payload.ok
+        ? propose
+        : Effect.succeed(textResult({ error: payload.error }, true)),
+    ),
+    Effect.catch((error) => Effect.succeed(failure(error))),
+  );
+};
+
 const toolHandler =
   (input: BotMcpInput, definition: CoordinatorToolDefinition) =>
   (payload: unknown) =>
@@ -190,10 +223,7 @@ const toolHandler =
       if (parsed._tag === "Failure") return failure(parsed.failure);
       return yield* readOnly
         ? runRead(input, parsed.success)
-        : proposeChange(input, caller, {
-            operation,
-            parameters: parsed.success.payload.parameters,
-          });
+        : checkThenPropose(input, caller, parsed.success);
     });
 
 const registerTools = (

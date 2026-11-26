@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { nodeApiReadyRecordSchema } from "@maiaos/protocol";
 import { Deferred, Effect, Fiber, FileSystem } from "effect";
 import { constVoid } from "effect/Function";
 
@@ -101,22 +102,33 @@ const withTestMode = (variables: readonly (readonly [string, string])[]) =>
       }),
   );
 
-/** Node output that resolves `ready` once the Node API reports readiness. */
-const readinessIo = (ready: Deferred.Deferred<true>) => {
+/** Node output that resolves `ready` with the Node API's origin once it reports readiness. */
+const readinessIo = (ready: Deferred.Deferred<string>) => {
   const stdout = { text: "" };
   return {
     stderr: constVoid,
     stdout: (text: string) => {
       stdout.text += text;
-      if (stdout.text.includes('"maia.node-api.ready"'))
-        Deferred.doneUnsafe(ready, Effect.succeed(true));
+      // A complete line: the record may arrive in more than one chunk.
+      const line = stdout.text
+        .split("\n")
+        .slice(0, -1)
+        .find((candidate) => candidate.includes('"maia.node-api.ready"'));
+      if (line !== undefined)
+        Deferred.doneUnsafe(
+          ready,
+          Effect.sync(
+            () =>
+              nodeApiReadyRecordSchema.parse(JSON.parse(line)).endpoint.origin,
+          ),
+        );
     },
   };
 };
 
 /** Waits for the Node's readiness line; fails if the Node ends first. */
 const untilReady = (
-  ready: Deferred.Deferred<true>,
+  ready: Deferred.Deferred<string>,
   node: Fiber.Fiber<unknown, unknown>,
 ) =>
   Deferred.await(ready).pipe(
@@ -143,7 +155,7 @@ export const startFakeExecutorNode = (
   Effect.gen(function* () {
     const host = yield* processHostOptions;
     yield* withTestMode(host.environment);
-    const ready = yield* Deferred.make<true>();
+    const ready = yield* Deferred.make<string>();
     const options = {
       ...host.options,
       io: readinessIo(ready),
@@ -161,7 +173,7 @@ export const startFakeExecutorNode = (
       ),
       Fiber.interrupt,
     );
-    yield* untilReady(ready, fiber);
+    return { origin: yield* untilReady(ready, fiber) };
   });
 
 const projectIdOf = (registered: unknown): string => {

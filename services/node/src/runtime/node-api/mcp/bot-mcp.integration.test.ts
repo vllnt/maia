@@ -12,7 +12,9 @@ import { makeInboxService } from "../../../inbox/index.js";
 import { makePrincipalDatabaseOperations } from "../../../principal/index.js";
 import { makeSessionTestDatabase } from "../../../testing/database.js";
 import { freePort } from "../../../testing/listeners.js";
+import { makeNodeRuntimeError } from "../../errors/index.js";
 import { NodeApiServer } from "../index.js";
+import { localNodeErrorResponse } from "../request/index.js";
 import { token as operatorToken } from "../testing/observation-socket.js";
 import { input } from "../testing/server-fixture.js";
 
@@ -41,6 +43,38 @@ const META = Object.fromEntries([
   ["io.modelcontextprotocol/clientCapabilities", {}],
   ["io.modelcontextprotocol/protocolVersion", PROTOCOL_VERSION],
 ]);
+
+/** The command a bot asks the Session to run, which its executor does not declare. */
+const UNDECLARED_COMMAND = "deploy";
+const COMMAND_TOOL = "session_command_send";
+const commandInput = (command: string) => ({
+  command,
+  commandId: `command_${command}`,
+  expectedRevision: "1",
+  sessionId: "session_01",
+});
+
+/**
+ * The operator's answer to a Session command preview, as the Node gives it:
+ * a refusal by name for an undeclared or refused command, else the fixture's.
+ */
+const commandRefusal = (payload: {
+  readonly method: string;
+  readonly parameters: unknown;
+}) => {
+  if (payload.method !== "session.command.preview") return;
+  const { command } = payload.parameters as { readonly command: string };
+  if (command === UNDECLARED_COMMAND)
+    return makeNodeRuntimeError(
+      "session_command_refused",
+      `The test executor declares no /${command} command at harness version 1.0.0.`,
+    );
+  if (command === "login")
+    return makeNodeRuntimeError(
+      "session_command_refused",
+      "/login is refused: it changes login, which Maia owns; use connection.login.start.",
+    );
+};
 
 type Role = "operator" | "reader";
 /** One MCP call: a method, its parameters, any extra headers and an optional raw body. */
@@ -152,7 +186,13 @@ const withNode = <TValue, TError>(
       const mcp = yield* makeBotMcp({
         delegate: (request) => {
           delegated.push(request.payload.method);
-          return base.executeRequest(request, operatorToken);
+          const refusal = commandRefusal(request.payload);
+          return refusal === undefined
+            ? base.executeRequest(request, operatorToken)
+            : Effect.succeed({
+                response: localNodeErrorResponse(refusal, request.messageId),
+                stop: false,
+              });
         },
         propose: inbox.propose,
         resolve: principals.resolveBotToken,
@@ -348,6 +388,79 @@ describe.skipIf(process.platform !== "linux")(
             expect(proposed.text).not.toContain("receipt");
             // Nothing ran: the proposal waits for a person (B4) and holds no receipt.
             expect(node.delegated).toEqual(["project.list"]);
+            expect(receiptCount(node.database)).toBe(receiptsBefore);
+            expect(
+              node.database
+                .prepare("SELECT kind, state FROM inbox_items")
+                .all()
+                .map((row) => ({ ...row })),
+            ).toEqual([{ kind: "confirmation", state: "open" }]);
+          }),
+        ),
+      ));
+
+    it("refuses an undeclared or refused Session command by name before any inbox item, and proposes a runnable one to a person", () =>
+      run(
+        withNode((node) =>
+          Effect.gen(function* () {
+            const operator = yield* node.addBot("operator", "back-office");
+            const receiptsBefore = receiptCount(node.database);
+            const ask = (command: string) =>
+              node.send(
+                node.loopback,
+                operator.token,
+                toolCall(COMMAND_TOOL, commandInput(command)),
+              );
+            const undeclared = yield* ask(UNDECLARED_COMMAND);
+            const refusedCommand = yield* ask("login");
+            const runnable = yield* ask("compact");
+            expect(
+              [undeclared, refusedCommand].map((answer) => [
+                answer.status,
+                (answer.body.result as { isError?: boolean }).isError,
+                toolText(answer).error,
+              ]),
+            ).toEqual([
+              [
+                200,
+                true,
+                expect.objectContaining({
+                  code: "session_command_refused",
+                  message:
+                    "The test executor declares no /deploy command at harness version 1.0.0.",
+                }),
+              ],
+              [
+                200,
+                true,
+                expect.objectContaining({
+                  code: "session_command_refused",
+                  message:
+                    "/login is refused: it changes login, which Maia owns; use connection.login.start.",
+                }),
+              ],
+            ]);
+            expect(`${undeclared.text}${refusedCommand.text}`).not.toContain(
+              "confirmation_required",
+            );
+            expect(toolText(runnable)).toMatchObject({
+              operation: "session.command.send",
+              preview: {
+                input: {
+                  ...commandInput("compact"),
+                  commandId: expect.any(String),
+                },
+              },
+              status: "confirmation_required",
+            });
+            // Each send read its preview as the operator; the seal never reached the bot.
+            expect(node.delegated).toEqual([
+              "session.command.preview",
+              "session.command.preview",
+              "session.command.preview",
+            ]);
+            expect(runnable.text).not.toContain("proof");
+            // The runnable command alone reached the person's inbox, and nothing ran.
             expect(receiptCount(node.database)).toBe(receiptsBefore);
             expect(
               node.database

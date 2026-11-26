@@ -50,9 +50,16 @@ export const sessionCommandLine = (
  */
 const LINE = /^\/(\S+)(?:\s+(\S[\s\S]*))?$/u;
 
+/**
+ * What may surround a command line unseen (D-327): whitespace, which covers
+ * the no-break space and the BOM, and the zero-width space and word joiner,
+ * so a zero-width space before `/compact` still names `compact`.
+ */
+const INVISIBLE_EDGES = /^[\s\u200B\u2060]+|[\s\u200B\u2060]+$/gu;
+
 /** The command a turn's text names, or undefined when the text is not a command line. */
 export const parseSessionCommandLine = (text: string) => {
-  const match = LINE.exec(text.trim());
+  const match = LINE.exec(text.replaceAll(INVISIBLE_EDGES, ""));
   const name = match?.[1]?.toLowerCase();
   if (name === undefined) return;
   const arguments_ = match?.[2];

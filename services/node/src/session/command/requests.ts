@@ -1,7 +1,6 @@
 import {
   type LocalNodeRequestPayload,
   SESSION_COMMAND_REFUSED_ERROR_CODE,
-  type SessionCommand,
   type SessionCommandConfirmResult,
   sessionCommandLine,
   type SessionCommandListResult,
@@ -11,7 +10,11 @@ import {
 import { Clock, Effect } from "effect";
 
 import { canonicalJson, hash } from "../../canonical-json/index.js";
-import { commandsAt, declaredCommands } from "../../harness/registry/index.js";
+import {
+  commandsAt,
+  declaredCommands,
+  refusedCommandMessage,
+} from "../../harness/registry/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -48,12 +51,6 @@ const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
 /** A preview stays valid this long; a person confirms within it. */
 const PREVIEW_TTL_MS = 30_000;
-
-/** What a refused command would change, as a refusal says it. */
-const changes = (
-  reason: Extract<SessionCommand, { class: "refused" }>["reason"],
-): string =>
-  reason === "mcp-servers" ? "MCP servers" : reason.replace("-", " ");
 
 const refused = (message: string) =>
   Effect.fail(
@@ -112,9 +109,7 @@ const runnable = Effect.fn("SessionCommand.runnable")(function* (
       `The ${declared.executor} executor declares no /${command} command ${declared.harnessVersion === undefined ? "before its Session reports a harness version" : `at harness version ${declared.harnessVersion}`}.`,
     );
   if (found.class === "refused")
-    return yield* refused(
-      `/${command} is refused: it changes ${changes(found.reason)}, which Maia owns${found.operation === undefined ? "" : `; use ${found.operation}`}.`,
-    );
+    return yield* refused(refusedCommandMessage(found));
   return { class: found.class, executor: declared.executor };
 });
 

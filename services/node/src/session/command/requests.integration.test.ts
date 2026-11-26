@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import {
+  NODE_API_MCP_PATH,
   projectListResultSchema,
   turnWaitResultSchema,
   workspaceListResultSchema,
@@ -155,6 +156,55 @@ const answerTo = (root: string, sessionId: string, command: string) =>
     return shown.turn.responseText;
   });
 
+const MCP_META = Object.fromEntries([
+  ["io.modelcontextprotocol/clientCapabilities", {}],
+  ["io.modelcontextprotocol/protocolVersion", "2026-07-28"],
+]);
+
+/** One `session_command_send` call over the Node's `/mcp` endpoint, as a remote bot sends it with its own token. */
+const botSend = (
+  origin: string,
+  token: string,
+  parameters: Readonly<Record<string, string>>,
+) =>
+  Effect.promise(async () => {
+    const response = await fetch(`${origin}${NODE_API_MCP_PATH}`, {
+      body: JSON.stringify({
+        id: 1,
+        jsonrpc: "2.0",
+        method: "tools/call",
+        params: {
+          _meta: MCP_META,
+          arguments: parameters,
+          name: "session_command_send",
+        },
+      }),
+      headers: [
+        ["accept", "application/json, text/event-stream"],
+        ["authorization", `Bearer ${token}`],
+        ["content-type", "application/json"],
+        ["mcp-method", "tools/call"],
+        ["mcp-name", "session_command_send"],
+        ["mcp-protocol-version", "2026-07-28"],
+      ],
+      method: "POST",
+    });
+    const { result } = (await response.json()) as {
+      readonly result: {
+        readonly content: readonly { readonly text: string }[];
+        readonly isError?: boolean;
+      };
+    };
+    return {
+      isError: result.isError === true,
+      status: response.status,
+      value: JSON.parse(result.content[0]?.text ?? "{}") as Record<
+        string,
+        unknown
+      >,
+    };
+  });
+
 const errorOf = (output: { readonly stderr: string }) =>
   (
     JSON.parse(output.stderr) as {
@@ -166,7 +216,7 @@ it.live.skipIf(
   process.platform !== "linux" &&
     !(process.platform === "darwin" && process.arch === "arm64"),
 )(
-  "the built CLI sends a declared command to the test-only, Claude Code and Codex executors, and refuses an undeclared or refused one by name",
+  "the built CLI sends a declared command to the test-only, Claude Code and Codex executors, and the CLI and a bot over /mcp are refused an undeclared or refused one by name",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -174,7 +224,7 @@ it.live.skipIf(
         directory: "/tmp",
         prefix: "maia-command-",
       });
-      yield* startFakeExecutorNode(root);
+      const { origin } = yield* startFakeExecutorNode(root);
       yield* setUpAsPerson(root);
       const { gateway, workspaceId } = yield* workspaceOf(root);
       const echo = yield* sessionOn(root, workspaceId, [
@@ -249,6 +299,51 @@ it.live.skipIf(
         "/compact",
       );
       expect(interactionCliError(asTurn)).toBe("session_command_refused");
+
+      // A B3 bot over the started Node's own `/mcp` endpoint (D-327): an
+      // undeclared or refused command fails by name, a mutating one waits for
+      // a person, and none reaches the Session.
+      const { token } = (yield* cli(root, [
+        "principal",
+        "add",
+        "bot",
+        "command-bot",
+        "--role",
+        "operator",
+        "--yes",
+      ])) as { readonly token: string };
+      const before = yield* revisionOf(root, claude);
+      const answers = yield* Effect.forEach(
+        ["review", "login", "compact"],
+        (command) =>
+          botSend(origin, token, {
+            command,
+            commandId: `command_bot_${command}`,
+            expectedRevision: before,
+            sessionId: claude,
+          }),
+      );
+      expect(
+        answers.map(({ isError, status, value }) => [
+          status,
+          isError,
+          value.status ??
+            (value.error as undefined | { readonly message?: string })?.message,
+        ]),
+      ).toEqual([
+        [
+          200,
+          true,
+          "The claude-code executor declares no /review command at harness version 2.1.302.",
+        ],
+        [
+          200,
+          true,
+          "/login is refused: it changes login, which Maia owns; use connection.login.start.",
+        ],
+        [200, false, "confirmation_required"],
+      ]);
+      expect(yield* revisionOf(root, claude)).toBe(before);
     }).pipe(Effect.provide(interactionTestPlatform)),
   120_000,
 );

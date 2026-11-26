@@ -366,15 +366,73 @@ describe("session commands", () => {
         },
       });
 
-    const failure = await fail(turn("  /Compact now"));
+    const failures = await Promise.all(
+      ["  /Compact now", "\u200B/compact", "\uFEFF/LOGIN", "/cd /etc"].map(
+        (text) => fail(turn(text)),
+      ),
+    );
     await run(turn("/tmp is full"));
+    await run(turn("/path/to/file fix this"));
 
-    expect(failure).toMatchObject({
-      code: "session_command_refused",
-      message:
+    expect(failures.map(({ code, message }) => [code, message])).toEqual([
+      [
+        "session_command_refused",
         "/compact is a native command of the test-commands executor: send it with session.command.send, not as a turn.",
-    });
-    expect(node.sent).toEqual(["/tmp is full"]);
+      ],
+      [
+        "session_command_refused",
+        "/compact is a native command of the test-commands executor: send it with session.command.send, not as a turn.",
+      ],
+      [
+        "session_command_refused",
+        "/login is refused: it changes login, which Maia owns; use connection.login.start.",
+      ],
+      [
+        "session_command_refused",
+        "/cd is refused: it changes working directory, which Maia owns.",
+      ],
+    ]);
+    expect(node.sent).toEqual(["/tmp is full", "/path/to/file fix this"]);
+  });
+
+  it("refuses a confirmation for a command whose class changed since its preview", async () => {
+    const node = makeNode();
+    const preview = await run(
+      executeSessionCommandRequest(node.services, {
+        method: "session.command.preview",
+        parameters: bound("status"),
+      }),
+    );
+    expect(preview).toMatchObject({ class: "read-only" });
+    // The same Node, its preview seal and its Session, with `status` now declared mutating.
+    const reclassed = Effect.runSync(
+      makeExecutorRegistry([
+        {
+          ...testRegistration("test-commands", runtime),
+          commands: {
+            commands: [{ class: "mutating", name: "status" }],
+            from: "1.2.0",
+            transport: "test",
+          },
+        },
+      ]),
+    );
+
+    const failure = await fail(
+      executeSessionCommandRequest(
+        { ...node.services, executors: reclassed },
+        {
+          method: "session.command.confirm",
+          parameters: { ...bound("status"), ...pickSealed(preview) },
+        },
+      ),
+    );
+
+    expect([failure.code, failure.message]).toEqual([
+      "storage_conflict",
+      "The command confirmation no longer matches its preview.",
+    ]);
+    expect(node.sent).toEqual([]);
   });
 });
 

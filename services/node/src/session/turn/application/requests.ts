@@ -22,7 +22,10 @@ import type {
   ExecutorRuntimeService,
 } from "../../../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../../../harness/pi-managed/index.js";
-import { declaredCommands } from "../../../harness/registry/index.js";
+import {
+  declaredCommands,
+  refusedCommandMessage,
+} from "../../../harness/registry/index.js";
 import {
   fenceUnknownOutcome,
   makeNodeRuntimeError,
@@ -270,34 +273,35 @@ export const selectSessionTurnRuntime = Effect.fn("Turn.selectDispatchRuntime")(
 );
 
 /**
- * The Node refuses, by name, a turn whose text is a command line naming a
- * command the Session's executor declares: commands go through `session.command.*` alone,
- * so no caller runs a refused command, or a mutating one without a person's
- * confirmation, as a plain turn.
+ * The Node refuses, by name, text whose first word is a command the Session's
+ * executor declares in any class, at any harness version (D-327): a turn or a
+ * steer never carries a command, so no caller runs a refused command, or a
+ * mutating one without a person's confirmation, around `session.command.*`.
+ * A slash word in no table, such as `/tmp`, stays text.
  */
-const refuseDeclaredCommand = Effect.fn("Turn.refuseDeclaredCommand")(
-  function* (
-    services: TurnRequestServices,
-    { input, sessionId }: SendRequest["parameters"],
-  ) {
-    const line = parseSessionCommandLine(input.text);
-    if (line === undefined || services.executors === undefined) return;
-    const { executor } = (yield* services.database.showSession(sessionId))
-      .session;
-    if (executor === undefined) return;
-    const declared = declaredCommands(
-      services.executors,
-      executor.kind,
-    )?.commands;
-    if (declared?.some(({ name }) => name === line.name) !== true) return;
-    return yield* Effect.fail(
-      makeNodeRuntimeError(
-        SESSION_COMMAND_REFUSED_ERROR_CODE,
-        `/${line.name} is a native command of the ${executor.kind} executor: send it with session.command.send, not as a turn.`,
-      ),
-    );
-  },
-);
+const refuseCommandLine = Effect.fn("Turn.refuseCommandLine")(function* (
+  services: TurnRequestServices,
+  text: string,
+  session: Effect.Effect<Session, NodeRuntimeError>,
+) {
+  const line = parseSessionCommandLine(text);
+  if (line === undefined || services.executors === undefined) return;
+  const { executor } = yield* session;
+  if (executor === undefined) return;
+  const found = declaredCommands(
+    services.executors,
+    executor.kind,
+  )?.commands.find(({ name }) => name === line.name);
+  if (found === undefined) return;
+  return yield* Effect.fail(
+    makeNodeRuntimeError(
+      SESSION_COMMAND_REFUSED_ERROR_CODE,
+      found.class === "refused"
+        ? refusedCommandMessage(found)
+        : `/${line.name} is a native command of the ${executor.kind} executor: send it with session.command.send, not as a turn.`,
+    ),
+  );
+});
 
 /** Sends a turn as `actorId`: the operator, or a parent Session steering its child (D-151). */
 export const sendTurnRequest = Effect.fn("Turn.send")(function* (
@@ -305,7 +309,15 @@ export const sendTurnRequest = Effect.fn("Turn.send")(function* (
   request: SendRequest,
   actorId: string = LOCAL_USER_ACTOR_ID,
 ) {
-  yield* refuseDeclaredCommand(services, request.parameters);
+  const { input, sessionId } = request.parameters;
+  yield* refuseCommandLine(
+    services,
+    input.text,
+    Effect.map(
+      services.database.showSession(sessionId),
+      ({ session }) => session,
+    ),
+  );
   return yield* queueTurnRequest(services, request, actorId);
 });
 
@@ -619,6 +631,20 @@ const requireSteerRevision = (
         true,
       );
 
+/** A steer binds the Session revision its person read, and its input carries no command (D-327). */
+const requireSteerable = Effect.fn("Turn.requireSteerable")(function* (
+  services: TurnRequestServices,
+  session: Session,
+  parameters: Pick<SteerBinding, "expectedRevision" | "input">,
+) {
+  yield* requireSteerRevision(session, parameters);
+  yield* refuseCommandLine(
+    services,
+    parameters.input.text,
+    Effect.succeed(session),
+  );
+});
+
 /** The new input as the next turn, under the steer's own command ID. */
 const steerSend = (bound: SteerBinding, sessionId: string): SendRequest => ({
   method: "turn.send",
@@ -658,7 +684,7 @@ const steerPreviewRequest = Effect.fn("Turn.steerPreview")(function* (
     parameters.turnId,
   );
   yield* requireRunning(turn);
-  yield* requireSteerRevision(session, parameters);
+  yield* requireSteerable(services, session, parameters);
   const validUntil = new Date(
     (yield* Clock.currentTimeMillis) + STEER_PREVIEW_TTL_MS,
   ).toISOString();
@@ -814,7 +840,7 @@ const deliverAndRecordNativeSteer = Effect.fn("Turn.recordNativeSteer")(
     const { commandId, turnId } = parameters;
     yield* requireSteerProof(services, parameters, "native");
     yield* requireOpenSteer(parameters, target.turn);
-    yield* requireSteerRevision(target.session, parameters);
+    yield* requireSteerable(services, target.session, parameters);
     const delivered = yield* deliverNativeSteer(target, parameters);
     const committed = yield* services.database.commit(
       nativeSteerCommand({

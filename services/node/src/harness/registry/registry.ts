@@ -104,6 +104,14 @@ export const declaredCommands = (
   registry.registrations.find((registration) => registration.id === id)
     ?.commands;
 
+/** Why a command the executor declares `refused` never runs: what it changes, which Maia owns, and the operation to use. */
+export const refusedCommandMessage = ({
+  name,
+  operation,
+  reason,
+}: Extract<SessionCommand, { class: "refused" }>): string =>
+  `/${name} is refused: it changes ${reason === "mcp-servers" ? "MCP servers" : reason.replace("-", " ")}, which Maia owns${operation === undefined ? "" : `; use ${operation}`}.`;
+
 /**
  * The commands a declaration holds for a Session at `version`: every one
  * from `from` on, by the version's major, minor and patch; none for an older

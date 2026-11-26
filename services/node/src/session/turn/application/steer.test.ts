@@ -23,7 +23,11 @@ import { makePreviewProofs } from "../../preview-proof/index.js";
 import { nativeSteerCommand } from "../storage/index.js";
 
 import { executeTurnRequest, type TurnRequestServices } from "./requests.js";
-import { STEER_PREVIEW_TTL_MS, steerDigest } from "./steer.js";
+import {
+  STEER_PREVIEW_TTL_MS,
+  steerDigest,
+  steerProofBinding,
+} from "./steer.js";
 
 const startedAt = Date.parse("2026-11-19T10:00:00.000Z");
 const createdAt = "2026-11-19T10:00:00.000Z";
@@ -133,6 +137,21 @@ const NATIVE_CAPABILITIES = {
   turnStart: true,
 } as const;
 
+/** The executor's command table: a steer carries none of these, in any class (D-327). */
+const STEER_COMMANDS = {
+  commands: [
+    { class: "mutating", name: "compact" },
+    {
+      class: "refused",
+      name: "login",
+      operation: "connection.login.start",
+      reason: "login",
+    },
+  ],
+  from: "1.0.0",
+  transport: "test",
+} as const;
+
 type Live = {
   /** The failure the next commit reports instead of recording a receipt. */
   commitFailure?: NodeRuntimeError;
@@ -192,11 +211,14 @@ const makeNode = Effect.fn("makeNode")(function* (world: World = {}) {
     wakeSession: () => Effect.void,
   };
   const executors = yield* makeExecutorRegistry([
-    testRegistration(
-      "test-steer",
-      runtime,
-      world.native === true ? NATIVE_CAPABILITIES : world.capabilities,
-    ),
+    {
+      ...testRegistration(
+        "test-steer",
+        runtime,
+        world.native === true ? NATIVE_CAPABILITIES : world.capabilities,
+      ),
+      commands: STEER_COMMANDS,
+    },
   ]);
   const services: TurnRequestServices = {
     database: {
@@ -908,6 +930,114 @@ describe("turn.steer on an executor that declares steer", () => {
         expect(node.steers).toHaveLength(2);
         expect(retried.delivery).toBe("duplicate");
         expect(node.commits).toHaveLength(1);
+      }),
+  );
+});
+
+const LOGIN_REFUSED =
+  "/login is refused: it changes login, which Maia owns; use connection.login.start.";
+const COMPACT_REFUSED =
+  "/compact is a native command of the test-steer executor: send it with session.command.send, not as a turn.";
+
+/** Text whose first word is a command the executor declares, as a harness reads it, and the refusal it gets. */
+const commandSteers = [
+  ["/login", LOGIN_REFUSED],
+  ["/LOGIN now", LOGIN_REFUSED],
+  ["  /Compact keep the plan", COMPACT_REFUSED],
+  ["\uFEFF\u00A0/compact", COMPACT_REFUSED],
+  ["\u200B/compact", COMPACT_REFUSED],
+  ["\u2060/login\u200B", LOGIN_REFUSED],
+] as const;
+
+/** A confirmation sealed as a preview would seal it, for text no preview would pass. */
+const sealedConfirmation = (node: Node, text: string, path: string) => {
+  const parameters = { ...bound, input: { text, type: "text" as const } };
+  const inputDigest = steerDigest(actorId, parameters, path);
+  const validUntil = new Date(startedAt + STEER_PREVIEW_TTL_MS).toISOString();
+  return {
+    ...parameters,
+    inputDigest,
+    proof: node.services.database.previewProofs.seal(
+      steerProofBinding(inputDigest, validUntil),
+    ),
+    validUntil,
+  };
+};
+
+describe("a steer that carries a declared command (D-327)", () => {
+  it.effect.each(
+    commandSteers.flatMap(([text, message]) =>
+      [true, false].map((native) => [text, message, native] as const),
+    ),
+  )(
+    "refuses %j at preview with its refusal, %s (native: %s)",
+    ([text, message, native]) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(startedAt);
+        const node = yield* makeNode({ native });
+        const refused = yield* Effect.flip(
+          preview(node, { ...bound, input: { text, type: "text" } }),
+        );
+        expect(refused).toMatchObject({
+          code: "session_command_refused",
+          message,
+        });
+        noDelivery(node);
+      }),
+  );
+
+  it.effect.each(commandSteers)(
+    "refuses %j at a native confirmation, even under a sealed proof, and delivers nothing",
+    ([text, message]) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(startedAt);
+        const node = yield* nativeNode();
+        const refused = yield* Effect.flip(
+          confirm(node, sealedConfirmation(node, text, "native")),
+        );
+        expect(refused).toMatchObject({
+          code: "session_command_refused",
+          message,
+        });
+        noDelivery(node);
+      }),
+  );
+
+  it.effect(
+    "refuses a command at an interrupt-restart confirmation before it sends or interrupts",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(startedAt);
+        const node = yield* makeNode();
+        const refused = yield* Effect.flip(
+          confirm(
+            node,
+            sealedConfirmation(node, "/login", "interrupt-restart"),
+          ),
+        );
+        expect(refused).toMatchObject({
+          code: "session_command_refused",
+          message: LOGIN_REFUSED,
+        });
+        noDelivery(node);
+      }),
+  );
+
+  it.effect.each(["/path/to/file fix this", "/clear", "//compact"])(
+    "keeps %j a steer: no table holds that word",
+    (text) =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(startedAt);
+        const node = yield* nativeNode();
+        const parameters = { ...bound, input: { text, type: "text" as const } };
+        const minted = yield* preview(node, parameters);
+        yield* confirmed(node, {
+          ...parameters,
+          inputDigest: minted.inputDigest,
+          proof: minted.proof,
+          validUntil: minted.validUntil,
+        });
+        expect(node.steers.map(({ message }) => message)).toEqual([text]);
       }),
   );
 });

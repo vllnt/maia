@@ -215,6 +215,9 @@ describe("session command contract", () => {
         "compact",
         "/",
         "/tmp is full",
+        "\u200B/compact",
+        "\uFEFF\u00A0/LOGIN\u2060",
+        "\u2060\u200B/mcp add evil",
       ].map(parseSessionCommandLine),
     ).toEqual([
       { name: "compact" },
@@ -223,6 +226,9 @@ describe("session command contract", () => {
       undefined,
       undefined,
       { arguments: "is full", name: "tmp" },
+      { name: "compact" },
+      { name: "login" },
+      { arguments: "add evil", name: "mcp" },
     ]);
     expect([
       sessionCommandLine("compact"),
