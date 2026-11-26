@@ -53,19 +53,59 @@ const scheduleBinding = (schedule: RoutineSchedule) => {
   return { expression: schedule.expression, timezone: schedule.timezone };
 };
 
+/** The Node reads the script before the store; a precheck it did not read fails closed. */
+const requirePrecheckDigest = (context: RoutineStoreContext): string => {
+  if (context.precheckDigest === undefined)
+    throw makeNodeRuntimeError(
+      "command_not_implemented",
+      "This Node does not run routine prechecks: it has no contained script runner.",
+    );
+  return context.precheckDigest;
+};
+
+/** A precheck runs before a time fire, so an event routine takes none. */
+export const requirePrecheckOnTimeSchedule = (
+  parameters: CreateInput,
+): void => {
+  if (parameters.precheck !== undefined && "event" in parameters.schedule)
+    throw makeNodeRuntimeError(
+      "routine_schedule_invalid",
+      "A precheck runs before a time fire; an event routine takes none.",
+    );
+};
+
+/**
+ * The precheck a create binds: its command, its timeout and the digest of the
+ * script files it names as the Workspace holds them when the Node reads them.
+ * A script that changes between the preview and the confirmation changes the
+ * digest, so the confirmation no longer matches.
+ */
+const precheckBinding = (
+  context: RoutineStoreContext,
+  precheck: CreateInput["precheck"],
+) =>
+  precheck === undefined
+    ? undefined
+    : {
+        command: precheck.command,
+        digest: requirePrecheckDigest(context),
+        timeoutSeconds: precheck.timeoutSeconds,
+      };
+
 /** The exact intent a create confirmation must repeat. */
 export const createBinding = (
-  actorId: string,
+  context: RoutineStoreContext,
   parameters: CreateInput,
   routineId: string,
 ) => {
-  const { commandId, name, paused, schedule, template } = parameters;
+  const { commandId, name, paused, precheck, schedule, template } = parameters;
   return {
-    actorId,
+    actorId: context.actorId,
     commandId,
     method: "routine.create.confirm",
     name,
     paused: paused === true,
+    precheck: precheckBinding(context, precheck),
     routineId,
     schedule: scheduleBinding(schedule),
     template: {
@@ -166,6 +206,7 @@ const makeCreatePreview = (
   request: CreatePreviewRequest,
 ): RoutineCreatePreviewResult => {
   const { parameters } = request;
+  requirePrecheckOnTimeSchedule(parameters);
   const nextFires = admitSchedule(
     parameters.schedule,
     context.now,
@@ -174,11 +215,15 @@ const makeCreatePreview = (
   requireTemplateTargets(context.database, parameters.template);
   requireLiveCapacity(context.database, parameters.template.projectId);
   const routineId = routineIdOf(context.actorId, parameters.commandId);
+  const binding = createBinding(context, parameters, routineId);
   const value = parseRoutineResult({
     ...parameters,
-    ...issuance(context, createBinding(context.actorId, parameters, routineId)),
+    ...issuance(context, binding),
     method: "routine.create.preview",
     nextFires,
+    ...(binding.precheck === undefined
+      ? {}
+      : { precheckDigest: binding.precheck.digest }),
     routineId,
   });
   if (value.method !== "routine.create.preview")

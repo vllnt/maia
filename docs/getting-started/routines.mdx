@@ -64,7 +64,29 @@ Cron, once and interval routines fire at slots, the instants their schedule name
 - **A run that is still going**: when a slot comes while the routine's previous fire is still launching or its turn still runs, the fire is recorded as `skipped` with reason `overlap` and the slot is not run later. The scheduler reads this from the database, so a restart in the middle of a run still skips.
 - **Once**: the scheduler disables the routine when it claims the fire. A Node that was down at the instant fires it once on the next start, and a restart never fires it again. A paused once routine whose instant has passed cannot resume: `routine resume` is refused with `routine_schedule_invalid`. Create a new routine for a new instant.
 
-A precheck script that decides whether a fire runs is **Planned**.
+## Precheck a time fire
+
+A cron, once or interval routine can hold a precheck: a script that runs before each time fire and decides whether the fire runs. Add it to the create document:
+
+```json
+{
+  "precheck": {
+    "command": ["/bin/sh", "scripts/precheck.sh"],
+    "timeoutSeconds": 30
+  }
+}
+```
+
+- **What it decides**: exit code 0 runs the fire. Any other exit code skips it, and the fire is recorded as `skipped` with reason `precheck_skipped`.
+- **Where it runs**: in the Project's Workspace that a fire would choose (its `local-main` first), inside the same contained script runner as a [Project setup script](./session-worktrees.mdx). The Workspace is read-only, the Git directory is empty, and the OS user's home and the Node's own folders are hidden. A precheck reads the checkout; it never changes it.
+- **What it may name**: the same rules as a setup script. `command` is a program and its arguments, at most 32 words, and it must name a script file inside the Workspace. A command that names no such file is refused at the preview.
+- **Its timeout**: `timeoutSeconds` is 1 to 300. A precheck still running then is stopped, and the fire is recorded as `failed` with reason `precheck_timeout`. The fire does not run.
+- **What a person confirms**: the preview reads the script files the command names and shows their digest as `precheck` (`precheckDigest` in `--json`). The confirmation binds that digest. A script that changes between the preview and the confirmation makes the confirmation fail, and nothing is created.
+- **A changed script**: before each run the Node reads the script files again. When their digest differs from the confirmed one, the precheck does not run and the fire is recorded as `failed` with reason `precheck_unconfirmed`. To run the changed script, a person confirms it: disable the routine and create it again, which previews the new digest.
+- **When it runs**: only before a time fire. A manual run (`routine run`) and a signed trigger call do not run it, and an event routine cannot have one (`routine_schedule_invalid`).
+- **Where it fails**: a precheck the Node cannot start, or one that ends on a signal, fails the fire with `precheck_failed`. A Node with no contained script runner refuses a create with a precheck (`command_not_implemented`) and fails the time fires of a routine that has one with `precheck_failed`.
+
+`routine show` prints the precheck as `precheck`, its command, `timeout=<seconds>s` and the confirmed digest. A Node restart while a precheck runs marks that fire `outcome_unknown`, as for any launch in flight, and never runs the fire twice.
 
 ## Read what a routine fired
 

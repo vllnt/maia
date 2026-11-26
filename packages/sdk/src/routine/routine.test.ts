@@ -483,6 +483,67 @@ void test("routine SDK previews and creates once and interval routines", async (
   );
 });
 
+void test("routine SDK creates a routine with a precheck and binds the precheck it echoes", async () => {
+  const precheck = {
+    command: ["/bin/sh", "scripts/precheck.sh"],
+    timeoutSeconds: 30,
+  } as const;
+  const checkedCreate = { ...create, precheck };
+  const checkedPreview = { ...preview, precheck, precheckDigest: digest };
+  const checkedConfirmed = {
+    ...confirmed,
+    routine: { ...routine, precheck: { ...precheck, digest } },
+  };
+  const seen: unknown[] = [];
+  const capture = (payload: unknown) => {
+    seen.push(payload);
+  };
+  assert.deepEqual(
+    await clientFor(checkedPreview, capture).previewRoutineCreate(
+      checkedCreate,
+      options,
+    ),
+    checkedPreview,
+  );
+  assert.deepEqual(
+    await clientFor(checkedConfirmed, capture).confirmRoutineCreate(
+      { ...checkedCreate, inputDigest: digest, proof },
+      options,
+    ),
+    checkedConfirmed,
+  );
+  assert.deepEqual(seen, [
+    { method: "routine.create.preview", parameters: checkedCreate },
+    {
+      method: "routine.create.confirm",
+      parameters: { ...checkedCreate, inputDigest: digest, proof },
+    },
+  ]);
+  await assert.rejects(
+    clientFor({
+      ...checkedPreview,
+      precheck: { ...precheck, timeoutSeconds: 60 },
+    }).previewRoutineCreate(checkedCreate, options),
+    code("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor(confirmed).confirmRoutineCreate(
+      { ...checkedCreate, inputDigest: digest, proof },
+      options,
+    ),
+    code("outcome_unknown"),
+  );
+  const unreachable = createLocalNodeClient({
+    request: () => Promise.reject(new Error("unreachable")),
+  });
+  await assert.rejects(
+    unreachable.previewRoutineCreate(
+      { ...create, precheck: { ...precheck, timeoutSeconds: 301 } },
+      options,
+    ),
+  );
+});
+
 void test("routine SDK validates input before transport", async () => {
   let calls = 0;
   const client = clientFor(preview, () => {

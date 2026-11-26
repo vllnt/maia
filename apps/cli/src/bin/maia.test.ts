@@ -187,7 +187,8 @@ const PACKED_CEILING_BYTES = 646 * 1024;
 // X2a: merged with main at 1321322b (B3, #523), the Session command leaves and their protocol scope need 2023 KiB (2,070,891 bytes measured, plus 450 for the CI run; +8,329 over B3's recorded 2,062,562).
 // D-320: merged with main at 7fe5efd1 (X2a, #537), the spawn caps show and set leaves and the parent standing a spawn reads on every Node, with the sessions Skill note (CAP) need 2035 KiB (2,082,850 bytes measured, plus 450 for the CI run; +11,959 over X2a's recorded 2,070,891).
 // B4: merged with main at eaee57dd (CAP, #541, v105), the confirmation of a bot's proposal in `maia inbox` and its protocol schemas need 2046 KiB (2,093,910 bytes measured, plus 450 for the CI run; +11,060 over CAP's recorded 2,082,850).
-const UNPACKED_CEILING_BYTES = 2046 * 1024;
+// A6b: merged with main at b3095f7e (CAP, #547), the routine precheck in the protocol schemas and the routine text need 2049 KiB (2,097,305 bytes measured, the same in the CI run; +2,486 over main's 2,094,819 measured at b3095f7e).
+const UNPACKED_CEILING_BYTES = 2049 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.

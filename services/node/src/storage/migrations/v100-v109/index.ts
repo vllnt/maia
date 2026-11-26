@@ -5,3 +5,4 @@ export { migrationOneHundredThreeSql } from "./v103.js";
 export { migrationOneHundredFourSql } from "./v104.js";
 export { migrationOneHundredFiveSql } from "./v105.js";
 export { migrationOneHundredSixSql } from "./v106.js";
+export { migrationOneHundredSevenSql } from "./v107.js";

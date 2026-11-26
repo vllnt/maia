@@ -54,7 +54,11 @@ export type SessionWorktreeSetupInput = {
   readonly gitCommonReadable: boolean;
   /** Runs once the command's process exists; a setup that fails earlier ran nothing. */
   readonly onSpawn: Effect.Effect<void>;
+  /** Mounts the worktree without write access, for a script that decides and changes nothing. */
+  readonly readOnlyWorktree?: boolean;
   readonly temporaryDirectory: string;
+  /** Stops the command sooner than the setup limit. */
+  readonly wallTimeMilliseconds?: number;
   readonly worktree: SetupWorktree;
 };
 
@@ -74,6 +78,7 @@ export type SetupContainment = (
     readonly gitCommonDirectory: string;
     /** Whether the command may read that directory; when not, it sees an empty one. */
     readonly gitCommonReadable: boolean;
+    readonly readOnlyWorktree?: boolean;
     readonly temporaryDirectory: string;
     readonly worktreeRoot: string;
   },
@@ -94,6 +99,15 @@ export type SessionWorktreeSetupRunnerInput = {
 export type SessionWorktreeSetupRunner = (
   input: SessionWorktreeSetupInput,
 ) => Effect.Effect<void, NodeRuntimeError>;
+
+/**
+ * The one contained script runner: it resolves and confines a command, runs it
+ * under the Node's process manager and answers how it exited. Project setup
+ * and a routine's precheck both run through it.
+ */
+export type ContainedScriptRunner = (
+  input: SessionWorktreeSetupInput,
+) => Effect.Effect<ManagedProcessExit, NodeRuntimeError>;
 
 const setupFailed = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("configuration_invalid", message);
@@ -205,12 +219,21 @@ const runManaged = Effect.fn("SessionWorktree.runSetup")(function* (
   return { cleanup, exit } as const;
 });
 
-const setupLimits = {
-  maximumCpuTimeMilliseconds: sessionWorktreePolicy.setupCpuTimeMilliseconds,
-  maximumMemoryBytes: sessionWorktreePolicy.setupMemoryBytes,
-  maximumProcessCount: sessionWorktreePolicy.setupProcessCount,
-  maximumWallTimeMilliseconds: sessionWorktreePolicy.setupWallTimeMilliseconds,
-} as const;
+/** A shorter limit the caller asks for, never a longer one than setup's. */
+const wallTimeOf = (input: SessionWorktreeSetupInput): number =>
+  Math.min(
+    input.wallTimeMilliseconds ??
+      sessionWorktreePolicy.setupWallTimeMilliseconds,
+    sessionWorktreePolicy.setupWallTimeMilliseconds,
+  );
+
+const setupLimits = (input: SessionWorktreeSetupInput) =>
+  ({
+    maximumCpuTimeMilliseconds: sessionWorktreePolicy.setupCpuTimeMilliseconds,
+    maximumMemoryBytes: sessionWorktreePolicy.setupMemoryBytes,
+    maximumProcessCount: sessionWorktreePolicy.setupProcessCount,
+    maximumWallTimeMilliseconds: wallTimeOf(input),
+  }) as const;
 
 const setupStreamLimits = {
   maximumDataChunkBytes: 16 * 1024,
@@ -236,7 +259,7 @@ const launchRequest = (
   arguments_: launch.arguments_,
   environment,
   executable: launch.executable,
-  limits: setupLimits,
+  limits: setupLimits(input),
   owner: {
     commandId: input.commandId,
     kind: "execution-command",
@@ -385,6 +408,7 @@ const bubblewrapFlags = (
   launch: {
     readonly gitCommonDirectory: string;
     readonly gitCommonReadable: boolean;
+    readonly readOnlyWorktree?: boolean;
     readonly temporaryDirectory: string;
     readonly worktreeRoot: string;
   },
@@ -396,7 +420,7 @@ const bubblewrapFlags = (
   ...(launch.gitCommonReadable ? [] : ["--tmpfs", launch.gitCommonDirectory]),
   "--tmpfs",
   launch.temporaryDirectory,
-  "--bind",
+  launch.readOnlyWorktree === true ? "--ro-bind" : "--bind",
   launch.worktreeRoot,
   launch.worktreeRoot,
   ...(launch.gitCommonReadable
@@ -459,17 +483,18 @@ export const bubblewrapContainment =
       ),
     );
 
-/** Ends the command at its wall-clock limit and fails the setup. */
-const stopAtTimeLimit = Effect.timeoutOrElse({
-  duration: sessionWorktreePolicy.setupWallTimeMilliseconds,
-  orElse: () =>
-    Effect.fail(
-      makeNodeRuntimeError(
-        "deadline_exceeded",
-        "The Project setup command ran past its time limit and the Node stopped it.",
+/** Ends the command at its wall-clock limit and fails the run. */
+const stopAtTimeLimit = (milliseconds: number) =>
+  Effect.timeoutOrElse({
+    duration: milliseconds,
+    orElse: () =>
+      Effect.fail(
+        makeNodeRuntimeError(
+          "deadline_exceeded",
+          "The contained command ran past its time limit and the Node stopped it.",
+        ),
       ),
-    ),
-});
+  });
 
 /** The setup command resolved and confined, or the refusal: nothing has started yet. */
 const containedLaunch = Effect.fn("SessionWorktree.containedLaunch")(function* (
@@ -491,12 +516,13 @@ const containedLaunch = Effect.fn("SessionWorktree.containedLaunch")(function* (
     executable: executable.value,
     gitCommonDirectory: setup.worktree.gitCommonDirectory,
     gitCommonReadable: setup.gitCommonReadable,
+    ...(setup.readOnlyWorktree === true ? { readOnlyWorktree: true } : {}),
     temporaryDirectory: setup.temporaryDirectory,
     worktreeRoot: setup.worktree.rootPath,
   });
 });
 
-const runSetup = Effect.fn("SessionWorktree.setup")(function* (
+const runContained = Effect.fn("SessionWorktree.runContained")(function* (
   input: SessionWorktreeSetupRunnerInput,
   setup: SessionWorktreeSetupInput,
 ) {
@@ -511,30 +537,45 @@ const runSetup = Effect.fn("SessionWorktree.setup")(function* (
       launchRequest(setup, launch, environment),
       setup.onSpawn,
     ),
-  ).pipe(stopAtTimeLimit);
-  if (!succeeded(managed.exit)) yield* reportFailure(setup, managed.exit);
+  ).pipe(stopAtTimeLimit(wallTimeOf(setup)));
+  return managed.exit;
 });
 
 /**
- * The Project setup runner over the Node's process manager. Of the Node's
+ * The contained script runner over the Node's process manager. Of the Node's
  * environment, the locale, user and PATH pass on, with the scratch folder as
  * home, and nothing else. The Node stops the command at its time limit.
  */
-export const makeSessionWorktreeSetupRunner =
-  (input: SessionWorktreeSetupRunnerInput): SessionWorktreeSetupRunner =>
+export const makeContainedScriptRunner =
+  (input: SessionWorktreeSetupRunnerInput): ContainedScriptRunner =>
   (setup) =>
-    runSetup(input, setup);
+    runContained(input, setup);
+
+/** The Project setup over the contained script runner: an exit other than 0 fails the setup. */
+export const setupRunnerOver =
+  (run: ContainedScriptRunner): SessionWorktreeSetupRunner =>
+  (setup) =>
+    run(setup).pipe(
+      Effect.flatMap((exit) =>
+        succeeded(exit) ? Effect.void : reportFailure(setup, exit),
+      ),
+    );
+
+export const makeSessionWorktreeSetupRunner = (
+  input: SessionWorktreeSetupRunnerInput,
+): SessionWorktreeSetupRunner =>
+  setupRunnerOver(makeContainedScriptRunner(input));
 
 /**
- * The runner a Node composes: every setup command runs inside bubblewrap, out
- * of sight of the user's home and the Node's own folders.
+ * The runner a Node composes: every command runs inside bubblewrap, out of
+ * sight of the user's home and the Node's own folders.
  */
-export const makeContainedSessionWorktreeSetupRunner = (
+export const makeBubblewrapScriptRunner = (
   input: Omit<SessionWorktreeSetupRunnerInput, "contain"> & {
     readonly nodePaths: NodePrivatePaths;
   },
-): SessionWorktreeSetupRunner =>
-  makeSessionWorktreeSetupRunner({
+): ContainedScriptRunner =>
+  makeContainedScriptRunner({
     ...input,
     contain: bubblewrapContainment({
       ...input,

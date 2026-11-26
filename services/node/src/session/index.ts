@@ -97,8 +97,13 @@ export {
   turnSendRequestDigest,
 } from "./turn/storage/index.js";
 export {
-  makeContainedSessionWorktreeSetupRunner,
+  type ContainedScriptRunner,
+  makeBubblewrapScriptRunner,
+  makeContainedScriptRunner,
   makeSessionWorktreeService,
+  readSetupScript,
   type SessionWorktreeService,
   type SessionWorktreeSetupRunner,
+  setupRunnerOver,
+  type SetupWorktree,
 } from "./worktree/index.js";

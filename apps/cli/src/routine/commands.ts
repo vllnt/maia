@@ -332,7 +332,7 @@ export const runRoutineCreate = (
         context: bound,
         label: "routine input",
         preview: bound.dependencies.previewRoutineCreate,
-        previewOnly: ["nextFires", "routineId"],
+        previewOnly: ["nextFires", "precheckDigest", "routineId"],
         previewSchema: routineCreatePreviewParametersSchema,
         tokens,
         write: (result) => write(result, bound),

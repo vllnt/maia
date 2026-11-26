@@ -329,3 +329,136 @@ it.effect(
       ).toBe(signingSecret);
     }),
 );
+
+const precheckBody = {
+  commandId: "command_routine_precheck",
+  name: "Checked digest",
+  precheck: { command: ["/bin/sh", "precheck.sh"], timeoutSeconds: 30 },
+  schedule: { expression: "*/15 * * * *", timezone: "UTC" },
+  template: { executor: "claude-code", projectId: "project_01", prompt: "Go." },
+} as const;
+
+/** A precheck reader whose script digest the test changes, as an edit of the script file does. */
+const scriptReader = (script: { digest: string }) => ({
+  digest: () => Effect.sync(() => script.digest),
+});
+
+const digestOf = (letter: string) => `sha256:${letter.repeat(64)}`;
+
+const precheckStore = Effect.gen(function* () {
+  yield* TestClock.setTime(Date.parse(at));
+  return makeRoutineDatabaseOperations(
+    makeSessionTestDatabase(),
+    yield* Semaphore.make(1),
+  );
+});
+
+it.effect(
+  "a create binds its precheck's script digest at the preview and keeps it on the routine",
+  () =>
+    Effect.gen(function* () {
+      const operations = yield* precheckStore;
+      const script = { digest: digestOf("a") };
+      const services = {
+        database: operations,
+        routinePrecheck: scriptReader(script),
+      };
+      const previewed = yield* executeRoutineRequest(services, {
+        method: "routine.create.preview",
+        parameters: precheckBody,
+      });
+      if (previewed.method !== "routine.create.preview")
+        return yield* Effect.die("preview");
+      expect(previewed.precheckDigest).toBe(digestOf("a"));
+      const created = yield* executeRoutineRequest(services, {
+        method: "routine.create.confirm",
+        parameters: {
+          ...precheckBody,
+          inputDigest: previewed.inputDigest,
+          proof: previewed.proof,
+        },
+      });
+      if (created.method !== "routine.create.confirm")
+        return yield* Effect.die("confirm");
+      const confirmed = { ...precheckBody.precheck, digest: digestOf("a") };
+      expect(created.routine.precheck).toEqual(confirmed);
+      const shown = yield* executeRoutineRequest(services, {
+        method: "routine.show",
+        parameters: { routineId: created.routine.id },
+      });
+      expect(shown).toMatchObject({ routine: { precheck: confirmed } });
+    }),
+);
+
+it.effect(
+  "a precheck script that changes between the preview and the confirmation invalidates the confirmation",
+  () =>
+    Effect.gen(function* () {
+      const operations = yield* precheckStore;
+      const script = { digest: digestOf("a") };
+      const services = {
+        database: operations,
+        routinePrecheck: scriptReader(script),
+      };
+      const previewed = yield* executeRoutineRequest(services, {
+        method: "routine.create.preview",
+        parameters: precheckBody,
+      });
+      if (previewed.method !== "routine.create.preview")
+        return yield* Effect.die("preview");
+      script.digest = digestOf("b");
+      const refused = yield* Effect.flip(
+        executeRoutineRequest(services, {
+          method: "routine.create.confirm",
+          parameters: {
+            ...precheckBody,
+            inputDigest: previewed.inputDigest,
+            proof: previewed.proof,
+          },
+        }),
+      );
+      expect(refused).toMatchObject({
+        code: "storage_conflict",
+        message: "The routine confirmation no longer matches its preview.",
+      });
+      expect(
+        yield* executeRoutineRequest(services, {
+          method: "routine.list",
+          parameters: { limit: 10 },
+        }),
+      ).toMatchObject({ items: [] });
+    }),
+);
+
+it.effect(
+  "a precheck is refused on a Node without a contained script runner and on an event routine",
+  () =>
+    Effect.gen(function* () {
+      const operations = yield* precheckStore;
+      expect(
+        yield* Effect.flip(
+          executeRoutineRequest(
+            { database: operations },
+            { method: "routine.create.preview", parameters: precheckBody },
+          ),
+        ),
+      ).toMatchObject({ code: "command_not_implemented" });
+      expect(
+        yield* Effect.flip(
+          executeRoutineRequest(
+            {
+              database: operations,
+              routinePrecheck: scriptReader({ digest: digestOf("a") }),
+            },
+            {
+              method: "routine.create.preview",
+              parameters: {
+                ...precheckBody,
+                schedule: { event: "session.status.changed" },
+              },
+            },
+          ),
+        ),
+      ).toMatchObject({ code: "routine_schedule_invalid" });
+    }),
+);

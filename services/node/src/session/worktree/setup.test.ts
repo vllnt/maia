@@ -114,6 +114,34 @@ it.effect(
 );
 
 it.effect(
+  "mounts the worktree read-only for a script that only decides, such as a routine precheck",
+  () =>
+    Effect.gen(function* () {
+      const folder = yield* pathFolder(true);
+
+      const { arguments_ } = yield* bubblewrapContainment({
+        environment: pathOf(folder),
+        fileSystem,
+        hidden: [],
+      })({ ...launch, gitCommonReadable: false, readOnlyWorktree: true });
+
+      const worktree = arguments_.indexOf("/work/tree");
+      expect(arguments_.slice(worktree - 1, worktree + 2)).toEqual([
+        "--ro-bind",
+        "/work/tree",
+        "/work/tree",
+      ]);
+      expect(arguments_).not.toContain("--bind");
+      expect(
+        arguments_.slice(
+          arguments_.indexOf("/repo/.git") - 1,
+          arguments_.indexOf("/repo/.git") + 1,
+        ),
+      ).toEqual(["--tmpfs", "/repo/.git"]);
+    }),
+);
+
+it.effect(
   "hides each folder once: not the root, a folder that is missing, or one inside another",
   () =>
     Effect.gen(function* () {

@@ -1095,3 +1095,80 @@ void test("routine runs for a routine the Node does not hold exits 66 and names 
     assert.deepEqual(calls, [scheduledInput]);
   });
 });
+
+void test("routine create sends a precheck to the Node and confirms the piped preview without its digest", async () => {
+  const precheck = {
+    command: ["/bin/sh", "scripts/precheck.sh"],
+    timeoutSeconds: 30,
+  };
+  const checkedInput = { ...createInput, precheck };
+  const previewed = {
+    ...checkedInput,
+    ...issued,
+    method: "routine.create.preview",
+    nextFires: ["2026-10-01T00:15:00.000Z"],
+    precheckDigest: `sha256:${"d".repeat(64)}`,
+    routineId,
+  } as const;
+  const previews: unknown[] = [];
+  const preview = capture(checkedInput);
+  const previewCli = makeCli(
+    dependencies("previewRoutineCreate", (input) =>
+      Effect.sync(() => {
+        previews.push(input);
+        return { ok: true, value: previewed };
+      }),
+    ),
+  );
+  assert.equal(
+    await Effect.runPromise(
+      previewCli(
+        ["--json", "routine", "create", "--input-stdin", "--dry-run"],
+        "0.0.0",
+        preview.io,
+      ),
+    ),
+    0,
+  );
+  assert.deepEqual(previews, [checkedInput]);
+  const confirms: unknown[] = [];
+  const piped = capture(JSON.parse(preview.stdout.join("")) as unknown);
+  const confirmCli = makeCli(
+    dependencies("confirmRoutineCreate", (input) =>
+      Effect.sync(() => {
+        confirms.push(input);
+        return {
+          ok: true,
+          value: {
+            actorId,
+            commandId: createInput.commandId,
+            delivery: "new",
+            inputDigest: confirmation.inputDigest,
+            method: "routine.create.confirm",
+            receipt: {
+              ...receipt,
+              aggregateRevision: "1",
+              commandId: createInput.commandId,
+              method: "routine.create.confirm",
+            },
+            routine: {
+              ...routine,
+              precheck: { ...precheck, digest: previewed.precheckDigest },
+            },
+          },
+        };
+      }),
+    ),
+  );
+  assert.equal(
+    await Effect.runPromise(
+      confirmCli(
+        ["--json", "routine", "create", "--confirm-stdin"],
+        "0.0.0",
+        piped.io,
+      ),
+    ),
+    0,
+  );
+  assert.deepEqual(confirms, [{ ...checkedInput, ...confirmation }]);
+});

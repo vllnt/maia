@@ -132,6 +132,7 @@ import {
   migrationOneHundredFiveSql,
   migrationOneHundredFourSql,
   migrationOneHundredOneSql,
+  migrationOneHundredSevenSql,
   migrationOneHundredSixSql,
   migrationOneHundredSql,
   migrationOneHundredThreeSql,
@@ -1427,6 +1428,12 @@ const migrations: readonly Migration[] = [
     name: "bot-confirmations",
     sql: migrationOneHundredSixSql,
     version: 106,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredSevenSql),
+    name: "routine-precheck",
+    sql: migrationOneHundredSevenSql,
+    version: 107,
   },
 ];
 

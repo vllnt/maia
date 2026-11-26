@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type {
+  RoutineCreatePreviewResult,
   RoutineDisablePreviewResult,
   RoutineListResult,
   RoutinePauseResult,
@@ -374,5 +375,63 @@ void test("routine runs text says so when nothing fired", () => {
   assert.equal(
     formatRoutineResult({ command: result.method, result }),
     "No fires yet.\n",
+  );
+});
+
+void test("routine show and preview text name a precheck, its timeout and its confirmed digest, and only then", () => {
+  const digest = `sha256:${"d".repeat(64)}`;
+  const precheck = {
+    command: ["/bin/sh", "scripts/precheck.sh"],
+    timeoutSeconds: 30,
+  };
+  assert.doesNotMatch(showText(routine), /\nprecheck\t/u);
+  assert.match(
+    showText({ ...routine, precheck: { ...precheck, digest } }),
+    new RegExp(
+      `\\nproject\\tproject_01\\nprecheck\\t/bin/sh scripts/precheck\\.sh\\ttimeout=30s\\t${digest}\\nprompt\\t`,
+      "u",
+    ),
+  );
+  const preview: RoutineCreatePreviewResult = {
+    actorId: "actor_local_user",
+    commandId: "command_01",
+    expiresAt: "2026-10-01T00:02:00.000Z",
+    inputDigest: digest,
+    issuedAt: at,
+    method: "routine.create.preview",
+    name: routine.name,
+    nextFires: ["2026-10-01T00:15:00.000Z"],
+    precheck,
+    precheckDigest: digest,
+    proof: "p".repeat(43),
+    routineId,
+    schedule: routine.schedule,
+    template: routine.template,
+  };
+  assert.equal(
+    formatRoutineResult({ command: preview.method, result: preview }),
+    `${routineId}\t2026-10-01T00:02:00.000Z\nnext\t2026-10-01T00:15:00.000Z\nprecheck\t${digest}\n`,
+  );
+});
+
+void test("routine show text names a fire the precheck skipped", () => {
+  const result: RoutineShowResult = {
+    fires: [
+      {
+        id: `fire_${"c".repeat(32)}`,
+        outcome: "skipped",
+        reason: "precheck_skipped",
+        recordedAt: at,
+        routineId,
+        scheduledAt: "2026-10-01T00:15:00.000Z",
+        triggerKind: "cron",
+      },
+    ],
+    method: "routine.show",
+    routine,
+  };
+  assert.match(
+    formatRoutineResult({ command: result.method, result }),
+    /\n2026-10-01T00:15:00\.000Z\s+cron\s+skipped\s+precheck_skipped\s+-/u,
   );
 });

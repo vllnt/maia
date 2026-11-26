@@ -40,14 +40,21 @@ import {
 import { type DueSlot, dueSlot, parseSchedule } from "./schedule.js";
 
 type FireReason = NonNullable<RoutineFire["reason"]>;
+/** The reasons a fire fails for; an overlap or a precheck skips it instead. */
+type FailedReason = Exclude<FireReason, "overlap" | "precheck_skipped">;
+
+/** A routine's precheck as a person confirmed it. */
+export type RoutinePrecheck = NonNullable<Routine["precheck"]>;
 
 /**
  * A fire the Node claimed and still has to launch. A fire of a routine that
  * continues carries the home Session its claim found, which the launch sends to.
+ * A time fire of a routine with a precheck carries it, and runs it first.
  */
 export type ClaimedFire = {
   readonly fireId: string;
   readonly homeSessionId?: string;
+  readonly precheck?: RoutinePrecheck;
   readonly routineId: string;
   readonly scheduledAt: string;
   readonly template: RoutineTemplate;
@@ -56,8 +63,9 @@ export type ClaimedFire = {
 export type FireSettlement =
   | {
       readonly outcome: "failed";
-      readonly reason: Exclude<FireReason, "overlap">;
+      readonly reason: FailedReason;
     }
+  | { readonly outcome: "skipped"; readonly reason: "precheck_skipped" }
   | {
       readonly outcome: "started";
       readonly sessionId: string;
@@ -231,7 +239,7 @@ type Verdict =
 
 /** What the route allows now: the reason a fire fails, or, for a routine that continues, its home Session. */
 export type Judgement = {
-  readonly blocker?: Exclude<FireReason, "overlap">;
+  readonly blocker?: FailedReason;
   readonly homeSessionId?: string;
 };
 
@@ -397,7 +405,7 @@ const claimOne = (
   routine: Routine,
   now: string,
 ): readonly ClaimedFire[] => {
-  const { id, nextFireAt, schedule, template } = routine;
+  const { id, nextFireAt, precheck, schedule, template } = routine;
   const due = dueSlot(parseSchedule(schedule), nextFireAt ?? now, now);
   const verdict = admit(database, routine);
   const fireId = fireIdOf(id, due.slot);
@@ -413,6 +421,7 @@ const claimOne = (
   moveToNextSlot(database, { id, now }, due);
   return launchOf(verdict, {
     fireId,
+    ...(precheck === undefined ? {} : { precheck }),
     routineId: id,
     scheduledAt: due.slot,
     template,
@@ -983,4 +992,78 @@ export const failStaleLaunches = (
       )
       .run(now).changes,
   );
+};
+
+/** The checkout a fire's precheck runs in, with the identity the contained runner checks. */
+export type PrecheckWorkspace = {
+  readonly gitCommonDevice: bigint;
+  readonly gitCommonDirectory: string;
+  readonly gitCommonInode: bigint;
+  readonly rootDevice: bigint;
+  readonly rootInode: bigint;
+  readonly rootPath: string;
+  readonly workspaceId: string;
+};
+
+const decodePrecheckWorkspace = Schema.decodeUnknownSync(
+  Schema.Struct({
+    gitCommonDevice: Schema.String,
+    gitCommonDirectory: Schema.String,
+    gitCommonInode: Schema.String,
+    rootDevice: Schema.String,
+    rootInode: Schema.String,
+    rootPath: Schema.String,
+    workspaceId: Schema.String,
+  }),
+);
+
+const precheckWorkspaceSelect = `SELECT workspace.workspace_id AS workspaceId,
+        COALESCE(worktree.root_path, repository.root_path) AS rootPath,
+        COALESCE(worktree.root_device, repository.root_device) AS rootDevice,
+        COALESCE(worktree.root_inode, repository.root_inode) AS rootInode,
+        COALESCE(worktree.git_common_directory,
+          repository.git_common_directory) AS gitCommonDirectory,
+        COALESCE(worktree.git_common_device,
+          repository.git_common_device) AS gitCommonDevice,
+        COALESCE(worktree.git_common_inode,
+          repository.git_common_inode) AS gitCommonInode
+       FROM workspaces workspace
+       JOIN workspace_checkouts checkout
+         ON checkout.workspace_id = workspace.workspace_id
+        AND checkout.role = 'primary' AND checkout.state = 'ready'
+       JOIN repositories repository
+         ON repository.repository_id = checkout.repository_id
+       LEFT JOIN execution_worktree_identities worktree
+         ON worktree.checkout_id = checkout.checkout_id
+        AND worktree.lifecycle_state = 'ready'
+       WHERE workspace.project_id = ? AND workspace.state = 'ready'
+       ORDER BY workspace.kind = 'local-main' DESC, workspace.name
+       LIMIT 1`;
+
+/**
+ * Where a routine's precheck runs: the primary checkout of the Project's ready
+ * Workspace a fire would choose, its `local-main` first, then the rest by
+ * name. A worktree Workspace runs in its own root, whose identity a ready
+ * worktree record holds.
+ */
+export const readPrecheckWorkspace = (
+  database: DatabaseSync,
+  projectId: string,
+): PrecheckWorkspace => {
+  const row = database.prepare(precheckWorkspaceSelect).get(projectId);
+  if (row === undefined)
+    throw makeNodeRuntimeError(
+      "resource_not_found",
+      `Project ${projectId} has no ready Workspace to run the routine precheck in.`,
+    );
+  const value = decodePrecheckWorkspace(row);
+  return {
+    gitCommonDevice: BigInt(value.gitCommonDevice),
+    gitCommonDirectory: value.gitCommonDirectory,
+    gitCommonInode: BigInt(value.gitCommonInode),
+    rootDevice: BigInt(value.rootDevice),
+    rootInode: BigInt(value.rootInode),
+    rootPath: value.rootPath,
+    workspaceId: value.workspaceId,
+  };
 };

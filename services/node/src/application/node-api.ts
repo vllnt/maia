@@ -42,6 +42,7 @@ import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import type { ProviderPoolService } from "../provider/index.js";
 import type { ReachService } from "../reach/index.js";
 import type { RemoteNodeJobs } from "../remote/registry/index.js";
+import type { RoutinePrecheckService } from "../routine/precheck/index.js";
 import type { LocalCredentialResource } from "../runtime/index.js";
 import type { NodeApiServerResource } from "../runtime/node-api/index.js";
 import {
@@ -96,6 +97,7 @@ export type NodeApiResources = {
   readonly providerPools: ProviderPoolService;
   readonly reach: ReachService;
   readonly remoteNodes: RemoteNodeJobs;
+  readonly routinePrecheck?: RoutinePrecheckService;
   readonly secret: LocalCredentialResource;
   readonly secrets: SecretStoreService;
   readonly sessionCredentials: SessionCredentials;
@@ -131,6 +133,9 @@ const optionalControlServices = (resources: NodeApiResources) => ({
   ...(resources.executionFileReader === undefined
     ? {}
     : { executionFileReader: resources.executionFileReader }),
+  ...(resources.routinePrecheck === undefined
+    ? {}
+    : { routinePrecheck: resources.routinePrecheck }),
 });
 
 export const controlServices = (resources: NodeApiResources) =>

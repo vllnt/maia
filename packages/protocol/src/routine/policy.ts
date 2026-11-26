@@ -11,6 +11,12 @@ export const MAX_ROUTINE_SHOWN_FIRES = 20;
 /** Upcoming fires a create preview lists. */
 export const MAX_ROUTINE_PREVIEW_FIRES = 3;
 
+/** The longest a precheck may run before the Node stops it and fails the fire. */
+export const MAX_ROUTINE_PRECHECK_SECONDS = 300;
+/** Words a precheck command holds, and the characters of each. */
+export const MAX_ROUTINE_PRECHECK_ARGUMENTS = 32;
+export const MAX_ROUTINE_PRECHECK_ARGUMENT_LENGTH = 1024;
+
 /** Typed codes a refused create or manual run answers with. */
 export const ROUTINE_ERROR_CODES = [
   "agent_disabled",
@@ -34,6 +40,10 @@ export const ROUTINE_FIRE_REASONS = [
   "launch_failed",
   "outcome_unknown",
   "overlap",
+  "precheck_failed",
+  "precheck_skipped",
+  "precheck_timeout",
+  "precheck_unconfirmed",
   "routine_not_active",
   "saturated",
   "workspace_unavailable",

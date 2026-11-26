@@ -81,6 +81,7 @@ export const createIdentity = (
       inputDigest: request.parameters.inputDigest,
       name: request.parameters.name,
       paused: request.parameters.paused === true,
+      precheck: request.parameters.precheck,
       proof: request.parameters.proof,
       schedule: request.parameters.schedule,
       template: request.parameters.template,
@@ -123,11 +124,7 @@ const requireCreateProof = (
     "routine.create.preview",
   );
   requireFreshProof({
-    binding: createBinding(
-      context.actorId,
-      request.parameters,
-      preview.routineId,
-    ),
+    binding: createBinding(context, request.parameters, preview.routineId),
     context,
     preview,
     request: request.parameters,
@@ -179,6 +176,9 @@ const newRoutine = (
     id: preview.routineId,
     name: preview.name,
     ...(paused || firstSlot === undefined ? {} : { nextFireAt: firstSlot }),
+    ...(preview.precheck === undefined
+      ? {}
+      : { precheck: { ...preview.precheck, digest: preview.precheckDigest } }),
     revision: "1",
     schedule: preview.schedule,
     schemaVersion: ROUTINE_SCHEMA_VERSION,

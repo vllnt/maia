@@ -72,11 +72,47 @@ const confirmTriggerCreate = (
     return result;
   });
 
-/** What a routine request reaches: the routine store, the executors it validates against and the secret store for trigger secrets. */
+/** What a routine request reaches: the routine store, the executors it validates against, the secret store for trigger secrets and the precheck reader. */
 export type RoutineServices = {
   readonly database: RoutineDatabaseOperations;
   readonly executors?: Pick<ExecutorRegistry<unknown>, "runtime">;
+  /** Absent on a Node with no contained script runner, which refuses a precheck. */
+  /** The digest of the script files a precheck names, as the Project's Workspace holds them now. */
+  readonly routinePrecheck?: {
+    readonly digest: (input: {
+      readonly command: readonly string[];
+      readonly projectId: string;
+    }) => Effect.Effect<string, NodeRuntimeError>;
+  };
   readonly secrets?: SecretStoreService;
+};
+
+/**
+ * A create with a precheck reads its script files in the Project's Workspace
+ * first, at the preview and again at the confirmation, so a script that
+ * changed between the two no longer matches the confirmed digest.
+ */
+const precheckRead = (
+  precheck: RoutineServices["routinePrecheck"],
+  request: RoutineRequest,
+): Effect.Effect<{ readonly precheckDigest?: string }, NodeRuntimeError> => {
+  if (
+    request.method !== "routine.create.preview" &&
+    request.method !== "routine.create.confirm"
+  )
+    return Effect.succeed({});
+  const { precheck: script, template } = request.parameters;
+  if (script === undefined) return Effect.succeed({});
+  if (precheck === undefined)
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "This Node does not run routine prechecks: it has no contained script runner.",
+      ),
+    );
+  return precheck
+    .digest({ command: script.command, projectId: template.projectId })
+    .pipe(Effect.map((precheckDigest) => ({ precheckDigest })));
 };
 
 /**
@@ -86,11 +122,12 @@ export type RoutineServices = {
  * did not register fails with the registry's error before anyone confirms it.
  */
 export const executeRoutineRequest = (
-  { database, executors, secrets }: RoutineServices,
+  { database, executors, routinePrecheck, secrets }: RoutineServices,
   request: RoutineRequest,
 ): Effect.Effect<RoutineResult, NodeRuntimeError> =>
   Effect.gen(function* () {
     const store = yield* requireSecretStore(secrets, request);
+    const read = yield* precheckRead(routinePrecheck, request);
     if (
       executors !== undefined &&
       request.method === "routine.create.preview"
@@ -103,5 +140,5 @@ export const executeRoutineRequest = (
     return store !== undefined &&
       request.method === "routine.trigger.create.confirm"
       ? yield* confirmTriggerCreate(database, store, request)
-      : yield* database.executeRoutineRequest(OPERATOR_ACTOR_ID, request);
+      : yield* database.executeRoutineRequest(OPERATOR_ACTOR_ID, request, read);
   });

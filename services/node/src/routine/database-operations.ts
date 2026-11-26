@@ -22,6 +22,8 @@ import {
   type FireSettlement,
   judgeClaimedFire,
   type Judgement,
+  type PrecheckWorkspace,
+  readPrecheckWorkspace,
   settleFire,
 } from "./fires.js";
 import { executeRoutineStoreRequest, templateExecutor } from "./store.js";
@@ -38,9 +40,11 @@ export type RoutineDatabaseOperations = {
   readonly claimDueRoutineFires: (
     limit: number,
   ) => Effect.Effect<DueClaims, NodeRuntimeError>;
+  /** `precheckDigest` is the digest of a create's precheck script files, read before the request. */
   readonly executeRoutineRequest: (
     actorId: string,
     request: RoutineRequest,
+    read?: { readonly precheckDigest?: string },
   ) => Effect.Effect<RoutineResult, NodeRuntimeError>;
   /** A launch cannot outlive its process: marks leftover launching fires unknown. */
   readonly failStaleRoutineLaunches: () => Effect.Effect<
@@ -55,6 +59,10 @@ export type RoutineDatabaseOperations = {
   readonly judgeRoutineFire: (
     fire: ClaimedFire,
   ) => Effect.Effect<Judgement, NodeRuntimeError>;
+  /** The Workspace checkout a Project's routine precheck runs in. */
+  readonly readPrecheckWorkspace: (
+    projectId: string,
+  ) => Effect.Effect<PrecheckWorkspace, NodeRuntimeError>;
   /** The trigger a signed call names, or nothing; the ingress reads it before it checks the signature. */
   readonly readRoutineTrigger: (
     triggerId: string,
@@ -79,6 +87,7 @@ const readOperations = (
   RoutineDatabaseOperations,
   | "finishedRoutineSessions"
   | "judgeRoutineFire"
+  | "readPrecheckWorkspace"
   | "readRoutineTrigger"
   | "templateExecutor"
 > => ({
@@ -86,6 +95,8 @@ const readOperations = (
     wrapStoreRead(() => finishedFireSessions(database, limit)),
   judgeRoutineFire: (fire) =>
     wrapStoreRead(() => judgeClaimedFire(database, fire)),
+  readPrecheckWorkspace: (projectId) =>
+    wrapStoreRead(() => readPrecheckWorkspace(database, projectId)),
   readRoutineTrigger: (triggerId) =>
     wrapStoreRead(() => findTrigger(database, triggerId)),
   templateExecutor: (template) =>
@@ -105,9 +116,9 @@ export const makeRoutineDatabaseOperations = (
     wrapStoreWrite(semaphore, Effect.void, (now) =>
       claimDueFires(database, now, limit),
     ),
-  executeRoutineRequest: (actorId, request) =>
+  executeRoutineRequest: (actorId, request, read) =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
-      executeRoutineStoreRequest({ actorId, database, now }, request),
+      executeRoutineStoreRequest({ actorId, database, now, ...read }, request),
     ),
   failStaleRoutineLaunches: () =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>

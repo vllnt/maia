@@ -63,13 +63,20 @@ const requireMatch = (matches: boolean): void => {
 
 type Created = Pick<
   RoutineCreatePreviewParameters,
-  "commandId" | "name" | "schedule" | "template"
+  "commandId" | "name" | "precheck" | "schedule" | "template"
 >;
 
-/** The Node echoes the name, schedule and template it bound. */
+/** A precheck's command and timeout; a created routine's also carries its digest. */
+const precheckOf = ({ precheck }: Created) =>
+  precheck === undefined
+    ? undefined
+    : { command: precheck.command, timeoutSeconds: precheck.timeoutSeconds };
+
+/** The Node echoes the name, precheck, schedule and template it bound. */
 const createMatches = (result: Created, input: Created): boolean =>
   result.commandId === input.commandId &&
   result.name === input.name &&
+  JSON.stringify(precheckOf(result)) === JSON.stringify(precheckOf(input)) &&
   JSON.stringify(result.schedule) === JSON.stringify(input.schedule) &&
   result.template.projectId === input.template.projectId;
 

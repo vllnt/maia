@@ -101,6 +101,14 @@ const fireRow = (fire: RoutineFire): string => fireCells(fire).join("\t");
 const runRow = (fire: RoutineFire): string =>
   [fire.routineId, ...fireCells(fire)].join("\t");
 
+/** The precheck's words, its timeout and the confirmed digest of its script files. */
+const precheckLines = ({ precheck }: Routine): readonly string[] =>
+  precheck === undefined
+    ? []
+    : [
+        `precheck\t${cell(precheck.command.join(" "))}\ttimeout=${String(precheck.timeoutSeconds)}s\t${precheck.digest}`,
+      ];
+
 const formatShow = ({ fires, routine }: RoutineShowResult): string =>
   [
     `${routine.id}\t${routine.state}\trevision=${routine.revision}\t${cell(routine.name)}`,
@@ -111,6 +119,7 @@ const formatShow = ({ fires, routine }: RoutineShowResult): string =>
       ? []
       : [`agent\t${routine.template.agentId}`]),
     ...(routine.template.mode === "continue" ? ["mode\tcontinue"] : []),
+    ...precheckLines(routine),
     `prompt\t${cell(routine.template.prompt)}`,
     formatRows(fires, fireRow, {
       empty: "No fires yet.",
@@ -121,7 +130,11 @@ const formatShow = ({ fires, routine }: RoutineShowResult): string =>
 const formatPreview = (result: RoutineCreatePreviewResult): string =>
   `${result.routineId}\t${result.expiresAt}\n${result.nextFires
     .map((fire) => `next\t${fire}\n`)
-    .join("")}`;
+    .join("")}${
+    result.precheckDigest === undefined
+      ? ""
+      : `precheck\t${result.precheckDigest}\n`
+  }`;
 
 const formatChangePreview = (
   result: RoutineDisablePreviewResult | RoutineRunPreviewResult,

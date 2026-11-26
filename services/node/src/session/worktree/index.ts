@@ -8,8 +8,13 @@ export {
 } from "./service.js";
 export {
   bubblewrapContainment,
-  makeContainedSessionWorktreeSetupRunner,
+  type ContainedScriptRunner,
+  makeBubblewrapScriptRunner,
+  makeContainedScriptRunner,
   makeSessionWorktreeSetupRunner,
+  readSetupScript,
   type SessionWorktreeSetupRunner,
   type SetupContainment,
+  setupRunnerOver,
+  type SetupWorktree,
 } from "./setup.js";

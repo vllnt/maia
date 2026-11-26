@@ -9,6 +9,7 @@ import type {
   FireSettlement,
   RoutineDatabaseOperations,
 } from "../index.js";
+import type { PrecheckedFire, PrecheckVerdict } from "../precheck/index.js";
 
 type FailureReason = Extract<FireSettlement, { outcome: "failed" }>["reason"];
 
@@ -31,8 +32,15 @@ export type RoutineLaunch = (
 /** Stops a finished fire's Session so it gives its runtime slot back; it reports no failure. */
 export type RoutineStop = (target: FinishedFireSession) => Effect.Effect<void>;
 
+/** Runs a time fire's precheck before its launch and answers whether the fire runs. */
+export type RoutinePrecheckRun = (
+  fire: PrecheckedFire,
+) => Effect.Effect<PrecheckVerdict>;
+
 export type RoutineSchedulerInput = {
   readonly launch: RoutineLaunch;
+  /** Absent on a Node with no contained script runner, where a fire with a precheck fails. */
+  readonly precheck?: RoutinePrecheckRun;
   readonly stop: RoutineStop;
   readonly store: Pick<
     RoutineDatabaseOperations,
@@ -157,6 +165,39 @@ const attempt = (admission: Admission, waiting: Waiting) =>
     ),
   );
 
+const NO_RUNNER: PrecheckVerdict = {
+  outcome: "failed",
+  reason: "precheck_failed",
+};
+
+/** A fire's precheck verdict; a fire without one runs, and a precheck that crashes fails it. */
+const precheckOf = (
+  input: RoutineSchedulerInput,
+  fire: ClaimedFire,
+): Effect.Effect<PrecheckVerdict> => {
+  const { precheck } = fire;
+  const run = input.precheck;
+  if (precheck === undefined) return Effect.succeed("run");
+  if (run === undefined) return Effect.succeed(NO_RUNNER);
+  return Effect.suspend(() => run({ ...fire, precheck })).pipe(
+    Effect.catchDefect(() => Effect.succeed(NO_RUNNER)),
+  );
+};
+
+/**
+ * A fresh claim runs its precheck once, then its first launch attempt; a fire
+ * the precheck skips or fails settles without a launch. A retry after a full
+ * Node reuses the verdict and never runs the precheck again.
+ */
+const precheckThenAttempt = (admission: Admission, waiting: Waiting) =>
+  precheckOf(admission.input, waiting.fire).pipe(
+    Effect.flatMap((verdict) =>
+      verdict === "run"
+        ? attempt(admission, waiting)
+        : settle(admission, waiting.fire, verdict),
+    ),
+  );
+
 /** The fires whose deadline has passed leave the queue; each fails as `saturated`. */
 const failExpired = (
   admission: Admission,
@@ -255,8 +296,14 @@ const tickOf = (admission: Admission, launches: FiberSet.FiberSet) =>
       fire,
     }));
     yield* Effect.forEach(
-      [...retrying, ...fresh],
+      retrying,
       (waiting) => FiberSet.run(launches, attempt(admission, waiting)),
+      { discard: true },
+    );
+    yield* Effect.forEach(
+      fresh,
+      (waiting) =>
+        FiberSet.run(launches, precheckThenAttempt(admission, waiting)),
       { discard: true },
     );
     yield* stopFinished(admission.input, launches);

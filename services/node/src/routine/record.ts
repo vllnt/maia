@@ -13,6 +13,7 @@ import { journalHead } from "../events/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 import type { RoutineRequest } from "./contract.js";
+import { parseJsonObject } from "./proof.js";
 
 export const ROUTINE_AGGREGATE_TYPE = "routine";
 
@@ -40,6 +41,7 @@ const decodeRoutineRow = Schema.decodeUnknownSync(
     name: Schema.String,
     nextFireAt: nullable,
     onceAt: nullable,
+    precheckJson: nullable,
     projectId: Schema.String,
     prompt: Schema.String,
     revision: Schema.BigInt,
@@ -56,6 +58,7 @@ export const ROUTINE_ROW_SELECT = `SELECT sequence, routine_id AS id, name,
   interval_start AS intervalStart, agent_id AS agentId,
   connection_id AS connectionId, executor, mode, model, prompt, state,
   next_fire_at AS nextFireAt, confirmed_by AS confirmedBy, revision,
+  precheck_json AS precheckJson,
   created_at AS createdAt, updated_at AS updatedAt FROM routines`;
 
 /** A column holds NULL for an absent field, and the protocol omits that field. */
@@ -83,6 +86,9 @@ export const routineFromRow = (row: unknown): Routine => {
     id: value.id,
     name: value.name,
     ...present("nextFireAt", value.nextFireAt),
+    ...(value.precheckJson === null
+      ? {}
+      : { precheck: parseJsonObject(value.precheckJson) }),
     revision: value.revision.toString(),
     schedule: scheduleOfRow(value),
     schemaVersion: ROUTINE_SCHEMA_VERSION,
@@ -176,6 +182,13 @@ const insertValues = (
   BigInt(routine.revision),
   routine.createdAt,
   routine.updatedAt,
+  routine.precheck === undefined
+    ? ""
+    : JSON.stringify({
+        command: routine.precheck.command,
+        digest: routine.precheck.digest,
+        timeoutSeconds: routine.precheck.timeoutSeconds,
+      }),
 ];
 
 export const insertRoutine = (
@@ -187,11 +200,12 @@ export const insertRoutine = (
       `INSERT INTO routines(routine_id, name, cron_expression, time_zone,
          event_kind, event_cursor, once_at, interval_minutes, interval_start,
          project_id, agent_id, connection_id, executor, mode, model, prompt,
-         state, next_fire_at, confirmed_by, revision, created_at, updated_at)
+         state, next_fire_at, confirmed_by, revision, created_at, updated_at,
+         precheck_json)
        VALUES (?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, -1),
          NULLIF(?, ''), NULLIF(?, 0), NULLIF(?, ''), ?, NULLIF(?, ''),
          NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''),
-         ?, ?, ?, ?)`,
+         ?, ?, ?, ?, NULLIF(?, ''))`,
     )
     .run(...insertValues(database, routine));
 };

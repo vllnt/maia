@@ -23,6 +23,9 @@ import {
 import {
   MAX_ROUTINE_INTERVAL_MINUTES,
   MAX_ROUTINE_PAGE_SIZE,
+  MAX_ROUTINE_PRECHECK_ARGUMENT_LENGTH,
+  MAX_ROUTINE_PRECHECK_ARGUMENTS,
+  MAX_ROUTINE_PRECHECK_SECONDS,
   MAX_ROUTINE_PREVIEW_FIRES,
   MAX_ROUTINE_SHOWN_FIRES,
   MAX_ROUTINE_TRIGGER_FILTERS,
@@ -139,6 +142,28 @@ export const routineTemplateEffectSchema = Schema.Struct({
   ),
 );
 
+/**
+ * A script that runs before each time fire and decides whether the fire runs:
+ * exit 0 runs it, any other exit skips it. `command` is a program and its
+ * arguments, run in the Project's Workspace, and it names a script file there,
+ * for example `["/bin/sh", "scripts/precheck.sh"]`. The Node stops it after
+ * `timeoutSeconds` and fails that fire.
+ */
+export const routinePrecheckEffectSchema = Schema.Struct({
+  command: Schema.Array(
+    Schema.String.check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(MAX_ROUTINE_PRECHECK_ARGUMENT_LENGTH),
+    ),
+  ).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(MAX_ROUTINE_PRECHECK_ARGUMENTS),
+  ),
+  timeoutSeconds: Schema.Int.check(
+    Schema.isBetween({ maximum: MAX_ROUTINE_PRECHECK_SECONDS, minimum: 1 }),
+  ),
+});
+
 export const routineStateEffectSchema = Schema.Literals([
   "active",
   "disabled",
@@ -152,6 +177,10 @@ export const routineEffectSchema = Schema.Struct({
   name: displayNameEffectSchema,
   /** Present while a cron, once or interval routine is active; an event routine has none. */
   nextFireAt: Schema.optional(recordedAtEffectSchema),
+  /** The precheck and the digest of its script files a person confirmed; a changed script fails each time fire until confirmed. */
+  precheck: Schema.optional(
+    Schema.Struct({ ...routinePrecheckEffectSchema.fields, digest }),
+  ),
   revision,
   schedule: routineScheduleEffectSchema,
   schemaVersion: Schema.Literal(ROUTINE_SCHEMA_VERSION),
@@ -163,10 +192,11 @@ export const routineEffectSchema = Schema.Struct({
     (value) =>
       (value.state === "active" && !("event" in value.schedule)) ===
         (value.nextFireAt !== undefined) &&
+      !(value.precheck !== undefined && "event" in value.schedule) &&
       Date.parse(value.createdAt) <= Date.parse(value.updatedAt),
     {
       expected:
-        "a next fire exactly while a time-scheduled routine is active, and none for an event routine",
+        "a next fire exactly while a time-scheduled routine is active, and none and no precheck for an event routine",
     },
   ),
 );
@@ -181,6 +211,10 @@ export const routineEffectSchema = Schema.Struct({
  * the Node journaled the event it consumed. The trigger kind `cron` names a
  * slot of any time schedule: a cron expression, a once instant or an interval.
  */
+
+/** The reasons that skip a fire rather than fail it. */
+const isSkipReason = (reason: string | undefined): boolean =>
+  reason === "overlap" || reason === "precheck_skipped";
 export const routineFireEffectSchema = Schema.Struct({
   /** The newest journal event an event fire consumed; an event fire carries it, no other does. */
   eventId: Schema.optional(eventIdEffectSchema),
@@ -233,9 +267,9 @@ export const routineFireEffectSchema = Schema.Struct({
             value.turnId !== undefined
           );
         case "skipped":
-          return value.reason === "overlap" && value.sessionId === undefined;
+          return isSkipReason(value.reason) && value.sessionId === undefined;
         case "failed":
-          return value.reason !== undefined && value.reason !== "overlap";
+          return value.reason !== undefined && !isSkipReason(value.reason);
       }
     },
     { expected: "a fire whose outcome matches its reason, Session and turn" },
@@ -292,6 +326,8 @@ const create = {
   name: displayNameEffectSchema,
   /** Creates the routine paused: it fires after a resume and not before. */
   paused: Schema.optional(Schema.Boolean),
+  /** Runs before each time fire; an event schedule takes none. */
+  precheck: Schema.optional(routinePrecheckEffectSchema),
   schedule: routineScheduleEffectSchema,
   template: routineTemplateEffectSchema,
 };
@@ -328,9 +364,16 @@ export const routineCreatePreviewResultEffectSchema = Schema.Struct({
   nextFires: Schema.Array(recordedAtEffectSchema).check(
     Schema.isMaxLength(MAX_ROUTINE_PREVIEW_FIRES),
   ),
+  /** The digest of the precheck's script files as the Workspace holds them; the confirmation binds it. */
+  precheckDigest: Schema.optional(digest),
   routineId: routineIdentifier,
 }).check(
   expiresAfterIssue,
+  Schema.makeFilter(
+    (value) =>
+      (value.precheck === undefined) === (value.precheckDigest === undefined),
+    { expected: "a precheck digest exactly when the routine has a precheck" },
+  ),
   Schema.makeFilter(
     (value) => "event" in value.schedule === (value.nextFires.length === 0),
     {

@@ -1251,3 +1251,73 @@ describe("routine trigger shapes", () => {
     expect(routineTriggerPath(triggerId)).toBe(`/api/v1/triggers/${triggerId}`);
   });
 });
+
+describe("schedule precheck", () => {
+  const precheck = {
+    command: ["/bin/sh", "scripts/precheck.sh"],
+    timeoutSeconds: 30,
+  } as const;
+  const skipped = {
+    id: fireId,
+    outcome: "skipped",
+    recordedAt: at,
+    routineId,
+    scheduledAt: at,
+    triggerKind: "cron",
+  } as const;
+
+  it("takes a precheck on a create and binds its digest in the preview", () => {
+    expect(
+      accepts(routineCreatePreviewParametersSchema, [
+        { ...create, precheck },
+        { ...create, precheck: { ...precheck, command: [] } },
+        { ...create, precheck: { ...precheck, command: [""] } },
+        { ...create, precheck: { ...precheck, timeoutSeconds: 0 } },
+        { ...create, precheck: { ...precheck, timeoutSeconds: 301 } },
+        {
+          ...create,
+          precheck: {
+            ...precheck,
+            command: Array.from({ length: 33 }, () => "a"),
+          },
+        },
+      ]),
+    ).toEqual([true, false, false, false, false, false]);
+    expect(
+      accepts(routineCreatePreviewResultSchema, [
+        { ...preview, precheck, precheckDigest: digest },
+        { ...preview, precheck },
+        { ...preview, precheckDigest: digest },
+      ]),
+    ).toEqual([true, false, false]);
+  });
+
+  it("keeps the confirmed digest on a time routine and refuses a precheck on an event routine", () => {
+    const confirmedPrecheck = { ...precheck, digest };
+    expect(
+      accepts(routineSchema, [
+        { ...routine, precheck: confirmedPrecheck },
+        { ...routine, precheck },
+        {
+          ...withoutNext,
+          precheck: confirmedPrecheck,
+          schedule: eventSchedule,
+        },
+      ]),
+    ).toEqual([true, false, false]);
+  });
+
+  it("records a skip that names the precheck and a precheck failure with its reason", () => {
+    expect(
+      accepts(routineFireSchema, [
+        { ...skipped, reason: "precheck_skipped" },
+        { ...skipped, reason: "overlap" },
+        { ...skipped, reason: "precheck_timeout" },
+        { ...skipped, outcome: "failed", reason: "precheck_timeout" },
+        { ...skipped, outcome: "failed", reason: "precheck_unconfirmed" },
+        { ...skipped, outcome: "failed", reason: "precheck_failed" },
+        { ...skipped, outcome: "failed", reason: "precheck_skipped" },
+      ]),
+    ).toEqual([true, true, false, true, true, true, false]);
+  });
+});

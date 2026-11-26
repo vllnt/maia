@@ -117,6 +117,10 @@ import { releaseHttpClientLayer } from "../release/index.js";
 import { acquireRemoteNodes, remotePlatformLayer } from "../remote/index.js";
 import type { RemoteNodeJobs } from "../remote/registry/index.js";
 import { triggerExecutor } from "../routine/index.js";
+import {
+  makeRoutinePrecheck,
+  type RoutinePrecheckService,
+} from "../routine/precheck/index.js";
 import { startRoutineScheduler } from "../routine/runner/index.js";
 import {
   asNodeRuntimeError,
@@ -175,9 +179,11 @@ import {
   type HostAuthoritySetting,
 } from "../session/host-authority/index.js";
 import {
-  makeContainedSessionWorktreeSetupRunner,
+  makeBubblewrapScriptRunner,
   makeSessionWorktreeService,
   type SessionWorktreeService,
+  type SessionWorktreeSetupRunner,
+  setupRunnerOver,
 } from "../session/index.js";
 import {
   makeSessionRuntimeAdmission,
@@ -352,6 +358,7 @@ type LocalRuntimeResources = {
   readonly providerPools: ProviderPoolService;
   readonly reach: ReachService;
   readonly remoteNodes: RemoteNodeJobs;
+  readonly routinePrecheck?: RoutinePrecheckService;
   readonly secret: LocalCredentialResource;
   readonly secrets: SecretStoreService;
   readonly sessionCredentials: SessionCredentials;
@@ -1022,35 +1029,51 @@ const acquireExecutionCandidates = Effect.fn(
     inspector: base.runtime.inspector,
     manager: base.processResources.manager,
   });
+  const scripts =
+    executionCommand === undefined
+      ? undefined
+      : yield* acquireContainedScripts(input, base);
   const sessionWorktrees = yield* acquireSessionWorktrees(input, base, {
     executionWorktree,
-    projectCommands: executionCommand !== undefined,
+    ...(scripts === undefined ? {} : { setup: scripts.setup }),
   });
   return {
     ...(executionCommand === undefined ? {} : { executionCommand }),
     ...(executionFileReader === undefined ? {} : { executionFileReader }),
     executionWorktree,
+    ...(scripts === undefined
+      ? {}
+      : { routinePrecheck: scripts.routinePrecheck }),
     sessionWorktrees,
   };
 });
 
-/** Project setup commands run where this Node admits Project commands at all. */
-const setupRunner = (input: {
-  readonly base: LocalPrerequisites;
-  readonly fileSystem: FileSystem.FileSystem;
-  readonly projectCommands: boolean;
-  readonly runtime: RuntimeInput;
-}) =>
-  input.projectCommands
-    ? {
-        setup: makeContainedSessionWorktreeSetupRunner({
-          environment: executorBase(input.runtime, input.base).environment,
-          fileSystem: input.fileSystem,
-          manager: input.base.processResources.manager,
-          nodePaths: input.runtime.paths,
-        }),
-      }
-    : {};
+/**
+ * The Node's one contained script runner, where it admits Project commands at
+ * all: Project setup and routine prechecks both run in it, inside bubblewrap.
+ */
+const acquireContainedScripts = Effect.fn(
+  "DesktopNode.acquireContainedScripts",
+)(function* (input: RuntimeInput, base: LocalPrerequisites) {
+  const fileSystem = yield* FileSystem.FileSystem.pipe(
+    Effect.provide(NodeFileSystem.layer),
+  );
+  const run = makeBubblewrapScriptRunner({
+    environment: executorBase(input, base).environment,
+    fileSystem,
+    manager: base.processResources.manager,
+    nodePaths: input.paths,
+  });
+  return {
+    routinePrecheck: makeRoutinePrecheck({
+      fileSystem,
+      run,
+      scratchRoot: input.paths.stateDirectory,
+      workspace: base.storage.database.readPrecheckWorkspace,
+    }),
+    setup: setupRunnerOver(run),
+  };
+});
 
 /** Coding Session worktrees and their pruning sweep. */
 const acquireSessionWorktrees = Effect.fn(
@@ -1060,7 +1083,7 @@ const acquireSessionWorktrees = Effect.fn(
   base: LocalPrerequisites,
   options: {
     readonly executionWorktree: ExecutionWorktreeGitAdapter["Service"];
-    readonly projectCommands: boolean;
+    readonly setup?: SessionWorktreeSetupRunner;
   },
 ) {
   const fileSystem = yield* FileSystem.FileSystem.pipe(
@@ -1072,12 +1095,7 @@ const acquireSessionWorktrees = Effect.fn(
     inspector: base.runtime.inspector,
     manager: base.processResources.manager,
     nodePrivateRoot: input.paths.stateDirectory,
-    ...setupRunner({
-      base,
-      fileSystem,
-      projectCommands: options.projectCommands,
-      runtime: input,
-    }),
+    ...(options.setup === undefined ? {} : { setup: options.setup }),
     worktrees: options.executionWorktree,
   });
   yield* Effect.forkScoped(service.runPruning);
@@ -1517,6 +1535,9 @@ const startSessionWakes = (
         request,
       ).pipe(Effect.provideService(RepositoryInspector, resources.inspector)),
     judgeFire: resources.database.judgeRoutineFire,
+    ...(resources.routinePrecheck === undefined
+      ? {}
+      : { precheck: resources.routinePrecheck.run }),
     store: resources.database,
   }).pipe(
     Effect.andThen(

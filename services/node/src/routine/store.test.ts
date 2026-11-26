@@ -1388,14 +1388,14 @@ describe("routine store", () => {
         };
         const continuing = digestOf(
           createBinding(
-            actorId,
+            { actorId, database, now: "" },
             { ...parameters, template: viaHome().template },
             "routine_digest",
           ),
         );
         const unnamed = digestOf(
           createBinding(
-            actorId,
+            { actorId, database, now: "" },
             { ...parameters, template: viaAgent(standingId).template },
             "routine_digest",
           ),

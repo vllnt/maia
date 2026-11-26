@@ -33,6 +33,7 @@ import type { PortLeaseService } from "../port-lease/index.js";
 import type { ProviderPoolService } from "../provider/index.js";
 import type { ReachService } from "../reach/index.js";
 import type { RemoteNodeJobs } from "../remote/registry/index.js";
+import type { RoutinePrecheckService } from "../routine/precheck/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
 import type { SecretStoreService } from "../secret-store/index.js";
@@ -100,6 +101,8 @@ export type ControlServices = {
   readonly reach?: ReachService;
   /** Remote installs and removals this Node runs; absent where it runs none. */
   readonly remoteNodes?: RemoteNodeJobs;
+  /** A routine's precheck over the contained script runner; absent where the Node runs no Project command. */
+  readonly routinePrecheck?: RoutinePrecheckService;
   readonly runtimeDirectory: string;
   /** Gateway key custody; absent in Nodes built without a secret store. */
   readonly secrets?: SecretStoreService;

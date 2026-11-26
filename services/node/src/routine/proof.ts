@@ -17,6 +17,8 @@ export type RoutineStoreContext = {
   readonly actorId: string;
   readonly database: DatabaseSync;
   readonly now: string;
+  /** The digest of a create's precheck script files, read in its Workspace before this request runs. */
+  readonly precheckDigest?: string;
 };
 
 /** The previews a confirmation can spend. */
