@@ -609,8 +609,11 @@ export {
   MAX_HOLD_TARGETS,
 } from "./hold/index.js";
 export {
+  BOT_CONFIRMATION_TTL_MILLISECONDS,
   INBOX_AGGREGATE_TYPE,
   INBOX_SCHEMA_VERSION,
+  type InboxConfirmation,
+  inboxConfirmationSchema,
   type InboxItem,
   inboxItemSchema,
   type InboxListParameters,
@@ -1089,6 +1092,7 @@ export {
   presentationSpecSchema,
 } from "./presentation/index.js";
 export {
+  BOT_ROLE_SESSION_GRANTS,
   type BotConfirmationRequired,
   botConfirmationRequiredSchema,
   type BotRole,

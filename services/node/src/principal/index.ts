@@ -6,3 +6,4 @@ export {
   makePrincipalDatabaseOperations,
   type PrincipalDatabaseOperations,
 } from "./database-operations.js";
+export { type BotStanding, botStanding } from "./store.js";

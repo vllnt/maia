@@ -5,6 +5,11 @@ import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema as at,
 } from "../envelope/effect-schema.js";
+import {
+  botProposalOperationEffectSchema,
+  inboxConfirmationPreviewFields,
+  inboxItemIdEffectSchema,
+} from "../inbox/effect-schema.js";
 
 /** The N3 role names, so one word means one thing for a paired client and a bot. */
 const role = Schema.Literals(["operator", "reader"]);
@@ -92,15 +97,17 @@ export const principalResultEffectSchema = Schema.Union([
 
 /**
  * What an MCP tool that would change something answers a bot: the operation
- * did not run and holds no receipt, and a person confirms it.
+ * did not run and holds no receipt. The Node stored the proposal as a
+ * confirmation item in the inbox of the bot's person (B4), named by `itemId`,
+ * and the preview repeats what that person reads and confirms.
  */
 export const botConfirmationRequiredEffectSchema = Schema.Struct({
-  confirmation: Schema.Struct({ by: Schema.Literal("person") }),
-  operation: Schema.String.check(Schema.isBetweenLength(1, 128)),
-  preview: Schema.Struct({
-    input: Schema.Record(Schema.String, Schema.Unknown),
-    inputDigest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+  confirmation: Schema.Struct({
+    by: Schema.Literal("person"),
+    itemId: inboxItemIdEffectSchema,
   }),
+  operation: botProposalOperationEffectSchema,
+  preview: Schema.Struct(inboxConfirmationPreviewFields),
   principalId: id,
   status: Schema.Literal("confirmation_required"),
 });

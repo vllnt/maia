@@ -2,8 +2,10 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
+  BOT_CONFIRMATION_TTL_MILLISECONDS as confirmationTtl,
   INBOX_AGGREGATE_TYPE as aggregateType,
   INBOX_SCHEMA_VERSION as schemaVersion,
+  inboxConfirmationEffectSchema,
   inboxItemEffectSchema,
   inboxListParametersEffectSchema,
   inboxListResultEffectSchema,
@@ -20,6 +22,13 @@ import {
 
 export const inboxItemSchema = makeEffectRuntimeSchema(inboxItemEffectSchema);
 export type InboxItem = InferRuntimeSchema<typeof inboxItemSchema>;
+
+export const inboxConfirmationSchema = makeEffectRuntimeSchema(
+  inboxConfirmationEffectSchema,
+);
+export type InboxConfirmation = InferRuntimeSchema<
+  typeof inboxConfirmationSchema
+>;
 
 export const inboxListParametersSchema = makeEffectRuntimeSchema(
   inboxListParametersEffectSchema,
@@ -91,3 +100,4 @@ export type InboxSnoozeResult = InferRuntimeSchema<
 export const INBOX_AGGREGATE_TYPE: "inbox_item" = aggregateType;
 export const INBOX_SCHEMA_VERSION: "maia.inbox/v1" = schemaVersion;
 export const MAX_INBOX_PAGE_SIZE: number = maximumPageSize;
+export const BOT_CONFIRMATION_TTL_MILLISECONDS: number = confirmationTtl;

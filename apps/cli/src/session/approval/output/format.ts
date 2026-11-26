@@ -141,12 +141,41 @@ const secretHint = (item: InboxItem): readonly string[] =>
     ? []
     : [`Set it with 'maia secret set ${item.secretName}'.`];
 
-/** The item a person reads, then the request it holds. */
+type Proposal = NonNullable<InboxShowResult["confirmation"]>;
+
+/** A bot wrote the input: escape what JSON leaves raw and a terminal could act on or hide. */
+const inert = (value: unknown): string =>
+  JSON.stringify(value).replaceAll(
+    /[\u007F-\u009F\p{Cf}\u2028\u2029]/gu,
+    (character) =>
+      `\\u${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`,
+  );
+
+/** A bot's proposal in full: the operation, the bot, what it names and the exact input (B4). */
+export const describeProposal = (proposal: Proposal): string =>
+  [
+    `${proposal.operation}\t${proposal.status}\tproposed by ${proposal.principalId}\texpires=${proposal.expiresAt}`,
+    ...proposal.targets.map((target) => `  ${target.type} ${target.id}`),
+    ...(proposal.revision === undefined
+      ? []
+      : [`  at revision ${proposal.revision}`]),
+    indent(inert(proposal.input)),
+    ...(proposal.resolution === undefined
+      ? []
+      : [
+          `  by ${proposal.resolution.actorId} at ${proposal.resolution.resolvedAt}`,
+        ]),
+  ].join("\n");
+
+/** The item a person reads, then the request or the proposal it holds. */
 const describeItem = (
   item: InboxItem,
-  approval?: InboxShowResult["approval"],
+  held: {
+    readonly approval?: InboxShowResult["approval"];
+    readonly confirmation?: Proposal;
+  } = {},
 ) =>
-  `${[itemRow(item), ...(approval === undefined ? [] : [describeApproval(approval)]), ...secretHint(item)].join("\n")}\n`;
+  `${[itemRow(item), ...(held.approval === undefined ? [] : [describeApproval(held.approval)]), ...(held.confirmation === undefined ? [] : [describeProposal(held.confirmation)]), ...secretHint(item)].join("\n")}\n`;
 
 export const formatInboxResult = ({ result }: CliInboxResult): string => {
   switch (result.method) {
@@ -154,7 +183,7 @@ export const formatInboxResult = ({ result }: CliInboxResult): string => {
       return formatRows(result.items, itemRow, INBOX_TABLE);
     case "inbox.respond":
     case "inbox.show":
-      return describeItem(result.item, result.approval);
+      return describeItem(result.item, result);
     case "inbox.settle":
     case "inbox.snooze":
       return describeItem(result.item);

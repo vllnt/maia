@@ -9,9 +9,11 @@ export {
   findPersistedCommand,
   getAggregateRevision,
   getPersistedCommand,
+  markReceiptProposedBy,
   type PersistedCommand,
   type PersistedCommandResult,
   persistedCommandSchema,
+  withProposer,
 } from "./journal.js";
 export {
   acquireObservationCommits,

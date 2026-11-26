@@ -1,6 +1,9 @@
 export {
+  BOT_CONFIRMATION_TTL_MILLISECONDS,
   INBOX_AGGREGATE_TYPE,
   INBOX_SCHEMA_VERSION,
+  type InboxConfirmation,
+  inboxConfirmationSchema,
   type InboxItem,
   inboxItemSchema,
   type InboxListParameters,

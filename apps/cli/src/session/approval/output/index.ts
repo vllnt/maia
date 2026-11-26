@@ -5,6 +5,7 @@ export {
   type CliMergedApprovals,
   type CliMergedInbox,
   describeApproval,
+  describeProposal,
   formatApprovalResult,
   formatInboxResult,
   formatMergedApprovals,

@@ -7,6 +7,8 @@ import {
 import { Effect, Logger, References, type Scope, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { makeApprovalService } from "../../../approval/index.js";
+import { makeInboxService } from "../../../inbox/index.js";
 import { makePrincipalDatabaseOperations } from "../../../principal/index.js";
 import { makeSessionTestDatabase } from "../../../testing/database.js";
 import { freePort } from "../../../testing/listeners.js";
@@ -76,6 +78,11 @@ const storedText = (database: Database) =>
     )
     .join("\n");
 
+const receiptCount = (database: Database) =>
+  Number(
+    database.prepare("SELECT count(*) AS n FROM command_receipts").get()?.n,
+  );
+
 const logs: string[] = [];
 const logger = Logger.make(({ fiber, message }) => {
   logs.push(
@@ -136,11 +143,18 @@ const withNode = <TValue, TError>(
       );
       const delegated: string[] = [];
       const base = input();
+      const semaphore = yield* Semaphore.make(1);
+      const inbox = makeInboxService({
+        approvals: makeApprovalService({ database, semaphore }),
+        database,
+        semaphore,
+      });
       const mcp = yield* makeBotMcp({
         delegate: (request) => {
           delegated.push(request.payload.method);
           return base.executeRequest(request, operatorToken);
         },
+        propose: inbox.propose,
         resolve: principals.resolveBotToken,
         version: "0.0.0",
       });
@@ -311,7 +325,7 @@ describe.skipIf(process.platform !== "linux")(
             expect(outside.text).not.toContain("receipt");
 
             // An operator bot sees the tool and gets a request for a person.
-            const before = storedText(node.database);
+            const receiptsBefore = receiptCount(node.database);
             const proposed = yield* node.send(
               node.loopback,
               operator.token,
@@ -322,7 +336,9 @@ describe.skipIf(process.platform !== "linux")(
             expect(answer).toMatchObject({
               confirmation: { by: "person" },
               operation: "turn.cancel",
-              preview: { input: MUTATION_INPUT },
+              preview: {
+                input: { ...MUTATION_INPUT, commandId: expect.any(String) },
+              },
               principalId: operator.principalId,
               status: "confirmation_required",
             });
@@ -330,9 +346,15 @@ describe.skipIf(process.platform !== "linux")(
               (answer.preview as { inputDigest: string }).inputDigest,
             ).toMatch(/^[a-f0-9]{64}$/u);
             expect(proposed.text).not.toContain("receipt");
-            // Nothing ran and nothing changed.
+            // Nothing ran: the proposal waits for a person (B4) and holds no receipt.
             expect(node.delegated).toEqual(["project.list"]);
-            expect(storedText(node.database)).toBe(before);
+            expect(receiptCount(node.database)).toBe(receiptsBefore);
+            expect(
+              node.database
+                .prepare("SELECT kind, state FROM inbox_items")
+                .all()
+                .map((row) => ({ ...row })),
+            ).toEqual([{ kind: "confirmation", state: "open" }]);
           }),
         ),
       ));

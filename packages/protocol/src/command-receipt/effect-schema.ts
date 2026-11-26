@@ -18,6 +18,11 @@ export const commandReceiptEffectSchema = Schema.Struct({
   createdAt: recordedAtEffectSchema,
   eventCursor: aggregateRevisionEffectSchema,
   method: protocolIdentifierEffectSchema,
+  /**
+   * The bot whose proposal the actor, a person, confirmed or denied (B4): the
+   * receipt names both principals. Absent when the actor acted alone.
+   */
+  proposedBy: Schema.optional(protocolIdentifierEffectSchema),
   receiptId: protocolIdentifierEffectSchema,
   schemaVersion: Schema.Literal(COMMAND_RECEIPT_SCHEMA_VERSION),
   state: Schema.Literal("succeeded"),

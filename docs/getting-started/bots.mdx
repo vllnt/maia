@@ -5,7 +5,7 @@ description: Add a bot principal with one role and its own token, connect an MCP
 
 A **bot principal** is an agent or service that is not a person: it has a name, one role and one token of its own. A bot reaches the Node's MCP endpoint at `/mcp` over Streamable HTTP and sees only the tools its role allows. The endpoint is a source candidate: built and tested, but not release-qualified.
 
-A bot proposes and a person confirms. A tool that would change something never runs for a bot: it answers with a request for a person to confirm, and the bot never holds a confirmation grant.
+A bot proposes and a person confirms. A tool that would change something never runs for a bot: the Node stores the change as a confirmation item in the inbox of the person who added the bot, and the bot never holds a confirmation grant.
 
 ## Add a bot
 
@@ -41,17 +41,46 @@ A bot lists no tool outside its role, and a call to a tool it was not listed fai
 ```json
 {
   "status": "confirmation_required",
-  "operation": "turn.cancel",
-  "confirmation": { "by": "person" },
+  "operation": "session.archive",
+  "confirmation": { "by": "person", "itemId": "inbox_c3b5..." },
   "preview": {
-    "input": { "turnId": "turn_01" },
-    "inputDigest": "9f2c..."
+    "input": {
+      "commandId": "command_c3b5...",
+      "expectedRevision": "3",
+      "sessionId": "session_01"
+    },
+    "inputDigest": "6839...",
+    "revision": "3",
+    "targets": [{ "id": "session_01", "type": "session" }],
+    "expiresAt": "2026-11-27T10:00:00.000Z",
+    "requestDigest": "sha256:4e86..."
   },
   "principalId": "principal_3"
 }
 ```
 
-Nothing ran, nothing was written and there is no receipt. The `inputDigest` is the SHA-256 of the exact input, and `principalId` names the bot that asked. Routing that request to a person's inbox follows in a later slice (B4); until then, a person runs the operation from the CLI.
+Nothing ran and no receipt exists yet. The Node stored the proposal as one `confirmation` item in the inbox of the person who added the bot:
+
+- `operation` and `input` are exactly what runs if the person confirms. The Node replaces the bot's command ID with one it derives from the item, so the receipt belongs to this proposal alone.
+- `inputDigest` is the SHA-256 of that input. `revision` and `targets` are the revision and the IDs the input names.
+- `requestDigest` binds the item, the operation, the input digest, the bot, the revision, the targets and the expiry. The person's answer repeats it, so a changed proposal is refused.
+- A proposal expires after 24 hours.
+
+A retry with the same command ID returns the same proposal, and another input under that command ID is refused. A bot's role holds no host authority: a proposal that asks for host authority or a permission mode is refused with `role_denied` before any person sees it.
+
+## A person confirms
+
+The person who added the bot reads and answers the proposal from their inbox, as any other request ([answer what waits for you](./inbox.mdx)):
+
+```sh
+maia inbox show inbox_c3b5c9d9288c5140d9e7890c26666f46
+maia inbox approve inbox_c3b5c9d9288c5140d9e7890c26666f46
+maia inbox deny inbox_c3b5c9d9288c5140d9e7890c26666f46
+```
+
+`approve` shows the operation, the bot and the exact input, asks at the terminal, then runs the operation as the person. Two receipts record it: the operation's receipt and the `inbox.respond` receipt. Both name the person as `actorId` and the bot as `proposedBy`. `deny` runs nothing and writes only the `inbox.respond` receipt. The person decides a proposal once, and the Node refuses a second decision with `approval_closed`.
+
+No bot decides a proposal. No MCP tool answers an inbox item, a bot token opens no inbox operation, and the Node refuses a decision whose actor is a bot. A proposal from a bot that was revoked since can only be denied.
 
 ## Connect a client
 
@@ -77,5 +106,5 @@ A token has no expiry: it works until you revoke the bot.
 
 - **Loopback only.** The endpoint is never on the private-network listener, and the Node never binds a wildcard or public address for it.
 - **Stateless revision only.** A client must speak the `2026-07-28` revision. The Node keeps no MCP session.
-- **No confirmation by a bot.** Confirming belongs to a person. Routing a bot's request to a person is not built yet.
+- **No confirmation by a bot.** Confirming belongs to the person who added the bot, through the inbox.
 - **Dependency.** The endpoint uses the MCP server of the Effect library the Node already ships, so it adds no dependency ([D-231](https://maia-os.vllnt.com/en/docs/decisions#d-231) allowed one).

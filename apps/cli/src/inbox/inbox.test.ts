@@ -542,3 +542,162 @@ void test("an answer to a secret request is refused with the command that sets t
   assert.deepEqual(ledger.answers, []);
   assert.deepEqual(ledger.receipts, []);
 });
+
+/** B4: a bot proposed a change, which waits for the person as a confirmation item. */
+const proposalItemId = `inbox_${"f".repeat(32)}`;
+const botId = "principal_front_desk";
+const proposalDigest = `sha256:${"e".repeat(64)}`;
+const proposal = {
+  createdAt: at,
+  expiresAt: "2026-10-04T12:00:00.000Z",
+  // A bot wrote this text: a bidi override and a C1 control must reach the terminal escaped.
+  input: {
+    commandId: `command_${"f".repeat(32)}`,
+    expectedRevision: "3",
+    sessionId: `session_${"f".repeat(32)}`,
+    summary: "done\u202E\u009B",
+  },
+  inputDigest: "c".repeat(64),
+  itemId: proposalItemId,
+  operation: "session.archive",
+  principalId: botId,
+  requestDigest: proposalDigest,
+  revision: "3",
+  status: "pending",
+  targets: [{ id: `session_${"f".repeat(32)}`, type: "session" }],
+} as const;
+const proposalItem = {
+  createdAt: at,
+  itemId: proposalItemId,
+  kind: "confirmation",
+  principalId,
+  revision: "1",
+  schemaVersion: "maia.inbox/v1",
+  sessionId: proposal.input.sessionId,
+  state: "open",
+  updatedAt: at,
+} as const satisfies InboxItem;
+
+/** One Node that holds the proposal and records each answer the CLI sends. */
+const proposalNode = () => {
+  const answers: InboxRespondParameters[] = [];
+  const local: Partial<CliDependencies> = {
+    respondToInboxItem: (input) =>
+      Effect.sync(() => {
+        answers.push(input);
+        const status = input.decision === "approve" ? "confirmed" : "denied";
+        return {
+          ok: true as const,
+          value: {
+            commandId: input.commandId,
+            confirmation: {
+              ...proposal,
+              resolution: { actorId: principalId, resolvedAt: later },
+              status,
+            },
+            delivery: "new",
+            item: { ...proposalItem, revision: "2", state: "settled" },
+            method: "inbox.respond",
+            receipt: {
+              ...receiptOf("inbox.respond", input.commandId, {
+                id: proposalItemId,
+                type: "inbox_item",
+              }),
+              proposedBy: botId,
+            },
+          } satisfies InboxRespondResult,
+        };
+      }),
+    showInboxItem: () =>
+      Effect.succeed({
+        ok: true as const,
+        value: {
+          confirmation: proposal,
+          item: proposalItem,
+          method: "inbox.show" as const,
+        },
+      }),
+  };
+  const resolver: CliDependencyResolver = () => local as CliDependencies;
+  return { answers, resolver };
+};
+
+void test("inbox approve on a bot's proposal shows it, asks the person, and confirms the exact proposal read", async () => {
+  const { answers, resolver } = proposalNode();
+  const output = await invoke(
+    resolver,
+    [
+      "--json",
+      "inbox",
+      "approve",
+      proposalItemId,
+      "--command-id",
+      "command_person",
+    ],
+    "y",
+  );
+  assert.equal(output.code, 0, output.stderr);
+  assert.deepEqual(answers, [
+    {
+      commandId: "command_person",
+      decision: "approve",
+      itemId: proposalItemId,
+      requestDigest: proposalDigest,
+    },
+  ]);
+  assert.match(
+    output.stderr,
+    /session\.archive\tpending\tproposed by principal_front_desk/u,
+  );
+  assert.match(output.stderr, /done\\u202E\\u009B/u);
+  assert.doesNotMatch(output.stderr, /[\u202E\u009B]/u);
+  const shown = JSON.parse(output.stdout) as {
+    readonly result: { readonly result: InboxRespondResult };
+  };
+  assert.equal(shown.result.result.receipt.actorId, principalId);
+  assert.equal(shown.result.result.receipt.proposedBy, botId);
+});
+
+void test("a bot's proposal is confirmed by nothing but a person's yes: a no, a script and an answer send nothing", async () => {
+  const { answers, resolver } = proposalNode();
+  const declined = await invoke(
+    resolver,
+    ["--json", "inbox", "approve", proposalItemId],
+    "n",
+  );
+  assert.notEqual(declined.code, 0);
+  assert.match(declined.stderr, /Nothing confirmed/u);
+  const scripted = await invoke(resolver, [
+    "--json",
+    "inbox",
+    "approve",
+    proposalItemId,
+  ]);
+  assert.notEqual(scripted.code, 0);
+  const answered = await invoke(
+    resolver,
+    ["--json", "inbox", "answer", proposalItemId, "--text", "yes"],
+    "y",
+  );
+  assert.equal(answered.code, 64, answered.stderr);
+  assert.match(answered.stderr, /approve it or deny it/u);
+  assert.deepEqual(answers, []);
+});
+
+void test("inbox deny on a bot's proposal refuses it without a prompt", async () => {
+  const { answers, resolver } = proposalNode();
+  const output = await invoke(
+    resolver,
+    ["--json", "inbox", "deny", proposalItemId, "--command-id", "command_no"],
+    "n",
+  );
+  assert.equal(output.code, 0, output.stderr);
+  assert.deepEqual(answers, [
+    {
+      commandId: "command_no",
+      decision: "deny",
+      itemId: proposalItemId,
+      requestDigest: proposalDigest,
+    },
+  ]);
+});

@@ -687,6 +687,7 @@ const accessServices = Effect.fn("DesktopNode.accessServices")(function* (
   return {
     mcp: yield* makeBotMcp({
       delegate,
+      propose: database.inbox.propose,
       resolve: database.resolveBotToken,
       version: input.options.version ?? "0.0.0",
     }),

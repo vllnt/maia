@@ -2,6 +2,7 @@ import {
   type InboxListParameters,
   inboxListResultSchema,
   type InboxRespondParameters,
+  type InboxRespondResult,
   inboxRespondResultSchema,
   type InboxSettleParameters,
   inboxSettleResultSchema,
@@ -43,14 +44,31 @@ const parseShow = (value: unknown, input: InboxShowParameters) => {
   requireMatch(result.item.itemId === input.itemId);
   return result;
 };
+/** An answer to an approval, or a person's decision on a bot's proposal (B4), as the request asked. */
+const respondMatches = (
+  result: InboxRespondResult,
+  input: InboxRespondParameters,
+): boolean => {
+  if ("approval" in result) {
+    const { approval } = result;
+    return (
+      approval.requestDigest === input.requestDigest &&
+      decided(approval.status, input, approval.resolution?.forSession === true)
+    );
+  }
+  const { confirmation } = result;
+  return (
+    confirmation.requestDigest === input.requestDigest &&
+    confirmation.status ===
+      (input.decision === "approve" ? "confirmed" : "denied")
+  );
+};
 const parseRespond = (value: unknown, input: InboxRespondParameters) => {
   const result = inboxRespondResultSchema.parse(value);
-  const { approval, commandId, item } = result;
   requireMatch(
-    commandId === input.commandId &&
-      item.itemId === input.itemId &&
-      approval.requestDigest === input.requestDigest &&
-      decided(approval.status, input, approval.resolution?.forSession === true),
+    result.commandId === input.commandId &&
+      result.item.itemId === input.itemId &&
+      respondMatches(result, input),
   );
   return result;
 };

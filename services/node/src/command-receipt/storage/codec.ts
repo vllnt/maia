@@ -41,6 +41,9 @@ export const commandReceiptFromPersisted = (
     createdAt: result.createdAt,
     eventCursor: result.eventCursor,
     method: result.method,
+    ...(result.proposedBy === undefined
+      ? {}
+      : { proposedBy: result.proposedBy }),
     receiptId: result.receiptId,
     schemaVersion: COMMAND_RECEIPT_SCHEMA_VERSION,
     state: "succeeded",

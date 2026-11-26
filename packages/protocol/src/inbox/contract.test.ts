@@ -9,6 +9,7 @@ import {
 } from "../local-node/index.js";
 
 import {
+  inboxConfirmationSchema as confirmationSchema,
   inboxItemSchema as itemSchema,
   inboxListParametersSchema as list,
   inboxListResultSchema as listResult,
@@ -270,5 +271,125 @@ describe("inbox operations", () => {
         parameters: { itemId },
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("bot proposals (B4)", () => {
+  const confirmationItem = {
+    createdAt: at,
+    itemId,
+    kind: "confirmation",
+    principalId: "actor_local_user",
+    revision: "1",
+    schemaVersion: "maia.inbox/v1",
+    sessionId: "session_01",
+    state: "open",
+    updatedAt: at,
+  } as const;
+  const proposal = {
+    createdAt: at,
+    expiresAt: "2026-10-04T12:00:00.000Z",
+    input: {
+      commandId: "command_x",
+      expectedRevision: "3",
+      sessionId: "session_01",
+    },
+    inputDigest: "b".repeat(64),
+    itemId,
+    operation: "session.archive",
+    principalId: "principal_bot",
+    requestDigest: digest,
+    revision: "3",
+    status: "pending",
+    targets: [{ id: "session_01", type: "session" }],
+  } as const;
+  const confirmed = {
+    ...proposal,
+    resolution: {
+      actorId: "actor_local_user",
+      executedReceiptId: "receipt_09",
+      resolvedAt: "2026-10-03T12:01:00.000Z",
+    },
+    status: "confirmed",
+  } as const;
+  const decisionReceipt = {
+    ...receipt,
+    proposedBy: "principal_bot",
+    target: { id: itemId, type: "inbox_item" },
+  } as const;
+  const executed = {
+    ...receipt,
+    commandId: "command_x",
+    method: "session.archive",
+    proposedBy: "principal_bot",
+    receiptId: "receipt_09",
+    target: { id: "session_01", type: "session" },
+  } as const;
+
+  it("is decided by a person, never by the bot that proposed it", () => {
+    expect(confirmationSchema.parse(proposal)).toEqual(proposal);
+    expect(confirmationSchema.parse(confirmed)).toEqual(confirmed);
+    [
+      { ...proposal, status: "confirmed" },
+      { ...proposal, resolution: confirmed.resolution },
+      {
+        ...confirmed,
+        resolution: { ...confirmed.resolution, actorId: "principal_bot" },
+      },
+      { ...confirmed, status: "denied" },
+      { ...proposal, expiresAt: at },
+      { ...proposal, requestDigest: "b".repeat(64) },
+    ].forEach((value) => {
+      expect(confirmationSchema.safeParse(value).success).toBe(false);
+    });
+  });
+
+  it("shows the proposal a confirmation item holds, and only that item's", () => {
+    expect(
+      showResult.safeParse({
+        confirmation: proposal,
+        item: confirmationItem,
+        method: "inbox.show",
+      }).success,
+    ).toBe(true);
+    [
+      { item: confirmationItem },
+      { confirmation: proposal, item },
+      {
+        confirmation: { ...proposal, itemId: `inbox_${"f".repeat(32)}` },
+        item: confirmationItem,
+      },
+    ].forEach((value) => {
+      expect(
+        showResult.safeParse({ method: "inbox.show", ...value }).success,
+      ).toBe(false);
+    });
+  });
+
+  it("answers a decision with a receipt that names the person and the bot", () => {
+    const decided = {
+      commandId: "command_01",
+      confirmation: confirmed,
+      delivery: "new",
+      executed,
+      item: { ...confirmationItem, revision: "2", state: "settled" },
+      method: "inbox.respond",
+      receipt: decisionReceipt,
+    } as const;
+    expect(respondResult.parse(decided)).toEqual(decided);
+    [
+      { ...decided, receipt: { ...decisionReceipt, actorId: "principal_bot" } },
+      { ...decided, executed: { ...executed, receiptId: "receipt_10" } },
+      { ...decided, item: confirmationItem },
+      {
+        ...decided,
+        receipt: {
+          ...decisionReceipt,
+          target: { id: "approval_01", type: "approval" },
+        },
+      },
+    ].forEach((value) => {
+      expect(respondResult.safeParse(value).success).toBe(false);
+    });
   });
 });

@@ -1,7 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import {
   type BotConfirmationRequired,
-  botConfirmationRequiredSchema,
   type BotRole,
   botToolDefinitions,
   type CoordinatorToolDefinition,
@@ -18,7 +17,6 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import type * as HttpServerResponse from "effect/http/HttpServerResponse";
 
-import { canonicalJson, hash } from "../../../canonical-json/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -41,6 +39,15 @@ export type BotMcpInput = {
   readonly delegate: (
     request: LocalNodeRequestEnvelope,
   ) => ReturnType<LocalNodeRequestExecutor>;
+  /**
+   * Stores a change a bot proposes as a confirmation item in its person's
+   * inbox and answers with what that person reads (B4). Nothing runs.
+   */
+  readonly propose: (proposal: {
+    readonly bot: BotCaller;
+    readonly operation: string;
+    readonly parameters: Readonly<Record<string, unknown>>;
+  }) => Effect.Effect<BotConfirmationRequired, NodeRuntimeError>;
   /** The bot an active token names; an unknown, malformed or revoked token fails with `authentication_failed`. */
   readonly resolve: (
     token: string,
@@ -135,35 +142,30 @@ const currentBot = Effect.withFiber<BotCaller | undefined>((fiber) =>
 
 /**
  * The answer to a tool that would change something. The operation did not run
- * and holds no receipt. The preview names the exact input, its digest and the
- * bot, so a person can confirm the change or refuse it.
+ * and holds no receipt: the Node stored the proposal for the bot's person, who
+ * confirms the change or refuses it from their inbox.
  */
-const confirmationRequired = (
-  caller: BotCaller,
-  operation: string,
-  input: unknown,
-): BotConfirmationRequired =>
-  botConfirmationRequiredSchema.parse({
-    confirmation: { by: "person" },
-    operation,
-    preview: {
-      input: Predicate.isObject(input) ? input : {},
-      inputDigest: hash(canonicalJson(input)),
-    },
-    principalId: caller.principalId,
-    status: "confirmation_required",
-  });
-
 const proposeChange = (
+  input: BotMcpInput,
   caller: BotCaller,
-  operation: string,
-  parameters: unknown,
-) =>
-  Effect.logInfo("maia.node.bot_mcp.confirmation_required", {
+  {
     operation,
-    principalId: caller.principalId,
-  }).pipe(
-    Effect.as(textResult(confirmationRequired(caller, operation, parameters))),
+    parameters,
+  }: {
+    readonly operation: string;
+    readonly parameters: Readonly<Record<string, unknown>>;
+  },
+) =>
+  input.propose({ bot: caller, operation, parameters }).pipe(
+    Effect.tap((required) =>
+      Effect.logInfo("maia.node.bot_mcp.confirmation_required", {
+        itemId: required.confirmation.itemId,
+        operation,
+        principalId: caller.principalId,
+      }),
+    ),
+    Effect.map((required) => textResult(required)),
+    Effect.catch((error) => Effect.succeed(failure(error))),
   );
 
 const runRead = (input: BotMcpInput, request: LocalNodeRequestEnvelope) =>
@@ -188,7 +190,10 @@ const toolHandler =
       if (parsed._tag === "Failure") return failure(parsed.failure);
       return yield* readOnly
         ? runRead(input, parsed.success)
-        : proposeChange(caller, operation, parsed.success.payload.parameters);
+        : proposeChange(input, caller, {
+            operation,
+            parameters: parsed.success.payload.parameters,
+          });
     });
 
 const registerTools = (

@@ -160,11 +160,14 @@ describe("principal contract", () => {
 
   it("answers a bot's change with a confirmation request that holds no receipt", () => {
     const required = {
-      confirmation: { by: "person" },
+      confirmation: { by: "person", itemId: `inbox_${"c".repeat(32)}` },
       operation: "session.archive",
       preview: {
+        expiresAt: "2026-11-27T10:00:00.000Z",
         input: { commandId: "cmd-1", sessionId: "session_1" },
         inputDigest: "b".repeat(64),
+        requestDigest: `sha256:${"d".repeat(64)}`,
+        targets: [{ id: "session_1", type: "session" }],
       },
       principalId: "principal_1",
       status: "confirmation_required",
@@ -181,7 +184,14 @@ describe("principal contract", () => {
     expect(
       botConfirmationRequiredSchema.safeParse({
         ...required,
-        confirmation: { by: "bot" },
+        confirmation: { ...required.confirmation, by: "bot" },
+      }).success,
+    ).toBe(false);
+    // B4: the answer names the inbox item a person confirms, never none.
+    expect(
+      botConfirmationRequiredSchema.safeParse({
+        ...required,
+        confirmation: { by: "person" },
       }).success,
     ).toBe(false);
     expect(

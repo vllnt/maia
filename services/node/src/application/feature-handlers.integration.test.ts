@@ -4,6 +4,8 @@ import { join } from "node:path";
 
 import { it } from "@effect/vitest";
 import {
+  botConfirmationRequiredSchema,
+  NODE_API_MCP_PATH,
   NODE_API_OBSERVATION_PATH,
   NODE_API_OPERATION_PATH,
 } from "@maiaos/protocol";
@@ -12,7 +14,7 @@ import { createNodeApiClient } from "@maiaos/sdk/node";
 import { Deferred, Effect, Fiber, Redacted, Schema } from "effect";
 import { expect } from "vitest";
 
-import { NodeApiServer } from "../runtime/node-api/index.js";
+import { makeBotMcp, NodeApiServer } from "../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
 import { namedSecretRef } from "../secret-store/index.js";
 import {
@@ -694,6 +696,263 @@ it.effect(
         fixture.secrets.get(namedSecretRef(SECRET_NAME)),
       );
       expect(exit._tag).toBe("Failure");
+    }).pipe(Effect.scoped),
+  HANG_GUARD_MS,
+);
+
+// B4 (D-180): a bot's change becomes a confirmation item in its person's
+// inbox. The bot calls the real MCP endpoint with its own token; the person
+// answers through the SDK over the same Node API; the confirmed operation
+// runs through the Node's own dispatch over the fixture's SQLite database.
+
+const MCP_META = Object.fromEntries([
+  ["io.modelcontextprotocol/clientCapabilities", {}],
+  ["io.modelcontextprotocol/protocolVersion", "2026-07-28"],
+]);
+
+/** One stateless MCP tool call with the bot's token, as a remote client sends it. */
+const botTool = (
+  { origin, token }: { readonly origin: string; readonly token: string },
+  name: string,
+  input: object,
+) =>
+  Effect.promise(async () => {
+    const response = await fetch(`${origin}${NODE_API_MCP_PATH}`, {
+      body: JSON.stringify({
+        id: 1,
+        jsonrpc: "2.0",
+        method: "tools/call",
+        params: { _meta: MCP_META, arguments: input, name },
+      }),
+      headers: [
+        ["accept", "application/json, text/event-stream"],
+        ["authorization", `Bearer ${token}`],
+        ["content-type", "application/json"],
+        ["mcp-method", "tools/call"],
+        ["mcp-name", name],
+        ["mcp-protocol-version", "2026-07-28"],
+      ],
+      method: "POST",
+    });
+    const body = (await response.json()) as {
+      readonly error?: unknown;
+      readonly result?: {
+        readonly content: readonly { readonly text: string }[];
+        readonly isError?: boolean;
+      };
+    };
+    const text = body.result?.content[0]?.text;
+    return {
+      answer: text === undefined ? body : (JSON.parse(text) as unknown),
+      isError: body.error !== undefined || body.result?.isError === true,
+      status: response.status,
+    };
+  });
+
+/** The Node API over the fixture, with the bot MCP endpoint wired the way `accessServices` wires it. */
+const serveWithBots = (fixture: Fixture) =>
+  Effect.gen(function* () {
+    const executeRequest = makeLocalNodeRequestExecutor({
+      executeControlRequest: (request) => fixture.operator(request),
+      localCredential: operatorToken,
+      status: () => Effect.die("The status path is not under test."),
+    });
+    const mcp = yield* makeBotMcp({
+      delegate: (request) => executeRequest(request, operatorToken),
+      propose: fixture.database.inbox.propose,
+      resolve: fixture.database.resolveBotToken,
+      version: "0.0.0",
+    });
+    const server = yield* NodeApiServer;
+    const resource = yield* server.acquire({
+      cursorSigningKey: randomBytes(32),
+      database: fixture.database,
+      executeRequest,
+      executeSessionRequest: fixture.sessionExecutor,
+      instanceId: "instance_bot_confirmation",
+      localCredential: operatorToken,
+      mcp,
+      requestForce: Effect.void,
+      requestStop: Effect.void,
+    });
+    const client = (credential: string) =>
+      createNodeApiClient({
+        credential,
+        endpoint: {
+          observationPath: NODE_API_OBSERVATION_PATH,
+          operationPath: NODE_API_OPERATION_PATH,
+          origin: resource.origin,
+          transport: "http-websocket",
+        },
+      });
+    return { client, origin: resource.origin };
+  }).pipe(Effect.provide(NodeApiServer.layer));
+
+/** The person adds an operator bot from the CLI path: preview, then confirm. */
+const addOperatorBot = (fixture: Fixture) =>
+  Effect.gen(function* () {
+    const preview = yield* fixture.database.previewPrincipal(actorId, {
+      change: { kind: "create", name: "front-desk", role: "operator" },
+      commandId: "command_add_front_desk",
+    });
+    const added = yield* fixture.database.confirmPrincipal(actorId, preview);
+    return { principalId: added.principalId, token: added.token ?? "" };
+  });
+
+const receiptsOf = (fixture: Fixture) =>
+  fixture.raw
+    .prepare(
+      "SELECT method, actor_id AS actorId, proposed_by AS proposedBy FROM command_receipts WHERE method IN ('inbox.respond', 'session.archive') ORDER BY rowid",
+    )
+    .all()
+    .map((row) => ({ ...row }));
+
+it.effect(
+  "a bot proposes session archive over MCP, its person confirms it through the inbox, and the receipts name both",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const served = yield* serveWithBots(fixture);
+      const bot = yield* addOperatorBot(fixture);
+      const created = yield* fixture.operator({
+        method: "session.create",
+        parameters: {
+          commandId: "command_b4_session",
+          expectedRevision: "0",
+          workspaceId: fixture.workspaceId,
+        },
+      });
+      if (created.method !== "session.create")
+        return yield* Effect.die("Expected a Session.");
+      const { session } = created;
+
+      const proposed = yield* botTool(
+        { origin: served.origin, token: bot.token },
+        "session_archive",
+        {
+          commandId: "command_bot_archive",
+          expectedRevision: session.revision,
+          sessionId: session.id,
+        },
+      );
+      expect(proposed.isError).toBe(false);
+      const required = botConfirmationRequiredSchema.parse(proposed.answer);
+      expect(required).toMatchObject({
+        operation: "session.archive",
+        preview: { targets: [{ id: session.id, type: "session" }] },
+        principalId: bot.principalId,
+      });
+      // Nothing ran: the Session keeps its state and no archive receipt exists.
+      expect(receiptsOf(fixture)).toEqual([]);
+      const stateOf = () =>
+        fixture.raw
+          .prepare("SELECT state FROM sessions WHERE session_id = ?")
+          .get(session.id);
+      expect(stateOf()).toEqual({ state: session.state });
+
+      const person = served.client(operatorToken);
+      const { itemId } = required.confirmation;
+      const shown = yield* Effect.promise(() =>
+        person.showInboxItem({ itemId }, { messageId: "request_show_b4" }),
+      );
+      expect(shown).toMatchObject({
+        confirmation: { principalId: bot.principalId, status: "pending" },
+        item: { kind: "confirmation", principalId: actorId, state: "open" },
+      });
+      const decided = yield* Effect.promise(() =>
+        person.respondToInboxItem(
+          {
+            commandId: "command_person_confirms",
+            decision: "approve",
+            itemId,
+            requestDigest: shown.confirmation?.requestDigest ?? "",
+          },
+          { messageId: "request_confirm_b4" },
+        ),
+      );
+      expect(decided).toMatchObject({
+        confirmation: { resolution: { actorId }, status: "confirmed" },
+        executed: {
+          actorId,
+          method: "session.archive",
+          proposedBy: bot.principalId,
+          target: { id: session.id, type: "session" },
+        },
+        item: { state: "settled" },
+        receipt: { actorId, proposedBy: bot.principalId },
+      });
+      expect(stateOf()).toEqual({ state: "stopped" });
+      expect(receiptsOf(fixture)).toEqual([
+        { actorId, method: "session.archive", proposedBy: bot.principalId },
+        { actorId, method: "inbox.respond", proposedBy: bot.principalId },
+      ]);
+      // The KPI: no receipt was ever made by a bot.
+      expect(
+        fixture.raw
+          .prepare(
+            "SELECT count(*) AS n FROM command_receipts WHERE actor_id IN (SELECT principal_id FROM node_principals)",
+          )
+          .get(),
+      ).toEqual({ n: 0 });
+    }).pipe(Effect.scoped),
+  HANG_GUARD_MS,
+);
+
+it.effect(
+  "refuses a bot that tries to confirm and a bot that asks for a wider permission mode than its role",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const served = yield* serveWithBots(fixture);
+      const bot = yield* addOperatorBot(fixture);
+      const digest = `sha256:${"0".repeat(64)}`;
+      const answer = {
+        commandId: "command_bot_confirms",
+        decision: "approve",
+        itemId: `inbox_${"0".repeat(32)}`,
+        requestDigest: digest,
+      } as const;
+
+      // No MCP tool confirms, and the bot's token opens no operation.
+      const viaTool = yield* botTool(
+        { origin: served.origin, token: bot.token },
+        "inbox_respond",
+        answer,
+      );
+      expect(viaTool.isError).toBe(true);
+      const viaApi = yield* Effect.exit(
+        Effect.promise(() =>
+          served
+            .client(bot.token)
+            .respondToInboxItem(answer, { messageId: "request_bot_b4" }),
+        ),
+      );
+      expect(viaApi._tag).toBe("Failure");
+
+      const wider = yield* botTool(
+        { origin: served.origin, token: bot.token },
+        "session_create",
+        {
+          commandId: "command_bot_wider",
+          executor: "claude-code",
+          expectedRevision: "0",
+          hostAuthority: true,
+          permission: "bypassPermissions",
+          workspaceId: fixture.workspaceId,
+        },
+      );
+      expect(wider.isError).toBe(true);
+      expect(wider.answer).toMatchObject({ error: { code: "role_denied" } });
+      expect(
+        fixture.raw.prepare("SELECT count(*) AS n FROM inbox_items").get(),
+      ).toEqual({ n: 0 });
+      expect(
+        fixture.raw
+          .prepare(
+            "SELECT count(*) AS n FROM command_receipts WHERE actor_id = ?",
+          )
+          .get(bot.principalId),
+      ).toEqual({ n: 0 });
     }).pipe(Effect.scoped),
   HANG_GUARD_MS,
 );

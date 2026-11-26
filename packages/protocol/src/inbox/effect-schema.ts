@@ -34,6 +34,74 @@ export const inboxKindEffectSchema = Schema.Literals([
 ]);
 const stateEffectSchema = Schema.Literals(["open", "settled", "snoozed"]);
 
+/** How long a bot's proposal waits for its person; after that no one can confirm it (B4). */
+export const BOT_CONFIRMATION_TTL_MILLISECONDS = 24 * 60 * 60 * 1000;
+export const MAX_BOT_CONFIRMATION_TARGETS = 16;
+
+const hexDigest = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
+const requestDigest = Schema.String.check(
+  Schema.isPattern(/^sha256:[a-f0-9]{64}$/u),
+);
+/** One thing a proposal names by ID: `sessionId` in the input reads `{ type: "session", id }`. */
+const targetEffectSchema = Schema.Struct({
+  id,
+  type: Schema.String.check(Schema.isPattern(/^[a-z][a-z_]{0,31}$/u)),
+});
+
+/** What a person reads of a bot's proposal, and the bot reads back (B4). */
+export const inboxConfirmationPreviewFields = {
+  expiresAt: at,
+  input: Schema.Record(Schema.String, Schema.Unknown),
+  inputDigest: hexDigest,
+  requestDigest,
+  revision: Schema.optional(revision),
+  targets: Schema.Array(targetEffectSchema).check(
+    Schema.isMaxLength(MAX_BOT_CONFIRMATION_TARGETS),
+  ),
+};
+export const botProposalOperationEffectSchema = Schema.String.check(
+  Schema.isBetweenLength(1, 128),
+);
+
+/**
+ * What a bot proposes and its person decides (B4, D-180): the exact operation
+ * and input, the input's digest, the bot that asked (`principalId`), the
+ * revision and targets the input names, and the expiry. `requestDigest` binds
+ * them all; a person repeats it to confirm, so a confirmation fits this
+ * proposal alone. A pending proposal past `expiresAt` reads `expired`. The
+ * resolution names the person who decided, never the bot.
+ */
+export const inboxConfirmationEffectSchema = Schema.Struct({
+  ...inboxConfirmationPreviewFields,
+  createdAt: at,
+  itemId: inboxItemIdEffectSchema,
+  operation: botProposalOperationEffectSchema,
+  principalId: id,
+  resolution: Schema.optional(
+    Schema.Struct({
+      actorId: id,
+      /** The receipt of the operation that ran, for a confirmed proposal. */
+      executedReceiptId: Schema.optional(id),
+      resolvedAt: at,
+    }),
+  ),
+  status: Schema.Literals(["confirmed", "denied", "expired", "pending"]),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      Date.parse(value.expiresAt) > Date.parse(value.createdAt) &&
+      (value.status === "confirmed" || value.status === "denied") ===
+        (value.resolution !== undefined) &&
+      value.resolution?.actorId !== value.principalId &&
+      (value.resolution?.executedReceiptId === undefined ||
+        value.status === "confirmed"),
+    {
+      expected:
+        "a proposal with a later expiry, resolved by a person other than the bot exactly when confirmed or denied",
+    },
+  ),
+);
+
 const isPrompt = (kind: string): boolean =>
   kind === "approval" || kind === "question";
 
@@ -117,9 +185,13 @@ export const inboxListResultEffectSchema = Schema.Struct({
     { expected: "unique inbox items" },
   ),
 );
-/** `approval` is the request a person reads, present for an approval or a question. */
+/**
+ * `approval` is the request a person reads, present for an approval or a
+ * question; `confirmation` is the bot's proposal a `confirmation` item holds.
+ */
 export const inboxShowResultEffectSchema = Schema.Struct({
   approval: Schema.optional(approvalEffectSchema),
+  confirmation: Schema.optional(inboxConfirmationEffectSchema),
   item: inboxItemEffectSchema,
   method: Schema.Literal("inbox.show"),
 }).check(
@@ -127,8 +199,12 @@ export const inboxShowResultEffectSchema = Schema.Struct({
     (value) =>
       (value.approval === undefined) ===
         (value.item.approvalId === undefined) &&
-      value.approval?.approvalId === value.item.approvalId,
-    { expected: "the approval the item names" },
+      value.approval?.approvalId === value.item.approvalId &&
+      (value.confirmation === undefined) ===
+        (value.item.kind !== "confirmation") &&
+      (value.confirmation === undefined ||
+        value.confirmation.itemId === value.item.itemId),
+    { expected: "the approval or the proposal the item names" },
   ),
 );
 
@@ -153,7 +229,7 @@ const receiptMatches = (
   value.receipt.target.id === target.id;
 
 /** One receipt names the answer: it targets the approval the item holds, and the item settled with it. */
-export const inboxRespondResultEffectSchema = Schema.Struct({
+const inboxApprovalAnsweredEffectSchema = Schema.Struct({
   ...confirmed,
   approval: approvalEffectSchema,
   method: Schema.Literal("inbox.respond"),
@@ -172,6 +248,36 @@ export const inboxRespondResultEffectSchema = Schema.Struct({
     { expected: "a resolved approval bound to its receipt" },
   ),
 );
+/**
+ * A person's decision on a bot's proposal. The receipt targets the item and
+ * names the person; the proposal it settles names the bot. A confirmed
+ * proposal carries the receipt of the operation that ran, when it has one.
+ */
+const inboxConfirmationDecidedEffectSchema = Schema.Struct({
+  ...confirmed,
+  confirmation: inboxConfirmationEffectSchema,
+  executed: Schema.optional(commandReceiptEffectSchema),
+  method: Schema.Literal("inbox.respond"),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.item.state === "settled" &&
+      value.confirmation.itemId === value.item.itemId &&
+      value.confirmation.resolution?.actorId === value.receipt.actorId &&
+      value.receipt.actorId !== value.confirmation.principalId &&
+      value.executed?.receiptId ===
+        value.confirmation.resolution?.executedReceiptId &&
+      receiptMatches(value, {
+        id: value.item.itemId,
+        type: INBOX_AGGREGATE_TYPE,
+      }),
+    { expected: "a decided proposal bound to the person's receipt" },
+  ),
+);
+export const inboxRespondResultEffectSchema = Schema.Union([
+  inboxApprovalAnsweredEffectSchema,
+  inboxConfirmationDecidedEffectSchema,
+]);
 const changedItemFilter = Schema.makeFilter(
   (value: {
     readonly commandId: string;

@@ -430,3 +430,39 @@ export const resolveBotToken = (
   const { name, principalId, role } = match.bot;
   return { name, principalId, role };
 };
+
+/** Who answers for a bot and whether it still acts (B4). */
+export type BotStanding = {
+  /** The person whose confirmation added the bot: its proposals wait in that person's inbox. */
+  readonly ownerId: string;
+  readonly state: "active" | "revoked";
+};
+
+const decodeStanding = Schema.decodeUnknownSync(
+  Schema.Struct({
+    ownerId: Schema.String,
+    state: Schema.Literals(["active", "revoked"]),
+  }),
+);
+
+/**
+ * A bot's owner and state, or nothing for a principal that is not a bot. The
+ * owner is the actor of the receipt that created the bot: a bot is never
+ * created twice and a revoke never changes who added it.
+ */
+export const botStanding = (
+  database: DatabaseSync,
+  principalId: string,
+): BotStanding | undefined => {
+  const row = database
+    .prepare(
+      `SELECT p.state AS state, r.actor_id AS ownerId
+       FROM node_principals p
+       JOIN command_receipts r
+         ON r.method = '${CONFIRM_METHOD}' AND r.target_type = '${AGGREGATE}'
+        AND r.target_id = p.principal_id AND r.aggregate_revision = 1
+       WHERE p.principal_id = ?`,
+    )
+    .get(principalId);
+  return row === undefined ? undefined : decodeStanding(row);
+};

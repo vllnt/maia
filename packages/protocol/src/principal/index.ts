@@ -1,4 +1,5 @@
 export {
+  BOT_ROLE_SESSION_GRANTS,
   type BotConfirmationRequired,
   botConfirmationRequiredSchema,
   type BotRole,

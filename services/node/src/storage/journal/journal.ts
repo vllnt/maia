@@ -50,6 +50,8 @@ export type PersistedCommandResult = {
   readonly duplicate: boolean;
   readonly eventCursor: string;
   readonly method: string;
+  /** The bot whose proposal the actor confirmed (B4). */
+  readonly proposedBy?: string;
   readonly receiptId: string;
   readonly resultJson: string;
   readonly targetId: string;
@@ -173,6 +175,45 @@ const receiptResult = (row: ReceiptRow): PersistedCommandResult => ({
   targetId: row.targetId,
   targetType: row.targetType,
 });
+
+/**
+ * Names the bot whose proposal a person confirmed on a receipt the person's
+ * command made (B4). A receipt names one proposer, once.
+ */
+export const markReceiptProposedBy = (
+  database: DatabaseSync,
+  receiptId: string,
+  principalId: string,
+): void => {
+  const { changes } = database
+    .prepare(
+      "UPDATE command_receipts SET proposed_by = ? WHERE receipt_id = ? AND proposed_by IS NULL",
+    )
+    .run(principalId, receiptId);
+  if (changes !== 1)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The receipt names a proposer already or does not exist.",
+    );
+};
+
+/**
+ * The receipt with the bot it names as proposer, when it names one (B4). The
+ * other receipt reads leave the column out, so they run on any schema.
+ */
+export const withProposer = (
+  database: DatabaseSync,
+  persisted: PersistedCommandResult,
+): PersistedCommandResult => {
+  const row = database
+    .prepare(
+      "SELECT proposed_by AS proposedBy FROM command_receipts WHERE receipt_id = ?",
+    )
+    .get(persisted.receiptId);
+  return typeof row?.proposedBy === "string"
+    ? { ...persisted, proposedBy: row.proposedBy }
+    : persisted;
+};
 
 export const getPersistedCommand = (
   database: DatabaseSync,

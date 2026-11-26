@@ -29,8 +29,12 @@ export { INVOCATION_CONTEXT_ACTOR_LOCAL_USER as INBOX_PERSON_PRINCIPAL } from "@
  */
 export type InboxPosting = {
   readonly approvalId?: string;
+  /** What makes a bot's proposal one item: the bot's command ID, or the digest of its input (B4). */
+  readonly confirmationKey?: string;
   readonly kind: InboxItem["kind"];
   readonly principalId: string;
+  /** The bot whose proposal a `confirmation` item holds. */
+  readonly proposedBy?: string;
   readonly requestId?: string;
   readonly secretName?: string;
   readonly sessionId?: string;
@@ -45,20 +49,26 @@ const hash = (value: unknown): string =>
  * secret request has the command that asked for its source; the other kinds
  * keep the sources they had.
  */
-export const inboxItemIdOf = ({
+const sourceOf = ({
   approvalId,
+  confirmationKey,
   kind,
   principalId,
+  proposedBy,
   requestId,
   secretName,
   sessionId,
   turnId,
-}: InboxPosting): string =>
-  `inbox_${hash(
-    secretName === undefined
-      ? [kind, principalId, approvalId, sessionId, turnId]
-      : [kind, principalId, sessionId, secretName, requestId],
-  ).slice(0, 32)}`;
+}: InboxPosting): readonly unknown[] => {
+  if (confirmationKey !== undefined)
+    return [kind, principalId, proposedBy, confirmationKey];
+  return secretName === undefined
+    ? [kind, principalId, approvalId, sessionId, turnId]
+    : [kind, principalId, sessionId, secretName, requestId];
+};
+
+export const inboxItemIdOf = (posting: InboxPosting): string =>
+  `inbox_${hash(sourceOf(posting)).slice(0, 32)}`;
 
 const rowSchema = Schema.Struct({
   approvalId: Schema.NullOr(Schema.String),
@@ -137,12 +147,21 @@ const postedPayload = ({
   approvalId,
   kind,
   principalId,
+  proposedBy,
   secretName,
   sessionId,
   turnId,
 }: InboxPosting): string =>
   JSON.stringify(
-    present({ approvalId, kind, principalId, secretName, sessionId, turnId }),
+    present({
+      approvalId,
+      kind,
+      principalId,
+      proposedBy,
+      secretName,
+      sessionId,
+      turnId,
+    }),
   );
 
 /** Adds an item for a source that has none; a source that already has one adds nothing. */
@@ -364,7 +383,10 @@ const requireChangeable = (
       "frame_invalid",
       "Snooze until a time that has not passed.",
     );
-  if (!isSnooze(parameters) && current.approvalId !== undefined)
+  if (
+    !isSnooze(parameters) &&
+    (current.approvalId !== undefined || current.kind === "confirmation")
+  )
     throw makeNodeRuntimeError(
       "frame_invalid",
       "A request settles when it is answered: answer it, or snooze it.",

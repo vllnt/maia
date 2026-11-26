@@ -14,7 +14,7 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 
-import type { InboxService } from "./service.js";
+import type { InboxProposalRunner, InboxService } from "./service.js";
 
 export type InboxRequest = Extract<
   LocalNodeRequestPayload,
@@ -39,13 +39,14 @@ type InboxResult =
   | InboxSnoozeResult;
 
 /**
- * What the handler runs on: the inbox service, and the read of the
- * authenticated client's invocation context that the Node composes from its
- * profile.
+ * What the handler runs on: the inbox service, the read of the authenticated
+ * client's invocation context that the Node composes from its profile, and
+ * the Node's operator path that runs a proposal its person confirms.
  */
 export type InboxRequestServices = {
   readonly client: Effect.Effect<InvocationContextShowResult, NodeRuntimeError>;
   readonly inbox: InboxService;
+  readonly run?: InboxProposalRunner;
 };
 
 /**
@@ -64,13 +65,13 @@ export const executeInboxRequest = Effect.fn("Inbox.executeRequest")(function* (
   const client = yield* services.client;
   if (client.attachmentUsed || client.principal.kind !== "client")
     return yield* Effect.fail(operatorRequired());
-  const { inbox } = services;
+  const { inbox, run } = services;
   const actorId = client.actorId;
   switch (request.method) {
     case "inbox.list":
       return yield* inbox.list(actorId, request.parameters);
     case "inbox.respond":
-      return yield* inbox.respond(actorId, request.parameters);
+      return yield* inbox.respond(actorId, request.parameters, run);
     case "inbox.settle":
       return yield* inbox.settle(actorId, request.parameters);
     case "inbox.show":

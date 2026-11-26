@@ -1,9 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  type Approval,
   type ApprovalRespondParameters,
   type ApprovalShowResult,
+  type BotConfirmationRequired,
   type CommandReceipt,
+  commandReceiptSchema,
+  type InboxConfirmation,
   type InboxItem,
   type InboxListParameters,
   type InboxListResult,
@@ -14,20 +18,44 @@ import {
   type InboxSettleResult,
   inboxSettleResultSchema,
   type InboxShowResult,
+  inboxShowResultSchema,
   type InboxSnoozeParameters,
   type InboxSnoozeResult,
   inboxSnoozeResultSchema,
+  type LocalNodeRequestPayload,
 } from "@maiaos/protocol";
-import { Clock, Effect, type Semaphore } from "effect";
+import { Clock, Effect, Predicate, type Semaphore } from "effect";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
 import {
   makeNodeRuntimeError,
-  type NodeRuntimeError,
+  NodeRuntimeError,
 } from "../runtime/errors/index.js";
-import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
+import {
+  getPersistedCommand,
+  type PersistedCommandResult,
+  withProposer,
+  wrapStoreRead,
+  wrapStoreWrite,
+} from "../storage/journal/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
 
+import {
+  type BotProposal,
+  commitConfirmationDecision,
+  type ConfirmationDecision,
+  findConfirmationDecision,
+  proposeBotChange,
+  proposedRequest,
+  readConfirmation,
+  requireDecidable,
+} from "./confirmation.js";
 import { changeInboxItem, listInboxItems, requireInboxItem } from "./store.js";
+
+/** Runs a confirmed proposal as the person who confirmed it; the Node's own operator path. */
+export type InboxProposalRunner = (
+  request: LocalNodeRequestPayload,
+) => Effect.Effect<unknown, NodeRuntimeError>;
 
 /** The approvals a person answers through their inbox, as the approval service gives them. */
 export type InboxApprovals = {
@@ -37,7 +65,7 @@ export type InboxApprovals = {
     method: "inbox.respond",
   ) => Effect.Effect<
     {
-      readonly approval: InboxRespondResult["approval"];
+      readonly approval: Approval;
       readonly delivery: "duplicate" | "new";
       readonly receipt: CommandReceipt;
     },
@@ -54,9 +82,15 @@ export type InboxService = {
     actorId: string,
     parameters: InboxListParameters,
   ) => Effect.Effect<InboxListResult, NodeRuntimeError>;
+  /** Stores a bot's proposal as a confirmation item for its person; nothing runs (B4). */
+  readonly propose: (
+    proposal: Omit<BotProposal, "now">,
+  ) => Effect.Effect<BotConfirmationRequired, NodeRuntimeError>;
+  /** `run` executes a proposal the person confirms; an approval needs none. */
   readonly respond: (
     actorId: string,
     parameters: InboxRespondParameters,
+    run?: InboxProposalRunner,
   ) => Effect.Effect<InboxRespondResult, NodeRuntimeError>;
   readonly settle: (
     actorId: string,
@@ -120,31 +154,173 @@ const answerableApprovalId = (
     : Effect.succeed(item.approvalId);
 };
 
+const parseResult = (value: unknown) =>
+  Effect.try({
+    catch: invalidResult,
+    try: () => inboxRespondResultSchema.parse(value),
+  });
+
+/** One person's answer to one item, and how a confirmed proposal runs. */
+type Responding = {
+  readonly actorId: string;
+  readonly input: InboxServiceInput;
+  readonly parameters: InboxRespondParameters;
+  readonly run?: InboxProposalRunner;
+};
+
+const answerApproval = (
+  { actorId, input, parameters }: Responding,
+  item: InboxItem,
+) =>
+  Effect.gen(function* () {
+    const { itemId, ...decision } = parameters;
+    const approvalId = yield* answerableApprovalId(item);
+    const answer = yield* input.approvals.resolve(
+      actorId,
+      { ...decision, approvalId },
+      "inbox.respond",
+    );
+    const settled = yield* readItem(input, actorId, itemId);
+    return yield* parseResult({
+      ...answer,
+      commandId: decision.commandId,
+      item: settled,
+      method: "inbox.respond",
+    });
+  });
+
+/** The receipt an operation's result carries, when it carries one. */
+const receiptOf = (result: unknown): CommandReceipt | undefined => {
+  if (!Predicate.hasProperty(result, "receipt")) return undefined;
+  const parsed = commandReceiptSchema.safeParse(result.receipt);
+  return parsed.success ? parsed.data : undefined;
+};
+
+/** Runs the confirmed operation as the person and returns its receipt. */
+const runProposal = (
+  confirmation: InboxConfirmation,
+  run: InboxProposalRunner | undefined,
+) =>
+  run === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "This Node runs no confirmed proposal.",
+        ),
+      )
+    : Effect.try({
+        catch: (error) =>
+          error instanceof NodeRuntimeError ? error : invalidResult(),
+        try: () => proposedRequest(confirmation),
+      }).pipe(Effect.flatMap(run), Effect.map(receiptOf));
+
+/** The proposal and, once it ran, the receipt of the operation it ran. */
+const readDecided = (database: DatabaseSync, itemId: string, at: string) => {
+  const confirmation = readConfirmation(database, itemId, at);
+  const executedId = confirmation?.input.commandId;
+  const executed =
+    confirmation?.resolution?.executedReceiptId === undefined ||
+    typeof executedId !== "string"
+      ? undefined
+      : getPersistedCommand(database, executedId);
+  return {
+    confirmation,
+    ...(executed === undefined || typeof executedId !== "string"
+      ? {}
+      : {
+          executed: commandReceiptFromPersisted(
+            executedId,
+            withProposer(database, executed),
+          ),
+        }),
+  };
+};
+
+/** The decision, its receipt and the operation's receipt, read back from storage. */
+const decidedResult = (
+  { actorId, input, parameters }: Responding,
+  persisted: PersistedCommandResult,
+) =>
+  Effect.gen(function* () {
+    const at = yield* now;
+    const item = yield* readItem(input, actorId, parameters.itemId);
+    const read = yield* wrapStoreRead(() =>
+      readDecided(input.database, parameters.itemId, at),
+    );
+    return yield* parseResult({
+      ...read,
+      commandId: parameters.commandId,
+      delivery: persisted.duplicate ? "duplicate" : "new",
+      item,
+      method: "inbox.respond",
+      receipt: commandReceiptFromPersisted(parameters.commandId, persisted),
+    });
+  });
+
+/** Commits the decision in one write transaction, beside the receipt of what it ran. */
+const commitDecision = (
+  input: InboxServiceInput,
+  decision: ConfirmationDecision,
+  executed: CommandReceipt | undefined,
+) =>
+  wrapStoreWrite(input.semaphore, Effect.void, (recordedAt) =>
+    inImmediateTransaction(input.database, () =>
+      commitConfirmationDecision(input.database, {
+        ...decision,
+        ...(executed === undefined ? {} : { executed }),
+        now: recordedAt,
+      }),
+    ),
+  );
+
+/**
+ * A person's decision on a bot's proposal (B4). A replay returns the stored
+ * decision and runs nothing. A confirmation runs the operation as the person
+ * first, then commits the decision; a retry after a failed commit runs the
+ * operation again under the same command ID, which replays its receipt.
+ */
+const decideProposal = (responding: Responding) =>
+  Effect.gen(function* () {
+    const { actorId, input, parameters, run } = responding;
+    const decision = { actorId, now: yield* now, parameters };
+    const replayed = yield* wrapStoreRead(() =>
+      findConfirmationDecision(input.database, decision),
+    );
+    if (replayed !== undefined)
+      return yield* decidedResult(responding, replayed);
+    const confirmation = yield* wrapStoreRead(() =>
+      requireDecidable(input.database, decision),
+    );
+    const executed =
+      parameters.decision === "approve"
+        ? yield* runProposal(confirmation, run)
+        : undefined;
+    const persisted = yield* commitDecision(input, decision, executed);
+    return yield* decidedResult(responding, persisted);
+  });
+
 const respond =
   (input: InboxServiceInput): InboxService["respond"] =>
-  (actorId, { itemId, ...decision }) =>
-    Effect.gen(function* () {
-      const approvalId = yield* Effect.flatMap(
-        readItem(input, actorId, itemId),
-        answerableApprovalId,
-      );
-      const answer = yield* input.approvals.resolve(
-        actorId,
-        { ...decision, approvalId },
-        "inbox.respond",
-      );
-      const settled = yield* readItem(input, actorId, itemId);
-      return yield* Effect.try({
-        catch: invalidResult,
-        try: () =>
-          inboxRespondResultSchema.parse({
-            ...answer,
-            commandId: decision.commandId,
-            item: settled,
-            method: "inbox.respond",
-          }),
-      });
-    });
+  (actorId, parameters, run) =>
+    Effect.flatMap(readItem(input, actorId, parameters.itemId), (item) =>
+      item.kind === "confirmation"
+        ? decideProposal({
+            actorId,
+            input,
+            parameters,
+            ...(run === undefined ? {} : { run }),
+          })
+        : answerApproval({ actorId, input, parameters }, item),
+    );
+
+const propose =
+  (input: InboxServiceInput): InboxService["propose"] =>
+  (proposal) =>
+    wrapStoreWrite(input.semaphore, Effect.void, (at) =>
+      inImmediateTransaction(input.database, () =>
+        proposeBotChange(input.database, { ...proposal, now: at }),
+      ),
+    );
 
 const show =
   (input: InboxServiceInput): InboxService["show"] =>
@@ -155,13 +331,22 @@ const show =
         item.approvalId === undefined
           ? undefined
           : yield* input.approvals.show(item.approvalId);
+      const at = yield* now;
+      const confirmation =
+        item.kind === "confirmation"
+          ? yield* wrapStoreRead(() =>
+              readConfirmation(input.database, itemId, at),
+            )
+          : undefined;
       return yield* Effect.try({
         catch: invalidResult,
-        try: () => ({
-          ...(shown === undefined ? {} : { approval: shown.approval }),
-          item,
-          method: "inbox.show" as const,
-        }),
+        try: () =>
+          inboxShowResultSchema.parse({
+            ...(shown === undefined ? {} : { approval: shown.approval }),
+            ...(confirmation === undefined ? {} : { confirmation }),
+            item,
+            method: "inbox.show",
+          }),
       });
     });
 
@@ -215,6 +400,7 @@ export const makeInboxService = (input: InboxServiceInput): InboxService => ({
         method: "inbox.list" as const,
       })),
     ),
+  propose: propose(input),
   respond: respond(input),
   settle: changed<InboxSettleResult>(input, "inbox.settle", (value) =>
     inboxSettleResultSchema.parse(value),

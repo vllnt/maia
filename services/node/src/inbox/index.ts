@@ -5,6 +5,7 @@ export {
 } from "./application.js";
 export {
   type InboxApprovals,
+  type InboxProposalRunner,
   type InboxService,
   makeInboxService,
 } from "./service.js";

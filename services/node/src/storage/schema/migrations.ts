@@ -132,6 +132,7 @@ import {
   migrationOneHundredFiveSql,
   migrationOneHundredFourSql,
   migrationOneHundredOneSql,
+  migrationOneHundredSixSql,
   migrationOneHundredSql,
   migrationOneHundredThreeSql,
   migrationOneHundredTwoSql,
@@ -1420,6 +1421,12 @@ const migrations: readonly Migration[] = [
     name: "session-spawn-caps",
     sql: migrationOneHundredFiveSql,
     version: 105,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredSixSql),
+    name: "bot-confirmations",
+    sql: migrationOneHundredSixSql,
+    version: 106,
   },
 ];
 

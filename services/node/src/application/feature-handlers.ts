@@ -626,6 +626,23 @@ const executeNodeStatusControlRequest = () =>
   unavailable("The Node API answers node.status and node.shutdown itself.");
 
 /**
+ * A proposal a person confirms runs as that person through the same dispatch
+ * as their own request (B4). The Node's lifecycle operations never run here.
+ */
+const runConfirmedProposal =
+  (
+    services: ControlServices,
+    context: LocalControlCommandContext,
+    inspector: RepositoryInspector["Service"],
+  ) =>
+  (request: LocalNodeRequestPayload) =>
+    request.method === "node.shutdown" || request.method === "node.status"
+      ? unavailable("A bot cannot propose a Node lifecycle change.")
+      : executeFeatureControlRequest(services, request, {
+          commandId: context.commandId,
+        }).pipe(Effect.provideService(RepositoryInspector, inspector));
+
+/**
  * One context-preserving adapter per registered Node handler. Authentication
  * stays with the transport; each adapter forwards the attached credential to
  * executors that refuse or scope it, and fails closed when a service it
@@ -659,14 +676,18 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   harness: executeHarnessControlRequest,
   hold: executeHoldControlRequest,
   inbox: (services, request, context) =>
-    executeInboxRequest(
-      {
-        client: showAuthenticatedClientContext(services.profile),
-        inbox: services.database.inbox,
-      },
-      request,
-      context.invocationCredential,
-    ),
+    Effect.gen(function* () {
+      const inspector = yield* RepositoryInspector;
+      return yield* executeInboxRequest(
+        {
+          client: showAuthenticatedClientContext(services.profile),
+          inbox: services.database.inbox,
+          run: runConfirmedProposal(services, context, inspector),
+        },
+        request,
+        context.invocationCredential,
+      );
+    }),
   integrationAuthorization: (services, request, context) =>
     executeIntegrationControlRequest(services, request, context.commandId),
   interaction: executeInteractionControlRequest,
