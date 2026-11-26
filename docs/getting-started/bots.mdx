@@ -78,7 +78,7 @@ maia inbox approve inbox_c3b5c9d9288c5140d9e7890c26666f46
 maia inbox deny inbox_c3b5c9d9288c5140d9e7890c26666f46
 ```
 
-`approve` shows the operation, the bot and the exact input, asks at the terminal, then runs the operation as the person. Two receipts record it: the operation's receipt and the `inbox.respond` receipt. Both name the person as `actorId` and the bot as `proposedBy`. `deny` runs nothing and writes only the `inbox.respond` receipt. The person decides a proposal once, and the Node refuses a second decision with `approval_closed`.
+`approve` shows the operation, the bot and the exact input, asks at the terminal, then runs the operation as the person. Two receipts record it: the operation's receipt and the `inbox.respond` receipt. Both name the person as `actorId` and the bot as `proposedBy`, also when the operation answers without a receipt, such as `node.update.pause`: the Node takes the receipt it stored under the proposal's command ID. `deny` runs nothing and writes only the `inbox.respond` receipt. The person decides a proposal once, and the Node refuses a second decision with `approval_closed`.
 
 A bot reads a receipt with `receipt_get` only when it is the receipt's `actorId` or its `proposedBy`, such as the two receipts of its own confirmed proposal. Any other receipt, a person's or another bot's, answers `resource_not_found` exactly as an unknown command ID does, so a bot cannot learn that the receipt exists ([D-335](https://maia-os.vllnt.com/en/docs/decisions#d-335)). People and the operator read every receipt, and `receipt.get` names the bot as `proposedBy` when it proposed the command.
 

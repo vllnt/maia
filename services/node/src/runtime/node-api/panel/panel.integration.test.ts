@@ -8,7 +8,9 @@ import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
 import {
   MAIA_PROTOCOL_VERSION,
+  NODE_API_WEBSOCKET_CLOSE_CODES,
   NODE_API_WEBSOCKET_PROTOCOL,
+  type NodeApiObservationFrame,
 } from "@maiaos/protocol";
 import {
   Effect,
@@ -38,6 +40,7 @@ import { NodeApiServer } from "../index.js";
 import {
   nextClose,
   nextFrame,
+  openWebSocket,
   subscribe,
   token,
 } from "../testing/observation-socket.js";
@@ -570,6 +573,76 @@ describe("panel revocation (#389)", () => {
           openPanelSocket(node.loopback, issued.ticket),
         );
         expect(reused.status).toBe(401);
+      }),
+    );
+  });
+});
+
+/** The cursor a snapshot frame checkpoints. */
+const cursorOf = (frame: NodeApiObservationFrame) =>
+  frame.kind === "snapshot" ? frame.checkpoint.cursor : "";
+
+/** The reset a resume answers with, and the close that follows it. */
+const resumeAnswer = (
+  socket: NodeWS.WebSocket,
+  credential: string,
+  afterCursor: string,
+) =>
+  Effect.promise(async () => {
+    const frame = nextFrame(socket);
+    const closed = nextClose(socket);
+    subscribe(socket, { afterCursor, credential });
+    const reset = await frame;
+    const { code } = await closed;
+    return {
+      close: code,
+      reason: reset.kind === "reset" ? reset.data.reason : reset.kind,
+    };
+  });
+
+describe("panel observation cursors (AUTH)", () => {
+  it("resumes neither a cursor the operator's bearer was issued on a panel socket nor a panel's cursor on the operator's socket", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database);
+        const operatorSocket = yield* Effect.promise(() =>
+          openWebSocket(node.loopback),
+        );
+        const operatorSnapshot = nextFrame(operatorSocket);
+        subscribe(operatorSocket);
+        const operatorCursor = cursorOf(
+          yield* Effect.promise(() => operatorSnapshot),
+        );
+        operatorSocket.close();
+        const session = yield* signedIn(node);
+        const first = yield* ticket(node.loopback, session);
+        const panelSocket = yield* openPanelSocket(node.loopback, first.ticket);
+        const panelSnapshot = nextFrame(panelSocket);
+        subscribe(panelSocket, { credential: first.ticket });
+        const panelCursor = cursorOf(
+          yield* Effect.promise(() => panelSnapshot),
+        );
+        panelSocket.close();
+        expect([operatorCursor, panelCursor]).not.toContain("");
+        const reset = {
+          close: NODE_API_WEBSOCKET_CLOSE_CODES.cursorResetRequired,
+          reason: "principal_changed",
+        };
+        const second = yield* ticket(node.loopback, session);
+        expect(
+          yield* resumeAnswer(
+            yield* openPanelSocket(node.loopback, second.ticket),
+            second.ticket,
+            operatorCursor,
+          ),
+        ).toEqual(reset);
+        expect(
+          yield* resumeAnswer(
+            yield* Effect.promise(() => openWebSocket(node.loopback)),
+            token,
+            panelCursor,
+          ),
+        ).toEqual(reset);
       }),
     );
   });

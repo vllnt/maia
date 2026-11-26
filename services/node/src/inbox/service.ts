@@ -196,23 +196,40 @@ const receiptOf = (result: unknown): CommandReceipt | undefined => {
   return parsed.success ? parsed.data : undefined;
 };
 
-/** Runs the confirmed operation as the person and returns its receipt. */
+/**
+ * Runs the confirmed operation as the person and returns its receipt. A result
+ * without one (`node.update.pause`) leaves it under the proposal's command ID,
+ * which the Node minted for this proposal alone, so the receipt stored there is
+ * the one this proposal ran.
+ */
 const runProposal = (
+  database: DatabaseSync,
   confirmation: InboxConfirmation,
   run: InboxProposalRunner | undefined,
 ) =>
-  run === undefined
-    ? Effect.fail(
+  Effect.gen(function* () {
+    if (run === undefined)
+      return yield* Effect.fail(
         makeNodeRuntimeError(
           "command_not_implemented",
           "This Node runs no confirmed proposal.",
         ),
-      )
-    : Effect.try({
-        catch: (error) =>
-          error instanceof NodeRuntimeError ? error : invalidResult(),
-        try: () => proposedRequest(confirmation),
-      }).pipe(Effect.flatMap(run), Effect.map(receiptOf));
+      );
+    const request = yield* Effect.try({
+      catch: (error) =>
+        error instanceof NodeRuntimeError ? error : invalidResult(),
+      try: () => proposedRequest(confirmation),
+    });
+    const carried = receiptOf(yield* run(request));
+    const { commandId } = confirmation.input;
+    if (carried !== undefined || typeof commandId !== "string") return carried;
+    const stored = yield* wrapStoreRead(() =>
+      getPersistedCommand(database, commandId),
+    );
+    return stored === undefined
+      ? undefined
+      : commandReceiptFromPersisted(commandId, stored);
+  });
 
 /** The proposal and, once it ran, the receipt of the operation it ran. */
 const readDecided = (database: DatabaseSync, itemId: string, at: string) => {
@@ -293,7 +310,7 @@ const decideProposal = (responding: Responding) =>
     );
     const executed =
       parameters.decision === "approve"
-        ? yield* runProposal(confirmation, run)
+        ? yield* runProposal(input.database, confirmation, run)
         : undefined;
     const persisted = yield* commitDecision(input, decision, executed);
     return yield* decidedResult(responding, persisted);

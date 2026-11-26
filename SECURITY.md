@@ -114,7 +114,9 @@ expose a Node outside `127.0.0.1` except through that reach.
   survives a restart and lasts at most 12 hours. Operations run at
   `/panel/api/operations` with the operator role's gate; the existing operation
   path still refuses every browser request. The observation stream opens with
-  a one-use ticket valid for 30 seconds. Signing out or revoking the pairing
+  a one-use ticket valid for 30 seconds. A cursor belongs to the principal
+  that read it: the panel session's own or the operator's bearer, and resuming
+  another principal's cursor answers a reset with `principal_changed`. Signing out or revoking the pairing
   ends the session and closes its streams. `--node` is not supported yet.
   Reaching the panel from a browser on another machine is off by default.
   `node.panel_origin` in `config.toml` names one `https` origin (no user, path,

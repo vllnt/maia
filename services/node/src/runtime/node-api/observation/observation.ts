@@ -47,7 +47,8 @@ import {
 } from "./socket.js";
 import { writeNodeApiObservationText } from "./write.js";
 
-const PRINCIPAL_ID = "principal_local";
+/** The operator's bearer, the principal an observation opens as unless its transport names another. */
+const OPERATOR_PRINCIPAL_ID = "principal_local";
 const POLICY_REVISION = "0";
 const SUBSCRIBE_DEADLINE = "5 seconds";
 const RECOVERY_READ_DEADLINE = "1 second";
@@ -76,6 +77,11 @@ export type NodeApiObservationInput = {
     Partial<Pick<NodeDatabaseResource, "journalReader">>;
   readonly instanceId: string;
   readonly localCredential: string;
+  /**
+   * The principal that opened the socket; a cursor names it and resumes for
+   * it alone. Absent, the operator's bearer.
+   */
+  readonly principalId?: string;
 };
 
 type ObservationSession = {
@@ -88,6 +94,9 @@ type ObservationSession = {
   readonly socket: NodeWS.WebSocket;
   readonly streamId: string;
 };
+
+const principalOf = (session: ObservationSession) =>
+  session.input.principalId ?? OPERATOR_PRINCIPAL_ID;
 
 type ObservationPosition = {
   readonly eventCursor: string;
@@ -162,7 +171,7 @@ const checkpoint = (
       eventCursor,
       instanceId: session.input.instanceId,
       policyRevision: POLICY_REVISION,
-      principalId: PRINCIPAL_ID,
+      principalId: principalOf(session),
       scopeDigest: session.scopeDigest,
       version: 1,
     },
@@ -171,7 +180,7 @@ const checkpoint = (
   eventCursor,
   instanceId: session.input.instanceId,
   policyRevision: POLICY_REVISION,
-  principalId: PRINCIPAL_ID,
+  principalId: principalOf(session),
   scopeDigest: session.scopeDigest,
 });
 
@@ -363,7 +372,7 @@ const makeResetFrame = (
     current: {
       instanceId: session.input.instanceId,
       policyRevision: POLICY_REVISION,
-      principalId: PRINCIPAL_ID,
+      principalId: principalOf(session),
       scopeDigest: session.scopeDigest,
     },
     reason,
@@ -384,7 +393,7 @@ const resetReason = (
 ): CursorResetReason | undefined => {
   if (claims === undefined) return "cursor_invalid";
   if (claims.instanceId !== session.input.instanceId) return "epoch_changed";
-  if (claims.principalId !== PRINCIPAL_ID) return "principal_changed";
+  if (claims.principalId !== principalOf(session)) return "principal_changed";
   if (claims.policyRevision !== POLICY_REVISION) return "policy_changed";
   if (claims.scopeDigest !== session.scopeDigest) return "scope_changed";
   return;

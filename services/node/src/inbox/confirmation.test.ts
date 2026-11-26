@@ -90,8 +90,16 @@ const propose = (
     proposeBotChange(database, { bot, now: NOW, operation, parameters }),
   );
 
-/** What the operation stub saw, and the receipt it committed as `actorId`, the person unless a test says otherwise. */
-const makeRun = (database: DatabaseSync, actorId: string = PERSON) => {
+/**
+ * What the operation stub saw, and the receipt it committed as `actorId`, the
+ * person unless a test says otherwise. `carried: false` answers as an
+ * operation whose result holds no `receipt` does (`node.update.pause`).
+ */
+const makeRun = (
+  database: DatabaseSync,
+  actorId: string = PERSON,
+  { carried = true }: { readonly carried?: boolean } = {},
+) => {
   const ran: LocalNodeRequestPayload[] = [];
   const run = (request: LocalNodeRequestPayload) =>
     Effect.sync(() => {
@@ -115,6 +123,7 @@ const makeRun = (database: DatabaseSync, actorId: string = PERSON) => {
         },
         NOW,
       );
+      if (!carried) return { method: request.method };
       return {
         receipt: {
           actorId: persisted.actorId,
@@ -410,6 +419,52 @@ describe("bot proposals (B4)", () => {
           receipt: { actorId: PERSON, proposedBy: bot.principalId },
         });
         expect(denied).not.toHaveProperty("executed");
+      }),
+  );
+
+  it.effect(
+    "names the bot on the receipt of a confirmed operation whose result carries none, and links it to the proposal",
+    () =>
+      Effect.gen(function* () {
+        const { bot, database, inbox } = yield* setup;
+        const { confirmation, preview } = propose(database, bot, {
+          operation: "node.update.pause",
+          parameters: { commandId: "command_bot_pause" },
+        });
+        const { run } = makeRun(database, PERSON, { carried: false });
+        const decided = yield* inbox.respond(
+          PERSON,
+          {
+            commandId: "command_person_pause",
+            decision: "approve",
+            itemId: confirmation.itemId,
+            requestDigest: preview.requestDigest,
+          },
+          run,
+        );
+        expect(decided).toMatchObject({
+          confirmation: {
+            resolution: { executedReceiptId: expect.any(String) },
+          },
+          executed: {
+            actorId: PERSON,
+            commandId: preview.input.commandId,
+            method: "node.update.pause",
+            proposedBy: bot.principalId,
+          },
+        });
+        expect(receipts(database)).toEqual([
+          {
+            actorId: PERSON,
+            method: "node.update.pause",
+            proposedBy: bot.principalId,
+          },
+          {
+            actorId: PERSON,
+            method: "inbox.respond",
+            proposedBy: bot.principalId,
+          },
+        ]);
       }),
   );
 

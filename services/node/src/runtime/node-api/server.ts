@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   createServer,
   type IncomingMessage,
@@ -1593,20 +1594,21 @@ const trackWebSocket = (
 
 const observeWebSocket = (
   socket: NodeWS.WebSocket,
-  input: NodeApiServerInput,
-  webSockets: Set<NodeWS.WebSocket>,
+  context: UpgradeContext,
 ) => {
-  trackWebSocket(socket, webSockets);
+  const { input, principalId, runtime } = context;
+  trackWebSocket(socket, runtime.webSockets);
   return serveNodeApiObservation(socket, {
     ...(input.attach === undefined ? {} : { attach: input.attach }),
     cursorSigningKey: input.cursorSigningKey,
     database: input.database,
     instanceId: input.instanceId,
     localCredential: input.localCredential,
+    ...(principalId === undefined ? {} : { principalId }),
   }).pipe(
     Effect.ensuring(
       Effect.sync(() => {
-        webSockets.delete(socket);
+        runtime.webSockets.delete(socket);
         if (socket.readyState !== NodeWS.WebSocket.CLOSED) socket.terminate();
       }),
     ),
@@ -1618,6 +1620,8 @@ type UpgradeContext = {
   readonly admission: RequestAdmission;
   readonly bind: ListenerBind;
   readonly input: NodeApiServerInput;
+  /** Whom the socket observes as, when not the operator's bearer: a panel session's own principal. */
+  readonly principalId?: string;
   readonly runtime: RuntimeServer;
   /** A panel socket's session: when it ends, the socket closes. */
   readonly sessionEnded?: Effect.Effect<void>;
@@ -1650,7 +1654,7 @@ const observeUpgrade = (context: UpgradeContext, upgrade: UpgradeRequest) =>
   upgradeWebSocket(context.runtime.webSocketServer, upgrade).pipe(
     Effect.flatMap((webSocket) =>
       closeWhenSessionEnds(
-        observeWebSocket(webSocket, context.input, context.runtime.webSockets),
+        observeWebSocket(webSocket, context),
         webSocket,
         context.sessionEnded,
       ),
@@ -1719,6 +1723,10 @@ const validPanelUpgrade = (request: IncomingMessage, listener: PanelListener) =>
   request.method === "GET" &&
   requestedWebSocketProtocols(request).includes(NODE_API_WEBSOCKET_PROTOCOL);
 
+/** A panel session's principal: a digest of its store key, so a cursor names the session and never its key. */
+const panelPrincipalId = (key: string) =>
+  `principal_panel_${createHash("sha256").update(key).digest("hex").slice(0, 32)}`;
+
 /**
  * Spends the ticket. While the session it names still resolves, the upgrade
  * serves with the ticket as the subscribe frame's token and closes the
@@ -1733,6 +1741,7 @@ const panelTicketContext = (context: UpgradeContext, ticket: string) =>
     return Option.map(live, (): UpgradeContext => ({
       ...context,
       input: { ...context.input, localCredential: ticket },
+      principalId: panelPrincipalId(key),
       sessionEnded: panelSessionEnded(
         database.observationCommits,
         panel.sessions,
