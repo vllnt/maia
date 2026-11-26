@@ -16,7 +16,7 @@ import { childOfSql } from "../storage/parent-link/index.js";
 /** A parent's children: every one it has, and those that have not ended. */
 export type SpawnChildren = { readonly live: number; readonly total: number };
 
-/** What a spawn request claims of its parent, read from the Nodes that hold the parent and its children. */
+/** What a spawn request claims of its parent, read from the Nodes that hold the parent and its children: its depth, and its children on every Node but this one (D-329). */
 export type SpawnClaim = {
   readonly children: SpawnChildren;
   readonly depth: number;
@@ -169,9 +169,10 @@ const capRefused = (
 
 /**
  * Whether the caps admit one more child of the claimed parent, and the depth
- * that child takes. Each count is the larger of the claim, which spans every
- * Node, and what this Node holds, so a claim never lowers a count this Node
- * can see.
+ * that child takes. Each count is the children the claim names on the other
+ * Nodes plus the ones this Node holds now (D-329), so a claim never lowers a
+ * count this Node can see. The depth is the larger of the claim and this
+ * Node's own record.
  */
 export const requireSpawnCaps = (
   database: DatabaseSync,
@@ -186,13 +187,13 @@ export const requireSpawnCaps = (
       "depth",
       `The spawn depth cap is ${String(caps.depth)}; a child of this Session would have depth ${String(depth)}.`,
     );
-  const total = Math.max(claim.children.total, held.total);
+  const total = claim.children.total + held.total;
   if (total >= caps.fanOut)
     throw capRefused(
       "fanOut",
       `The spawn fan-out cap is ${String(caps.fanOut)} children per parent Session, and this Session has ${String(total)}.`,
     );
-  const live = Math.max(claim.children.live, held.live);
+  const live = claim.children.live + held.live;
   if (live >= caps.concurrency)
     throw capRefused(
       "concurrency",

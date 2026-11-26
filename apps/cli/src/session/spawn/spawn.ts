@@ -207,7 +207,7 @@ const previewSpawn = (
     const standing = yield* readParentStanding(
       context.dependencies,
       everyNode,
-      sessionId,
+      { destination: destination.node, sessionId },
     );
     if (!standing.ok) return standing;
     return yield* destination.call("session.spawn.preview", {

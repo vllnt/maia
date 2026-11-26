@@ -58,7 +58,7 @@ Each Node caps the children a parent Session spawns. There are three caps:
 
 A Session you start yourself is the root, at depth 0, so with the default depth cap its children, grandchildren and great-grandchildren can run, and the next generation is refused. The concurrency default of 4 is Maia's own choice ([D-320](https://maia-os.vllnt.com/en/docs/decisions#d-320)).
 
-Before a spawn, `maia` reads the parent's depth from the Node that holds the parent and counts the parent's children on this machine's Node and on every registered Node, and carries both in the request. The destination Node holds the new child to the larger of each carried count and its own, at the preview and again when it creates the child, so a claim never lowers a count the Node can see. A Node that does not answer refuses the spawn and names that Node: a child it holds could pass a cap.
+Before a spawn, `maia` reads the parent's depth from the Node that holds the parent and counts the parent's children on this machine's Node and on every registered Node except the destination, and carries both in the request. The destination Node adds the children it holds now to each carried count, at the preview and again in the transaction that creates the child, so two spawns confirmed one after the other on the same Node cannot both take the last slot, and a claim never lowers a count the Node can see. A forged low claim from a client can still pass a cap: the destination cannot count children on other Nodes itself. A Node that does not answer refuses the spawn and names that Node: a child it holds could pass a cap.
 
 The next child past a cap is refused with an error that names the cap:
 

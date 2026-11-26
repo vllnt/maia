@@ -914,8 +914,9 @@ export const sessionSpawnCapsResultEffectSchema = Schema.Union([
  * passes to its vendor CLI. The caller read it from the parent's own Node. A
  * Node that holds the parent checks it against the parent's record, and one
  * that does not cannot, so it applies the grant as given. The parent's spawn
- * depth and its children on every Node come the same way, for the caps
- * (CAP): a Node holds the child to the larger of each claim and its own count.
+ * depth and its children on every other Node come the same way, for the caps
+ * (CAP): a Node adds its own children of the parent to the claimed ones, and
+ * holds the depth to the larger of the claim and its own (D-329).
  */
 const sessionSpawnParentEffectSchema = Schema.Struct({
   children: sessionSpawnChildrenEffectSchema,

@@ -222,8 +222,10 @@ describe("session creation", () => {
     });
   });
 
-  it("counts a delegated parent's children in the create transaction, whatever the claim says", () => {
-    const delegated = (index: number) => {
+  /** A child created under a parent on another Node, with the children the claim names there. */
+  const delegatedUnder =
+    (children: { readonly live: number; readonly total: number }) =>
+    (index: number) => {
       const parameters = {
         commandId: `command_child_${String(index)}`,
         expectedRevision: "0",
@@ -235,9 +237,8 @@ describe("session creation", () => {
           actorId,
           delegation: {
             boundHostAuthority: false,
-            // A claim read before the other children existed, as a race between two confirmations leaves it.
             claim: {
-              children: { live: 0, total: 0 },
+              children,
               depth: 0,
               sessionId: "session_parent_elsewhere",
             },
@@ -249,6 +250,10 @@ describe("session creation", () => {
         sessionTestRecordedAt,
       );
     };
+
+  it("counts a delegated parent's children in the create transaction, whatever the claim says", () => {
+    // A claim read before the other children existed, as a race between two confirmations leaves it.
+    const delegated = delegatedUnder({ live: 0, total: 0 });
     [1, 2, 3, 4].forEach(delegated);
 
     expect(() => delegated(5)).toThrow(
@@ -271,6 +276,21 @@ describe("session creation", () => {
         )
         .get(),
     ).toEqual({ value: 0 });
+  });
+
+  it("adds a delegated parent's children here to the ones its claim names on other Nodes, in the create transaction", () => {
+    // Two confirmations that each read 2 live children on another Node before either created its child.
+    const delegated = delegatedUnder({ live: 2, total: 2 });
+    [1, 2].forEach(delegated);
+
+    expect(() => delegated(3)).toThrow(
+      expect.objectContaining({ code: "spawn_concurrency_exceeded" }),
+    );
+    expect(
+      database
+        .prepare("SELECT count(*) AS value FROM session_delegations")
+        .get(),
+    ).toEqual({ value: 2 });
   });
 
   it("persists the fixed Pi compatibility identity", () => {

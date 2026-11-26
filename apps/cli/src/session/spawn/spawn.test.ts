@@ -115,11 +115,14 @@ const WITHIN_DEFAULT: ReadonlySet<unknown> = new Set([
 /** The default fan-out cap (D-320): a destination refuses a ninth child, as the Node package tests it does. */
 const FAN_OUT = 8;
 
-/** The refusal a destination Node gives a child past the fan-out cap the parent standing the request carries reaches. */
-const capped = (parameters: unknown): ScriptedAnswer | undefined => {
-  const total = Number(
-    field(field(field(parameters, "parent"), "children"), "total"),
-  );
+/** The refusal a destination Node gives a child past the fan-out cap: the children the request carries from the other Nodes plus the `own` it holds (D-329). */
+const capped = (
+  parameters: unknown,
+  own: number,
+): ScriptedAnswer | undefined => {
+  const total =
+    own +
+    Number(field(field(field(parameters, "parent"), "children"), "total"));
   return total >= FAN_OUT
     ? refusal(
         "spawn_fan_out_exceeded",
@@ -217,12 +220,16 @@ const world = ({
     });
   });
 
-  /** What one Node counts of a Session for the caps: its children there, and its depth on the Node that holds it. */
-  const standingOn = (name: NodeName, sessionId: string): ScriptedAnswer => {
-    const children = [...held.values()].filter(
+  /** The children of a Session one Node holds. */
+  const childrenOn = (name: NodeName, sessionId: string) =>
+    [...held.values()].filter(
       ({ node: at, session }) =>
         at === name && session.parentSessionId === sessionId,
     );
+
+  /** What one Node counts of a Session for the caps: its children there, and its depth on the Node that holds it. */
+  const standingOn = (name: NodeName, sessionId: string): ScriptedAnswer => {
+    const children = childrenOn(name, sessionId);
     const holds = held.get(sessionId)?.node === name;
     return {
       ok: true,
@@ -288,10 +295,14 @@ const world = ({
     if (method === "session.spawn-caps.show")
       return standingOn(name, String(field(parameters, "sessionId")));
     requests.push({ node: name, parameters });
+    const own = childrenOn(
+      name,
+      String(field(field(parameters, "parent"), "sessionId")),
+    ).length;
     if (method === "session.spawn.preview")
       return (
         wider(parameters) ??
-        capped(parameters) ?? {
+        capped(parameters, own) ?? {
           ok: true,
           result: {
             ...fieldsOf(parameters),
@@ -305,7 +316,7 @@ const world = ({
       );
     if (method === "session.spawn.confirm")
       return (
-        wider(parameters) ?? capped(parameters) ?? create(name, parameters)
+        wider(parameters) ?? capped(parameters, own) ?? create(name, parameters)
       );
     return refusal("command_not_implemented", `${method} is not scripted.`);
   };
@@ -689,7 +700,7 @@ void test("an unreachable Node creates nothing: the spawn cannot count the paren
   assert.deepEqual(acts(fleet.calls), []);
 });
 
-void test("counts the parent's children on every Node, and the destination's refusal names the cap", async () => {
+void test("counts the parent's children on every Node but the destination, which adds its own, and its refusal names the cap", async () => {
   const fleet = world({ siblings: { local: 5, worker: 3 } });
   const { code, stderr } = await run(fleet, [
     "--json",
@@ -702,8 +713,9 @@ void test("counts the parent's children on every Node, and the destination's ref
     "local session.spawn-caps.show",
     "worker session.spawn-caps.show",
   ]);
+  // The worker is the destination: it counts its own 3, the claim carries local's 5.
   assert.deepEqual(field(fleet.requests[0]?.parameters, "parent"), {
-    children: { live: 8, total: 8 },
+    children: { live: 5, total: 5 },
     depth: 0,
     hostAuthority: true,
     permission: "default",

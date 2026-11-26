@@ -11,7 +11,7 @@ import type { EveryNode } from "./children.js";
 /** What reading a parent's standing asks of one Node: the typed call. */
 export type StandingDependencies = { readonly call?: CliNodeCall };
 
-/** What a spawn claims of its parent for the caps (D-320): its depth, and its children on every Node. */
+/** What a spawn claims of its parent for the caps (D-320): its depth, and its children on every Node but the destination, which counts its own (D-329). */
 export type ParentStanding = {
   readonly children: { readonly live: number; readonly total: number };
   readonly depth: number;
@@ -51,10 +51,11 @@ type Answer = {
   readonly result: Effect.Success<ReturnType<typeof showOn>>;
 };
 
-/** The children summed over every answer; the first Node that did not answer refuses, naming it. */
+/** The children summed over every answer but the destination's; the first Node that did not answer refuses, naming it. */
 const sumChildren = (
   answers: readonly Answer[],
   sessionId: string,
+  destination: string,
 ): CliNodeResult<ParentStanding["children"]> => {
   const failed = answers.find(({ result }) => !result.ok);
   if (failed !== undefined && !failed.result.ok)
@@ -66,10 +67,11 @@ const sumChildren = (
   return {
     ok: true,
     value: answers.reduce(
-      (sum, { result }) => {
-        const children = result.ok
-          ? result.value.standing?.children
-          : undefined;
+      (sum, { node, result }) => {
+        const children =
+          result.ok && node !== destination
+            ? result.value.standing?.children
+            : undefined;
         return {
           live: sum.live + (children?.live ?? 0),
           total: sum.total + (children?.total ?? 0),
@@ -82,21 +84,25 @@ const sumChildren = (
 
 /**
  * The parent's depth, from the Node that holds it, and its children summed
- * over this machine's Node and every registered one. A Node that does not
+ * over this machine's Node and every registered one but the destination,
+ * which adds its own count when it creates the child. A Node that does not
  * answer refuses the spawn, naming that Node: a child it holds could pass a
  * cap, so the count fails closed.
  */
 export const readParentStanding = (
   holder: StandingDependencies,
   everyNode: EveryNode<StandingDependencies>,
-  sessionId: string,
+  {
+    destination,
+    sessionId,
+  }: { readonly destination: string; readonly sessionId: string },
 ): CliNodeEffect<ParentStanding> =>
   Effect.gen(function* () {
     const depth = yield* heldDepth(holder, sessionId);
     if (!depth.ok) return depth;
     const answers = yield* everyNode((node) => showOn(node, sessionId));
     if (!answers.ok) return answers;
-    const children = sumChildren(answers.value, sessionId);
+    const children = sumChildren(answers.value, sessionId, destination);
     if (!children.ok) return children;
     return {
       ok: true,

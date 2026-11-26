@@ -763,17 +763,18 @@ const capsShow = Effect.fn("capsShow")(function* (
   return shown;
 });
 
-/** What the CLI reads before a spawn: the parent's depth from the Node that holds it, its children summed over both Nodes. */
+/** What the CLI reads before a spawn on `on`: the parent's depth from the Node that holds it, its children on the other Node (D-329). */
 const standingOf = Effect.fn("standingOf")(function* (
   context: Fixture,
   holder: TestNode,
-  sessionId: string,
+  { on, sessionId }: { readonly on: TestNode; readonly sessionId: string },
 ) {
   const depth = (yield* capsShow(holder, sessionId)).standing?.depth;
   if (depth === undefined)
     return yield* Effect.die("The holder should report a depth.");
-  const counts = yield* Effect.forEach([context.nodeA, context.nodeB], (node) =>
-    capsShow(node, sessionId),
+  const counts = yield* Effect.forEach(
+    [context.nodeA, context.nodeB].filter((node) => node !== on),
+    (node) => capsShow(node, sessionId),
   );
   const sum = (key: "live" | "total") =>
     counts.reduce(
@@ -802,11 +803,10 @@ const spawnUnder = Effect.fn("spawnUnder")(function* (
   parent: { readonly grant: Grant; readonly holder: TestNode },
   spawn: { readonly commandId: string; readonly on: TestNode },
 ) {
-  const standing = yield* standingOf(
-    context,
-    parent.holder,
-    parent.grant.sessionId,
-  );
+  const standing = yield* standingOf(context, parent.holder, {
+    on: spawn.on,
+    sessionId: parent.grant.sessionId,
+  });
   const minted = yield* preview(
     spawn.on,
     askUnder(context, parent.grant, { commandId: spawn.commandId, standing }),
@@ -862,6 +862,31 @@ const sealedConfirmation = (
   };
 };
 
+/** Starts a child, then stops it: it still counts for fan-out, no longer for concurrency. */
+const stopChild = Effect.fn("stopChild")(function* (
+  node: TestNode,
+  child: { readonly id: string; readonly revision: string },
+) {
+  const started = yield* executeSessionRequest(node.services, {
+    method: "session.start",
+    parameters: {
+      commandId: `command_start_${child.id}`,
+      expectedRevision: child.revision,
+      sessionId: child.id,
+    },
+  });
+  if (started.method !== "session.start")
+    return yield* Effect.die("A start result was expected.");
+  yield* executeSessionRequest(node.services, {
+    method: "session.stop",
+    parameters: {
+      commandId: `command_stop_${child.id}`,
+      expectedRevision: started.session.revision,
+      sessionId: child.id,
+    },
+  });
+});
+
 it.effect(
   "refuses the child past the depth cap of 3 on a chain that crosses both Nodes, naming the cap",
   () =>
@@ -883,7 +908,10 @@ it.effect(
         { commandId: "command_d3", on: context.nodeB },
       );
       const deepest = { grant: childGrant(third.id), holder: context.nodeB };
-      const standing = yield* standingOf(context, context.nodeB, third.id);
+      const standing = yield* standingOf(context, context.nodeB, {
+        on: context.nodeA,
+        sessionId: third.id,
+      });
 
       const refused = yield* Effect.flip(
         preview(
@@ -935,11 +963,10 @@ it.effect(
         commandId: "command_f3",
         on: context.nodeB,
       });
-      const standing = yield* standingOf(
-        context,
-        context.nodeA,
-        context.parent.id,
-      );
+      const standing = yield* standingOf(context, context.nodeA, {
+        on: context.nodeB,
+        sessionId: context.parent.id,
+      });
 
       const refused = yield* Effect.flip(
         preview(
@@ -960,7 +987,7 @@ it.effect(
         ),
       );
 
-      expect(standing.children).toEqual({ live: 3, total: 3 });
+      expect(standing.children).toEqual({ live: 2, total: 2 });
       expect(yield* childrenOf(context.nodeB, context.parent.id)).toHaveLength(
         1,
       );
@@ -985,11 +1012,10 @@ it.effect(
         commandId: "command_s1",
         on: context.nodeB,
       });
-      const standing = yield* standingOf(
-        context,
-        context.nodeA,
-        context.parent.id,
-      );
+      const standing = yield* standingOf(context, context.nodeA, {
+        on: context.nodeB,
+        sessionId: context.parent.id,
+      });
       const late = yield* preview(
         context.nodeB,
         askUnder(context, root.grant, { commandId: "command_late", standing }),
@@ -1032,7 +1058,10 @@ it.effect(
         commandId: "command_c4",
         on: context.nodeB,
       });
-      const full = yield* standingOf(context, context.nodeA, context.parent.id);
+      const full = yield* standingOf(context, context.nodeA, {
+        on: context.nodeB,
+        sessionId: context.parent.id,
+      });
 
       const refused = yield* Effect.flip(
         preview(
@@ -1055,30 +1084,13 @@ it.effect(
           ),
         ),
       );
-      const started = yield* executeSessionRequest(context.nodeA.services, {
-        method: "session.start",
-        parameters: {
-          commandId: "command_start_c1",
-          expectedRevision: first.revision,
-          sessionId: first.id,
-        },
-      });
-      if (started.method !== "session.start")
-        return yield* Effect.die("A start result was expected.");
-      yield* executeSessionRequest(context.nodeA.services, {
-        method: "session.stop",
-        parameters: {
-          commandId: "command_stop_c1",
-          expectedRevision: started.session.revision,
-          sessionId: first.id,
-        },
-      });
+      yield* stopChild(context.nodeA, first);
       const fifth = yield* spawnUnder(context, root, {
         commandId: "command_c5",
         on: context.nodeB,
       });
 
-      expect(full.children).toEqual({ live: 4, total: 4 });
+      expect(full.children).toEqual({ live: 2, total: 2 });
       expect(refused).toMatchObject({
         code: "spawn_concurrency_exceeded",
         message: expect.stringContaining("concurrency cap is 4"),
@@ -1089,6 +1101,95 @@ it.effect(
     }),
 );
 
+/**
+ * Two previews on Node B for one slot, both read while Node A holds some of
+ * the parent's children and B holds one, confirmed one after the other: B
+ * adds its own count to the claim, so it refuses the second (D-329).
+ */
+const raceOnB = Effect.fn("raceOnB")(function* (
+  context: Fixture,
+  onA: readonly ("live" | "stopped")[],
+) {
+  const root = { grant: hostParent(context), holder: context.nodeA };
+  yield* Effect.forEach(onA, (state, index) =>
+    Effect.flatMap(
+      spawnUnder(context, root, {
+        commandId: `command_a${String(index)}`,
+        on: context.nodeA,
+      }),
+      (child) =>
+        state === "stopped" ? stopChild(context.nodeA, child) : Effect.void,
+    ),
+  );
+  yield* spawnUnder(context, root, {
+    commandId: "command_b0",
+    on: context.nodeB,
+  });
+  const standing = yield* standingOf(context, context.nodeA, {
+    on: context.nodeB,
+    sessionId: context.parent.id,
+  });
+  const one = yield* preview(
+    context.nodeB,
+    askUnder(context, root.grant, { commandId: "command_race1", standing }),
+  );
+  const two = yield* preview(
+    context.nodeB,
+    askUnder(context, root.grant, { commandId: "command_race2", standing }),
+  );
+  yield* confirmed(context.nodeB, confirmation(one));
+  const refused = yield* Effect.flip(confirm(context.nodeB, confirmation(two)));
+  return { refused, standing };
+});
+
+it.effect(
+  "refuses the second of two sequential confirmations on one Node at the concurrency cap, with the parent's children split over both Nodes",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      // Node A: two live children and one stopped; Node B: one live. Cap 4 live.
+      const { refused, standing } = yield* raceOnB(context, [
+        "live",
+        "live",
+        "stopped",
+      ]);
+
+      expect(standing.children).toEqual({ live: 2, total: 3 });
+      expect(refused).toMatchObject({
+        code: "spawn_concurrency_exceeded",
+        message: expect.stringContaining("this Session has 4"),
+        retryable: true,
+      });
+      expect(yield* childrenOf(context.nodeB, context.parent.id)).toHaveLength(
+        2,
+      );
+    }),
+);
+
+it.effect(
+  "refuses the second of two sequential confirmations on one Node at the fan-out cap, with the parent's children split over both Nodes",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      yield* setCaps(context.nodeB, { concurrency: 4, depth: 3, fanOut: 4 });
+      // Node A: one live child and one stopped; Node B: one live. Cap 4 in any state.
+      const { refused, standing } = yield* raceOnB(context, [
+        "live",
+        "stopped",
+      ]);
+
+      expect(standing.children).toEqual({ live: 1, total: 2 });
+      expect(refused).toMatchObject({
+        code: "spawn_fan_out_exceeded",
+        message: expect.stringContaining("this Session has 4"),
+        retryable: false,
+      });
+      expect(yield* childrenOf(context.nodeB, context.parent.id)).toHaveLength(
+        2,
+      );
+    }),
+);
+
 it.effect(
   "records the depth of a delegated child, and a raised cap admits it",
   () =>
@@ -1096,11 +1197,10 @@ it.effect(
       const context = yield* fixture;
       yield* setCaps(context.nodeB, { concurrency: 4, depth: 4, fanOut: 8 });
       const root = { grant: hostParent(context), holder: context.nodeA };
-      const standing = yield* standingOf(
-        context,
-        context.nodeA,
-        context.parent.id,
-      );
+      const standing = yield* standingOf(context, context.nodeA, {
+        on: context.nodeB,
+        sessionId: context.parent.id,
+      });
       const deep = yield* confirmed(
         context.nodeB,
         confirmation(

@@ -228,6 +228,28 @@ describe("spawn caps admission", () => {
     );
   });
 
+  it("adds the children the claim names on the other Nodes to the ones this Node holds", () => {
+    const database = migrated();
+    insertSession(database, "session_live");
+    insertSession(database, "session_ended", "stopped");
+    ["session_live", "session_ended"].forEach((child) => {
+      delegate(database, child, { depth: 1, parent: "session_parent" });
+    });
+    expect(requireSpawnCaps(database, claim({ live: 2, total: 5 }))).toBe(1);
+    expect(
+      refusal(() => requireSpawnCaps(database, claim({ live: 3, total: 3 }))),
+    ).toMatchObject({
+      code: "spawn_concurrency_exceeded",
+      message: expect.stringContaining("this Session has 4"),
+    });
+    expect(
+      refusal(() => requireSpawnCaps(database, claim({ live: 0, total: 6 }))),
+    ).toMatchObject({
+      code: "spawn_fan_out_exceeded",
+      message: expect.stringContaining("this Session has 8"),
+    });
+  });
+
   it("holds a claim to the depth this Node records for a parent it holds", () => {
     const database = migrated();
     insertSession(database, "session_parent");
