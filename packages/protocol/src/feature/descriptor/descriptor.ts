@@ -66,6 +66,15 @@ export type MaiaFeatureCoordinatorTool = {
   readonly description: string;
   readonly destructive: boolean;
   readonly readOnly: boolean;
+  /**
+   * The request parameter that names the Session the tool changes, directly
+   * (`sessionId`) or through one of its turns (`turnId`). The Node refuses
+   * the coordinator when that Session has host authority (D-340); a request
+   * that omits an optional one changes no Session. A tool that is not a read
+   * and takes either parameter states it; the registry test fails one that
+   * does not.
+   */
+  readonly target?: "sessionId" | "turnId";
 };
 
 /**
@@ -89,6 +98,14 @@ export type MaiaFeatureExposurePolicy = {
   /** `false`: no coordinator tool, and the Node refuses the coordinator principal. */
   readonly coordinator: false | MaiaFeatureCoordinatorTool;
   readonly desktop: "reviewed-renderer-local-node" | false;
+  /**
+   * Served on loopback alone, never on the private-network listener (D-230,
+   * D-340): access setup, which could widen who reaches the Node, and every
+   * request that carries a secret value in, which would cross the network in
+   * cleartext (D-238). The registry test fails a request whose schema holds
+   * a secret field without it.
+   */
+  readonly loopbackOnly?: true;
   readonly mobile: "sdk-client" | false;
   /**
    * A paired client's credential may call it, as far as its role allows: the

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { PORTFOLIO_FEATURE } from "../container/index.js";
+import { operationParametersJsonSchemas } from "../coordinator-tool/index.js";
 import {
   AGENT_REQUEST_OPERATION_IDS,
   LOCAL_NODE_REQUEST_METHODS,
@@ -495,6 +496,144 @@ test("keeps access setup changes and every method nobody reviewed for a paired c
   ].forEach((method) => {
     assert.equal(paired.has(method as never), false, method);
   });
+});
+
+// D-340: the three exposure rules below are registry fields; these tests keep
+// each field true to the request schemas, so a new operation cannot miss one.
+
+/** Every property name a request's parameters hold, nested ones included. */
+const propertyNames = (schema: unknown): readonly string[] => {
+  if (typeof schema !== "object" || schema === null) return [];
+  const own =
+    "properties" in schema &&
+    typeof schema.properties === "object" &&
+    schema.properties !== null
+      ? Object.keys(schema.properties)
+      : [];
+  return [...own, ...Object.values(schema).flatMap(propertyNames)];
+};
+
+/** A field name that holds a secret value, as the Node's log sanitizer reads one. */
+const SECRET_FIELD =
+  /(?:api[-_]?key|authorization|bearer|client[-_]?secret|cookie|credential|password|private[-_]?key|secret|token)/iu;
+/** Secret-looking fields that carry no stored secret, each with its reason. */
+const NOT_A_SECRET_VALUE: Readonly<Record<string, string>> = {
+  // A board claim's lease token: the claim result hands it to the same caller over the same transport.
+  claimToken: "lease token",
+};
+const parameterSchemas = operationParametersJsonSchemas();
+
+/** The top-level parameters of a request that name a Session or a turn. */
+const sessionParameters = (method: string) =>
+  Object.keys(
+    (parameterSchemas[method]?.properties ?? {}) as Readonly<
+      Record<string, unknown>
+    >,
+  ).filter((name) => /^(?:session|turn)Id$/u.test(name));
+
+test("serves every request that carries a secret value on loopback alone", () => {
+  const carrying = MAIA_FEATURE_OPERATIONS.filter(({ method }) =>
+    propertyNames(parameterSchemas[method]).some(
+      (name) =>
+        SECRET_FIELD.test(name) &&
+        // `apiKeyEnv`, `secretEnv`: a Node environment variable's name, never its value.
+        !name.endsWith("Env") &&
+        NOT_A_SECRET_VALUE[name] === undefined,
+    ),
+  );
+  assert.deepEqual(
+    carrying
+      .filter(
+        (entry: MaiaFeatureOperationDescriptor) =>
+          entry.projections.loopbackOnly !== true,
+      )
+      .map(({ method }) => method),
+    [],
+  );
+  assert.deepEqual(carrying.map(({ method }) => method).toSorted(), [
+    "connection.gateway.create",
+    "connection.github.create",
+    "routine.trigger.create.confirm",
+    "secret.set.confirm",
+  ]);
+});
+
+test("pins the exact set of methods the private-network listener never serves", () => {
+  assert.deepEqual(
+    MAIA_FEATURE_OPERATIONS.filter(
+      (entry: MaiaFeatureOperationDescriptor) =>
+        entry.projections.loopbackOnly === true,
+    )
+      .map(({ method }) => method)
+      .toSorted(),
+    [
+      "connection.gateway.create",
+      "connection.github.create",
+      "node.pairing.confirm",
+      "node.pairing.preview",
+      "node.pairing.show",
+      "node.principal.confirm",
+      "node.principal.preview",
+      "node.principal.show",
+      "node.reach.confirm",
+      "node.reach.preview",
+      "routine.trigger.create.confirm",
+      "secret.set.confirm",
+      "secret.set.preview",
+    ],
+  );
+});
+
+test("names the Session each coordinator tool that changes one targets", () => {
+  const coordinatorTools = MAIA_FEATURE_OPERATIONS.flatMap(
+    (entry: MaiaFeatureOperationDescriptor) =>
+      entry.projections.coordinator === false
+        ? []
+        : [{ entry, tool: entry.projections.coordinator }],
+  );
+  // A tool that is not a read and takes a Session or turn names it.
+  assert.deepEqual(
+    coordinatorTools
+      .filter(
+        ({ entry, tool }) =>
+          entry.policy.risk !== "read" &&
+          sessionParameters(entry.method).length > 0 &&
+          tool.target === undefined,
+      )
+      .map(({ entry }) => entry.method),
+    [],
+  );
+  // A target names a parameter its request has.
+  assert.deepEqual(
+    coordinatorTools
+      .filter(
+        ({ entry, tool }) =>
+          tool.target !== undefined &&
+          !sessionParameters(entry.method).includes(tool.target),
+      )
+      .map(({ entry }) => entry.method),
+    [],
+  );
+  assert.deepEqual(
+    coordinatorTools
+      .filter(({ tool }) => tool.target !== undefined)
+      .map(({ entry, tool }) => `${entry.method} ${tool.target ?? ""}`)
+      .toSorted(),
+    [
+      "port.lease.acquire sessionId",
+      "run.ledger.task.dispatch sessionId",
+      "run.ledger.task.settle sessionId",
+      "session.archive sessionId",
+      "session.command.send sessionId",
+      "session.rename sessionId",
+      "session.resume sessionId",
+      "session.start sessionId",
+      "session.stop sessionId",
+      "turn.cancel turnId",
+      "turn.interrupt turnId",
+      "turn.send sessionId",
+    ],
+  );
 });
 
 test("pins the exact set of methods a paired client's credential may call", () => {

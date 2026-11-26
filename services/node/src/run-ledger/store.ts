@@ -14,7 +14,7 @@ import {
   type RunLedgerResult,
 } from "./contract.js";
 import { createRunLedger } from "./create.js";
-import { dispatchRunLedgerTask } from "./dispatch.js";
+import { dispatchRunLedgerTask, type TurnTextGuard } from "./dispatch.js";
 import type { RunLedgerIdentifiers } from "./journal.js";
 import {
   listRunLedgers,
@@ -38,6 +38,8 @@ export type RunLedgerStore = {
     readonly actorId: string;
     readonly ids: RunLedgerIdentifiers;
     readonly request: RunLedgerMutationRequest;
+    /** The declared-command guard a dispatched brief passes (D-327, D-340). */
+    readonly turnText: TurnTextGuard;
   }) => Effect.Effect<RunLedgerResult, NodeRuntimeError>;
   readonly read: (
     request: ReadRequest,
@@ -54,7 +56,7 @@ const mutateWith = (
   input: Parameters<RunLedgerStore["mutate"]>[0],
   now: string,
 ): RunLedgerResult => {
-  const { actorId, ids, request } = input;
+  const { actorId, ids, request, turnText } = input;
   const context = {
     database,
     identity: runLedgerCommandIdentity(actorId, request),
@@ -64,7 +66,10 @@ const mutateWith = (
     case "run.ledger.create":
       return createRunLedger(context, request, ids);
     case "run.ledger.task.dispatch":
-      return dispatchRunLedgerTask(context, request, ids.dispatchId);
+      return dispatchRunLedgerTask(context, request, {
+        dispatchId: ids.dispatchId,
+        turnText,
+      });
     case "run.ledger.task.settle":
       return settleRunLedgerTask(context, request);
   }

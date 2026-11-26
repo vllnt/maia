@@ -12,7 +12,6 @@ import {
   EXECUTOR_IDS,
   GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
   parseSessionCommandLine,
-  SESSION_COMMAND_REFUSED_ERROR_CODE,
 } from "@maiaos/protocol";
 import { Clock, Effect, Result } from "effect";
 
@@ -23,10 +22,6 @@ import type {
   ExecutorRuntimeService,
 } from "../../../harness/conversation/index.js";
 import type { PiManagedRuntimeService } from "../../../harness/pi-managed/index.js";
-import {
-  declaredCommands,
-  refusedCommandMessage,
-} from "../../../harness/registry/index.js";
 import {
   fenceUnknownOutcome,
   makeNodeRuntimeError,
@@ -39,6 +34,8 @@ import {
   requireOperatorForHostSession,
 } from "../../host-authority/index.js";
 import {
+  type CheckedTurnSendParameters,
+  checkTurnText,
   nativeSteerCommand,
   type TurnInterruptClaim,
   turnInterruptRequestDigest,
@@ -281,34 +278,21 @@ export const selectSessionTurnRuntime = Effect.fn("Turn.selectDispatchRuntime")(
 );
 
 /**
- * The Node refuses, by name, text whose first word is a command the Session's
- * executor declares in any class, at any harness version (D-327): a turn or a
- * steer never carries a command, so no caller runs a refused command, or a
- * mutating one without a person's confirmation, around `session.command.*`.
- * A slash word in no table, such as `/tmp`, stays text.
+ * The Session's text as turn text, or the declared-command refusal (D-327).
+ * A line with a leading slash word reads the Session for its executor; other text does not.
  */
-const refuseCommandLine = Effect.fn("Turn.refuseCommandLine")(function* (
+const checkTurnLine = Effect.fn("Turn.checkText")(function* (
   services: TurnRequestServices,
   text: string,
   session: Effect.Effect<Session, NodeRuntimeError>,
 ) {
-  const line = parseSessionCommandLine(text);
-  if (line === undefined || services.executors === undefined) return;
-  const { executor } = yield* session;
-  if (executor === undefined) return;
-  const found = declaredCommands(
-    services.executors,
-    executor.kind,
-  )?.commands.find(({ name }) => name === line.name);
-  if (found === undefined) return;
-  return yield* Effect.fail(
-    makeNodeRuntimeError(
-      SESSION_COMMAND_REFUSED_ERROR_CODE,
-      found.class === "refused"
-        ? refusedCommandMessage(found)
-        : `/${line.name} is a native command of the ${executor.kind} executor: send it with session.command.send, not as a turn.`,
-    ),
-  );
+  const kind =
+    parseSessionCommandLine(text) === undefined ||
+    services.executors === undefined
+      ? undefined
+      : (yield* session).executor?.kind;
+  const checked = checkTurnText(services.executors, kind, text);
+  return typeof checked === "string" ? checked : yield* Effect.fail(checked);
 });
 
 /** Sends a turn as `actorId`: the operator, or a parent Session steering its child (D-151). */
@@ -318,7 +302,7 @@ export const sendTurnRequest = Effect.fn("Turn.send")(function* (
   actorId: string = LOCAL_USER_ACTOR_ID,
 ) {
   const { input, sessionId } = request.parameters;
-  yield* refuseCommandLine(
+  const text = yield* checkTurnLine(
     services,
     input.text,
     Effect.map(
@@ -326,7 +310,14 @@ export const sendTurnRequest = Effect.fn("Turn.send")(function* (
       ({ session }) => session,
     ),
   );
-  return yield* queueTurnRequest(services, request, actorId);
+  return yield* queueTurnRequest(
+    services,
+    {
+      ...request,
+      parameters: { ...request.parameters, input: { ...input, text } },
+    },
+    actorId,
+  );
 });
 
 /** The Session states a stop ends; a stopped or archived Session has nothing to end. */
@@ -390,12 +381,12 @@ export const admitGoalBudget = Effect.fn("Turn.admitGoalBudget")(function* (
 });
 
 /**
- * Queues a turn whose text the caller already checked, or replays the one its
- * command ID recorded; `session.command.*` queues a command line through it.
+ * Queues a turn whose text the guard checked, or replays the one its command
+ * ID recorded; `session.command.*` queues a confirmed command line through it.
  */
 export const queueTurnRequest = Effect.fn("Turn.queue")(function* (
   services: TurnRequestServices,
-  request: SendRequest,
+  request: CheckedSendRequest,
   actorId: string,
 ) {
   const { attachments, sessionId } = request.parameters;
@@ -638,6 +629,10 @@ type SteerConfirmRequest = Extract<
   { readonly method: "turn.steer.confirm" }
 >;
 type SendRequest = Extract<TurnRequest, { readonly method: "turn.send" }>;
+/** A `turn.send` whose text passed the declared-command guard. */
+export type CheckedSendRequest = Omit<SendRequest, "parameters"> & {
+  readonly parameters: CheckedTurnSendParameters;
+};
 type InterruptRequest = Extract<
   TurnRequest,
   { readonly method: "turn.interrupt" }
@@ -707,7 +702,7 @@ const requireSteerable = Effect.fn("Turn.requireSteerable")(function* (
   parameters: Pick<SteerBinding, "expectedRevision" | "input">,
 ) {
   yield* requireSteerRevision(session, parameters);
-  yield* refuseCommandLine(
+  yield* checkTurnLine(
     services,
     parameters.input.text,
     Effect.succeed(session),

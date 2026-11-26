@@ -21,7 +21,7 @@ The confirmation reads the signing secret from standard input, so the secret nev
 printf '%s\n' "$SIGNING_SECRET" | maia routine trigger add <routine-id> --filter action=opened --yes --secret-stdin
 ```
 
-The Node keeps the secret in its secret store. No command, receipt, event or log shows it again. To rotate it, disable the trigger and add a new one.
+The Node keeps the secret in its secret store. No command, receipt, event or log shows it again. To rotate it, disable the trigger and add a new one. Add a trigger on the Node's own loopback, on its host or over SSH: the private-network listener refuses the confirmation that carries the secret, for the operator's bearer and a paired client alike.
 
 | Setting             | Rule                                                                                 |
 | ------------------- | ------------------------------------------------------------------------------------ |

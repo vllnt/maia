@@ -5,6 +5,12 @@ export {
   type TurnAttachmentContent,
 } from "./attachments.js";
 export {
+  type CheckedTurnSendParameters,
+  type CheckedTurnText,
+  checkTurnText,
+  confirmedCommandText,
+} from "./checked-text.js";
+export {
   acknowledgeTurnInterrupt,
   claimPreparedTurnInterrupt,
   fenceTurnInterruptUnknown,

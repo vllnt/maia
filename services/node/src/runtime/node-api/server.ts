@@ -56,6 +56,10 @@ import {
   SESSION_SPAWN_WIDER_ERROR_CODE,
   TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE,
 } from "@maiaos/protocol";
+import {
+  MAIA_FEATURE_OPERATIONS,
+  type MaiaFeatureOperationDescriptor,
+} from "@maiaos/protocol/feature-registry";
 import { INVOCATION_ATTACHMENT_CREDENTIAL_BYTES } from "@maiaos/protocol/invocation-context-candidate";
 import {
   Cause,
@@ -139,19 +143,23 @@ const SESSION_PREFIX = `${NODE_API_SESSION_CREDENTIAL_SCHEME} `;
 const PAIRING_PREFIX = `${NODE_API_PAIRING_SCHEME} `;
 // A pairing code or credential is 32 bytes in canonical base64url: 43 characters.
 const PAIRING_SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
-// Who sets up access or sets a secret does so from loopback or over SSH, never across the private network.
-const LOOPBACK_ONLY_METHODS: ReadonlySet<string> = new Set([
-  "node.pairing.confirm",
-  "node.pairing.preview",
-  "node.pairing.show",
-  "node.principal.confirm",
-  "node.principal.preview",
-  "node.principal.show",
-  "node.reach.confirm",
-  "node.reach.preview",
-  "secret.set.confirm",
-  "secret.set.preview",
-]);
+const FEATURE_OPERATIONS: readonly MaiaFeatureOperationDescriptor[] =
+  MAIA_FEATURE_OPERATIONS;
+/** The operations a feature descriptor serves on loopback alone (D-230, D-340): access setup and every request that carries a secret value. */
+const LOOPBACK_ONLY_METHODS: ReadonlySet<string> = new Set(
+  FEATURE_OPERATIONS.filter(({ projections }) => projections.loopbackOnly).map(
+    ({ method }) => method,
+  ),
+);
+/** The parameter naming the Session each coordinator tool changes, as its descriptor states it (D-340). */
+const COORDINATOR_TARGETS: ReadonlyMap<string, "sessionId" | "turnId"> =
+  new Map(
+    FEATURE_OPERATIONS.flatMap(({ method, projections: { coordinator } }) =>
+      coordinator === false || coordinator.target === undefined
+        ? []
+        : [[method, coordinator.target] as const],
+    ),
+  );
 // Preserve a leading BOM for JSON rejection; never replace malformed bytes.
 const bodyDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
@@ -540,25 +548,19 @@ const coordinatorDenied = (method: string) =>
   );
 
 /**
- * The Session or turn a coordinator would change: start, resume, stop, archive,
- * rename, prompt, interrupt or cancel. The Node checks the owning Session's
- * persisted mode before it runs the request.
+ * The Session or turn a coordinator tool would change, named by the parameter
+ * its descriptor states. The Node checks the owning Session's persisted mode
+ * before it runs the request; an omitted optional parameter names none.
  */
-const coordinatorDrivenTarget = (
-  payload: ParsedRequest["payload"],
-): CoordinatedTarget | undefined => {
-  if (
-    payload.method === "session.archive" ||
-    payload.method === "session.rename" ||
-    payload.method === "session.resume" ||
-    payload.method === "session.start" ||
-    payload.method === "session.stop" ||
-    payload.method === "turn.send"
-  )
-    return { sessionId: payload.parameters.sessionId };
-  return payload.method === "turn.cancel" || payload.method === "turn.interrupt"
-    ? { turnId: payload.parameters.turnId }
-    : undefined;
+const coordinatorDrivenTarget = ({
+  method,
+  parameters,
+}: ParsedRequest["payload"]): CoordinatedTarget | undefined => {
+  const target = COORDINATOR_TARGETS.get(method);
+  const id: unknown =
+    target === undefined ? undefined : Reflect.get(parameters, target);
+  if (typeof id !== "string") return undefined;
+  return target === "turnId" ? { turnId: id } : { sessionId: id };
 };
 
 const sessionAuthenticationFailed = () =>

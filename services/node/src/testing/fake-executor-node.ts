@@ -147,12 +147,12 @@ const untilReady = (
  * `executors`. It starts no real process, so by default it reads an unloaded
  * host and host load never refuses it; `nodeHost` gives another host or, as
  * `processResources`, another process manager such as the real Linux process
- * host that keeps Terminals.
+ * host that keeps Terminals, and may turn host-authority Sessions on.
  */
 export const startFakeExecutorNode = (
   root: string,
   executors: MakeExecutorRuntimes = makeFakeExecutorRuntimes,
-  nodeHost?: TestNodeHost,
+  nodeHost?: TestNodeHost & Pick<RunDesktopNodeOptions, "hostAuthority">,
 ) =>
   Effect.gen(function* () {
     const host = yield* processHostOptions;
@@ -160,6 +160,7 @@ export const startFakeExecutorNode = (
     const ready = yield* Deferred.make<NodeApiEndpoint>();
     const options = {
       ...host.options,
+      hostAuthority: nodeHost?.hostAuthority,
       io: readinessIo(ready),
       profile: interactionTestProfile,
       runtimeRootOverride: root,

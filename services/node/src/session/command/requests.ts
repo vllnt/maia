@@ -2,7 +2,6 @@ import {
   type LocalNodeRequestPayload,
   SESSION_COMMAND_REFUSED_ERROR_CODE,
   type SessionCommandConfirmResult,
-  sessionCommandLine,
   type SessionCommandListResult,
   type SessionCommandPreviewResult,
   type SessionCommandSendResult,
@@ -24,6 +23,7 @@ import {
   queueTurnRequest,
   type TurnRequestServices,
 } from "../turn/application/index.js";
+import { confirmedCommandText } from "../turn/storage/index.js";
 
 type CommandRequest = Extract<
   LocalNodeRequestPayload,
@@ -181,7 +181,7 @@ const queueCommand = (services: SessionCommandServices, bound: Bound) =>
         commandId: bound.commandId,
         expectedRevision: bound.expectedRevision,
         input: {
-          text: sessionCommandLine(bound.command, bound.arguments),
+          text: confirmedCommandText(bound.command, bound.arguments),
           type: "text",
         },
         sessionId: bound.sessionId,

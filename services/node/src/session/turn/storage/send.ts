@@ -45,6 +45,7 @@ import {
   type PreparedTurnAttachment,
   prepareTurnAttachments,
 } from "./attachments.js";
+import type { CheckedTurnSendParameters } from "./checked-text.js";
 
 type SendTurnInput = {
   readonly actorId: string;
@@ -422,11 +423,14 @@ export const sendTurn = (
 /**
  * Queues a turn inside the caller's open transaction, with its own turn.send
  * receipt and event, so a Run ledger dispatch records the turn and the
- * dispatch atomically. The caller derives the turn's command id.
+ * dispatch atomically. The caller derives the turn's command id, and its
+ * text passed the declared-command guard.
  */
 export const queueTurnInCurrentTransaction = (
   database: DatabaseSync,
-  rawInput: SendTurnInput,
+  rawInput: Omit<SendTurnInput, "parameters"> & {
+    readonly parameters: CheckedTurnSendParameters;
+  },
   recordedAt: string,
 ): Turn => {
   const parameters = turnSendParametersSchema.parse(rawInput.parameters);

@@ -20,9 +20,11 @@ import { expect } from "vitest";
 import * as nodeEntry from "../index.js";
 
 import {
+  interactionCliResult,
   interactionTestEnvironment,
   interactionTestPlatform,
   interactionTestProfile,
+  runInteractionTestCli,
 } from "./built-interaction.js";
 import {
   type CoordinatorStep,
@@ -30,6 +32,7 @@ import {
   startCoordinatorMcp,
 } from "./coordinator-mcp.js";
 import {
+  grantToProject,
   nodeBundle,
   setUpAsPerson,
   startFakeExecutorNode,
@@ -39,6 +42,7 @@ import {
   FAKE_EXECUTOR_RUNTIME_NAME,
   fakeExecutorAnswer,
 } from "./fake-executors.js";
+import { idleHostCapacity } from "./host-capacity.js";
 
 /**
  * Usability budget of the Skill's loop: fan out two Codex and two Claude Code
@@ -337,6 +341,126 @@ it.live.skipIf(
       yield* mcp.listTools;
       yield* runBrainLoop(mcp);
       assertBudget(yield* mcp.steps);
+      expect(Number(yield* mcp.close)).toBe(0);
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  60_000,
+);
+
+/**
+ * A person creates a host-authority Session from the CLI (D-198) on a
+ * system-default account they grant the Project; a coordinator cannot.
+ */
+const createHostSession = (root: string, workspaceId: string) =>
+  Effect.gen(function* () {
+    const [project] = projectListResultSchema.parse(
+      interactionCliResult(
+        yield* runInteractionTestCli(root, ["project", "list"]),
+      ),
+    ).items;
+    interactionCliResult(
+      yield* runInteractionTestCli(root, [
+        "connection",
+        "create",
+        "--name",
+        "codex-own",
+        "--harness",
+        "codex-cli",
+        "--root",
+        "system-default",
+      ]),
+    );
+    yield* grantToProject(root, project?.id ?? "", "codex-own");
+    const created = interactionCliResult(
+      yield* runInteractionTestCli(root, [
+        "session",
+        "create",
+        "--workspace",
+        workspaceId,
+        "--connection",
+        "codex-own",
+        "--host-authority",
+        "--command-id",
+        "create_host",
+      ]),
+    ) as { readonly sessionId: string };
+    return created.sessionId;
+  });
+
+const refusalOf = (result: CoordinatorToolResult): unknown =>
+  result.isError
+    ? (result.value as { readonly error?: { readonly code?: string } }).error
+        ?.code
+    : "ok";
+
+// SEC-03 (D-340): `maia mcp` reaches a host-authority Session through no
+// tool that changes it, a native command included; the registry names each.
+it.live.skipIf(
+  process.platform !== "linux" &&
+    !(process.platform === "darwin" && process.arch === "arm64"),
+)(
+  "maia mcp cannot command or prompt a host-authority Session and still reaches a sandboxed one",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-coord-host-",
+      });
+      yield* startFakeExecutorNode(root, undefined, {
+        capacity: idleHostCapacity,
+        hostAuthority: "enabled",
+      });
+      yield* setUpAsPerson(root);
+      const mcp = yield* startCoordinatorMcp({
+        cwd: root,
+        environment: interactionTestEnvironment(root),
+        profile: interactionTestProfile,
+      });
+      const workspaceId = yield* discoverWorkspace(mcp);
+      const show = (sessionId: string) =>
+        Effect.map(
+          mcp.call("session_show", { sessionId }),
+          (result) => sessionShowResultSchema.parse(succeeded(result)).session,
+        );
+      const host = yield* show(yield* createHostSession(root, workspaceId));
+      expect(host.containment).toBe("none");
+      const box = sessionCreateResultSchema.parse(
+        succeeded(
+          yield* mcp.call("session_create", {
+            commandId: "create_box",
+            executor: "codex-cli",
+            expectedRevision: "0",
+            workspaceId,
+          }),
+        ),
+      ).session;
+      const reach = (sessionId: string, revision: string) =>
+        Effect.all([
+          Effect.map(
+            mcp.call("session_command_send", {
+              command: "review",
+              commandId: `command_${sessionId}`,
+              expectedRevision: revision,
+              sessionId,
+            }),
+            refusalOf,
+          ),
+          Effect.map(
+            mcp.call("turn_send", {
+              commandId: `send_${sessionId}`,
+              expectedRevision: revision,
+              input: { text: "look", type: "text" },
+              sessionId,
+            }),
+            refusalOf,
+          ),
+        ]);
+      expect(yield* reach(host.id, host.revision)).toEqual([
+        "role_denied",
+        "role_denied",
+      ]);
+      const sandboxed = yield* reach(box.id, box.revision);
+      expect(sandboxed).not.toContain("role_denied");
       expect(Number(yield* mcp.close)).toBe(0);
     }).pipe(Effect.provide(interactionTestPlatform)),
   60_000,

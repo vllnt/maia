@@ -16,6 +16,7 @@ import {
   makeRunLedgerStore,
   type RunLedgerStore,
 } from "../../../run-ledger/index.js";
+import { checkTurnText } from "../../../session/index.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
 const at = "2026-11-18T09:00:00.000Z";
@@ -401,6 +402,7 @@ describe("migration 87: the agent work board over the Run ledger", () => {
           workspaceId: "workspace_03",
         },
       },
+      turnText: (_kind, text) => checkTurnText(undefined, undefined, text),
     };
     Effect.runSync(ledgerStore(database).mutate(created));
     expect(

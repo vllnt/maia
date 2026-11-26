@@ -1,5 +1,6 @@
 export {
   admitGoalBudget,
+  type CheckedSendRequest,
   executeTurnRequest,
   queueTurnRequest,
   selectSessionTurnRuntime,

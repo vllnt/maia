@@ -620,6 +620,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: false,
       desktop: false,
+      loopbackOnly: true,
       mobile: false,
       paired: false,
       voice: false,

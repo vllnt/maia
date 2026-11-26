@@ -67,6 +67,8 @@ export {
 } from "./turn/application/index.js";
 export {
   acknowledgeTurnInterrupt,
+  type CheckedTurnText,
+  checkTurnText,
   claimNextQueuedTurn,
   claimPreparedTurnInterrupt,
   completeTurn,

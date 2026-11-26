@@ -69,6 +69,7 @@ export const SESSION_COMMAND_FEATURE_OPERATIONS = [
           "Run a declared native slash command (without the slash) on a Session at its current revision. A read-only command is sent as the Session's next turn and returns that turn's receipt; a mutating one returns its preview, which only a person can confirm. An undeclared or refused command fails with session_command_refused naming it.",
         destructive: false,
         readOnly: false,
+        target: "sessionId",
       },
       desktop: false,
       mobile: false,

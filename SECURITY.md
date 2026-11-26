@@ -49,6 +49,11 @@ expose a Node outside `127.0.0.1` except through that reach.
   credential before it checks the Node's identity, so a mistyped or reassigned
   address receives it; only the plain bearer and a pairing secret leave
   loopback, and a Session, coordinator or Invocation credential never does.
+  The listener never serves access setup (pairing, principal and reach
+  changes) or a request that carries a secret value in: a secret, a GitHub
+  App key, a trigger's signing secret or a gateway key. Each such operation
+  is `loopbackOnly` in the protocol registry, and a registry test fails a
+  request whose schema holds a secret field without it (D-340).
 - **Pairing and scoped credentials (N3).** A person on the Node runs
   `maia node pair --role <operator|reader>`; a preview, an explicit confirmation
   and a receipt mint one code that expires after 10 minutes and shows once, to
@@ -159,7 +164,10 @@ expose a Node outside `127.0.0.1` except through that reach.
   operations it exposes only `turn.send`, and `approval_respond`, which the
   Node refuses unless a person granted the Project's coordinators the answer
   (D-199, default none; `headless_approvals = "off"` under `[node]` in
-  `config.toml` ignores every grant). The coordinator mark is self-asserted,
+  `config.toml` ignores every grant). A coordinator tool that changes a
+  Session names it in the protocol registry (`sessionId` or `turnId`), and
+  the Node refuses each such tool, a native command included, when that
+  Session has host authority (D-340). The coordinator mark is self-asserted,
   so the grant constrains only correctly identified requests.
 - **Mutations.** Connection and integration changes require an authenticated
   operator without an Invocation attachment, an expected revision or command

@@ -639,7 +639,7 @@ const serveGuarded = Effect.gen(function* () {
 }).pipe(Effect.provide(NodeApiServer.layer));
 
 it.effect(
-  "keeps a coordinator from stopping, archiving, renaming, interrupting or cancelling a host-authority Session or its turns, and leaves the operator and sandboxed Sessions alone",
+  "keeps a coordinator from stopping, archiving, renaming, commanding, dispatching to, interrupting or cancelling a host-authority Session or its turns, and leaves the operator and sandboxed Sessions alone",
   () =>
     Effect.gen(function* () {
       const { origin, reached } = yield* serveGuarded;
@@ -657,6 +657,38 @@ it.effect(
         },
         { method: "turn.interrupt", parameters: { ...revision, turnId: id } },
         { method: "turn.cancel", parameters: { ...revision, turnId: id } },
+        // SEC-03: each coordinator tool that names a Session it changes, read from the registry.
+        {
+          method: "session.command.send",
+          parameters: { ...revision, command: "review", sessionId: id },
+        },
+        {
+          method: "port.lease.acquire",
+          parameters: { commandId, purpose: "dev", sessionId: id },
+        },
+        {
+          method: "run.ledger.task.dispatch",
+          parameters: {
+            commandId,
+            expectedSessionRevision: "1",
+            expectedTaskRevision: "1",
+            runId: "run_one",
+            sessionId: id,
+            taskId: "task_one",
+          },
+        },
+        {
+          method: "run.ledger.task.settle",
+          parameters: {
+            commandId,
+            evidence: "checked",
+            expectedTaskRevision: "1",
+            outcome: "succeeded",
+            runId: "run_one",
+            sessionId: id,
+            taskId: "task_one",
+          },
+        },
       ];
       const asCoordinator = (id: string) =>
         Effect.forEach(requests(id), (request) =>

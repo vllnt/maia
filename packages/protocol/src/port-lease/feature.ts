@@ -31,6 +31,7 @@ export const PORT_LEASE_FEATURE_OPERATIONS = [
           "Lease 1-8 free TCP ports from this Node's range for a Session (sessionId) or for yourself. Leases are advisory and expire unless renewed; a bind probe proves each port free when granted. preferred is honored when it is inside the range and free. Choose a unique commandId and reuse it to retry.",
         destructive: false,
         readOnly: false,
+        target: "sessionId",
       },
       desktop: false,
       mobile: false,

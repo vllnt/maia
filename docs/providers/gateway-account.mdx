@@ -23,6 +23,7 @@ maia login gateway --name gw --base-url https://gateway.example.com --api-key-en
 - `--base-url` is https, or http to a loopback address. It has no credentials, query, fragment, trailing slash or `/v1`. Maia adds the path each executor needs.
 - `--max-sessions` limits how many Sessions the account runs at once.
 - A repeated command with the same `--command-id` finishes the first one instead of making a second account.
+- Run it on the Node's own loopback, on its host or over SSH. The private-network listener refuses a request that carries the key; `--api-key-env` carries only a variable's name.
 
 Run `maia connection list` to see the account. A key by reference shows as `key=env:MAIA_GATEWAY_API_KEY`; the key itself is never shown.
 

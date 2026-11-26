@@ -8,10 +8,12 @@ import {
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { makeExecutorRegistry } from "../harness/registry/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import { checkTurnText } from "../session/index.js";
 
 import { executeRunLedgerRequest } from "./application.js";
 import type { RunLedgerResult } from "./contract.js";
@@ -39,6 +41,21 @@ const expectMethod = <TMethod extends Method>(
   if (result.method !== method) throw new Error(`Expected ${method}.`);
   return result as Extract<RunLedgerResult, { readonly method: TMethod }>;
 };
+
+/** A command table the executor declares, as a vendor adapter does. */
+const DECLARED_COMMANDS = {
+  commands: [
+    { class: "mutating", name: "compact" },
+    {
+      class: "refused",
+      name: "login",
+      operation: "connection.login.start",
+      reason: "login",
+    },
+  ],
+  from: "0.0.0",
+  transport: "test",
+} as const;
 
 const DIAMOND_DEPENDENCIES: Readonly<Record<string, readonly string[]>> = {
   b: ["a"],
@@ -475,6 +492,64 @@ describe("Run ledger dispatch failure paths", () => {
     });
   });
 
+  // SEC-04 (D-327, D-340): a Task's brief is turn text like any other, so a
+  // leading command the executor declares, in any class, never reaches it.
+  it("refuses a brief that names a declared command before recording anything and passes an unknown slash word as text", async () => {
+    const outcome = await withSwarm((swarm) =>
+      Effect.gen(function* () {
+        const { connectionId, workspaceId } = yield* setUp(swarm);
+        const sessionId = yield* startExecutorSession(swarm, {
+          connectionId,
+          workspaceId,
+        });
+        const executors = yield* makeExecutorRegistry(
+          swarm.executors.registrations.map((registration) => ({
+            ...registration,
+            commands: DECLARED_COMMANDS,
+          })),
+        );
+        const run = yield* createRun(swarm, {
+          tasks: diamond({
+            a: "/compact now",
+            e: "/tmp holds the build; clean it.",
+          }),
+          workspaceId,
+        });
+        const send = (clientKey: string) =>
+          Effect.flatMap(
+            dispatchParameters(
+              swarm,
+              { runId: run.run.id, sessionId },
+              clientKey,
+            ),
+            (parameters) =>
+              executeRunLedgerRequest(
+                { database: swarm.database, executors, profile: "default" },
+                { method: "run.ledger.task.dispatch", parameters },
+              ),
+          );
+        const mutating = yield* Effect.flip(send("a"));
+        const after = {
+          receipts: yield* turnSendReceipts(swarm),
+          task: yield* taskByKey(swarm, run.run.id, "a"),
+        };
+        const text = expectMethod(yield* send("e"), "run.ledger.task.dispatch");
+        return { after, mutating, text };
+      }),
+    );
+    expect(outcome.mutating).toMatchObject({
+      code: "session_command_refused",
+      message: expect.stringContaining("send it with session.command.send"),
+    });
+    expect(outcome.after).toMatchObject({
+      receipts: 0,
+      task: { dispatches: [], revision: "1", state: "ready" },
+    });
+    expect(outcome.text.turn.input.text).toBe(
+      "/tmp holds the build; clean it.",
+    );
+  });
+
   it("admits one of two racing dispatches of a Task and one turn for a racing retry", async () => {
     const outcome = await withSwarm((swarm) =>
       Effect.gen(function* () {
@@ -619,6 +694,8 @@ describe("Run ledger dispatch failure paths", () => {
               taskIds: [],
             },
             request,
+            turnText: (kind, text) =>
+              checkTurnText(swarm.executors, kind, text),
           }),
           (result) => expectMethod(result, "run.ledger.task.dispatch"),
         );

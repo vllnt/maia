@@ -9,6 +9,7 @@ import {
 } from "../runtime/errors/index.js";
 import {
   admitGoalBudget,
+  checkTurnText,
   selectSessionTurnRuntime,
   wakeQueuedTurn,
 } from "../session/index.js";
@@ -129,6 +130,7 @@ export const executeRunLedgerRequest = Effect.fn("RunLedger.executeRequest")(
       actorId: client.actorId,
       ids: yield* identifiersFor(request),
       request,
+      turnText: (kind, text) => checkTurnText(services.executors, kind, text),
     });
     if (runtime !== undefined && result.method === "run.ledger.task.dispatch")
       yield* wakeQueuedTurn(runtime, result.turn.sessionId);

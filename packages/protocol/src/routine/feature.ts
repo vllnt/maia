@@ -407,6 +407,7 @@ export const ROUTINE_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: false,
       desktop: false,
+      loopbackOnly: true,
       mobile: false,
       paired: true,
       voice: false,

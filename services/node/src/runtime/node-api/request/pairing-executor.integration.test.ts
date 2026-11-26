@@ -76,7 +76,45 @@ const confirmSecret = {
   },
 } as const;
 
+/** A PEM-shaped fake key, assembled at run time so no key text sits in the source. */
+const pemLabel = ["PRIVATE", "KEY"].join(" ");
+const fakePem = `-----BEGIN ${pemLabel}-----\nZmFrZS1rZXktbm90LXJlYWw=\n-----END ${pemLabel}-----\n`;
+/** SEC-05: the requests besides `secret.set.confirm` that carry a secret value in. */
+const githubCreate = {
+  method: "connection.github.create",
+  parameters: {
+    appId: 1,
+    commandId: "command_github",
+    installationId: 2,
+    name: "github",
+    privateKey: fakePem,
+  },
+} as const;
+const triggerConfirm = {
+  method: "routine.trigger.create.confirm",
+  parameters: {
+    commandId: "command_trigger",
+    filters: [],
+    inputDigest: `sha256:${"b".repeat(64)}`,
+    proof: "p".repeat(43),
+    ratePerMinute: 6,
+    routineId: `routine_${"c".repeat(32)}`,
+    signingSecret: "fake-signing-secret-not-real-0123456789",
+  },
+} as const;
+const gatewayCreate = {
+  method: "connection.gateway.create",
+  parameters: {
+    apiKey: "fake-gateway-key-not-real",
+    baseUrl: "https://gateway.example",
+    commandId: "command_gateway",
+    name: "gateway",
+  },
+} as const;
+const secretCarrying = [githubCreate, triggerConfirm, gatewayCreate] as const;
+
 type Payload =
+  | (typeof secretCarrying)[number]
   | typeof confirmSecret
   | typeof previewPairing
   | typeof previewSecret
@@ -581,6 +619,39 @@ describe.skipIf(process.platform !== "linux")(
                 "is not served on the private-network listener",
               );
             });
+          }),
+        ),
+      ));
+
+    it("keeps every request that carries a secret value off the private-network listener, for a paired credential and the operator's bearer", () =>
+      run(
+        withNode((node) =>
+          Effect.gen(function* () {
+            const files = yield* FileSystem.FileSystem;
+            const directory = yield* temporaryDirectory;
+            const { code } = yield* node.mintCode("operator", "command_pair_1");
+            yield* redeemToFile(node, code, `${directory}/credential`);
+            const credential = (yield* files.readFileString(
+              `${directory}/credential`,
+            )).trim();
+            const across = yield* Effect.forEach(
+              [pairing(credential), `Bearer ${token}`],
+              (authorization) =>
+                Effect.forEach(secretCarrying, (payload) =>
+                  node.send(node.reach, authorization, payload),
+                ),
+            );
+            across.flat().forEach((answer) => {
+              expect(answer).toMatchObject({
+                error: { code: "role_denied" },
+                status: 403,
+              });
+              expect(answer.error?.message).toContain(
+                "is not served on the private-network listener",
+              );
+            });
+            expect(node.delegated).toEqual([]);
+            expect(node.bodies.join("\n")).not.toContain("not-real");
           }),
         ),
       ));
