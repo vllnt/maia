@@ -9,15 +9,18 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 /**
  * v3: CLI usages come from the command tree's feature fragments; the CLI's
  * typed tree test owns the usage counts and the grammar digest.
+ * v4: surface parity (D-354). The report gains `notices` and `warnings`, and
+ * its inventory one `operations` row per registry operation.
  */
-export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v3";
+export const REGISTRY_PARITY_SCHEMA_VERSION = "maia.registry-parity/v4";
 export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
 const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
 export const MAXIMUM_SCAN_FILES = 8000;
 const MAXIMUM_SCAN_TOTAL_BYTES = 32 * 1024 * 1024;
 const MAXIMUM_OUTPUT_BYTES = 64 * 1024;
-const MAXIMUM_INVENTORY_OUTPUT_BYTES = 256 * 1024;
+/** The inventory holds each usage twice: in its case and beside its operation. */
+const MAXIMUM_INVENTORY_OUTPUT_BYTES = 512 * 1024;
 const MAXIMUM_ARGV = 1;
 export const MAXIMUM_FLAG_BYTES = 16;
 
@@ -78,6 +81,7 @@ const SOURCE_PATHS = {
   sdkVoiceOrchestrator: "packages/sdk/src/voice/orchestrator.ts",
   sdkVoicePiRelay: "packages/sdk/src/voice/pi-relay.ts",
   sdkWebhooks: "packages/sdk/src/webhooks/webhooks.ts",
+  surfaceGaps: "packages/protocol/src/feature/testing/surface-gaps.ts",
   voicePolicy: "packages/protocol/src/voice/policy.ts",
 };
 
@@ -85,9 +89,12 @@ const SOURCE_PATHS = {
 const TREE_SOURCE_DIRECTORY = "apps/cli/src";
 /** The fragment of the CLI's local commands, beside the tree itself. */
 const LOCAL_TREE_SOURCE = "apps/cli/src/command-tree/local.ts";
+/** The operations the web app calls, names or proposes, which its own map script writes. */
+export const WEB_PLACEMENTS_SOURCE =
+  "apps/web/src/surface/placements.generated.json";
 
 /** Every compile-time feature descriptor source of the protocol registry. */
-const FEATURE_SOURCE_PATHS = [
+export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/voice/feature.ts",
   "packages/protocol/src/container/portfolio-feature.ts",
   "packages/protocol/src/session/feature.ts",
@@ -255,7 +262,6 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  * @typedef {Readonly<{
  *   classification: string;
  *   method: string;
- *   reason: string | false;
  *   sdkOperation: string | false;
  *   usage: string | false;
  * }>} InventoryRow
@@ -276,9 +282,11 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   commandId: boolean;
  *   coordinator: boolean;
  *   desktop: string | false;
+ *   loopbackOnly: boolean;
  *   method: string;
  *   mobile: string | false;
  *   nodeHandler: string;
+ *   paired: boolean;
  *   releaseQualified: boolean;
  *   revisionGuard: boolean;
  *   risk: string;
@@ -293,6 +301,27 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   method: string;
  *   risk: string;
  * }>} DesktopMethod
+ */
+
+/** A row of `MAIA_SURFACE_GAPS`: why a surface lacks the operation. @typedef {Readonly<{ ask: string | false; method: string; reason: string }>} SurfaceGap */
+
+/**
+ * One registry operation on every surface, the row the web's own map test reads.
+ * @typedef {Readonly<{
+ *   ask: string | false;
+ *   cliUsages: ReadonlyArray<string>;
+ *   loopbackOnly: boolean;
+ *   operationId: string;
+ *   paired: boolean;
+ *   reason: string | false;
+ *   sdkMethod: string | false;
+ * }>} SurfaceOperationRow
+ */
+
+/**
+ * The web placements file: absent before the web half lands, unreadable, or
+ * the operations the web calls.
+ * @typedef {"absent" | "invalid" | Readonly<{ live: ReadonlyArray<string> }>} WebPlacements
  */
 
 /**
@@ -335,11 +364,14 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   helpImplementedCount: number;
  *   helpImplementedIsAgentsImplemented: false;
  *   helpUsageCount: number;
+ *   notices: ReadonlyArray<string>;
  *   ok: boolean;
+ *   operations: ReadonlyArray<SurfaceOperationRow>;
  *   schemaVersion: string;
  *   turnInterruptPublic: boolean;
  *   turnOmittedFromHelp: boolean;
  *   voiceToolActions: ReadonlyArray<string>;
+ *   warnings: ReadonlyArray<string>;
  *   winClaim: false;
  * }>} RegistryParityReport
  */
@@ -405,6 +437,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkSkillsSync: RequiredSource;
  *   sdkReach: RequiredSource;
  *   sdkNodeUpdate: RequiredSource;
+ *   surfaceGaps: RequiredSource;
  *   tree: ReadonlyArray<RequiredSource>;
  *   treeFindings: ReadonlyArray<string>;
  *   voicePolicy: RequiredSource;
@@ -427,6 +460,8 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   desktopExemptions: ReadonlyArray<string> | false;
  *   desktopMethods: ReadonlyArray<DesktopMethod>;
  *   featureOperations: ReadonlyArray<FeatureOperation>;
+ *   gapReasons: ReadonlyArray<string>;
+ *   surfaceGaps: ReadonlyArray<SurfaceGap>;
  *   helpRows: ReadonlyArray<HelpUsageRow>;
  *   inventory: ReadonlyArray<InventoryRow>;
  *   nodeFeatureHandlers: ReadonlyArray<string>;
@@ -443,7 +478,10 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   cases: ReadonlyArray<RegistryParityCase>;
  *   findings: ReadonlyArray<string>;
  *   helpRows: ReadonlyArray<HelpUsageRow>;
+ *   notices?: ReadonlyArray<string>;
+ *   operations?: ReadonlyArray<SurfaceOperationRow>;
  *   voiceToolBindings: ReadonlyArray<VoiceToolBinding>;
+ *   warnings?: ReadonlyArray<string>;
  * }>} InspectionInput
  */
 
@@ -453,6 +491,8 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   desktopExemptions: ReadonlyArray<string> | false;
  *   desktopMethods: ReadonlyArray<DesktopMethod>;
  *   featureOperations: ReadonlyArray<FeatureOperation>;
+ *   gapReasons: ReadonlyArray<string>;
+ *   surfaceGaps: ReadonlyArray<SurfaceGap>;
  *   helpRows: ReadonlyArray<HelpUsageRow>;
  *   inventory: ReadonlyArray<InventoryRow>;
  *   nodeFeatureHandlers: ReadonlyArray<string>;
@@ -586,9 +626,9 @@ export const joinTreeUsages = (inventory, leaves) =>
   });
 
 /**
- * `[classification, method, sdkOperation?, reason?]` rows; the command tree
- * holds every usage. A row without a command ends with the reason it has
- * none; classification 4 has no SDK operation, so its reason follows the method.
+ * `[classification, method, sdkOperation?]` rows; the command tree holds every
+ * usage and `MAIA_SURFACE_GAPS` the reason a method has none.
+ * Classification 4 has no SDK operation.
  * @param {string} source
  * @returns {ReadonlyArray<InventoryRow>}
  */
@@ -605,13 +645,11 @@ export const parseCliInventory = (source) => {
     const method = match[2];
     if (classification === undefined || method === undefined) return [];
     const labels = quotedMatches(match[3] ?? "", /"([^"\r\n]*)"/gu);
-    const protocolOnly = match[1] === "4";
     /** @type {InventoryRow} */
     const row = {
       classification,
       method,
-      reason: (protocolOnly ? labels[0] : labels[1]) ?? false,
-      sdkOperation: (protocolOnly ? undefined : labels[0]) ?? false,
+      sdkOperation: (match[1] === "4" ? undefined : labels[0]) ?? false,
       usage: false,
     };
     return [row];
@@ -738,13 +776,21 @@ const parseFeatureCoordinatorProjection = (source) => {
   return;
 };
 
+/** @param {string} source @param {string} name @returns {boolean | undefined} */
+const parseFeatureFlag = (source, name) => {
+  const value = new RegExp(`\\b${name}:\\s*(true|false)\\b`, "u").exec(
+    source,
+  )?.[1];
+  return value === undefined ? undefined : value === "true";
+};
+
 /**
  * @param {string} source
- * @returns {false | Pick<FeatureOperation, "cli" | "coordinator" | "desktop" | "mobile" | "voice">}
+ * @returns {false | Pick<FeatureOperation, "cli" | "coordinator" | "desktop" | "loopbackOnly" | "mobile" | "paired" | "voice">}
  */
 const parseFeatureProjections = (source) => {
-  const cliValue = /\bcli:\s*(true|false)\b/u.exec(source)?.[1];
-  const cli = cliValue === undefined ? undefined : cliValue === "true";
+  const cli = parseFeatureFlag(source, "cli");
+  const paired = parseFeatureFlag(source, "paired");
   const coordinator = parseFeatureCoordinatorProjection(source);
   const desktop = parseFeatureProjection(source, "desktop");
   const mobile = parseFeatureProjection(source, "mobile");
@@ -754,10 +800,19 @@ const parseFeatureProjections = (source) => {
     coordinator === undefined ||
     desktop === undefined ||
     mobile === undefined ||
+    paired === undefined ||
     voice === undefined
   )
     return false;
-  return { cli, coordinator, desktop, mobile, voice };
+  return {
+    cli,
+    coordinator,
+    desktop,
+    loopbackOnly: parseFeatureFlag(source, "loopbackOnly") === true,
+    mobile,
+    paired,
+    voice,
+  };
 };
 
 /** @param {string} source */
@@ -851,6 +906,42 @@ export const parseFeatureOperations = (source) => {
     return parseFeatureOperation(method, body.slice(start, end));
   });
 };
+
+/**
+ * The fixed list of reasons a row of `MAIA_SURFACE_GAPS` may name, read from
+ * the type that owns it.
+ * @param {string} source
+ * @returns {ReadonlyArray<string>}
+ */
+export const parseSurfaceGapReasons = (source) =>
+  quotedMatches(
+    /\btype MaiaSurfaceGapKind =([^;]*);/u.exec(
+      stripSourceComments(source),
+    )?.[1] ?? "",
+    /"([a-z][a-z-]*)"/gu,
+  );
+
+/**
+ * The rows of `MAIA_SURFACE_GAPS`: an operation, the reason a surface lacks
+ * it and the ask that closes it.
+ * @param {string} source
+ * @returns {ReadonlyArray<SurfaceGap>}
+ */
+export const parseSurfaceGaps = (source) =>
+  Array.from(
+    (
+      /\bMAIA_SURFACE_GAPS = \[([\s\S]*?)\n\] as const/u.exec(
+        stripSourceComments(source),
+      )?.[1] ?? ""
+    ).matchAll(
+      /\[\s*"([^"\r\n]*)",\s*"([^"\r\n]*)"(?:,\s*"([^"\r\n]*)")?,?\s*\]/gu,
+    ),
+    (match) => ({
+      ask: match[3] ?? false,
+      method: match[1] ?? "",
+      reason: match[2] ?? "",
+    }),
+  );
 
 /** @param {string} source @returns {ReadonlyArray<string>} */
 export const parseNodeFeatureHandlers = (source) => {
@@ -1349,31 +1440,31 @@ const inspectStreamInventory = (sources) =>
       : [`CLI stream inventory names unknown operation ${row.operationId}`]),
   ]);
 
-/** @param {InventoryRow} row */
-const hasExemptionReason = (row) =>
-  row.reason !== false && row.reason.trim() !== "";
-
 /**
- * Every request method has a CLI usage or a written exemption, the reason
- * the CLI inventory ends its row with. A method with neither is a finding;
- * so is an exemption beside a usage (stale) or on a method the protocol
- * does not list.
+ * Every request method has a CLI usage or a written exemption: a descriptor
+ * with `cli: false` and its row in `MAIA_SURFACE_GAPS`. A method with
+ * neither is a finding, and an exemption beside a usage is a stale one.
  * @param {ReadonlyArray<string>} protocolMethods
  * @param {ReadonlyArray<InventoryRow>} inventory
+ * @param {Readonly<{
+ *   featureOperations: ReadonlyArray<Pick<FeatureOperation, "cli" | "method">>;
+ *   surfaceGaps: ReadonlyArray<Pick<SurfaceGap, "method">>;
+ * }>} exposure
  * @returns {ReadonlyArray<string>}
  */
-export const inspectCliCoverage = (protocolMethods, inventory) => [
-  ...inventory
-    .filter(
-      (row) => hasExemptionReason(row) && !protocolMethods.includes(row.method),
-    )
-    .map(
-      (row) => `CLI parity: the exemption names unknown method ${row.method}`,
-    ),
-  ...protocolMethods.flatMap((method) => {
-    const rows = inventory.filter((row) => row.method === method);
-    const hasUsage = rows.some((row) => row.usage !== false);
-    const exempt = rows.some(hasExemptionReason);
+export const inspectCliCoverage = (
+  protocolMethods,
+  inventory,
+  { featureOperations, surfaceGaps },
+) =>
+  protocolMethods.flatMap((method) => {
+    const hasUsage = inventory.some(
+      (row) => row.method === method && row.usage !== false,
+    );
+    const exempt =
+      featureOperations.some(
+        (operation) => operation.method === method && !operation.cli,
+      ) && surfaceGaps.some((gap) => gap.method === method);
     if (hasUsage && exempt)
       return [
         `CLI parity: the exemption for ${method} is stale, it has a usage`,
@@ -1381,14 +1472,215 @@ export const inspectCliCoverage = (protocolMethods, inventory) => [
     return hasUsage || exempt
       ? []
       : [`CLI parity: ${method} has neither a usage nor an exemption`];
-  }),
+  });
+
+const ASK_ID_PATTERN = /^SP-R[1-9]\d*$/u;
+/** Where a finding sends the reader to fix a row. */
+const SURFACE_GAPS_ROW = `row of MAIA_SURFACE_GAPS (${SOURCE_PATHS.surfaceGaps})`;
+
+/** @param {Pick<FeatureOperation, "cli" | "paired">} operation */
+const missingSurfaces = (operation) =>
+  [
+    ...(operation.cli ? [] : ["has no CLI command"]),
+    ...(operation.paired ? [] : ["is not callable by a paired browser"]),
+  ].join(" and ");
+
+/**
+ * @param {string} label
+ * @param {SurfaceGap} gap
+ * @param {ReadonlyArray<string>} reasons
+ */
+const inspectNamedGap = (label, gap, reasons) => [
+  ...(reasons.includes(gap.reason)
+    ? []
+    : [
+        `${label} names the reason "${gap.reason}", which is not in the list: use one of ${reasons.join(", ")} in its ${SURFACE_GAPS_ROW}`,
+      ]),
+  ...(gap.ask === false || ASK_ID_PATTERN.test(gap.ask)
+    ? []
+    : [
+        `${label} names the ask "${gap.ask}": write it as SP-R<n> in its ${SURFACE_GAPS_ROW}`,
+      ]),
+  ...(gap.reason === "pending-ask" && gap.ask === false
+    ? [
+        `${label} is pending an ask and names none: add "SP-R<n>" as the third value of its ${SURFACE_GAPS_ROW}`,
+      ]
+    : []),
 ];
+
+/**
+ * @param {Pick<FeatureOperation, "cli" | "method" | "paired">} operation
+ * @param {ReadonlyArray<SurfaceGap>} rows the rows that name the operation
+ * @param {ReadonlyArray<string>} reasons
+ */
+const inspectOperationGap = (operation, rows, reasons) => {
+  const label = `Surface parity: ${operation.method}`;
+  const [gap, ...repeated] = rows;
+  if (operation.cli && operation.paired)
+    return gap === undefined
+      ? []
+      : [
+          `${label} has a CLI command and is callable by a paired browser: remove its stale ${SURFACE_GAPS_ROW}`,
+        ];
+  if (gap === undefined)
+    return [
+      `${label} ${missingSurfaces(operation)} and names no reason: add a ${SURFACE_GAPS_ROW} with a reason (${reasons.join(", ")}), or give it the surface`,
+    ];
+  return [
+    ...(repeated.length === 0
+      ? []
+      : [
+          `${label} has ${String(rows.length)} rows: keep one ${SURFACE_GAPS_ROW}`,
+        ]),
+    ...inspectNamedGap(label, gap, reasons),
+  ];
+};
+
+/**
+ * B3 (D-354, D-367): an operation that has no CLI command, or that a paired
+ * browser may not call, has one row in `MAIA_SURFACE_GAPS` with a reason from
+ * the fixed list and, for a pending one, the ask that closes it. A row for an
+ * operation that has both surfaces, or that the registry does not hold, is stale.
+ * @param {ReadonlyArray<Pick<FeatureOperation, "cli" | "method" | "paired">>} featureOperations
+ * @param {ReadonlyArray<SurfaceGap>} surfaceGaps
+ * @param {ReadonlyArray<string>} reasons
+ * @returns {ReadonlyArray<string>}
+ */
+export const inspectSurfaceGaps = (featureOperations, surfaceGaps, reasons) => [
+  ...featureOperations.flatMap((operation) =>
+    inspectOperationGap(
+      operation,
+      surfaceGaps.filter((gap) => gap.method === operation.method),
+      reasons,
+    ),
+  ),
+  ...surfaceGaps.flatMap((gap) =>
+    featureOperations.some((operation) => operation.method === gap.method)
+      ? []
+      : [
+          `Surface parity: ${gap.method} is not a registered operation: remove its stale ${SURFACE_GAPS_ROW}`,
+        ],
+  ),
+];
+
+/**
+ * B1 (D-354): an operation the web calls has a real CLI usage; a named
+ * reason does not count, since a person at a terminal still cannot do it.
+ * @param {WebPlacements} placements
+ * @param {ReadonlyArray<string>} operationsWithUsage the operations a command tree leaf names
+ * @returns {ReadonlyArray<string>}
+ */
+const inspectWebCliUsage = (placements, operationsWithUsage) => {
+  if (placements === "absent") return [];
+  if (placements === "invalid")
+    return [
+      `${WEB_PLACEMENTS_SOURCE}: could not be read as { live, named, proposed }, each a map of operation id to files; regenerate it with the web app's map script`,
+    ];
+  return placements.live.flatMap((operationId) =>
+    operationsWithUsage.includes(operationId)
+      ? []
+      : [
+          `Surface parity: the web calls ${operationId}, which has no CLI command: add a leaf naming it to the command tree (apps/cli/src/<feature>/tree/tree.ts), or move the web to an operation that has one`,
+        ],
+  );
+};
+
+/**
+ * B2 (D-354): an operation the web calls through the generic SDK call. A
+ * warning, never a finding.
+ * @param {WebPlacements} placements
+ * @param {ReadonlyArray<SurfaceOperationRow>} operations
+ * @returns {ReadonlyArray<string>}
+ */
+const inspectWebSdkMethods = (placements, operations) =>
+  typeof placements === "string"
+    ? []
+    : placements.live.flatMap((operationId) =>
+        operations.some(
+          (row) => row.operationId === operationId && row.sdkMethod === "call",
+        )
+          ? [
+              `Surface parity: the web reaches ${operationId} through the generic SDK call: add a typed SDK method and bind it as sdk.operation in its descriptor`,
+            ]
+          : [],
+      );
+
+/** @param {unknown} value @returns {value is Readonly<Record<string, unknown>>} */
+const isRecord = (value) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** @param {unknown} value */
+const isPlacementMap = (value) =>
+  isRecord(value) &&
+  Object.values(value).every(
+    (files) =>
+      Array.isArray(files) && files.every((file) => typeof file === "string"),
+  );
+
+/**
+ * `{ live, named, proposed }`, each a map of operation id to the files under
+ * `apps/web/src` that place it. The check reads `live`: the operations the web calls.
+ * @param {string} content
+ * @returns {WebPlacements}
+ */
+export const parseWebPlacements = (content) => {
+  try {
+    /** @type {unknown} */
+    const value = JSON.parse(content);
+    return isRecord(value) &&
+      isRecord(value.live) &&
+      [value.live, value.named, value.proposed].every(isPlacementMap)
+      ? { live: Object.keys(value.live).toSorted() }
+      : "invalid";
+  } catch {
+    return "invalid";
+  }
+};
+
+/** @param {string} root @returns {WebPlacements} */
+export const readWebPlacements = (root) => {
+  const path = absolutePath(root, WEB_PLACEMENTS_SOURCE);
+  if (lstatSync(path, { throwIfNoEntry: false }) === undefined) return "absent";
+  const content = readBoundedFile(path, MAXIMUM_SOURCE_BYTES);
+  return content === false ? "invalid" : parseWebPlacements(content);
+};
+
+/** Said when the web placements file is absent, so that a skipped rule is never silent. */
+export const WEB_PLACEMENTS_ABSENT_NOTICE = `Surface parity: B1 (a CLI command for every operation the web calls) and B2 (a typed SDK method for each) were skipped because ${WEB_PLACEMENTS_SOURCE} is absent`;
+
+/**
+ * One row per registry operation, in registration order.
+ * @param {ReadonlyArray<FeatureOperation>} featureOperations
+ * @param {ReadonlyArray<InventoryRow>} inventory
+ * @param {ReadonlyArray<SurfaceGap>} surfaceGaps
+ * @returns {ReadonlyArray<SurfaceOperationRow>}
+ */
+const buildSurfaceOperations = (featureOperations, inventory, surfaceGaps) =>
+  featureOperations.map((operation) => ({
+    ask:
+      surfaceGaps.find((gap) => gap.method === operation.method)?.ask ?? false,
+    cliUsages: inventory.flatMap((row) =>
+      row.method === operation.method && row.usage !== false ? [row.usage] : [],
+    ),
+    loopbackOnly: operation.loopbackOnly,
+    operationId: operation.method,
+    paired: operation.paired,
+    reason:
+      surfaceGaps.find((gap) => gap.method === operation.method)?.reason ??
+      false,
+    sdkMethod: operation.sdkOperation,
+  }));
 
 /** @param {CatalogSources} sources */
 const inspectCatalogPairs = (sources) => [
   ...inspectMethodPairs(sources),
   ...inspectUsagePairs(sources),
-  ...inspectCliCoverage(sources.protocolMethods, sources.inventory),
+  ...inspectCliCoverage(sources.protocolMethods, sources.inventory, sources),
+  ...inspectSurfaceGaps(
+    sources.featureOperations,
+    sources.surfaceGaps,
+    sources.gapReasons,
+  ),
   ...inspectStreamInventory(sources),
   ...inspectVoiceToolBindings(sources),
   ...inspectFeatureRegistry(sources),
@@ -1981,6 +2273,7 @@ const loadRegistrySources = (root) => {
     inventory: read(SOURCE_PATHS.inventory),
     methods: read(SOURCE_PATHS.methods),
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
+    surfaceGaps: read(SOURCE_PATHS.surfaceGaps),
     ...loadTreeSources(root, read),
     voicePolicy: read(SOURCE_PATHS.voicePolicy),
   };
@@ -2050,6 +2343,7 @@ const sourcesAreComplete = (sources) =>
   sources.methods.content !== false &&
   sources.nodeFeatureHandlers.content !== false &&
   sdkSourcesAreComplete(sources) &&
+  sources.surfaceGaps.content !== false &&
   sources.voicePolicy.content !== false;
 
 /** @param {RequiredSource} source */
@@ -2107,13 +2401,16 @@ const finishInspection = (input) => {
     ).length,
     helpImplementedIsAgentsImplemented: /** @type {const} */ (false),
     helpUsageCount: input.helpRows.length,
+    notices: input.notices ?? [],
     ok: uniqueFindings.length === 0,
+    operations: input.operations ?? [],
     schemaVersion: REGISTRY_PARITY_SCHEMA_VERSION,
     turnInterruptPublic: hasPublicTurn(input.cases),
     turnOmittedFromHelp: !input.helpRows.some(
       (row) => row.family === "turn" || /\bturn\b/u.test(row.usage),
     ),
     voiceToolActions: input.voiceToolBindings.map((binding) => binding.action),
+    warnings: input.warnings ?? [],
     winClaim: /** @type {const} */ (false),
   };
   return { findings: uniqueFindings, report };
@@ -2215,12 +2512,14 @@ const parseLoadedSources = (required) => ({
   featureOperations: required.features.flatMap((source) =>
     parseFeatureOperations(requiredText(source)),
   ),
+  gapReasons: parseSurfaceGapReasons(requiredText(required.surfaceGaps)),
   nodeFeatureHandlers: parseNodeFeatureHandlers(
     requiredText(required.nodeFeatureHandlers),
   ),
   protocolMethods: parseProtocolMethods(requiredText(required.methods)),
   sdkOperations: parseAllSdkOperations(required),
   streamOperations: parseStreamOperationIds(requiredText(required.methods)),
+  surfaceGaps: parseSurfaceGaps(requiredText(required.surfaceGaps)),
   voiceToolBindings: parseVoiceToolBindings(requiredText(required.voicePolicy)),
 });
 
@@ -2232,6 +2531,7 @@ const catalogFromParsed = (parsed, snapshot) => ({
   desktopExemptions: parsed.desktopExemptions,
   desktopMethods: parsed.desktopMethods,
   featureOperations: parsed.featureOperations,
+  gapReasons: parsed.gapReasons,
   helpRows: parsed.helpRows,
   inventory: parsed.inventory,
   nodeFeatureHandlers: parsed.nodeFeatureHandlers,
@@ -2239,6 +2539,7 @@ const catalogFromParsed = (parsed, snapshot) => ({
   sdkOperations: parsed.sdkOperations,
   streamInventory: parsed.streamInventory,
   streamOperations: parsed.streamOperations,
+  surfaceGaps: parsed.surfaceGaps,
   voiceToolBindings: parsed.voiceToolBindings,
 });
 
@@ -2255,6 +2556,7 @@ const loadedParseFindings = (parsed) => [
     parsed.desktopMethods.length,
   ),
   ...emptyParseFinding("feature operations", parsed.featureOperations.length),
+  ...emptyParseFinding("surface gap reasons", parsed.gapReasons.length),
   ...emptyParseFinding(
     "Node feature handlers",
     parsed.nodeFeatureHandlers.length,
@@ -2291,26 +2593,60 @@ const loadedFindings = (parsed, snapshot, root) => {
 };
 
 /**
- * @param {string} root
- * @param {RegistrySources} required
- * @param {SnapshotDrift} snapshot
+ * The surface rows, and what the web's placements say about them (B1, B2).
+ * @param {ParsedSources} parsed
+ * @param {WebPlacements} placements
  */
-const inspectLoadedRegistry = (root, required, snapshot) => {
+const inspectWebSurface = (parsed, placements) => {
+  const operations = buildSurfaceOperations(
+    parsed.featureOperations,
+    parsed.inventory,
+    parsed.surfaceGaps,
+  );
+  return {
+    findings: inspectWebCliUsage(placements, [
+      ...operations.flatMap((row) =>
+        row.cliUsages.length === 0 ? [] : [row.operationId],
+      ),
+      ...parsed.streamInventory.map((row) => row.operationId),
+    ]),
+    notices: placements === "absent" ? [WEB_PLACEMENTS_ABSENT_NOTICE] : [],
+    operations,
+    warnings: inspectWebSdkMethods(placements, operations),
+  };
+};
+
+/**
+ * @param {Readonly<{
+ *   placements: WebPlacements;
+ *   required: RegistrySources;
+ *   root: string;
+ *   snapshot: SnapshotDrift;
+ * }>} input
+ */
+const inspectLoadedRegistry = ({ placements, required, root, snapshot }) => {
   const parsed = parseLoadedSources(required);
   const loaded = loadedFindings(parsed, snapshot, root);
+  const surface = inspectWebSurface(parsed, placements);
   return finishInspection({
     cases: loaded.cases,
-    findings: loaded.findings,
+    findings: [...loaded.findings, ...surface.findings],
     helpRows: parsed.helpRows,
+    notices: surface.notices,
+    operations: surface.operations,
     voiceToolBindings: parsed.voiceToolBindings,
+    warnings: surface.warnings,
   });
 };
 
 /**
- * @param {Readonly<{ root?: string }>} [options]
+ * @param {Readonly<{ placements?: WebPlacements; root?: string }>} [options] `placements` defaults to the root's web placements file
  * @returns {Readonly<{ findings: ReadonlyArray<string>; report: RegistryParityReport }>}
  */
-export const inspectRegistryParity = ({ root = repositoryRoot } = {}) => {
+export const inspectRegistryParity = ({
+  root = repositoryRoot,
+  placements = readWebPlacements(root),
+} = {}) => {
   const required = loadRegistrySources(root);
   const requiredFindings = requiredSourceFindings(required);
   const snapshot = inspectSnapshotDrift(root);
@@ -2326,7 +2662,7 @@ export const inspectRegistryParity = ({ root = repositoryRoot } = {}) => {
       voiceToolBindings: [],
     });
   }
-  return inspectLoadedRegistry(root, required, snapshot);
+  return inspectLoadedRegistry({ placements, required, root, snapshot });
 };
 
 /**
@@ -2345,11 +2681,13 @@ export const serializeRegistryParityReport = (report, includeCases) => {
         helpImplementedIsAgentsImplemented:
           report.helpImplementedIsAgentsImplemented,
         helpUsageCount: report.helpUsageCount,
+        notices: report.notices,
         ok: report.ok,
         schemaVersion: report.schemaVersion,
         turnInterruptPublic: report.turnInterruptPublic,
         turnOmittedFromHelp: report.turnOmittedFromHelp,
         voiceToolActions: report.voiceToolActions,
+        warnings: report.warnings,
         winClaim: report.winClaim,
       };
   return `${JSON.stringify(payload)}\n`;
@@ -2366,6 +2704,17 @@ export const parseRegistryParityArgv = (flags) => {
   if (Buffer.byteLength(flag, "utf8") > MAXIMUM_FLAG_BYTES) return false;
   return flag === "--inventory" ? { includeCases: true } : false;
 };
+
+/**
+ * The lines beside the findings: what the check skipped and what it warns
+ * about. Neither changes the exit code.
+ * @param {Pick<RegistryParityReport, "notices" | "warnings">} report
+ * @returns {ReadonlyArray<string>}
+ */
+export const registryParityDiagnostics = (report) => [
+  ...report.notices.map((notice) => `notice: ${notice}`),
+  ...report.warnings.map((warning) => `warning: ${warning}`),
+];
 
 const run = () => {
   const parsed = parseRegistryParityArgv(process.argv.slice(2));
@@ -2385,8 +2734,8 @@ const run = () => {
     return;
   }
   process.stdout.write(encoded);
-  findings.forEach((finding) => {
-    console.error(finding);
+  [...registryParityDiagnostics(report), ...findings].forEach((line) => {
+    console.error(line);
   });
   if (findings.length > 0) process.exitCode = 1;
 };

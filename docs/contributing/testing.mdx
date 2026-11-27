@@ -100,6 +100,28 @@ tests fail and name any tool that lacks a definition or a call. Assert
 outcomes (values, rows, receipts, events, bytes); keep call assertions for
 "must not happen" guards.
 
+The parity check also holds surface parity: what a person does in the web app
+is doable through the CLI and the SDK, and the reverse.
+
+- An operation with no CLI command, or one a paired browser may not call,
+  has one row in `MAIA_SURFACE_GAPS`
+  (`packages/protocol/src/feature/testing/surface-gaps.ts`): one reason from a fixed
+  list and, for a pending one, the ask that closes it. The compiler refuses a
+  missing row and a row for an operation that has both surfaces; the check
+  fails the same two, and a repeated row, naming the operation and the fix.
+  No program reads the table at run time: it sits in a `testing/` folder,
+  which no build emits, so no bundle carries it.
+- `node scripts/quality/registry-parity.mjs --inventory` prints one
+  `operations` row per operation: its id, SDK method (`call` is the generic
+  one), CLI usages, whether a paired client may call it, whether it is
+  loopback-only, and the reason and ask of its gap.
+- An operation the web app calls needs a real CLI usage; a reason does not
+  count. The check reads those operations from the `live` map of
+  `apps/web/src/surface/placements.generated.json` and fails naming one
+  with no usage. It warns, without failing, about one the web reaches
+  through the generic SDK call. While that file is absent the check prints a
+  notice that both rules were skipped, and passes.
+
 ## CLI leaf qualification
 
 Status: Source candidate. The `maia` leaves that the bot recipe, the quick

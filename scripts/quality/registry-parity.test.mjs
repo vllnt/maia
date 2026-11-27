@@ -17,10 +17,12 @@ import test from "node:test";
 import { repositoryRoot } from "../dev/environment.mjs";
 
 import {
+  FEATURE_SOURCE_PATHS,
   inspectCliCoverage,
   inspectFeatureCoverage,
   inspectRegistryParity,
   inspectSnapshotContent,
+  inspectSurfaceGaps,
   inspectTreeFragment,
   joinTreeUsages,
   legacyUsage,
@@ -39,10 +41,17 @@ import {
   parseProtocolMethods,
   parseRegistryParityArgv,
   parseSdkOperations,
+  parseSurfaceGapReasons,
+  parseSurfaceGaps,
   parseTreeLeaves,
   parseVoiceToolBindings,
+  parseWebPlacements,
+  readWebPlacements,
   REGISTRY_PARITY_SCHEMA_VERSION,
+  registryParityDiagnostics,
   serializeRegistryParityReport,
+  WEB_PLACEMENTS_ABSENT_NOTICE,
+  WEB_PLACEMENTS_SOURCE,
 } from "./registry-parity.mjs";
 
 const registryParityCli = join(
@@ -405,26 +414,21 @@ void test("flags command tree leaf rows the parser would skip", () => {
   assert.deepEqual(inspectTreeFragment("tree.ts", TREE_FRAGMENT_FIXTURE), []);
 });
 
-void test("reads the reason that ends an inventory row without a command", () => {
+void test("reads an inventory row without a command", () => {
   assert.deepEqual(
     parseCliInventory(`const inventoryRows = [
   [0, "node.status", "status"],
-  [3, "turn.interrupt", "interruptTurn", "SDK-only: a reason"],
+  [3, "turn.interrupt", "interruptTurn"],
   [
     4,
     "terminal.controller.renew",
-    "Unavailable: a reason, with punctuation",
   ],
 ] as const satisfies readonly InventoryRow[];
-`).map((row) => [row.method, row.sdkOperation, row.reason]),
+`).map((row) => [row.method, row.sdkOperation]),
     [
-      ["node.status", "status", false],
-      ["turn.interrupt", "interruptTurn", "SDK-only: a reason"],
-      [
-        "terminal.controller.renew",
-        false,
-        "Unavailable: a reason, with punctuation",
-      ],
+      ["node.status", "status"],
+      ["turn.interrupt", "interruptTurn"],
+      ["terminal.controller.renew", false],
     ],
   );
 });
@@ -433,8 +437,8 @@ void test("joins classified inventory rows to their tree usages", () => {
   const inventory = parseCliInventory(`const inventoryRows = [
   [0, "node.status", "status"],
   [1, "node.remote.install.confirm", "confirmRemoteNodeInstall"],
-  [3, "turn.interrupt", "interruptTurn", "SDK-only: a reason"],
-  [4, "terminal.controller.renew", "Unavailable: a reason"],
+  [3, "turn.interrupt", "interruptTurn"],
+  [4, "terminal.controller.renew"],
 ] as const satisfies readonly InventoryRow[];
 `);
   assert.deepEqual(
@@ -456,8 +460,20 @@ void test("joins classified inventory rows to their tree usages", () => {
 const readSource = (/** @type {string} */ path) =>
   readFileSync(join(repositoryRoot, path), "utf8");
 
-/** The parsed sources of the C1 check: request methods, inventory, tree leaves. */
+const currentFeatureOperations = () =>
+  FEATURE_SOURCE_PATHS.flatMap((path) =>
+    parseFeatureOperations(readSource(path)),
+  );
+
+const SURFACE_GAPS_SOURCE =
+  "packages/protocol/src/feature/testing/surface-gaps.ts";
+
+const currentSurfaceGaps = () =>
+  parseSurfaceGaps(readSource(SURFACE_GAPS_SOURCE));
+
+/** The parsed sources of the C1 check: request methods, inventory, tree leaves, descriptors, named gaps. */
 const currentCliCoverage = () => ({
+  featureOperations: currentFeatureOperations(),
   inventory: parseCliInventory(
     readSource("apps/cli/src/testing/node-operation-registry.ts"),
   ),
@@ -467,22 +483,36 @@ const currentCliCoverage = () => ({
   protocolMethods: parseProtocolMethods(
     readSource("packages/protocol/src/local-node/node-api/methods.ts"),
   ),
+  surfaceGaps: currentSurfaceGaps(),
 });
 
 /**
+ * @typedef {import("./registry-parity.mjs").FeatureOperation} FeatureOperation
+ * @typedef {import("./registry-parity.mjs").SurfaceGap} SurfaceGap
  * @typedef {import("./registry-parity.mjs").InventoryRow} InventoryRow
  * @typedef {import("./registry-parity.mjs").TreeLeafRow} TreeLeafRow
  */
 
 /**
  * @param {Readonly<{
+ *   featureOperations: ReadonlyArray<FeatureOperation>;
  *   inventory: ReadonlyArray<InventoryRow>;
  *   leaves: ReadonlyArray<TreeLeafRow>;
  *   protocolMethods: ReadonlyArray<string>;
+ *   surfaceGaps: ReadonlyArray<SurfaceGap>;
  * }>} sources
  */
-const coverageFindings = ({ inventory, leaves, protocolMethods }) =>
-  inspectCliCoverage(protocolMethods, joinTreeUsages(inventory, leaves));
+const coverageFindings = ({
+  featureOperations,
+  inventory,
+  leaves,
+  protocolMethods,
+  surfaceGaps,
+}) =>
+  inspectCliCoverage(protocolMethods, joinTreeUsages(inventory, leaves), {
+    featureOperations,
+    surfaceGaps,
+  });
 
 void test("covers every request method with exactly one of a usage or an exemption", () => {
   const current = currentCliCoverage();
@@ -492,9 +522,13 @@ void test("covers every request method with exactly one of a usage or an exempti
   const used = new Set(
     joined.filter((row) => row.usage !== false).map((row) => row.method),
   );
+  const named = new Set(current.surfaceGaps.map((gap) => gap.method));
   const exempt = new Set(
-    joined.filter((row) => row.reason !== false).map((row) => row.method),
+    current.featureOperations
+      .filter((operation) => !operation.cli && named.has(operation.method))
+      .map((operation) => operation.method),
   );
+  assert.equal(exempt.size > 0, true);
   assert.deepEqual(
     current.protocolMethods.filter(
       (method) => used.has(method) === exempt.has(method),
@@ -516,20 +550,11 @@ void test("names a request method that loses its only usage", () => {
 
 void test("names a request method that loses its exemption", () => {
   const current = currentCliCoverage();
-  ["", "  "].forEach((reason) => {
-    const inventory = current.inventory.map((row) =>
-      row.method === "node.shutdown" ? { ...row, reason } : row,
-    );
-    assert.deepEqual(coverageFindings({ ...current, inventory }), [
-      "CLI parity: node.shutdown has neither a usage nor an exemption",
-    ]);
-  });
-  const inventory = current.inventory.map((row) =>
-    row.method === "node.shutdown"
-      ? { ...row, reason: /** @type {const} */ (false) }
-      : row,
+  const surfaceGaps = current.surfaceGaps.filter(
+    (gap) => gap.method !== "node.shutdown",
   );
-  assert.deepEqual(coverageFindings({ ...current, inventory }), [
+  assert.equal(surfaceGaps.length, current.surfaceGaps.length - 1);
+  assert.deepEqual(coverageFindings({ ...current, surfaceGaps }), [
     "CLI parity: node.shutdown has neither a usage nor an exemption",
   ]);
 });
@@ -547,23 +572,6 @@ void test("reports an exemption beside a usage as stale", () => {
   ];
   assert.deepEqual(coverageFindings({ ...current, leaves }), [
     "CLI parity: the exemption for node.shutdown is stale, it has a usage",
-  ]);
-});
-
-void test("reports an exemption on a method the protocol does not list", () => {
-  const current = currentCliCoverage();
-  const inventory = [
-    ...current.inventory,
-    {
-      classification: "unavailable_protocol_only",
-      method: "node.gone",
-      reason: "Unavailable: a method that was removed",
-      sdkOperation: /** @type {const} */ (false),
-      usage: /** @type {const} */ (false),
-    },
-  ];
-  assert.deepEqual(coverageFindings({ ...current, inventory }), [
-    "CLI parity: the exemption names unknown method node.gone",
   ]);
 });
 
@@ -664,6 +672,7 @@ const featureOperationFixture = `
         coordinator: false,
         desktop: "reviewed-renderer-local-node",
         mobile: false,
+        paired: false,
         voice: { bindings: ACTIONS, tool: "maia" },
       },
       sdk: {
@@ -681,9 +690,11 @@ void test("parses compile-time feature operations", () => {
       commandId: false,
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
+      loopbackOnly: false,
       method: "voice.orchestrator.tool.call",
       mobile: false,
       nodeHandler: "voice",
+      paired: false,
       releaseQualified: false,
       revisionGuard: false,
       risk: "reversible",
@@ -706,6 +717,331 @@ void test("parses an operation with no SDK method as sdk false", () => {
     parseFeatureOperations(source.replace("sdk: false,", "")),
     [],
   );
+});
+
+void test("parses the paired and loopback-only fields of a projection", () => {
+  const [operation] = parseFeatureOperations(
+    featureOperationFixture.replace(
+      "mobile: false,",
+      "loopbackOnly: true,\n        mobile: false,",
+    ),
+  );
+  assert.equal(operation?.loopbackOnly, true);
+  assert.equal(operation?.paired, false);
+  assert.deepEqual(
+    parseFeatureOperations(
+      featureOperationFixture.replace("paired: false,", ""),
+    ),
+    [],
+  );
+});
+
+const GAP_REASONS = [
+  "access-setup",
+  "desktop-app",
+  "node-internal",
+  "pending-ask",
+  "release-disabled",
+  "secret-entry",
+];
+
+/**
+ * The findings for `hold.list` with these surfaces and these rows of the table.
+ * @param {Partial<Pick<FeatureOperation, "cli" | "paired">>} fields
+ * @param {ReadonlyArray<Pick<SurfaceGap, "ask" | "reason">>} [rows]
+ */
+const surfaceGapFindings = (fields, rows = []) =>
+  inspectSurfaceGaps(
+    [{ cli: true, method: "hold.list", paired: true, ...fields }],
+    rows.map((row) => ({ ...row, method: "hold.list" })),
+    GAP_REASONS,
+  );
+
+void test("reads the fixed list of surface gap reasons from the type that owns it", () => {
+  assert.deepEqual(
+    parseSurfaceGapReasons(readSource(SURFACE_GAPS_SOURCE)),
+    GAP_REASONS,
+  );
+  assert.deepEqual(
+    parseSurfaceGapReasons('// type MaiaSurfaceGapKind = "pending-ask";\n'),
+    [],
+  );
+});
+
+void test("parses the rows of the surface gaps table", () => {
+  const source = [
+    "export const MAIA_SURFACE_GAPS = [",
+    '  ["hold.list", "pending-ask", "SP-R7"],',
+    '  // ["hold.show", "node-internal"],',
+    "  [",
+    '    "node.shutdown",',
+    '    "desktop-app",',
+    "  ],",
+    "] as const satisfies readonly MaiaSurfaceGapRow[];",
+    'const other = [["hold.clear", "node-internal"]];',
+  ].join("\n");
+  assert.deepEqual(parseSurfaceGaps(source), [
+    { ask: "SP-R7", method: "hold.list", reason: "pending-ask" },
+    { ask: false, method: "node.shutdown", reason: "desktop-app" },
+  ]);
+  assert.deepEqual(parseSurfaceGaps("export const OTHER = [];"), []);
+  assert.equal(currentSurfaceGaps().length > 0, true);
+});
+
+void test("B3: names an operation that misses a surface without a reason", () => {
+  assert.deepEqual(surfaceGapFindings({}), []);
+  assert.deepEqual(surfaceGapFindings({ cli: false }), [
+    "Surface parity: hold.list has no CLI command and names no reason: add a row of MAIA_SURFACE_GAPS (packages/protocol/src/feature/testing/surface-gaps.ts) with a reason (access-setup, desktop-app, node-internal, pending-ask, release-disabled, secret-entry), or give it the surface",
+  ]);
+  assert.deepEqual(surfaceGapFindings({ paired: false }), [
+    "Surface parity: hold.list is not callable by a paired browser and names no reason: add a row of MAIA_SURFACE_GAPS (packages/protocol/src/feature/testing/surface-gaps.ts) with a reason (access-setup, desktop-app, node-internal, pending-ask, release-disabled, secret-entry), or give it the surface",
+  ]);
+  assert.match(
+    surfaceGapFindings({ cli: false, paired: false })[0] ?? "",
+    /hold\.list has no CLI command and is not callable by a paired browser and names no reason/u,
+  );
+});
+
+void test("B3: accepts a listed reason, with or without its ask", () => {
+  assert.deepEqual(
+    surfaceGapFindings({ cli: false }, [
+      { ask: false, reason: "node-internal" },
+    ]),
+    [],
+  );
+  assert.deepEqual(
+    surfaceGapFindings({ paired: false }, [
+      { ask: "SP-R12", reason: "pending-ask" },
+    ]),
+    [],
+  );
+});
+
+void test("B3: names a reason outside the list, a malformed ask and a pending reason with no ask", () => {
+  assert.deepEqual(
+    surfaceGapFindings({ cli: false }, [{ ask: false, reason: "later" }]),
+    [
+      'Surface parity: hold.list names the reason "later", which is not in the list: use one of access-setup, desktop-app, node-internal, pending-ask, release-disabled, secret-entry in its row of MAIA_SURFACE_GAPS (packages/protocol/src/feature/testing/surface-gaps.ts)',
+    ],
+  );
+  assert.deepEqual(
+    surfaceGapFindings({ cli: false }, [
+      { ask: "SP-12", reason: "secret-entry" },
+    ]),
+    [
+      'Surface parity: hold.list names the ask "SP-12": write it as SP-R<n> in its row of MAIA_SURFACE_GAPS (packages/protocol/src/feature/testing/surface-gaps.ts)',
+    ],
+  );
+  assert.deepEqual(
+    surfaceGapFindings({ cli: false }, [{ ask: false, reason: "pending-ask" }]),
+    [
+      'Surface parity: hold.list is pending an ask and names none: add "SP-R<n>" as the third value of its row of MAIA_SURFACE_GAPS (packages/protocol/src/feature/testing/surface-gaps.ts)',
+    ],
+  );
+});
+
+void test("B3: names a row left for an operation that has both surfaces", () => {
+  assert.deepEqual(
+    surfaceGapFindings({}, [{ ask: "SP-R1", reason: "pending-ask" }]),
+    [
+      "Surface parity: hold.list has a CLI command and is callable by a paired browser: remove its stale row of MAIA_SURFACE_GAPS (packages/protocol/src/feature/testing/surface-gaps.ts)",
+    ],
+  );
+});
+
+void test("B3: names an operation with more than one row and a row for no registered operation", () => {
+  const row = { ask: /** @type {const} */ (false), reason: "node-internal" };
+  assert.deepEqual(surfaceGapFindings({ cli: false }, [row, row]), [
+    "Surface parity: hold.list has 2 rows: keep one row of MAIA_SURFACE_GAPS (packages/protocol/src/feature/testing/surface-gaps.ts)",
+  ]);
+  assert.deepEqual(
+    inspectSurfaceGaps([], [{ ...row, method: "hold.gone" }], GAP_REASONS),
+    [
+      "Surface parity: hold.gone is not a registered operation: remove its stale row of MAIA_SURFACE_GAPS (packages/protocol/src/feature/testing/surface-gaps.ts)",
+    ],
+  );
+});
+
+void test("B3: every current operation that misses a surface names a listed reason", () => {
+  const operations = currentFeatureOperations();
+  const method =
+    operations.find((operation) => !operation.cli || !operation.paired)
+      ?.method ?? "";
+  assert.notEqual(method, "");
+  const gaps = currentSurfaceGaps();
+  assert.deepEqual(inspectSurfaceGaps(operations, gaps, GAP_REASONS), []);
+  const [finding, ...rest] = inspectSurfaceGaps(
+    operations,
+    gaps.filter((gap) => gap.method !== method),
+    GAP_REASONS,
+  );
+  assert.deepEqual(rest, []);
+  assert.equal(
+    finding?.startsWith(`Surface parity: ${method} `) === true &&
+      finding.includes(" names no reason: add a row of MAIA_SURFACE_GAPS"),
+    true,
+  );
+});
+
+/** A placements file whose `live` map holds these operations. @param {ReadonlyArray<string>} live */
+const placementsFixture = (live) =>
+  JSON.stringify({
+    live: Object.fromEntries(live.map((id) => [id, ["shell/place.tsx"]])),
+    named: {},
+    proposed: {},
+  });
+
+/** @param {ReadonlyArray<string>} live */
+const inspectWithPlacements = (live) =>
+  inspectRegistryParity({
+    placements: parseWebPlacements(placementsFixture(live)),
+  });
+
+void test("the inventory holds one surface row per registry operation", () => {
+  const { report } = inspectRegistryParity({ placements: "absent" });
+  assert.deepEqual(
+    report.operations.map((row) => row.operationId),
+    currentFeatureOperations().map((operation) => operation.method),
+  );
+  assert.deepEqual(
+    report.operations.find((row) => row.operationId === "node.shutdown"),
+    {
+      ask: false,
+      cliUsages: [],
+      loopbackOnly: false,
+      operationId: "node.shutdown",
+      paired: false,
+      reason: "desktop-app",
+      sdkMethod: "shutdown",
+    },
+  );
+  const status = report.operations.find(
+    (row) => row.operationId === "node.status",
+  );
+  assert.equal(status?.cliUsages.includes("maia status"), true);
+  assert.deepEqual(
+    [status?.paired, status?.reason, status?.ask],
+    [true, false, false],
+  );
+});
+
+void test("only the inventory output carries the surface rows", () => {
+  const { report } = inspectRegistryParity({ placements: "absent" });
+  assert.equal(
+    report.operations.some((row) => row.sdkMethod === "call"),
+    true,
+  );
+  assert.equal(
+    report.operations.some((row) => row.loopbackOnly && row.ask !== false),
+    true,
+  );
+  assert.equal(
+    serializeRegistryParityReport(report, true).includes('"operations"'),
+    true,
+  );
+  assert.equal(
+    serializeRegistryParityReport(report, false).includes('"operations"'),
+    false,
+  );
+});
+
+void test("B1: fails naming a web-called operation that has no CLI usage", () => {
+  const { findings, report } = inspectWithPlacements([
+    "node.shutdown",
+    "node.status",
+    "session.attach",
+    "session.gone",
+  ]);
+  assert.deepEqual(findings, [
+    "Surface parity: the web calls node.shutdown, which has no CLI command: add a leaf naming it to the command tree (apps/cli/src/<feature>/tree/tree.ts), or move the web to an operation that has one",
+    "Surface parity: the web calls session.gone, which has no CLI command: add a leaf naming it to the command tree (apps/cli/src/<feature>/tree/tree.ts), or move the web to an operation that has one",
+  ]);
+  assert.equal(report.ok, false);
+  assert.deepEqual(report.notices, []);
+});
+
+void test("B1: passes when every web-called operation has a CLI usage", () => {
+  const { findings, report } = inspectWithPlacements([
+    "node.status",
+    "session.attach",
+  ]);
+  assert.deepEqual(findings, []);
+  assert.equal(report.ok, true);
+  assert.deepEqual(registryParityDiagnostics(report), []);
+});
+
+void test("B2: warns about a web-called operation on the generic SDK call and still passes", () => {
+  const generic =
+    currentReport().report.operations.find(
+      (row) => row.sdkMethod === "call" && row.cliUsages.length > 0,
+    )?.operationId ?? "";
+  assert.notEqual(generic, "");
+  const { findings, report } = inspectWithPlacements([generic, "node.status"]);
+  const warning = `Surface parity: the web reaches ${generic} through the generic SDK call: add a typed SDK method and bind it as sdk.operation in its descriptor`;
+  assert.deepEqual(findings, []);
+  assert.equal(report.ok, true);
+  assert.deepEqual(report.warnings, [warning]);
+  assert.deepEqual(registryParityDiagnostics(report), [`warning: ${warning}`]);
+  assert.equal(
+    serializeRegistryParityReport(report, false).includes('"warnings":["'),
+    true,
+  );
+});
+
+void test("says that B1 and B2 were skipped when the web placements file is absent", () => {
+  withTemporary((root) => {
+    assert.equal(readWebPlacements(root), "absent");
+    const { findings, report } = inspectRegistryParity({
+      placements: readWebPlacements(root),
+    });
+    assert.deepEqual(findings, []);
+    assert.equal(report.ok, true);
+    assert.deepEqual(report.notices, [WEB_PLACEMENTS_ABSENT_NOTICE]);
+    assert.deepEqual(registryParityDiagnostics(report), [
+      `notice: Surface parity: B1 (a CLI command for every operation the web calls) and B2 (a typed SDK method for each) were skipped because ${WEB_PLACEMENTS_SOURCE} is absent`,
+    ]);
+  });
+});
+
+/** @param {string} root @param {string} content */
+const writePlacements = (root, content) => {
+  const directory = join(root, "apps/web/src/surface");
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, "placements.generated.json"), content);
+};
+
+void test("reads the operations the web calls from its placements file", () => {
+  withTemporary((root) => {
+    writePlacements(root, placementsFixture(["session.list", "node.status"]));
+    assert.deepEqual(readWebPlacements(root), {
+      live: ["node.status", "session.list"],
+    });
+  });
+});
+
+void test("fail-closes on a web placements file it cannot read", () => {
+  withTemporary((root) => {
+    [
+      "{",
+      "[]",
+      '{"live":{}}',
+      '{"live":{"a.b":"c"},"named":{},"proposed":{}}',
+    ].forEach((content) => {
+      writePlacements(root, content);
+      assert.equal(readWebPlacements(root), "invalid");
+    });
+    const { findings, report } = inspectRegistryParity({
+      placements: readWebPlacements(root),
+    });
+    assert.deepEqual(findings, [
+      `${WEB_PLACEMENTS_SOURCE}: could not be read as { live, named, proposed }, each a map of operation id to files; regenerate it with the web app's map script`,
+    ]);
+    assert.equal(report.ok, false);
+    const file = join(root, WEB_PLACEMENTS_SOURCE);
+    rmSync(file);
+    symlinkSync(join(root, "elsewhere.json"), file);
+    assert.equal(readWebPlacements(root), "invalid");
+  });
 });
 
 void test("names a request method with no feature entry and an entry with no method", () => {
@@ -920,7 +1256,7 @@ void test("minimal agent output stays bounded and never claims a win", () => {
   assert.equal(Buffer.byteLength(encoded, "utf8") <= 64 * 1024, true);
   const inventory = serializeRegistryParityReport(report, true);
   assert.equal(inventory.includes('"cases"'), true);
-  assert.equal(Buffer.byteLength(inventory, "utf8") <= 256 * 1024, true);
+  assert.equal(Buffer.byteLength(inventory, "utf8") <= 512 * 1024, true);
 });
 
 void test("does not write fixture files that look like a live node or help-row addition", () => {

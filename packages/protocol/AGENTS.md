@@ -44,6 +44,15 @@ public schema.
   `eligible` carries a one-line reason. A method with no descriptor fails the
   registry test, `scripts/quality/registry-parity.mjs` and a type check; do
   not keep an exposure table beside the registry.
+- An operation with `cli: false` or `paired: false` has one row in
+  `MAIA_SURFACE_GAPS` (`feature/testing/surface-gaps.ts`): one reason from
+  the fixed list there and, for a pending one, the ask that closes it
+  (`SP-R<n>`). The descriptor stays the exposure record; the table holds the
+  reason alone, which checks read and no program does (D-367). The compiler
+  and the parity check fail an operation that misses a surface without a row,
+  and a row left for an operation that has both. The module sits in
+  `testing/`, which no build emits and no production module may import, so
+  no bundle carries it.
 - Protocol wire values and public facade types remain transport-neutral. Raw
   Effect Schema composition stays private; do not import Effect runtime
   services, XState, Node built-ins, client adapters, storage implementations,
