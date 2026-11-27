@@ -265,7 +265,7 @@ describe("project knowledge contract", () => {
     });
   });
 
-  it("reaches the CLI and a paired operator, its list the reviewed Desktop renderer, and the search only a Session's own credential", () => {
+  it("reaches the CLI and a paired operator, its list and remove preview the reviewed Desktop renderer, and the search only a Session's own credential", () => {
     const knowledge = MAIA_FEATURE_OPERATIONS.filter(({ method }) =>
       method.startsWith("project.knowledge."),
     );
@@ -288,7 +288,8 @@ describe("project knowledge contract", () => {
       ]).toEqual([
         method,
         false,
-        method === "project.knowledge.list"
+        method === "project.knowledge.list" ||
+        method === "project.knowledge.remove.preview"
           ? "reviewed-renderer-local-node"
           : false,
         false,

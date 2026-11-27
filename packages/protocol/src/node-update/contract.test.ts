@@ -251,7 +251,7 @@ describe("node update policy and check contract", () => {
       agent: { access: "unsupported" },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
       voice: false,
@@ -558,7 +558,7 @@ describe("node update apply contract", () => {
     ).toBe(true);
   });
 
-  it("describes the pair like the rollback pair: a person confirms, a paired client may call it, no tool", () => {
+  it("describes the pair like the rollback pair: a person confirms, a paired client may call it, the Desktop renderer previews it, no tool", () => {
     const byMethod = new Map(
       NODE_UPDATE_FEATURE.operations.map((operation) => [
         operation.method,
@@ -574,7 +574,7 @@ describe("node update apply contract", () => {
         agent: { access: "human-only" },
         cli: true,
         coordinator: false,
-        desktop: false,
+        desktop: step === "preview" ? "reviewed-renderer-local-node" : false,
         mobile: false,
         paired: true,
         voice: false,

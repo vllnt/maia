@@ -29,13 +29,18 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 103] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 129] = [
+    ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
     ("agents.show", DesktopRisk::Read),
     ("approval.list", DesktopRisk::Read),
     ("approval.respond", DesktopRisk::Consequential),
     ("approval.show", DesktopRisk::Read),
+    ("board.task.assign", DesktopRisk::Reversible),
+    ("board.task.cancel", DesktopRisk::Reversible),
+    ("board.task.create", DesktopRisk::Reversible),
     ("board.task.list", DesktopRisk::Read),
+    ("board.task.reopen", DesktopRisk::Reversible),
     ("board.task.show", DesktopRisk::Read),
     ("connection.detect", DesktopRisk::Read),
     ("connection.github.show", DesktopRisk::Read),
@@ -60,11 +65,19 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 103] = [
     ("node.pairing.show", DesktopRisk::Read),
     ("node.reach.show", DesktopRisk::Read),
     ("node.remote.list", DesktopRisk::Read),
+    ("node.remote.remove.preview", DesktopRisk::Reversible),
     ("node.status", DesktopRisk::Read),
+    ("node.update.apply.preview", DesktopRisk::Reversible),
     ("node.update.check", DesktopRisk::Read),
+    ("node.update.pause", DesktopRisk::Reversible),
     ("node.update.policy.get", DesktopRisk::Read),
+    ("node.update.policy.set", DesktopRisk::Reversible),
+    ("node.update.resume", DesktopRisk::Reversible),
+    ("node.update.rollback.preview", DesktopRisk::Reversible),
     ("node.update.show", DesktopRisk::Read),
+    ("pr.link", DesktopRisk::Reversible),
     ("pr.status", DesktopRisk::Read),
+    ("pr.watch", DesktopRisk::Reversible),
     ("presentation.catalog.show", DesktopRisk::Read),
     ("presentation.project-list.show", DesktopRisk::Read),
     ("presentation.session-list.show", DesktopRisk::Read),
@@ -72,14 +85,24 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 103] = [
     ("project.create.confirm", DesktopRisk::Consequential),
     ("project.create.preview", DesktopRisk::Reversible),
     ("project.guard.show", DesktopRisk::Read),
+    (
+        "project.instructions.change.preview",
+        DesktopRisk::Reversible,
+    ),
     ("project.instructions.show", DesktopRisk::Read),
     ("project.knowledge.list", DesktopRisk::Read),
+    ("project.knowledge.remove.preview", DesktopRisk::Reversible),
     ("project.list", DesktopRisk::Read),
     ("project.register", DesktopRisk::Reversible),
     ("project.show", DesktopRisk::Read),
     ("receipt.get", DesktopRisk::Read),
     ("receipt.list", DesktopRisk::Read),
+    ("routine.create.preview", DesktopRisk::Reversible),
+    ("routine.disable.preview", DesktopRisk::Reversible),
     ("routine.list", DesktopRisk::Read),
+    ("routine.pause", DesktopRisk::Reversible),
+    ("routine.resume", DesktopRisk::Reversible),
+    ("routine.run.preview", DesktopRisk::Reversible),
     ("routine.runs", DesktopRisk::Read),
     ("routine.show", DesktopRisk::Read),
     ("run.dispatch.show", DesktopRisk::Read),
@@ -93,14 +116,18 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 103] = [
     ("session.create", DesktopRisk::Reversible),
     ("session.diff", DesktopRisk::Read),
     ("session.events.list", DesktopRisk::Read),
+    ("session.fork.preview", DesktopRisk::Reversible),
     ("session.history.read", DesktopRisk::Read),
     ("session.list", DesktopRisk::Read),
     ("session.observe", DesktopRisk::Read),
     ("session.placement.show", DesktopRisk::Read),
+    ("session.rename", DesktopRisk::Reversible),
     ("session.resume", DesktopRisk::Reversible),
     ("session.show", DesktopRisk::Read),
     ("session.start", DesktopRisk::Reversible),
     ("session.stop", DesktopRisk::Reversible),
+    ("session.switch.preview", DesktopRisk::Reversible),
+    ("skills.sync.preview", DesktopRisk::Reversible),
     ("skills.sync.show", DesktopRisk::Read),
     ("terminal.controller.acquire", DesktopRisk::Reversible),
     ("terminal.controller.release", DesktopRisk::Reversible),
@@ -120,6 +147,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 103] = [
     ("turn.queue.list", DesktopRisk::Read),
     ("turn.send", DesktopRisk::Consequential),
     ("turn.show", DesktopRisk::Read),
+    ("turn.steer.preview", DesktopRisk::Reversible),
     ("turn.wait", DesktopRisk::Read),
     ("voice.managed-turn.confirm", DesktopRisk::Consequential),
     ("voice.managed-turn.preview", DesktopRisk::Reversible),
@@ -128,6 +156,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 103] = [
     ("voice.pi.relay", DesktopRisk::Consequential),
     ("voice.pi.relay.preview", DesktopRisk::Reversible),
     ("voice.pi.relay.reconcile", DesktopRisk::Read),
+    ("webhooks.change.preview", DesktopRisk::Reversible),
     ("webhooks.list", DesktopRisk::Read),
     ("workspace.context.show", DesktopRisk::Read),
     ("workspace.list", DesktopRisk::Read),
@@ -263,6 +292,52 @@ mod tests {
             let risk = desktop_method_risk(method).unwrap_or_else(|| panic!("{method} refused"));
             assert_eq!(risk, DesktopRisk::Read, "{method}");
             assert!(!requires_native_confirmation(method, risk), "{method}");
+        }
+    }
+
+    #[test]
+    fn web_ui_reversible_changes_are_admitted_without_a_sheet() {
+        for method in [
+            "agents.change.preview",
+            "board.task.assign",
+            "board.task.cancel",
+            "board.task.create",
+            "board.task.reopen",
+            "node.remote.remove.preview",
+            "node.update.apply.preview",
+            "node.update.pause",
+            "node.update.policy.set",
+            "node.update.resume",
+            "node.update.rollback.preview",
+            "pr.link",
+            "pr.watch",
+            "project.instructions.change.preview",
+            "project.knowledge.remove.preview",
+            "routine.create.preview",
+            "routine.disable.preview",
+            "routine.pause",
+            "routine.resume",
+            "routine.run.preview",
+            "session.fork.preview",
+            "session.rename",
+            "session.switch.preview",
+            "skills.sync.preview",
+            "turn.steer.preview",
+            "webhooks.change.preview",
+        ] {
+            let risk = desktop_method_risk(method).unwrap_or_else(|| panic!("{method} refused"));
+            assert_eq!(risk, DesktopRisk::Reversible, "{method}");
+            assert!(!requires_native_confirmation(method, risk), "{method}");
+        }
+        // A claim hands the page a token that later settles the task (D-383).
+        // A register preview opens a connection to the machine the page names,
+        // so it waits for a native sheet the registry can require (D-387).
+        for held in [
+            "board.task.claim",
+            "board.task.release",
+            "node.remote.register.preview",
+        ] {
+            assert_eq!(desktop_method_risk(held), None, "{held}");
         }
     }
 }

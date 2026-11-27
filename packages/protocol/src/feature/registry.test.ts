@@ -28,21 +28,16 @@ import {
   VOICE_FEATURE_SCHEMA_VERSION,
 } from "./registry.js";
 
-/** The CLI-first Desktop features, without voice, portfolio and remote Nodes. */
+/**
+ * Every feature with a Desktop operation, read from the registry so these
+ * tests check each new exposure. Voice stays out: its Desktop operations are
+ * not CLI-first and its tool call has no SDK method.
+ */
 const desktopFeatures: readonly MaiaFeatureDescriptor[] =
-  MAIA_FEATURE_REGISTRY.filter(({ id }) =>
-    [
-      "approval",
-      "connection",
-      "discovery",
-      "interaction",
-      "presentation",
-      "project-workspace",
-      "receipt",
-      "run",
-      "session",
-      "terminal",
-    ].includes(id),
+  MAIA_FEATURE_REGISTRY.filter(
+    ({ id, operations }) =>
+      id !== "voice" &&
+      operations.some(({ projections }) => projections.desktop !== false),
   );
 /** Their Desktop operations; coordinator reads such as `connection.show` stay off Desktop. */
 const desktopOperations: readonly MaiaFeatureOperationDescriptor[] =
@@ -317,7 +312,7 @@ test("versions every Desktop feature by its identifier", () => {
 });
 
 test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(desktopOperations.length, 70);
+  assert.equal(desktopOperations.length, 122);
   assert.equal(
     desktopOperations.every(
       ({ policy, projections, sdk }) =>

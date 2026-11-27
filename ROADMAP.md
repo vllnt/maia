@@ -53,7 +53,7 @@ Non-negotiables, in every slice:
 <!-- prettier-ignore -->
 | Area | Today | Biggest gap |
 |---|---|---|
-| Operations | 212 request methods; 124 (23 features) carry per-surface projections: CLI 117, MCP 50, Desktop 78, mobile 0, voice 1. A separate table (`LOCAL_NODE_METHOD_EXPOSURE`) rates 5 eligible, 74 human-only, 133 unsupported | 88 methods have no feature entry; two exposure tables; no mobile exposure |
+| Operations | 315 request methods, each with a feature entry (41 features) that carries its per-surface projections: CLI 291, MCP 59, Desktop 129, mobile 0, voice 1. Agent access rates 5 eligible, 134 human-only, 176 unsupported | no mobile exposure |
 | CLI | 191 help usages in 32 families: 27 implemented, 164 source candidate | qualification; no written exemption path for SDK-only operations |
 | Sessions | create, send, queue, interrupt, cancel, archive, resume, wait, diff, approvals; `session spawn` and orchestration runs; move to another Node from a summary (`session move`) | no steer or fork |
 | Harnesses | Claude Code and Codex from a hard-coded list (`--executor <codex-cli or claude-code>`); `session.spawn` knows `maia-agent` and `pi` separately | no adapter registry (89 non-test files name an executor literal); no ACP executor |
@@ -61,9 +61,9 @@ Non-negotiables, in every slice:
 | Updates | canary updater with soak, signature check and rollback (ZU2a); install refuses a Node that would not survive a reboot (ZU-C) | an update drains to idle, so running turns don't survive; no Desktop self-update |
 | CI and release | Every CI and Publish job runs on a self-hosted runner except the two that write to npm. The tarballs build on the Linux pool; the darwin-arm64 process host and the macOS CI job run only when `MAIA_MACOS_RUNNER` names a self-hosted macOS runner, so until then `@maiaos/node` carries the linux-x64 host only. The publish and latest jobs run on a GitHub-hosted runner and authenticate through npm trusted publishing (OIDC) with no stored token (D-276); `latest` moves only while `MAIA_MOVE_LATEST` is `true`. The last canary on npm is 0.1.0-canary.64 (5 November) | no darwin-arm64 host in canaries until a self-hosted macOS runner is registered (CP1) |
 | Secrets | Node secret store: macOS Keychain, Linux `systemd-creds` | no scoped grants to Sessions, no masking in events, no access log |
-| MCP | `maia mcp` over stdio: 50 tools generated from the MCP projections, plus a worker MCP injected into Sessions | no authenticated remote endpoint; no bot identity |
+| MCP | `maia mcp` over stdio: 59 tools generated from the MCP projections, plus a worker MCP injected into Sessions | no authenticated remote endpoint; no bot identity |
 | Bots, triggers | signed outbound webhooks: 14 hook event kinds | no inbound trigger; no approval, inbox or Node-health events |
-| Desktop | Tauri shell with 78 reviewed operations, cockpit, terminal and interaction views, the self-build loop (D1) and the Workspaces sidebar (D2); remote Nodes polled over SSH | no create or rename from the app (D3); one Node per sidebar (D6) |
+| Desktop | Tauri shell with 129 reviewed operations, cockpit, terminal and interaction views, the self-build loop (D1) and the Workspaces sidebar (D2); remote Nodes polled over SSH | no create or rename from the app (D3); one Node per sidebar (D6) |
 | Mobile | Expo 57 renderer builds for web; tokens from `@vllnt/ui-core` (T1) | no mobile projection, pairing, push, native build or install |
 | Agents | cron, once, interval and manual Routines with bounded catch-up and an overlap skip (A6) and a contained precheck before a time fire (A6b); a Routine runs a Project Agent (`template.agentId`, A1) or continues the Agent's home Session (`mode: continue`, A2), all source candidates | no inbound triggers (B5), no brief card (A4) |
 

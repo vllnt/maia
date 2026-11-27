@@ -296,7 +296,7 @@ describe("skills sync contract", () => {
     ).toBe(true);
   });
 
-  it("exposes every operation to the CLI and a paired client, and its show to the reviewed Desktop renderer", () => {
+  it("exposes every operation to the CLI and a paired client, and its show and preview to the reviewed Desktop renderer", () => {
     expect(
       SKILLS_SYNC_FEATURE_OPERATIONS.map(({ method, projections }) => [
         method,
@@ -315,7 +315,7 @@ describe("skills sync contract", () => {
         true,
         "human-only",
         false,
-        name === "show" ? "reviewed-renderer-local-node" : false,
+        name === "confirm" ? false : "reviewed-renderer-local-node",
         false,
         false,
       ]),
