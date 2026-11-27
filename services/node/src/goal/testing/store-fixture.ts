@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Effect, Option, Semaphore } from "effect";
 
+import { makePreviewProofs } from "../../session/preview-proof/index.js";
 import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
@@ -115,6 +116,7 @@ export const makeGoalTestStore = Effect.gen(function* () {
   insertSession(database, "session_01");
   const operations = makeGoalDatabaseOperations({
     database,
+    previewProofs: makePreviewProofs(),
     semaphore: yield* Semaphore.make(1),
   });
   return {

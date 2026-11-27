@@ -12,6 +12,7 @@ import {
   isGoalRequest,
 } from "./contract.js";
 import { mutateGoal } from "./mutations.js";
+import { confirmPause, previewPause } from "./pause.js";
 import { showGoal } from "./reads.js";
 
 /** The protocol schema owns every bound, the goal text's included. */
@@ -32,8 +33,12 @@ export const executeGoalStoreRequest = (
 ): GoalResult => {
   const request = decodeRequest(input);
   try {
-    return request.method === "goal.show"
-      ? showGoal(context, request.parameters.sessionId)
+    if (request.method === "goal.show")
+      return showGoal(context, request.parameters.sessionId);
+    if (request.method === "session.pause.preview")
+      return previewPause(context, request.parameters);
+    return request.method === "session.pause.confirm"
+      ? confirmPause(context, request.parameters)
       : mutateGoal(context, request);
   } catch (error) {
     throw asNodeRuntimeError(

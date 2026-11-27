@@ -3,6 +3,7 @@ import {
   type LocalNodeSuccessResult,
   localNodeSuccessResultSchema,
   SESSION_CHILD_TARGET_TYPE,
+  SESSION_GOAL_TARGET_TYPE,
   SESSION_SPAWN_CAPS_TARGET,
 } from "@maiaos/protocol";
 import * as Effect from "effect/Effect";
@@ -30,10 +31,11 @@ const field = (value: unknown, name: string): unknown =>
     ? Reflect.get(value, name)
     : undefined;
 
-/** The one target of a Node-wide stream, which a request names by its method alone, or the child a supervision record names (D-SPAWN). */
+/** The one target of a Node-wide stream, which a request names by its method alone, the child a supervision record names (D-SPAWN), or the goal of the Session a pause names (D-364). */
 const namedTargetId = (type: string, parameters: unknown): unknown => {
   if (type === SESSION_SPAWN_CAPS_TARGET.type)
     return SESSION_SPAWN_CAPS_TARGET.id;
+  if (type === SESSION_GOAL_TARGET_TYPE) return field(parameters, "sessionId");
   return type === SESSION_CHILD_TARGET_TYPE
     ? field(parameters, "childSessionId")
     : undefined;

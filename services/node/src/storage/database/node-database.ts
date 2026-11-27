@@ -2524,6 +2524,11 @@ const makeSessionContextOperations = (
       semaphore,
     }),
     ...makeSupervisionDatabaseOperations({ database, semaphore }),
+    ...makeGoalDatabaseOperations({
+      database,
+      previewProofs: session.previewProofs,
+      semaphore,
+    }),
   };
 };
 
@@ -2537,7 +2542,6 @@ const makeProjectPolicyOperations = (
   ...makeRoutineDatabaseOperations(database, semaphore),
   ...makeAgentsDatabaseOperations(database, semaphore),
   ...makeGithubDatabaseOperations({ database, semaphore }),
-  ...makeGoalDatabaseOperations({ database, semaphore }),
   ...makeDriftDatabaseOperations({ database, semaphore }),
   ...makeProjectKnowledgeDatabaseOperations({ database, semaphore }),
   ...makePairingDatabaseOperations(database, semaphore),

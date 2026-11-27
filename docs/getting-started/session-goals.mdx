@@ -97,7 +97,21 @@ Setting, updating, marking or moving the goal restarts both clocks. A paused, bl
 
 The Node raises each state once per Session while it holds, and settles it when the Session is back on goal or the goal stops being `active`; a restart raises nothing twice. Each change emits a `drift.raised` or `drift.settled` event carrying the Session id, the state and the rule (`W1`, `S1` or `D1`), never content. A webhook can subscribe to both as hook kinds, whose data is the state (`driftKind`) and the rule (`driftRule`) with the Session in the context, and the SDK fleet stream carries both, so a client sees a drift as it happens.
 
-A stall or a drift also opens one `goal_drift` item in your inbox, naming the goal's Session and nothing else; a wait for a person has its own approval or question item already, so it opens none. The Session keeps that one item while any stall or drift holds on it, across sweeps and restarts, and the Node settles it once the last one settles. You can snooze or settle it yourself; a later stall or drift opens a new item. This is a source candidate: a pause from a parent or a person follows.
+A stall or a drift also opens one `goal_drift` item in your inbox, naming the goal's Session and nothing else; a wait for a person has its own approval or question item already, so it opens none. The Session keeps that one item while any stall or drift holds on it, across sweeps and restarts, and the Node settles it once the last one settles. You can snooze or settle it yourself; a later stall or drift opens a new item. This is a source candidate.
+
+## Pause a Session and its agents
+
+```sh
+maia goal show <session-id>
+maia session pause <session-id> --expected-revision <revision> --dry-run
+maia session pause <session-id> --expected-revision <revision> --yes
+```
+
+A pause stops a Session and every Session under it. `--expected-revision` is the goal's revision from `maia goal show`. The preview names the goal and each open turn (queued, dispatching or running) of the Session and its children, up to 64; with more, the Node refuses the pause. `--yes` confirms the preview it just read, and `--confirm-stdin` confirms one piped from `--dry-run --json`. Only a person confirms, and only that exact preview: if the goal or the open turns changed since, or the preview expired after 30 seconds, the Node refuses, and a changed goal exits 75. Run the preview again.
+
+The confirmation moves the goal to `paused`, stops each open turn once and prints one receipt. A retry with the same `--command-id` returns that receipt and stops nothing twice.
+
+While the pause holds, an agent's new turn, steer or child on the Session or under it is refused with `session_paused`. Your own turns still run, and every read stays open. Only a person lifts it: `maia goal transition <session-id> active` resumes the Session and its agents, and a parent's attempt to resume or clear the goal is refused with `session_paused`. A goal moved to `paused` with `goal transition` is a plain state and refuses no one.
 
 ## Native goal commands
 

@@ -31,7 +31,13 @@ import {
   MAX_GOAL_DOD_LINES,
   MAX_GOAL_LINE_BYTES,
   MAX_GOAL_TEXT_BYTES,
+  MAX_PAUSE_TURNS,
+  SESSION_GOAL_TARGET_TYPE,
   sessionGoalSchema,
+  sessionPauseConfirmParametersSchema as pauseConfirm,
+  sessionPauseConfirmResultSchema as pauseConfirmResult,
+  sessionPausePreviewParametersSchema as pausePreview,
+  sessionPausePreviewResultSchema as pausePreviewResult,
 } from "./index.js";
 
 const AT = "2026-11-22T10:00:00.000Z";
@@ -595,6 +601,8 @@ describe("goal in the Node API", () => {
       "goal.clear",
       "goal.mark",
       "goal.transition",
+      "session.pause.preview",
+      "session.pause.confirm",
     ].forEach((method) => {
       expect(
         MAIA_FEATURE_OPERATIONS.find((entry) => entry.method === method)
@@ -608,9 +616,11 @@ describe("goal in the Node API", () => {
         "goal.clear",
         "goal.mark",
         "goal.transition",
+        "session.pause.confirm",
       ]),
     );
     expect(RECEIPT_LIST_FILTER_METHODS).not.toContain("goal.show");
+    expect(RECEIPT_LIST_FILTER_METHODS).not.toContain("session.pause.preview");
   });
 
   it("has no operation that sets a goal for every Session", () => {
@@ -626,6 +636,110 @@ describe("goal in the Node API", () => {
       "goal.transition",
       "goal.update",
     ]);
+  });
+});
+
+/** `count` open turns of one Session, the shape a pause names. */
+const openTurns = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    sessionId: "session_2",
+    turnId: `turn_${String(index)}`,
+  }));
+
+describe("session.pause", () => {
+  const change = {
+    commandId: "command_1",
+    expectedRevision: "1",
+    sessionId: "session_1",
+  };
+  const sealed = {
+    ...change,
+    inputDigest: "d".repeat(64),
+    proof: "p".repeat(43),
+    validUntil: AT,
+  };
+  const turns = [{ sessionId: "session_2", turnId: "turn_1" }];
+  const paused = {
+    commandId: "command_1",
+    delivery: "new",
+    expectedRevision: "1",
+    goal: { ...goal, pausedBy: "command_1", revision: "2", state: "paused" },
+    interrupted: turns,
+    method: "session.pause.confirm",
+    receipt: receiptOf("session.pause.confirm", "session_1", "2"),
+  };
+
+  it("previews a change at a revision and confirms the sealed preview, and takes nothing else", () => {
+    expect(pausePreview.safeParse(change).success).toBe(true);
+    expect(pauseConfirm.safeParse(sealed).success).toBe(true);
+    [
+      { ...change, scope: "all" },
+      { ...change, expectedRevision: undefined },
+      { ...change, commandId: "c".repeat(119) },
+    ].forEach((candidate) => {
+      expect(pausePreview.safeParse(candidate).success).toBe(false);
+    });
+    [
+      change,
+      { ...sealed, proof: "p".repeat(42) },
+      { ...sealed, inputDigest: "D".repeat(64) },
+    ].forEach((candidate) => {
+      expect(pauseConfirm.safeParse(candidate).success).toBe(false);
+    });
+  });
+
+  it("names the open turns it stops, at most the cap, by their ids alone", () => {
+    const preview = {
+      ...sealed,
+      goal,
+      method: "session.pause.preview",
+      turns,
+    };
+    expect(pausePreviewResult.safeParse(preview).success).toBe(true);
+    expect(
+      pausePreviewResult.safeParse({
+        ...preview,
+        turns: openTurns(MAX_PAUSE_TURNS),
+      }).success,
+    ).toBe(true);
+    [
+      { ...preview, turns: openTurns(MAX_PAUSE_TURNS + 1) },
+      { ...preview, turns: [{ ...turns[0], text: "Continue." }] },
+    ].forEach((candidate) => {
+      expect(pausePreviewResult.safeParse(candidate).success).toBe(false);
+    });
+  });
+
+  it("returns the paused goal one revision on, under a receipt for that Session's goal", () => {
+    expect(paused.receipt.target.type).toBe(SESSION_GOAL_TARGET_TYPE);
+    expect(pauseConfirmResult.safeParse(paused).success).toBe(true);
+    expect(localNodeSuccessResultSchema.safeParse(paused).success).toBe(true);
+    [
+      { ...paused, expectedRevision: "2" },
+      {
+        ...paused,
+        receipt: receiptOf("session.pause.confirm", "session_2", "2"),
+      },
+      { ...paused, receipt: receiptOf("goal.transition", "session_1", "2") },
+    ].forEach((candidate) => {
+      expect(pauseConfirmResult.safeParse(candidate).success).toBe(false);
+    });
+  });
+
+  it("marks a paused goal alone with the command that paused it", () => {
+    expect(
+      sessionGoalSchema.safeParse({ ...goal, pausedBy: "command_1" }).success,
+    ).toBe(false);
+    expect(
+      sessionGoalSchema.safeParse({
+        ...goal,
+        pausedBy: "command_1",
+        state: "paused",
+      }).success,
+    ).toBe(true);
+    expect(
+      sessionGoalSchema.safeParse({ ...goal, state: "paused" }).success,
+    ).toBe(true);
   });
 });
 

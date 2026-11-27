@@ -10,9 +10,37 @@ import type { GoalRequest, GoalResult } from "./contract.js";
 import type { GoalDatabaseOperations } from "./database-operations.js";
 
 export type GoalRequestServices = {
-  readonly database: Pick<GoalDatabaseOperations, "executeGoalRequest">;
+  readonly database: Pick<
+    GoalDatabaseOperations,
+    "executeGoalRequest" | "pendingPauseInterrupts"
+  >;
+  /** Interrupts one turn as the person, under the command ID the pause derived for it. */
+  readonly interruptTurn: (input: {
+    readonly commandId: string;
+    readonly turnId: string;
+  }) => Effect.Effect<unknown, NodeRuntimeError>;
   readonly profile: string;
 };
+
+/**
+ * A confirmed pause, new or replayed, then stops each turn it named that is
+ * still open and has no interrupt yet, one at a time. The pause stands even
+ * when an interrupt fails, and a retry interrupts the turns still open.
+ */
+const interruptPaused = (services: GoalRequestServices, result: GoalResult) =>
+  result.method === "session.pause.confirm"
+    ? services.database
+        .pendingPauseInterrupts({
+          commandId: result.commandId,
+          turns: result.interrupted,
+        })
+        .pipe(
+          Effect.flatMap((pending) =>
+            Effect.forEach(pending, services.interruptTurn, { discard: true }),
+          ),
+          Effect.as(result),
+        )
+    : Effect.succeed(result);
 
 const operatorRequired = () =>
   makeNodeRuntimeError(
@@ -36,5 +64,9 @@ export const executeGoalRequest = Effect.fn("Goal.executeRequest")(function* (
   const client = yield* showAuthenticatedClientContext(services.profile);
   if (client.attachmentUsed || client.principal.kind !== "client")
     return yield* Effect.fail(operatorRequired());
-  return yield* services.database.executeGoalRequest(client.actorId, request);
+  const result = yield* services.database.executeGoalRequest(
+    client.actorId,
+    request,
+  );
+  return yield* interruptPaused(services, result);
 });

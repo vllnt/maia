@@ -26,7 +26,14 @@ import {
   MAX_GOAL_DOD_LINES as maximumDodLines,
   MAX_GOAL_LINE_BYTES as maximumLineBytes,
   MAX_GOAL_TEXT_BYTES as maximumGoalTextBytes,
+  MAX_PAUSE_TURNS as maximumPauseTurns,
+  SESSION_GOAL_TARGET_TYPE as sessionGoalTargetType,
+  SESSION_PAUSED_ERROR_CODE as sessionPausedCode,
   sessionGoalEffectSchema,
+  sessionPauseConfirmParametersEffectSchema,
+  sessionPauseConfirmResultEffectSchema,
+  sessionPausePreviewParametersEffectSchema,
+  sessionPausePreviewResultEffectSchema,
 } from "./effect-schema.js";
 
 export const MAX_GOAL_TEXT_BYTES: number = maximumGoalTextBytes;
@@ -44,6 +51,10 @@ export const GOAL_TRANSITION_STATES: readonly Exclude<GoalState, "budget">[] =
 export const GOAL_BUDGET_UNITS: readonly "turns"[] = budgetUnits;
 export const GOAL_BUDGET_EXHAUSTED_ERROR_CODE: "goal_budget_exhausted" =
   budgetExhaustedCode;
+/** New agent work on a Session a person paused (D-364); a person's turn still runs. */
+export const SESSION_PAUSED_ERROR_CODE: "session_paused" = sessionPausedCode;
+export const MAX_PAUSE_TURNS: number = maximumPauseTurns;
+export const SESSION_GOAL_TARGET_TYPE: "session-goal" = sessionGoalTargetType;
 
 export const sessionGoalSchema = makeEffectRuntimeSchema(
   sessionGoalEffectSchema,
@@ -135,4 +146,29 @@ export const goalTransitionResultSchema = makeEffectRuntimeSchema(
 );
 export type GoalTransitionResult = InferRuntimeSchema<
   typeof goalTransitionResultSchema
+>;
+
+export const sessionPausePreviewParametersSchema = makeEffectRuntimeSchema(
+  sessionPausePreviewParametersEffectSchema,
+);
+export type SessionPausePreviewParameters = InferRuntimeSchema<
+  typeof sessionPausePreviewParametersSchema
+>;
+export const sessionPausePreviewResultSchema = makeEffectRuntimeSchema(
+  sessionPausePreviewResultEffectSchema,
+);
+export type SessionPausePreviewResult = InferRuntimeSchema<
+  typeof sessionPausePreviewResultSchema
+>;
+export const sessionPauseConfirmParametersSchema = makeEffectRuntimeSchema(
+  sessionPauseConfirmParametersEffectSchema,
+);
+export type SessionPauseConfirmParameters = InferRuntimeSchema<
+  typeof sessionPauseConfirmParametersSchema
+>;
+export const sessionPauseConfirmResultSchema = makeEffectRuntimeSchema(
+  sessionPauseConfirmResultEffectSchema,
+);
+export type SessionPauseConfirmResult = InferRuntimeSchema<
+  typeof sessionPauseConfirmResultSchema
 >;

@@ -387,6 +387,80 @@ void test("the typed call shows, previews and confirms a Node's spawn caps, and 
   );
 });
 
+void test("the typed call previews and confirms a pause, and refuses a receipt for another Session's goal", async () => {
+  const change = {
+    commandId: "command_pause",
+    expectedRevision: "3",
+    sessionId: "session_01",
+  } as const;
+  const goal = {
+    budget: JSON.parse("null") as unknown,
+    digest: `sha256:${"a".repeat(64)}`,
+    dod: [],
+    revision: "3",
+    sessionId: "session_01",
+    setAt: at,
+    state: "active",
+    text: "Ship the slice.",
+  } as const;
+  const turns = [{ sessionId: "session_02", turnId: "turn_01" }] as const;
+  const previewed = {
+    ...change,
+    goal,
+    inputDigest: "a".repeat(64),
+    method: "session.pause.preview",
+    proof: "B".repeat(43),
+    turns,
+    validUntil: at,
+  } as const;
+  assert.deepEqual(
+    await clientFor(previewed).call("session.pause.preview", change, options),
+    previewed,
+  );
+  const {
+    goal: _goal,
+    method: _method,
+    turns: _turns,
+    ...confirmation
+  } = previewed;
+  const confirmed = {
+    commandId: change.commandId,
+    delivery: "new",
+    expectedRevision: "3",
+    goal: {
+      ...goal,
+      pausedBy: change.commandId,
+      revision: "4",
+      state: "paused",
+    },
+    interrupted: turns,
+    method: "session.pause.confirm",
+    receipt: {
+      ...renamed.receipt,
+      aggregateRevision: "4",
+      commandId: change.commandId,
+      method: "session.pause.confirm",
+      target: { id: "session_01", type: "session-goal" },
+    },
+  } as const;
+  assert.deepEqual(
+    await clientFor(confirmed).call(
+      "session.pause.confirm",
+      confirmation,
+      options,
+    ),
+    confirmed,
+  );
+  await assert.rejects(
+    clientFor(confirmed).call(
+      "session.pause.confirm",
+      { ...confirmation, sessionId: "session_other" },
+      options,
+    ),
+    hasCode("outcome_unknown"),
+  );
+});
+
 void test("the typed call returns a setup preview and verifies the receipt of the approval", async () => {
   const previewed = {
     approved: false,
@@ -672,6 +746,8 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "connection.executors.show",
     "reference.resolve",
     "events.read",
+    "session.pause.preview",
+    "session.pause.confirm",
     "session.command.list",
     "session.command.send",
     "session.command.preview",

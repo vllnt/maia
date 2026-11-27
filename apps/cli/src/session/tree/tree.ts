@@ -11,6 +11,7 @@ const approval = () => import("../approval/index.js");
 const interaction = () => import("../interaction/index.js");
 const discovery = () => import("../../import/index.js");
 const command = () => import("../command/index.js");
+const goal = () => import("../../goal/index.js");
 
 /** Sessions with their turns, approvals and questions, the inbox over them, and session import. */
 export const SESSION_TREE: TreeFragment = {
@@ -194,6 +195,19 @@ export const SESSION_TREE: TreeFragment = {
           "maia --json session spawn-caps set --max-depth 4 --max-fan-out 8 --max-concurrency 4 --expected-revision 0 --dry-run",
         kind: "two-phase",
         run: [spawn, "runSessionSpawnCapsSet"],
+      },
+    ],
+    [
+      "session pause (<session-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      ["session.pause.preview", "session.pause.confirm"],
+      "Pause a Session's goal and its agents after a preview.",
+      {
+        example:
+          "maia --json session pause session_1 --expected-revision 3 --dry-run",
+        kind: "two-phase",
+        route: "<session-id>",
+        run: [goal, "runSessionPause"],
       },
     ],
     [

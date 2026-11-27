@@ -16,6 +16,7 @@ import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
 import { readStoredConnection } from "../../../connection/index.js";
+import { requirePersonWhilePaused } from "../../../goal/index.js";
 import {
   makeNodeRuntimeError,
   makeSaturatedError,
@@ -227,11 +228,16 @@ const titleFromFirstTurn = (database: DatabaseSync, turn: Turn): void => {
     .run(title, turn.sessionId);
 };
 
+/** Every turn's one insert; a pause a person confirmed admits that person's turns alone (D-364). */
 const insertTurn = (
   database: DatabaseSync,
   turn: Turn,
-  commandId: string,
+  command: { readonly actorId: string; readonly commandId: string },
 ): void => {
+  requirePersonWhilePaused(database, {
+    actorId: command.actorId,
+    sessionId: turn.sessionId,
+  });
   titleFromFirstTurn(database, turn);
   database
     .prepare(
@@ -243,7 +249,7 @@ const insertTurn = (
     .run(
       turn.id,
       turn.sessionId,
-      commandId,
+      command.commandId,
       turn.input.text,
       BigInt(turn.sessionRevision),
       turn.createdAt,
@@ -330,11 +336,10 @@ const insertQueuedTurn = (context: CommitTurnSendContext): void => {
     context.recordedAt,
   );
   requirePendingCapacity(context.database, context.session.id);
-  insertTurn(
-    context.database,
-    context.turn,
-    context.input.parameters.commandId,
-  );
+  insertTurn(context.database, context.turn, {
+    actorId: context.input.actorId,
+    commandId: context.input.parameters.commandId,
+  });
   insertTurnAttachments(context.database, context.turn, context.files);
   advanceSessionRevision(context.database, context.session, context.turn);
 };
@@ -448,7 +453,10 @@ export const queueTurnInCurrentTransaction = (
       "storage_conflict",
       "The derived turn command id was already used.",
     );
-  insertTurn(database, turn, parameters.commandId);
+  insertTurn(database, turn, {
+    actorId: input.actorId,
+    commandId: parameters.commandId,
+  });
   advanceSessionRevision(database, session, turn);
   return turn;
 };

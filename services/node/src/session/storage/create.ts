@@ -18,6 +18,7 @@ import {
 import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { requirePersonWhilePaused } from "../../goal/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
@@ -458,11 +459,25 @@ const insertSessionDelegation = (
 
 type PersistInput = Pick<
   CreateSessionInput,
-  "delegation" | "parameters" | "parentSessionId"
+  "actorId" | "delegation" | "parameters" | "parentSessionId"
 > & {
   readonly recordedAt: string;
   readonly session: StoredSession;
   readonly worktree?: CreateSessionWorktree;
+};
+
+/** A child is work under its parent: a person's pause there admits that person alone (D-364). */
+const requireChildUnderPause = (
+  database: DatabaseSync,
+  {
+    actorId,
+    delegation,
+    parentSessionId,
+  }: Pick<PersistInput, "actorId" | "delegation" | "parentSessionId">,
+): void => {
+  const parent = parentSessionId ?? delegation?.parentSessionId;
+  if (parent !== undefined)
+    requirePersonWhilePaused(database, { actorId, sessionId: parent });
 };
 
 export const persistSessionAndMailbox = (
@@ -470,6 +485,7 @@ export const persistSessionAndMailbox = (
   input: PersistInput,
 ): void => {
   const { delegation, parameters, recordedAt, session, worktree } = input;
+  requireChildUnderPause(database, input);
   requireUnchangedWorkspace(database, session);
   requireSessionAdmission(database, session);
   const lineage = admitLineage(database, input);

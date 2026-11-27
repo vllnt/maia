@@ -10,6 +10,13 @@ const PARENT_OR_PERSON = {
     "A person or the Session's parent changes a Session's goal; the Session never changes its own.",
 } as const;
 
+/** A pause stops a Session's agents, so a person confirms it; an agent never pauses or lifts it (D-364). */
+const PAUSE_BY_PERSON = {
+  access: "human-only",
+  reason:
+    "A person pauses a Session's goal and its agents; an agent never confirms a pause.",
+} as const;
+
 /**
  * A Session's goal (GOAL-1, X2b): the text, numbered definition of done,
  * state and budget a person or the Session's parent sets for one Session. The
@@ -180,6 +187,56 @@ export const GOAL_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "transitionGoal" },
+  },
+  {
+    method: "session.pause.preview",
+    nodeHandler: "goal",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["preview"],
+    projections: {
+      agent: PAUSE_BY_PERSON,
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
+    method: "session.pause.confirm",
+    nodeHandler: "goal",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-reconcilable",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "receipt"],
+    projections: {
+      agent: PAUSE_BY_PERSON,
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 

@@ -6,10 +6,12 @@ import {
   asNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
-import { wrapStoreWrite } from "../storage/journal/index.js";
+import type { PreviewProofs } from "../session/preview-proof/index.js";
+import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
 
 import { type GoalBudgetSpend, spendGoalBudget } from "./budget.js";
 import type { GoalRequest, GoalResult } from "./contract.js";
+import { pendingPauseInterrupts } from "./pause.js";
 import { type GoalRecord, readGoalRecord } from "./records.js";
 import { executeGoalStoreRequest } from "./store.js";
 
@@ -20,6 +22,13 @@ export type GoalDatabaseOperations = {
     request: GoalRequest,
     actingSessionId?: string,
   ) => Effect.Effect<GoalResult, NodeRuntimeError>;
+  /** The turn interrupts a confirmed pause still owes; see `pendingPauseInterrupts`. */
+  readonly pendingPauseInterrupts: (
+    input: Parameters<typeof pendingPauseInterrupts>[1],
+  ) => Effect.Effect<
+    ReturnType<typeof pendingPauseInterrupts>,
+    NodeRuntimeError
+  >;
   /** A Session's goal record, or none when no goal was ever set; the executor delivery reads it. */
   readonly readSessionGoal: (
     sessionId: string,
@@ -32,21 +41,26 @@ export type GoalDatabaseOperations = {
 
 export type GoalDatabaseInput = {
   readonly database: DatabaseSync;
+  /** The Node's one set of preview proofs, which the Session previews share. */
+  readonly previewProofs: PreviewProofs;
   readonly semaphore: Semaphore.Semaphore;
 };
 
 /** Goal storage over the Node's one connection. */
 export const makeGoalDatabaseOperations = ({
   database,
+  previewProofs,
   semaphore,
 }: GoalDatabaseInput): GoalDatabaseOperations => ({
   executeGoalRequest: (actorId, request, actingSessionId) =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
       executeGoalStoreRequest(
-        { actingSessionId, actorId, database, now },
+        { actingSessionId, actorId, database, now, previewProofs },
         request,
       ),
     ),
+  pendingPauseInterrupts: (input) =>
+    wrapStoreRead(() => pendingPauseInterrupts(database, input)),
   readSessionGoal: (sessionId) =>
     Effect.try({
       catch: (error) =>

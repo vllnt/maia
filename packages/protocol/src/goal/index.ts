@@ -39,7 +39,18 @@ export {
   MAX_GOAL_DOD_LINES,
   MAX_GOAL_LINE_BYTES,
   MAX_GOAL_TEXT_BYTES,
+  MAX_PAUSE_TURNS,
+  SESSION_GOAL_TARGET_TYPE,
+  SESSION_PAUSED_ERROR_CODE,
   type SessionGoal,
   sessionGoalSchema,
+  type SessionPauseConfirmParameters,
+  sessionPauseConfirmParametersSchema,
+  type SessionPauseConfirmResult,
+  sessionPauseConfirmResultSchema,
+  type SessionPausePreviewParameters,
+  sessionPausePreviewParametersSchema,
+  type SessionPausePreviewResult,
+  sessionPausePreviewResultSchema,
 } from "./contract.js";
 export { GOAL_FEATURE } from "./feature.js";

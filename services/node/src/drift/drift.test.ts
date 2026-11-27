@@ -21,6 +21,7 @@ import {
   type GoalRequest,
   makeGoalDatabaseOperations,
 } from "../goal/index.js";
+import { makePreviewProofs } from "../session/preview-proof/index.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -169,7 +170,11 @@ const required = <T>(value: T | undefined, what: string): T => {
 
 const openGoals = (database: DatabaseSync) =>
   Effect.map(Semaphore.make(1), (semaphore) =>
-    makeGoalDatabaseOperations({ database, semaphore }),
+    makeGoalDatabaseOperations({
+      database,
+      previewProofs: makePreviewProofs(),
+      semaphore,
+    }),
   );
 
 /** Appends one durable stream record the way the stream hub stores it. */

@@ -5,6 +5,8 @@ import type {
   LocalNodeSuccessResult,
 } from "@maiaos/protocol";
 
+import type { PreviewProofs } from "../session/preview-proof/index.js";
+
 const GOAL_METHODS = [
   "goal.clear",
   "goal.mark",
@@ -12,15 +14,21 @@ const GOAL_METHODS = [
   "goal.show",
   "goal.transition",
   "goal.update",
+  "session.pause.confirm",
+  "session.pause.preview",
 ] as const;
 
 export type GoalRequest = Extract<
   LocalNodeRequestPayload,
   { readonly method: (typeof GOAL_METHODS)[number] }
 >;
+export type GoalPauseRequest = Extract<
+  GoalRequest,
+  { readonly method: `session.pause.${string}` }
+>;
 export type GoalMutationRequest = Exclude<
   GoalRequest,
-  { readonly method: "goal.show" }
+  GoalPauseRequest | { readonly method: "goal.show" }
 >;
 export type GoalResult = Extract<
   LocalNodeSuccessResult,
@@ -33,6 +41,8 @@ export type GoalStoreContext = {
   readonly actorId: string;
   readonly database: DatabaseSync;
   readonly now: string;
+  /** The Node's one set of preview proofs, which a pause preview seals with. */
+  readonly previewProofs: PreviewProofs;
 };
 
 const GOAL_METHOD_SET: ReadonlySet<string> = new Set(GOAL_METHODS);

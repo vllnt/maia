@@ -8,6 +8,7 @@ import { Effect, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
+import { makePreviewProofs } from "../session/preview-proof/index.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -54,6 +55,7 @@ describe("goal storage across a restart", () => {
           insertSession(before, "session_01");
           const first = makeGoalDatabaseOperations({
             database: before,
+            previewProofs: makePreviewProofs(),
             semaphore: yield* Semaphore.make(1),
           });
           yield* first.executeGoalRequest(OPERATOR, setGoal({}));
@@ -66,6 +68,7 @@ describe("goal storage across a restart", () => {
           const after = openFile(path);
           const reopened = makeGoalDatabaseOperations({
             database: after,
+            previewProofs: makePreviewProofs(),
             semaphore: yield* Semaphore.make(1),
           });
           expect(
@@ -114,6 +117,7 @@ describe("a goal with its definition of done across a restart", () => {
           insertSession(before, "session_01", "codex-cli");
           const first = makeGoalDatabaseOperations({
             database: before,
+            previewProofs: makePreviewProofs(),
             semaphore: yield* Semaphore.make(1),
           });
           const set = setGoal({});
@@ -136,6 +140,7 @@ describe("a goal with its definition of done across a restart", () => {
           const after = openFile(path);
           const reopened = makeGoalDatabaseOperations({
             database: after,
+            previewProofs: makePreviewProofs(),
             semaphore: yield* Semaphore.make(1),
           });
           const shown = yield* reopened.executeGoalRequest(

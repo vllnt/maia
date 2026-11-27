@@ -265,6 +265,7 @@ export const adoptSession = (
     input: adoptionCommand(input, session),
     mutate: () => {
       persistSessionAndMailbox(database, {
+        actorId: input.actorId,
         parameters: adoptionParameters(input),
         recordedAt,
         session,

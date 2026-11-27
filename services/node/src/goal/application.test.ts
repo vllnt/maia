@@ -15,7 +15,11 @@ import {
 /** A Node's goal services over the migrated test database, with the operator `fixture` authenticated. */
 const setup = Effect.gen(function* () {
   const { database, operations } = yield* makeGoalTestStore;
-  const services = { database: operations, profile: "fixture" };
+  const services = {
+    database: operations,
+    interruptTurn: () => Effect.void,
+    profile: "fixture",
+  };
   return {
     goals: () => database.prepare("SELECT * FROM session_goals").all(),
     run: (request: GoalRequest) => executeGoalRequest(services, request),

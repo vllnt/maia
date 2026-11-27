@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   goalBudgetWithin,
   type GoalState,
+  SESSION_PAUSED_ERROR_CODE,
   SESSION_ROLE_DENIED_ERROR_CODE,
   SESSION_SPAWN_WIDER_ERROR_CODE,
   type SessionGoal,
@@ -25,6 +26,7 @@ import {
   type GoalStoreContext,
   SESSION_GOAL_AGGREGATE,
 } from "./contract.js";
+import { isPerson } from "./paused.js";
 import {
   ENDED_GOAL_STATES,
   goalDigest,
@@ -193,7 +195,7 @@ const resetGoal = (
     database
       .prepare(
         `UPDATE session_goals SET revision = revision + 1, text = ?, digest = ?,
-           set_at = ?, updated_at = ?, state = 'active', dod_json = ?,
+           set_at = ?, updated_at = ?, state = 'active', paused_by = NULL, dod_json = ?,
            budget_unit = ?, budget_limit = ?, budget_used = 0
          WHERE session_id = ? AND revision = ?`,
       )
@@ -225,9 +227,10 @@ const reviseGoal = (
   requireChanged(
     database
       .prepare(
-        `UPDATE session_goals SET revision = revision + 1, state = ?, dod_json = ?,
-           updated_at = ?
-         WHERE session_id = ? AND revision = ?`,
+        `UPDATE session_goals SET revision = revision + 1, state = ?1, dod_json = ?2,
+           updated_at = ?3,
+           paused_by = CASE WHEN ?1 = 'paused' THEN paused_by END
+         WHERE session_id = ?4 AND revision = ?5`,
       )
       .run(
         values.state,
@@ -252,7 +255,7 @@ const emptyGoal = (
     database
       .prepare(
         `UPDATE session_goals SET revision = revision + 1, text = NULL, digest = NULL,
-           set_at = NULL, updated_at = ?
+           set_at = NULL, paused_by = NULL, updated_at = ?
          WHERE session_id = ? AND revision = ?`,
       )
       .run(values.now, values.sessionId, Number(values.expectedRevision)),
@@ -475,7 +478,7 @@ const TRANSITIONS: Readonly<Record<GoalState, readonly GoalState[]>> = {
 };
 
 /** A move the goal's state allows; `done` also needs every line marked. */
-const requireMove = (goal: SessionGoal, to: GoalState): void => {
+export const requireMove = (goal: SessionGoal, to: GoalState): void => {
   if (!TRANSITIONS[goal.state].includes(to))
     throw makeNodeRuntimeError(
       "storage_conflict",
@@ -489,12 +492,29 @@ const requireMove = (goal: SessionGoal, to: GoalState): void => {
     );
 };
 
+/**
+ * A pause a person confirmed holds until a person lifts it (D-364): a parent
+ * or any other agent that moves or clears that goal gets `session_paused`. A goal paused
+ * with `goal.transition` alone carries no marker and refuses nobody.
+ */
+const requirePersonForMarkedPause = (
+  context: GoalStoreContext,
+  goal: SessionGoal | undefined,
+): void => {
+  if (goal?.pausedBy === undefined || isPerson(context)) return;
+  throw makeNodeRuntimeError(
+    SESSION_PAUSED_ERROR_CODE,
+    "A person paused this goal; only a person resumes, moves or clears it.",
+  );
+};
+
 const prepareTransition = (
   context: GoalStoreContext,
   input: Input<"goal.transition">,
 ): Prepared => {
   requireSession(context.database, input.sessionId);
   const current = requireOpen(context, input);
+  requirePersonForMarkedPause(context, current.goal);
   requireMove(current.goal, input.state);
   return prepared({
     apply: reviseTo(context, current, {
@@ -515,6 +535,7 @@ const prepareClear = (
 ): Prepared => {
   requireSession(context.database, input.sessionId);
   const current = requireActive(context, input);
+  requirePersonForMarkedPause(context, current.goal);
   return prepared({
     apply: () => {
       emptyGoal(context.database, {
@@ -568,7 +589,7 @@ const journalInput = (
  * no text. A goal that changed again since the command no longer matches its
  * receipt, and the reply says so rather than show text the command did not write.
  */
-const goalOfReceipt = (
+export const goalOfReceipt = (
   context: GoalStoreContext,
   sessionId: string,
   persisted: PersistedCommandResult,

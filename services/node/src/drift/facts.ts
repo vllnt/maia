@@ -3,24 +3,9 @@ import type { DatabaseSync } from "node:sqlite";
 import { Schema } from "effect";
 
 import { listAggregateEvents } from "../events/index.js";
-import { SESSION_GOAL_AGGREGATE } from "../goal/index.js";
+import { SESSION_GOAL_AGGREGATE, SESSION_TREE_SQL } from "../goal/index.js";
 
 import { DRIFT_MIN_WORK_ITEMS, type DriftFacts } from "./rules.js";
-
-/**
- * A goal's Session and every Session under it, through any parent link; one
- * `?`, the holder's ID. The lineage depth bounds the links, and `UNION` stops
- * at a Session it has already reached.
- */
-const TREE = `WITH RECURSIVE links(parent, child) AS (
-    SELECT parent_session_id, session_id FROM session_lineage
-      WHERE parent_session_id IS NOT NULL
-    UNION ALL SELECT parent_session_id, child_session_id FROM session_spawns
-    UNION ALL SELECT parent_session_id, child_session_id FROM session_delegations
-  ), tree(session_id) AS (
-    SELECT ?
-    UNION SELECT links.child FROM links JOIN tree ON links.parent = tree.session_id
-  )`;
 
 const goalRowSchema = Schema.Struct({
   holderId: Schema.String,
@@ -52,7 +37,7 @@ const activityRowSchema = Schema.Struct({
 const decodeActivityRow = Schema.decodeUnknownSync(activityRowSchema);
 
 /** Reads each Session's newest record through the stream's primary key. */
-const ACTIVITY = `${TREE}
+const ACTIVITY = `${SESSION_TREE_SQL}
   SELECT
     (SELECT MAX((SELECT r.recorded_at FROM session_stream_records r
         WHERE r.session_id = tree.session_id
@@ -77,7 +62,7 @@ const decodePromptRows = Schema.decodeUnknownSync(
 );
 
 /** Harness approvals and questions, and interactions, that still wait for a person. */
-const PROMPTS = `${TREE}
+const PROMPTS = `${SESSION_TREE_SQL}
   SELECT approval_id AS promptId, session_id AS sessionId, created_at AS openedAt
     FROM session_approvals
     WHERE session_id IN tree AND status = 'pending' AND expires_at > ?

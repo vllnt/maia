@@ -16,6 +16,7 @@ const rowSchema = Schema.Struct({
   budgetUsed: Schema.Number,
   digest: Schema.NullOr(Schema.String),
   dodJson: Schema.String,
+  pausedBy: Schema.NullOr(Schema.String),
   revision: Schema.Number,
   sessionId: Schema.String,
   setAt: Schema.NullOr(Schema.String),
@@ -45,7 +46,7 @@ const decodeDod = Schema.decodeUnknownSync(
 
 const COLUMNS = `session_id AS sessionId, revision, text, digest, set_at AS setAt,
   state, dod_json AS dodJson, budget_unit AS budgetUnit,
-  budget_limit AS budgetLimit, budget_used AS budgetUsed`;
+  budget_limit AS budgetLimit, budget_used AS budgetUsed, paused_by AS pausedBy`;
 
 /** A Session's goal record: its revision, and the goal while it has one. A cleared goal keeps its revision. */
 export type GoalRecord = {
@@ -89,6 +90,7 @@ export const readGoalRecord = (
       budget: budgetOf(row),
       digest: row.digest,
       dod: decodeDod(row.dodJson),
+      ...(row.pausedBy === null ? {} : { pausedBy: row.pausedBy }),
       revision,
       sessionId: row.sessionId,
       setAt: row.setAt,

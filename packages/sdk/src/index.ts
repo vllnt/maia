@@ -1405,6 +1405,7 @@ export {
   sessionMessageSendResultSchema,
   sessionObserveParametersSchema,
   sessionObserveResultSchema,
+  sessionPauseConfirmParametersSchema,
   sessionResumeParametersSchema,
   sessionResumeResultSchema,
   sessionSchema,

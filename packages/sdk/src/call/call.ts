@@ -55,6 +55,8 @@ export const LOCAL_NODE_CALL_ENTRIES = [
   ["connection.executors.show", "none"],
   ["reference.resolve", "none"],
   ["events.read", "none"],
+  ["session.pause.preview", "none"],
+  ["session.pause.confirm", "command-id"],
   ["session.command.list", "none"],
   ["session.command.send", "command-id"],
   ["session.command.preview", "none"],

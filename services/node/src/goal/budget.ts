@@ -25,7 +25,7 @@ const exhaust = (
   const revision = (BigInt(previousRevision) + 1n).toString();
   database
     .prepare(
-      "UPDATE session_goals SET state = 'budget', revision = ?, updated_at = ? WHERE session_id = ?",
+      "UPDATE session_goals SET state = 'budget', paused_by = NULL, revision = ?, updated_at = ? WHERE session_id = ?",
     )
     .run(Number(revision), recordedAt, sessionId);
   appendDerivedEvent(database, {

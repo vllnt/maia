@@ -31,9 +31,12 @@ import { findNode, treeNodes } from "./tree.js";
  * main at f4fa35a9 takes it to 3,741 bytes; this review sets 3,776 (3.6875
  * KiB) (D-360). `session reconcile` (D-SPAWN) on top of main at 8fca959d
  * takes it to 3,892 bytes; this review sets 3,904 (3.8125 KiB) (D-361).
+ * `session pause` (DRIFT, D-364) on top of main at fbdf9edb4 (#566, #568)
+ * takes it to 4,041 bytes; this review sets 4,096 (4 KiB) (D-366,
+ * 2026-11-27).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 3904;
+const NODE_HELP_BUDGET_BYTES = 4096;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -128,8 +131,11 @@ const NODE_HELP_BUDGET_BYTES = 3904;
  * The session git status, workspace branches list and workspace code-host
  * show leaves (WT-a) on top of main at f4fa35a9 reach 110,273 bytes with a
  * nightly version; this review sets 108 KiB (D-360).
+ * The session pause leaf (DRIFT, D-364) on top of main at fbdf9edb4 (DRIFT
+ * slice 2b, #566, and D-SPAWN slice 2, #568) reaches 110,985 bytes with a
+ * nightly version; this review sets 109 KiB (D-366, 2026-11-27).
  */
-const TREE_HELP_BUDGET_BYTES = 108 * 1024;
+const TREE_HELP_BUDGET_BYTES = 109 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

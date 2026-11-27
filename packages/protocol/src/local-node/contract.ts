@@ -196,6 +196,10 @@ import type {
   GoalTransitionResult,
   GoalUpdateParameters,
   GoalUpdateResult,
+  SessionPauseConfirmParameters,
+  SessionPauseConfirmResult,
+  SessionPausePreviewParameters,
+  SessionPausePreviewResult,
 } from "../goal/index.js";
 import type {
   InstalledHarnessListParameters,
@@ -1095,6 +1099,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.list", SessionListParameters>
   | LocalNodeRequest<"session.message.send", SessionMessageSendParameters>
   | LocalNodeRequest<"session.observe", SessionObserveParameters>
+  | LocalNodeRequest<"session.pause.confirm", SessionPauseConfirmParameters>
+  | LocalNodeRequest<"session.pause.preview", SessionPausePreviewParameters>
   | LocalNodeRequest<"session.placement.show", SessionPlacementShowParameters>
   | LocalNodeRequest<"session.rename", SessionRenameParameters>
   | LocalNodeRequest<"session.resume", SessionResumeParameters>
@@ -1498,6 +1504,8 @@ export type LocalNodeSuccessResult =
   | SessionCommandPreviewResult
   | SessionCommandSendResult
   | SessionHistoryReadResult
+  | SessionPauseConfirmResult
+  | SessionPausePreviewResult
   | SessionResult
   | SessionSpawnCapsConfirmResult
   | SessionSpawnCapsPreviewResult

@@ -11,6 +11,8 @@ import {
   goalTransitionResultSchema,
   goalUpdateResultSchema,
   MAX_GOAL_TEXT_BYTES,
+  sessionPauseConfirmResultSchema,
+  sessionPausePreviewResultSchema,
 } from "@maiaos/protocol";
 import { Effect, Result } from "effect";
 import { TestClock } from "effect/testing";
@@ -56,6 +58,10 @@ const decodeResult = (result: GoalResult): unknown => {
       return goalTransitionResultSchema.parse(result);
     case "goal.update":
       return goalUpdateResultSchema.parse(result);
+    case "session.pause.confirm":
+      return sessionPauseConfirmResultSchema.parse(result);
+    case "session.pause.preview":
+      return sessionPausePreviewResultSchema.parse(result);
   }
 };
 

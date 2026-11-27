@@ -227,6 +227,28 @@ const executeSessionCommandControlRequest = (
     request,
   );
 
+/** A pause's interrupt of one turn, at the revision its Session stands at now: a turn before it may have moved it. */
+const pauseInterrupt =
+  (services: ControlServices) =>
+  ({
+    commandId,
+    turnId,
+  }: {
+    readonly commandId: string;
+    readonly turnId: string;
+  }) =>
+    services.database.showTurn(turnId).pipe(
+      Effect.flatMap(({ turn }) =>
+        services.database.showSession(turn.sessionId),
+      ),
+      Effect.flatMap(({ session }) =>
+        executeTurnRequest(turnRequestServices(services), {
+          method: "turn.interrupt",
+          parameters: { commandId, expectedRevision: session.revision, turnId },
+        }),
+      ),
+    );
+
 const executeTurnControlRequest = (
   services: ControlServices,
   request: FeatureControlRequest<"turn">,
@@ -670,7 +692,11 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   github: executeGithubControlRequest,
   goal: (services, request, context) =>
     executeGoalRequest(
-      { database: services.database, profile: services.profile },
+      {
+        database: services.database,
+        interruptTurn: pauseInterrupt(services),
+        profile: services.profile,
+      },
       request,
       context.invocationCredential,
     ),

@@ -1,2 +1,3 @@
 export { migrationOneHundredTenSql } from "./v110.js";
 export { migrationOneHundredElevenSql } from "./v111.js";
+export { migrationOneHundredTwelveSql } from "./v112.js";

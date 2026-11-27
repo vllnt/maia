@@ -143,6 +143,7 @@ import {
 import {
   migrationOneHundredElevenSql,
   migrationOneHundredTenSql,
+  migrationOneHundredTwelveSql,
 } from "../migrations/v110-v119/index.js";
 
 import { sqlitePolicy } from "./policy.js";
@@ -1464,6 +1465,12 @@ const migrations: readonly Migration[] = [
     name: "inbox-goal-drift",
     sql: migrationOneHundredElevenSql,
     version: 111,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwelveSql),
+    name: "session-pause-marker",
+    sql: migrationOneHundredTwelveSql,
+    version: 112,
   },
 ];
 

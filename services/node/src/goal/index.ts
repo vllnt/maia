@@ -12,4 +12,10 @@ export {
   makeGoalDatabaseOperations,
 } from "./database-operations.js";
 export { type GoalDelivery, goalDeliveryFor } from "./delivery.js";
+export {
+  isPerson,
+  PERSON_ACTOR_ID,
+  requirePersonWhilePaused,
+  SESSION_TREE_SQL,
+} from "./paused.js";
 export type { GoalRecord } from "./records.js";

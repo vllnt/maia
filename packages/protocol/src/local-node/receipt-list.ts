@@ -122,6 +122,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "session.create",
   "session.inbox.ack",
   "session.message.send",
+  "session.pause.confirm",
   "session.rename",
   "session.resume",
   "session.setup.confirm",

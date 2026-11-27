@@ -130,7 +130,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // X2b: merged with main at 0ee850b9 (A6b, #548, v107, and CAP resume, #550), the goal mark and transition leaves, the definition of done and the budget need 651 KiB (665,156 bytes measured, plus 500 for the CI run; +3,226 over CAP resume's recorded 661,930; D-334).
 // WT-a: merged with main at db5d79d2 (DRIFT, #556, and ORCH-CTX, #557), the session git status, workspace branches list and workspace code-host show leaves and their protocol schemas need 654 KiB (668,709 bytes measured, plus 500 for the CI run; +3,553 over X2b's recorded 665,156, which includes #552 to #557; the step over 653 KiB is main's growth (#556, #557, #559) under an unchanged WT-a delta; D-360).
 // D-SPAWN: merged with main at 8fca959d (WT-a, #558), the session reconcile leaf, child supervision in the SDK and the child record schemas need 657 KiB (671,840 bytes measured, plus 500 for the CI run; +3,131 over WT-a's recorded 668,709; D-361).
-const PACKED_CEILING_BYTES = 657 * 1024;
+// D-366 (2026-11-27, for D-364): merged with main at fbdf9edb4 (DRIFT slice 2b, #566, and D-SPAWN slice 2, #568), the session pause leaf and the pause schemas the CLI pack carries need 658 KiB (673,208 bytes measured, the same in the CI run; +1,368 over D-SPAWN's recorded 671,840).
+const PACKED_CEILING_BYTES = 658 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -197,7 +198,8 @@ const PACKED_CEILING_BYTES = 657 * 1024;
 // ORCH-CTX: merged with main at f4fa35a9 (CAP, #555), the error a Session's worker MCP names when its own context read fails needs 2065 KiB (2,113,217 bytes measured, plus 450 for the CI run; +1,639 over main's 2,111,578 measured at f4fa35a9).
 // WT-a: merged with main at db5d79d2 (DRIFT, #556, and ORCH-CTX, #557), the session git status, workspace branches list and workspace code-host show leaves and their protocol schemas need 2074 KiB (2,123,195 bytes measured, plus 450 for the CI run; +9,978 over ORCH-CTX's recorded 2,113,217, which includes #556; the step over 2073 KiB is main's growth (#556, #557, #559) under an unchanged WT-a delta; D-360).
 // D-SPAWN: merged with main at 8fca959d (WT-a, #558), the session reconcile leaf, child supervision in the SDK and the child record schemas need 2084 KiB (2,133,278 bytes measured, plus 450 for the CI run; +10,083 over WT-a's recorded 2,123,195; D-361).
-const UNPACKED_CEILING_BYTES = 2084 * 1024;
+// D-366 (2026-11-27, for D-364): merged with main at fbdf9edb4 (DRIFT slice 2b, #566, and D-SPAWN slice 2, #568), the session pause leaf and the pause schemas the CLI pack carries need 2090 KiB (2,139,516 bytes measured, the same in the CI run; +6,238 over D-SPAWN's recorded 2,133,278).
+const UNPACKED_CEILING_BYTES = 2090 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -254,7 +256,8 @@ const UNPACKED_CEILING_BYTES = 2084 * 1024;
 // ORCH-CTX: merged with main at f4fa35a9 (CAP, #555), the error a Session's worker MCP names when its own context read fails needs 361 KiB (368,930 bytes counted; +451 over main's 368,479 measured at f4fa35a9).
 // D-360: the worktree git operations (WT1–WT6) add about 1.5 KiB of CLI per slice (leaves plus the result schemas the CLI bundles); one raise covers the three slices instead of one decision per slice. Measured 370,439 bytes (WT-a merged with main at db5d79d2, DRIFT, #556, and ORCH-CTX, #557, unchanged at e846c99c; +1,509 over ORCH-CTX's recorded 368,930).
 // D-SPAWN: merged with main at 8fca959d (WT-a, #558), the session reconcile leaf and child supervision still fit 364 KiB (372,352 bytes counted; D-361).
-const STANDALONE_CEILING_BYTES = 364 * 1024;
+// D-366 (2026-11-27, for D-364): merged with main at fbdf9edb4 (DRIFT slice 2b, #566, and D-SPAWN slice 2, #568), the session pause leaf and the pause schemas the CLI bundles need 365 KiB (372,899 bytes counted; the leaf alone added 233 bytes before that merge).
+const STANDALONE_CEILING_BYTES = 365 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

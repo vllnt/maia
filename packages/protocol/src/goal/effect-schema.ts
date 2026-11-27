@@ -53,6 +53,18 @@ export const GOAL_BUDGET_UNITS = ["turns"] as const;
 export const GOAL_BUDGET_EXHAUSTED_ERROR_CODE =
   "goal_budget_exhausted" as const;
 
+/**
+ * New work an agent asks for on a Session a person paused (DRIFT, D-364): a
+ * turn, a steer or a child under the paused goal. A person's turn still runs.
+ */
+export const SESSION_PAUSED_ERROR_CODE = "session_paused" as const;
+
+/** The most open turns one pause interrupts, the Session's and its subtree's. */
+export const MAX_PAUSE_TURNS = 64;
+
+/** A goal change's receipt target: the Session's goal, named by its Session ID. */
+export const SESSION_GOAL_TARGET_TYPE = "session-goal" as const;
+
 const utf8 = new TextEncoder();
 
 /** A record's revision: the first is 1, and a change advances it by one. */
@@ -149,12 +161,19 @@ export const sessionGoalEffectSchema = Schema.Struct({
       { expected: "definition-of-done lines numbered from 1 in order" },
     ),
   ),
+  /** The `session.pause.confirm` command that paused the goal; a person alone lifts that pause. */
+  pausedBy: Schema.optional(id),
   revision,
   sessionId: id,
   setAt: at,
   state: goalState,
   text: goalText,
-});
+}).check(
+  Schema.makeFilter(
+    (goal) => goal.pausedBy === undefined || goal.state === "paused",
+    { expected: "a pause marker on a paused goal alone" },
+  ),
+);
 
 export const goalSetParametersEffectSchema = Schema.Struct({
   budget: Schema.optional(goalBudgetLimit),
@@ -258,7 +277,7 @@ const goalTarget = (value: {
 }) => ({
   id: value.goal.sessionId,
   revision: value.goal.revision,
-  type: "session-goal",
+  type: SESSION_GOAL_TARGET_TYPE,
 });
 const clearTarget = (value: {
   readonly revision: string;
@@ -266,7 +285,7 @@ const clearTarget = (value: {
 }) => ({
   id: value.sessionId,
   revision: value.revision,
-  type: "session-goal",
+  type: SESSION_GOAL_TARGET_TYPE,
 });
 
 export const goalSetResultEffectSchema = setting.check(
@@ -290,6 +309,46 @@ const goalChange = Schema.makeFilter(
     );
   },
 );
+/** One open turn (queued, dispatching or running) a pause interrupts, named by its Session. */
+const pauseTurns = Schema.Array(
+  Schema.Struct({ sessionId: id, turnId: id }),
+).check(Schema.isMaxLength(MAX_PAUSE_TURNS));
+/** Its command ID leaves room for the Node's derived `.pause.<n>` interrupt of each turn. */
+const pauseChange = {
+  commandId: id.check(Schema.isMaxLength(118)),
+  expectedRevision: revision,
+  sessionId: id,
+};
+/** What a pause preview seals and its confirmation repeats. */
+const pauseConfirmation = {
+  inputDigest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+  proof: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+  validUntil: at,
+};
+
+/** A person previews a pause at the goal revision they read, then confirms that exact preview. */
+export const sessionPausePreviewParametersEffectSchema =
+  Schema.Struct(pauseChange);
+export const sessionPauseConfirmParametersEffectSchema = Schema.Struct({
+  ...pauseChange,
+  ...pauseConfirmation,
+});
+/** The goal and the running turns a confirmation would pause and interrupt, sealed for it. */
+export const sessionPausePreviewResultEffectSchema = Schema.Struct({
+  ...pauseChange,
+  ...pauseConfirmation,
+  goal: sessionGoalEffectSchema,
+  method: Schema.Literal("session.pause.preview"),
+  turns: pauseTurns,
+});
+export const sessionPauseConfirmResultEffectSchema = Schema.Struct({
+  ...mutation,
+  expectedRevision: revision,
+  goal: sessionGoalEffectSchema,
+  interrupted: pauseTurns,
+  method: Schema.Literal("session.pause.confirm"),
+}).check(goalChange);
+
 export const goalUpdateResultEffectSchema = updating.check(goalChange);
 export const goalMarkResultEffectSchema = marking.check(goalChange);
 export const goalTransitionResultEffectSchema = transitioning.check(goalChange);
@@ -394,6 +453,14 @@ export const goalRequestEffectSchema = Schema.Union([
     method: Schema.Literal("goal.transition"),
     parameters: goalTransitionParametersEffectSchema,
   }),
+  Schema.Struct({
+    method: Schema.Literal("session.pause.preview"),
+    parameters: sessionPausePreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("session.pause.confirm"),
+    parameters: sessionPauseConfirmParametersEffectSchema,
+  }),
 ]);
 export const goalResultEffectSchema = Schema.Union([
   goalSetResultEffectSchema,
@@ -402,6 +469,8 @@ export const goalResultEffectSchema = Schema.Union([
   goalClearResultEffectSchema,
   goalMarkResultEffectSchema,
   goalTransitionResultEffectSchema,
+  sessionPausePreviewResultEffectSchema,
+  sessionPauseConfirmResultEffectSchema,
 ]);
 
 /** The states goal-drift detection raises on a Session (DRIFT, D-353). */

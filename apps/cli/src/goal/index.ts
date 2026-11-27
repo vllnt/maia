@@ -7,3 +7,4 @@ export {
   runGoalTransition,
   runGoalUpdate,
 } from "./commands.js";
+export { type PauseContext, runSessionPause } from "./pause.js";
