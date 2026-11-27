@@ -1041,12 +1041,20 @@ runs at phase exits, not in CI.
 | 1. Merge to canary installed on Nodes | `mergeToCanary`: `median` minutes                         | recorded by hand                                   | 10%                                  |
 | 2. PR CI wall time                    | `prCiTime`: `median`, `p90` minutes                       | `collect`, successful runs, created to last update | 10% each                             |
 | 3. Local loop                         | `localLoop`: `median` seconds of `pnpm check:changed`     | `collect --gate-seconds`                           | 10%                                  |
-| 4. Flaky CI                           | `flakyCiReruns`: `runs` that passed on a second attempt   | `collect`, `attempt > 1`                           | any rise                             |
+| 4. Flaky CI                           | `flakyCiReruns`: `runs` that passed after a job failed    | `collect`, `attempt > 1`, `earlierFailedJobs`      | any rise                             |
 | 5. Failed or rolled-back Node updates | `updateFailures`: `failedOrRolledBack`, `sessionsDropped` | recorded by hand                                   | any rise                             |
 
 ```sh
 gh run list --workflow ci.yml --event pull_request --created <from>..<to> \
-  --limit 500 --json attempt,conclusion,createdAt,updatedAt > runs.json
+  --limit 500 --json attempt,conclusion,createdAt,databaseId,updatedAt |
+  jq -c '.[]' | while read -r run; do
+  id=$(jq -r .databaseId <<<"$run") attempt=$(jq -r .attempt <<<"$run")
+  if [ "$attempt" -le 1 ]; then echo "$run"; continue; fi
+  for n in $(seq 1 $((attempt - 1))); do
+    gh api --paginate "repos/<owner>/<repo>/actions/runs/$id/attempts/$n/jobs?per_page=100" \
+      --jq '.jobs[] | select(.conclusion == "failure") | .name'
+  done | jq -R . | jq -sc --argjson run "$run" '$run + {earlierFailedJobs: unique}'
+done | jq -s . > runs.json
 node scripts/metrics/dx/dx.mjs collect --runs runs.json --window <from>..<to> \
   --sha <40-character commit> --label <name> [--date YYYY-MM-DD] \
   [--gate-seconds <n> ... --change-set <text>] [--phase-exit] > <report>
@@ -1077,7 +1085,14 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
 - **Canary on hold.** No canary has been published since 5 November, so record
   metric 1 against a documented local-canary install of a recorded commit, and
   say so in its `command` and `window`.
-- **Quarantine.** Flaky tests count as reruns only. Tests in the
+- **Quarantine.** Flaky tests count as reruns only: a successful run on a
+  later attempt counts when `earlierFailedJobs` names a job that failed in an
+  earlier attempt, other than `Growth, secrets, file size and subject` (a
+  description edit and a rerun of that job pass it by design) and `CI result`
+  (it aggregates the other jobs). Earlier attempts that were only
+  cancelled give an empty list and do not count; a run without the field
+  counts, so older input overcounts and never undercounts. A failed setup,
+  cache or network step in any other job still counts. Tests in the
   [quarantine file](./testing.mdx#flaky-tests) are not counted yet.
 - **`check <report>`** exits 1 when a metric, its `command`, `window` or `sha`
   is missing, or a number is not recorded.

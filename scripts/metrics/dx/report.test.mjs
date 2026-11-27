@@ -68,6 +68,57 @@ void test("collect times a run from creation to last update, to a tenth of a min
   assert.deepEqual(valuesOf(report, "flakyCiReruns"), { runs: 0 });
 });
 
+/** @param {number} attempt @param {unknown} [earlierFailedJobs] */
+const rerunOf = (attempt, earlierFailedJobs) => ({
+  attempt,
+  conclusion: "success",
+  createdAt: "2026-11-14T10:00:00Z",
+  ...(earlierFailedJobs === undefined ? {} : { earlierFailedJobs }),
+  updatedAt: "2026-11-14T10:09:00Z",
+});
+
+/** @param {ReadonlyArray<unknown>} reruns */
+const rerunsOf = (reruns) =>
+  valuesOf(collectReport({ ...options, runs: reruns }), "flakyCiReruns");
+
+const descriptionCheck = "Growth, secrets, file size and subject";
+const testJob = "Package tests (node 1/2)";
+
+void test("collect counts a rerun as flaky only when a job other than the description check or CI result failed before it", () => {
+  /** @type {ReadonlyArray<readonly [unknown, number, number]>} */
+  const cases = [
+    [undefined, 2, 1],
+    [[descriptionCheck], 2, 0],
+    [["CI result"], 2, 0],
+    [[descriptionCheck, "CI result"], 2, 0],
+    [[], 2, 0],
+    [[testJob], 2, 1],
+    [[testJob, descriptionCheck], 2, 1],
+    [[testJob], 1, 0],
+  ];
+  cases.forEach(([earlierFailedJobs, attempt, runs]) => {
+    assert.deepEqual(
+      rerunsOf([rerunOf(attempt, earlierFailedJobs)]),
+      { runs },
+      JSON.stringify({ attempt, earlierFailedJobs }),
+    );
+  });
+  assert.match(
+    metricOf(collectReport(options), "flakyCiReruns").command,
+    /earlierFailedJobs.*attempts\/<n>\/jobs/u,
+  );
+});
+
+void test("collect refuses earlierFailedJobs that is not an array of job names", () => {
+  [testJob, [1], [testJob, undefined], {}].forEach((earlierFailedJobs) => {
+    assert.throws(
+      () => rerunsOf([rerunOf(2, earlierFailedJobs)]),
+      /earlierFailedJobs/u,
+      JSON.stringify(earlierFailedJobs),
+    );
+  });
+});
+
 void test("collect takes the local loop from recorded gate durations", () => {
   const changeSet = "docs and tooling";
   const report = collectReport({

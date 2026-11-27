@@ -132,22 +132,41 @@ const pending = (name, sha) =>
     window: "not started",
   });
 
+// Exempt: the description check passes on rerun after a description edit, by design.
+const descriptionCheckJob = "Growth, secrets, file size and subject";
+// Exempt: `CI result` aggregates the other jobs and fails when any of them did.
+const resultJob = "CI result";
+
+/** @param {unknown} jobs @returns {jobs is ReadonlyArray<string>} */
+const isJobList = (jobs) =>
+  Array.isArray(jobs) && jobs.every((job) => typeof job === "string");
+
 /** @param {unknown} run */
 const parseRun = (run) => {
-  const { attempt, conclusion, createdAt, updatedAt } = isRecord(run)
-    ? run
-    : {};
+  const { attempt, conclusion, createdAt, earlierFailedJobs, updatedAt } =
+    isRecord(run) ? run : {};
   const minutes =
     (Date.parse(String(updatedAt)) - Date.parse(String(createdAt))) / 60_000;
   if (typeof attempt !== "number" || !(minutes >= 0)) {
     throw new TypeError("A run needs attempt, createdAt and updatedAt.");
   }
-  return { attempt, conclusion, minutes };
+  if (earlierFailedJobs !== undefined && !isJobList(earlierFailedJobs)) {
+    throw new TypeError("A run's earlierFailedJobs must be job names.");
+  }
+  // Without the field every later attempt counts, so old input overcounts.
+  const flaky =
+    attempt > 1 &&
+    (earlierFailedJobs === undefined ||
+      earlierFailedJobs.some(
+        (job) => job !== descriptionCheckJob && job !== resultJob,
+      ));
+  return { conclusion, flaky, minutes };
 };
 
 /**
- * CI time (creation to last update) and reruns (a second attempt or later)
- * of the successful runs in the window.
+ * CI time (creation to last update) and flaky reruns (a later attempt after
+ * a failed job other than the description check and `CI result`) of the
+ * successful runs in the window.
  * @param {ReadonlyArray<unknown>} runs @param {string} window @param {string} sha
  */
 const ciMetrics = (runs, window, sha) => {
@@ -161,15 +180,16 @@ const ciMetrics = (runs, window, sha) => {
     .map((run) => run.minutes)
     .toSorted((left, right) => left - right);
   const provenance = {
-    command: `gh run list --workflow ci.yml --event pull_request --created ${window} --limit 500 --json attempt,conclusion,createdAt,updatedAt`,
+    command: `gh run list --workflow ci.yml --event pull_request --created ${window} --limit 500 --json attempt,conclusion,createdAt,databaseId,updatedAt`,
     sha,
     window: `created ${window}; ${String(successful.length)} successful of ${String(runs.length)} runs`,
   };
-  const reruns = successful.filter((run) => run.attempt > 1).length;
+  const reruns = successful.filter((run) => run.flaky).length;
   const median = Math.round(summarize(minutes).median * 10) / 10;
   return {
     flakyCiReruns: metric("flakyCiReruns", {
       ...provenance,
+      command: `${provenance.command}; each run with attempt > 1 gets earlierFailedJobs, the names of the jobs with conclusion failure in gh api repos/<owner>/<repo>/actions/runs/<databaseId>/attempts/<n>/jobs for every earlier attempt n`,
       values: { runs: reruns },
     }),
     prCiTime: metric("prCiTime", {
