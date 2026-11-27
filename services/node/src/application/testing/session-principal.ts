@@ -223,15 +223,25 @@ const fakeWorktree = (
   workspaceId,
 });
 
+const unused = () => Effect.die("A child test never uses this.");
+const UNUSED_WORKTREE_OPERATIONS = {
+  approveSetup: unused,
+  branches: unused,
+  checkpoint: unused,
+  codeHost: unused,
+  diff: unused,
+  gitStatus: unused,
+  reviewSetup: unused,
+  snapshot: unused,
+} as const;
+
 /** A worktree service that records the actor of each create and each discard; it yields mid-create, or waits on the command's `holds` entry, so concurrent requests interleave. */
 const makeFakeWorktrees = (workspaceId: string) => {
   const created: { actorId?: string; commandId: string }[] = [];
   const discarded: string[] = [];
   const holds = new Map<string, Effect.Effect<void>>();
-  const unused = () => Effect.die("A child test never uses this.");
   const service: SessionWorktreeService = {
-    approveSetup: unused,
-    checkpoint: unused,
+    ...UNUSED_WORKTREE_OPERATIONS,
     create: (parameters, actorId) =>
       (holds.get(parameters.commandId) ?? Effect.yieldNow).pipe(
         Effect.map(() => {
@@ -239,7 +249,6 @@ const makeFakeWorktrees = (workspaceId: string) => {
           return fakeWorktree(workspaceId, parameters);
         }),
       ),
-    diff: unused,
     discard: (discardedId) =>
       Effect.sync(() => {
         discarded.push(discardedId);
@@ -247,9 +256,7 @@ const makeFakeWorktrees = (workspaceId: string) => {
     prepare: () => Effect.succeed({ skills: [] }),
     pruneAfter: Effect.succeed(""),
     pruneDue: Effect.succeed(0),
-    reviewSetup: unused,
     runPruning: Effect.never,
-    snapshot: unused,
   };
   return { created, discarded, holds, service };
 };

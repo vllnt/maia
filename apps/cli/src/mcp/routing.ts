@@ -129,6 +129,7 @@ export const TOOL_ROUTES: ReadonlyMap<CoordinatorToolOperation, ToolRoute> =
     ["session.create", held("workspace", "workspaceId")],
     ["session.diff", held("session", "sessionId")],
     ["session.events.list", held("session", "sessionId")],
+    ["session.git.status", held("session", "sessionId")],
     ["session.history.read", HISTORY],
     ["session.list", held("project", "projectId", true)],
     ["session.observe", held("session", "sessionIds", true)],
@@ -143,6 +144,8 @@ export const TOOL_ROUTES: ReadonlyMap<CoordinatorToolOperation, ToolRoute> =
     ["turn.send", held("session", "sessionId")],
     ["turn.show", held("turn", "turnId")],
     ["turn.wait", held("turn", "turnIds")],
+    ["workspace.branches.list", held("workspace", "workspaceId")],
+    ["workspace.code-host.show", held("workspace", "workspaceId")],
     ["workspace.list", held("project", "projectId")],
     ["workspace.show", held("workspace", "workspaceId")],
   ]);

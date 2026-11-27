@@ -413,8 +413,16 @@ type RepositoryPaths = {
 
 type RepositorySnapshot = {
   readonly branch: string;
+  /** The entries Git lists as changed, staged or untracked; `dirty` when any. */
+  readonly changedFiles: number;
   readonly dirty: boolean;
   readonly headRevision: string;
+  /** The branch's upstream; its counts are absent once the upstream ref no longer exists. */
+  readonly upstream?: {
+    readonly ahead?: number;
+    readonly behind?: number;
+    readonly name: string;
+  };
 };
 
 const pathGitArguments = [
@@ -448,16 +456,30 @@ const parseRepositoryPaths = (output: string): RepositoryPaths => {
   return { commonDirectory, gitDirectory, topLevel };
 };
 
+const headerValue = (
+  lines: readonly string[],
+  name: string,
+): string | undefined =>
+  lines
+    .find((line) => line.startsWith(`# branch.${name} `))
+    ?.slice(`# branch.${name} `.length);
+
+/** `# branch.upstream <name>`, then `# branch.ab +<ahead> -<behind>` while the upstream ref exists. */
+const parseUpstream = (
+  lines: readonly string[],
+): RepositorySnapshot["upstream"] => {
+  const name = headerValue(lines, "upstream");
+  if (name === undefined) return undefined;
+  const counts = /^\+(\d+) -(\d+)$/u.exec(headerValue(lines, "ab") ?? "");
+  return counts === null
+    ? { name }
+    : { ahead: Number(counts[1]), behind: Number(counts[2]), name };
+};
+
 const parseRepositorySnapshot = (output: string): RepositorySnapshot => {
   const lines = output.trimEnd().split("\n");
-  const oidPrefix = "# branch.oid ";
-  const headPrefix = "# branch.head ";
-  const oid = lines
-    .find((line) => line.startsWith(oidPrefix))
-    ?.slice(oidPrefix.length);
-  const head = lines
-    .find((line) => line.startsWith(headPrefix))
-    ?.slice(headPrefix.length);
+  const oid = headerValue(lines, "oid");
+  const head = headerValue(lines, "head");
   if (
     oid === undefined ||
     head === undefined ||
@@ -468,10 +490,16 @@ const parseRepositorySnapshot = (output: string): RepositorySnapshot => {
       "Git returned an invalid repository snapshot.",
     );
   }
+  const changedFiles = lines.filter(
+    (line) => !line.startsWith("# ") && line.length > 0,
+  ).length;
+  const upstream = parseUpstream(lines);
   return {
     branch: head === "(detached)" ? "" : head,
-    dirty: lines.some((line) => !line.startsWith("# ") && line.length > 0),
+    changedFiles,
+    dirty: changedFiles > 0,
     headRevision: oid,
+    ...(upstream === undefined ? {} : { upstream }),
   };
 };
 
@@ -789,7 +817,9 @@ export class RepositoryInspector extends Context.Service<
 }
 
 export const repositoryInspectorInternals = {
+  decodeRepositorySnapshot,
   managedGitTarget,
   runManagedGitProcess,
   runManagedGitProcessResult,
+  statusGitArguments,
 } as const;

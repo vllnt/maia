@@ -47,6 +47,10 @@ export {
   runWorkspaceShow,
 } from "./commands.js";
 export {
+  runWorkspaceBranchesList,
+  runWorkspaceCodeHostShow,
+} from "./git-reads.js";
+export {
   makeProjectMetadataClient,
   type ProjectMetadataCliDependencies,
 } from "./metadata-client.js";

@@ -17,6 +17,7 @@ export const SESSION_TREE: TreeFragment = {
   groups: [
     ["session", "Sessions: workers that run in a Workspace."],
     ["session events", "A Session's events."],
+    ["session git", "A coding Session's Git state."],
     ["session history", "Session transcripts."],
     ["session placement", "Where a Session can run."],
     ["session inbox", "This Session's inbox."],
@@ -261,6 +262,17 @@ export const SESSION_TREE: TreeFragment = {
         example: "maia session diff session_1 --stat",
         route: "<session-id>",
         run: [session, "runSessionDiff"],
+      },
+    ],
+    [
+      "session git status <session-id>",
+      1,
+      "session.git.status",
+      "Show a coding Session's branch, changes and commits ahead and behind.",
+      {
+        example: "maia --json session git status session_1",
+        route: "<session-id>",
+        run: [session, "runSessionGitStatus"],
       },
     ],
     [

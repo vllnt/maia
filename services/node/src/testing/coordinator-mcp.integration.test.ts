@@ -53,10 +53,12 @@ import { idleHostCapacity } from "./host-capacity.js";
  * guard bounds them instead. A change that adds round trips or bloats a result fails
  * here first; raise a budget together with its reason. The Session command
  * tools (X2a) take the tool list to 41,881 bytes; this review sets 42 KiB.
+ * The session git status, workspace branches list and workspace code-host
+ * show tools (WT-a) take it to 44,110 bytes; this review sets 44 KiB (D-360).
  */
 const MAX_TOOL_CALLS = 35;
 const MAX_TOOL_RESULT_BYTES = 2048;
-const MAX_TOOL_LIST_BYTES = 43_008;
+const MAX_TOOL_LIST_BYTES = 45_056;
 
 const succeeded = (result: CoordinatorToolResult): unknown => {
   expect(result.isError, JSON.stringify(result.value)).toBe(false);

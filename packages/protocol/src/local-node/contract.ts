@@ -349,6 +349,8 @@ import type {
   ProjectRenamePreviewParameters,
   ProjectShowParameters,
   ProjectWorkspaceResult,
+  WorkspaceBranchesListParameters,
+  WorkspaceCodeHostShowParameters,
   WorkspaceContextShowParameters,
   WorkspaceListParameters,
   WorkspaceMembershipAttachParameters,
@@ -459,6 +461,7 @@ import type {
   SessionEventsListParameters,
   SessionForkConfirmParameters,
   SessionForkPreviewParameters,
+  SessionGitStatusParameters,
   SessionInboxAckParameters,
   SessionInboxCheckParameters,
   SessionListParameters,
@@ -1083,6 +1086,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.events.list", SessionEventsListParameters>
   | LocalNodeRequest<"session.fork.confirm", SessionForkConfirmParameters>
   | LocalNodeRequest<"session.fork.preview", SessionForkPreviewParameters>
+  | LocalNodeRequest<"session.git.status", SessionGitStatusParameters>
   | LocalNodeRequest<"session.history.read", SessionHistoryReadParameters>
   | LocalNodeRequest<"session.inbox.ack", SessionInboxAckParameters>
   | LocalNodeRequest<"session.inbox.check", SessionInboxCheckParameters>
@@ -1208,6 +1212,11 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"webhooks.change.preview", WebhooksChangePreviewParameters>
   | LocalNodeRequest<"webhooks.deliveries", WebhooksDeliveriesParameters>
   | LocalNodeRequest<"webhooks.list", WebhooksListParameters>
+  | LocalNodeRequest<"workspace.branches.list", WorkspaceBranchesListParameters>
+  | LocalNodeRequest<
+      "workspace.code-host.show",
+      WorkspaceCodeHostShowParameters
+    >
   | LocalNodeRequest<"workspace.context.show", WorkspaceContextShowParameters>
   | LocalNodeRequest<
       "workspace.execution.configure",

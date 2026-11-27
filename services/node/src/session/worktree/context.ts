@@ -22,7 +22,7 @@ import type { SessionWorktreeSetupRunner } from "./setup.js";
 export type SessionWorktreeServiceInput = {
   readonly database: Pick<
     NodeDatabaseResource,
-    "readExecutionWorktreeIdentity" | "sessionWorktrees"
+    "readExecutionWorktreeIdentity" | "sessionWorktrees" | "showWorkspace"
   >;
   readonly fileSystem: FileSystem.FileSystem;
   readonly inspector: RepositoryInspector["Service"];
@@ -75,23 +75,60 @@ export const requireRecord = (
       ),
     );
 
+const requireWorktree = (owned: boolean) =>
+  Effect.fn("SessionWorktree.requireWorktree")(function* (
+    input: SessionWorktreeServiceInput,
+    workspaceId: string,
+  ) {
+    const identity =
+      yield* input.database.readExecutionWorktreeIdentity(workspaceId);
+    if (
+      identity.lifecycleState !== "ready" ||
+      (owned && identity.ownershipKind !== "maia-created")
+    )
+      return yield* Effect.fail(worktreeGone());
+    yield* input.inspector.revalidate(identity);
+    yield* requireWorktreeGitPointer(identity.rootPath, identity.gitDirectory);
+    return identity;
+  });
+
 /**
  * The live worktree, checked without running Git there: its folder and the
  * repository's common Git directory keep their identities and its `.git`
  * file still names its own Git directory. The Node never uses a moved,
  * missing or re-pointed worktree, or one it did not create.
  */
-export const requireLiveWorktree = Effect.fn("SessionWorktree.requireLive")(
-  function* (input: SessionWorktreeServiceInput, workspaceId: string) {
-    const identity =
-      yield* input.database.readExecutionWorktreeIdentity(workspaceId);
-    if (
-      identity.lifecycleState !== "ready" ||
-      identity.ownershipKind !== "maia-created"
-    )
-      return yield* Effect.fail(worktreeGone());
-    yield* input.inspector.revalidate(identity);
-    yield* requireWorktreeGitPointer(identity.rootPath, identity.gitDirectory);
-    return identity;
-  },
-);
+export const requireLiveWorktree = requireWorktree(true);
+
+/** The same checks for a worktree the Node reads, whoever created it. */
+export const requireReadyWorktree = requireWorktree(false);
+
+/**
+ * Where a Workspace's checkout lives and the Git that reads it: a worktree
+ * through its own Git directory, the Project's checkout at its registered
+ * root, each checked first as a launch checks it.
+ */
+export const checkoutOf = Effect.fn("SessionWorktree.checkoutOf")(function* (
+  input: SessionWorktreeServiceInput,
+  workspaceId: string,
+) {
+  const { workspace } = yield* input.database.showWorkspace(workspaceId);
+  if (workspace.kind === "git-worktree") {
+    const worktree = yield* requireReadyWorktree(input, workspaceId);
+    return {
+      git: gitFor(input, { workspaceId }, worktree.gitDirectory),
+      rootPath: worktree.rootPath,
+    };
+  }
+  const source = yield* input.database.sessionWorktrees.readSource(workspaceId);
+  yield* input.inspector.revalidate({
+    gitCommonDirectory: source.gitCommonDirectory,
+    gitCommonDirectoryIdentity: {
+      device: source.gitCommonDevice,
+      inode: source.gitCommonInode,
+    },
+    rootIdentity: { device: source.rootDevice, inode: source.rootInode },
+    rootPath: source.rootPath,
+  });
+  return { git: gitFor(input, { workspaceId }), rootPath: source.rootPath };
+});

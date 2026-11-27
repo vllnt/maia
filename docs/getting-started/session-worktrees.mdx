@@ -96,3 +96,19 @@ A Node that finds no `bwrap` on its `PATH` refuses to run the script and fails t
 ## Keep unsaved work
 
 When a Session is archived, the Node commits its dirty and untracked files to the Session's branch and leaves them in the worktree, so the work stays reachable after the worktree is pruned. An archived worktree stays for an hour before the Node prunes it, and it never prunes a worktree with uncommitted changes.
+
+## Read the Git state
+
+Three reads show where a Session's work stands before you commit, push or open a pull request. Each is a read: it needs the reader role on a paired client, writes nothing and leaves no receipt. None of them contacts the network, so remote-tracking branches and upstream counts are as fresh as the last fetch.
+
+```sh
+maia session git status <session-id>
+maia workspace branches list --workspace <workspace-id> [--kind <local|remote|all>] [--query <text>] [--limit <1..100>] [--after <cursor>]
+maia workspace code-host show <workspace-id>
+```
+
+Add `--json` before the command for the Node's result.
+
+- **`session git status`** (`session.git.status`) reads the coding Session's worktree: its branch (absent on a detached head), head revision, the number of changed files and whether the worktree is dirty, the commits ahead of and behind what the base ref names now, and, when the branch tracks one, its upstream with ahead and behind counts. A count the Node cannot read, such as against a base ref that no longer names a commit, is absent, never `0`. A Session without its own worktree is refused with `configuration_invalid`.
+- **`workspace branches list`** (`workspace.branches.list`) lists the local and remote-tracking branches of the Workspace's checkout, local ones first, each group sorted by name. Each branch shows its name, whether it is the checked-out one, its head revision, the upstream it tracks and the committer date of its tip. `--query` keeps the names that contain the text, ignoring case. A page holds at most 100 branches; pass its `nextCursor` back with `--after` for the next page.
+- **`workspace code-host show`** (`workspace.code-host.show`) names the code host of the remote the current branch's upstream uses, else `origin`: its kind, host, repository path and remote name. The kind is `github` for `github.com` and `unknown` for any other host, including a self-hosted one. The Node reads the host and path from the remote URL in the scp-like, `ssh://`, `https://` and `git://` forms, with or without `.git` and a port, and never returns the user name, password or token a URL holds. A checkout with neither remote answers `unknown` alone.

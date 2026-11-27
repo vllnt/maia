@@ -8,6 +8,8 @@ import {
   sessionDiffParametersSchema,
   sessionDiffResultSchema,
   sessionEventSchema,
+  sessionGitStatusParametersSchema,
+  sessionGitStatusResultSchema,
   sessionSchema,
 } from "./contract.js";
 
@@ -371,5 +373,74 @@ describe("coding Session worktree protocol", () => {
         }),
       ]),
     ).toEqual([true, true, false, false]);
+  });
+});
+
+describe("session.git.status", () => {
+  const gitStatus = {
+    ahead: 2,
+    baseRef: "main",
+    baseRevision: base,
+    behind: 1,
+    branch: "maia/workspace_coder",
+    changedFiles: 3,
+    dirty: true,
+    headRevision: branchTip,
+    method: "session.git.status",
+    observedAt: at,
+    sessionId: "session_coder",
+    upstream: { ahead: 0, behind: 4, name: "origin/maia/workspace_coder" },
+  } as const;
+  const {
+    ahead: _ahead,
+    baseRevision: _baseRevision,
+    behind: _behind,
+    ...unreadableBase
+  } = gitStatus;
+
+  it("takes the Session alone", () => {
+    expect(
+      accepted(sessionGitStatusParametersSchema, [
+        { sessionId: "session_coder" },
+        { fetch: true, sessionId: "session_coder" },
+        {},
+      ]),
+    ).toEqual([true, false, false]);
+  });
+
+  it("leaves an unreadable count absent and ties dirty to the changed files", () => {
+    expect(
+      accepted(sessionGitStatusResultSchema, [
+        gitStatus,
+        { ...gitStatus, changedFiles: 0, dirty: false, upstream: undefined },
+        unreadableBase,
+        { ...gitStatus, branch: undefined },
+        { ...gitStatus, upstream: { name: "origin/main" } },
+        { ...unreadableBase, ahead: 0 },
+        { ...gitStatus, behind: undefined },
+        { ...gitStatus, baseRevision: undefined },
+        { ...gitStatus, dirty: false },
+        { ...gitStatus, changedFiles: 0 },
+        { ...gitStatus, ahead: -1 },
+        { ...gitStatus, upstream: { ahead: 1, name: "origin/main" } },
+        { ...gitStatus, headRevision: "HEAD" },
+        { ...gitStatus, extra: true },
+      ]),
+    ).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 });

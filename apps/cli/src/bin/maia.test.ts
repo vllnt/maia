@@ -128,7 +128,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // B4: merged with main at eaee57dd (CAP, #541, v105), the confirmation of a bot's proposal in `maia inbox` and its protocol schemas need 646 KiB (660,842 bytes measured, plus 500 for the CI run; +2,192 over CAP's recorded 658,650).
 // CAP resume (D-336): merged with main at c8732ef5 (AUTH, #549), a resumed child's parent claim, read on every Node, needs 647 KiB (661,930 bytes measured, plus 500 for the CI run; +1,088 over B4's recorded 660,842, which includes #545, #547, #548 and #549).
 // X2b: merged with main at 0ee850b9 (A6b, #548, v107, and CAP resume, #550), the goal mark and transition leaves, the definition of done and the budget need 651 KiB (665,156 bytes measured, plus 500 for the CI run; +3,226 over CAP resume's recorded 661,930; D-334).
-const PACKED_CEILING_BYTES = 651 * 1024;
+// WT-a: merged with main at db5d79d2 (DRIFT, #556, and ORCH-CTX, #557), the session git status, workspace branches list and workspace code-host show leaves and their protocol schemas need 654 KiB (668,709 bytes measured, plus 500 for the CI run; +3,553 over X2b's recorded 665,156, which includes #552 to #557; the step over 653 KiB is main's growth (#556, #557, #559) under an unchanged WT-a delta; D-360).
+const PACKED_CEILING_BYTES = 654 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -193,7 +194,8 @@ const PACKED_CEILING_BYTES = 651 * 1024;
 // CAP resume (D-336): merged with main at c8732ef5 (AUTH, #549), a resumed child's parent claim, read on every Node, needs 2051 KiB (2,098,860 bytes measured, plus 450 for the CI run; +1,555 over A6b's recorded 2,097,305, which includes #549).
 // X2b: merged with main at 0ee850b9 (A6b, #548, v107, and CAP resume, #550), the goal mark and transition leaves, the definition of done and the budget need 2064 KiB (2,112,650 bytes measured, plus 450 for the CI run; +13,790 over CAP resume's recorded 2,098,860; D-334).
 // ORCH-CTX: merged with main at f4fa35a9 (CAP, #555), the error a Session's worker MCP names when its own context read fails needs 2065 KiB (2,113,217 bytes measured, plus 450 for the CI run; +1,639 over main's 2,111,578 measured at f4fa35a9).
-const UNPACKED_CEILING_BYTES = 2065 * 1024;
+// WT-a: merged with main at db5d79d2 (DRIFT, #556, and ORCH-CTX, #557), the session git status, workspace branches list and workspace code-host show leaves and their protocol schemas need 2074 KiB (2,123,195 bytes measured, plus 450 for the CI run; +9,978 over ORCH-CTX's recorded 2,113,217, which includes #556; the step over 2073 KiB is main's growth (#556, #557, #559) under an unchanged WT-a delta; D-360).
+const UNPACKED_CEILING_BYTES = 2074 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -248,7 +250,8 @@ const UNPACKED_CEILING_BYTES = 2065 * 1024;
 // B4: merged with main at eaee57dd (CAP, #541, v105), the confirmation of a bot's proposal in `maia inbox` needs 359 KiB (366,734 bytes counted; +1,177 over CAP's recorded 365,557).
 // X2b: merged with main at 0ee850b9 (A6b, #548, v107, and CAP resume, #550), the goal mark and transition leaves, the definition of done and the budget need 360 KiB (368,609 bytes counted; +1,875 over B4's recorded 366,734; D-334).
 // ORCH-CTX: merged with main at f4fa35a9 (CAP, #555), the error a Session's worker MCP names when its own context read fails needs 361 KiB (368,930 bytes counted; +451 over main's 368,479 measured at f4fa35a9).
-const STANDALONE_CEILING_BYTES = 361 * 1024;
+// D-360: the worktree git operations (WT1–WT6) add about 1.5 KiB of CLI per slice (leaves plus the result schemas the CLI bundles); one raise covers the three slices instead of one decision per slice. Measured 370,439 bytes (WT-a merged with main at db5d79d2, DRIFT, #556, and ORCH-CTX, #557, unchanged at e846c99c; +1,509 over ORCH-CTX's recorded 368,930).
+const STANDALONE_CEILING_BYTES = 364 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

@@ -72,6 +72,7 @@ const REVIEWED_COORDINATOR_TOOLS = [
   ["session.create", false, false],
   ["session.diff", true, false],
   ["session.events.list", true, false],
+  ["session.git.status", true, false],
   ["session.history.read", true, false],
   ["session.list", true, false],
   ["session.observe", true, false],
@@ -86,6 +87,8 @@ const REVIEWED_COORDINATOR_TOOLS = [
   ["turn.send", false, false],
   ["turn.show", true, false],
   ["turn.wait", true, false],
+  ["workspace.branches.list", true, false],
+  ["workspace.code-host.show", true, false],
   ["workspace.list", true, false],
   ["workspace.show", true, false],
 ] as const;

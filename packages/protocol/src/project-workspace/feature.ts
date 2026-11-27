@@ -574,6 +574,72 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
     sdk: { client: "local-node", operation: "showWorkspace" },
   },
   {
+    method: "workspace.branches.list",
+    nodeHandler: "workspaceGit",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request workspace reads yet.",
+      },
+      cli: true,
+      coordinator: {
+        description:
+          "List a Workspace's local and remote-tracking branches, read from its checkout without the network. First page: omit afterCursor; next page: afterCursor set to the result nextCursor.",
+        destructive: false,
+        readOnly: true,
+      },
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
+    method: "workspace.code-host.show",
+    nodeHandler: "workspaceGit",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request workspace reads yet.",
+      },
+      cli: true,
+      coordinator: {
+        description:
+          "Show which code host a Workspace's repository uses, from its checkout's remote, without the network; credentials in the remote URL are never returned.",
+        destructive: false,
+        readOnly: true,
+      },
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
     method: "workspace.select",
     nodeHandler: "projectWorkspace",
     policy: {

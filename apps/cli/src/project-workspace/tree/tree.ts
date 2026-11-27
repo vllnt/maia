@@ -15,6 +15,8 @@ export const PROJECT_TREE: TreeFragment = {
     ["project knowledge", "A Project's knowledge files."],
     ["project context", "A Project's context notes."],
     ["workspace", "Workspaces of a Project."],
+    ["workspace branches", "A Workspace's branches."],
+    ["workspace code-host", "The code host of a Workspace's repository."],
     ["workspace context", "The active Workspace context."],
     ["workspace membership", "Repositories attached to a Workspace."],
     ["workspace execution", "A Workspace's execution settings."],
@@ -180,6 +182,28 @@ export const PROJECT_TREE: TreeFragment = {
       "workspace.show",
       "Show one Workspace.",
       { route: "<workspace-id>", run: [project, "runWorkspaceShow"] },
+    ],
+    [
+      "workspace branches list --workspace <workspace-id> [--kind <local|remote|all>] [--query <text>] [--limit <1..100>] [--after <cursor>]",
+      1,
+      "workspace.branches.list",
+      "List a Workspace's branches, as of the last fetch.",
+      {
+        example:
+          "maia --json workspace branches list --workspace workspace_1 --kind local",
+        route: "--workspace",
+        run: [project, "runWorkspaceBranchesList"],
+      },
+    ],
+    [
+      "workspace code-host show <workspace-id>",
+      1,
+      "workspace.code-host.show",
+      "Show the code host of a Workspace's repository.",
+      {
+        route: "<workspace-id>",
+        run: [project, "runWorkspaceCodeHostShow"],
+      },
     ],
     [
       "workspace select <workspace-id> --project <project-id> --repository <repository-id> --expected-active-workspace-id <workspace-id> --expected-active-context-revision <revision> --expected-workspace-revision <revision> --expected-context-revision <revision> [--command-id <id>]",

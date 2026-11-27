@@ -1,7 +1,13 @@
 import type {
   SessionDiffParameters,
   SessionDiffResult,
+  SessionGitStatusParameters,
+  SessionGitStatusResult,
   SessionSetupConfirmResult,
+  WorkspaceBranchesListParameters,
+  WorkspaceBranchesListResult,
+  WorkspaceCodeHostShowParameters,
+  WorkspaceCodeHostShowResult,
 } from "@maiaos/protocol";
 import { Duration, Effect, Schedule } from "effect";
 
@@ -19,7 +25,12 @@ import {
   createSessionWorktree,
   sessionCheckpoint,
 } from "./create.js";
-import { diffSessionWorktree } from "./diff.js";
+import {
+  diffSessionWorktree,
+  listWorkspaceBranches,
+  sessionGitStatus,
+  showWorkspaceCodeHost,
+} from "./diff.js";
 import {
   approveSessionSetup,
   prepareSessionWorktree,
@@ -40,6 +51,10 @@ export type SessionWorktreeService = {
   readonly approveSetup: (
     approval: SetupApproval,
   ) => Effect.Effect<SessionSetupConfirmResult, NodeRuntimeError>;
+  /** The branches of a Workspace's checkout, a base for a new worktree; never fetches. */
+  readonly branches: (
+    parameters: WorkspaceBranchesListParameters,
+  ) => Effect.Effect<WorkspaceBranchesListResult, NodeRuntimeError>;
   /**
    * The commit a fork of the coding Session starts from, its branch tip,
    * read without entering the Session's worktree.
@@ -51,6 +66,10 @@ export type SessionWorktreeService = {
    * Creates the worktree Workspace a coding Session will run in; its receipts
    * name `actorId`, the operator when absent.
    */
+  /** The code host a Workspace's checkout pushes to, from its remotes; never contacts it. */
+  readonly codeHost: (
+    parameters: WorkspaceCodeHostShowParameters,
+  ) => Effect.Effect<WorkspaceCodeHostShowResult, NodeRuntimeError>;
   readonly create: (
     parameters: CodingSessionParameters,
     actorId?: string,
@@ -60,6 +79,10 @@ export type SessionWorktreeService = {
   ) => Effect.Effect<SessionDiffResult, NodeRuntimeError>;
   /** Removes a created worktree that no Session came to own; a failure stays in the log. */
   readonly discard: (workspaceId: string) => Effect.Effect<void>;
+  /** A coding Session's worktree as Git sees it now; it writes nothing. */
+  readonly gitStatus: (
+    parameters: SessionGitStatusParameters,
+  ) => Effect.Effect<SessionGitStatusResult, NodeRuntimeError>;
   /**
    * Before each launch: the one-time Project setup, then the worker Skills,
    * answering the Skills injected and the Git directories the worker may
@@ -107,7 +130,9 @@ export const makeSessionWorktreeService = (
   input: SessionWorktreeServiceInput,
 ): SessionWorktreeService => ({
   approveSetup: (approval) => approveSessionSetup(input, approval),
+  branches: (parameters) => listWorkspaceBranches(input, parameters),
   checkpoint: (sessionId) => sessionCheckpoint(input, sessionId),
+  codeHost: (parameters) => showWorkspaceCodeHost(input, parameters),
   create: (parameters, actorId) =>
     createSessionWorktree(input, parameters, actorId),
   diff: (parameters) => diffSessionWorktree(input, parameters),
@@ -123,6 +148,7 @@ export const makeSessionWorktreeService = (
         ),
       ),
     ),
+  gitStatus: (parameters) => sessionGitStatus(input, parameters),
   prepare: (sessionId) => prepareSessionWorktree(input, sessionId),
   pruneAfter: pruneAfter(input),
   pruneDue: pruneDue(input),

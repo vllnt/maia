@@ -66,6 +66,8 @@ import {
   sessionArchiveSummaryEffectSchema,
   sessionDiffParametersEffectSchema,
   sessionDiffResultEffectSchema,
+  sessionGitStatusParametersEffectSchema,
+  sessionGitStatusResultEffectSchema,
   sessionStartDirectoryEffectSchema,
   sessionTranscriptPathEffectSchema,
   sessionWorktreeCreatedEffectSchema,
@@ -1437,6 +1439,10 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     parameters: sessionDiffParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("session.git.status"),
+    parameters: sessionGitStatusParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("session.archive"),
     parameters: sessionArchiveParametersEffectSchema,
   }),
@@ -1492,6 +1498,7 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionStopResultEffectSchema,
   sessionResumeResultEffectSchema,
   sessionDiffResultEffectSchema,
+  sessionGitStatusResultEffectSchema,
   sessionArchiveResultEffectSchema,
   sessionRenameResultEffectSchema,
   sessionForkPreviewResultEffectSchema,
@@ -1517,4 +1524,6 @@ export {
   sessionArchiveParametersEffectSchema,
   sessionDiffParametersEffectSchema,
   sessionDiffResultEffectSchema,
+  sessionGitStatusParametersEffectSchema,
+  sessionGitStatusResultEffectSchema,
 } from "./worktree-effect-schema.js";

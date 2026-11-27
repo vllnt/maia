@@ -441,6 +441,39 @@ export const SESSION_FEATURE_OPERATIONS = [
     sdk: { client: "local-node", operation: "diffSession" },
   },
   {
+    method: "session.git.status",
+    nodeHandler: "session",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session reads yet.",
+      },
+      cli: true,
+      coordinator: {
+        description:
+          "Show a coding Session's worktree as Git sees it, without the network: branch, head, uncommitted files, and commits ahead and behind its base and its upstream as of the last fetch.",
+        destructive: false,
+        readOnly: true,
+      },
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
     method: "session.observe",
     nodeHandler: "session",
     policy: {

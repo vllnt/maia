@@ -91,6 +91,7 @@ type SessionRequest = Extract<
       | "session.events.list"
       | "session.fork.confirm"
       | "session.fork.preview"
+      | "session.git.status"
       | "session.list"
       | "session.observe"
       | "session.placement.show"
@@ -1518,6 +1519,7 @@ type SessionReadRequest = Extract<
     readonly method:
       | "session.diff"
       | "session.events.list"
+      | "session.git.status"
       | "session.list"
       | "session.observe"
       | "session.placement.show"
@@ -1530,6 +1532,7 @@ const isSessionReadRequest = (
 ): request is SessionReadRequest =>
   request.method === "session.diff" ||
   request.method === "session.events.list" ||
+  request.method === "session.git.status" ||
   request.method === "session.list" ||
   request.method === "session.observe" ||
   request.method === "session.placement.show" ||
@@ -1552,6 +1555,10 @@ const executeSessionRead = (
       );
     case "session.events.list":
       return services.database.listSessionEvents(request.parameters);
+    case "session.git.status":
+      return requireWorktrees(services).pipe(
+        Effect.flatMap((worktrees) => worktrees.gitStatus(request.parameters)),
+      );
     case "session.list":
       return listSessionsWithAttention(
         { ...services, ...sessionListReads(services.database) },

@@ -120,7 +120,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 309);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 312);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -801,6 +801,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.events.list",
       "session.fork.confirm",
       "session.fork.preview",
+      "session.git.status",
       "session.history.read",
       "session.list",
       "session.observe",
@@ -854,6 +855,8 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "webhooks.change.preview",
       "webhooks.deliveries",
       "webhooks.list",
+      "workspace.branches.list",
+      "workspace.code-host.show",
       "workspace.context.show",
       "workspace.execution.show",
       "workspace.list",

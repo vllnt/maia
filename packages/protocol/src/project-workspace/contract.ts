@@ -53,6 +53,12 @@ import {
   workspaceSystemPromptMemberEffectSchema,
 } from "./effect-schema.js";
 import {
+  workspaceBranchesListParametersEffectSchema,
+  workspaceBranchesListResultEffectSchema,
+  workspaceCodeHostShowParametersEffectSchema,
+  workspaceCodeHostShowResultEffectSchema,
+} from "./git-effect-schema.js";
+import {
   projectKnowledgeAddChunkParametersEffectSchema,
   projectKnowledgeAddChunkResultEffectSchema,
   projectKnowledgeAddCommitParametersEffectSchema,
@@ -489,6 +495,32 @@ export type ProjectKnowledgeChanged = InferRuntimeSchema<
   typeof projectKnowledgeChangedSchema
 >;
 
+export const workspaceBranchesListResultSchema = makeEffectRuntimeSchema(
+  workspaceBranchesListResultEffectSchema,
+);
+export const workspaceBranchesListParametersSchema = makeEffectRuntimeSchema(
+  workspaceBranchesListParametersEffectSchema,
+);
+export type WorkspaceBranchesListParameters = InferRuntimeSchema<
+  typeof workspaceBranchesListParametersSchema
+>;
+export type WorkspaceBranchesListResult = InferRuntimeSchema<
+  typeof workspaceBranchesListResultSchema
+>;
+
+export const workspaceCodeHostShowResultSchema = makeEffectRuntimeSchema(
+  workspaceCodeHostShowResultEffectSchema,
+);
+export const workspaceCodeHostShowParametersSchema = makeEffectRuntimeSchema(
+  workspaceCodeHostShowParametersEffectSchema,
+);
+export type WorkspaceCodeHostShowParameters = InferRuntimeSchema<
+  typeof workspaceCodeHostShowParametersSchema
+>;
+export type WorkspaceCodeHostShowResult = InferRuntimeSchema<
+  typeof workspaceCodeHostShowResultSchema
+>;
+
 export type WorkspaceContextOperationResult =
   | WorkspaceContextShowResult
   | WorkspaceMembershipAttachResult
@@ -516,6 +548,8 @@ export type ProjectWorkspaceResult =
   | ProjectRenameConfirmResult
   | ProjectRenamePreviewResult
   | ProjectShowResult
+  | WorkspaceBranchesListResult
+  | WorkspaceCodeHostShowResult
   | WorkspaceContextOperationResult
   | WorkspaceListResult
   | WorkspaceRepositoryAttachResult
@@ -524,6 +558,7 @@ export type ProjectWorkspaceResult =
 export type { CommandReceipt } from "../command-receipt/index.js";
 export {
   DEFAULT_PROJECT_KNOWLEDGE_SEARCH_HITS,
+  KNOWN_CODE_HOSTS,
   MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
   MAX_PROJECT_CONTEXT_NOTES_PER_PROJECT,
   MAX_PROJECT_INSTRUCTIONS_BYTES,

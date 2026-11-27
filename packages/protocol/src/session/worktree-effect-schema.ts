@@ -196,6 +196,68 @@ export const sessionDiffResultEffectSchema = Schema.Struct({
   ),
 );
 
+export const sessionGitStatusParametersEffectSchema = Schema.Struct({
+  sessionId: protocolIdentifierEffectSchema,
+});
+
+const commitCountEffectSchema = Schema.Int.check(
+  Schema.isGreaterThanOrEqualTo(0),
+);
+
+/** A branch or remote-tracking branch name as Git prints it. */
+const gitNameEffectSchema = Schema.String.check(
+  Schema.makeFilter(
+    (value) =>
+      value.length > 0 &&
+      utf8.encode(value).byteLength <= 1024 &&
+      !hasControlCharacter(value),
+    { expected: "a Git name of up to 1024 bytes without control characters" },
+  ),
+);
+
+/**
+ * A coding Session's worktree as Git sees it now, read without the network:
+ * `ahead` and `behind` count commits against what `baseRef` names now
+ * (`baseRevision`), and are absent with it when the ref no longer names a
+ * commit; `upstream` counts against the remote-tracking branch as of the last
+ * fetch. `branch` is absent on a detached head. `changedFiles` counts the
+ * entries `git status` lists (an untracked folder once). A value Maia cannot
+ * read is absent, never 0.
+ */
+export const sessionGitStatusResultEffectSchema = Schema.Struct({
+  ahead: Schema.optional(commitCountEffectSchema),
+  baseRef: sessionBaseRefEffectSchema,
+  baseRevision: Schema.optional(gitRevisionEffectSchema),
+  behind: Schema.optional(commitCountEffectSchema),
+  branch: Schema.optional(gitNameEffectSchema),
+  changedFiles: commitCountEffectSchema,
+  dirty: Schema.Boolean,
+  headRevision: gitRevisionEffectSchema,
+  method: Schema.Literal("session.git.status"),
+  observedAt: recordedAtEffectSchema,
+  sessionId: protocolIdentifierEffectSchema,
+  upstream: Schema.optional(
+    Schema.Struct({
+      ahead: Schema.optional(commitCountEffectSchema),
+      behind: Schema.optional(commitCountEffectSchema),
+      name: gitNameEffectSchema,
+    }),
+  ),
+}).check(
+  Schema.makeFilter(
+    (result) =>
+      (result.baseRevision === undefined) === (result.ahead === undefined) &&
+      (result.ahead === undefined) === (result.behind === undefined) &&
+      result.dirty === result.changedFiles > 0 &&
+      (result.upstream?.ahead === undefined) ===
+        (result.upstream?.behind === undefined),
+    {
+      expected:
+        "ahead and behind with the base revision, both upstream counts or neither, and dirty exactly when files changed",
+    },
+  ),
+);
+
 /** A caller-written note of up to 2 KiB, kept with the archive receipt. */
 export const sessionArchiveSummaryEffectSchema = Schema.String.check(
   Schema.makeFilter(

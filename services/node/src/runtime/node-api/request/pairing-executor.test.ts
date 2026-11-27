@@ -96,6 +96,15 @@ const BROWSER_READS: readonly LocalNodeRequestPayload[] = [
   },
   { method: "project.context.show", parameters: { noteId: "note_01" } },
   { method: "provider.pool.list", parameters: {} },
+  { method: "session.git.status", parameters: { sessionId: "session_01" } },
+  {
+    method: "workspace.branches.list",
+    parameters: { limit: 10, workspaceId: "workspace_01" },
+  },
+  {
+    method: "workspace.code-host.show",
+    parameters: { workspaceId: "workspace_01" },
+  },
   {
     method: "workspace.execution.show",
     parameters: { workspaceId: "workspace_01" },

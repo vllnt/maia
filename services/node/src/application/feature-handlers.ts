@@ -768,6 +768,13 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   voice: executeVoiceControlRequest,
   webhooks: (services, request, context) =>
     executeWebhooksRequest(services, request, context.invocationCredential),
+  workspaceGit: ({ sessionWorktrees }, request) => {
+    if (sessionWorktrees === undefined)
+      return unavailable("Workspace Git reads are unavailable on this Node.");
+    return request.method === "workspace.branches.list"
+      ? sessionWorktrees.branches(request.parameters)
+      : sessionWorktrees.codeHost(request.parameters);
+  },
 };
 
 const FEATURE_HANDLER_BY_METHOD: ReadonlyMap<string, MaiaFeatureNodeHandler> =

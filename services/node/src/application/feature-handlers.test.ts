@@ -56,6 +56,7 @@ test("binds every registered feature handler to an authoritative Node executor",
     "turn",
     "voice",
     "webhooks",
+    "workspaceGit",
   ]);
   assert.deepEqual(
     [

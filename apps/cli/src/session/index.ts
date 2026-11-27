@@ -33,4 +33,5 @@ export {
   runSessionStop,
   runSessionWait,
 } from "./commands.js";
+export { runSessionGitStatus } from "./git-status.js";
 export { runSessionRename } from "./rename.js";

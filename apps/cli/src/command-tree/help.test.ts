@@ -27,10 +27,12 @@ import { findNode, treeNodes } from "./tree.js";
  * The `session command` group (X2a) on top of it takes it to 3,602 bytes;
  * this review sets 3,648 (3.5625 KiB) (decision in the pull request).
  * `session spawn-caps` (CAP) on top of those takes it to 3,669 bytes; this
- * review sets 3,712 (3.625 KiB) (D-320).
+ * review sets 3,712 (3.625 KiB) (D-320). `session git` (WT-a) on top of
+ * main at f4fa35a9 takes it to 3,741 bytes; this review sets 3,776 (3.6875
+ * KiB) (D-360).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 3712;
+const NODE_HELP_BUDGET_BYTES = 3776;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -122,8 +124,11 @@ const NODE_HELP_BUDGET_BYTES = 3712;
  * The goal mark and transition leaves (X2b) on top of those, with main at
  * 0ee850b9 (A6b, #548, and CAP resume, #550), reach 108,988 bytes with a
  * nightly version; this review sets 107 KiB (D-334).
+ * The session git status, workspace branches list and workspace code-host
+ * show leaves (WT-a) on top of main at f4fa35a9 reach 110,273 bytes with a
+ * nightly version; this review sets 108 KiB (D-360).
  */
-const TREE_HELP_BUDGET_BYTES = 107 * 1024;
+const TREE_HELP_BUDGET_BYTES = 108 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

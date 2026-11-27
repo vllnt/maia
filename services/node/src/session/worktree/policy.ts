@@ -1,7 +1,9 @@
-/** Bounds of coding Session worktrees: Project setup, copies, diff and pruning. */
+/** Bounds of coding Session worktrees: Project setup, copies, diff, branch reads and pruning. */
 export const sessionWorktreePolicy = {
   /** The person-authored file in the canonical checkout. */
   configPath: ".maia/worktree.json",
+  /** The largest ref listing a branch read takes from Git at once. */
+  maximumBranchListBytes: 1024 * 1024,
   maximumConfigBytes: 16 * 1024,
   maximumCopies: 32,
   maximumCopyBytes: 1024 * 1024,

@@ -67,6 +67,8 @@ import {
   sessionBaseRefEffectSchema,
   sessionDiffParametersEffectSchema,
   sessionDiffResultEffectSchema,
+  sessionGitStatusParametersEffectSchema,
+  sessionGitStatusResultEffectSchema,
   sessionWorktreeEffectSchema,
 } from "./worktree-effect-schema.js";
 
@@ -237,6 +239,7 @@ export type SessionResult =
   | SessionEventsListResult
   | SessionForkConfirmResult
   | SessionForkPreviewResult
+  | SessionGitStatusResult
   | SessionInboxAckResult
   | SessionInboxCheckResult
   | SessionListResult
@@ -287,6 +290,22 @@ export const sessionDiffResultSchema = makeEffectRuntimeSchema(
 
 export type SessionDiffResult = InferRuntimeSchema<
   typeof sessionDiffResultSchema
+>;
+
+export const sessionGitStatusParametersSchema = makeEffectRuntimeSchema(
+  sessionGitStatusParametersEffectSchema,
+);
+
+export type SessionGitStatusParameters = InferRuntimeSchema<
+  typeof sessionGitStatusParametersSchema
+>;
+
+export const sessionGitStatusResultSchema = makeEffectRuntimeSchema(
+  sessionGitStatusResultEffectSchema,
+);
+
+export type SessionGitStatusResult = InferRuntimeSchema<
+  typeof sessionGitStatusResultSchema
 >;
 
 export const sessionArchiveParametersSchema = makeEffectRuntimeSchema(

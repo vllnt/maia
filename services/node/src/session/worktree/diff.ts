@@ -6,20 +6,41 @@ import {
   type SessionDiffParameters,
   type SessionDiffResult,
   sessionDiffResultSchema,
+  type SessionGitStatusParameters,
+  sessionGitStatusResultSchema,
+  type WorkspaceBranchesListParameters,
+  type WorkspaceCodeHostShowParameters,
 } from "@maiaos/protocol";
-import { Effect, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { SessionWorktreeRecord } from "../storage/index.js";
 
 import {
+  BRANCH_PREFIXES,
+  branchPage,
+  detectCodeHost,
+  parseBranchReferences,
+  parseRemoteUrls,
+} from "./checkout/index.js";
+import {
+  checkoutOf,
   gitFor,
   requireLiveWorktree,
   requireRecord,
   type SessionWorktreeServiceInput,
 } from "./context.js";
 import { excludedFromGit } from "./copies.js";
-import { type DiffFile, diffFiles, diffPatch, type DiffSource } from "./git.js";
+import {
+  countAgainstBase,
+  type DiffFile,
+  diffFiles,
+  diffPatch,
+  type DiffSource,
+  listBranchReferences,
+  remoteUrls,
+  statusSnapshot,
+} from "./git.js";
 import { sessionWorktreePolicy } from "./policy.js";
 
 /**
@@ -163,3 +184,92 @@ export const diffSessionWorktree = Effect.fn("SessionWorktree.diff")(function* (
   );
   return diffResult(record, files, boundedPatch(patch));
 }, Effect.scoped);
+
+/**
+ * A coding Session's worktree as Git sees it now: the inspector's status
+ * (branch, head, changed entries, upstream counts as of the last fetch) and
+ * the commits ahead of and behind what its base ref names now. It reads the
+ * live worktree and writes nothing; it refuses a Session without one.
+ */
+export const sessionGitStatus = Effect.fn("SessionWorktree.gitStatus")(
+  function* (
+    input: SessionWorktreeServiceInput,
+    parameters: SessionGitStatusParameters,
+  ) {
+    const { baseRef, sessionId, workspaceId } = yield* requireRecord(
+      input,
+      parameters.sessionId,
+    );
+    const { gitDirectory, rootPath } = yield* requireLiveWorktree(
+      input,
+      workspaceId,
+    );
+    const git = gitFor(input, { workspaceId }, gitDirectory);
+    const { branch, upstream, ...snapshot } = yield* statusSnapshot(
+      git,
+      rootPath,
+    );
+    const base = yield* countAgainstBase(git, rootPath, baseRef);
+    return sessionGitStatusResultSchema.parse({
+      ...Option.getOrUndefined(base),
+      baseRef,
+      ...(branch === "" ? {} : { branch }),
+      ...snapshot,
+      method: "session.git.status",
+      observedAt: new Date(yield* Clock.currentTimeMillis).toISOString(),
+      sessionId,
+      ...(upstream === undefined ? {} : { upstream }),
+    });
+  },
+);
+
+const readBranches = (
+  input: SessionWorktreeServiceInput,
+  workspaceId: string,
+  prefixes: readonly string[],
+) =>
+  checkoutOf(input, workspaceId).pipe(
+    Effect.flatMap(({ git, rootPath }) =>
+      listBranchReferences(git, {
+        maximumOutputBytes: sessionWorktreePolicy.maximumBranchListBytes,
+        prefixes,
+        rootPath,
+      }),
+    ),
+    Effect.map(parseBranchReferences),
+  );
+
+/** The branches of a Workspace's checkout, local then remote-tracking, read without a fetch. */
+export const listWorkspaceBranches = (
+  input: SessionWorktreeServiceInput,
+  { workspaceId, ...page }: WorkspaceBranchesListParameters,
+) =>
+  readBranches(
+    input,
+    workspaceId,
+    page.kind === "local" || page.kind === "remote"
+      ? [BRANCH_PREFIXES[page.kind]]
+      : [BRANCH_PREFIXES.local, BRANCH_PREFIXES.remote],
+  ).pipe(Effect.map((branches) => branchPage(branches, page)));
+
+/** Which code host a Workspace's repository uses, from its checkout's remotes, without the network. */
+export const showWorkspaceCodeHost = Effect.fn("SessionWorktree.codeHost")(
+  function* (
+    input: SessionWorktreeServiceInput,
+    { workspaceId }: WorkspaceCodeHostShowParameters,
+  ) {
+    const { git, rootPath } = yield* checkoutOf(input, workspaceId);
+    const upstreamRemote = parseBranchReferences(
+      yield* listBranchReferences(git, {
+        maximumOutputBytes: sessionWorktreePolicy.maximumBranchListBytes,
+        prefixes: [BRANCH_PREFIXES.local],
+        rootPath,
+      }),
+    ).find(({ current }) => current)?.upstreamRemote;
+    return detectCodeHost({
+      remotes: parseRemoteUrls(yield* remoteUrls(git, rootPath)),
+      ...(upstreamRemote === undefined ? {} : { upstreamRemote }),
+      workspaceId,
+    });
+  },
+);
