@@ -363,6 +363,20 @@ impl RequestRegistry {
             .iter()
             .any(|completed| completed == request_id)
     }
+
+    /// A request refused before admission is finished, unless its identifier
+    /// belongs to one still running. A cancel that raced ahead of the refusal
+    /// is spent, and a later one finds the request completed, so neither
+    /// leaves a marker that would one day fence the bridge.
+    fn settle_refused(&mut self, request_id: &str) {
+        if self.active.contains_key(request_id) || self.pending.contains_key(request_id) {
+            return;
+        }
+        self.cancelled_before_admission.remove(request_id);
+        if !self.was_completed(request_id) {
+            self.remember_completed(request_id);
+        }
+    }
 }
 
 /// The local Node profile this Desktop process serves, chosen once at launch.
@@ -449,6 +463,7 @@ impl DesktopNodeContext {
             || registry.active.len() >= MAX_TOTAL_ACTIVE_REQUESTS
             || registry.pending.len() >= MAX_CONNECTING_REQUESTS
         {
+            registry.settle_refused(request_id);
             return Err(BridgeError::new(
                 BridgeErrorReason::Saturated,
                 "The node bridge reached its concurrency bound.",
@@ -496,6 +511,12 @@ impl DesktopNodeContext {
             register_cancellation(&mut registry, request_id);
         }
         Ok(true)
+    }
+
+    fn settle_refused(&self, request_id: &str) {
+        if let Ok(mut registry) = self.requests.lock() {
+            registry.settle_refused(request_id);
+        }
     }
 }
 
@@ -646,20 +667,9 @@ async fn request_node(
         target,
     } = request;
     validate_request_id(request_id)?;
-    let risk = validate_envelope(&envelope)?;
-    let target = NodeTarget::parse(target)?;
-    if deadline_ms == 0 || deadline_ms > MAX_NODE_REQUEST_DEADLINE_MS {
-        return Err(BridgeError::new(
-            BridgeErrorReason::BoundsExceeded,
-            "The node bridge deadline is outside its bound.",
-        ));
-    }
-    let descriptor_path = context.descriptor_path.clone().ok_or_else(|| {
-        BridgeError::new(
-            BridgeErrorReason::PlatformUnsupported,
-            "The node bridge is unsupported on this platform.",
-        )
-    })?;
+    let (risk, target, descriptor_path) =
+        check_before_admission(context, &envelope, target, deadline_ms)
+            .inspect_err(|_| context.settle_refused(request_id))?;
     let admission = context.admit_for(request_id, &target.key())?;
     let remote = match &target {
         NodeTarget::Local => None,
@@ -728,6 +738,31 @@ async fn request_node(
     Ok(response)
 }
 
+/// The checks a request passes before it holds an admission slot: the
+/// envelope and its reviewed risk, the target, the deadline and the platform.
+fn check_before_admission(
+    context: &DesktopNodeContext,
+    envelope: &Value,
+    target: Option<&str>,
+    deadline_ms: u64,
+) -> Result<(DesktopRisk, NodeTarget, PathBuf), BridgeError> {
+    let risk = validate_envelope(envelope)?;
+    let target = NodeTarget::parse(target)?;
+    if deadline_ms == 0 || deadline_ms > MAX_NODE_REQUEST_DEADLINE_MS {
+        return Err(BridgeError::new(
+            BridgeErrorReason::BoundsExceeded,
+            "The node bridge deadline is outside its bound.",
+        ));
+    }
+    let descriptor_path = context.descriptor_path.clone().ok_or_else(|| {
+        BridgeError::new(
+            BridgeErrorReason::PlatformUnsupported,
+            "The node bridge is unsupported on this platform.",
+        )
+    })?;
+    Ok((risk, target, descriptor_path))
+}
+
 /// The registered remote Node; a Node the registry no longer offers loses
 /// its bridge.
 async fn resolve_target(
@@ -754,15 +789,44 @@ pub async fn node_status(
     deadline_ms: u64,
 ) -> Result<Value, BridgeError> {
     validate_window(&window)?;
-    validate_request_id(&request_id)?;
-    validate_status_envelope(&envelope)?;
+    request_status(&state, &request_id, envelope, deadline_ms).await
+}
+
+/// One renderer status probe: a refusal before admission settles its
+/// identifier, as `request_node` does.
+async fn request_status(
+    context: &DesktopNodeContext,
+    request_id: &str,
+    envelope: Value,
+    deadline_ms: u64,
+) -> Result<Value, BridgeError> {
+    validate_request_id(request_id)?;
+    let (descriptor_path, deadline) =
+        check_status_before_admission(context, &envelope, deadline_ms)
+            .inspect_err(|_| context.settle_refused(request_id))?;
+    dispatch_node_status(
+        descriptor_path,
+        envelope,
+        context.admit(request_id)?,
+        deadline,
+    )
+    .await
+}
+
+/// The checks a status probe passes before it holds an admission slot.
+fn check_status_before_admission(
+    context: &DesktopNodeContext,
+    envelope: &Value,
+    deadline_ms: u64,
+) -> Result<(PathBuf, Instant), BridgeError> {
+    validate_status_envelope(envelope)?;
     if deadline_ms == 0 || deadline_ms > MAX_DEADLINE_MS {
         return Err(BridgeError::new(
             BridgeErrorReason::BoundsExceeded,
             "The node status bridge deadline is outside its bound.",
         ));
     }
-    let descriptor_path = state.descriptor_path.clone().ok_or_else(|| {
+    let descriptor_path = context.descriptor_path.clone().ok_or_else(|| {
         BridgeError::new(
             BridgeErrorReason::PlatformUnsupported,
             "The node status bridge is unsupported on this platform.",
@@ -776,13 +840,7 @@ pub async fn node_status(
                 "The node status bridge deadline could not be represented.",
             )
         })?;
-    dispatch_node_status(
-        descriptor_path,
-        envelope,
-        state.admit(&request_id)?,
-        deadline,
-    )
-    .await
+    Ok((descriptor_path, deadline))
 }
 
 async fn dispatch_node_status(
@@ -1228,11 +1286,20 @@ fn validate_protocol_http_response(
     request: &Value,
     phase: HttpRequestPhase,
 ) -> Result<(), BridgeError> {
-    if is_uncorrelated_authentication_rejection(status, response) {
-        return Err(BridgeError::new(
-            BridgeErrorReason::CredentialInvalid,
-            "The local Maia credential was rejected.",
-        ));
+    match (status, uncorrelated_rejection_code(response)) {
+        (401, Some("authentication_failed")) => {
+            return Err(BridgeError::new(
+                BridgeErrorReason::CredentialInvalid,
+                "The local Maia credential was rejected.",
+            ));
+        }
+        (400, Some("frame_invalid")) => {
+            return Err(BridgeError::new(
+                BridgeErrorReason::RequestDenied,
+                "The local Maia Node refused the request frame before dispatch.",
+            ));
+        }
+        _ => {}
     }
     let status_matches = match correlated_response_ok(response, request) {
         Some(true) => status == 200,
@@ -1281,15 +1348,14 @@ fn valid_protocol_error(error: &serde_json::Map<String, Value>) -> bool {
         && error.get("retryable").and_then(Value::as_bool).is_some()
 }
 
-fn is_uncorrelated_authentication_rejection(status: u16, response: &Value) -> bool {
-    let Some(object) = response.as_object() else {
-        return false;
-    };
-    let Some(payload) = object.get("payload").and_then(Value::as_object) else {
-        return false;
-    };
-    status == 401
-        && object.len() == 4
+/// The error code of an exact protocol rejection that names no correlation.
+/// The Node answers so only before it trusts the frame: a rejected credential
+/// or a frame it could not read, so nothing was dispatched.
+fn uncorrelated_rejection_code(response: &Value) -> Option<&str> {
+    let object = response.as_object()?;
+    let payload = object.get("payload").and_then(Value::as_object)?;
+    let error = payload.get("error").and_then(Value::as_object)?;
+    let exact = object.len() == 4
         && !object.contains_key("correlationId")
         && object.get("kind").and_then(Value::as_str) == Some("response")
         && object.get("protocolVersion").and_then(Value::as_str) == Some("maia.protocol/v1alpha1")
@@ -1299,13 +1365,10 @@ fn is_uncorrelated_authentication_rejection(status: u16, response: &Value) -> bo
             .is_some_and(valid_protocol_identifier)
         && payload.len() == 2
         && payload.get("ok").and_then(Value::as_bool) == Some(false)
-        && payload
-            .get("error")
-            .and_then(Value::as_object)
-            .is_some_and(|error| {
-                valid_protocol_error(error)
-                    && error.get("code").and_then(Value::as_str) == Some("authentication_failed")
-            })
+        && valid_protocol_error(error);
+    exact
+        .then(|| error.get("code").and_then(Value::as_str))
+        .flatten()
 }
 
 fn validate_status_result(
@@ -2284,6 +2347,12 @@ mod tests {
         Oversized,
         Stall,
         Truncated,
+        /// A rejection that names no correlation, as the Node sends before it
+        /// can trust the frame.
+        Uncorrelated {
+            code: &'static str,
+            status: u16,
+        },
         ValidRejection,
         ValidSuccess,
     }
@@ -2383,6 +2452,23 @@ mod tests {
                     .expect("authentication rejection");
                     write_http_response(&mut operation_stream, 401, body.len(), &body);
                 }
+                OperationReply::Uncorrelated { code, status } => {
+                    let body = serde_json::to_vec(&json!({
+                        "kind": "response",
+                        "messageId": "response_terminal_uncorrelated_http",
+                        "payload": {
+                            "error": {
+                                "code": code,
+                                "message": "The request frame is invalid.",
+                                "retryable": false
+                            },
+                            "ok": false
+                        },
+                        "protocolVersion": "maia.protocol/v1alpha1"
+                    }))
+                    .expect("uncorrelated rejection");
+                    write_http_response(&mut operation_stream, status, body.len(), &body);
+                }
                 OperationReply::Drop => {}
                 OperationReply::InvalidCorrelation => {
                     let mut value: Value = serde_json::from_slice(&success).expect("success JSON");
@@ -2447,6 +2533,23 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
+    fn an_uncorrelated_frame_rejection_is_a_definite_refusal() {
+        assert_eq!(
+            run_terminal_http_case(
+                OperationReply::Uncorrelated {
+                    code: "frame_invalid",
+                    status: 400,
+                },
+                Duration::from_secs(2),
+            )
+            .expect_err("frame rejection became a response")
+            .reason,
+            BridgeErrorReason::RequestDenied
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
     fn every_ambiguous_post_dispatch_terminal_failure_is_outcome_unknown() {
         for reply in [
             OperationReply::Drop,
@@ -2455,6 +2558,15 @@ mod tests {
             OperationReply::Oversized,
             OperationReply::Stall,
             OperationReply::Truncated,
+            // Only the Node's frame refusal is definite without a correlation.
+            OperationReply::Uncorrelated {
+                code: "frame_invalid",
+                status: 500,
+            },
+            OperationReply::Uncorrelated {
+                code: "internal_error",
+                status: 400,
+            },
         ] {
             assert_eq!(
                 run_terminal_http_case(reply, Duration::from_millis(150))
@@ -3031,6 +3143,29 @@ mod tests {
     }
 
     #[test]
+    fn a_cancel_after_a_saturated_refusal_leaves_no_marker() {
+        let context = DesktopNodeContext {
+            descriptor_path: None,
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let _connecting = (0..MAX_CONNECTING_REQUESTS)
+            .map(|index| {
+                context
+                    .admit(&format!("renderer_connecting_{index}"))
+                    .expect("bounded admission")
+            })
+            .collect::<Vec<_>>();
+        let refused = match context.admit("renderer_saturated") {
+            Ok(_) => panic!("saturated bridge admitted a request"),
+            Err(error) => error,
+        };
+        assert_eq!(refused.reason, BridgeErrorReason::Saturated);
+        assert!(!context.cancel("renderer_saturated").expect("late cancel"));
+        let registry = context.requests.lock().expect("request registry");
+        assert!(registry.cancelled_before_admission.is_empty());
+    }
+
+    #[test]
     fn a_busy_remote_node_cannot_starve_the_local_one() {
         let context = DesktopNodeContext {
             descriptor_path: None,
@@ -3097,6 +3232,126 @@ mod tests {
             Err(error) => error,
         };
         assert_eq!(admission.reason, BridgeErrorReason::CancelledBeforeDispatch);
+    }
+
+    #[test]
+    fn cancels_of_requests_refused_before_admission_never_fence_the_bridge() {
+        use crate::native_confirmation::testing::ScriptedSurface;
+
+        let context = DesktopNodeContext {
+            descriptor_path: Some(PathBuf::from("/not/read")),
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let gate = NativeConfirmationGate::default();
+        let surface = ScriptedSurface::answering(None);
+        let refuse = |request_id: &str| {
+            tauri::async_runtime::block_on(request_node(
+                &context,
+                &gate,
+                &RemoteNodes::default(),
+                &surface,
+                NodeRequest {
+                    deadline_ms: 0,
+                    envelope: request_envelope("workspace.list", json!({})),
+                    request_id,
+                    target: None,
+                },
+            ))
+            .expect_err("unbounded deadline")
+            .reason
+        };
+        // An abort races the refusal both ways: the cancel lands after it, or before.
+        for index in 0..=MAX_CANCEL_TOMBSTONES {
+            let request_id = format!("renderer_refused_{index}");
+            if index % 2 == 0 {
+                assert_eq!(refuse(&request_id), BridgeErrorReason::BoundsExceeded);
+                assert!(!context.cancel(&request_id).expect("late cancel"));
+            } else {
+                assert!(context.cancel(&request_id).expect("early cancel"));
+                assert_eq!(refuse(&request_id), BridgeErrorReason::BoundsExceeded);
+            }
+        }
+        let registry = context.requests.lock().expect("request registry");
+        assert!(registry.cancelled_before_admission.is_empty());
+        assert!(!registry.cancel_fenced);
+        drop(registry);
+        let admission = context.admit("renderer_after_refusals");
+        assert!(admission.is_ok(), "a normal request was refused");
+    }
+
+    #[test]
+    fn cancels_of_status_probes_refused_before_admission_never_fence_the_bridge() {
+        let context = DesktopNodeContext {
+            descriptor_path: None,
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let status = json!({
+            "kind": "request",
+            "messageId": "desktop_node_status_refused",
+            "payload": { "method": "node.status", "parameters": {} },
+            "protocolVersion": "maia.protocol/v1alpha1"
+        });
+        let refuse = |request_id: &str| {
+            tauri::async_runtime::block_on(request_status(
+                &context,
+                request_id,
+                status.clone(),
+                1_000,
+            ))
+            .expect_err("status probe without a platform")
+            .reason
+        };
+        for index in 0..=MAX_CANCEL_TOMBSTONES {
+            let request_id = format!("renderer_status_refused_{index}");
+            if index % 2 == 0 {
+                assert_eq!(refuse(&request_id), BridgeErrorReason::PlatformUnsupported);
+                assert!(!context.cancel(&request_id).expect("late cancel"));
+            } else {
+                assert!(context.cancel(&request_id).expect("early cancel"));
+                assert_eq!(refuse(&request_id), BridgeErrorReason::PlatformUnsupported);
+            }
+        }
+        let registry = context.requests.lock().expect("request registry");
+        assert!(registry.cancelled_before_admission.is_empty());
+        assert!(!registry.cancel_fenced);
+        drop(registry);
+        assert!(context.admit("renderer_after_status_refusals").is_ok());
+    }
+
+    #[test]
+    fn a_refusal_never_settles_a_request_that_is_still_running() {
+        use crate::native_confirmation::testing::ScriptedSurface;
+
+        let context = DesktopNodeContext {
+            descriptor_path: Some(PathBuf::from("/not/read")),
+            requests: Arc::new(Mutex::new(RequestRegistry::default())),
+        };
+        let running = context.admit("renderer_running").expect("admission");
+        let refused = tauri::async_runtime::block_on(request_node(
+            &context,
+            &NativeConfirmationGate::default(),
+            &RemoteNodes::default(),
+            &ScriptedSurface::answering(None),
+            NodeRequest {
+                deadline_ms: 0,
+                envelope: request_envelope("workspace.list", json!({})),
+                request_id: "renderer_running",
+                target: None,
+            },
+        ));
+        assert_eq!(
+            refused.expect_err("unbounded deadline").reason,
+            BridgeErrorReason::BoundsExceeded
+        );
+        assert!(context.cancel("renderer_running").expect("cancel"));
+        assert_eq!(
+            running
+                .active()
+                .ensure_before_dispatch()
+                .expect_err("running request was not cancelled")
+                .reason,
+            BridgeErrorReason::CancelledBeforeDispatch
+        );
     }
 
     #[test]
