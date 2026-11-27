@@ -425,6 +425,38 @@ describe("fan-out guards", () => {
     ).toBe("new");
   });
 
+  it("refuses a child role with operations its parent's role lacks, before it records anything (D-363)", () => {
+    setGuard(database, { maxDepth: 2 });
+    const worker = create(database, "command_worker");
+    const orchestrator = create(database, "command_parent", {
+      role: "orchestrator",
+    });
+    expect(() =>
+      create(database, "command_wider", {
+        parentSessionId: worker.session.id,
+        role: "orchestrator",
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "session_spawn_wider",
+        message:
+          "A child Session cannot take a role with operations its parent lacks.",
+      }),
+    );
+    expect(count(database, "SELECT COUNT(*) AS count FROM sessions")).toBe(2);
+    expect(
+      create(database, "command_worker_child", {
+        parentSessionId: worker.session.id,
+      }).delivery,
+    ).toBe("new");
+    expect(
+      create(database, "command_orchestrator_child", {
+        parentSessionId: orchestrator.session.id,
+        role: "orchestrator",
+      }).delivery,
+    ).toBe("new");
+  });
+
   it("refuses a child in another Workspace or of an ended parent", () => {
     setGuard(database, { maxDepth: 2 });
     const parent = create(database, "command_parent", { role: "orchestrator" });

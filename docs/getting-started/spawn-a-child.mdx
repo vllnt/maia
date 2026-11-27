@@ -137,8 +137,17 @@ Until reconciliation, `maia session resume` refuses a stopped or failed orphan w
 - A turn sent straight to an orphan that still runs is not refused. Reconcile it first.
 - The mark names the Node as the client that spawned the child registered it. Another machine reconciles the child only if it registered that Node under the same name; otherwise the child stays orphaned and the command names the Node it could not reach.
 
+## What a child cannot widen
+
+A Node refuses a child whose grant is wider than its parent's with `session_spawn_wider` (exit 77), on each of these:
+
+- **Host authority and permission mode**, as described above.
+- **Tools.** A child's role may reach no operation its parent's role lacks. An orchestrator Session can create an orchestrator or a worker child; a child under a worker parent cannot be an orchestrator. A role the Node does not know is refused. `session spawn` always creates a worker.
+- **Goal budget.** A parent that sets its child's goal gives it no more turns than it has left itself, checked for each child: with 50 turns and 45 spent, a child budget of 6 is refused and 5 is admitted. Under a parent with a budget, a child goal without one is refused, and a parent with 0 turns left can give no budget at all. A parent without a budget, and a person, are not capped.
+- **Nodes.** A Session's credential works only on the Node that issued it, and every child of an orchestrator lives on its own Node, so only you, the person or bot principal, place a child on another Node with `--to-node`.
+
+A spawn request takes no budget or caps of its own: the spawn caps and the Session guard limits belong to the Node and the Project, never to one child.
+
 ## Not yet built
 
 A child's approvals do not yet surface in its parent's approvals; that is a planned follow-up to the caps.
-
-A child's grant does not yet name the Nodes it may reach, the tools it may use or a budget, so a request cannot be refused as wider on those; a child is checked on host authority and permission mode.

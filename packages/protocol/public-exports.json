@@ -434,6 +434,7 @@
     "GOAL_DRIFT_RULES": "value",
     "GOAL_STATES": "value",
     "GOAL_TRANSITION_STATES": "value",
+    "goalBudgetWithin": "value",
     "GoalChanged": "type",
     "goalChangedSchema": "value",
     "GoalClearParameters": "type",

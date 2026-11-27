@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  goalBudgetWithin,
   type GoalState,
   SESSION_ROLE_DENIED_ERROR_CODE,
+  SESSION_SPAWN_WIDER_ERROR_CODE,
   type SessionGoal,
 } from "@maiaos/protocol";
 import { Option } from "effect";
@@ -305,11 +307,35 @@ const writeSet = (
   else resetGoal(database, { ...values, expectedRevision: record.revision });
 };
 
+/**
+ * A parent that sets its child's goal gives it no more turns than it has left
+ * itself (D-363), checked for each child alone. A person, and a parent whose
+ * goal has no budget, are not capped.
+ */
+const requireBudgetWithinParent = (
+  context: GoalStoreContext,
+  input: Input<"goal.set">,
+): void => {
+  if (context.actingSessionId === undefined) return;
+  const parent = readGoalRecord(context.database, context.actingSessionId)?.goal
+    ?.budget;
+  const remaining =
+    parent === undefined || parent === null
+      ? undefined
+      : parent.limit - parent.used;
+  if (!goalBudgetWithin(input.budget?.limit, remaining))
+    throw makeNodeRuntimeError(
+      SESSION_SPAWN_WIDER_ERROR_CODE,
+      "A child Session's goal budget cannot exceed its parent's remaining turns.",
+    );
+};
+
 const prepareSet = (
   context: GoalStoreContext,
   input: Input<"goal.set">,
 ): Prepared => {
   requireGoalSession(context.database, input.sessionId);
+  requireBudgetWithinParent(context, input);
   const record = readGoalRecord(context.database, input.sessionId);
   if (record?.goal !== undefined) throw alreadySet();
   const digest = goalDigest(input.text);

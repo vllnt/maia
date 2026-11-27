@@ -17,6 +17,7 @@ import { goalDeliveryFor } from "./delivery.js";
 import {
   absent,
   clearGoal,
+  insertSession,
   makeGoalTestStore,
   markGoal,
   OPERATOR,
@@ -396,6 +397,112 @@ describe("a goal's budget", () => {
       );
       yield* run(transitionGoal({ expectedRevision: "3", state: "failed" }));
       expect(spendGoalBudget(database, "session_01", at)).toBe("none");
+    }),
+  );
+});
+
+const turns = (limit: number) => ({ limit, unit: "turns" as const });
+
+const wider = {
+  code: "session_spawn_wider",
+  message:
+    "A child Session's goal budget cannot exceed its parent's remaining turns.",
+};
+
+/** The parent `session_parent` with a goal of `limit` turns and `used` of them spent, and children `child_a` to `child_c`. */
+const withParent = (limit?: number, used = 0) =>
+  Effect.gen(function* () {
+    const store = yield* stored;
+    ["session_parent", "child_a", "child_b", "child_c"].forEach((id) => {
+      insertSession(store.database, id);
+    });
+    yield* store.run(
+      withDod({
+        ...(limit === undefined ? {} : { budget: turns(limit) }),
+        commandId: "command_parent_goal",
+        sessionId: "session_parent",
+      }),
+    );
+    Array.from({ length: used }).forEach(() => {
+      spendGoalBudget(
+        store.database,
+        "session_parent",
+        "2026-11-26T10:00:00.000Z",
+      );
+    });
+    const asParent = (sessionId: string, budget?: number) =>
+      store.operations.executeGoalRequest(
+        PARENT,
+        withDod({
+          ...(budget === undefined ? {} : { budget: turns(budget) }),
+          commandId: `command_${sessionId}`,
+          sessionId,
+        }),
+        "session_parent",
+      );
+    return { ...store, asParent };
+  });
+
+describe("a child's goal budget under its parent's (D-363)", () => {
+  it.effect(
+    "refuses a limit above the parent's remaining turns, and no budget, then admits each child up to it",
+    () =>
+      Effect.gen(function* () {
+        const { asParent, database } = yield* withParent(50, 45);
+        expect(yield* Effect.flip(asParent("child_a", 6))).toMatchObject(wider);
+        expect(yield* Effect.flip(asParent("child_b"))).toMatchObject(wider);
+        expect(
+          database
+            .prepare(
+              "SELECT count(*) AS n FROM session_goals WHERE session_id LIKE 'child_%'",
+            )
+            .get()?.n,
+        ).toBe(0);
+        expect(goalOf(yield* asParent("child_a", 5)).budget).toMatchObject(
+          turns(5),
+        );
+        expect(goalOf(yield* asParent("child_b", 5)).budget).toMatchObject(
+          turns(5),
+        );
+      }),
+  );
+
+  it.effect("refuses any child limit once the parent has 0 turns left", () =>
+    Effect.gen(function* () {
+      const { asParent } = yield* withParent(1, 1);
+      expect(yield* Effect.flip(asParent("child_a", 1))).toMatchObject(wider);
+    }),
+  );
+
+  it.effect("caps neither a parent without a budget nor a person", () =>
+    Effect.gen(function* () {
+      const { asParent, run } = yield* withParent();
+      expect(goalOf(yield* asParent("child_a", 10_000)).budget).toMatchObject(
+        turns(10_000),
+      );
+      expect(goalOf(yield* asParent("child_b")).budget).toBe(absent);
+      const person = yield* run(
+        withDod({
+          budget: turns(1000),
+          commandId: "command_person",
+          sessionId: "child_c",
+        }),
+      );
+      expect(goalOf(person).budget).toMatchObject(turns(1000));
+    }),
+  );
+
+  it.effect("caps no person under a budgeted parent", () =>
+    Effect.gen(function* () {
+      const { run } = yield* withParent(2);
+      const person = yield* run(
+        withDod({
+          budget: turns(1000),
+          commandId: "command_person",
+          sessionId: "child_c",
+        }),
+      );
+      expect(goalOf(person).budget).toMatchObject(turns(1000));
     }),
   );
 });

@@ -2,6 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import {
   SESSION_GUARD_ERROR_CODES,
+  SESSION_SPAWN_WIDER_ERROR_CODE,
+  sessionGrantWithin,
   type SessionGuardLimits,
   type SessionRole,
 } from "@maiaos/protocol";
@@ -128,7 +130,26 @@ const requireLiveParent = (
 };
 
 /**
- * The depth and live-children guards of a new child, read in the same write
+ * A child's role reaches no operation its parent's lacks (D-363), by the
+ * predicate every child-creation path asks. Host authority stays out of this
+ * comparison: a Session's credential never creates a host-authority child.
+ */
+const requireRoleWithin = (child: SessionRole, parent: SessionRole): void => {
+  const sandboxed = { hostAuthority: false } as const;
+  if (
+    !sessionGrantWithin(
+      { ...sandboxed, role: child },
+      { ...sandboxed, role: parent },
+    )
+  )
+    throw makeNodeRuntimeError(
+      SESSION_SPAWN_WIDER_ERROR_CODE,
+      "A child Session cannot take a role with operations its parent lacks.",
+    );
+};
+
+/**
+ * The role, depth and live-children guards of a new child, read in the same write
  * transaction that inserts it, so concurrent creates never pass together.
  */
 export const requireChildAdmission = (
@@ -141,6 +162,7 @@ export const requireChildAdmission = (
 ): SessionLineage => {
   requireLiveParent(database, input.parentSessionId, input.workspaceId);
   const parent = readSessionLineage(database, input.parentSessionId);
+  requireRoleWithin(input.role, parent.role);
   const limits = sessionGuardLimits(database, input.parentSessionId);
   const depth = parent.depth + 1;
   const maxDepth = Math.min(limits.maxDepth, MAX_SESSION_TREE_DEPTH);

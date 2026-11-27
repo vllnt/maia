@@ -241,3 +241,29 @@ it.effect("resolves only while the Session holds a runtime slot", () =>
     expect(yield* resolveCode(credentials, raw)).toBe("authentication_failed");
   }).pipe(Effect.scoped),
 );
+
+it.effect(
+  "a credential one Node issued is refused on another, even beside a live orchestrator there (D-236, D-363)",
+  () =>
+    Effect.gen(function* () {
+      const nodeA = yield* fixture;
+      const nodeB = yield* fixture;
+      yield* nodeA.credentials.publishOrigin(origin);
+      yield* nodeB.credentials.publishOrigin("http://127.0.0.1:42999");
+      const issued = yield* nodeA.launch(
+        createRunning(nodeA.database, "command_lead", "orchestrator"),
+      );
+      const held = yield* nodeB.launch(
+        createRunning(nodeB.database, "command_lead", "orchestrator"),
+      );
+      expect((yield* nodeA.credentials.resolve(issued.raw)).role).toBe(
+        "orchestrator",
+      );
+      expect((yield* nodeB.credentials.resolve(held.raw)).role).toBe(
+        "orchestrator",
+      );
+      expect(yield* resolveCode(nodeB.credentials, issued.raw)).toBe(
+        "authentication_failed",
+      );
+    }).pipe(Effect.scoped),
+);

@@ -1,4 +1,8 @@
 import { EXECUTOR_IDS } from "../executor/index.js";
+import {
+  SESSION_ROLE_OPERATIONS,
+  type SessionRole,
+} from "../session-guard/index.js";
 
 /** The harnesses `session.spawn` runs through the Pi runtime, not an executor adapter. */
 export const SESSION_SPAWN_HARNESSES = [
@@ -127,23 +131,48 @@ const HIGHEST_PERMISSION_TIER = SESSION_PERMISSION_TIERS.length - 1;
 const permissionTier = (mode: SessionPermissionMode): number =>
   SESSION_PERMISSION_TIERS.findIndex((modes) => modes.includes(mode));
 
-/** What a Session holds beyond the Maia sandbox: host authority and the permission mode it passes to its vendor CLI. */
+/**
+ * What a Session holds beyond the Maia sandbox: host authority, the
+ * permission mode it passes to its vendor CLI and the role whose operations
+ * its credential reaches. A grant that names no role is a principal's.
+ */
 export type SessionGrant = {
   readonly hostAuthority: boolean;
   readonly permission?: SessionPermissionMode;
+  readonly role?: SessionRole;
+};
+
+const ROLE_OPERATIONS: ReadonlyMap<string, readonly string[]> = new Map(
+  Object.entries(SESSION_ROLE_OPERATIONS),
+);
+
+/**
+ * Whether a child's role reaches no operation its parent's role lacks. A
+ * parent that names no role bounds none; under a parent that names one, a
+ * child role missing from the table fails closed.
+ */
+const roleWithin = (child?: string, parent?: string): boolean => {
+  if (parent === undefined) return true;
+  const ceiling = ROLE_OPERATIONS.get(parent);
+  const asked = child === undefined ? undefined : ROLE_OPERATIONS.get(child);
+  if (ceiling === undefined || asked === undefined) return false;
+  return asked.every((operation) => ceiling.includes(operation));
 };
 
 /**
- * Whether a delegated child's grant stays inside its parent's. A sandboxed
- * child is inside any parent's. A host-authority child needs a parent with
- * host authority, and a mode ranked no higher than the parent's. A mode left
- * unnamed is the vendor default, which Maia does not rank: in a child it
- * counts as the highest tier, and as the lowest in the parent that bounds it.
+ * Whether a child's grant stays inside its parent's (D-363), the one check
+ * every child-creation path asks. The child's role reaches no operation the
+ * parent's lacks. A sandboxed child is inside any parent's host authority. A
+ * host-authority child needs a parent with host authority, and a mode ranked
+ * no higher than the parent's. A mode left unnamed is the vendor default,
+ * which Maia does not rank: in a child it counts as the highest tier, and as
+ * the lowest in the parent that bounds it.
  */
 export const sessionGrantWithin = (
   child: SessionGrant,
   parent: SessionGrant,
 ): boolean => {
+  if (!roleWithin(child.role, parent.role)) return false;
   if (!child.hostAuthority) return true;
   if (!parent.hostAuthority) return false;
   const ceiling =
@@ -160,6 +189,19 @@ export const sessionGrantWithin = (
  * ([D-236](https://maia-os.vllnt.com/en/docs/decisions#d-236)): see `sessionGrantWithin`.
  */
 export const SESSION_SPAWN_WIDER_ERROR_CODE = "session_spawn_wider" as const;
+
+/**
+ * Whether a goal budget a parent sets on its child stays inside the turns the
+ * parent has left (D-363). A parent without a budget bounds none. Under a
+ * parent with one, a child without a budget is wider than any finite one, and
+ * a parent with 0 turns left admits no child budget.
+ */
+export const goalBudgetWithin = (
+  childLimit?: number,
+  parentRemaining?: number,
+): boolean =>
+  parentRemaining === undefined ||
+  (childLimit !== undefined && childLimit <= parentRemaining);
 
 /**
  * The caps a Node holds every spawned child to (CAP, D-320), counted across
