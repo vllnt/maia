@@ -639,16 +639,16 @@ free block for the worktree; any other checkout, the main one included,
 derives its block from its path. `pnpm dev:worktree list` and
 `pnpm dev:doctor` show the block.
 
-| Port in the block | Used by                                                              | Override                    |
-| ----------------- | -------------------------------------------------------------------- | --------------------------- |
-| first             | Desktop dev server (`pnpm dev:desktop`)                              | `--port`                    |
-| first + 1         | client E2E server                                                    | `MAIA_CLIENT_E2E_PORT`      |
-| first + 2         | web app's Next server (`pnpm --filter @maiaos/web dev`)              | none                        |
-| first + 3         | offline gateway of `pnpm dev:lab scenario stress`                    | none                        |
-| first + 4         | loopback sshd of `pnpm dev:lab up --ssh`                             | none                        |
-| first + 5         | web app's HTTPS front for the dev server                             | none                        |
-| first + 6, 7      | web app E2E: Next server, then its HTTPS front                       | none                        |
-| first + 10 – last | ports the worktree's dev Node leases to Sessions (`MAIA_PORT_RANGE`) | none; the block always wins |
+| Port in the block | Used by                                                                 | Override                    |
+| ----------------- | ----------------------------------------------------------------------- | --------------------------- |
+| first             | Desktop dev server (`pnpm dev:desktop`)                                 | `--port`                    |
+| first + 1         | client E2E server                                                       | `MAIA_CLIENT_E2E_PORT`      |
+| first + 2         | web app's Next server (`pnpm dev:web`, `pnpm --filter @maiaos/web dev`) | `--port` (`pnpm dev:web`)   |
+| first + 3         | offline gateway of `pnpm dev:lab scenario stress`                       | none                        |
+| first + 4         | loopback sshd of `pnpm dev:lab up --ssh`                                | none                        |
+| first + 5         | web app's HTTPS front for the dev server                                | none                        |
+| first + 6, 7      | web app E2E: Next server, then its HTTPS front                          | none                        |
+| first + 10 – last | ports the worktree's dev Node leases to Sessions (`MAIA_PORT_RANGE`)    | none; the block always wins |
 
 The Node's HTTP API listens on a loopback port it publishes in its runtime
 directory. The first start takes a free port; the Node keeps it in its state
@@ -665,6 +665,17 @@ the branch.
 
 The main checkout keeps its own `.cache/turbo`. To share the cache with your
 dev worktrees, replace that directory with a link to the shared one.
+
+### Run the web app
+
+`pnpm --silent dev:web start --json` runs the web app's Next server alone, on loopback with no
+HTTPS front and no Node, in the background on the block's first + 2 port, or `--port`, and prints
+one JSON object when the app answers: `url`, `port`, `publicUrl`, `logs`, `pid`, `state`. A second
+`start` changes nothing. Sign-in still needs `pnpm --filter @maiaos/web dev`, which also starts the
+HTTPS front on first + 5, until later slices of the web app land. `--public https://<host>:<port>`
+names the TLS proxy in front (development only); the web app reads it, and its own dist directory
+`.next-dev`, from a later slice. `status`, `stop` (the recorded process group alone) and `logs -f`
+do the rest; `dev:clean` keeps a running one.
 
 ## Clean up
 
@@ -700,7 +711,7 @@ that arrives after that last check can be lost: `dev:clean` assumes an idle
 worktree. It
 keeps a worktree on the base branch, with uncommitted changes, with ignored
 files no build restores (such as `.env`), with a running or starting dev or lab
-Node, with no commits yet (a branch inside `origin/main`'s history that nobody
+Node or a running `pnpm dev:web`, with no commits yet (a branch inside `origin/main`'s history that nobody
 committed to), or with work not in `origin/main`, and says why;
 `pnpm dev:worktree remove <name>` removes such a worktree by hand. It never
 touches the main checkout's `node_modules` or the Turborepo cache.

@@ -257,6 +257,8 @@ an agent asks follows the same protocol:
   everything (see [development](./docs/contributing/development.mdx)).
   A change's net source growth stays within the
   [growth budget](./docs/contributing/development.mdx#growth-budget) or its commit says why.
+- Run the web app's dev server with `pnpm --silent dev:web start --json` and end it with
+  `pnpm dev:web stop`, never a bare `next dev`.
 - Work in parallel through `pnpm dev:worktree create <name>`: each worktree
   gets its own branch, Maia profile, `MAIA_HOME` and port block.
   `pnpm dev:clean` removes the ones whose work landed.

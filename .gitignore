@@ -4,6 +4,7 @@ node_modules/
 .artifacts/
 .cache/
 .expo/
+.maia/dev/
 .maia/state/
 .test-dist/
 apps/desktop/src-tauri/gen/
@@ -14,4 +15,5 @@ playwright-report/
 test-results/
 *.tsbuildinfo
 .next/
+.next-dev/
 next-env.d.ts

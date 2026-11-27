@@ -30,6 +30,7 @@
     "dev:node": "node scripts/dev/node.mjs",
     "dev:remote": "node scripts/dev/remote-deploy.mjs",
     "dev:setup": "node scripts/dev/setup.mjs",
+    "dev:web": "node scripts/dev/web.mjs",
     "dev:worktree": "node scripts/dev/worktree.mjs",
     "maia": "node scripts/dev/maia.mjs",
     "metrics": "node scripts/metrics/collect/collect.mjs",

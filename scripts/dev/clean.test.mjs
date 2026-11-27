@@ -65,7 +65,10 @@ const createSandbox = () => {
   git(root, ["init", "--quiet", "--initial-branch=main"]);
   git(root, ["config", "user.email", "tooling-test@example.invalid"]);
   git(root, ["config", "user.name", "Maia tooling test"]);
-  writeFileSync(join(root, ".gitignore"), ".cache/\n.env\nnode_modules/\n");
+  writeFileSync(
+    join(root, ".gitignore"),
+    ".cache/\n.env\n.maia/dev/\n.next/\n.next-dev/\nnext-env.d.ts\nnode_modules/\n",
+  );
   writeFileSync(join(root, "scripts", "dev", "isolation.mjs"), "export {};\n");
   git(root, ["add", "--all"]);
   git(root, ["commit", "--quiet", "--message", "initial"]);
@@ -656,6 +659,81 @@ void test("removes a landed worktree once its lab Nodes stopped", (context) => {
   assert.deepEqual(reasonsByName(idle.remove), {
     labbed: "wt/labbed is in main",
   });
+});
+
+/** What `pnpm dev:web` and Next leave in a worktree, all under an ignore rule. */
+const webLeftovers = [
+  [".maia", "dev", "web.json"],
+  [".maia", "dev", "web.log"],
+  ["apps", "web", ".next", "BUILD_ID"],
+  ["apps", "web", ".next-dev", "dev", "trace"],
+  ["apps", "web", "next-env.d.ts"],
+];
+
+/**
+ * A worktree whose work landed in main and that ran the web app.
+ * @param {import("node:test").TestContext} context
+ */
+const stageWebWorktree = (context) => {
+  const sandbox = createSandbox();
+  context.after(() => {
+    rmSync(sandbox.sandbox, { force: true, recursive: true });
+  });
+  const { root } = sandbox;
+  const path = sandbox.create("web");
+  commitFile(path, "web.txt");
+  git(root, ["merge", "--quiet", "--ff-only", "wt/web"]);
+  webLeftovers.forEach((segments) => {
+    mkdirSync(join(path, ...segments.slice(0, -1)), { recursive: true });
+    writeFileSync(join(path, ...segments), "generated\n");
+  });
+  /** @param {(path: string) => boolean} [webRunning] */
+  const plan = (webRunning) =>
+    planWorktrees({
+      base: "main",
+      cwd: root,
+      locate: () => join(sandbox.sandbox, "stopped"),
+      root,
+      ...(webRunning === undefined ? {} : { webRunning }),
+    });
+  return { path, plan };
+};
+
+void test("keeps a landed worktree while its dev web app runs", (context) => {
+  const { path, plan } = stageWebWorktree(context);
+  const busy = plan((candidate) => candidate === path);
+  assert.deepEqual(reasonsByName(busy.keep), { web: "dev web app running" });
+  assert.deepEqual(reasonsByName(busy.remove), {});
+});
+
+void test("removes a landed worktree whose dev web app stopped, and counts its web state and Next output as rebuildable", (context) => {
+  const { path, plan } = stageWebWorktree(context);
+  const idle = plan(() => false);
+  assert.deepEqual(reasonsByName(idle.keep), {});
+  assert.deepEqual(reasonsByName(idle.remove), { web: "wt/web is in main" });
+  assert.deepEqual(
+    new Set(buildOutputs(path).map((output) => output.slice(path.length + 1))),
+    new Set([
+      join("apps", "web", ".next"),
+      join("apps", "web", ".next-dev"),
+      join("apps", "web", "next-env.d.ts"),
+    ]),
+    "--builds removes the Next output, never the web state",
+  );
+});
+
+void test("a record of a web server whose process is gone does not keep a worktree", (context) => {
+  const { path, plan } = stageWebWorktree(context);
+  writeFileSync(
+    join(path, ".maia", "dev", "web.json"),
+    JSON.stringify({
+      pid: 2_147_483_646,
+      port: 20_002,
+      schemaVersion: 1,
+      started: "Mon Jan  1 00:00:00 2001",
+    }),
+  );
+  assert.deepEqual(reasonsByName(plan().remove), { web: "wt/web is in main" });
 });
 
 void test("keeps a landed worktree whose lab record fails to parse", (context) => {

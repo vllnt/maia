@@ -9,6 +9,7 @@ import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 import { isDirectRun, repositoryRoot } from "./environment.mjs";
 import { isInside, nodeState, profileDirectories } from "./isolation.mjs";
 import { busyLabNode } from "./lab/record.mjs";
+import { isWebRunning } from "./web.mjs";
 import { listWorktrees, RemovalVetoed, removeWorktree } from "./worktree.mjs";
 
 /**
@@ -46,10 +47,13 @@ const usage = "Usage: pnpm dev:clean [--yes] [--builds] [--base <ref>]";
 const buildOutputNames = new Set([
   ".artifacts",
   ".expo",
+  ".next",
+  ".next-dev",
   ".test-dist",
   ".turbo",
   "coverage",
   "dist",
+  "next-env.d.ts",
   "playwright-report",
   "target",
   "test-results",
@@ -283,8 +287,13 @@ const isDependencyOrCache = (path) =>
 const isBuildOutput = (path) =>
   buildOutputNames.has(basename(path)) || path.endsWith(".tsbuildinfo");
 
+/** The record and log of `pnpm dev:web`; the next start writes them again. @param {string} path */
+const isWebState = (path) =>
+  path === ".maia/dev" || path.startsWith(".maia/dev/");
+
 /** Ignored files no install or build restores, such as `.env`. @param {string} path */
-const isKeepsake = (path) => !isDependencyOrCache(path) && !isBuildOutput(path);
+const isKeepsake = (path) =>
+  !isDependencyOrCache(path) && !isBuildOutput(path) && !isWebState(path);
 
 /** Ignored build outputs of a checkout, never dependencies or caches. @param {string} root */
 export const buildOutputs = (root) => {
@@ -339,11 +348,32 @@ const landing = ({ base, baseTip, branch, pullRequests, root }) => {
 };
 
 /**
+ * Why a dev worktree stays while something of it runs: its dev Node, its web
+ * app or a lab Node; undefined when nothing does.
+ * @param {Readonly<{ locate: (profile: string) => string; path: string; profile: string; webRunning: (path: string) => boolean }>} input
+ */
+const runningReason = ({ locate, path, profile, webRunning }) => {
+  const node = nodeState(locate(profile));
+  if (node.state !== "stopped") return `dev Node ${node.state}`;
+  if (webRunning(path)) return "dev web app running";
+  const lab = busyLabNode(path);
+  return lab === undefined ? undefined : `lab Node ${lab.name} ${lab.state}`;
+};
+
+/**
  * Whether a dev worktree stays and why, or goes and why.
- * @param {Readonly<{ base: string; baseTip: string; cwd: string; entry: WorktreeEntry; locate: (profile: string) => string; pullRequests: PullRequestLookup; root: string }>} input
+ * @param {Readonly<{ base: string; baseTip: string; cwd: string; entry: WorktreeEntry; locate: (profile: string) => string; pullRequests: PullRequestLookup; root: string; webRunning: (path: string) => boolean }>} input
  * @returns {Judgment}
  */
-const judge = ({ base, baseTip, cwd, entry, locate, pullRequests, root }) => {
+const judge = ({
+  base,
+  baseTip,
+  cwd,
+  entry,
+  pullRequests,
+  root,
+  ...running
+}) => {
   const { branch, isolation, path } = entry;
   if (isolation === undefined) return stays("not a dev worktree");
   if (isInside(cwd, path)) return stays("you are in it");
@@ -353,21 +383,33 @@ const judge = ({ base, baseTip, cwd, entry, locate, pullRequests, root }) => {
   }
   const localWork = localWorkReason(path);
   if (localWork !== undefined) return stays(localWork);
-  const node = nodeState(locate(isolation.profile));
-  if (node.state !== "stopped") return stays(`dev Node ${node.state}`);
-  const lab = busyLabNode(path);
-  if (lab !== undefined) return stays(`lab Node ${lab.name} ${lab.state}`);
+  const busy = runningReason({ ...running, path, profile: isolation.profile });
+  if (busy !== undefined) return stays(busy);
   return landing({ base, baseTip, branch, pullRequests, root });
 };
 
 /** @typedef {Readonly<{ keep: ReadonlyArray<WorktreeVerdict>; remove: ReadonlyArray<WorktreeVerdict> }>} WorktreePlan */
 
 /**
+ * The commit the base names now. A base that names none stops the plan:
+ * nothing then proves a landing.
+ * @param {string} root @param {string} base
+ */
+const baseCommit = (root, base) => {
+  const tip = commitOf(root, baseRef(base));
+  if (tip === undefined) {
+    throw new Error(
+      `${base} names no commit here; pass --base <branch> or --base origin/<branch>.`,
+    );
+  }
+  return tip;
+};
+
+/**
  * Judges each dev worktree against the base's commit as Git resolves it now.
- * A base that names no commit stops the plan: nothing then proves a landing.
  * `pullRequests` answers which pull requests GitHub merged; it defaults to
- * `gh`.
- * @param {Readonly<{ base: string; cwd: string; locate?: (profile: string) => string; pullRequests?: PullRequestLookup; root: string }>} input
+ * `gh`. `webRunning` tells whether a worktree's `pnpm dev:web` server runs.
+ * @param {Readonly<{ base: string; cwd: string; locate?: (profile: string) => string; pullRequests?: PullRequestLookup; root: string; webRunning?: (path: string) => boolean }>} input
  * @returns {WorktreePlan}
  */
 export const planWorktrees = ({
@@ -376,18 +418,23 @@ export const planWorktrees = ({
   locate = (profile) => profileDirectories(profile, process.env).runtime,
   pullRequests = (branch) => mergedPullRequests({ base, branch, root }),
   root,
+  webRunning = (path) => isWebRunning(path),
 }) => {
-  const baseTip = commitOf(root, baseRef(base));
-  if (baseTip === undefined) {
-    throw new Error(
-      `${base} names no commit here; pass --base <branch> or --base origin/<branch>.`,
-    );
-  }
+  const baseTip = baseCommit(root, base);
   const verdicts = listWorktrees(root)
     .filter(({ isolation }) => isolation !== undefined)
     .map((entry) => ({
       entry,
-      ...judge({ base, baseTip, cwd, entry, locate, pullRequests, root }),
+      ...judge({
+        base,
+        baseTip,
+        cwd,
+        entry,
+        locate,
+        pullRequests,
+        root,
+        webRunning,
+      }),
     }));
   return {
     keep: verdicts.filter(({ keeps }) => keeps),
