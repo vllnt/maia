@@ -328,24 +328,14 @@ pub(crate) fn confirmation_prompt(
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
-    let fields = parameters.as_object();
     let named = |select: fn(&str) -> bool| {
-        fields
-            .into_iter()
-            .flatten()
-            .filter(|(key, _)| select(key))
-            .map(|(key, value)| {
-                format!(
-                    "{}={}",
-                    summary_text(key, MAX_KEY_CHARS),
-                    summary_value(value)
-                )
-            })
-            .collect::<Vec<_>>()
+        let mut found = Vec::new();
+        named_fields(parameters, "", select, &mut found);
+        found
     };
     let targets = capped(named(|key| key.ends_with("Id") && key != "commandId"));
     let revisions = capped(named(|key| {
-        key.contains("Revision") || key.contains("Generation")
+        key == "revision" || key.contains("Revision") || key.contains("Generation")
     }));
     let command = named(|key| key == "commandId");
     let expiry = match preview {
@@ -403,6 +393,27 @@ fn list_or(values: &[String], fallback: &str) -> String {
         fallback.to_owned()
     } else {
         values.join(", ")
+    }
+}
+
+/// `path.key=value` for each selected key, nested objects included, so a
+/// target inside a `change` object still reaches the summary.
+fn named_fields(value: &Value, path: &str, select: fn(&str) -> bool, found: &mut Vec<String>) {
+    let Value::Object(map) = value else {
+        return;
+    };
+    for (key, item) in map {
+        let label = summary_text(key, MAX_KEY_CHARS);
+        let child = if path.is_empty() {
+            label
+        } else {
+            format!("{path}.{label}")
+        };
+        if select(key) {
+            found.push(format!("{child}={}", summary_value(item)));
+        } else {
+            named_fields(item, &child, select, found);
+        }
     }
 }
 
@@ -880,6 +891,34 @@ mod tests {
         assert!(prompt
             .detail
             .contains("input.text: Run the tests\n    ┆ then report\n"));
+    }
+
+    #[test]
+    fn the_prompt_names_targets_and_revisions_inside_nested_parameters() {
+        let parameters = json!({
+            "change":{"agentId":"agent_1","expectedRevision":"3","kind":"disable"},
+            "commandId":"command_1",
+            "revision":"9",
+            "workspace":"probe"
+        });
+        let prompt = confirmation_prompt(
+            "agents.change.confirm",
+            DesktopRisk::Consequential,
+            &parameters,
+            None,
+            "this computer",
+        );
+        for expected in [
+            "Target: change.agentId=agent_1\n",
+            "Revision: change.expectedRevision=3, revision=9\n",
+            "Command: commandId=command_1\n",
+        ] {
+            assert!(
+                prompt.summary.contains(expected),
+                "{expected}: {}",
+                prompt.summary
+            );
+        }
     }
 
     #[test]

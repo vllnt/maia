@@ -312,7 +312,7 @@ test("versions every Desktop feature by its identifier", () => {
 });
 
 test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(desktopOperations.length, 122);
+  assert.equal(desktopOperations.length, 132);
   assert.equal(
     desktopOperations.every(
       ({ policy, projections, sdk }) =>
@@ -343,8 +343,13 @@ test("gates exactly the consequential and destructive catalog operations nativel
       policy.confirmation === "none" ? [] : [[method, policy.risk]],
     ),
     [
+      ["session.fork.confirm", "consequential"],
+      ["session.switch.confirm", "consequential"],
       ["turn.send", "consequential"],
+      ["turn.steer.confirm", "consequential"],
       ["project.create.confirm", "consequential"],
+      ["project.instructions.change.confirm", "consequential"],
+      ["project.knowledge.remove.confirm", "destructive"],
       ["connection.system.confirm", "consequential"],
       ["connection.upkeep.confirm", "consequential"],
       ["interaction.respond", "consequential"],
@@ -354,6 +359,11 @@ test("gates exactly the consequential and destructive catalog operations nativel
       ["terminal.session.signal", "destructive"],
       ["terminal.session.close", "destructive"],
       ["session.adopt.confirm", "consequential"],
+      ["agents.change.confirm", "consequential"],
+      ["routine.create.confirm", "consequential"],
+      ["routine.disable.confirm", "consequential"],
+      ["routine.run.confirm", "consequential"],
+      ["webhooks.change.confirm", "consequential"],
     ],
   );
   assert.equal(

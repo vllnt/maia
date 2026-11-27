@@ -29,7 +29,8 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 129] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 139] = [
+    ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
     ("agents.show", DesktopRisk::Read),
@@ -86,22 +87,30 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 129] = [
     ("project.create.preview", DesktopRisk::Reversible),
     ("project.guard.show", DesktopRisk::Read),
     (
+        "project.instructions.change.confirm",
+        DesktopRisk::Consequential,
+    ),
+    (
         "project.instructions.change.preview",
         DesktopRisk::Reversible,
     ),
     ("project.instructions.show", DesktopRisk::Read),
     ("project.knowledge.list", DesktopRisk::Read),
+    ("project.knowledge.remove.confirm", DesktopRisk::Destructive),
     ("project.knowledge.remove.preview", DesktopRisk::Reversible),
     ("project.list", DesktopRisk::Read),
     ("project.register", DesktopRisk::Reversible),
     ("project.show", DesktopRisk::Read),
     ("receipt.get", DesktopRisk::Read),
     ("receipt.list", DesktopRisk::Read),
+    ("routine.create.confirm", DesktopRisk::Consequential),
     ("routine.create.preview", DesktopRisk::Reversible),
+    ("routine.disable.confirm", DesktopRisk::Consequential),
     ("routine.disable.preview", DesktopRisk::Reversible),
     ("routine.list", DesktopRisk::Read),
     ("routine.pause", DesktopRisk::Reversible),
     ("routine.resume", DesktopRisk::Reversible),
+    ("routine.run.confirm", DesktopRisk::Consequential),
     ("routine.run.preview", DesktopRisk::Reversible),
     ("routine.runs", DesktopRisk::Read),
     ("routine.show", DesktopRisk::Read),
@@ -116,6 +125,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 129] = [
     ("session.create", DesktopRisk::Reversible),
     ("session.diff", DesktopRisk::Read),
     ("session.events.list", DesktopRisk::Read),
+    ("session.fork.confirm", DesktopRisk::Consequential),
     ("session.fork.preview", DesktopRisk::Reversible),
     ("session.history.read", DesktopRisk::Read),
     ("session.list", DesktopRisk::Read),
@@ -126,6 +136,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 129] = [
     ("session.show", DesktopRisk::Read),
     ("session.start", DesktopRisk::Reversible),
     ("session.stop", DesktopRisk::Reversible),
+    ("session.switch.confirm", DesktopRisk::Consequential),
     ("session.switch.preview", DesktopRisk::Reversible),
     ("skills.sync.preview", DesktopRisk::Reversible),
     ("skills.sync.show", DesktopRisk::Read),
@@ -147,6 +158,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 129] = [
     ("turn.queue.list", DesktopRisk::Read),
     ("turn.send", DesktopRisk::Consequential),
     ("turn.show", DesktopRisk::Read),
+    ("turn.steer.confirm", DesktopRisk::Consequential),
     ("turn.steer.preview", DesktopRisk::Reversible),
     ("turn.wait", DesktopRisk::Read),
     ("voice.managed-turn.confirm", DesktopRisk::Consequential),
@@ -156,6 +168,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 129] = [
     ("voice.pi.relay", DesktopRisk::Consequential),
     ("voice.pi.relay.preview", DesktopRisk::Reversible),
     ("voice.pi.relay.reconcile", DesktopRisk::Read),
+    ("webhooks.change.confirm", DesktopRisk::Consequential),
     ("webhooks.change.preview", DesktopRisk::Reversible),
     ("webhooks.list", DesktopRisk::Read),
     ("workspace.context.show", DesktopRisk::Read),
@@ -202,19 +215,29 @@ mod tests {
         assert_eq!(
             confirmed,
             [
+                "agents.change.confirm",
                 "approval.respond",
                 "connection.system.confirm",
                 "connection.upkeep.confirm",
                 "interaction.respond",
                 "project.create.confirm",
+                "project.instructions.change.confirm",
+                "project.knowledge.remove.confirm",
+                "routine.create.confirm",
+                "routine.disable.confirm",
+                "routine.run.confirm",
                 "session.adopt.confirm",
+                "session.fork.confirm",
+                "session.switch.confirm",
                 "terminal.create",
                 "terminal.input.write",
                 "terminal.session.close",
                 "terminal.session.signal",
                 "turn.send",
+                "turn.steer.confirm",
                 "voice.managed-turn.confirm",
                 "voice.pi.relay",
+                "webhooks.change.confirm",
             ]
         );
         for denied in [
@@ -242,17 +265,27 @@ mod tests {
         assert_eq!(
             prompted,
             [
+                "agents.change.confirm",
                 "approval.respond",
                 "connection.system.confirm",
                 "connection.upkeep.confirm",
                 "interaction.respond",
                 "project.create.confirm",
+                "project.instructions.change.confirm",
+                "project.knowledge.remove.confirm",
+                "routine.create.confirm",
+                "routine.disable.confirm",
+                "routine.run.confirm",
                 "session.adopt.confirm",
+                "session.fork.confirm",
+                "session.switch.confirm",
                 "terminal.create",
                 "terminal.session.close",
                 "terminal.session.signal",
+                "turn.steer.confirm",
                 "voice.managed-turn.confirm",
                 "voice.pi.relay",
+                "webhooks.change.confirm",
             ]
         );
         assert!(NATIVE_CONFIRMATION_EXEMPT_METHODS
@@ -292,6 +325,46 @@ mod tests {
             let risk = desktop_method_risk(method).unwrap_or_else(|| panic!("{method} refused"));
             assert_eq!(risk, DesktopRisk::Read, "{method}");
             assert!(!requires_native_confirmation(method, risk), "{method}");
+        }
+    }
+
+    #[test]
+    fn web_ui_confirms_wait_for_the_native_sheet() {
+        for (method, expected) in [
+            ("agents.change.confirm", DesktopRisk::Consequential),
+            (
+                "project.instructions.change.confirm",
+                DesktopRisk::Consequential,
+            ),
+            ("project.knowledge.remove.confirm", DesktopRisk::Destructive),
+            ("routine.create.confirm", DesktopRisk::Consequential),
+            ("routine.disable.confirm", DesktopRisk::Consequential),
+            ("routine.run.confirm", DesktopRisk::Consequential),
+            ("session.fork.confirm", DesktopRisk::Consequential),
+            ("session.switch.confirm", DesktopRisk::Consequential),
+            ("turn.steer.confirm", DesktopRisk::Consequential),
+            ("webhooks.change.confirm", DesktopRisk::Consequential),
+        ] {
+            let risk = desktop_method_risk(method).unwrap_or_else(|| panic!("{method} refused"));
+            assert_eq!(risk, expected, "{method}");
+            assert!(requires_native_confirmation(method, risk), "{method}");
+        }
+        // A change to another machine waits for a native sheet the registry
+        // can require (D-387). The updater applies an update or rollback to
+        // the named Node, which can be a remote one.
+        for held in [
+            "node.remote.install.confirm",
+            "node.update.apply.confirm",
+            "node.update.rollback.confirm",
+            "node.remote.install.preview",
+            "node.remote.register.confirm",
+            "node.remote.register.preview",
+            "node.remote.remove.confirm",
+            // Its skill files travel as base64 and can push the Workspace past
+            // the sheet's line limit; it returns with lines of its own.
+            "skills.sync.confirm",
+        ] {
+            assert_eq!(desktop_method_risk(held), None, "{held}");
         }
     }
 
