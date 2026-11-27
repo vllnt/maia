@@ -1206,6 +1206,59 @@ it.effect(
     }),
 );
 
+/** Marks a stopped child failed: the state a failed launch or a lost runtime leaves. */
+const failChild = (node: TestNode, child: { readonly id: string }) =>
+  Effect.sync(() => {
+    const writer = new DatabaseSync(join(node.root, "maia.sqlite"));
+    try {
+      writer
+        .prepare("UPDATE sessions SET state = 'failed' WHERE session_id = ?")
+        .run(child.id);
+    } finally {
+      writer.close();
+    }
+  });
+
+it.effect(
+  "refuses the resume of a failed child whose slot a fifth child took, naming the concurrency cap (D-336)",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const root = { grant: hostParent(context), holder: context.nodeA };
+      const spawned = yield* Effect.forEach([1, 2, 3, 4], (index) =>
+        spawnUnder(context, root, {
+          commandId: `command_f${String(index)}`,
+          on: context.nodeB,
+        }),
+      );
+      const first = spawned[0];
+      if (first === undefined)
+        return yield* Effect.die("A child was expected.");
+      yield* stopChild(context.nodeB, first);
+      yield* failChild(context.nodeB, first);
+      yield* spawnUnder(context, root, {
+        commandId: "command_f5",
+        on: context.nodeB,
+      });
+
+      const refused = yield* Effect.flip(
+        resumeChild(
+          context.nodeB,
+          first,
+          yield* resumeClaim(context, context.nodeB),
+        ),
+      );
+
+      expect(refused).toMatchObject({
+        code: "spawn_concurrency_exceeded",
+        message:
+          "The spawn concurrency cap is 4 live children per parent Session, and this Session has 4.",
+        retryable: true,
+      });
+      expect(yield* stateOf(context.nodeB, first.id)).toBe("failed");
+    }),
+);
+
 it.effect(
   "counts the live children on the other Node at a resume, and refuses a child's resume that carries no claim or another parent's (D-336)",
   () =>
