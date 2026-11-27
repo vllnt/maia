@@ -520,6 +520,50 @@ describe("Session stop and resume storage", () => {
     ).toMatchObject({ status: "launching" });
   });
 
+  it("stops an idle Session that never started, so a cancel ends it; with no runtime it takes no resume (D-SPAWN)", () => {
+    seedSessionTestPrimaryCheckout(database, {
+      path: "/workspace/project",
+      workspaceId: "workspace_01",
+    });
+    const createParameters = {
+      commandId: "command_idle_create",
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    const { session } = createSession(
+      database,
+      {
+        actorId,
+        parameters: createParameters,
+        requestDigest: sessionCreateRequestDigest(createParameters),
+      },
+      sessionTestRecordedAt,
+    );
+    expect(session.state).toBe("idle");
+    const stopped = stop(database, {
+      commandId: "command_stop_idle",
+      expectedRevision: session.revision,
+      sessionId: session.id,
+    });
+    expect(stopped).toMatchObject({
+      delivery: "new",
+      receipt: { method: "session.stop", state: "succeeded" },
+      session: { state: "stopped" },
+    });
+    expect(() =>
+      resume(database, {
+        commandId: "command_resume_idle",
+        expectedRevision: stopped.session.revision,
+        sessionId: session.id,
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "storage_conflict",
+        message: "The session has no runtime to resume.",
+      }),
+    );
+  });
+
   it("keeps a failed Session's runtime thread so a resume reuses it", () => {
     const sessionId = makeReadySession(database);
     const failed = failSessionActivation(

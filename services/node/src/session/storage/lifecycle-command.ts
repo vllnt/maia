@@ -63,8 +63,13 @@ export type SessionLifecycleInput<
 
 type SessionResumeInput = SessionLifecycleInput<SessionResumeParameters>;
 
+/**
+ * An idle Session holds no runtime, like a failed one, and a stop ends it, so
+ * a parent's cancel ends a child that never started (D-SPAWN).
+ */
 const STOPPABLE_STATES = new Set<Session["state"]>([
   "failed",
+  "idle",
   "recovering",
   "running",
   "starting",

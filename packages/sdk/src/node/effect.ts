@@ -15,6 +15,7 @@ export {
   linkRemoteChild,
   type ParentNodeCalls,
   reconcileRemoteChildren,
+  requireReconciled,
 } from "../session-supervision/effect.js";
 export {
   confirmSkillsSyncFanOut,

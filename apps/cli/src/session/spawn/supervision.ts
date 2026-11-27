@@ -1,10 +1,8 @@
-import {
-  type ChildSupervision,
-  orphanRecordOf,
-  type Session,
-  SESSION_CHILD_ORPHANED_ERROR_CODE,
-  type SessionShowResult,
-  type SessionStopResult,
+import type {
+  ChildSupervision,
+  Session,
+  SessionShowResult,
+  SessionStopResult,
 } from "@maiaos/sdk";
 import {
   cancelRemoteChildren,
@@ -12,6 +10,7 @@ import {
   linkRemoteChild,
   type ParentNodeCalls,
   reconcileRemoteChildren,
+  requireReconciled as requireReconciledChild,
 } from "@maiaos/sdk/node/effect";
 import type * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -148,50 +147,28 @@ export const linkChild = (
     linked.ok ? { ok: true, value: undefined } : linked,
   );
 
-/** The refusal of a resume while the parent's Node marks the child orphaned, with the command that clears the mark. */
-const orphanedRefusal = (
-  id: string,
-  parentSessionId: string,
-  orphan: { readonly node: string; readonly orphanedAt?: string },
-): CliNodeResult<never> => ({
-  error: {
-    code: SESSION_CHILD_ORPHANED_ERROR_CODE,
-    message: `Session ${id} is orphaned on Node ${orphan.node} since ${orphan.orphanedAt ?? "-"}: its parent's cancel got no answer. Run 'maia session reconcile ${parentSessionId}' once that Node answers.`,
-    retryable: false,
-  },
-  ok: false,
-});
-
-const ENDED: ReadonlySet<Session["state"]> = new Set(["failed", "stopped"]);
-
 /**
- * A resume of an ended child on its parent's behalf waits for
- * reconciliation (D-236): the Node that holds the parent, among every Node
- * this client reaches, refuses it while it marks the child orphaned. A child
- * with no parent, or one still live, needs no read.
+ * A resume of an ended child on its parent's behalf waits for reconciliation,
+ * by the SDK's gate (D-236): it reads the parent from every Node this client
+ * reaches.
  */
 export const requireReconciled = (
   everyNode: EveryNode<SupervisedNode>,
-  {
-    id,
-    parentSessionId,
-    state,
-  }: Pick<Session, "id" | "parentSessionId" | "state">,
+  child: Pick<Session, "id" | "parentSessionId" | "state">,
 ): CliNodeEffect<void> =>
-  parentSessionId === undefined || !ENDED.has(state)
-    ? Effect.succeed({ ok: true, value: undefined })
-    : Effect.map(
+  requireReconciledChild(
+    (parentSessionId) =>
+      Effect.map(
         everyNode((node) => node.showSession(parentSessionId)),
-        (answers): CliNodeResult<void> => {
-          if (!answers.ok) return answers;
-          const orphan = orphanRecordOf(
-            answers.value.flatMap(({ result }) =>
-              result.ok ? [result.value] : [],
-            ),
-            id,
-          );
-          return orphan === undefined
-            ? { ok: true, value: undefined }
-            : orphanedRefusal(id, parentSessionId, orphan);
-        },
-      );
+        (answers) =>
+          answers.ok
+            ? {
+                ok: true as const,
+                value: answers.value.flatMap(({ result }) =>
+                  result.ok ? [result.value] : [],
+                ),
+              }
+            : answers,
+      ),
+    child,
+  );

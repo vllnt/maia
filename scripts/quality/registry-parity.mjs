@@ -17,7 +17,8 @@ export const MAXIMUM_SOURCE_BYTES = 256 * 1024;
 export const MAXIMUM_SCAN_FILE_BYTES = 256 * 1024;
 const MAXIMUM_AREA_README_BYTES = 2 * 1024 * 1024;
 export const MAXIMUM_SCAN_FILES = 8000;
-const MAXIMUM_SCAN_TOTAL_BYTES = 32 * 1024 * 1024;
+/** The scanned sources passed 32 MiB in November 2026 (D-369); the per-file bound still stops one runaway file. */
+const MAXIMUM_SCAN_TOTAL_BYTES = 64 * 1024 * 1024;
 const MAXIMUM_OUTPUT_BYTES = 64 * 1024;
 /** The inventory holds each usage twice: in its case and beside its operation. */
 const MAXIMUM_INVENTORY_OUTPUT_BYTES = 512 * 1024;

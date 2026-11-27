@@ -1,10 +1,11 @@
-import type {
-  Session,
-  SessionRemoteChild,
-  SessionShowResult,
-  SessionSpawnRecordParameters,
-  SessionSpawnRecordResult,
-  SessionStopResult,
+import {
+  type Session,
+  SESSION_CHILD_ORPHANED_ERROR_CODE,
+  type SessionRemoteChild,
+  type SessionShowResult,
+  type SessionSpawnRecordParameters,
+  type SessionSpawnRecordResult,
+  type SessionStopResult,
 } from "@maiaos/protocol";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -12,9 +13,10 @@ import * as Schedule from "effect/Schedule";
 
 import { FLEET_ASK_DEADLINE_MS } from "../fleet-events/index.js";
 
-import type {
-  ChildSupervision,
-  SupervisionAnswer,
+import {
+  type ChildSupervision,
+  orphanRecordOf,
+  type SupervisionAnswer,
 } from "./session-supervision.js";
 
 type Answer<TValue, TRequirements> = Effect.Effect<
@@ -73,8 +75,14 @@ const CANCEL_BACKOFF = Schedule.min([
   Schedule.spaced("2 seconds"),
 ]);
 
+/**
+ * Whether a Node answered. A refusal is an answer; no reply, a retryable
+ * refusal and a mutation whose outcome is unknown (the client lost its reply) are
+ * not, so the cancel asks again and never stops on a guess.
+ */
 const answered = <TValue>(answer: SupervisionAnswer<TValue>): boolean =>
-  answer.ok || !answer.error.retryable;
+  answer.ok ||
+  (!answer.error.retryable && answer.error.code !== "outcome_unknown");
 
 /**
  * One cancel attempt: the child's state from its Node, then a stop at that
@@ -120,20 +128,26 @@ export const stopChildWithinDeadline = <TRequirements>(
     }),
   );
 
-const NO_NODE = {
+type SupervisionError = NonNullable<ChildSupervision["error"]>;
+
+const noReply = (child: SessionRemoteChild): SupervisionError => ({
   code: "node_unavailable",
-  message: "This client has no Node by that name registered.",
+  message: `Node ${child.node} did not answer within ${String(FLEET_ASK_DEADLINE_MS / 1000)} seconds.`,
   retryable: true,
-} as const;
+});
+
+/** A Node name the parent's Node recorded that this client has not registered: nothing to ask, so no reply. */
+const unregistered = (child: SessionRemoteChild): SupervisionError => ({
+  code: "node_unavailable",
+  message: `Node ${child.node} is not registered on this client.`,
+  retryable: true,
+});
 
 const silent = (
   child: SessionRemoteChild,
+  error: SupervisionError = noReply(child),
 ): Omit<ChildSupervision, "outcome"> => ({
-  error: {
-    code: "node_unavailable",
-    message: `Node ${child.node} did not answer within ${String(FLEET_ASK_DEADLINE_MS / 1000)} seconds.`,
-    retryable: true,
-  },
+  error,
   node: child.node,
   sessionId: child.sessionId,
 });
@@ -153,13 +167,14 @@ const recorded = <TRequirements>(
 /** No answer by the deadline: the parent's Node marks the child orphaned, never stopped; a mark it refused leaves the child unreachable, with that refusal. */
 const orphan = <TRequirements>(
   supervising: Supervising<TRequirements>,
+  why: SupervisionError = noReply(supervising.child),
 ): Effect.Effect<ChildSupervision, never, TRequirements> =>
   Effect.map(
     recorded(supervising, { outcome: "orphaned" }),
     (record): ChildSupervision =>
       record.ok
         ? {
-            ...silent(supervising.child),
+            ...silent(supervising.child, why),
             outcome: "orphaned",
             ...(record.value.child.orphanedAt === undefined
               ? {}
@@ -196,10 +211,9 @@ const replied = <TRequirements>(
 /** Still silent at reconciliation: the child stays orphaned since its first mark. */
 const stillOrphaned = (
   child: SessionRemoteChild,
-  error?: ChildSupervision["error"],
+  error?: SupervisionError,
 ): ChildSupervision => ({
-  ...silent(child),
-  ...(error === undefined ? {} : { error }),
+  ...silent(child, error),
   outcome: "unreachable",
   ...(child.orphanedAt === undefined ? {} : { orphanedAt: child.orphanedAt }),
 });
@@ -248,7 +262,8 @@ export const cancelRemoteChildren = <TRequirements>(
   superviseRecorded(parent, parentSessionId, {
     each: (supervising) => {
       const calls = childNodes(supervising.child.node);
-      if (calls === undefined) return orphan(supervising);
+      if (calls === undefined)
+        return orphan(supervising, unregistered(supervising.child));
       return Effect.flatMap(
         stopChildWithinDeadline(calls, supervising.child.sessionId),
         Option.match({
@@ -276,7 +291,7 @@ export const reconcileRemoteChildren = <TRequirements>(
       const { child } = supervising;
       const calls = childNodes(child.node);
       if (calls === undefined)
-        return Effect.succeed(stillOrphaned(child, NO_NODE));
+        return Effect.succeed(stillOrphaned(child, unregistered(child)));
       return Effect.flatMap(
         stopChildWithinDeadline(calls, child.sessionId),
         Option.match({
@@ -302,3 +317,41 @@ export const linkRemoteChild = <TRequirements>(
   },
 ): Answer<SessionSpawnRecordResult, TRequirements> =>
   parent.record({ ...link, outcome: "linked" });
+
+/**
+ * A resume of an ended child on its parent's behalf waits for
+ * reconciliation (D-236): refused while the Node that holds the parent, among
+ * the answers `parentShows` reads from every Node this client reaches, marks
+ * the child orphaned. A child with no parent, or one still live, needs no
+ * read. The child's own Node cannot hold the mark, so every client asks this
+ * before it resumes a child.
+ */
+export const requireReconciled = <TRequirements>(
+  parentShows: (
+    parentSessionId: string,
+  ) => Answer<
+    readonly Pick<SessionShowResult, "remoteChildren">[],
+    TRequirements
+  >,
+  {
+    id,
+    parentSessionId,
+    state,
+  }: Pick<Session, "id" | "parentSessionId" | "state">,
+): Answer<void, TRequirements> => {
+  if (parentSessionId === undefined || !ENDED.has(state))
+    return Effect.succeed({ ok: true, value: undefined });
+  return Effect.map(parentShows(parentSessionId), (answers) => {
+    if (!answers.ok) return answers;
+    const orphan = orphanRecordOf(answers.value, id);
+    if (orphan === undefined) return { ok: true, value: undefined };
+    return {
+      error: {
+        code: SESSION_CHILD_ORPHANED_ERROR_CODE,
+        message: `Session ${id} is orphaned on Node ${orphan.node} since ${orphan.orphanedAt ?? "-"}: its parent's cancel got no answer. Reconcile its parent, ${parentSessionId}, once that Node answers.`,
+        retryable: false,
+      },
+      ok: false,
+    };
+  });
+};

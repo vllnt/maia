@@ -15,6 +15,7 @@ import {
   linkRemoteChild,
   type ParentNodeCalls,
   reconcileRemoteChildren,
+  requireReconciled,
 } from "./effect.js";
 import {
   type ChildSupervision,
@@ -29,6 +30,16 @@ const silence = {
     code: "node_unavailable",
     message: "Node worker did not answer.",
     retryable: true,
+  },
+  ok: false,
+} as const;
+
+/** What a client reports when it lost a mutation's reply: the mutation may have committed. */
+const outcomeUnknown = {
+  error: {
+    code: "outcome_unknown",
+    message: "Local request outcome unknown.",
+    retryable: false,
   },
   ok: false,
 } as const;
@@ -54,7 +65,8 @@ const child = (state: Session["state"]): Session => ({
 const world = () => {
   const records: Omit<SessionSpawnRecordParameters, "commandId">[] = [];
   const asked: string[] = [];
-  const reach = { dropped: false };
+  /** `lossy`: the next stop lands, then the Node goes silent before it replies. `unknown`: every stop answers that its outcome is unknown. */
+  const reach = { dropped: false, lossy: false, unknown: false };
   let remote: SessionRemoteChild | undefined;
   let held = child("running");
   const since = (call: string) =>
@@ -131,11 +143,16 @@ const world = () => {
     stopSession: ({ expectedRevision }) =>
       Effect.map(since(`stop at ${expectedRevision}`), () => {
         if (reach.dropped) return silence;
+        if (reach.unknown) return outcomeUnknown;
         held = {
           ...held,
           revision: String(Number(held.revision) + 1),
           state: "stopped",
         };
+        if (reach.lossy) {
+          reach.dropped = true;
+          return silence;
+        }
         return {
           ok: true as const,
           value: {
@@ -171,12 +188,33 @@ const world = () => {
 
 type World = ReturnType<typeof world>;
 
-const link = (fleet: World) =>
+const link = (fleet: World, node = "worker") =>
   linkRemoteChild(fleet.parent, {
     childSessionId: "session_child",
-    node: "worker",
+    node,
     parentSessionId: "session_parent",
   });
+
+const cancel = (fleet: World, advance: Duration.Input) =>
+  underClock(
+    cancelRemoteChildren(fleet.parent, fleet.childNodes, "session_parent"),
+    advance,
+  );
+
+const reconcile = (fleet: World, advance: Duration.Input) =>
+  underClock(
+    reconcileRemoteChildren(fleet.parent, fleet.childNodes, "session_parent"),
+    advance,
+  );
+
+const recorded = (fleet: World) =>
+  fleet.records.map(({ outcome, state }) => [outcome, state]);
+
+const unregistered = {
+  code: "node_unavailable",
+  message: "Node elsewhere is not registered on this client.",
+  retryable: true,
+} as const;
 
 /** Runs a supervision program under the test clock, moving it on by `advance`. */
 const underClock = <TValue>(
@@ -375,4 +413,160 @@ void test("finds the orphan record of a child among the Nodes' answers for its p
     ),
     undefined,
   );
+});
+
+void test("a child on a Node name this client has not registered is orphaned at once, never stopped", async () => {
+  const fleet = world();
+  await Effect.runPromise(link(fleet, "elsewhere"));
+  const done = outcomes(await cancel(fleet, "0 millis"));
+  assert.deepEqual(done, [
+    {
+      error: unregistered,
+      node: "elsewhere",
+      orphanedAt: "1970-01-01T00:00:00.000Z",
+      outcome: "orphaned",
+      sessionId: "session_child",
+    },
+  ]);
+  assert.deepEqual(recorded(fleet), [
+    ["linked", undefined],
+    ["orphaned", undefined],
+  ]);
+  assert.deepEqual(fleet.asked, []);
+});
+
+void test("reconciling an orphan on a Node name this client has not registered keeps the mark", async () => {
+  const fleet = world();
+  await Effect.runPromise(link(fleet, "elsewhere"));
+  await cancel(fleet, "0 millis");
+  const done = outcomes(await reconcile(fleet, "0 millis"));
+  assert.deepEqual(done, [
+    {
+      error: unregistered,
+      node: "elsewhere",
+      orphanedAt: "1970-01-01T00:00:00.000Z",
+      outcome: "unreachable",
+      sessionId: "session_child",
+    },
+  ]);
+  assert.deepEqual(recorded(fleet), [
+    ["linked", undefined],
+    ["orphaned", undefined],
+  ]);
+});
+
+void test("a child whose orphan mark the parent's Node refuses is unreachable with that refusal, never stopped", async () => {
+  const fleet = world();
+  await Effect.runPromise(link(fleet));
+  fleet.reach.dropped = true;
+  const refused = {
+    code: "storage_conflict",
+    message: "The parent Session was archived.",
+    retryable: false,
+  } as const;
+  const parent: ParentNodeCalls<never> = {
+    ...fleet.parent,
+    record: (parameters) =>
+      parameters.outcome === "orphaned"
+        ? Effect.succeed({ error: refused, ok: false })
+        : fleet.parent.record(parameters),
+  };
+  const done = outcomes(
+    await underClock(
+      cancelRemoteChildren(parent, fleet.childNodes, "session_parent"),
+      "12 seconds",
+    ),
+  );
+  assert.deepEqual(done, [
+    {
+      error: refused,
+      node: "worker",
+      outcome: "unreachable",
+      sessionId: "session_child",
+    },
+  ]);
+  assert.deepEqual(recorded(fleet), [["linked", undefined]]);
+});
+
+void test("a stop whose outcome is unknown is no answer: retried until the deadline, then the child is orphaned, never refused", async () => {
+  const fleet = world();
+  await Effect.runPromise(link(fleet));
+  fleet.reach.unknown = true;
+  const done = outcomes(await cancel(fleet, "12 seconds"));
+  assert.deepEqual(
+    done.map(({ orphanedAt, outcome }) => [outcome, orphanedAt]),
+    [["orphaned", "1970-01-01T00:00:12.000Z"]],
+  );
+  assert.ok(fleet.asked.filter((call) => call.includes("stop")).length > 1);
+  assert.deepEqual(recorded(fleet), [
+    ["linked", undefined],
+    ["orphaned", undefined],
+  ]);
+});
+
+void test("a cancel that landed before its Node went silent is reconciled once that Node answers, with no second stop", async () => {
+  const fleet = world();
+  await Effect.runPromise(link(fleet));
+  fleet.reach.lossy = true;
+  await cancel(fleet, "12 seconds");
+  assert.equal(fleet.held().state, "stopped");
+  fleet.reach.lossy = false;
+  fleet.reach.dropped = false;
+  fleet.asked.length = 0;
+  const done = outcomes(await reconcile(fleet, "0 millis"));
+  assert.deepEqual(
+    done.map(({ outcome, state }) => [outcome, state]),
+    [["reconciled", "stopped"]],
+  );
+  assert.deepEqual(fleet.asked, ["0 show"]);
+  assert.equal(fleet.held().revision, "2");
+});
+
+const orphanAnswer = {
+  remoteChildren: [
+    {
+      linkedAt: at,
+      node: "worker",
+      orphanedAt: at,
+      sessionId: "session_child",
+      state: "orphaned",
+    },
+  ],
+} as const;
+
+const { parentSessionId: _parent, ...topLevel } = child("stopped");
+
+void test("a resume of an ended orphan is refused until reconciliation; a live child or one with no parent needs no read", async () => {
+  const reads: string[] = [];
+  const parentShows = (answers: readonly object[]) => (parentId: string) => {
+    reads.push(parentId);
+    return Effect.succeed({ ok: true as const, value: answers });
+  };
+  const refused = await Effect.runPromise(
+    requireReconciled(parentShows([{}, orphanAnswer]), child("stopped")),
+  );
+  assert.deepEqual(refused, {
+    error: {
+      code: "session_child_orphaned",
+      message: `Session session_child is orphaned on Node worker since ${at}: its parent's cancel got no answer. Reconcile its parent, session_parent, once that Node answers.`,
+      retryable: false,
+    },
+    ok: false,
+  });
+  const cleared = await Effect.runPromise(
+    requireReconciled(parentShows([{}]), child("failed")),
+  );
+  assert.deepEqual(cleared, { ok: true, value: undefined });
+  assert.deepEqual(reads, ["session_parent", "session_parent"]);
+  const unread = await Promise.all([
+    Effect.runPromise(
+      requireReconciled(parentShows([orphanAnswer]), child("running")),
+    ),
+    Effect.runPromise(requireReconciled(parentShows([orphanAnswer]), topLevel)),
+  ]);
+  assert.deepEqual(unread, [
+    { ok: true, value: undefined },
+    { ok: true, value: undefined },
+  ]);
+  assert.equal(reads.length, 2);
 });

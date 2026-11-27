@@ -16,6 +16,7 @@ import { expect, vi } from "vitest";
 import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
 import { makeExecutorRegistry } from "../../harness/registry/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { readSessionLineage } from "../../session-guard/index.js";
 import { nodeDatabaseInternals } from "../../storage/database/index.js";
 import {
   applyMigrations,
@@ -263,6 +264,19 @@ const confirmed = Effect.fn("spawnConfirmed")(function* (
     return yield* Effect.die("A confirm result was expected.");
   return result;
 });
+
+/** The role the Node reads for a Session from its lineage row. */
+const roleOf = (node: TestNode, sessionId: string) =>
+  Effect.sync(() => {
+    const reader = new DatabaseSync(join(node.root, "maia.sqlite"), {
+      readOnly: true,
+    });
+    try {
+      return readSessionLineage(reader, sessionId).role;
+    } finally {
+      reader.close();
+    }
+  });
 
 const sessionCount = (node: TestNode) =>
   node.database
@@ -1571,7 +1585,9 @@ it.effect(
       });
       if (minted.method !== "session.spawn.preview")
         return yield* Effect.die("A preview was expected.");
-      yield* confirmed(nodeA, confirmation(minted));
+      const spawned = yield* confirmed(nodeA, confirmation(minted));
+      // A spawn takes no role, so the orchestrator's spawned child is a worker.
+      expect(yield* roleOf(nodeA, spawned.session.id)).toBe("worker");
       yield* sessionChild(nodeA, lead.id, 3);
       const refused = yield* sessionChild(nodeA, lead.id, 4).pipe(Effect.flip);
       expect(refused.code).toBe("spawn_concurrency_exceeded");
