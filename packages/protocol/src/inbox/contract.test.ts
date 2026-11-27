@@ -96,6 +96,7 @@ describe("inbox items", () => {
       { ...item, kind: "question" },
       { ...finished },
       { ...finished, kind: "failed_turn", turnId: "turn_01" },
+      { ...finished, kind: "goal_drift" },
       { ...finished, kind: "confirmation", sessionId: undefined },
       { ...item, snoozedUntil: "2026-10-03T13:00:00.000Z", state: "snoozed" },
     ].forEach((value) => {
@@ -109,6 +110,14 @@ describe("inbox items", () => {
       { ...item, turnId: undefined },
       { ...item, kind: "failed_turn" },
       { ...item, kind: "finished_session", sessionId: undefined },
+      {
+        ...item,
+        approvalId: undefined,
+        kind: "goal_drift",
+        sessionId: undefined,
+        turnId: undefined,
+      },
+      { ...item, kind: "goal_drift" },
       { ...item, snoozedUntil: at },
       { ...item, state: "snoozed" },
       { ...item, updatedAt: "2026-10-03T11:00:00.000Z" },

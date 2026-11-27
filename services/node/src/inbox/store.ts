@@ -32,6 +32,8 @@ export type InboxPosting = {
   /** What makes a bot's proposal one item: the bot's command ID, or the digest of its input (B4). */
   readonly confirmationKey?: string;
   readonly kind: InboxItem["kind"];
+  /** When the Node raised a `goal_drift` item's drift: a later drift makes a new item. */
+  readonly openedAt?: string;
   readonly principalId: string;
   /** The bot whose proposal a `confirmation` item holds. */
   readonly proposedBy?: string;
@@ -53,6 +55,7 @@ const sourceOf = ({
   approvalId,
   confirmationKey,
   kind,
+  openedAt,
   principalId,
   proposedBy,
   requestId,
@@ -60,6 +63,7 @@ const sourceOf = ({
   sessionId,
   turnId,
 }: InboxPosting): readonly unknown[] => {
+  if (kind === "goal_drift") return [kind, principalId, sessionId, openedAt];
   if (confirmationKey !== undefined)
     return [kind, principalId, proposedBy, confirmationKey];
   return secretName === undefined
@@ -239,6 +243,44 @@ export const settleInboxItemsOfSecret = (
         recordedAt: now,
       });
     });
+};
+
+/** Whether a Session has a `goal_drift` item that no one or nothing has settled yet. */
+export const hasUnsettledGoalDrift = (
+  database: DatabaseSync,
+  sessionId: string,
+): boolean =>
+  database
+    .prepare(
+      "SELECT 1 FROM inbox_items WHERE kind = 'goal_drift' AND state <> 'settled' AND session_id = ?",
+    )
+    .get(sessionId) !== undefined;
+
+/** Settles a Session's `goal_drift` item once its work is back on goal; a settled item stays settled. */
+export const settleGoalDriftItem = (
+  database: DatabaseSync,
+  sessionId: string,
+  now: string,
+): void => {
+  const row = database
+    .prepare(
+      "SELECT item_id AS itemId FROM inbox_items WHERE kind = 'goal_drift' AND state <> 'settled' AND session_id = ?",
+    )
+    .get(sessionId);
+  if (row === undefined) return;
+  const itemId = String(row.itemId);
+  database
+    .prepare(
+      "UPDATE inbox_items SET state = 'settled', snoozed_until = NULL, updated_at = ? WHERE item_id = ?",
+    )
+    .run(now, itemId);
+  appendDerivedEvent(database, {
+    aggregateId: itemId,
+    aggregateType: INBOX_AGGREGATE_TYPE,
+    kind: "inbox.settled",
+    payloadJson: JSON.stringify({ by: "drift", sessionId }),
+    recordedAt: now,
+  });
 };
 
 /**

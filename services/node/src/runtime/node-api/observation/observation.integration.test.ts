@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
 
 import type { NodeWS } from "@effect/platform-node-shared/NodeSocket";
 import {
@@ -7,9 +8,10 @@ import {
   type FleetStreamItem,
   watchFleetEvents,
 } from "@maiaos/sdk";
-import { Effect, Exit, Scope } from "effect";
+import { Effect, Exit, Scope, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { makeDriftDatabaseOperations } from "../../../drift/index.js";
 import { appendEvent, makeJournalReader } from "../../../events/index.js";
 import { makeObservationCommitSignal } from "../../../storage/journal/index.js";
 import { makeMigratedTestDatabase } from "../../../testing/database.js";
@@ -21,6 +23,7 @@ const at = "2026-11-22T10:00:00.250Z";
 
 type TestNode = {
   readonly append: (from: string, to: string) => void;
+  readonly database: DatabaseSync;
   readonly drop: () => Promise<void>;
   readonly origin: string;
 };
@@ -61,6 +64,7 @@ const startNode = (sessionId: string): Promise<TestNode> =>
             version: 1,
           });
         },
+        database,
         drop: () => Effect.runPromise(Scope.close(scope, Exit.void)),
         origin: server.origin,
       };
@@ -195,6 +199,77 @@ describe("fleet events over two real Nodes", () => {
     } finally {
       await fleet.stop();
       await a.drop();
+    }
+  }, 30_000);
+});
+
+/** A Session whose active goal the Node set ten minutes ago, with no turn since: a stall. */
+const seedStalledGoal = (database: DatabaseSync, sessionId: string): void => {
+  const setAt = new Date(Date.now() - 10 * 60_000).toISOString();
+  database.exec("PRAGMA foreign_keys = OFF");
+  database
+    .prepare(
+      `INSERT INTO sessions(session_id, workspace_id, workspace_revision, runtime,
+         profile, state, revision, created_at, updated_at)
+       VALUES (?, 'workspace_01', 1, 'pi', 'pi-rpc', 'running', 1, ?, ?)`,
+    )
+    .run(sessionId, setAt, setAt);
+  database.exec("PRAGMA foreign_keys = ON");
+  database
+    .prepare(
+      `INSERT INTO session_goals(session_id, revision, text, digest, set_at, updated_at)
+       VALUES (?, 1, '<goal>', ?, ?, ?)`,
+    )
+    .run(sessionId, `sha256:${"a".repeat(64)}`, setAt, setAt);
+};
+
+describe("goal drift on the fleet stream of a real Node", () => {
+  it("delivers a stall the Node's sweep raises to an SDK client, as ids and kinds alone", async () => {
+    const node = await startNode("session_a");
+    seedStalledGoal(node.database, "session_drift");
+    const fleet = collect(
+      watchFleetEvents(
+        [
+          {
+            node: "node-a",
+            relay: relayTo(node.origin, { since: [], sockets: [] }),
+          },
+        ],
+        { newId: () => "request_fleet_drift" },
+      ),
+    );
+    try {
+      await Effect.runPromise(
+        Effect.flatMap(Semaphore.make(1), (semaphore) =>
+          makeDriftDatabaseOperations({
+            database: node.database,
+            semaphore,
+          }).sweepDrift({ after: "", watchingSince: 0 }),
+        ),
+      );
+      const items = await fleet.until((seen) =>
+        seen.some(
+          (item) => item.kind === "event" && item.event.kind === "drift.raised",
+        ),
+      );
+      const raised = items.flatMap((item) =>
+        item.kind === "event" && item.event.kind === "drift.raised"
+          ? [item.event]
+          : [],
+      );
+      expect(raised).toHaveLength(1);
+      expect(raised[0]?.payload).toEqual({
+        kind: "stall",
+        rule: "S1",
+        sessionId: "session_drift",
+      });
+      expect(raised[0]?.subject).toMatchObject({
+        id: "session_drift",
+        type: "session-drift",
+      });
+    } finally {
+      await fleet.stop();
+      await node.drop();
     }
   }, 30_000);
 });

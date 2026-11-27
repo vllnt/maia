@@ -2,6 +2,12 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
+import {
+  hasUnsettledGoalDrift,
+  INBOX_PERSON_PRINCIPAL,
+  postInboxItem,
+  settleGoalDriftItem,
+} from "../inbox/index.js";
 import { appendDerivedEvent } from "../storage/journal/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
@@ -93,7 +99,7 @@ export type DriftSweepInput = {
   readonly watchingSince: number;
 };
 
-/** Settles each open state that no longer holds under its goal, read in this pass, or whose goal the Node stopped watching. */
+/** Settles each open state that no longer holds under its goal, read in this pass, or whose goal the Node stopped watching; returns them. */
 const settleGone = (
   database: DatabaseSync,
   {
@@ -105,24 +111,82 @@ const settleGone = (
     readonly now: string;
     readonly page: DriftFactsPage;
   },
-): void => {
+): readonly StateRow[] => {
   const read = new Set(page.facts.map(({ holderId }) => holderId));
   const watched = readWatchedHolders(database);
-  [...readOpenStates(database).entries()]
+  const gone = [...readOpenStates(database).values()].filter(
+    (state) =>
+      !held.has(driftStateKey(state)) &&
+      (read.has(state.holderId) || !watched.has(state.holderId)),
+  );
+  gone.forEach((state) => {
+    settle(database, state, now);
+  });
+  return gone;
+};
+
+/** The states a person reads in the inbox: a prompt that waits has its own item already. */
+const ITEM_KINDS: ReadonlySet<string> = new Set(["drift", "stall"]);
+
+type ItemChanges = {
+  readonly gone: readonly StateRow[];
+  readonly now: string;
+  readonly raised: readonly DriftFinding[];
+};
+
+/** The Sessions with a stall or a drift still open. */
+const readItemSessions = (database: DatabaseSync): ReadonlySet<string> =>
+  new Set(
+    [...readOpenStates(database).values()]
+      .filter(({ kind }) => ITEM_KINDS.has(kind))
+      .map(({ sessionId }) => sessionId),
+  );
+
+const postItems = (
+  database: DatabaseSync,
+  open: ReadonlySet<string>,
+  { now, raised }: ItemChanges,
+): void => {
+  raised
     .filter(
-      ([key, state]) =>
-        !held.has(key) &&
-        (read.has(state.holderId) || !watched.has(state.holderId)),
+      ({ kind, sessionId }) => ITEM_KINDS.has(kind) && open.has(sessionId),
     )
-    .forEach(([, state]) => {
-      settle(database, state, now);
+    .filter(({ sessionId }) => !hasUnsettledGoalDrift(database, sessionId))
+    .forEach(({ sessionId }) => {
+      postInboxItem(
+        database,
+        {
+          kind: "goal_drift",
+          openedAt: now,
+          principalId: INBOX_PERSON_PRINCIPAL,
+          sessionId,
+        },
+        now,
+      );
+    });
+};
+
+/**
+ * One `goal_drift` item per Session while a stall or a drift holds on it: a
+ * raise posts one unless the Session has one unsettled, and the last state
+ * to settle settles it.
+ */
+const syncInboxItems = (database: DatabaseSync, changes: ItemChanges): void => {
+  const open = readItemSessions(database);
+  postItems(database, open, changes);
+  changes.gone
+    .filter(
+      ({ kind, sessionId }) => ITEM_KINDS.has(kind) && !open.has(sessionId),
+    )
+    .forEach(({ sessionId }) => {
+      settleGoalDriftItem(database, sessionId, changes.now);
     });
 };
 
 /**
  * One pass over a page of watched goals, in one transaction. It raises a
- * state that holds and has no row, and settles a row whose state no longer
- * holds. A state stays open across a restart: settling ignores the restart's
+ * state that holds and has no row, settles a row whose state no longer
+ * holds, and keeps the Session's `goal_drift` inbox item in step. A state stays open across a restart: settling ignores the restart's
  * quiet clock. A pass that changes nothing writes nothing. Returns the next
  * cursor.
  */
@@ -137,16 +201,18 @@ export const sweepDriftStates = (
     });
     const now = Date.parse(input.now);
     const open = readOpenStates(database);
-    evaluateDrift(page.facts, now, input.watchingSince)
-      .filter((finding) => !open.has(driftStateKey(finding)))
-      .forEach((finding) => {
-        raise(database, finding, input.now);
-      });
+    const raised = evaluateDrift(page.facts, now, input.watchingSince).filter(
+      (finding) => !open.has(driftStateKey(finding)),
+    );
+    raised.forEach((finding) => {
+      raise(database, finding, input.now);
+    });
     const held = evaluateDrift(page.facts, now, Number.NEGATIVE_INFINITY);
-    settleGone(database, {
+    const gone = settleGone(database, {
       held: new Set(held.map(driftStateKey)),
       now: input.now,
       page,
     });
+    syncInboxItems(database, { gone, now: input.now, raised });
     return page.next;
   });

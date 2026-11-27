@@ -95,7 +95,9 @@ The Node watches each `active` goal of a running Session, together with the Sess
 
 Setting, updating, marking or moving the goal restarts both clocks. A paused, blocked or ended goal, a stopped Session and a Session with no goal raise nothing. After a Node restart, quiet time counts from the restart.
 
-The Node raises each state once per Session while it holds, and settles it when the Session is back on goal or the goal stops being `active`; a restart raises nothing twice. Each change emits a `drift.raised` or `drift.settled` event carrying the Session id, the state and the rule (`W1`, `S1` or `D1`), never content. A webhook can subscribe to both as hook kinds, whose data is the state (`driftKind`) and the rule (`driftRule`) with the Session in the context, and the SDK fleet stream carries both, so a client sees a drift as it happens. This is a source candidate: inbox items and a pause from a parent or a person follow.
+The Node raises each state once per Session while it holds, and settles it when the Session is back on goal or the goal stops being `active`; a restart raises nothing twice. Each change emits a `drift.raised` or `drift.settled` event carrying the Session id, the state and the rule (`W1`, `S1` or `D1`), never content. A webhook can subscribe to both as hook kinds, whose data is the state (`driftKind`) and the rule (`driftRule`) with the Session in the context, and the SDK fleet stream carries both, so a client sees a drift as it happens.
+
+A stall or a drift also opens one `goal_drift` item in your inbox, naming the goal's Session and nothing else; a wait for a person has its own approval or question item already, so it opens none. The Session keeps that one item while any stall or drift holds on it, across sweeps and restarts, and the Node settles it once the last one settles. You can snooze or settle it yourself; a later stall or drift opens a new item. This is a source candidate: a pause from a parent or a person follows.
 
 ## Native goal commands
 

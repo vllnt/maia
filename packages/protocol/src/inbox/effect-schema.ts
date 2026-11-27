@@ -22,13 +22,15 @@ export const inboxItemIdEffectSchema = id.check(
 );
 /**
  * What waits for a person; `confirmation` items come from bot confirmation
- * routing (B4), and `secret_request` is a secret a Session asks for by name.
+ * routing (B4), `secret_request` is a secret a Session asks for by name, and
+ * `goal_drift` is a goal holder whose work stalled or drifted (D-353).
  */
 export const inboxKindEffectSchema = Schema.Literals([
   "approval",
   "confirmation",
   "failed_turn",
   "finished_session",
+  "goal_drift",
   "question",
   "secret_request",
 ]);
@@ -102,6 +104,13 @@ export const inboxConfirmationEffectSchema = Schema.Struct({
   ),
 );
 
+/** The kinds that name the Session they are about. */
+const SESSION_KINDS = new Set([
+  "failed_turn",
+  "finished_session",
+  "goal_drift",
+]);
+
 const isPrompt = (kind: string): boolean =>
   kind === "approval" || kind === "question";
 
@@ -135,9 +144,7 @@ export const inboxItemEffectSchema = Schema.Struct({
           value.sessionId !== undefined &&
           value.turnId !== undefined
         : value.approvalId === undefined) &&
-      (value.kind !== "failed_turn" && value.kind !== "finished_session"
-        ? true
-        : value.sessionId !== undefined) &&
+      (SESSION_KINDS.has(value.kind) ? value.sessionId !== undefined : true) &&
       (value.kind === "secret_request"
         ? value.secretName !== undefined && value.sessionId !== undefined
         : value.secretName === undefined) &&

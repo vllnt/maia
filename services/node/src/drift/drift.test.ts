@@ -21,7 +21,11 @@ import {
   type GoalRequest,
   makeGoalDatabaseOperations,
 } from "../goal/index.js";
-import { configureDatabase } from "../storage/schema/index.js";
+import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+} from "../storage/schema/index.js";
 import {
   makeMigratedTestDatabaseFile,
   seedSessionTestWorkspace,
@@ -820,4 +824,168 @@ describe("goal-drift states in the Node journal", () => {
       }),
     120_000,
   );
+});
+
+const itemRowSchema = Schema.Struct({
+  createdAt: Schema.String,
+  itemId: Schema.String,
+  sessionId: Schema.String,
+  state: Schema.String,
+  updatedAt: Schema.String,
+});
+
+/** The `goal_drift` inbox items, oldest first, with the events of each. */
+const goalDriftItems = (database: DatabaseSync) =>
+  Schema.decodeUnknownSync(Schema.Array(itemRowSchema))(
+    database
+      .prepare(
+        `SELECT item_id AS itemId, session_id AS sessionId, state,
+           created_at AS createdAt, updated_at AS updatedAt
+         FROM inbox_items WHERE kind = 'goal_drift' ORDER BY created_at`,
+      )
+      .all(),
+  ).map(({ itemId, ...item }) => ({
+    ...item,
+    events: listAggregateEvents(database, {
+      afterAggregateSequence: "0",
+      aggregateId: itemId,
+      aggregateType: "inbox_item",
+      limit: 10,
+    }).map(({ eventType, payloadJson }) => ({
+      eventType,
+      payload: Schema.decodeUnknownSync(
+        Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)),
+      )(payloadJson),
+    })),
+  }));
+
+const backOnGoal: readonly Step[] = [
+  {
+    at: 20,
+    do: "turn",
+    session: "session_a",
+    state: "running",
+    turn: "turn_a2",
+  },
+];
+
+describe("goal-drift inbox items", () => {
+  it.effect(
+    "posts one goal_drift item when a stall is raised and settles it once the Session is back on goal, with ids and kinds alone",
+    () =>
+      Effect.gen(function* () {
+        const { read } = yield* replayAndRead(
+          stallScenario("item-back-on-goal", 30, backOnGoal),
+          goalDriftItems,
+        );
+        expect(read).toEqual([
+          {
+            createdAt: iso(13),
+            events: [
+              {
+                eventType: "inbox.posted",
+                payload: {
+                  kind: "goal_drift",
+                  principalId: "actor_local_user",
+                  sessionId: "session_a",
+                },
+              },
+              {
+                eventType: "inbox.settled",
+                payload: { by: "drift", sessionId: "session_a" },
+              },
+            ],
+            sessionId: "session_a",
+            state: "settled",
+            updatedAt: iso(20),
+          },
+        ]);
+      }),
+    120_000,
+  );
+
+  it.effect(
+    "keeps one item across sweeps and a restart, and posts a new one for a later stall",
+    () =>
+      Effect.gen(function* () {
+        const { read } = yield* replayAndRead(
+          stallScenario("item-restart-and-again", 40, [
+            { at: 15, do: "down" },
+            { at: 18, do: "restart" },
+            ...backOnGoal,
+            {
+              at: 21,
+              do: "turn",
+              session: "session_a",
+              state: "completed",
+              turn: "turn_a2",
+            },
+          ]),
+          (database) =>
+            goalDriftItems(database).map(({ createdAt, events, state }) => ({
+              createdAt,
+              events: events.map(({ eventType }) => eventType),
+              state,
+            })),
+        );
+        expect(read).toEqual([
+          {
+            createdAt: iso(13),
+            events: ["inbox.posted", "inbox.settled"],
+            state: "settled",
+          },
+          { createdAt: iso(24), events: ["inbox.posted"], state: "open" },
+        ]);
+      }),
+    120_000,
+  );
+
+  it.effect(
+    "posts an item for each stalled or drifting Session of the replay set and none for a waiting or on-goal one",
+    () =>
+      Effect.gen(function* () {
+        const posted = yield* Effect.forEach(replaySet.scenarios, (scenario) =>
+          Effect.map(replayAndRead(scenario, goalDriftItems), ({ read }) => [
+            scenario.name,
+            [...new Set(read.map(({ sessionId }) => sessionId))].toSorted(),
+          ]),
+        );
+        expect(posted).toEqual(
+          replaySet.scenarios.map(({ expect: labels, name }) => [
+            name,
+            [
+              ...new Set(
+                labels
+                  .filter(({ kind }) => kind !== "waiting")
+                  .map(({ session }) => session),
+              ),
+            ].toSorted(),
+          ]),
+        );
+      }),
+    120_000,
+  );
+
+  it("holds one unsettled goal_drift item per Session in the store", () => {
+    const database = new DatabaseSync(":memory:");
+    configureDatabase(database);
+    applyMigrations(database, LATEST_SCHEMA_VERSION, sessionTestRecordedAt);
+    const insert = (itemId: string, state: string) => () =>
+      database
+        .prepare(
+          `INSERT INTO inbox_items(item_id, principal_id, kind, state, session_id,
+             created_at, updated_at)
+           VALUES (?, 'actor_local_user', 'goal_drift', ?, 'session_a', ?, ?)`,
+        )
+        .run(
+          `inbox_${itemId.repeat(32)}`,
+          state,
+          sessionTestRecordedAt,
+          sessionTestRecordedAt,
+        );
+    expect(insert("a", "settled")).not.toThrow();
+    expect(insert("b", "open")).not.toThrow();
+    expect(insert("c", "open")).toThrow(/UNIQUE/u);
+    database.close();
+  });
 });
