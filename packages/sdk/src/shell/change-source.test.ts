@@ -246,6 +246,45 @@ void test("a remote Node gets requests alone: its transport sends no observation
   ]);
 });
 
+/** A shell that refuses every subscription with `reason` and answers any other command. */
+const refusingEvery = (reason: string): ReturnType<typeof scriptedShell> => {
+  const shell = scriptedShell(() => []);
+  return {
+    ...shell,
+    invoke: (command, parameters) =>
+      command === "observation_subscribe" || command === "session_attach"
+        ? Effect.runPromise(Effect.fail({ reason }))
+        : shell.invoke(command, parameters),
+  };
+};
+
+/** The code a stream that takes one item fails with. */
+const failureCode = (
+  stream: Stream.Stream<unknown, MaiaClientError>,
+): Promise<string> =>
+  first(stream, 1).then(
+    () => "an item",
+    (error: unknown) =>
+      error instanceof MaiaClientError ? error.code : String(error),
+  );
+
+void test("a subscription the shell refuses fails its stream with the shell's reason as the code: denied Node changes as an invalid request, a saturated Session as saturated", async () => {
+  assert.equal(
+    await failureCode(
+      sourceOver(refusingEvery("request_denied")).watchNodeChanges(
+        "instance_one",
+      ),
+    ),
+    "invalid_request",
+  );
+  assert.equal(
+    await failureCode(
+      sourceOver(refusingEvery("saturated")).watchSession("session_one"),
+    ),
+    "saturated",
+  );
+});
+
 void test("a relay the shell closes is subscribed again under a fresh ID, after the last cursor", async () => {
   const shell = scriptedShell((messageId, subscription) =>
     subscription === 1

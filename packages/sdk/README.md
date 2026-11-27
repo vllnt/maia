@@ -75,9 +75,9 @@ is its first host.
 
 ## Native shell
 
-`@maiaos/sdk/shell` is the transport and stream relay of a page that a native
-shell hosts and hands an `invoke` function to. The page never holds a
-credential: the shell adds it.
+`@maiaos/sdk/shell` is the transport, stream relay and boot calls of a page
+that a native shell hosts and hands an `invoke` function to. The page never
+holds a credential: the shell adds it.
 
 - `createShellTransport(invoke, { newId, target? })` sends each request to
   the shell's `node_request` command and an abort to `node_cancel`. It
@@ -85,10 +85,25 @@ credential: the shell adds it.
   call, and turns the shell's typed refusals into `MaiaClientError` codes.
 - `createShellStreamRelay(invoke, openChannel)` is the Node's change relay
   (`observe.events`) over `observation_subscribe` and `observation_cancel`;
-  `openChannel` opens the channel the shell sends frames on.
+  `openChannel` opens the channel the shell sends frames on. A subscription
+  the shell refuses rejects with the `MaiaClientError` the transport gives
+  that reason, and the relay cancels it under the same ID.
 - `@maiaos/sdk/shell/effect` exports `createShellNodeChangeSource(invoke,
 openChannel, nextId)`, the same `NodeChangeSource` as the browser's, with
   one Session's items over `session_attach` and `session_detach`.
+- `readShellNodeLifecycle(invoke)` and `startShellNode(invoke)` read and
+  start the Node on the shell's machine over `node_lifecycle_status` and
+  `node_lifecycle_start`. Both answer a `ShellNodeLifecycle`: `detecting`,
+  `starting` (with `profile`), `ready` (with `instanceId`, `owner`, `pid`
+  and `profile`), `unavailable` or `failed` (with `reason`). An answer that
+  is not a whole record reads as `unavailable` with the reason
+  `invalid_response`, never as `ready`. The shell sends no event: the page
+  calls the read again, and owns the pause and the deadline.
+- `reportShellReady(invoke)` tells the shell that the page mounted. It
+  resolves on the shell's `null` answer and rejects any other.
+
+The three boot functions reject with a `MaiaClientError`, mapped as the
+transport maps a refusal.
 
 The host generates every ID, and the shell admits one prefix per command
 pair: `renderer_` for a request, `observation_` for a change subscription

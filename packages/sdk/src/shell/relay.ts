@@ -4,6 +4,8 @@ import type { NodeChangesSubscribe } from "../node-changes/index.js";
 import type { SessionWatchSubscribe } from "../session-watch/index.js";
 import type { StreamRelay, StreamRelayEvent } from "../stream/index.js";
 
+import { bridgeClientError } from "./transport.js";
+
 /** The shell's stream commands, as the host's `invoke` offers them. */
 export type ShellStreamInvoke = (
   command:
@@ -28,7 +30,10 @@ type RelayCommands = {
 
 /**
  * A stream relay over one pair of shell commands. The subscription's message
- * ID names it; the shell adds the credential, so the page never sees one.
+ * ID names it; the shell adds the credential, so the page never sees one. A
+ * subscription the shell refuses rejects with the transport's typed error
+ * for the shell's reason; the relay then drops the opened channel's frames
+ * and asks the shell to cancel under the same ID.
  */
 const relayOver =
   <TSubscribe extends { readonly messageId: string }>(
@@ -38,20 +43,26 @@ const relayOver =
   ): StreamRelay<TSubscribe> =>
   (subscribe, onEvent) => {
     const named = { [commands.id]: subscribe.messageId };
+    const channel = { refused: false };
     const cancel = (): Promise<void> =>
       Effect.runPromise(
         Effect.ignore(Effect.tryPromise(() => invoke(commands.cancel, named))),
       );
+    const frames = openChannel((event) => {
+      if (!channel.refused) onEvent(event);
+    });
     return Effect.runPromise(
-      Effect.as(
-        Effect.tryPromise(() =>
-          invoke(commands.subscribe, {
-            ...named,
-            frames: openChannel(onEvent),
-            subscribe,
+      Effect.tryPromise({
+        catch: bridgeClientError,
+        try: () => invoke(commands.subscribe, { ...named, frames, subscribe }),
+      }).pipe(
+        Effect.as(cancel),
+        Effect.tapError(() =>
+          Effect.promise(() => {
+            channel.refused = true;
+            return cancel();
           }),
         ),
-        cancel,
       ),
     );
   };

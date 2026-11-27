@@ -114,7 +114,7 @@ const shellReason = (error: unknown): ShellBridgeReason | undefined => {
 };
 
 /** The shell's typed refusal as the SDK's error; anything else is a transport failure. */
-const bridgeClientError = (error: unknown): MaiaClientError => {
+export const bridgeClientError = (error: unknown): MaiaClientError => {
   if (error instanceof MaiaClientError) return error;
   const reason = shellReason(error);
   const policy =
@@ -227,6 +227,18 @@ const makeCancellation = (invoke: ShellInvoke, requestId: string) =>
     );
   });
 
+/** The host's next request ID. A source that throws names no request, so nothing reaches the shell. */
+const newRequestId = (bridge: ShellBridge) =>
+  Effect.try({
+    catch: (cause) =>
+      new MaiaClientError(
+        "invalid_request",
+        "The shell request could not be named.",
+        { cause },
+      ),
+    try: () => bridge.newId("renderer"),
+  });
+
 const requestThroughBridge = (
   bridge: ShellBridge,
   envelope: ShellEnvelope,
@@ -239,7 +251,7 @@ const requestThroughBridge = (
         admitRequest(envelope, signal);
       },
     });
-    const requestId = yield* Effect.sync(() => bridge.newId("renderer"));
+    const requestId = yield* newRequestId(bridge);
     const cancel = yield* makeCancellation(bridge.invoke, requestId);
     if (yield* ownAbortListener(signal, cancel))
       return yield* Effect.fail(cancelledBeforeDispatch());

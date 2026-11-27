@@ -9,10 +9,12 @@ point.
   subpath; the browser adapter is `@maiaos/sdk/browser` (the operation
   transport of a page a Node serves) and `@maiaos/sdk/browser/effect` (that
   page's sign-in programs), and the native shell adapter is
-  `@maiaos/sdk/shell` (the transport and stream relay of a page a shell hosts
-  and hands `invoke` to) and `@maiaos/sdk/shell/effect` (its
-  `NodeChangeSource`). The shell entry names no host and imports no webview
-  framework: `invoke` and the channel opener are arguments.
+  `@maiaos/sdk/shell` (the transport, stream relay and boot calls of a page a
+  shell hosts and hands `invoke` to) and `@maiaos/sdk/shell/effect` (its
+  `NodeChangeSource`). The shell entry imports no webview framework and
+  names no host in its public surface: `invoke` and the channel opener are
+  arguments, and the one constant in `shell/lifecycle.ts` holds the native
+  names that carry the first host's name.
 - Organize each platform subpath by discovery, transport, admission, and
   subscription contexts as those seams become real; colocate their security
   and resource-lifecycle tests. Do not let one platform file become the SDK's

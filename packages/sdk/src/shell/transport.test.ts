@@ -304,6 +304,64 @@ void test("an abort that lands while the listener is installed cancels instead o
   );
 });
 
+const brokenIds = (): string => {
+  throw new RangeError("The ID source is exhausted.");
+};
+
+void test("an ID source that throws refuses the request as invalid, and nothing reaches the shell", async () => {
+  const { calls, invoke } = standIn(() => Promise.resolve(answered));
+  const error = await failure(
+    createShellTransport(invoke, { newId: brokenIds }).request(ENVELOPE),
+  );
+  assert.equal(error.code, "invalid_request");
+  assert.equal(error.message, "The shell request could not be named.");
+  assert.ok(error.cause instanceof RangeError);
+  assert.deepEqual(calls, []);
+});
+
+/** Records the listeners a signal gains and loses, and still installs them. */
+const watched = (signal: AbortSignal) => {
+  const added: unknown[] = [];
+  const removed: unknown[] = [];
+  const add = signal.addEventListener.bind(signal);
+  const remove = signal.removeEventListener.bind(signal);
+  Object.defineProperty(signal, "addEventListener", {
+    configurable: true,
+    value: (...parameters: Parameters<AbortSignal["addEventListener"]>) => {
+      added.push(parameters[1]);
+      add(...parameters);
+    },
+  });
+  Object.defineProperty(signal, "removeEventListener", {
+    configurable: true,
+    value: (...parameters: Parameters<AbortSignal["removeEventListener"]>) => {
+      removed.push(parameters[1]);
+      remove(...parameters);
+    },
+  });
+  return { added, removed };
+};
+
+void test("a request that finished leaves no abort listener, so a later abort sends no node_cancel", async () => {
+  const { calls, invoke } = standIn(() => Promise.resolve(answered));
+  const controller = new AbortController();
+  const listeners = watched(controller.signal);
+  const transport = createShellTransport(invoke, { newId: numbered() });
+  assert.deepEqual(
+    await transport.request(ENVELOPE, { signal: controller.signal }),
+    answered,
+  );
+  assert.equal(listeners.added.length, 1);
+  assert.deepEqual(listeners.removed, listeners.added);
+  assert.equal(listeners.removed[0], listeners.added[0]);
+  controller.abort();
+  await Effect.runPromise(Effect.yieldNow);
+  assert.deepEqual(
+    calls.map(({ command }) => command),
+    ["node_request"],
+  );
+});
+
 void test("a transport names its Node only as a registered remote name, and keeps the shell's detail as the cause", async () => {
   const native = {
     detail: "The remote host refused the connection.",

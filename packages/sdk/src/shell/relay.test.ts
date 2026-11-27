@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { Effect } from "effect";
+
 import { nodeChangesSubscribe } from "../node-changes/effect.js";
+import { MaiaClientError } from "../request/index.js";
 import type { StreamRelayEvent } from "../stream/index.js";
 
-import { createShellStreamRelay, type ShellStreamInvoke } from "./index.js";
-import { scriptedShell } from "./testing/scripted-shell.js";
+import {
+  createShellStreamRelay,
+  type ShellChannelOpener,
+  type ShellStreamInvoke,
+} from "./index.js";
+import { scriptedShell, type ShellCall } from "./testing/scripted-shell.js";
 
 const SUBSCRIBE = nodeChangesSubscribe(
   "instance_one",
@@ -81,5 +88,88 @@ void test("a cancel the shell refuses is ignored, and a subscription it refuses 
       SUBSCRIBE,
       listener().listen,
     ),
+  );
+});
+
+/**
+ * A shell that opens the channel and then refuses the subscription with
+ * `error`; it records every call and keeps each channel it opened.
+ */
+const refusingShell = (error: unknown) => {
+  const calls: ShellCall[] = [];
+  const channels: ((event: StreamRelayEvent) => void)[] = [];
+  const openChannel: ShellChannelOpener = (onEvent) => {
+    channels.push(onEvent);
+    return { channel: channels.length };
+  };
+  const invoke: ShellStreamInvoke = (command, parameters) => {
+    calls.push({ command, parameters });
+    return command === "observation_subscribe"
+      ? Effect.runPromise(Effect.fail(error))
+      : Promise.resolve(true);
+  };
+  return { calls, channels, invoke, openChannel };
+};
+
+/** The error a refused subscription rejects with. */
+const refused = async (
+  shell: ReturnType<typeof refusingShell>,
+  listen: (event: StreamRelayEvent) => void,
+): Promise<MaiaClientError> => {
+  const error: unknown = await createShellStreamRelay(
+    shell.invoke,
+    shell.openChannel,
+  )(SUBSCRIBE, listen).then(
+    () => "subscribed",
+    (error_: unknown) => error_,
+  );
+  assert.ok(error instanceof MaiaClientError, String(error));
+  return error;
+};
+
+void test("a subscription the shell denies rejects as an invalid request, a saturated one as saturated, each with the shell's record as the cause", async () => {
+  const denied = { message: "denied", reason: "request_denied" };
+  const saturated = { message: "full", reason: "saturated" };
+  const errors = [
+    await refused(refusingShell(denied), listener().listen),
+    await refused(refusingShell(saturated), listener().listen),
+  ];
+  assert.deepEqual(
+    errors.map(({ cause, code }) => ({ cause, code })),
+    [
+      { cause: denied, code: "invalid_request" },
+      { cause: saturated, code: "saturated" },
+    ],
+  );
+});
+
+void test("a subscription refused with no declared reason rejects as a transport failure", async () => {
+  const error = await refused(
+    refusingShell(new Error("The relay could not start.")),
+    listener().listen,
+  );
+  assert.equal(error.code, "transport_failure");
+  assert.equal(error.message, "The shell request transport failed.");
+});
+
+void test("a subscription that fails after its channel opened is cancelled under the same ID, and the channel's later frames reach no listener", async () => {
+  const shell = refusingShell({ reason: "saturated" });
+  const { listen, received } = listener();
+  await refused(shell, listen);
+  assert.equal(shell.channels.length, 1);
+  shell.channels.forEach((send) => {
+    send({ kind: "frame", text: "late" });
+    send({ kind: "closed", reason: "closed" });
+  });
+  assert.deepEqual(received, []);
+  assert.deepEqual(
+    shell.calls.map(({ command, parameters }) => [
+      command,
+      parameters.subscriptionId,
+    ]),
+    [
+      ["observation_subscribe", "observation_1"],
+      ["observation_cancel", "observation_1"],
+    ],
   );
 });

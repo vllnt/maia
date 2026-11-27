@@ -3,53 +3,34 @@ import {
   NodeLifecycleError,
   type NodeLifecycleState,
 } from "@maiaos/client-core/boot";
+import {
+  readShellNodeLifecycle,
+  reportShellReady,
+  type ShellLifecycleInvoke,
+  startShellNode,
+} from "@maiaos/sdk/shell";
 import { invoke } from "@tauri-apps/api/core";
 import { Effect } from "effect";
 
-export type DesktopLifecycleInvoke = (
-  command: "node_lifecycle_start" | "node_lifecycle_status",
-) => Promise<unknown>;
+/** The Desktop host's boot commands: the SDK's shell contract. */
+export type DesktopLifecycleInvoke = ShellLifecycleInvoke;
 
-const text = (value: unknown): string | undefined =>
-  typeof value === "string" && value.length > 0 && value.length <= 128
-    ? value
-    : undefined;
-
-/**
- * Reads the host's tagged lifecycle record. Anything it does not recognize
- * is `unavailable`, never ready: readiness comes from the host alone.
- */
-export const parseLifecycleState = (value?: unknown): NodeLifecycleState => {
-  if (value === null || typeof value !== "object")
-    return { reason: "invalid_response", state: "unavailable" };
-  const state: unknown = Reflect.get(value, "state");
-  const reason = text(Reflect.get(value, "reason")) ?? "unknown";
-  if (state === "detecting" || state === "starting") return { state };
-  if (state === "failed" || state === "unavailable") return { reason, state };
-  const instanceId = text(Reflect.get(value, "instanceId"));
-  return state === "ready" && instanceId !== undefined
-    ? { instanceId, state: "ready" }
-    : { reason: "invalid_response", state: "unavailable" };
-};
-
-const call = (
-  invokeNative: DesktopLifecycleInvoke,
-  command: Parameters<DesktopLifecycleInvoke>[0],
-) =>
+/** One SDK lifecycle call, lifted into Effect; the SDK decodes the host's record. */
+const lifted = (call: () => Promise<NodeLifecycleState>) =>
   Effect.tryPromise({
     catch: () =>
       new NodeLifecycleError({
         message: "The Desktop host did not answer the lifecycle request.",
       }),
-    try: () => invokeNative(command),
-  }).pipe(Effect.map(parseLifecycleState));
+    try: call,
+  });
 
-/** The two native lifecycle commands, lifted into Effect. */
+/** The SDK's two lifecycle calls over the Desktop bridge, lifted into Effect. */
 export const makeDesktopNodeLifecycle = (
   invokeNative: DesktopLifecycleInvoke,
 ): NodeLifecycle => ({
-  start: call(invokeNative, "node_lifecycle_start"),
-  status: call(invokeNative, "node_lifecycle_status"),
+  start: lifted(() => startShellNode(invokeNative)),
+  status: lifted(() => readShellNodeLifecycle(invokeNative)),
 });
 
 /** Outside the Desktop host there is no Node to supervise. */
@@ -58,18 +39,15 @@ export const createDesktopNodeLifecycle = (): NodeLifecycle | undefined =>
     ? makeDesktopNodeLifecycle((command) => invoke(command))
     : undefined;
 
-export type DesktopReadyInvoke = (command: "desktop_ready") => Promise<unknown>;
-
 /**
- * Tells the host that this renderer mounted, so a self-update follower can
- * confirm the build booted. A refusal logs a warning: readiness is a signal
- * for the follower, not a state of the app.
+ * Tells the host that this renderer mounted, through the SDK's ready report,
+ * so a self-update follower can confirm the build booted. A refusal logs a
+ * warning: readiness is a signal for the follower, not a state of the app.
  */
 export const makeDesktopReadySignal = (
-  invokeNative: DesktopReadyInvoke,
+  invokeNative: DesktopLifecycleInvoke,
 ): Effect.Effect<void> =>
-  Effect.tryPromise(() => invokeNative("desktop_ready")).pipe(
-    Effect.asVoid,
+  Effect.tryPromise(() => reportShellReady(invokeNative)).pipe(
     Effect.catch(() =>
       Effect.logWarning("The Desktop host did not record the renderer ready."),
     ),

@@ -84,8 +84,10 @@ by the web voice-input projection before browser capture. It returns only
 `authorized`, `denied`, `unavailable`, or `not_required` outside the Desktop
 host, and imports the Tauri API on first use.
 
-`node-lifecycle.ts` also invokes `desktop_ready` once, from the boot gate, after
-the root mounts. The host writes a ready record only when a self-update
+`node-lifecycle.ts` passes the host's `invoke` to the lifecycle read, the
+start and the ready report of `@maiaos/sdk/shell`, which own the native
+command names and decode the host's record. It reports ready (`desktop_ready`)
+once, from the boot gate, after the root mounts. The host writes a ready record only when a self-update
 follower launched it; a refusal only logs and never shows. Native builds and
 plain browsers skip it through the same `../node-lifecycle.ts` port.
 

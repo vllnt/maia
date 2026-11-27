@@ -6,42 +6,18 @@ import { Effect } from "effect";
 import {
   makeDesktopNodeLifecycle,
   makeDesktopReadySignal,
-  parseLifecycleState,
 } from "./node-lifecycle.ts";
 
-void test("the host's tagged records map to lifecycle states", () => {
-  assert.deepEqual(
-    parseLifecycleState({
-      instanceId: "instance_1",
-      owner: "desktop",
-      pid: 7,
-      profile: "default",
-      state: "ready",
-    }),
-    { instanceId: "instance_1", state: "ready" },
-  );
-  assert.deepEqual(parseLifecycleState({ profile: "x", state: "starting" }), {
-    state: "starting",
-  });
-  assert.deepEqual(parseLifecycleState({ state: "detecting" }), {
-    state: "detecting",
-  });
-  assert.deepEqual(
-    parseLifecycleState({ reason: "spawn_failed", state: "failed" }),
-    { reason: "spawn_failed", state: "failed" },
-  );
-});
+/** The host's answer to a command that returns nothing. */
+const NOTHING: unknown = JSON.parse("null");
 
-void test("an unrecognized record is unavailable, never ready", () => {
-  const invalid = { reason: "invalid_response", state: "unavailable" };
-  assert.deepEqual(parseLifecycleState(), invalid);
-  assert.deepEqual(parseLifecycleState({ state: "ready" }), invalid);
-  assert.deepEqual(parseLifecycleState({ state: "running" }), invalid);
-  assert.deepEqual(parseLifecycleState({ state: "unavailable" }), {
-    reason: "unknown",
-    state: "unavailable",
-  });
-});
+const READY = {
+  instanceId: "instance_1",
+  owner: "desktop",
+  pid: 7,
+  profile: "default",
+  state: "ready",
+};
 
 void test("each command reaches its own native command; a rejection is a typed error", () =>
   Effect.runPromise(
@@ -50,16 +26,37 @@ void test("each command reaches its own native command; a rejection is a typed e
       const lifecycle = makeDesktopNodeLifecycle((command) => {
         calls.push(command);
         return command === "node_lifecycle_status"
-          ? Promise.resolve({ state: "starting" })
+          ? Promise.resolve({ profile: "default", state: "starting" })
           : Promise.reject(new Error("denied"));
       });
-      assert.deepEqual(yield* lifecycle.status, { state: "starting" });
+      assert.equal((yield* lifecycle.status).state, "starting");
       const error = yield* Effect.flip(lifecycle.start);
       assert.equal(error._tag, "NodeLifecycleError");
+      assert.equal(
+        error.message,
+        "The Desktop host did not answer the lifecycle request.",
+      );
       assert.deepEqual(calls, [
         "node_lifecycle_status",
         "node_lifecycle_start",
       ]);
+    }),
+  ));
+
+void test("the host's ready record reaches the boot gate with its instance, and a record without one is unavailable, never ready", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const ready = yield* makeDesktopNodeLifecycle(() =>
+        Promise.resolve(READY),
+      ).start;
+      assert.equal(ready.state, "ready");
+      assert.equal(ready.state === "ready" && ready.instanceId, "instance_1");
+      assert.deepEqual(
+        yield* makeDesktopNodeLifecycle(() =>
+          Promise.resolve({ state: "ready" }),
+        ).status,
+        { reason: "invalid_response", state: "unavailable" },
+      );
     }),
   ));
 
@@ -69,7 +66,7 @@ void test("the ready signal reaches the native desktop_ready command once", () =
       const calls: string[] = [];
       yield* makeDesktopReadySignal((command) => {
         calls.push(command);
-        return Promise.resolve();
+        return Promise.resolve(NOTHING);
       });
       assert.deepEqual(calls, ["desktop_ready"]);
     }),

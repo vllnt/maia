@@ -1,4 +1,12 @@
 export {
+  readShellNodeLifecycle,
+  reportShellReady,
+  type ShellLifecycleInvoke,
+  type ShellNodeLifecycle,
+  type ShellNodeLifecycleReason,
+  startShellNode,
+} from "./lifecycle.js";
+export {
   createShellStreamRelay,
   type ShellChannelOpener,
   type ShellStreamInvoke,
