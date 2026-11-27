@@ -315,6 +315,7 @@ describe("Codex integration authorization contract", () => {
       unavailable,
     );
     expect(MAX_INTEGRATION_AUTHORIZATION_STATUS_RESULT_BYTES).toBe(2 * 1024);
+    expect(MAX_INTEGRATION_AUTHORIZATION_UNSETTLED_PERMITS).toBe(16);
     const maximumStatus = {
       ...statusResult,
       items: [

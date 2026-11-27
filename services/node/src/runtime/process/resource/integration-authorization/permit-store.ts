@@ -27,6 +27,7 @@ import { compactTerminalPermits } from "./permit-compaction-store.js";
 import {
   integrationLabel,
   MAX_UNSETTLED_PER_AUTHORIZATION,
+  MAX_UNSETTLED_PER_OWNER_KIND,
   parseAuthorizationRevision,
   parseNodeClockRecordedAtMs,
   parseOwnerKindsJson,
@@ -365,15 +366,22 @@ const assertOwnerKindAllowlisted = (
   );
 };
 
+/**
+ * A permit competes with the unsettled permits of its own owner kind alone:
+ * eight running Sessions leave a read's probe its eight, and eight probes
+ * leave a Session its start.
+ */
 const assertPermitCapacity = (
   database: DatabaseSync,
   active: ActiveAuthorization,
+  ownerKind: VendorOwnerKind,
 ): void => {
   const unsettled = countUnsettledPermits(
     database,
     active.authorizationRevision,
+    ownerKind,
   );
-  if (unsettled < MAX_UNSETTLED_PER_AUTHORIZATION) {
+  if (unsettled < MAX_UNSETTLED_PER_OWNER_KIND) {
     return;
   }
   throw makeNodeRuntimeError(
@@ -484,7 +492,7 @@ const readIssuableAuthorization = (
     active,
     integration: input.integration,
   });
-  assertPermitCapacity(database, active);
+  assertPermitCapacity(database, active, input.ownerKind);
   return active;
 };
 

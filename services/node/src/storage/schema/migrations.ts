@@ -143,6 +143,7 @@ import {
 import {
   migrationOneHundredElevenSql,
   migrationOneHundredTenSql,
+  migrationOneHundredThirteenSql,
   migrationOneHundredTwelveSql,
 } from "../migrations/v110-v119/index.js";
 
@@ -1471,6 +1472,12 @@ const migrations: readonly Migration[] = [
     name: "session-pause-marker",
     sql: migrationOneHundredTwelveSql,
     version: 112,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirteenSql),
+    name: "integration-permit-owner-kind-bound",
+    sql: migrationOneHundredThirteenSql,
+    version: 113,
   },
 ];
 

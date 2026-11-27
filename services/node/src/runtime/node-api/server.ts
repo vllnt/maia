@@ -327,6 +327,9 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   ["approval_request_changed", 409],
   ["authentication_failed", 401],
   ["command_not_implemented", 404],
+  // A request the Node understood and refuses for the state of its target,
+  // such as a diff of a Session that has no worktree: never a server fault.
+  ["configuration_invalid", 409],
   ["deadline_exceeded", 504],
   ["frame_invalid", 400],
   ["frame_too_large", 413],

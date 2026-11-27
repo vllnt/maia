@@ -17,7 +17,9 @@ import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
 import { quietObservationCommits } from "../../testing/observation-commits.js";
+import { makeNodeRuntimeError } from "../errors/index.js";
 
+import { localNodeErrorResponse } from "./request/index.js";
 import { NODE_API_MAX_CONNECTIONS, NodeApiServer } from "./server.js";
 import { nextFrame, subscribe, token } from "./testing/observation-socket.js";
 import {
@@ -27,6 +29,7 @@ import {
   input,
   observationCapacity,
   pipelineRequest,
+  post,
   receiveControl,
   shutdownResponse,
   socketCapacity,
@@ -1040,4 +1043,50 @@ describe("Node API body and control saturation", () => {
         );
       }).pipe(Effect.provide(TestClock.layer())),
     ));
+});
+
+describe("Node API refusal statuses", () => {
+  // `session.diff` and `session.git.status` refuse a Session that has no
+  // worktree with this code; the listener answered it as a server fault.
+  it.each(["answered", "failed"] as const)(
+    "maps a configuration_invalid refusal the executor %s to 409 with its typed error, never 500",
+    (path) =>
+      Effect.runPromise(
+        withServer(
+          (origin) =>
+            Effect.gen(function* () {
+              const reply = yield* Effect.promise(() => post(origin));
+              expect(reply.status).toBe(409);
+              expect(yield* Effect.promise(() => reply.json())).toMatchObject({
+                payload: {
+                  error: {
+                    code: "configuration_invalid",
+                    message:
+                      "The Session has no worktree of its own; a coding Session has one.",
+                  },
+                  ok: false,
+                },
+              });
+            }),
+          {
+            ...input(),
+            executeRequest: (request) => {
+              const refusal = makeNodeRuntimeError(
+                "configuration_invalid",
+                "The Session has no worktree of its own; a coding Session has one.",
+              );
+              return path === "failed"
+                ? Effect.fail(refusal)
+                : Effect.succeed({
+                    response: localNodeErrorResponse(
+                      refusal,
+                      request.messageId,
+                    ),
+                    stop: false,
+                  });
+            },
+          },
+        ),
+      ),
+  );
 });

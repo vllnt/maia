@@ -80,6 +80,9 @@ const UNSETTLED_PERMIT_COUNT_SQL = `SELECT COUNT(*) AS value
   WHERE authorization_revision = ?
     AND state IN ('issued', 'dispatching', 'started')`;
 
+const UNSETTLED_OWNER_KIND_PERMIT_COUNT_SQL = `${UNSETTLED_PERMIT_COUNT_SQL}
+    AND owner_kind = ?`;
+
 /**
  * Revisions stay unique across integrations so a process-tree revocation by
  * revision never reaches another vendor's trees.
@@ -156,14 +159,23 @@ export const readPermit = (
 ): PermitRow | undefined =>
   database.prepare(PERMIT_SELECT_SQL).get(permitId) as PermitRow | undefined;
 
+/** The unsettled permits of a revision; with an owner kind, those a new permit of that kind competes with. */
 export const countUnsettledPermits = (
   database: DatabaseSync,
   authorizationRevision: number,
+  ownerKind?: string,
 ): number =>
   (
-    database.prepare(UNSETTLED_PERMIT_COUNT_SQL).get(authorizationRevision) as {
-      readonly value: number;
-    }
+    database
+      .prepare(
+        ownerKind === undefined
+          ? UNSETTLED_PERMIT_COUNT_SQL
+          : UNSETTLED_OWNER_KIND_PERMIT_COUNT_SQL,
+      )
+      .get(
+        authorizationRevision,
+        ...(ownerKind === undefined ? [] : [ownerKind]),
+      ) as { readonly value: number }
   ).value;
 
 export const maxPermitLifecycleTimestampMs = (

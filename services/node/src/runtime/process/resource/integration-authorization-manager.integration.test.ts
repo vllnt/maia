@@ -1,0 +1,532 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+import { Effect, Fiber, Ref, type Scope } from "effect";
+import { TestClock } from "effect/testing";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { configureDatabase } from "../../../storage/schema/index.js";
+import { makeMigratedTestDatabaseFile } from "../../../testing/database.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../errors/index.js";
+
+import {
+  type ManagedProcess,
+  type ProcessLaunchAuthorization,
+  type ProcessResourceLaunchRequest,
+  processResourceManagerAuthorizedSpawn,
+  type ProcessResourceManagerService,
+} from "./contract/index.js";
+import {
+  applyCodexIntegrationAuthorization,
+  createCodexIntegrationPlan,
+  integrationAuthorizationStoragePolicy,
+} from "./integration-authorization/index.js";
+import { withCodexIntegrationAuthorization } from "./integration-authorization-manager.js";
+
+// A read's probe at the authorization manager, over a real database file: its
+// turn, its wait, and what settles its permit.
+
+const roots: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(
+    roots.splice(0).map((root) => rm(root, { force: true, recursive: true })),
+  );
+});
+
+const createDatabasePath = async (): Promise<string> => {
+  const root = await mkdtemp(join(tmpdir(), "maia-probe-turns-"));
+  roots.push(root);
+  return join(root, "node.sqlite");
+};
+
+const policy = {
+  adapterVersion: "codex-0.147.0",
+  sandboxPolicyRevision: "sandbox-v1",
+  vouchPolicyRevision: "vouch-v1",
+};
+const executablePath = "/opt/maia/bin/codex";
+const executableSha256 = "0123456789abcdef".repeat(4);
+
+/** A database whose active authorization admits Sessions and probes. */
+const seedAuthorization = (databasePath: string): void => {
+  const database = makeMigratedTestDatabaseFile(
+    databasePath,
+    "2024-08-16T10:00:00.000Z",
+  );
+  createCodexIntegrationPlan(database, {
+    commandId: "command_plan_seed",
+    planId: "plan_seed",
+    recordedAt: "2024-08-16T10:00:01.000Z",
+    requestDigest: "digest_plan_seed",
+    target: {
+      ...policy,
+      executableIdentity: {
+        device: "16777234",
+        inode: "123456789",
+        sizeBytes: "1048576",
+      },
+      executablePath,
+      executableSha256,
+      ownerKinds: ["codex-probe", "codex-session"],
+    },
+  });
+  applyCodexIntegrationAuthorization(database, {
+    commandId: "command_apply_seed",
+    planId: "plan_seed",
+    policy,
+    recordedAt: "2024-08-16T10:00:02.000Z",
+    requestDigest: "digest_apply_seed",
+  });
+  database.close();
+};
+
+const fakeManaged = (): ManagedProcess =>
+  ({ control: "process" }) as ManagedProcess;
+
+type AuthorizedCall = {
+  readonly authorization?: ProcessLaunchAuthorization;
+  readonly request: ProcessResourceLaunchRequest;
+};
+
+/** The wrapped manager over a base that records each authorized launch. */
+const createWrappedManager = Effect.fn("ProbeTurnsTest.wrap")(function* (
+  databasePath: string,
+  /** What the base manager does with an authorized launch; it launches by default. */
+  launchAuthorized: (
+    authorization?: ProcessLaunchAuthorization,
+  ) => ReturnType<ProcessResourceManagerService["spawn"]> = () =>
+    Effect.succeed(fakeManaged()),
+) {
+  const authorizedCalls = yield* Ref.make<readonly AuthorizedCall[]>([]);
+  const manager = {
+    activeCount: Effect.succeed(0),
+    health: Effect.die("Health is not read by these tests."),
+    [processResourceManagerAuthorizedSpawn]: (
+      request: ProcessResourceLaunchRequest,
+      authorization?: ProcessLaunchAuthorization,
+    ) =>
+      Ref.update(authorizedCalls, (current) => [
+        ...current,
+        { authorization, request },
+      ]).pipe(Effect.andThen(launchAuthorized(authorization))),
+    refresh: Effect.void,
+    spawn: () => Effect.die("A probe launches through the authorized seam."),
+  } satisfies ProcessResourceManagerService & {
+    readonly [processResourceManagerAuthorizedSpawn]: unknown;
+  };
+  const wrapped = yield* withCodexIntegrationAuthorization({
+    databasePath,
+    enabled: true,
+    manager,
+  });
+  return { authorizedCalls, wrapped };
+});
+
+const readAuthorizationState = (databasePath: string): string => {
+  const database = new DatabaseSync(databasePath);
+  configureDatabase(database);
+  const row = database
+    .prepare(
+      `SELECT state AS state FROM integration_authorization_revisions
+       ORDER BY authorization_revision DESC LIMIT 1`,
+    )
+    .get() as undefined | { readonly state: string };
+  database.close();
+  return row?.state ?? "missing";
+};
+
+/** The probes that hold a turn at once: what the store lets a probe kind hold unsettled. */
+const PROBE_SLOTS =
+  integrationAuthorizationStoragePolicy.maxUnsettledPermitsPerOwnerKind;
+
+const probeRequest = (name: string): ProcessResourceLaunchRequest => ({
+  arguments_: ["app-server"],
+  environment: { ["LANG"]: "C" },
+  executable: executablePath,
+  limits: {
+    maximumCpuTimeMilliseconds: 60_000,
+    maximumMemoryBytes: 512 * 1024 * 1024,
+    maximumProcessCount: 8,
+    maximumWallTimeMilliseconds: 120_000,
+  },
+  owner: { commandId: `command_probe_${name}`, kind: "codex-probe" },
+  standardInput: "ignore",
+  streamLimits: {
+    maximumDataChunkBytes: 16 * 1024,
+    maximumPendingInputBytes: 64 * 1024,
+    maximumPendingOutputBytes: 256 * 1024,
+  },
+  workingDirectory: "/tmp",
+});
+
+const sessionRequest = (name: string): ProcessResourceLaunchRequest => ({
+  ...probeRequest(name),
+  owner: {
+    commandId: `command_session_${name}`,
+    kind: "codex-session",
+    sessionId: `session_${name}`,
+    workspaceId: "workspace_01",
+  },
+});
+
+const runProbeTurns = <TValue>(
+  program: Effect.Effect<TValue, NodeRuntimeError, Scope.Scope>,
+) =>
+  Effect.runPromise(
+    Effect.scoped(program).pipe(Effect.provide(TestClock.layer())),
+  );
+
+const launchProbes = (
+  wrapped: ProcessResourceManagerService,
+  name: string,
+  count: number,
+) =>
+  Effect.forEach(
+    Array.from({ length: count }, (_, index) => index),
+    (index) => wrapped.spawn(probeRequest(`${name}_${String(index)}`)),
+    { discard: true },
+  );
+
+/** The trees of the probes launched from call `from` on settle, as when their reads ended. */
+const settleProbes = (
+  authorizedCalls: Ref.Ref<readonly AuthorizedCall[]>,
+  from = 0,
+) =>
+  Ref.get(authorizedCalls).pipe(
+    Effect.flatMap((calls) =>
+      Effect.forEach(
+        calls.slice(from),
+        (call) =>
+          call.authorization?.codex?.onTreeSettled("completed") ?? Effect.void,
+        { discard: true },
+      ),
+    ),
+  );
+
+const countProbePermits = (databasePath: string, where: string): number => {
+  const database = new DatabaseSync(databasePath);
+  configureDatabase(database);
+  const row = database
+    .prepare(
+      `SELECT count(*) AS count FROM integration_authorization_permits
+       WHERE owner_kind = 'codex-probe' AND ${where}`,
+    )
+    .get() as { readonly count: number };
+  database.close();
+  return row.count;
+};
+
+/** The count of Session permits the store holds in each state. */
+const sessionPermitStates = (databasePath: string) => {
+  const database = new DatabaseSync(databasePath);
+  configureDatabase(database);
+  const rows = database
+    .prepare(
+      `SELECT state, count(*) AS count FROM integration_authorization_permits
+       WHERE owner_kind = 'codex-session' GROUP BY state ORDER BY state`,
+    )
+    .all();
+  database.close();
+  return rows.map((row) => ({ ...row }));
+};
+
+const unsettledProbePermits = (databasePath: string): number =>
+  countProbePermits(databasePath, "state <> 'terminal'");
+
+const issuedProbePermits = (databasePath: string): number =>
+  countProbePermits(databasePath, "1 = 1");
+
+describe("a read's probe at the integration authorization manager", () => {
+  it("makes a ninth read's probe wait its turn, and launches it once a probe's permit settles", async () => {
+    const databasePath = await createDatabasePath();
+    seedAuthorization(databasePath);
+    const observed = await runProbeTurns(
+      Effect.gen(function* () {
+        const { authorizedCalls, wrapped } =
+          yield* createWrappedManager(databasePath);
+        yield* launchProbes(wrapped, "held", PROBE_SLOTS);
+        const ninth = yield* Effect.forkChild(
+          Effect.result(wrapped.spawn(probeRequest("ninth"))),
+        );
+        yield* TestClock.adjust("2999 millis");
+        const whileWaiting = {
+          launches: (yield* Ref.get(authorizedCalls)).length,
+          settled: ninth.pollUnsafe() !== undefined,
+          unsettled: unsettledProbePermits(databasePath),
+        };
+        const first = (yield* Ref.get(authorizedCalls))[0]?.authorization
+          ?.codex;
+        yield* first?.onTreeSettled("completed") ?? Effect.void;
+        return {
+          launches: (yield* Fiber.join(ninth).pipe(
+            Effect.andThen(Ref.get(authorizedCalls)),
+          )).length,
+          ninth: (yield* Fiber.join(ninth))._tag,
+          unsettled: unsettledProbePermits(databasePath),
+          whileWaiting,
+        };
+      }),
+    );
+    expect(observed).toEqual({
+      launches: PROBE_SLOTS + 1,
+      ninth: "Success",
+      unsettled: PROBE_SLOTS,
+      whileWaiting: {
+        launches: PROBE_SLOTS,
+        settled: false,
+        unsettled: PROBE_SLOTS,
+      },
+    });
+  });
+
+  it("refuses a read's probe saturated once its wait ran out, having issued no permit", async () => {
+    const databasePath = await createDatabasePath();
+    seedAuthorization(databasePath);
+    const observed = await runProbeTurns(
+      Effect.gen(function* () {
+        const { authorizedCalls, wrapped } =
+          yield* createWrappedManager(databasePath);
+        yield* launchProbes(wrapped, "held", PROBE_SLOTS);
+        const ninth = yield* Effect.forkChild(
+          Effect.result(wrapped.spawn(probeRequest("ninth"))),
+        );
+        yield* TestClock.adjust("3 seconds");
+        const refused = yield* Fiber.join(ninth);
+        const permitsIssued = issuedProbePermits(databasePath);
+        // The refused read left nothing held: eight settle, eight more launch.
+        yield* settleProbes(authorizedCalls);
+        yield* launchProbes(wrapped, "next", PROBE_SLOTS);
+        return {
+          launches: (yield* Ref.get(authorizedCalls)).length,
+          permitsIssued,
+          refused,
+        };
+      }),
+    );
+    expect(observed.refused).toMatchObject({
+      _tag: "Failure",
+      failure: {
+        code: "saturated",
+        message: "The integration authorization's read probes are all in use.",
+      },
+    });
+    expect(observed.permitsIssued).toBe(PROBE_SLOTS);
+    expect(observed.launches).toBe(2 * PROBE_SLOTS);
+  });
+
+  it("serves eight of 1,000 reads at once, keeps 24 waiting and refuses the rest without touching storage", async () => {
+    const databasePath = await createDatabasePath();
+    seedAuthorization(databasePath);
+    const observed = await runProbeTurns(
+      Effect.gen(function* () {
+        const { authorizedCalls, wrapped } =
+          yield* createWrappedManager(databasePath);
+        const flood = yield* Effect.forEach(
+          Array.from({ length: 1000 }, (_, index) => index),
+          (index) =>
+            Effect.forkChild(
+              Effect.result(
+                wrapped.spawn(probeRequest(`flood_${String(index)}`)),
+              ),
+            ),
+        );
+        yield* TestClock.adjust("1 millis");
+        const tags = () => flood.map((fiber) => fiber.pollUnsafe());
+        const atOnce = {
+          launched: (yield* Ref.get(authorizedCalls)).length,
+          refused:
+            tags().filter((exit) => exit !== undefined).length -
+            (yield* Ref.get(authorizedCalls)).length,
+          waiting: tags().filter((exit) => exit === undefined).length,
+        };
+        yield* TestClock.adjust("3 seconds");
+        const results = yield* Effect.forEach(flood, Fiber.join);
+        return {
+          atOnce,
+          permitsIssued: issuedProbePermits(databasePath),
+          refusedCodes: [
+            ...new Set(
+              results.flatMap((result) =>
+                result._tag === "Failure" ? [result.failure.code] : [],
+              ),
+            ),
+          ],
+          served: results.filter((result) => result._tag === "Success").length,
+        };
+      }),
+    );
+    expect(observed).toEqual({
+      atOnce: { launched: PROBE_SLOTS, refused: 968, waiting: 24 },
+      permitsIssued: PROBE_SLOTS,
+      refusedCodes: ["saturated"],
+      served: PROBE_SLOTS,
+    });
+  });
+
+  it("settles a probe's permit and frees its turn after a read that ended, a launch the base refused, one it settled and failed, and reads interrupted while they launched or waited", async () => {
+    const databasePath = await createDatabasePath();
+    seedAuthorization(databasePath);
+    const base = {
+      current: "launch" as "hang" | "launch" | "refuse" | "settle",
+    };
+    const notStarted = Effect.fail(
+      makeNodeRuntimeError("transport_failed", "The probe did not start."),
+    );
+    const eight = Array.from({ length: PROBE_SLOTS }, (_, index) => index);
+    const observed = await runProbeTurns(
+      Effect.gen(function* () {
+        const { authorizedCalls, wrapped } = yield* createWrappedManager(
+          databasePath,
+          (authorization) => {
+            // The base refuses before it has a tree: it settles nothing.
+            if (base.current === "refuse") return notStarted;
+            if (base.current === "hang") return Effect.never;
+            return base.current === "settle"
+              ? (
+                  authorization?.codex?.onLaunchFailed("failed") ?? Effect.void
+                ).pipe(Effect.andThen(notStarted))
+              : Effect.succeed(fakeManaged());
+          },
+        );
+        const failedCodes = (name: string) =>
+          Effect.forEach(eight, (index) =>
+            Effect.result(
+              wrapped.spawn(probeRequest(`${name}_${String(index)}`)),
+            ),
+          ).pipe(
+            Effect.map((results) =>
+              results.map((result) =>
+                result._tag === "Failure" ? result.failure.code : "launched",
+              ),
+            ),
+          );
+        // Reads that ended: each probe started, then its tree settled.
+        yield* launchProbes(wrapped, "ended", PROBE_SLOTS);
+        yield* settleProbes(authorizedCalls);
+        base.current = "refuse";
+        const refused = yield* failedCodes("refused");
+        const afterRefused = unsettledProbePermits(databasePath);
+        base.current = "settle";
+        const settledByBase = yield* failedCodes("settled");
+        // Reads interrupted while the base launched their probe.
+        base.current = "hang";
+        const launching = yield* Effect.forEach(eight, (index) =>
+          Effect.forkChild(
+            wrapped.spawn(probeRequest(`launching_${String(index)}`)),
+          ),
+        );
+        yield* TestClock.adjust("1 millis");
+        const whileLaunching = unsettledProbePermits(databasePath);
+        yield* Effect.forEach(launching, Fiber.interrupt, { discard: true });
+        const afterInterrupted = unsettledProbePermits(databasePath);
+        // Reads interrupted while they waited for a turn.
+        base.current = "launch";
+        const held = (yield* Ref.get(authorizedCalls)).length;
+        yield* launchProbes(wrapped, "held", PROBE_SLOTS);
+        const waiting = yield* Effect.forEach(
+          Array.from({ length: 24 }, (_, index) => index),
+          (index) =>
+            Effect.forkChild(
+              wrapped.spawn(probeRequest(`cut_${String(index)}`)),
+            ),
+        );
+        yield* TestClock.adjust("1 second");
+        yield* Effect.forEach(waiting, Fiber.interrupt, { discard: true });
+        const heldUnsettled = unsettledProbePermits(databasePath);
+        yield* settleProbes(authorizedCalls, held);
+        const afterAll = unsettledProbePermits(databasePath);
+        // Every turn and place is free again: 8 launch, 24 wait.
+        yield* launchProbes(wrapped, "again", PROBE_SLOTS);
+        const again = yield* Effect.forEach(
+          Array.from({ length: 24 }, (_, index) => index),
+          (index) =>
+            Effect.forkChild(
+              Effect.result(
+                wrapped.spawn(probeRequest(`wait_${String(index)}`)),
+              ),
+            ),
+        );
+        yield* TestClock.adjust("1 millis");
+        const stillWaiting = again.filter(
+          (fiber) => fiber.pollUnsafe() === undefined,
+        ).length;
+        return {
+          afterAll,
+          afterInterrupted,
+          afterRefused,
+          heldUnsettled,
+          refused,
+          settledByBase,
+          stillWaiting,
+          whileLaunching,
+        };
+      }),
+    );
+    const notStartedCodes = eight.map(() => "transport_failed");
+    expect(observed).toEqual({
+      afterAll: 0,
+      afterInterrupted: 0,
+      afterRefused: 0,
+      heldUnsettled: PROBE_SLOTS,
+      refused: notStartedCodes,
+      settledByBase: notStartedCodes,
+      stillWaiting: 24,
+      whileLaunching: PROBE_SLOTS,
+    });
+    expect(readAuthorizationState(databasePath)).toBe("active");
+  });
+
+  // A started permit may have a living tree: the base manager alone settles it.
+  it("leaves a permit the base started to the base when the launch then fails unsettled: it still counts, and a ninth Session is refused", async () => {
+    const databasePath = await createDatabasePath();
+    seedAuthorization(databasePath);
+    const eight = Array.from({ length: PROBE_SLOTS }, (_, index) => index);
+    const observed = await runProbeTurns(
+      Effect.gen(function* () {
+        const { authorizedCalls, wrapped } = yield* createWrappedManager(
+          databasePath,
+          (authorization) =>
+            Effect.andThen(
+              authorization?.codex?.onPreparedToStart(
+                `tree_${authorization.codex.permitId}`,
+              ) ?? Effect.void,
+              Effect.fail(
+                makeNodeRuntimeError(
+                  "transport_failed",
+                  "The launch failed after START.",
+                ),
+              ),
+            ),
+        );
+        const failed = yield* Effect.forEach(eight, (index) =>
+          Effect.result(
+            wrapped.spawn(sessionRequest(`started_${String(index)}`)),
+          ),
+        );
+        const ninth = yield* Effect.result(
+          wrapped.spawn(sessionRequest("ninth")),
+        );
+        return {
+          failed: failed.map((result) =>
+            result._tag === "Failure" ? result.failure.code : "launched",
+          ),
+          launches: (yield* Ref.get(authorizedCalls)).length,
+          ninth: ninth._tag === "Failure" ? ninth.failure.code : "launched",
+          states: sessionPermitStates(databasePath),
+        };
+      }),
+    );
+    expect(observed).toEqual({
+      failed: eight.map(() => "transport_failed"),
+      launches: PROBE_SLOTS,
+      ninth: "saturated",
+      states: [{ count: PROBE_SLOTS, state: "started" }],
+    });
+  });
+});

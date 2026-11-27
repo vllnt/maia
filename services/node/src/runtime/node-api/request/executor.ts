@@ -13,8 +13,13 @@ import {
   PROTOCOL_INCOMPATIBLE_ERROR_CODE,
   type ProtocolIncompatibility,
 } from "@maiaos/protocol";
-import { Effect, Option, Semaphore } from "effect";
+import { Effect, Option } from "effect";
 
+import {
+  makeTurnAdmission,
+  takeTurn,
+  type TurnAdmission,
+} from "../../admission/index.js";
 import {
   makeNodeRuntimeError,
   makeSaturatedError,
@@ -22,7 +27,25 @@ import {
   type NodeRuntimeErrorCode,
   toProtocolError,
 } from "../../errors/index.js";
-const ORDINARY_REQUEST_LIMIT = 6;
+/**
+ * Six ordinary requests run at once. One that finds the six slots full waits
+ * for its turn; the limit refused it at once before, and a page that reads
+ * every Session of a person sends its reads together. Every operation waits
+ * in the one line: a waiter keeps its place and its 3 seconds, and waiters
+ * wake in the order they came, so waiting reads cannot keep a stop, a message
+ * or an approval from its turn. A request that arrives at the instant a slot
+ * is free may take it ahead of the line. At most 12 requests wait (twice
+ * the slots: a read answers in under a second, so twelve get their turn well
+ * inside the wait), each at most 3 seconds, inside the 5 seconds a client
+ * gives a request. The limit still refuses a request past either bound
+ * `saturated`, so 1,000 requests at once cost 6 running handlers and 12
+ * waiting fibers for at most 3 seconds, and 982 refusals at once. The wait
+ * ends before the handler starts: the handler sees the state of the moment it
+ * runs, as for a request that came 3 seconds later. Some reads do work (a
+ * plan, an inbox check, a registry refresh); each repeats without harm. The
+ * wait shows as the `Admission.takeTurn` span.
+ */
+const ORDINARY_TURNS = { places: 12, slots: 6, wait: "3 seconds" } as const;
 
 export type NodeRequestExecutorInput = {
   readonly executeControlRequest: (
@@ -62,12 +85,8 @@ export type CompatibleNodeRequestExecutor = (
   ]
 ) => Effect.Effect<LocalNodeRequestOutcome, NodeRuntimeError>;
 
-type RequestAdmission = {
-  readonly ordinary: Semaphore.Semaphore;
-};
-
 type OrdinaryRequestAdmission = {
-  readonly admission: RequestAdmission;
+  readonly admission: TurnAdmission;
   readonly correlationId: string;
   readonly input: NodeRequestExecutorInput;
   readonly invocationCredential?: Uint8Array;
@@ -78,7 +97,7 @@ type OrdinaryRequestAdmission = {
 };
 
 type AuthenticatedRequestContext = {
-  readonly admission: RequestAdmission;
+  readonly admission: TurnAdmission;
   readonly channel: LocalNodeRequestChannel;
   readonly input: NodeRequestExecutorInput;
   readonly request: LocalNodeRequestEnvelope;
@@ -282,16 +301,41 @@ const executeControlRequest = (context: OrdinaryRequestAdmission) =>
       })),
     );
 
+/**
+ * A long poll: the request asks the Node to hold it, and sizes that hold to
+ * its client deadline (up to 4 of the 5 seconds). A wait for a turn first
+ * would pass the deadline, so the limit refuses a long poll at once, as
+ * before. The registry has no field for a held request: the request's own
+ * wait parameter is the rule, with no list of methods to keep. The protocol
+ * spells that parameter two ways; a test walks every request schema and fails
+ * on a wait parameter missing here.
+ */
+const WAIT_PARAMETERS = ["waitMilliseconds", "waitMs"] as const;
+
+const holdsItsRequest = ({ request }: OrdinaryRequestAdmission): boolean =>
+  WAIT_PARAMETERS.some((parameter) => parameter in request.parameters);
+
+const admitInTurn = (context: OrdinaryRequestAdmission) =>
+  Effect.scoped(
+    Effect.flatMap(takeTurn(context.admission), (admitted) =>
+      admitted
+        ? executeControlRequest(context)
+        : Effect.succeed(saturatedRequest(context.correlationId)),
+    ),
+  );
+
 const admitOrdinaryRequest = (context: OrdinaryRequestAdmission) =>
-  context.admission.ordinary
-    .withPermitsIfAvailable(1)(executeControlRequest(context))
-    .pipe(
-      Effect.map((admitted) =>
-        Option.isSome(admitted)
-          ? admitted.value
-          : saturatedRequest(context.correlationId),
-      ),
-    );
+  holdsItsRequest(context)
+    ? context.admission.slots
+        .withPermitsIfAvailable(1)(executeControlRequest(context))
+        .pipe(
+          Effect.map((admitted) =>
+            Option.isSome(admitted)
+              ? admitted.value
+              : saturatedRequest(context.correlationId),
+          ),
+        )
+    : admitInTurn(context);
 
 const invocationAttachmentMethods = new Set<LocalNodeRequestPayload["method"]>([
   "context.show",
@@ -371,9 +415,7 @@ const withInvocationCredential = (
 export const makeLocalNodeRequestExecutor = (
   input: NodeRequestExecutorInput,
 ): CompatibleNodeRequestExecutor => {
-  const admission: RequestAdmission = {
-    ordinary: Semaphore.makeUnsafe(ORDINARY_REQUEST_LIMIT),
-  };
+  const admission = makeTurnAdmission(ORDINARY_TURNS);
   return (
     ...[
       request,

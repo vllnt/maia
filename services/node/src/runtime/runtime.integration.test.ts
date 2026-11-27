@@ -325,6 +325,25 @@ const holdOrdinaryRequests = (fixture: Fixture) =>
       }),
   );
 
+/**
+ * The limit refuses a long poll at once. Every other operation past the limit
+ * waits for its turn first (`request/executor.test.ts` covers that).
+ */
+const expectRefusedAtOnce = (fixture: Fixture, messageId: string) =>
+  Effect.gen(function* () {
+    const saturated = yield* call((signal) =>
+      fixture.client.waitSession(
+        {
+          sessionId: "session_over_limit",
+          states: ["stopped"],
+          waitMilliseconds: 0,
+        },
+        { messageId, signal },
+      ),
+    ).pipe(Effect.flip);
+    expect(saturated).toMatchObject({ code: "saturated" });
+  });
+
 const expectDeniedShutdowns = (fixture: Fixture) =>
   Effect.gen(function* () {
     const clients = [
@@ -458,13 +477,7 @@ describe("Node API lifecycle with the production request executor", () => {
         );
         yield* TestClock.adjust("6 seconds");
         yield* expectReady(fixture);
-        const saturated = yield* call((signal) =>
-          fixture.client.listProjects(
-            { afterCursor: "0", limit: 1 },
-            { messageId: "ordinary_after_local_cancel", signal },
-          ),
-        ).pipe(Effect.flip);
-        expect(saturated).toMatchObject({ code: "saturated" });
+        yield* expectRefusedAtOnce(fixture, "ordinary_after_local_cancel");
         expect(yield* Queue.size(fixture.started)).toBe(0);
         expect(yield* Ref.get(fixture.completed)).toEqual([]);
         expect(yield* Ref.get(fixture.interrupted)).toEqual([]);
@@ -518,13 +531,7 @@ describe("Node API lifecycle with the production request executor", () => {
             yield* Effect.forEach((fiber: (typeof pending)[number]) =>
               Fiber.interrupt(fiber),
             )(pending);
-          const saturated = yield* call((signal) =>
-            fixture.client.listProjects(
-              { afterCursor: "0", limit: 1 },
-              { messageId: "ordinary_over_limit", signal },
-            ),
-          ).pipe(Effect.flip);
-          expect(saturated).toMatchObject({ code: "saturated" });
+          yield* expectRefusedAtOnce(fixture, "ordinary_over_limit");
           expect(yield* Queue.size(fixture.started)).toBe(0);
           yield* expectDeniedShutdowns(fixture);
           yield* expectReady(fixture);

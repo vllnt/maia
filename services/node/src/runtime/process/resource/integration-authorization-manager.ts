@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 
-import { Clock, Effect, Ref, type Scope, Semaphore } from "effect";
+import { Clock, Effect, Exit, Ref, Scope, Semaphore } from "effect";
 
 import {
   applyMigrations,
@@ -9,8 +9,14 @@ import {
   LATEST_SCHEMA_VERSION,
 } from "../../../storage/schema/index.js";
 import {
+  makeTurnAdmission,
+  takeTurn,
+  type TurnAdmission,
+} from "../../admission/index.js";
+import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
+  makeSaturatedError,
   type NodeRuntimeError,
 } from "../../errors/index.js";
 
@@ -34,6 +40,7 @@ import {
 } from "./contract/index.js";
 import {
   dispatchIntegrationPermit,
+  integrationAuthorizationStoragePolicy,
   issueIntegrationPermit,
   listUnsettledPermits,
   settleIntegrationPermit,
@@ -96,8 +103,33 @@ const managerError = (message: string): NodeRuntimeError =>
 type AuthorizationManagerRuntime = {
   readonly databasePath: string;
   readonly lifecycleFence: Ref.Ref<boolean>;
+  readonly probeTurns: TurnAdmission;
   readonly semaphore: Semaphore.Semaphore;
 };
+
+/**
+ * Where a read's probe waits for its turn. A probe is one short vendor
+ * process per read. The probes that hold a turn at once number what the
+ * store lets a probe kind hold unsettled (8), and a turn ends when its
+ * durable permit settles, so a probe that got its turn always finds a permit
+ * free. A probe past those waits: at most 24 wait, each at most 3 seconds,
+ * which serves a burst of reads (a probe lives well under a second) and stays
+ * inside the 15 seconds a client gives a read that launches a vendor process.
+ * Past either bound the launch fails `saturated`, so 1,000 reads at once cost
+ * 8 processes, 24 waiting fibers for at most 3 seconds, and 968 refusals that
+ * touch no storage.
+ */
+const PROBE_TURNS = {
+  places: 24,
+  slots: integrationAuthorizationStoragePolicy.maxUnsettledPermitsPerOwnerKind,
+  wait: "3 seconds",
+} as const;
+
+const probeLimitReached = (): NodeRuntimeError =>
+  makeSaturatedError(
+    "admission",
+    "The integration authorization's read probes are all in use.",
+  );
 
 const nowIso = (): string => new Date().toISOString();
 
@@ -396,7 +428,12 @@ const listRecoveryPermits = (database: DatabaseSync, revision: string) =>
   Effect.try({
     catch: (error) =>
       storageFailure(error, "Failed to query unsettled integration permits."),
-    try: () => listUnsettledPermits(database, revision, 8),
+    try: () =>
+      listUnsettledPermits(
+        database,
+        revision,
+        integrationAuthorizationStoragePolicy.maxUnsettledPermitsPerAuthorization,
+      ),
   });
 
 const issuedRecoveryReason = (expiresAt: string): "expired" | "failed" =>
@@ -602,6 +639,8 @@ type LaunchPermitContext = {
   };
   readonly policy: VendorPolicy;
   readonly runtime: AuthorizationManagerRuntime;
+  /** Runs after each settlement of the permit: it ends a probe's turn. */
+  readonly settled: Effect.Effect<void>;
 };
 
 const settleLaunchPermit = (
@@ -614,7 +653,7 @@ const settleLaunchPermit = (
       permitId: input.permit.id,
       reason,
     }),
-  );
+  ).pipe(Effect.ensuring(input.settled));
 
 const startLaunchPermit = (
   input: LaunchPermitContext,
@@ -694,10 +733,16 @@ const issueAndDispatchPermit = Effect.fn("VendorAuth.issueAndDispatchPermit")(
   },
 );
 
+type VendorLaunch = {
+  readonly integration: VendorIntegration;
+  readonly request: ProcessResourceLaunchRequest;
+  readonly settled: LaunchPermitContext["settled"];
+};
+
 const authorizeLaunchInDatabase = (
   database: DatabaseSync,
-  input: LaunchRequestScope & { readonly runtime: AuthorizationManagerRuntime },
-): Effect.Effect<ProcessLaunchAuthorization, NodeRuntimeError> =>
+  input: LaunchRequestScope & Pick<LaunchPermitContext, "runtime" | "settled">,
+): Effect.Effect<LaunchPermitContext, NodeRuntimeError> =>
   Effect.gen(function* () {
     yield* requireLocalFenceOpen(input.runtime);
     const authorization = yield* resolveActiveAuthorization(database, input);
@@ -707,23 +752,21 @@ const authorizeLaunchInDatabase = (
       authorization,
       policy,
     });
-    return launchAuthorizationFromPermit({
+    return {
       authorization,
       integration: input.integration,
       permit,
       policy,
       runtime: input.runtime,
-    });
+      settled: input.settled,
+    };
   });
 
 const authorizeVendorLaunch = Effect.fn("VendorAuth.authorizeLaunch")(
   function* (
     runtime: AuthorizationManagerRuntime,
-    input: {
-      readonly integration: VendorIntegration;
-      readonly request: ProcessResourceLaunchRequest;
-    },
-  ): Effect.fn.Return<ProcessLaunchAuthorization, NodeRuntimeError> {
+    input: VendorLaunch,
+  ): Effect.fn.Return<LaunchPermitContext, NodeRuntimeError> {
     const owner = input.request.owner;
     if (!vendorOwner(input.integration, owner))
       return yield* Effect.fail(launchDenied());
@@ -733,13 +776,36 @@ const authorizeVendorLaunch = Effect.fn("VendorAuth.authorizeLaunch")(
   },
 );
 
+/**
+ * Settles failed the permit of a launch that ended before any start. The base
+ * manager refuses some launches before it has a tree to settle (its capacity,
+ * the launch authority), and a caller can leave first: such a permit stayed
+ * `dispatching`, and counted against its bound, until the next Node start. As
+ * in recovery, a dispatching permit never reached START, so no process ran. A
+ * permit the manager started or settled is no longer dispatching: it stays the
+ * manager's.
+ */
+const settleUnstartedPermit = (input: LaunchPermitContext) =>
+  runLifecycleOperation(input.runtime, (database) =>
+    listRecoveryPermits(database, input.authorization.revision).pipe(
+      Effect.flatMap((permits) =>
+        permits.some(
+          ({ id, state }) => id === input.permit.id && state === "dispatching",
+        )
+          ? settlePermit(database, {
+              integration: input.integration,
+              permitId: input.permit.id,
+              reason: "failed",
+            })
+          : Effect.void,
+      ),
+    ),
+  ).pipe(Effect.ignore, Effect.ensuring(input.settled));
+
 const spawnWithVendorAuthorization = (
   manager: ProcessResourceManagerService,
   runtime: AuthorizationManagerRuntime,
-  input: {
-    readonly integration: VendorIntegration;
-    readonly request: ProcessResourceLaunchRequest;
-  },
+  input: VendorLaunch,
 ) =>
   Effect.gen(function* () {
     if (!hasAuthorizedSpawn(manager)) {
@@ -749,12 +815,46 @@ const spawnWithVendorAuthorization = (
         ),
       );
     }
-    const authorization = yield* authorizeVendorLaunch(runtime, input);
-    return yield* manager[processResourceManagerAuthorizedSpawn](
-      input.request,
-      authorization,
+    return yield* Effect.acquireUseRelease(
+      authorizeVendorLaunch(runtime, input),
+      (permit) =>
+        manager[processResourceManagerAuthorizedSpawn](
+          input.request,
+          launchAuthorizationFromPermit(permit),
+        ),
+      (permit, exit) =>
+        Exit.isFailure(exit) ? settleUnstartedPermit(permit) : Effect.void,
     );
   });
+
+/**
+ * Launches a read's probe in its turn. The turn has its own scope, closed by
+ * the settlement that makes the probe's permit terminal, or by a launch that
+ * failed or that its caller left: it outlives the read's scope by the moment
+ * the tree takes to settle, and nothing else holds it.
+ */
+const spawnProbeInTurn = (
+  manager: ProcessResourceManagerService,
+  runtime: AuthorizationManagerRuntime,
+  launch: Omit<VendorLaunch, "settled">,
+) =>
+  Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      const turn = yield* Scope.make();
+      const settled = Scope.close(turn, Exit.void);
+      const admitted = yield* restore(takeTurn(runtime.probeTurns)).pipe(
+        Scope.provide(turn),
+        Effect.onError(() => settled),
+      );
+      if (!admitted) {
+        yield* settled;
+        return yield* Effect.fail(probeLimitReached());
+      }
+      return yield* restore(
+        spawnWithVendorAuthorization(manager, runtime, { ...launch, settled }),
+      ).pipe(Effect.onError(() => settled));
+    }),
+  );
 
 const piRpcManagerCapabilities = (manager: ProcessResourceManagerService) => {
   const revoke = hasPiRpcAuthorizationRevocation(manager)
@@ -824,11 +924,13 @@ const authorizationManagerService = (
   refresh: manager.refresh,
   spawn: (request: ProcessResourceLaunchRequest) => {
     const integration = vendorIntegrationForOwner(request.owner.kind);
-    return integration === undefined
-      ? manager.spawn(request)
+    if (integration === undefined) return manager.spawn(request);
+    return request.owner.kind === "codex-probe"
+      ? spawnProbeInTurn(manager, runtime, { integration, request })
       : spawnWithVendorAuthorization(manager, runtime, {
           integration,
           request,
+          settled: Effect.void,
         });
   },
 });
@@ -843,6 +945,7 @@ const withVendorIntegrationDatabase = Effect.fn(
   const runtime: AuthorizationManagerRuntime = {
     databasePath: input.databasePath,
     lifecycleFence: yield* Ref.make(false),
+    probeTurns: makeTurnAdmission(PROBE_TURNS),
     semaphore: yield* Semaphore.make(1),
   };
   const startedAtMillis = yield* Clock.currentTimeMillis;

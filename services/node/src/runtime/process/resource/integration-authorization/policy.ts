@@ -18,7 +18,15 @@ export const PLAN_MAX_BYTES = 8 * 1024;
  * host takes seconds; a late start fails that one launch.
  */
 export const PERMIT_EXPIRY_MS = 15 * 1000;
-export const MAX_UNSETTLED_PER_AUTHORIZATION = 8;
+/**
+ * The unsettled permits one authorization holds, per owner kind. A Session's
+ * permit stays unsettled for the life of its process tree, idle or at work; a
+ * probe's for the one read that launched it. Each kind has its own bound, so
+ * running Sessions never take the permits a read needs (D-372).
+ */
+export const MAX_UNSETTLED_PER_OWNER_KIND = 8;
+/** An authorization allowlists at most two owner kinds: a Session's and a probe's. */
+export const MAX_UNSETTLED_PER_AUTHORIZATION = 2 * MAX_UNSETTLED_PER_OWNER_KIND;
 export const MAX_TERMINAL_PERMITS = 10_000;
 export const TERMINAL_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_IDENTIFIER_BYTES = 128;
@@ -312,6 +320,7 @@ export const integrationAuthorizationStoragePolicy = {
   maxRevisionBytes: MAX_REVISION_BYTES,
   maxTerminalPermits: MAX_TERMINAL_PERMITS,
   maxUnsettledPermitsPerAuthorization: MAX_UNSETTLED_PER_AUTHORIZATION,
+  maxUnsettledPermitsPerOwnerKind: MAX_UNSETTLED_PER_OWNER_KIND,
   permitExpiryMs: PERMIT_EXPIRY_MS,
   planTtlMs: PLAN_TTL_MS,
   terminalRetentionMs: TERMINAL_RETENTION_MS,

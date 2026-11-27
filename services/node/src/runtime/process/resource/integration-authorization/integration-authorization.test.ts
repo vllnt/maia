@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
+import { MAX_INTEGRATION_AUTHORIZATION_UNSETTLED_PERMITS } from "@maiaos/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -590,6 +591,64 @@ describe("integration authorization storage", () => {
       id: permits[1]?.permit.id,
       state: "dispatching",
     });
+    database.close();
+  });
+
+  it("bounds each owner kind on its own: a read's probe issues beside eight Session permits (D-372)", () => {
+    const perKind =
+      integrationAuthorizationStoragePolicy.maxUnsettledPermitsPerOwnerKind;
+    const database = createDatabase();
+    createPlan(database, {
+      commandId: "command_plan_kinds_01",
+      planId: "plan_kinds_01",
+      recordedAt: "2026-08-16T12:20:00.000Z",
+      requestDigest: "digest-plan-kinds-01",
+    });
+    applyPlan(database, {
+      commandId: "command_apply_kinds_01",
+      planId: "plan_kinds_01",
+      recordedAt: "2026-08-16T12:20:01.000Z",
+      requestDigest: "digest-apply-kinds-01",
+    });
+    const issue = (ownerKind: "codex-probe" | "codex-session", name: string) =>
+      issueCodexIntegrationPermit(database, {
+        commandId: `command_issue_${name}`,
+        fenceId: `fence_${name}`,
+        ownerKind,
+        policy: policyV1,
+        recordedAt: "2026-08-16T12:20:02.000Z",
+        requestDigest: `digest-issue-${name}`,
+        scopeCommandId: `scope_command_${name}`,
+        ...(ownerKind === "codex-session"
+          ? { scopeSessionId: `session_${name}` }
+          : {}),
+      });
+
+    const indexes = Array.from({ length: perKind }, (_, index) => index);
+    indexes.forEach((index) =>
+      issue("codex-session", `session_${String(index)}`),
+    );
+    // Eight running Sessions hold their permits; a read still launches.
+    expect(issue("codex-probe", "probe_0").permit.state).toBe("issued");
+    expectNodeRuntimeError(
+      () => issue("codex-session", "session_overflow"),
+      "saturated",
+    );
+    indexes
+      .slice(1)
+      .forEach((index) => issue("codex-probe", `probe_${String(index)}`));
+    expectNodeRuntimeError(
+      () => issue("codex-probe", "probe_overflow"),
+      "saturated",
+    );
+
+    // The count a client reads tops out at the bound its schema accepts.
+    const total =
+      integrationAuthorizationStoragePolicy.maxUnsettledPermitsPerAuthorization;
+    expect(total).toBe(MAX_INTEGRATION_AUTHORIZATION_UNSETTLED_PERMITS);
+    expect(
+      showCodexIntegrationAuthorization(database)?.activeUnsettledPermits,
+    ).toBe(total);
     database.close();
   });
 

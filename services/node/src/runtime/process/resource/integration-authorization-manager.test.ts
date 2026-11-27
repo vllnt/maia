@@ -1002,6 +1002,106 @@ describe("codex integration authorization manager", () => {
     expect(unsettledPermits()).toBe(0);
   });
 
+  it("launches a read's probe while eight running Sessions hold their permits", async () => {
+    const databasePath = await createDatabasePath();
+    seedAuthorization(databasePath);
+    const probe = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { authorizedCalls, wrapped } =
+            yield* createWrappedManager(databasePath);
+          yield* Effect.all(
+            Array.from({ length: 8 }, (_, index) =>
+              wrapped.spawn(burstSessionRequest(1, index)),
+            ),
+            { concurrency: 8, discard: true },
+          );
+          // Each Session's process runs on, idle or at work: its permit stays unsettled.
+          yield* Effect.forEach(
+            yield* Ref.get(authorizedCalls),
+            (call, index) =>
+              call.authorization?.codex?.onPreparedToStart(
+                `process_running_${String(index)}`,
+                { ...darwinTree, processGroupId: 6000 + index },
+              ) ?? Effect.void,
+            { discard: true },
+          );
+          return yield* Effect.result(wrapped.spawn(baseRequest()));
+        }),
+      ),
+    );
+    expect(
+      probe._tag === "Failure"
+        ? { code: probe.failure.code, message: probe.failure.message }
+        : "launched",
+    ).toBe("launched");
+  });
+
+  it("settles eight probes a previous Node left in flight, so a read launches at once after a restart", async () => {
+    const databasePath = await createDatabasePath();
+    seedAuthorization(databasePath);
+    const unsettledProbes = (): number => {
+      const database = new DatabaseSync(databasePath);
+      configureDatabase(database);
+      const row = database
+        .prepare(
+          `SELECT count(*) AS count FROM integration_authorization_permits
+           WHERE owner_kind = 'codex-probe' AND state <> 'terminal'`,
+        )
+        .get() as { readonly count: number };
+      database.close();
+      return row.count;
+    };
+    // The Node dies with eight reads in flight: their probes never settle.
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { authorizedCalls, wrapped } =
+            yield* createWrappedManager(databasePath);
+          yield* Effect.forEach(
+            Array.from({ length: 8 }, (_, index) => index),
+            (index) =>
+              wrapped.spawn({
+                ...baseRequest(),
+                owner: {
+                  commandId: `command_probe_lost_${String(index)}`,
+                  kind: "codex-probe",
+                },
+              }),
+            { discard: true },
+          );
+          yield* Effect.forEach(
+            (yield* Ref.get(authorizedCalls)).slice(0, 4),
+            (call, index) =>
+              call.authorization?.codex?.onPreparedToStart(
+                `process_lost_${String(index)}`,
+                { ...darwinTree, processGroupId: 7000 + index },
+              ) ?? Effect.void,
+            { discard: true },
+          );
+        }),
+      ),
+    );
+    const before = unsettledProbes();
+    const probe = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { checker } = yield* scriptedChecks(["ended"]);
+          const { wrapped } = yield* createWrappedManager(
+            databasePath,
+            checker,
+          );
+          const afterRecovery = unsettledProbes();
+          const launched = yield* Effect.result(wrapped.spawn(baseRequest()));
+          return { afterRecovery, launched: launched._tag };
+        }),
+      ),
+    );
+    expect(before).toBe(8);
+    expect(probe).toEqual({ afterRecovery: 0, launched: "Success" });
+    expect(readAuthorizationState(databasePath)).toBe("active");
+  });
+
   it("treats repeated cleanup_unknown settlement callbacks as idempotent replay", async () => {
     const databasePath = await createDatabasePath();
     seedAuthorization(databasePath);
