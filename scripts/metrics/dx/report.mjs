@@ -215,19 +215,211 @@ const localLoop = (seconds, changeSet, sha) => {
   });
 };
 
+const shipSchemaVersion = "maia.ship-result/v1";
+// The path the 18 November reports timed, with the process host builder at its real place.
+const canaryCommand =
+  "local-canary path for a recorded commit, timed from build start to installed: node services/node/scripts/build-linux-process-host.mjs; pnpm --filter @maiaos/node... --filter @maiaos/client-core... --filter @maiaos/cli... build; node scripts/release/npm-packages.mjs prepare --version 0.0.0-canary.1; pnpm --dir <package> pack for the six public packages; node scripts/release/npm-packages.mjs verify; node scripts/release/installed-lifecycle.mjs --version 0.0.0-canary.1 --directory <artifacts> --lifecycle";
+const shipCommand =
+  "MAIA_NODE_RUN_LINUX_HOST=1 MAIA_NODE_SHIP_RESULT=<file> vitest run src/testing/restart-session.integration.test.ts in services/node, in a delegated cgroup; node scripts/metrics/dx/dx.mjs collect --ship-result <file>";
+
+/** @param {unknown} value */
+const isCount = (value) => Number.isInteger(value) && Number(value) >= 0;
+
+/** @param {unknown} value */
+const isSeconds = (value) => Number.isFinite(value) && Number(value) >= 0;
+
+/** @param {unknown} value @returns {Record<string, unknown>} */
+const recordOf = (value) => (isRecord(value) ? value : {});
+
 /**
- * Builds a report from `gh run list` JSON (metrics 2 and 4) and recorded gate
- * durations (metric 3); metrics 1 and 5 stay unmeasured until recorded.
- * @param {Readonly<{ changeSet?: string | undefined; date: string; gateSeconds: ReadonlyArray<number>; label: string; phaseExit: boolean; runs: unknown; sha: string; window: string }>} options
+ * @typedef {ReadonlyArray<[boolean, string]>} ShipRules what must hold, and the problem when it does not
+ * @typedef {{ nodes: number; recordedAt: string; seconds: { build: number; update: number }; sessions: { after: number; before: number; dropped: number }; updates: { failedOrRolledBack: number; updated: number } }} ShipResult
+ */
+
+/** @param {Record<string, unknown>} ship @returns {ShipRules} */
+const shipCountRules = ({ nodes, sessions, updates }) => {
+  const { after, before, dropped } = recordOf(sessions);
+  const { failedOrRolledBack, updated } = recordOf(updates);
+  return [
+    [isCount(nodes) && Number(nodes) >= 2, "needs at least 2 Nodes"],
+    [
+      [after, before, dropped].every(isCount) &&
+        Number(dropped) === Number(before) - Number(after),
+      "sessions needs before, after and dropped, with dropped = before - after",
+    ],
+    [
+      Number(before) >= Number(nodes),
+      "each Node needs a live Session before the update",
+    ],
+    [
+      isCount(failedOrRolledBack) && isCount(updated),
+      "updates needs failedOrRolledBack and updated",
+    ],
+  ];
+};
+
+/**
+ * What is wrong with a ship result as the measurement of the commit `sha`: it
+ * must be that commit's clean build on at least 2 Nodes, each with a live
+ * Session before the update, and its counts must add up.
+ * @param {unknown} result @param {string} sha @returns {ReadonlyArray<string>}
+ */
+const shipProblems = (result, sha) => {
+  const ship = recordOf(result);
+  const { build, update } = recordOf(ship.seconds);
+  /** @type {ShipRules} */
+  const rules = [
+    [ship.schema === shipSchemaVersion, `needs schema ${shipSchemaVersion}`],
+    [ship.commit === sha, `its commit is not --sha ${sha}`],
+    [ship.clean === true, "its build had uncommitted changes"],
+    [isText(ship.recordedAt), "recordedAt is missing"],
+    [isSeconds(build) && isSeconds(update), "seconds needs build and update"],
+    ...shipCountRules(ship),
+  ];
+  return rules.filter(([holds]) => !holds).map(([, problem]) => problem);
+};
+
+/** @param {ShipResult} ship */
+const shipRun = ({ nodes, recordedAt }) =>
+  `1 run recorded ${recordedAt} on ${String(nodes)} local test Nodes`;
+
+/** @param {ShipResult} ship */
+const shipReached = ({ nodes, updates }) =>
+  `${String(updates.updated)} of ${String(nodes)} Nodes`;
+
+/**
+ * Why a canary has no time from build start to installed on Nodes: an input
+ * is missing, or a Node did not reach it.
+ * @param {ReadonlyArray<number>} seconds @param {ShipResult | undefined} ship
+ */
+const canaryGap = (seconds, ship) => {
+  if (seconds.length === 0) {
+    return "No --canary-seconds: nothing timed the documented local-canary path of this commit from build start to installed.";
+  }
+  if (ship === undefined) {
+    return "No --ship-result: no updater run took this build to the Nodes.";
+  }
+  return ship.updates.updated < ship.nodes
+    ? `${shipReached(ship)} reached the canary, so it has no time to installed.`
+    : undefined;
+};
+
+/**
+ * The command and window of metric 1: the local-canary path with each timed
+ * run, then the ship run with its updater time. The suite's own build of the
+ * process host goes in the window, never in the number.
+ * @param {ReadonlyArray<number>} seconds @param {ShipResult | undefined} ship
+ */
+const canaryProvenance = (seconds, ship) => {
+  const timed =
+    seconds.length > 0
+      ? [
+          {
+            command: canaryCommand,
+            window: `local-canary path runs in seconds: ${seconds.join(", ")}; the two 18 November reports name the process host builder at scripts/release/build-linux-process-host.mjs, another path for the same step`,
+          },
+        ]
+      : [];
+  const shipped =
+    ship === undefined
+      ? []
+      : [
+          {
+            command: shipCommand,
+            window: `${shipRun(ship)}: ${String(ship.seconds.update)} s for the updater run, drains included; the ${String(ship.seconds.build)} s the suite took to build the process host are not in the number`,
+          },
+        ];
+  const parts = [...timed, ...shipped];
+  return {
+    command: parts.map(({ command }) => command).join("; then "),
+    window: parts.map(({ window }) => window).join("; "),
+  };
+};
+
+/**
+ * Metric 1, with its Phase 0 meaning (D-368): the median of the timed runs of
+ * the documented local-canary path of the commit, from build start to
+ * installed, plus the updater run of a ship result whose every Node reached
+ * the canary. Without either input the metric stays unmeasured and names the
+ * one that is missing.
+ * @param {ReadonlyArray<number>} seconds @param {ShipResult | undefined} ship @param {string} sha
+ */
+const canaryTime = (seconds, ship, sha) => {
+  if (seconds.some((value) => !(value > 0))) {
+    throw new TypeError("Canary durations are positive seconds.");
+  }
+  if (seconds.length === 0 && ship === undefined) {
+    return pending("mergeToCanary", sha);
+  }
+  const reason = canaryGap(seconds, ship);
+  const outcome =
+    reason !== undefined || ship === undefined
+      ? { reason: String(reason), status: /** @type {const} */ ("unmeasured") }
+      : {
+          values: {
+            median:
+              Math.round(
+                (summarize(seconds).median + ship.seconds.update) / 0.6,
+              ) / 100,
+          },
+        };
+  return metric("mergeToCanary", {
+    ...canaryProvenance(seconds, ship),
+    sha,
+    ...outcome,
+  });
+};
+
+/**
+ * Metric 5 of a ship result: the updates that failed or rolled back, and the
+ * Sessions dropped; pending without a ship result.
+ * @param {ShipResult | undefined} ship @param {string} sha
+ */
+const shipFailures = (ship, sha) => {
+  if (ship === undefined) return pending("updateFailures", sha);
+  const { sessions, updates } = ship;
+  return metric("updateFailures", {
+    command: shipCommand,
+    sha,
+    values: {
+      failedOrRolledBack: updates.failedOrRolledBack,
+      sessionsDropped: sessions.dropped,
+    },
+    window: `${shipRun(ship)}: ${shipReached(ship)} updated, ${String(updates.failedOrRolledBack)} failed or rolled back; ${String(sessions.before)} live Sessions before the update, ${String(sessions.after)} kept, ${String(sessions.dropped)} dropped`,
+  });
+};
+
+/**
+ * The ship result of the commit `sha`, read from the result file of the
+ * upgrade suite's ship case (`services/node/src/testing/ship-result.ts`).
+ * @param {unknown} result @param {string} sha @returns {ShipResult | undefined}
+ */
+const shipOf = (result, sha) => {
+  if (result === undefined) return;
+  const problems = shipProblems(result, sha);
+  if (problems.length > 0) {
+    throw new Error(`Invalid ship result:\n- ${problems.join("\n- ")}`);
+  }
+  return /** @type {ShipResult} */ (result);
+};
+
+/**
+ * Builds a report from `gh run list` JSON (metrics 2 and 4), recorded gate
+ * durations (metric 3), the upgrade suite's ship result (metric 5) and, with
+ * it, the timed runs of the local-canary path (metric 1). A metric without
+ * its input stays unmeasured until recorded.
+ * @param {Readonly<{ canarySeconds?: ReadonlyArray<number>; changeSet?: string | undefined; date: string; gateSeconds: ReadonlyArray<number>; label: string; phaseExit: boolean; runs: unknown; sha: string; shipResult?: unknown; window: string }>} options
  * @returns {Report}
  */
 export const collectReport = (options) => {
   const { changeSet, date, gateSeconds, label, phaseExit, runs, sha, window } =
     options;
+  const { canarySeconds = [], shipResult } = options;
   if (!Array.isArray(runs)) {
     throw new TypeError("The runs must be the JSON array of gh run list.");
   }
   const ci = ciMetrics(runs, window, sha);
+  const ship = shipOf(shipResult, sha);
   return validated(
     {
       acceptedExceptions: [],
@@ -235,9 +427,9 @@ export const collectReport = (options) => {
       metrics: {
         flakyCiReruns: ci.flakyCiReruns,
         localLoop: localLoop(gateSeconds, changeSet, sha),
-        mergeToCanary: pending("mergeToCanary", sha),
+        mergeToCanary: canaryTime(canarySeconds, ship, sha),
         prCiTime: ci.prCiTime,
-        updateFailures: pending("updateFailures", sha),
+        updateFailures: shipFailures(ship, sha),
       },
       phaseExit,
       recordedOn: date,

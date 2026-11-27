@@ -5,17 +5,21 @@ import { it } from "@effect/vitest";
 import { connectNodeApi } from "@maiaos/sdk/node";
 import {
   Clock,
+  Config,
+  DateTime,
   Deferred,
   Effect,
   Exit,
   Fiber,
   FileSystem,
   Metric,
+  Option,
   Ref,
   Schedule,
   Scope,
 } from "effect";
-import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+import * as ChildProcess from "effect/process/ChildProcess";
+import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { afterAll, beforeAll, expect } from "vitest";
 
 import type { MakeExecutorRuntimes } from "../application/index.js";
@@ -75,6 +79,11 @@ import {
   startSession,
   turnQueue,
 } from "./restart-session.js";
+import {
+  SHIP_RESULT_VARIABLE,
+  shipResult,
+  writeShipResult,
+} from "./ship-result.js";
 
 /**
  * What survives a real Node stop and start, in the order a person cares: a
@@ -94,19 +103,27 @@ const KEEP_TERMINALS = true;
 /** The program of the Terminal scenario: lines numbered from 1 at a fixed interval, so it runs on through the stop and the start. */
 const TERMINAL_RUN = { id: "upgrade", lines: 2000 } as const;
 const LINE_INTERVAL_MILLISECONDS = 5;
-const PROGRAM = `'${process.execPath}' '${DUMMY_SESSION}' terminal ${TERMINAL_RUN.id} ${String(TERMINAL_RUN.lines)} ${String(LINE_INTERVAL_MILLISECONDS)}\n`;
+const programOf = (
+  { id, lines }: { id: string; lines: number },
+  intervalMilliseconds = LINE_INTERVAL_MILLISECONDS,
+) =>
+  `'${process.execPath}' '${DUMMY_SESSION}' terminal ${id} ${String(lines)} ${String(intervalMilliseconds)}\n`;
+const PROGRAM = programOf(TERMINAL_RUN);
 
 const QUEUED_MESSAGE = "Also name the migration tool.";
 
 let helper: BuiltHelper;
+/** The seconds the build of the process helper took, from this checkout's commit. */
+let helperBuildSeconds = 0;
 
 /** One start of a whole Node over the real process host; it stops when the scope ends. */
 const startNode = (
   root: string,
   executors: MakeExecutorRuntimes = makeFakeExecutorRuntimes,
+  keepTerminals = KEEP_TERMINALS,
 ) =>
   processResourceLayer({
-    keepTerminals: KEEP_TERMINALS,
+    keepTerminals,
     nativeProcessHostIdentity: helper.identity,
     nodeExecutablePath: helper.nodeExecutablePath,
   }).pipe(
@@ -245,6 +262,7 @@ const takeControl = Effect.fn("UpgradeSuite.takeControl")(function* (
 const startProgram = Effect.fn("UpgradeSuite.startProgram")(function* (
   client: Client,
   workspaceId: string,
+  program = PROGRAM,
 ) {
   const created = yield* via(client, (node, options) =>
     node.createTerminal(
@@ -271,7 +289,7 @@ const startProgram = Effect.fn("UpgradeSuite.startProgram")(function* (
   const written = yield* via(client, (node, options) =>
     node.writeTerminalInput(
       {
-        bytesBase64: Buffer.from(PROGRAM).toString("base64"),
+        bytesBase64: Buffer.from(program).toString("base64"),
         commandId: "command_upgrade_write",
         controller,
         expectedTerminalRevision: revision,
@@ -330,8 +348,9 @@ const closeProgram = Effect.fn("UpgradeSuite.closeProgram")(function* (
 const printedIdentity = (
   text: string,
   word: "DONE" | "READY",
+  id: string = TERMINAL_RUN.id,
 ): string | undefined =>
-  new RegExp(`^${word} ${TERMINAL_RUN.id}(?: \\d+)? (\\S+)$`, "m").exec(
+  new RegExp(`^${word} ${id}(?: \\d+)? (\\S+)$`, "m").exec(
     programOutput(text),
   )?.[1];
 
@@ -556,6 +575,12 @@ const UPDATE_TO = "1.0.0-canary.9";
 const UPDATER_START = 1_800_000_000_000;
 const MINUTE = 60_000;
 
+/** A failure inside an install, as the error the updater takes from one. */
+const asInstallError = (error: unknown): RemoteInstallError =>
+  error instanceof RemoteInstallError
+    ? error
+    : new RemoteInstallError({ code: "step_failed", message: String(error) });
+
 /** One updater line per Node: name, outcome and detail. */
 const reportLine = ({ nodes }: UpdateReport) =>
   nodes
@@ -628,16 +653,7 @@ const updateRestartScenario = Effect.gen(function* () {
           instanceId: instance(),
           ...(busySessions > 0 ? { busySessions } : {}),
         };
-      }).pipe(
-        Effect.mapError((error) =>
-          error instanceof RemoteInstallError
-            ? error
-            : new RemoteInstallError({
-                code: "step_failed",
-                message: String(error),
-              }),
-        ),
-      ),
+      }).pipe(Effect.mapError(asInstallError)),
     installedVersion: () => Effect.sync(() => host.version),
     ready: () => Effect.sync(() => ({ instanceId: instance() })),
     resolve: () => Effect.succeed(UPDATE_TO),
@@ -748,6 +764,214 @@ const updateRestartScenario = Effect.gen(function* () {
   };
 });
 
+/** The program of the ship scenario: a line every 20 ms for 100 seconds, so it runs through the updates of every Node; the scenario closes its Terminal. */
+const SHIP_RUN = { id: "ship", lines: 5000 } as const;
+const SHIP_INTERVAL_MILLISECONDS = 20;
+/** The lines a reader waits for before the update, and again after it. */
+const SHIP_LINES = 40;
+
+/** A test Node of the ship scenario; `keepTerminals` false is a Node whose update does not keep its Terminal. */
+type ShipNode = { readonly keepTerminals: boolean; readonly name: string };
+
+/** The instance a ship Node names after its latest start. */
+const instance = (host: { name: string; starts: number }) =>
+  `instance_${host.name}_${String(host.starts)}`;
+
+/** One line of `git` output about this checkout, or `unknown` where `git` cannot say: the result then names no commit and is not clean, and the report refuses it. */
+const git = (...arguments_: readonly string[]) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner;
+    return (yield* spawner.string(
+      ChildProcess.make("git", [...arguments_]),
+    )).trim();
+  }).pipe(Effect.orElseSucceed(() => "unknown"));
+
+/**
+ * A canary reaches test Nodes through the update run. Each Node has a live
+ * Session: the dummy program in a Terminal. One real updater run, with its
+ * state file and no soak, takes the Nodes in config order; each install runs
+ * the real drain against its Node over the SDK, then the stand-in for the
+ * release swap stops that Node and starts the next over the same state. The
+ * reader follows the output up to the swap, as a client attached to the
+ * Terminal does: the helper replays its last 256 chunks to the next Node, and
+ * a reader further behind gets that Node's `cursor_expired` gap. A Session is
+ * kept when the process its READY line named still runs after the update and
+ * the reader, going on by cursor, finds the output whole and still arriving.
+ */
+const shipScenario = (nodes: readonly ShipNode[]) =>
+  Effect.gen(function* () {
+    const filesystem = yield* FileSystem.FileSystem;
+    const { evaluateOutput, processIdentity } = yield* loadDummySession;
+    const scratch = yield* filesystem.makeTempDirectoryScoped({
+      directory: "/tmp",
+      prefix: "maia-ship-updater-",
+    });
+
+    const hosts = yield* Effect.forEach(nodes, ({ keepTerminals, name }) =>
+      Effect.gen(function* () {
+        const root = yield* filesystem.makeTempDirectoryScoped({
+          directory: "/tmp",
+          prefix: `maia-ship-${name}-`,
+        });
+        const host = {
+          current: yield* Scope.make(),
+          name,
+          root,
+          starts: 0,
+          version: UPDATE_FROM,
+        };
+        const start = Effect.gen(function* () {
+          host.current = yield* Scope.make();
+          yield* startNode(root, makeFakeExecutorRuntimes, keepTerminals).pipe(
+            Scope.provide(host.current),
+          );
+          host.starts += 1;
+        });
+        const stop = Effect.suspend(() => Scope.close(host.current, Exit.void));
+        yield* Effect.addFinalizer(() => stop);
+        yield* start;
+        const workspaceId = yield* setUpWorkspace(root);
+        return { host, start, stop, workspaceId };
+      }),
+    );
+    const watched = yield* Effect.forEach(hosts, (entry) =>
+      Effect.gen(function* () {
+        const client = yield* connect(entry.host.root);
+        const terminalId = yield* startProgram(
+          client,
+          entry.workspaceId,
+          programOf(SHIP_RUN, SHIP_INTERVAL_MILLISECONDS),
+        );
+        const read = yield* readUntilShown(
+          pagesOf(client),
+          readerAfter(terminalId),
+          (text) => numberedLineCount(text) >= SHIP_LINES,
+        );
+        const ready = printedIdentity(read.text, "READY", SHIP_RUN.id);
+        return { ...entry, follow: { read }, ready };
+      }),
+    );
+    const named = (name: string) => {
+      const found = watched.find(({ host }) => host.name === name);
+      return found === undefined
+        ? Effect.die(`No test Node ${name}.`)
+        : Effect.succeed(found);
+    };
+
+    const operations: UpdateOperations<
+      ChildProcessSpawner | FileSystem.FileSystem
+    > = {
+      assertNotPaused: Effect.void,
+      crashes: () => Effect.succeed([]),
+      install: ({ name }, { idleWait }) =>
+        Effect.gen(function* () {
+          const { follow, host, start, stop } = yield* named(name);
+          const client = yield* connect(host.root);
+          yield* drainToIdle(drainClientOf(client), `ship${name}`, {
+            ...DEFAULT_DRAIN,
+            idleWait,
+          });
+          follow.read = yield* readFrom(pagesOf(client), follow.read);
+          // The stand-in for the release swap: this Node stops and the next starts over the same state.
+          yield* stop;
+          yield* start;
+          host.version = UPDATE_TO;
+          return { instanceId: instance(host) };
+        }).pipe(Effect.mapError(asInstallError)),
+      installedVersion: ({ name }) =>
+        Effect.map(named(name), ({ host }) => host.version),
+      ready: ({ name }) =>
+        Effect.map(named(name), ({ host }) => ({ instanceId: instance(host) })),
+      resolve: () => Effect.succeed(UPDATE_TO),
+      rollBackCrashed: () => Effect.die("This scenario rolls nothing back."),
+      stage: () => Effect.succeed("/staged/maia-node.release.json"),
+    };
+    const updateStarted = yield* Clock.currentTimeMillis;
+    const report = yield* runUpdate({
+      config: {
+        idleWaitMinutes: 0,
+        nodes: nodes.map(({ name }) => ({ local: true as const, name })),
+        soakMinutes: 0,
+      },
+      operations,
+      stateFile: join(scratch, "state.json"),
+    });
+    const updateSeconds =
+      ((yield* Clock.currentTimeMillis) - updateStarted) / 1000;
+
+    const sessions = yield* Effect.forEach(watched, ({ follow, host, ready }) =>
+      Effect.gen(function* () {
+        const { read } = follow;
+        const client = yield* connect(host.root);
+        const pages = pagesOf(client);
+        const running = yield* Effect.try({
+          catch: (cause) => cause,
+          try: () => processIdentity(Number(ready?.split(".")[0])),
+        }).pipe(Effect.orElseSucceed(() => "no such process"));
+        const sameProcess = ready !== undefined && running === ready;
+        const resumed = readerAfter(read.terminalId, read.cursor);
+        const after = sameProcess
+          ? yield* readOn(
+              pages,
+              resumed,
+              (text) => numberedLineCount(text) >= SHIP_LINES,
+            ).pipe(
+              Effect.timeout("20 seconds"),
+              Effect.catch(() =>
+                readFrom(pages, resumed).pipe(
+                  Effect.orElseSucceed(() => resumed),
+                ),
+              ),
+            )
+          : resumed;
+        yield* closeProgram(client, read.terminalId).pipe(Effect.ignore);
+        const output = evaluateOutput(
+          programOutput(read.text + after.text),
+          SHIP_RUN,
+          { final: false },
+        );
+        const evidence = {
+          gaps: [read.gap, after.gap],
+          linesAfterTheUpdate: numberedLineCount(after.text) >= SHIP_LINES,
+          node: host.name,
+          output: output.kind,
+          readyBeforeTheUpdate: ready !== undefined,
+          sameProcess,
+        };
+        return { detail: output.detail, evidence };
+      }),
+    );
+
+    const result = shipResult({
+      clean:
+        (yield* git("status", "--porcelain", "--untracked-files=no")) === "",
+      commit: yield* git("rev-parse", "HEAD"),
+      nodes: nodes.length,
+      recordedAt: DateTime.formatIso(yield* DateTime.now),
+      reports: [report],
+      seconds: {
+        build: Math.round(helperBuildSeconds * 1000) / 1000,
+        update: updateSeconds,
+      },
+      sessions: sessions.map(({ evidence }) => ({
+        kept:
+          evidence.sameProcess &&
+          evidence.linesAfterTheUpdate &&
+          evidence.output === "ok" &&
+          evidence.gaps.every((gap) => gap === undefined),
+        live: evidence.readyBeforeTheUpdate,
+      })),
+    });
+    return { report: reportLine(report), result, sessions };
+  });
+
+/** Writes the ship result to the file `MAIA_NODE_SHIP_RESULT` names; unset, it writes nothing. */
+const recordShipResult = (result: ReturnType<typeof shipResult>) =>
+  Effect.gen(function* () {
+    const path = yield* Config.option(Config.String(SHIP_RESULT_VARIABLE));
+    if (Option.isSome(path)) yield* writeShipResult(path.value, result);
+  });
+
 /** Runs a scenario once, under the platform the in-process Node and the CLI need. */
 const runScenario = <TValue, TError>(
   scenario: Effect.Effect<
@@ -778,10 +1002,35 @@ const terminalRun = once(() => runScenario(terminalScenario));
 const pendingWork = once(() => runScenario(pendingWorkScenario));
 const busyRestart = once(() => runScenario(busyRestartScenario));
 const updateRestart = once(() => runScenario(updateRestartScenario));
+/** What the ship scenario saw of a Node whose Session the update kept. */
+const kept = (node: string) => ({
+  gaps: [undefined, undefined],
+  linesAfterTheUpdate: true,
+  node,
+  output: "ok",
+  readyBeforeTheUpdate: true,
+  sameProcess: true,
+});
+const SHIP_NODES = [
+  { keepTerminals: KEEP_TERMINALS, name: "a" },
+  { keepTerminals: KEEP_TERMINALS, name: "b" },
+] as const;
+const ship = once(() =>
+  runScenario(
+    shipScenario(SHIP_NODES).pipe(
+      Effect.tap(({ result }) => recordShipResult(result)),
+    ),
+  ),
+);
+const shipDropped = once(() =>
+  runScenario(shipScenario([{ keepTerminals: false, name: "a" }])),
+);
 
 describeHost("What a Node stop and start keeps", () => {
   beforeAll(async () => {
+    const started = performance.now();
     helper = await buildHelper();
+    helperBuildSeconds = (performance.now() - started) / 1000;
   }, BUILD_TIMEOUT_MILLISECONDS);
 
   afterAll(async () => {
@@ -1022,6 +1271,48 @@ describeHost("What a Node stop and start keeps", () => {
           `"busy":{"since":${String(UPDATER_START)},"version":"${UPDATE_TO}"}`,
         );
         expect(run.afterForcedState).not.toContain('"busy"');
+      }),
+    TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
+    "updates 2 Nodes to the canary through the updater run and the drain and drops no Session: each program is the same process, its output whole and still arriving",
+    () =>
+      Effect.gen(function* () {
+        const { report, result, sessions } = yield* Effect.promise(ship);
+        expect(
+          {
+            report,
+            sessions: sessions.map(({ evidence }) => evidence),
+            sessionsDropped: result.sessions.dropped,
+            updates: result.updates,
+          },
+          sessions.map(({ detail }) => detail).join("; "),
+        ).toEqual({
+          report: "a:updated,b:updated",
+          sessions: [kept("a"), kept("b")],
+          sessionsDropped: 0,
+          updates: { failedOrRolledBack: 0, updated: 2 },
+        });
+        expect(result.sessions).toEqual({ after: 2, before: 2, dropped: 0 });
+      }),
+    TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
+    "counts the Session of a Node whose update does not keep its Terminal as dropped",
+    () =>
+      Effect.gen(function* () {
+        const { report, result, sessions } = yield* Effect.promise(shipDropped);
+        expect({
+          report,
+          sameProcess: sessions.map(({ evidence }) => evidence.sameProcess),
+          sessions: result.sessions,
+        }).toEqual({
+          report: "a:updated",
+          sameProcess: [false],
+          sessions: { after: 0, before: 1, dropped: 1 },
+        });
       }),
     TIMEOUT_MILLISECONDS,
   );

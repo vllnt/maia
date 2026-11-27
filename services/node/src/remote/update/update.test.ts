@@ -7,6 +7,10 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
+import { shipResult } from "../../testing/ship-result.js";
+import { platformLayer } from "../testing/host.js";
+
+import { runUpdate, type UpdateOperations } from "./index.js";
 import { stateKey } from "./state.js";
 import {
   fake,
@@ -290,6 +294,63 @@ describe("requested update", () => {
         expect(installed.get("a")).toBe(OLD);
         expect(savedState()).not.toContain("requested");
         expect(savedState()).toContain(`"failed":"${TARGET}"`);
+      }),
+  );
+});
+
+/** One updater run with no soak, on a state file of its own. */
+const runWithoutSoak = (
+  operations: UpdateOperations,
+  names: readonly string[],
+  stateFile: string,
+) =>
+  runUpdate({
+    config: { nodes: names.map(node), soakMinutes: 0 },
+    operations,
+    stateFile: scratchPath(stateFile),
+  }).pipe(Effect.provide(platformLayer));
+
+describe("ship result of updater runs", () => {
+  it.effect(
+    "counts a failed update and a rolled-back update once each, and not the Node the next run holds back",
+    () =>
+      Effect.gen(function* () {
+        const failing = fake(
+          { a: OLD },
+          { installFails: { a: "step_failed" } },
+        );
+        const rollingBack = fake(
+          { a: OLD, b: OLD },
+          { installFails: { b: "rolled_back" } },
+        );
+        const reports = [
+          yield* runWithoutSoak(failing.operations, ["a"], "failing.json"),
+          yield* runWithoutSoak(
+            rollingBack.operations,
+            ["a", "b"],
+            "roll.json",
+          ),
+          yield* runWithoutSoak(
+            rollingBack.operations,
+            ["a", "b"],
+            "roll.json",
+          ),
+        ];
+        expect(reports.map(outcomes)).toEqual([
+          ["a:failed"],
+          ["a:updated", "b:failed"],
+          ["a:current", "b:held"],
+        ]);
+        const result = shipResult({
+          clean: true,
+          commit: "a".repeat(40),
+          nodes: 2,
+          recordedAt: "2026-11-18T12:00:00.000Z",
+          reports,
+          seconds: { build: 4.5, update: 12.3 },
+          sessions: [],
+        });
+        expect(result.updates).toEqual({ failedOrRolledBack: 2, updated: 1 });
       }),
   );
 });

@@ -29,6 +29,10 @@ Not covered, and not claimed:
 
 - An N-1 to N upgrade with published artifacts. The tests above use a local
   fake host and the built Node of the same commit.
-- A surviving process across the restart (adoption). The upgrade suite for it,
-  with the dummy Session above, is built with ZU1a and expected red until then.
+- The release swap of a packed install under a surviving process. The upgrade
+  suite (`services/node/src/testing/restart-session.integration.test.ts`, on
+  the Linux runner) keeps the dummy Session above across a restart, and across
+  an update of 2 Nodes through the updater run and the drain, but it swaps a
+  Node by stopping it and starting the next from the same commit over the same
+  state.
 - A reboot of a real host (PT0).

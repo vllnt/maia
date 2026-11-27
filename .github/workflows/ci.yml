@@ -485,7 +485,8 @@ jobs:
       # restart test starts a Node over the Terminal of a Node that ended, twice;
       # the upgrade suite stops a whole Node and starts the next over the same
       # state, and checks what a person's Terminal, queued message, open request
-      # and busy turn kept.
+      # and busy turn kept; its ship case updates 2 Nodes through the updater run
+      # and fails when a live Session is dropped.
       # On a kernel below Linux 6.12 the listing checks the helper's refusal instead.
       - name: Run the Skills listing, the lease re-attach, the Terminal restart and the upgrade suite through the real process host
         run: |

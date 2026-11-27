@@ -1,0 +1,20 @@
+{
+  "clean": true,
+  "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "nodes": 2,
+  "recordedAt": "2026-11-18T12:00:00.000Z",
+  "schema": "maia.ship-result/v1",
+  "seconds": {
+    "build": 4.5,
+    "update": 12.3
+  },
+  "sessions": {
+    "after": 2,
+    "before": 2,
+    "dropped": 0
+  },
+  "updates": {
+    "failedOrRolledBack": 0,
+    "updated": 2
+  }
+}

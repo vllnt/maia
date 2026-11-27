@@ -9,12 +9,13 @@ import { collectReport, readJson, readReport } from "./report.mjs";
 import { targetReport } from "./target.mjs";
 
 const usage = `Usage:
-  node scripts/metrics/dx/dx.mjs collect --runs <file|-> --window <from>..<to> --sha <commit> --label <name> [--date YYYY-MM-DD] [--gate-seconds <n> ... --change-set <text>] [--phase-exit]
+  node scripts/metrics/dx/dx.mjs collect --runs <file|-> --window <from>..<to> --sha <commit> --label <name> [--date YYYY-MM-DD] [--gate-seconds <n> ... --change-set <text>] [--ship-result <file>] [--canary-seconds <n> ...] [--phase-exit]
   node scripts/metrics/dx/dx.mjs check <report> [--require-measured]
   node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepted report>
   node scripts/metrics/dx/dx.mjs target --runs <file|->`;
 
 const collectOptions = /** @type {const} */ ({
+  ["canary-seconds"]: { multiple: true, type: "string" },
   ["change-set"]: { type: "string" },
   date: { type: "string" },
   ["gate-seconds"]: { multiple: true, type: "string" },
@@ -22,6 +23,7 @@ const collectOptions = /** @type {const} */ ({
   ["phase-exit"]: { type: "boolean" },
   runs: { type: "string" },
   sha: { type: "string" },
+  ["ship-result"]: { type: "string" },
   window: { type: "string" },
 });
 
@@ -78,6 +80,7 @@ const gate = (argv) => {
 const collect = (argv) => {
   const { values } = parseArgs({ args: [...argv], options: collectOptions });
   const report = collectReport({
+    canarySeconds: (values["canary-seconds"] ?? []).map(Number),
     changeSet: values["change-set"],
     date: values.date ?? new Date().toISOString().slice(0, 10),
     gateSeconds: (values["gate-seconds"] ?? []).map(Number),
@@ -85,6 +88,9 @@ const collect = (argv) => {
     phaseExit: values["phase-exit"] === true,
     runs: readJson(required(values.runs, "--runs")),
     sha: required(values.sha, "--sha"),
+    ...(values["ship-result"] === undefined
+      ? {}
+      : { shipResult: readJson(values["ship-result"]) }),
     window: required(values.window, "--window"),
   });
   return JSON.stringify(report, undefined, 2);
