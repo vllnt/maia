@@ -85,7 +85,10 @@ import {
   type SessionMailboxRequest,
   type SessionRequestServices,
 } from "../session/application/index.js";
-import { executeSessionCommandRequest } from "../session/command/index.js";
+import {
+  confirmationOfSentCommand,
+  executeSessionCommandRequest,
+} from "../session/command/index.js";
 import { executeSpawnCapsRequest } from "../session/spawn-caps/index.js";
 import { executeSupervisionRequest } from "../session/supervision/index.js";
 import {
@@ -651,19 +654,30 @@ const executeNodeStatusControlRequest = () =>
 /**
  * A proposal a person confirms runs as that person through the same dispatch
  * as their own request (B4). The Node's lifecycle operations never run here.
+ * A mutating Session command answers with its preview and waits for a
+ * person: the approval is that person's confirmation, so the Node confirms
+ * the preview through `session.command.confirm`, as the person's own command
+ * does, and the command runs under its receipt.
  */
-const runConfirmedProposal =
-  (
-    services: ControlServices,
-    context: LocalControlCommandContext,
-    inspector: RepositoryInspector["Service"],
-  ) =>
-  (request: LocalNodeRequestPayload) =>
+const runConfirmedProposal = (
+  services: ControlServices,
+  context: LocalControlCommandContext,
+  inspector: RepositoryInspector["Service"],
+) => {
+  const run = (request: LocalNodeRequestPayload) =>
     request.method === "node.shutdown" || request.method === "node.status"
       ? unavailable("A bot cannot propose a Node lifecycle change.")
       : executeFeatureControlRequest(services, request, {
           commandId: context.commandId,
         }).pipe(Effect.provideService(RepositoryInspector, inspector));
+  return (request: LocalNodeRequestPayload) =>
+    Effect.flatMap(run(request), (result) => {
+      const confirmation = confirmationOfSentCommand(result);
+      return confirmation === undefined
+        ? Effect.succeed(result)
+        : run(confirmation);
+    });
+};
 
 /**
  * One context-preserving adapter per registered Node handler. Authentication

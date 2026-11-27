@@ -501,4 +501,49 @@ describe("bot proposals (B4)", () => {
         ).toEqual([]);
       }),
   );
+
+  it.effect(
+    "refuses to settle an approved proposal whose operation left no receipt, and records no decision",
+    () =>
+      Effect.gen(function* () {
+        const { bot, database, inbox } = yield* setup;
+        const { confirmation, preview } = propose(database, bot, {
+          operation: "session.command.send",
+          parameters: { ...ARCHIVE, command: "compact" },
+        });
+        // The operation answers without a receipt and commits none, as one
+        // that previewed its change and stopped does: nothing ran.
+        const ran: string[] = [];
+        const run = (request: LocalNodeRequestPayload) =>
+          Effect.sync(() => {
+            ran.push(request.method);
+            return { method: request.method, outcome: "preview" };
+          });
+        const refused = yield* Effect.flip(
+          inbox.respond(
+            PERSON,
+            {
+              commandId: "command_person_decide",
+              decision: "approve",
+              itemId: confirmation.itemId,
+              requestDigest: preview.requestDigest,
+            },
+            run,
+          ),
+        );
+        expect([ran, refused.code, refused.message]).toEqual([
+          ["session.command.send"],
+          "internal_error",
+          "The confirmed operation left no receipt, so the proposal stays open.",
+        ]);
+        expect(
+          database
+            .prepare(
+              "SELECT c.status AS status, i.state AS state FROM inbox_confirmations c JOIN inbox_items i ON i.item_id = c.item_id WHERE c.item_id = ?",
+            )
+            .get(confirmation.itemId),
+        ).toEqual({ state: "open", status: "pending" });
+        expect(receipts(database)).toEqual([]);
+      }),
+  );
 });

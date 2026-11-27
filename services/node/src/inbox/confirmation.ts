@@ -507,7 +507,10 @@ const commitDecisionReceipt = (
  * Commits a person's decision once: the proposal resolved by that person, the
  * item settled and one `inbox.respond` receipt, all in the caller's write
  * transaction. The receipt names the person as its actor and the bot as its
- * proposer, and so does the receipt of the operation a confirmation ran.
+ * proposer, and so does the receipt of the operation a confirmation ran. A
+ * confirmation needs that receipt to settle: an operation that answered
+ * without one did not run, so the proposal stays open and the Node records
+ * no decision.
  */
 export const commitConfirmationDecision = (
   database: DatabaseSync,
@@ -517,12 +520,17 @@ export const commitConfirmationDecision = (
   if (prior !== undefined) return prior;
   const { actorId, executed, now, parameters } = decision;
   const { principalId: bot } = requireDecidable(database, decision, true);
+  const status = parameters.decision === "approve" ? "confirmed" : "denied";
+  if (status === "confirmed" && executed === undefined)
+    throw makeNodeRuntimeError(
+      "internal_error",
+      "The confirmed operation left no receipt, so the proposal stays open.",
+    );
   if (executed !== undefined && executed.actorId !== actorId)
     throw makeNodeRuntimeError(
       "internal_error",
       "The confirmed operation ran for another principal.",
     );
-  const status = parameters.decision === "approve" ? "confirmed" : "denied";
   database
     .prepare(RESOLVE)
     .run(status, actorId, now, executed?.commandId ?? "", parameters.itemId);

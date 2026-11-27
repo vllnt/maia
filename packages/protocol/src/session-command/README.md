@@ -28,7 +28,9 @@ servers, which Maia owns itself.
 `session.command.send` is the pass-through: a read-only command returns the
 `turn.send` receipt of the turn that carries it, and a mutating one returns its
 preview with `outcome: "preview"` and no receipt. A coordinator cannot confirm,
-so a bot's mutating command never runs without a person.
+so a bot's mutating command never runs without a person. A bot's command
+waits as a proposal in its person's inbox; the approval is that person's
+confirmation, and the Node confirms the preview with `session.command.confirm`.
 
 A command the executor does not declare, or declares `refused`, fails with
 `session_command_refused` and the command's name. So does a `turn.send` whose

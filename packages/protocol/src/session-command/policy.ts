@@ -51,11 +51,18 @@ export const sessionCommandLine = (
 const LINE = /^\/(\S+)(?:\s+(\S[\s\S]*))?$/u;
 
 /**
- * What may surround a command line unseen (D-327): whitespace, which covers
- * the no-break space and the BOM, and the zero-width space and word joiner,
- * so a zero-width space before `/compact` still names `compact`.
+ * What may surround a command line unseen (D-327), by Unicode property and
+ * never by a list: whitespace (`White_Space`, which covers the no-break
+ * space, and the BOM) and every `Default_Ignorable_Code_Point`, the code
+ * points a renderer shows as nothing. That property holds the zero-width
+ * space, joiners and word joiner, the soft hyphen, the invisible operators,
+ * the variation selectors and every bidirectional control (`Bidi_Control`),
+ * so `/compact` behind a zero-width joiner or a right-to-left override still
+ * names `compact`. A format character that shows a mark is text, and so is
+ * any of these inside the line: the parser reads past the edges alone.
  */
-const INVISIBLE_EDGES = /^[\s\u200B\u2060]+|[\s\u200B\u2060]+$/gu;
+const INVISIBLE_EDGES =
+  /^[\s\p{Default_Ignorable_Code_Point}]+|[\s\p{Default_Ignorable_Code_Point}]+$/gu;
 
 /** The command a turn's text names, or undefined when the text is not a command line. */
 export const parseSessionCommandLine = (text: string) => {

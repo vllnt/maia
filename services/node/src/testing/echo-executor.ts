@@ -77,6 +77,8 @@ export const ECHO_COMMANDS: ExecutorCommands = {
 /** What the Node gives the echo executor beside the admission; each is optional. */
 export type EchoServices = {
   readonly approvals?: WorkerApprovals;
+  /** The executor appends every prompt it receives here, so a test counts the calls it got. */
+  readonly received?: string[];
   readonly streams?: Pick<SessionStreamHub, "openIngest">;
 };
 
@@ -84,6 +86,7 @@ type EchoSession = {
   readonly approvals?: WorkerApprovals;
   readonly id: string;
   readonly items?: SessionItemSink;
+  readonly received?: string[];
   readonly sessionId: string;
   readonly workspaceId: string;
 };
@@ -187,7 +190,10 @@ const echoConversation = (session: EchoSession): SessionConversation => ({
     runtimeThreadId: `echo_thread_${session.sessionId}`,
   },
   failure: Effect.never,
-  prompt: (input) => echoRun(session, input),
+  prompt: (input) => {
+    session.received?.push(input.message);
+    return echoRun(session, input);
+  },
 });
 
 const echoApplication = (
@@ -203,6 +209,9 @@ const echoApplication = (
           : { approvals: services.approvals }),
         id,
         ...(items === undefined ? {} : { items }),
+        ...(services.received === undefined
+          ? {}
+          : { received: services.received }),
         sessionId: activation.sessionId,
         workspaceId: activation.workspaceId,
       }),

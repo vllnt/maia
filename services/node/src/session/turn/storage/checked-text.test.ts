@@ -58,6 +58,29 @@ describe("the declared-command guard (D-327, D-340)", () => {
     });
   });
 
+  it("refuses a declared command behind an invisible code point, and passes text that holds one inside", () => {
+    // The six code points the guard once let through (X2a), then the same in the middle of a sentence.
+    const invisible = [
+      "\u200C",
+      "\u200D",
+      "\u00AD",
+      "\u2061",
+      "\u180E",
+      "\u202E",
+    ];
+    expect(
+      invisible
+        .map((edge) => checkTurnText(TABLES, "codex-cli", `${edge}/compact`))
+        .map((checked) =>
+          checked instanceof NodeRuntimeError ? checked.code : checked,
+        ),
+    ).toEqual(invisible.map(() => SESSION_COMMAND_REFUSED_ERROR_CODE));
+    const sentences = invisible.map((inside) => `see${inside}/compact`);
+    expect(
+      sentences.map((text) => checkTurnText(TABLES, "codex-cli", text)),
+    ).toEqual(sentences);
+  });
+
   it("passes text, an unknown slash word, another executor and a Node without tables", () => {
     expect(checkTurnText(TABLES, "codex-cli", "/tmp is full")).toBe(
       "/tmp is full",

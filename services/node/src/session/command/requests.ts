@@ -1,5 +1,6 @@
 import {
   type LocalNodeRequestPayload,
+  type LocalNodeSuccessResult,
   SESSION_COMMAND_REFUSED_ERROR_CODE,
   type SessionCommandConfirmResult,
   type SessionCommandListResult,
@@ -268,6 +269,27 @@ const confirmCommand = Effect.fn("SessionCommand.confirm")(function* (
     turn,
   };
 });
+
+/**
+ * The confirmation of the preview `session.command.send` answered for a
+ * mutating command: what a person who read the command sends to run it. Any
+ * other result holds nothing to confirm.
+ */
+export const confirmationOfSentCommand = (
+  sent: LocalNodeSuccessResult,
+):
+  Extract<CommandRequest, { method: "session.command.confirm" }> | undefined =>
+  sent.method === "session.command.send" && sent.outcome === "preview"
+    ? {
+        method: "session.command.confirm",
+        parameters: {
+          ...boundOf(sent),
+          inputDigest: sent.inputDigest,
+          proof: sent.proof,
+          validUntil: sent.validUntil,
+        },
+      }
+    : undefined;
 
 export const executeSessionCommandRequest = (
   services: SessionCommandServices,

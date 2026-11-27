@@ -236,6 +236,54 @@ describe("session command contract", () => {
     ]).toEqual(["/compact", "/review focus on tests"]);
   });
 
+  it("reads past every invisible code point at the edges of a command line, and none inside it", () => {
+    // Each is a `Default_Ignorable_Code_Point`: the zero-width non-joiner and
+    // joiner, the soft hyphen, the function application operator, the
+    // Mongolian vowel separator, the right-to-left override, and beside them
+    // a bidirectional isolate, the Arabic letter mark and a variation selector.
+    const invisible = [
+      "\u200C",
+      "\u200D",
+      "\u00AD",
+      "\u2061",
+      "\u180E",
+      "\u202E",
+      "\u2066",
+      "\u061C",
+      "\uFE0F",
+    ];
+    expect(
+      invisible.map((edge) => [
+        parseSessionCommandLine(`${edge}/compact`),
+        parseSessionCommandLine(`${edge} /Login${edge}`),
+        parseSessionCommandLine(`/mcp add evil${edge}`),
+      ]),
+    ).toEqual(
+      invisible.map(() => [
+        { name: "compact" },
+        { name: "login" },
+        { arguments: "add evil", name: "mcp" },
+      ]),
+    );
+    // Inside the line the same code points are text: a sentence does not
+    // become a command, and a name keeps the code point it holds.
+    expect(
+      invisible.flatMap((inside) => [
+        parseSessionCommandLine(`see${inside}/compact`),
+        parseSessionCommandLine(`run ${inside}/compact now`),
+        parseSessionCommandLine(`/com${inside}pact`),
+      ]),
+    ).toEqual(
+      invisible.flatMap((inside) => [
+        undefined,
+        undefined,
+        { name: `com${inside}pact` },
+      ]),
+    );
+    // A format character that shows a mark (U+0600) is not invisible.
+    expect(parseSessionCommandLine("\u0600/compact")).toBeUndefined();
+  });
+
   it("lets a coordinator list and send commands but never preview or confirm one", () => {
     expect(
       MAIA_FEATURE_OPERATIONS.filter(({ method }) =>

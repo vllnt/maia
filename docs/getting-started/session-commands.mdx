@@ -43,7 +43,7 @@ A coordinator's MCP server has two tools: `session_command_list` and `session_co
 
 A coordinator never sends a command to a host-authority Session: `session_command_send` fails with `role_denied`, as `turn_send` does. Each coordinator tool that changes a Session names it in the protocol registry, and the Node refuses every such tool for a host-authority Session.
 
-A bot calling `session_command_send` over the Node's `/mcp` endpoint gets `confirmation_required` for a command the executor runs. An undeclared or refused command fails by name instead, the same as from the CLI.
+A bot calling `session_command_send` over the Node's `/mcp` endpoint gets `confirmation_required` for a command the executor runs. An undeclared or refused command fails by name instead, the same as from the CLI. When the bot's person approves the item in their inbox, that approval confirms the command: it runs once as the person's turn, and its `turn.send` receipt names the person and the bot. If the command cannot run, for example because the Session moved past the revision the bot read, the approval fails with the reason and the item stays open. An item never settles as confirmed without the receipt of what ran.
 
 ## What the Node refuses
 
@@ -54,6 +54,6 @@ The claude-code executor declares no /review command at harness version 2.1.302.
 /login is refused: it changes login, which Maia owns; use connection.login.start.
 ```
 
-A turn or a steer whose text starts with a command the executor declares, in any class, fails the same way. This covers `maia session turn send` and `maia session turn steer` with `/compact` or `/login`, and a Run ledger dispatch whose Task brief starts with one, which fails before it records anything. So a command never skips its class. The Node reads the first word as a harness does: in any case, after leading and trailing whitespace, a no-break space, a byte order mark, a zero-width space or a word joiner. So `/Compact now` is refused, and so is `/compact` behind a zero-width space.
+A turn or a steer whose text starts with a command the executor declares, in any class, fails the same way. This covers `maia session turn send` and `maia session turn steer` with `/compact` or `/login`, and a Run ledger dispatch whose Task brief starts with one, which fails before it records anything. So a command never skips its class. The Node reads the first word as a harness does: in any case, after leading and trailing whitespace and every code point Unicode marks as shown by nothing (`Default_Ignorable_Code_Point`: the zero-width space and joiners, the word joiner, the soft hyphen, the byte order mark and the bidirectional controls among them). So `/Compact now` is refused, and so is `/compact` behind a zero-width joiner or a right-to-left override. The same code point inside the text changes nothing: `see /compact` stays text.
 
 Text that starts with a slash word no table holds stays an ordinary turn or steer. `/path/to/file fix this` and `/tmp is full` pass through as text, and so does a harness command that no table declares yet.
