@@ -4,6 +4,7 @@ import { appendDerivedEvent } from "../storage/journal/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import { SESSION_GOAL_AGGREGATE } from "./contract.js";
+import { isUnderPersonPause } from "./paused.js";
 import { ENDED_GOAL_STATES, readGoalRecord } from "./records.js";
 
 /**
@@ -25,7 +26,7 @@ const exhaust = (
   const revision = (BigInt(previousRevision) + 1n).toString();
   database
     .prepare(
-      "UPDATE session_goals SET state = 'budget', paused_by = NULL, revision = ?, updated_at = ? WHERE session_id = ?",
+      "UPDATE session_goals SET state = 'budget', revision = ?, updated_at = ? WHERE session_id = ?",
     )
     .run(Number(revision), recordedAt, sessionId);
   appendDerivedEvent(database, {
@@ -48,6 +49,12 @@ const exhaust = (
  * Counts one turn against the goal's budget, in one transaction. A turn past
  * the limit counts nothing: the Node moves the goal to `budget` with its own
  * `goal.changed` event, and every later turn finds it there.
+ *
+ * While a person's pause holds the Session, the step does nothing (D-376):
+ * the write owner refuses an agent's turn, and a refused turn spends no
+ * budget and never moves a goal to `budget`. So this step never meets a
+ * pause marker, and it writes none. A goal paused with `goal.transition`
+ * alone refuses no turn, so its turns count as before.
  */
 export const spendGoalBudget = (
   database: DatabaseSync,
@@ -59,6 +66,7 @@ export const spendGoalBudget = (
     if (goal?.state === "budget") return "exhausted";
     if (goal?.budget === null || goal === undefined) return "none";
     if (ENDED_GOAL_STATES.has(goal.state)) return "none";
+    if (isUnderPersonPause(database, sessionId)) return "none";
     if (goal.budget.used >= goal.budget.limit) {
       exhaust(database, goal, recordedAt);
       return "exhausted";

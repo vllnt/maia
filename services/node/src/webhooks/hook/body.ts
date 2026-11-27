@@ -25,6 +25,16 @@ const cleanLabels = (labels: HookContext["labels"]) =>
       .slice(0, 8),
   );
 
+/**
+ * The kinds whose body carries no label (D-376): a goal-drift hook is IDs and
+ * kinds alone, and a label is text a person set. The protocol refuses a label
+ * on them, so a kind missing here fails to build instead of leaking one.
+ */
+const LABEL_FREE_KINDS: ReadonlySet<HookDraft["kind"]> = new Set([
+  "drift.raised",
+  "drift.settled",
+]);
+
 /** Builds the strict `maia.hook.v1` body; a draft or context that does not fit throws. */
 export const buildHookBody = (input: {
   readonly context: HookContext;
@@ -32,7 +42,9 @@ export const buildHookBody = (input: {
   readonly draft: HookDraft;
 }): HookBody => {
   const { context, deliveryId, draft } = input;
-  const labels = cleanLabels(context.labels);
+  const labels = LABEL_FREE_KINDS.has(draft.kind)
+    ? {}
+    : cleanLabels(context.labels);
   return hookBodySchema.parse({
     context: {
       node: draft.node,
@@ -54,16 +66,22 @@ export const buildHookBody = (input: {
   });
 };
 
-/** A filter on a field the event does not carry never matches. */
+/**
+ * A filter on a field the event does not carry never matches. A label filter
+ * reads the Session's labels from `context` when the body carries none, so a
+ * hook still selects a goal drift by a label the body never sends.
+ */
 export const matchesSpec = (
   spec: Pick<WebhookSpec, "events" | "filters">,
   body: HookBody,
+  context: HookContext = {},
 ): boolean => {
   if (!spec.events.includes(body.event.kind)) return false;
-  const { labels, node, projectId } = body.context;
+  const { node, projectId } = body.context;
+  const labels = body.context.labels ?? cleanLabels(context.labels);
   return spec.filters.every(({ key, value }) => {
     if (key === "node") return node === value;
     if (key === "project") return projectId === value;
-    return labels?.[key.slice("label.".length)] === value;
+    return labels[key.slice("label.".length)] === value;
   });
 };

@@ -48,8 +48,12 @@ const label = (maximum: number) =>
     Schema.isPattern(/^[^\p{Cc}\p{Cs}]*$/u),
   );
 
-/** Every field is optional because each hook event carries its own fields; the Node builds them. */
-const hookDataEffectSchema = Schema.Struct({
+/**
+ * Every field is optional because each hook event carries its own fields; the
+ * Node builds them. Each is an ID, a class code or a bounded state name: the
+ * contract test pins this list, so a new field is a reviewed change.
+ */
+export const hookDataEffectSchema = Schema.Struct({
   adoptedFrom: Schema.optional(id),
   approvalId: Schema.optional(id),
   approvalKind: Schema.optional(approvalKindEffectSchema),
@@ -98,6 +102,16 @@ const REQUIRED_FIELDS: ReadonlyMap<
   ["node.health.changed", ["scope", "to"]],
 ]);
 
+/**
+ * The kinds with a closed body (D-376): the data holds the fields the kind
+ * requires and no other, and the context carries no label, so a goal-drift
+ * hook is IDs and kinds alone, with nothing a person set.
+ */
+const CLOSED_KINDS: ReadonlySet<string> = new Set([
+  "drift.raised",
+  "drift.settled",
+]);
+
 /** The body of one webhook request: IDs, kind, class codes and time, never text a person wrote. */
 export const hookBodyEffectSchema = Schema.Struct({
   context: hookContextEffectSchema,
@@ -117,6 +131,16 @@ export const hookBodyEffectSchema = Schema.Struct({
         (field) => body.event.data[field] !== undefined,
       ),
     { expected: "the ID and kind fields this hook event carries" },
+  ),
+  Schema.makeFilter(
+    (body) =>
+      !CLOSED_KINDS.has(body.event.kind) ||
+      (body.context.labels === undefined &&
+        Object.keys(body.event.data).length ===
+          (REQUIRED_FIELDS.get(body.event.kind) ?? []).length),
+    {
+      expected: "a goal-drift hook of its state and rule alone, with no label",
+    },
   ),
   // A sample is the test event alone. The field bounds already keep the body under the cap; this check guards a later widening.
   Schema.makeFilter(

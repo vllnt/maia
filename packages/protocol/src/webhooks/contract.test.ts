@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { hookDataEffectSchema } from "./hook-effect-schema.js";
 import {
   HOOK_EVENT_KINDS,
   hookBodySchema,
@@ -262,11 +263,17 @@ describe("hook body", () => {
     });
   });
 
+  /** A goal-drift hook as the Node builds it: the Session and the Project in the context, and no label. */
+  const drift = (kind: string, data: Record<string, string>) => ({
+    ...hook(kind, data),
+    context: { projectId: "project_1", sessionId: "session_1" },
+  });
+
   it("carries a goal drift as its state and rule, and refuses one that lacks either or carries text", () => {
     ["drift.raised", "drift.settled"].forEach((kind) => {
       expect(
         hookBodySchema.safeParse(
-          hook(kind, { driftKind: "drift", driftRule: "D1" }),
+          drift(kind, { driftKind: "drift", driftRule: "D1" }),
         ).success,
       ).toBe(true);
       const refused: readonly Record<string, string>[] = [
@@ -276,9 +283,54 @@ describe("hook body", () => {
         { driftKind: "stall", driftRule: "S1", summary: "the goal text" },
       ];
       refused.forEach((data) => {
-        expect(hookBodySchema.safeParse(hook(kind, data)).success).toBe(false);
+        expect(hookBodySchema.safeParse(drift(kind, data)).success).toBe(false);
       });
     });
+  });
+
+  it("closes a goal drift: no label, and no data field but its state and rule", () => {
+    const data = { driftKind: "stall", driftRule: "S1" };
+    ["drift.raised", "drift.settled"].forEach((kind) => {
+      // A label is text a person set: every other kind may carry it, a goal drift never.
+      expect(hookBodySchema.safeParse(hook(kind, data)).success).toBe(false);
+      // Each other field the data schema holds is valid on its own kind and refused here.
+      Object.entries({
+        approvalId: "approval_1",
+        failureClass: "runtime_exit",
+        itemId: "inbox_1",
+        reasonClass: "memory",
+        scope: "memory",
+        to: "a state a person named",
+        turnId: "turn_1",
+      }).forEach(([field, value]) => {
+        expect(
+          hookBodySchema.safeParse(drift(kind, { ...data, [field]: value }))
+            .success,
+        ).toBe(false);
+      });
+    });
+  });
+
+  it("holds exactly these data fields, each an ID, a class code or a bounded state name", () => {
+    expect(Object.keys(hookDataEffectSchema.fields).toSorted()).toEqual([
+      "adoptedFrom",
+      "approvalId",
+      "approvalKind",
+      "driftKind",
+      "driftRule",
+      "droppedSinceLast",
+      "failureClass",
+      "itemId",
+      "itemKind",
+      "previousShutdown",
+      "reason",
+      "reasonClass",
+      "resumed",
+      "scope",
+      "to",
+      "turnId",
+      "updateId",
+    ]);
   });
 
   it("lists the vocabulary with no hook.* kind", () => {

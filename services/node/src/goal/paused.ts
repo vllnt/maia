@@ -34,6 +34,12 @@ const UNDER_PAUSE = `WITH RECURSIVE ${LINKS}, line(session_id) AS (
     JOIN session_goals g ON g.session_id = line.session_id
   WHERE g.paused_by IS NOT NULL LIMIT 1`;
 
+/** Whether a person's pause holds the Session: its own goal or the goal of a Session above it. */
+export const isUnderPersonPause = (
+  database: DatabaseSync,
+  sessionId: string,
+): boolean => database.prepare(UNDER_PAUSE).get(sessionId) !== undefined;
+
 /**
  * The one admission rule of a pause (D-364): while a person's pause holds the
  * Session or a Session above it, that person alone adds work under it. Each
@@ -44,7 +50,7 @@ export const requirePersonWhilePaused = (
   input: { readonly actorId: string; readonly sessionId: string },
 ): void => {
   if (input.actorId === PERSON_ACTOR_ID) return;
-  if (database.prepare(UNDER_PAUSE).get(input.sessionId) === undefined) return;
+  if (!isUnderPersonPause(database, input.sessionId)) return;
   throw makeNodeRuntimeError(
     SESSION_PAUSED_ERROR_CODE,
     "A person paused this Session's goal; only a person adds work under it until they resume it.",

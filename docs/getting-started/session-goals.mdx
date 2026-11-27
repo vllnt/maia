@@ -95,7 +95,7 @@ The Node watches each `active` goal of a running Session, together with the Sess
 
 Setting, updating, marking or moving the goal restarts both clocks. A paused, blocked or ended goal, a stopped Session and a Session with no goal raise nothing. After a Node restart, quiet time counts from the restart.
 
-The Node raises each state once per Session while it holds, and settles it when the Session is back on goal or the goal stops being `active`; a restart raises nothing twice. Each change emits a `drift.raised` or `drift.settled` event carrying the Session id, the state and the rule (`W1`, `S1` or `D1`), never content. A webhook can subscribe to both as hook kinds, whose data is the state (`driftKind`) and the rule (`driftRule`) with the Session in the context, and the SDK fleet stream carries both, so a client sees a drift as it happens.
+The Node raises each state once per Session while it holds, and settles it when the Session is back on goal or the goal stops being `active`; a restart raises nothing twice. Each change emits a `drift.raised` or `drift.settled` event carrying the Session id, the state and the rule (`W1`, `S1` or `D1`), never content. A webhook can subscribe to both as hook kinds, whose data is the state (`driftKind`) and the rule (`driftRule`) with the Session in the context. These two kinds carry IDs and kinds alone: the body has no label, though a label filter on the hook still selects them by the Session's labels. The SDK fleet stream carries both, so a client sees a drift as it happens.
 
 A stall or a drift also opens one `goal_drift` item in your inbox, naming the goal's Session and nothing else; a wait for a person has its own approval or question item already, so it opens none. The Session keeps that one item while any stall or drift holds on it, across sweeps and restarts, and the Node settles it once the last one settles. You can snooze or settle it yourself; a later stall or drift opens a new item. This is a source candidate.
 
@@ -111,7 +111,7 @@ A pause stops a Session and every Session under it. `--expected-revision` is the
 
 The confirmation moves the goal to `paused`, stops each open turn once and prints one receipt. A retry with the same `--command-id` returns that receipt and stops nothing twice.
 
-While the pause holds, an agent's new turn, steer or child on the Session or under it is refused with `session_paused`. Your own turns still run, and every read stays open. Only a person lifts it: `maia goal transition <session-id> active` resumes the Session and its agents, and a parent's attempt to resume or clear the goal is refused with `session_paused`. A goal moved to `paused` with `goal transition` is a plain state and refuses no one.
+While the pause holds, an agent's new turn, steer or child on the Session or under it is refused with `session_paused`. Your own turns still run, and every read stays open. Only a person lifts it: `maia goal transition <session-id> active` resumes the Session and its agents, and nothing an agent does changes the goal meanwhile: a parent's attempt to update, mark, resume or clear it is refused with `session_paused`. A refused turn spends none of the goal's budget, and no turn counts while the pause holds, so the goal never moves to `budget` under a pause. A goal moved to `paused` with `goal transition` is a plain state and refuses no one.
 
 ## Native goal commands
 

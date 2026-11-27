@@ -4,7 +4,8 @@ import { Duration, Effect } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { makeJournalReader } from "../../events/index.js";
-import { readSession } from "../../session/storage/index.js";
+import { createSession, readSession } from "../../session/storage/index.js";
+import { sessionCreateRequestDigest } from "../../session/storage/record/index.js";
 import { appendDerivedEvent } from "../../storage/journal/index.js";
 import { inImmediateTransaction } from "../../storage/transaction/index.js";
 import { makeSessionTestDatabase } from "../../testing/database.js";
@@ -734,6 +735,88 @@ describe("webhook engine", () => {
       .prepare("SELECT dropped_parked AS dropped FROM webhooks")
       .get();
     expect(Number(hook?.dropped)).toBe(1);
+  });
+
+  it("sends a goal drift with no label, selects it by one, and leaves the label on every other kind", async () => {
+    const marker = "MARKER-label-do-not-send";
+    const parameters = {
+      commandId: "command_labelled",
+      expectedRevision: "0",
+      labels: { owner: marker },
+      workspaceId: "workspace_01",
+    } as const;
+    const sessionId = createSession(
+      database,
+      {
+        actorId: "actor_local_user",
+        parameters,
+        requestDigest: sessionCreateRequestDigest(parameters),
+      },
+      "2026-11-03T09:00:00.000Z",
+    ).session.id;
+    database
+      .prepare(
+        "INSERT INTO webhooks(webhook_id, actor_id, spec_json, state, revision, cursor, created_at, updated_at) VALUES (?, 'actor_local_user', ?, 'active', 1, '', '2026-11-03T09:00:00.000Z', '2026-11-03T09:00:00.000Z')",
+      )
+      .run(
+        hookId,
+        JSON.stringify({
+          ...spec,
+          events: ["drift.raised", "drift.settled", "session.idle"],
+          filters: [{ key: "label.owner", value: marker }],
+        }),
+      );
+    markRegistration();
+    const append = (
+      [kind, aggregateType]: readonly [string, string],
+      payload: Record<string, unknown>,
+    ) => {
+      inImmediateTransaction(database, () => {
+        appendDerivedEvent(database, {
+          aggregateId: sessionId,
+          aggregateType,
+          kind,
+          payloadJson: JSON.stringify(payload),
+          recordedAt: "2026-11-03T10:00:00.000Z",
+        });
+      });
+    };
+    const stalled = { kind: "stall", rule: "S1", sessionId };
+    append(["drift.raised", "session-drift"], stalled);
+    append(["drift.settled", "session-drift"], stalled);
+    append(["session.activity.changed", "session-activity"], {
+      from: "working",
+      to: "idle",
+    });
+    // One event per hook goes out per pass.
+    await tick();
+    await tick();
+    await tick();
+    const bodies = calls.map(
+      ({ body }) =>
+        JSON.parse(body) as {
+          readonly context: Readonly<Record<string, unknown>>;
+          readonly event: { readonly data: unknown; readonly kind: string };
+        },
+    );
+    expect(bodies.map(({ event }) => event.kind)).toEqual([
+      "drift.raised",
+      "drift.settled",
+      "session.idle",
+    ]);
+    const [raised, settledDrift, idle] = bodies;
+    [raised, settledDrift].forEach((body) => {
+      expect(Object.keys(body?.context ?? {}).toSorted()).toEqual([
+        "node",
+        "projectId",
+        "sessionId",
+      ]);
+      expect(body?.event.data).toEqual({ driftKind: "stall", driftRule: "S1" });
+    });
+    expect(idle?.context.labels).toEqual({ owner: marker });
+    expect(
+      calls.filter(({ body }) => body.includes(marker)).map(({ body }) => body),
+    ).toEqual([calls[2]?.body]);
   });
 
   it("starts, recovers and delivers through the scoped engine", async () => {

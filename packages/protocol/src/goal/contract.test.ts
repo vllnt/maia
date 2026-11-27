@@ -8,6 +8,7 @@ import {
   RECEIPT_LIST_FILTER_METHODS,
 } from "../local-node/index.js";
 
+import { goalDriftChangedEffectSchema } from "./effect-schema.js";
 import {
   GOAL_DRIFT_KINDS,
   GOAL_DRIFT_RULES,
@@ -522,6 +523,12 @@ describe("drift.raised and drift.settled", () => {
         );
       });
     });
+  });
+
+  it("holds exactly a Session id, a state and a rule", () => {
+    expect(Object.keys(goalDriftChangedEffectSchema.fields).toSorted()).toEqual(
+      ["kind", "rule", "sessionId"],
+    );
   });
 
   it("refuses any free-text field and any unknown state, rule or id", () => {

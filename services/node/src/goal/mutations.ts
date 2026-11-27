@@ -361,12 +361,31 @@ const prepareSet = (
   });
 };
 
+/**
+ * A pause a person confirmed holds until a person lifts it (D-364), and
+ * nothing an agent does changes that goal meanwhile (D-376): a parent or any
+ * other agent that updates, marks, moves or clears it gets `session_paused`.
+ * A goal paused with `goal.transition` alone carries no marker and refuses
+ * nobody.
+ */
+const requirePersonForMarkedPause = (
+  context: GoalStoreContext,
+  goal: SessionGoal | undefined,
+): void => {
+  if (goal?.pausedBy === undefined || isPerson(context)) return;
+  throw makeNodeRuntimeError(
+    SESSION_PAUSED_ERROR_CODE,
+    "A person paused this goal; only a person changes, resumes, moves or clears it.",
+  );
+};
+
 const prepareUpdate = (
   context: GoalStoreContext,
   input: Input<"goal.update">,
 ): Prepared => {
   requireGoalSession(context.database, input.sessionId);
   const current = requireActive(context, input);
+  requirePersonForMarkedPause(context, current.goal);
   const digest = goalDigest(input.text);
   return prepared({
     apply: () => {
@@ -441,6 +460,7 @@ const prepareMark = (
 ): Prepared => {
   requireSession(context.database, input.sessionId);
   const current = requireOpen(context, input);
+  requirePersonForMarkedPause(context, current.goal);
   requireOpenLine(current.goal, input.line);
   const done = {
     at: context.now,
@@ -490,22 +510,6 @@ export const requireMove = (goal: SessionGoal, to: GoalState): void => {
       "storage_conflict",
       `The goal is not done: definition-of-done line ${open.map(({ line }) => String(line)).join(", ")} has no evidence yet.`,
     );
-};
-
-/**
- * A pause a person confirmed holds until a person lifts it (D-364): a parent
- * or any other agent that moves or clears that goal gets `session_paused`. A goal paused
- * with `goal.transition` alone carries no marker and refuses nobody.
- */
-const requirePersonForMarkedPause = (
-  context: GoalStoreContext,
-  goal: SessionGoal | undefined,
-): void => {
-  if (goal?.pausedBy === undefined || isPerson(context)) return;
-  throw makeNodeRuntimeError(
-    SESSION_PAUSED_ERROR_CODE,
-    "A person paused this goal; only a person resumes, moves or clears it.",
-  );
 };
 
 const prepareTransition = (

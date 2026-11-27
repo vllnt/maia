@@ -20,6 +20,7 @@ import {
   inboxShowResultSchema as showResult,
   inboxSnoozeParametersSchema as snooze,
 } from "./contract.js";
+import { inboxItemEffectSchema } from "./effect-schema.js";
 import { INBOX_FEATURE } from "./feature.js";
 
 const at = "2026-10-03T12:00:00.000Z";
@@ -101,6 +102,37 @@ describe("inbox items", () => {
       { ...item, snoozedUntil: "2026-10-03T13:00:00.000Z", state: "snoozed" },
     ].forEach((value) => {
       expect(itemSchema.safeParse(value).success).toBe(true);
+    });
+  });
+
+  it("holds exactly these fields: ids, kinds, a state, times and a secret's name, never a text", () => {
+    expect(Object.keys(inboxItemEffectSchema.fields).toSorted()).toEqual([
+      "approvalId",
+      "createdAt",
+      "itemId",
+      "kind",
+      "principalId",
+      "revision",
+      "schemaVersion",
+      "secretName",
+      "sessionId",
+      "snoozedUntil",
+      "state",
+      "turnId",
+      "updatedAt",
+    ]);
+    // A goal-drift item names its Session and nothing else a person or an agent wrote.
+    const drift = {
+      ...item,
+      approvalId: undefined,
+      kind: "goal_drift",
+      turnId: undefined,
+    };
+    expect(itemSchema.safeParse(drift).success).toBe(true);
+    ["note", "summary", "text", "title"].forEach((field) => {
+      expect(
+        itemSchema.safeParse({ ...drift, [field]: "Ship the slice." }).success,
+      ).toBe(false);
     });
   });
 

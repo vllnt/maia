@@ -762,6 +762,199 @@ const storedGoals = (node: GoalFixture, sessionId: string) =>
     readonly used: bigint | number;
   }[];
 
+/** The goal row as the store holds it: its state, its pause marker and the turns its budget counted. */
+const pausedGoalRow = (node: GoalFixture, sessionId: string) => {
+  const row = node.raw
+    .prepare(
+      `SELECT revision, state, paused_by IS NOT NULL AS marked, budget_used AS used
+       FROM session_goals WHERE session_id = ?`,
+    )
+    .get(sessionId);
+  return {
+    marked: Number(row?.marked) === 1,
+    revision: Number(row?.revision),
+    state: String(row?.state),
+    used: Number(row?.used),
+  };
+};
+
+const turnsOf = (node: GoalFixture, sessionId: string) =>
+  Number(
+    node.raw
+      .prepare("SELECT COUNT(*) AS n FROM session_turns WHERE session_id = ?")
+      .get(sessionId)?.n,
+  );
+
+/** `accepted`, or the code the Node refused with. */
+const outcomeOf = (effect: Effect.Effect<unknown, { readonly code: string }>) =>
+  effect.pipe(
+    Effect.as("accepted"),
+    Effect.catch((error) => Effect.succeed(error.code)),
+  );
+
+/**
+ * The family, with a child the parent agent created through its own
+ * credential and started: the one kind of child it sends turns to. The
+ * Project's Session guard admits it at depth 2, as an operator sets it.
+ */
+const familyWithOwnChild = Effect.gen(function* () {
+  const context = yield* family;
+  const { child: spawned, lead, node } = context;
+  node.raw
+    .prepare(
+      `INSERT OR REPLACE INTO project_session_guards(project_id, max_depth,
+         max_live_children, max_messages_per_minute, max_leases_per_session,
+         updated_at) VALUES (?, 4, 8, 60, 8, '2026-08-10T08:00:00.000Z')`,
+    )
+    .run(node.projectId);
+  node.raw
+    .prepare(
+      "INSERT OR IGNORE INTO aggregate_revisions(aggregate_type, aggregate_id, revision) VALUES ('project_guard', ?, 1)",
+    )
+    .run(node.projectId);
+  const connectionId = String(
+    node.raw
+      .prepare(
+        "SELECT connection_id AS id FROM session_executor_bindings WHERE session_id = ?",
+      )
+      .get(spawned)?.id,
+  );
+  const asLead = (method: string, parameters: Record<string, unknown>) =>
+    node.asSession(lead.credential, { method, parameters } as never);
+  const made = createdSession(
+    (
+      (yield* asLead("session.create", {
+        commandId: "command_own_child",
+        connectionId,
+        expectedRevision: "0",
+        workspaceId: node.workspaceId,
+      })) as { readonly result: { readonly method: string } }
+    ).result,
+  );
+  yield* asLead("session.start", {
+    commandId: "command_own_child_start",
+    expectedRevision: made.revision,
+    sessionId: made.id,
+  });
+  return { asLead, child: made.id, node };
+});
+
+describe("a person's pause on a goal with a turn budget", () => {
+  it.effect(
+    "holds while the parent agent keeps sending turns: no turn counts, the goal never reaches budget, and only the person lifts it",
+    () =>
+      Effect.gen(function* () {
+        const { asLead, child, node } = yield* familyWithOwnChild;
+        // 1. The parent agent sets a goal with a budget of 2 turns on its child.
+        yield* asLead("goal.set", {
+          budget: { limit: 2, unit: "turns" },
+          commandId: "command_goal_set",
+          dod: ["Tests pass."],
+          sessionId: child,
+          text: "Ship the slice.",
+        });
+        // 2. The person previews and confirms the pause.
+        const pause = {
+          commandId: "command_pause",
+          expectedRevision: "1",
+          sessionId: child,
+        };
+        const preview = yield* node.operator({
+          method: "session.pause.preview",
+          parameters: pause,
+        });
+        if (preview.method !== "session.pause.preview")
+          return yield* Effect.die("A pause preview was expected.");
+        yield* node.operator({
+          method: "session.pause.confirm",
+          parameters: {
+            ...pause,
+            inputDigest: preview.inputDigest,
+            proof: preview.proof,
+            validUntil: preview.validUntil,
+          },
+        });
+        const paused = { marked: true, revision: 2, state: "paused", used: 0 };
+        expect(pausedGoalRow(node, child)).toEqual(paused);
+        const turnsBefore = turnsOf(node, child);
+
+        // 3 and 4. The parent agent sends its child a turn, past the budget of 2.
+        const sendAsLead = (commandId: string) =>
+          Effect.gen(function* () {
+            const { revision } = yield* sessionState(node, child);
+            return yield* outcomeOf(
+              asLead("turn.send", {
+                commandId,
+                expectedRevision: revision,
+                input: { text: "Continue.", type: "text" },
+                sessionId: child,
+              }),
+            );
+          });
+        const attempts = yield* Effect.forEach([1, 2, 3, 4], (attempt) =>
+          sendAsLead(`command_agent_turn_${String(attempt)}`),
+        );
+        expect(attempts).toEqual(
+          Array.from({ length: 4 }).fill("session_paused"),
+        );
+        expect(pausedGoalRow(node, child)).toEqual(paused);
+        expect(turnsOf(node, child)).toBe(turnsBefore);
+        expect(node.executors.stopped).not.toContain(child);
+        expect((yield* sessionState(node, child)).state).toBe("running");
+
+        // 5. Nothing the parent agent does changes the paused goal.
+        const asks = yield* Effect.forEach(
+          [
+            ["goal.update", { expectedRevision: "2", text: "Carry on." }],
+            [
+              "goal.mark",
+              { evidence: "commit 1111111", expectedRevision: "2", line: 1 },
+            ],
+            ["goal.transition", { expectedRevision: "2", state: "active" }],
+            ["goal.clear", { expectedRevision: "2" }],
+            ["goal.set", { text: "Carry on." }],
+          ] as const,
+          ([method, parameters]) =>
+            outcomeOf(
+              asLead(method, {
+                commandId: `command_agent_${method}`,
+                sessionId: child,
+                ...parameters,
+              }),
+            ),
+        );
+        expect(asks).toEqual([
+          "session_paused",
+          "session_paused",
+          "session_paused",
+          "session_paused",
+          "storage_conflict",
+        ]);
+        expect(pausedGoalRow(node, child)).toEqual(paused);
+
+        // The person resumes; the Node admits the agent's next turn and counts it.
+        yield* node.operator({
+          method: "goal.transition",
+          parameters: {
+            commandId: "command_resume",
+            expectedRevision: "2",
+            sessionId: child,
+            state: "active",
+          },
+        });
+        expect(yield* sendAsLead("command_agent_turn_after")).toBe("accepted");
+        expect(pausedGoalRow(node, child)).toEqual({
+          marked: false,
+          revision: 3,
+          state: "active",
+          used: 1,
+        });
+        expect(turnsOf(node, child)).toBe(turnsBefore + 1);
+      }).pipe(Effect.scoped),
+    GOAL_TEST_TIMEOUT_MS,
+  );
+});
+
 describe("a Claude Code parent's goal on the Codex child it spawned", () => {
   it.effect(
     "walks all 7 states with parent-only done, stops the child on its budget and reloads the one goal after a restart",

@@ -14,10 +14,13 @@ import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 import { executeGoalRequest } from "./application.js";
 import type { GoalRequest, GoalResult } from "./contract.js";
+import { PERSON_ACTOR_ID, requirePersonWhilePaused } from "./paused.js";
 import {
   absent,
   insertSession,
   makeGoalTestStore,
+  markGoal,
+  OPERATOR,
   setGoal,
   showGoal,
   transitionGoal,
@@ -271,6 +274,42 @@ describe("a pause confirmation", () => {
   );
 
   it.effect(
+    "refuses the person's own actor when it acts through a Session: that is an agent, and it neither pauses nor resumes",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* setup;
+        const seen = yield* preview(store, { sessionId: "session_02" });
+        // The person's actor ID with a Session behind it, as a Session credential's request carries it.
+        const throughSession = (request: GoalRequest) =>
+          store.operations.executeGoalRequest(OPERATOR, request, "session_01");
+        const refused = yield* Effect.all([
+          Effect.flip(throughSession(previewOf({ sessionId: "session_02" }))),
+          Effect.flip(throughSession(confirmOf(seen))),
+        ]);
+        expect(refused.map(({ code }) => code)).toEqual([
+          "role_denied",
+          "role_denied",
+        ]);
+        expect(pauseReceipts(store.database)).toEqual([]);
+        yield* store.run(confirmOf(seen));
+        const resume = yield* Effect.flip(
+          throughSession(
+            transitionGoal({
+              expectedRevision: "2",
+              sessionId: "session_02",
+              state: "active",
+            }),
+          ),
+        );
+        expect(resume.code).toBe("session_paused");
+        expect(goalRow(store.database, "session_02")).toMatchObject({
+          pausedBy: "command_pause",
+          state: "paused",
+        });
+      }),
+  );
+
+  it.effect(
     "pauses the goal once, with its marker, one receipt and a goal.changed of ids and kinds; a retry returns that receipt",
     () =>
       Effect.gen(function* () {
@@ -426,12 +465,270 @@ describe("the interrupts of a confirmed pause", () => {
   );
 });
 
+/**
+ * Two more children of `session_01`, each with one running turn and no
+ * lineage row: a spawn alone links `session_04`, and a delegation alone links
+ * `session_05`.
+ */
+const seedLinkedChildren = (database: DatabaseSync): void => {
+  insertSession(database, "session_04");
+  insertSession(database, "session_05");
+  database.exec("PRAGMA foreign_keys = OFF");
+  database
+    .prepare(
+      `INSERT INTO session_spawns(child_session_id, parent_session_id, harness, command_id, created_at)
+       VALUES ('session_04', 'session_01', 'pi', 'command_spawned', ?)`,
+    )
+    .run(at(0));
+  database
+    .prepare(
+      `INSERT INTO session_delegations(child_session_id, parent_session_id,
+         bound_host_authority, bound_permission_mode, created_at)
+       VALUES ('session_05', 'session_01', 0, NULL, ?)`,
+    )
+    .run(at(0));
+  const turn = database.prepare(
+    `INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text,
+       revision, session_revision, created_at, updated_at, runtime_turn_id)
+     VALUES (?, ?, ?, 'running', 'work', 1, 1, ?, ?, ?)`,
+  );
+  [
+    ["turn_spawned", "session_04", at(4)],
+    ["turn_delegated", "session_05", at(5)],
+  ].forEach(([turnId = "", sessionId = "", created = ""]) => {
+    turn.run(
+      turnId,
+      sessionId,
+      `command_${turnId}`,
+      created,
+      created,
+      `runtime_${turnId}`,
+    );
+  });
+  database.exec("PRAGMA foreign_keys = ON");
+};
+
+describe("the children a pause reaches", () => {
+  it.effect(
+    "stops the open turn of a spawned and of a delegated child once each, and refuses an agent's work on both",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* setup;
+        seedLinkedChildren(store.database);
+        const interrupts = makeInterrupts(store.database);
+        const services = {
+          database: store.operations,
+          ...interrupts,
+          profile: "fixture",
+        };
+        const seen = yield* preview(store);
+        expect(seen.turns).toEqual([
+          ...OPEN_TURNS,
+          { sessionId: "session_04", turnId: "turn_spawned" },
+          { sessionId: "session_05", turnId: "turn_delegated" },
+        ]);
+        yield* executeGoalRequest(services, confirmOf(seen));
+        yield* executeGoalRequest(services, confirmOf(seen));
+        expect(interrupts.calls).toEqual([
+          ...DERIVED,
+          { commandId: "command_pause.pause.3", turnId: "turn_spawned" },
+          { commandId: "command_pause.pause.4", turnId: "turn_delegated" },
+        ]);
+        const admits = (actorId: string, sessionId: string) =>
+          Effect.try(() => {
+            requirePersonWhilePaused(store.database, { actorId, sessionId });
+            return "admitted";
+          }).pipe(
+            Effect.catch(({ cause }) =>
+              Effect.succeed(
+                String((cause as { readonly code?: unknown }).code),
+              ),
+            ),
+          );
+        const under = ["session_04", "session_05"];
+        expect(
+          yield* Effect.forEach(under, (sessionId) =>
+            admits(PARENT, sessionId),
+          ),
+        ).toEqual(["session_paused", "session_paused"]);
+        expect(
+          yield* Effect.forEach(under, (sessionId) =>
+            admits(PERSON_ACTOR_ID, sessionId),
+          ),
+        ).toEqual(["admitted", "admitted"]);
+        // `session_03` stands apart: the pause does not reach it.
+        expect(yield* admits(PARENT, "session_03")).toBe("admitted");
+      }),
+  );
+});
+
+const budgetRow = (database: DatabaseSync, sessionId: string) =>
+  database
+    .prepare(
+      `SELECT state, budget_used AS used, paused_by AS pausedBy
+       FROM session_goals WHERE session_id = ?`,
+    )
+    .get(sessionId);
+
+/** The tree of `setup`, where the child `session_02` holds a goal with a budget of 2 turns. */
+const budgetedSetup = Effect.gen(function* () {
+  yield* TestClock.setTime(START);
+  const store = yield* makeGoalTestStore;
+  seedTree(store.database);
+  yield* store.run(setGoal({}));
+  yield* store.run({
+    method: "goal.set",
+    parameters: {
+      budget: { limit: 2, unit: "turns" },
+      commandId: "command_set_2",
+      sessionId: "session_02",
+      text: "Ship the slice.",
+    },
+  });
+  return store;
+});
+
+/** What the budget step answers for `count` new turns on `session_02`, one after another. */
+const spend = (store: Store, count: number) =>
+  Effect.forEach(Array.from({ length: count }), () =>
+    store.operations.spendGoalBudget("session_02"),
+  );
+
+describe("a goal's budget under a pause", () => {
+  it.effect(
+    "counts no turn while a person's pause holds the goal, never moves it to budget and counts again after the person resumes",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* budgetedSetup;
+        const seen = yield* preview(store, { sessionId: "session_02" });
+        yield* store.run(confirmOf(seen));
+        // Each refused turn of an agent reaches the budget step first.
+        expect(yield* spend(store, 4)).toEqual([
+          "none",
+          "none",
+          "none",
+          "none",
+        ]);
+        expect(budgetRow(store.database, "session_02")).toEqual({
+          pausedBy: "command_pause",
+          state: "paused",
+          used: 0,
+        });
+        expect(goalRow(store.database, "session_02")).toMatchObject({
+          revision: 2,
+        });
+        yield* store.run(
+          transitionGoal({
+            expectedRevision: "2",
+            sessionId: "session_02",
+            state: "active",
+          }),
+        );
+        expect(yield* spend(store, 3)).toEqual(["spent", "spent", "exhausted"]);
+        expect(budgetRow(store.database, "session_02")).toEqual({
+          pausedBy: absent,
+          state: "budget",
+          used: 2,
+        });
+      }),
+  );
+
+  it.effect(
+    "counts no turn on a child while a person's pause holds the goal above it",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* budgetedSetup;
+        const seen = yield* preview(store);
+        yield* store.run(confirmOf(seen));
+        expect(yield* spend(store, 4)).toEqual([
+          "none",
+          "none",
+          "none",
+          "none",
+        ]);
+        expect(budgetRow(store.database, "session_02")).toEqual({
+          pausedBy: absent,
+          state: "active",
+          used: 0,
+        });
+      }),
+  );
+
+  it.effect(
+    "counts turns as before under a plain goal.transition to paused, which refuses no turn",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* budgetedSetup;
+        yield* store.operations.executeGoalRequest(
+          PARENT,
+          transitionGoal({
+            expectedRevision: "1",
+            sessionId: "session_02",
+            state: "paused",
+          }),
+          "session_01",
+        );
+        expect(yield* spend(store, 3)).toEqual(["spent", "spent", "exhausted"]);
+        expect(budgetRow(store.database, "session_02")).toEqual({
+          pausedBy: absent,
+          state: "budget",
+          used: 2,
+        });
+      }),
+  );
+});
+
 describe("lifting a pause", () => {
   /** A person pauses the child `session_02`, the goal its parent `session_01` supervises. */
   const pauseChild = Effect.fn("pauseChild")(function* (store: Store) {
     const seen = yield* preview(store, { sessionId: "session_02" });
     yield* store.run(confirmOf(seen));
   });
+
+  it.effect(
+    "refuses the parent agent an update or a mark of a goal a person paused, and the person still changes it",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* setup;
+        yield* pauseChild(store);
+        const asParent = (request: GoalRequest) =>
+          store.operations.executeGoalRequest(PARENT, request, "session_01");
+        const errors = yield* Effect.all([
+          Effect.flip(
+            asParent(
+              updateGoal({ expectedRevision: "2", sessionId: "session_02" }),
+            ),
+          ),
+          Effect.flip(
+            asParent(
+              markGoal({
+                expectedRevision: "2",
+                line: 1,
+                sessionId: "session_02",
+              }),
+            ),
+          ),
+        ]);
+        expect(errors.map(({ code }) => code)).toEqual([
+          "session_paused",
+          "session_paused",
+        ]);
+        expect(goalRow(store.database, "session_02")).toEqual({
+          pausedBy: "command_pause",
+          revision: 2,
+          state: "paused",
+        });
+        // The person's own update goes through, and the pause still holds after it.
+        yield* store.run(
+          updateGoal({ expectedRevision: "2", sessionId: "session_02" }),
+        );
+        expect(goalRow(store.database, "session_02")).toEqual({
+          pausedBy: "command_pause",
+          revision: 3,
+          state: "paused",
+        });
+      }),
+  );
 
   it.effect(
     "refuses the parent agent a resume, a move or a clear of a goal a person paused",

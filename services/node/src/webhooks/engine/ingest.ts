@@ -157,12 +157,9 @@ const enqueueEvent = (
   const draft = deliverable(database, hook, event);
   if (draft === undefined) return;
   const deliveryId = `delivery_${randomBytes(16).toString("hex")}`;
-  const body = buildHookBody({
-    context: contextOf(readSession, database, draft.sessionId),
-    deliveryId,
-    draft,
-  });
-  if (!matchesSpec(hook.spec, body)) return;
+  const context = contextOf(readSession, database, draft.sessionId);
+  const body = buildHookBody({ context, deliveryId, draft });
+  if (!matchesSpec(hook.spec, body, context)) return;
   if (repeatsApproval(database, hook, draft)) return;
   enqueueDelivery(database, {
     bodyJson: JSON.stringify(body),
