@@ -199,6 +199,21 @@ export const SESSION_SPAWN_CAPS_TARGET = {
 } as const;
 
 /**
+ * The receipt target of a child supervision record (D-SPAWN, D-236): the
+ * child on another Node, named by its id, on the Node that holds its parent.
+ */
+export const SESSION_CHILD_TARGET_TYPE = "session-child" as const;
+
+/**
+ * The parent's Node marks a child on another Node orphaned when that Node gave
+ * no reply to a cancel by the fleet ask deadline, and never assumes it
+ * stopped. The child takes no resume on its parent's behalf until a client
+ * reaches its Node and reconciles it.
+ */
+export const SESSION_CHILD_ORPHANED_ERROR_CODE =
+  "session_child_orphaned" as const;
+
+/**
  * The effort levels each vendor CLI documents for an executor Session: Claude
  * Code 2.1.309 (`--effort`) and the Codex 0.163.0 model catalog (the union of
  * its models' `reasoning` levels; a model may support fewer). Maia passes a

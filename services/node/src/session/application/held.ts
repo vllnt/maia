@@ -44,10 +44,16 @@ export const withSessionHeldTasks = <
     session: { ...result.session, ...held.get(result.session.id) },
   }));
 
-/** `session.show`: the stored Session with the board tasks it holds now. */
+/** `session.show`: the stored Session with the board tasks it holds now and its children on other Nodes (D-SPAWN). */
 export const showSessionHolding = (
   database: {
     readonly board: { readonly heldTasks: ReadHeldTasks };
+    readonly listRemoteChildren: (
+      parentSessionId: string,
+    ) => Effect.Effect<
+      NonNullable<SessionShowResult["remoteChildren"]>,
+      NodeRuntimeError
+    >;
     readonly showSession: (
       sessionId: string,
     ) => Effect.Effect<SessionShowResult, NodeRuntimeError>;
@@ -55,5 +61,10 @@ export const showSessionHolding = (
   { sessionId }: { readonly sessionId: string },
 ): Effect.Effect<SessionShowResult, NodeRuntimeError> =>
   Effect.flatMap(database.showSession(sessionId), (result) =>
-    withSessionHeldTasks(database.board.heldTasks, result),
+    Effect.zipWith(
+      withSessionHeldTasks(database.board.heldTasks, result),
+      database.listRemoteChildren(sessionId),
+      (held, remoteChildren) =>
+        remoteChildren.length === 0 ? held : { ...held, remoteChildren },
+    ),
   );

@@ -1051,6 +1051,35 @@ export const SESSION_FEATURE_OPERATIONS = [
     sdk: { client: "local-node", operation: "call" },
   },
   {
+    method: "session.spawn.record",
+    nodeHandler: "sessionSupervision",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "The client that supervises a child on another Node records it; an agent does not.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
     method: "session.spawn-caps.show",
     nodeHandler: "sessionSpawnCaps",
     policy: {

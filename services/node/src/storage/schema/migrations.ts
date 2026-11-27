@@ -140,6 +140,7 @@ import {
   migrationOneHundredThreeSql,
   migrationOneHundredTwoSql,
 } from "../migrations/v100-v109/index.js";
+import { migrationOneHundredTenSql } from "../migrations/v110-v119/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1448,6 +1449,12 @@ const migrations: readonly Migration[] = [
     name: "session-drift-states",
     sql: migrationOneHundredNineSql,
     version: 109,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTenSql),
+    name: "session-remote-children",
+    sql: migrationOneHundredTenSql,
+    version: 110,
   },
 ];
 

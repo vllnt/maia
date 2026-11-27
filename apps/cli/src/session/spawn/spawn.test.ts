@@ -226,6 +226,40 @@ const world = ({
     );
 
   const childIds = new Map<string, string>();
+  /** The children on other Nodes each Node records for a parent it holds (D-SPAWN); the supervision suite tests the records themselves. */
+  const links = new Map<string, { holder: NodeName; node: string }>();
+  const linkOn = (name: NodeName, parameters: unknown): ScriptedAnswer => {
+    const sessionId = String(field(parameters, "childSessionId"));
+    const node = String(field(parameters, "node"));
+    links.set(sessionId, { holder: name, node });
+    const child = { linkedAt: at, node, sessionId, state: "linked" };
+    return {
+      ok: true,
+      result: {
+        child,
+        delivery: "new",
+        method: "session.spawn.record",
+        parentSessionId: String(field(parameters, "parentSessionId")),
+        receipt: {
+          ...receiptOf(
+            "session.spawn.record",
+            String(field(parameters, "commandId")),
+            sessionId,
+          ),
+          target: { id: sessionId, type: "session-child" },
+        },
+      },
+    };
+  };
+  const linkedOn = (name: NodeName) =>
+    [...links.entries()]
+      .filter(([, { holder }]) => holder === name)
+      .map(([sessionId, { node }]) => ({
+        linkedAt: at,
+        node,
+        sessionId,
+        state: "linked",
+      }));
   /** A child of the parent that lands on a Node outside the command under test. */
   const addChild = (name: NodeName, state = "idle") => {
     const index = childrenOn(name, parentId).length;
@@ -329,6 +363,7 @@ const world = ({
     if (name === "worker" && reach.unreachable) return unavailable;
     if (method === "session.spawn-caps.show")
       return standingOn(name, String(field(parameters, "sessionId")));
+    if (method === "session.spawn.record") return linkOn(name, parameters);
     requests.push({ node: name, parameters });
     const own = countOn(
       name,
@@ -412,8 +447,13 @@ const world = ({
       calls.push(`${name} session.show`);
       if (name === "worker" && reach.unreachable) return fail(unavailable);
       const found = held.get(id);
+      const remoteChildren = id === parentId ? linkedOn(name) : [];
       return found?.node === name
-        ? reply({ method: "session.show", session: found.session })
+        ? reply({
+            method: "session.show",
+            ...(remoteChildren.length === 0 ? {} : { remoteChildren }),
+            session: found.session,
+          })
         : fail(notFound());
     },
     startSession: (input) => {
@@ -514,13 +554,14 @@ const SPAWN = [
 ] as const;
 const HOST = ["--host-authority", "--permission", "untrusted"] as const;
 
-/** The requests that act on or ask the destination, without the routing reads that find the Node holding an ID or count the parent's children. */
+/** The requests that act on or ask the destination, without the routing reads that find the Node holding an ID or count the parent's children, and the link the parent's Node records (D-SPAWN). */
 const acts = (calls: readonly string[]) =>
   calls.filter(
     (call) =>
       !call.endsWith(" session.show") &&
       !call.endsWith(" session.list") &&
-      !call.endsWith(" session.spawn-caps.show"),
+      !call.endsWith(" session.spawn-caps.show") &&
+      !call.endsWith(" session.spawn.record"),
   );
 
 /** The standing reads a spawn made, one per Node. */
@@ -646,7 +687,11 @@ void test("a piped preview confirms on the Node it names, carrying the preview's
     envelope(confirmed.stdout).result.command,
     "session.spawn.confirm",
   );
-  assert.deepEqual(fleet.calls.slice(-1), ["worker session.spawn.confirm"]);
+  // The confirmation, then the link on the parent's Node (D-SPAWN).
+  assert.deepEqual(fleet.calls.slice(-2), [
+    "worker session.spawn.confirm",
+    "local session.spawn.record",
+  ]);
   assert.equal(fleet.children().length, 1);
 });
 

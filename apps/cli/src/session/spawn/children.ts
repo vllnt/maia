@@ -34,10 +34,11 @@ export type EveryNode<TDependencies = ChildrenDependencies> = <TValue>(
   }[]
 >;
 
-/** What the fan-out found for one child, or for a Node that gave no answer: the error comes with its Node, and no child counts as stopped without that answer. */
+/** What the fan-out found for one child, or for a Node that gave no answer: the error comes with its Node, and no child counts as stopped without that answer. A child its Node left unanswered by the fleet ask deadline carries the instant its parent's Node marked it orphaned (D-SPAWN). */
 export type ChildStop = {
   readonly error?: ProtocolError;
   readonly node: string;
+  readonly orphanedAt?: string;
   readonly sessionId?: string;
   readonly state?: string;
 };

@@ -1,5 +1,6 @@
 import type {
   LocalNodeCallResult,
+  Session,
   SessionCreateResult,
   SessionInboxAckResult,
   SessionInboxCheckResult,
@@ -79,10 +80,14 @@ import {
   writeSessionResult,
 } from "./output/index.js";
 import {
+  cancelChildrenOnOtherNodes,
   type ChildStop,
   readResumeParent,
+  reconcileChildren,
+  requireReconciled,
   runSessionSpawn as runSpawn,
   stopChildren,
+  type SupervisionRoute,
 } from "./spawn/index.js";
 
 const EXIT_DEADLINE = 74;
@@ -976,11 +981,53 @@ const summarizeSessionStop = (
   },
 });
 
+/** Writes a result that lists children; the first child's error fails the command. */
+const writeChildOutcomes = (
+  output: Parameters<typeof formatSessionResult>[0],
+  children: readonly ChildStop[],
+  context: CommandContext,
+): number => {
+  const failed = children.find(({ error }) => error !== undefined)?.error;
+  writeSuccess(
+    output,
+    {
+      ...context,
+      ...(failed === undefined ? {} : { error: failed, ok: false }),
+    },
+    formatSessionResult,
+  );
+  return failed === undefined ? 0 : exitCodeOf(failed);
+};
+
+/** A resume of a child waits for reconciliation, then carries its parent's children on the other Nodes. */
+const resumeParentOf = (context: CommandContext, session: Session) =>
+  Effect.gen(function* () {
+    const reconciled = yield* requireReconciled(everyNode(context), session);
+    if (!reconciled.ok) return reconciled;
+    return yield* readResumeParent(
+      everyNode(context),
+      context.node ?? LOCAL_NODE,
+      session,
+    );
+  });
+
+/** The Node the command addresses holds the parent; its children's Nodes are this machine's and the registered ones, by name. */
+const supervisionRoute = (context: CommandContext): SupervisionRoute => ({
+  bindNode: (name) =>
+    name === (context.node ?? LOCAL_NODE)
+      ? context.dependencies
+      : (context.bindNode?.(name) ??
+        (name === LOCAL_NODE ? context.dependencies : undefined)),
+  parent: context.dependencies,
+});
+
 /**
  * Ends a Session's runtime: queued turns fail and in-flight turns settle
  * unknown. With `--children`, once the Session has stopped and so spawns no
  * more, its running children on every Node stop too. A Node that gives no
- * answer fails the command and the result shows its error.
+ * answer fails the command and the result shows its error; the parent's
+ * Node marks a child orphaned when that child's Node gives no answer by the
+ * fleet ask deadline, never counting it as stopped (D-SPAWN).
  */
 export const runSessionStop = (
   tokens: readonly string[],
@@ -1000,23 +1047,23 @@ export const runSessionStop = (
       return writeSessionResult(result, context, (value) =>
         summarizeSessionStop(value),
       );
-    const children = yield* stopChildren(everyNode(context), input.sessionId);
-    const failed = children.find(({ error }) => error !== undefined)?.error;
-    writeSuccess(
-      summarizeSessionStop(result.value, children),
-      {
-        ...context,
-        ...(failed === undefined ? {} : { error: failed, ok: false }),
-      },
-      formatSessionResult,
+    const children = yield* cancelChildrenOnOtherNodes(
+      supervisionRoute(context),
+      input.sessionId,
+      yield* stopChildren(everyNode(context), input.sessionId),
     );
-    return failed === undefined ? 0 : exitCodeOf(failed);
+    return writeChildOutcomes(
+      summarizeSessionStop(result.value, children),
+      children,
+      context,
+    );
   });
 
 /**
  * Relaunches a stopped or failed Session, on its recorded thread when it has
  * one. A child carries its parent's children on the other Nodes, read fresh:
- * it counts against the parent's concurrency cap again (D-336).
+ * it counts against the parent's concurrency cap again (D-336). A child its
+ * parent's Node marks orphaned waits for `session reconcile` (D-SPAWN).
  */
 export const runSessionResume = (
   tokens: readonly string[],
@@ -1030,11 +1077,7 @@ export const runSessionResume = (
     // A Session this read cannot show resumes without a claim: its Node refuses a child that carries none.
     const shown = yield* showSession(input.sessionId);
     const parent = shown.ok
-      ? yield* readResumeParent(
-          everyNode(context),
-          context.node ?? LOCAL_NODE,
-          shown.value.session,
-        )
+      ? yield* resumeParentOf(context, shown.value.session)
       : { ok: true as const, value: undefined };
     const result = parent.ok
       ? yield* resumeSession({
@@ -1046,6 +1089,44 @@ export const runSessionResume = (
       command: "session.resume",
       result: summarizeSessionLifecycle(value),
     }));
+  });
+
+/**
+ * `maia session reconcile <parent-session-id>`: once the Node of an orphaned
+ * child answers again, reads the child's real state there, applies the
+ * parent's pending cancel and clears the orphan mark on the parent's Node with
+ * a receipt (D-236). A child whose Node is still silent stays orphaned and
+ * fails the command.
+ */
+export const runSessionReconcile = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { positionals } = parseOptions(tokens, new Set());
+    requirePositionals(positionals, 1);
+    const sessionId = positionals[0] ?? "";
+    const result = yield* reconcileChildren(
+      supervisionRoute(context),
+      sessionId,
+    );
+    if (!result.ok)
+      return writeSessionResult(
+        result,
+        context,
+        (children: readonly ChildStop[]) => ({
+          command: "session.reconcile",
+          result: { children, sessionId },
+        }),
+      );
+    return writeChildOutcomes(
+      {
+        command: "session.reconcile",
+        result: { children: result.value, sessionId },
+      },
+      result.value,
+      context,
+    );
   });
 
 /** `maia session events list --session <session-id>`. */

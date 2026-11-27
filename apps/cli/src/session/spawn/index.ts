@@ -15,3 +15,11 @@ export {
   type SpawnDependencies,
 } from "./spawn.js";
 export { readResumeParent, type ResumeParent } from "./standing.js";
+export {
+  cancelChildrenOnOtherNodes,
+  linkChild,
+  reconcileChildren,
+  requireReconciled,
+  type SupervisedNode,
+  type SupervisionRoute,
+} from "./supervision.js";

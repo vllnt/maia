@@ -149,6 +149,7 @@ const shown = (database: DatabaseSync, sessionId: string) =>
     showSessionHolding(
       {
         board: boardStore(database, "r"),
+        listRemoteChildren: () => Effect.succeed([]),
         showSession: (id) => Effect.sync(() => showSession(database, id)),
       },
       { sessionId },

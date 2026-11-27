@@ -24,6 +24,7 @@ import {
 } from "../event/effect-schema.js";
 import { EXECUTOR_IDS } from "../executor/index.js";
 import { holdIdentifierEffectSchema } from "../hold/effect-schema.js";
+import { remoteNodeNameEffectSchema } from "../remote-node/effect-schema.js";
 import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
 import { turnStateEffectSchema } from "../turn/effect-schema.js";
 
@@ -47,6 +48,7 @@ import {
   MAX_SESSION_WAIT_MILLISECONDS,
   MAX_SESSION_WAIT_STATES,
   SESSION_ATTENTION_VALUES,
+  SESSION_CHILD_TARGET_TYPE,
   SESSION_EFFORT_LEVELS,
   SESSION_PERMISSION_MODES,
   SESSION_SPAWN_CAP_BOUNDS,
@@ -152,7 +154,7 @@ export const pageSizeEffectSchema = Schema.Int.check(
   Schema.isLessThanOrEqualTo(MAX_PAGE_SIZE),
 );
 
-const sessionStateEffectSchema = Schema.Literals([
+export const sessionStateEffectSchema = Schema.Literals([
   "idle",
   "starting",
   "running",
@@ -1293,9 +1295,96 @@ export const sessionListResultEffectSchema = Schema.Struct({
   ),
 );
 
+/**
+ * A child on another Node, as the Node that holds its parent records it
+ * (D-SPAWN, D-236). The client that created the child links it; a cancel its
+ * Node did not answer by the fleet ask deadline marks it `orphaned`, never
+ * stopped; a client that reached its Node again reconciles it, recording the
+ * state that Node reported. `observedState` is always a state the child's own
+ * Node reported.
+ */
+export const sessionRemoteChildEffectSchema = Schema.Struct({
+  linkedAt: recordedAtEffectSchema,
+  node: remoteNodeNameEffectSchema,
+  observedState: Schema.optional(sessionStateEffectSchema),
+  orphanedAt: Schema.optional(recordedAtEffectSchema),
+  sessionId: protocolIdentifierEffectSchema,
+  state: Schema.Literals(["linked", "orphaned"]),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      (value.state === "orphaned") === (value.orphanedAt !== undefined),
+    {
+      expected:
+        "an orphaned child with the instant it was orphaned, and only then",
+    },
+  ),
+);
+
+/** The most children on other Nodes one parent records: the highest fan-out cap. */
+const MAX_REMOTE_CHILDREN = SESSION_SPAWN_CAP_BOUNDS.fanOut.maximum;
+
+/** `remoteChildren`: the parent's children on other Nodes this Node recorded, oldest link first; absent when there are none. */
 export const sessionShowResultEffectSchema = Schema.Struct({
   method: Schema.Literal("session.show"),
+  remoteChildren: Schema.optional(
+    Schema.Array(sessionRemoteChildEffectSchema).check(
+      Schema.isBetweenLength(1, MAX_REMOTE_CHILDREN),
+    ),
+  ),
   session: sessionEffectSchema,
+});
+
+/**
+ * What a client records of a child on another Node on the Node that holds
+ * its parent: `linked` after it created the child, `orphaned` when the
+ * child's Node gave no reply to a cancel by the fleet ask deadline, and
+ * `reconciled` with the state the child's Node reported once it answered
+ * again. `reconciled` must carry a state and `linked` may, each a state the
+ * child's Node reported; `orphaned` carries none.
+ */
+export const sessionSpawnRecordParametersEffectSchema = Schema.Struct({
+  childSessionId: protocolIdentifierEffectSchema,
+  commandId: protocolIdentifierEffectSchema,
+  node: remoteNodeNameEffectSchema,
+  outcome: Schema.Literals(["linked", "orphaned", "reconciled"]),
+  parentSessionId: protocolIdentifierEffectSchema,
+  state: Schema.optional(sessionStateEffectSchema),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.childSessionId !== value.parentSessionId &&
+      (value.outcome === "reconciled"
+        ? value.state !== undefined
+        : value.outcome === "linked" || value.state === undefined),
+    {
+      expected:
+        "a child other than its parent; a state with reconciled, none with orphaned",
+    },
+  ),
+);
+
+/** The child record after the change, under its own receipt on the child. */
+export const sessionSpawnRecordResultEffectSchema = Schema.Struct({
+  child: sessionRemoteChildEffectSchema,
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.spawn.record"),
+  parentSessionId: protocolIdentifierEffectSchema,
+  receipt: commandReceiptEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.receipt.state === "succeeded" &&
+      value.receipt.method === value.method &&
+      value.receipt.target.type === SESSION_CHILD_TARGET_TYPE &&
+      value.receipt.target.id === value.child.sessionId,
+    { expected: "a child record under its own receipt" },
+  ),
+);
+
+export const sessionSpawnRecordRequestEffectSchema = Schema.Struct({
+  method: Schema.Literal("session.spawn.record"),
+  parameters: sessionSpawnRecordParametersEffectSchema,
 });
 
 /** `satisfied` is false when the bounded wait ended first; `session` is then its last read. */

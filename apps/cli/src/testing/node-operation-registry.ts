@@ -491,6 +491,7 @@ const inventoryRows = [
   [1, "session.command.confirm", "call"],
   [1, "session.spawn.preview", "call"],
   [1, "session.spawn.confirm", "call"],
+  [1, "session.spawn.record", "call"],
   [1, "session.spawn-caps.show", "call"],
   [1, "session.spawn-caps.preview", "call"],
   [1, "session.spawn-caps.confirm", "call"],

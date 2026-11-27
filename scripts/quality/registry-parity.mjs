@@ -1408,6 +1408,9 @@ const GRAMMAR_POLICY_EXEMPTIONS = new Set([
   "connection.login.start",
   "inbox.respond",
   "run.create",
+  // `session reconcile` records each orphaned child under its own command ID;
+  // a rerun lists no child it already reconciled (D-SPAWN).
+  "session.spawn.record",
   "team-workspace.bootstrap.apply",
   "team-workspace.bootstrap.preview",
 ]);

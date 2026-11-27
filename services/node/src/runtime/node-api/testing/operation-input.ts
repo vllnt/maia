@@ -232,6 +232,10 @@ export const OPERATION_INPUT_PATCHES: ReadonlyMap<
   ["routine.create.preview", ROUTINE],
   ["session.agent-permission.confirm", { operationIds: ["session.list"] }],
   ["session.agent-permission.preview", { operationIds: ["session.list"] }],
+  [
+    "session.spawn.record",
+    { childSessionId: "session_child", outcome: "linked" },
+  ],
   ["terminal.input.write", { bytesBase64: "YQ==" }],
   ["webhooks.change.confirm", WEBHOOK],
   ["webhooks.change.preview", WEBHOOK],

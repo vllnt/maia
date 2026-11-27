@@ -829,6 +829,12 @@ export {
   type SessionCreationTemplate,
 } from "./session-creation/index.js";
 export {
+  type ChildSupervision,
+  NO_REPLY_CODE,
+  orphanRecordOf,
+  type SupervisionAnswer,
+} from "./session-supervision/index.js";
+export {
   initialSessionAttachView,
   isNewSessionRecord,
   MAX_SESSION_VIEW_TURN_ITEMS,
@@ -1085,12 +1091,15 @@ export type {
   SessionObserveParameters,
   SessionObserveResult,
   SessionOpenItem,
+  SessionRemoteChild,
   SessionResumeParameters,
   SessionResumeResult,
   SessionShowParameters,
   SessionShowResult,
   SessionSpawnCaps,
   SessionSpawnCapsRecord,
+  SessionSpawnRecordParameters,
+  SessionSpawnRecordResult,
   SessionStartParameters,
   SessionStartResult,
   SessionStopParameters,
@@ -1365,6 +1374,7 @@ export {
   runtimeProbeParametersSchema,
   runtimeProbeResultSchema,
   SESSION_ACTIVITY_SUBJECT_TYPE,
+  SESSION_CHILD_ORPHANED_ERROR_CODE,
   SESSION_EFFORT_LEVELS,
   SESSION_SPAWN_CAP_BOUNDS,
   SESSION_SPAWN_CAP_ERROR_CODES,

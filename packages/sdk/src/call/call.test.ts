@@ -662,6 +662,7 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "turn.steer.confirm",
     "session.spawn.preview",
     "session.spawn.confirm",
+    "session.spawn.record",
     "session.spawn-caps.show",
     "session.spawn-caps.preview",
     "session.spawn-caps.confirm",

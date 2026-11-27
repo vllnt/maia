@@ -482,6 +482,8 @@ import type {
   SessionSpawnCapsShowResult,
   SessionSpawnConfirmParameters,
   SessionSpawnPreviewParameters,
+  SessionSpawnRecordParameters,
+  SessionSpawnRecordResult,
   SessionStartParameters,
   SessionStopParameters,
   SessionSwitchConfirmParameters,
@@ -1110,6 +1112,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.spawn-caps.show", SessionSpawnCapsShowParameters>
   | LocalNodeRequest<"session.spawn.confirm", SessionSpawnConfirmParameters>
   | LocalNodeRequest<"session.spawn.preview", SessionSpawnPreviewParameters>
+  | LocalNodeRequest<"session.spawn.record", SessionSpawnRecordParameters>
   | LocalNodeRequest<"session.start", SessionStartParameters>
   | LocalNodeRequest<"session.stop", SessionStopParameters>
   | LocalNodeRequest<"session.switch.confirm", SessionSwitchConfirmParameters>
@@ -1499,6 +1502,7 @@ export type LocalNodeSuccessResult =
   | SessionSpawnCapsConfirmResult
   | SessionSpawnCapsPreviewResult
   | SessionSpawnCapsShowResult
+  | SessionSpawnRecordResult
   | SkillsSyncConfirmResult
   | SkillsSyncPreviewResult
   | SkillsSyncShowResult

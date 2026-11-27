@@ -113,8 +113,32 @@ maia session stop <parent-session-id> --expected-revision <revision> --children
 
 Without `--children`, a stop leaves the children running.
 
+## A child on a Node that does not answer
+
+When `maia session spawn` creates a child on a Node other than the parent's, it then links the child to its parent on the parent's Node. `maia session show <parent-session-id>` lists each linked child with its Node, one tab-separated line each: `child worker <child-session-id> linked`. Nodes still hold no credentials to each other: `maia`, acting as you, creates the child on one Node and records the link on the other ([D-236](https://maia-os.vllnt.com/en/docs/decisions#d-236)).
+
+`session stop --children` cancels each linked child on its own Node. When that Node does not answer, or answers that it is busy, `maia` asks again after 250 ms, then after a wait that doubles up to 2 s, until the 12 s fleet ask deadline. A Node that has not answered by then has its child marked orphaned on the parent's Node, with a `session.spawn.record` receipt and a `session.child.orphaned` event. The stop names the child as orphaned since that instant, with exit code 69. While a Node is silent, `maia` cannot tell which Node holds a Session ID, so name the parent's Node: `maia --node local session stop <parent-session-id> --expected-revision <revision> --children`. Maia never reports such a child as stopped: it may still be running, or the cancel may have landed and the answer been lost.
+
+`maia session show <parent-session-id>` keeps the mark: `child worker <child-session-id> orphaned since 2026-11-26T10:00:12.000Z`. The mark survives a restart of the parent's Node.
+
+### Reconcile
+
+```sh
+maia session reconcile <parent-session-id>
+```
+
+`reconcile` reads each orphaned child's real state from its Node. A child that still runs is stopped, and the mark clears once its Node reports it stopped or failed, with a receipt and a `session.child.reconciled` event. A child whose Node is still silent stays orphaned, and the command exits with that Node's error. Run it again once the Node answers. A child is never cancelled twice: a cancel that landed during the partition leaves the child stopped, and reconcile records that state without another stop.
+
+Until reconciliation, `maia session resume` refuses a stopped or failed orphan with `session_child_orphaned` (exit 70), so a child you meant to cancel does not run again without your seeing why. If the child's Node restarts while the child is orphaned, the child recovers on that Node like any Session, and its mark stays on the parent's Node; the next `reconcile` applies the cancel.
+
+### Known limits
+
+- The resume refusal comes from `maia`, which reads the mark on the parent's Node: the child's Node cannot learn about the mark while it is unreachable.
+- A turn sent straight to an orphan that still runs is not refused. Reconcile it first.
+- The mark names the Node as the client that spawned the child registered it. Another machine reconciles the child only if it registered that Node under the same name; otherwise the child stays orphaned and the command names the Node it could not reach.
+
 ## Not yet built
 
 A child's approvals do not yet surface in its parent's approvals; that is a planned follow-up to the caps.
 
-Retrying a cancel to a Node that was unreachable, and marking such a child orphaned, are planned as D-SPAWN ([D-236](https://maia-os.vllnt.com/en/docs/decisions#d-236)). Until then, an unreachable destination refuses the spawn, and `--children` reports the Node as unreachable.
+A child's grant does not yet name the Nodes it may reach, the tools it may use or a budget, so a request cannot be refused as wider on those; a child is checked on host authority and permission mode.

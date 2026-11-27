@@ -55,6 +55,7 @@ These work from a source build only. Use them when the caller accepts that.
 maia --json session placement show --harness <executor-id>
 maia --json session spawn <session-id> --harness <executor-id> --workspace <workspace-id> --to-node <name> --yes
 maia --json session stop <session-id> --expected-revision <revision> --children
+maia --json session reconcile <session-id>
 maia --json session start <session-id> --expected-revision <revision> --wait
 maia --json session wait <session-id> --until running --timeout 5m
 maia --json session turn queue <session-id>
@@ -77,7 +78,10 @@ holds more host authority or a wider permission mode than its parent; a wider
 request is refused with `session_spawn_wider` (exit 77), and nothing is
 created. `session stop --children` stops the parent, then its running children
 on every Node; a child on a Node that did not answer is named with its error,
-never counted as stopped.
+never counted as stopped. A child on another Node that stays silent past the
+12 s deadline is marked orphaned on the parent's Node (`session show` lists
+it); `session resume` refuses it with `session_child_orphaned` until
+`session reconcile <parent-session-id>` reaches its Node and stops it.
 
 Each Node caps spawned children: depth 3, fan-out 8 and 4 live children per
 parent by default, counted across every Node. The next child past a cap is

@@ -1,14 +1,19 @@
 import { describe, expect, it } from "vitest";
 
+import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
 import {
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
 } from "../local-node/index.js";
 
-import { sessionEventSchema } from "./contract.js";
+import { sessionEventSchema, sessionShowResultSchema } from "./contract.js";
+import { SESSION_CHILD_TARGET_TYPE } from "./policy.js";
 import {
+  sessionRemoteChildSchema,
   sessionResumeParametersSchema,
   sessionResumeResultSchema,
+  sessionSpawnRecordParametersSchema,
+  sessionSpawnRecordResultSchema,
   sessionStopParametersSchema,
   sessionStopResultSchema,
 } from "./stop-resume-contract.js";
@@ -156,5 +161,167 @@ describe("Session stop and resume protocol", () => {
           }).success,
       ),
     ).toEqual([true, false, false]);
+  });
+});
+
+const supervisedAt = "2026-11-26T10:00:00.000Z";
+
+const remoteLinked = {
+  linkedAt: supervisedAt,
+  node: "worker",
+  observedState: "idle",
+  sessionId: "session_child",
+  state: "linked",
+} as const;
+
+const remoteOrphaned = {
+  linkedAt: supervisedAt,
+  node: "worker",
+  orphanedAt: "2026-11-26T10:05:12.000Z",
+  sessionId: "session_child",
+  state: "orphaned",
+} as const;
+
+const childRecord = {
+  childSessionId: "session_child",
+  commandId: "command_record",
+  node: "worker",
+  outcome: "orphaned",
+  parentSessionId: "session_parent",
+} as const;
+
+const childRecorded = {
+  child: remoteOrphaned,
+  delivery: "new",
+  method: "session.spawn.record",
+  parentSessionId: "session_parent",
+  receipt: {
+    actorId: "actor_local_user",
+    aggregateRevision: "2",
+    commandId: "command_record",
+    createdAt: supervisedAt,
+    eventCursor: "9",
+    method: "session.spawn.record",
+    receiptId: "receipt_record",
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: "session_child", type: SESSION_CHILD_TARGET_TYPE },
+    updatedAt: supervisedAt,
+  },
+} as const;
+
+describe("session.spawn.record contract (D-SPAWN)", () => {
+  it("records a child linked, orphaned without a state, or reconciled with the state its Node reported", () => {
+    expect(
+      [
+        { ...childRecord, outcome: "linked" },
+        { ...childRecord, outcome: "linked", state: "idle" },
+        childRecord,
+        { ...childRecord, outcome: "reconciled", state: "stopped" },
+      ].map(
+        (value) => sessionSpawnRecordParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([true, true, true, true]);
+  });
+
+  it("refuses an orphan that claims a state, a reconciliation without one, a child that is its parent and a Node name that is not one", () => {
+    expect(
+      [
+        { ...childRecord, state: "stopped" },
+        { ...childRecord, outcome: "reconciled" },
+        { ...childRecord, childSessionId: "session_parent" },
+        { ...childRecord, node: "Worker" },
+        { ...childRecord, outcome: "cancelled" },
+        { ...childRecord, extra: true },
+      ].map(
+        (value) => sessionSpawnRecordParametersSchema.safeParse(value).success,
+      ),
+    ).toEqual([false, false, false, false, false, false]);
+  });
+
+  it("keeps an orphan's instant with the orphan state alone", () => {
+    expect(
+      [
+        remoteLinked,
+        remoteOrphaned,
+        { ...remoteLinked, orphanedAt: supervisedAt },
+        { ...remoteOrphaned, orphanedAt: undefined },
+      ].map((value) => sessionRemoteChildSchema.safeParse(value).success),
+    ).toEqual([true, true, false, false]);
+  });
+
+  it("returns the record under its own receipt on the child, and no other", () => {
+    expect(
+      sessionSpawnRecordResultSchema.safeParse(childRecorded).success,
+    ).toBe(true);
+    expect(localNodeSuccessResultSchema.safeParse(childRecorded).success).toBe(
+      true,
+    );
+    expect(
+      [
+        {
+          ...childRecorded,
+          receipt: {
+            ...childRecorded.receipt,
+            target: { id: "session_parent", type: "session" },
+          },
+        },
+        {
+          ...childRecorded,
+          receipt: {
+            ...childRecorded.receipt,
+            target: { id: "session_other", type: SESSION_CHILD_TARGET_TYPE },
+          },
+        },
+        {
+          ...childRecorded,
+          receipt: { ...childRecorded.receipt, method: "session.stop" },
+        },
+      ].map((value) => sessionSpawnRecordResultSchema.safeParse(value).success),
+    ).toEqual([false, false, false]);
+  });
+
+  it("is a request the Node API accepts", () => {
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "session.spawn.record",
+        parameters: childRecord,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("is a reversible change with its own receipt that a person's or bot's client makes, never an agent", () => {
+    const operation = MAIA_FEATURE_OPERATIONS.find(
+      ({ method }) => method === "session.spawn.record",
+    );
+    expect(operation?.policy).toMatchObject({
+      confirmation: "none",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      risk: "reversible",
+    });
+    expect(operation?.projections).toMatchObject({
+      agent: { access: "unsupported" },
+      cli: true,
+      coordinator: false,
+      paired: true,
+    });
+  });
+});
+
+describe("session.show remote children (D-SPAWN)", () => {
+  it("shows the parent's children on other Nodes, or none", () => {
+    expect(
+      [
+        { method: "session.show", session },
+        {
+          method: "session.show",
+          remoteChildren: [remoteLinked, remoteOrphaned],
+          session,
+        },
+        { method: "session.show", remoteChildren: [], session },
+      ].map((value) => sessionShowResultSchema.safeParse(value).success),
+    ).toEqual([true, true, false]);
   });
 });

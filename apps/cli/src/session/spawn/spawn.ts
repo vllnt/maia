@@ -42,6 +42,7 @@ import {
   requireFreshChildren,
   type StandingDependencies,
 } from "./standing.js";
+import { linkChild } from "./supervision.js";
 
 type Child = LocalNodeCallParameters<"session.spawn.preview">;
 type Confirmed = LocalNodeCallResult<"session.spawn.confirm">;
@@ -223,13 +224,45 @@ const previewSpawn = (
   });
 };
 
+/** The Node that holds the parent, by name, which links a child on another Node to it (D-236). */
+type Holder = {
+  readonly dependencies: SpawnDependencies;
+  readonly node: string;
+};
+
+/** Links a child created on another Node to its parent on the parent's Node; a link refused names the child, which exists. */
+const linkedOnHolder = (
+  holder: Holder,
+  created: Spawned,
+): Effect.Effect<CliNodeResult<Spawned>, never, Crypto.Crypto> =>
+  created.node === holder.node
+    ? Effect.succeed({ ok: true, value: created })
+    : Effect.map(
+        linkChild(holder.dependencies, {
+          childSessionId: created.sessionId,
+          node: created.node,
+          parentSessionId: created.parentSessionId,
+        }),
+        (linked): CliNodeResult<Spawned> =>
+          linked.ok
+            ? { ok: true, value: created }
+            : {
+                error: {
+                  ...linked.error,
+                  message: `Child ${created.sessionId} was created on Node ${created.node}, but Node ${holder.node} did not link it to its parent, so a cancel cannot mark it orphaned: ${linked.error.message}`,
+                },
+                ok: false,
+              },
+      );
+
 /**
  * Creates the child on the destination Node, which checks the grant against
  * the parent's again. The CLI first counts the parent's children on the other
- * Nodes again, and a count that moved since the preview refuses (D-332).
+ * Nodes again, and a count that moved since the preview refuses (D-332). A
+ * child on another Node is then linked to its parent on the parent's Node.
  */
 const confirmSpawn = (
-  { destination, everyNode }: Route,
+  { destination, everyNode, holder }: Route & { readonly holder: Holder },
   preview: object,
 ): Effect.Effect<CliNodeResult<Spawned>, CliArgumentError, Crypto.Crypto> =>
   Effect.gen(function* () {
@@ -249,7 +282,7 @@ const confirmSpawn = (
       confirmation,
     );
     return created.ok
-      ? { ok: true, value: spawned(destination.node, created.value) }
+      ? yield* linkedOnHolder(holder, spawned(destination.node, created.value))
       : created;
   });
 
@@ -354,11 +387,13 @@ export const runSessionSpawn = (
   const mode = readTwoPhaseMode(parsed.flags, context);
   if (mode === "confirm-stdin") requirePipedNodeOnly(parsed);
   const destination = destinationOf(context, parsed.options.get("--to-node"));
-  const { everyNode } = context;
+  const { dependencies, everyNode, node } = context;
   if (everyNode === undefined)
     throw new CliArgumentError("Session spawn is unavailable.");
+  const holder = { dependencies, node: node ?? LOCAL_NODE };
   return runTwoPhase({
-    confirm: (preview) => confirmSpawn({ destination, everyNode }, preview),
+    confirm: (preview) =>
+      confirmSpawn({ destination, everyNode, holder }, preview),
     context,
     mode,
     preview: () => previewSpawn(context, { destination, everyNode }, parsed),

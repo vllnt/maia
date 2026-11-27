@@ -29,10 +29,11 @@ import { findNode, treeNodes } from "./tree.js";
  * `session spawn-caps` (CAP) on top of those takes it to 3,669 bytes; this
  * review sets 3,712 (3.625 KiB) (D-320). `session git` (WT-a) on top of
  * main at f4fa35a9 takes it to 3,741 bytes; this review sets 3,776 (3.6875
- * KiB) (D-360).
+ * KiB) (D-360). `session reconcile` (D-SPAWN) on top of main at 8fca959d
+ * takes it to 3,892 bytes; this review sets 3,904 (3.8125 KiB) (D-361).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 3776;
+const NODE_HELP_BUDGET_BYTES = 3904;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.

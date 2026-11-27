@@ -45,6 +45,7 @@ export const LOCAL_NODE_CALL_ENTRIES = [
   ["turn.steer.confirm", "command-id"],
   ["session.spawn.preview", "none"],
   ["session.spawn.confirm", "command-id"],
+  ["session.spawn.record", "command-id"],
   ["session.spawn-caps.show", "none"],
   ["session.spawn-caps.preview", "none"],
   ["session.spawn-caps.confirm", "command-id"],

@@ -140,6 +140,14 @@ export type CliSessionResult =
       readonly result: SessionObserveResult;
     }
   | {
+      readonly command: "session.reconcile";
+      readonly result: {
+        /** Each orphaned child on another Node: reconciled with its Node's state, or still orphaned. */
+        readonly children: readonly ChildStop[];
+        readonly sessionId: string;
+      };
+    }
+  | {
       readonly command: "session.resume" | "session.start" | "session.stop";
       readonly result: {
         /** What `session stop --children` did to each child, or why it could not. */
@@ -250,9 +258,27 @@ const formatPrompt = (
         .join("")}`;
 
 /** One Session's identity, state and failure; `session show` and `session wait` print it. */
+/** One child on another Node, as the parent's Node records it: linked with the state its Node last reported, or orphaned since an instant (D-SPAWN). */
+const formatRemoteChild = ({
+  node,
+  observedState,
+  orphanedAt,
+  sessionId,
+  state,
+}: NonNullable<SessionShowResult["remoteChildren"]>[number]): string =>
+  `${tab([
+    "child",
+    node,
+    sessionId,
+    state === "orphaned"
+      ? `orphaned since ${orphanedAt ?? "-"}`
+      : (observedState ?? state),
+  ])}\n`;
+
 export const formatSessionShow = ({
+  remoteChildren = [],
   session,
-}: Pick<SessionShowResult, "session">): string =>
+}: Pick<SessionShowResult, "remoteChildren" | "session">): string =>
   `${fields([
     ["session", session.id],
     ["state", session.state],
@@ -275,12 +301,13 @@ export const formatSessionShow = ({
     ],
     ["updated", session.updatedAt],
     ["held-tasks", session.heldTaskCount?.toString()],
-  ])}${formatHeldTasks([session])}${formatPrompt(session.prompt)}${formatFailure(session.failure)}${formatFailure(session.recovery, "recovering")}`;
+  ])}${formatHeldTasks([session])}${formatPrompt(session.prompt)}${formatFailure(session.failure)}${formatFailure(session.recovery, "recovering")}${remoteChildren.map(formatRemoteChild).join("")}`;
 
 /** One child that `session stop --children` reached: its Node and state, or the reason it kept running. */
 const formatChildStop = ({
   error,
   node,
+  orphanedAt,
   sessionId,
   state,
 }: ChildStop): string =>
@@ -290,7 +317,7 @@ const formatChildStop = ({
     sessionId ?? "-",
     error === undefined
       ? (state ?? "-")
-      : `not stopped: ${cell(error.message)}`,
+      : `${orphanedAt === undefined ? "not stopped" : `orphaned since ${orphanedAt}`}: ${cell(error.message)}`,
   ])}\n`;
 
 /** A started, stopped or resumed Session; one still starting names how to wait for it. */
@@ -340,6 +367,37 @@ const formatEventsPage = ({
     oldestRetainedCursor !== undefined,
   );
 
+/** A parent Session: its record and children on other Nodes, or their reconciliation. */
+const formatParent = (
+  result: Extract<
+    CliSessionResult,
+    { readonly command: "session.reconcile" | "session.show" }
+  >,
+): string =>
+  result.command === "session.show"
+    ? formatSessionShow(result.result)
+    : formatReconcile(result.result);
+
+/** An inbox read or its acknowledgement. */
+const formatInbox = (
+  result: Extract<
+    CliSessionResult,
+    { readonly command: "session.inbox.ack" | "session.inbox.check" }
+  >,
+): string =>
+  result.command === "session.inbox.ack"
+    ? formatInboxAck(result.result)
+    : formatSessionInbox(result.result.deliveries);
+
+/** A reconciliation: each orphaned child with its outcome, or that the parent has none. */
+const formatReconcile = ({
+  children,
+  sessionId,
+}: SessionResultOf<"session.reconcile">): string =>
+  children.length === 0
+    ? `No orphaned child of ${sessionId}.\n`
+    : children.map(formatChildStop).join("");
+
 /** Each Session result as a person reads it, with the next command where one follows. */
 export const formatSessionResult = (result: CliSessionResult): string => {
   switch (result.command) {
@@ -354,17 +412,17 @@ export const formatSessionResult = (result: CliSessionResult): string => {
     case "session.events.list":
       return formatEventsPage(result.result);
     case "session.inbox.ack":
-      return formatInboxAck(result.result);
     case "session.inbox.check":
-      return formatSessionInbox(result.result.deliveries);
+      return formatInbox(result);
     case "session.list":
       return formatSessions(result.result);
     case "session.message.send":
       return formatMessageSend(result.result);
     case "session.observe":
       return formatSessionObservation(result.result);
+    case "session.reconcile":
     case "session.show":
-      return formatSessionShow(result.result);
+      return formatParent(result);
     case "session.resume":
     case "session.start":
     case "session.stop":

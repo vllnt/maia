@@ -26,6 +26,7 @@ export {
   runSessionMessageSend,
   runSessionObserve,
   runSessionPlacementShow,
+  runSessionReconcile,
   runSessionResume,
   runSessionShow,
   runSessionSpawn,

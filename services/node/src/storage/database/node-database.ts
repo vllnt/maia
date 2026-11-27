@@ -284,6 +284,10 @@ import {
   type SessionStreamDatabaseOperations,
 } from "../../session/stream/index.js";
 import {
+  makeSupervisionDatabaseOperations,
+  type SupervisionDatabaseOperations,
+} from "../../session/supervision/index.js";
+import {
   acknowledgeTurnInterrupt,
   cancelQueuedTurn,
   claimNextQueuedTurn,
@@ -474,6 +478,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   PlacementDatabaseOperations &
   ProjectInstructionsDatabaseOperations &
   SpawnCapsDatabaseOperations &
+  SupervisionDatabaseOperations &
   ProjectWorkspaceDatabaseOperations &
   ProjectGuardDatabaseOperations &
   RoutineDatabaseOperations &
@@ -2518,6 +2523,7 @@ const makeSessionContextOperations = (
       previewProofs: session.previewProofs,
       semaphore,
     }),
+    ...makeSupervisionDatabaseOperations({ database, semaphore }),
   };
 };
 

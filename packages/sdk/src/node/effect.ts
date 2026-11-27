@@ -9,6 +9,14 @@ export {
   type SessionCreationEffectClient,
 } from "../session-creation/effect.js";
 export {
+  cancelRemoteChildren,
+  type ChildNodeCalls,
+  type ChildNodes,
+  linkRemoteChild,
+  type ParentNodeCalls,
+  reconcileRemoteChildren,
+} from "../session-supervision/effect.js";
+export {
   confirmSkillsSyncFanOut,
   previewSkillsSyncFanOut,
   showSkillsSyncFanOut,
