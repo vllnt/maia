@@ -11,8 +11,8 @@ and required otherwise. Paths, versions, file identities, raw errors,
 credentials, account state, and launch readiness are not on the wire.
 
 This is a source-implemented protocol candidate. The node handler, SDK
-`listInstalledHarnesses`, and `maia runtime list` now project this ordinary
-read as a blocked, release-disabled candidate. The protocol folder still owns
+`listInstalledHarnesses`, and `maia executors detect` project this ordinary
+read as a release-disabled candidate. The protocol folder still owns
 only the wire contract; it is not a mutation or release-qualified product
 surface.
 

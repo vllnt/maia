@@ -1,1 +1,5 @@
-export { runExecutorsList, runExecutorsShow } from "./executors.js";
+export {
+  runExecutorsDetect,
+  runExecutorsList,
+  runExecutorsShow,
+} from "./executors.js";

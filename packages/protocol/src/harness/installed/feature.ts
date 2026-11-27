@@ -25,7 +25,7 @@ export const HARNESS_INSTALLED_FEATURE_OPERATIONS = [
         access: "unsupported",
         reason: "Agent definitions may not request harness reads yet.",
       },
-      cli: false,
+      cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,

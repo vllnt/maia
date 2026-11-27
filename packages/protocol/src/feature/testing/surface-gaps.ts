@@ -65,7 +65,6 @@ export const MAIA_SURFACE_GAPS = [
   ["execution.worktree.reconcile", "node-internal"],
   ["execution.worktree.remove.apply", "pending-ask", "SP-R39"],
   ["execution.worktree.remove.plan", "pending-ask", "SP-R39"],
-  ["harness.installed.list", "pending-ask", "SP-R1"],
   ["hold.place.confirm", "pending-ask", "SP-R18"],
   ["hold.place.preview", "pending-ask", "SP-R18"],
   ["hold.release.confirm", "pending-ask", "SP-R18"],

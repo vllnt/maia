@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { MAIA_FEATURE_OPERATIONS } from "../../feature/index.js";
 import { localNodeRequestPayloadSchema } from "../../local-node/index.js";
 
 import {
@@ -103,6 +104,17 @@ describe("installed harness list contract", () => {
       listResult,
     );
     expect(INSTALLED_HARNESS_LIST_SCHEMA_VERSION).toBe(2);
+  });
+
+  it("projects the list as a read the CLI and a paired client both call", () => {
+    const operation = MAIA_FEATURE_OPERATIONS.find(
+      (candidate) => candidate.method === "harness.installed.list",
+    );
+    expect([
+      operation?.policy.risk,
+      operation?.projections.cli,
+      operation?.projections.paired,
+    ]).toEqual(["read", true, true]);
   });
 
   it("accepts every truthful status and reason pair at every catalog position", () => {

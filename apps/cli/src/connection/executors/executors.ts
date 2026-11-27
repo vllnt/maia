@@ -1,4 +1,7 @@
-import type { LocalNodeCallResult } from "@maiaos/sdk";
+import type {
+  InstalledHarnessListResult,
+  LocalNodeCallResult,
+} from "@maiaos/sdk";
 import * as Clock from "effect/Clock";
 import type * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -17,14 +20,21 @@ import {
   parseOptions,
   requirePositionals,
 } from "../../command-line/input/index.js";
-import type { CliNodeCall, CliNodeResult } from "../../local-node/index.js";
+import type {
+  CliNodeCall,
+  CliNodeEffect,
+  CliNodeResult,
+} from "../../local-node/index.js";
 import { redactConnection } from "../output/index.js";
 
 import { describeReading, usageStateOf } from "./reading.js";
 
 /** What the executors reads ask of the Node; naming it keeps this file out of the command-tree cycle. */
 type ExecutorsContext = OutputContext & {
-  readonly dependencies: { readonly call?: CliNodeCall };
+  readonly dependencies: {
+    readonly call?: CliNodeCall;
+    readonly listInstalledHarnesses?: () => CliNodeEffect<InstalledHarnessListResult>;
+  };
 };
 type ExecutorsEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
 
@@ -167,5 +177,32 @@ export const runExecutorsShow = (
       ...refreshOf(flags),
     }),
     present(context),
+  );
+};
+
+/** One row per harness CLI of the Node's catalog; `--json` is the Node's result unchanged. */
+const INSTALLED: NodeResultPresenter<
+  InstalledHarnessListResult,
+  { readonly command: string; readonly result: InstalledHarnessListResult }
+> = {
+  toResult: (value) => ({ command: value.method, result: value }),
+  toText: ({ result }) =>
+    formatRows(
+      result.items,
+      (item) =>
+        tab([item.harnessId, item.status, item.detected ? "-" : item.reason]),
+      { empty: "", headers: ["HARNESS", "STATUS", "REASON"] },
+    ),
+};
+
+/** `maia executors detect`: the harness CLIs the Node's machine has, found or not. */
+export const runExecutorsDetect = (
+  tokens: readonly string[],
+  context: ExecutorsContext,
+): ExecutorsEffect => {
+  requirePositionals(parseOptions(tokens, new Set()).positionals, 0);
+  return Effect.map(
+    context.dependencies.listInstalledHarnesses?.() ?? unavailable(),
+    (result) => writeNodeResult(result, context, INSTALLED),
   );
 };

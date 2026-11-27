@@ -641,6 +641,7 @@ const makeDefaultCliDependencies = (
         "listConnectionGrants",
         "listConnectionPools",
         "listConnections",
+        "listInstalledHarnesses",
         "previewConnectionGrant",
         "previewConnectionPool",
         "listConnectionModels",

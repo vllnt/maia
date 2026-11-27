@@ -285,7 +285,7 @@ const inventoryRows = [
   [3, "integration.apply.pi-rpc", "applyPiRpcIntegration"],
   [3, "integration.status.pi-rpc", "statusPiRpcIntegration"],
   [3, "integration.remove.pi-rpc", "removePiRpcIntegration"],
-  [3, "harness.installed.list", "listInstalledHarnesses"],
+  [1, "harness.installed.list", "listInstalledHarnesses"],
   [3, "runtime.probe", "probeRuntime"],
   [1, "session.archive", "archiveSession"],
   [0, "session.create", "createSession"],

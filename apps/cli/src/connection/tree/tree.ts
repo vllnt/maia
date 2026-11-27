@@ -65,6 +65,13 @@ export const CONNECTION_TREE: TreeFragment = {
       },
     ],
     [
+      "executors detect",
+      1,
+      "harness.installed.list",
+      "Detect the harness CLIs on the Node's machine.",
+      { run: [connection, "runExecutorsDetect"] },
+    ],
+    [
       "login",
       1,
       "",

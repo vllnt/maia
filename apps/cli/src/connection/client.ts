@@ -29,9 +29,10 @@ import {
   connectionUpkeepRefreshParametersSchema,
   type ConnectionUsageShowParameters,
   connectionUsageShowParametersSchema,
+  type InstalledHarnessListResult,
 } from "@maiaos/sdk";
 
-import type { CliNodeOperations } from "../local-node/index.js";
+import type { CliNodeEffect, CliNodeOperations } from "../local-node/index.js";
 
 import { makeConnectionAccessClient } from "./access/index.js";
 
@@ -128,6 +129,11 @@ const systemClient = (node: CliNodeOperations) => ({
       connectionDetectParametersSchema,
       (client, parameters, options) =>
         client.detectConnections(parameters, options),
+    ),
+  /** The harness CLIs on the Node's machine; the read takes no parameter. */
+  listInstalledHarnesses: (): CliNodeEffect<InstalledHarnessListResult> =>
+    node.runNodeClientOperation((client, options) =>
+      client.listInstalledHarnesses({}, options),
     ),
   previewSystemConnections: (input: ConnectionSystemPreviewParameters) =>
     node.runValidatedNodeOperation(
