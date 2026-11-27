@@ -158,6 +158,27 @@ void test("a relay that cannot subscribe fails the watch as offline", async () =
   );
 });
 
+void test("a subscription the bridge refuses with a declared reason still fails the watch as offline", async () => {
+  const bridge = (() =>
+    Effect.runPromise(
+      Effect.fail({ reason: "request_denied" }),
+    )) as unknown as typeof invoke;
+  const exit = await Effect.runPromise(
+    Effect.exit(
+      Stream.runCollect(
+        makeDesktopNodeChanges(bridge, openChannel).watch("instance_one"),
+      ),
+    ),
+  );
+  assert.ok(Exit.isFailure(exit));
+  assert.equal(
+    Exit.findErrorOption(exit).pipe((error) =>
+      error._tag === "Some" ? error.value.reason : undefined,
+    ),
+    "offline",
+  );
+});
+
 void test("a closed relay resubscribes instead of failing the watch", async () => {
   let subscriptions = 0;
   const { bridge } = fakeBridge((messageId) => {

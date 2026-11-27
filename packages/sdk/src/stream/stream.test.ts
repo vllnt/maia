@@ -4,7 +4,7 @@ import test from "node:test";
 import { Effect, Exit, Fiber, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
-import type { StreamRelayEvent } from "../index.js";
+import { MaiaClientError, type StreamRelayEvent } from "../index.js";
 
 import {
   MAX_BUFFERED_FRAMES,
@@ -216,14 +216,25 @@ void test("a full buffer and a run of gaps ask for fresh snapshots until the str
 const refusing: StreamRelay<Subscribe> = () =>
   Promise.reject(new Error("denied"));
 
-void test("a relay that cannot subscribe fails the stream instead of retrying", async () => {
+/** The error a stream over `relay` fails with. */
+const failureOver = async (relay: StreamRelay<Subscribe>) => {
   const exit = await Effect.runPromise(
-    Effect.exit(Stream.runCollect(resume(refusing))),
+    Effect.exit(Stream.runCollect(resume(relay))),
   );
+  assert.ok(Exit.isFailure(exit));
+  return Option.getOrUndefined(Exit.findErrorOption(exit));
+};
+
+void test("a relay that cannot subscribe fails the stream instead of retrying", async () => {
+  const error = await failureOver(refusing);
+  assert.equal(error?.code, "transport_failure");
   assert.equal(
-    Exit.isFailure(exit)
-      ? Option.getOrUndefined(Exit.findErrorOption(exit))?.code
-      : "succeeded",
-    "transport_failure",
+    error?.message,
+    "The Maia Node stream relay could not subscribe.",
   );
+});
+
+void test("a relay that rejects with the SDK's typed error fails the stream with that error, not a wrapper around it", async () => {
+  const typed = new MaiaClientError("saturated", "The relay is full.");
+  assert.equal(await failureOver(() => Promise.reject(typed)), typed);
 });

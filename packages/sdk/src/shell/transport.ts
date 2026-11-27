@@ -113,6 +113,10 @@ const shellReason = (error: unknown): ShellBridgeReason | undefined => {
   return isShellBridgeReason(reason) ? reason : undefined;
 };
 
+/** Whether a rejection carries a reason the shell declares: the shell then admitted nothing. */
+export const isShellRefusal = (error: unknown): boolean =>
+  shellReason(error) !== undefined;
+
 /** The shell's typed refusal as the SDK's error; anything else is a transport failure. */
 export const bridgeClientError = (error: unknown): MaiaClientError => {
   if (error instanceof MaiaClientError) return error;

@@ -125,12 +125,15 @@ const offer =
     if (terminal(frame.value)) Queue.endUnsafe(queue);
   };
 
+/** A relay's typed rejection reaches the stream unchanged; any other reads as a transport failure. */
 const subscribeFailed = (cause: unknown) =>
-  new MaiaClientError(
-    "transport_failure",
-    "The Maia Node stream relay could not subscribe.",
-    { cause },
-  );
+  cause instanceof MaiaClientError
+    ? cause
+    : new MaiaClientError(
+        "transport_failure",
+        "The Maia Node stream relay could not subscribe.",
+        { cause },
+      );
 
 /** Calls the relay; its frames go to `queue`, and a failed subscribe fails it. */
 const relayInto = <TSubscribe, TFrame, TCursor>(

@@ -87,7 +87,10 @@ holds a credential: the shell adds it.
   (`observe.events`) over `observation_subscribe` and `observation_cancel`;
   `openChannel` opens the channel the shell sends frames on. A subscription
   the shell refuses rejects with the `MaiaClientError` the transport gives
-  that reason, and the relay cancels it under the same ID.
+  that reason, and no cancel follows: a refused duplicate must not end the
+  subscription that holds its ID. A subscription that fails with no declared
+  reason is cancelled once under the same ID. A cancel ends within 1 second,
+  whatever the shell answers.
 - `@maiaos/sdk/shell/effect` exports `createShellNodeChangeSource(invoke,
 openChannel, nextId)`, the same `NodeChangeSource` as the browser's, with
   one Session's items over `session_attach` and `session_detach`.
@@ -103,7 +106,11 @@ openChannel, nextId)`, the same `NodeChangeSource` as the browser's, with
   resolves on the shell's `null` answer and rejects any other.
 
 The three boot functions reject with a `MaiaClientError`, mapped as the
-transport maps a refusal.
+transport maps a refusal. The read and the ready report also reject as a
+`transport_failure` when the host has not answered after 6 seconds (the
+bridge's 5-second deadline plus its 1-second cancellation deadline). The
+start has no page-side deadline: the shell answers it only once its Node is
+ready or failed, under a bound of its own.
 
 The host generates every ID, and the shell admits one prefix per command
 pair: `renderer_` for a request, `observation_` for a change subscription

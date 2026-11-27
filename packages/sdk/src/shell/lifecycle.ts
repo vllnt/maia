@@ -1,8 +1,8 @@
-import { Effect, Option, Schema } from "effect";
+import { Duration, Effect, Option, Schema } from "effect";
 
 import { MaiaClientError } from "../request/index.js";
 
-import { bridgeClientError } from "./transport.js";
+import { bridgeClientError, shellBridgePolicy } from "./transport.js";
 
 /** The native names of the first host: its ready command, and itself as the owner of a Node it started. */
 const HOST = { owner: "desktop", readyCommand: "desktop_ready" } as const;
@@ -116,55 +116,34 @@ const call = (
     try: () => invoke(command),
   });
 
-/**
- * Reads what the shell knows about its Node, through `node_lifecycle_status`.
- * The shell sends no event, so a page that waits for `ready` calls this
- * again. A refused call rejects with a `MaiaClientError`: `invalid_request`
- * when the shell denied this window or origin, `transport_failure` otherwise.
- *
- * @param invoke - The host's command call.
- * @returns The shell's lifecycle record, decoded.
- * @example
- * const lifecycle = await readShellNodeLifecycle(invoke);
- */
-export const readShellNodeLifecycle = (
-  invoke: ShellLifecycleInvoke,
-): Promise<ShellNodeLifecycle> =>
-  Effect.runPromise(
-    Effect.map(call(invoke, "node_lifecycle_status"), lifecycleOf),
-  );
+/** How long the page waits on a quick boot command: the bridge's deadline, then its cancellation deadline. */
+const ANSWER_DEADLINE = Duration.sum(
+  Duration.millis(shellBridgePolicy.deadlineMs),
+  Duration.fromInputUnsafe(shellBridgePolicy.cancellationDeadline),
+);
 
-/**
- * Asks the shell to start its Node, through `node_lifecycle_start`, and
- * answers the lifecycle the shell reports once it tried. It rejects as
- * `readShellNodeLifecycle` does.
- *
- * @param invoke - The host's command call.
- * @returns The shell's lifecycle record after the start, decoded.
- * @example
- * const lifecycle = await startShellNode(invoke);
- */
-export const startShellNode = (
+/** A boot command the shell answers at once or within its own short bound; a host that never settles fails as a transport failure. */
+const answered = (
   invoke: ShellLifecycleInvoke,
-): Promise<ShellNodeLifecycle> =>
-  Effect.runPromise(
-    Effect.map(call(invoke, "node_lifecycle_start"), lifecycleOf),
-  );
+  command: Parameters<ShellLifecycleInvoke>[0],
+) =>
+  Effect.timeoutOrElse(call(invoke, command), {
+    duration: ANSWER_DEADLINE,
+    orElse: () =>
+      Effect.fail(
+        new MaiaClientError(
+          "transport_failure",
+          "The shell did not answer the boot command.",
+        ),
+      ),
+  });
 
-/**
- * Tells the shell that the page mounted. The shell records the report when
- * its launcher named a ready file, does nothing otherwise, and answers `null`
- * either way; any other answer rejects with `invalid_response`, and a
- * refusal with `transport_failure`.
- *
- * @param invoke - The host's command call.
- * @returns Nothing, once the shell answered `null`.
- * @example
- * await reportShellReady(invoke);
- */
-export const reportShellReady = (invoke: ShellLifecycleInvoke): Promise<void> =>
-  Effect.runPromise(
-    Effect.flatMap(call(invoke, HOST.readyCommand), (answer) =>
+/** The three boot calls as Effect values; each Promise function below runs one once. */
+export const shellLifecycle = {
+  read: (invoke: ShellLifecycleInvoke) =>
+    Effect.map(answered(invoke, "node_lifecycle_status"), lifecycleOf),
+  ready: (invoke: ShellLifecycleInvoke) =>
+    Effect.flatMap(answered(invoke, HOST.readyCommand), (answer) =>
       answer === null
         ? Effect.void
         : Effect.fail(
@@ -175,4 +154,54 @@ export const reportShellReady = (invoke: ShellLifecycleInvoke): Promise<void> =>
             ),
           ),
     ),
-  );
+  /** Not bounded here: the shell answers once its Node is ready or failed, which it bounds itself and may take far longer than a request. */
+  start: (invoke: ShellLifecycleInvoke) =>
+    Effect.map(call(invoke, "node_lifecycle_start"), lifecycleOf),
+};
+
+/**
+ * Reads what the shell knows about its Node, through `node_lifecycle_status`.
+ * The shell sends no event, so a page that waits for `ready` calls this
+ * again. A refused call rejects with a `MaiaClientError`: `invalid_request`
+ * when the shell denied this window or origin, `transport_failure` otherwise,
+ * also when the host has not answered after 6 seconds.
+ *
+ * @param invoke - The host's command call.
+ * @returns The shell's lifecycle record, decoded.
+ * @example
+ * const lifecycle = await readShellNodeLifecycle(invoke);
+ */
+export const readShellNodeLifecycle = (
+  invoke: ShellLifecycleInvoke,
+): Promise<ShellNodeLifecycle> =>
+  Effect.runPromise(shellLifecycle.read(invoke));
+
+/**
+ * Asks the shell to start its Node, through `node_lifecycle_start`, and
+ * answers the lifecycle the shell reports once it tried. It rejects as
+ * `readShellNodeLifecycle` does, except that the page sets it no deadline:
+ * the shell waits for its Node under a bound of its own.
+ *
+ * @param invoke - The host's command call.
+ * @returns The shell's lifecycle record after the start, decoded.
+ * @example
+ * const lifecycle = await startShellNode(invoke);
+ */
+export const startShellNode = (
+  invoke: ShellLifecycleInvoke,
+): Promise<ShellNodeLifecycle> =>
+  Effect.runPromise(shellLifecycle.start(invoke));
+
+/**
+ * Tells the shell that the page mounted. The shell records the report when
+ * its launcher named a ready file, does nothing otherwise, and answers `null`
+ * either way; any other answer rejects with `invalid_response`, and a
+ * refusal or no answer after 6 seconds with `transport_failure`.
+ *
+ * @param invoke - The host's command call.
+ * @returns Nothing, once the shell answered `null`.
+ * @example
+ * await reportShellReady(invoke);
+ */
+export const reportShellReady = (invoke: ShellLifecycleInvoke): Promise<void> =>
+  Effect.runPromise(shellLifecycle.ready(invoke));

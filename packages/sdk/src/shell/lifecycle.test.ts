@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { Effect } from "effect";
+import { type Duration, Effect, Exit, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 
 import { MaiaClientError } from "../request/index.js";
 
 import {
   readShellNodeLifecycle,
   reportShellReady,
+  shellBridgePolicy,
   type ShellLifecycleInvoke,
   type ShellNodeLifecycle,
   type ShellNodeLifecycleReason,
   startShellNode,
 } from "./index.js";
+import { shellLifecycle } from "./lifecycle.js";
 
 /** A stand-in for the host's `invoke`: records each command and answers it with `answer`. */
 const standIn = (answer: (command: string) => Promise<unknown>) => {
@@ -280,6 +283,67 @@ void test("an invoke that throws before it answers is a transport failure", asyn
   assert.deepEqual(
     errors.map(({ code }) => code),
     ["transport_failure", "transport_failure", "transport_failure"],
+  );
+});
+
+/** Lets the promises a fiber waits on settle. */
+const settle = Effect.promise(
+  () =>
+    new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    }),
+);
+
+/** A host whose `invoke` never settles. */
+const silent: ShellLifecycleInvoke = () => Effect.runPromise(Effect.never);
+
+/**
+ * How a boot call stands over a host that never settles, on a clock the
+ * test moves: its failure's code and message once `elapsed` passed, or
+ * `pending` while it still runs.
+ */
+const afterSilence = (
+  call: (
+    invoke: ShellLifecycleInvoke,
+  ) => Effect.Effect<unknown, MaiaClientError>,
+  elapsed: Duration.Input,
+) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(Effect.flip(call(silent)));
+      yield* settle;
+      yield* TestClock.adjust(elapsed);
+      yield* settle;
+      const done = fiber.pollUnsafe();
+      yield* Fiber.interrupt(fiber);
+      return done !== undefined && Exit.isSuccess(done)
+        ? { code: done.value.code, message: done.value.message }
+        : "pending";
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
+void test("a status read and a ready report the host never settles fail as a transport failure once the bridge's deadline and its cancellation deadline passed, and not a millisecond before", async () => {
+  assert.equal(shellBridgePolicy.deadlineMs, 5000);
+  assert.equal(shellBridgePolicy.cancellationDeadline, "1 second");
+  const unanswered = {
+    code: "transport_failure",
+    message: "The shell did not answer the boot command.",
+  };
+  assert.deepEqual(
+    [
+      await afterSilence(shellLifecycle.read, "5999 millis"),
+      await afterSilence(shellLifecycle.read, "6 seconds"),
+      await afterSilence(shellLifecycle.ready, "5999 millis"),
+      await afterSilence(shellLifecycle.ready, "6 seconds"),
+    ],
+    ["pending", unanswered, "pending", unanswered],
+  );
+});
+
+void test("a start the host has not settled is never failed by the page: the shell waits for its Node under a bound of its own", async () => {
+  assert.equal(
+    await afterSilence(shellLifecycle.start, "10 minutes"),
+    "pending",
   );
 });
 

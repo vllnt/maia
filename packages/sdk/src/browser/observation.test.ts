@@ -330,10 +330,10 @@ void test("an invalid ticket fails as an invalid response before any socket open
     sourceOf(tickets.fetch, factory).watchNodeChanges("instance_one"),
     1,
   );
-  assert.equal(failureOf(exit).code, "transport_failure");
+  assert.equal(failureOf(exit).code, "invalid_response");
   assert.equal(
-    (failureOf(exit).cause as MaiaClientError | undefined)?.code,
-    "invalid_response",
+    failureOf(exit).message,
+    "The Maia Node observation ticket is invalid.",
   );
   assert.equal(sockets.length, 0);
 });

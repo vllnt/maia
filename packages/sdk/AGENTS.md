@@ -11,10 +11,12 @@ point.
   page's sign-in programs), and the native shell adapter is
   `@maiaos/sdk/shell` (the transport, stream relay and boot calls of a page a
   shell hosts and hands `invoke` to) and `@maiaos/sdk/shell/effect` (its
-  `NodeChangeSource`). The shell entry imports no webview framework and
-  names no host in its public surface: `invoke` and the channel opener are
-  arguments, and the one constant in `shell/lifecycle.ts` holds the native
-  names that carry the first host's name.
+  `NodeChangeSource`). The shell entry imports no webview framework:
+  `invoke` and the channel opener are arguments, and the one constant in
+  `shell/lifecycle.ts` holds the native names that carry the first host's
+  name. Its public surface names no host, with one exception: the ready
+  command's literal from that constant is a member of the command union of
+  `ShellLifecycleInvoke`.
 - Organize each platform subpath by discovery, transport, admission, and
   subscription contexts as those seams become real; colocate their security
   and resource-lifecycle tests. Do not let one platform file become the SDK's

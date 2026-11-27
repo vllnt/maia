@@ -1,10 +1,15 @@
 import { Effect } from "effect";
 
 import type { NodeChangesSubscribe } from "../node-changes/index.js";
+import type { MaiaClientError } from "../request/index.js";
 import type { SessionWatchSubscribe } from "../session-watch/index.js";
 import type { StreamRelay, StreamRelayEvent } from "../stream/index.js";
 
-import { bridgeClientError } from "./transport.js";
+import {
+  bridgeClientError,
+  isShellRefusal,
+  shellBridgePolicy,
+} from "./transport.js";
 
 /** The shell's stream commands, as the host's `invoke` offers them. */
 export type ShellStreamInvoke = (
@@ -28,44 +33,97 @@ type RelayCommands = {
   readonly subscribe: Parameters<ShellStreamInvoke>[0];
 };
 
+/** The shell's pair of commands for each stream operation. */
+export const SHELL_RELAYS = {
+  changes: {
+    cancel: "observation_cancel",
+    id: "subscriptionId",
+    subscribe: "observation_subscribe",
+  },
+  session: {
+    cancel: "session_detach",
+    id: "attachId",
+    subscribe: "session_attach",
+  },
+} as const satisfies Record<string, RelayCommands>;
+
+/** One stream operation over a host: its pair of commands, the host's command call and its channel opener. */
+type RelayBridge = RelayCommands & {
+  readonly invoke: ShellStreamInvoke;
+  readonly openChannel: ShellChannelOpener;
+};
+
+/** Asks the shell to end the subscription `named`; it ends within the transport's cancellation deadline, whatever the shell answers. */
+const cancellation = (bridge: RelayBridge, named: Record<string, string>) =>
+  Effect.tryPromise(() => bridge.invoke(bridge.cancel, named)).pipe(
+    Effect.timeout(shellBridgePolicy.cancellationDeadline),
+    Effect.ignore,
+  );
+
 /**
- * A stream relay over one pair of shell commands. The subscription's message
- * ID names it; the shell adds the credential, so the page never sees one. A
- * subscription the shell refuses rejects with the transport's typed error
- * for the shell's reason; the relay then drops the opened channel's frames
- * and asks the shell to cancel under the same ID.
+ * What follows a subscription the shell did not admit. A reason the shell
+ * declares admitted nothing, so no cancel follows: the shell's cancel ends
+ * whatever subscription holds the ID, and cancelling a refused duplicate
+ * would end the live one. Any other rejection may leave a relay open, so one
+ * cancel goes out under the same ID. The transport's typed error follows.
  */
-const relayOver =
-  <TSubscribe extends { readonly messageId: string }>(
-    commands: RelayCommands,
-    invoke: ShellStreamInvoke,
-    openChannel: ShellChannelOpener,
-  ): StreamRelay<TSubscribe> =>
-  (subscribe, onEvent) => {
-    const named = { [commands.id]: subscribe.messageId };
+const refused = (error: unknown, cancel: Effect.Effect<void>) =>
+  Effect.andThen(
+    isShellRefusal(error) ? Effect.void : cancel,
+    Effect.fail(bridgeClientError(error)),
+  );
+
+/**
+ * One subscription over a pair of shell commands; it answers the effect that
+ * cancels it. The subscription's message ID names it; the shell adds the
+ * credential, so the page never sees one. An opener that throws fails with
+ * the transport's typed error before any command. A subscription the shell
+ * does not admit fails as `refused` says, and the opened channel's later
+ * frames reach no listener.
+ */
+export const subscribeThroughShell = (
+  bridge: RelayBridge,
+  subscribe: { readonly messageId: string },
+  onEvent: (event: StreamRelayEvent) => void,
+): Effect.Effect<Effect.Effect<void>, MaiaClientError> =>
+  Effect.suspend(() => {
+    const named = { [bridge.id]: subscribe.messageId };
     const channel = { refused: false };
-    const cancel = (): Promise<void> =>
-      Effect.runPromise(
-        Effect.ignore(Effect.tryPromise(() => invoke(commands.cancel, named))),
-      );
-    const frames = openChannel((event) => {
-      if (!channel.refused) onEvent(event);
-    });
-    return Effect.runPromise(
-      Effect.tryPromise({
-        catch: bridgeClientError,
-        try: () => invoke(commands.subscribe, { ...named, frames, subscribe }),
-      }).pipe(
-        Effect.as(cancel),
-        Effect.tapError(() =>
-          Effect.promise(() => {
+    return Effect.try({
+      catch: bridgeClientError,
+      try: () =>
+        bridge.openChannel((event) => {
+          if (!channel.refused) onEvent(event);
+        }),
+    }).pipe(
+      Effect.flatMap((frames) =>
+        Effect.tryPromise({
+          catch: (error) => error,
+          try: () =>
+            bridge.invoke(bridge.subscribe, { ...named, frames, subscribe }),
+        }).pipe(
+          Effect.catch((error) => {
             channel.refused = true;
-            return cancel();
+            return refused(error, cancellation(bridge, named));
           }),
         ),
       ),
+      Effect.as(cancellation(bridge, named)),
     );
-  };
+  });
+
+/** A stream relay over one pair of shell commands: the Promise form of `subscribeThroughShell`. */
+const relayOver =
+  <TSubscribe extends { readonly messageId: string }>(
+    bridge: RelayBridge,
+  ): StreamRelay<TSubscribe> =>
+  (subscribe, onEvent) =>
+    Effect.runPromise(
+      Effect.map(
+        subscribeThroughShell(bridge, subscribe, onEvent),
+        (cancel) => () => Effect.runPromise(cancel),
+      ),
+    );
 
 /**
  * The shell's `observe.events` relay as the SDK's stream relay, over
@@ -82,15 +140,7 @@ export const createShellStreamRelay = (
   invoke: ShellStreamInvoke,
   openChannel: ShellChannelOpener,
 ): StreamRelay<NodeChangesSubscribe> =>
-  relayOver(
-    {
-      cancel: "observation_cancel",
-      id: "subscriptionId",
-      subscribe: "observation_subscribe",
-    },
-    invoke,
-    openChannel,
-  );
+  relayOver({ ...SHELL_RELAYS.changes, invoke, openChannel });
 
 /**
  * The shell's `session.attach` relay for one Session's items, over
@@ -101,8 +151,4 @@ export const createShellSessionRelay = (
   invoke: ShellStreamInvoke,
   openChannel: ShellChannelOpener,
 ): StreamRelay<SessionWatchSubscribe> =>
-  relayOver(
-    { cancel: "session_detach", id: "attachId", subscribe: "session_attach" },
-    invoke,
-    openChannel,
-  );
+  relayOver({ ...SHELL_RELAYS.session, invoke, openChannel });

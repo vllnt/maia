@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { Effect } from "effect";
+import { Effect, Exit, Fiber, Option } from "effect";
+import { TestClock } from "effect/testing";
 
 import { nodeChangesSubscribe } from "../node-changes/effect.js";
 import { MaiaClientError } from "../request/index.js";
@@ -9,9 +10,11 @@ import type { StreamRelayEvent } from "../stream/index.js";
 
 import {
   createShellStreamRelay,
+  shellBridgePolicy,
   type ShellChannelOpener,
   type ShellStreamInvoke,
 } from "./index.js";
+import { SHELL_RELAYS, subscribeThroughShell } from "./relay.js";
 import { scriptedShell, type ShellCall } from "./testing/scripted-shell.js";
 
 const SUBSCRIBE = nodeChangesSubscribe(
@@ -152,8 +155,9 @@ void test("a subscription refused with no declared reason rejects as a transport
   assert.equal(error.message, "The shell request transport failed.");
 });
 
-void test("a subscription that fails after its channel opened is cancelled under the same ID, and the channel's later frames reach no listener", async () => {
-  const shell = refusingShell({ reason: "saturated" });
+/** The commands a refused subscription left at the shell, after its channel sent late frames to `received`. */
+const afterRefusal = async (error: unknown) => {
+  const shell = refusingShell(error);
   const { listen, received } = listener();
   await refused(shell, listen);
   assert.equal(shell.channels.length, 1);
@@ -161,15 +165,138 @@ void test("a subscription that fails after its channel opened is cancelled under
     send({ kind: "frame", text: "late" });
     send({ kind: "closed", reason: "closed" });
   });
-  assert.deepEqual(received, []);
-  assert.deepEqual(
-    shell.calls.map(({ command, parameters }) => [
+  return {
+    commands: shell.calls.map(({ command, parameters }) => [
       command,
       parameters.subscriptionId,
     ]),
-    [
-      ["observation_subscribe", "observation_1"],
-      ["observation_cancel", "observation_1"],
-    ],
+    received,
+  };
+};
+
+void test("a subscription the shell refuses with a declared reason sends no cancel, so a refused duplicate never ends the subscription that holds its ID, and its channel's later frames reach no listener", async () => {
+  const { commands, received } = await afterRefusal({
+    message: "The observation identifier is already in use.",
+    reason: "request_denied",
+  });
+  assert.deepEqual(commands, [["observation_subscribe", "observation_1"]]);
+  assert.deepEqual(received, []);
+});
+
+void test("a subscription that fails with no declared reason is cancelled once under the same ID, and its channel's later frames reach no listener", async () => {
+  const { commands, received } = await afterRefusal(
+    new Error("The relay could not start."),
   );
+  assert.deepEqual(commands, [
+    ["observation_subscribe", "observation_1"],
+    ["observation_cancel", "observation_1"],
+  ]);
+  assert.deepEqual(received, []);
+});
+
+void test("a channel opener that throws rejects as a transport failure with the thrown error as the cause, and no command reaches the shell", async () => {
+  const shell = refusingShell(new Error("unused"));
+  const thrown = new TypeError("no channel");
+  const error = await refused(
+    {
+      ...shell,
+      openChannel: () => {
+        throw thrown;
+      },
+    },
+    listener().listen,
+  );
+  assert.equal(error.code, "transport_failure");
+  assert.equal(error.cause, thrown);
+  assert.deepEqual(shell.calls, []);
+});
+
+/** Lets the promises a fiber waits on settle. */
+const settle = Effect.promise(
+  () =>
+    new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    }),
+);
+
+const oneChannel: ShellChannelOpener = () => ({ channel: 1 });
+
+/** A shell whose cancel never settles; its subscribe answers with `subscribed`. */
+const hangingCancel = (subscribed: () => Promise<unknown>) => {
+  const commands: string[] = [];
+  const invoke: ShellStreamInvoke = (command) => {
+    commands.push(command);
+    return command === "observation_cancel"
+      ? Effect.runPromise(Effect.never)
+      : subscribed();
+  };
+  const bridge = { ...SHELL_RELAYS.changes, invoke, openChannel: oneChannel };
+  return { bridge, commands };
+};
+
+/**
+ * How `effect` stands on a clock the test moves: whether it ended before
+ * 1 second, and its exit at 1 second, none while it still runs.
+ */
+const atTheCancellationDeadline = <TValue>(
+  effect: Effect.Effect<TValue, MaiaClientError>,
+) =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(Effect.exit(effect));
+    yield* settle;
+    yield* TestClock.adjust("999 millis");
+    yield* settle;
+    const early = fiber.pollUnsafe() !== undefined;
+    yield* TestClock.adjust("1 millis");
+    yield* settle;
+    const done = fiber.pollUnsafe();
+    yield* Fiber.interrupt(fiber);
+    return {
+      early,
+      exit: done !== undefined && Exit.isSuccess(done) ? done.value : undefined,
+    };
+  });
+
+void test("a cancel that never settles holds neither the rejection of a failed subscription nor a later cancel past the cancellation deadline", async () => {
+  assert.equal(shellBridgePolicy.cancellationDeadline, "1 second");
+  const failing = hangingCancel(() =>
+    Effect.runPromise(Effect.fail(new Error("The relay could not start."))),
+  );
+  const admitted = hangingCancel(() => Promise.resolve());
+  const [rejection, cancellation] = await Effect.runPromise(
+    Effect.gen(function* () {
+      const subscription = subscribeThroughShell(
+        failing.bridge,
+        SUBSCRIBE,
+        listener().listen,
+      );
+      const cancel = yield* subscribeThroughShell(
+        admitted.bridge,
+        SUBSCRIBE,
+        listener().listen,
+      );
+      return [
+        yield* atTheCancellationDeadline(subscription),
+        yield* atTheCancellationDeadline(cancel),
+      ] as const;
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+  assert.equal(rejection.early, false);
+  assert.ok(rejection.exit !== undefined && Exit.isFailure(rejection.exit));
+  assert.equal(
+    Option.getOrUndefined(Exit.findErrorOption(rejection.exit))?.code,
+    "transport_failure",
+  );
+  assert.deepEqual(failing.commands, [
+    "observation_subscribe",
+    "observation_cancel",
+  ]);
+  assert.equal(cancellation.early, false);
+  assert.ok(
+    cancellation.exit !== undefined && Exit.isSuccess(cancellation.exit),
+  );
+  assert.deepEqual(admitted.commands, [
+    "observation_subscribe",
+    "observation_cancel",
+  ]);
 });
