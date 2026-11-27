@@ -104,6 +104,10 @@ an agent asks follows the same protocol:
   The terminal multiplexer's Rust client uses a binding generated from the
   same registry ([D-175](https://maia-os.vllnt.com/en/docs/decisions#d-175)). No product client creates
   a parallel backend or authority path.
+- One product UI (D-381): `apps/web` is the UI of every client. Desktop and
+  mobile are native shells that host it over `@maiaos/sdk/shell`; host chrome
+  and native capabilities may differ, pages, layout and interaction do not
+  fork by platform, and `apps/client` is not developed as a second UI.
 - The CLI is the first complete client. UI work is never a prerequisite for
   Node or orchestration correctness.
 - Keep packages few and cohesive. Extract a package only when at least two real

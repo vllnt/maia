@@ -209,6 +209,10 @@ every other rule still applies to it.
   page's WebSocket stays in one function that wires its four events to the
   SDK's `StreamRelay`; ticketing, decoding, cursor resumption and cleanup run
   in Effect. It needs no allowance.
+- **Shell bridge** (`packages/sdk/src/shell`): the host's `invoke` is an
+  argument, lifted once per call with `Effect.tryPromise`; admission, the
+  abort listener, cancellation and its deadline run in Effect. It needs no
+  allowance.
 - **Expo platform adapters** need no allowance today.
 
 A file that mixes an adapter callback with ordinary logic is not listed; its

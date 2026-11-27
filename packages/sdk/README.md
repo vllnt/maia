@@ -73,6 +73,29 @@ panel,
 [`@maiaos/panel`](https://github.com/vllnt/maia/blob/main/apps/panel/README.md),
 is its first host.
 
+## Native shell
+
+`@maiaos/sdk/shell` is the transport and stream relay of a page that a native
+shell hosts and hands an `invoke` function to. The page never holds a
+credential: the shell adds it.
+
+- `createShellTransport(invoke, { newId, target? })` sends each request to
+  the shell's `node_request` command and an abort to `node_cancel`. It
+  refuses a request over 512 KiB or already cancelled before any native
+  call, and turns the shell's typed refusals into `MaiaClientError` codes.
+- `createShellStreamRelay(invoke, openChannel)` is the Node's change relay
+  (`observe.events`) over `observation_subscribe` and `observation_cancel`;
+  `openChannel` opens the channel the shell sends frames on.
+- `@maiaos/sdk/shell/effect` exports `createShellNodeChangeSource(invoke,
+openChannel, nextId)`, the same `NodeChangeSource` as the browser's, with
+  one Session's items over `session_attach` and `session_detach`.
+
+The host generates every ID, and the shell admits one prefix per command
+pair: `renderer_` for a request, `observation_` for a change subscription
+and `attach_` for a Session's items, each followed by letters and digits.
+The entry imports no webview framework; a test fails if it reaches a Node
+built-in or any package but `effect`.
+
 ## Status
 
 **Source candidate.** This is the only request boundary between product

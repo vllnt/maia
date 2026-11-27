@@ -2,12 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
+import { shellBridgePolicy } from "@maiaos/sdk/shell";
 import { Effect } from "effect";
 
-import {
-  desktopTerminalBridgePolicy,
-  type DesktopTerminalInvoke,
-} from "./terminal.ts";
+import type { DesktopTerminalInvoke } from "./terminal.ts";
 import { makeDesktopWorkspaceScopeService } from "./workspace.ts";
 
 const recordedAt = "2026-08-09T20:00:00.000Z";
@@ -82,9 +80,6 @@ void test("Desktop Workspace scope uses only the bounded SDK terminal transport"
   );
   assert.equal(scope.context.workspaceId, workspace.id);
   assert.equal(calls.length, 1);
-  assert.equal(
-    calls[0]?.parameters.deadlineMs,
-    desktopTerminalBridgePolicy.deadlineMs,
-  );
+  assert.equal(calls[0]?.parameters.deadlineMs, shellBridgePolicy.deadlineMs);
   assert.match(String(calls[0]?.parameters.requestId), /^renderer_/u);
 });

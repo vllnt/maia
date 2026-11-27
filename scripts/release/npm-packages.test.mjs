@@ -109,6 +109,8 @@ const sdkModules = [
   { modulePath: "executor/index", subpath: "executor" },
   { modulePath: "node/index", subpath: "node" },
   { modulePath: "node/effect", subpath: "node/effect" },
+  { modulePath: "shell/index", subpath: "shell" },
+  { modulePath: "shell/effect", subpath: "shell/effect" },
   { modulePath: "voice/orchestrator-contract", subpath: "voice-orchestrator" },
   { modulePath: "voice/pi-relay-contract", subpath: "voice-pi-relay" },
 ];

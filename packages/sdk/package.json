@@ -57,6 +57,16 @@
       "import": "./dist/node/effect.js",
       "default": "./dist/node/effect.js"
     },
+    "./shell": {
+      "types": "./dist/shell/index.d.ts",
+      "import": "./dist/shell/index.js",
+      "default": "./dist/shell/index.js"
+    },
+    "./shell/effect": {
+      "types": "./dist/shell/effect.d.ts",
+      "import": "./dist/shell/effect.js",
+      "default": "./dist/shell/effect.js"
+    },
     "./voice-orchestrator": {
       "types": "./dist/voice/orchestrator-contract.d.ts",
       "import": "./dist/voice/orchestrator-contract.js",

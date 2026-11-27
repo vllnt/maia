@@ -14,9 +14,10 @@ requests at 2 KiB and responses at 128 KiB. The renderer still supplies only
 the SDK-generated envelope: the native adapter validates the ordinary Node API
 v1 descriptor, adds its bearer, and sends the read over fixed authenticated
 numeric-loopback HTTP.
-`terminal.ts` composes the public SDK with the Tauri
-`node_request` and `node_cancel` commands; it is the one Desktop SDK transport
-for every reviewed Node operation. `workspace.ts` reuses
+`terminal.ts` hands the Tauri `node_request` and `node_cancel` commands to
+the SDK's shell transport (`@maiaos/sdk/shell`), which owns the bounds, the
+cancellation and the mapping of native refusals; it is the one Desktop SDK
+transport for every reviewed Node operation. `workspace.ts` reuses
 that exact bounded SDK transport for Workspace context show/select; it adds no
 native command. `voice.ts` invokes
 `voice_realtime_token`, validates the returned bounded short-lived setup
@@ -31,8 +32,9 @@ case. This transport grants no mutation authority;
 `sessionAvailability` remains `unavailable`, so final relay dispatch stays
 disabled while Maia Node omits its external Pi adapter.
 
-`observation.ts` adapts the native `observation_subscribe` relay to the
-SDK's stream relay, and the SDK's `watchNodeChanges` does the rest: it builds
+`observation.ts` hands the native `observation_subscribe` relay to the
+SDK's shell stream relay (`@maiaos/sdk/shell`), and the SDK's
+`watchNodeChanges` does the rest: it builds
 the subscribe message without a credential, validates every relayed frame with
 the protocol schema and its correlation id, turns committed events and
 snapshots into `NodeChanges` signals, and resumes from the last cursor after a

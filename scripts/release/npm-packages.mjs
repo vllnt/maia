@@ -793,6 +793,8 @@ const sdkEntryPoints = Object.freeze(
     ["./executor", protocolEntryPoint("executor/index")],
     ["./node", protocolEntryPoint("node/index")],
     ["./node/effect", protocolEntryPoint("node/effect")],
+    ["./shell", protocolEntryPoint("shell/index")],
+    ["./shell/effect", protocolEntryPoint("shell/effect")],
     ["./voice-orchestrator", protocolEntryPoint("voice/orchestrator-contract")],
     ["./voice-pi-relay", protocolEntryPoint("voice/pi-relay-contract")],
   ]),
