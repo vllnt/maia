@@ -248,12 +248,16 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .node-version
+      # The merge queue can land several pull requests in one push to main,
+      # each a squash commit that passed the budget alone: a push measures
+      # each of its commits on its own, never their sum.
       - name: Check the growth budget
         env:
           GROWTH_BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+          GROWTH_EACH_COMMIT: ${{ github.event_name == 'push' && '--each-commit' || '' }}
         run: |
           if git cat-file -e "$GROWTH_BASE^{commit}" 2>/dev/null; then
-            node scripts/quality/growth.mjs --base "$GROWTH_BASE"
+            node scripts/quality/growth.mjs --base "$GROWTH_BASE" ${GROWTH_EACH_COMMIT:+"$GROWTH_EACH_COMMIT"}
           else
             echo "::notice::No commit $GROWTH_BASE to measure growth against; skipped."
           fi

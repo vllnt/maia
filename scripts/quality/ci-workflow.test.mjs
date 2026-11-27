@@ -727,6 +727,14 @@ void test("every job that runs change-scope fetches history back to the base", (
   );
 });
 
+/** A push to main can land two changes at once: it alone measures each commit. */
+const growthStepEnvironment = {
+  ["GROWTH_BASE"]:
+    "${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}",
+  ["GROWTH_EACH_COMMIT"]:
+    "${{ github.event_name == 'push' && '--each-commit' || '' }}",
+};
+
 void test("checks the growth budget in a job only the CI result job waits on", () => {
   const growth = workflowJob("growth");
   assert.equal(growth.needs, undefined);
@@ -737,14 +745,12 @@ void test("checks the growth budget in a job only the CI result job waits on", (
   );
   const step = workflowStep(growth, "Check the growth budget");
   assert.equal(step.if, undefined);
-  assert.deepEqual(step.env, {
-    ["GROWTH_BASE"]:
-      "${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}",
-  });
+  assert.deepEqual(step.env, growthStepEnvironment);
   assert.match(
     String(step.run),
-    /node scripts\/quality\/growth\.mjs --base "\$GROWTH_BASE"/u,
+    /node scripts\/quality\/growth\.mjs --base "\$GROWTH_BASE" \$\{GROWTH_EACH_COMMIT:\+"\$GROWTH_EACH_COMMIT"\}\n/u,
   );
+  assert.ok(!String(step.run).includes("--each-commit"), String(step.run));
   workflowJobs.forEach((name) => {
     assert.ok(
       name === "growth" || !jobCommands(name).join("\n").includes("growth.mjs"),

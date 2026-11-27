@@ -414,7 +414,11 @@ above +400 it fails unless a commit in the change has a
 `Growth-Accepted: <reason>` trailer. The pre-push hook runs it last, and CI
 runs it on each pull request against its base and on each push to `main`
 against the previous commit (a force push whose previous commit CI cannot see
-skips it). CI checks it in a job of its own, so an overrun never stops the
+skips it). A branch is one change, so its commits are summed. A push to `main`
+can land several changes at once, so there `--each-commit` measures every
+commit on the first-parent line against its own parent: one commit over the
+budget fails the push by name, and only its own trailer accepts it. CI checks
+it in a job of its own, so an overrun never stops the
 tests from reporting. The trailer counts in any paragraph of a commit message
 that holds nothing but `Key: value` lines, so the squash message GitHub writes
 from the branch's commits keeps it

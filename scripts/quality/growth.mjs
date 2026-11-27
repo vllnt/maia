@@ -16,10 +16,17 @@ import { runGit } from "./change-scope.mjs";
  * Uncommitted work does not count: the line that accepts growth lives in a commit, and a push sends
  * commits. The 700 commits before October 2026 added 3.6 source lines for
  * each one they deleted; nine in ten stayed under +272 net lines.
+ *
+ * A branch is one change, so the budget reads the sum of its commits. A push
+ * to main can land two or more changes at once, each a squash commit that
+ * passed alone: `--each-commit` measures every commit on the first-parent
+ * line since the base against its own first parent, and the trailers of
+ * another commit never accept it.
  */
 
 /** @typedef {Readonly<{ added: number; deleted: number; path: string }>} FileChange */
 /** @typedef {Readonly<{ accepted: ReadonlyArray<string>; added: number; deleted: number; net: number }>} Growth */
+/** @typedef {Readonly<{ commits: ReadonlyArray<Readonly<{ growth: Growth; name: string }>>; from: string | undefined }>} LandedGrowth */
 
 export const warnLines = 200;
 export const failLines = 400;
@@ -117,24 +124,104 @@ export const describeGrowth = (growth) => {
     : `${summary}\nSplit the change, delete or reuse code, or accept it with a "${acceptedTrailer}: <reason>" commit trailer.`;
 };
 
+const landedFormat = "--format=%h %s%n%B";
+
+/**
+ * One commit of `git log -z` in `landedFormat`: its growth against its first
+ * parent, with the reasons its own message gives.
+ * @param {string} root @param {string} record
+ */
+const commitGrowth = (root, record) => {
+  const [name = "", ...message] = record.split("\n");
+  const [commit = ""] = name.split(" ");
+  const tracked = parseNumstat(
+    gitOutput(root, [
+      "diff",
+      "--numstat",
+      "--no-renames",
+      "-z",
+      `${commit}^1`,
+      commit,
+    ]),
+  );
+  const accepted = trailerValues(message.join("\n"), acceptedTrailer);
+  return { growth: measureGrowth(tracked, accepted), name };
+};
+
+/**
+ * The growth of each commit that landed since `base`, oldest first: every
+ * commit on the first-parent line, a merge included. When `base` is not an
+ * ancestor of `HEAD`, the range starts at their merge base, which `from`
+ * names.
+ * @param {string} root @param {string} base @returns {LandedGrowth}
+ */
+export const landedGrowth = (root, base) => {
+  const start = gitOutput(root, ["rev-parse", `${base}^{commit}`]).trim();
+  const mergeBase = gitOutput(root, ["merge-base", start, "HEAD"]).trim();
+  const commits = gitOutput(root, [
+    "log",
+    "--first-parent",
+    "--reverse",
+    "-z",
+    landedFormat,
+    `${mergeBase}..HEAD`,
+  ])
+    .split("\0")
+    .filter((record) => record !== "")
+    .map((record) => commitGrowth(root, record));
+  return { commits, from: mergeBase === start ? undefined : mergeBase };
+};
+
+/**
+ * One line per landed commit, with the advice under a commit that warns or
+ * fails. A push fails when any one of its commits does.
+ * @param {LandedGrowth} landed @returns {{ fails: boolean; text: string }}
+ */
+export const describeLanded = ({ commits, from }) => ({
+  fails: commits.some(({ growth }) => growthVerdict(growth) === "fail"),
+  text: [
+    ...(from === undefined
+      ? []
+      : [
+          `The base is not an ancestor of HEAD: measured from their merge base ${from}.`,
+        ]),
+    ...(commits.length === 0 ? ["No commit since the base: no growth."] : []),
+    ...commits.map(({ growth, name }) => `${name}: ${describeGrowth(growth)}`),
+  ].join("\n"),
+});
+
+const eachCommitOption = "--each-commit";
+
 /** @param {ReadonlyArray<string>} arguments_ */
-const parseBase = (arguments_) => {
-  const [option, value, ...rest] = arguments_;
-  if (option === undefined) return "origin/main";
+const parseArguments = (arguments_) => {
+  const eachCommit = arguments_.includes(eachCommitOption);
+  const [option, value, ...rest] = arguments_.filter(
+    (argument) => argument !== eachCommitOption,
+  );
+  if (option === undefined) return { base: "origin/main", eachCommit };
   if (option === "--base" && value !== undefined && rest.length === 0) {
-    return value;
+    return { base: value, eachCommit };
   }
-  throw new Error("Usage: pnpm check:growth [--base <ref>]");
+  throw new Error(
+    `Usage: pnpm check:growth [--base <ref>] [${eachCommitOption}]`,
+  );
+};
+
+/** @param {string} root @param {string} base @param {boolean} eachCommit */
+const checkGrowth = (root, base, eachCommit) => {
+  if (eachCommit) return describeLanded(landedGrowth(root, base));
+  const growth = changeGrowth(root, base);
+  return {
+    fails: growthVerdict(growth) === "fail",
+    text: describeGrowth(growth),
+  };
 };
 
 if (isDirectRun(import.meta.url)) {
   try {
-    const growth = changeGrowth(
-      repositoryRoot,
-      parseBase(process.argv.slice(2)),
-    );
-    const fails = growthVerdict(growth) === "fail";
-    (fails ? console.error : console.info)(describeGrowth(growth));
+    const { base, eachCommit } = parseArguments(process.argv.slice(2));
+    const { fails, text } = checkGrowth(repositoryRoot, base, eachCommit);
+    (fails ? console.error : console.info)(text);
     process.exitCode = fails ? 1 : 0;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

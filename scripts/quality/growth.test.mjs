@@ -19,9 +19,11 @@ import {
 import {
   changeGrowth,
   describeGrowth,
+  describeLanded,
   failLines,
   growthVerdict,
   isBudgetedSource,
+  landedGrowth,
   measureGrowth,
   parseNumstat,
   warnLines,
@@ -133,4 +135,130 @@ void test("measures the commits since their merge base, not uncommitted work, an
     deleted: 50,
     net: -20,
   });
+});
+
+/**
+ * A fixture repository with a `base` branch and one commit after it for each
+ * `[path, lines, message]`.
+ * @param {import("node:test").TestContext} context
+ * @param {ReadonlyArray<readonly [string, number, string]>} commits
+ */
+const landedRepository = (context, commits) => {
+  const { git, root } = fixtureRepository(context);
+  /** @param {string} path @param {number} lines @param {string} message */
+  const commit = (path, lines, message) => {
+    writeLines(root, path, lines);
+    git(["add", "--all"]);
+    git(["commit", "--quiet", "--message", message]);
+  };
+  commit("src/old.ts", 5, "base");
+  git(["branch", "base"]);
+  commits.forEach(([path, lines, message]) => {
+    commit(path, lines, message);
+  });
+  return { commit, git, root };
+};
+
+/** @param {string} root */
+const landedNets = (root) =>
+  landedGrowth(root, "base").commits.map(({ growth, name }) => [
+    name.replace(/^\S+ /u, ""),
+    growth.net,
+  ]);
+
+void test("measures each landed commit on its own, where the branch rule sums them", (context) => {
+  const { root } = landedRepository(context, [
+    ["src/first.ts", 300, "feat: first (#1)"],
+    ["src/second.ts", 250, "fix: second (#2)"],
+  ]);
+  assert.equal(growthVerdict(changeGrowth(root, "base")), "fail");
+  assert.equal(changeGrowth(root, "base").net, 550);
+  assert.deepEqual(landedNets(root), [
+    ["feat: first (#1)", 300],
+    ["fix: second (#2)", 250],
+  ]);
+  const { fails, text } = describeLanded(landedGrowth(root, "base"));
+  assert.equal(fails, false);
+  assert.match(text, /^[\da-f]+ feat: first \(#1\): Source growth: \+300 -0/mu);
+  assert.match(text, /^[\da-f]+ fix: second \(#2\): Source growth: \+250 -0/mu);
+});
+
+void test("gives one landed commit the answer of the branch rule, and an empty range a pass", (context) => {
+  const { root } = landedRepository(context, [
+    ["src/only.ts", 450, "feat: only (#1)\n\nGrowth-Accepted: one slice"],
+  ]);
+  const landed = landedGrowth(root, "base");
+  assert.equal(landed.from, undefined);
+  assert.deepEqual(
+    landed.commits.map(({ growth }) => growth),
+    [changeGrowth(root, "base")],
+  );
+  assert.deepEqual(describeLanded(landedGrowth(root, "HEAD")), {
+    fails: false,
+    text: "No commit since the base: no growth.",
+  });
+});
+
+void test("fails a landed commit past the budget by name, and accepts it by its own trailer alone", (context) => {
+  const other = "fix: small (#2)\n\nGrowth-Accepted: the small one only";
+  const { root } = landedRepository(context, [
+    ["src/big.ts", 450, "feat: big (#1)"],
+    ["src/small.ts", 10, other],
+  ]);
+  const { fails, text } = describeLanded(landedGrowth(root, "base"));
+  assert.equal(fails, true);
+  assert.match(
+    text,
+    /^[\da-f]+ feat: big \(#1\): Source growth: \+450 -0 lines, net \+450 .*\nSplit the change, .*Growth-Accepted: <reason>/mu,
+  );
+  assert.deepEqual(
+    landedGrowth(root, "base").commits.map(({ growth }) => growth.accepted),
+    [[], ["the small one only"]],
+  );
+
+  const accepted = landedRepository(context, [
+    ["src/big.ts", 450, "feat: big (#1)\n\nGrowth-Accepted: its own reason"],
+    ["src/small.ts", 10, "fix: small (#2)"],
+  ]);
+  const own = describeLanded(landedGrowth(accepted.root, "base"));
+  assert.equal(own.fails, false);
+  assert.match(own.text, /feat: big \(#1\): .*\nAccepted: its own reason/u);
+});
+
+void test("measures a merge on the first-parent line against its first parent", (context) => {
+  const { commit, git, root } = landedRepository(context, [
+    ["src/main.ts", 10, "fix: on main (#1)"],
+  ]);
+  git(["checkout", "--quiet", "-b", "side", "base"]);
+  commit("src/side-a.ts", 300, "feat: side a");
+  commit("src/side-b.ts", 150, "feat: side b");
+  git(["checkout", "--quiet", "-"]);
+  git(["merge", "--quiet", "--no-ff", "--message", "merge side", "side"]);
+  assert.deepEqual(landedNets(root), [
+    ["fix: on main (#1)", 10],
+    ["merge side", 450],
+  ]);
+  const { fails, text } = describeLanded(landedGrowth(root, "base"));
+  assert.equal(fails, true);
+  assert.match(text, /^[\da-f]+ merge side: Source growth: \+450 -0/mu);
+});
+
+void test("reads from the merge base, and says so, when the base is not an ancestor", (context) => {
+  const { commit, git, root } = landedRepository(context, [
+    ["src/mine.ts", 30, "feat: mine (#1)"],
+  ]);
+  const fork = git(["rev-parse", "base"]).trim();
+  git(["checkout", "--quiet", "base"]);
+  commit("src/theirs.ts", 500, "feat: theirs (#2)");
+  git(["checkout", "--quiet", "-"]);
+  assert.equal(landedGrowth(root, "base").from, fork);
+  assert.deepEqual(landedNets(root), [["feat: mine (#1)", 30]]);
+  const { fails, text } = describeLanded(landedGrowth(root, "base"));
+  assert.equal(fails, false);
+  assert.ok(
+    text.startsWith(
+      `The base is not an ancestor of HEAD: measured from their merge base ${fork}.\n`,
+    ),
+    text,
+  );
 });
