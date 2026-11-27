@@ -1575,10 +1575,23 @@ fn profile_directory_name(profile: &str) -> String {
         .collect()
 }
 
+/// Tests and a development build (`dev-node-executable`) may name the Node's
+/// descriptor with `MAIA_DESKTOP_NODE_DESCRIPTOR_PATH`. A release build reads
+/// no override, like the Node-executable one: it uses the profile's runtime
+/// directory alone.
+#[cfg(any(test, feature = "dev-node-executable"))]
+fn descriptor_path_override() -> Option<PathBuf> {
+    env::var_os("MAIA_DESKTOP_NODE_DESCRIPTOR_PATH").map(PathBuf::from)
+}
+
+#[cfg(not(any(test, feature = "dev-node-executable")))]
+fn descriptor_path_override() -> Option<PathBuf> {
+    None
+}
+
 #[cfg(unix)]
 fn descriptor_path_for_profile(profile: &str) -> Option<PathBuf> {
-    if let Some(path) = env::var_os("MAIA_DESKTOP_NODE_DESCRIPTOR_PATH") {
-        let path = PathBuf::from(path);
+    if let Some(path) = descriptor_path_override() {
         return path.is_absolute().then_some(path);
     }
     let uid = unsafe { libc::geteuid() };

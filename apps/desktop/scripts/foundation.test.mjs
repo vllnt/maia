@@ -384,6 +384,26 @@ void test("starts only the configured maia-node and never installs a service", (
   assert.doesNotMatch(lifecycle, /launchctl|LaunchAgent|systemctl/u);
 });
 
+void test("only tests and development builds read the descriptor-path override", () => {
+  const bridge = readTauriSource("src/node_bridge.rs");
+  const production = bridge.slice(
+    0,
+    bridge.indexOf("#[cfg(test)]\nmod tests {"),
+  );
+  assert.equal(
+    [...production.matchAll(/MAIA_DESKTOP_NODE_DESCRIPTOR_PATH"\)/gu)].length,
+    1,
+  );
+  assert.match(
+    production,
+    /#\[cfg\(any\(test, feature = "dev-node-executable"\)\)\]\s*fn descriptor_path_override\(\) -> Option<PathBuf> \{\s*env::var_os\("MAIA_DESKTOP_NODE_DESCRIPTOR_PATH"\)/u,
+  );
+  assert.match(
+    production,
+    /#\[cfg\(not\(any\(test, feature = "dev-node-executable"\)\)\)\]\s*fn descriptor_path_override\(\) -> Option<PathBuf> \{\s*None\s*\}/u,
+  );
+});
+
 void test("only development builds read the Node-executable override", () => {
   const lifecycle = readTauriSource("src/node_lifecycle.rs");
   const production = lifecycle.slice(
