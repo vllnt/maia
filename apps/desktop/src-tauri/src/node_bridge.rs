@@ -3160,6 +3160,7 @@ mod tests {
             ("voice.managed-turn.confirm", DesktopRisk::Consequential),
             ("voice.pi.relay", DesktopRisk::Consequential),
             ("workspace.select", DesktopRisk::Reversible),
+            ("node.status", DesktopRisk::Read),
         ] {
             assert_eq!(
                 validate_envelope(&request_envelope(accepted, json!({}))).ok(),
@@ -3168,7 +3169,6 @@ mod tests {
             );
         }
         for denied in [
-            "node.status",
             "node.shutdown",
             "terminal.controller.renew",
             "terminal.observer.attach",

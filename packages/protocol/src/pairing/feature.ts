@@ -40,7 +40,7 @@ export const PAIRING_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       loopbackOnly: true,
       mobile: false,
       paired: true,

@@ -32,7 +32,7 @@ export const PROJECT_GUARD_FEATURE_OPERATIONS = [
         destructive: false,
         readOnly: true,
       },
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
       voice: false,

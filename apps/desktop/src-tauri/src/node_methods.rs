@@ -29,12 +29,18 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 78] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 103] = [
+    ("agents.list", DesktopRisk::Read),
+    ("agents.show", DesktopRisk::Read),
     ("approval.list", DesktopRisk::Read),
     ("approval.respond", DesktopRisk::Consequential),
     ("approval.show", DesktopRisk::Read),
+    ("board.task.list", DesktopRisk::Read),
+    ("board.task.show", DesktopRisk::Read),
     ("connection.detect", DesktopRisk::Read),
+    ("connection.github.show", DesktopRisk::Read),
     ("connection.list", DesktopRisk::Read),
+    ("connection.models.list", DesktopRisk::Read),
     ("connection.system.confirm", DesktopRisk::Consequential),
     ("connection.system.preview", DesktopRisk::Reversible),
     ("connection.upkeep.confirm", DesktopRisk::Consequential),
@@ -44,23 +50,38 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 78] = [
     ("container.index.list", DesktopRisk::Read),
     ("container.list", DesktopRisk::Read),
     ("container.show", DesktopRisk::Read),
+    ("context.show", DesktopRisk::Read),
     ("discovery.sessions.list", DesktopRisk::Read),
+    ("harness.installed.list", DesktopRisk::Read),
     ("interaction.cancel", DesktopRisk::Reversible),
     ("interaction.list", DesktopRisk::Read),
     ("interaction.respond", DesktopRisk::Consequential),
     ("interaction.show", DesktopRisk::Read),
+    ("node.pairing.show", DesktopRisk::Read),
+    ("node.reach.show", DesktopRisk::Read),
     ("node.remote.list", DesktopRisk::Read),
+    ("node.status", DesktopRisk::Read),
+    ("node.update.check", DesktopRisk::Read),
+    ("node.update.policy.get", DesktopRisk::Read),
+    ("node.update.show", DesktopRisk::Read),
+    ("pr.status", DesktopRisk::Read),
     ("presentation.catalog.show", DesktopRisk::Read),
     ("presentation.project-list.show", DesktopRisk::Read),
     ("presentation.session-list.show", DesktopRisk::Read),
     ("presentation.workspace-directory.show", DesktopRisk::Read),
     ("project.create.confirm", DesktopRisk::Consequential),
     ("project.create.preview", DesktopRisk::Reversible),
+    ("project.guard.show", DesktopRisk::Read),
+    ("project.instructions.show", DesktopRisk::Read),
+    ("project.knowledge.list", DesktopRisk::Read),
     ("project.list", DesktopRisk::Read),
     ("project.register", DesktopRisk::Reversible),
     ("project.show", DesktopRisk::Read),
     ("receipt.get", DesktopRisk::Read),
     ("receipt.list", DesktopRisk::Read),
+    ("routine.list", DesktopRisk::Read),
+    ("routine.runs", DesktopRisk::Read),
+    ("routine.show", DesktopRisk::Read),
     ("run.dispatch.show", DesktopRisk::Read),
     ("run.list", DesktopRisk::Read),
     ("run.show", DesktopRisk::Read),
@@ -72,12 +93,15 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 78] = [
     ("session.create", DesktopRisk::Reversible),
     ("session.diff", DesktopRisk::Read),
     ("session.events.list", DesktopRisk::Read),
+    ("session.history.read", DesktopRisk::Read),
     ("session.list", DesktopRisk::Read),
     ("session.observe", DesktopRisk::Read),
+    ("session.placement.show", DesktopRisk::Read),
     ("session.resume", DesktopRisk::Reversible),
     ("session.show", DesktopRisk::Read),
     ("session.start", DesktopRisk::Reversible),
     ("session.stop", DesktopRisk::Reversible),
+    ("skills.sync.show", DesktopRisk::Read),
     ("terminal.controller.acquire", DesktopRisk::Reversible),
     ("terminal.controller.release", DesktopRisk::Reversible),
     ("terminal.controller.request", DesktopRisk::Reversible),
@@ -104,6 +128,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 78] = [
     ("voice.pi.relay", DesktopRisk::Consequential),
     ("voice.pi.relay.preview", DesktopRisk::Reversible),
     ("voice.pi.relay.reconcile", DesktopRisk::Read),
+    ("webhooks.list", DesktopRisk::Read),
     ("workspace.context.show", DesktopRisk::Read),
     ("workspace.list", DesktopRisk::Read),
     ("workspace.select", DesktopRisk::Reversible),
@@ -164,7 +189,6 @@ mod tests {
             ]
         );
         for denied in [
-            "node.status",
             "node.shutdown",
             "session.spawn",
             "session.message.send",
@@ -205,5 +229,40 @@ mod tests {
         assert!(NATIVE_CONFIRMATION_EXEMPT_METHODS
             .iter()
             .all(|method| { desktop_method_risk(method) == Some(DesktopRisk::Consequential) }));
+    }
+
+    #[test]
+    fn web_ui_reads_are_admitted_without_a_sheet() {
+        for method in [
+            "agents.list",
+            "agents.show",
+            "board.task.list",
+            "board.task.show",
+            "connection.github.show",
+            "connection.models.list",
+            "context.show",
+            "harness.installed.list",
+            "node.pairing.show",
+            "node.reach.show",
+            "node.status",
+            "node.update.check",
+            "node.update.policy.get",
+            "node.update.show",
+            "pr.status",
+            "project.guard.show",
+            "project.instructions.show",
+            "project.knowledge.list",
+            "routine.list",
+            "routine.runs",
+            "routine.show",
+            "session.history.read",
+            "session.placement.show",
+            "skills.sync.show",
+            "webhooks.list",
+        ] {
+            let risk = desktop_method_risk(method).unwrap_or_else(|| panic!("{method} refused"));
+            assert_eq!(risk, DesktopRisk::Read, "{method}");
+            assert!(!requires_native_confirmation(method, risk), "{method}");
+        }
     }
 }
