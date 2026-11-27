@@ -58,6 +58,9 @@ const memory = event(
   { id: "memory", type: "node" },
 );
 
+const drift = (kind: string, payload: Record<string, unknown>) =>
+  event(kind, payload, { id: "session_1", type: "session-drift" });
+
 const bodyOf = (source: SourceEvent) => {
   const draft = projectFleetHookEvent(source);
   if (draft === undefined) throw new Error("no hook event");
@@ -126,6 +129,37 @@ describe("projectFleetHookEvent", () => {
     expect(
       projectFleetHookEvent(event("secret.requested", { name: "deploy_key" })),
     ).toBeUndefined();
+  });
+
+  it("sends a raised or settled goal drift as its Session, state and rule alone", () => {
+    ["drift.raised", "drift.settled"].forEach((kind) => {
+      const source = drift(kind, {
+        kind: "stall",
+        note: CANARY,
+        rule: "S1",
+        sessionId: "session_1",
+      });
+      const body = bodyOf(source);
+      expect(body.event).toMatchObject({
+        data: { driftKind: "stall", driftRule: "S1" },
+        kind,
+      });
+      expect(Object.keys(body.event.data).sort()).toEqual([
+        "driftKind",
+        "driftRule",
+      ]);
+      expect(body.context.sessionId).toBe("session_1");
+      expect(JSON.stringify(body)).not.toContain("CANARY");
+    });
+    [
+      { kind: CANARY, rule: "S1", sessionId: "session_1" },
+      { kind: "stall", rule: CANARY, sessionId: "session_1" },
+      { kind: "stall", rule: "S1" },
+    ].forEach((payload) => {
+      expect(
+        projectFleetHookEvent(drift("drift.raised", payload)),
+      ).toBeUndefined();
+    });
   });
 
   it("sends a memory level change as Node health, with the level and no measurement", () => {

@@ -95,7 +95,7 @@ The Node watches each `active` goal of a running Session, together with the Sess
 
 Setting, updating, marking or moving the goal restarts both clocks. A paused, blocked or ended goal, a stopped Session and a Session with no goal raise nothing. After a Node restart, quiet time counts from the restart.
 
-The Node raises each state once per Session while it holds, and settles it when the Session is back on goal or the goal stops being `active`; a restart raises nothing twice. Each change emits a `drift.raised` or `drift.settled` event carrying the Session id, the state and the rule (`W1`, `S1` or `D1`), never content. This is a source candidate: hooks, inbox items and a pause from a parent or a person follow.
+The Node raises each state once per Session while it holds, and settles it when the Session is back on goal or the goal stops being `active`; a restart raises nothing twice. Each change emits a `drift.raised` or `drift.settled` event carrying the Session id, the state and the rule (`W1`, `S1` or `D1`), never content. A webhook can subscribe to both as hook kinds, whose data is the state (`driftKind`) and the rule (`driftRule`) with the Session in the context, and the SDK fleet stream carries both, so a client sees a drift as it happens. This is a source candidate: inbox items and a pause from a parent or a person follow.
 
 ## Native goal commands
 

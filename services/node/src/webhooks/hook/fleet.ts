@@ -1,3 +1,5 @@
+import { GOAL_DRIFT_KINDS, GOAL_DRIFT_RULES } from "@maiaos/protocol";
+
 import {
   classOf,
   draft,
@@ -92,9 +94,28 @@ const fromMemory = (event: SourceEvent): HookDraft | undefined => {
       });
 };
 
+/** A goal-drift state raised or settled (D-353): the Session, the state and the rule, nothing more. */
+const fromDrift = (
+  event: SourceEvent,
+  kind: "drift.raised" | "drift.settled",
+): HookDraft | undefined => {
+  const driftKind = GOAL_DRIFT_KINDS.find(
+    (each) => each === event.payload.kind,
+  );
+  const driftRule = GOAL_DRIFT_RULES.find(
+    (each) => each === event.payload.rule,
+  );
+  const sessionId = idOf(event.payload.sessionId);
+  return sessionId === undefined ||
+    driftKind === undefined ||
+    driftRule === undefined
+    ? undefined
+    : draft(event, { data: { driftKind, driftRule }, kind, sessionId });
+};
+
 /**
- * Projects an approval, an interaction, a secret request or a Node health
- * change onto its hook event. A journal event feeds one hook kind per
+ * Projects an approval, an interaction, a secret request, a goal-drift state
+ * or a Node health change onto its hook event. A journal event feeds one hook kind per
  * webhook, so the engine tries this projection before `projectHookEvent`,
  * whose `session.blocked` an approval request also feeds. Fields are IDs and
  * class codes: no summary, question, answer text or secret name crosses.
@@ -106,6 +127,9 @@ export const projectFleetHookEvent = (
     case "approval.requested":
     case "approval.resolved":
       return fromApproval(event);
+    case "drift.raised":
+    case "drift.settled":
+      return fromDrift(event, event.kind);
     case "interaction.answered":
     case "interaction.cancelled":
     case "interaction.created":

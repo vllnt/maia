@@ -439,8 +439,14 @@ void test("every fleet kind is a public journal kind and fits one filter", () =>
   assert.ok(FLEET_EVENT_KINDS.length <= MAX_EVENTS_READ_KINDS);
 });
 
-/** The journal sources the fleet stream covers: Session status and activity, inbox items and Node health. */
-const FLEET_SOURCES = new Set(["approval", "interaction", "node", "session"]);
+/** The journal sources the fleet stream covers: Session status and activity, inbox items, goal drift and Node health. */
+const FLEET_SOURCES = new Set([
+  "approval",
+  "drift",
+  "interaction",
+  "node",
+  "session",
+]);
 
 void test("the fleet stream carries every public kind of its sources: a new one is added to it or left out here", () => {
   const publicKinds = EVENT_KIND_REGISTRY.filter(

@@ -278,6 +278,9 @@ describe("delivery to a real receiver", () => {
       ...question,
       lifecycleStatus: "answered",
     });
+    const stalled = { kind: "stall", rule: "S1", sessionId: "session_1" };
+    append(database, ["drift.raised", "session-drift"], stalled);
+    append(database, ["drift.settled", "session-drift"], stalled);
     append(database, ["node.memory.changed", "node"], {
       availablePercent: 9,
       level: "refuse",

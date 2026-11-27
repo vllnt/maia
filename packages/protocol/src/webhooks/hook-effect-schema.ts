@@ -5,6 +5,7 @@ import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { GOAL_DRIFT_KINDS, GOAL_DRIFT_RULES } from "../goal/effect-schema.js";
 
 export const HOOK_SCHEMA_VERSION = "maia.hook.v1";
 export const MAX_HOOK_BODY_BYTES = 8192;
@@ -14,6 +15,8 @@ export const HOOK_EVENT_KINDS = [
   "admission.refused",
   "approval.requested",
   "approval.resolved",
+  "drift.raised",
+  "drift.settled",
   "inbox.item.created",
   "inbox.item.settled",
   "node.health.changed",
@@ -50,6 +53,9 @@ const hookDataEffectSchema = Schema.Struct({
   adoptedFrom: Schema.optional(id),
   approvalId: Schema.optional(id),
   approvalKind: Schema.optional(approvalKindEffectSchema),
+  /** The goal-drift state a `drift.*` event raised or settled, and the rule that holds it (D-353). */
+  driftKind: Schema.optional(Schema.Literals(GOAL_DRIFT_KINDS)),
+  driftRule: Schema.optional(Schema.Literals(GOAL_DRIFT_RULES)),
   droppedSinceLast: Schema.optional(
     Schema.Number.check(
       Schema.isInt(),
@@ -85,6 +91,8 @@ const REQUIRED_FIELDS: ReadonlyMap<
 > = new Map([
   ["approval.requested", ["approvalId", "approvalKind"]],
   ["approval.resolved", ["approvalId", "approvalKind", "to"]],
+  ["drift.raised", ["driftKind", "driftRule"]],
+  ["drift.settled", ["driftKind", "driftRule"]],
   ["inbox.item.created", ["itemId", "itemKind"]],
   ["inbox.item.settled", ["itemId", "itemKind", "to"]],
   ["node.health.changed", ["scope", "to"]],

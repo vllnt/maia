@@ -5,11 +5,13 @@ import type { StreamRelay } from "../stream/index.js";
 /**
  * The public journal kinds of the fleet stream: Session status, turn state
  * (a Session's activity), inbox items (approvals and questions that wait for a
- * person) and Node health.
+ * person), goal-drift states (D-353) and Node health.
  */
 export const FLEET_EVENT_KINDS = [
   "approval.requested",
   "approval.resolved",
+  "drift.raised",
+  "drift.settled",
   "interaction.answered",
   "interaction.cancelled",
   "interaction.created",

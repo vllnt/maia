@@ -262,6 +262,25 @@ describe("hook body", () => {
     });
   });
 
+  it("carries a goal drift as its state and rule, and refuses one that lacks either or carries text", () => {
+    ["drift.raised", "drift.settled"].forEach((kind) => {
+      expect(
+        hookBodySchema.safeParse(
+          hook(kind, { driftKind: "drift", driftRule: "D1" }),
+        ).success,
+      ).toBe(true);
+      const refused: readonly Record<string, string>[] = [
+        { driftKind: "stall" },
+        { driftRule: "S1" },
+        { driftKind: "off goal", driftRule: "S1" },
+        { driftKind: "stall", driftRule: "S1", summary: "the goal text" },
+      ];
+      refused.forEach((data) => {
+        expect(hookBodySchema.safeParse(hook(kind, data)).success).toBe(false);
+      });
+    });
+  });
+
   it("lists the vocabulary with no hook.* kind", () => {
     expect(HOOK_EVENT_KINDS).toContain("webhook.test");
     expect(HOOK_EVENT_KINDS.some((kind) => kind.startsWith("hook."))).toBe(
