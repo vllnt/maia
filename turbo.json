@@ -111,7 +111,8 @@
       "env": ["NEXT_TELEMETRY_DISABLED"]
     },
     "@maiaos/web#test": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/client/src/**"]
     },
     "@maiaos/protocol#build": {
       "dependsOn": ["^build"],

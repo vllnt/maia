@@ -12,6 +12,7 @@
     "bundle:serve": "node scripts/serve/bundle.ts",
     "dev": "NEXT_TELEMETRY_DISABLED=1 node scripts/development.ts",
     "lint": "eslint . --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
+    "surface:map": "node scripts/surface-map.ts",
     "start": "NEXT_TELEMETRY_DISABLED=1 PORT=${PORT:-4381} HOSTNAME=127.0.0.1 node .next/standalone/apps/web/server.js",
     "test": "vitest run --maxWorkers=1 src scripts",
     "test:e2e": "pnpm build && NEXT_TELEMETRY_DISABLED=1 playwright test --workers=1",
@@ -19,6 +20,7 @@
   },
   "dependencies": {
     "@maiaos/client-core": "workspace:*",
+    "@maiaos/protocol": "workspace:*",
     "@maiaos/sdk": "workspace:*",
     "@vllnt/ui": "0.4.0-canary.sha84d8a21",
     "effect": "catalog:",
@@ -31,7 +33,6 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.12.1",
-    "@maiaos/protocol": "workspace:*",
     "@playwright/test": "1.62.1",
     "@types/node": "catalog:",
     "@types/react": "19.2.18",

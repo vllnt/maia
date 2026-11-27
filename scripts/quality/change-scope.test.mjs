@@ -158,8 +158,10 @@ void test("a script that a package task reaches selects that package and the too
     ["apps/client/src/index.ts", "scripts/quality/documentation-policy.mjs"],
     reachOfCli,
   );
+  // The web tests take apps/client/src as an input (one-UI count rule).
   assert.deepEqual(mixed.kind === "packages" ? mixed.names : [], [
     "@maiaos/client",
+    "@maiaos/web",
   ]);
   assert.equal(mixed.kind === "packages" && mixed.tooling, true);
 });
