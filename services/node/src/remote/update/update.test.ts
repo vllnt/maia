@@ -344,6 +344,7 @@ describe("ship result of updater runs", () => {
         const result = shipResult({
           clean: true,
           commit: "a".repeat(40),
+          install: { path: "in-process-restart" },
           nodes: 2,
           recordedAt: "2026-11-18T12:00:00.000Z",
           reports,

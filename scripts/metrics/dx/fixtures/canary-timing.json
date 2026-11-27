@@ -1,0 +1,22 @@
+{
+  "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "kind": "local",
+  "load": {
+    "after": 2.5,
+    "before": 1.5
+  },
+  "schema": "maia.canary-timing/v1",
+  "seconds": 99.9,
+  "startedAt": "2026-11-18T11:55:00.000Z",
+  "steps": [
+    { "name": "process host built", "seconds": 3.4 },
+    { "name": "public packages built", "seconds": 44 },
+    { "name": "version set in the manifests", "seconds": 0.5 },
+    { "name": "tarballs packed and verified", "seconds": 13 },
+    { "name": "test switches scanned", "seconds": 1 },
+    { "name": "tarballs installed and lifecycle run", "seconds": 27.5 },
+    { "name": "digests recorded", "seconds": 0.5 },
+    { "name": "canary staged for the update", "seconds": 10 }
+  ],
+  "version": "0.0.0-canary.2"
+}

@@ -1038,7 +1038,7 @@ runs at phase exits, not in CI.
 
 | Metric                                | Key and numbers                                           | Source                                             | Regressed when it rises by more than |
 | ------------------------------------- | --------------------------------------------------------- | -------------------------------------------------- | ------------------------------------ |
-| 1. Merge to canary installed on Nodes | `mergeToCanary`: `median` minutes                         | `collect --canary-seconds` with `--ship-result`    | 10%                                  |
+| 1. Merge to canary installed on Nodes | `mergeToCanary`: `median` minutes                         | `collect --canary-timing` with `--ship-result`     | 10%                                  |
 | 2. PR CI wall time                    | `prCiTime`: `median`, `p90` minutes                       | `collect`, successful runs, created to last update | 10% each                             |
 | 3. Local loop                         | `localLoop`: `median` seconds of `pnpm check:changed`     | `collect --gate-seconds`                           | 10%                                  |
 | 4. Flaky CI                           | `flakyCiReruns`: `runs` that passed after a job failed    | `collect`, `attempt > 1`, `earlierFailedJobs`      | any rise                             |
@@ -1058,7 +1058,7 @@ done | jq -s . > runs.json
 node scripts/metrics/dx/dx.mjs collect --runs runs.json --window <from>..<to> \
   --sha <40-character commit> --label <name> [--date YYYY-MM-DD] \
   [--gate-seconds <n> ... --change-set <text>] [--ship-result <file>] \
-  [--canary-seconds <n> ...] [--phase-exit] > <report>
+  [--canary-timing <file>] [--phase-exit] > <report>
 node scripts/metrics/dx/dx.mjs check <report> [--require-measured]
 node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepted report>
 ```
@@ -1080,49 +1080,113 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   its `window`, the `sha` it measured, and either `values` or
   `"status": "unmeasured"` with a `reason`. A metric with no measurement is
   `unmeasured`, never 0. `collect` fills metrics 2 and 4, metric 3 when it
-  gets `--gate-seconds`, metric 5 when it gets `--ship-result`, and metric 1
-  when it gets `--canary-seconds` with it. A metric without its input stays
-  `unmeasured`, to record by editing the report. `--runs -` reads standard
-  input, and `--phase-exit` marks the report as the exit of a phase.
-- **Ship result (metric 5).** The upgrade suite's ship case (below, in the
-  Linux process host job) updates 2 local test Nodes, each with a live Session,
-  to the build of the commit. When `MAIA_NODE_SHIP_RESULT=<file>` is set it
-  writes a `maia.ship-result/v1` file: the commit, whether the build was clean,
-  the Nodes, the Sessions before, after and dropped, the updates that succeeded
-  and that failed or rolled back, and two times in seconds. It holds no host
-  name, no path and nothing a Session wrote. `collect --ship-result <file>`
-  turns it into metric 5 with its command, commit and window. It refuses a
-  result of another commit than `--sha`, a build with uncommitted changes,
-  fewer than 2 Nodes, a Node with no live Session before the update, and
-  counts that do not add up.
-- **Merge to canary (metric 1).** The number keeps one meaning in every
-  report: the documented local-canary path of the commit, timed from build
-  start to installed, plus the updater run over the Nodes (D-368). Time that
-  path by hand, one run or several: build the Linux process host
-  (`services/node/scripts/build-linux-process-host.mjs`), build the public
-  packages, set the version (`scripts/release/npm-packages.mjs prepare`), pack
-  the six packages and verify them, then install them and run the lifecycle
-  (`scripts/release/installed-lifecycle.mjs --lifecycle`). `prepare` rewrites
-  the package manifests and refuses to run outside CI, and `verify` and the
-  lifecycle refuse the `0.0.0` version of the source tree. So outside CI, time
-  the path in a throwaway worktree of the commit, removed afterwards, with
-  `GITHUB_ACTIONS=true CI=true` set for the `prepare` step alone, never in a
-  working tree; nothing is published. The two 18 November reports name the
-  builder at `scripts/release/build-linux-process-host.mjs`; the step is the
-  same, and newer reports name the path above, which their window also says.
-  Give each run to `collect` as `--canary-seconds <n>`, with the ship result of
-  the same commit.
-  Metric 1 is then the median of those seconds plus the ship result's updater
-  run, in minutes, and its window lists each timing. The suite's own build of
-  the process host appears in the window and never in the number. Metric 1
-  stays `unmeasured`, with the reason, when `--canary-seconds` is missing, when
-  the ship result is missing, or when a Node did not reach the canary; zero, a
-  negative value or a value that is not a number is refused. So a ship result
-  alone never gives metric 1 a number, `check --require-measured` exits 1 on
-  it, and the gate never compares a ship time with an install time.
-- **Canary on hold.** No canary has been published since 5 November, so metric
-  1 is timed on that local-canary path of a recorded commit, and its `command`
-  and `window` say so.
+  gets `--gate-seconds`, and metrics 1 and 5 when it gets the two files of one
+  recorded canary, `--canary-timing` and `--ship-result`. A metric without its
+  input stays `unmeasured`, to record by editing the report. `--runs -` reads
+  standard input, and `--phase-exit` marks the report as the exit of a phase.
+- **Recorded canary (metrics 1 and 5).** One command makes a recorded local
+  canary end to end, so nothing is timed or typed by hand:
+
+  ```sh
+  pnpm metrics:canary --runs runs.json --window <from>..<to>
+  pnpm metrics:canary --clean <run id>
+  ```
+
+  It refuses a checkout with uncommitted changes, tracked or not, `--runs`
+  data the collector does not take, and a host where no user service manager
+  answers: it needs Linux and a login session where
+  `systemctl --user is-system-running` says `running` or `degraded`, and it
+  never falls back to the in-process restart. Then it:
+  1. builds and packs the commit as the previous build (`0.0.0-canary.1`),
+     untimed, then as the canary (`0.0.0-canary.2`), timing each step, with
+     the 1-minute load before and after. The steps are in
+     `scripts/metrics/dx/canary-path.mjs`: the process host built, the public
+     packages built, the version set in the manifests, the tarballs packed and
+     verified, the test switches scanned, the tarballs installed and the
+     lifecycle run, the digests recorded, and the canary staged for the
+     update. A tooling test compares that list with the process host and build
+     jobs of the release workflow: a step it mirrors runs the same commands,
+     and each step it leaves out (the web app, the references, the dependency
+     install and two runner-only steps) is in a named list with its reason,
+     which the report's window repeats;
+  2. starts a user service manager of its own under a scratch home in `/tmp`,
+     and runs the packed-install case of the upgrade suite in it: the
+     updater's own install step puts the previous build on 2 test Nodes, each
+     gets a live Session (`scripts/update/dummy-session.mjs`), and one updater
+     run updates both to the canary;
+  3. writes the timing file (`maia.canary-timing/v1`: commit, version, each
+     step's seconds, their sum, the build's start and the load) and collects
+     the report from it and the suite's ship result, into
+     `scripts/metrics/dx/reports/canary/`, named by the date and the commit;
+  4. runs `check --require-measured` on the report and exits 1 when metric 1
+     or 5 is `unmeasured`, when the run left a unit or its scratch folder, or
+     when the account's unit folder or unit files differ from before.
+
+  Every unit and the scratch folder carry the run's ID, which the command
+  prints first. It stops the units and removes the folder on every way out,
+  an interrupt included, and `--clean <run id>` removes what a killed run
+  left. It installs nothing in the account's home: the lifecycle check works
+  in a folder of its own under the home, as in the release workflow, and
+  removes it. `prepare` rewrites the six package manifests, and the command
+  puts them back. The packages' `dist` folders hold the canary's release build
+  afterwards, so build again before a suite that runs the built CLI. The logs,
+  the timing file, the ship result and the listing of the account's unit
+  folder and Maia unit files before and after stay in the evidence folder,
+  `/tmp/maia-canary-<run id>`. Nothing is published.
+
+- **Ship result (metric 5).** The upgrade suite's ship case updates 2 test
+  Nodes, each with a live Session, through one updater run. When
+  `MAIA_NODE_SHIP_RESULT=<file>` is set it writes a `maia.ship-result/v2`
+  file: the commit, whether the build was clean, the Nodes, the Sessions
+  before, after and dropped, the updates that succeeded and that failed or
+  rolled back, two times in seconds, and `install`, the path the update took.
+  The suite removes an earlier run's file before it starts, so a run that ends
+  without a result leaves none. The file holds no host name, no file path and
+  nothing a Session wrote. `install.path` is one of two:
+  - `packed-local-canary`: the updater's own install step put the packed
+    packages of the commit on each Node. The result names the canary's
+    version and the previous one, and what each Node itself answered over its
+    bridge before and after the update: its version and the process that
+    answered. It carries its limit too: the previous build is the same commit
+    packed as an earlier version, so both builds hold the same code, and the
+    run proves the install and what it keeps, not a change of code.
+  - `in-process-restart`: the stand-in the Linux process host job runs in CI.
+    It stops each Node and starts the next from the same code in the test
+    process, and installs nothing.
+
+  `collect --ship-result <file>` turns a `packed-local-canary` result into
+  metric 5 with its command, commit and window. An `in-process-restart` result
+  leaves metrics 1 and 5 `unmeasured`, with that reason, so it never fills a
+  canary report. `collect` refuses a result of another commit than `--sha`, a
+  build with uncommitted changes, fewer than 2 Nodes, a Node with no live
+  Session before the update, counts that do not add up or exceed the Nodes,
+  Nodes' answers that do not match the count of updates, zero update seconds,
+  and a result of another canary than the timing file's or recorded before
+  that canary's build started.
+
+- **Merge to canary (metric 1).** The number is the seconds of the timed
+  steps plus the ship result's updater run, in minutes: build start to packed
+  canary installed on 2 test Nodes with live Sessions, on one host. No merge,
+  CI or registry time is in it; the key keeps its name so reports compare by
+  key, and each report's window says what the number holds and which workflow
+  steps it leaves out. `collect` takes the timing file alone, never seconds
+  typed on the command line, and refuses one of another commit than `--sha`,
+  of another version than a canary's, without its steps in order, or whose
+  total is not their sum. Metric 1 stays `unmeasured`, with the reason, when
+  the timing file or the ship result is missing, when the ship result is of
+  the in-process restart, or when a Node did not reach the canary. The number
+  of the two 18 November reports is comparable where it timed the same steps:
+  the process host, the package build, the version, the pack and verify, and
+  the install with its lifecycle run (D-368). It is not comparable in three
+  places: a recorded canary also times the test-switch scan, the digests and
+  the staging; its updater run installs the canary on each Node, where the
+  18 November run restarted the Nodes in process; and it is one run, not a
+  median of three.
+- **Limits.** No CI job runs the packed install: CI runs the in-process case,
+  and a canary is recorded with the command above on a host with a user
+  service manager. A published canary cannot be recorded today, because none
+  can be published while npm is blocked (CP1) and the release workflow does
+  not write a timing file or a ship result.
 - **Quarantine.** Flaky tests count as reruns only: a successful run on a
   later attempt counts when `earlierFailedJobs` names a job that failed in an
   earlier attempt, other than `Growth, secrets, file size and subject` (a
@@ -1134,10 +1198,18 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   [quarantine file](./testing.mdx#flaky-tests) are not counted yet.
 - **`check <report>`** exits 1 when a metric, its `command`, `window` or `sha`
   is missing, or a number is not recorded.
+- **`check <report>`** also refuses a number below 0, a count that is not
+  whole, and a metric that carries both `unmeasured` and `values`.
 - **`check <report> --require-measured`** runs on the report of each canary
   release, local-canary builds included. It also exits 1, naming the report,
-  when metric 1 (`mergeToCanary`) or 5 (`updateFailures`) is `unmeasured`.
-  Without the option, any metric may stay `unmeasured` with a reason.
+  when metric 1 (`mergeToCanary`) or 5 (`updateFailures`) is `unmeasured`, or
+  when the report names no canary: `canary` holds its `kind` (`local` or
+  `published`), `version`, `commit` and `installPath`, and metrics 1 and 5
+  must be of that commit. Canary reports live in
+  `scripts/metrics/dx/reports/canary/`; a tooling test, which PR CI runs with
+  `pnpm test:tooling`, runs this check on every report there and fails naming
+  the report. Without the option, any metric may stay `unmeasured` with a
+  reason.
 - **`gate <report> --against <report>`** exits 1 and names each regressed
   number, and fails closed when either report is missing, unreadable or
   invalid. A number regresses when it rises by more than its tolerance, and
@@ -1453,10 +1525,13 @@ Stop the Node unit before the helper unit, as the rollback restore and the
 uninstall do. A Terminal helper that is killed under a running Node ends its
 own Terminal, and the Node keeps serving.
 
-No automated test runs two real user units yet. The check was run by hand on an
-installed Node: after a restart of the Node unit, and after a switch to another
-release, the Terminal kept its shell and took new input; a stop of the helper
-unit ended it (ZU1a-3c).
+No CI job runs two real user units yet. The packed-install case of the upgrade
+suite does, when the [recorded-canary command](#track-ship-velocity) runs it:
+2 installed Nodes, each with its Node unit and helper unit, keep a Terminal's
+program across an update to another release. The check was also run by hand on
+an installed Node: after a restart of the Node unit, and after a switch to
+another release, the Terminal kept its shell and took new input; a stop of the
+helper unit ended it (ZU1a-3c).
 
 ## Agent gates (planned)
 

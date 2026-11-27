@@ -5,17 +5,22 @@ import { parseArgs } from "node:util";
 import { isDirectRun } from "../../dev/environment.mjs";
 
 import { gateReport } from "./gate.mjs";
-import { collectReport, readJson, readReport } from "./report.mjs";
+import {
+  canaryReportProblems,
+  collectReport,
+  readJson,
+  readReport,
+} from "./report.mjs";
 import { targetReport } from "./target.mjs";
 
 const usage = `Usage:
-  node scripts/metrics/dx/dx.mjs collect --runs <file|-> --window <from>..<to> --sha <commit> --label <name> [--date YYYY-MM-DD] [--gate-seconds <n> ... --change-set <text>] [--ship-result <file>] [--canary-seconds <n> ...] [--phase-exit]
+  node scripts/metrics/dx/dx.mjs collect --runs <file|-> --window <from>..<to> --sha <commit> --label <name> [--date YYYY-MM-DD] [--gate-seconds <n> ... --change-set <text>] [--ship-result <file>] [--canary-timing <file>] [--phase-exit]
   node scripts/metrics/dx/dx.mjs check <report> [--require-measured]
   node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepted report>
   node scripts/metrics/dx/dx.mjs target --runs <file|->`;
 
 const collectOptions = /** @type {const} */ ({
-  ["canary-seconds"]: { multiple: true, type: "string" },
+  ["canary-timing"]: { type: "string" },
   ["change-set"]: { type: "string" },
   date: { type: "string" },
   ["gate-seconds"]: { multiple: true, type: "string" },
@@ -33,11 +38,13 @@ const required = (value, name) => {
   return value;
 };
 
-/** The ship metrics (1 and 5) a canary release report must measure. */
-const canaryMetrics = /** @type {const} */ ([
-  "mergeToCanary",
-  "updateFailures",
-]);
+/**
+ * A number as typed in decimal digits; a sign, an exponent, a hexadecimal or
+ * blank value is no number.
+ * @param {string} text
+ */
+const decimal = (text) =>
+  /^\d+(\.\d+)?$/u.test(text) ? Number(text) : Number.NaN;
 
 /** @param {ReadonlyArray<string>} argv */
 const check = (argv) => {
@@ -48,15 +55,11 @@ const check = (argv) => {
   });
   const path = required(positionals[0], "<report>");
   const report = readReport(path);
-  const unmeasured = values["require-measured"]
-    ? canaryMetrics.filter(
-        (name) => !("values" in (report.metrics[name] ?? {})),
-      )
+  const problems = values["require-measured"]
+    ? canaryReportProblems(report)
     : [];
-  if (unmeasured.length > 0) {
-    throw new Error(
-      `Canary report ${path} leaves ${unmeasured.join(" and ")} unmeasured.`,
-    );
+  if (problems.length > 0) {
+    throw new Error(`Canary report ${path} ${problems.join(" and ")}.`);
   }
   return `${report.label}: every metric has a command, window and commit.`;
 };
@@ -80,10 +83,12 @@ const gate = (argv) => {
 const collect = (argv) => {
   const { values } = parseArgs({ args: [...argv], options: collectOptions });
   const report = collectReport({
-    canarySeconds: (values["canary-seconds"] ?? []).map(Number),
+    ...(values["canary-timing"] === undefined
+      ? {}
+      : { canaryTiming: readJson(values["canary-timing"]) }),
     changeSet: values["change-set"],
     date: values.date ?? new Date().toISOString().slice(0, 10),
-    gateSeconds: (values["gate-seconds"] ?? []).map(Number),
+    gateSeconds: (values["gate-seconds"] ?? []).map((text) => decimal(text)),
     label: required(values.label, "--label"),
     phaseExit: values["phase-exit"] === true,
     runs: readJson(required(values.runs, "--runs")),

@@ -29,10 +29,16 @@ Not covered, and not claimed:
 
 - An N-1 to N upgrade with published artifacts. The tests above use a local
   fake host and the built Node of the same commit.
-- The release swap of a packed install under a surviving process. The upgrade
-  suite (`services/node/src/testing/restart-session.integration.test.ts`, on
-  the Linux runner) keeps the dummy Session above across a restart, and across
-  an update of 2 Nodes through the updater run and the drain, but it swaps a
-  Node by stopping it and starting the next from the same commit over the same
-  state.
+- The release swap of a packed install under a surviving process, in CI. The
+  upgrade suite (`services/node/src/testing/restart-session.integration.test.ts`,
+  on the Linux runner) keeps the dummy Session above across a restart, and
+  across an update of 2 Nodes through the updater run and the drain, but in CI
+  it swaps a Node by stopping it and starting the next from the same commit
+  over the same state. Its packed-install case runs the real swap: the
+  updater's install step updates 2 installed Nodes from the previous build to
+  the packed canary under the surviving program. `pnpm metrics:canary` runs
+  that case per recorded canary, on a host with a user service manager; no CI
+  job runs it.
+- A change of code across the swap. Both builds of the packed-install case are
+  the same commit, packed as two versions.
 - A reboot of a real host (PT0).

@@ -1,11 +1,29 @@
 {
   "clean": true,
   "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "install": {
+    "canary": "0.0.0-canary.2",
+    "limit": "The previous build is the same commit packed as an earlier version: both builds hold the same code, so the run proves the install and what it keeps, not a change of code.",
+    "path": "packed-local-canary",
+    "previous": "0.0.0-canary.1",
+    "reported": [
+      {
+        "after": { "instanceId": "instance_a2", "version": "0.0.0-canary.2" },
+        "before": { "instanceId": "instance_a1", "version": "0.0.0-canary.1" },
+        "node": "a"
+      },
+      {
+        "after": { "instanceId": "instance_b2", "version": "0.0.0-canary.2" },
+        "before": { "instanceId": "instance_b1", "version": "0.0.0-canary.1" },
+        "node": "b"
+      }
+    ]
+  },
   "nodes": 2,
   "recordedAt": "2026-11-18T12:00:00.000Z",
-  "schema": "maia.ship-result/v1",
+  "schema": "maia.ship-result/v2",
   "seconds": {
-    "build": 4.5,
+    "build": 0,
     "update": 12.3
   },
   "sessions": {

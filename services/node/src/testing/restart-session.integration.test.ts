@@ -6,8 +6,10 @@ import { connectNodeApi } from "@maiaos/sdk/node";
 import {
   Clock,
   Config,
+  ConfigProvider,
   DateTime,
   Deferred,
+  Duration,
   Effect,
   Exit,
   Fiber,
@@ -16,11 +18,12 @@ import {
   Option,
   Ref,
   Schedule,
+  Schema,
   Scope,
 } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
-import { afterAll, beforeAll, expect } from "vitest";
+import { afterAll, beforeAll, describe, expect } from "vitest";
 
 import type { MakeExecutorRuntimes } from "../application/index.js";
 import {
@@ -30,13 +33,17 @@ import {
   RemoteInstallError,
 } from "../remote/install/index.js";
 import {
+  liveOperations,
+  type LivePlatform,
   runUpdate,
   type UpdateOperations,
+  type UpdaterConfig,
   type UpdateReport,
 } from "../remote/update/index.js";
 import { processResourceLayer } from "../runtime/process/resource/index.js";
 
 import {
+  createInteractionTestRepository,
   interactionTestPlatform,
   interactionTestProfile,
 } from "./built-interaction.js";
@@ -80,9 +87,13 @@ import {
   turnQueue,
 } from "./restart-session.js";
 import {
+  clearShipResult,
+  recordShipResult,
+  SAME_COMMIT_LIMIT,
   SHIP_RESULT_VARIABLE,
+  type ShipInstall,
+  type ShipResult,
   shipResult,
-  writeShipResult,
 } from "./ship-result.js";
 
 /**
@@ -145,10 +156,10 @@ type Client = Awaited<ReturnType<typeof connectNodeApi>>["client"];
 let messages = 0;
 
 /** The SDK client of the Node that serves the profile now, with the operator's credential. */
-const connect = (root: string) =>
+const connect = (root: string, profile = interactionTestProfile) =>
   call(async (signal) => {
     const { client } = await connectNodeApi({
-      profile: interactionTestProfile,
+      profile,
       runtimeRootOverride: root,
       signal,
     });
@@ -770,43 +781,58 @@ const SHIP_INTERVAL_MILLISECONDS = 20;
 /** The lines a reader waits for before the update, and again after it. */
 const SHIP_LINES = 40;
 
-/** A test Node of the ship scenario; `keepTerminals` false is a Node whose update does not keep its Terminal. */
+/** A test Node of the in-process rig; `keepTerminals` false is a Node whose update does not keep its Terminal. */
 type ShipNode = { readonly keepTerminals: boolean; readonly name: string };
+
+/** One test Node as the ship scenario uses it: how a client reaches it, and the Workspace its Terminal opens in. */
+type ShipHost = {
+  readonly connect: Effect.Effect<Client, Error>;
+  readonly name: string;
+  readonly workspaceId: string;
+};
+
+/**
+ * What differs between the two ways a canary reaches the test Nodes: the
+ * Nodes, the updater's operations over them, and what the result says of the
+ * install. `operations` gets `readUpTo`, which reads a Node's Terminal up to
+ * its swap, as a client attached to it does.
+ */
+type ShipRig<TContext> = {
+  readonly hosts: readonly ShipHost[];
+  /** The install path of the run and what it saw; the scenario reads it after the update. */
+  readonly install: Effect.Effect<ShipInstall, never, TContext>;
+  readonly intervalMilliseconds: number;
+  readonly nodes: UpdaterConfig["nodes"];
+  readonly operations: (
+    readUpTo: (name: string) => Effect.Effect<void, RemoteInstallError>,
+  ) => UpdateOperations<TContext>;
+};
 
 /** The instance a ship Node names after its latest start. */
 const instance = (host: { name: string; starts: number }) =>
   `instance_${host.name}_${String(host.starts)}`;
 
-/** One line of `git` output about this checkout, or `unknown` where `git` cannot say: the result then names no commit and is not clean, and the report refuses it. */
-const git = (...arguments_: readonly string[]) =>
-  Effect.gen(function* () {
-    const spawner = yield* ChildProcessSpawner;
-    return (yield* spawner.string(
-      ChildProcess.make("git", [...arguments_]),
-    )).trim();
-  }).pipe(Effect.orElseSucceed(() => "unknown"));
+/** The entry of the Node `name`; a name no rig has is a defect of the scenario. */
+const named = <TEntry extends { readonly name: string }>(
+  entries: readonly TEntry[],
+  name: string,
+) => {
+  const found = entries.find((entry) => entry.name === name);
+  return found === undefined
+    ? Effect.die(`No test Node ${name}.`)
+    : Effect.succeed(found);
+};
 
 /**
- * A canary reaches test Nodes through the update run. Each Node has a live
- * Session: the dummy program in a Terminal. One real updater run, with its
- * state file and no soak, takes the Nodes in config order; each install runs
- * the real drain against its Node over the SDK, then the stand-in for the
- * release swap stops that Node and starts the next over the same state. The
- * reader follows the output up to the swap, as a client attached to the
- * Terminal does: the helper replays its last 256 chunks to the next Node, and
- * a reader further behind gets that Node's `cursor_expired` gap. A Session is
- * kept when the process its READY line named still runs after the update and
- * the reader, going on by cursor, finds the output whole and still arriving.
+ * The stand-in rig, which CI runs: each Node is a whole Node in this process
+ * over the real process host. Its install runs the real drain against the
+ * Node over the SDK, then stops that Node and starts the next over the same
+ * state. It installs nothing, so its result says `in-process-restart` and no
+ * canary report takes it.
  */
-const shipScenario = (nodes: readonly ShipNode[]) =>
+const inProcessRig = (nodes: readonly ShipNode[]) =>
   Effect.gen(function* () {
     const filesystem = yield* FileSystem.FileSystem;
-    const { evaluateOutput, processIdentity } = yield* loadDummySession;
-    const scratch = yield* filesystem.makeTempDirectoryScoped({
-      directory: "/tmp",
-      prefix: "maia-ship-updater-",
-    });
-
     const hosts = yield* Effect.forEach(nodes, ({ keepTerminals, name }) =>
       Effect.gen(function* () {
         const root = yield* filesystem.makeTempDirectoryScoped({
@@ -816,7 +842,6 @@ const shipScenario = (nodes: readonly ShipNode[]) =>
         const host = {
           current: yield* Scope.make(),
           name,
-          root,
           starts: 0,
           version: UPDATE_FROM,
         };
@@ -831,16 +856,250 @@ const shipScenario = (nodes: readonly ShipNode[]) =>
         yield* Effect.addFinalizer(() => stop);
         yield* start;
         const workspaceId = yield* setUpWorkspace(root);
-        return { host, start, stop, workspaceId };
+        return { connect: connect(root), host, name, start, stop, workspaceId };
       }),
     );
-    const watched = yield* Effect.forEach(hosts, (entry) =>
+    const rig: ShipRig<ChildProcessSpawner | FileSystem.FileSystem> = {
+      hosts,
+      install: Effect.succeed({ path: "in-process-restart" }),
+      intervalMilliseconds: SHIP_INTERVAL_MILLISECONDS,
+      nodes: nodes.map(({ name }) => ({ local: true as const, name })),
+      operations: (readUpTo) => ({
+        assertNotPaused: Effect.void,
+        crashes: () => Effect.succeed([]),
+        install: ({ name }, { idleWait }) =>
+          Effect.gen(function* () {
+            const {
+              connect: reach,
+              host,
+              start,
+              stop,
+            } = yield* named(hosts, name);
+            yield* drainToIdle(drainClientOf(yield* reach), `ship${name}`, {
+              ...DEFAULT_DRAIN,
+              idleWait,
+            });
+            yield* readUpTo(name);
+            // The stand-in for the release swap: this Node stops and the next starts over the same state.
+            yield* stop;
+            yield* start;
+            host.version = UPDATE_TO;
+            return { instanceId: instance(host) };
+          }).pipe(Effect.mapError(asInstallError)),
+        installedVersion: ({ name }) =>
+          Effect.map(named(hosts, name), ({ host }) => host.version),
+        ready: ({ name }) =>
+          Effect.map(named(hosts, name), ({ host }) => ({
+            instanceId: instance(host),
+          })),
+        resolve: () => Effect.succeed(UPDATE_TO),
+        rollBackCrashed: () => Effect.die("This scenario rolls nothing back."),
+        stage: () => Effect.succeed("/staged/maia-node.release.json"),
+      }),
+    };
+    return rig;
+  });
+
+/** The variable that hands the packed-install case its plan, as JSON; the recorded-canary command (`scripts/metrics/dx/canary.mjs`) sets it. */
+const CANARY_PLAN_VARIABLE = "MAIA_NODE_CANARY_INSTALL";
+const stagedRelease = Schema.Struct({
+  /** The release manifest of the staged packages. */
+  manifest: Schema.String,
+  version: Schema.String,
+});
+/**
+ * What the command staged for one run: the canary and the previous build of
+ * the same commit, the scratch home that holds every file the installer
+ * writes, the runtime folder of the run's own user service manager, and the
+ * run's ID, which every profile and so every unit name carries.
+ */
+const canaryPlan = Schema.Struct({
+  canary: stagedRelease,
+  home: Schema.String,
+  previous: stagedRelease,
+  run: Schema.String,
+  runtime: Schema.String,
+});
+const PACKED_NODES = ["a", "b"] as const;
+/** A line every 200 ms: an install takes tens of seconds, and the helper replays its last 256 chunks to the next Node. */
+const PACKED_INTERVAL_MILLISECONDS = 200;
+const PACKED_DEADLINE = "330 seconds";
+const PACKED_TIMEOUT_MILLISECONDS = 360_000;
+
+const listedIds = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      result: Schema.Struct({
+        result: Schema.Struct({
+          items: Schema.Array(Schema.Struct({ id: Schema.String })),
+        }),
+      }),
+    }),
+  ),
+);
+
+/** One call of the CLI a Node's install put on the host, as a person on that host makes it. */
+const installedCli = (root: string, profile: string) =>
+  Effect.fn("UpgradeSuite.installedCli")(function* (
+    ...arguments_: readonly string[]
+  ) {
+    const spawner = yield* ChildProcessSpawner;
+    return yield* spawner.string(
+      ChildProcess.make(
+        join(root, "current", "bin", "maia"),
+        ["--profile", profile, ...arguments_, "--json"],
+        { env: { ["XDG_RUNTIME_DIR"]: join(root, "run") }, extendEnv: true },
+      ),
+    );
+  });
+
+/**
+ * The packed-install rig: the updater's own operations install the previous
+ * build on each Node, then update it to the canary, both from the packed
+ * packages of this commit. `resolve` and `stage` alone differ from a real
+ * update: the canary comes from the plan's folder, not from a registry. The
+ * Nodes run as units of the run's own user service manager, under its scratch
+ * home, and the rig refuses any other home or manager.
+ */
+const packedRig = (planText: string) =>
+  Effect.gen(function* () {
+    const filesystem = yield* FileSystem.FileSystem;
+    const plan = Schema.decodeUnknownSync(Schema.fromJsonString(canaryPlan))(
+      planText,
+    );
+    if (
+      !plan.home.startsWith("/tmp/") ||
+      process.env.HOME !== plan.home ||
+      process.env.XDG_RUNTIME_DIR !== plan.runtime
+    ) {
+      return yield* Effect.die(
+        `${CANARY_PLAN_VARIABLE} names a scratch home under /tmp and a runtime folder; HOME and XDG_RUNTIME_DIR must be those two, so no install reaches the account's home or units.`,
+      );
+    }
+    const config = {
+      idleWaitMinutes: 0,
+      nodes: PACKED_NODES.map((name) => ({
+        local: true as const,
+        name,
+        profile: `${plan.run}${name}`,
+        root: join(plan.home, name),
+        runtime: process.execPath,
+      })),
+      soakMinutes: 0,
+    };
+    const live = yield* liveOperations(config, join(plan.home, "updater.json"));
+    const hosts = yield* Effect.forEach(config.nodes, (node) =>
       Effect.gen(function* () {
-        const client = yield* connect(entry.host.root);
+        const { name, profile, root } = node;
+        yield* live.install(node, {
+          idleWait: Duration.zero,
+          restartBusy: false,
+          ...plan.previous,
+        });
+        const { instanceId } = yield* live.ready(node, plan.previous.version);
+        const work = join(plan.home, `work-${name}`);
+        yield* filesystem.makeDirectory(work);
+        const cli = installedCli(root, profile);
+        yield* cli(
+          "project",
+          "register",
+          yield* createInteractionTestRepository(work),
+        );
+        const [project] = listedIds(yield* cli("project", "list")).result.result
+          .items;
+        const [workspace] = listedIds(
+          yield* cli("workspace", "list", "--project", project?.id ?? ""),
+        ).result.result.items;
+        return {
+          before: { instanceId, version: plan.previous.version },
+          connect: connect(join(root, "run", "maia"), profile),
+          name,
+          node,
+          workspaceId: workspace?.id ?? "",
+        };
+      }),
+    );
+    /** What a Node answers after the update: at the canary's version, else at the previous one, else nothing. */
+    const answerOf = (node: (typeof config.nodes)[number]) =>
+      Effect.firstSuccessOf(
+        [plan.canary.version, plan.previous.version].map((version) =>
+          live
+            .ready(node, version)
+            .pipe(Effect.map(({ instanceId }) => ({ instanceId, version }))),
+        ),
+      ).pipe(Effect.option, Effect.map(Option.getOrUndefined));
+    const rig: ShipRig<LivePlatform> = {
+      hosts,
+      install: Effect.forEach(hosts, ({ before, name, node }) =>
+        Effect.map(answerOf(node), (after) => ({
+          ...(after === undefined ? {} : { after }),
+          before,
+          node: name,
+        })),
+      ).pipe(
+        Effect.map((reported) => ({
+          canary: plan.canary.version,
+          limit: SAME_COMMIT_LIMIT,
+          path: "packed-local-canary" as const,
+          previous: plan.previous.version,
+          reported,
+        })),
+      ),
+      intervalMilliseconds: PACKED_INTERVAL_MILLISECONDS,
+      nodes: config.nodes,
+      operations: (readUpTo) => ({
+        assertNotPaused: live.assertNotPaused,
+        crashes: live.crashes,
+        install: (node, release) =>
+          readUpTo(node.name).pipe(Effect.andThen(live.install(node, release))),
+        installedVersion: live.installedVersion,
+        ready: live.ready,
+        resolve: () => Effect.succeed(plan.canary.version),
+        rollBackCrashed: live.rollBackCrashed,
+        stage: () => Effect.succeed(plan.canary.manifest),
+      }),
+    };
+    return rig;
+  });
+
+/** One line of `git` output about this checkout, or `unknown` where `git` cannot say: the result then names no commit and is not clean, and the report refuses it. */
+const git = (...arguments_: readonly string[]) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner;
+    return (yield* spawner.string(
+      ChildProcess.make("git", [...arguments_]),
+    )).trim();
+  }).pipe(Effect.orElseSucceed(() => "unknown"));
+
+/**
+ * A canary reaches test Nodes through the update run. Each Node has a live
+ * Session: the dummy program in a Terminal. One real updater run, with its
+ * state file and no soak, takes the rig's Nodes in config order, through the
+ * rig's operations. The reader follows the output up to each Node's swap, as
+ * a client attached to the Terminal does: the helper replays its last 256
+ * chunks to the next Node, and a reader further behind gets that Node's
+ * `cursor_expired` gap. The update kept a Session when the process its READY
+ * line named still runs afterwards and the reader, going on by cursor, finds
+ * the output whole and still arriving.
+ */
+const shipScenario = <TError, TContext>(
+  makeRig: Effect.Effect<ShipRig<TContext>, TError, Scope.Scope | TContext>,
+) =>
+  Effect.gen(function* () {
+    const filesystem = yield* FileSystem.FileSystem;
+    const { evaluateOutput, processIdentity } = yield* loadDummySession;
+    const scratch = yield* filesystem.makeTempDirectoryScoped({
+      directory: "/tmp",
+      prefix: "maia-ship-updater-",
+    });
+    const rig = yield* makeRig;
+    const watched = yield* Effect.forEach(rig.hosts, (host) =>
+      Effect.gen(function* () {
+        const client = yield* host.connect;
         const terminalId = yield* startProgram(
           client,
-          entry.workspaceId,
-          programOf(SHIP_RUN, SHIP_INTERVAL_MILLISECONDS),
+          host.workspaceId,
+          programOf(SHIP_RUN, rig.intervalMilliseconds),
         );
         const read = yield* readUntilShown(
           pagesOf(client),
@@ -848,52 +1107,22 @@ const shipScenario = (nodes: readonly ShipNode[]) =>
           (text) => numberedLineCount(text) >= SHIP_LINES,
         );
         const ready = printedIdentity(read.text, "READY", SHIP_RUN.id);
-        return { ...entry, follow: { read }, ready };
+        return { follow: { read }, host, name: host.name, ready };
       }),
     );
-    const named = (name: string) => {
-      const found = watched.find(({ host }) => host.name === name);
-      return found === undefined
-        ? Effect.die(`No test Node ${name}.`)
-        : Effect.succeed(found);
-    };
+    const readUpTo = (name: string) =>
+      Effect.gen(function* () {
+        const { follow, host } = yield* named(watched, name);
+        follow.read = yield* readFrom(
+          pagesOf(yield* host.connect),
+          follow.read,
+        );
+      }).pipe(Effect.mapError(asInstallError));
 
-    const operations: UpdateOperations<
-      ChildProcessSpawner | FileSystem.FileSystem
-    > = {
-      assertNotPaused: Effect.void,
-      crashes: () => Effect.succeed([]),
-      install: ({ name }, { idleWait }) =>
-        Effect.gen(function* () {
-          const { follow, host, start, stop } = yield* named(name);
-          const client = yield* connect(host.root);
-          yield* drainToIdle(drainClientOf(client), `ship${name}`, {
-            ...DEFAULT_DRAIN,
-            idleWait,
-          });
-          follow.read = yield* readFrom(pagesOf(client), follow.read);
-          // The stand-in for the release swap: this Node stops and the next starts over the same state.
-          yield* stop;
-          yield* start;
-          host.version = UPDATE_TO;
-          return { instanceId: instance(host) };
-        }).pipe(Effect.mapError(asInstallError)),
-      installedVersion: ({ name }) =>
-        Effect.map(named(name), ({ host }) => host.version),
-      ready: ({ name }) =>
-        Effect.map(named(name), ({ host }) => ({ instanceId: instance(host) })),
-      resolve: () => Effect.succeed(UPDATE_TO),
-      rollBackCrashed: () => Effect.die("This scenario rolls nothing back."),
-      stage: () => Effect.succeed("/staged/maia-node.release.json"),
-    };
     const updateStarted = yield* Clock.currentTimeMillis;
     const report = yield* runUpdate({
-      config: {
-        idleWaitMinutes: 0,
-        nodes: nodes.map(({ name }) => ({ local: true as const, name })),
-        soakMinutes: 0,
-      },
-      operations,
+      config: { idleWaitMinutes: 0, nodes: rig.nodes, soakMinutes: 0 },
+      operations: rig.operations(readUpTo),
       stateFile: join(scratch, "state.json"),
     });
     const updateSeconds =
@@ -902,7 +1131,7 @@ const shipScenario = (nodes: readonly ShipNode[]) =>
     const sessions = yield* Effect.forEach(watched, ({ follow, host, ready }) =>
       Effect.gen(function* () {
         const { read } = follow;
-        const client = yield* connect(host.root);
+        const client = yield* host.connect;
         const pages = pagesOf(client);
         const running = yield* Effect.try({
           catch: (cause) => cause,
@@ -946,7 +1175,8 @@ const shipScenario = (nodes: readonly ShipNode[]) =>
       clean:
         (yield* git("status", "--porcelain", "--untracked-files=no")) === "",
       commit: yield* git("rev-parse", "HEAD"),
-      nodes: nodes.length,
+      install: yield* rig.install,
+      nodes: rig.hosts.length,
       recordedAt: DateTime.formatIso(yield* DateTime.now),
       reports: [report],
       seconds: {
@@ -965,11 +1195,44 @@ const shipScenario = (nodes: readonly ShipNode[]) =>
     return { report: reportLine(report), result, sessions };
   });
 
-/** Writes the ship result to the file `MAIA_NODE_SHIP_RESULT` names; unset, it writes nothing. */
-const recordShipResult = (result: ReturnType<typeof shipResult>) =>
+/**
+ * Runs a ship scenario as a recorded run: it removes an earlier run's result
+ * file before the scenario starts, writes the result when the scenario ends,
+ * and reads the file back. `MAIA_NODE_SHIP_RESULT` names the file; unset, a
+ * scratch file stands in, so every run of the suite proves the removal and
+ * the write.
+ */
+const recorded = <
+  TRun extends { readonly result: ShipResult },
+  TError,
+  TContext,
+>(
+  scenario: Effect.Effect<TRun, TError, TContext>,
+) =>
   Effect.gen(function* () {
-    const path = yield* Config.option(Config.String(SHIP_RESULT_VARIABLE));
-    if (Option.isSome(path)) yield* writeShipResult(path.value, result);
+    const filesystem = yield* FileSystem.FileSystem;
+    const asked = yield* Config.option(Config.String(SHIP_RESULT_VARIABLE));
+    const path = Option.isSome(asked)
+      ? asked.value
+      : join(
+          yield* filesystem.makeTempDirectoryScoped({
+            directory: "/tmp",
+            prefix: "maia-ship-result-",
+          }),
+          "ship-result.json",
+        );
+    const file = ConfigProvider.layer(
+      ConfigProvider.fromEnv({ env: { [SHIP_RESULT_VARIABLE]: path } }),
+    );
+    yield* filesystem.writeFileString(path, "an earlier run's result\n");
+    yield* clearShipResult.pipe(Effect.provide(file));
+    const cleared = !(yield* filesystem.exists(path));
+    const run = yield* scenario;
+    const written = yield* recordShipResult(run.result).pipe(
+      Effect.provide(file),
+    );
+    const text = yield* filesystem.readFileString(written ?? "");
+    return { ...run, cleared, written: JSON.parse(text) as unknown };
   });
 
 /** Runs a scenario once, under the platform the in-process Node and the CLI need. */
@@ -979,10 +1242,11 @@ const runScenario = <TValue, TError>(
     TError,
     ChildProcessSpawner | FileSystem.FileSystem | Scope.Scope
   >,
+  deadline: Duration.Input = SCENARIO_DEADLINE,
 ): Promise<TValue> =>
   Effect.runPromise(
     scenario.pipe(
-      Effect.timeout(SCENARIO_DEADLINE),
+      Effect.timeout(deadline),
       Effect.scoped,
       Effect.provide(interactionTestPlatform),
       Effect.provideService(Metric.MetricRegistry, new Map()),
@@ -1016,14 +1280,20 @@ const SHIP_NODES = [
   { keepTerminals: KEEP_TERMINALS, name: "b" },
 ] as const;
 const ship = once(() =>
-  runScenario(
-    shipScenario(SHIP_NODES).pipe(
-      Effect.tap(({ result }) => recordShipResult(result)),
-    ),
-  ),
+  runScenario(recorded(shipScenario(inProcessRig(SHIP_NODES)))),
 );
 const shipDropped = once(() =>
-  runScenario(shipScenario([{ keepTerminals: false, name: "a" }])),
+  runScenario(
+    shipScenario(inProcessRig([{ keepTerminals: false, name: "a" }])),
+  ),
+);
+const canaryPlanText = process.env[CANARY_PLAN_VARIABLE];
+const describePacked = canaryPlanText === undefined ? describe.skip : describe;
+const packedShip = once(() =>
+  runScenario(
+    recorded(shipScenario(packedRig(canaryPlanText ?? ""))),
+    PACKED_DEADLINE,
+  ),
 );
 
 describeHost("What a Node stop and start keeps", () => {
@@ -1279,7 +1549,8 @@ describeHost("What a Node stop and start keeps", () => {
     "updates 2 Nodes to the canary through the updater run and the drain and drops no Session: each program is the same process, its output whole and still arriving",
     () =>
       Effect.gen(function* () {
-        const { report, result, sessions } = yield* Effect.promise(ship);
+        const { cleared, report, result, sessions, written } =
+          yield* Effect.promise(ship);
         expect(
           {
             report,
@@ -1295,6 +1566,12 @@ describeHost("What a Node stop and start keeps", () => {
           updates: { failedOrRolledBack: 0, updated: 2 },
         });
         expect(result.sessions).toEqual({ after: 2, before: 2, dropped: 0 });
+        // The stand-in installs nothing and says so, so no canary report takes it.
+        expect(result.install).toEqual({ path: "in-process-restart" });
+        expect({ cleared, written }).toEqual({
+          cleared: true,
+          written: result,
+        });
       }),
     TIMEOUT_MILLISECONDS,
   );
@@ -1315,5 +1592,53 @@ describeHost("What a Node stop and start keeps", () => {
         });
       }),
     TIMEOUT_MILLISECONDS,
+  );
+});
+
+describePacked("What a packed canary installed by the updater keeps", () => {
+  it.live(
+    "installs the previous build on 2 Nodes, updates both to the packed canary through the updater's install step and drops no Session: each Node answers at the canary's version from a new process, and each program is the same process, its output whole and still arriving",
+    () =>
+      Effect.gen(function* () {
+        const { cleared, report, result, sessions, written } =
+          yield* Effect.promise(packedShip);
+        const { install, sessions: counted, updates } = result;
+        if (install.path !== "packed-local-canary") {
+          return expect.fail("The result is not of a packed install.");
+        }
+        expect(
+          {
+            answered: install.reported.map(({ after, before, node }) => ({
+              after: after?.version,
+              before: before.version,
+              newProcess:
+                after !== undefined && after.instanceId !== before.instanceId,
+              node,
+            })),
+            report,
+            sessions: sessions.map(({ evidence }) => evidence),
+            sessionsDropped: counted.dropped,
+            updates,
+          },
+          sessions.map(({ detail }) => detail).join("; "),
+        ).toEqual({
+          answered: PACKED_NODES.map((node) => ({
+            after: install.canary,
+            before: install.previous,
+            newProcess: true,
+            node,
+          })),
+          report: "a:updated,b:updated",
+          sessions: [kept("a"), kept("b")],
+          sessionsDropped: 0,
+          updates: { failedOrRolledBack: 0, updated: 2 },
+        });
+        expect(install.canary).not.toBe(install.previous);
+        expect({ cleared, written }).toEqual({
+          cleared: true,
+          written: result,
+        });
+      }),
+    PACKED_TIMEOUT_MILLISECONDS,
   );
 });

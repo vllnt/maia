@@ -33,6 +33,7 @@
     "dev:worktree": "node scripts/dev/worktree.mjs",
     "maia": "node scripts/dev/maia.mjs",
     "metrics": "node scripts/metrics/collect/collect.mjs",
+    "metrics:canary": "node scripts/metrics/dx/canary.mjs",
     "metrics:compare": "node scripts/metrics/compare/compare.mjs",
     "prepare": "node scripts/hooks/install.mjs",
     "format": "prettier --write --ignore-unknown \"*.{cjs,cts,js,json,jsonc,md,mjs,mts,ts,tsx,txt,yaml,yml}\" \".github/**/*\" \"scripts/**/*\" \"docs/**/*\" \"{apps,packages,services}/**/*\"",
