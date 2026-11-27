@@ -134,6 +134,60 @@ describe("a worker Session's own credential", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.effect.each(["worker", "orchestrator"] as const)(
+    "a false parent claim creates nothing for a %s Session's own credential: its role holds no spawn, so the preview and the confirmation fail with role_denied",
+    (role) =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const own = yield* launched(
+          fixture,
+          "command_own",
+          role === "worker" ? undefined : role,
+        );
+        expect(
+          SESSION_ROLE_OPERATIONS[role].filter((method) =>
+            method.startsWith("session.spawn."),
+          ),
+        ).toEqual([]);
+        // A parent no Node holds, claiming the widest grant.
+        const spawn = {
+          commandId: "command_false_parent",
+          executor: "codex-cli",
+          hostAuthority: true,
+          parent: {
+            children: { live: 0, total: 0 },
+            depth: 0,
+            hostAuthority: true,
+            permission: "bypassPermissions",
+            role: "worker",
+            sessionId: `session_${"f".repeat(32)}`,
+          },
+          permission: "never",
+          workspaceId: fixture.workspaceId,
+        } as const;
+        const denied = yield* Effect.forEach(
+          [
+            { method: "session.spawn.preview", parameters: spawn },
+            {
+              method: "session.spawn.confirm",
+              parameters: {
+                ...spawn,
+                expectedRevision: "0",
+                inputDigest: "a".repeat(64),
+                proof: "p".repeat(43),
+                validUntil: "2026-11-24T10:05:00.000Z",
+              },
+            },
+          ] as const,
+          (payload) => errorOf(fixture.asSession(own.credential, payload)),
+        );
+        expect(denied).toEqual(["role_denied", "role_denied"]);
+        expect(count(fixture, "SELECT COUNT(*) AS count FROM sessions")).toBe(
+          1,
+        );
+      }).pipe(Effect.scoped),
+  );
+
   it.effect(
     "cannot read, preview or confirm an Agent change; the operator can",
     () =>

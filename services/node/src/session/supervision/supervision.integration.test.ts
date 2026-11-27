@@ -23,11 +23,12 @@ import {
   type ParentNodeCalls,
   reconcileRemoteChildren,
 } from "@maiaos/sdk/node/effect";
-import { Clock, Effect, Exit, FileSystem, Scope } from "effect";
+import { Clock, Effect, Exit, FileSystem, Schedule, Scope } from "effect";
 import { expect } from "vitest";
 
 import { readSessionLineage } from "../../session-guard/index.js";
 import {
+  interactionCliError,
   interactionCliResult,
   interactionTestPlatform,
   interactionTestProfile,
@@ -546,4 +547,198 @@ it.live.skipIf(process.platform !== "linux")(
       Effect.provide([interactionTestPlatform, NodeCrypto.layer]),
     ),
   180_000,
+);
+
+// The built CLI on one started Node (D-375): a parent's cancel asks every
+// child that has not ended on the parent's own Node, a never-started one
+// included. And what bounds a resume no client supervises.
+
+const held = (root: string, sessionId: string) => {
+  const [row] = sql<{ readonly revision: number; readonly state: string }>(
+    root,
+    "SELECT state, revision FROM sessions WHERE session_id = ?",
+    sessionId,
+  );
+  return { revision: String(row?.revision), state: row?.state };
+};
+
+const idOf = (result: unknown): string =>
+  String(Reflect.get(result as object, "sessionId"));
+
+/** A Node with a parent Session the built CLI created on it. */
+const withParent = (prefix: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const root = yield* fs.makeTempDirectoryScoped({
+      directory: "/tmp",
+      prefix,
+    });
+    yield* startFakeExecutorNode(root);
+    yield* setUpAsPerson(root);
+    const workspaceId = yield* workspaceOf(root);
+    const parentId = idOf(
+      yield* cliOn(root, [
+        "session",
+        "create",
+        "--harness",
+        EXECUTOR_IDS.codex,
+        "--workspace",
+        workspaceId,
+      ]),
+    );
+    return { parentId, root, workspaceId };
+  });
+
+const spawnOn = (
+  {
+    parentId,
+    root,
+    workspaceId,
+  }: Effect.Success<ReturnType<typeof withParent>>,
+  commandId: string,
+) =>
+  Effect.map(
+    cliOn(root, [
+      "session",
+      "spawn",
+      parentId,
+      "--harness",
+      EXECUTOR_IDS.codex,
+      "--workspace",
+      workspaceId,
+      "--command-id",
+      commandId,
+      "--yes",
+    ]),
+    idOf,
+  );
+
+/** Starts a Session and waits until its Node reports it running. */
+const startAndRun = (root: string, sessionId: string) =>
+  Effect.gen(function* () {
+    yield* cliOn(root, [
+      "session",
+      "start",
+      sessionId,
+      "--expected-revision",
+      held(root, sessionId).revision,
+    ]);
+    yield* Effect.sync(() => held(root, sessionId).state).pipe(
+      Effect.repeat({
+        schedule: Schedule.spaced("100 millis"),
+        times: 100,
+        until: (state) => state === "running",
+      }),
+    );
+  });
+
+/** A resume sent straight to the Node, with no client supervision; its refusal code, or the state it answered. */
+const rawResume = (
+  root: string,
+  sessionId: string,
+  parent?: { readonly sessionId: string },
+) =>
+  Effect.gen(function* () {
+    const client = yield* connect(root);
+    const answer = yield* answerOf(
+      client.resumeSession(
+        {
+          commandId: `command_raw_resume_${String(messages)}`,
+          expectedRevision: held(root, sessionId).revision,
+          sessionId,
+          ...(parent === undefined
+            ? {}
+            : { parent: { ...parent, children: { live: 0, total: 0 } } }),
+        },
+        options(),
+      ),
+    );
+    return answer.ok ? answer.value.session.state : answer.error.code;
+  });
+
+it.live.skipIf(process.platform !== "linux")(
+  "a resume sent straight to the child's Node skips the client's wait for reconciliation and is still bounded by that Node: it refuses no claim and another parent's, and admits the parent's (D-236, D-336)",
+  () =>
+    Effect.gen(function* () {
+      const node = yield* withParent("maia-raw-resume-");
+      const { parentId, root } = node;
+      const child = yield* spawnOn(node, "spawn_raw");
+      yield* startAndRun(root, child);
+      yield* cliOn(root, [
+        "session",
+        "stop",
+        child,
+        "--expected-revision",
+        held(root, child).revision,
+      ]);
+      expect(held(root, child).state).toBe("stopped");
+
+      expect(yield* rawResume(root, child)).toBe("storage_conflict");
+      expect(yield* rawResume(root, child, { sessionId: child })).toBe(
+        "storage_conflict",
+      );
+      expect(held(root, child).state).toBe("stopped");
+      // The Node holds no orphan mark, so the parent's claim is all it asks.
+      const resumed = yield* rawResume(root, child, { sessionId: parentId });
+      expect(["failed", "stopped", "storage_conflict"]).not.toContain(resumed);
+      expect(held(root, child).state).not.toBe("stopped");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([interactionTestPlatform, NodeCrypto.layer]),
+    ),
+  120_000,
+);
+
+it.live.skipIf(process.platform !== "linux")(
+  "the built CLI's `session stop --children` stops a never-started child on the parent's own Node, and a start can no longer run it (D-375)",
+  () =>
+    Effect.gen(function* () {
+      const node = yield* withParent("maia-children-");
+      const { parentId, root } = node;
+      const idle = yield* spawnOn(node, "spawn_idle");
+      const running = yield* spawnOn(node, "spawn_run");
+      yield* startAndRun(root, running);
+      expect([held(root, idle).state, held(root, running).state]).toEqual([
+        "idle",
+        "running",
+      ]);
+
+      const stopped = yield* cliOn(root, [
+        "session",
+        "stop",
+        parentId,
+        "--expected-revision",
+        held(root, parentId).revision,
+        "--children",
+      ]);
+      const children = Reflect.get(stopped as object, "children") as {
+        readonly sessionId: string;
+        readonly state: string;
+      }[];
+      expect(
+        children
+          .map(({ sessionId, state }) => `${sessionId} ${state}`)
+          .toSorted(),
+      ).toEqual([`${idle} stopped`, `${running} stopped`].toSorted());
+      expect([idle, running].map((id) => held(root, id).state)).toEqual([
+        "stopped",
+        "stopped",
+      ]);
+      expect([idle, running].map((id) => stopsOf(root, id))).toEqual([1, 1]);
+
+      // The stop is final: no start runs the child under its stopped parent.
+      const restarted = yield* runInteractionTestCli(root, [
+        "session",
+        "start",
+        idle,
+        "--expected-revision",
+        held(root, idle).revision,
+      ]);
+      expect(interactionCliError(restarted)).toBe("storage_conflict");
+      expect(held(root, idle).state).toBe("stopped");
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([interactionTestPlatform, NodeCrypto.layer]),
+    ),
+  120_000,
 );

@@ -131,7 +131,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // WT-a: merged with main at db5d79d2 (DRIFT, #556, and ORCH-CTX, #557), the session git status, workspace branches list and workspace code-host show leaves and their protocol schemas need 654 KiB (668,709 bytes measured, plus 500 for the CI run; +3,553 over X2b's recorded 665,156, which includes #552 to #557; the step over 653 KiB is main's growth (#556, #557, #559) under an unchanged WT-a delta; D-360).
 // D-SPAWN: merged with main at 8fca959d (WT-a, #558), the session reconcile leaf, child supervision in the SDK and the child record schemas need 657 KiB (671,840 bytes measured, plus 500 for the CI run; +3,131 over WT-a's recorded 668,709; D-361).
 // D-366 (2026-11-27, for D-364): merged with main at fbdf9edb4 (DRIFT slice 2b, #566, and D-SPAWN slice 2, #568), the session pause leaf and the pause schemas the CLI pack carries need 658 KiB (673,208 bytes measured, the same in the CI run; +1,368 over D-SPAWN's recorded 671,840).
-const PACKED_CEILING_BYTES = 658 * 1024;
+// D-377 (2026-11-27, D-SPAWN slice 4): merged with main at cc06a6d76 (#577), the SDK's one resume path and the coordinator's resume routed through it need 659 KiB (673,925 bytes measured; +404 over main's 673,521 measured at cc06a6d76, which left 271 under 658 KiB).
+const PACKED_CEILING_BYTES = 659 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -199,7 +200,8 @@ const PACKED_CEILING_BYTES = 658 * 1024;
 // WT-a: merged with main at db5d79d2 (DRIFT, #556, and ORCH-CTX, #557), the session git status, workspace branches list and workspace code-host show leaves and their protocol schemas need 2074 KiB (2,123,195 bytes measured, plus 450 for the CI run; +9,978 over ORCH-CTX's recorded 2,113,217, which includes #556; the step over 2073 KiB is main's growth (#556, #557, #559) under an unchanged WT-a delta; D-360).
 // D-SPAWN: merged with main at 8fca959d (WT-a, #558), the session reconcile leaf, child supervision in the SDK and the child record schemas need 2084 KiB (2,133,278 bytes measured, plus 450 for the CI run; +10,083 over WT-a's recorded 2,123,195; D-361).
 // D-366 (2026-11-27, for D-364): merged with main at fbdf9edb4 (DRIFT slice 2b, #566, and D-SPAWN slice 2, #568), the session pause leaf and the pause schemas the CLI pack carries need 2090 KiB (2,139,516 bytes measured, the same in the CI run; +6,238 over D-SPAWN's recorded 2,133,278).
-const UNPACKED_CEILING_BYTES = 2090 * 1024;
+// D-377 (2026-11-27, D-SPAWN slice 4): merged with main at cc06a6d76 (#577), the SDK's one resume path and the coordinator's resume routed through it need 2092 KiB (2,141,279 bytes measured; +1,227 over main's 2,140,052 measured at cc06a6d76, which left 108 under 2090 KiB; at 47ae4c868 the same change measured 2,140,979, +1,111 over 2,139,868).
+const UNPACKED_CEILING_BYTES = 2092 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.

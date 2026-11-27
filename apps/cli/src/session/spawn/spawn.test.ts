@@ -107,6 +107,16 @@ const refusal = (code: string, message: string) =>
 
 const notFound = () => refusal("resource_not_found", "No such Session.");
 
+/** What a Node answers to a stop of a Session in a state it does not stop. */
+const STOP_REFUSED = {
+  error: {
+    code: "storage_conflict",
+    message: "The session is waiting-approval.",
+    retryable: true,
+  },
+  ok: false,
+} as const;
+
 /** The permission modes a parent on `default` admits in a child: its own and a narrower one. */
 const WITHIN_DEFAULT: ReadonlySet<unknown> = new Set([
   "default",
@@ -189,7 +199,8 @@ const world = ({
     node: NodeName;
     parameters: { readonly parent?: unknown };
   }[] = [];
-  const reach = { unreachable };
+  /** `refusesStop`: the child its Node will not stop. */
+  const reach: { refusesStop?: string; unreachable: boolean } = { unreachable };
   /** Runs when the destination answers a spawn preview: what changes on the Nodes before the confirmation. */
   const hooks: { afterPreview?: () => void } = {};
   const held = new Map<
@@ -474,6 +485,7 @@ const world = ({
       if (name === "worker" && reach.unreachable) return fail(unavailable);
       const found = held.get(input.sessionId);
       if (found?.node !== name) return fail(notFound());
+      if (reach.refusesStop === input.sessionId) return fail(STOP_REFUSED);
       found.session.state = "stopped";
       found.session.revision = String(Number(found.session.revision) + 1);
       return reply({
@@ -775,6 +787,86 @@ void test("a parent's stop without --children leaves its children running", asyn
   ]);
   assert.equal(stopped.code, 0, stopped.stderr);
   assert.equal(fleet.running(), 1);
+});
+
+type ListedChild = {
+  readonly error?: { readonly code: string };
+  readonly node: string;
+  readonly sessionId: string;
+  readonly state?: string;
+};
+
+const STOP_WITH_CHILDREN = [
+  "--json",
+  "session",
+  "stop",
+  parentId,
+  "--expected-revision",
+  "3",
+  "--children",
+] as const;
+
+const stopsAsked = (fleet: ReturnType<typeof world>) =>
+  fleet.calls
+    .filter((call) => call.includes(" session.stop session_"))
+    .filter((call) => !call.endsWith(parentId));
+
+void test("a parent's cancel with --children asks every child that has not ended, on its own Node too, a never-started one included (D-375)", async () => {
+  // Two idle children per Node; one more in each state that is not an ended one, and one of each ended state.
+  const fleet = world({ siblings: { local: 2, worker: 2 } });
+  const live = [
+    "starting",
+    "running",
+    "waiting-approval",
+    "interrupted",
+    "recovering",
+    "stopping",
+  ].map((state) => fleet.addChild("local", state));
+  const ended = ["stopped", "failed"].map((state) =>
+    fleet.addChild("worker", state),
+  );
+  const stopped = await run(fleet, [...STOP_WITH_CHILDREN]);
+  assert.equal(stopped.code, 0, stopped.stderr);
+  const listed = envelope(stopped.stdout).result.result
+    .children as ListedChild[];
+  assert.deepEqual(
+    listed.map(({ node, state }) => `${node} ${String(state)}`).sort(),
+    [
+      ...Array.from({ length: 8 }, () => "local stopped"),
+      ...Array.from({ length: 2 }, () => "worker stopped"),
+    ],
+  );
+  assert.equal(
+    live.every((id) => listed.some(({ sessionId }) => sessionId === id)),
+    true,
+  );
+  assert.equal(stopsAsked(fleet).length, 10);
+  assert.deepEqual(
+    stopsAsked(fleet).filter((call) => ended.some((id) => call.endsWith(id))),
+    [],
+  );
+});
+
+void test("a child its Node refuses to stop is named with that refusal, never reported stopped, and fails the command", async () => {
+  const fleet = world({ siblings: { local: 2 } });
+  const [refusing = "", stopping = ""] = fleet
+    .children()
+    .map((child) => child.replace("local ", ""));
+  fleet.reach.refusesStop = refusing;
+  const stopped = await run(fleet, [...STOP_WITH_CHILDREN]);
+  assert.equal(stopped.code, 75, stopped.stderr);
+  const output = envelope(stopped.stdout);
+  assert.equal(output.ok, false);
+  assert.equal(output.error?.code, "storage_conflict");
+  assert.deepEqual(
+    [...(output.result.result.children as ListedChild[])].sort((left, right) =>
+      left.sessionId.localeCompare(right.sessionId),
+    ),
+    [
+      { error: STOP_REFUSED.error, node: "local", sessionId: refusing },
+      { node: "local", sessionId: stopping, state: "stopped" },
+    ],
+  );
 });
 
 void test("a child with a wider permission mode than its parent is refused at the preview and at the confirmation, and nothing is created", async () => {

@@ -117,9 +117,9 @@ Each Node keeps its own caps. To hold a whole fleet to the same caps, set them o
 maia session stop <parent-session-id> --expected-revision <revision> --children
 ```
 
-`--children` stops the parent first, so it spawns no more. It then lists the running children of that parent on this machine's Node and on every registered Node, and stops each one. A child that was spawned but never started is stopped too; it holds no runtime, so it takes no resume afterwards. The result names each child with its Node and state. A Node that does not answer, or a child that does not stop, is named with its error and the exit code of that error. Maia never reports a child as stopped without an answer from its Node.
+`--children` stops the parent first, so it spawns no more. It then lists the children of that parent that have not ended, on this machine's Node and on every registered Node, the parent's own included, and asks each one's Node to stop it ([D-375](https://maia-os.vllnt.com/en/docs/decisions#d-375)). A child that was spawned but never started is stopped too. A stop of a Session that never started is final: neither `session start` nor `session resume` runs it afterwards. The result names each child with its Node and state. A Node that does not answer, or a child that does not stop, is named with its error and the exit code of that error. Maia never reports a child as stopped without an answer from its Node.
 
-Without `--children`, a stop leaves the children running.
+Without `--children`, a stop leaves the children as they are.
 
 ## A child on a Node that does not answer
 
@@ -137,7 +137,7 @@ maia session reconcile <parent-session-id>
 
 `reconcile` reads each orphaned child's real state from its Node. A child that still runs is stopped, and the mark clears once its Node reports it stopped or failed, with a receipt and a `session.child.reconciled` event. A child whose Node is still silent stays orphaned, and the command exits with that Node's error. Run it again once the Node answers. A child is never cancelled twice: a cancel that landed during the partition leaves the child stopped, and reconcile records that state without another stop.
 
-Until reconciliation, `maia session resume` refuses a stopped or failed orphan with `session_child_orphaned` (exit 70), so a child you meant to cancel does not run again without your seeing why. The check belongs to the SDK's supervision program (`requireReconciled`), which reads the mark on the parent's Node; every client that resumes a child runs it. If the child's Node restarts while the child is orphaned, the child recovers on that Node like any Session, and its mark stays on the parent's Node; the next `reconcile` applies the cancel.
+Until reconciliation, `maia session resume` refuses a stopped or failed orphan with `session_child_orphaned` (exit 70), so a child you meant to cancel does not run again without your seeing why. The check belongs to the SDK's one resume path (`resumeSupervised`), which reads the mark on the parent's Node before it sends the resume. `maia session resume` and the coordinator's resume tool both go through it, and when no Node shows the parent and one did not answer, the resume is refused with that Node's error. If the child's Node restarts while the child is orphaned, the child recovers on that Node like any Session, and its mark stays on the parent's Node; the next `reconcile` applies the cancel.
 
 ### Known limits
 
@@ -158,7 +158,7 @@ A spawn request takes no budget or caps of its own: the spawn caps and the Sessi
 
 ### Known limits
 
-- The parent's grant that `maia` carries to another Node is a claim from the client. The destination Node cannot check it against the parent's own Node, because Nodes hold no credentials to each other ([D-236](https://maia-os.vllnt.com/en/docs/decisions#d-236)).
+- The parent's grant that `maia` carries to another Node is a claim from the client. The destination Node cannot check it against the parent's own Node, because Nodes hold no credentials to each other ([D-236](https://maia-os.vllnt.com/en/docs/decisions#d-236)). A claim never yields more than the caller could create on that Node with no parent at all: the child is created under the caller's own grant, and the claim can only narrow it.
 - A person is not capped by a parent's budget: a goal you set on a child takes any budget the goal allows ([D-363](https://maia-os.vllnt.com/en/docs/decisions#d-363)).
 - The budget check is per child, so the budgets of several children together can exceed the turns their parent has left ([D-363](https://maia-os.vllnt.com/en/docs/decisions#d-363)).
 

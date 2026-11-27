@@ -4,6 +4,7 @@ import test from "node:test";
 import type {
   Session,
   SessionRemoteChild,
+  SessionShowResult,
   SessionSpawnRecordParameters,
 } from "@maiaos/protocol";
 import { Clock, type Duration, Effect, Fiber } from "effect";
@@ -16,6 +17,9 @@ import {
   type ParentNodeCalls,
   reconcileRemoteChildren,
   requireReconciled,
+  type ResumeCalls,
+  type ResumeRequest,
+  resumeSupervised,
 } from "./effect.js";
 import {
   type ChildSupervision,
@@ -488,6 +492,45 @@ void test("a child whose orphan mark the parent's Node refuses is unreachable wi
   assert.deepEqual(recorded(fleet), [["linked", undefined]]);
 });
 
+void test("an orphan whose reconciliation the parent's Node refuses is reported refused with that refusal, never reconciled", async () => {
+  const fleet = world();
+  await Effect.runPromise(link(fleet));
+  fleet.reach.dropped = true;
+  await cancel(fleet, "12 seconds");
+  fleet.reach.dropped = false;
+  const refused = {
+    code: "storage_conflict",
+    message: "The parent Session was archived.",
+    retryable: false,
+  } as const;
+  const parent: ParentNodeCalls<never> = {
+    ...fleet.parent,
+    record: (parameters) =>
+      parameters.outcome === "reconciled"
+        ? Effect.succeed({ error: refused, ok: false })
+        : fleet.parent.record(parameters),
+  };
+  const done = outcomes(
+    await underClock(
+      reconcileRemoteChildren(parent, fleet.childNodes, "session_parent"),
+      "0 millis",
+    ),
+  );
+  assert.deepEqual(done, [
+    {
+      error: refused,
+      node: "worker",
+      outcome: "refused",
+      sessionId: "session_child",
+      state: "stopped",
+    },
+  ]);
+  assert.deepEqual(recorded(fleet), [
+    ["linked", undefined],
+    ["orphaned", undefined],
+  ]);
+});
+
 void test("a stop whose outcome is unknown is no answer: retried until the deadline, then the child is orphaned, never refused", async () => {
   const fleet = world();
   await Effect.runPromise(link(fleet));
@@ -536,11 +579,28 @@ const orphanAnswer = {
 
 const { parentSessionId: _parent, ...topLevel } = child("stopped");
 
+type ParentAnswer = SupervisionAnswer<
+  Pick<SessionShowResult, "remoteChildren">
+>;
+
+/** What a Node that does not hold a Session answers to its show. */
+const notHeld = {
+  error: {
+    code: "resource_not_found",
+    message: "The session was not found.",
+    retryable: false,
+  },
+  ok: false,
+} as const;
+
 void test("a resume of an ended orphan is refused until reconciliation; a live child or one with no parent needs no read", async () => {
   const reads: string[] = [];
-  const parentShows = (answers: readonly object[]) => (parentId: string) => {
+  const parentShows = (shown: readonly object[]) => (parentId: string) => {
     reads.push(parentId);
-    return Effect.succeed({ ok: true as const, value: answers });
+    return Effect.succeed({
+      ok: true as const,
+      value: shown.map((value): ParentAnswer => ({ ok: true, value })),
+    });
   };
   const refused = await Effect.runPromise(
     requireReconciled(parentShows([{}, orphanAnswer]), child("stopped")),
@@ -569,4 +629,139 @@ void test("a resume of an ended orphan is refused until reconciliation; a live c
     { ok: true, value: undefined },
   ]);
   assert.equal(reads.length, 2);
+});
+
+/** The gate's answer for a stopped child, given what each Node answered for its parent. */
+const gate = (answers: readonly ParentAnswer[]) =>
+  Effect.runPromise(
+    requireReconciled(
+      () => Effect.succeed({ ok: true as const, value: answers }),
+      child("stopped"),
+    ),
+  );
+
+void test("the reconciliation read fails closed: while no Node shows the parent and one gave no answer, the resume is refused with that Node's error", async () => {
+  assert.deepEqual(await gate([notHeld, silence]), {
+    error: {
+      code: "node_unavailable",
+      message:
+        "Session session_child cannot resume before a Node that may hold its parent, session_parent, answers: Node worker did not answer.",
+      retryable: true,
+    },
+    ok: false,
+  });
+  // A lost reply is no answer either.
+  const lost = await gate([outcomeUnknown]);
+  assert.equal(lost.ok, false);
+  // The Node that holds the parent answered: another Node's silence hides no mark.
+  assert.deepEqual(await gate([{ ok: true, value: {} }, silence]), {
+    ok: true,
+    value: undefined,
+  });
+  const marked = await gate([{ ok: true, value: orphanAnswer }, silence]);
+  assert.equal(marked.ok, false);
+  // Every Node answered and none holds the parent: no Node this client reaches can hold the mark.
+  assert.deepEqual(await gate([notHeld, notHeld]), {
+    ok: true,
+    value: undefined,
+  });
+});
+
+const claim = {
+  children: { live: 2, total: 3 },
+  sessionId: "session_parent",
+} as const;
+
+/** The Nodes a resume asks: the child's own, and each Node's answer for its parent. `sent` holds every resume the child's Node got. */
+const resuming = (
+  held: Session | undefined,
+  parentAnswers: readonly ParentAnswer[] = [{ ok: true, value: {} }],
+) => {
+  const asked: string[] = [];
+  const sent: ResumeRequest[] = [];
+  const calls: ResumeCalls<never, string> = {
+    claim: () => {
+      asked.push("claim");
+      return Effect.succeed({ ok: true, value: claim });
+    },
+    parentShows: (parentId) => {
+      asked.push(`parent ${parentId}`);
+      return Effect.succeed({ ok: true, value: parentAnswers });
+    },
+    resumeSession: (parameters) => {
+      sent.push(parameters);
+      return Effect.succeed({ ok: true, value: "resumed" });
+    },
+    showSession: () =>
+      Effect.succeed(
+        held === undefined
+          ? notHeld
+          : {
+              ok: true as const,
+              value: { method: "session.show" as const, session: held },
+            },
+      ),
+  };
+  return { asked, calls, sent };
+};
+
+const resume = { commandId: "command_resume", expectedRevision: "1" } as const;
+/** A claim the caller wrote itself: more room than the parent has. */
+const forged = { children: { live: 0, total: 0 }, sessionId: "session_parent" };
+const askedToResume = {
+  ...resume,
+  parent: forged,
+  sessionId: "session_child",
+} as const;
+
+void test("resumeSupervised refuses an ended orphan before any claim or resume, whatever claim the caller carried", async () => {
+  const orphaned = resuming(child("stopped"), [
+    { ok: true, value: orphanAnswer },
+  ]);
+  const refused = await Effect.runPromise(
+    resumeSupervised(orphaned.calls, askedToResume),
+  );
+  assert.equal(refused.ok, false);
+  assert.equal(
+    refused.ok ? undefined : refused.error.code,
+    "session_child_orphaned",
+  );
+  assert.deepEqual(orphaned.asked, ["parent session_parent"]);
+  assert.deepEqual(orphaned.sent, []);
+});
+
+void test("resumeSupervised sends an ended child's resume with the claim it read, after the reconciliation read, never the caller's own", async () => {
+  const ended = resuming(child("failed"));
+  const done = await Effect.runPromise(
+    resumeSupervised(ended.calls, askedToResume),
+  );
+  assert.deepEqual(done, { ok: true, value: "resumed" });
+  assert.deepEqual(ended.asked, ["parent session_parent", "claim"]);
+  assert.deepEqual(ended.sent, [
+    { ...resume, parent: claim, sessionId: "session_child" },
+  ]);
+});
+
+void test("resumeSupervised sends no claim for a live child, a Session with no parent or one its Node does not show, and reads no parent", async () => {
+  const sessions = [child("recovering"), topLevel, undefined];
+  const runs = sessions.map((held) => resuming(held));
+  await Promise.all(
+    runs.map(({ calls }) =>
+      Effect.runPromise(resumeSupervised(calls, askedToResume)),
+    ),
+  );
+  assert.deepEqual(
+    runs.map(({ asked, sent }) => [asked, sent]),
+    sessions.map(() => [[], [{ ...resume, sessionId: "session_child" }]]),
+  );
+});
+
+void test("resumeSupervised sends nothing while a Node that may hold the parent gave no answer", async () => {
+  const waiting = resuming(child("stopped"), [notHeld, silence]);
+  const refused = await Effect.runPromise(
+    resumeSupervised(waiting.calls, askedToResume),
+  );
+  assert.equal(refused.ok ? undefined : refused.error.code, "node_unavailable");
+  assert.deepEqual(waiting.sent, []);
+  assert.deepEqual(waiting.asked, ["parent session_parent"]);
 });

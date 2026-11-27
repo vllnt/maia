@@ -238,7 +238,7 @@ export const SESSION_TREE: TreeFragment = {
       "session stop <session-id> --expected-revision <revision> [--command-id <id>] [--children]",
       1,
       "session.stop",
-      "Stop a Session; --children also stops its children on every Node.",
+      "Stop a Session; --children also stops its children that have not ended.",
       {
         example:
           "maia --json session stop session_1 --expected-revision 2 --command-id stop-1",

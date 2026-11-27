@@ -303,7 +303,7 @@ export const formatSessionShow = ({
     ["held-tasks", session.heldTaskCount?.toString()],
   ])}${formatHeldTasks([session])}${formatPrompt(session.prompt)}${formatFailure(session.failure)}${formatFailure(session.recovery, "recovering")}${remoteChildren.map(formatRemoteChild).join("")}`;
 
-/** One child that `session stop --children` reached: its Node and state, or the reason it kept running. */
+/** One child that `session stop --children` reached: its Node and state, or the reason it has not stopped. */
 const formatChildStop = ({
   error,
   node,

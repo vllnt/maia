@@ -5,6 +5,7 @@ import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import {
   COORDINATOR_TOOL_OPERATIONS,
   type CoordinatorToolOperation,
+  SESSION_CHILD_ORPHANED_ERROR_CODE,
 } from "@maiaos/sdk";
 import { Effect, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
@@ -37,6 +38,8 @@ type FakeNode = {
     readonly stallAfterSeconds: number;
   };
   readonly rows?: readonly string[];
+  /** Its whole `session.show` result per Session ID; with it the Node shows no other Session. */
+  readonly shows?: Readonly<Record<string, object>>;
   readonly silent?: boolean;
 };
 
@@ -63,6 +66,12 @@ const answerOf = (
   if (node.down === true) return failed("node_unavailable", `${name} is down.`);
   if (node.denied?.includes(operation) === true)
     return failed("role_denied", `${name} refuses ${operation}.`);
+  if (operation === "session.show" && node.shows !== undefined) {
+    const shown = node.shows[ids[0] ?? ""];
+    return shown === undefined
+      ? failed("resource_not_found", `${name} holds no ${ids.join(", ")}.`)
+      : { ok: true, value: shown };
+  }
   if (ids.length === 0 || operation === "session.observe")
     return {
       ok: true,
@@ -426,6 +435,105 @@ void test("an ID list goes to the Node that holds every ID, and IDs on two Nodes
     ["invalid_argument", `alpha turn.wait ${turnA} ${turnB}`],
   );
   assert.ok(split.every((line) => !line.includes("turn.wait")));
+});
+
+const parentId = `session_${"a".repeat(32)}`;
+const at = "2026-11-26T10:00:00.000Z";
+
+/** A Node's `session.show` result: the Session, with the parent's children on other Nodes. */
+const shown = (
+  session: {
+    readonly id: string;
+    readonly parentSessionId?: string;
+    readonly state: string;
+  },
+  remoteChildren?: readonly object[],
+) => ({
+  method: "session.show",
+  ...(remoteChildren === undefined ? {} : { remoteChildren }),
+  session: {
+    createdAt: at,
+    executor: { connectionId: "connection_01", kind: "codex-cli" },
+    projectId,
+    revision: "1",
+    schemaVersion: 4,
+    updatedAt: at,
+    workspaceId,
+    workspaceRevision: "1",
+    ...session,
+  },
+});
+
+const endedChild = shown({
+  id: sessionId,
+  parentSessionId: parentId,
+  state: "stopped",
+});
+const parentWith = (child: object) =>
+  shown({ id: parentId, state: "running" }, [
+    { linkedAt: at, node: "alpha", sessionId, ...child },
+  ]);
+const orphaned = parentWith({ orphanedAt: at, state: "orphaned" });
+const claimed = {
+  commandId: "resume-1",
+  expectedRevision: "1",
+  parent: { children: { live: 0, total: 1 }, sessionId: parentId },
+  sessionId,
+};
+const resumesOf = (calls: readonly string[]) =>
+  calls.filter((line) => line.includes("session.resume"));
+
+void test("a coordinator's resume of an ended child reads its parent on every Node first: an orphan is refused before any resume is sent, whatever claim the call named (D-236)", async () => {
+  const child = {
+    held: [sessionId, parentId],
+    shows: { [sessionId]: endedChild },
+  };
+  const { calls, fleet: orphan } = fleet({
+    alpha: child,
+    local: { shows: { [parentId]: orphaned } },
+  });
+  const refused = await call(orphan, "session.resume", claimed);
+  assert.equal(codeOf(refused), SESSION_CHILD_ORPHANED_ERROR_CODE);
+  assert.deepEqual(resumesOf(calls), []);
+  assert.ok(calls.includes(`local session.show ${parentId}`));
+
+  const { calls: after, fleet: reconciled } = fleet({
+    alpha: child,
+    local: { shows: { [parentId]: parentWith({ state: "linked" }) } },
+  });
+  assert.equal(codeOf(await call(reconciled, "session.resume", claimed)), "ok");
+  assert.deepEqual(resumesOf(after), [
+    `alpha session.resume ${sessionId} ${parentId}`,
+  ]);
+  assert.ok(
+    after.indexOf(`local session.show ${parentId}`) <
+      after.indexOf(`alpha session.resume ${sessionId} ${parentId}`),
+  );
+});
+
+void test("with one Node a coordinator's resume takes the same wait, and a Session with no parent resumes with no claim", async () => {
+  const { calls, fleet: one } = fleet({
+    local: {
+      held: [sessionId, parentId],
+      shows: { [parentId]: orphaned, [sessionId]: endedChild },
+    },
+  });
+  const refused = await call(one, "session.resume", claimed);
+  assert.equal(codeOf(refused), SESSION_CHILD_ORPHANED_ERROR_CODE);
+  assert.deepEqual(resumesOf(calls), []);
+
+  const { calls: alone, fleet: root } = fleet({
+    local: {
+      held: [sessionId],
+      shows: { [sessionId]: shown({ id: sessionId, state: "stopped" }) },
+    },
+  });
+  assert.equal(codeOf(await call(root, "session.resume", claimed)), "ok");
+  assert.deepEqual(alone, [
+    "local node.remote.list",
+    `local session.show ${sessionId}`,
+    `local session.resume ${sessionId}`,
+  ]);
 });
 
 void test("a Maia Session's history routes; a vendor session's stays on this machine", async () => {

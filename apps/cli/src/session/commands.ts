@@ -1,6 +1,5 @@
 import type {
   LocalNodeCallResult,
-  Session,
   SessionCreateResult,
   SessionInboxAckResult,
   SessionInboxCheckResult,
@@ -84,7 +83,7 @@ import {
   type ChildStop,
   readResumeParent,
   reconcileChildren,
-  requireReconciled,
+  resumeSupervised,
   runSessionSpawn as runSpawn,
   stopChildren,
   type SupervisionRoute,
@@ -999,18 +998,6 @@ const writeChildOutcomes = (
   return failed === undefined ? 0 : exitCodeOf(failed);
 };
 
-/** A resume of a child waits for reconciliation, then carries its parent's children on the other Nodes. */
-const resumeParentOf = (context: CommandContext, session: Session) =>
-  Effect.gen(function* () {
-    const reconciled = yield* requireReconciled(everyNode(context), session);
-    if (!reconciled.ok) return reconciled;
-    return yield* readResumeParent(
-      everyNode(context),
-      context.node ?? LOCAL_NODE,
-      session,
-    );
-  });
-
 /** The Node the command addresses holds the parent; its children's Nodes are this machine's and the registered ones, by name. */
 const supervisionRoute = (context: CommandContext): SupervisionRoute => ({
   bindNode: (name) =>
@@ -1024,7 +1011,8 @@ const supervisionRoute = (context: CommandContext): SupervisionRoute => ({
 /**
  * Ends a Session's runtime: queued turns fail and in-flight turns settle
  * unknown. With `--children`, once the Session has stopped and so spawns no
- * more, its running children on every Node stop too. A Node that gives no
+ * more, its children that have not ended stop too, on every Node and a
+ * never-started one included (D-375). A Node that gives no
  * answer fails the command and the result shows its error; the parent's
  * Node marks a child orphaned when that child's Node gives no answer by the
  * fleet ask deadline, never counting it as stopped (D-SPAWN).
@@ -1074,17 +1062,20 @@ export const runSessionResume = (
     const { resumeSession, showSession } = context.dependencies;
     if (resumeSession === undefined)
       throw new CliArgumentError("Session resume is unavailable.");
-    // A Session this read cannot show resumes without a claim: its Node refuses a child that carries none.
-    const shown = yield* showSession(input.sessionId);
-    const parent = shown.ok
-      ? yield* resumeParentOf(context, shown.value.session)
-      : { ok: true as const, value: undefined };
-    const result = parent.ok
-      ? yield* resumeSession({
-          ...input,
-          ...(parent.value === undefined ? {} : { parent: parent.value }),
-        })
-      : parent;
+    const result = yield* resumeSupervised(
+      everyNode(context),
+      {
+        claim: (child) =>
+          readResumeParent(
+            everyNode(context),
+            context.node ?? LOCAL_NODE,
+            child,
+          ),
+        resumeSession,
+        showSession,
+      },
+      input,
+    );
     return writeSessionResult(result, context, (value) => ({
       command: "session.resume",
       result: summarizeSessionLifecycle(value),

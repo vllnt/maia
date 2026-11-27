@@ -21,6 +21,7 @@ import {
   inspectCliCoverage,
   inspectFeatureCoverage,
   inspectRegistryParity,
+  inspectResumeClaim,
   inspectSnapshotContent,
   inspectSurfaceGaps,
   inspectTreeFragment,
@@ -1233,6 +1234,39 @@ void test("does not treat denial prose, @maiaos, or inventory size 42 as drift",
     ),
     [],
   );
+});
+
+const claimed =
+  "const result = yield* resumeSession({\n  ...input,\n  ...(parent === undefined ? {} : { parent }),\n});\n";
+const raw =
+  'reach("session.resume", { ...input, parent: { children, sessionId } });\n';
+
+void test("a client source that sends a resume with a parent claim outside the SDK resume path is a finding", () => {
+  const refusedIn = [
+    ["apps/cli/src/session/commands.ts", claimed],
+    ["apps/cli/src/mcp/routing.ts", raw],
+    ["packages/client-core/src/cockpit/cockpit.ts", claimed],
+  ].map(([path = "", content = ""]) => {
+    const findings = inspectResumeClaim(path, content);
+    assert.deepEqual(inspectSnapshotContent(path, content), findings);
+    return findings.filter((finding) => finding.includes("resumeSupervised"))
+      .length;
+  });
+  assert.deepEqual(refusedIn, [1, 1, 1]);
+  const allowed = [
+    ["packages/sdk/src/session-supervision/effect.ts", claimed],
+    ["apps/cli/src/session/commands.test.ts", claimed],
+    ["apps/cli/src/session/commands.ts", "resumeSession(parameters, options);"],
+    [
+      "apps/cli/src/mcp/routing.ts",
+      'reach("session.resume", resumed);\nconst parent = read(input);\n',
+    ],
+    [
+      "apps/cli/src/session/commands.ts",
+      "// resumeSession({ parent })\nconst { resumeSession } = dependencies;\n",
+    ],
+  ].flatMap(([path = "", content = ""]) => inspectResumeClaim(path, content));
+  assert.deepEqual(allowed, []);
 });
 
 void test("fail-closes when required registry sources are missing", () => {

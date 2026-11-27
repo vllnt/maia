@@ -692,6 +692,89 @@ it.effect(
     }),
 );
 
+/** A claim of the widest parent, on a Node no client reaches: this Node cannot check it. */
+const falseParent = {
+  ...rootStanding,
+  hostAuthority: true as const,
+  permission: "bypassPermissions" as const,
+  sessionId: `session_${"f".repeat(32)}`,
+};
+
+const hostCreate = (node: TestNode, commandId: string) =>
+  executeSessionRequest(node.services, {
+    method: "session.create",
+    parameters: {
+      commandId,
+      executor: EXECUTOR_IDS.codex,
+      expectedRevision: "0",
+      hostAuthority: true,
+      permission: "never",
+      workspaceId: node.workspaceId,
+    },
+  });
+
+it.effect(
+  "a false parent claim yields a person no more than their own create with no parent: the same grant where host authority is on, the same refusal where it is off",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const ask = childOf(context, {
+        parent: falseParent,
+        permission: "never",
+      });
+      const claimed = yield* confirmed(
+        context.nodeB,
+        confirmation(yield* preview(context.nodeB, ask)),
+      );
+      const alone = yield* hostCreate(context.nodeB, "command_alone");
+      if (alone.method !== "session.create")
+        return yield* Effect.die("A create result was expected.");
+      const held = (session: typeof claimed.session) =>
+        Effect.map(roleOf(context.nodeB, session.id), (role) => ({
+          containment: session.containment,
+          executor: session.executor?.kind,
+          permission: session.permission,
+          role,
+        }));
+
+      expect(yield* held(claimed.session)).toEqual({
+        containment: "none",
+        executor: EXECUTOR_IDS.codex,
+        permission: "never",
+        role: "worker",
+      });
+      expect(yield* held(claimed.session)).toEqual(yield* held(alone.session));
+
+      const off = {
+        ...context.nodeB,
+        services: {
+          ...context.nodeB.services,
+          hostAuthority: "disabled" as const,
+        },
+      };
+      const refusedClaim = yield* Effect.flip(
+        preview(off, { ...ask, commandId: "command_off" }),
+      );
+      const refusedAlone = yield* Effect.flip(
+        hostCreate(off, "command_off_alone"),
+      );
+      expect([refusedClaim.code, refusedAlone.code]).toEqual([
+        "host_authority_disabled",
+        "host_authority_disabled",
+      ]);
+      // What the claim adds is limits: the Node refuses an orchestrator's child from another Node.
+      const orchestrator = yield* Effect.flip(
+        preview(context.nodeB, {
+          ...ask,
+          commandId: "command_orchestrator",
+          parent: { ...falseParent, role: "orchestrator" },
+        }),
+      );
+      expect(orchestrator.code).toBe("storage_conflict");
+      expect(yield* sessionCount(context.nodeB)).toBe(2);
+    }),
+);
+
 it.effect(
   "checks a parent held on the same Node against its record and refuses an ended one",
   () =>

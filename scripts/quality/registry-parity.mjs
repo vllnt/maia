@@ -1859,6 +1859,58 @@ const buildRegistryCases = (helpRows, inventory, streamInventory = []) => {
   ];
 };
 
+/** The SDK's one resume path: no other client source puts a parent claim on a resume. */
+const RESUME_PATH = "packages/sdk/src/session-supervision/";
+const RESUME_SEND_PATTERN = /\bresumeSession\(|\(\s*"session\.resume"\s*,/gu;
+
+/** @param {string} relativePath */
+const isClientSource = (relativePath) =>
+  /^(?:apps|packages)\/.+\.(?:js|mjs|ts|tsx)$/u.test(relativePath) &&
+  !/\.test\.|^packages\/protocol\//u.test(relativePath) &&
+  !relativePath.startsWith(RESUME_PATH);
+
+/**
+ * The arguments of a call: the text after its opening parenthesis, up to the
+ * one that closes it.
+ * @param {string} rest
+ */
+const callArguments = (rest) => {
+  const close = [...rest.matchAll(/[()]/gu)].reduce(
+    (state, { 0: character, index }) => {
+      if (state.end >= 0) return state;
+      if (character === "(") return { ...state, depth: state.depth + 1 };
+      return state.depth === 0
+        ? { ...state, end: index }
+        : { ...state, depth: state.depth - 1 };
+    },
+    { depth: 0, end: -1 },
+  );
+  return close.end < 0 ? rest : rest.slice(0, close.end);
+};
+
+/**
+ * A resume of an ended child waits for its parent's reconciliation (D-236),
+ * and that wait lives in `resumeSupervised`, which alone attaches the parent
+ * claim. A client source that sends the resume operation with a `parent` in
+ * the call skips the wait. It reads call sites, comments aside.
+ * @param {string} relativePath
+ * @param {string} content
+ * @returns {ReadonlyArray<string>}
+ */
+export const inspectResumeClaim = (relativePath, content) => {
+  if (!isClientSource(relativePath)) return [];
+  const source = stripSourceComments(content);
+  return [...source.matchAll(RESUME_SEND_PATTERN)].some((match) =>
+    /\bparent\b/u.test(
+      callArguments(source.slice(match.index + match[0].length)),
+    ),
+  )
+    ? [
+        `${relativePath}: session.resume is sent with a parent claim outside ${RESUME_PATH}; resume through resumeSupervised (@maiaos/sdk/node/effect), which waits for reconciliation first (D-236)`,
+      ]
+    : [];
+};
+
 /**
  * @param {string} relativePath
  * @param {string} content
@@ -1874,7 +1926,7 @@ export const inspectSnapshotContent = (relativePath, content) => {
   const live = LIVE_MAIA_PATTERN.test(content)
     ? [`${relativePath}: live @maia/ identifier is forbidden`]
     : [];
-  return [...stale, ...live];
+  return [...stale, ...live, ...inspectResumeClaim(relativePath, content)];
 };
 
 /**

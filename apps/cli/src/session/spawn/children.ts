@@ -43,13 +43,26 @@ export type ChildStop = {
   readonly state?: string;
 };
 
-/** A child in one of these states holds a runtime that a stop ends. */
-const RUNNING_STATES = ["recovering", "running", "starting"];
+/**
+ * Every state but the ended ones, `failed` and `stopped`: a parent's cancel
+ * asks each such child, a never-started one included, and its Node answers
+ * whether it stopped (D-375).
+ */
+const LIVE_STATES: readonly Exclude<Session["state"], "failed" | "stopped">[] =
+  [
+    "idle",
+    "starting",
+    "running",
+    "waiting-approval",
+    "interrupted",
+    "recovering",
+    "stopping",
+  ];
 
 const PAGE = 100;
 
-/** Every running direct child of the Session on one Node, across pages. */
-const runningChildren = (
+/** Every direct child of the Session that has not ended on one Node, across pages. */
+const liveChildren = (
   dependencies: ChildrenDependencies,
   parentSessionId: string,
   afterCursor?: string,
@@ -59,16 +72,12 @@ const runningChildren = (
       ...(afterCursor === undefined ? {} : { afterCursor }),
       limit: PAGE,
       parentSessionId,
-      states: RUNNING_STATES,
+      states: LIVE_STATES,
     });
     if (!page.ok) return page;
     const { items, nextCursor } = page.value;
     if (nextCursor === undefined) return { ok: true, value: items };
-    const rest = yield* runningChildren(
-      dependencies,
-      parentSessionId,
-      nextCursor,
-    );
+    const rest = yield* liveChildren(dependencies, parentSessionId, nextCursor);
     return rest.ok ? { ok: true, value: [...items, ...rest.value] } : rest;
   });
 
@@ -94,9 +103,10 @@ const stopChild = (
   );
 
 /**
- * Stops every running child of a Session on every Node. A Node that gives no
- * answer, or a child that will not stop, comes back with its error; no child
- * counts as stopped without the answer of its Node.
+ * Stops every child of a Session that has not ended, on every Node, the
+ * parent's own included. A Node that gives no answer, or a child that will
+ * not stop, comes back with its error; no child counts as stopped without the
+ * answer of its Node.
  */
 export const stopChildren = (
   everyNode: EveryNode,
@@ -104,7 +114,7 @@ export const stopChildren = (
 ): Effect.Effect<readonly ChildStop[], never, Crypto.Crypto> =>
   Effect.gen(function* () {
     const asked = yield* everyNode((reach) =>
-      Effect.map(runningChildren(reach, parentSessionId), (listed) =>
+      Effect.map(liveChildren(reach, parentSessionId), (listed) =>
         listed.ok
           ? { ok: true as const, value: { children: listed.value, reach } }
           : listed,

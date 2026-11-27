@@ -3,7 +3,11 @@ import {
   type CoordinatorToolOperation,
   localNodeRequestPayloadSchema,
   type ProtocolError,
+  type SessionResumeParameters,
+  type SessionShowResult,
+  sessionShowResultSchema,
 } from "@maiaos/sdk";
+import { resumeSupervised } from "@maiaos/sdk/node/effect";
 import { type Crypto, Effect, Predicate, Result } from "effect";
 
 import {
@@ -301,22 +305,63 @@ const mergedList = (
         mergedAnswer(operation),
       );
 
+/** The call as one Node gets it. */
+type Send = (node: ToolNode) => CliNodeEffect<unknown>;
+
+const shownOn = (
+  reach: ToolReach,
+  sessionId: string,
+): CliNodeEffect<SessionShowResult> =>
+  Effect.map(reach("session.show", { sessionId }), (answer) => {
+    if (!answer.ok) return answer;
+    const shown = sessionShowResultSchema.safeParse(answer.value);
+    return shown.success
+      ? { ok: true, value: shown.data }
+      : refused("internal_error", "A Node answered an unknown Session show.");
+  });
+
+/**
+ * A coordinator's `session.resume` through the SDK's one resume path (D-236):
+ * an ended child waits for reconciliation, read from every Node the server
+ * addresses, before the Node that holds it gets the parent claim the call
+ * named. A coordinator cannot count the parent's children, so the claim stays
+ * the caller's and that Node bounds it.
+ */
+const resumeOn =
+  (nodes: readonly ToolNode[], parameters: SessionResumeParameters): Send =>
+  ({ reach }) =>
+    resumeSupervised(
+      {
+        claim: () => Effect.succeed({ ok: true, value: parameters.parent }),
+        parentShows: (sessionId) =>
+          Effect.map(
+            askEach(nodes, (asked) => shownOn(asked, sessionId)),
+            (answers) => ({
+              ok: true as const,
+              value: answers.map(({ result }) => result),
+            }),
+          ),
+        resumeSession: (resumed) => reach("session.resume", resumed),
+        showSession: (sessionId) => shownOn(reach, sessionId),
+      },
+      parameters,
+    );
+
 /** The call among more than one Node: to the holder of its IDs, else merged or here. */
 const routeAmong =
   (local: ToolNode, nodes: readonly ToolNode[], { held, merged }: ToolRoute) =>
   (
     operation: CoordinatorToolOperation,
     input: unknown,
+    send: Send,
   ): Effect.Effect<ToolAnswer, never, Crypto.Crypto> => {
     const ids = held === undefined ? [] : heldIds(held, input);
     if (held !== undefined && ids.length > 0)
       return Effect.flatMap(holderOfAll(nodes, held.kind, ids), (holder) =>
-        holder.ok
-          ? holder.value.reach(operation, input)
-          : Effect.succeed(holder),
+        holder.ok ? send(holder.value) : Effect.succeed(holder),
       );
     return merged === undefined
-      ? local.reach(operation, input)
+      ? send(local)
       : mergedList(nodes, operation, input);
   };
 
@@ -334,7 +379,8 @@ export const isRoutedTool = (
  * every Node's, and anything else stays on this machine's Node. Each Node
  * gets the call as the coordinator, so its own coordinator gate decides. A
  * call the protocol's own request schema refuses, as a Node would, reads no
- * registry and asks no Node.
+ * registry and asks no Node. A `session.resume` goes through `resumeOn` on
+ * whichever Node it reaches.
  */
 export const routeToolCall = (
   fleet: Fleet<ToolReach>,
@@ -350,10 +396,15 @@ export const routeToolCall = (
     parameters: input,
   });
   if (!checked.success) return invalidNodeInput(checked.error);
+  const { data } = checked;
   return Effect.flatMap(fleetNodes(fleet), (space) => {
     if (!space.ok) return Effect.succeed(space);
+    const send: Send =
+      data.method === "session.resume"
+        ? resumeOn(space.value, data.parameters)
+        : ({ reach }) => reach(operation, input);
     return space.value.length === 1
-      ? local.reach(operation, input)
-      : routeAmong(local, space.value, route)(operation, input);
+      ? send(local)
+      : routeAmong(local, space.value, route)(operation, input, send);
   });
 };

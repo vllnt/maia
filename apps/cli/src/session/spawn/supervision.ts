@@ -1,6 +1,6 @@
 import type {
   ChildSupervision,
-  Session,
+  SessionResumeResult,
   SessionShowResult,
   SessionStopResult,
 } from "@maiaos/sdk";
@@ -10,7 +10,9 @@ import {
   linkRemoteChild,
   type ParentNodeCalls,
   reconcileRemoteChildren,
-  requireReconciled as requireReconciledChild,
+  type ResumeCalls,
+  type ResumeRequest,
+  resumeSupervised as resumeSupervisedSession,
 } from "@maiaos/sdk/node/effect";
 import type * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -148,27 +150,32 @@ export const linkChild = (
   );
 
 /**
- * A resume of an ended child on its parent's behalf waits for reconciliation,
- * by the SDK's gate (D-236): it reads the parent from every Node this client
- * reaches.
+ * Resumes a Session through the SDK's one resume path (D-236, D-336): an
+ * ended child waits for reconciliation, read from every Node this client
+ * reaches, then carries `claim`.
  */
-export const requireReconciled = (
+export const resumeSupervised = (
   everyNode: EveryNode<SupervisedNode>,
-  child: Pick<Session, "id" | "parentSessionId" | "state">,
-): CliNodeEffect<void> =>
-  requireReconciledChild(
-    (parentSessionId) =>
-      Effect.map(
-        everyNode((node) => node.showSession(parentSessionId)),
-        (answers) =>
-          answers.ok
-            ? {
-                ok: true as const,
-                value: answers.value.flatMap(({ result }) =>
-                  result.ok ? [result.value] : [],
-                ),
-              }
-            : answers,
-      ),
-    child,
+  calls: Pick<
+    ResumeCalls<Crypto.Crypto>,
+    "claim" | "resumeSession" | "showSession"
+  >,
+  input: ResumeRequest,
+): CliNodeEffect<SessionResumeResult> =>
+  resumeSupervisedSession(
+    {
+      ...calls,
+      parentShows: (parentSessionId) =>
+        Effect.map(
+          everyNode((node) => node.showSession(parentSessionId)),
+          (answers) =>
+            answers.ok
+              ? {
+                  ok: true as const,
+                  value: answers.value.map(({ result }) => result),
+                }
+              : answers,
+        ),
+    },
+    input,
   );

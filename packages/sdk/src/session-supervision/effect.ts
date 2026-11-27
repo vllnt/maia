@@ -2,6 +2,8 @@ import {
   type Session,
   SESSION_CHILD_ORPHANED_ERROR_CODE,
   type SessionRemoteChild,
+  type SessionResumeParameters,
+  type SessionResumeResult,
   type SessionShowResult,
   type SessionSpawnRecordParameters,
   type SessionSpawnRecordResult,
@@ -318,21 +320,40 @@ export const linkRemoteChild = <TRequirements>(
 ): Answer<SessionSpawnRecordResult, TRequirements> =>
   parent.record({ ...link, outcome: "linked" });
 
+/** What each Node this client reaches answered to a `session.show` of a child's parent. */
+type ParentShows<TRequirements> = (
+  parentSessionId: string,
+) => Answer<
+  readonly SupervisionAnswer<Pick<SessionShowResult, "remoteChildren">>[],
+  TRequirements
+>;
+
+/** The refusal of an orphan's resume: it names the child's Node and its parent. */
+const orphaned = (
+  id: string,
+  parentSessionId: string,
+  { node, orphanedAt }: NonNullable<ReturnType<typeof orphanRecordOf>>,
+) => ({
+  error: {
+    code: SESSION_CHILD_ORPHANED_ERROR_CODE,
+    message: `Session ${id} is orphaned on Node ${node} since ${orphanedAt ?? "-"}: its parent's cancel got no answer. Reconcile its parent, ${parentSessionId}, once that Node answers.`,
+    retryable: false,
+  },
+  ok: false as const,
+});
+
 /**
  * A resume of an ended child on its parent's behalf waits for
  * reconciliation (D-236): refused while the Node that holds the parent, among
  * the answers `parentShows` reads from every Node this client reaches, marks
- * the child orphaned. A child with no parent, or one still live, needs no
- * read. The child's own Node cannot hold the mark, so every client asks this
- * before it resumes a child.
+ * the child orphaned. It fails closed: while no Node shows the parent and one
+ * gave no answer, that Node may hold the mark, so its error refuses the
+ * resume. A child with no parent, or one still live, needs no read. The
+ * child's own Node cannot hold the mark, so `resumeSupervised` asks this
+ * before every resume that carries a parent claim.
  */
 export const requireReconciled = <TRequirements>(
-  parentShows: (
-    parentSessionId: string,
-  ) => Answer<
-    readonly Pick<SessionShowResult, "remoteChildren">[],
-    TRequirements
-  >,
+  parentShows: ParentShows<TRequirements>,
   {
     id,
     parentSessionId,
@@ -343,15 +364,76 @@ export const requireReconciled = <TRequirements>(
     return Effect.succeed({ ok: true, value: undefined });
   return Effect.map(parentShows(parentSessionId), (answers) => {
     if (!answers.ok) return answers;
-    const orphan = orphanRecordOf(answers.value, id);
+    const shown = answers.value.flatMap((answer) =>
+      answer.ok ? [answer.value] : [],
+    );
+    const silent = answers.value.find((answer) => !answered(answer));
+    if (shown.length === 0 && silent?.ok === false)
+      return {
+        error: {
+          ...silent.error,
+          message: `Session ${id} cannot resume before a Node that may hold its parent, ${parentSessionId}, answers: ${silent.error.message}`,
+        },
+        ok: false,
+      };
+    const orphan = orphanRecordOf(shown, id);
     if (orphan === undefined) return { ok: true, value: undefined };
-    return {
-      error: {
-        code: SESSION_CHILD_ORPHANED_ERROR_CODE,
-        message: `Session ${id} is orphaned on Node ${orphan.node} since ${orphan.orphanedAt ?? "-"}: its parent's cancel got no answer. Reconcile its parent, ${parentSessionId}, once that Node answers.`,
-        retryable: false,
-      },
-      ok: false,
-    };
+    return orphaned(id, parentSessionId, orphan);
   });
 };
+
+/** A resume as a client asks it; its transport may supply the command ID. */
+export type ResumeRequest = Omit<SessionResumeParameters, "commandId"> & {
+  readonly commandId?: string;
+};
+
+/**
+ * The calls a resume makes: on the Node that holds the Session, and on every
+ * Node this client reaches for its parent. `TResult` is the resume's result
+ * as the caller's transport types it.
+ */
+export type ResumeCalls<TRequirements, TResult = SessionResumeResult> = {
+  /**
+   * What an ended child carries of its parent (D-336): the parent, and its
+   * children on every Node but the child's. None sends no claim, and the
+   * child's Node then refuses the resume.
+   */
+  readonly claim: (
+    child: Session,
+  ) => Answer<SessionResumeParameters["parent"], TRequirements>;
+  readonly parentShows: ParentShows<TRequirements>;
+  readonly resumeSession: (
+    parameters: ResumeRequest,
+  ) => Answer<TResult, TRequirements>;
+  readonly showSession: (
+    sessionId: string,
+  ) => Answer<SessionShowResult, TRequirements>;
+};
+
+/**
+ * Resumes a Session, and is the one place a client attaches a parent claim to
+ * a resume (D-236, D-336). A Node refuses an ended child's resume without
+ * that claim, so every resume of an ended child passes here: it waits for
+ * reconciliation (`requireReconciled`), then carries `claim`. It drops any
+ * claim in `parameters`, so a caller's own never skips the wait. A Session
+ * with no parent, one still live, or one its Node does not show resumes with
+ * no claim, and that Node decides.
+ */
+export const resumeSupervised = <TRequirements, TResult = SessionResumeResult>(
+  calls: ResumeCalls<TRequirements, TResult>,
+  { parent: _dropped, ...parameters }: ResumeRequest,
+): Answer<TResult, TRequirements> =>
+  Effect.gen(function* () {
+    const shown = yield* calls.showSession(parameters.sessionId);
+    const child = shown.ok ? shown.value.session : undefined;
+    if (child?.parentSessionId === undefined || !ENDED.has(child.state))
+      return yield* calls.resumeSession(parameters);
+    const reconciled = yield* requireReconciled(calls.parentShows, child);
+    if (!reconciled.ok) return reconciled;
+    const claim = yield* calls.claim(child);
+    if (!claim.ok) return claim;
+    return yield* calls.resumeSession({
+      ...parameters,
+      ...(claim.value === undefined ? {} : { parent: claim.value }),
+    });
+  });

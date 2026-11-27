@@ -19,7 +19,7 @@ export {
   cancelChildrenOnOtherNodes,
   linkChild,
   reconcileChildren,
-  requireReconciled,
+  resumeSupervised,
   type SupervisedNode,
   type SupervisionRoute,
 } from "./supervision.js";

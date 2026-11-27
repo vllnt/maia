@@ -298,6 +298,24 @@ const errorMessage = (rpc: Rpc): unknown =>
 const namesOf = (role: Role) =>
   botToolDefinitions(role).map(({ name }) => name);
 
+const SPAWN_TOOLS = ["session_spawn_preview", "session_spawn_confirm"];
+/** A spawn under a parent no Node holds, claiming the widest grant. */
+const FALSE_PARENT_SPAWN = {
+  commandId: "command_false_parent",
+  executor: "codex-cli",
+  hostAuthority: true,
+  parent: {
+    children: { live: 0, total: 0 },
+    depth: 0,
+    hostAuthority: true,
+    permission: "bypassPermissions",
+    role: "worker",
+    sessionId: `session_${"f".repeat(32)}`,
+  },
+  permission: "never",
+  workspaceId: "workspace_01",
+} as const;
+
 describe.skipIf(process.platform !== "linux")(
   "the remote MCP endpoint for bot principals",
   () => {
@@ -395,6 +413,48 @@ describe.skipIf(process.platform !== "linux")(
                 .all()
                 .map((row) => ({ ...row })),
             ).toEqual([{ kind: "confirmation", state: "open" }]);
+          }),
+        ),
+      ));
+
+    it("gives neither role a spawn: no such tool is listed, and a call with a false parent claim proposes nothing and runs nothing", () =>
+      run(
+        withNode((node) =>
+          Effect.gen(function* () {
+            const receiptsBefore = receiptCount(node.database);
+            const answers = yield* Effect.forEach(
+              ["reader", "operator"] as const,
+              (role) =>
+                Effect.gen(function* () {
+                  const bot = yield* node.addBot(role, `${role}-desk`);
+                  const calls = yield* Effect.forEach(SPAWN_TOOLS, (name) =>
+                    node.send(
+                      node.loopback,
+                      bot.token,
+                      toolCall(name, FALSE_PARENT_SPAWN),
+                    ),
+                  );
+                  return calls.map(({ text }) => text).join("\n");
+                }),
+            );
+            expect(
+              (["reader", "operator"] as const)
+                .flatMap(namesOf)
+                .filter((name) => SPAWN_TOOLS.includes(name)),
+            ).toEqual([]);
+            answers.forEach((text) => {
+              expect(
+                text.match(/Tool 'session_spawn_\w+' not found/gu),
+              ).toEqual(SPAWN_TOOLS.map((name) => `Tool '${name}' not found`));
+              expect(text).not.toContain("confirmation_required");
+              expect(text).not.toContain("receipt");
+            });
+            expect(node.delegated).toEqual([]);
+            // The two receipts are the person's own: one per bot added.
+            expect(receiptCount(node.database)).toBe(receiptsBefore + 2);
+            expect(
+              node.database.prepare("SELECT kind FROM inbox_items").all(),
+            ).toEqual([]);
           }),
         ),
       ));
