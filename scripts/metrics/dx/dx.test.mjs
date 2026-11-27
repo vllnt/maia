@@ -140,3 +140,60 @@ void test("a phase-exit report with no loop time exits 1 naming it, even with an
   );
   assert.doesNotMatch(unrecorded.output, /- localLoop\.median regressed/u);
 });
+
+/**
+ * Writes the committed baseline with the given metrics unmeasured.
+ * @param {string} name @param {ReadonlyArray<string>} unmeasured
+ */
+const reportWithout = (name, unmeasured) => {
+  const report = readReport(baseline);
+  const path = join(directory, name);
+  const metrics = Object.fromEntries(
+    Object.entries(report.metrics).map(([key, metric]) => {
+      if (!unmeasured.includes(key)) return [key, metric];
+      const { command, sha, unit, window } = metric;
+      return [
+        key,
+        {
+          command,
+          reason: "not recorded",
+          sha,
+          status: "unmeasured",
+          unit,
+          window,
+        },
+      ];
+    }),
+  );
+  writeFileSync(path, JSON.stringify({ ...report, metrics }));
+  return path;
+};
+
+void test("check --require-measured exits 1 naming the canary report and each unmeasured ship metric", () => {
+  /** @type {ReadonlyArray<[ReadonlyArray<string>, string | undefined]>} */
+  const cases = [
+    [["mergeToCanary"], "updateFailures"],
+    [["updateFailures"], "mergeToCanary"],
+    [["mergeToCanary", "updateFailures"], undefined],
+  ];
+  cases.forEach(([unmeasured, measured]) => {
+    const path = reportWithout(`${unmeasured.join("-")}.json`, unmeasured);
+    assert.equal(run(["check", path]).exitCode, 0);
+    const result = run(["check", path, "--require-measured"]);
+    assert.equal(result.exitCode, 1, unmeasured.join(" "));
+    assert.ok(result.output.includes(path), result.output);
+    unmeasured.forEach((metric) => {
+      assert.ok(result.output.includes(metric), result.output);
+    });
+    if (measured !== undefined) {
+      assert.ok(!result.output.includes(measured), result.output);
+    }
+  });
+});
+
+void test("check --require-measured passes when metrics 1 and 5 have numbers, whatever else is unmeasured", () => {
+  assert.equal(run(["check", baseline, "--require-measured"]).exitCode, 0);
+  const path = reportWithout("local-loop.json", ["localLoop"]);
+  const result = run(["check", "--require-measured", path]);
+  assert.equal(result.exitCode, 0, result.output);
+});

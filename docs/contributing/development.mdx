@@ -1050,7 +1050,7 @@ gh run list --workflow ci.yml --event pull_request --created <from>..<to> \
 node scripts/metrics/dx/dx.mjs collect --runs runs.json --window <from>..<to> \
   --sha <40-character commit> --label <name> [--date YYYY-MM-DD] \
   [--gate-seconds <n> ... --change-set <text>] [--phase-exit] > <report>
-node scripts/metrics/dx/dx.mjs check <report>
+node scripts/metrics/dx/dx.mjs check <report> [--require-measured]
 node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepted report>
 ```
 
@@ -1081,6 +1081,10 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   [quarantine file](./testing.mdx#flaky-tests) are not counted yet.
 - **`check <report>`** exits 1 when a metric, its `command`, `window` or `sha`
   is missing, or a number is not recorded.
+- **`check <report> --require-measured`** runs on the report of each canary
+  release, local-canary builds included. It also exits 1, naming the report,
+  when metric 1 (`mergeToCanary`) or 5 (`updateFailures`) is `unmeasured`.
+  Without the option, any metric may stay `unmeasured` with a reason.
 - **`gate <report> --against <report>`** exits 1 and names each regressed
   number, and fails closed when either report is missing, unreadable or
   invalid. A number regresses when it rises by more than its tolerance, and

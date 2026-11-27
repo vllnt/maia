@@ -10,7 +10,7 @@ import { targetReport } from "./target.mjs";
 
 const usage = `Usage:
   node scripts/metrics/dx/dx.mjs collect --runs <file|-> --window <from>..<to> --sha <commit> --label <name> [--date YYYY-MM-DD] [--gate-seconds <n> ... --change-set <text>] [--phase-exit]
-  node scripts/metrics/dx/dx.mjs check <report>
+  node scripts/metrics/dx/dx.mjs check <report> [--require-measured]
   node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepted report>
   node scripts/metrics/dx/dx.mjs target --runs <file|->`;
 
@@ -31,9 +31,33 @@ const required = (value, name) => {
   return value;
 };
 
+/** The ship metrics (1 and 5) a canary release report must measure. */
+const canaryMetrics = /** @type {const} */ ([
+  "mergeToCanary",
+  "updateFailures",
+]);
+
 /** @param {ReadonlyArray<string>} argv */
-const check = ([path]) =>
-  `${readReport(required(path, "<report>")).label}: every metric has a command, window and commit.`;
+const check = (argv) => {
+  const { positionals, values } = parseArgs({
+    allowPositionals: true,
+    args: [...argv],
+    options: { ["require-measured"]: { type: "boolean" } },
+  });
+  const path = required(positionals[0], "<report>");
+  const report = readReport(path);
+  const unmeasured = values["require-measured"]
+    ? canaryMetrics.filter(
+        (name) => !("values" in (report.metrics[name] ?? {})),
+      )
+    : [];
+  if (unmeasured.length > 0) {
+    throw new Error(
+      `Canary report ${path} leaves ${unmeasured.join(" and ")} unmeasured.`,
+    );
+  }
+  return `${report.label}: every metric has a command, window and commit.`;
+};
 
 /** @param {ReadonlyArray<string>} argv */
 const gate = (argv) => {
