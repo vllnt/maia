@@ -664,6 +664,15 @@ jobs:
           overwrite: true
           path: .artifacts/metrics/${{ github.sha }}.json
           retention-days: 90
+      # The Skill bundle contract reads the built CLI's help tree, and the
+      # tooling tests run without a built CLI and skip that test. This job has
+      # the CLI, so the test runs here; a missing CLI fails the step. Last, so
+      # a failure keeps the report and the baseline. About 1 second.
+      - name: Check the Skill bundles against the built help tree
+        if: ${{ !cancelled() }}
+        run: |
+          test -f apps/cli/dist/bin/maia.mjs
+          node --import ./scripts/lib/test-environment.mjs --test --test-concurrency=2 scripts/quality/hps0-skill-bundle-contract.test.mjs
 
   # The one check a ruleset requires on main. It reports on every event this
   # workflow runs for, and fails unless every job it needs ended success or

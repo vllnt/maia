@@ -1301,7 +1301,9 @@ A pull request is compared with the base branch's tip, counting the trailers of
 its own commits: with main's newest stored snapshot when nothing a metric reads
 changed since it, otherwise with the base tip built and measured in the job. A
 merge group and a push are compared with their parent commit
-([benchmarks](./benchmarks.mdx)). The genericity check runs in a
+([benchmarks](./benchmarks.mdx)). The job builds the CLI, so it also runs the
+Skill bundle contract against the built help tree; the tooling tests have no
+built CLI and report that one test as skipped. The genericity check runs in a
 workflow of its own, so its failure leaves these jobs as they are; see the
 [genericity check](#genericity-check). Publishing is a separate workflow; see
 [release](https://maia-os.vllnt.com/en/docs/release).

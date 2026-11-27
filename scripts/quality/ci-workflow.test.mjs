@@ -1316,8 +1316,22 @@ void test("the metrics job runs on a 4-vCPU lane with the full history, in a fix
       "Measure and compare",
       "Upload the metrics report",
       "Keep this snapshot as the next baseline",
+      "Check the Skill bundles against the built help tree",
     ],
   );
+});
+
+void test("the metrics job runs the Skill bundle contract against the CLI it built", () => {
+  const step = workflowStep(
+    workflowJob("metrics"),
+    "Check the Skill bundles against the built help tree",
+  );
+  // After the snapshot steps and whatever they did: it never hides a report.
+  assert.equal(step.if, "${{ !cancelled() }}");
+  assert.deepEqual(String(step.run).trim().split("\n"), [
+    "test -f apps/cli/dist/bin/maia.mjs",
+    "node --import ./scripts/lib/test-environment.mjs --test --test-concurrency=2 scripts/quality/hps0-skill-bundle-contract.test.mjs",
+  ]);
 });
 
 void test("builds what the metrics read and looks up the baseline artifact", () => {

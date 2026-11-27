@@ -166,8 +166,25 @@ void test("SKILL.md frontmatter allows only name and description", () => {
   assert.match(extra.findings.join("\n"), /only name and description/u);
 });
 
+/**
+ * Every CLI command that names a Skill: the sync between Nodes. HPS0 writes no
+ * Skill to a host folder (destinations/catalog.json), so another command, an
+ * install for example, fails here until this contract allows it.
+ */
+const SKILL_COMMANDS = [
+  "skills sync apply",
+  "skills sync rollback",
+  "skills sync show",
+];
+
 void test("command claims are honest against the node-operation registry", () => {
   assert.ok(inventory.implemented.has("status"));
+  assert.deepEqual(
+    [...inventory.implemented, ...inventory.candidates]
+      .filter((route) => route.includes("skill"))
+      .toSorted(),
+    SKILL_COMMANDS,
+  );
   assert.equal(inventory.implemented.has("runtime probe codex"), false);
   assert.ok(inventory.candidates.has("run create"));
   assert.ok(inventory.candidates.has("context show"));
@@ -198,7 +215,7 @@ const isClosedHelpAvailability = (availability) =>
 /**
  * Every usage the built CLI's `maia help --json` tree describes.
  * @param {string} cli
- * @returns {{ json: string; registryDigest: unknown; rows: HelpUsageRow[] }}
+ * @returns {{ registryDigest: unknown; rows: HelpUsageRow[] }}
  */
 const readBuiltTree = (cli) => {
   const spawned = spawnSync(process.execPath, [cli, "help", "--json"], {
@@ -223,11 +240,7 @@ const readBuiltTree = (cli) => {
     assert.equal(isClosedHelpAvailability(row.availability), true);
     assert.equal(typeof row.usage, "string");
   });
-  return {
-    json: spawned.stdout,
-    registryDigest: parsed.result?.registryDigest,
-    rows,
-  };
+  return { registryDigest: parsed.result?.registryDigest, rows };
 };
 
 /**
@@ -243,12 +256,23 @@ const assertClaimsInTree = (rows, claims) => {
   });
 };
 
-/** @param {{ json: string; registryDigest: unknown; rows: HelpUsageRow[] }} tree */
+/** @param {{ registryDigest: unknown; rows: HelpUsageRow[] }} tree */
 const assertTreeOmitsAbsentSurfaces = (tree) => {
   assert.match(String(tree.registryDigest), /^sha256:[0-9a-f]{64}$/u);
-  assert.equal(tree.json.includes("skill"), false);
   const usages = tree.rows.map((row) => String(row.usage));
   assert.equal(new Set(usages).size, usages.length);
+  assert.deepEqual(
+    usages
+      .filter((usage) => usage.includes("skill"))
+      .map(
+        (usage) =>
+          SKILL_COMMANDS.find((command) =>
+            usage.startsWith(`maia ${command} `),
+          ) ?? usage,
+      )
+      .toSorted(),
+    SKILL_COMMANDS,
+  );
   ABSENT_HELP_FRAGMENTS.forEach((fragment) => {
     assert.equal(
       usages.some((usage) => usage.includes(fragment)),
@@ -258,9 +282,13 @@ const assertTreeOmitsAbsentSurfaces = (tree) => {
   });
 };
 
-void test("the built help tree covers claimed verbs when the CLI exists", () => {
+void test("the built help tree covers claimed verbs when the CLI exists", (context) => {
   const cli = join(repositoryRoot, "apps/cli/dist/bin/maia.mjs");
-  if (!existsSync(cli)) return;
+  if (!existsSync(cli)) {
+    // The Metrics job of CI builds the CLI and runs this file again.
+    context.skip("apps/cli/dist/bin/maia.mjs is not built");
+    return;
+  }
   const tree = readBuiltTree(cli);
   assertTreeOmitsAbsentSurfaces(tree);
   const cliClaims = /** @type {Record<string, unknown>} */ (
