@@ -12,6 +12,13 @@ import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 export const HOLD_AGGREGATE_TYPE = "hold";
 
+/**
+ * The reason of the hold an update's drain places on every Project. It stays
+ * on the released hold, so a Node start can tell a Session cut by an update
+ * restart from one cut by a stop nobody planned.
+ */
+export const UPDATE_HOLD_REASON = "Node update";
+
 const statement = (database: DatabaseSync, sql: string): StatementSync => {
   const value = database.prepare(sql);
   value.setReadBigInts(true);

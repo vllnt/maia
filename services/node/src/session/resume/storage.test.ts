@@ -258,6 +258,43 @@ const skipped = (
   reason: Extract<AutoResumeOutcome, { outcome: "skipped" }>["reason"],
 ): AutoResumeOutcome => ({ outcome: "skipped", reason, sessionId, turnId });
 
+/** A hold on the Session's Project, placed and released at the given minutes, as an update's drain leaves it. */
+const seedReleasedHold = ({
+  placed,
+  reason = "Node update",
+  released,
+}: {
+  readonly placed: number;
+  readonly reason?: string;
+  readonly released: number;
+}): void => {
+  commands += 1;
+  const holdId = `hold_${String(commands).padStart(32, "0")}`;
+  const { projectId } = database
+    .prepare(
+      "SELECT project_id AS projectId FROM workspaces WHERE workspace_id = 'workspace_01'",
+    )
+    .get() as { readonly projectId: string };
+  database
+    .prepare(
+      `INSERT INTO holds(hold_id, reason, running, state, revision, created_at, updated_at)
+       VALUES (?, ?, 'keep', 'released', 2, ?, ?)`,
+    )
+    .run(holdId, reason, at(placed), at(released));
+  database
+    .prepare(
+      "INSERT INTO hold_targets(hold_id, target_kind, target_id, position) VALUES (?, 'project', ?, 0)",
+    )
+    .run(holdId, projectId);
+};
+
+/** The note text of the one resume a start queued. */
+const noteOf = (outcomes: readonly AutoResumeOutcome[]): unknown => {
+  const [outcome] = outcomes;
+  if (outcome?.outcome !== "resumed") throw new Error("Expected a resume.");
+  return turnRow(outcome.resumeTurnId)?.text;
+};
+
 describe("automatic resume after a hard stop", () => {
   it("queues one resume note behind the turn the stop cut", () => {
     const cutId = startWork(1);
@@ -275,6 +312,7 @@ describe("automatic resume after a hard stop", () => {
         actions: [],
         limit: LIMIT,
         resumeNumber: 1,
+        stop: "unplanned",
         waiting: [],
       }),
     });
@@ -286,6 +324,53 @@ describe("automatic resume after a hard stop", () => {
         .get(autoResumeCommandId(cutId)),
     ).toEqual({ actorId: "node" });
   });
+
+  it("says in the note that an update restarted the busy Node when its hold went ahead with the turn running", () => {
+    startWork(1);
+    seedReleasedHold({ placed: 2, released: 3 });
+
+    expect(noteOf(restart(5))).toBe(
+      resumeNote({
+        actions: [],
+        limit: LIMIT,
+        resumeNumber: 1,
+        stop: "update",
+        waiting: [],
+      }),
+    );
+  });
+
+  it.each([
+    {
+      hold: { placed: 2, reason: "Maintenance", released: 3 },
+      what: "a hold for another reason",
+    },
+    {
+      hold: { placed: 0, released: 0.5 },
+      what: "an update hold placed before the turn began",
+    },
+    {
+      hold: { placed: 2, released: 3 },
+      restartAt: 13.1,
+      what: "an update hold released more than 10 minutes before the start",
+    },
+  ])(
+    "keeps the unplanned stop in the note after $what",
+    ({ hold, restartAt = 5 }) => {
+      startWork(1);
+      seedReleasedHold(hold);
+
+      expect(noteOf(restart(restartAt))).toBe(
+        resumeNote({
+          actions: [],
+          limit: LIMIT,
+          resumeNumber: 1,
+          stop: "unplanned",
+          waiting: [],
+        }),
+      );
+    },
+  );
 
   it("resumes a turn the stop cut once, however often the check runs", () => {
     const cutId = startWork(1);
@@ -471,6 +556,7 @@ describe("automatic resume after a hard stop", () => {
         actions: [],
         limit: LIMIT,
         resumeNumber: 1,
+        stop: "unplanned",
         waiting: [{ kind: "command", summary: "git push origin feature" }],
       }),
     );
@@ -489,7 +575,13 @@ describe("automatic resume after a hard stop", () => {
 
     if (outcome?.outcome !== "resumed") throw new Error("Expected a resume.");
     expect(turnRow(outcome.resumeTurnId)?.text).toBe(
-      resumeNote({ actions: [], limit: LIMIT, resumeNumber: 1, waiting: [] }),
+      resumeNote({
+        actions: [],
+        limit: LIMIT,
+        resumeNumber: 1,
+        stop: "unplanned",
+        waiting: [],
+      }),
     );
   });
 
@@ -540,6 +632,7 @@ describe("automatic resume after a hard stop", () => {
         actions: [{ kind: "command", summary: "git push origin feature" }],
         limit: LIMIT,
         resumeNumber: 1,
+        stop: "unplanned",
         waiting: [],
       }),
     );

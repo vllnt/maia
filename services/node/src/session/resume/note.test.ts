@@ -14,6 +14,7 @@ describe("automatic resume note", () => {
       actions: [],
       limit: 3,
       resumeNumber: 2,
+      stop: "unplanned",
       waiting: [],
     });
     expect(note.split("\n")[0]).toBe(
@@ -24,11 +25,40 @@ describe("automatic resume note", () => {
     expect(note).toContain("Do not repeat an action that changes something");
   });
 
+  it("says that a stop nobody planned came without warning", () => {
+    const note = resumeNote({
+      actions: [],
+      limit: 3,
+      resumeNumber: 1,
+      stop: "unplanned",
+      waiting: [],
+    });
+    expect(note).toContain(
+      "Maia stopped without warning while your previous turn was running.",
+    );
+    expect(note).not.toContain("update");
+  });
+
+  it("says that an update restarted the Node while the Session was busy", () => {
+    const note = resumeNote({
+      actions: [],
+      limit: 3,
+      resumeNumber: 1,
+      stop: "update",
+      waiting: [],
+    });
+    expect(note.split("\n")[2]).toBe(
+      "An update restarted the Maia Node while this Session was busy with your previous turn. That turn was cut off, so its result is unknown. Nobody has written to this Session since.",
+    );
+    expect(note).not.toContain("without warning");
+  });
+
   it("admits that actions without approval are not recorded", () => {
     const note = resumeNote({
       actions: [],
       limit: 3,
       resumeNumber: 1,
+      stop: "unplanned",
       waiting: [],
     });
     expect(note).toContain("no record of an approved action");
@@ -40,6 +70,7 @@ describe("automatic resume note", () => {
       actions: [action(1), action(2)],
       limit: 3,
       resumeNumber: 1,
+      stop: "unplanned",
       waiting: [],
     });
     expect(note).toContain(
@@ -56,6 +87,7 @@ describe("automatic resume note", () => {
       ),
       limit: 3,
       resumeNumber: 1,
+      stop: "unplanned",
       waiting: [],
     });
     expect(note.match(/^- command: /gmu)).toHaveLength(MAX_NOTE_ACTIONS);
@@ -68,6 +100,7 @@ describe("automatic resume note", () => {
       actions: [action(1, long)],
       limit: 3,
       resumeNumber: 1,
+      stop: "unplanned",
       waiting: [],
     });
     const line =
@@ -85,6 +118,7 @@ describe("automatic resume note", () => {
         actions: [],
         limit: 3,
         resumeNumber: 1,
+        stop: "unplanned",
         waiting: [],
       });
       expect(note).not.toContain("still waiting");
@@ -96,6 +130,7 @@ describe("automatic resume note", () => {
         actions: [action(1)],
         limit: 3,
         resumeNumber: 1,
+        stop: "unplanned",
         waiting: [action(2), action(3)],
       });
       expect(note).toContain(
@@ -116,6 +151,7 @@ describe("automatic resume note", () => {
         actions: [],
         limit: 3,
         resumeNumber: 1,
+        stop: "unplanned",
         waiting: Array.from({ length: MAX_NOTE_ACTIONS + 1 }, (_, index) =>
           action(index + 1),
         ),
@@ -130,6 +166,7 @@ describe("automatic resume note", () => {
         actions: [],
         limit: 3,
         resumeNumber: 1,
+        stop: "unplanned",
         waiting: [action(1, long)],
       });
       const line =

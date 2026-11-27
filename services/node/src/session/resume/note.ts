@@ -6,6 +6,9 @@ export type UncertainAction = {
   readonly summary: string;
 };
 
+/** An update restart that went ahead with the Session busy, or any other stop. */
+export type ResumeStop = "unplanned" | "update";
+
 export type ResumeNoteInput = {
   /** The approved actions of the cut turn, at most one more than the note lists. */
   readonly actions: readonly UncertainAction[];
@@ -13,6 +16,8 @@ export type ResumeNoteInput = {
   readonly limit: number;
   /** This resume's place in the rolling hour, from 1. */
   readonly resumeNumber: number;
+  /** What cut the turn: an update that restarted the busy Node, or a stop nobody planned. */
+  readonly stop: ResumeStop;
   /** Requests of the cut turn that still wait for a person, at most one more than the note lists. */
   readonly waiting: readonly UncertainAction[];
 };
@@ -66,6 +71,13 @@ const waitingLines = (
         "If you still need one of them, request the same action again, unchanged. Maia connects your request to the one that is already open, so the person is not asked twice. Any change makes it a new request.",
       ];
 
+const STOP_LINES: Readonly<Record<ResumeStop, string>> = {
+  unplanned:
+    "Maia stopped without warning while your previous turn was running.",
+  update:
+    "An update restarted the Maia Node while this Session was busy with your previous turn.",
+};
+
 /**
  * The first message of an automatic resume: what happened, what is unknown and
  * what not to repeat. The resumed turn takes it as input, so the agent and
@@ -75,7 +87,7 @@ export const resumeNote = (input: ResumeNoteInput): string =>
   [
     `Maia automatic resume ${String(input.resumeNumber)} of ${String(input.limit)} allowed in the last hour.`,
     "",
-    "Maia stopped without warning while your previous turn was running. That turn was cut off, so its result is unknown. Nobody has written to this Session since.",
+    `${STOP_LINES[input.stop]} That turn was cut off, so its result is unknown. Nobody has written to this Session since.`,
     "",
     "Before you continue:",
     "- Check the current state of the files, the repository and anything else you were changing. Some of your work may be done and some may be lost.",

@@ -10,3 +10,4 @@ export {
   type HoldDatabaseOperations,
   makeHoldDatabaseOperations,
 } from "./database-operations.js";
+export { UPDATE_HOLD_REASON } from "./record.js";

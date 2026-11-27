@@ -3,10 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
+import { RemoteInstallError } from "../install/index.js";
 import { platformLayer } from "../testing/host.js";
 
 import type { UpdaterConfig, UpdaterNode } from "./config.js";
@@ -1002,10 +1003,9 @@ describe("requested rollback", () => {
   );
 });
 
-const busyTick = (
-  operations: UpdateOperations,
-  rule: Pick<UpdaterConfig, "busyRestartMinutes"> = {},
-) =>
+type BusyRule = Pick<UpdaterConfig, "busyRestartMinutes" | "idleWaitMinutes">;
+
+const busyTick = (operations: UpdateOperations, rule: BusyRule = {}) =>
   runUpdate({
     config: { nodes: [node("a")], soakMinutes: 60, ...rule },
     operations,
@@ -1022,7 +1022,7 @@ const FIVE = 5 * MINUTE;
 const ticksAfter = (
   operations: UpdateOperations,
   gaps: readonly number[],
-  rule: Pick<UpdaterConfig, "busyRestartMinutes"> = {},
+  rule: BusyRule = {},
 ) =>
   Effect.forEach(gaps, (gap) =>
     TestClock.adjust(gap * MINUTE).pipe(
@@ -1030,6 +1030,37 @@ const ticksAfter = (
       Effect.map((report) => outcomes(report).join(",")),
     ),
   );
+
+/** The fake's operations with an install that spends its idle wait before it answers, as the real drain does with a busy Node. */
+const spendingWait = (operations: UpdateOperations): UpdateOperations => ({
+  ...operations,
+  install: (target, release) =>
+    (release.restartBusy
+      ? Effect.void
+      : TestClock.adjust(release.idleWait)
+    ).pipe(Effect.andThen(operations.install(target, release))),
+});
+
+/** The minutes from the end of one run to the start of the next on the shipped timer (`scripts/update/maia-update.timer`). */
+const TIMER_MINUTES = 15;
+
+/** Runs on the shipped timer until the Node updates, for 6 runs at most; gives each run's start and end minute and outcome. */
+const onTimer = (
+  operations: UpdateOperations,
+  log: readonly string[] = [],
+): Effect.Effect<readonly string[], unknown> =>
+  Effect.gen(function* () {
+    const startedAt = yield* Clock.currentTimeMillis;
+    const outcome = outcomes(yield* busyTick(operations)).join(",");
+    const endedAt = yield* Clock.currentTimeMillis;
+    const next = [
+      ...log,
+      `${String(startedAt / MINUTE)}-${String(endedAt / MINUTE)} ${outcome}`,
+    ];
+    if (outcome === "a:updated" || next.length >= 6) return next;
+    yield* TestClock.adjust(TIMER_MINUTES * MINUTE);
+    return yield* onTimer(operations, next);
+  });
 
 describe("a Node that stays busy", () => {
   it.effect(
@@ -1052,6 +1083,96 @@ describe("a Node that stays busy", () => {
         expect(restarts).toEqual([false, false, true]);
         expect(savedState()).not.toContain("busy");
         expect(savedState()).toContain(`"watch":"${TARGET}"`);
+      }),
+  );
+
+  it.effect(
+    "restarts a Node busy since minute 0 at minute 30 when runs come 15 minutes after the last ended and each install spends its idle wait",
+    () =>
+      Effect.gen(function* () {
+        const subject = fake({ a: OLD }, { busy: 1 });
+        const log = yield* onTimer(spendingWait(subject.operations));
+        expect(log).toEqual(["0-10 a:busy", "25-30 a:updated"]);
+        expect(subject.idleWaits).toEqual([10 * MINUTE, FIVE, 10 * MINUTE]);
+        expect(subject.restarts).toEqual([false, false, true]);
+        expect(savedState()).not.toContain("busy");
+      }),
+  );
+
+  it.effect(
+    "waits the minutes left to the cap rounded up, so the restart never comes before it",
+    () =>
+      Effect.gen(function* () {
+        const subject = fake({ a: OLD }, { busy: 1 });
+        const operations = spendingWait(subject.operations);
+        expect(outcomes(yield* busyTick(operations))).toEqual(["a:busy"]);
+        yield* TestClock.adjust(15 * MINUTE + 30_000);
+        const forced = yield* busyTick(operations);
+        expect(outcomes(forced)).toEqual(["a:updated"]);
+        expect(subject.idleWaits).toEqual([10 * MINUTE, FIVE, 10 * MINUTE]);
+        expect(yield* Clock.currentTimeMillis).toBe(30 * MINUTE + 30_000);
+        expect(forced.nodes[0]?.detail).toContain("after 30 minutes");
+      }),
+  );
+
+  it.effect(
+    "does not restart in a run whose idle wait ends 1 ms before the cap",
+    () =>
+      Effect.gen(function* () {
+        const subject = fake({ a: OLD }, { busy: 1 });
+        const operations = spendingWait(subject.operations);
+        yield* busyTick(operations);
+        yield* TestClock.adjust(10 * MINUTE - 1);
+        expect(outcomes(yield* busyTick(operations))).toEqual(["a:busy"]);
+        expect(yield* Clock.currentTimeMillis).toBe(30 * MINUTE - 1);
+        expect(subject.idleWaits).toEqual([10 * MINUTE, 10 * MINUTE]);
+        expect(subject.restarts).toEqual([false, false]);
+        expect(savedState()).toContain(busyRecord(0));
+      }),
+  );
+
+  it.effect("does not restart a run that starts 1 ms before the cap", () =>
+    Effect.gen(function* () {
+      const { operations, restarts } = fake({ a: OLD }, { busy: 1 });
+      const rule = { idleWaitMinutes: 0 };
+      yield* busyTick(operations, rule);
+      yield* TestClock.adjust(30 * MINUTE - 1);
+      expect(outcomes(yield* busyTick(operations, rule))).toEqual(["a:busy"]);
+      expect(restarts).toEqual([false, false]);
+      yield* TestClock.adjust(1);
+      expect(outcomes(yield* busyTick(operations, rule))).toEqual([
+        "a:updated",
+      ]);
+      expect(restarts).toEqual([false, false, true]);
+    }),
+  );
+
+  it.effect(
+    "does not restart when a pause opens while the run waits for the cap",
+    () =>
+      Effect.gen(function* () {
+        const subject = fake({ a: OLD }, { busy: 1 });
+        const operations: UpdateOperations = {
+          ...spendingWait(subject.operations),
+          // The pause opens at minute 28: after the run's start, inside its wait to the cap.
+          assertNotPaused: Effect.flatMap(Clock.currentTimeMillis, (now) =>
+            now >= 28 * MINUTE
+              ? Effect.fail(
+                  new RemoteInstallError({ code: "paused", message: "paused" }),
+                )
+              : Effect.void,
+          ),
+        };
+        yield* busyTick(operations);
+        yield* TestClock.adjust(15 * MINUTE);
+        const report = yield* busyTick(operations);
+        expect(report.nodes[0]).toEqual({
+          detail: "paused",
+          name: "a",
+          outcome: "busy",
+        });
+        expect(subject.restarts).toEqual([false, false]);
+        expect(savedState()).toContain(busyRecord(0));
       }),
   );
 

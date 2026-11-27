@@ -1,12 +1,35 @@
-import { rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
 
 import { it } from "@effect/vitest";
 import { connectNodeApi } from "@maiaos/sdk/node";
-import { Effect, FileSystem, Metric, Schedule, type Scope } from "effect";
+import {
+  Clock,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  FileSystem,
+  Metric,
+  Ref,
+  Schedule,
+  Scope,
+} from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { afterAll, beforeAll, expect } from "vitest";
 
 import type { MakeExecutorRuntimes } from "../application/index.js";
+import {
+  DEFAULT_DRAIN,
+  type DrainClient,
+  drainToIdle,
+  RemoteInstallError,
+} from "../remote/install/index.js";
+import {
+  runUpdate,
+  type UpdateOperations,
+  type UpdateReport,
+} from "../remote/update/index.js";
 import { processResourceLayer } from "../runtime/process/resource/index.js";
 
 import {
@@ -490,6 +513,241 @@ const busyRestartScenario = Effect.gen(function* () {
   return { afterSecondStart, afterThirdStart, first, resumed };
 });
 
+/** One SDK method as a drain's call. */
+const lift =
+  <TParameters, TResult>(
+    run: (
+      parameters: TParameters,
+      options: { readonly messageId: string },
+    ) => Promise<TResult>,
+  ) =>
+  (parameters: TParameters, options: { readonly messageId: string }) =>
+    call(() => run(parameters, options));
+
+/** The Node's SDK calls a drain makes, as the bridge's client offers them. */
+const drainClientOf = (client: Client): DrainClient => ({
+  confirmHoldPlace: lift(client.confirmHoldPlace.bind(client)),
+  confirmHoldRelease: lift(client.confirmHoldRelease.bind(client)),
+  listHolds: lift(client.listHolds.bind(client)),
+  listProjects: lift(client.listProjects.bind(client)),
+  listSessions: lift(client.listSessions.bind(client)),
+  listTurnQueue: lift(client.listTurnQueue.bind(client)),
+  previewHoldPlace: lift(client.previewHoldPlace.bind(client)),
+  previewHoldRelease: lift(client.previewHoldRelease.bind(client)),
+});
+
+/** A clock the scenario sets by hand for the updater alone; its sleeps, and the Node's clock, stay real. */
+const settableClock = (live: Clock.Clock, at: { millis: number }) => {
+  const nanos = () => BigInt(at.millis) * 1_000_000n;
+  const clock: Clock.Clock = {
+    currentTimeMillis: Effect.sync(() => at.millis),
+    currentTimeMillisUnsafe: () => at.millis,
+    currentTimeNanos: Effect.sync(nanos),
+    currentTimeNanosUnsafe: nanos,
+    monotonicTimeNanos: live.monotonicTimeNanos,
+    monotonicTimeNanosUnsafe: () => live.monotonicTimeNanosUnsafe(),
+    sleep: (duration) => live.sleep(duration),
+  };
+  return clock;
+};
+
+const UPDATE_FROM = "1.0.0-canary.8";
+const UPDATE_TO = "1.0.0-canary.9";
+const UPDATER_START = 1_800_000_000_000;
+const MINUTE = 60_000;
+
+/** One updater line per Node: name, outcome and detail. */
+const reportLine = ({ nodes }: UpdateReport) =>
+  nodes
+    .map(
+      ({ detail, name, outcome }) =>
+        `${name}:${outcome}${detail === undefined ? "" : ` (${detail})`}`,
+    )
+    .join(",");
+
+/**
+ * A turn runs throughout while the real updater, with its state file, runs
+ * the real drain against the Node over the SDK. The scenario sets the
+ * updater's clock by hand and gives it no idle wait, so the real settle wait
+ * is the one real delay. Before the cap the updater defers with no hold; at
+ * the cap the drain holds, waits, releases and goes ahead, and the install's
+ * restart stops this Node and starts the next. Then a second updater run and
+ * a further Node start.
+ */
+const updateRestartScenario = Effect.gen(function* () {
+  const filesystem = yield* FileSystem.FileSystem;
+  const root = yield* filesystem.makeTempDirectoryScoped({
+    directory: "/tmp",
+    prefix: "maia-upgrade-update-",
+  });
+  const scratch = yield* Effect.acquireRelease(
+    Effect.promise(() => mkdtemp("/tmp/maia-upgrade-updater-")),
+    (directory) =>
+      Effect.promise(() => rm(directory, { force: true, recursive: true })),
+  );
+  const stateFile = join(scratch, "state.json");
+  const savedState = Effect.promise(() =>
+    readFile(stateFile, "utf8").catch(() => "none"),
+  );
+
+  const node = { current: yield* Scope.make(), starts: 0 };
+  const startNext = Effect.gen(function* () {
+    node.current = yield* Scope.make();
+    yield* startNode(root).pipe(Scope.provide(node.current));
+    node.starts += 1;
+  });
+  const stopNode = Effect.suspend(() => Scope.close(node.current, Exit.void));
+  yield* Effect.addFinalizer(() => stopNode);
+
+  const host = { installs: [] as boolean[], version: UPDATE_FROM };
+  const restartAsked = yield* Deferred.make<true>();
+  const restartDone = yield* Deferred.make<true>();
+  const instance = () => `instance_${String(node.starts)}`;
+  const operations: UpdateOperations = {
+    assertNotPaused: Effect.void,
+    crashes: () => Effect.succeed([]),
+    install: (_target, { idleWait, restartBusy }) =>
+      Effect.gen(function* () {
+        host.installs.push(restartBusy);
+        const cut = yield* Ref.make(0);
+        yield* drainToIdle(
+          drainClientOf(yield* connect(root)),
+          `upgrade${String(host.installs.length)}`,
+          {
+            ...DEFAULT_DRAIN,
+            ...(restartBusy ? { busyRestart: { cut } } : {}),
+            idleWait,
+          },
+        );
+        // The install's restart: the scenario stops this Node and starts the next.
+        yield* Deferred.succeed(restartAsked, true);
+        yield* Deferred.await(restartDone);
+        host.version = UPDATE_TO;
+        const busySessions = yield* Ref.get(cut);
+        return {
+          instanceId: instance(),
+          ...(busySessions > 0 ? { busySessions } : {}),
+        };
+      }).pipe(
+        Effect.mapError((error) =>
+          error instanceof RemoteInstallError
+            ? error
+            : new RemoteInstallError({
+                code: "step_failed",
+                message: String(error),
+              }),
+        ),
+      ),
+    installedVersion: () => Effect.sync(() => host.version),
+    ready: () => Effect.sync(() => ({ instanceId: instance() })),
+    resolve: () => Effect.succeed(UPDATE_TO),
+    rollBackCrashed: () => Effect.die("This scenario rolls nothing back."),
+    stage: () => Effect.succeed("/staged/maia-node.release.json"),
+  };
+  const updaterTime = { millis: UPDATER_START };
+  const updaterClock = settableClock(
+    yield* Effect.clockWith((clock) => Effect.succeed(clock)),
+    updaterTime,
+  );
+  /** One updater run at `millis` after the first one. */
+  const updaterRun = (millis: number) =>
+    Effect.suspend(() => {
+      updaterTime.millis = UPDATER_START + millis;
+      return runUpdate({
+        config: {
+          idleWaitMinutes: 0,
+          nodes: [{ local: true, name: "a" }],
+          soakMinutes: 60,
+        },
+        operations,
+        stateFile,
+      }).pipe(
+        Effect.map(reportLine),
+        Effect.provideService(Clock.Clock, updaterClock),
+      );
+    });
+  const holds = Effect.flatMap(connect(root), (client) =>
+    via(client, (sdk, options) => sdk.listHolds({ limit: 50 }, options)),
+  ).pipe(
+    Effect.map(({ items }) =>
+      items.map(({ reason, running, state }) => ({ reason, running, state })),
+    ),
+  );
+
+  yield* startNext;
+  const sessionId = yield* setUpWorkspace(root).pipe(
+    Effect.flatMap((workspaceId) =>
+      startSession(
+        root,
+        workspaceId,
+        `Work through the list. ${FAKE_EXECUTOR_HOLD_MARKER}`,
+      ),
+    ),
+  );
+  const running = yield* reaches(
+    Effect.map(sessionTurns(root), (turns) => turns[0]?.state === "running"),
+    30,
+  );
+
+  const beforeCap = yield* Effect.forEach(
+    [0, 15 * MINUTE, 30 * MINUTE - 1],
+    updaterRun,
+  );
+  const beforeCapState = yield* savedState;
+  const beforeCapHolds = yield* holds;
+  const beforeCapTurns = yield* sessionTurns(root);
+
+  const forcedRun = yield* Effect.forkChild(updaterRun(30 * MINUTE));
+  yield* Deferred.await(restartAsked);
+  const atRestartHolds = yield* holds;
+  const atRestartTurns = yield* sessionTurns(root);
+  yield* stopNode;
+  yield* startNext;
+  yield* Deferred.succeed(restartDone, true);
+  const forced = yield* Fiber.join(forcedRun);
+  const afterForcedState = yield* savedState;
+  const resumed = yield* reaches(
+    Effect.map(sessionTurns(root), (turns) =>
+      turns.some(
+        ({ commandId, state }) =>
+          commandId.startsWith(AUTO_RESUME) && state === "completed",
+      ),
+    ),
+    40,
+  );
+  const afterForcedTurns = yield* sessionTurns(root);
+
+  const second = yield* updaterRun(35 * MINUTE);
+  const afterSecondRunTurns = yield* sessionTurns(root);
+
+  yield* stopNode;
+  yield* startNext;
+  yield* Effect.sleep("3 seconds");
+  const afterFurtherStartTurns = yield* sessionTurns(root);
+
+  const ofSession = (turns: typeof afterForcedTurns) =>
+    turns.filter((turn) => turn.sessionId === sessionId);
+  return {
+    afterForced: ofSession(afterForcedTurns),
+    afterForcedState,
+    afterFurtherStart: ofSession(afterFurtherStartTurns),
+    afterSecondRun: ofSession(afterSecondRunTurns),
+    atRestart: { holds: atRestartHolds, turns: ofSession(atRestartTurns) },
+    beforeCap: {
+      holds: beforeCapHolds,
+      reports: beforeCap,
+      state: beforeCapState,
+      turns: ofSession(beforeCapTurns),
+    },
+    forced,
+    installs: host.installs,
+    nodeStarts: node.starts,
+    resumed,
+    running,
+    second,
+  };
+});
+
 /** Runs a scenario once, under the platform the in-process Node and the CLI need. */
 const runScenario = <TValue, TError>(
   scenario: Effect.Effect<
@@ -519,6 +777,7 @@ const once = <TValue>(run: () => Promise<TValue>): (() => Promise<TValue>) => {
 const terminalRun = once(() => runScenario(terminalScenario));
 const pendingWork = once(() => runScenario(pendingWorkScenario));
 const busyRestart = once(() => runScenario(busyRestartScenario));
+const updateRestart = once(() => runScenario(updateRestartScenario));
 
 describeHost("What a Node stop and start keeps", () => {
   beforeAll(async () => {
@@ -687,6 +946,82 @@ describeHost("What a Node stop and start keeps", () => {
           resumed: true,
           resumesAfterTheThirdStart: 1,
         });
+      }),
+    TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
+    "lets a turn run with no hold until the busy cap, then restarts the Node once at the cap, and the cut turn resumes once with a note that names the update",
+    () =>
+      Effect.gen(function* () {
+        const run = yield* Effect.promise(updateRestart);
+        const view = (turns: typeof run.afterForced) =>
+          turns.map(({ commandId, state, text }) => ({
+            commandId: commandId.startsWith(AUTO_RESUME)
+              ? `${AUTO_RESUME}<cut turn>`
+              : "first",
+            state,
+            update: text.includes(
+              "An update restarted the Maia Node while this Session was busy",
+            ),
+          }));
+        const once = [
+          { commandId: "first", state: "outcome-unknown", update: false },
+          {
+            commandId: `${AUTO_RESUME}<cut turn>`,
+            state: "completed",
+            update: true,
+          },
+        ];
+        const [cut] = run.afterForced;
+        expect({
+          afterForced: view(run.afterForced),
+          afterFurtherStart: view(run.afterFurtherStart),
+          afterSecondRun: view(run.afterSecondRun),
+          atRestart: { ...run.atRestart, turns: view(run.atRestart.turns) },
+          beforeCap: {
+            holds: run.beforeCap.holds,
+            reports: run.beforeCap.reports,
+            turns: view(run.beforeCap.turns),
+          },
+          forced: run.forced,
+          installs: run.installs,
+          nodeStarts: run.nodeStarts,
+          resumed: run.resumed,
+          resumeNamesTheCutTurn: run.afterForced.some(
+            ({ commandId }) =>
+              commandId === `${AUTO_RESUME}${cut?.turnId ?? ""}`,
+          ),
+          running: run.running,
+          second: run.second,
+        }).toEqual({
+          afterForced: once,
+          afterFurtherStart: once,
+          afterSecondRun: once,
+          atRestart: {
+            holds: [
+              { reason: "Node update", running: "keep", state: "released" },
+            ],
+            turns: [{ commandId: "first", state: "running", update: false }],
+          },
+          beforeCap: {
+            holds: [],
+            reports: ["a:busy (busy)", "a:busy (busy)", "a:busy (busy)"],
+            turns: [{ commandId: "first", state: "running", update: false }],
+          },
+          forced:
+            "a:updated (restarted while busy after 30 minutes (busy Sessions: 1); those Sessions resume with a note)",
+          installs: [false, false, false, true],
+          nodeStarts: 3,
+          resumed: true,
+          resumeNamesTheCutTurn: true,
+          running: true,
+          second: "a:current",
+        });
+        expect(run.beforeCap.state).toContain(
+          `"busy":{"since":${String(UPDATER_START)},"version":"${UPDATE_TO}"}`,
+        );
+        expect(run.afterForcedState).not.toContain('"busy"');
       }),
     TIMEOUT_MILLISECONDS,
   );

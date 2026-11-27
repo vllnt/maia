@@ -9,6 +9,7 @@ import { openNodeBridge } from "@maiaos/sdk/node/effect";
 import { Cause, Context, Duration, Effect, Exit, Ref, Schedule } from "effect";
 import { constUndefined } from "effect/Function";
 
+import { UPDATE_HOLD_REASON } from "../../hold/index.js";
 import { RemoteCommand } from "../command/index.js";
 import { renderBridgeScript, type ServiceDefinition } from "../host/index.js";
 
@@ -172,7 +173,7 @@ const retried = <TValue, TError>(effect: Effect.Effect<TValue, TError>) =>
 
 const placeInput = (commandId: string, ids: readonly string[]) => ({
   commandId,
-  reason: "Node update",
+  reason: UPDATE_HOLD_REASON,
   running: "keep" as const,
   targets: ids.map((id) => ({ id, kind: "project" as const })),
 });

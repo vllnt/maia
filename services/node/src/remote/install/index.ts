@@ -1,5 +1,12 @@
 export { hashFile, readReleaseArtifacts } from "./artifacts.js";
-export { BusyRestartRequest, NodeDrain, withIdleWait } from "./drain.js";
+export {
+  BusyRestartRequest,
+  DEFAULT_DRAIN,
+  type DrainClient,
+  drainToIdle,
+  NodeDrain,
+  withIdleWait,
+} from "./drain.js";
 export {
   REMOTE_INSTALL_ERROR_CODES,
   RemoteInstallError,

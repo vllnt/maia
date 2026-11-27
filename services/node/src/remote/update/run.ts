@@ -295,7 +295,7 @@ const afterInstall = (
     stop: false,
   }));
 
-/** The busy record to keep, the time busy so far (never below zero), whether the cap has passed, and the position without another release's record. */
+/** The busy record to keep, the time busy so far (never below zero), whether an earlier run started the count, whether the cap has passed, and the position without another release's record. */
 const busyPlan = (
   position: Position,
   {
@@ -316,27 +316,103 @@ const busyPlan = (
           : position,
       busy: first ?? { since: now, version: target },
       busyMs,
+      /** True when an earlier run deferred this release, so the count runs. */
+      counted: first !== undefined,
       restartBusy:
         busyRestartMs > 0 && first !== undefined && busyMs >= busyRestartMs,
     };
   });
+
+/**
+ * The idle wait to hand the install. When the cap falls inside the idle wait
+ * of a run that counts from an earlier deferral, the run hands the time left
+ * to the cap, rounded up to the whole minute the installer's contract
+ * carries, and `capInside` lets it restart the Node in this same run.
+ */
+const waitToCap = (
+  {
+    busyMs,
+    counted,
+    restartBusy,
+  }: {
+    readonly busyMs: number;
+    readonly counted: boolean;
+    readonly restartBusy: boolean;
+  },
+  {
+    busyRestartMs,
+    idleWait,
+  }: Pick<Environment<unknown>, "busyRestartMs" | "idleWait">,
+) => {
+  const left = Math.ceil((busyRestartMs - busyMs) / MINUTE_MS) * MINUTE_MS;
+  const capInside =
+    !restartBusy &&
+    counted &&
+    busyRestartMs > 0 &&
+    left <= Duration.toMillis(idleWait);
+  return { capInside, idleWait: capInside ? Duration.millis(left) : idleWait };
+};
+
+/** What one install call asks of the drain, and the busy time the report gives if it restarts the Node. */
+type InstallCall = {
+  readonly busyMs: number;
+  readonly idleWait: Duration.Duration;
+  readonly restartBusy: boolean;
+};
+
+/** One install call with the staged release; the answer comes with the busy time the report gives. */
+const installCall =
+  <TContext>(
+    node: UpdaterNode,
+    { operations, target }: Environment<TContext>,
+    manifest: string,
+  ) =>
+  ({ busyMs, idleWait, restartBusy }: InstallCall) =>
+    operations
+      .install(node, { idleWait, manifest, restartBusy, version: target })
+      .pipe(Effect.map((answer) => ({ answer, busyMs })));
+
+type BusyPlan = Effect.Success<ReturnType<typeof busyPlan>>;
+
+/**
+ * Installs the target on the Node. A busy deferral after the wait to the cap
+ * restarts the Node in this run, once the clock shows the cap has passed and
+ * no pause holds; any other outcome is the install's own.
+ */
+const installOnce = <TContext>(
+  position: Position,
+  environment: Environment<TContext>,
+  { manifest, plan }: { readonly manifest: string; readonly plan: BusyPlan },
+) => {
+  const call = installCall(plan.base.node, environment, manifest);
+  const atCap = (error: RemoteInstallError) =>
+    Effect.gen(function* () {
+      const again = yield* busyPlan(position, environment);
+      if (!again.restartBusy) return yield* Effect.fail(error);
+      yield* environment.operations.assertNotPaused;
+      return yield* call({ ...again, idleWait: environment.idleWait });
+    });
+  const { capInside, idleWait } = waitToCap(plan, environment);
+  return call({ ...plan, idleWait }).pipe(
+    Effect.catchTag("RemoteInstallError", (error) =>
+      capInside && error.code === "busy" ? atCap(error) : Effect.fail(error),
+    ),
+  );
+};
 
 const installStaged = <TContext>(
   position: Position,
   environment: Environment<TContext>,
 ) =>
   Effect.gen(function* () {
-    const { idleWait, operations, staged, stateFile, target } = environment;
+    const { staged, stateFile, target } = environment;
     const manifest = yield* staged;
-    const { base, busy, busyMs, restartBusy } = yield* busyPlan(
-      position,
-      environment,
-    );
+    const plan = yield* busyPlan(position, environment);
+    const { base, busy } = plan;
     const attempted = withAttempt(base.state, stateKey(base.node), target);
     yield* writeState(stateFile, attempted);
-    const release = { idleWait, manifest, restartBusy, version: target };
-    return yield* operations.install(base.node, release).pipe(
-      Effect.flatMap((answer) =>
+    return yield* installOnce(position, environment, { manifest, plan }).pipe(
+      Effect.flatMap(({ answer, busyMs }) =>
         afterInstall(base, answer, { busyMs, target }),
       ),
       Effect.catchTag("RemoteInstallError", (error) =>
@@ -1167,6 +1243,9 @@ const withWeb = <TContext>(
  * fails, so a bad release never reaches the next Node. A Node that stays busy
  * for `busyRestartMinutes` since the first run that deferred the release is
  * restarted anyway, and the report gives the count of busy Sessions it cut.
+ * When the cap falls inside a run's idle wait, that run waits out the time
+ * left to it and restarts the Node, so with the shipped 15-minute timer and
+ * every default a Node busy since minute 0 restarts at minute 30.
  *
  * A run that resolves a release records it with the time in the state, under
  * every update policy. The policy file (`update-policy`, beside the state) is

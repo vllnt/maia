@@ -2,16 +2,18 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
+import { UPDATE_HOLD_REASON } from "../../hold/index.js";
 import { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { sessionRuntimePolicy } from "../runtime/index.js";
 
-import { resumeNote, type UncertainAction } from "./note.js";
+import { resumeNote, type ResumeStop, type UncertainAction } from "./note.js";
 import type { AutoResumeOutcome, AutoResumeSkip } from "./outcome.js";
 import {
   AUTO_RESUME_ACTOR_ID,
   AUTO_RESUME_WINDOW_MILLISECONDS,
   autoResumeCommandId,
   MAX_NOTE_ACTIONS,
+  UPDATE_RESTART_WINDOW_MILLISECONDS,
 } from "./policy.js";
 
 /**
@@ -130,6 +132,41 @@ const resumesSince = (
       .get(sessionId, AUTO_RESUME_ACTOR_ID, windowStart),
   ).value;
 
+/**
+ * An update cut the turn when its drain held the Session's Project after the
+ * turn began and released the hold, with the turn still running, within
+ * `UPDATE_RESTART_WINDOW_MILLISECONDS` before this start: the drain went ahead with the Session busy and the update
+ * restarted the Node. Any other cut is a stop nobody planned.
+ */
+const stopOf = (
+  database: DatabaseSync,
+  turnId: string,
+  now: string,
+): ResumeStop =>
+  database
+    .prepare(
+      `SELECT 1 AS found FROM session_turns AS turn
+       JOIN sessions AS session ON session.session_id = turn.session_id
+       JOIN workspaces AS workspace ON workspace.workspace_id = session.workspace_id
+       JOIN hold_targets AS target ON target.target_kind = 'project'
+         AND target.target_id = workspace.project_id
+       JOIN holds AS hold ON hold.hold_id = target.hold_id
+       WHERE turn.turn_id = ? AND hold.reason = ? AND hold.running = 'keep'
+         AND hold.state = 'released' AND hold.created_at >= turn.created_at
+         AND hold.updated_at <= ? AND hold.updated_at >= ?
+       LIMIT 1`,
+    )
+    .get(
+      turnId,
+      UPDATE_HOLD_REASON,
+      now,
+      new Date(
+        Date.parse(now) - UPDATE_RESTART_WINDOW_MILLISECONDS,
+      ).toISOString(),
+    ) === undefined
+    ? "unplanned"
+    : "update";
+
 /** Approved actions of the cut turn: Maia cannot tell whether each one finished. */
 const approvedActions = (
   database: DatabaseSync,
@@ -213,6 +250,7 @@ const resumeRequest = (
     actions: approvedActions(database, cut.turnId),
     limit,
     resumeNumber: earlier + 1,
+    stop: stopOf(database, cut.turnId, now),
     waiting: waitingActions(database, cut.turnId, now),
   }),
 });
