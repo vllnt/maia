@@ -21,6 +21,8 @@ import {
 import type { Trace } from "./trace.js";
 import {
   frameOf,
+  type Launcher,
+  launchLine,
   lineReader,
   type PlacedLine,
   type WireCodec,
@@ -40,6 +42,8 @@ type Playing = {
   readonly actions: Queue.Queue<WireLine>;
   readonly codec: WireCodec;
   readonly label: string;
+  /** What a launch line reads from the Node that launches. */
+  readonly launcher: Launcher;
   /** How long the recording is, in wire lines. */
   readonly lines: number;
   readonly stages: Map<number, Stage>;
@@ -223,17 +227,15 @@ const launch = (playing: Playing, request: ProcessResourceLaunchRequest) =>
       output: yield* Queue.unbounded<Uint8Array, Cause.Done>(),
     };
     playing.stages.set(process, stage);
-    yield* Queue.offer(playing.actions, {
-      arguments: request.arguments_,
-      environment: Object.keys(request.environment).toSorted(),
-      process,
-      wire: "launch",
-    });
+    yield* Queue.offer(
+      playing.actions,
+      launchLine(request, process, playing.launcher),
+    );
     return stagedProcess(playing, process, stage);
   });
 
 /** A fixture's wire lines, and what turns them into live lines and back. */
-type Recording = Pick<Playing, "codec" | "label" | "trace"> & {
+type Recording = Pick<Playing, "codec" | "label" | "launcher" | "trace"> & {
   readonly wire: readonly PlacedLine[];
 };
 

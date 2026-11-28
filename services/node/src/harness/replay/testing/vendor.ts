@@ -1,7 +1,13 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import process from "node:process";
+import { fileURLToPath, URL } from "node:url";
 
 import { query } from "@anthropic-ai/claude-agent-sdk";
-import { type Connection, EXECUTOR_IDS } from "@maiaos/protocol";
+import {
+  type Connection,
+  EXECUTOR_IDS,
+  VENDOR_EXECUTOR_IDS,
+} from "@maiaos/protocol";
 import { Deferred, Effect, FileSystem, Redacted } from "effect";
 
 import {
@@ -35,7 +41,10 @@ import type { Rig } from "./rig.js";
 import type { Scenario } from "./scenarios.js";
 import type { Trace, TraceEvent } from "./trace.js";
 import {
+  hostHook,
+  type Launcher,
   makeWireCodec,
+  mergeTape,
   type Place,
   type PlacedLine,
   splitTape,
@@ -50,10 +59,7 @@ import { makeWirePlayer, type WirePlayer } from "./wire-replay.js";
  * The vendor executors: each runs a vendor CLI as a process, so a recording
  * taps that process's boundary and a replay puts the recording in its place.
  */
-export const VENDOR_EXECUTORS: readonly string[] = [
-  EXECUTOR_IDS.claudeCode,
-  EXECUTOR_IDS.codex,
-];
+export const VENDOR_EXECUTORS: readonly string[] = VENDOR_EXECUTOR_IDS;
 
 /** The CLI a recording ran: where the recording host keeps it, and its version. */
 export type VendorCli = {
@@ -71,6 +77,8 @@ export type VendorRecording = {
 type Stage = {
   readonly account: string;
   readonly baseUrl: string;
+  /** The one folder on the Node's `PATH`: it holds the stand-in `maia`. */
+  readonly commands: string;
   readonly environment: Readonly<Record<string, string>>;
   readonly executable: string;
   readonly fileSystem: FileSystem.FileSystem;
@@ -97,12 +105,18 @@ const SCRIPTED_KEY = "maia-replay-scripted-key";
 /** A replay's model address; nothing listens there and nothing connects. */
 const REPLAY_MODEL = "http://127.0.0.1:9";
 
-/** The variables a replay's adapter starts from; it launches nothing with them. */
-const REPLAY_ENVIRONMENT = {
-  ["HOME"]: "/",
-  ["PATH"]: "/usr/bin:/bin",
-  ["USER"]: "maia",
+/**
+ * What every run hands a Session as its own credential and the Node's origin.
+ * Nothing listens at the origin, which is no model address, so a launch line
+ * tells the two apart.
+ */
+const SESSION_CREDENTIAL = {
+  ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:1",
+  ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
 };
+
+/** The variables a replay's adapter starts from, beside its stage's; it launches nothing with them. */
+const REPLAY_ENVIRONMENT = { ["USER"]: "maia" };
 
 /**
  * Variables a recording adds to the vendor process alone, so the CLI reaches
@@ -136,34 +150,148 @@ const connectionOf = (stage: Stage): Connection => ({
 });
 
 /**
+ * Where a replay's folders go when the system has it. A Session that may
+ * write binds its sandbox's sockets under the runtime folder, and a socket
+ * path holds 107 bytes: the temporary folder some systems give each user is
+ * too long for one. A recording's folders stay in its clean home.
+ */
+const SHORT_TEMPORARY = "/tmp";
+
+/**
+ * Stands in for the Maia CLI on the Node's `PATH`. A Session that may write
+ * gets Maia's worker server, which the vendor CLI starts as `maia mcp
+ * --worker`; a recording has no Node, so the stand-in answers the handshake
+ * and lists no tool, and no CLI installed on the recording host runs.
+ */
+const WORKER_STAND_IN = fileURLToPath(
+  new URL("../../../../scripts/harness-worker-stand-in.mjs", import.meta.url),
+);
+
+/**
+ * Where a vendor's npm package keeps its launcher, for an adapter that reads
+ * the launcher's place: a Codex profile grants the folder of packages around
+ * it, not the launcher alone. A replay's empty stand-in sits at the same
+ * place under its root, so its adapter launches as the recording's did.
+ */
+const PACKAGED_CLI: Readonly<Record<string, readonly string[]>> = {
+  [EXECUTOR_IDS.codex]: ["node_modules", "@openai", "codex", "bin", "codex.js"],
+};
+
+/** The count of those folders that make the folder of packages: `node_modules` and the scope under it. */
+const PACKAGES_DEPTH = 2;
+
+/**
+ * The folder of packages around a CLI installed as its npm package, which a
+ * fixture names by a placeholder; none for a CLI installed any other way.
+ */
+const packagesOf = (
+  executorId: string,
+  executable: string,
+): readonly Place[] => {
+  const layout = PACKAGED_CLI[executorId] ?? [];
+  const tail = `/${layout.join("/")}`;
+  return layout.length === 0 || !executable.endsWith(tail)
+    ? []
+    : [
+        {
+          live: join(
+            executable.slice(0, -tail.length),
+            ...layout.slice(0, PACKAGES_DEPTH),
+          ),
+          placeholder: "<cli-packages>",
+        },
+      ];
+};
+
+/** The owner alone writes the folders and the file the worker server launches from. */
+const OWNER_WRITES = { mode: 0o755 };
+
+/** What a stage starts from: the Node's variables, the executor and, for a recording, its CLI. */
+type StageInput = Pick<Stage, "environment"> & {
+  readonly executable?: string;
+  readonly executorId: string;
+};
+
+/**
+ * The root of a run's folders, removed with the scope. An adapter names the
+ * folder around the root too, so the root sits in a folder of the run's own.
+ * A replay's root is short: see `SHORT_TEMPORARY`.
+ */
+const makeRoot = Effect.fn("HarnessReplay.stageRoot")(function* (
+  fileSystem: FileSystem.FileSystem,
+  replay: boolean,
+) {
+  const short = replay && (yield* fileSystem.exists(SHORT_TEMPORARY));
+  const root = join(
+    yield* fileSystem.realPath(
+      yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "mr-",
+        ...(short ? { directory: SHORT_TEMPORARY } : {}),
+      }),
+    ),
+    "s",
+  );
+  yield* fileSystem.makeDirectory(root);
+  return root;
+});
+
+/** The CLI of a run: the recording's own, or an empty file where a replay's adapter expects one. */
+const stagedCli = Effect.fn("HarnessReplay.stageCli")(function* (
+  fileSystem: FileSystem.FileSystem,
+  root: string,
+  input: StageInput,
+) {
+  if (input.executable !== undefined) return input.executable;
+  const standIn = join(root, ...(PACKAGED_CLI[input.executorId] ?? ["cli"]));
+  yield* fileSystem.makeDirectory(dirname(standIn), { recursive: true });
+  yield* fileSystem.writeFileString(standIn, "");
+  return standIn;
+});
+
+/** The Node's own variables: a home of the run's own, and a `PATH` that holds the stand-in `maia` alone. */
+const stagedNode = Effect.fn("HarnessReplay.stageNode")(function* (
+  fileSystem: FileSystem.FileSystem,
+  root: string,
+  environment: Stage["environment"],
+) {
+  const home = join(root, "home");
+  yield* fileSystem.makeDirectory(home, OWNER_WRITES);
+  const commands = join(root, "bin");
+  yield* fileSystem.makeDirectory(commands, OWNER_WRITES);
+  yield* fileSystem.writeFileString(
+    join(commands, "maia"),
+    `#!/bin/sh\nexec "${process.execPath}" "${WORKER_STAND_IN}" --serve\n`,
+    OWNER_WRITES,
+  );
+  return {
+    commands,
+    environment: { ...environment, ["HOME"]: home, ["PATH"]: commands },
+  };
+});
+
+/**
  * The folders of a run, real because the adapters prepare and check them, and
- * removed with the scope. A replay has no CLI, so an empty file stands where
- * the adapter expects one.
+ * removed with the scope.
  */
 const makeStage = Effect.fn("HarnessReplay.stage")(function* (
-  input: Pick<Stage, "environment"> & { readonly executable?: string },
+  input: StageInput,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
-  const root = yield* fileSystem.realPath(
-    yield* fileSystem.makeTempDirectoryScoped({ prefix: "mr-" }),
-  );
+  const root = yield* makeRoot(fileSystem, input.executable === undefined);
   const workingDirectory = join(root, "worktree");
   yield* fileSystem.makeDirectory(workingDirectory);
   yield* fileSystem.writeFileString(
     join(workingDirectory, SCRIPTED_FILE),
     "hello\n",
   );
-  const standIn = join(root, "cli");
-  if (input.executable === undefined)
-    yield* fileSystem.writeFileString(standIn, "");
   return {
+    ...(yield* stagedNode(fileSystem, root, input.environment)),
     account: join(root, "account"),
-    environment: input.environment,
-    executable: input.executable ?? standIn,
+    executable: yield* stagedCli(fileSystem, root, input),
     fileSystem,
     folders: {
       nodePrivateRoot: join(root, "private"),
-      runtimeDirectory: join(root, "run", "maia", "0".repeat(16)),
+      runtimeDirectory: join(root, "run", "0"),
       workingDirectory,
     },
     root,
@@ -171,13 +299,19 @@ const makeStage = Effect.fn("HarnessReplay.stage")(function* (
 });
 
 /** The live values a fixture names by a placeholder: the stage's folders and the scenario's prompts. */
-const placesOf = (stage: Stage, scenario: Scenario): readonly Place[] => [
+const placesOf = (
+  stage: Stage,
+  scenario: Scenario,
+  executorId: string,
+): readonly Place[] => [
+  ...packagesOf(executorId, stage.executable),
   { live: stage.folders.workingDirectory, placeholder: "<worktree>" },
   { live: stage.folders.nodePrivateRoot, placeholder: "<private>" },
   { live: stage.folders.runtimeDirectory, placeholder: "<runtime>" },
   { live: stage.account, placeholder: "<account>" },
   { live: stage.executable, placeholder: "<cli>" },
   { live: stage.root, placeholder: "<root>" },
+  { live: dirname(stage.root), placeholder: "<stage>" },
   { live: stage.baseUrl, placeholder: "<model>" },
   /* A CLI names a folder of its own after the worktree's path, each separator a dash. */
   {
@@ -220,13 +354,18 @@ const dependenciesOf = ({ manager, rig, stage }: Adapter) =>
       readConnection: () => Effect.succeed(connectionOf(stage)),
       recordLimit: () => Effect.void,
       secrets,
-      sessionCredential: () =>
-        Effect.succeed({
-          ["MAIA_NODE_ORIGIN"]: REPLAY_MODEL,
-          ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
-        }),
+      sessionCredential: () => Effect.succeed(SESSION_CREDENTIAL),
     };
   });
+
+/**
+ * What a launch line reads from a run's Node: the two credentials, which keep
+ * their names alone, and the variables the adapter starts from.
+ */
+const launcherOf = (stage: Stage): Launcher => ({
+  credentials: [SCRIPTED_KEY, SESSION_CREDENTIAL.MAIA_SESSION_CREDENTIAL],
+  inherited: stage.environment,
+});
 
 /** The real adapter of a vendor executor, launching through the adapter's manager. */
 const registrationOf =
@@ -280,11 +419,16 @@ type Tap = {
   /** The run's trace, so a wire line knows the count of trace lines before it. */
   trace?: Trace;
   readonly wire: PlacedLine[];
+  /** Whether a hook of the host's own settings printed text: see `hostHook`. */
+  worded: boolean;
 };
 
 const take = (tap: Tap, codec: WireCodec, line: WireLine) => {
   if (tap.closed) return;
   tap.moved = true;
+  const hook = hostHook(line);
+  if (hook === "worded") tap.worded = true;
+  if (hook !== undefined) return;
   tap.wire.push({
     at: tap.trace?.events.length ?? 0,
     text: codec.recorded(line),
@@ -292,14 +436,23 @@ const take = (tap: Tap, codec: WireCodec, line: WireLine) => {
 };
 
 /** A recording's tap, and the manager that launches the real CLI through it. */
-const tapOf = (codec: WireCodec) => {
-  const tap: Tap = { closed: false, moved: false, seen: 0, wire: [] };
+const tapOf = (
+  codec: WireCodec,
+  recording: Parameters<typeof recordingManager>[2],
+) => {
+  const tap: Tap = {
+    closed: false,
+    moved: false,
+    seen: 0,
+    wire: [],
+    worded: false,
+  };
   const manager = recordingManager(
     makeTestProcessResourceManager().manager,
     (line) => {
       take(tap, codec, line);
     },
-    EGRESS_OFF,
+    recording,
   );
   return { manager, tap };
 };
@@ -341,6 +494,73 @@ const recordingParts = (
     Effect.andThen(quiet(tap, trace), Effect.sync(input.release)),
 });
 
+/** A run's trace lines with each id the run minted named as its wire names it. */
+const tracedBy = (
+  codec: WireCodec,
+  events: readonly TraceEvent[],
+): readonly TraceEvent[] =>
+  events.map((event) =>
+    Object.fromEntries(
+      Object.entries(event).flatMap(([key, value]) =>
+        typeof value === "string" ? [[key, codec.traced(value)]] : [],
+      ),
+    ),
+  );
+
+/** How much of a failed recording its failure shows: the last lines, each cut short. */
+const TAPE_END = { characters: 600, lines: 30 };
+
+/**
+ * A recording's failure with the end of what it had recorded, redacted as a
+ * fixture is, so whoever records sees where the CLI and the adapter stopped.
+ */
+const withTapeEnd = (
+  error: NodeRuntimeError,
+  tap: Tap,
+  redact: (text: string) => string,
+) => {
+  const tape = mergeTape(
+    (tap.trace?.events ?? []).map((event) => redact(JSON.stringify(event))),
+    tap.wire,
+  );
+  const end = tape
+    .slice(-TAPE_END.lines)
+    .map((line) => line.slice(0, TAPE_END.characters));
+  return makeNodeRuntimeError(
+    error.code,
+    `${error.message}\nThe recording ended with:\n${end.join("\n")}`,
+  );
+};
+
+/** What a recording runs: the CLI, the recorder's clean variables, and the kit's redaction. */
+type RecordInput = {
+  readonly cli: VendorCli;
+  readonly environment: Readonly<Record<string, string>>;
+  readonly executorId: string;
+  readonly redact: (text: string) => string;
+  readonly scenario: Scenario;
+};
+
+/**
+ * What a recording adds to the vendor process, and what its launch lines read
+ * from the stage. The CLI finds its own tools on the recording host's `PATH`,
+ * which the Node's `PATH` leaves out.
+ */
+const recordingOf = (
+  stage: Stage,
+  path: string | undefined,
+): Parameters<typeof recordingManager>[2] => ({
+  environment: { ...EGRESS_OFF, ["PATH"]: `${stage.commands}:${path ?? ""}` },
+  launcher: launcherOf(stage),
+});
+
+/** The failure of a recording during which a hook of the host's own settings printed text. */
+const hostWorded = (label: string) =>
+  makeNodeRuntimeError(
+    "configuration_invalid",
+    `A hook of this host's own settings printed text while ${label} ran. A fixture keeps no host's text: record where such a hook prints nothing.`,
+  );
+
 /**
  * Runs one scenario on a vendor executor with the real CLI behind its adapter
  * and the scripted model behind the CLI, and answers what crossed the
@@ -348,33 +568,33 @@ const recordingParts = (
  * clean one, and reaches the loopback model alone.
  */
 export const recordVendorScenario = Effect.fn("HarnessReplay.recordVendor")(
-  function* (input: {
-    readonly cli: VendorCli;
-    readonly environment: Readonly<Record<string, string>>;
-    readonly executorId: string;
-    readonly redact: (text: string) => string;
-    readonly scenario: Scenario;
-  }) {
+  function* (input: RecordInput) {
     const { cli, environment, executorId, redact, scenario } = input;
-    const { executable, version } = cli;
-    const folders = yield* makeStage({ environment, executable });
+    const folders = yield* makeStage({
+      environment,
+      executable: cli.executable,
+      executorId,
+    });
     const { baseUrl, release } = yield* scriptedModel(
       folders.folders.workingDirectory,
     );
     const stage: Stage = { ...folders, baseUrl };
-    const tap = tapOf(makeWireCodec(placesOf(stage, scenario), redact));
-    const adapter = { executorId, manager: tap.manager, stage };
-    const parts = recordingParts(tap.tap, adapter, { release, version });
+    const codec = makeWireCodec(placesOf(stage, scenario, executorId), redact);
+    const { manager, tap } = tapOf(codec, recordingOf(stage, environment.PATH));
+    const parts = recordingParts(
+      tap,
+      { executorId, manager, stage },
+      { release, version: cli.version },
+    );
     const events = yield* runScenario(
       executorId,
       scenario,
       worldOf(scenario, stage, parts),
-    );
-    const recording: VendorRecording = {
-      events: [...events],
-      wire: tap.tap.wire,
-    };
-    return recording;
+    ).pipe(Effect.mapError((error) => withTapeEnd(error, tap, redact)));
+    if (tap.worded)
+      return yield* Effect.fail(hostWorded(`${executorId} ${scenario.name}`));
+    const wire: readonly PlacedLine[] = tap.wire;
+    return { events: tracedBy(codec, events), wire };
   },
 );
 
@@ -413,6 +633,7 @@ const replayRegistry = (replay: Replay, rig: Rig) =>
     const player = yield* makeWirePlayer({
       codec: replay.codec,
       label: replay.label,
+      launcher: launcherOf(replay.stage),
       trace: rig.trace,
       wire: replay.recorded.wire,
     });
@@ -469,6 +690,14 @@ const replayParts = (replay: Replay): WorldParts => {
   };
 };
 
+/** What a replay runs: the fixture's text and the kit's redaction. */
+type ReplayInput = {
+  readonly executorId: string;
+  readonly fixture: string;
+  readonly redact: (text: string) => string;
+  readonly scenario: Scenario;
+};
+
 /**
  * Runs one scenario on a vendor executor from a fixture: the real adapter,
  * with the fixture's wire lines in place of the vendor process. No process
@@ -477,18 +706,16 @@ const replayParts = (replay: Replay): WorldParts => {
  * wire.
  */
 export const replayVendorScenario = Effect.fn("HarnessReplay.replayVendor")(
-  function* (input: {
-    readonly executorId: string;
-    readonly fixture: string;
-    readonly redact: (text: string) => string;
-    readonly scenario: Scenario;
-  }) {
+  function* (input: ReplayInput) {
     const { executorId, fixture, redact, scenario } = input;
     const recorded = splitTape(fixture);
-    const folders = yield* makeStage({ environment: REPLAY_ENVIRONMENT });
+    const folders = yield* makeStage({
+      environment: REPLAY_ENVIRONMENT,
+      executorId,
+    });
     const stage: Stage = { ...folders, baseUrl: REPLAY_MODEL };
     const replay: Replay = {
-      codec: makeWireCodec(placesOf(stage, scenario), redact),
+      codec: makeWireCodec(placesOf(stage, scenario, executorId), redact),
       executorId,
       label: `${executorId} ${scenario.name}`,
       player: yield* Deferred.make<WirePlayer>(),
@@ -506,6 +733,6 @@ export const replayVendorScenario = Effect.fn("HarnessReplay.replayVendor")(
       left,
     );
     yield* Effect.flatMap(Deferred.await(replay.player), ({ kept }) => kept);
-    return { events, wire: recorded.wire };
+    return { events: tracedBy(replay.codec, events), wire: recorded.wire };
   },
 );

@@ -1,19 +1,6 @@
 {
   "gaps": [
     {
-      "closedBy": "H3",
-      "executor": "claude-code",
-      "point": "fixtures",
-      "reason": "its approval scenario needs a Session that may write, and that Session's sandbox could not start on the recording host",
-      "scenarios": ["approval"]
-    },
-    {
-      "closedBy": "H3",
-      "executor": "codex-cli",
-      "point": "fixtures",
-      "reason": "its CLI starts no thread without its sandbox helper, which could not start on the recording host"
-    },
-    {
       "closedBy": "H5",
       "executor": "maia-agent",
       "point": "adapter",

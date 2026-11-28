@@ -9,8 +9,8 @@ import { findSecrets } from "../../../scripts/hooks/staged-guard.mjs";
 
 /**
  * Fails when a harness replay fixture holds a value a recording must not keep
- * (H3): a path, home directory, hostname, token, email, scenario prompt or a
- * vendor CLI's catalog. A finding names the file, the line and the kind, never
+ * (H3): a path, home directory, hostname, operating system or kernel string,
+ * token, email, scenario prompt, raw run id or a vendor CLI's catalog. A finding names the file, the line and the kind, never
  * the value. The same patterns and catalog keys drive the recorder, so what
  * the scan rejects is what a recording removes. Exit 0: every fixture is clean. Exit 1: a finding, or no
  * fixture at all, because a scan of nothing proves nothing.
@@ -67,6 +67,19 @@ export const FIXTURE_PATTERNS = [
       "giu",
     ),
     placeholder: NEUTRAL_HOSTNAME,
+  },
+  {
+    /* An operating system and machine type as a client reports them, and a kernel by name or release. */
+    kind: "system",
+    pattern: new RegExp(
+      [
+        String.raw`\((?:[A-Za-z][\w.]*\s)+\d+(?:\.\d+)*;\s*(?:x86_64|amd64|arm64|aarch64|i[3-6]86)\)`,
+        String.raw`\b(?:Linux|Darwin)\s\d+\.\d+[\w.+-]*`,
+        String.raw`\b\d+\.\d+\.\d+-\d+-[a-z][a-z0-9]*\b`,
+      ].join("|"),
+      "gu",
+    ),
+    placeholder: "<system>",
   },
   {
     kind: "email",
@@ -159,6 +172,13 @@ const keepsCatalog = (text) => {
 };
 
 /**
+ * An id a run minted. A recording names each one by the order it appears
+ * (`<uuid-1>`), so a raw one is a line that no recording wrote.
+ */
+const RAW_UUID =
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/u;
+
+/**
  * A recording host's own name as a whole word, so a short user name does not
  * match inside another word.
  * @param {string} name
@@ -189,6 +209,7 @@ export const findingKinds = (text, names = []) => {
       ...kinds,
       ...(named ? ["name"] : []),
       ...(secret ? ["token"] : []),
+      ...(RAW_UUID.test(text) ? ["uuid"] : []),
       ...(keepsCatalog(text) ? ["catalog"] : []),
     ]),
   ];

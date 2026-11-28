@@ -1,4 +1,12 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { hostname, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -108,19 +116,23 @@ describe("a vendor recording's environment", () => {
   });
 });
 
+/** A folder that holds a CLI, and a folder that holds a link to it. */
+const directory = realpathSync(mkdtempSync(join(tmpdir(), "maia-record-cli-")));
+const executable = join(directory, "claude");
+const linked = join(directory, "linked");
+
+beforeAll(() => {
+  writeFileSync(executable, "");
+  chmodSync(executable, 0o755);
+  mkdirSync(linked);
+  symlinkSync(executable, join(linked, "claude"));
+});
+
+afterAll(() => {
+  rmSync(directory, { force: true, recursive: true });
+});
+
 describe("a vendor CLI", () => {
-  const directory = mkdtempSync(join(tmpdir(), "maia-record-cli-"));
-  const executable = join(directory, "claude");
-
-  beforeAll(() => {
-    writeFileSync(executable, "");
-    chmodSync(executable, 0o755);
-  });
-
-  afterAll(() => {
-    rmSync(directory, { force: true, recursive: true });
-  });
-
   it("is the one this host has, asked for its version alone", () => {
     /** @type {string[]} */
     const asked = [];
@@ -132,6 +144,12 @@ describe("a vendor CLI", () => {
     expect(asked).toEqual([executable]);
     const environment = cleanEnvironment(HOME, vendors, clis);
     expect(JSON.parse(environment.MAIA_RECORD_CLI ?? "")).toEqual(clis);
+  });
+
+  it("is the file a link on the PATH points at, which is the path a Node approves", () => {
+    expect(vendorClis(vendors, { ["PATH"]: linked }, () => "9.8.7")).toEqual({
+      ["claude-code"]: { executable, version: "9.8.7" },
+    });
   });
 
   it("is absent for an executor that launches none", () => {

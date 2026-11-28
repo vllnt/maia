@@ -5,9 +5,21 @@ import type {
   ProcessResourceManagerService,
 } from "../../../runtime/process/resource/index.js";
 
-import { frameOf, lineReader, type WireLine } from "./wire.js";
+import {
+  frameOf,
+  type Launcher,
+  launchLine,
+  lineReader,
+  type WireLine,
+} from "./wire.js";
 
 type Take = (line: WireLine) => void;
+
+/** What a recording adds to each launch, and what its launch lines read from the Node. */
+type Recording = {
+  readonly environment: Readonly<Record<string, string>>;
+  readonly launcher: Launcher;
+};
 
 /** A byte stream that hands each of its lines to `take` as it passes. */
 const tapped = <TError>(
@@ -87,24 +99,19 @@ const tappedProcess = (
  * A process manager that launches what the adapter asks through `inner` and
  * hands every line that crosses the process boundary to `take`: the tap of a
  * recording. `environment` joins the child's variables and stays out of the
- * recording; the launch line keeps the names the adapter passed.
+ * recording; the launch line keeps the request the adapter made.
  */
 export const recordingManager = (
   inner: ProcessResourceManagerService,
   take: Take,
-  environment: Readonly<Record<string, string>>,
+  { environment, launcher }: Recording,
 ): ProcessResourceManagerService => {
   const launched = { count: 0 };
   const spawn: ProcessResourceManagerService["spawn"] = (request) =>
     Effect.suspend(() => {
       launched.count += 1;
       const process = launched.count;
-      take({
-        arguments: request.arguments_,
-        environment: Object.keys(request.environment).toSorted(),
-        process,
-        wire: "launch",
-      });
+      take(launchLine(request, process, launcher));
       const child = { ...request.environment, ...environment };
       return Effect.map(
         inner.spawn({ ...request, environment: child }),

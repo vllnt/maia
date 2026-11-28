@@ -8,12 +8,35 @@ import type {
 } from "../../../runtime/process/resource/index.js";
 
 import { makeTrace } from "./trace.js";
-import { makeWireCodec, type WireLine } from "./wire.js";
+import {
+  INHERITED,
+  type Launcher,
+  launchLine,
+  makeWireCodec,
+  type WireLine,
+} from "./wire.js";
 import { makeWirePlayer, type WirePlayer } from "./wire-replay.js";
 
-const request: ProcessResourceLaunchRequest = {
+const MODEL = "http://127.0.0.1:9";
+const KEY = "a-key-no-service-knows";
+
+/** The Node's own variables at a recording, and at a replay on another machine. */
+const RECORDED_NODE = { ["HOME"]: "/home/recorder", ["PATH"]: "/recorder/bin" };
+const REPLAYING_NODE = { ["HOME"]: "/", ["PATH"]: "/usr/bin" };
+
+const launcherOf = (inherited: Launcher["inherited"]): Launcher => ({
+  credentials: [KEY],
+  inherited,
+});
+
+/** The launch of a Session that may not write: it asks for no filesystem mode. */
+const unsandboxed: ProcessResourceLaunchRequest = {
   arguments_: ["serve"],
-  environment: {},
+  environment: {
+    ["MODEL_ADDRESS"]: MODEL,
+    ["MODEL_KEY"]: KEY,
+    ["PATH"]: REPLAYING_NODE.PATH,
+  },
   executable: "vendor",
   limits: {
     maximumCpuTimeMilliseconds: 60_000,
@@ -31,9 +54,25 @@ const request: ProcessResourceLaunchRequest = {
   workingDirectory: "<worktree>",
 };
 
-/** A recording of one process: the adapter launches it and writes one line, and the process answers. */
+/** The launch the recording holds: a Session that may write, in the vendor's own sandbox. */
+const request: ProcessResourceLaunchRequest = {
+  ...unsandboxed,
+  filesystem: "vendor-sandbox",
+};
+
+/**
+ * A recording of one process: the adapter launches it and writes one line, and
+ * the process answers. The recording's Node has its own variables.
+ */
 const RECORDING: readonly WireLine[] = [
-  { arguments: ["serve"], environment: [], process: 1, wire: "launch" },
+  launchLine(
+    {
+      ...request,
+      environment: { ...request.environment, ["PATH"]: RECORDED_NODE.PATH },
+    },
+    1,
+    launcherOf(RECORDED_NODE),
+  ),
   { frame: { say: "first" }, process: 1, wire: "in" },
   { frame: { said: "first" }, process: 1, wire: "out" },
 ];
@@ -45,17 +84,23 @@ const say = (held: ManagedProcess, word: string) =>
     new TextEncoder().encode(`${JSON.stringify({ say: word })}\n`),
   ) ?? Effect.void;
 
-/** A player of the recording, and the process an adapter holds once it did what the recording holds. */
-const playedThrough = Effect.gen(function* () {
+/** A player of the recording, on a Node whose own variables differ from the recording's. */
+const playing = Effect.gen(function* () {
   const codec = makeWireCodec([], (text) => text);
   const trace = makeTrace();
   trace.add({ do: "start" });
-  const player = yield* makeWirePlayer({
+  return yield* makeWirePlayer({
     codec,
     label: "test",
+    launcher: launcherOf(REPLAYING_NODE),
     trace,
     wire: RECORDING.map((line) => ({ at: 1, text: codec.recorded(line) })),
   });
+});
+
+/** A player of the recording, and the process an adapter holds once it did what the recording holds. */
+const playedThrough = Effect.gen(function* () {
+  const player = yield* playing;
   const held = yield* player.manager.spawn(request);
   yield* say(held, "first");
   yield* player.finished;
@@ -94,6 +139,111 @@ const after = (
 
 const LEFT =
   "The test adapter left its recording at wire line 4: after the recording's last line it did";
+
+/** What the player says of an adapter that launches `launched` where the recording holds `request`. */
+const launching = (launched: ProcessResourceLaunchRequest) =>
+  Effect.gen(function* () {
+    const player = yield* playing;
+    yield* player.manager.spawn(launched);
+    return yield* told(player.finished);
+  }).pipe(Effect.scoped);
+
+/** Each way a launch may leave its recording, and the text of the launch line that then differs. */
+const OTHER_LAUNCHES: readonly (readonly [
+  string,
+  ProcessResourceLaunchRequest,
+  string,
+])[] = [
+  [
+    "another executable",
+    { ...request, executable: "other" },
+    '"executable":"other"',
+  ],
+  [
+    "another working folder",
+    { ...request, workingDirectory: "/elsewhere" },
+    '"workingDirectory":"/elsewhere"',
+  ],
+  [
+    "another model address",
+    {
+      ...request,
+      environment: {
+        ...request.environment,
+        ["MODEL_ADDRESS"]: "http://model.invalid",
+      },
+    },
+    '"MODEL_ADDRESS":"http://model.invalid"',
+  ],
+  [
+    "a path of its own in place of the Node's",
+    {
+      ...request,
+      environment: { ...request.environment, ["PATH"]: "/planted/bin" },
+    },
+    '"PATH":"/planted/bin"',
+  ],
+  [
+    "another limit",
+    { ...request, limits: { ...request.limits, maximumProcessCount: 9 } },
+    '"maximumProcessCount":9',
+  ],
+  [
+    "another owner",
+    {
+      ...request,
+      owner: { commandId: "command_other", kind: "git-inspection" },
+    },
+    '"commandId":"command_other"',
+  ],
+  [
+    "a read denial the recording lacks",
+    { ...request, readDenials: ["/denied"] },
+    '"readDenials":["/denied"]',
+  ],
+];
+
+describe("a wire player at a launch", () => {
+  it.live("takes the recorded launch from a Node with other variables", () =>
+    Effect.gen(function* () {
+      const { player } = yield* playedThrough;
+      expect(yield* told(player.kept)).toBe("kept");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live.each(OTHER_LAUNCHES)(
+    "fails an adapter that launches with %s",
+    ([, launched, differs]) =>
+      Effect.gen(function* () {
+        const reported = yield* launching(launched);
+        expect(reported).toContain(
+          "The test adapter left its recording at wire line 1: it did",
+        );
+        expect(reported.split("where the recording holds")[0]).toContain(
+          differs,
+        );
+      }),
+  );
+
+  it.live("fails an adapter that launches without the sandbox mode", () =>
+    Effect.gen(function* () {
+      const [did, recorded] = (yield* launching(unsandboxed)).split(
+        "where the recording holds",
+      );
+      expect(did).toContain("left its recording at wire line 1: it did");
+      expect(did).not.toContain('"filesystem"');
+      expect(recorded).toContain('"filesystem":"vendor-sandbox"');
+    }),
+  );
+
+  it("keeps a credential's name and never its value", () => {
+    const text = JSON.stringify(RECORDING[0]);
+    expect(text).toContain('"credentials":["MODEL_KEY"]');
+    expect(text).not.toContain(KEY);
+    expect(text).toContain(`"PATH":"${INHERITED}"`);
+    expect(text).not.toContain(RECORDED_NODE.PATH);
+  });
+});
 
 describe("a wire player after its recording's last line", () => {
   it.live("lets the adapter close and stop its process", () =>

@@ -1,5 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { homedir, hostname, tmpdir, userInfo } from "node:os";
 import { delimiter, join } from "node:path";
 import process from "node:process";
@@ -71,7 +78,9 @@ export const cleanEnvironment = (
   );
 
 /**
- * The first executable file of a name on a `PATH`.
+ * The real path of the first executable file of a name on a `PATH`: a Node
+ * approves a CLI by its real path, and an adapter grants its sandbox that
+ * path and no link to it.
  * @param {string} command
  * @param {string} path
  * @returns {string | undefined}
@@ -81,14 +90,15 @@ const onPath = (command, path) =>
     .split(delimiter)
     .filter((directory) => directory !== "")
     .map((directory) => join(directory, command))
-    .find((candidate) => {
+    .flatMap((candidate) => {
       try {
         accessSync(candidate, constants.X_OK);
-        return true;
+        return [realpathSync(candidate)];
       } catch {
-        return false;
+        return [];
       }
-    });
+    })
+    .at(0);
 
 /**
  * The vendor CLIs of the named executors that this host has, each with the

@@ -29,7 +29,10 @@ import { mergeTape } from "./wire.js";
  * CLI put on the wire: the real adapter runs with the recording in place of
  * the vendor process.
  */
-export const REPLAYED_EXECUTORS: readonly string[] = [ECHO_EXECUTOR_ID];
+export const REPLAYED_EXECUTORS: readonly string[] = [
+  ECHO_EXECUTOR_ID,
+  ...VENDOR_EXECUTORS,
+];
 
 /** Why an executor is not in `REPLAYED_EXECUTORS`, and the scenarios it replays all the same. */
 export type KnownGap = {
@@ -47,22 +50,9 @@ const SPAWN_GAP: KnownGap = {
 /**
  * The executors the suite lists as a known gap, each with the reason and the
  * scenarios it replays all the same. An executor registered in neither list
- * fails the suite. A vendor recording needs the vendor CLI's own sandbox on
- * the recording host: bubblewrap, socat and unprivileged user namespaces.
+ * fails the suite.
  */
 export const KNOWN_GAPS: Readonly<Record<string, KnownGap>> = {
-  [EXECUTOR_IDS.claudeCode]: {
-    reason:
-      "its approval scenario needs a Session that may write, and that Session's sandbox could not start on the recording host",
-    recorded: SCENARIOS.map(({ name }) => name).filter(
-      (name) => name !== "approval",
-    ),
-  },
-  [EXECUTOR_IDS.codex]: {
-    reason:
-      "its CLI starts no thread without its sandbox helper, which could not start on the recording host",
-    recorded: [],
-  },
   [EXECUTOR_IDS.maiaAgent]: SPAWN_GAP,
   [EXECUTOR_IDS.pi]: SPAWN_GAP,
 };
@@ -167,6 +157,23 @@ export const replayScenario = (
         Effect.map((events) => fixtureText(events, [])),
       );
 
+/** How much of a line a failed recording shows. */
+const SHOWN = 400;
+
+/**
+ * The failure of a recording whose replay leaves it, with the first line at
+ * which the two fixture texts differ, both already redacted.
+ */
+const unreplayed = (label: string, recorded: string, replayed: string) => {
+  const [left, right] = [recorded.split("\n"), replayed.split("\n")];
+  const at = left.findIndex((line, index) => line !== right[index]);
+  const line = at === -1 ? left.length : at;
+  return makeNodeRuntimeError(
+    "frame_invalid",
+    `The recording of ${label} does not replay to itself: at line ${String(line + 1)} the recording holds\n${(left[line] ?? "(its end)").slice(0, SHOWN)}\nand the replay\n${(right[line] ?? "(its end)").slice(0, SHOWN)}`,
+  );
+};
+
 /** The fixture text of a vendor recording, which must replay to the same text before anything keeps it. */
 const recordVendor = Effect.fn("HarnessReplay.recordVendorFixture")(function* (
   executorId: string,
@@ -189,12 +196,10 @@ const recordVendor = Effect.fn("HarnessReplay.recordVendorFixture")(function* (
     scenario,
   }).pipe(Effect.scoped);
   const text = fixtureText(events, wire, host);
-  if ((yield* replayScenario(executorId, scenario, text)) !== text)
+  const replayed = yield* replayScenario(executorId, scenario, text);
+  if (replayed !== text)
     return yield* Effect.fail(
-      makeNodeRuntimeError(
-        "frame_invalid",
-        `The recording of ${executorId} ${scenario.name} does not replay to itself.`,
-      ),
+      unreplayed(`${executorId} ${scenario.name}`, text, replayed),
     );
   return text;
 });

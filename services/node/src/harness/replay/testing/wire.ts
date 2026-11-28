@@ -4,6 +4,7 @@ import {
   holdsVendorCatalog,
   VENDOR_CATALOG_KEYS,
 } from "../../../../scripts/harness-fixture-scan.mjs";
+import type { ProcessResourceLaunchRequest } from "../../../runtime/process/resource/index.js";
 
 import type { TraceEvent } from "./trace.js";
 
@@ -11,8 +12,7 @@ import type { TraceEvent } from "./trace.js";
  * One thing that crossed a vendor adapter's process boundary. `launch`, `in`,
  * `in-close` and `stop` are what the adapter did to the process; `out`, `err`
  * and `exit` are what the process did. `process` counts the launches of a run
- * from 1. A launch keeps the names of the variables the adapter passed, never
- * their values.
+ * from 1. A launch keeps the whole request the adapter made: see `launchLine`.
  */
 export type WireLine = typeof wireLineSchema.Type;
 
@@ -96,8 +96,7 @@ export const traceLine = (text: string): TraceEvent => {
 
 const wireLineSchema = Schema.Union([
   Schema.Struct({
-    arguments: Schema.Array(Schema.String),
-    environment: Schema.Array(Schema.String),
+    launch: Schema.Unknown,
     process: Schema.Number,
     wire: Schema.Literal("launch"),
   }),
@@ -121,6 +120,94 @@ const wireLineSchema = Schema.Union([
 const decodeWireLine = Schema.decodeUnknownSync(
   Schema.fromJsonString(wireLineSchema),
 );
+
+/** What a launch line needs to know of the Node that launches. */
+export type Launcher = {
+  /** A credential's value: a variable that holds one keeps its name alone. */
+  readonly credentials: readonly string[];
+  /** The Node's own variables, which differ between a recording and a replay. */
+  readonly inherited: Readonly<Record<string, string | undefined>>;
+};
+
+/** Stands for the value of a variable the adapter handed on from the Node unchanged. */
+export const INHERITED = "<inherited>";
+
+/** A value with the keys of each record in order, so a line never depends on how the adapter built it. */
+const ordered = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(ordered);
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .toSorted()
+      .map((key) => [key, ordered(value[key])]),
+  );
+};
+
+/**
+ * The line of a launch: the whole request the adapter made, so a replay fails
+ * an adapter that launches another executable, in another folder, in another
+ * filesystem mode, under other limits or another owner, or with another
+ * variable. Each variable keeps its value, but for two kinds: a credential
+ * keeps its name alone, under `credentials`, and a variable the adapter handed
+ * on from the Node unchanged reads `<inherited>`.
+ */
+export const launchLine = (
+  request: ProcessResourceLaunchRequest,
+  process: number,
+  { credentials, inherited }: Launcher,
+): WireLine => {
+  const { arguments_, environment, ...rest } = request;
+  const variables = Object.entries(environment).flatMap(([name, value]) =>
+    value === undefined ? [] : [[name, value] as const],
+  );
+  return {
+    launch: ordered({
+      ...rest,
+      arguments: arguments_,
+      credentials: variables
+        .filter(([, value]) => credentials.includes(value))
+        .map(([name]) => name)
+        .toSorted(),
+      environment: Object.fromEntries(
+        variables
+          .filter(([, value]) => !credentials.includes(value))
+          .map(([name, value]) => [
+            name,
+            inherited[name] === value ? INHERITED : value,
+          ]),
+      ),
+    }),
+    process,
+    wire: "launch",
+  };
+};
+
+/** The frames a vendor CLI writes around a hook that the recording host's own settings run. */
+const HOST_HOOK_FRAMES = new Set([
+  "hook_progress",
+  "hook_response",
+  "hook_started",
+]);
+
+/** Where such a frame carries what the hook printed. */
+const HOOK_WORDS = ["output", "stderr", "stdout"];
+
+/**
+ * What a line is to a recording when the process wrote it for a hook of the
+ * recording host's own settings, which run under every Session on that host:
+ * `silent` when the hook printed nothing, `worded` when it did. No adapter
+ * reads such a frame, so a recording drops a silent one and a fixture is the
+ * same whatever the host's settings; a worded one holds the host's own text.
+ */
+export const hostHook = (line: WireLine): "silent" | "worded" | undefined => {
+  if (line.wire !== "out" || !isRecord(line.frame)) return undefined;
+  const { frame } = line;
+  if (frame.type !== "system" || !HOST_HOOK_FRAMES.has(String(frame.subtype)))
+    return undefined;
+  return HOOK_WORDS.every((key) => (frame[key] ?? "") === "")
+    ? "silent"
+    : "worded";
+};
 
 /** One live value a fixture names by a placeholder: a folder of the run or a scenario prompt. */
 export type Place = { readonly live: string; readonly placeholder: string };
@@ -177,11 +264,30 @@ const TIMESTAMP = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/gu;
 /** The time every recorded frame carries; a replay reads no clock. */
 const RECORDED_TIME = "2026-01-01T00:00:00.000Z";
 
-/** A measured duration or a process id: a number that differs between two runs of one scenario. */
-const MEASURED = /(?:_ms|Ms|[a-z]Milliseconds)$|^pid$/u;
+/**
+ * A measured duration, a moment a clock gave or a process id: a number that
+ * differs between two runs of one scenario.
+ */
+const MEASURED = /(?:_ms|Ms|[a-z]Milliseconds|[a-z]At)$|^pid$/u;
+
+/** A process id that a CLI writes as text. */
+const PROCESS_ID = /^processId$/u;
+const DIGITS = /^\d+$/u;
 
 /** A socket a process names after its own process id. */
 const PROCESS_SOCKET = /\/\d+\.sock\b/gu;
+
+/** The day and time a CLI names a file of its own after, and the folders of that day around it. */
+const FILE_TIME = /\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}/gu;
+const DAY_FOLDERS = /\/\d{4}\/\d{2}\/\d{2}\//gu;
+
+/** A text with the recorded time for each reading of a clock, and one name for each process socket. */
+const unclocked = (text: string) =>
+  text
+    .replaceAll(TIMESTAMP, RECORDED_TIME)
+    .replaceAll(FILE_TIME, "2026-01-01T00-00-00")
+    .replaceAll(DAY_FOLDERS, "/2026/01/01/")
+    .replaceAll(PROCESS_SOCKET, "/0.sock");
 
 /**
  * A cost per model that the vendor derives from its own price list, which no
@@ -190,17 +296,21 @@ const PROCESS_SOCKET = /\/\d+\.sock\b/gu;
  */
 const PRICED = /^costUSD$/u;
 
+/** One value of a line: zero for a measured or priced number, and for a process id written as text. */
+const settledValue = (key: string, each: unknown): unknown => {
+  if (typeof each === "number" && (MEASURED.test(key) || PRICED.test(key)))
+    return 0;
+  return typeof each === "string" && PROCESS_ID.test(key) && DIGITS.test(each)
+    ? "0"
+    : settled(each);
+};
+
 /** A line with its measured and priced numbers zeroed. */
 const settled = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(settled);
   if (!isRecord(value)) return value;
   return Object.fromEntries(
-    Object.entries(value).map(([key, each]) => [
-      key,
-      typeof each === "number" && (MEASURED.test(key) || PRICED.test(key))
-        ? 0
-        : settled(each),
-    ]),
+    Object.entries(value).map(([key, each]) => [key, settledValue(key, each)]),
   );
 };
 
@@ -230,9 +340,13 @@ const uncatalogued = (value: unknown): unknown => {
   );
 };
 
-/** A line as a fixture keeps it, before placeholders: the catalog leaves the lines a process wrote. */
+/**
+ * A line as a fixture keeps it, before placeholders. A line the process wrote
+ * loses its measured numbers and the catalog; a line the adapter wrote stays
+ * whole, so a replay compares each number the adapter sends unchanged.
+ */
 const kept = (line: WireLine): unknown =>
-  line.wire === "out" ? uncatalogued(settled(line)) : settled(line);
+  line.wire === "out" ? uncatalogued(settled(line)) : line;
 
 const escaped = (text: string) =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`);
@@ -332,7 +446,20 @@ export type WireCodec = {
   readonly recorded: (line: WireLine) => string;
   /** Whether an adapter's line matches the recorded one, binding the tokens it mints. */
   readonly same: (recordedText: string, observedText: string) => boolean;
+  /**
+   * A trace value with each id the run minted as the token the wire names it
+   * by: an adapter may key an item by an id its CLI minted.
+   */
+  readonly traced: (value: string) => string;
 };
+
+const UUID_TOKEN = "<uuid-";
+
+/** Each id a replay bound, from its live value to the token that names it. */
+const boundIds = (bound: ReadonlyMap<string, string>) =>
+  [...bound]
+    .filter(([token]) => token.startsWith(UUID_TOKEN))
+    .map(([token, live]) => [live, token] as const);
 
 export const makeWireCodec = (
   places: readonly Place[],
@@ -348,11 +475,7 @@ export const makeWireCodec = (
   const names = new Map<string, string>();
   const bound = new Map<string, string>();
   const observed = (line: WireLine) =>
-    redact(
-      replaceEach(JSON.stringify(kept(line)), toPlaceholder)
-        .replaceAll(TIMESTAMP, RECORDED_TIME)
-        .replaceAll(PROCESS_SOCKET, "/0.sock"),
-    );
+    redact(unclocked(replaceEach(JSON.stringify(kept(line)), toPlaceholder)));
   return {
     observed,
     played: (text) =>
@@ -360,5 +483,7 @@ export const makeWireCodec = (
     recorded: (line) => nameTokens(names, observed(line)),
     same: (recordedText, observedText) =>
       unify(bound, recordedText, observedText),
+    /* A replay holds each token's live value, a recording the name of each value it met. */
+    traced: (value) => nameTokens(names, replaceEach(value, boundIds(bound))),
   };
 };

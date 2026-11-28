@@ -218,7 +218,7 @@
             "arguments": "",
             "call_id": "call_{call}",
             "id": "fc_call_{call}",
-            "name": "exec_command",
+            "name": "request_user_input",
             "type": "function_call"
           }
         },
@@ -226,10 +226,10 @@
           "type": "response.output_item.done",
           "output_index": 0,
           "item": {
-            "arguments": "{\"cmd\":\"touch ../README.md\",\"yield_time_ms\":5000}",
+            "arguments": "{\"questions\":[{\"header\":\"Database\",\"id\":\"database\",\"options\":[{\"description\":\"The first one.\",\"label\":\"First\"},{\"description\":\"The second one.\",\"label\":\"Second\"}],\"question\":\"Which database?\"}]}",
             "call_id": "call_{call}",
             "id": "fc_call_{call}",
-            "name": "exec_command",
+            "name": "request_user_input",
             "type": "function_call"
           }
         }

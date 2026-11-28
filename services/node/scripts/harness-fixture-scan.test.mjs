@@ -26,7 +26,14 @@ const vendorKey = `sk-${"x9".repeat(20)}`;
 
 const clean = JSON.stringify({
   dir: "vendor",
-  line: { cwd: "<work>/src", host: NEUTRAL_HOSTNAME, user: "<home>" },
+  line: {
+    cli: "1.2.3",
+    cwd: "<work>/src",
+    host: NEUTRAL_HOSTNAME,
+    session: "<uuid-1>",
+    user: "<home>",
+    userAgent: "client/1.2.3 <system> unknown (client; 0.0.0)",
+  },
 });
 
 /** One planted value per case, with the kind the scan must report. */
@@ -36,6 +43,12 @@ const planted = [
   ["path", '{"file":"/tmp/run-1/out.txt"}'],
   ["hostname", '{"host":"build-box.local"}'],
   ["hostname", '{"host":"10.20.30.40"}'],
+  ["system", '{"userAgent":"client/1.2.3 (Ubuntu 26.4.0; x86_64) unknown"}'],
+  ["system", '{"userAgent":"client/1.2.3 (Mac OS 15.1; arm64) unknown"}'],
+  ["system", '{"os":"Linux 7.0.0-43-generic"}'],
+  ["system", '{"os":"Darwin 25.1.0"}'],
+  ["system", '{"release":"6.12.9-200-cloud"}'],
+  ["uuid", '{"thread":"0198c2de-7a11-4c3e-9b52-1f0e5d6a7b8c"}'],
   ["email", '{"author":"person@corp.test"}'],
   ["token", `{"note":"${token}"}`],
   ["token", `{"note":"${vendorKey}"}`],
