@@ -311,10 +311,16 @@ impl NodeLifecycle {
             .check_group
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        if let Some(group) = *group {
-            // SAFETY: a registered group's leader is our child and stays unreaped
-            // until `CheckChild::drop` clears the slot under this lock.
-            unsafe { libc::kill(-group, libc::SIGKILL) };
+        if let Some(leader) = *group {
+            // SAFETY: a registered leader is our child and stays unreaped until
+            // `CheckChild::drop` clears the slot under this lock, so the ID names
+            // its group and the leader itself, even if it left that group. The
+            // results are ignored on purpose: ESRCH means the group is empty or
+            // the leader has already exited.
+            unsafe {
+                libc::kill(-leader, libc::SIGKILL);
+                libc::kill(leader, libc::SIGKILL);
+            }
         }
         drop(group);
         // Even a poisoned state still owns its exact child and must release it.
@@ -419,7 +425,9 @@ fn service_installed(stdout: &[u8]) -> Option<bool> {
 }
 
 /// A short-lived check in a process group of its own, which is killed as a
-/// whole when dropped, so no helper it started outlives the check. Its exit
+/// whole when dropped, together with the leader even if it left the group.
+/// A helper that itself left the group is not killed and can outlive the
+/// check. Its exit
 /// is only observed with `WNOWAIT`, so the leader stays unreaped, and its ID
 /// names this group alone, until the group is killed here.
 #[cfg(target_os = "macos")]
@@ -449,8 +457,14 @@ impl Drop for CheckChild {
     fn drop(&mut self) {
         let mut slot = self.group.lock().unwrap_or_else(|error| error.into_inner());
         *slot = None;
-        // SAFETY: the leader is our unreaped child, so the ID names its group.
-        unsafe { libc::kill(-self.leader, libc::SIGKILL) };
+        // SAFETY: the leader is our unreaped child, so the ID names its group,
+        // and the leader itself even if it moved to another group. The results
+        // are ignored on purpose: ESRCH means the group is empty or the leader
+        // has already exited.
+        unsafe {
+            libc::kill(-self.leader, libc::SIGKILL);
+            libc::kill(self.leader, libc::SIGKILL);
+        }
         drop(slot);
         let _ = self.child.wait();
     }
@@ -489,7 +503,12 @@ fn service_show(
         .spawn()
         .ok()?;
     let stdout = child.stdout.take();
-    let Ok(leader) = libc::pid_t::try_from(child.id()) else {
+    // Fail closed: `kill` with 0 or -1 would reach this process's group or
+    // every process it may signal.
+    let Some(leader) = libc::pid_t::try_from(child.id())
+        .ok()
+        .filter(|leader| *leader > 1)
+    else {
         let _ = child.kill();
         let _ = child.wait();
         return None;
@@ -583,7 +602,7 @@ pub async fn node_lifecycle_start(
     Ok(lifecycle.start().await)
 }
 
-/// What this shell can offer, as the installed Node answers it (D-395).
+/// Which Node service steps the installed Node supports, as it answers now (D-395).
 #[tauri::command]
 pub async fn shell_capabilities(
     window: WebviewWindow,
@@ -1047,31 +1066,62 @@ mod tests {
     /// valid profile alongside it: only `profile_invalid` means it holds none.
     #[test]
     fn failed_and_unavailable_name_the_profile_only_when_the_shell_holds_a_valid_one() {
-        // Exhaustive, so a new reason must say whether it can hold a profile.
-        let holds_profile = |reason| match reason {
-            LifecycleReason::ProfileInvalid => false,
-            LifecycleReason::ExecutableInvalid
-            | LifecycleReason::ExitedBeforeReady
-            | LifecycleReason::ExitedAfterReady
-            | LifecycleReason::IdentityMismatch
-            | LifecycleReason::NodeNotRunning
-            | LifecycleReason::PlatformUnsupported
-            | LifecycleReason::ReadinessInvalid
-            | LifecycleReason::ReadinessTimeout
-            | LifecycleReason::SpawnFailed => true,
+        // Every reason, walked through an exhaustive match: the compiler
+        // requires an arm for a new reason, and the order assertion below
+        // fails until that reason is linked into the chain.
+        let next = |reason| match reason {
+            LifecycleReason::ExecutableInvalid => Some(LifecycleReason::ExitedBeforeReady),
+            LifecycleReason::ExitedBeforeReady => Some(LifecycleReason::ExitedAfterReady),
+            LifecycleReason::ExitedAfterReady => Some(LifecycleReason::IdentityMismatch),
+            LifecycleReason::IdentityMismatch => Some(LifecycleReason::NodeNotRunning),
+            LifecycleReason::NodeNotRunning => Some(LifecycleReason::PlatformUnsupported),
+            LifecycleReason::PlatformUnsupported => Some(LifecycleReason::ProfileInvalid),
+            LifecycleReason::ProfileInvalid => Some(LifecycleReason::ReadinessInvalid),
+            LifecycleReason::ReadinessInvalid => Some(LifecycleReason::ReadinessTimeout),
+            LifecycleReason::ReadinessTimeout => Some(LifecycleReason::SpawnFailed),
+            LifecycleReason::SpawnFailed => None,
         };
-        let reasons = [
-            LifecycleReason::ExecutableInvalid,
-            LifecycleReason::ExitedBeforeReady,
-            LifecycleReason::ExitedAfterReady,
-            LifecycleReason::IdentityMismatch,
-            LifecycleReason::NodeNotRunning,
-            LifecycleReason::PlatformUnsupported,
-            LifecycleReason::ProfileInvalid,
-            LifecycleReason::ReadinessInvalid,
-            LifecycleReason::ReadinessTimeout,
-            LifecycleReason::SpawnFailed,
+        let reasons = std::iter::successors(Some(LifecycleReason::ExecutableInvalid), |reason| {
+            next(*reason)
+        })
+        .collect::<Vec<_>>();
+        // The exact wire string of each reason, and whether the shell can hold
+        // a valid profile with it: only `profile_invalid` means it holds none.
+        let table = [
+            (
+                LifecycleReason::ExecutableInvalid,
+                "executable_invalid",
+                true,
+            ),
+            (
+                LifecycleReason::ExitedBeforeReady,
+                "exited_before_ready",
+                true,
+            ),
+            (
+                LifecycleReason::ExitedAfterReady,
+                "exited_after_ready",
+                true,
+            ),
+            (LifecycleReason::IdentityMismatch, "identity_mismatch", true),
+            (LifecycleReason::NodeNotRunning, "node_not_running", true),
+            (
+                LifecycleReason::PlatformUnsupported,
+                "platform_unsupported",
+                true,
+            ),
+            (LifecycleReason::ProfileInvalid, "profile_invalid", false),
+            (LifecycleReason::ReadinessInvalid, "readiness_invalid", true),
+            (LifecycleReason::ReadinessTimeout, "readiness_timeout", true),
+            (LifecycleReason::SpawnFailed, "spawn_failed", true),
         ];
+        assert_eq!(
+            table
+                .iter()
+                .map(|(reason, _, _)| *reason)
+                .collect::<Vec<_>>(),
+            reasons
+        );
         let named = NodeLifecycle::with_executable(&profile(Path::new("/missing")), None);
         let unnamed = NodeLifecycle::with_executable(
             &DesktopNodeProfile {
@@ -1087,18 +1137,22 @@ mod tests {
             },
             None,
         );
-        for reason in reasons {
-            let holds_profile = holds_profile(reason);
+        for (reason, wire, holds_profile) in table {
             let lifecycle = if holds_profile { &named } else { &unnamed };
-            for state in [lifecycle.unavailable(reason), lifecycle.failed(reason)] {
-                let json = serde_json::to_value(&state).unwrap();
-                let tag = json["state"].as_str().unwrap().to_owned();
+            for (state, tag) in [
+                (lifecycle.unavailable(reason), "unavailable"),
+                (lifecycle.failed(reason), "failed"),
+            ] {
                 let expected = if holds_profile {
-                    serde_json::json!({ "state": tag, "reason": json["reason"], "profile": "work" })
+                    serde_json::json!({ "state": tag, "reason": wire, "profile": "work" })
                 } else {
-                    serde_json::json!({ "state": tag, "reason": "profile_invalid" })
+                    serde_json::json!({ "state": tag, "reason": wire })
                 };
-                assert_eq!(json, expected, "{reason:?}");
+                assert_eq!(
+                    serde_json::to_value(&state).unwrap(),
+                    expected,
+                    "{reason:?}"
+                );
             }
             for state in [forged.unavailable(reason), forged.failed(reason)] {
                 let json = serde_json::to_value(&state).unwrap();
@@ -1254,9 +1308,71 @@ mod tests {
         let slow = script(SLOW_WITH_HELPER);
         let started = Instant::now();
         assert_eq!(show(&slow.path, "work", Duration::from_millis(200)), None);
+        assert!(started.elapsed() >= Duration::from_millis(200));
         assert!(started.elapsed() < Duration::from_secs(3));
         let helper = helper_pid(&slow.directory);
         wait_until(|| !alive(helper));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_launcher_that_leaves_its_group_still_stops_at_the_limit() {
+        let moved = script(LEAVES_ITS_GROUP);
+        let started = Instant::now();
+        assert_eq!(show(&moved.path, "work", Duration::from_millis(200)), None);
+        // It ran to the limit: a launcher that failed to start exits at once.
+        assert!(started.elapsed() >= Duration::from_millis(200));
+        assert!(started.elapsed() < Duration::from_secs(3));
+        assert!(!alive(helper_pid(&moved.directory)));
+    }
+
+    /// A launcher that joins the test's own group, out of reach of the group
+    /// kill, and keeps stdout open.
+    #[cfg(target_os = "macos")]
+    const LEAVES_ITS_GROUP: &str = "echo $$ > \"$(dirname \"$0\")/helper\"\n\
+        exec perl -e 'use POSIX; setpgid(0, getpgrp(getppid())) or die; exec \"sleep\", \"30\"'";
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn shutdown_kills_a_launcher_that_left_its_group() {
+        let (_moved, home) = maia_home_with(LEAVES_ITS_GROUP);
+        let bin = home.join("bin");
+        let lifecycle = Arc::new(NodeLifecycle::with_executable(
+            &profile(Path::new("/missing")),
+            None,
+        ));
+        let checking = Arc::clone(&lifecycle);
+        let worker = thread::spawn(move || {
+            tauri::async_runtime::block_on(
+                checking.capabilities_in(Some(home), Duration::from_secs(30)),
+            )
+        });
+        wait_until(|| bin.join("helper").exists());
+        let launcher = helper_pid(&bin);
+        // SAFETY: getpgid only reads the group of a process ID.
+        wait_until(
+            || unsafe { libc::getpgid(launcher as libc::pid_t) } == unsafe { libc::getpgrp() },
+        );
+        wait_until(|| lifecycle.check_group.lock().unwrap().is_some());
+        let stopped = Instant::now();
+        lifecycle.shutdown();
+        wait_until(|| !alive(launcher));
+        assert!(stopped.elapsed() < Duration::from_secs(5));
+        assert!(!worker.join().expect("check thread").node_service);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_check_registered_after_the_shell_began_closing_returns_nothing() {
+        let ok = script("printf '%s' '{\"ok\":true,\"result\":{\"installed\":true}}'");
+        let group = Arc::new(Mutex::new(None));
+        let closing = AtomicBool::new(true);
+        let timeout = Duration::from_secs(5);
+        assert_eq!(
+            service_show(&ok.path, "work", timeout, &group, &closing),
+            None
+        );
+        assert!(group.lock().unwrap().is_none());
     }
 
     #[cfg(target_os = "macos")]

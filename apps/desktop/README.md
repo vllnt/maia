@@ -225,8 +225,10 @@ runs, or a closing shell all read as `nodeService: false`.
 not proof the service is absent. A page that needs to know asks again (at boot
 and after a service step, never in a loop). Each call asks again: no answer is
 kept. The check runs in a process group of its own, killed as a whole at its
-time limit or when the shell shuts down. It starts, installs and writes
-nothing.
+time limit or when the shell shuts down, and its first process is killed in
+both cases even if it left that group. A process that the launcher started
+and that itself left the group is not killed, and a check started in the last
+instant before the shell exits can outlive it. It starts, installs and writes nothing.
 
 The ownership rule follows symbolic links, checks no parent folder, and the
 path is resolved again when the check starts. On a real install the Maia home
