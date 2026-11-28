@@ -1,0 +1,73 @@
+# The secret scan's rules: the scanner's default rules, plus the repository's
+# own fixtures, each allowed by its path AND the one rule that matched it.
+# The pre-commit hook and the Secret scan workflow both read this file
+# (docs/contributing/development.mdx, "Secret scan").
+#
+# Add an entry only for a value that is not a secret: a test fixture or a
+# recorded replay. Name the exact file and the rule; never allow a file type.
+# Prefer building a fixture's value at runtime, which needs no entry.
+
+title = "Maia secret scan"
+
+[extend]
+useDefault = true
+
+# Recorded harness replays: session and message identifiers of a recorded run.
+[[allowlists]]
+description = "Replay fixtures of the harness contract tests"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^services/node/src/harness/replay/fixtures/claude-code/(approval|fork|interrupt|multi-turn|queued-turn|resume|simple|steer|tool-call)\.jsonl$''',
+]
+
+# Tests whose fixtures hold a made-up token, key or identifier.
+[[allowlists]]
+description = "Made-up credentials in tests"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^apps/cli/src/github/commands\.test\.ts$''',
+  '''^apps/cli/src/remote-node/connector\.test\.ts$''',
+  '''^apps/client/e2e/desktop-webkit\.spec\.ts$''',
+  '''^apps/client/src/platform/desktop/voice\.test\.ts$''',
+  '''^packages/client-core/src/single-session/single-session\.test\.ts$''',
+  '''^packages/protocol/src/connection/gateway-effect-schema\.test\.ts$''',
+  '''^packages/sdk/src/connection/connection\.test\.ts$''',
+  '''^scripts/dev/lab/ssh\.test\.mjs$''',
+  '''^scripts/release/installed-lifecycle\.test\.mjs$''',
+  '''^services/node/src/connection/application\.test\.ts$''',
+  '''^services/node/src/connection/gateway/secret-file\.test\.ts$''',
+  '''^services/node/src/harness/claude/items\.test\.ts$''',
+  '''^services/node/src/harness/claude/session\.test\.ts$''',
+  '''^services/node/src/harness/codex/rejection/rejection\.test\.ts$''',
+  '''^services/node/src/harness/gateway/launch\.test\.ts$''',
+  '''^services/node/src/secret-store/keychain\.integration\.test\.ts$''',
+  '''^services/node/src/secret-store/keychain\.test\.ts$''',
+  '''^services/node/src/secret-store/systemd-creds\.integration\.test\.ts$''',
+  '''^services/node/src/session/worktree/diff\.integration\.test\.ts$''',
+]
+
+# Test support that no shipped code path runs: a stand-in executor server,
+# and the test module at the end of the Desktop voice bridge.
+[[allowlists]]
+description = "Made-up credentials in test support code"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^apps/desktop/src-tauri/src/voice_bridge\.rs$''',
+  '''^services/node/src/testing/fake-codex-app-server\.ts$''',
+]
+
+# Files that exist only in the history: they moved or were removed, and a
+# scan of the whole history still reads the commits that added them.
+[[allowlists]]
+description = "Made-up credentials in files the history alone holds"
+targetRules = ["generic-api-key"]
+paths = [
+  '''^docs/providers/architecture\.md$''',
+  '''^packages/client-core/src/single-session\.test\.ts$''',
+  '''^packages/platform-services/src/desktop-voice\.test\.ts$''',
+]
+
+[[allowlists]]
+description = "A made-up payment key in a removed release test"
+targetRules = ["stripe-access-token"]
+paths = ['''^scripts/release/canary-packages\.test\.mjs$''']

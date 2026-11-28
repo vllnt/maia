@@ -314,7 +314,7 @@ void test("every workflow a pull request starts cancels that pull request's olde
   const started = pullRequestWorkflows();
   assert.deepEqual(
     started.map(({ file }) => file),
-    ["ci.yml", "genericity.yml"],
+    ["ci.yml", "genericity.yml", "secret-scan.yml"],
   );
   started.forEach(({ file, parsed }) => {
     const concurrency = requireRecord(parsed.concurrency);

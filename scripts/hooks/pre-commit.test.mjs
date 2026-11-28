@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -20,6 +21,7 @@ import {
 } from "../lib/process.mjs";
 
 import { checkStagedFiles, formatFix } from "./pre-commit.mjs";
+import { secretScannerVersion } from "./secret-scan.mjs";
 
 const identity = {
   ["GIT_AUTHOR_EMAIL"]: "tooling-test@example.invalid",
@@ -35,6 +37,12 @@ Object.assign(
 );
 
 const token = `ghp_${"a".repeat(36)}`;
+
+/**
+ * No secret scanner, as where the tooling tests run: the scan leaves a note
+ * and every other step decides. `secret-scan.test.mjs` tests the scan.
+ */
+const noScanner = join(tmpdir(), "maia-no-such-secret-scanner");
 
 /** @param {string} root @param {string} path @param {string} content */
 const put = (root, path, content) => {
@@ -71,19 +79,56 @@ void test("passes a clean commit and has nothing to check without one", async (c
   context.after(() => {
     rmSync(root, { force: true, recursive: true });
   });
-  assert.deepEqual(await checkStagedFiles(root), {
+  assert.deepEqual(await checkStagedFiles(root, noScanner), {
     steps: [],
     summary: "nothing staged",
   });
   put(root, "notes.md", "# Notes\n\nPlain English notes.\n");
   put(root, "data.json", '{ "a": 1 }\n');
   stage(root, ["notes.md", "data.json"]);
-  const outcome = await checkStagedFiles(root);
+  const outcome = await checkStagedFiles(root, noScanner);
   assert.deepEqual(failures(outcome), []);
   assert.equal(outcome.summary, "2 staged file(s) passed");
   assert.deepEqual(
     outcome.steps.map(({ name }) => name),
-    ["Staged content guard", "Lint policy", "Prettier", "ESLint"],
+    [
+      "Staged content guard",
+      "Secret scan",
+      "Lint policy",
+      "Prettier",
+      "ESLint",
+    ],
+  );
+  const scan = outcome.steps.find(({ name }) => name === "Secret scan");
+  assert.equal(scan?.notes?.length, 1);
+});
+
+void test("a finding of the secret scanner fails the commit", async (context) => {
+  const root = createRepository();
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  const scanner = join(root, "scanner");
+  put(
+    root,
+    "scanner",
+    `#!/bin/sh\nif [ "$1" = version ]; then echo '${secretScannerVersion}'; exit 0; fi\necho '[{"File":"notes.md","RuleID":"rule","StartLine":2}]'\nexit 1\n`,
+  );
+  chmodSync(scanner, 0o755);
+  put(root, "notes.md", "# Notes\n\nPlain English notes.\n");
+  stage(root, ["notes.md"]);
+  assert.deepEqual(
+    failures(await checkStagedFiles(root, scanner)).map(
+      ({ name, problems }) => [name, problems],
+    ),
+    [
+      [
+        "Secret scan",
+        [
+          "notes.md:2 adds what the secret scanner reads as a secret (rule rule)",
+        ],
+      ],
+    ],
   );
 });
 
@@ -96,7 +141,7 @@ void test("reports every failing check of a commit at once", async (context) => 
   put(root, "secret.txt", `TOKEN=${token}\n`);
   stage(root, ["data.json", "secret.txt"]);
   put(root, "data.json", '{ "a": 1 }\n');
-  const found = failures(await checkStagedFiles(root));
+  const found = failures(await checkStagedFiles(root, noScanner));
   assert.deepEqual(
     found.map(({ name, problems }) => [name, problems]),
     [
@@ -128,7 +173,7 @@ void test("skips ESLint, with a note, where workspace dependencies are unbuilt",
   symlinkSync(join(root, "pkgs/b"), join(root, "pkgs/a/node_modules/b"));
   put(root, "pkgs/a/src/index.ts", "export const value = 1;\n");
   stage(root, ["pkgs/a/src/index.ts"]);
-  const outcome = await checkStagedFiles(root);
+  const outcome = await checkStagedFiles(root, noScanner);
   const lint = outcome.steps.at(-1);
   assert.deepEqual(lint?.problems, []);
   assert.deepEqual(lint?.notes, [
@@ -157,7 +202,7 @@ const createLintedRepository = () => {
 
 /** ESLint's report on the index, "" when it passes. @param {string} root */
 const eslintOutput = async (root) => {
-  const outcome = await checkStagedFiles(root);
+  const outcome = await checkStagedFiles(root, noScanner);
   const lint = outcome.steps.find(({ name }) => name === "ESLint");
   return (lint?.problems ?? []).join("\n");
 };
@@ -235,7 +280,7 @@ void test("a merge checks the files that differ from both parents", async (conte
   startConflictedMerge(root);
   put(root, "notes.md", "# Notes\n\nBoth.\n");
   stage(root, ["notes.md"]);
-  const outcome = await checkStagedFiles(root);
+  const outcome = await checkStagedFiles(root, noScanner);
   assert.deepEqual(failures(outcome), []);
   assert.equal(outcome.summary, "1 staged file(s) passed");
 });

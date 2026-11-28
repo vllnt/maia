@@ -322,7 +322,7 @@ directory that predates the hand-over (for example a bare clone's leftover
 
 | Hook         | What it checks                                                                                                                                                                                                                                                                                                                  | Measured time                                                                                                            |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `pre-commit` | Staged files only: a guard against token-shaped secrets in added lines and files over 1 MiB, the lint policy (English only included), Prettier, and ESLint on the files CI lints.                                                                                                                                               | 0.2 s docs, 1.6 s a script, 2–3.5 s a package source file, 0.8 s once ESLint's cache has it                              |
+| `pre-commit` | Staged files only: a guard against token-shaped secrets in added lines and files over 1 MiB, the [secret scan](#secret-scan) when its scanner is installed, the lint policy (English only included), Prettier, and ESLint on the files CI lints.                                                                                | 0.2 s docs, 1.6 s a script, 2–3.5 s a package source file, 0.8 s once ESLint's cache has it                              |
 | `commit-msg` | A Conventional Commits subject, `type(scope)!: summary`, in English. Git's merge, revert and `fixup!` subjects pass.                                                                                                                                                                                                            | under 0.1 s                                                                                                              |
 | `pre-push`   | `pnpm check:changed --quick`: signatures, genericity, format, the policies, the tooling lint and typecheck, and the growth budget. No package build and no test: CI runs those. A push that fast-forwards a branch the remote has checks only what changed since the remote's commit. Only a push of branch deletions skips it. | 74 s for a `scripts/` change on a 12-core host at load 21 (48 s of it the lint policy); the same push took 44 min before |
 
@@ -480,6 +480,60 @@ else, in a commit message or a pull request included: once the secret holds it,
 the scan counts it as a match anywhere but in the fixture, which the
 whole-repository scan skips.
 
+## Secret scan
+
+One scanner, pinned by version and checksum, reads what a change adds for
+secrets: gitleaks 8.30.1, with the default rules and the allowlist in
+`.gitleaks.toml`. The hook and the workflow print a finding through one
+reader, `scripts/hooks/secret-scan.mjs`: a file, a line, a rule and, in CI,
+the start of the commit id. Nothing else of the scanner's report prints.
+`--redact` masks a finding's own value and leaves the text around it, which
+can hold a second secret, so the scanner never runs with `--verbose`: that
+flag prints the matched text, the author and the email.
+
+- **Install it locally (optional):** download the 8.30.1 archive for your
+  platform from the scanner's release page, check its sha256 against the
+  release's checksum file, and put the `gitleaks` binary on your `PATH`.
+  `gitleaks version` prints `8.30.1`.
+- **The pre-commit hook** runs
+  `gitleaks git --pre-commit --staged --redact --config .gitleaks.toml` on the
+  staged changes, after the staged content guard. A finding stops the commit.
+  Without the binary, or with another version of it ("found X, want
+  8.30.1"), the hook prints one line that says the scan did not run, and
+  continues.
+- **The `Secret scan` workflow** is the gate. It downloads the pinned Linux
+  x64 archive, fails when its sha256 differs from the value written in the
+  workflow, and runs `gitleaks git --redact` on the commits a pull request or
+  a merge group adds to its base, and on the range each push to main adds. The
+  scanner writes its report to a file in the runner's temporary folder; the
+  reader prints the findings, and no step prints or uploads the report. It
+  uses no secret.
+- **A fixture that looks like a secret:** build its value at runtime where
+  you can. Otherwise allow it in `.gitleaks.toml` by its path and the rule
+  that matched, the narrowest pair that passes; never allow a whole file
+  type.
+- **A real secret that was committed:** remove it from the change's commits
+  and rotate it. Removing the line in a later commit does not pass, because
+  the scan reads every commit of the range.
+
+To run the workflow's scan by hand, from the repository root:
+
+```sh
+report="$(mktemp)"
+status=0
+gitleaks git --redact --no-banner --log-level error --config .gitleaks.toml \
+  --report-format json --report-path "$report" \
+  --log-opts="origin/main..HEAD" . || status=$?
+node scripts/hooks/secret-scan.mjs --report "$report" --status "$status"
+rm "$report"
+```
+
+**Known limits.** The pull request's scan reads the commits of its range and
+no merge commit among them; the merge group's run reads the squashed commit
+that lands. Commit messages and the pull request's text are not scanned. A
+pull request whose base changed is scanned again at its next push, not when
+the base changes.
+
 ## From change to main
 
 ```text
@@ -512,6 +566,7 @@ gains a check that no CI job runs, or when this table lacks one.
 | Check                                                                                                          | pre-commit   | pre-push              | CI job                                                                             |
 | -------------------------------------------------------------------------------------------------------------- | ------------ | --------------------- | ---------------------------------------------------------------------------------- |
 | Token-shaped strings in added lines, files over 1 MiB                                                          | staged files | -                     | growth; quality on main (every commit since the last passing run)                  |
+| Secrets in the commits a change adds ([secret scan](#secret-scan))                                             | if installed | -                     | secret scan workflow                                                               |
 | Conventional commit subject                                                                                    | `commit-msg` | -                     | growth (pull request title)                                                        |
 | Commit signatures                                                                                              | -            | yes                   | repository ruleset                                                                 |
 | Deployment-specific identifiers ([genericity](#genericity-check))                                              | -            | yes                   | genericity workflow                                                                |

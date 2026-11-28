@@ -124,6 +124,108 @@ void test("CI runs the checks that only the pre-commit and commit-msg hooks ran"
   assert.match(runs("growth"), /change-guard\.mjs subject/u);
 });
 
+void test("the secret scan workflow runs the scanner the pre-commit hook runs, pinned and redacted", () => {
+  assert.match(read("scripts/hooks/pre-commit.mjs"), /checkStagedSecrets/u);
+  const hook = read("scripts/hooks/secret-scan.mjs");
+  const version = /secretScannerVersion = "([\d.]+)"/u.exec(hook)?.[1] ?? "";
+  assert.notEqual(version, "");
+  const workflow =
+    /** @type {{ jobs: Record<string, { env: Record<string, string>; steps: ReadonlyArray<Step> }> }} */ (
+      parse(read(".github/workflows/secret-scan.yml"))
+    );
+  const job = workflow.jobs["secret-scan"];
+  assert.equal(job?.env.SCANNER_VERSION, version);
+  assert.match(job?.env.SCANNER_ARCHIVE_SHA256 ?? "", /^[0-9a-f]{64}$/u);
+  const scripts_ = (job?.steps ?? []).map(({ run = "" }) => run);
+  assert.ok(
+    scripts_.some((run) => run.includes("sha256sum --check --strict")),
+    "the download is checked against the pinned sha256",
+  );
+  const scans = scripts_.filter((run) => run.includes('gitleaks" git '));
+  assert.equal(scans.length, 3, "a pull request, a push and a merge group");
+  scans.forEach((run) => {
+    assert.ok(run.includes("--redact"), run);
+    assert.ok(run.includes("--config .gitleaks.toml"), run);
+    assert.ok(run.includes("--log-opts="), run);
+  });
+  assert.ok(hook.includes('"--config",\n  ".gitleaks.toml"'), "the hook too");
+});
+
+/**
+ * Redaction masks a finding's own value and leaves the text around it, so
+ * the scanner prints no finding: it writes its report to a file, and the
+ * hook's reader prints a file, a line, a rule and a short commit.
+ */
+void test("the secret scan workflow prints no finding of its own: the hook's reader reads the report file", () => {
+  const workflow = read(".github/workflows/secret-scan.yml");
+  const lines = workflow.split("\n").filter((line) => !/^\s*#/u.test(line));
+  const scans = lines.filter((line) => line.includes('gitleaks" git '));
+  assert.equal(scans.length, 3, "a pull request, a push and a merge group");
+  const report = '"$RUNNER_TEMP/secret-scan.json"';
+  assert.equal(
+    lines.filter((line) => line.includes(`--report-path ${report}`)).length,
+    3,
+  );
+  assert.equal(
+    lines.filter((line) =>
+      line.includes(
+        `node scripts/hooks/secret-scan.mjs --report ${report} --status "$status"`,
+      ),
+    ).length,
+    3,
+  );
+  lines.forEach((line) => {
+    assert.doesNotMatch(line, /--verbose|(?<![\w-])-v(?![\w-])/u, line);
+    assert.doesNotMatch(line, /upload-artifact|\b(?:cat|jq)\b/u, line);
+  });
+});
+
+/**
+ * The lines an allowlist entry may hold: a description, the rules it allows
+ * and paths that each name one whole file, `^` to `$`. An entry with any
+ * other line (no rules, a path that matches inside a name, a value pattern)
+ * fails here.
+ */
+const allowlistLine =
+  /^(?:description = "[^"]+"|targetRules = \["[\w-]+"(?:, "[\w-]+")*\]|paths = \[(?:'''\^[^$^']+\$'''\])?|'''\^[^$^']+\$''',|\])$/u;
+
+void test("every allowlist entry of the secret scan names its rules and whole paths", () => {
+  const [head = "", ...entries] =
+    read(".gitleaks.toml").split(/^\[\[allowlists\]\]$/mu);
+  assert.doesNotMatch(head, /^\[allowlist\]/mu, "no entry for every rule");
+  assert.ok(entries.length > 0);
+  entries.forEach((entry) => {
+    const lines = entry
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "" && !line.startsWith("#"));
+    lines.forEach((line) => {
+      assert.match(line, allowlistLine, line);
+    });
+    assert.ok(
+      lines.some((line) => line.startsWith("targetRules = ")),
+      entry,
+    );
+    assert.ok(
+      lines.some((line) => line.includes("'''^")),
+      entry,
+    );
+  });
+});
+
+void test("the allowlist's shape rejects an entry without rules, a loose path and a value pattern", () => {
+  [
+    String.raw`paths = ['''scripts/.*\.test\.mjs''']`,
+    String.raw`'''^scripts/dev/lab/ssh\.test\.mjs''',`,
+    String.raw`'''scripts/dev/lab/ssh\.test\.mjs$''',`,
+    `regexes = ['''made-up''']`,
+    `commits = ["0123456"]`,
+    "targetRules = []",
+  ].forEach((line) => {
+    assert.doesNotMatch(line, allowlistLine, line);
+  });
+});
+
 void test("the guardrail map in the development guide names every check of the hooks", () => {
   const guide = read("docs/contributing/development.mdx");
   const start = guide.indexOf("### Guardrail map");

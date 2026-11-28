@@ -17,12 +17,14 @@ import {
   packageLintScripts,
   unbuiltDependencies,
 } from "./lint-coverage.mjs";
+import { checkStagedSecrets, secretScannerCommand } from "./secret-scan.mjs";
 import { readStagedFiles, stagedPaths } from "./staged-files.mjs";
 import { checkStagedGuard } from "./staged-guard.mjs";
 
 /**
- * Checks what a commit adds: the staged-content guard, the lint policy,
- * Prettier and ESLint, each on the staged files the matching CI check covers.
+ * Checks what a commit adds: the staged-content guard, the secret scan, the
+ * lint policy, Prettier and ESLint, each on the staged files the matching CI
+ * check covers.
  * Prettier reads the index, so it sees a partially staged file as Git will
  * commit it; ESLint lints fully staged files from disk through its cache and
  * partially staged ones from the index.
@@ -265,8 +267,30 @@ const lintCandidates = (root, paths) => {
   );
 };
 
-/** @param {string} root */
-export const checkStagedFiles = async (root) => {
+/**
+ * What a commit must not hold: the staged-content guard, then the secret
+ * scan by `secretScanner`.
+ * @param {string} root @param {ReadonlyArray<string>} paths @param {string} [secretScanner]
+ */
+const contentSteps = async (
+  root,
+  paths,
+  secretScanner = secretScannerCommand,
+) => [
+  await timeStep("Staged content guard", () =>
+    Promise.resolve(checkStagedGuard({ paths, root })),
+  ),
+  await timeStep("Secret scan", () =>
+    Promise.resolve(checkStagedSecrets({ command: secretScanner, root })),
+  ),
+];
+
+/**
+ * One step at a time, so each time is its own: ESLint's type checking blocks
+ * the event loop and would inflate a step running beside it.
+ * @param {string} root @param {string} [secretScanner] the secret scanner to run
+ */
+export const checkStagedFiles = async (root, secretScanner) => {
   const paths = stagedPaths(root);
   if (paths.length === 0) return { steps: [], summary: "nothing staged" };
   const linted = lintCandidates(root, paths);
@@ -277,11 +301,7 @@ export const checkStagedFiles = async (root) => {
     root,
     entries.map(({ path }) => path),
   );
-  // One step at a time, so each time is its own: ESLint's type checking
-  // blocks the event loop and would inflate a step running beside it.
-  const guard = await timeStep("Staged content guard", () =>
-    Promise.resolve(checkStagedGuard({ paths, root })),
-  );
+  const content = await contentSteps(root, paths, secretScanner);
   const policy = await lintPolicyStep(root);
   const format = await formatStep(
     root,
@@ -294,7 +314,7 @@ export const checkStagedFiles = async (root) => {
     partial,
   );
   return {
-    steps: [guard, policy, format, lint],
+    steps: [...content, policy, format, lint],
     summary: `${String(paths.length)} staged file(s) passed`,
   };
 };
