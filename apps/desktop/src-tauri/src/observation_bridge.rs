@@ -116,6 +116,16 @@ impl ObservationRegistry {
             }
         }
     }
+
+    /// Ends every relay. A page that loads anew cannot cancel the relays of
+    /// the page before it, and a relay to an idle Node never ends by itself.
+    pub(crate) fn cancel_all(&self) {
+        if let Ok(mut tasks) = self.tasks.lock() {
+            for (_, task) in tasks.drain() {
+                task.abort();
+            }
+        }
+    }
 }
 
 pub(crate) fn denied(message: &'static str) -> BridgeError {
@@ -381,6 +391,28 @@ mod tests {
             assert!(registry
                 .start("observation_new".to_string(), std::future::pending())
                 .is_ok());
+        });
+    }
+
+    #[test]
+    fn a_new_page_frees_every_slot_the_page_before_it_held() {
+        tauri::async_runtime::block_on(async {
+            let registry = ObservationRegistry::default();
+            for index in 0..MAX_ACTIVE_OBSERVATIONS {
+                registry
+                    .start(format!("observation_old{index}"), std::future::pending())
+                    .unwrap();
+            }
+            let held = registry
+                .start("observation_new0".to_string(), std::future::pending())
+                .unwrap_err();
+            assert_eq!(held.reason, BridgeErrorReason::Saturated);
+            registry.cancel_all();
+            for index in 0..MAX_ACTIVE_OBSERVATIONS {
+                registry
+                    .start(format!("observation_new{index}"), std::future::pending())
+                    .unwrap_or_else(|error| panic!("slot {index} still held: {:?}", error.reason));
+            }
         });
     }
 

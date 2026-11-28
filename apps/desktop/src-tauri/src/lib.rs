@@ -36,14 +36,14 @@ pub fn run() {
             });
             Ok(())
         })
-        .on_page_load(|_, payload| {
+        .on_page_load(|webview, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Started {
-                dictation_bridge::renderer_gone();
+                renderer_gone(webview);
             }
         })
-        .on_window_event(|_, event| {
+        .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
-                dictation_bridge::renderer_gone();
+                renderer_gone(window);
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -71,4 +71,17 @@ pub fn run() {
                 app.state::<node_lifecycle::NodeLifecycle>().shutdown();
             }
         });
+}
+
+/// A page that starts loading, or a window that closes, cannot use or cancel
+/// what the page before it opened: end its dictation, observations and
+/// attachments, so their slots free up.
+fn renderer_gone<R: tauri::Runtime>(manager: &impl Manager<R>) {
+    dictation_bridge::renderer_gone();
+    manager
+        .state::<observation_bridge::ObservationRegistry>()
+        .cancel_all();
+    manager
+        .state::<session_attach::AttachRegistry>()
+        .cancel_all();
 }

@@ -28,6 +28,13 @@ const SUBSCRIBE_KEYS: [&str; 6] = [
 #[derive(Default)]
 pub struct AttachRegistry(ObservationRegistry);
 
+impl AttachRegistry {
+    /// Ends every attachment, as `ObservationRegistry::cancel_all` does.
+    pub(crate) fn cancel_all(&self) {
+        self.0.cancel_all();
+    }
+}
+
 fn validate_attach_id(attach_id: &str) -> Result<(), BridgeError> {
     let valid = attach_id.len() <= MAX_ATTACH_ID_BYTES
         && attach_id.strip_prefix("attach_").is_some_and(|suffix| {
