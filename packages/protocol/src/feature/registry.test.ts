@@ -312,7 +312,7 @@ test("versions every Desktop feature by its identifier", () => {
 });
 
 test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(desktopOperations.length, 132);
+  assert.equal(desktopOperations.length, 134);
   assert.equal(
     desktopOperations.every(
       ({ policy, projections, sdk }) =>
@@ -343,6 +343,7 @@ test("gates exactly the consequential and destructive catalog operations nativel
       policy.confirmation === "none" ? [] : [[method, policy.risk]],
     ),
     [
+      ["container.create.confirm", "consequential"],
       ["session.fork.confirm", "consequential"],
       ["session.switch.confirm", "consequential"],
       ["turn.send", "consequential"],

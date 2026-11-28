@@ -53,7 +53,7 @@ Non-negotiables, in every slice:
 <!-- prettier-ignore -->
 | Area | Today | Biggest gap |
 |---|---|---|
-| Operations | 315 request methods, each with a feature entry (41 features) that carries its per-surface projections: CLI 291, MCP 59, Desktop 139, mobile 0, voice 1. Agent access rates 5 eligible, 134 human-only, 176 unsupported | no mobile exposure |
+| Operations | 315 request methods, each with a feature entry (41 features) that carries its per-surface projections: CLI 291, MCP 59, Desktop 141, mobile 0, voice 1. Agent access rates 5 eligible, 134 human-only, 176 unsupported | no mobile exposure |
 | CLI | 191 help usages in 32 families: 27 implemented, 164 source candidate | qualification; no written exemption path for SDK-only operations |
 | Sessions | create, send, queue, interrupt, cancel, archive, resume, wait, diff, approvals; `session spawn` and orchestration runs; move to another Node from a summary (`session move`) | no steer or fork |
 | Harnesses | Claude Code and Codex from a hard-coded list (`--executor <codex-cli or claude-code>`); `session.spawn` knows `maia-agent` and `pi` separately | no adapter registry (89 non-test files name an executor literal); no ACP executor |
@@ -63,7 +63,7 @@ Non-negotiables, in every slice:
 | Secrets | Node secret store: macOS Keychain, Linux `systemd-creds` | no scoped grants to Sessions, no masking in events, no access log |
 | MCP | `maia mcp` over stdio: 59 tools generated from the MCP projections, plus a worker MCP injected into Sessions | no authenticated remote endpoint; no bot identity |
 | Bots, triggers | signed outbound webhooks: 14 hook event kinds | no inbound trigger; no approval, inbox or Node-health events |
-| Desktop | Tauri shell with 139 reviewed operations, cockpit, terminal and interaction views, the self-build loop (D1) and the Workspaces sidebar (D2); remote Nodes polled over SSH | no create or rename from the app (D3); one Node per sidebar (D6) |
+| Desktop | Tauri shell with 141 reviewed operations, cockpit, terminal and interaction views, the self-build loop (D1) and the Workspaces sidebar (D2); remote Nodes polled over SSH | no create or rename from the app (D3); one Node per sidebar (D6) |
 | Mobile | Expo 57 renderer builds for web; tokens from `@vllnt/ui-core` (T1) | no mobile projection, pairing, push, native build or install |
 | Agents | cron, once, interval and manual Routines with bounded catch-up and an overlap skip (A6) and a contained precheck before a time fire (A6b); a Routine runs a Project Agent (`template.agentId`, A1) or continues the Agent's home Session (`mode: continue`, A2), all source candidates | no inbound triggers (B5), no brief card (A4) |
 

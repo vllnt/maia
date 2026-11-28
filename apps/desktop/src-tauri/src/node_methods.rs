@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 139] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 141] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -53,6 +53,8 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 139] = [
     ("connection.upkeep.preview", DesktopRisk::Reversible),
     ("connection.upkeep.refresh", DesktopRisk::Read),
     ("connection.usage.show", DesktopRisk::Read),
+    ("container.create.confirm", DesktopRisk::Consequential),
+    ("container.create.preview", DesktopRisk::Reversible),
     ("container.index.list", DesktopRisk::Read),
     ("container.list", DesktopRisk::Read),
     ("container.show", DesktopRisk::Read),
@@ -219,6 +221,7 @@ mod tests {
                 "approval.respond",
                 "connection.system.confirm",
                 "connection.upkeep.confirm",
+                "container.create.confirm",
                 "interaction.respond",
                 "project.create.confirm",
                 "project.instructions.change.confirm",
@@ -269,6 +272,7 @@ mod tests {
                 "approval.respond",
                 "connection.system.confirm",
                 "connection.upkeep.confirm",
+                "container.create.confirm",
                 "interaction.respond",
                 "project.create.confirm",
                 "project.instructions.change.confirm",
@@ -332,6 +336,7 @@ mod tests {
     fn web_ui_confirms_wait_for_the_native_sheet() {
         for (method, expected) in [
             ("agents.change.confirm", DesktopRisk::Consequential),
+            ("container.create.confirm", DesktopRisk::Consequential),
             (
                 "project.instructions.change.confirm",
                 DesktopRisk::Consequential,
@@ -376,6 +381,7 @@ mod tests {
             "board.task.cancel",
             "board.task.create",
             "board.task.reopen",
+            "container.create.preview",
             "node.remote.remove.preview",
             "node.update.apply.preview",
             "node.update.pause",

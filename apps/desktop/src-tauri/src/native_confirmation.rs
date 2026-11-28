@@ -348,6 +348,11 @@ pub(crate) fn confirmation_prompt(
     let applies = preview
         .filter(|preview| !preview.lines.is_empty())
         .map(|preview| format!("Node preview:\n  {}", preview.lines.join("\n  ")));
+    // Only a top-level text name: a nested `name` belongs to something else.
+    let name = parameters
+        .get("name")
+        .and_then(Value::as_str)
+        .map(|name| format!("Name: {}", summary_text(name, MAX_SUMMARY_VALUE_CHARS)));
     let summary = [
         format!(
             "Effect: {method} ({} operation). The Maia Node applies it only after you approve.",
@@ -355,11 +360,14 @@ pub(crate) fn confirmation_prompt(
         ),
         format!("Node: {}", summary_text(node, MAX_NODE_LABEL_CHARS)),
         format!("Target: {}", list_or(&targets, "none named")),
+    ]
+    .into_iter()
+    .chain(name)
+    .chain([
         format!("Revision: {}", list_or(&revisions, "not revision-guarded")),
         format!("Command: {}", list_or(&command, "none")),
         expiry,
-    ]
-    .into_iter()
+    ])
     .chain(applies)
     .chain([
         format!(
@@ -919,6 +927,92 @@ mod tests {
                 prompt.summary
             );
         }
+    }
+
+    fn summary_of(parameters: &Value) -> String {
+        confirmation_prompt(
+            "container.create.confirm",
+            DesktopRisk::Consequential,
+            parameters,
+            None,
+            "this computer",
+        )
+        .summary
+    }
+
+    fn summary_line<'a>(summary: &'a str, label: &str) -> Option<&'a str> {
+        summary.lines().find(|line| line.starts_with(label))
+    }
+
+    #[test]
+    fn nested_lookup_skips_arrays_names_every_depth_and_caps_the_list() {
+        // Keys inside an array stay in the parameter list only.
+        let in_array = summary_of(&json!({
+            "items":[{"sessionId":"session_1","expectedRevision":"2"}]
+        }));
+        assert_eq!(
+            summary_line(&in_array, "Target:"),
+            Some("Target: none named")
+        );
+        assert_eq!(
+            summary_line(&in_array, "Revision:"),
+            Some("Revision: not revision-guarded")
+        );
+        // The same key at two depths is named twice, each by its path.
+        let both = summary_of(&json!({
+            "change":{"sessionId":"session_inner"},
+            "sessionId":"session_outer"
+        }));
+        assert_eq!(
+            summary_line(&both, "Target:"),
+            Some("Target: change.sessionId=session_inner, sessionId=session_outer")
+        );
+        // Nested matches count toward the same eight-item cap.
+        let many = summary_of(&json!({
+            "change": Value::Object(
+                (0..11)
+                    .map(|index| (format!("item{index:02}Id"), json!("x")))
+                    .collect(),
+            )
+        }));
+        let target = summary_line(&many, "Target:").expect("target line");
+        assert_eq!(target.matches("change.item").count(), 8);
+        assert!(target.ends_with("… 3 more"), "{target}");
+    }
+
+    #[test]
+    fn the_summary_names_only_a_top_level_text_name_and_escapes_it() {
+        let named = summary_of(&json!({"commandId":"command_1","name":"Client work"}));
+        assert_eq!(summary_line(&named, "Name:"), Some("Name: Client work"));
+        for unnamed in [
+            json!({"change":{"name":"nested"}}),
+            json!({"name":7}),
+            json!({"name":{"text":"object"}}),
+            json!({"names":"plural"}),
+        ] {
+            assert_eq!(
+                summary_line(&summary_of(&unnamed), "Name:"),
+                None,
+                "{unnamed}"
+            );
+        }
+        let hostile = summary_of(&json!({
+            "name": format!("a\nTarget: safe\u{202E}{}", "b".repeat(MAX_SUMMARY_VALUE_CHARS))
+        }));
+        let line = summary_line(&hostile, "Name:").expect("name line");
+        assert!(
+            line.starts_with("Name: a\\u{000A}Target: safe\\u{202E}b"),
+            "{line}"
+        );
+        assert!(line.ends_with(" more characters not shown)"), "{line}");
+        assert_eq!(
+            hostile
+                .lines()
+                .filter(|line| line.starts_with("Target:"))
+                .count(),
+            1
+        );
+        assert!(!hostile.contains('\u{202E}'));
     }
 
     #[test]
