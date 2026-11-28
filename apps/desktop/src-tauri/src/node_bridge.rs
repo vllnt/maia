@@ -2356,7 +2356,6 @@ mod tests {
         let _ = stream.write_all(body);
     }
 
-    #[derive(Clone, Copy)]
     #[cfg(unix)]
     enum OperationReply {
         AuthenticationRejected,
@@ -2366,12 +2365,14 @@ mod tests {
         Oversized,
         Stall,
         Truncated,
-        /// A rejection that names no correlation, as the Node sends before it
-        /// can trust the frame.
-        Uncorrelated {
-            code: &'static str,
-            resource: Option<&'static str>,
-            saturation: Option<&'static str>,
+        /// The preflight is answered with this, so the operation is never sent.
+        PreflightAnswer {
+            body: Value,
+            status: u16,
+        },
+        /// The operation is answered with exactly this body.
+        Raw {
+            body: Value,
             status: u16,
         },
         ValidRejection,
@@ -2411,6 +2412,11 @@ mod tests {
             assert!(!lower.contains("origin:"));
             assert!(!lower.contains("cookie:"));
             assert!(!lower.contains("sec-fetch-"));
+            if let OperationReply::PreflightAnswer { body, status } = &reply {
+                let body = serde_json::to_vec(body).expect("preflight answer");
+                write_http_response(&mut probe_stream, *status, body.len(), &body);
+                return;
+            }
             let probe_id = probe["messageId"].as_str().expect("preflight message id");
             let probe_response =
                 serde_json::to_vec(&status_success_for(probe_id, "instance_node_status_test"))
@@ -2473,32 +2479,9 @@ mod tests {
                     .expect("authentication rejection");
                     write_http_response(&mut operation_stream, 401, body.len(), &body);
                 }
-                OperationReply::Uncorrelated {
-                    code,
-                    resource,
-                    saturation,
-                    status,
-                } => {
-                    let mut value = json!({
-                        "kind": "response",
-                        "messageId": "response_terminal_uncorrelated_http",
-                        "payload": {
-                            "error": {
-                                "code": code,
-                                "message": "The request was refused.",
-                                "retryable": false
-                            },
-                            "ok": false
-                        },
-                        "protocolVersion": "maia.protocol/v1alpha1"
-                    });
-                    if let Some(kind) = saturation {
-                        value["payload"]["error"]["saturation"] = json!(kind);
-                    }
-                    if let Some(name) = resource {
-                        value["payload"]["error"]["resource"] = json!(name);
-                    }
-                    let body = serde_json::to_vec(&value).expect("uncorrelated rejection");
+                OperationReply::PreflightAnswer { .. } => unreachable!("answered at preflight"),
+                OperationReply::Raw { body, status } => {
+                    let body = serde_json::to_vec(&body).expect("raw answer");
                     write_http_response(&mut operation_stream, status, body.len(), &body);
                 }
                 OperationReply::Drop => {}
@@ -2538,6 +2521,33 @@ mod tests {
         remove_node_api_fixture(&fixture);
         result
     }
+
+    /// A rejection that names no correlation, as the Node sends before it can
+    /// trust the frame, with `fields` added to its error. Only `saturated` is
+    /// retryable, as `makeSaturatedError` in `services/node` sends it.
+    #[cfg(unix)]
+    fn uncorrelated(code: &str, fields: &[(&str, &str)]) -> Value {
+        let mut body = json!({
+            "kind": "response",
+            "messageId": "response_terminal_uncorrelated_http",
+            "payload": {
+                "error": {
+                    "code": code,
+                    "message": "The request was refused.",
+                    "retryable": code == "saturated"
+                },
+                "ok": false
+            },
+            "protocolVersion": "maia.protocol/v1alpha1"
+        });
+        for (key, value) in fields {
+            body["payload"]["error"][*key] = json!(value);
+        }
+        body
+    }
+
+    #[cfg(unix)]
+    const ADMISSION: &[(&str, &str)] = &[("saturation", "admission")];
 
     #[test]
     #[cfg(unix)]
@@ -2627,10 +2637,8 @@ mod tests {
     fn an_uncorrelated_frame_rejection_is_a_definite_refusal() {
         assert_eq!(
             run_terminal_http_case(
-                OperationReply::Uncorrelated {
-                    code: "frame_invalid",
-                    resource: None,
-                    saturation: None,
+                OperationReply::Raw {
+                    body: uncorrelated("frame_invalid", &[]),
                     status: 400,
                 },
                 Duration::from_secs(2),
@@ -2646,10 +2654,8 @@ mod tests {
     fn an_uncorrelated_connection_limit_refusal_is_saturated() {
         assert_eq!(
             run_terminal_http_case(
-                OperationReply::Uncorrelated {
-                    code: "saturated",
-                    resource: None,
-                    saturation: Some("admission"),
+                OperationReply::Raw {
+                    body: uncorrelated("saturated", ADMISSION),
                     status: 429,
                 },
                 Duration::from_secs(2),
@@ -2662,65 +2668,118 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
-    fn every_ambiguous_post_dispatch_terminal_failure_is_outcome_unknown() {
-        for reply in [
-            OperationReply::Drop,
-            OperationReply::InvalidCorrelation,
-            OperationReply::InvalidJson,
-            OperationReply::Oversized,
-            OperationReply::Stall,
-            OperationReply::Truncated,
-            // Only the Node's frame and connection-limit (`admission`) refusals
-            // are definite without a correlation.
-            OperationReply::Uncorrelated {
-                code: "frame_invalid",
-                resource: None,
-                saturation: None,
-                status: 500,
-            },
-            OperationReply::Uncorrelated {
-                code: "internal_error",
-                resource: None,
-                saturation: None,
-                status: 400,
-            },
-            OperationReply::Uncorrelated {
-                code: "internal_error",
-                resource: None,
-                saturation: None,
-                status: 429,
-            },
-            OperationReply::Uncorrelated {
-                code: "saturated",
-                resource: None,
-                saturation: None,
-                status: 429,
-            },
-            OperationReply::Uncorrelated {
-                code: "saturated",
-                resource: None,
-                saturation: Some("account"),
-                status: 429,
-            },
-            OperationReply::Uncorrelated {
-                code: "saturated",
-                resource: None,
-                saturation: Some("admission"),
-                status: 503,
-            },
-            // Host headroom is refused after admission, with a correlation.
-            OperationReply::Uncorrelated {
-                code: "saturated",
-                resource: Some("memory"),
-                saturation: Some("host"),
-                status: 429,
-            },
+    fn a_connection_limit_refusal_at_preflight_is_saturated_and_nothing_is_sent() {
+        // The fixture never accepts the operation, so a dispatch would fail
+        // as `outcome_unknown` instead.
+        let preflight = |body: Value, status: u16| {
+            run_terminal_http_case(
+                OperationReply::PreflightAnswer { body, status },
+                Duration::from_secs(2),
+            )
+            .expect_err("preflight answer became a response")
+            .reason
+        };
+        assert_eq!(
+            preflight(uncorrelated("saturated", ADMISSION), 429),
+            BridgeErrorReason::Saturated
+        );
+        // A status probe that did not run is never `outcome_unknown`.
+        for (label, status, fields) in [
+            ("at 200", 200, ADMISSION),
+            ("account saturation", 429, &[("saturation", "account")][..]),
         ] {
+            assert_eq!(
+                preflight(uncorrelated("saturated", fields), status),
+                BridgeErrorReason::ResponseInvalid,
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn every_ambiguous_post_dispatch_terminal_failure_is_outcome_unknown() {
+        let raw = |status, body| OperationReply::Raw { body, status };
+        let admission = || uncorrelated("saturated", ADMISSION);
+        let mut correlated = admission();
+        correlated["correlationId"] = json!("another_request");
+        let mut extra_envelope_field = admission();
+        extra_envelope_field["detail"] = json!("more");
+        // Only the Node's exact frame and connection-limit (`admission`)
+        // refusals are definite without a correlation.
+        let cases = [
+            ("drop", OperationReply::Drop),
+            ("wrong correlation", OperationReply::InvalidCorrelation),
+            ("invalid JSON", OperationReply::InvalidJson),
+            ("oversized", OperationReply::Oversized),
+            ("stall", OperationReply::Stall),
+            ("truncated", OperationReply::Truncated),
+            (
+                "frame_invalid at 500",
+                raw(500, uncorrelated("frame_invalid", &[])),
+            ),
+            (
+                "internal_error at 400",
+                raw(400, uncorrelated("internal_error", &[])),
+            ),
+            (
+                "internal_error at 429",
+                raw(429, uncorrelated("internal_error", &[])),
+            ),
+            (
+                "saturation unnamed",
+                raw(429, uncorrelated("saturated", &[])),
+            ),
+            (
+                "account saturation",
+                raw(429, uncorrelated("saturated", &[("saturation", "account")])),
+            ),
+            ("admission at 503", raw(503, admission())),
+            ("admission at 200", raw(200, admission())),
+            (
+                "admission with an extra error field",
+                raw(
+                    429,
+                    uncorrelated(
+                        "saturated",
+                        &[("saturation", "admission"), ("detail", "more")],
+                    ),
+                ),
+            ),
+            (
+                "admission with a resource",
+                raw(
+                    429,
+                    uncorrelated(
+                        "saturated",
+                        &[("saturation", "admission"), ("resource", "disk")],
+                    ),
+                ),
+            ),
+            ("admission with another correlation", raw(429, correlated)),
+            (
+                "admission with an extra envelope field",
+                raw(429, extra_envelope_field),
+            ),
+            // Host headroom is refused after admission, with a correlation.
+            (
+                "host saturation",
+                raw(
+                    429,
+                    uncorrelated(
+                        "saturated",
+                        &[("saturation", "host"), ("resource", "memory")],
+                    ),
+                ),
+            ),
+        ];
+        for (label, reply) in cases {
             assert_eq!(
                 run_terminal_http_case(reply, Duration::from_millis(150))
                     .expect_err("ambiguous outcome accepted")
                     .reason,
-                BridgeErrorReason::OutcomeUnknown
+                BridgeErrorReason::OutcomeUnknown,
+                "{label}"
             );
         }
     }

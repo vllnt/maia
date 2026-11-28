@@ -346,10 +346,7 @@ enum Phase {
 }
 
 enum FrameOutcome {
-    Failure {
-        code: String,
-        remote: Option<String>,
-    },
+    Failure(BridgeError),
     Response(Value),
 }
 
@@ -582,10 +579,7 @@ impl Bridge {
             ),
             Some("failure") => (
                 frame["messageId"].as_str(),
-                FrameOutcome::Failure {
-                    code: frame["code"].as_str().unwrap_or_default().to_owned(),
-                    remote: frame["remoteError"]["code"].as_str().map(str::to_owned),
-                },
+                FrameOutcome::Failure(failure_error(frame)),
             ),
             _ => (None, FrameOutcome::Response(Value::Null)),
         };
@@ -806,24 +800,34 @@ impl Supervisor {
             FrameOutcome::Response(response) => correlated_response_ok(&response, envelope)
                 .map(|_| response)
                 .ok_or_else(outcome_unknown),
-            FrameOutcome::Failure { code, remote } => Err(failure_error(&code, remote.as_deref())),
+            FrameOutcome::Failure(error) => Err(error),
         }
     }
 }
 
-/// A bridge failure frame: refusals the bridge answered without forwarding
-/// stay definite; anything else may have reached the Node.
-fn failure_error(code: &str, remote: Option<&str>) -> BridgeError {
-    match (code, remote) {
-        ("saturated", _) => BridgeError::new(
+/// A bridge failure frame: refusals the bridge answered without forwarding,
+/// and the remote Node's refusal at its connection limit, stay definite;
+/// anything else may have reached the Node.
+fn failure_error(frame: &Value) -> BridgeError {
+    let remote = &frame["remoteError"];
+    match (
+        frame["code"].as_str(),
+        remote["code"].as_str(),
+        remote["saturation"].as_str(),
+    ) {
+        (Some("saturated"), _, _) => BridgeError::new(
             BridgeErrorReason::Saturated,
             "The remote node bridge reached its concurrency bound.",
         ),
-        ("invalid_request", _) => BridgeError::new(
+        (Some("remote_error"), Some("saturated"), Some("admission")) => BridgeError::new(
+            BridgeErrorReason::Saturated,
+            "The remote Maia Node refused the request at its connection limit.",
+        ),
+        (Some("invalid_request"), _, _) => BridgeError::new(
             BridgeErrorReason::RequestDenied,
             "The remote node bridge refused the request.",
         ),
-        (_, Some("authentication_failed")) => BridgeError::new(
+        (_, Some("authentication_failed"), _) => BridgeError::new(
             BridgeErrorReason::CredentialInvalid,
             "The remote Node rejected its bridge credential.",
         ),
@@ -1178,22 +1182,76 @@ mod tests {
 
     #[test]
     fn bridge_failures_answered_without_forwarding_stay_definite() {
-        assert_eq!(
-            failure_error("saturated", None).reason,
-            BridgeErrorReason::Saturated
-        );
-        assert_eq!(
-            failure_error("invalid_request", None).reason,
-            BridgeErrorReason::RequestDenied
-        );
-        assert_eq!(
-            failure_error("remote_error", Some("authentication_failed")).reason,
-            BridgeErrorReason::CredentialInvalid
-        );
-        for code in ["transport_failure", "outcome_unknown", "deadline_exceeded"] {
+        // As `maia-node bridge` sends them (`failureFrame` in
+        // `services/node/src/remote/bridge/server.ts`).
+        let frame = |code: &str, remote: Option<Value>| {
+            let mut frame = json!({
+                "code": code,
+                "message": "Refused.",
+                "messageId": "request_remote",
+                "type": "failure"
+            });
+            if let Some(remote) = remote {
+                frame["remoteError"] = remote;
+            }
+            frame
+        };
+        let admission = json!({
+            "code": "saturated",
+            "message": "Full.",
+            "retryable": true,
+            "saturation": "admission"
+        });
+        let definite = [
+            (
+                "bridge bound",
+                frame("saturated", None),
+                BridgeErrorReason::Saturated,
+            ),
+            (
+                "remote connection limit",
+                frame("remote_error", Some(admission.clone())),
+                BridgeErrorReason::Saturated,
+            ),
+            (
+                "bridge refusal",
+                frame("invalid_request", None),
+                BridgeErrorReason::RequestDenied,
+            ),
+            (
+                "remote credential",
+                frame(
+                    "remote_error",
+                    Some(
+                        json!({ "code": "authentication_failed", "message": "No.", "retryable": false }),
+                    ),
+                ),
+                BridgeErrorReason::CredentialInvalid,
+            ),
+        ];
+        for (label, frame, reason) in definite {
+            assert_eq!(failure_error(&frame).reason, reason, "{label}");
+        }
+        let mut account = admission.clone();
+        account["saturation"] = json!("account");
+        let mut unnamed = admission.clone();
+        unnamed.as_object_mut().unwrap().remove("saturation");
+        let unknown = [
+            ("transport failure", frame("transport_failure", None)),
+            ("outcome unknown", frame("outcome_unknown", None)),
+            ("deadline", frame("deadline_exceeded", None)),
+            ("account saturation", frame("remote_error", Some(account))),
+            ("saturation unnamed", frame("remote_error", Some(unnamed))),
+            (
+                "admission from another code",
+                frame("transport_failure", Some(admission)),
+            ),
+        ];
+        for (label, frame) in unknown {
             assert_eq!(
-                failure_error(code, None).reason,
-                BridgeErrorReason::OutcomeUnknown
+                failure_error(&frame).reason,
+                BridgeErrorReason::OutcomeUnknown,
+                "{label}"
             );
         }
     }
