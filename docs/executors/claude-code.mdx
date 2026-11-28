@@ -7,13 +7,13 @@ Executor id: `claude-code`. Status: Source candidate.
 
 Maia runs a Claude Code Session by launching the `claude` command a person approved, through the Agent SDK inside the Node, in a Git worktree. Maia sets a fixed environment, limits the tools to the worktree, and journals a rejected subscription window on the Connection.
 
-| Fact                  | Value                                                                                                     |
-| --------------------- | --------------------------------------------------------------------------------------------------------- |
-| Command               | `claude`                                                                                                  |
-| Declared capabilities | `approvals`, `interrupt`, `policyEnforcement`, `queue`, `resume`, `streaming`, `toolsAndMcp`, `turnStart` |
-| Permission modes      | `default`, `acceptEdits`, `plan`, `dontAsk`, `bypassPermissions`                                          |
+| Fact                  | Value                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Command               | `claude`                                                                                                           |
+| Declared capabilities | `approvals`, `interrupt`, `policyEnforcement`, `queue`, `resume`, `steer`, `streaming`, `toolsAndMcp`, `turnStart` |
+| Permission modes      | `default`, `acceptEdits`, `plan`, `dontAsk`, `bypassPermissions`                                                   |
 
-The executor declares no native `steer`, `fork`, `contextHandoff` or `planMode` capability. The registry's declared fallbacks stand in for the first two: a steer interrupts the turn and restarts it with the new input, and a fork starts from a handoff of the source Session's turns. Plan mode is a permission mode the vendor enforces, not a Session capability.
+The executor declares a native `steer`: the Node hands the new input to the running turn, which keeps its in-flight work and settles once. It declares no native `fork`, `contextHandoff` or `planMode` capability. The registry's declared fallback stands in for a fork: it starts from a handoff of the source Session's turns. Plan mode is a permission mode the vendor enforces, not a Session capability.
 
 Native commands: `/compact` runs after a person confirms it; `/add-dir`, `/login`, `/logout`, `/mcp` and `/permissions` are refused, from Claude Code 2.1.302 on. See [Send a Session a native command](../getting-started/session-commands.mdx).
 
