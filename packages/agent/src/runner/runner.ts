@@ -39,6 +39,7 @@ export type AgentOptions = {
   readonly help: boolean;
   readonly jsonEvents: boolean;
   readonly model?: string;
+  /** `--no-extensions` parses and changes nothing: Maia discovers no extensions. */
   readonly noExtensions: boolean;
   readonly noSession: boolean;
   readonly print: boolean;
@@ -367,7 +368,7 @@ const formatAgentHelp = (
           )
           .join("\n")}\n`
       : "";
-  return `${usage}\n\nPi-compatible extension surface:\n  -e, --extension <path>   Load an explicit extension\n  --no-extensions          Skip discovered extensions\n  --<extension-flag>       Pass a registered extension flag\n${extensionFlags}`;
+  return `${usage}\n\nPi-compatible extension surface:\n  -e, --extension <path>   Load an explicit extension\n  --no-extensions          No effect: Maia discovers no extensions\n  --<extension-flag>       Pass a registered extension flag\n${extensionFlags}`;
 };
 
 const runRuntime = async (
@@ -442,7 +443,6 @@ const runtimeFactoryInput = (
     extensionFlagValues: parsed.extensionFlagValues,
     extensionPaths: parsed.extensionPaths.map((path) => resolve(cwd, path)),
     ...(model === undefined ? {} : { model }),
-    noExtensions: parsed.noExtensions,
     persistAuth: true,
     standalone: true,
     ...(parsed.thinkingLevel === undefined

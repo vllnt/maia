@@ -31,7 +31,6 @@ const withKernel = async (
     const { session } = await createMaiaAgentSession({
       agentDirectory: join(root, "agent"),
       cwd: root,
-      noExtensions: true,
       sessionManager: SessionManager.inMemory(root),
       ...options,
     });

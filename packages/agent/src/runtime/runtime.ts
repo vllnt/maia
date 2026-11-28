@@ -34,9 +34,9 @@ export type CreateMaiaAgentSessionInput = {
   readonly cwd: string;
   readonly durableSessionId?: string;
   readonly extensionFlagValues?: ReadonlyMap<string, boolean | string>;
+  /** The paths a person names with `--extension`. Maia loads no other extension beside its own. */
   readonly extensionPaths?: readonly string[];
   readonly model?: string;
-  readonly noExtensions?: boolean;
   readonly persistAuth?: boolean;
   readonly providerCredential?: MaiaAgentProviderCredential;
   readonly sessionManager: SessionManager;
@@ -79,24 +79,15 @@ const withoutDiscoveredResources = {
 const resourceLoaderOptions = async (
   input: Pick<
     CreateMaiaAgentSessionInput,
-    | "cwd"
-    | "durableSessionId"
-    | "extensionPaths"
-    | "noExtensions"
-    | "standalone"
+    "cwd" | "durableSessionId" | "extensionPaths" | "standalone"
   >,
   stateRoot: string,
 ) => {
   const resources = await Effect.runPromise(
-    resolveAgentResourcePlan(input.cwd, {
-      extensions: input.noExtensions !== true,
-    }),
+    resolveAgentResourcePlan(input.cwd),
   );
   return {
-    additionalExtensionPaths: [
-      ...resources.extensionPaths,
-      ...(input.extensionPaths ?? []),
-    ],
+    additionalExtensionPaths: [...(input.extensionPaths ?? [])],
     additionalSkillPaths: [...resources.skillPaths],
     agentsFilesOverride: () => ({ agentsFiles: [...resources.agentsFiles] }),
     extensionFactories: [...kernelExtensionFactories(stateRoot, input)],

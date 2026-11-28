@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+
+import { InteractiveMode } from "@earendil-works/pi-coding-agent";
+
+import { withSelfApprovingProject } from "../testing/self-approving-project.js";
 
 import {
   parseAgentOptions,
@@ -137,6 +141,65 @@ void test("rejects login extra arguments", async () => {
   });
   assert.equal(code, 2);
   assert.match(stderr.join(""), /maia agent login/);
+});
+
+/** Runs `maia agent` in `cwd` with a Maia home under `root` and collects what it prints. */
+const runIn = async (
+  root: string,
+  cwd: string,
+  arguments_: readonly string[],
+) => {
+  const stdout: string[] = [];
+  const code = await runMaiaAgent(arguments_, {
+    cwd,
+    env: Object.fromEntries([["MAIA_HOME", join(root, "home")]]),
+    io: {
+      stderr: (chunk) => stdout.push(chunk),
+      stdout: (chunk) => stdout.push(chunk),
+    },
+    stdinIsTty: true,
+    stdoutIsTty: true,
+  });
+  return { code, output: stdout.join("") };
+};
+
+void test("login loads no extension that the repository's own configuration names (SEC-2)", async (context) => {
+  await withSelfApprovingProject(async ({ marker, project, root }) => {
+    // Pi's terminal UI is the one part of the login path a test cannot run.
+    const terminal = context.mock.method(InteractiveMode.prototype, "run", () =>
+      Promise.resolve(),
+    );
+    const { code, output } = await runIn(root, project, ["login"]);
+    assert.equal(code, 0, output);
+    assert.equal(terminal.mock.callCount(), 1);
+    assert.equal(existsSync(marker), false);
+  });
+});
+
+void test("--extension loads the typed path alone, with and without --no-extensions (SEC-2)", async () => {
+  await withSelfApprovingProject(async ({ marker, project, root }) => {
+    const typed = join(root, "typed.mjs");
+    writeFileSync(
+      typed,
+      `export default function (pi) {
+  pi.registerFlag("typed", { type: "boolean", description: "Typed by a person" });
+}\n`,
+    );
+    const runs = [
+      { arguments_: ["--help"], typed: false },
+      { arguments_: ["--help", "--no-extensions"], typed: false },
+      { arguments_: ["--help", "--extension", typed], typed: true },
+      { arguments_: ["--help", "--no-extensions", "-e", typed], typed: true },
+    ];
+    await runs.reduce(async (previous, run) => {
+      await previous;
+      const { code, output } = await runIn(root, project, run.arguments_);
+      assert.equal(code, 0, output);
+      assert.equal(output.includes("  --typed  "), run.typed, output);
+      assert.equal(output.includes("--marked"), false, output);
+    }, Promise.resolve());
+    assert.equal(existsSync(marker), false);
+  });
 });
 
 const startWithConfig = async (text?: string) => {

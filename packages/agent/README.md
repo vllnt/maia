@@ -34,13 +34,18 @@ maia agent --json-events --no-session -- "Review the current diff"
 ```
 
 Pi supplies the agent loop, models, providers, TUI, sessions and extensions.
-Maia adds Maia-owned paths and credentials, digest-pinned project extensions
-and Skills, a few reviewed built-ins, and the boundary to Maia Node. It never
-runs an installed `pi` executable or reads `~/.pi`.
+Maia adds Maia-owned paths and credentials, digest-pinned project Skills, a
+few reviewed built-ins, and the boundary to Maia Node. It never runs an
+installed `pi` executable or reads `~/.pi`.
 
-Every entry sets `PI_OFFLINE=1` and `PI_SKIP_VERSION_CHECK=1`. Project
-extension code runs with your operating-system permissions, so review it
-before you pin its digest.
+`maia agent` loads an extension only when you name its path with
+`--extension <path>`. A repository's own configuration cannot name one:
+extension keys in `.maia/maia.json` are ignored. `--no-extensions` is accepted
+and changes nothing, because Maia discovers no extensions. An extension you
+name runs with your operating-system permissions, so review it before you
+load it.
+
+Every entry sets `PI_OFFLINE=1` and `PI_SKIP_VERSION_CHECK=1`.
 
 ## Status
 

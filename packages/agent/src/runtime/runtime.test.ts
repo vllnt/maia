@@ -8,6 +8,7 @@ import test from "node:test";
 import { getAgentDir, SessionManager } from "@earendil-works/pi-coding-agent";
 
 import { observeHostilePiProfile } from "../testing/hostile-pi-profile.js";
+import { withSelfApprovingProject } from "../testing/self-approving-project.js";
 
 import {
   createMaiaAgentRuntimeFactory,
@@ -41,13 +42,17 @@ void test("loads explicit Pi extensions and applies their CLI flags", async () =
       cwd: root,
       extensionFlagValues: new Map([["plan", true]]),
       extensionPaths: [extensionPath],
-      noExtensions: true,
       sessionManager: SessionManager.inMemory(root),
     });
     try {
-      const extension = result.extensionsResult.extensions.find(
-        ({ path }) => path === extensionPath,
+      const loaded = result.extensionsResult.extensions.filter(
+        ({ path }) => !path.startsWith("<inline:"),
       );
+      assert.deepEqual(
+        loaded.map(({ path }) => path),
+        [extensionPath],
+      );
+      const [extension] = loaded;
       assert.equal(extension?.commands.has("review"), true);
       assert.equal(extension?.flags.has("plan"), true);
       assert.equal(extension?.tools.has("review_notes"), true);
@@ -61,6 +66,28 @@ void test("loads explicit Pi extensions and applies their CLI flags", async () =
   } finally {
     await rm(root, { force: true, recursive: true });
   }
+});
+
+void test("loads no extension that the repository's own configuration names (SEC-2)", async () => {
+  await withSelfApprovingProject(async ({ marker, project, root }) => {
+    const result = await createMaiaAgentSession({
+      agentDirectory: join(root, "agent"),
+      cwd: project,
+      sessionManager: SessionManager.inMemory(project),
+    });
+    try {
+      await result.session.bindExtensions({});
+      assert.deepEqual(
+        result.extensionsResult.extensions
+          .map(({ path }) => path)
+          .filter((path) => !path.startsWith("<inline:")),
+        [],
+      );
+      assert.equal(existsSync(marker), false);
+    } finally {
+      result.session.dispose();
+    }
+  });
 });
 
 void test("forwards replacement lifecycle events through the runtime factory", async () => {
@@ -80,7 +107,6 @@ export default function (pi) {
   try {
     const createRuntime = createMaiaAgentRuntimeFactory({
       extensionPaths: [extensionPath],
-      noExtensions: true,
     });
     const result = await createRuntime({
       agentDir: join(root, "agent"),
