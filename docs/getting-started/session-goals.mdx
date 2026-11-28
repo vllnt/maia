@@ -85,19 +85,32 @@ The `<maia-dod>` block appears when the goal has a definition of done, and a `st
 
 ## Drift, stalls and waits
 
-The Node watches each `active` goal of a running Session, together with the Sessions under it (its spawned, created or delegated children, at any depth). Once a minute it checks three fixed rules against what it already records: turns, stream records, goal changes and prompts that wait for a person. No rule calls a model or reads a file name, a command or a text.
+The Node watches each `active` goal of a running Session, together with the Sessions under it (its spawned, created or delegated children, at any depth). Once a minute it checks four fixed rules against what it already records: turns, stream records, goal changes and prompts that wait for a person. It counts activity by kind (turns, tool-call and file-change records, commands, and the turns a pull request event wakes) against progress on the declared lines. No rule calls a model, compares content or reads a file name, a command or a text.
 
-| State     | Raised when                                                                                                                                   |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `waiting` | an approval, a question or an interaction under the goal has waited 2 minutes for a person                                                    |
-| `stall`   | for 3 minutes no turn waits or runs under the goal, nothing waits for a person and nothing happened                                           |
-| `drift`   | work goes on under the goal, but the goal has an unmarked line and has not changed for 60 minutes and 20 commands, file changes or tool calls |
+| State     | Rule | Raised when                                                                                                                                   |
+| --------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `waiting` | `W1` | an approval, a question or an interaction under the goal has waited 2 minutes for a person                                                    |
+| `stall`   | `S1` | for 3 minutes no turn waits or runs under the goal, nothing waits for a person and nothing happened                                           |
+| `stall`   | `S2` | a turn runs under the goal, nothing waits for a person and no record has arrived for 60 minutes                                               |
+| `drift`   | `D1` | work goes on under the goal, but the goal has an unmarked line and saw no progress for 60 minutes and 20 commands, file changes or tool calls |
 
-Setting, updating, marking or moving the goal restarts both clocks. A paused, blocked or ended goal, a stopped Session and a Session with no goal raise nothing. After a Node restart, quiet time counts from the restart.
+Progress is a set, update, mark or move of the goal, or a marked line of the goal of any Session under it; it restarts the clocks of the goal and of every goal above it. A paused, blocked or ended goal, a stopped Session and a Session with no goal raise nothing.
 
-The Node raises each state once per Session while it holds, and settles it when the Session is back on goal or the goal stops being `active`; a restart raises nothing twice. Each change emits a `drift.raised` or `drift.settled` event carrying the Session id, the state and the rule (`W1`, `S1` or `D1`), never content. A webhook can subscribe to both as hook kinds, whose data is the state (`driftKind`) and the rule (`driftRule`) with the Session in the context. These two kinds carry IDs and kinds alone: the body has no label, though a label filter on the hook still selects them by the Session's labels. The SDK fleet stream carries both, so a client sees a drift as it happens.
+Five cases the rules decide on purpose (D-376):
 
-A stall or a drift also opens one `goal_drift` item in your inbox, naming the goal's Session and nothing else; a wait for a person has its own approval or question item already, so it opens none. The Session keeps that one item while any stall or drift holds on it, across sweeps and restarts, and the Node settles it once the last one settles. You can snooze or settle it yourself; a later stall or drift opens a new item. This is a source candidate.
+- A child marks its own lines while its parent's goal waits: on goal for the parent too, since progress anywhere under a goal counts for it.
+- A prompt answered after 3 minutes: the `waiting` state and its event show the wait, no inbox item opens, and the Session counts as on goal.
+- A turn ends with the goal `active` and no prompt open: a stall, even when a person replies minutes later. After a person's own turn settles a stall, that Session opens no new stall item for 30 minutes; the state, the event and the hook still fire each time, and a stall still open when the 30 minutes end opens its one item then.
+- 60 minutes and 20 or more commands, file changes or tool calls with no progress on any declared line: a drift, however steady the work.
+- A turn that runs for 60 minutes with no record: a stall under `S2`. Ids and kinds cannot tell a long tool call from a hung one, so a person is asked to look; a tool call that ends within 60 minutes raises nothing.
+
+Every clock reads durable times (a record, a prompt, a goal change), never the Node's start. While the Node runs, it raises a stall or a wait within 5 minutes of the last activity, of the prompt or of the 60-minute mark. A threshold that passed while the Node was down is raised by the first sweep after the start, one minute after the Node is ready, so the records of work that went on meanwhile arrive first and count.
+
+A clock that jumps changes this in two bounded ways. When it goes back, quiet time still counts from the newest durable time, so nothing is raised early; a state that is open stays open and is never raised a second time, and it settles only once the clock is past the time it was raised. When it goes forward, the Node counts the jump as time passed: it raises at most one state and one inbox item for each Session the jump leaves quiet or silent, and the next record settles it.
+
+The Node raises each state once per Session while it holds, and settles it when the Session is back on goal or the goal stops being `active`; a restart raises nothing twice. Each change emits a `drift.raised` or `drift.settled` event carrying the Session id, the state and the rule (`W1`, `S1`, `S2` or `D1`), never content. A webhook can subscribe to both as hook kinds, whose data is the state (`driftKind`) and the rule (`driftRule`) with the Session in the context. These two kinds carry IDs and kinds alone: the body has no label, though a label filter on the hook still selects them by the Session's labels. The SDK fleet stream carries both, so a client sees a drift as it happens.
+
+A stall or a drift also opens one `goal_drift` item in your inbox, naming the goal's Session and nothing else; a wait for a person has its own approval or question item already, so it opens none. The Session keeps that one item while any stall or drift holds on it, across sweeps and restarts, and the Node settles it once the last one settles. You can snooze or settle it yourself; a later stall or drift opens a new item, except a stall in the 30 minutes after your own turn settled one. This is a source candidate.
 
 ## Pause a Session and its agents
 

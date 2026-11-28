@@ -244,7 +244,7 @@ describe("goal drift on the fleet stream of a real Node", () => {
           makeDriftDatabaseOperations({
             database: node.database,
             semaphore,
-          }).sweepDrift({ after: "", watchingSince: 0 }),
+          }).sweepDrift({ after: "" }),
         ),
       );
       const items = await fleet.until((seen) =>

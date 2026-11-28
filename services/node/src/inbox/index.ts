@@ -11,10 +11,10 @@ export {
 } from "./service.js";
 export {
   countOpenSecretRequests,
-  hasUnsettledGoalDrift,
   INBOX_PERSON_PRINCIPAL,
   inboxItemIdOf,
   postInboxItem,
+  readNewestGoalDriftItem,
   settleGoalDriftItem,
   settleInboxItemOfApproval,
   settleInboxItemsOfSecret,

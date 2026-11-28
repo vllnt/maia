@@ -475,8 +475,8 @@ export const goalResultEffectSchema = Schema.Union([
 
 /** The states goal-drift detection raises on a Session (DRIFT, D-353). */
 export const GOAL_DRIFT_KINDS = ["drift", "stall", "waiting"] as const;
-/** The rule that raised a state: W1 waiting, S1 stall, D1 drift. */
-export const GOAL_DRIFT_RULES = ["D1", "S1", "W1"] as const;
+/** The rule that raised a state: W1 waiting, S1 a quiet stall, S2 a silent running turn, D1 drift. */
+export const GOAL_DRIFT_RULES = ["D1", "S1", "S2", "W1"] as const;
 
 /**
  * The payload of `drift.raised` and `drift.settled`: the Session, the state

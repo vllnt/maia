@@ -6,14 +6,16 @@ import {
   sessionPauseConfirmResultSchema,
   sessionPausePreviewResultSchema,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Effect, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { makePreviewProofs } from "../session/preview-proof/index.js";
 
 import { executeGoalRequest } from "./application.js";
 import type { GoalRequest, GoalResult } from "./contract.js";
+import { makeGoalDatabaseOperations } from "./database-operations.js";
 import { PERSON_ACTOR_ID, requirePersonWhilePaused } from "./paused.js";
 import {
   absent,
@@ -237,6 +239,46 @@ describe("a pause confirmation", () => {
   );
 
   it.effect(
+    "refuses a goal another writer moved between the confirmation's read and its write, and pauses nothing",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* setup;
+        const proofs = makePreviewProofs();
+        // Another writer moves the goal one revision on after the confirmation read it: the proof check runs between the read and the write.
+        const operations = makeGoalDatabaseOperations({
+          database: store.database,
+          previewProofs: {
+            matches: (binding, proof) => {
+              store.database.exec(
+                "UPDATE session_goals SET revision = revision + 1 WHERE session_id = 'session_01'",
+              );
+              return proofs.matches(binding, proof);
+            },
+            seal: proofs.seal,
+          },
+          semaphore: yield* Semaphore.make(1),
+        });
+        const racing = {
+          ...store,
+          operations,
+          run: (request: GoalRequest) =>
+            operations.executeGoalRequest(OPERATOR, request),
+        };
+        const seen = yield* preview(racing);
+        const error = yield* Effect.flip(racing.run(confirmOf(seen)));
+        expect(error).toMatchObject({
+          code: "storage_conflict",
+          retryable: true,
+        });
+        expect(goalRow(store.database)).toMatchObject({
+          pausedBy: absent,
+          state: "active",
+        });
+        expect(pauseReceipts(store.database)).toEqual([]);
+      }),
+  );
+
+  it.effect(
     "refuses a preview whose open turns changed before the confirmation",
     () =>
       Effect.gen(function* () {
@@ -292,6 +334,9 @@ describe("a pause confirmation", () => {
         ]);
         expect(pauseReceipts(store.database)).toEqual([]);
         yield* store.run(confirmOf(seen));
+        // The Node refuses the confirmed command repeated through a Session too, and hands it no receipt of the person's.
+        const repeated = yield* Effect.flip(throughSession(confirmOf(seen)));
+        expect(repeated.code).toBe("role_denied");
         const resume = yield* Effect.flip(
           throughSession(
             transitionGoal({

@@ -266,10 +266,11 @@ export type RunDesktopNodeOptions = {
   readonly version?: string;
 };
 
-/** What a test executor may use from the Node: the approvals a worker raises and the credential a launch gets. */
+/** What a test executor may use from the Node: the approvals a worker raises, the credential a launch gets and, on a started Node, the Session item streams. */
 export type ExecutorTestServices = {
   readonly approvals: WorkerApprovals;
   readonly sessionCredential: SessionCredentials["launchEnvironment"];
+  readonly streams?: Pick<SessionStreamHub, "openIngest">;
 };
 
 /** Vendor executor runtimes built on the Node's own Session admission. */
@@ -1257,6 +1258,7 @@ const acquireExecutors = (input: RuntimeInput, base: LocalPrerequisites) =>
     : input.options[testExecutorRuntimes](base.sessionAdmission, {
         approvals: base.storage.database.approvals,
         sessionCredential: base.sessionCredentials.launchEnvironment,
+        streams: base.sessionStreams,
       })
   ).pipe(Effect.flatMap(makeNodeExecutorRegistry));
 

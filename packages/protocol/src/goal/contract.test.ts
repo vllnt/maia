@@ -515,6 +515,11 @@ describe("drift.raised and drift.settled", () => {
     });
   });
 
+  it("names three states and four rules, so a new one is a reviewed change", () => {
+    expect(GOAL_DRIFT_KINDS).toEqual(["drift", "stall", "waiting"]);
+    expect(GOAL_DRIFT_RULES).toEqual(["D1", "S1", "S2", "W1"]);
+  });
+
   it("carries a Session id, a state and a rule, for every state and rule", () => {
     GOAL_DRIFT_KINDS.forEach((kind) => {
       GOAL_DRIFT_RULES.forEach((rule) => {

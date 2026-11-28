@@ -245,16 +245,31 @@ export const settleInboxItemsOfSecret = (
     });
 };
 
-/** Whether a Session has a `goal_drift` item that no one or nothing has settled yet. */
-export const hasUnsettledGoalDrift = (
+const newestGoalDriftSchema = Schema.Struct({
+  state: Schema.String,
+  updatedAt: Schema.String,
+});
+
+/**
+ * A Session's `goal_drift` item that still waits, or else the one settled
+ * last: its state and the time of its last change. A state raised after that
+ * time has had no item yet.
+ */
+export const readNewestGoalDriftItem = (
   database: DatabaseSync,
   sessionId: string,
-): boolean =>
-  database
+): typeof newestGoalDriftSchema.Type | undefined => {
+  const row = database
     .prepare(
-      "SELECT 1 FROM inbox_items WHERE kind = 'goal_drift' AND state <> 'settled' AND session_id = ?",
+      `SELECT state, updated_at AS updatedAt FROM inbox_items
+       WHERE kind = 'goal_drift' AND session_id = ?
+       ORDER BY state = 'settled', updated_at DESC LIMIT 1`,
     )
-    .get(sessionId) !== undefined;
+    .get(sessionId);
+  return row === undefined
+    ? undefined
+    : Schema.decodeUnknownSync(newestGoalDriftSchema)(row);
+};
 
 /** Settles a Session's `goal_drift` item once its work is back on goal; a settled item stays settled. */
 export const settleGoalDriftItem = (

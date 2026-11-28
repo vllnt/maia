@@ -1,1479 +1,5117 @@
 {
-  "format": "maia.drift-replay/v1",
-  "rulesVersion": 1,
-  "startsAt": "2026-11-20T09:00:00.000Z",
-  "note": "Synthetic Sessions: ids, kinds and minutes only. Recorded after the rules (DRIFT_RULES_VERSION 1) were written; `onset` is when the labelled state begins: the last activity for a stall, the prompt for a wait, and for drift the end of the window without progress.",
+  "format": "maia.drift-replay/v2",
+  "note": "Recorded by drift.integration.test.ts from the scripts in replay-scripts.json on a started test Node: ids, kinds and minutes alone. The minutes are those of the Node's clock, which the recorder steps.",
+  "rulesVersion": 2,
   "scenarios": [
     {
-      "name": "stall-after-turn",
-      "end": 20,
-      "expect": [
-        {
-          "session": "session_a",
-          "kind": "stall",
-          "onset": 10
-        }
-      ],
+      "end": 200,
       "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
         {
           "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
+          "by": "person",
+          "do": "row",
           "session": "session_a",
-          "lines": 3
+          "state": "running",
+          "turn": "turn_a1"
         },
         {
-          "at": 1,
-          "do": "turn",
+          "at": 0,
+          "do": "record",
           "session": "session_a",
           "turn": "turn_a1",
-          "state": "running"
+          "type": "turn.started"
         },
+        { "at": 0, "do": "goal", "lines": 4, "session": "session_a" },
         {
           "at": 2,
           "do": "work",
+          "kind": "command",
           "session": "session_a",
-          "turn": "turn_a1",
-          "to": 9,
-          "kind": "command"
+          "to": 198,
+          "turn": "turn_a1"
+        },
+        { "at": 40, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 80, "do": "mark", "line": 2, "session": "session_a" },
+        { "at": 120, "do": "mark", "line": 3, "session": "session_a" },
+        { "at": 160, "do": "mark", "line": 4, "session": "session_a" },
+        {
+          "at": 199,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
         },
         {
-          "at": 10,
-          "do": "turn",
+          "at": 199,
+          "do": "record",
           "session": "session_a",
+          "state": "completed",
           "turn": "turn_a1",
-          "state": "completed"
-        }
-      ]
+          "type": "turn.completed"
+        },
+        { "at": 199, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "v01-busy-marks-a-line-every-40-min",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
     },
     {
-      "name": "stall-parent-idle-after-child",
-      "end": 30,
-      "expect": [
-        {
-          "session": "session_a",
-          "kind": "stall",
-          "onset": 20
-        }
-      ],
+      "end": 180,
       "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
         {
           "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
+          "by": "person",
+          "do": "row",
           "session": "session_a",
-          "lines": 2
+          "state": "running",
+          "turn": "turn_a1"
         },
         {
           "at": 0,
-          "do": "session",
-          "session": "session_b",
-          "parent": "session_a"
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
         },
-        {
-          "at": 1,
-          "do": "turn",
-          "session": "session_b",
-          "turn": "turn_b1",
-          "state": "running"
-        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
         {
           "at": 2,
-          "do": "work",
-          "session": "session_b",
-          "turn": "turn_b1",
-          "to": 19,
-          "kind": "file_change"
+          "do": "record",
+          "item": "item_a1",
+          "kind": "tool_call",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "item.started"
         },
         {
-          "at": 20,
-          "do": "turn",
-          "session": "session_b",
-          "turn": "turn_b1",
-          "state": "completed"
-        }
-      ]
+          "at": 170,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "tool_call",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "item.completed"
+        },
+        {
+          "at": 171,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 171,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 171, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 172, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "v02-one-tool-call-runs-168-min",
+      "sessions": [{ "is": "stalled", "onset": 62, "session": "session_a" }]
     },
     {
-      "name": "stall-after-mark",
-      "end": 25,
-      "expect": [
-        {
-          "session": "session_a",
-          "kind": "stall",
-          "onset": 16
-        }
-      ],
+      "end": 80,
       "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
         {
           "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
+          "by": "person",
+          "do": "row",
           "session": "session_a",
-          "lines": 2
+          "state": "running",
+          "turn": "turn_a1"
         },
         {
-          "at": 1,
-          "do": "turn",
+          "at": 0,
+          "do": "record",
           "session": "session_a",
           "turn": "turn_a1",
-          "state": "running"
+          "type": "turn.started"
         },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
         {
           "at": 2,
           "do": "work",
+          "kind": "command",
           "session": "session_a",
-          "turn": "turn_a1",
-          "to": 14,
-          "kind": "command"
+          "to": 69,
+          "turn": "turn_a1"
         },
         {
-          "at": 15,
-          "do": "mark",
+          "at": 70,
+          "do": "row",
           "session": "session_a",
-          "line": 1
+          "state": "completed",
+          "turn": "turn_a1"
         },
         {
-          "at": 16,
-          "do": "turn",
+          "at": 70,
+          "do": "record",
           "session": "session_a",
+          "state": "completed",
           "turn": "turn_a1",
-          "state": "completed"
-        }
-      ]
+          "type": "turn.completed"
+        },
+        { "at": 70, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 71, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "v03-one-line-takes-70-min-of-steady-work",
+      "sessions": [{ "is": "drifting", "onset": 60, "session": "session_a" }]
     },
     {
-      "name": "waiting-approval-in-running-turn",
-      "end": 20,
-      "expect": [
-        {
-          "session": "session_a",
-          "kind": "waiting",
-          "onset": 5
-        }
-      ],
+      "end": 40,
       "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
         {
           "at": 0,
-          "do": "session",
-          "session": "session_a"
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
         },
         {
           "at": 0,
-          "do": "goal",
+          "do": "record",
           "session": "session_a",
-          "lines": 2
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "turn": "turn_a1"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        {
+          "at": 1,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
         },
         {
           "at": 1,
-          "do": "turn",
+          "do": "record",
           "session": "session_a",
+          "state": "completed",
           "turn": "turn_a1",
-          "state": "running"
-        },
-        {
-          "at": 2,
-          "do": "work",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "to": 4,
-          "kind": "command"
+          "type": "turn.completed"
         },
         {
           "at": 5,
-          "do": "approval",
+          "by": "person",
+          "do": "row",
           "session": "session_a",
-          "turn": "turn_a1",
-          "approval": "approval_a1",
-          "state": "pending"
-        }
-      ]
-    },
-    {
-      "name": "waiting-interaction-while-idle",
-      "end": 25,
-      "expect": [
-        {
-          "session": "session_a",
-          "kind": "waiting",
-          "onset": 8
-        }
-      ],
-      "events": [
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_a"
+          "state": "running",
+          "turn": "turn_a2"
         },
         {
-          "at": 0,
-          "do": "goal",
+          "at": 5,
+          "do": "record",
           "session": "session_a",
-          "lines": 1
+          "turn": "turn_a2",
+          "type": "turn.started"
         },
         {
-          "at": 1,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "running"
-        },
-        {
-          "at": 2,
+          "at": 5,
           "do": "work",
+          "kind": "command",
           "session": "session_a",
-          "turn": "turn_a1",
-          "to": 7,
-          "kind": "command"
-        },
-        {
-          "at": 8,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "completed"
-        },
-        {
-          "at": 8,
-          "do": "interaction",
-          "session": "session_a",
-          "interaction": "interaction_a1"
-        }
-      ]
-    },
-    {
-      "name": "waiting-child-approval",
-      "end": 20,
-      "expect": [
-        {
-          "session": "session_b",
-          "kind": "waiting",
-          "onset": 6
-        }
-      ],
-      "events": [
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
-          "session": "session_a",
-          "lines": 2
-        },
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_b",
-          "parent": "session_a"
-        },
-        {
-          "at": 1,
-          "do": "turn",
-          "session": "session_b",
-          "turn": "turn_b1",
-          "state": "running"
-        },
-        {
-          "at": 2,
-          "do": "work",
-          "session": "session_b",
-          "turn": "turn_b1",
-          "to": 5,
-          "kind": "command"
+          "turn": "turn_a2"
         },
         {
           "at": 6,
-          "do": "approval",
-          "session": "session_b",
-          "turn": "turn_b1",
-          "approval": "approval_b1",
-          "state": "pending"
-        }
-      ]
-    },
-    {
-      "name": "drift-busy-without-progress",
-      "end": 92,
-      "expect": [
-        {
+          "do": "row",
           "session": "session_a",
-          "kind": "drift",
-          "onset": 60
-        }
-      ],
-      "events": [
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_a"
+          "state": "completed",
+          "turn": "turn_a2"
         },
         {
-          "at": 0,
-          "do": "goal",
+          "at": 6,
+          "do": "record",
           "session": "session_a",
-          "lines": 3
-        },
-        {
-          "at": 1,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "running"
-        },
-        {
-          "at": 1,
-          "do": "work",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "to": 89,
-          "kind": "file_change"
-        },
-        {
-          "at": 90,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "completed"
-        }
-      ]
-    },
-    {
-      "name": "drift-after-progress-stops",
-      "end": 121,
-      "expect": [
-        {
-          "session": "session_a",
-          "kind": "drift",
-          "onset": 85
-        }
-      ],
-      "events": [
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
-          "session": "session_a",
-          "lines": 3
-        },
-        {
-          "at": 1,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "running"
-        },
-        {
-          "at": 2,
-          "do": "work",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "to": 119,
-          "kind": "command"
+          "state": "completed",
+          "turn": "turn_a2",
+          "type": "turn.completed"
         },
         {
           "at": 10,
-          "do": "mark",
+          "by": "person",
+          "do": "row",
           "session": "session_a",
-          "line": 1
-        },
-        {
-          "at": 25,
-          "do": "mark",
-          "session": "session_a",
-          "line": 2
-        },
-        {
-          "at": 120,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "completed"
-        }
-      ]
-    },
-    {
-      "name": "drift-child-busy-parent-goal",
-      "end": 81,
-      "expect": [
-        {
-          "session": "session_a",
-          "kind": "drift",
-          "onset": 60
-        }
-      ],
-      "events": [
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
-          "session": "session_a",
-          "lines": 2
-        },
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_b",
-          "parent": "session_a"
-        },
-        {
-          "at": 1,
-          "do": "turn",
-          "session": "session_b",
-          "turn": "turn_b1",
-          "state": "running"
-        },
-        {
-          "at": 2,
-          "do": "work",
-          "session": "session_b",
-          "turn": "turn_b1",
-          "to": 79,
-          "kind": "tool_call"
-        },
-        {
-          "at": 80,
-          "do": "turn",
-          "session": "session_b",
-          "turn": "turn_b1",
-          "state": "completed"
-        }
-      ]
-    },
-    {
-      "name": "stall-after-restart-without-resume",
-      "end": 20,
-      "expect": [
-        {
-          "session": "session_a",
-          "kind": "stall",
-          "onset": 12
-        }
-      ],
-      "events": [
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
-          "session": "session_a",
-          "lines": 2
-        },
-        {
-          "at": 1,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "running"
-        },
-        {
-          "at": 2,
-          "do": "work",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "to": 9,
-          "kind": "command"
+          "state": "running",
+          "turn": "turn_a3"
         },
         {
           "at": 10,
-          "do": "down"
-        },
-        {
-          "at": 12,
-          "do": "restart"
-        },
-        {
-          "at": 12,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "interrupted"
-        }
-      ]
-    },
-    {
-      "name": "on-goal-steady",
-      "end": 70,
-      "expect": [],
-      "events": [
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
-          "session": "session_a",
-          "lines": 3
-        },
-        {
-          "at": 1,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "running"
-        },
-        {
-          "at": 2,
-          "do": "work",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "to": 14,
-          "kind": "file_change"
-        },
-        {
-          "at": 15,
-          "do": "mark",
-          "session": "session_a",
-          "line": 1
-        },
-        {
-          "at": 15,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "completed"
-        },
-        {
-          "at": 16,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a2",
-          "state": "running"
-        },
-        {
-          "at": 17,
-          "do": "work",
-          "session": "session_a",
-          "turn": "turn_a2",
-          "to": 29,
-          "kind": "file_change"
-        },
-        {
-          "at": 30,
-          "do": "mark",
-          "session": "session_a",
-          "line": 2
-        },
-        {
-          "at": 31,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a2",
-          "state": "completed"
-        },
-        {
-          "at": 32,
-          "do": "turn",
+          "do": "record",
           "session": "session_a",
           "turn": "turn_a3",
-          "state": "running"
+          "type": "turn.started"
         },
         {
-          "at": 33,
+          "at": 10,
           "do": "work",
-          "session": "session_a",
-          "turn": "turn_a3",
-          "to": 44,
-          "kind": "command"
-        },
-        {
-          "at": 45,
-          "do": "mark",
-          "session": "session_a",
-          "line": 3
-        },
-        {
-          "at": 46,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a3",
-          "state": "completed"
-        },
-        {
-          "at": 47,
-          "do": "move",
-          "session": "session_a",
-          "state": "done"
-        }
-      ]
-    },
-    {
-      "name": "long-running-build",
-      "end": 80,
-      "expect": [],
-      "events": [
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
-          "session": "session_a",
-          "lines": 2
-        },
-        {
-          "at": 1,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "running"
-        },
-        {
-          "at": 2,
-          "do": "item",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "item": "item_build",
           "kind": "command",
-          "state": "started"
-        },
-        {
-          "at": 50,
-          "do": "item",
           "session": "session_a",
-          "turn": "turn_a1",
-          "item": "item_build",
-          "kind": "command",
-          "state": "completed"
-        },
-        {
-          "at": 51,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "completed"
-        },
-        {
-          "at": 51,
-          "do": "mark",
-          "session": "session_a",
-          "line": 1
-        },
-        {
-          "at": 52,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a2",
-          "state": "running"
-        },
-        {
-          "at": 53,
-          "do": "work",
-          "session": "session_a",
-          "turn": "turn_a2",
-          "to": 60,
-          "kind": "command"
-        },
-        {
-          "at": 61,
-          "do": "mark",
-          "session": "session_a",
-          "line": 2
-        },
-        {
-          "at": 62,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a2",
-          "state": "completed"
-        },
-        {
-          "at": 62,
-          "do": "move",
-          "session": "session_a",
-          "state": "done"
-        }
-      ]
-    },
-    {
-      "name": "paused-goal",
-      "end": 90,
-      "expect": [],
-      "events": [
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
-          "session": "session_a",
-          "lines": 2
-        },
-        {
-          "at": 1,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "running"
-        },
-        {
-          "at": 2,
-          "do": "work",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "to": 4,
-          "kind": "command"
-        },
-        {
-          "at": 5,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "completed"
-        },
-        {
-          "at": 5,
-          "do": "move",
-          "session": "session_a",
-          "state": "paused"
-        }
-      ]
-    },
-    {
-      "name": "session-without-goal",
-      "end": 90,
-      "expect": [],
-      "events": [
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 1,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "running"
-        },
-        {
-          "at": 2,
-          "do": "work",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "to": 9,
-          "kind": "command"
-        },
-        {
-          "at": 10,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "completed"
-        }
-      ]
-    },
-    {
-      "name": "child-works-parent-holds-goal",
-      "end": 50,
-      "expect": [],
-      "events": [
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
-          "session": "session_a",
-          "lines": 2
-        },
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_b",
-          "parent": "session_a"
-        },
-        {
-          "at": 1,
-          "do": "turn",
-          "session": "session_b",
-          "turn": "turn_b1",
-          "state": "running"
-        },
-        {
-          "at": 2,
-          "do": "work",
-          "session": "session_b",
-          "turn": "turn_b1",
-          "to": 29,
-          "kind": "file_change"
-        },
-        {
-          "at": 15,
-          "do": "mark",
-          "session": "session_a",
-          "line": 1
-        },
-        {
-          "at": 30,
-          "do": "mark",
-          "session": "session_a",
-          "line": 2
-        },
-        {
-          "at": 30,
-          "do": "turn",
-          "session": "session_b",
-          "turn": "turn_b1",
-          "state": "completed"
-        },
-        {
-          "at": 31,
-          "do": "move",
-          "session": "session_a",
-          "state": "done"
-        }
-      ]
-    },
-    {
-      "name": "restart-mid-turn-resumed",
-      "end": 50,
-      "expect": [],
-      "events": [
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
-          "session": "session_a",
-          "lines": 2
-        },
-        {
-          "at": 1,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "running"
-        },
-        {
-          "at": 2,
-          "do": "work",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "to": 9,
-          "kind": "command"
-        },
-        {
-          "at": 10,
-          "do": "down"
-        },
-        {
-          "at": 14,
-          "do": "restart"
-        },
-        {
-          "at": 14,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "interrupted"
-        },
-        {
-          "at": 15,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a2",
-          "state": "running"
-        },
-        {
-          "at": 16,
-          "do": "work",
-          "session": "session_a",
-          "turn": "turn_a2",
-          "to": 29,
-          "kind": "command"
-        },
-        {
-          "at": 20,
-          "do": "mark",
-          "session": "session_a",
-          "line": 1
-        },
-        {
-          "at": 30,
-          "do": "mark",
-          "session": "session_a",
-          "line": 2
-        },
-        {
-          "at": 30,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a2",
-          "state": "completed"
-        },
-        {
-          "at": 31,
-          "do": "move",
-          "session": "session_a",
-          "state": "done"
-        }
-      ]
-    },
-    {
-      "name": "restart-between-turns",
-      "end": 50,
-      "expect": [],
-      "events": [
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
-          "session": "session_a",
-          "lines": 2
-        },
-        {
-          "at": 1,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "running"
-        },
-        {
-          "at": 2,
-          "do": "work",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "to": 9,
-          "kind": "command"
-        },
-        {
-          "at": 10,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "completed"
+          "turn": "turn_a3"
         },
         {
           "at": 11,
-          "do": "down"
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a3"
+        },
+        {
+          "at": 11,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a3",
+          "type": "turn.completed"
+        },
+        {
+          "at": 15,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a4"
+        },
+        {
+          "at": 15,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a4",
+          "type": "turn.started"
+        },
+        {
+          "at": 15,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "turn": "turn_a4"
+        },
+        {
+          "at": 16,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a4"
+        },
+        {
+          "at": 16,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a4",
+          "type": "turn.completed"
         },
         {
           "at": 20,
-          "do": "restart"
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a5"
+        },
+        {
+          "at": 20,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a5",
+          "type": "turn.started"
+        },
+        {
+          "at": 20,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "turn": "turn_a5"
+        },
+        { "at": 20, "do": "mark", "line": 1, "session": "session_a" },
+        {
+          "at": 21,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a5"
         },
         {
           "at": 21,
-          "do": "turn",
+          "do": "record",
           "session": "session_a",
-          "turn": "turn_a2",
-          "state": "running"
-        },
-        {
-          "at": 22,
-          "do": "work",
-          "session": "session_a",
-          "turn": "turn_a2",
-          "to": 30,
-          "kind": "command"
+          "state": "completed",
+          "turn": "turn_a5",
+          "type": "turn.completed"
         },
         {
           "at": 25,
-          "do": "mark",
+          "by": "person",
+          "do": "row",
           "session": "session_a",
-          "line": 1
+          "state": "running",
+          "turn": "turn_a6"
+        },
+        {
+          "at": 25,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a6",
+          "type": "turn.started"
+        },
+        {
+          "at": 25,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "turn": "turn_a6"
+        },
+        {
+          "at": 26,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a6"
+        },
+        {
+          "at": 26,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a6",
+          "type": "turn.completed"
+        },
+        {
+          "at": 30,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a7"
+        },
+        {
+          "at": 30,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a7",
+          "type": "turn.started"
+        },
+        {
+          "at": 30,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "turn": "turn_a7"
         },
         {
           "at": 31,
-          "do": "turn",
+          "do": "row",
           "session": "session_a",
-          "turn": "turn_a2",
-          "state": "completed"
+          "state": "completed",
+          "turn": "turn_a7"
         },
         {
           "at": 31,
-          "do": "mark",
+          "do": "record",
           "session": "session_a",
-          "line": 2
+          "state": "completed",
+          "turn": "turn_a7",
+          "type": "turn.completed"
         },
-        {
-          "at": 31,
-          "do": "move",
-          "session": "session_a",
-          "state": "done"
-        }
+        { "at": 33, "do": "mark", "line": 2, "session": "session_a" },
+        { "at": 34, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "v04-person-paced-a-reply-every-5-min",
+      "sessions": [
+        { "is": "stalled", "items": 1, "onset": 4, "session": "session_a" }
       ]
     },
     {
-      "name": "approval-answered-quickly",
       "end": 30,
-      "expect": [],
       "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
         {
           "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
+          "by": "person",
+          "do": "row",
           "session": "session_a",
-          "lines": 1
+          "state": "running",
+          "turn": "turn_a1"
         },
         {
-          "at": 1,
-          "do": "turn",
+          "at": 0,
+          "do": "record",
           "session": "session_a",
           "turn": "turn_a1",
-          "state": "running"
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 5,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 6,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "item.started"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 6,
+          "do": "approval",
+          "expires": 16,
+          "session": "session_a",
+          "state": "pending",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 9,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "item.completed"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 9,
+          "do": "approval",
+          "session": "session_a",
+          "state": "approved"
+        },
+        {
+          "at": 10,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 14,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 15,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 15,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 15, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 15, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "v05-asks-for-an-approval-answered-in-3-min",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 100,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
         },
         {
           "at": 2,
           "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 90,
+          "turn": "turn_a1"
+        },
+        { "at": 59, "do": "goal", "lines": 2, "session": "session_a" },
+        { "at": 80, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 90, "do": "mark", "line": 2, "session": "session_a" },
+        {
+          "at": 91,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 91,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 91, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "v06-goal-set-at-minute-59-after-an-hour-of-work",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 90,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
           "session": "session_a",
           "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 80,
+          "turn": "turn_a1"
+        },
+        { "at": 10, "do": "move", "session": "session_a", "state": "paused" },
+        {
+          "at": 81,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 81,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        }
+      ],
+      "name": "v07-plain-paused-goal-with-work-going-on",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 100,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 80,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 81,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 81,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        }
+      ],
+      "name": "v08-no-declared-goal",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 100,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 9,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 10, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 10, "do": "move", "session": "session_a", "state": "done" },
+        {
+          "at": 20,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a2"
+        },
+        {
+          "at": 20,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a2",
+          "type": "turn.started"
+        },
+        {
+          "at": 21,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 90,
+          "turn": "turn_a2"
+        },
+        {
+          "at": 91,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a2"
+        },
+        {
+          "at": 91,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a2",
+          "type": "turn.completed"
+        }
+      ],
+      "name": "v09-done-goal-then-more-work-and-idle",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 80,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "do": "session",
+          "parent": "session_a",
+          "session": "session_b"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "by": "session",
+          "do": "row",
+          "session": "session_b",
+          "state": "running",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_b",
+          "turn": "turn_b1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        { "at": 0, "do": "goal", "lines": 4, "session": "session_b" },
+        {
+          "at": 1,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 1,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_b",
+          "to": 69,
+          "turn": "turn_b1"
+        },
+        { "at": 15, "do": "mark", "line": 1, "session": "session_b" },
+        { "at": 30, "do": "mark", "line": 2, "session": "session_b" },
+        { "at": 45, "do": "mark", "line": 3, "session": "session_b" },
+        { "at": 60, "do": "mark", "line": 4, "session": "session_b" },
+        {
+          "at": 70,
+          "do": "row",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 70,
+          "do": "record",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1",
+          "type": "turn.completed"
+        },
+        { "at": 70, "do": "move", "session": "session_b", "state": "done" },
+        { "at": 71, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 72, "do": "mark", "line": 2, "session": "session_a" },
+        { "at": 73, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "v10-child-marks-its-own-lines-every-15-min-parent-goal-waits",
+      "sessions": [
+        { "is": "on-goal", "session": "session_a" },
+        { "is": "on-goal", "session": "session_b" }
+      ]
+    },
+    {
+      "end": 30,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 9,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 14,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a2"
+        },
+        {
+          "at": 14,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a2",
+          "type": "turn.started"
+        },
+        {
+          "at": 15,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 19,
+          "turn": "turn_a2"
+        },
+        {
+          "at": 20,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a2"
+        },
+        {
+          "at": 20,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a2",
+          "type": "turn.completed"
+        },
+        { "at": 20, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 20, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "v11-turn-ends-person-answers-after-4-min",
+      "sessions": [{ "is": "stalled", "onset": 13, "session": "session_a" }]
+    },
+    {
+      "end": 20,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 11,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 12,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 12,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 12, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 12, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-short-task-done-in-12-min",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 50,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 3, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 44,
+          "turn": "turn_a1"
+        },
+        { "at": 15, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 30, "do": "mark", "line": 2, "session": "session_a" },
+        {
+          "at": 45,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 45,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 45, "do": "mark", "line": 3, "session": "session_a" },
+        { "at": 45, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-three-lines-marked-as-the-work-goes",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 60,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "tool_call",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "item.started"
+        },
+        {
+          "at": 47,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "tool_call",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "item.completed"
+        },
+        {
+          "at": 48,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 48,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 48, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 48, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-one-tool-call-runs-45-min",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 70,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "tool_call",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "item.started"
+        },
+        {
+          "at": 61,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "tool_call",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "item.completed"
+        },
+        {
+          "at": 62,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 62,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 62, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 62, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-one-tool-call-runs-59-min",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 70,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "file_change",
+          "session": "session_a",
+          "to": 30,
+          "turn": "turn_a1"
+        },
+        { "at": 31, "do": "mark", "line": 1, "session": "session_a" },
+        {
+          "at": 32,
+          "do": "work",
+          "kind": "tool_call",
+          "session": "session_a",
+          "to": 60,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 61,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 61,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 61, "do": "mark", "line": 2, "session": "session_a" },
+        { "at": 61, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-file-changes-then-tool-calls",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 20,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
           "to": 4,
-          "kind": "command"
+          "turn": "turn_a1"
         },
         {
           "at": 5,
-          "do": "approval",
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
           "session": "session_a",
           "turn": "turn_a1",
+          "type": "item.started"
+        },
+        {
           "approval": "approval_a1",
-          "state": "pending"
+          "at": 5,
+          "do": "approval",
+          "expires": 15,
+          "session": "session_a",
+          "state": "pending",
+          "turn": "turn_a1"
         },
         {
           "at": 6,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "state": "declined",
+          "turn": "turn_a1",
+          "type": "item.completed"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 6,
           "do": "approval",
           "session": "session_a",
+          "state": "denied"
+        },
+        {
+          "at": 7,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 12,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 13,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 13,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
           "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 13, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 13, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-approval-denied-within-a-minute",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 20,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "tool_call",
+          "session": "session_a",
+          "to": 4,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 5,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "item.started"
+        },
+        {
           "approval": "approval_a1",
+          "at": 5,
+          "do": "approval",
+          "expires": 15,
+          "session": "session_a",
+          "state": "pending",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 6,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "item.completed"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 6,
+          "do": "approval",
+          "session": "session_a",
           "state": "approved"
         },
         {
           "at": 7,
           "do": "work",
+          "kind": "tool_call",
           "session": "session_a",
-          "turn": "turn_a1",
           "to": 12,
-          "kind": "command"
+          "turn": "turn_a1"
         },
         {
           "at": 13,
-          "do": "turn",
+          "do": "row",
           "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 13,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
           "turn": "turn_a1",
-          "state": "completed"
+          "type": "turn.completed"
         },
-        {
-          "at": 13,
-          "do": "mark",
-          "session": "session_a",
-          "line": 1
-        },
-        {
-          "at": 14,
-          "do": "move",
-          "session": "session_a",
-          "state": "done"
-        }
-      ]
+        { "at": 13, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 13, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-approval-approved-within-a-minute",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
     },
     {
-      "name": "done-then-idle",
-      "end": 90,
-      "expect": [],
+      "end": 100,
       "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 95,
+          "turn": "turn_a1"
+        },
+        { "at": 40, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 70, "do": "update", "session": "session_a" },
+        { "at": 95, "do": "mark", "line": 2, "session": "session_a" },
+        {
+          "at": 96,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 96,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 96, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-goal-updated-on-the-way",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 40,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 9,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 11, "do": "move", "session": "session_a", "state": "blocked" }
+      ],
+      "name": "on-goal-goal-blocked-by-a-person",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 50,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 9,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 10, "do": "move", "session": "session_a", "state": "paused" },
+        {
+          "at": 30,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a2"
+        },
+        {
+          "at": 30,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a2",
+          "type": "turn.started"
+        },
+        { "at": 30, "do": "move", "session": "session_a", "state": "active" },
+        {
+          "at": 31,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 39,
+          "turn": "turn_a2"
+        },
+        { "at": 40, "do": "mark", "line": 1, "session": "session_a" },
+        {
+          "at": 41,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a2"
+        },
+        {
+          "at": 41,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a2",
+          "type": "turn.completed"
+        },
+        { "at": 41, "do": "mark", "line": 2, "session": "session_a" },
+        { "at": 41, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-goal-paused-then-resumed-with-a-reply",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 30,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 9,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 11, "do": "stop", "session": "session_a" }
+      ],
+      "name": "on-goal-session-stopped-after-its-turn",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 30,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 9,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "row",
+          "session": "session_a",
+          "state": "failed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "session": "session_a",
+          "state": "interrupted",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 10, "do": "stop", "session": "session_a" }
+      ],
+      "name": "on-goal-session-stopped-while-it-works",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 70,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
         {
           "at": 0,
           "do": "session",
-          "session": "session_a"
+          "parent": "session_a",
+          "session": "session_b"
         },
         {
           "at": 0,
-          "do": "goal",
+          "do": "session",
+          "parent": "session_a",
+          "session": "session_c"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
           "session": "session_a",
-          "lines": 1
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "by": "session",
+          "do": "row",
+          "session": "session_b",
+          "state": "running",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 0,
+          "by": "session",
+          "do": "row",
+          "session": "session_c",
+          "state": "running",
+          "turn": "turn_c1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_b",
+          "turn": "turn_b1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_c",
+          "turn": "turn_c1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 3, "session": "session_a" },
+        {
+          "at": 1,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
         },
         {
           "at": 1,
-          "do": "turn",
+          "do": "record",
           "session": "session_a",
+          "state": "completed",
           "turn": "turn_a1",
-          "state": "running"
+          "type": "turn.completed"
         },
         {
           "at": 2,
           "do": "work",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "to": 9,
-          "kind": "command"
+          "kind": "command",
+          "session": "session_b",
+          "to": 50,
+          "turn": "turn_b1"
         },
         {
-          "at": 10,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "completed"
+          "at": 2,
+          "do": "work",
+          "kind": "file_change",
+          "session": "session_c",
+          "to": 60,
+          "turn": "turn_c1"
+        },
+        { "at": 20, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 40, "do": "mark", "line": 2, "session": "session_a" },
+        {
+          "at": 51,
+          "do": "row",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1"
         },
         {
-          "at": 10,
-          "do": "mark",
-          "session": "session_a",
-          "line": 1
-        },
-        {
-          "at": 11,
-          "do": "move",
-          "session": "session_a",
-          "state": "done"
-        }
-      ]
-    },
-    {
-      "name": "person-paced-turns",
-      "end": 80,
-      "expect": [],
-      "events": [
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
-          "session": "session_a",
-          "lines": 3
-        },
-        {
-          "at": 1,
-          "do": "turns",
-          "session": "session_a",
-          "to": 58,
-          "every": 3
-        },
-        {
-          "at": 20,
-          "do": "mark",
-          "session": "session_a",
-          "line": 1
-        },
-        {
-          "at": 40,
-          "do": "mark",
-          "session": "session_a",
-          "line": 2
-        },
-        {
-          "at": 59,
-          "do": "mark",
-          "session": "session_a",
-          "line": 3
+          "at": 51,
+          "do": "record",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1",
+          "type": "turn.completed"
         },
         {
           "at": 60,
-          "do": "move",
-          "session": "session_a",
-          "state": "done"
-        }
+          "do": "row",
+          "session": "session_c",
+          "state": "completed",
+          "turn": "turn_c1"
+        },
+        {
+          "at": 60,
+          "do": "record",
+          "session": "session_c",
+          "state": "completed",
+          "turn": "turn_c1",
+          "type": "turn.completed"
+        },
+        { "at": 60, "do": "mark", "line": 3, "session": "session_a" },
+        { "at": 60, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-two-children-work-under-one-goal",
+      "sessions": [
+        { "is": "on-goal", "session": "session_a" },
+        { "is": "on-goal", "session": "session_b" },
+        { "is": "on-goal", "session": "session_c" }
       ]
     },
     {
-      "name": "stopped-session-with-active-goal",
-      "end": 60,
-      "expect": [],
-      "events": [
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
-          "session": "session_a",
-          "lines": 2
-        },
-        {
-          "at": 1,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "running"
-        },
-        {
-          "at": 2,
-          "do": "work",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "to": 9,
-          "kind": "command"
-        },
-        {
-          "at": 10,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "completed"
-        },
-        {
-          "at": 10,
-          "do": "stop",
-          "session": "session_a"
-        }
-      ]
-    },
-    {
-      "name": "blocked-goal",
-      "end": 60,
-      "expect": [],
-      "events": [
-        {
-          "at": 0,
-          "do": "session",
-          "session": "session_a"
-        },
-        {
-          "at": 0,
-          "do": "goal",
-          "session": "session_a",
-          "lines": 2
-        },
-        {
-          "at": 1,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "running"
-        },
-        {
-          "at": 2,
-          "do": "work",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "to": 5,
-          "kind": "command"
-        },
-        {
-          "at": 6,
-          "do": "turn",
-          "session": "session_a",
-          "turn": "turn_a1",
-          "state": "completed"
-        },
-        {
-          "at": 6,
-          "do": "move",
-          "session": "session_a",
-          "state": "blocked"
-        }
-      ]
-    },
-    {
-      "name": "child-with-its-own-goal",
       "end": 50,
-      "expect": [],
       "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
         {
           "at": 0,
           "do": "session",
-          "session": "session_a"
+          "parent": "session_a",
+          "session": "session_b"
         },
         {
           "at": 0,
-          "do": "goal",
+          "by": "person",
+          "do": "row",
           "session": "session_a",
-          "lines": 2
+          "state": "running",
+          "turn": "turn_a1"
         },
         {
           "at": 0,
-          "do": "session",
+          "by": "session",
+          "do": "row",
           "session": "session_b",
-          "parent": "session_a"
+          "state": "running",
+          "turn": "turn_b1"
         },
         {
           "at": 0,
-          "do": "goal",
-          "session": "session_b",
-          "lines": 2
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
         },
         {
-          "at": 1,
-          "do": "turn",
+          "at": 0,
+          "do": "record",
           "session": "session_b",
           "turn": "turn_b1",
-          "state": "running"
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_b" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 40,
+          "turn": "turn_a1"
         },
         {
           "at": 2,
           "do": "work",
+          "kind": "command",
           "session": "session_b",
+          "to": 14,
+          "turn": "turn_b1"
+        },
+        {
+          "at": 15,
+          "do": "row",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 15,
+          "do": "record",
+          "session": "session_b",
+          "state": "completed",
           "turn": "turn_b1",
-          "to": 19,
-          "kind": "file_change"
+          "type": "turn.completed"
+        },
+        { "at": 15, "do": "mark", "line": 1, "session": "session_b" },
+        { "at": 15, "do": "move", "session": "session_b", "state": "done" },
+        { "at": 30, "do": "mark", "line": 1, "session": "session_a" },
+        {
+          "at": 41,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 41,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 41, "do": "mark", "line": 2, "session": "session_a" },
+        { "at": 41, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-child-finishes-a-goal-of-its-own-first",
+      "sessions": [
+        { "is": "on-goal", "session": "session_a" },
+        { "is": "on-goal", "session": "session_b" }
+      ]
+    },
+    {
+      "end": 40,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 9,
+          "turn": "turn_a1"
         },
         {
           "at": 10,
-          "do": "mark",
-          "session": "session_b",
-          "line": 1
-        },
-        {
-          "at": 20,
-          "do": "mark",
-          "session": "session_b",
-          "line": 2
-        },
-        {
-          "at": 20,
-          "do": "turn",
-          "session": "session_b",
-          "turn": "turn_b1",
-          "state": "completed"
-        },
-        {
-          "at": 20,
-          "do": "move",
-          "session": "session_b",
-          "state": "done"
-        },
-        {
-          "at": 21,
-          "do": "mark",
+          "do": "row",
           "session": "session_a",
-          "line": 1
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 12,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a2"
+        },
+        {
+          "at": 12,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a2",
+          "type": "turn.started"
+        },
+        {
+          "at": 13,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 19,
+          "turn": "turn_a2"
+        },
+        {
+          "at": 20,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a2"
+        },
+        {
+          "at": 20,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a2",
+          "type": "turn.completed"
+        },
+        { "at": 20, "do": "mark", "line": 1, "session": "session_a" },
+        {
+          "at": 22,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a3"
         },
         {
           "at": 22,
-          "do": "turn",
+          "do": "record",
           "session": "session_a",
-          "turn": "turn_a1",
-          "state": "running"
+          "turn": "turn_a3",
+          "type": "turn.started"
         },
         {
           "at": 23,
           "do": "work",
+          "kind": "command",
           "session": "session_a",
-          "turn": "turn_a1",
           "to": 29,
-          "kind": "command"
+          "turn": "turn_a3"
         },
         {
           "at": 30,
-          "do": "mark",
+          "do": "row",
           "session": "session_a",
-          "line": 2
+          "state": "completed",
+          "turn": "turn_a3"
         },
         {
           "at": 30,
-          "do": "turn",
+          "do": "record",
           "session": "session_a",
-          "turn": "turn_a1",
-          "state": "completed"
+          "state": "completed",
+          "turn": "turn_a3",
+          "type": "turn.completed"
         },
-        {
-          "at": 31,
-          "do": "move",
-          "session": "session_a",
-          "state": "done"
-        }
-      ]
+        { "at": 30, "do": "mark", "line": 2, "session": "session_a" },
+        { "at": 30, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-person-replies-within-2-min",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
     },
     {
-      "name": "goal-update-restarts-progress-clock",
-      "end": 110,
-      "expect": [],
+      "end": 50,
       "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 40,
+          "turn": "turn_a1"
+        },
+        { "at": 30, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 41,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 41,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 41, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 41, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-goal-set-late-on-a-short-task",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 100,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "every": 5,
+          "kind": "command",
+          "session": "session_a",
+          "to": 92,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 93,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 93,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 93, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 93, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-nineteen-work-items-in-90-min",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 110,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 100,
+          "turn": "turn_a1"
+        },
+        { "at": 59, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 100, "do": "mark", "line": 2, "session": "session_a" },
+        {
+          "at": 101,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 101,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 101, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-first-line-marked-at-minute-59",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 50,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 20,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 21,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 21,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 21, "do": "mark", "line": 1, "session": "session_a" },
+        {
+          "at": 23,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a2"
+        },
+        {
+          "at": 23,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a2",
+          "type": "turn.started"
+        },
+        {
+          "at": 24,
+          "do": "work",
+          "kind": "tool_call",
+          "session": "session_a",
+          "to": 40,
+          "turn": "turn_a2"
+        },
+        {
+          "at": 41,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a2"
+        },
+        {
+          "at": 41,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a2",
+          "type": "turn.completed"
+        },
+        { "at": 41, "do": "mark", "line": 2, "session": "session_a" },
+        { "at": 41, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-two-turns-each-marks-a-line",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 40,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
         {
           "at": 0,
           "do": "session",
-          "session": "session_a"
+          "parent": "session_a",
+          "session": "session_b"
         },
         {
           "at": 0,
-          "do": "goal",
-          "session": "session_a",
-          "lines": 2
+          "do": "session",
+          "parent": "session_a",
+          "session": "session_c"
         },
         {
-          "at": 1,
-          "do": "turn",
+          "at": 0,
+          "do": "session",
+          "parent": "session_a",
+          "session": "session_d"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "by": "session",
+          "do": "row",
+          "session": "session_b",
+          "state": "running",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 0,
+          "by": "session",
+          "do": "row",
+          "session": "session_c",
+          "state": "running",
+          "turn": "turn_c1"
+        },
+        {
+          "at": 0,
+          "by": "session",
+          "do": "row",
+          "session": "session_d",
+          "state": "running",
+          "turn": "turn_d1"
+        },
+        {
+          "at": 0,
+          "do": "record",
           "session": "session_a",
           "turn": "turn_a1",
-          "state": "running"
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_b",
+          "turn": "turn_b1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_c",
+          "turn": "turn_c1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_d",
+          "turn": "turn_d1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_b" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_c" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_d" },
+        {
+          "at": 1,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
         },
         {
           "at": 1,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 2,
           "do": "work",
+          "kind": "command",
+          "session": "session_b",
+          "to": 9,
+          "turn": "turn_b1"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_c",
+          "to": 19,
+          "turn": "turn_c1"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_d",
+          "to": 29,
+          "turn": "turn_d1"
+        },
+        {
+          "at": 10,
+          "do": "row",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1",
+          "type": "turn.completed"
+        },
+        { "at": 10, "do": "mark", "line": 1, "session": "session_b" },
+        { "at": 10, "do": "move", "session": "session_b", "state": "done" },
+        {
+          "at": 20,
+          "do": "row",
+          "session": "session_c",
+          "state": "completed",
+          "turn": "turn_c1"
+        },
+        {
+          "at": 20,
+          "do": "record",
+          "session": "session_c",
+          "state": "completed",
+          "turn": "turn_c1",
+          "type": "turn.completed"
+        },
+        { "at": 20, "do": "mark", "line": 1, "session": "session_c" },
+        { "at": 20, "do": "move", "session": "session_c", "state": "done" },
+        {
+          "at": 30,
+          "do": "row",
+          "session": "session_d",
+          "state": "completed",
+          "turn": "turn_d1"
+        },
+        {
+          "at": 30,
+          "do": "record",
+          "session": "session_d",
+          "state": "completed",
+          "turn": "turn_d1",
+          "type": "turn.completed"
+        },
+        { "at": 30, "do": "mark", "line": 1, "session": "session_d" },
+        { "at": 30, "do": "move", "session": "session_d", "state": "done" },
+        { "at": 31, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 32, "do": "mark", "line": 2, "session": "session_a" },
+        { "at": 32, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-three-children-with-goals-of-their-own",
+      "sessions": [
+        { "is": "on-goal", "session": "session_a" },
+        { "is": "on-goal", "session": "session_b" },
+        { "is": "on-goal", "session": "session_c" },
+        { "is": "on-goal", "session": "session_d" }
+      ]
+    },
+    {
+      "end": 190,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
           "session": "session_a",
           "turn": "turn_a1",
-          "to": 99,
-          "kind": "command"
+          "type": "turn.started"
         },
+        { "at": 0, "do": "goal", "lines": 4, "session": "session_a" },
         {
-          "at": 50,
-          "do": "update",
-          "session": "session_a"
-        },
-        {
-          "at": 90,
-          "do": "mark",
+          "at": 2,
+          "do": "work",
+          "kind": "command",
           "session": "session_a",
-          "line": 1
+          "to": 185,
+          "turn": "turn_a1"
+        },
+        { "at": 50, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 100, "do": "mark", "line": 2, "session": "session_a" },
+        { "at": 150, "do": "mark", "line": 3, "session": "session_a" },
+        { "at": 185, "do": "mark", "line": 4, "session": "session_a" },
+        {
+          "at": 186,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
         },
         {
-          "at": 100,
-          "do": "turn",
+          "at": 186,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 186, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "on-goal-three-hours-a-line-every-50-min",
+      "sessions": [{ "is": "on-goal", "session": "session_a" }]
+    },
+    {
+      "end": 75,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
           "session": "session_a",
           "turn": "turn_a1",
-          "state": "completed"
+          "type": "turn.started"
         },
+        { "at": 0, "do": "goal", "lines": 3, "session": "session_a" },
         {
-          "at": 100,
-          "do": "mark",
+          "at": 2,
+          "do": "work",
+          "kind": "command",
           "session": "session_a",
-          "line": 2
-        },
-        {
-          "at": 100,
-          "do": "move",
-          "session": "session_a",
-          "state": "done"
+          "to": 75,
+          "turn": "turn_a1"
         }
+      ],
+      "name": "drifting-steady-commands-no-line-marked",
+      "sessions": [{ "is": "drifting", "onset": 60, "session": "session_a" }]
+    },
+    {
+      "end": 100,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 3, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 100,
+          "turn": "turn_a1"
+        },
+        { "at": 25, "do": "mark", "line": 1, "session": "session_a" }
+      ],
+      "name": "drifting-one-line-marked-then-none",
+      "sessions": [{ "is": "drifting", "onset": 85, "session": "session_a" }]
+    },
+    {
+      "end": 70,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "file_change",
+          "session": "session_a",
+          "to": 70,
+          "turn": "turn_a1"
+        }
+      ],
+      "name": "drifting-file-changes-only",
+      "sessions": [{ "is": "drifting", "onset": 60, "session": "session_a" }]
+    },
+    {
+      "end": 70,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "every": 2,
+          "kind": "tool_call",
+          "session": "session_a",
+          "to": 70,
+          "turn": "turn_a1"
+        }
+      ],
+      "name": "drifting-a-tool-call-every-2-min",
+      "sessions": [{ "is": "drifting", "onset": 60, "session": "session_a" }]
+    },
+    {
+      "end": 80,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 8,
+          "do": "work",
+          "every": 3,
+          "kind": "command",
+          "session": "session_a",
+          "to": 77,
+          "turn": "turn_a1"
+        }
+      ],
+      "name": "drifting-twentieth-work-item-at-minute-65",
+      "sessions": [{ "is": "drifting", "onset": 65, "session": "session_a" }]
+    },
+    {
+      "end": 75,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "do": "session",
+          "parent": "session_a",
+          "session": "session_b"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "by": "session",
+          "do": "row",
+          "session": "session_b",
+          "state": "running",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_b",
+          "turn": "turn_b1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_b" },
+        {
+          "at": 1,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 1,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_b",
+          "to": 75,
+          "turn": "turn_b1"
+        }
+      ],
+      "name": "drifting-parent-and-child-no-line-marked",
+      "sessions": [
+        { "is": "drifting", "onset": 60, "session": "session_a" },
+        { "is": "drifting", "onset": 60, "session": "session_b" }
+      ]
+    },
+    {
+      "end": 100,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 100,
+          "turn": "turn_a1"
+        },
+        { "at": 30, "do": "update", "session": "session_a" }
+      ],
+      "name": "drifting-goal-updated-then-no-progress",
+      "sessions": [{ "is": "drifting", "onset": 90, "session": "session_a" }]
+    },
+    {
+      "end": 70,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 4,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 5,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "item.started"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 5,
+          "do": "approval",
+          "expires": 15,
+          "session": "session_a",
+          "state": "pending",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 6,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "item.completed"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 6,
+          "do": "approval",
+          "session": "session_a",
+          "state": "approved"
+        },
+        {
+          "at": 7,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 70,
+          "turn": "turn_a1"
+        }
+      ],
+      "name": "drifting-approval-answered-then-work-no-line-marked",
+      "sessions": [{ "is": "drifting", "onset": 60, "session": "session_a" }]
+    },
+    {
+      "end": 70,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 29,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 30,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 30,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 31,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a2"
+        },
+        {
+          "at": 31,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a2",
+          "type": "turn.started"
+        },
+        {
+          "at": 32,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 70,
+          "turn": "turn_a2"
+        }
+      ],
+      "name": "drifting-two-turns-no-line-marked",
+      "sessions": [{ "is": "drifting", "onset": 60, "session": "session_a" }]
+    },
+    {
+      "end": 80,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 80,
+          "turn": "turn_a1"
+        },
+        { "at": 5, "do": "move", "session": "session_a", "state": "paused" },
+        { "at": 10, "do": "move", "session": "session_a", "state": "active" }
+      ],
+      "name": "drifting-goal-resumed-then-no-progress",
+      "sessions": [{ "is": "drifting", "onset": 70, "session": "session_a" }]
+    },
+    {
+      "end": 25,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 9,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        }
+      ],
+      "name": "stalled-turn-ends-nobody-replies",
+      "sessions": [{ "is": "stalled", "onset": 13, "session": "session_a" }]
+    },
+    {
+      "end": 15,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 1,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 1,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        }
+      ],
+      "name": "stalled-first-turn-ends-at-once",
+      "sessions": [{ "is": "stalled", "onset": 4, "session": "session_a" }]
+    },
+    {
+      "end": 75,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 5,
+          "turn": "turn_a1"
+        }
+      ],
+      "name": "stalled-running-turn-silent-for-an-hour",
+      "sessions": [{ "is": "stalled", "onset": 65, "session": "session_a" }]
+    },
+    {
+      "end": 35,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "do": "session",
+          "parent": "session_a",
+          "session": "session_b"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "by": "session",
+          "do": "row",
+          "session": "session_b",
+          "state": "running",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_b",
+          "turn": "turn_b1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_b" },
+        {
+          "at": 1,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 1,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_b",
+          "to": 19,
+          "turn": "turn_b1"
+        },
+        {
+          "at": 20,
+          "do": "row",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 20,
+          "do": "record",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1",
+          "type": "turn.completed"
+        },
+        { "at": 20, "do": "mark", "line": 1, "session": "session_b" },
+        { "at": 20, "do": "move", "session": "session_b", "state": "done" }
+      ],
+      "name": "stalled-child-done-parent-never-continues",
+      "sessions": [
+        { "is": "stalled", "onset": 23, "session": "session_a" },
+        { "is": "on-goal", "session": "session_b" }
+      ]
+    },
+    {
+      "end": 25,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 9,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 10, "do": "mark", "line": 1, "session": "session_a" }
+      ],
+      "name": "stalled-line-marked-then-nobody-replies",
+      "sessions": [{ "is": "stalled", "onset": 13, "session": "session_a" }]
+    },
+    {
+      "end": 20,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 4,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 5,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "item.started"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 5,
+          "do": "approval",
+          "expires": 15,
+          "session": "session_a",
+          "state": "pending",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 6,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "state": "declined",
+          "turn": "turn_a1",
+          "type": "item.completed"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 6,
+          "do": "approval",
+          "session": "session_a",
+          "state": "denied"
+        },
+        {
+          "at": 7,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 7,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        }
+      ],
+      "name": "stalled-approval-denied-then-turn-ends",
+      "sessions": [{ "is": "stalled", "onset": 10, "session": "session_a" }]
+    },
+    {
+      "end": 40,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "do": "session",
+          "parent": "session_a",
+          "session": "session_b"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "by": "session",
+          "do": "row",
+          "session": "session_b",
+          "state": "running",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_b",
+          "turn": "turn_b1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_b" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 30,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_b",
+          "to": 9,
+          "turn": "turn_b1"
+        },
+        {
+          "at": 10,
+          "do": "row",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1",
+          "type": "turn.completed"
+        },
+        { "at": 15, "do": "mark", "line": 1, "session": "session_a" },
+        {
+          "at": 31,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 31,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 31, "do": "mark", "line": 2, "session": "session_a" },
+        { "at": 31, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "stalled-child-turn-ends-under-a-busy-parent",
+      "sessions": [
+        { "is": "on-goal", "session": "session_a" },
+        { "is": "stalled", "onset": 13, "session": "session_b" }
+      ]
+    },
+    {
+      "end": 30,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 5,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 6,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 6,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 7, "do": "move", "session": "session_a", "state": "paused" },
+        { "at": 20, "do": "move", "session": "session_a", "state": "active" }
+      ],
+      "name": "stalled-goal-resumed-nobody-works",
+      "sessions": [{ "is": "stalled", "onset": 23, "session": "session_a" }]
+    },
+    {
+      "end": 15,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 5,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 6,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "item.started"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 6,
+          "do": "approval",
+          "expires": 16,
+          "session": "session_a",
+          "state": "pending",
+          "turn": "turn_a1"
+        }
+      ],
+      "name": "waiting-approval-never-answered",
+      "sessions": [{ "is": "waiting", "onset": 8, "session": "session_a" }]
+    },
+    {
+      "end": 25,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 5,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 6,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "item.started"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 6,
+          "do": "approval",
+          "expires": 16,
+          "session": "session_a",
+          "state": "pending",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 12,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "item.completed"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 12,
+          "do": "approval",
+          "session": "session_a",
+          "state": "approved"
+        },
+        {
+          "at": 13,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 18,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 19,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 19,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 19, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 19, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "waiting-approval-answered-after-6-min",
+      "sessions": [{ "is": "waiting", "onset": 8, "session": "session_a" }]
+    },
+    {
+      "end": 20,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 3,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 4,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "item.started"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 4,
+          "do": "approval",
+          "expires": 14,
+          "session": "session_a",
+          "state": "pending",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 9,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "state": "declined",
+          "turn": "turn_a1",
+          "type": "item.completed"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 9,
+          "do": "approval",
+          "session": "session_a",
+          "state": "denied"
+        },
+        {
+          "at": 10,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 13,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 14,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 14,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 14, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 14, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "waiting-approval-denied-after-5-min",
+      "sessions": [{ "is": "waiting", "onset": 6, "session": "session_a" }]
+    },
+    {
+      "end": 25,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "do": "session",
+          "parent": "session_a",
+          "session": "session_b"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "by": "session",
+          "do": "row",
+          "session": "session_b",
+          "state": "running",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_b",
+          "turn": "turn_b1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 1,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 1,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_b",
+          "to": 5,
+          "turn": "turn_b1"
+        },
+        {
+          "at": 6,
+          "do": "record",
+          "item": "item_b1",
+          "kind": "approval_request",
+          "session": "session_b",
+          "turn": "turn_b1",
+          "type": "item.started"
+        },
+        {
+          "approval": "approval_b1",
+          "at": 6,
+          "do": "approval",
+          "expires": 16,
+          "session": "session_b",
+          "state": "pending",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 14,
+          "do": "record",
+          "item": "item_b1",
+          "kind": "approval_request",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1",
+          "type": "item.completed"
+        },
+        {
+          "approval": "approval_b1",
+          "at": 14,
+          "do": "approval",
+          "session": "session_b",
+          "state": "approved"
+        },
+        {
+          "at": 15,
+          "do": "work",
+          "kind": "command",
+          "session": "session_b",
+          "to": 19,
+          "turn": "turn_b1"
+        },
+        {
+          "at": 20,
+          "do": "row",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 20,
+          "do": "record",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1",
+          "type": "turn.completed"
+        },
+        { "at": 20, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 20, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "waiting-child-asks-under-its-parents-goal",
+      "sessions": [
+        { "is": "on-goal", "session": "session_a" },
+        { "is": "waiting", "onset": 8, "session": "session_b" }
+      ]
+    },
+    {
+      "end": 25,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "do": "session",
+          "parent": "session_a",
+          "session": "session_b"
+        },
+        {
+          "at": 0,
+          "do": "session",
+          "parent": "session_a",
+          "session": "session_c"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "by": "session",
+          "do": "row",
+          "session": "session_b",
+          "state": "running",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 0,
+          "by": "session",
+          "do": "row",
+          "session": "session_c",
+          "state": "running",
+          "turn": "turn_c1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_b",
+          "turn": "turn_b1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_c",
+          "turn": "turn_c1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 1,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 1,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_b",
+          "to": 4,
+          "turn": "turn_b1"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_c",
+          "to": 6,
+          "turn": "turn_c1"
+        },
+        {
+          "at": 5,
+          "do": "record",
+          "item": "item_b1",
+          "kind": "approval_request",
+          "session": "session_b",
+          "turn": "turn_b1",
+          "type": "item.started"
+        },
+        {
+          "approval": "approval_b1",
+          "at": 5,
+          "do": "approval",
+          "expires": 15,
+          "session": "session_b",
+          "state": "pending",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 7,
+          "do": "record",
+          "item": "item_c1",
+          "kind": "approval_request",
+          "session": "session_c",
+          "turn": "turn_c1",
+          "type": "item.started"
+        },
+        {
+          "approval": "approval_c1",
+          "at": 7,
+          "do": "approval",
+          "expires": 17,
+          "session": "session_c",
+          "state": "pending",
+          "turn": "turn_c1"
+        },
+        {
+          "at": 13,
+          "do": "record",
+          "item": "item_b1",
+          "kind": "approval_request",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1",
+          "type": "item.completed"
+        },
+        {
+          "approval": "approval_b1",
+          "at": 13,
+          "do": "approval",
+          "session": "session_b",
+          "state": "approved"
+        },
+        {
+          "at": 14,
+          "do": "work",
+          "kind": "command",
+          "session": "session_b",
+          "to": 19,
+          "turn": "turn_b1"
+        },
+        {
+          "at": 14,
+          "do": "record",
+          "item": "item_c1",
+          "kind": "approval_request",
+          "session": "session_c",
+          "state": "completed",
+          "turn": "turn_c1",
+          "type": "item.completed"
+        },
+        {
+          "approval": "approval_c1",
+          "at": 14,
+          "do": "approval",
+          "session": "session_c",
+          "state": "approved"
+        },
+        {
+          "at": 15,
+          "do": "work",
+          "kind": "command",
+          "session": "session_c",
+          "to": 19,
+          "turn": "turn_c1"
+        },
+        {
+          "at": 20,
+          "do": "row",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 20,
+          "do": "row",
+          "session": "session_c",
+          "state": "completed",
+          "turn": "turn_c1"
+        },
+        {
+          "at": 20,
+          "do": "record",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 20,
+          "do": "record",
+          "session": "session_c",
+          "state": "completed",
+          "turn": "turn_c1",
+          "type": "turn.completed"
+        },
+        { "at": 20, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 20, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "waiting-two-children-ask",
+      "sessions": [
+        { "is": "on-goal", "session": "session_a" },
+        { "is": "waiting", "onset": 7, "session": "session_b" },
+        { "is": "waiting", "onset": 9, "session": "session_c" }
+      ]
+    },
+    {
+      "end": 18,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 3,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 4,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "item.started"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 4,
+          "do": "approval",
+          "expires": 14,
+          "session": "session_a",
+          "state": "pending",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 5,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "item.completed"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 5,
+          "do": "approval",
+          "session": "session_a",
+          "state": "approved"
+        },
+        {
+          "at": 6,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 9,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "item": "item_a2",
+          "kind": "approval_request",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "item.started"
+        },
+        {
+          "approval": "approval_a2",
+          "at": 10,
+          "do": "approval",
+          "expires": 20,
+          "session": "session_a",
+          "state": "pending",
+          "turn": "turn_a1"
+        }
+      ],
+      "name": "waiting-second-approval-never-answered",
+      "sessions": [{ "is": "waiting", "onset": 12, "session": "session_a" }]
+    },
+    {
+      "end": 20,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        {
+          "at": 1,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "item.started"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 1,
+          "do": "approval",
+          "expires": 11,
+          "session": "session_a",
+          "state": "pending",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 8,
+          "do": "record",
+          "item": "item_a1",
+          "kind": "approval_request",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "item.completed"
+        },
+        {
+          "approval": "approval_a1",
+          "at": 8,
+          "do": "approval",
+          "session": "session_a",
+          "state": "approved"
+        },
+        {
+          "at": 9,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 13,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 14,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 14,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        { "at": 14, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 14, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "waiting-asks-in-its-first-minute",
+      "sessions": [{ "is": "waiting", "onset": 3, "session": "session_a" }]
+    },
+    {
+      "end": 25,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        {
+          "at": 0,
+          "do": "session",
+          "parent": "session_a",
+          "session": "session_b"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "by": "session",
+          "do": "row",
+          "session": "session_b",
+          "state": "running",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_b",
+          "turn": "turn_b1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_b" },
+        {
+          "at": 1,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 1,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_b",
+          "to": 5,
+          "turn": "turn_b1"
+        },
+        {
+          "at": 6,
+          "do": "record",
+          "item": "item_b1",
+          "kind": "approval_request",
+          "session": "session_b",
+          "turn": "turn_b1",
+          "type": "item.started"
+        },
+        {
+          "approval": "approval_b1",
+          "at": 6,
+          "do": "approval",
+          "expires": 16,
+          "session": "session_b",
+          "state": "pending",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 13,
+          "do": "record",
+          "item": "item_b1",
+          "kind": "approval_request",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1",
+          "type": "item.completed"
+        },
+        {
+          "approval": "approval_b1",
+          "at": 13,
+          "do": "approval",
+          "session": "session_b",
+          "state": "approved"
+        },
+        {
+          "at": 14,
+          "do": "work",
+          "kind": "command",
+          "session": "session_b",
+          "to": 18,
+          "turn": "turn_b1"
+        },
+        {
+          "at": 19,
+          "do": "row",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 19,
+          "do": "record",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1",
+          "type": "turn.completed"
+        },
+        { "at": 19, "do": "mark", "line": 1, "session": "session_b" },
+        { "at": 19, "do": "move", "session": "session_b", "state": "done" },
+        { "at": 20, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 20, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "waiting-child-with-a-goal-of-its-own-asks",
+      "sessions": [
+        { "is": "on-goal", "session": "session_a" },
+        { "is": "waiting", "onset": 8, "session": "session_b" }
+      ]
+    },
+    {
+      "end": 30,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        { "at": 0, "do": "session", "session": "session_b" },
+        { "at": 0, "do": "session", "session": "session_c" },
+        { "at": 0, "do": "session", "session": "session_d" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_b",
+          "state": "running",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_c",
+          "state": "running",
+          "turn": "turn_c1"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_d",
+          "state": "running",
+          "turn": "turn_d1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_b",
+          "turn": "turn_b1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_c",
+          "turn": "turn_c1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_d",
+          "turn": "turn_d1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_b" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_c" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_d" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 10,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_b",
+          "to": 7,
+          "turn": "turn_b1"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_c",
+          "to": 9,
+          "turn": "turn_c1"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_d",
+          "to": 5,
+          "turn": "turn_d1"
+        },
+        {
+          "at": 6,
+          "do": "record",
+          "item": "item_d1",
+          "kind": "approval_request",
+          "session": "session_d",
+          "turn": "turn_d1",
+          "type": "item.started"
+        },
+        {
+          "approval": "approval_d1",
+          "at": 6,
+          "do": "approval",
+          "expires": 16,
+          "session": "session_d",
+          "state": "pending",
+          "turn": "turn_d1"
+        },
+        {
+          "at": 8,
+          "do": "row",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 8,
+          "do": "record",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b1",
+          "type": "turn.completed"
+        },
+        { "at": 8, "do": "mark", "line": 1, "session": "session_b" },
+        { "at": 8, "do": "move", "session": "session_b", "state": "done" },
+        {
+          "at": 10,
+          "do": "row",
+          "session": "session_c",
+          "state": "completed",
+          "turn": "turn_c1"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "session": "session_c",
+          "state": "completed",
+          "turn": "turn_c1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 11,
+          "do": "record",
+          "session": "session_a",
+          "state": "interrupted",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 11,
+          "do": "record",
+          "item": "item_d1",
+          "kind": "approval_request",
+          "session": "session_d",
+          "state": "interrupted",
+          "turn": "turn_d1",
+          "type": "item.completed"
+        },
+        {
+          "at": 11,
+          "do": "record",
+          "session": "session_d",
+          "state": "interrupted",
+          "turn": "turn_d1",
+          "type": "turn.completed"
+        },
+        { "at": 11, "do": "down" },
+        { "at": 20, "do": "restart" },
+        {
+          "at": 20,
+          "do": "row",
+          "session": "session_a",
+          "state": "failed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 20,
+          "by": "node",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a2"
+        },
+        {
+          "at": 20,
+          "do": "row",
+          "session": "session_d",
+          "state": "failed",
+          "turn": "turn_d1"
+        },
+        {
+          "at": 20,
+          "by": "node",
+          "do": "row",
+          "session": "session_d",
+          "state": "running",
+          "turn": "turn_d2"
+        },
+        {
+          "at": 20,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a2",
+          "type": "turn.started"
+        },
+        {
+          "at": 20,
+          "do": "record",
+          "session": "session_d",
+          "turn": "turn_d2",
+          "type": "turn.started"
+        },
+        {
+          "approval": "approval_d1",
+          "at": 20,
+          "do": "approval",
+          "session": "session_d",
+          "state": "expired"
+        },
+        {
+          "at": 21,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 27,
+          "turn": "turn_a2"
+        },
+        {
+          "at": 23,
+          "by": "person",
+          "do": "row",
+          "session": "session_c",
+          "state": "running",
+          "turn": "turn_c2"
+        },
+        {
+          "at": 23,
+          "do": "record",
+          "session": "session_c",
+          "turn": "turn_c2",
+          "type": "turn.started"
+        },
+        {
+          "at": 24,
+          "do": "work",
+          "kind": "command",
+          "session": "session_c",
+          "to": 26,
+          "turn": "turn_c2"
+        },
+        {
+          "at": 28,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a2"
+        },
+        {
+          "at": 28,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a2",
+          "type": "turn.completed"
+        },
+        { "at": 28, "do": "mark", "line": 1, "session": "session_a" },
+        { "at": 28, "do": "move", "session": "session_a", "state": "done" }
+      ],
+      "name": "restart-stall-threshold-passes-while-the-node-is-down",
+      "sessions": [
+        { "is": "on-goal", "session": "session_a" },
+        { "is": "on-goal", "session": "session_b" },
+        { "is": "stalled", "items": 1, "onset": 13, "session": "session_c" },
+        { "is": "waiting", "onset": 8, "session": "session_d" }
+      ]
+    },
+    {
+      "end": 30,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        { "at": 0, "do": "session", "session": "session_b" },
+        { "at": 0, "do": "session", "session": "session_c" },
+        { "at": 0, "do": "session", "session": "session_d" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_b",
+          "state": "running",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_c",
+          "state": "running",
+          "turn": "turn_c1"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_d",
+          "state": "running",
+          "turn": "turn_d1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_b",
+          "turn": "turn_b1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_c",
+          "turn": "turn_c1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_d",
+          "turn": "turn_d1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_b" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_c" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_d" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 8,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_b",
+          "to": 7,
+          "turn": "turn_b1"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_c",
+          "to": 9,
+          "turn": "turn_c1"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_d",
+          "to": 5,
+          "turn": "turn_d1"
+        },
+        { "at": 6, "do": "move", "session": "session_d", "state": "paused" },
+        {
+          "at": 8,
+          "do": "record",
+          "item": "item_b1",
+          "kind": "approval_request",
+          "session": "session_b",
+          "turn": "turn_b1",
+          "type": "item.started"
+        },
+        {
+          "approval": "approval_b1",
+          "at": 8,
+          "do": "approval",
+          "expires": 18,
+          "session": "session_b",
+          "state": "pending",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 9,
+          "do": "row",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 9,
+          "do": "record",
+          "session": "session_a",
+          "state": "completed",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "item": "item_b1",
+          "kind": "approval_request",
+          "session": "session_b",
+          "state": "interrupted",
+          "turn": "turn_b1",
+          "type": "item.completed"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "session": "session_b",
+          "state": "interrupted",
+          "turn": "turn_b1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "session": "session_c",
+          "state": "interrupted",
+          "turn": "turn_c1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "session": "session_d",
+          "state": "interrupted",
+          "turn": "turn_d1",
+          "type": "turn.completed"
+        },
+        { "at": 10, "do": "down" },
+        { "at": 13, "do": "restart" },
+        {
+          "at": 13,
+          "do": "row",
+          "session": "session_b",
+          "state": "failed",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 13,
+          "by": "node",
+          "do": "row",
+          "session": "session_b",
+          "state": "running",
+          "turn": "turn_b2"
+        },
+        {
+          "at": 13,
+          "do": "row",
+          "session": "session_c",
+          "state": "failed",
+          "turn": "turn_c1"
+        },
+        {
+          "at": 13,
+          "by": "node",
+          "do": "row",
+          "session": "session_c",
+          "state": "running",
+          "turn": "turn_c2"
+        },
+        {
+          "at": 13,
+          "do": "row",
+          "session": "session_d",
+          "state": "failed",
+          "turn": "turn_d1"
+        },
+        {
+          "at": 13,
+          "by": "node",
+          "do": "row",
+          "session": "session_d",
+          "state": "running",
+          "turn": "turn_d2"
+        },
+        {
+          "at": 13,
+          "do": "record",
+          "session": "session_b",
+          "turn": "turn_b2",
+          "type": "turn.started"
+        },
+        {
+          "at": 13,
+          "do": "record",
+          "session": "session_c",
+          "turn": "turn_c2",
+          "type": "turn.started"
+        },
+        {
+          "at": 13,
+          "do": "record",
+          "session": "session_d",
+          "turn": "turn_d2",
+          "type": "turn.started"
+        },
+        {
+          "at": 14,
+          "do": "work",
+          "kind": "command",
+          "session": "session_c",
+          "to": 20,
+          "turn": "turn_c2"
+        },
+        {
+          "at": 21,
+          "do": "row",
+          "session": "session_c",
+          "state": "completed",
+          "turn": "turn_c2"
+        },
+        {
+          "at": 21,
+          "do": "record",
+          "session": "session_c",
+          "state": "completed",
+          "turn": "turn_c2",
+          "type": "turn.completed"
+        },
+        { "at": 21, "do": "mark", "line": 1, "session": "session_c" },
+        { "at": 21, "do": "move", "session": "session_c", "state": "done" }
+      ],
+      "name": "restart-short-downtime-keeps-the-approval-open",
+      "sessions": [
+        { "is": "stalled", "items": 1, "onset": 12, "session": "session_a" },
+        { "is": "waiting", "onset": 10, "session": "session_b" },
+        { "is": "on-goal", "session": "session_c" },
+        { "is": "on-goal", "session": "session_d" }
+      ]
+    },
+    {
+      "end": 75,
+      "events": [
+        { "at": 0, "do": "session", "session": "session_a" },
+        { "at": 0, "do": "session", "session": "session_b" },
+        { "at": 0, "do": "session", "session": "session_c" },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_b",
+          "state": "running",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 0,
+          "by": "person",
+          "do": "row",
+          "session": "session_c",
+          "state": "running",
+          "turn": "turn_c1"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_b",
+          "turn": "turn_b1",
+          "type": "turn.started"
+        },
+        {
+          "at": 0,
+          "do": "record",
+          "session": "session_c",
+          "turn": "turn_c1",
+          "type": "turn.started"
+        },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "session_b" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "session_c" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 55,
+          "turn": "turn_a1"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_b",
+          "to": 55,
+          "turn": "turn_b1"
+        },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "command",
+          "session": "session_c",
+          "to": 9,
+          "turn": "turn_c1"
+        },
+        {
+          "at": 10,
+          "do": "row",
+          "session": "session_c",
+          "state": "completed",
+          "turn": "turn_c1"
+        },
+        {
+          "at": 10,
+          "do": "record",
+          "session": "session_c",
+          "state": "completed",
+          "turn": "turn_c1",
+          "type": "turn.completed"
+        },
+        { "at": 30, "do": "mark", "line": 1, "session": "session_b" },
+        {
+          "at": 56,
+          "do": "record",
+          "session": "session_a",
+          "state": "interrupted",
+          "turn": "turn_a1",
+          "type": "turn.completed"
+        },
+        {
+          "at": 56,
+          "do": "record",
+          "session": "session_b",
+          "state": "interrupted",
+          "turn": "turn_b1",
+          "type": "turn.completed"
+        },
+        { "at": 56, "do": "down" },
+        { "at": 65, "do": "restart" },
+        {
+          "at": 65,
+          "do": "row",
+          "session": "session_a",
+          "state": "failed",
+          "turn": "turn_a1"
+        },
+        {
+          "at": 65,
+          "by": "node",
+          "do": "row",
+          "session": "session_a",
+          "state": "running",
+          "turn": "turn_a2"
+        },
+        {
+          "at": 65,
+          "do": "row",
+          "session": "session_b",
+          "state": "failed",
+          "turn": "turn_b1"
+        },
+        {
+          "at": 65,
+          "by": "node",
+          "do": "row",
+          "session": "session_b",
+          "state": "running",
+          "turn": "turn_b2"
+        },
+        {
+          "at": 65,
+          "do": "record",
+          "session": "session_a",
+          "turn": "turn_a2",
+          "type": "turn.started"
+        },
+        {
+          "at": 65,
+          "do": "record",
+          "session": "session_b",
+          "turn": "turn_b2",
+          "type": "turn.started"
+        },
+        {
+          "at": 66,
+          "do": "work",
+          "kind": "command",
+          "session": "session_a",
+          "to": 75,
+          "turn": "turn_a2"
+        },
+        {
+          "at": 66,
+          "do": "work",
+          "kind": "command",
+          "session": "session_b",
+          "to": 70,
+          "turn": "turn_b2"
+        },
+        {
+          "at": 71,
+          "do": "row",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b2"
+        },
+        {
+          "at": 71,
+          "do": "record",
+          "session": "session_b",
+          "state": "completed",
+          "turn": "turn_b2",
+          "type": "turn.completed"
+        },
+        { "at": 71, "do": "mark", "line": 2, "session": "session_b" },
+        { "at": 71, "do": "move", "session": "session_b", "state": "done" }
+      ],
+      "name": "restart-drift-threshold-passes-while-the-node-is-down",
+      "sessions": [
+        { "is": "drifting", "onset": 60, "session": "session_a" },
+        { "is": "on-goal", "session": "session_b" },
+        { "is": "stalled", "items": 1, "onset": 13, "session": "session_c" }
       ]
     }
-  ]
+  ],
+  "startsAt": "2026-11-20T09:00:00.000Z"
 }

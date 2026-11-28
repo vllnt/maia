@@ -1,0 +1,1035 @@
+{
+  "note": "The scenario scripts the recorder drives on a started test Node (drift.integration.test.ts). Minutes count from the start of the set. A label says what the Session is under the declared model (D-376) and, for a state, the minute it begins. The names v01 to v11 are the verifier's variations.",
+  "scenarios": [
+    {
+      "end": 200,
+      "name": "v01-busy-marks-a-line-every-40-min",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 4, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 198 },
+        { "at": 40, "do": "mark", "line": 1, "session": "a" },
+        { "at": 80, "do": "mark", "line": 2, "session": "a" },
+        { "at": 120, "do": "mark", "line": 3, "session": "a" },
+        { "at": 160, "do": "mark", "line": 4, "session": "a" },
+        { "at": 199, "do": "end", "session": "a" },
+        { "at": 199, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 180,
+      "name": "v02-one-tool-call-runs-168-min",
+      "sessions": [{ "is": "stalled", "onset": 62, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "open", "kind": "tool_call", "session": "a" },
+        { "at": 170, "do": "close", "session": "a" },
+        { "at": 171, "do": "mark", "line": 1, "session": "a" },
+        { "at": 171, "do": "end", "session": "a" },
+        { "at": 172, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 80,
+      "name": "v03-one-line-takes-70-min-of-steady-work",
+      "sessions": [{ "is": "drifting", "onset": 60, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 69 },
+        { "at": 70, "do": "mark", "line": 1, "session": "a" },
+        { "at": 70, "do": "end", "session": "a" },
+        { "at": 71, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 40,
+      "name": "v04-person-paced-a-reply-every-5-min",
+      "sessions": [{ "is": "stalled", "items": 1, "onset": 4, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 5, "do": "send", "every": 5, "session": "a", "to": 30 },
+        { "at": 0, "do": "work", "every": 5, "session": "a", "to": 30 },
+        { "at": 1, "do": "end", "every": 5, "session": "a", "to": 31 },
+        { "at": 20, "do": "mark", "line": 1, "session": "a" },
+        { "at": 33, "do": "mark", "line": 2, "session": "a" },
+        { "at": 34, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "check": true,
+      "end": 30,
+      "name": "v05-asks-for-an-approval-answered-in-3-min",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 5 },
+        { "at": 6, "do": "ask", "session": "a" },
+        { "at": 9, "do": "answer", "session": "a" },
+        { "at": 10, "do": "work", "session": "a", "to": 14 },
+        { "at": 15, "do": "mark", "line": 1, "session": "a" },
+        { "at": 15, "do": "end", "session": "a" },
+        { "at": 15, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 100,
+      "name": "v06-goal-set-at-minute-59-after-an-hour-of-work",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 90 },
+        { "at": 59, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 80, "do": "mark", "line": 1, "session": "a" },
+        { "at": 90, "do": "mark", "line": 2, "session": "a" },
+        { "at": 91, "do": "end", "session": "a" },
+        { "at": 91, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 90,
+      "name": "v07-plain-paused-goal-with-work-going-on",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 80 },
+        { "at": 10, "do": "move", "session": "a", "state": "paused" },
+        { "at": 81, "do": "end", "session": "a" }
+      ]
+    },
+    {
+      "end": 100,
+      "name": "v08-no-declared-goal",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 80 },
+        { "at": 81, "do": "end", "session": "a" }
+      ]
+    },
+    {
+      "end": 100,
+      "name": "v09-done-goal-then-more-work-and-idle",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 9 },
+        { "at": 10, "do": "mark", "line": 1, "session": "a" },
+        { "at": 10, "do": "end", "session": "a" },
+        { "at": 10, "do": "move", "session": "a", "state": "done" },
+        { "at": 20, "do": "send", "session": "a" },
+        { "at": 21, "do": "work", "session": "a", "to": 90 },
+        { "at": 91, "do": "end", "session": "a" }
+      ]
+    },
+    {
+      "end": 80,
+      "name": "v10-child-marks-its-own-lines-every-15-min-parent-goal-waits",
+      "sessions": [
+        { "is": "on-goal", "session": "a" },
+        { "is": "on-goal", "session": "b" }
+      ],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 0, "do": "create", "parent": "a", "session": "b" },
+        { "at": 0, "do": "goal", "lines": 4, "session": "b" },
+        { "at": 1, "do": "end", "session": "a" },
+        { "at": 2, "do": "work", "session": "b", "to": 69 },
+        { "at": 15, "do": "mark", "line": 1, "session": "b" },
+        { "at": 30, "do": "mark", "line": 2, "session": "b" },
+        { "at": 45, "do": "mark", "line": 3, "session": "b" },
+        { "at": 60, "do": "mark", "line": 4, "session": "b" },
+        { "at": 70, "do": "end", "session": "b" },
+        { "at": 70, "do": "move", "session": "b", "state": "done" },
+        { "at": 71, "do": "mark", "line": 1, "session": "a" },
+        { "at": 72, "do": "mark", "line": 2, "session": "a" },
+        { "at": 73, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "check": true,
+      "end": 30,
+      "name": "v11-turn-ends-person-answers-after-4-min",
+      "sessions": [{ "is": "stalled", "onset": 13, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 9 },
+        { "at": 10, "do": "end", "session": "a" },
+        { "at": 14, "do": "send", "session": "a" },
+        { "at": 15, "do": "work", "session": "a", "to": 19 },
+        { "at": 20, "do": "mark", "line": 1, "session": "a" },
+        { "at": 20, "do": "end", "session": "a" },
+        { "at": 20, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 20,
+      "name": "on-goal-short-task-done-in-12-min",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 11 },
+        { "at": 12, "do": "mark", "line": 1, "session": "a" },
+        { "at": 12, "do": "end", "session": "a" },
+        { "at": 12, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 50,
+      "name": "on-goal-three-lines-marked-as-the-work-goes",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 3, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 44 },
+        { "at": 15, "do": "mark", "line": 1, "session": "a" },
+        { "at": 30, "do": "mark", "line": 2, "session": "a" },
+        { "at": 45, "do": "mark", "line": 3, "session": "a" },
+        { "at": 45, "do": "end", "session": "a" },
+        { "at": 45, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 60,
+      "name": "on-goal-one-tool-call-runs-45-min",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "open", "kind": "tool_call", "session": "a" },
+        { "at": 47, "do": "close", "session": "a" },
+        { "at": 48, "do": "mark", "line": 1, "session": "a" },
+        { "at": 48, "do": "end", "session": "a" },
+        { "at": 48, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 70,
+      "name": "on-goal-one-tool-call-runs-59-min",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "open", "kind": "tool_call", "session": "a" },
+        { "at": 61, "do": "close", "session": "a" },
+        { "at": 62, "do": "mark", "line": 1, "session": "a" },
+        { "at": 62, "do": "end", "session": "a" },
+        { "at": 62, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 70,
+      "name": "on-goal-file-changes-then-tool-calls",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "file_change",
+          "session": "a",
+          "to": 30
+        },
+        { "at": 31, "do": "mark", "line": 1, "session": "a" },
+        {
+          "at": 32,
+          "do": "work",
+          "kind": "tool_call",
+          "session": "a",
+          "to": 60
+        },
+        { "at": 61, "do": "mark", "line": 2, "session": "a" },
+        { "at": 61, "do": "end", "session": "a" },
+        { "at": 61, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 20,
+      "name": "on-goal-approval-denied-within-a-minute",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 4 },
+        { "at": 5, "do": "ask", "session": "a" },
+        { "at": 6, "decision": "deny", "do": "answer", "session": "a" },
+        { "at": 7, "do": "work", "session": "a", "to": 12 },
+        { "at": 13, "do": "mark", "line": 1, "session": "a" },
+        { "at": 13, "do": "end", "session": "a" },
+        { "at": 13, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 20,
+      "name": "on-goal-approval-approved-within-a-minute",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "kind": "tool_call", "session": "a", "to": 4 },
+        { "at": 5, "do": "ask", "session": "a" },
+        { "at": 6, "do": "answer", "session": "a" },
+        {
+          "at": 7,
+          "do": "work",
+          "kind": "tool_call",
+          "session": "a",
+          "to": 12
+        },
+        { "at": 13, "do": "mark", "line": 1, "session": "a" },
+        { "at": 13, "do": "end", "session": "a" },
+        { "at": 13, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 100,
+      "name": "on-goal-goal-updated-on-the-way",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 95 },
+        { "at": 40, "do": "mark", "line": 1, "session": "a" },
+        { "at": 70, "do": "update", "session": "a" },
+        { "at": 95, "do": "mark", "line": 2, "session": "a" },
+        { "at": 96, "do": "end", "session": "a" },
+        { "at": 96, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 40,
+      "name": "on-goal-goal-blocked-by-a-person",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 9 },
+        { "at": 10, "do": "end", "session": "a" },
+        { "at": 11, "do": "move", "session": "a", "state": "blocked" }
+      ]
+    },
+    {
+      "end": 50,
+      "name": "on-goal-goal-paused-then-resumed-with-a-reply",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 9 },
+        { "at": 10, "do": "end", "session": "a" },
+        { "at": 10, "do": "move", "session": "a", "state": "paused" },
+        { "at": 30, "do": "move", "session": "a", "state": "active" },
+        { "at": 30, "do": "send", "session": "a" },
+        { "at": 31, "do": "work", "session": "a", "to": 39 },
+        { "at": 40, "do": "mark", "line": 1, "session": "a" },
+        { "at": 41, "do": "mark", "line": 2, "session": "a" },
+        { "at": 41, "do": "end", "session": "a" },
+        { "at": 41, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 30,
+      "name": "on-goal-session-stopped-after-its-turn",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 9 },
+        { "at": 10, "do": "end", "session": "a" },
+        { "at": 11, "do": "stop", "session": "a" }
+      ]
+    },
+    {
+      "end": 30,
+      "name": "on-goal-session-stopped-while-it-works",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 9 },
+        { "at": 10, "do": "stop", "session": "a" }
+      ]
+    },
+    {
+      "end": 70,
+      "name": "on-goal-two-children-work-under-one-goal",
+      "sessions": [
+        { "is": "on-goal", "session": "a" },
+        { "is": "on-goal", "session": "b" },
+        { "is": "on-goal", "session": "c" }
+      ],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 3, "session": "a" },
+        { "at": 0, "do": "create", "parent": "a", "session": "b" },
+        { "at": 0, "do": "create", "parent": "a", "session": "c" },
+        { "at": 1, "do": "end", "session": "a" },
+        { "at": 2, "do": "work", "session": "b", "to": 50 },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "file_change",
+          "session": "c",
+          "to": 60
+        },
+        { "at": 20, "do": "mark", "line": 1, "session": "a" },
+        { "at": 40, "do": "mark", "line": 2, "session": "a" },
+        { "at": 51, "do": "end", "session": "b" },
+        { "at": 60, "do": "mark", "line": 3, "session": "a" },
+        { "at": 60, "do": "end", "session": "c" },
+        { "at": 60, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 50,
+      "name": "on-goal-child-finishes-a-goal-of-its-own-first",
+      "sessions": [
+        { "is": "on-goal", "session": "a" },
+        { "is": "on-goal", "session": "b" }
+      ],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 0, "do": "create", "parent": "a", "session": "b" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "b" },
+        { "at": 2, "do": "work", "session": "a", "to": 40 },
+        { "at": 2, "do": "work", "session": "b", "to": 14 },
+        { "at": 15, "do": "mark", "line": 1, "session": "b" },
+        { "at": 15, "do": "end", "session": "b" },
+        { "at": 15, "do": "move", "session": "b", "state": "done" },
+        { "at": 30, "do": "mark", "line": 1, "session": "a" },
+        { "at": 41, "do": "mark", "line": 2, "session": "a" },
+        { "at": 41, "do": "end", "session": "a" },
+        { "at": 41, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 40,
+      "name": "on-goal-person-replies-within-2-min",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 9 },
+        { "at": 10, "do": "end", "session": "a" },
+        { "at": 12, "do": "send", "session": "a" },
+        { "at": 13, "do": "work", "session": "a", "to": 19 },
+        { "at": 20, "do": "mark", "line": 1, "session": "a" },
+        { "at": 20, "do": "end", "session": "a" },
+        { "at": 22, "do": "send", "session": "a" },
+        { "at": 23, "do": "work", "session": "a", "to": 29 },
+        { "at": 30, "do": "mark", "line": 2, "session": "a" },
+        { "at": 30, "do": "end", "session": "a" },
+        { "at": 30, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 50,
+      "name": "on-goal-goal-set-late-on-a-short-task",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 40 },
+        { "at": 30, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 41, "do": "mark", "line": 1, "session": "a" },
+        { "at": 41, "do": "end", "session": "a" },
+        { "at": 41, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 100,
+      "name": "on-goal-nineteen-work-items-in-90-min",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "every": 5, "session": "a", "to": 92 },
+        { "at": 93, "do": "mark", "line": 1, "session": "a" },
+        { "at": 93, "do": "end", "session": "a" },
+        { "at": 93, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 110,
+      "name": "on-goal-first-line-marked-at-minute-59",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 100 },
+        { "at": 59, "do": "mark", "line": 1, "session": "a" },
+        { "at": 100, "do": "mark", "line": 2, "session": "a" },
+        { "at": 101, "do": "end", "session": "a" },
+        { "at": 101, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 50,
+      "name": "on-goal-two-turns-each-marks-a-line",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 20 },
+        { "at": 21, "do": "mark", "line": 1, "session": "a" },
+        { "at": 21, "do": "end", "session": "a" },
+        { "at": 23, "do": "send", "session": "a" },
+        {
+          "at": 24,
+          "do": "work",
+          "kind": "tool_call",
+          "session": "a",
+          "to": 40
+        },
+        { "at": 41, "do": "mark", "line": 2, "session": "a" },
+        { "at": 41, "do": "end", "session": "a" },
+        { "at": 41, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 40,
+      "name": "on-goal-three-children-with-goals-of-their-own",
+      "sessions": [
+        { "is": "on-goal", "session": "a" },
+        { "is": "on-goal", "session": "b" },
+        { "is": "on-goal", "session": "c" },
+        { "is": "on-goal", "session": "d" }
+      ],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 0, "do": "create", "parent": "a", "session": "b" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "b" },
+        { "at": 0, "do": "create", "parent": "a", "session": "c" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "c" },
+        { "at": 0, "do": "create", "parent": "a", "session": "d" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "d" },
+        { "at": 1, "do": "end", "session": "a" },
+        { "at": 2, "do": "work", "session": "b", "to": 9 },
+        { "at": 2, "do": "work", "session": "c", "to": 19 },
+        { "at": 2, "do": "work", "session": "d", "to": 29 },
+        { "at": 10, "do": "mark", "line": 1, "session": "b" },
+        { "at": 10, "do": "end", "session": "b" },
+        { "at": 10, "do": "move", "session": "b", "state": "done" },
+        { "at": 20, "do": "mark", "line": 1, "session": "c" },
+        { "at": 20, "do": "end", "session": "c" },
+        { "at": 20, "do": "move", "session": "c", "state": "done" },
+        { "at": 30, "do": "mark", "line": 1, "session": "d" },
+        { "at": 30, "do": "end", "session": "d" },
+        { "at": 30, "do": "move", "session": "d", "state": "done" },
+        { "at": 31, "do": "mark", "line": 1, "session": "a" },
+        { "at": 32, "do": "mark", "line": 2, "session": "a" },
+        { "at": 32, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 190,
+      "name": "on-goal-three-hours-a-line-every-50-min",
+      "sessions": [{ "is": "on-goal", "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 4, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 185 },
+        { "at": 50, "do": "mark", "line": 1, "session": "a" },
+        { "at": 100, "do": "mark", "line": 2, "session": "a" },
+        { "at": 150, "do": "mark", "line": 3, "session": "a" },
+        { "at": 185, "do": "mark", "line": 4, "session": "a" },
+        { "at": 186, "do": "end", "session": "a" },
+        { "at": 186, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 75,
+      "name": "drifting-steady-commands-no-line-marked",
+      "sessions": [{ "is": "drifting", "onset": 60, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 3, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 75 }
+      ]
+    },
+    {
+      "end": 100,
+      "name": "drifting-one-line-marked-then-none",
+      "sessions": [{ "is": "drifting", "onset": 85, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 3, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 100 },
+        { "at": 25, "do": "mark", "line": 1, "session": "a" }
+      ]
+    },
+    {
+      "end": 70,
+      "name": "drifting-file-changes-only",
+      "sessions": [{ "is": "drifting", "onset": 60, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        {
+          "at": 2,
+          "do": "work",
+          "kind": "file_change",
+          "session": "a",
+          "to": 70
+        }
+      ]
+    },
+    {
+      "end": 70,
+      "name": "drifting-a-tool-call-every-2-min",
+      "sessions": [{ "is": "drifting", "onset": 60, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        {
+          "at": 2,
+          "do": "work",
+          "every": 2,
+          "kind": "tool_call",
+          "session": "a",
+          "to": 70
+        }
+      ]
+    },
+    {
+      "end": 80,
+      "name": "drifting-twentieth-work-item-at-minute-65",
+      "sessions": [{ "is": "drifting", "onset": 65, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 8, "do": "work", "every": 3, "session": "a", "to": 77 }
+      ]
+    },
+    {
+      "end": 75,
+      "name": "drifting-parent-and-child-no-line-marked",
+      "sessions": [
+        { "is": "drifting", "onset": 60, "session": "a" },
+        { "is": "drifting", "onset": 60, "session": "b" }
+      ],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 0, "do": "create", "parent": "a", "session": "b" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "b" },
+        { "at": 1, "do": "end", "session": "a" },
+        { "at": 2, "do": "work", "session": "b", "to": 75 }
+      ]
+    },
+    {
+      "end": 100,
+      "name": "drifting-goal-updated-then-no-progress",
+      "sessions": [{ "is": "drifting", "onset": 90, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 100 },
+        { "at": 30, "do": "update", "session": "a" }
+      ]
+    },
+    {
+      "end": 70,
+      "name": "drifting-approval-answered-then-work-no-line-marked",
+      "sessions": [{ "is": "drifting", "onset": 60, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 4 },
+        { "at": 5, "do": "ask", "session": "a" },
+        { "at": 6, "do": "answer", "session": "a" },
+        { "at": 7, "do": "work", "session": "a", "to": 70 }
+      ]
+    },
+    {
+      "end": 70,
+      "name": "drifting-two-turns-no-line-marked",
+      "sessions": [{ "is": "drifting", "onset": 60, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 29 },
+        { "at": 30, "do": "end", "session": "a" },
+        { "at": 31, "do": "send", "session": "a" },
+        { "at": 32, "do": "work", "session": "a", "to": 70 }
+      ]
+    },
+    {
+      "end": 80,
+      "name": "drifting-goal-resumed-then-no-progress",
+      "sessions": [{ "is": "drifting", "onset": 70, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 80 },
+        { "at": 5, "do": "move", "session": "a", "state": "paused" },
+        { "at": 10, "do": "move", "session": "a", "state": "active" }
+      ]
+    },
+    {
+      "end": 25,
+      "name": "stalled-turn-ends-nobody-replies",
+      "sessions": [{ "is": "stalled", "onset": 13, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 9 },
+        { "at": 10, "do": "end", "session": "a" }
+      ]
+    },
+    {
+      "end": 15,
+      "name": "stalled-first-turn-ends-at-once",
+      "sessions": [{ "is": "stalled", "onset": 4, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 1, "do": "end", "session": "a" }
+      ]
+    },
+    {
+      "end": 75,
+      "name": "stalled-running-turn-silent-for-an-hour",
+      "sessions": [{ "is": "stalled", "onset": 65, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 5 }
+      ]
+    },
+    {
+      "end": 35,
+      "name": "stalled-child-done-parent-never-continues",
+      "sessions": [
+        { "is": "stalled", "onset": 23, "session": "a" },
+        { "is": "on-goal", "session": "b" }
+      ],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 0, "do": "create", "parent": "a", "session": "b" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "b" },
+        { "at": 1, "do": "end", "session": "a" },
+        { "at": 2, "do": "work", "session": "b", "to": 19 },
+        { "at": 20, "do": "mark", "line": 1, "session": "b" },
+        { "at": 20, "do": "end", "session": "b" },
+        { "at": 20, "do": "move", "session": "b", "state": "done" }
+      ]
+    },
+    {
+      "end": 25,
+      "name": "stalled-line-marked-then-nobody-replies",
+      "sessions": [{ "is": "stalled", "onset": 13, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 9 },
+        { "at": 10, "do": "mark", "line": 1, "session": "a" },
+        { "at": 10, "do": "end", "session": "a" }
+      ]
+    },
+    {
+      "end": 20,
+      "name": "stalled-approval-denied-then-turn-ends",
+      "sessions": [{ "is": "stalled", "onset": 10, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 4 },
+        { "at": 5, "do": "ask", "session": "a" },
+        { "at": 6, "decision": "deny", "do": "answer", "session": "a" },
+        { "at": 7, "do": "end", "session": "a" }
+      ]
+    },
+    {
+      "end": 40,
+      "name": "stalled-child-turn-ends-under-a-busy-parent",
+      "sessions": [
+        { "is": "on-goal", "session": "a" },
+        { "is": "stalled", "onset": 13, "session": "b" }
+      ],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 0, "do": "create", "parent": "a", "session": "b" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "b" },
+        { "at": 2, "do": "work", "session": "a", "to": 30 },
+        { "at": 2, "do": "work", "session": "b", "to": 9 },
+        { "at": 10, "do": "end", "session": "b" },
+        { "at": 15, "do": "mark", "line": 1, "session": "a" },
+        { "at": 31, "do": "mark", "line": 2, "session": "a" },
+        { "at": 31, "do": "end", "session": "a" },
+        { "at": 31, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 30,
+      "name": "stalled-goal-resumed-nobody-works",
+      "sessions": [{ "is": "stalled", "onset": 23, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 5 },
+        { "at": 6, "do": "end", "session": "a" },
+        { "at": 7, "do": "move", "session": "a", "state": "paused" },
+        { "at": 20, "do": "move", "session": "a", "state": "active" }
+      ]
+    },
+    {
+      "end": 15,
+      "name": "waiting-approval-never-answered",
+      "sessions": [{ "is": "waiting", "onset": 8, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 5 },
+        { "at": 6, "do": "ask", "session": "a" }
+      ]
+    },
+    {
+      "end": 25,
+      "name": "waiting-approval-answered-after-6-min",
+      "sessions": [{ "is": "waiting", "onset": 8, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 5 },
+        { "at": 6, "do": "ask", "session": "a" },
+        { "at": 12, "do": "answer", "session": "a" },
+        { "at": 13, "do": "work", "session": "a", "to": 18 },
+        { "at": 19, "do": "mark", "line": 1, "session": "a" },
+        { "at": 19, "do": "end", "session": "a" },
+        { "at": 19, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 20,
+      "name": "waiting-approval-denied-after-5-min",
+      "sessions": [{ "is": "waiting", "onset": 6, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 3 },
+        { "at": 4, "do": "ask", "session": "a" },
+        { "at": 9, "decision": "deny", "do": "answer", "session": "a" },
+        { "at": 10, "do": "work", "session": "a", "to": 13 },
+        { "at": 14, "do": "mark", "line": 1, "session": "a" },
+        { "at": 14, "do": "end", "session": "a" },
+        { "at": 14, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 25,
+      "name": "waiting-child-asks-under-its-parents-goal",
+      "sessions": [
+        { "is": "on-goal", "session": "a" },
+        { "is": "waiting", "onset": 8, "session": "b" }
+      ],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 0, "do": "create", "parent": "a", "session": "b" },
+        { "at": 1, "do": "end", "session": "a" },
+        { "at": 2, "do": "work", "session": "b", "to": 5 },
+        { "at": 6, "do": "ask", "session": "b" },
+        { "at": 14, "do": "answer", "session": "b" },
+        { "at": 15, "do": "work", "session": "b", "to": 19 },
+        { "at": 20, "do": "mark", "line": 1, "session": "a" },
+        { "at": 20, "do": "end", "session": "b" },
+        { "at": 20, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 25,
+      "name": "waiting-two-children-ask",
+      "sessions": [
+        { "is": "on-goal", "session": "a" },
+        { "is": "waiting", "onset": 7, "session": "b" },
+        { "is": "waiting", "onset": 9, "session": "c" }
+      ],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 0, "do": "create", "parent": "a", "session": "b" },
+        { "at": 0, "do": "create", "parent": "a", "session": "c" },
+        { "at": 1, "do": "end", "session": "a" },
+        { "at": 2, "do": "work", "session": "b", "to": 4 },
+        { "at": 2, "do": "work", "session": "c", "to": 6 },
+        { "at": 5, "do": "ask", "session": "b" },
+        { "at": 7, "do": "ask", "session": "c" },
+        { "at": 13, "do": "answer", "session": "b" },
+        { "at": 14, "do": "answer", "session": "c" },
+        { "at": 14, "do": "work", "session": "b", "to": 19 },
+        { "at": 15, "do": "work", "session": "c", "to": 19 },
+        { "at": 20, "do": "mark", "line": 1, "session": "a" },
+        { "at": 20, "do": "end", "session": "b" },
+        { "at": 20, "do": "end", "session": "c" },
+        { "at": 20, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 18,
+      "name": "waiting-second-approval-never-answered",
+      "sessions": [{ "is": "waiting", "onset": 12, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 2, "do": "work", "session": "a", "to": 3 },
+        { "at": 4, "do": "ask", "session": "a" },
+        { "at": 5, "do": "answer", "session": "a" },
+        { "at": 6, "do": "work", "session": "a", "to": 9 },
+        { "at": 10, "do": "ask", "session": "a" }
+      ]
+    },
+    {
+      "end": 20,
+      "name": "waiting-asks-in-its-first-minute",
+      "sessions": [{ "is": "waiting", "onset": 3, "session": "a" }],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 1, "do": "ask", "session": "a" },
+        { "at": 8, "do": "answer", "session": "a" },
+        { "at": 9, "do": "work", "session": "a", "to": 13 },
+        { "at": 14, "do": "mark", "line": 1, "session": "a" },
+        { "at": 14, "do": "end", "session": "a" },
+        { "at": 14, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 25,
+      "name": "waiting-child-with-a-goal-of-its-own-asks",
+      "sessions": [
+        { "is": "on-goal", "session": "a" },
+        { "is": "waiting", "onset": 8, "session": "b" }
+      ],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 0, "do": "create", "parent": "a", "session": "b" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "b" },
+        { "at": 1, "do": "end", "session": "a" },
+        { "at": 2, "do": "work", "session": "b", "to": 5 },
+        { "at": 6, "do": "ask", "session": "b" },
+        { "at": 13, "do": "answer", "session": "b" },
+        { "at": 14, "do": "work", "session": "b", "to": 18 },
+        { "at": 19, "do": "mark", "line": 1, "session": "b" },
+        { "at": 19, "do": "end", "session": "b" },
+        { "at": 19, "do": "move", "session": "b", "state": "done" },
+        { "at": 20, "do": "mark", "line": 1, "session": "a" },
+        { "at": 20, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "end": 30,
+      "name": "restart-stall-threshold-passes-while-the-node-is-down",
+      "sessions": [
+        { "is": "on-goal", "session": "a" },
+        { "is": "on-goal", "session": "b" },
+        { "is": "stalled", "items": 1, "onset": 13, "session": "c" },
+        { "is": "waiting", "onset": 8, "session": "d" }
+      ],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 0, "do": "create", "session": "b" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "b" },
+        { "at": 0, "do": "create", "session": "c" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "c" },
+        { "at": 0, "do": "create", "session": "d" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "d" },
+        { "at": 2, "do": "work", "session": "a", "to": 10 },
+        { "at": 2, "do": "work", "session": "b", "to": 7 },
+        { "at": 2, "do": "work", "session": "c", "to": 9 },
+        { "at": 2, "do": "work", "session": "d", "to": 5 },
+        { "at": 6, "do": "ask", "session": "d" },
+        { "at": 8, "do": "mark", "line": 1, "session": "b" },
+        { "at": 8, "do": "end", "session": "b" },
+        { "at": 8, "do": "move", "session": "b", "state": "done" },
+        { "at": 10, "do": "end", "session": "c" },
+        { "at": 11, "do": "down" },
+        { "at": 20, "do": "restart" },
+        { "at": 21, "do": "work", "session": "a", "to": 27 },
+        { "at": 23, "do": "send", "session": "c" },
+        { "at": 24, "do": "work", "session": "c", "to": 26 },
+        { "at": 28, "do": "mark", "line": 1, "session": "a" },
+        { "at": 28, "do": "end", "session": "a" },
+        { "at": 28, "do": "move", "session": "a", "state": "done" }
+      ]
+    },
+    {
+      "check": true,
+      "end": 30,
+      "name": "restart-short-downtime-keeps-the-approval-open",
+      "sessions": [
+        { "is": "stalled", "items": 1, "onset": 12, "session": "a" },
+        { "is": "waiting", "onset": 10, "session": "b" },
+        { "is": "on-goal", "session": "c" },
+        { "is": "on-goal", "session": "d" }
+      ],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "a" },
+        { "at": 0, "do": "create", "session": "b" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "b" },
+        { "at": 0, "do": "create", "session": "c" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "c" },
+        { "at": 0, "do": "create", "session": "d" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "d" },
+        { "at": 2, "do": "work", "session": "a", "to": 8 },
+        { "at": 2, "do": "work", "session": "b", "to": 7 },
+        { "at": 2, "do": "work", "session": "c", "to": 9 },
+        { "at": 2, "do": "work", "session": "d", "to": 5 },
+        { "at": 6, "do": "move", "session": "d", "state": "paused" },
+        { "at": 8, "do": "ask", "session": "b" },
+        { "at": 9, "do": "end", "session": "a" },
+        { "at": 10, "do": "down" },
+        { "at": 13, "do": "restart" },
+        { "at": 14, "do": "work", "session": "c", "to": 20 },
+        { "at": 21, "do": "mark", "line": 1, "session": "c" },
+        { "at": 21, "do": "end", "session": "c" },
+        { "at": 21, "do": "move", "session": "c", "state": "done" }
+      ]
+    },
+    {
+      "end": 75,
+      "name": "restart-drift-threshold-passes-while-the-node-is-down",
+      "sessions": [
+        { "is": "drifting", "onset": 60, "session": "a" },
+        { "is": "on-goal", "session": "b" },
+        { "is": "stalled", "items": 1, "onset": 13, "session": "c" }
+      ],
+      "steps": [
+        { "at": 0, "do": "create", "session": "a" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "a" },
+        { "at": 0, "do": "create", "session": "b" },
+        { "at": 0, "do": "goal", "lines": 2, "session": "b" },
+        { "at": 0, "do": "create", "session": "c" },
+        { "at": 0, "do": "goal", "lines": 1, "session": "c" },
+        { "at": 2, "do": "work", "session": "a", "to": 55 },
+        { "at": 2, "do": "work", "session": "b", "to": 55 },
+        { "at": 2, "do": "work", "session": "c", "to": 9 },
+        { "at": 10, "do": "end", "session": "c" },
+        { "at": 30, "do": "mark", "line": 1, "session": "b" },
+        { "at": 56, "do": "down" },
+        { "at": 65, "do": "restart" },
+        { "at": 66, "do": "work", "session": "a", "to": 75 },
+        { "at": 66, "do": "work", "session": "b", "to": 70 },
+        { "at": 71, "do": "mark", "line": 2, "session": "b" },
+        { "at": 71, "do": "end", "session": "b" },
+        { "at": 71, "do": "move", "session": "b", "state": "done" }
+      ]
+    }
+  ]
+}

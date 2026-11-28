@@ -92,6 +92,31 @@ const goalChangedAt = (
   return last?.recordedAt ?? goal.setAt;
 };
 
+/** The newest mark of a line of any goal under the holder, the holder's own included. */
+const MARKED = `${SESSION_TREE_SQL}
+  SELECT MAX(json_extract(line.value, '$.done.at')) AS markedAt
+  FROM session_goals g, json_each(g.dod_json) line
+  WHERE g.session_id IN tree`;
+const decodeMarkedRow = Schema.decodeUnknownSync(
+  Schema.Struct({ markedAt: Schema.NullOr(Schema.String) }),
+);
+
+/**
+ * When work under the goal last made progress: the goal's own last change, or
+ * a later mark of a line of any goal under it (D-376). A child that marks its
+ * own lines keeps every goal above it on goal.
+ */
+const progressAt = (
+  database: DatabaseSync,
+  goal: typeof goalRowSchema.Type,
+): string => {
+  const changedAt = goalChangedAt(database, goal);
+  const { markedAt } = decodeMarkedRow(
+    database.prepare(MARKED).get(goal.holderId),
+  );
+  return markedAt !== null && markedAt > changedAt ? markedAt : changedAt;
+};
+
 const at = (value: string): number => Date.parse(value);
 
 const factsOf = (
@@ -99,7 +124,7 @@ const factsOf = (
   now: string,
   goal: typeof goalRowSchema.Type,
 ): DriftFacts => {
-  const changedAt = goalChangedAt(database, goal);
+  const changedAt = progressAt(database, goal);
   const activity = decodeActivityRow(
     database
       .prepare(ACTIVITY)
@@ -110,17 +135,17 @@ const factsOf = (
   );
   return {
     busy: activity.busy === 1,
-    goalChangedAt: at(changedAt),
     holderId: goal.holderId,
     ...(activity.lastActivityAt === null
       ? {}
       : { lastActivityAt: at(activity.lastActivityAt) }),
     openLines: goal.openLines,
+    progressAt: at(changedAt),
     prompts: prompts.map((prompt) => ({
       ...prompt,
       openedAt: at(prompt.openedAt),
     })),
-    workSinceGoalChange: activity.work,
+    workSinceProgress: activity.work,
   };
 };
 

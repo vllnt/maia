@@ -69,7 +69,8 @@ export type GoalChanged = InferRuntimeSchema<typeof goalChangedSchema>;
 /** A state goal-drift detection raises on a Session; see `GOAL_DRIFT_KINDS`. */
 export type GoalDriftKind = "drift" | "stall" | "waiting";
 export const GOAL_DRIFT_KINDS: readonly GoalDriftKind[] = driftKinds;
-export const GOAL_DRIFT_RULES: readonly ("D1" | "S1" | "W1")[] = driftRules;
+export const GOAL_DRIFT_RULES: readonly ("D1" | "S1" | "S2" | "W1")[] =
+  driftRules;
 
 export const goalDriftChangedSchema = makeEffectRuntimeSchema(
   goalDriftChangedEffectSchema,
