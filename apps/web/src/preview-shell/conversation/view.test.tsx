@@ -1,0 +1,573 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { SAMPLE_DIRECTORY } from "../testing/directory";
+import { PREVIEW_DATA } from "../testing/workspace";
+
+import { type ConversationRef, subjectOf } from "./lookup";
+import { mentionSourceOf, presenceOf } from "./multiplayer";
+import { choiceOf } from "./picker";
+import { ConversationView, type ConversationViewProps } from "./view";
+
+const ignore = () => {
+  // The markup alone is under test: nothing happens on a press.
+};
+
+const markup = (
+  show: ConversationRef,
+  extra: Partial<ConversationViewProps> = {},
+  draft = "",
+) => {
+  const subject = subjectOf(PREVIEW_DATA, show);
+  if (subject === undefined) throw new Error("The subject must exist.");
+  return renderToStaticMarkup(
+    <ConversationView
+      choice={choiceOf(
+        subject.picker,
+        PREVIEW_DATA.pickerOptions,
+        subject.machine,
+      )}
+      draft={draft}
+      onChoose={ignore}
+      onDraftChange={ignore}
+      onSend={ignore}
+      pickerOptions={PREVIEW_DATA.pickerOptions}
+      subject={subject}
+      {...extra}
+    />,
+  );
+};
+
+const PANTRY: ConversationRef = { kind: "project", projectId: "pantry" };
+
+describe("ConversationView transcript", () => {
+  it("shows a person message as a right-aligned bubble on the bubble surface", () => {
+    const html = markup(PANTRY);
+    expect(html).toContain("switch between grams and ounces");
+    expect(html).toContain("justify-end");
+    expect(html).toContain("bg-[oklch(var(--shell-bubble-bg))]");
+  });
+
+  it("shows assistant text plain, without the bubble surface", () => {
+    const html = markup(PANTRY);
+    const assistant = html.slice(
+      html.indexOf("I&#x27;ll start a Session to check"),
+    );
+    expect(assistant.slice(0, assistant.indexOf("</p>"))).not.toContain(
+      "shell-bubble-bg",
+    );
+  });
+
+  it("lists each child Session as a row with its menu", () => {
+    const html = markup(PANTRY);
+    expect(html).toContain("Open Session: Draft a reply about switching units");
+    expect(html).toContain(
+      "More actions for Draft a reply about switching units",
+    );
+    expect(html.match(/Open Session: /gu)?.length).toBe(4);
+  });
+
+  it("runs the ASCII spinner on a running child row only", () => {
+    const sampleApp = markup({ kind: "project", projectId: "sample-app" });
+    expect(sampleApp.match(/ascii-run/gu)?.length).toBe(1);
+    expect(markup(PANTRY)).not.toContain("ascii-run");
+  });
+
+  it("links a child row when the app routes by URL", () => {
+    const html = markup(PANTRY, {
+      hrefOf: (sessionId) => `/s/${sessionId}`,
+    });
+    expect(html).toContain('href="/s/pantry-units-reply"');
+  });
+});
+
+describe("ConversationView composer and picker", () => {
+  it("shows the placeholder, the attach button and the send button", () => {
+    const html = markup(PANTRY);
+    expect(html).toContain('placeholder="Ask a question or start a task..."');
+    expect(html).toContain('aria-label="Attach');
+    expect(html).toContain('aria-label="Send message"');
+  });
+
+  it("disables send on an empty draft and enables it on text", () => {
+    expect(markup(PANTRY)).toMatch(
+      /aria-label="Send message"[^>]*disabled=""/u,
+    );
+    expect(markup(PANTRY, {}, "Hello")).not.toMatch(
+      /aria-label="Send message"[^>]*disabled=""/u,
+    );
+  });
+
+  it("names the machine, the executor, the model and the effort in the picker", () => {
+    const html = markup(PANTRY);
+    expect(html).toContain(
+      "Runs on studio-mac · Claude Code · Model L · Medium",
+    );
+  });
+
+  it("shows the machine as a header chip and keeps it out of the meta line", () => {
+    const html = markup(PANTRY);
+    expect(html).toContain(
+      'aria-label="Runs on studio-mac, online. Machine menu"',
+    );
+    expect(html).toContain(">Claude Code · Model L · Medium</span>");
+  });
+
+  it("leads a new chat's picker with Auto and shows no header chip", () => {
+    const html = markup({ kind: "new", projectId: "pantry" });
+    expect(html).toContain("Runs on Auto · Claude Code · Model L · Medium");
+    expect(html).not.toContain("Machine menu");
+  });
+
+  it("sets a move receipt in the transcript as a status line", () => {
+    const subject = subjectOf(PREVIEW_DATA, PANTRY);
+    if (subject === undefined) throw new Error("The subject must exist.");
+    const html = markup(PANTRY, {
+      subject: {
+        ...subject,
+        messages: [
+          ...subject.messages,
+          {
+            id: "moved",
+            kind: "receipt",
+            text: "Moved from studio-mac to build-linux-1 by AR",
+          },
+        ],
+      },
+    });
+    expect(html).toContain("Moved from studio-mac to build-linux-1 by AR");
+    expect(html).toMatch(/role="status"[^>]*>\s*<span[^>]*>Moved from/u);
+  });
+
+  it("shows the picker as text when no options exist", () => {
+    const html = markup(PANTRY, { pickerOptions: undefined });
+    expect(html).toContain('aria-label="Runs on');
+    expect(html).not.toContain("Change machine, executor, model or effort");
+  });
+});
+
+describe("ConversationView targets and turn states", () => {
+  it("names the target when a child Session fills the centre", () => {
+    const html = markup({ kind: "session", sessionId: "pantry-sync" });
+    expect(html).toContain("To: ");
+    expect(html).toContain("Fix the sync retry on slow networks");
+    expect(markup(PANTRY)).not.toContain("To: ");
+  });
+
+  it("shows a question that awaits an answer", () => {
+    const html = markup({ kind: "session", sessionId: "pantry-sync" });
+    expect(html).toContain("Waiting for your answer");
+    expect(html).toContain("Retry for up to 2 minutes");
+    expect(html).toContain('placeholder="Answer the question..."');
+  });
+
+  it("shows a failure with its reason as an alert", () => {
+    const html = markup({ kind: "session", sessionId: "harbor-token" });
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("The test environment refused the sign-in (401).");
+  });
+
+  it("shows a pause for usage limits with when it resumes", () => {
+    const html = markup({ kind: "session", sessionId: "pantry-store-text" });
+    expect(html).toContain("Paused for usage limits");
+    expect(html).toContain("Resumes at 14:00");
+  });
+});
+
+describe("ConversationView while a turn runs", () => {
+  it("keeps Send beside Stop while a turn runs, so a message queues or steers", () => {
+    const html = markup(
+      { kind: "session", sessionId: "sample-app-time-line" },
+      { onStop: ignore, onToggleMode: ignore },
+      "Also check the week view",
+    );
+    expect(html).toContain('aria-label="Stop"');
+    expect(html).toMatch(/aria-label="Send message"(?![^>]*disabled="")/u);
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain("Working: Running the day view tests");
+  });
+
+  it("names Send as a steer once the person switched the mode", () => {
+    const html = markup(
+      { kind: "session", sessionId: "sample-app-time-line" },
+      { onStop: ignore, onToggleMode: ignore, sendMode: "steer" },
+      "Use the fake clock",
+    );
+    expect(html).toContain('aria-label="Steer the running turn"');
+    expect(html).toContain('aria-pressed="true"');
+  });
+
+  it("lists the queued messages over the composer, each with Remove", () => {
+    const html = markup(
+      { kind: "session", sessionId: "sample-app-time-line" },
+      {
+        onRemoveQueued: ignore,
+        queued: [
+          { id: "turn_q1", revision: "1", text: "Then the month view" },
+          {
+            id: "turn_q2",
+            problem: "That message already started, so it was not removed.",
+            revision: "1",
+            text: "And the year view",
+          },
+        ],
+      },
+    );
+    expect(html).toContain('aria-label="2 queued"');
+    expect(html).toContain(
+      'aria-label="Remove queued message: Then the month view"',
+    );
+    expect(html).toContain(
+      "That message already started, so it was not removed.",
+    );
+  });
+
+  it("holds Send while the same message is on its way, so it never goes twice", () => {
+    const html = markup(PANTRY, { sending: true }, "Fix it");
+    expect(html).toMatch(/aria-label="Send message"[^>]*disabled=""/u);
+  });
+});
+
+describe("ConversationView transcript reads", () => {
+  const read = (
+    ref: ConversationRef,
+    state: "failed" | "refreshing",
+    extra: Partial<ConversationViewProps> = {},
+  ) => {
+    const subject = subjectOf(PREVIEW_DATA, ref);
+    if (subject === undefined) throw new Error("The subject must exist.");
+    return renderToStaticMarkup(
+      <ConversationView
+        choice={choiceOf(
+          subject.picker,
+          PREVIEW_DATA.pickerOptions,
+          subject.machine,
+        )}
+        draft=""
+        onChoose={ignore}
+        onDraftChange={ignore}
+        onSend={ignore}
+        subject={{ ...subject, read: state }}
+        {...extra}
+      />,
+    );
+  };
+
+  it("says the transcript did not load, with Retry, instead of an empty conversation", () => {
+    const html = read({ kind: "session", sessionId: "pantry-sync" }, "failed", {
+      onReload: ignore,
+    });
+    expect(html).toContain("Couldn&#x27;t load the transcript");
+    expect(html).toContain(">Retry<");
+    const empty = subjectOf(PREVIEW_DATA, PANTRY);
+    if (empty === undefined) throw new Error("The subject must exist.");
+    const none = renderToStaticMarkup(
+      <ConversationView
+        choice={choiceOf(
+          empty.picker,
+          PREVIEW_DATA.pickerOptions,
+          empty.machine,
+        )}
+        draft=""
+        onChoose={ignore}
+        onDraftChange={ignore}
+        onSend={ignore}
+        subject={{ ...empty, messages: [], read: "failed" }}
+      />,
+    );
+    expect(none).not.toContain("hand it a task");
+  });
+
+  it("keeps the messages while the Node is busy and says it refreshes", () => {
+    const html = read(PANTRY, "refreshing");
+    expect(html).toContain("Refreshing…");
+    expect(html).toContain("switch between grams and ounces");
+    expect(html).not.toContain("Couldn&#x27;t load the transcript");
+  });
+});
+
+describe("ConversationView before the Node gave the transcript", () => {
+  it("never says a Session has no messages before the Node gave its transcript: loading, then busy with Retry", () => {
+    const session = subjectOf(PREVIEW_DATA, {
+      kind: "session",
+      sessionId: "pantry-sync",
+    });
+    if (session === undefined) throw new Error("The subject must exist.");
+    const shown = (read: "busy" | "loading") =>
+      renderToStaticMarkup(
+        <ConversationView
+          choice={choiceOf(
+            session.picker,
+            PREVIEW_DATA.pickerOptions,
+            session.machine,
+          )}
+          draft=""
+          onChoose={ignore}
+          onDraftChange={ignore}
+          onReload={ignore}
+          onSend={ignore}
+          subject={{
+            ...session,
+            lastKnown: "Latest answer: Synced.",
+            messages: [],
+            read,
+          }}
+        />,
+      );
+    const loading = shown("loading");
+    expect(loading).toContain("Loading the transcript…");
+    expect(loading).toContain("Latest answer: Synced.");
+    expect(loading).not.toContain(session.emptyLine);
+    const busy = shown("busy");
+    expect(busy).toContain(
+      "Couldn&#x27;t load the transcript yet: the Node is busy",
+    );
+    expect(busy).toContain(">Retry<");
+    expect(busy).not.toContain(session.emptyLine);
+  });
+});
+
+describe("ConversationView empty states", () => {
+  it("shows a calm empty state for a Project with no messages", () => {
+    const html = markup({ kind: "new", projectId: "pantry" });
+    expect(html).toContain("Pantry");
+    expect(html).toContain("Start a Session");
+    expect(html).not.toContain('role="log"');
+    expect(html).toContain("<textarea");
+  });
+
+  it("heads an Agent chat with its name, scope and chips", () => {
+    const html = markup({ agentId: "agent-budget", kind: "agent" });
+    expect(html).toContain("Chat with Budget reviewer");
+    expect(html).toContain("Project: Harbor");
+    expect(html).toContain("Review the budget view");
+    expect(html.match(/aria-label="Suggestions"/gu)?.length).toBe(1);
+    expect(html.match(/<li>/gu)?.length).toBe(3);
+  });
+
+  it("shows an Agent's scope on a chat that has messages", () => {
+    const html = markup({ agentId: "agent-release", kind: "agent" });
+    expect(html).toContain("Workspace");
+    expect(html).toContain('role="log"');
+  });
+
+  it("greets in the Agent's words on an empty chat", () => {
+    const html = markup({ agentId: "agent-budget", kind: "agent" });
+    expect(html).toContain("Hi, I&#x27;m Budget reviewer.");
+    expect(html).toContain("I review spending and flag costs that jump.");
+  });
+});
+
+/** A Session with no messages yet, in a given turn. */
+const empty = (turn: ConversationViewProps["subject"]["turn"]) => {
+  const subject = subjectOf(PREVIEW_DATA, {
+    kind: "session",
+    sessionId: "pantry-sync",
+  });
+  if (subject === undefined) throw new Error("The subject must exist.");
+  return markup(
+    { kind: "session", sessionId: "pantry-sync" },
+    { subject: { ...subject, messages: [], turn } },
+  );
+};
+
+describe("ConversationView turn notices with no messages", () => {
+  it("shows the question under the empty state", () => {
+    const html = empty({ kind: "question", question: "Which branch?" });
+    expect(html).toContain("Waiting for your answer");
+    expect(html).toContain("Which branch?");
+  });
+
+  it("shows the Failed notice under the empty state", () => {
+    const html = empty({ kind: "failed", reason: "The start was refused." });
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("The start was refused.");
+  });
+
+  it("shows the working spinner under the empty state", () => {
+    expect(empty({ kind: "working" })).toContain("Working…");
+  });
+
+  it("adds nothing under the empty state while idle", () => {
+    expect(empty({ kind: "idle" })).not.toContain('role="status"');
+  });
+});
+
+describe("ConversationView new chat", () => {
+  const NEW: ConversationRef = { kind: "new", projectId: "pantry" };
+
+  it("asks what to work on and addresses the new Session it starts, not the Project's manager", () => {
+    const html = markup(NEW);
+    expect(html).toContain("What should we work on in Pantry?");
+    expect(html).not.toContain("To: ");
+    expect(html).toContain("New Session in ");
+    expect(html).not.toContain("Pantry manager");
+    expect(html).toContain("manager does not receive it");
+  });
+
+  it("offers the Project's chips", () => {
+    const html = markup(NEW);
+    expect(html).toContain("Answer the sync question");
+    expect(html.match(/<li>/gu)?.length).toBe(5);
+  });
+
+  it("lists the Sessions that need the person under the chips", () => {
+    const html = markup(NEW);
+    expect(html).toContain('aria-label="Needs you (1)"');
+    expect(html).toContain("Fix the sync retry on slow networks");
+  });
+
+  it("links a waiting Session when the app routes by URL", () => {
+    expect(markup(NEW, { hrefOf: (id) => `/s/${id}` })).toContain(
+      'href="/s/pantry-sync"',
+    );
+  });
+
+  it("shows no strip when nothing waits", () => {
+    expect(markup({ kind: "new", projectId: "ledger" })).not.toContain(
+      "Needs you",
+    );
+  });
+
+  it("hints at the commands only when a command can run", () => {
+    expect(markup(NEW)).not.toContain("Type / for commands");
+    expect(markup(NEW, { onCommand: ignore })).toContain("Type / for commands");
+    expect(markup(NEW, { onOpenPanel: ignore })).toContain(
+      "Type / for commands",
+    );
+  });
+});
+
+describe("ConversationView slash commands", () => {
+  it("opens the menu when the draft starts with a slash", () => {
+    const html = markup(
+      PANTRY,
+      { onCommand: ignore, onOpenPanel: ignore },
+      "/",
+    );
+    expect(html).toContain('role="listbox"');
+    expect(html).toContain('role="combobox"');
+  });
+
+  it.each(["/new", "/goal", "/agent", "/routine", "/sessions", "/settings"])(
+    "lists %s in the menu",
+    (name) => {
+      expect(
+        markup(PANTRY, { onCommand: ignore, onOpenPanel: ignore }, "/"),
+      ).toContain(name);
+    },
+  );
+
+  it("narrows the menu to what the draft starts", () => {
+    const html = markup(
+      PANTRY,
+      { onCommand: ignore, onOpenPanel: ignore },
+      "/go",
+    );
+    expect(html).toContain("/goal");
+    expect(html).not.toContain("/routine");
+  });
+
+  it("offers only panel commands when only panels open", () => {
+    const html = markup(PANTRY, { onOpenPanel: ignore }, "/");
+    expect(html).toContain("/settings");
+    expect(html).toContain("/sessions");
+    expect(html).not.toContain("/goal");
+  });
+
+  it("shows no menu when no command can run", () => {
+    const html = markup(PANTRY, {}, "/");
+    expect(html).not.toContain('role="listbox"');
+    expect(html).not.toContain('role="combobox"');
+  });
+
+  it("shows no menu for ordinary text", () => {
+    expect(
+      markup(PANTRY, { onCommand: ignore, onOpenPanel: ignore }, "hello"),
+    ).not.toContain('role="listbox"');
+  });
+});
+
+describe("ConversationView answer card", () => {
+  const SYNC: ConversationRef = { kind: "session", sessionId: "pantry-sync" };
+
+  it("turns a question with options into a card when answers are handled", () => {
+    const html = markup(SYNC, { onAnswer: ignore });
+    expect(html).toContain('type="radio"');
+    expect(html).toContain("Retry for up to 2 minutes");
+    expect(html).toContain("Keep trying until the network returns");
+    expect(html).toContain("Recommended");
+    expect(html).toContain("Send answer");
+  });
+
+  it("lists the recommended option first", () => {
+    const html = markup(SYNC, { onAnswer: ignore });
+    expect(html.indexOf("Retry for up to 2 minutes")).toBeLessThan(
+      html.indexOf("Keep trying until the network returns"),
+    );
+  });
+
+  it("keeps the question as text when nothing handles answers", () => {
+    const html = markup(SYNC);
+    expect(html).toContain("Waiting for your answer");
+    expect(html).not.toContain('type="radio"');
+    expect(html).not.toContain("Send answer");
+  });
+});
+
+describe("ConversationView goal bar", () => {
+  const goal = { column: "in-progress", text: "Ship the 1.8 release" } as const;
+
+  it("pins the goal over the transcript with its state", () => {
+    const html = markup(PANTRY, { goal });
+    expect(html).toContain('aria-label="Goal"');
+    expect(html).toContain("Ship the 1.8 release");
+    expect(html).toContain("In progress");
+  });
+
+  it("offers Edit only when the goal can be saved", () => {
+    expect(markup(PANTRY, { goal })).not.toContain(">Edit<");
+    expect(markup(PANTRY, { goal, onEditGoal: ignore })).toContain(">Edit<");
+  });
+
+  it("shows no bar without a goal", () => {
+    expect(markup(PANTRY)).not.toContain('aria-label="Goal"');
+  });
+});
+
+describe("ConversationView Agent profile", () => {
+  it("adds a profile button to an Agent's header", () => {
+    expect(markup({ agentId: "agent-budget", kind: "agent" })).toContain(
+      'aria-label="Agent profile"',
+    );
+  });
+
+  it.each<ConversationRef>([
+    PANTRY,
+    { kind: "session", sessionId: "pantry-sync" },
+  ])("adds none to the header of %j", (ref) => {
+    expect(markup(ref)).not.toContain('aria-label="Agent profile"');
+  });
+});
+
+describe("ConversationView people", () => {
+  const people = {
+    mentions: mentionSourceOf(PREVIEW_DATA, "pantry", SAMPLE_DIRECTORY),
+    presence: presenceOf(PREVIEW_DATA, "pantry"),
+  };
+
+  it("shows who is here now in the header when presence is given", () => {
+    const here = /aria-label="[^"]*(?:person|people|Agents?) here"/u;
+    expect(markup(PANTRY, people)).toMatch(here);
+    expect(markup(PANTRY)).not.toMatch(here);
+  });
+
+  it("shows another person's message under their name", () => {
+    expect(markup(PANTRY, people)).toContain("Sam Okafor");
+  });
+
+  it("sets the manager's child Sessions as cards in a Project chat", () => {
+    const html = markup(PANTRY, people);
+    expect(html).toContain("rounded-[var(--radius-surface)]");
+  });
+});

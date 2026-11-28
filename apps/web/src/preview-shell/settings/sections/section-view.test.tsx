@@ -1,0 +1,90 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { SETTINGS_DATA } from "../../testing/settings";
+
+import { executorsOf } from "./providers";
+import { SectionView } from "./section-view";
+
+import { cliNameOf, type SectionId } from "..";
+
+const htmlOf = (id: SectionId) =>
+  renderToStaticMarkup(<SectionView data={SETTINGS_DATA} id={id} />);
+
+const FORMER_SAMPLES: readonly SectionId[] = [
+  "clis",
+  "integrations",
+  "node",
+  "secrets",
+  "workspace",
+];
+
+describe("the sections that showed sample values", () => {
+  it.each(FORMER_SAMPLES)("%s shows no sample row", (id) => {
+    const html = htmlOf(id);
+    expect(html).not.toContain("Sample values");
+    expect(html).not.toContain("stays on this page");
+    expect(html).not.toContain("Grants and pools");
+    expect(html).not.toContain("Settings of one Project, shown for");
+  });
+
+  it("lists the Projects the Node gave on the Workspace section", () => {
+    const html = htmlOf("workspace");
+    expect(html).toContain("Harbor");
+    expect(html).toContain("Ledger");
+  });
+
+  it("names the CLI line where the Node offers a browser nothing", () => {
+    expect(htmlOf("secrets")).toContain("Not offered by this Node yet.");
+    expect(htmlOf("secrets")).toContain("maia secret set");
+    expect(htmlOf("node")).toContain("maia webhooks add");
+  });
+
+  it("lists the webhooks the Node gave on the Node section, with their events and last failure", () => {
+    const html = htmlOf("node");
+    expect(html).toContain("https://pager.example.com/in");
+    expect(html).toContain("node.health.changed · last failure: http_503");
+    expect(html).toContain(
+      "This page adds and removes webhooks once it connects",
+    );
+  });
+
+  it("leads from Notifications to the Workspace's own Inbox, which works", () => {
+    const html = htmlOf("notifications");
+    expect(html).toContain(
+      `href="/preview/w/${SETTINGS_DATA.workspaceId}/inbox"`,
+    );
+    expect(html).not.toMatch(/later version|Not offered/u);
+  });
+
+  it("opens each Project's settings and each Workspace from the Node's lists, with no preview values", () => {
+    const workspace = htmlOf("workspace");
+    expect(workspace).toContain("?panel=settings");
+    expect(workspace).not.toMatch(/[Pp]review (values|data)/u);
+    expect(workspace).toContain(
+      `href="/preview/w/${SETTINGS_DATA.workspaceId}"`,
+    );
+  });
+
+  it("keeps each merged section's gap on its new home, in plain words", () => {
+    const workspace = htmlOf("workspace");
+    expect(
+      ["Members and invites", "Roles", "Teams", "Sign-in policy"].filter(
+        (label) => !workspace.includes(label),
+      ),
+    ).toEqual([]);
+    expect(htmlOf("node")).toContain("Activity log");
+    expect(htmlOf("account")).toContain("Paired devices");
+  });
+
+  it("counts each CLI's accounts from the accounts the Node listed, and names the CLI", () => {
+    expect(executorsOf(SETTINGS_DATA.connections)).toStrictEqual([
+      { accounts: 1, enabled: 1, executor: "alpha", name: "CLI" },
+      { accounts: 1, enabled: 1, executor: "beta", name: "CLI" },
+      { accounts: 1, enabled: 0, executor: "gamma", name: "CLI" },
+      { accounts: 1, enabled: 1, executor: "gateway", name: "Gateway" },
+    ]);
+    expect(cliNameOf({ executor: "alpha", executorId: "pi" })).toBe("Pi");
+    expect(htmlOf("clis")).toContain("1 account, 0 on");
+  });
+});

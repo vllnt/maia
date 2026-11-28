@@ -197,10 +197,6 @@ const SURFACE_GAPS: Partial<
 const LANDING_INTERIM: Partial<
   Readonly<Record<MaiaFeatureOperationMethod, `SP-${"R" | "W"}${number}`>>
 > = {
-  ["agents.change.confirm"]: "SP-W0",
-  ["agents.change.preview"]: "SP-W0",
-  ["agents.list"]: "SP-W0",
-  ["agents.show"]: "SP-W0",
   ["approval.respond"]: "SP-W0",
   ["approval.show"]: "SP-W0",
   ["board.task.assign"]: "SP-W0",
@@ -211,15 +207,12 @@ const LANDING_INTERIM: Partial<
   ["board.task.release"]: "SP-W0",
   ["board.task.reopen"]: "SP-W0",
   ["board.task.show"]: "SP-W0",
-  ["connection.detect"]: "SP-W0",
   ["connection.github.show"]: "SP-W0",
   ["connection.models.list"]: "SP-W0",
   ["connection.system.confirm"]: "SP-W0",
   ["connection.system.preview"]: "SP-W0",
   ["container.index.list"]: "SP-W0",
-  ["context.show"]: "SP-W0",
   ["discovery.sessions.list"]: "SP-W0",
-  ["execution.file.read"]: "SP-R5",
   ["node.pairing.show"]: "SP-W0",
   ["node.reach.show"]: "SP-W0",
   ["node.update.apply.confirm"]: "SP-W0",
@@ -230,7 +223,6 @@ const LANDING_INTERIM: Partial<
   ["project.guard.show"]: "SP-W0",
   ["project.instructions.change.confirm"]: "SP-W0",
   ["project.instructions.change.preview"]: "SP-W0",
-  ["project.instructions.show"]: "SP-W0",
   ["project.knowledge.list"]: "SP-W0",
   ["project.knowledge.remove.confirm"]: "SP-W0",
   ["project.knowledge.remove.preview"]: "SP-W0",
@@ -255,9 +247,6 @@ const LANDING_INTERIM: Partial<
   ["session.placement.show"]: "SP-W0",
   ["session.switch.confirm"]: "SP-W0",
   ["session.switch.preview"]: "SP-W0",
-  ["skills.sync.confirm"]: "SP-W0",
-  ["skills.sync.preview"]: "SP-W0",
-  ["skills.sync.show"]: "SP-W0",
   ["terminal.controller.acquire"]: "SP-W0",
   ["terminal.controller.release"]: "SP-W0",
   ["terminal.controller.request"]: "SP-W0",
@@ -268,9 +257,6 @@ const LANDING_INTERIM: Partial<
   ["turn.cancel"]: "SP-W0",
   ["turn.interrupt"]: "SP-W0",
   ["turn.show"]: "SP-W0",
-  ["webhooks.change.confirm"]: "SP-W0",
-  ["webhooks.change.preview"]: "SP-W0",
-  ["webhooks.list"]: "SP-W0",
 };
 
 /** The gaps, with the landing's interim entries until slice 5 removes them. */

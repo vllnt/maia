@@ -1,0 +1,323 @@
+"use client";
+
+import { useState } from "react";
+
+import { useRouter } from "next/navigation";
+import { useTheme } from "next-themes";
+
+import { openCustomise } from "../customize";
+import {
+  panelOf,
+  pathOf,
+  type PreviewStore,
+  sessionRouteOf,
+  type ShortcutAction,
+} from "../frame";
+import { inboxPath } from "../inbox";
+import {
+  type LauncherItem,
+  launcherItemsOf,
+  type LauncherMode,
+  projectPickItemsOf,
+  pushRecent,
+} from "../launcher";
+
+import { CENTRE_ID, PANEL_ID, RAIL_ID } from "./regions";
+import { newGoalPathOf } from "./top-row";
+import {
+  type togglesOf,
+  type useOverlay,
+  useShortcuts,
+  workspaceIdOf,
+} from "./use-frame";
+
+/** Whether the launcher is open, in which mode, and the recent picks. */
+export const useLauncher = () => {
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<LauncherMode>("all");
+  const [recents, setRecents] = useState<readonly string[]>([]);
+  return {
+    mode,
+    open,
+    openLauncher: (next: LauncherMode = "all") => {
+      setMode(next);
+      setOpen(true);
+    },
+    recents,
+    remember: (id: string) => {
+      setRecents((before) => pushRecent(before, id));
+    },
+    setOpen,
+  };
+};
+
+/** Moves focus to the first control of a region, for the `G` jumps. */
+const focusIn = (
+  id: string,
+  selector = "a[href], button, textarea, [tabindex='0']",
+) => {
+  const target = document.querySelector(`#${id} :is(${selector})`);
+  if (target instanceof HTMLElement) target.focus();
+};
+
+type FrameParts = {
+  readonly launcher: ReturnType<typeof useLauncher>;
+  readonly overlay: ReturnType<typeof useOverlay>;
+  readonly store: Pick<PreviewStore, "data" | "route">;
+  readonly toggles: ReturnType<typeof togglesOf>;
+};
+
+/** The next Session that needs the person, among the panel's. */
+const needsYouRoute = ({ data, route }: FrameParts["store"]) => {
+  const first = panelOf(data, route).sessions.find(
+    ({ status }) => status === "needs-you",
+  );
+  return first === undefined
+    ? undefined
+    : sessionRouteOf(data, route, first.id);
+};
+
+/** Opens the next Session that needs the person, if any. */
+const goToNeedsYou = (
+  store: FrameParts["store"],
+  go: (path: string) => void,
+) => {
+  const next = needsYouRoute(store);
+  if (next !== undefined) go(pathOf(next));
+};
+
+/** Opens the person's Personal Workspace, when they have one. */
+const goToPersonal = (
+  { data }: FrameParts["store"],
+  go: (path: string) => void,
+) => {
+  const personal = data.workspaces?.find(({ kind }) => kind === "personal");
+  if (personal !== undefined)
+    go(pathOf({ kind: "workspace", workspaceId: personal.id }));
+};
+
+/** Mod+K closes an open launcher and opens a closed one. */
+const flipLauncher = (launcher: FrameParts["launcher"]) => {
+  if (launcher.open) launcher.setOpen(false);
+  else launcher.openLauncher();
+};
+
+type Jump = Extract<ShortcutAction, `go-${string}`>;
+type Toggle = Extract<ShortcutAction, `toggle-${string}`>;
+type Opener = Exclude<ShortcutAction, Jump | Toggle>;
+
+type FocusJump = Extract<Jump, "go-composer" | "go-projects" | "go-sessions">;
+const FOCUS_JUMPS: ReadonlySet<Jump> = new Set<FocusJump>([
+  "go-composer",
+  "go-projects",
+  "go-sessions",
+]);
+const isFocusJump = (jump: Jump): jump is FocusJump => FOCUS_JUMPS.has(jump);
+
+/** The `G` jumps that move focus to a region of the frame. */
+const runFocusJump = (jump: FocusJump) => {
+  switch (jump) {
+    case "go-composer":
+      focusIn(CENTRE_ID, "textarea");
+      return;
+    case "go-projects":
+      focusIn(RAIL_ID);
+      return;
+    case "go-sessions":
+      focusIn(PANEL_ID);
+  }
+};
+
+/** The `G` jumps that open a page, or what needs the person. */
+const runPageJump = (
+  jump: Exclude<Jump, FocusJump>,
+  store: FrameParts["store"],
+  go: (path: string) => void,
+) => {
+  const workspaceId = workspaceIdOf(store.route, store.data);
+  switch (jump) {
+    case "go-agents":
+      go(pathOf({ kind: "agents", workspaceId }));
+      return;
+    case "go-goals":
+      go(pathOf({ kind: "goals", workspaceId }));
+      return;
+    case "go-inbox":
+      go(inboxPath(workspaceId));
+      return;
+    case "go-needs-you":
+      goToNeedsYou(store, go);
+      return;
+    case "go-personal":
+      goToPersonal(store, go);
+      return;
+    case "go-routines":
+      go(pathOf({ kind: "routines", workspaceId }));
+  }
+};
+
+/** The `G` jumps: focus a region, or open a page. */
+const runJump = (
+  jump: Jump,
+  store: FrameParts["store"],
+  go: (path: string) => void,
+) => {
+  if (isFocusJump(jump)) runFocusJump(jump);
+  else runPageJump(jump, store, go);
+};
+
+/**
+ * `N` inside a Project opens its New Session page at once; outside one, and
+ * with `Shift N` anywhere, the Project dialog asks where.
+ */
+const newSessionIn = (
+  { launcher, store }: Pick<FrameParts, "launcher" | "store">,
+  go: (path: string) => void,
+) => {
+  const { route } = store;
+  if (route === undefined || !("projectId" in route)) {
+    launcher.openLauncher("pick-project");
+    return;
+  }
+  const { projectId, workspaceId } = route;
+  go(pathOf({ kind: "new-session", projectId, workspaceId }));
+};
+
+/** The shortcuts that open the launcher, a New Session or the shortcut sheet. */
+const runOpener = (
+  opener: Opener,
+  parts: Pick<FrameParts, "launcher" | "overlay" | "store">,
+  go: (path: string) => void,
+) => {
+  const { launcher, overlay } = parts;
+  switch (opener) {
+    case "launcher":
+      flipLauncher(launcher);
+      return;
+    case "new-session":
+      newSessionIn(parts, go);
+      return;
+    case "new-session-pick":
+      launcher.openLauncher("pick-project");
+      return;
+    case "shortcuts":
+      overlay.setOverlay("shortcuts");
+  }
+};
+
+const runToggle = (toggle: Toggle, toggles: FrameParts["toggles"]) => {
+  switch (toggle) {
+    case "toggle-bottom":
+      toggles.toggleBottom();
+      return;
+    case "toggle-panel":
+      toggles.togglePanel();
+      return;
+    case "toggle-rail":
+      toggles.toggleRail();
+  }
+};
+
+/** Runs one global shortcut in this frame. */
+const runShortcut = (
+  action: ShortcutAction,
+  parts: FrameParts,
+  go: (path: string) => void,
+) => {
+  switch (action) {
+    case "go-agents":
+    case "go-composer":
+    case "go-goals":
+    case "go-inbox":
+    case "go-needs-you":
+    case "go-personal":
+    case "go-projects":
+    case "go-routines":
+    case "go-sessions":
+      runJump(action, parts.store, go);
+      return;
+    case "launcher":
+    case "new-session":
+    case "new-session-pick":
+    case "shortcuts":
+      runOpener(action, parts, go);
+      return;
+    case "toggle-bottom":
+    case "toggle-panel":
+    case "toggle-rail":
+      runToggle(action, parts.toggles);
+  }
+};
+
+type PickContext = FrameParts & {
+  readonly go: (path: string) => void;
+  readonly toggleTheme: () => void;
+  readonly workspaceId: string;
+};
+
+/** What picking a launcher item does. */
+const pickItem = (item: LauncherItem, context: PickContext) => {
+  const { go, launcher, overlay, toggles, toggleTheme, workspaceId } = context;
+  launcher.remember(item.id);
+  launcher.setOpen(false);
+  const { target } = item;
+  switch (target.kind) {
+    case "customise":
+      openCustomise();
+      return;
+    case "go":
+      go(pathOf(target.route));
+      return;
+    case "new-goal":
+      go(newGoalPathOf(workspaceId));
+      return;
+    case "pick-project":
+      launcher.openLauncher("pick-project");
+      return;
+    case "show-shortcuts":
+      overlay.setOverlay("shortcuts");
+      return;
+    case "toggle-panel":
+      toggles.togglePanel();
+      return;
+    case "toggle-theme":
+      toggleTheme();
+  }
+};
+
+/** Flips the theme between light and dark. */
+const useToggleTheme = () => {
+  const { resolvedTheme, setTheme } = useTheme();
+  return () => {
+    setTheme(resolvedTheme === "light" ? "dark" : "light");
+  };
+};
+
+/**
+ * The launcher's items and what a pick does, and the global shortcuts.
+ * Every navigation goes through the router, so the URL stays the truth.
+ */
+export const useFrameActions = (parts: FrameParts) => {
+  const router = useRouter();
+  const toggleTheme = useToggleTheme();
+  const { launcher, store } = parts;
+  const workspaceId = workspaceIdOf(store.route, store.data);
+  const go = (path: string) => {
+    router.push(path);
+  };
+  const handleShortcut = (action: ShortcutAction) => {
+    runShortcut(action, parts, go);
+  };
+  useShortcuts(handleShortcut);
+  return {
+    go,
+    handlePick: (item: LauncherItem) => {
+      pickItem(item, { ...parts, go, toggleTheme, workspaceId });
+    },
+    handleShortcut,
+    launcherItems:
+      launcher.mode === "pick-project"
+        ? projectPickItemsOf(store.data, workspaceId)
+        : launcherItemsOf(store.data, workspaceId),
+  };
+};

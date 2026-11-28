@@ -1,0 +1,206 @@
+/** The right-panel tabs a command opens. Home lists the Sessions, Agents and Routines. */
+export type PanelTab = "home" | "settings";
+
+export type CommandName =
+  "agent" | "goal" | "new" | "routine" | "sessions" | "settings";
+
+export type CommandSpec = {
+  /** Runs through `onCommand` when the line carries text, or when it needs none. */
+  readonly acts: boolean;
+  /** The text after the name: none, optional or required. */
+  readonly args: "none" | "optional" | "required";
+  /** The word that stands for that text in the menu: `/goal <goal>`. */
+  readonly argsHint: string;
+  readonly name: CommandName;
+  /** The tab it opens: always when it does not act, else when no text follows the name. */
+  readonly opens?: PanelTab;
+  readonly summary: string;
+};
+
+/** What the conversation can do for a command: act on it, open a tab, or both. */
+export type Reach = { readonly command: boolean; readonly panel: boolean };
+
+/** What a line of the composer means once the person sends it. */
+export type Outcome =
+  | {
+      readonly args: string;
+      readonly kind: "command";
+      readonly name: CommandName;
+    }
+  | { readonly kind: "needs-args"; readonly spec: CommandSpec }
+  | { readonly kind: "panel"; readonly tab: PanelTab }
+  | { readonly kind: "text" };
+
+/** What choosing a menu row does: type the rest of the line, or run the command. */
+export type MenuPick =
+  | { readonly draft: string; readonly kind: "complete" }
+  | { readonly kind: "run"; readonly text: string };
+
+/** The part of a key event the menu reads. */
+export type MenuPress = {
+  readonly isComposing: boolean;
+  readonly key: string;
+  readonly shiftKey: boolean;
+};
+
+export type MenuIntent = "dismiss" | "next" | "pick" | "previous";
+
+/** Every command, in menu order. */
+export const COMMANDS: readonly CommandSpec[] = [
+  {
+    acts: true,
+    args: "optional",
+    argsHint: "task",
+    name: "new",
+    summary: "Start a new Session",
+  },
+  {
+    acts: true,
+    args: "required",
+    argsHint: "goal",
+    name: "goal",
+    summary: "Add a goal",
+  },
+  {
+    acts: true,
+    args: "optional",
+    argsHint: "name",
+    name: "agent",
+    opens: "home",
+    summary: "Open or create an Agent",
+  },
+  {
+    acts: true,
+    args: "optional",
+    argsHint: "name",
+    name: "routine",
+    opens: "home",
+    summary: "Open or create a Routine",
+  },
+  {
+    acts: false,
+    args: "none",
+    argsHint: "",
+    name: "sessions",
+    opens: "home",
+    summary: "Show the Sessions",
+  },
+  {
+    acts: false,
+    args: "none",
+    argsHint: "",
+    name: "settings",
+    opens: "settings",
+    summary: "Open the settings",
+  },
+];
+
+const NO_COMMANDS: readonly CommandSpec[] = [];
+const TEXT: Outcome = { kind: "text" };
+const NAMING = /^\/([a-z]*)$/iu;
+const LINE = /^\/([a-z]+)(?:\s+([\s\S]*))?$/iu;
+
+const isAvailable = (spec: CommandSpec, reach: Reach): boolean =>
+  (spec.acts && reach.command) || (spec.opens !== undefined && reach.panel);
+
+/** The command a line names, with the text after the name; none for plain text or an unknown name. */
+export const parseCommand = (
+  line: string,
+): undefined | { readonly args: string; readonly spec: CommandSpec } => {
+  const match = LINE.exec(line);
+  const name = match?.[1]?.toLowerCase();
+  const spec = COMMANDS.find((candidate) => candidate.name === name);
+  return spec === undefined
+    ? undefined
+    : { args: (match?.[2] ?? "").trim(), spec };
+};
+
+/** The commands the menu lists while the line is `/` and the start of a name. */
+export const menuOf = (line: string, reach: Reach): readonly CommandSpec[] => {
+  const typed = NAMING.exec(line)?.[1]?.toLowerCase();
+  if (typed === undefined) return NO_COMMANDS;
+  return COMMANDS.filter(
+    (spec) => spec.name.startsWith(typed) && isAvailable(spec, reach),
+  );
+};
+
+/** What sending the line does. Plain text, an unknown name and a command the conversation cannot reach all go to the manager as text. */
+export const resolveCommand = (line: string, reach: Reach): Outcome => {
+  const parsed = parseCommand(line);
+  if (parsed === undefined || !isAvailable(parsed.spec, reach)) return TEXT;
+  const { args, spec } = parsed;
+  const opensTab =
+    spec.opens !== undefined &&
+    reach.panel &&
+    (args === "" || !spec.acts || !reach.command);
+  if (opensTab && spec.opens !== undefined)
+    return { kind: "panel", tab: spec.opens };
+  if (spec.args === "required" && args === "")
+    return { kind: "needs-args", spec };
+  return { args, kind: "command", name: spec.name };
+};
+
+/** A command with no text to add runs at once; the others wait for the rest of the line. */
+export const pickOf = (spec: CommandSpec): MenuPick =>
+  spec.args === "none"
+    ? { kind: "run", text: `/${spec.name}` }
+    : { draft: `/${spec.name} `, kind: "complete" };
+
+/** The line as the menu writes it: `/goal <goal>`, `/new [task]`, `/settings`. */
+export const usageOf = (spec: CommandSpec): string => {
+  if (spec.args === "none") return `/${spec.name}`;
+  const hint =
+    spec.args === "required" ? `<${spec.argsHint}>` : `[${spec.argsHint}]`;
+  return `/${spec.name} ${hint}`;
+};
+
+/** What to tell a person who sent a command that needs text and has none. */
+export const hintOf = (spec: CommandSpec): string =>
+  `Add the ${spec.argsHint} after /${spec.name}`;
+
+/** What a key does while the menu is open; `undefined` leaves the key to the field. */
+export const menuIntentOf = (press: MenuPress): MenuIntent | undefined => {
+  if (press.isComposing) return undefined;
+  if (press.key === "ArrowDown") return "next";
+  if (press.key === "ArrowUp") return "previous";
+  if (press.key === "Escape") return "dismiss";
+  if ((press.key === "Enter" || press.key === "Tab") && !press.shiftKey)
+    return "pick";
+  return undefined;
+};
+
+/** What a key does to the open menu: close it, run a row or move the highlight. */
+export type MenuStep =
+  | { readonly kind: "dismiss" }
+  | { readonly kind: "move"; readonly row: number }
+  | { readonly kind: "pick"; readonly spec: CommandSpec };
+
+/** The highlighted row, kept inside a list that may have shrunk. */
+export const rowOf = (active: number, count: number): number =>
+  Math.min(active, Math.max(count - 1, 0));
+
+/** The step a key takes over `items` with `row` highlighted; none leaves the key to the field. */
+export const menuStepOf = (
+  press: MenuPress,
+  items: readonly CommandSpec[],
+  row: number,
+): MenuStep | undefined => {
+  const intent = items.length === 0 ? undefined : menuIntentOf(press);
+  const chosen = items[row];
+  if (intent === "dismiss") return { kind: "dismiss" };
+  if (intent === "pick")
+    return chosen === undefined ? undefined : { kind: "pick", spec: chosen };
+  if (intent === "next" || intent === "previous")
+    return { kind: "move", row: stepOf(row, intent, items.length) };
+  return undefined;
+};
+
+/** The row after a step, wrapping at both ends. */
+export const stepOf = (
+  current: number,
+  intent: "next" | "previous",
+  count: number,
+): number => {
+  if (count === 0) return 0;
+  return (current + (intent === "next" ? 1 : count - 1)) % count;
+};

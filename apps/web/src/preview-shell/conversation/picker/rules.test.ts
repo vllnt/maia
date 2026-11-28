@@ -1,0 +1,1052 @@
+import { describe, expect, it } from "vitest";
+
+import type { Machine, PickerOptions } from "../..";
+
+import { startsOf } from "./fan-out";
+import { fieldStepOf } from "./field-keys";
+import {
+  AUTO,
+  chipTextOf,
+  choiceOf,
+  choose,
+  effortLabel,
+  filterSections,
+  firstPick,
+  FIXED_NOTE,
+  MACHINE_FIXED_NOTE,
+  metaOf,
+  NEW_ONLY_NOTE,
+  NEW_SESSION_WITH,
+  phaseOf,
+  type PickerOffer,
+  pickerSections,
+  SANDBOX,
+  sandboxExitOf,
+  sessionCreateFieldsOf,
+  startProblemOf,
+  summaryOf,
+  switchOf,
+} from "./rules";
+
+const OPTIONS: PickerOptions = {
+  executors: [
+    {
+      efforts: ["low", "medium", "high", "xhigh", "max"],
+      glyph: "alpha",
+      id: "exec-one",
+      label: "Executor One",
+      models: ["Model L", "Model M"],
+    },
+    {
+      efforts: ["low", "medium", "high", "ultra"],
+      glyph: "beta",
+      id: "exec-two",
+      label: "Executor Two",
+      models: [],
+    },
+    {
+      efforts: [],
+      glyph: "gamma",
+      id: "exec-three",
+      label: "Executor Three",
+      models: [],
+    },
+  ],
+};
+
+const STUDIO: Machine = {
+  executors: ["exec-one", "exec-two", "exec-three"],
+  id: "studio",
+  load: 0.25,
+  name: "studio-mac",
+  online: true,
+};
+
+const BUILDER: Machine = {
+  executors: ["exec-two"],
+  id: "builder",
+  load: 0.8,
+  name: "builder-1",
+  online: true,
+};
+
+const SPARE: Machine = {
+  executors: ["exec-one"],
+  id: "spare",
+  load: 0,
+  name: "spare-box",
+  online: false,
+};
+
+const WITH_MACHINES: PickerOptions = {
+  ...OPTIONS,
+  machines: [STUDIO, BUILDER, SPARE],
+};
+
+type SectionId = "effort" | "executor" | "machine" | "model";
+
+const section = (sections: ReturnType<typeof pickerSections>, id: SectionId) =>
+  sections.find((candidate) => candidate.id === id);
+
+const values = (sections: ReturnType<typeof pickerSections>, id: SectionId) =>
+  section(sections, id)?.items.map((item) => item.value);
+
+describe("phaseOf", () => {
+  it("reads a Session without messages as new and any other as started", () => {
+    expect(phaseOf(0)).toBe("new");
+    expect(phaseOf(1)).toBe("started");
+    expect(phaseOf(12)).toBe("started");
+  });
+});
+
+describe("effortLabel", () => {
+  it("writes sentence case and spells out xhigh", () => {
+    expect(effortLabel("medium")).toBe("Medium");
+    expect(effortLabel("xhigh")).toBe("Extra high");
+    expect(effortLabel("ultra")).toBe("Ultra");
+  });
+});
+
+describe("choiceOf and summaryOf", () => {
+  it("falls back to the first executor when the picker names none", () => {
+    expect(choiceOf({ effort: "medium", model: "Model L" }, OPTIONS)).toEqual({
+      effort: "medium",
+      executor: "exec-one",
+      model: "Model L",
+    });
+  });
+
+  it("drops an empty model or effort", () => {
+    expect(
+      choiceOf({ effort: "", executor: "exec-three", model: "" }, OPTIONS),
+    ).toEqual({ executor: "exec-three" });
+  });
+
+  it("labels the executor and keeps the model as given", () => {
+    const summary = summaryOf(
+      { effort: "xhigh", executor: "exec-two", model: "Model M" },
+      OPTIONS,
+    );
+    expect(summary).toEqual({
+      effort: "Extra high",
+      executor: "Executor Two",
+      executorId: "exec-two",
+      model: "Model M",
+    });
+    expect(metaOf(summary)).toBe("Executor Two · Model M · Extra high");
+  });
+
+  it("shows the raw id for an unknown executor", () => {
+    const summary = summaryOf({ executor: "unlisted" }, OPTIONS);
+    expect(summary).toEqual({ executor: "unlisted", executorId: "unlisted" });
+    expect(metaOf(summary)).toBe("unlisted");
+  });
+
+  it("works without options", () => {
+    expect(summaryOf({ executor: "exec-one", model: "Model L" })).toEqual({
+      executor: "exec-one",
+      executorId: "exec-one",
+      model: "Model L",
+    });
+  });
+
+  it("keeps the machine out of the summary when the data offers none", () => {
+    expect(
+      summaryOf({ executor: "exec-one", machine: "studio" }, OPTIONS).machine,
+    ).toBeUndefined();
+  });
+
+  it("leads the meta line with the machine's name, or Auto", () => {
+    const named = summaryOf(
+      { executor: "exec-one", machine: "studio", model: "Model L" },
+      WITH_MACHINES,
+    );
+    expect(named.machine).toBe("studio-mac");
+    expect(metaOf(named)).toBe("studio-mac · Executor One · Model L");
+    expect(summaryOf({ executor: "exec-one" }, WITH_MACHINES).machine).toBe(
+      "Auto",
+    );
+    expect(
+      summaryOf({ executor: "exec-one", machine: AUTO }, WITH_MACHINES).machine,
+    ).toBe("Auto");
+  });
+
+  it("leaves the machine out of the meta line when the header chip shows it", () => {
+    const named = summaryOf(
+      { executor: "exec-one", machine: "studio", model: "Model L" },
+      WITH_MACHINES,
+    );
+    expect(metaOf(named, { machine: false })).toBe("Executor One · Model L");
+  });
+
+  it("shows a new Session's sandbox and run-in choices on the trigger, and a started one's neither", () => {
+    const offer: PickerOffer = {
+      ...WITH_MACHINES,
+      executors: OPTIONS.executors.map((executor) => ({
+        ...executor,
+        permissions: ["acceptEdits"],
+      })),
+      worktrees: true,
+    };
+    const fresh = summaryOf(
+      { effort: "high", executor: "exec-one", machine: "studio" },
+      offer,
+      "new",
+    );
+    expect(chipTextOf(fresh)).toBe(
+      "studio-mac · Executor One · High · sandbox · checkout",
+    );
+    const worktree = summaryOf(
+      { baseRef: "main", checkout: "worktree", executor: "exec-one" },
+      offer,
+      "new",
+    );
+    expect(worktree.runIn).toBe("worktree ← main");
+    const host = summaryOf(
+      { executor: "exec-one", permission: "acceptEdits" },
+      offer,
+      "new",
+    );
+    expect(host.sandboxed).toBeUndefined();
+    expect(chipTextOf(host)).toContain("on the host, Accept edits");
+    const started = summaryOf({ executor: "exec-one" }, offer, "started");
+    expect(started.runIn).toBeUndefined();
+    expect(started.sandboxed).toBeUndefined();
+  });
+
+  it("starts a started Session on its own machine", () => {
+    expect(
+      choiceOf({ effort: "", executor: "exec-one", model: "" }, WITH_MACHINES, {
+        ...STUDIO,
+      }),
+    ).toEqual({ executor: "exec-one", machine: "studio" });
+  });
+});
+
+describe("the default executor of a new Session", () => {
+  const signedOut: PickerOffer = {
+    ...OPTIONS,
+    executors: OPTIONS.executors.map((executor) =>
+      executor.id === "exec-one"
+        ? { ...executor, unavailable: "Signed out" }
+        : executor,
+    ),
+  };
+
+  it("starts on the first executor a Session can start on, not a signed-out one listed first", () => {
+    expect(choiceOf({ effort: "", model: "" }, signedOut).executor).toBe(
+      "exec-two",
+    );
+    expect(
+      startProblemOf(choiceOf({ effort: "", model: "" }, signedOut), signedOut),
+    ).toBeUndefined();
+  });
+
+  it("names why the send waits when no executor can start, and when the Node offers none", () => {
+    const none: PickerOffer = {
+      executors: signedOut.executors.map((executor) => ({
+        ...executor,
+        unavailable: "Signed out",
+      })),
+    };
+    const choice = choiceOf({ effort: "", model: "" }, none);
+    expect(choice.executor).toBe("exec-one");
+    expect(startProblemOf(choice, none)).toBe("Executor One: Signed out");
+    expect(
+      startProblemOf(choiceOf({ effort: "", model: "" }, { executors: [] }), {
+        executors: [],
+      }),
+    ).toBe("No executor is set up on this Node");
+  });
+
+  it("names a machine that lacks the chosen executor", () => {
+    expect(
+      startProblemOf(
+        { executor: "exec-one", machine: "builder" },
+        WITH_MACHINES,
+      ),
+    ).toBe("Executor One: Not installed on builder-1");
+  });
+});
+
+describe("pickerSections in a new Session", () => {
+  const sections = pickerSections({
+    choice: { effort: "medium", executor: "exec-one", model: "Model L" },
+    options: OPTIONS,
+    phase: "new",
+  });
+
+  it("lists Executor, Model and Effort in that order", () => {
+    expect(sections.map((candidate) => candidate.id)).toEqual([
+      "executor",
+      "model",
+      "effort",
+    ]);
+  });
+
+  it("lets every executor be picked and checks the current one", () => {
+    const executor = section(sections, "executor");
+    expect(executor?.items.map((item) => [item.value, item.checked])).toEqual([
+      ["exec-one", true],
+      ["exec-two", false],
+      ["exec-three", false],
+    ]);
+    expect(executor?.items.every((item) => !item.disabled)).toBe(true);
+    expect(executor?.note).toBeUndefined();
+    expect(executor?.switches).toBeUndefined();
+  });
+
+  it("offers the effort levels of the chosen executor", () => {
+    expect(values(sections, "effort")).toEqual([
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+    ]);
+    expect(
+      section(sections, "effort")?.items.find((item) => item.checked)?.label,
+    ).toBe("Medium");
+  });
+
+  it.each(["model", "effort"] as const)(
+    "enables the %s items without a note",
+    (id) => {
+      expect(section(sections, id)?.items.every((item) => !item.disabled)).toBe(
+        true,
+      );
+      expect(section(sections, id)?.note).toBeUndefined();
+    },
+  );
+
+  it("hides the Model section when the executor lists no models", () => {
+    const next = pickerSections({
+      choice: { effort: "high", executor: "exec-two" },
+      options: OPTIONS,
+      phase: "new",
+    });
+    expect(next.map((candidate) => candidate.id)).toEqual([
+      "executor",
+      "effort",
+    ]);
+  });
+
+  it("hides the Effort section when the executor defines no levels", () => {
+    const next = pickerSections({
+      choice: { executor: "exec-three" },
+      options: OPTIONS,
+      phase: "new",
+    });
+    expect(next.map((candidate) => candidate.id)).toEqual(["executor"]);
+  });
+
+  it("keeps a current model outside the list visible and checked", () => {
+    const next = pickerSections({
+      choice: { executor: "exec-one", model: "Model Z" },
+      options: OPTIONS,
+      phase: "new",
+    });
+    expect(values(next, "model")).toEqual(["Model Z", "Model L", "Model M"]);
+    expect(section(next, "model")?.items[0]?.checked).toBe(true);
+  });
+});
+
+describe("pickerSections in a started Session", () => {
+  const choice = { effort: "high", executor: "exec-one", model: "Model L" };
+
+  it("fixes the executor and offers New Session with the others", () => {
+    const executor = section(
+      pickerSections({ choice, options: OPTIONS, phase: "started" }),
+      "executor",
+    );
+    expect(executor?.items).toEqual([
+      {
+        checked: true,
+        disabled: true,
+        executorId: "exec-one",
+        label: "Executor One",
+        value: "exec-one",
+      },
+    ]);
+    expect(executor?.note).toBe(FIXED_NOTE);
+    expect(executor?.switches?.label).toBe(NEW_SESSION_WITH);
+    expect(executor?.switches?.items.map((item) => item.value)).toEqual([
+      "exec-two",
+      "exec-three",
+    ]);
+    expect(executor?.switches?.items.every((item) => !item.disabled)).toBe(
+      true,
+    );
+  });
+
+  it("keeps the effort read-only with the reason when the data marks it unchangeable", () => {
+    const sections = pickerSections({
+      choice,
+      options: OPTIONS,
+      phase: "started",
+    });
+    const effort = section(sections, "effort");
+    expect(effort?.items.every((item) => item.disabled)).toBe(true);
+    expect(effort?.note).toBe(NEW_ONLY_NOTE);
+    expect(effort?.switches).toBeUndefined();
+  });
+
+  it("fixes the model and offers the others as a switch", () => {
+    const model = section(
+      pickerSections({ choice, options: OPTIONS, phase: "started" }),
+      "model",
+    );
+    expect(
+      model?.items.map(({ checked, disabled, value }) => [
+        value,
+        checked,
+        disabled,
+      ]),
+    ).toEqual([["Model L", true, true]]);
+    expect(model?.note).toBe(FIXED_NOTE);
+    expect(model?.switches?.label).toBe(NEW_SESSION_WITH);
+    expect(
+      model?.switches?.items.some(({ value }) => value === "Model L"),
+    ).toBe(false);
+    expect(model?.switches?.items.every(({ disabled }) => !disabled)).toBe(
+      true,
+    );
+    expect(switchOf("model", "Model S")).toEqual({ model: "Model S" });
+    expect(switchOf("executor", "exec-two")).toEqual({ executor: "exec-two" });
+  });
+
+  it("enables only what the data marks changeable", () => {
+    const sections = pickerSections({
+      changeable: { effort: true },
+      choice,
+      options: OPTIONS,
+      phase: "started",
+    });
+    expect(
+      section(sections, "effort")?.items.every((item) => !item.disabled),
+    ).toBe(true);
+    expect(section(sections, "effort")?.note).toBeUndefined();
+    expect(
+      section(sections, "model")?.items.every((item) => item.disabled),
+    ).toBe(true);
+    expect(section(sections, "model")?.note).toBe(FIXED_NOTE);
+  });
+
+  it("names an executor missing from the options by its id", () => {
+    const executor = section(
+      pickerSections({
+        choice: { executor: "unlisted" },
+        options: OPTIONS,
+        phase: "started",
+      }),
+      "executor",
+    );
+    expect(executor?.items[0]?.label).toBe("unlisted");
+    expect(executor?.items[0]?.executorId).toBe("unlisted");
+  });
+});
+
+describe("pickerSections with machines in a new Session", () => {
+  const sections = pickerSections({
+    choice: { executor: "exec-one", machine: AUTO },
+    options: WITH_MACHINES,
+    phase: "new",
+  });
+
+  it("puts Machine first and checks Auto by default", () => {
+    expect(sections.map((candidate) => candidate.id).slice(0, 2)).toEqual([
+      "machine",
+      "executor",
+    ]);
+    expect(
+      section(sections, "machine")?.items.map((item) => [
+        item.value,
+        item.checked,
+      ]),
+    ).toEqual([
+      [AUTO, true],
+      ["studio", false],
+      ["builder", false],
+      ["spare", false],
+    ]);
+    expect(section(sections, "machine")?.items[0]?.label).toBe(
+      "Auto (best available)",
+    );
+  });
+
+  it("disables an offline machine and says why", () => {
+    const spare = section(sections, "machine")?.items.find(
+      (item) => item.value === "spare",
+    );
+    expect(spare?.disabled).toBe(true);
+    expect(spare?.reason).toBe("Offline");
+    expect(spare?.machine).toEqual(SPARE);
+  });
+
+  it("leaves the Machine section out when the data lists no machines", () => {
+    const next = pickerSections({
+      choice: { executor: "exec-one" },
+      options: { ...OPTIONS, machines: [] },
+      phase: "new",
+    });
+    expect(next.map((candidate) => candidate.id)).not.toContain("machine");
+  });
+
+  it("disables the executors a chosen machine lacks, with the reason", () => {
+    const next = pickerSections({
+      choice: { executor: "exec-two", machine: "builder" },
+      options: WITH_MACHINES,
+      phase: "new",
+    });
+    const executor = section(next, "executor");
+    expect(
+      executor?.items.map((item) => [item.value, item.disabled, item.reason]),
+    ).toEqual([
+      ["exec-one", true, "Not installed on builder-1"],
+      ["exec-two", false, undefined],
+      ["exec-three", true, "Not installed on builder-1"],
+    ]);
+  });
+
+  it("leaves every executor on offer under Auto", () => {
+    expect(
+      section(sections, "executor")?.items.every((item) => !item.disabled),
+    ).toBe(true);
+  });
+});
+
+describe("pickerSections with machines in a started Session", () => {
+  const choice = { executor: "exec-one", machine: "studio" };
+
+  it("fixes the machine and offers the move action", () => {
+    const machine = section(
+      pickerSections({ choice, options: WITH_MACHINES, phase: "started" }),
+      "machine",
+    );
+    expect(machine?.items).toHaveLength(1);
+    expect(machine?.items[0]).toMatchObject({
+      checked: true,
+      disabled: true,
+      value: "studio",
+    });
+    expect(machine?.note).toBe(MACHINE_FIXED_NOTE);
+    expect(machine?.note).toContain("maia session move");
+  });
+
+  it("names a machine missing from the data by its id", () => {
+    const machine = section(
+      pickerSections({
+        choice: { executor: "exec-one", machine: "gone" },
+        options: WITH_MACHINES,
+        phase: "started",
+      }),
+      "machine",
+    );
+    expect(machine?.items[0]?.label).toBe("gone");
+    expect(machine?.items[0]?.machine).toBeUndefined();
+  });
+
+  it("hides Machine when the Session names none", () => {
+    const next = pickerSections({
+      choice: { executor: "exec-one" },
+      options: WITH_MACHINES,
+      phase: "started",
+    });
+    expect(next.map((candidate) => candidate.id)).not.toContain("machine");
+  });
+
+  it("keeps New Session with enabled, as a new Session picks its own machine", () => {
+    const executor = section(
+      pickerSections({
+        choice: { executor: "exec-two", machine: "builder" },
+        options: WITH_MACHINES,
+        phase: "started",
+      }),
+      "executor",
+    );
+    expect(executor?.switches?.items.every((item) => !item.disabled)).toBe(
+      true,
+    );
+  });
+});
+
+describe("choose", () => {
+  const start = { effort: "xhigh", executor: "exec-one", model: "Model L" };
+
+  it("sets the model or the effort alone", () => {
+    expect(choose(start, OPTIONS, { kind: "model", value: "Model M" })).toEqual(
+      {
+        ...start,
+        model: "Model M",
+      },
+    );
+    expect(choose(start, OPTIONS, { kind: "effort", value: "low" })).toEqual({
+      ...start,
+      effort: "low",
+    });
+  });
+
+  it("moves to an executor, taking its first model and a level it defines", () => {
+    expect(
+      choose(start, OPTIONS, { kind: "executor", value: "exec-one" }),
+    ).toEqual(start);
+    const next = choose(
+      { effort: "max", executor: "exec-one", model: "Model L" },
+      OPTIONS,
+      { kind: "executor", value: "exec-two" },
+    );
+    expect(next).toEqual({ effort: "medium", executor: "exec-two" });
+  });
+
+  it("keeps the effort when the new executor defines it", () => {
+    const next = choose(
+      { effort: "high", executor: "exec-one", model: "Model L" },
+      OPTIONS,
+      { kind: "executor", value: "exec-two" },
+    );
+    expect(next.effort).toBe("high");
+  });
+
+  it("drops the effort when the new executor defines none", () => {
+    const next = choose(start, OPTIONS, {
+      kind: "executor",
+      value: "exec-three",
+    });
+    expect(next).toEqual({ executor: "exec-three" });
+  });
+
+  it("keeps the machine when the executor changes", () => {
+    const next = choose(
+      { executor: "exec-one", machine: "studio" },
+      WITH_MACHINES,
+      { kind: "executor", value: "exec-two" },
+    );
+    expect(next.machine).toBe("studio");
+  });
+
+  it("keeps the executor on a machine that has it", () => {
+    const next = choose(start, WITH_MACHINES, {
+      kind: "machine",
+      value: "studio",
+    });
+    expect(next).toEqual({ ...start, machine: "studio" });
+  });
+
+  it("moves to the first executor a machine has when it lacks the current one", () => {
+    const next = choose(start, WITH_MACHINES, {
+      kind: "machine",
+      value: "builder",
+    });
+    expect(next).toEqual({
+      effort: "medium",
+      executor: "exec-two",
+      machine: "builder",
+    });
+  });
+
+  it("returns to Auto without touching the executor", () => {
+    const next = choose({ ...start, machine: "builder" }, WITH_MACHINES, {
+      kind: "machine",
+      value: AUTO,
+    });
+    expect(next).toEqual({ ...start, machine: AUTO });
+  });
+});
+
+const OFFER: PickerOffer = {
+  executors: [
+    {
+      connectionId: "conn-one",
+      efforts: ["low", "medium", "high"],
+      glyph: "alpha",
+      id: "exec-one",
+      label: "Executor One",
+      models: ["model-a", "model-b", "other-c"],
+      permissions: ["default", "plan"],
+    },
+    {
+      efforts: ["low", "medium"],
+      glyph: "beta",
+      id: "exec-two",
+      label: "Executor Two",
+      models: [],
+      unavailable: "Signed out",
+    },
+    {
+      connectionId: "conn-gateway",
+      connectionOnly: true,
+      efforts: [],
+      glyph: "gamma",
+      id: "gateway",
+      label: "AI gateway",
+      models: ["gw-model"],
+    },
+  ],
+  machines: [
+    { ...STUDIO, executors: ["exec-one"], loadUnknown: true },
+    {
+      ...BUILDER,
+      loadUnknown: true,
+      reason: "The Node cannot start a Session on another machine yet",
+    },
+  ],
+  worktrees: true,
+};
+
+const NEW_CHOICE = { effort: "medium", executor: "exec-one", model: "model-a" };
+
+const sectionsOf = (choice: Parameters<typeof choose>[0]) =>
+  pickerSections({ choice, options: OFFER, phase: "new" });
+
+const permissionOf = (choice: Parameters<typeof choose>[0]) =>
+  sectionsOf(choice).find(({ id }) => id === "permission");
+
+describe("leaving the Maia sandbox", () => {
+  const pick = { kind: "permission" as const, value: "plan" };
+  const press = {
+    altKey: true,
+    code: "KeyP",
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+  };
+
+  it("marks each host mode as leaving the sandbox, and says what it means", () => {
+    expect(
+      permissionOf(NEW_CHOICE)?.items.find(({ value }) => value === "plan"),
+    ).toMatchObject({
+      leavesSandbox: true,
+      reason: "Leaves the sandbox: runs as you on this machine",
+    });
+  });
+
+  it("asks before a pick leaves the sandbox, and not once the Session is outside it or going back", () => {
+    expect(sandboxExitOf(pick, sectionsOf(NEW_CHOICE))?.label).toBe(
+      "Plan only",
+    );
+    const outside = { ...NEW_CHOICE, permission: "default" };
+    expect(sandboxExitOf(pick, sectionsOf(outside))).toBeUndefined();
+    expect(
+      sandboxExitOf(
+        { kind: "permission", value: SANDBOX },
+        sectionsOf(outside),
+      ),
+    ).toBeUndefined();
+    expect(
+      sandboxExitOf({ kind: "effort", value: "high" }, sectionsOf(NEW_CHOICE)),
+    ).toBeUndefined();
+  });
+
+  it("never leaves the sandbox from the Alt P chord, which only steps back into it", () => {
+    expect(fieldStepOf(press, sectionsOf(NEW_CHOICE))).toBeUndefined();
+    expect(
+      fieldStepOf(press, sectionsOf({ ...NEW_CHOICE, permission: "default" })),
+    ).toEqual({ kind: "permission", value: SANDBOX });
+  });
+
+  it("marks the summary while a new Session runs on the host, never in a worktree", () => {
+    expect(
+      summaryOf({ ...NEW_CHOICE, permission: "default" }, OFFER).hostMode,
+    ).toBe("Ask for each tool");
+    expect(summaryOf(NEW_CHOICE, OFFER).hostMode).toBeUndefined();
+    expect(
+      summaryOf(
+        { ...NEW_CHOICE, checkout: "worktree", permission: "default" },
+        OFFER,
+      ).hostMode,
+    ).toBeUndefined();
+  });
+});
+
+describe("the Node's offer", () => {
+  it("lists an executor no Session can start on, disabled with the Node's reason", () => {
+    const executor = sectionsOf(NEW_CHOICE).find(({ id }) => id === "executor");
+    expect(
+      executor?.items.find(({ value }) => value === "exec-two"),
+    ).toMatchObject({ disabled: true, reason: "Signed out" });
+  });
+
+  it("disables an online machine the Node cannot place a Session on, with why", () => {
+    const machine = sectionsOf(NEW_CHOICE).find(({ id }) => id === "machine");
+    expect(
+      machine?.items.find(({ value }) => value === "builder"),
+    ).toMatchObject({
+      disabled: true,
+      reason: "The Node cannot start a Session on another machine yet",
+    });
+  });
+
+  it("offers the sandbox first, then the executor's vendor modes, for a new Session only", () => {
+    const permission = sectionsOf(NEW_CHOICE).find(
+      ({ id }) => id === "permission",
+    );
+    expect(
+      permission?.items.map(({ checked, value }) => [value, checked]),
+    ).toEqual([
+      [SANDBOX, true],
+      ["default", false],
+      ["plan", false],
+    ]);
+    expect(
+      pickerSections({
+        choice: NEW_CHOICE,
+        options: OFFER,
+        phase: "started",
+      }).some(({ id }) => id === "permission" || id === "checkout"),
+    ).toBe(false);
+  });
+
+  it("offers this checkout or a new worktree, which keeps to the Maia sandbox", () => {
+    const checkout = sectionsOf(NEW_CHOICE).find(({ id }) => id === "checkout");
+    expect(
+      checkout?.items.map(({ checked, value }) => [value, checked]),
+    ).toEqual([
+      ["local", true],
+      ["worktree", false],
+    ]);
+    expect(
+      choose(NEW_CHOICE, OFFER, { kind: "checkout", value: "worktree" }),
+    ).toMatchObject({
+      checkout: "worktree",
+    });
+    expect(checkout?.label).toBe("Run in");
+    const planned = { ...NEW_CHOICE, permission: "plan" };
+    const moved = choose(planned, OFFER, {
+      kind: "checkout",
+      value: "worktree",
+    });
+    expect(moved.permission).toBeUndefined();
+    const permission = sectionsOf(moved).find(({ id }) => id === "permission");
+    expect(
+      permission?.items.map(({ disabled, value }) => [value, disabled]),
+    ).toEqual([
+      ["sandbox", false],
+      ["default", true],
+      ["plan", true],
+    ]);
+  });
+
+  it("keeps the typed base and branch, and an empty field clears its value", () => {
+    const typed = choose(
+      choose(NEW_CHOICE, OFFER, { kind: "baseRef", value: "main" }),
+      OFFER,
+      { kind: "branch", value: "maia/fix-login" },
+    );
+    expect(typed).toMatchObject({ baseRef: "main", branch: "maia/fix-login" });
+    expect(
+      choose(typed, OFFER, { kind: "baseRef", value: "" }).baseRef,
+    ).toBeUndefined();
+    expect(
+      choose(typed, OFFER, { kind: "executor", value: "exec-one" }),
+    ).toMatchObject({ baseRef: "main", branch: "maia/fix-login" });
+  });
+
+  it("drops a permission mode the next executor does not define, and the sandbox clears it", () => {
+    const planned = choose(NEW_CHOICE, OFFER, {
+      kind: "permission",
+      value: "plan",
+    });
+    expect(planned.permission).toBe("plan");
+    expect(
+      choose(planned, OFFER, { kind: "permission", value: SANDBOX }).permission,
+    ).toBeUndefined();
+    expect(
+      choose(planned, OFFER, { kind: "executor", value: "gateway" }).permission,
+    ).toBeUndefined();
+  });
+});
+
+describe("filterSections", () => {
+  it("keeps the items whose label or value match, and drops empty sections", () => {
+    const shown = filterSections(sectionsOf(NEW_CHOICE), "MODEL-");
+    expect(shown.map(({ id }) => id)).toEqual(["model"]);
+    expect(shown[0]?.items.map(({ value }) => value)).toEqual([
+      "model-a",
+      "model-b",
+    ]);
+  });
+
+  it("keeps everything for an empty filter, and Enter picks the first enabled match", () => {
+    const sections = sectionsOf(NEW_CHOICE);
+    expect(filterSections(sections, "  ")).toBe(sections);
+    expect(firstPick(filterSections(sections, "executor"))).toEqual({
+      kind: "executor",
+      value: "exec-one",
+    });
+    expect(firstPick(filterSections(sections, "nothing"))).toBeUndefined();
+  });
+});
+
+describe("sessionCreateFieldsOf", () => {
+  it("sends the executor, its Connection, model and effort", () => {
+    expect(sessionCreateFieldsOf(NEW_CHOICE, OFFER)).toEqual({
+      connectionId: "conn-one",
+      effort: "medium",
+      executor: "exec-one",
+      model: "model-a",
+    });
+  });
+
+  it("asks for host authority with a permission mode in this checkout", () => {
+    expect(
+      sessionCreateFieldsOf({ ...NEW_CHOICE, permission: "plan" }, OFFER),
+    ).toMatchObject({ hostAuthority: true, permission: "plan" });
+  });
+
+  it("drops an effort or permission mode the protocol does not name", () => {
+    const odd: PickerOffer = {
+      executors: [
+        {
+          connectionId: "conn-one",
+          efforts: ["medium", "turbo"],
+          glyph: "alpha",
+          id: "exec-one",
+          label: "Executor One",
+          models: [],
+          permissions: ["plan", "anything"],
+        },
+      ],
+    };
+    const fields = sessionCreateFieldsOf(
+      { effort: "turbo", executor: "exec-one", permission: "anything" },
+      odd,
+    );
+    expect(fields.effort).toBeUndefined();
+    expect(fields.permission).toBeUndefined();
+    expect(fields.hostAuthority).toBeUndefined();
+  });
+
+  it("sends a worktree from HEAD or the typed base, never with host authority", () => {
+    const fields = sessionCreateFieldsOf(
+      { ...NEW_CHOICE, checkout: "worktree", permission: "plan" },
+      OFFER,
+    );
+    expect(fields.worktree).toEqual({ baseRef: "HEAD" });
+    expect(fields.hostAuthority).toBeUndefined();
+    expect(fields.permission).toBeUndefined();
+    expect(
+      sessionCreateFieldsOf(
+        {
+          ...NEW_CHOICE,
+          baseRef: "main",
+          branch: "maia/fix-login",
+          checkout: "worktree",
+        },
+        OFFER,
+      ).worktree,
+    ).toEqual({ baseRef: "main", branch: "maia/fix-login" });
+  });
+
+  it("names only the Connection of a gateway, and never a model without a Connection", () => {
+    expect(
+      sessionCreateFieldsOf({ executor: "gateway", model: "gw-model" }, OFFER),
+    ).toEqual({ connectionId: "conn-gateway", model: "gw-model" });
+    expect(
+      sessionCreateFieldsOf({ executor: "exec-two", model: "x" }, OFFER),
+    ).toEqual({ executor: "exec-two" });
+  });
+});
+
+describe("fan-out", () => {
+  const fanned = choose(NEW_CHOICE, OFFER, {
+    kind: "fanOut",
+    value: "gateway",
+  });
+
+  it("offers the other executors of a new Session where worktrees are offered", () => {
+    const section = sectionsOf(NEW_CHOICE).find(({ id }) => id === "fanOut");
+    expect(section?.items.map(({ value }) => value)).toEqual([
+      "exec-two",
+      "gateway",
+    ]);
+    expect(section?.items[0]).toMatchObject({ disabled: true });
+    expect(
+      pickerSections({
+        choice: NEW_CHOICE,
+        options: { ...OFFER, worktrees: false },
+        phase: "new",
+      }).some(({ id }) => id === "fanOut"),
+    ).toBe(false);
+  });
+
+  it("puts every Session in a worktree, and leaves it with the executor or this checkout", () => {
+    expect(
+      choose({ ...NEW_CHOICE, permission: "plan" }, OFFER, {
+        kind: "fanOut",
+        value: "gateway",
+      }),
+    ).toMatchObject({ checkout: "worktree", fanOut: ["gateway"] });
+    expect(fanned.permission).toBeUndefined();
+    expect(
+      choose(fanned, OFFER, { kind: "fanOut", value: "gateway" }).fanOut,
+    ).toBeUndefined();
+    expect(
+      choose(fanned, OFFER, { kind: "executor", value: "gateway" }).fanOut,
+    ).toBeUndefined();
+    expect(
+      choose(fanned, OFFER, { kind: "checkout", value: "local" }).fanOut,
+    ).toBeUndefined();
+  });
+
+  it("starts one Session per executor, each with what that executor offers", () => {
+    expect(
+      startsOf(
+        { ...fanned, branch: "maia/fix", fanOut: ["gateway", "exec-two"] },
+        OFFER,
+      ),
+    ).toEqual([
+      {
+        connectionId: "conn-one",
+        effort: "medium",
+        executor: "exec-one",
+        model: "model-a",
+        worktree: { baseRef: "HEAD", branch: "maia/fix" },
+      },
+      {
+        connectionId: "conn-gateway",
+        model: "gw-model",
+        worktree: { baseRef: "HEAD", branch: "maia/fix-gateway" },
+      },
+    ]);
+    expect(startsOf(NEW_CHOICE, OFFER)).toHaveLength(1);
+  });
+});
+
+const chord = (code: string, shiftKey = false) => ({
+  altKey: true,
+  code,
+  ctrlKey: false,
+  metaKey: false,
+  shiftKey,
+});
+
+describe("field keys", () => {
+  it("steps a field to its next item, wrapping, and back with Shift", () => {
+    const sections = sectionsOf(NEW_CHOICE);
+    expect(fieldStepOf(chord("KeyE"), sections)).toEqual({
+      kind: "effort",
+      value: "high",
+    });
+    expect(fieldStepOf(chord("KeyE", true), sections)).toEqual({
+      kind: "effort",
+      value: "low",
+    });
+    expect(
+      fieldStepOf(chord("KeyE"), sectionsOf({ ...NEW_CHOICE, effort: "high" })),
+    ).toEqual({ kind: "effort", value: "low" });
+  });
+
+  it("skips what cannot be picked and ignores other chords", () => {
+    expect(fieldStepOf(chord("KeyX"), sectionsOf(NEW_CHOICE))).toEqual({
+      kind: "executor",
+      value: "gateway",
+    });
+    expect(
+      fieldStepOf({ ...chord("KeyE"), altKey: false }, sectionsOf(NEW_CHOICE)),
+    ).toBeUndefined();
+    expect(
+      fieldStepOf({ ...chord("KeyE"), metaKey: true }, sectionsOf(NEW_CHOICE)),
+    ).toBeUndefined();
+    expect(fieldStepOf(chord("KeyQ"), sectionsOf(NEW_CHOICE))).toBeUndefined();
+  });
+});

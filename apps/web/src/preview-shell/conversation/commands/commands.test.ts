@@ -1,0 +1,274 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  type CommandName,
+  COMMANDS,
+  hintOf,
+  menuIntentOf,
+  menuOf,
+  menuStepOf,
+  type Outcome,
+  parseCommand,
+  pickOf,
+  type Reach,
+  resolveCommand,
+  rowOf,
+  stepOf,
+  usageOf,
+} from "./commands";
+
+const BOTH: Reach = { command: true, panel: true };
+const COMMAND_ONLY: Reach = { command: true, panel: false };
+const PANEL_ONLY: Reach = { command: false, panel: true };
+const NEITHER: Reach = { command: false, panel: false };
+
+const spec = (name: CommandName) => {
+  const found = COMMANDS.find((candidate) => candidate.name === name);
+  if (found === undefined) throw new Error(`No command ${name}.`);
+  return found;
+};
+
+const namesOf = (line: string, reach: Reach) =>
+  menuOf(line, reach).map(({ name }) => name);
+
+describe("COMMANDS", () => {
+  it("lists each command once, with a summary", () => {
+    expect(new Set(COMMANDS.map(({ name }) => name)).size).toBe(
+      COMMANDS.length,
+    );
+    expect(COMMANDS.every(({ summary }) => summary !== "")).toBe(true);
+  });
+
+  it("gives a command with no text a tab to open and nothing to run", () => {
+    const bare = COMMANDS.filter(({ args }) => args === "none");
+    expect(bare.length).toBeGreaterThan(0);
+    expect(bare.every(({ acts, opens }) => !acts && opens !== undefined)).toBe(
+      true,
+    );
+  });
+
+  it("names the text a command needs", () => {
+    expect(
+      COMMANDS.filter(({ args }) => args !== "none").every(
+        ({ argsHint }) => argsHint !== "",
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("menuOf", () => {
+  it.each([
+    ["/", ["new", "goal", "agent", "routine", "sessions", "settings"]],
+    ["/s", ["sessions", "settings"]],
+    ["/se", ["sessions", "settings"]],
+    ["/set", ["settings"]],
+    ["/GO", ["goal"]],
+    ["/x", []],
+    ["hello", []],
+    ["/goal fix", []],
+    [" /new", []],
+    ["", []],
+  ])("lists the commands for %j", (line, expected) => {
+    expect(namesOf(line, BOTH)).toEqual(expected);
+  });
+
+  it("lists only the commands the conversation can reach", () => {
+    expect(namesOf("/", COMMAND_ONLY)).toEqual([
+      "new",
+      "goal",
+      "agent",
+      "routine",
+    ]);
+    expect(namesOf("/", PANEL_ONLY)).toEqual([
+      "agent",
+      "routine",
+      "sessions",
+      "settings",
+    ]);
+    expect(namesOf("/", NEITHER)).toEqual([]);
+  });
+});
+
+describe("parseCommand", () => {
+  it("reads the name and the text after it", () => {
+    expect(parseCommand("/goal fix the login")).toEqual({
+      args: "fix the login",
+      spec: spec("goal"),
+    });
+    expect(parseCommand("/NEW")?.spec.name).toBe("new");
+    expect(parseCommand("/goal   ")?.args).toBe("");
+    expect(parseCommand("/goal one\ntwo")?.args).toBe("one\ntwo");
+  });
+
+  it.each(["hello /goal", "/goalfix", "/unknown", "/etc/hosts", "/", ""])(
+    "reads %j as plain text",
+    (line) => {
+      expect(parseCommand(line)).toBeUndefined();
+    },
+  );
+});
+
+describe("resolveCommand", () => {
+  const command = (name: CommandName, arguments_: string): Outcome => ({
+    args: arguments_,
+    kind: "command",
+    name,
+  });
+  const text: Outcome = { kind: "text" };
+  const home: Outcome = { kind: "panel", tab: "home" };
+
+  it.each([
+    ["hello", BOTH, text],
+    ["/new", BOTH, command("new", "")],
+    ["/new fix the login", BOTH, command("new", "fix the login")],
+    ["/goal ship v1", BOTH, command("goal", "ship v1")],
+    ["/agent", BOTH, home],
+    ["/agent Reviewer", BOTH, command("agent", "Reviewer")],
+    ["/routine", BOTH, home],
+    ["/routine Nightly", BOTH, command("routine", "Nightly")],
+    ["/sessions", BOTH, home],
+    ["/settings", BOTH, { kind: "panel", tab: "settings" }],
+    ["/settings now", BOTH, { kind: "panel", tab: "settings" }],
+  ] as const)("resolves %j", (line, reach, expected) => {
+    expect(resolveCommand(line, reach)).toEqual(expected);
+  });
+
+  it.each(["/goal", "/goal   "])("asks %j for the goal text", (line) => {
+    expect(resolveCommand(line, BOTH)).toEqual({
+      kind: "needs-args",
+      spec: spec("goal"),
+    });
+  });
+
+  it("falls back when only one way is available", () => {
+    expect(resolveCommand("/agent Reviewer", PANEL_ONLY)).toEqual(home);
+    expect(resolveCommand("/agent", COMMAND_ONLY)).toEqual(
+      command("agent", ""),
+    );
+  });
+
+  it("sends a command the conversation cannot reach as text", () => {
+    expect(resolveCommand("/settings", COMMAND_ONLY)).toEqual(text);
+    expect(resolveCommand("/goal x", PANEL_ONLY)).toEqual(text);
+    expect(resolveCommand("/new", NEITHER)).toEqual(text);
+  });
+});
+
+describe("pickOf", () => {
+  it("runs a command that takes no text", () => {
+    expect(pickOf(spec("settings"))).toEqual({
+      kind: "run",
+      text: "/settings",
+    });
+  });
+
+  it("completes the line for a command that takes text", () => {
+    expect(pickOf(spec("goal"))).toEqual({ draft: "/goal ", kind: "complete" });
+    expect(pickOf(spec("new"))).toEqual({ draft: "/new ", kind: "complete" });
+  });
+});
+
+describe("usageOf and hintOf", () => {
+  it("writes each command as the person types it", () => {
+    expect(usageOf(spec("goal"))).toBe("/goal <goal>");
+    expect(usageOf(spec("new"))).toBe("/new [task]");
+    expect(usageOf(spec("settings"))).toBe("/settings");
+  });
+
+  it("tells what a command still needs", () => {
+    expect(hintOf(spec("goal"))).toBe("Add the goal after /goal");
+  });
+});
+
+const press = (key: string, extra: { shiftKey?: boolean } = {}) => ({
+  isComposing: false,
+  key,
+  shiftKey: false,
+  ...extra,
+});
+
+describe("menuIntentOf", () => {
+  it.each([
+    ["ArrowDown", "next"],
+    ["ArrowUp", "previous"],
+    ["Escape", "dismiss"],
+    ["Enter", "pick"],
+    ["Tab", "pick"],
+    ["a", undefined],
+    ["Backspace", undefined],
+  ])("reads %s as %s", (key, expected) => {
+    expect(menuIntentOf(press(key))).toBe(expected);
+  });
+
+  it("leaves Shift+Enter and Shift+Tab to the field", () => {
+    expect(menuIntentOf(press("Enter", { shiftKey: true }))).toBeUndefined();
+    expect(menuIntentOf(press("Tab", { shiftKey: true }))).toBeUndefined();
+  });
+
+  it("leaves every key to an input method that is composing", () => {
+    expect(
+      menuIntentOf({ isComposing: true, key: "Enter", shiftKey: false }),
+    ).toBeUndefined();
+  });
+});
+
+describe("stepOf", () => {
+  it("wraps at both ends", () => {
+    expect(stepOf(0, "next", 3)).toBe(1);
+    expect(stepOf(2, "next", 3)).toBe(0);
+    expect(stepOf(0, "previous", 3)).toBe(2);
+    expect(stepOf(2, "previous", 3)).toBe(1);
+  });
+
+  it("stays on the first row of an empty list", () => {
+    expect(stepOf(0, "next", 0)).toBe(0);
+  });
+});
+
+describe("rowOf", () => {
+  it.each([
+    [0, 3, 0],
+    [2, 3, 2],
+    [5, 3, 2],
+    [4, 0, 0],
+  ])("keeps row %i inside a list of %i as %i", (active, count, expected) => {
+    expect(rowOf(active, count)).toBe(expected);
+  });
+});
+
+describe("menuStepOf", () => {
+  const items = COMMANDS.slice(0, 3);
+
+  it.each([
+    ["ArrowDown", 0, { kind: "move", row: 1 }],
+    ["ArrowUp", 0, { kind: "move", row: 2 }],
+    ["Escape", 1, { kind: "dismiss" }],
+  ])("reads %s on row %i as %j", (key, row, expected) => {
+    expect(menuStepOf(press(key), items, row)).toEqual(expected);
+  });
+
+  it("picks the highlighted row on Enter and on Tab", () => {
+    expect(menuStepOf(press("Enter"), items, 1)).toEqual({
+      kind: "pick",
+      spec: items[1],
+    });
+    expect(menuStepOf(press("Tab"), items, 2)).toEqual({
+      kind: "pick",
+      spec: items[2],
+    });
+  });
+
+  it.each(["Enter", "ArrowDown", "Escape"])(
+    "leaves %s to the field when the menu is empty",
+    (key) => {
+      expect(menuStepOf(press(key), [], 0)).toBeUndefined();
+    },
+  );
+
+  it("leaves other keys to the field", () => {
+    expect(menuStepOf(press("a"), items, 0)).toBeUndefined();
+    expect(
+      menuStepOf(press("Enter", { shiftKey: true }), items, 0),
+    ).toBeUndefined();
+  });
+});

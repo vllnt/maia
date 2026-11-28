@@ -1,0 +1,14 @@
+Source record for the mark that
+apps/web/src/preview-shell/executor-icon/logos.ts copies from the simple-icons
+repository at tag 16.38.1, the release current on 26 Nov 2026 when the file
+entered the web branch.
+
+Source: https://github.com/simple-icons/simple-icons/blob/16.38.1/icons/claude.svg
+Tag commit: 58dfff8e6ef8e23902e6ecb9bb163c971949e26a
+License: CC0 1.0 Universal (the repository's LICENSE.md); CC0 asks for no
+retained notice, so this file records the source alone.
+
+Copied mark: the Claude mark, the single path of icons/claude.svg on its
+24 by 24 grid (named CLAUDE in Maia), with its brand colour #D97757. The path
+text matches the tag byte for byte. The mark itself remains its owner's
+trademark; Maia shows it only to name that executor.

@@ -1,0 +1,258 @@
+"use client";
+
+import {
+  useEffect,
+  useEffectEvent,
+  useState,
+  useSyncExternalStore,
+} from "react";
+
+import { usePathname } from "next/navigation";
+
+import type { SendOptions } from "../conversation";
+import type { DockApi } from "../dock";
+import {
+  type FrameMode,
+  frameModeOf,
+  frontSheetOf,
+  isDesktopApp,
+  isMacPlatform,
+  isTextField,
+  type KeyState,
+  onViewportChange,
+  onWindowKeys,
+  type PaneGroup,
+  resolveKey,
+  type Route,
+  type Sheet,
+  type SheetsOpen,
+  type ShortcutAction,
+  useShellSource,
+  viewportWidth,
+} from "../frame";
+
+import { FRAME_KEYS } from "./keys";
+
+import { DEFAULT_WORKSPACE_ID, EMPTY_DATA, type PreviewData } from "..";
+
+const desktopOnServer = (): FrameMode => "desktop";
+const notMacOnServer = () => false;
+
+/** Desktop, tablet or mobile, from the window's width; desktop while server-rendering. */
+export const useFrameMode = () =>
+  useSyncExternalStore(
+    onViewportChange,
+    () => frameModeOf(viewportWidth()),
+    desktopOnServer,
+  );
+
+/**
+ * Whether to print ⌘ rather than Ctrl. The platform never changes; the
+ * viewport subscription lets React read it after hydration.
+ */
+export const useIsMac = () =>
+  useSyncExternalStore(onViewportChange, isMacPlatform, notMacOnServer);
+
+const notDesktopOnServer = () => false;
+
+/** Whether the page runs in the Desktop app; false while server-rendering. */
+export const useIsDesktopApp = () =>
+  useSyncExternalStore(onViewportChange, isDesktopApp, notDesktopOnServer);
+
+/** The Workspace a route names, if it names one. */
+const namedWorkspaceOf = (route: Route | undefined) =>
+  route !== undefined && "workspaceId" in route ? route.workspaceId : undefined;
+
+/**
+ * The Workspace a route names; outside a Workspace (Settings), the one whose
+ * data the page shows, which the source picks from the Node's Workspaces.
+ */
+export const workspaceIdOf = (
+  route: Route | undefined,
+  data?: Pick<PreviewData, "workspaceId">,
+) => namedWorkspaceOf(route) ?? data?.workspaceId ?? DEFAULT_WORKSPACE_ID;
+
+/**
+ * The open Workspace's data as the Node serves it, and how a page sends a
+ * message or stops a turn. Before the Node's first answer, and for an id the
+ * Node does not stand for, the data is the empty base.
+ */
+export const useLocalData = (route: Route | undefined) => {
+  const source = useShellSource();
+  const data = source?.dataOf(namedWorkspaceOf(route)) ?? EMPTY_DATA;
+  return {
+    data,
+    send: (on: Route, text: string, options?: SendOptions) => {
+      if (source?.send(on, text, options) === true) return;
+      // Nothing on the Node takes the message: say so, so the composer keeps the text.
+      options?.onOutcome?.({
+        retry: () => {
+          source?.send(on, text, options);
+        },
+        status: "failed",
+        text: "This page is not connected to a Node that holds this conversation.",
+      });
+    },
+    ...(source?.cancelQueued === undefined
+      ? {}
+      : { cancelQueued: source.cancelQueued }),
+    ...(source?.refresh === undefined ? {} : { reload: source.refresh }),
+    ...(source === undefined ? {} : { stop: source.stop }),
+  };
+};
+
+export type Overlay = "panel-drawer" | "rail-drawer" | "shortcuts" | undefined;
+
+/** Which drawer or sheet is open; a navigation closes the drawers. */
+export const useOverlay = () => {
+  const pathname = usePathname();
+  const [overlay, setOverlay] = useState<Overlay>();
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (seenPath !== pathname) {
+    setSeenPath(pathname);
+    if (overlay !== "shortcuts") setOverlay(undefined);
+  }
+  return { overlay, setOverlay };
+};
+
+/**
+ * On a phone, which dock sheet shows while both are open: the one opened
+ * last, until the person switches. `show` brings the other one forward.
+ */
+export const useFrontSheet = (now: SheetsOpen) => {
+  const [state, setState] = useState<{
+    readonly front?: Sheet;
+    readonly seen: SheetsOpen;
+  }>(() => {
+    const front = frontSheetOf(now, now);
+    return front === undefined ? { seen: now } : { front, seen: now };
+  });
+  const { front: shown, seen } = state;
+  let front = shown;
+  if (seen.bottom !== now.bottom || seen.panel !== now.panel) {
+    front = frontSheetOf(seen, now, shown);
+    setState(front === undefined ? { seen: now } : { front, seen: now });
+  }
+  return {
+    front,
+    show: (sheet: Sheet) => {
+      setState({ front: sheet, seen: now });
+    },
+  };
+};
+
+type ToggleParts = {
+  /** The page has the right panel (`hasProjectPanel`); without it the panel stays shut. */
+  readonly allowPanel: boolean;
+  readonly dock: Pick<DockApi, "isOpen" | "setCollapsed" | "toggle">;
+  readonly mode: FrameMode;
+  readonly overlay: ReturnType<typeof useOverlay>;
+  readonly row: Pick<PaneGroup, "collapsed" | "toggle">;
+};
+
+/** Folds or unfolds the right dock; below desktop width, opens or closes its drawer. */
+const flipPanel = ({
+  dock,
+  mode,
+  panelOpen,
+  setOverlay,
+}: Pick<ToggleParts, "dock" | "mode"> & {
+  readonly panelOpen: boolean;
+  readonly setOverlay: (overlay: Overlay) => void;
+}) => {
+  if (mode === "desktop") dock.toggle("right");
+  else if (panelOpen) setOverlay(undefined);
+  else {
+    setOverlay("panel-drawer");
+    dock.setCollapsed("right", false);
+  }
+};
+
+/** The right panel shows when the page has one and its dock (a drawer below desktop width) is open. */
+const panelOpenOf = ({
+  allowPanel,
+  dock,
+  mode,
+  overlay,
+}: Omit<ToggleParts, "row">) =>
+  allowPanel &&
+  dock.isOpen("right") &&
+  (mode === "desktop" || overlay.overlay === "panel-drawer");
+
+/**
+ * The frame's three toggles. The rail is a pane (a drawer on phones); the
+ * docks keep their own open state, and below desktop width the right dock
+ * shows in a drawer, open while both the drawer and the dock are open.
+ */
+export const togglesOf = ({
+  allowPanel,
+  dock,
+  mode,
+  overlay,
+  row,
+}: ToggleParts) => {
+  const { setOverlay } = overlay;
+  const panelOpen = panelOpenOf({ allowPanel, dock, mode, overlay });
+  const railOpen =
+    mode === "mobile"
+      ? overlay.overlay === "rail-drawer"
+      : !row.collapsed("rail");
+  return {
+    bottomOpen: dock.isOpen("bottom"),
+    panelOpen,
+    railOpen,
+    toggleBottom: () => {
+      dock.toggle("bottom");
+    },
+    togglePanel: () => {
+      if (allowPanel) flipPanel({ dock, mode, panelOpen, setOverlay });
+    },
+    toggleRail: () => {
+      if (mode === "mobile") setOverlay(railOpen ? undefined : "rail-drawer");
+      else row.toggle("rail");
+    },
+  };
+};
+
+const pressOf = (event: KeyboardEvent) => ({
+  altKey: event.altKey,
+  at: event.timeStamp,
+  ctrlKey: event.ctrlKey,
+  inTextField: isTextField(event.target),
+  key: event.key,
+  metaKey: event.metaKey,
+  shiftKey: event.shiftKey,
+});
+
+/**
+ * Runs the global shortcuts for the frame's lifetime; `act` always sees the
+ * latest frame. A `G` jump takes its keys before the page sees them; other
+ * shortcuts run after the page, unless the page already used the key.
+ */
+export const useShortcuts = (act: (action: ShortcutAction) => void) => {
+  const onAction = useEffectEvent(act);
+  useEffect(() => {
+    let state: KeyState = {};
+    let waiting: ShortcutAction | undefined;
+    return onWindowKeys(
+      (event) => {
+        const result = resolveKey(state, pressOf(event), FRAME_KEYS);
+        state = result.state;
+        waiting = undefined;
+        if (!result.handled) return;
+        if (result.exclusive === true) {
+          event.preventDefault();
+          event.stopPropagation();
+          if (result.action !== undefined) onAction(result.action);
+        } else waiting = result.action;
+      },
+      (event) => {
+        const action = waiting;
+        waiting = undefined;
+        if (action === undefined || event.defaultPrevented) return;
+        event.preventDefault();
+        onAction(action);
+      },
+    );
+  }, []);
+};

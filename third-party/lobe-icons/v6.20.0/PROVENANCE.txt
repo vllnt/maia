@@ -1,0 +1,14 @@
+Retained upstream license for the mark that
+apps/web/src/preview-shell/executor-icon/logos.ts copies from the lobe-icons
+repository at tag v6.20.0 (MIT), the release current on 26 Nov 2026 when the
+file entered the web branch.
+
+Source: https://github.com/lobehub/lobe-icons/blob/v6.20.0/src/Codex/components/Mono.tsx
+Tag commit: ce649916a2b2d349b71e0163a1245f0a584134a9
+LICENSE: the repository's own LICENSE file at that tag, unchanged.
+LICENSE SHA-256: add9d7531d1b21646317a8958e38fc727506fa39d24bdecb44154d943c82753a
+
+Copied mark: the Codex mono mark, the single path of Mono.tsx on its 24 by 24
+grid (named CODEX in Maia). The path text matches the tag byte for byte.
+The mark itself remains its owner's trademark; Maia shows it only to name
+that executor.

@@ -1,0 +1,180 @@
+import { describe, expect, it } from "vitest";
+
+import { SETTINGS_MACHINES as MACHINES } from "../../testing/settings-machines";
+
+import type { Machine } from "./model";
+import {
+  capacityText,
+  executorsText,
+  executorText,
+  healthRows,
+  machineHref,
+  machineOf,
+  meterOf,
+  nameText,
+  observedText,
+  sessionView,
+  sortMachines,
+  stateView,
+  summaryText,
+  transportText,
+  UNKNOWN,
+  updateText,
+  usageParts,
+  versionText,
+} from "./view";
+
+const NOW = Date.parse("2026-11-25T22:00:00Z");
+
+const machine = (id: string): Machine => {
+  const found = machineOf(MACHINES, id);
+  if (found === undefined) throw new Error(`No machine ${id}.`);
+  return found;
+};
+
+const THIS = machine("this_machine");
+const BUILD = machine("build-box");
+
+describe("machine addresses", () => {
+  it("puts each machine under Settings › Machines, this one at an address no name can take", () => {
+    expect(machineHref("build-box")).toBe(
+      "/preview/settings/machines/build-box",
+    );
+    expect(machineHref(THIS.id)).toBe(
+      "/preview/settings/machines/this_machine",
+    );
+    expect(machineOf(MACHINES, "nope")).toBeUndefined();
+  });
+});
+
+describe("sortMachines", () => {
+  it("puts this machine first, then ready, then failed, removed last", () => {
+    expect(sortMachines(MACHINES).map(({ id }) => id)).toEqual([
+      "this_machine",
+      "build-box",
+      "lab",
+      "old-box",
+    ]);
+  });
+});
+
+describe("stateView", () => {
+  it("names each state with a status tone", () => {
+    expect(stateView(THIS)).toEqual({ label: "Online", tone: "done" });
+    expect(stateView(machine("lab"))).toEqual({
+      label: "Install failed",
+      tone: "failed",
+    });
+    expect(stateView(machine("old-box")).tone).toBe("muted");
+  });
+});
+
+describe("readings", () => {
+  it("shows CPU, RAM and disk as shares, warning from 80%", () => {
+    expect(
+      healthRows(THIS).map(({ label, meter }) => [
+        label,
+        meter.figure,
+        meter.tone,
+      ]),
+    ).toEqual([
+      ["CPU", "42%", "muted"],
+      ["RAM", "85%", "needs-you"],
+      ["Disk", "38%", "muted"],
+    ]);
+  });
+
+  it("caps a load over one per core at a full meter", () => {
+    expect(meterOf(1.7)).toMatchObject({ figure: "100%", tone: "failed" });
+    expect(meterOf(Number.NaN).figure).toBe("0%");
+  });
+
+  it("says unknown, never 0, for a machine the Node reports no host for", () => {
+    expect(healthRows(BUILD)).toEqual([]);
+    expect(usageParts(BUILD).map(({ figure }) => figure)).toEqual([
+      UNKNOWN,
+      UNKNOWN,
+      UNKNOWN,
+    ]);
+    expect(
+      usageParts(THIS).map(({ figure, label }) => `${label} ${figure}`),
+    ).toEqual(["CPU 42%", "RAM 85%", "Disk 38%"]);
+  });
+
+  it("dates the reading", () => {
+    expect(observedText(THIS, NOW)).toBe("Read now");
+    expect(observedText(THIS, NOW + 120_000)).toBe("Read 2m ago");
+    expect(observedText(BUILD, NOW)).toBe("Not reported yet");
+  });
+});
+
+describe("machine lines", () => {
+  it("names the profile when it is not the default", () => {
+    expect(nameText(BUILD)).toBe("build-box · ci");
+    expect(nameText(THIS)).toBe("This machine");
+  });
+
+  it("states the room, the executors found and how the machine is reached", () => {
+    expect(capacityText(THIS)).toBe("2 of 8 Sessions");
+    expect(capacityText(BUILD)).toBeUndefined();
+    expect(executorsText(THIS)).toBe("Claude Code");
+    expect(executorsText(machine("lab"))).toBe("No executor found");
+    expect(transportText(THIS.transport)).toBe("This machine");
+    expect(transportText(BUILD.transport)).toBe(
+      "SSH to ops@build.example.test",
+    );
+  });
+
+  it("says each executor's sign-in, and that another machine's is not reported", () => {
+    expect(THIS.executors.map(executorText)).toEqual([
+      "Found · Signed in",
+      "This Node has no account for it",
+    ]);
+    expect(
+      executorText({
+        id: "claude-code",
+        name: "Claude Code",
+        state: "available",
+      }),
+    ).toBe("Found · sign-in not reported yet");
+  });
+
+  it("compares a machine's version with this Node's", () => {
+    expect(versionText(BUILD, "0.1.0-canary.70")).toBe(
+      "Maia 0.1.0-canary.69, this Node runs 0.1.0-canary.70",
+    );
+    expect(versionText(THIS, "0.1.0-canary.70")).toBe("Maia 0.1.0-canary.70");
+    expect(versionText(machine("lab"))).toBe("Version not reported");
+  });
+
+  it("says what the updater knows", () => {
+    expect(updateText(THIS)).toBe("Up to date as far as the updater knows");
+    expect(updateText(BUILD)).toBe("Updates paused: Soak");
+    expect(updateText(machine("lab"))).toBe(
+      "The updater keeps no record of it",
+    );
+  });
+
+  it("sums the list up without claiming the others are online", () => {
+    expect(summaryText(MACHINES)).toContain("This machine and 2 others");
+    expect(summaryText(MACHINES)).toContain("are not reported yet.");
+    expect(summaryText([THIS])).toContain("Only this machine");
+  });
+});
+
+describe("sessionView", () => {
+  it("shows a waiting Session as needing the person", () => {
+    const [running, waiting] = THIS.sessions ?? [];
+    if (running === undefined || waiting === undefined)
+      throw new Error("fixture");
+    expect(sessionView(running, NOW)).toMatchObject({
+      meta: "Claude Code · started 1h ago",
+      motion: "run",
+      state: { label: "Running", tone: "muted" },
+    });
+    expect(sessionView(waiting, NOW).state).toEqual({
+      label: "Waiting for you",
+      tone: "needs-you",
+    });
+  });
+});

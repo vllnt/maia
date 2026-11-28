@@ -199,7 +199,7 @@ describe("reasonOf", () => {
       failure: { code: "internal_error", message: "The runtime exited." },
       state: "failed",
     });
-    expect(reasonOf(failed)).toBe("Stopped on an error");
+    expect(reasonOf(failed)).toBe("Failed");
     expect(failureDetailOf(failed)).toBe("The runtime exited.");
   });
 
@@ -212,7 +212,7 @@ describe("reasonOf", () => {
       },
       state: "failed",
     });
-    expect(reasonOf(busy)).toBe("Stopped: the Node was busy");
+    expect(reasonOf(busy)).toBe("Failed: the Node was busy");
     expect(failureDetailOf(busy)).toBe(
       "The integration authorization reached its maximum unsettled permits.",
     );
@@ -220,7 +220,7 @@ describe("reasonOf", () => {
   });
 
   it("falls back to words of its own when no error text is carried", () => {
-    expect(reasonOf(entryOf({ status: "error" }))).toBe("Stopped on an error");
+    expect(reasonOf(entryOf({ status: "error" }))).toBe("Failed");
     expect(reasonOf(entryOf({ status: "working" }, "stalled"))).toBe(
       "Stalled without progress",
     );

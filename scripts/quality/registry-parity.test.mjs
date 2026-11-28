@@ -1471,9 +1471,9 @@ void test("scans 8000 files and fail-closes at one file more", () => {
   assert.equal(stopsAtTheFileBound(MAXIMUM_SCAN_FILES + 1), true);
 });
 
-void test("skips the build output of a web app and of the task runner", () => {
+void test("skips the build output of a web app, its static export and the task runner", () => {
   withTemporary((root) => {
-    [".next", ".turbo"].forEach((folder) => {
+    [".next", ".turbo", "out"].forEach((folder) => {
       mkdirSync(join(root, "apps", "web", folder), { recursive: true });
       writeFileSync(
         join(root, "apps", "web", folder, "chunk.js"),

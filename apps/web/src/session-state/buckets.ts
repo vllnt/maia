@@ -1,5 +1,7 @@
 import type { Session, SessionListResult } from "@maiaos/sdk";
 
+import { STATE_WORDS } from "../words";
+
 /** What the Node says a Session is doing: the `status` of a Session record. */
 export type SessionStatus = NonNullable<Session["status"]>;
 
@@ -137,10 +139,10 @@ export const inputKindOf = (
  */
 const failureLineOf = ({ attention, session }: SessionEntry): string => {
   if (session.failure?.code === "saturated")
-    return "Stopped: the Node was busy";
+    return `${STATE_WORDS.failed}: the Node was busy`;
   return attention === "stalled"
     ? "Stalled without progress"
-    : "Stopped on an error";
+    : STATE_WORDS.failed;
 };
 
 /** The Node's own words for why a Session stopped, when it gave them; a details view or tooltip shows them, never a title. */
@@ -156,5 +158,5 @@ export const reasonOf = (entry: SessionEntry): string | undefined => {
   return undefined;
 };
 
-/** What a Session in the IDLE section says: it waits for the next message. */
-export const IDLE_REASON = "Ready for your next message";
+/** What a Session in the Ready section says: it waits for the next message. */
+export const IDLE_REASON = STATE_WORDS.ready;

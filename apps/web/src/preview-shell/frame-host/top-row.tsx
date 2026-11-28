@@ -1,0 +1,221 @@
+"use client";
+
+import { usePathname, useRouter } from "next/navigation";
+
+import {
+  crumbLabelsOf,
+  isShortcutAction,
+  pathOf,
+  type PreviewStore,
+  type Route,
+  type ShellStatus,
+  type ShortcutAction,
+  useShellSource,
+  useShellStatus,
+} from "../frame";
+import { type InboxItem, inboxItemsOf, inboxPath } from "../inbox";
+import { principalOf, type Roster, rosterOf } from "../people";
+import { newRoutinePathOf } from "../routines";
+import {
+  type CommandId,
+  notificationsOf,
+  type PanesShown,
+  screenOf,
+  settingsHref,
+  TopBar,
+  type TopBarData,
+} from "../topbar";
+
+import { useIsMac, workspaceIdOf } from "./use-frame";
+
+/** Where "New goal" opens: the Workspace goals with the new-goal line focused. */
+export const newGoalPathOf = (workspaceId: string) =>
+  `${pathOf({ kind: "goals", workspaceId })}?new=1`;
+
+/** The commands a page answers: "New goal", "New Agent" and "New Routine" open their list ("New Routine" with its form open). */
+const PAGE_OF: ReadonlyMap<CommandId, (workspaceId: string) => string> =
+  new Map<CommandId, (workspaceId: string) => string>([
+    ["new-agent", (workspaceId) => pathOf({ kind: "agents", workspaceId })],
+    ["new-goal", newGoalPathOf],
+    [
+      "new-routine",
+      (workspaceId) =>
+        newRoutinePathOf(pathOf({ kind: "routines", workspaceId })),
+    ],
+  ]);
+
+/**
+ * The page a menu command opens, or nothing for a command that is not a
+ * page. The Home and Settings tabs apply inside a Project, and "New
+ * Routine" from a Project's page opens the form on that page, its Project
+ * picked.
+ */
+export const commandPathOf = (
+  id: CommandId,
+  route: Route | undefined,
+  workspaceId: string,
+) => {
+  if ((id === "tab-home" || id === "tab-settings") && route?.kind === "project")
+    return pathOf({ ...route, view: id === "tab-home" ? "home" : "settings" });
+  if (id === "new-routine" && route !== undefined && "projectId" in route)
+    return newRoutinePathOf(pathOf(route));
+  return PAGE_OF.get(id)?.(workspaceId);
+};
+
+/**
+ * The short title the bar shows below `md`: the deepest name under the
+ * Workspace. Empty on a Workspace page, where the switcher beside it already
+ * names the Workspace.
+ */
+export const titleOf = (labels: ReturnType<typeof crumbLabelsOf>) =>
+  labels.session ?? labels.agent ?? labels.routine ?? labels.project ?? "";
+
+type CommandParts = {
+  readonly onShortcut: (action: ShortcutAction) => void;
+  readonly router: ReturnType<typeof useRouter>;
+  readonly shown: PanesShown;
+  readonly store: PreviewStore;
+};
+
+type Run = (parts: CommandParts) => void;
+
+/** The commands the bar's host answers with the router, the launcher or the panes. */
+const HOST_COMMANDS: ReadonlyMap<CommandId, Run> = new Map<CommandId, Run>([
+  [
+    "focus-terminal",
+    ({ onShortcut, shown }) => {
+      // The terminal lives in the bottom panel, so showing the panel focuses it.
+      if (!shown.bottom) onShortcut("toggle-bottom");
+    },
+  ],
+  [
+    "go-back",
+    ({ router }) => {
+      router.back();
+    },
+  ],
+  [
+    "go-forward",
+    ({ router }) => {
+      router.forward();
+    },
+  ],
+  [
+    "new-loose-session",
+    ({ store }) => {
+      store.openLauncher("pick-project");
+    },
+  ],
+]);
+
+/** Runs a menu command: a page, a frame shortcut, or one of the host's own commands. */
+const runCommand = (id: CommandId, parts: CommandParts) => {
+  const { onShortcut, router, store } = parts;
+  const path = commandPathOf(
+    id,
+    store.route,
+    workspaceIdOf(store.route, store.data),
+  );
+  if (path !== undefined) router.push(path);
+  else if (isShortcutAction(id)) onShortcut(id);
+  else HOST_COMMANDS.get(id)?.(parts);
+};
+
+/** The bell's rows: a Workspace's open Inbox items (the Sessions that wait on the person), named from its roster. */
+export const bellRowsOf = (
+  workspaceId: string,
+  items: readonly InboxItem[],
+  roster: Roster = rosterOf(workspaceId),
+) =>
+  notificationsOf(items, {
+    href: inboxPath(workspaceId),
+    nameOf: (actorId) => principalOf(roster, actorId)?.name ?? actorId,
+    now: new Date(0).toISOString(),
+  });
+
+/** The Sessions the Go menu offers again: the Node's newest, at most five. */
+const RECENT = 5;
+
+/** The dot of the Node's link: reconnecting while the page checks its sign-in again, else whether the Node answered. */
+const nodeStateOf = (status: ShellStatus, reconnecting: boolean) => {
+  if (reconnecting) return "reconnecting";
+  return status === "ready" ? "connected" : "offline";
+};
+
+/** What the menu bar shows besides the bell: the Node's link, the operator and their recent Sessions. */
+const barOf = (
+  store: PreviewStore,
+  status: ShellStatus,
+  reconnecting: boolean,
+): Omit<TopBarData, "notifications" | "usage"> => ({
+  node: {
+    name:
+      store.data.workspaces?.find(({ id }) => id === store.data.workspaceId)
+        ?.name ?? "Workspace",
+    state: nodeStateOf(status, reconnecting),
+  },
+  recentSessions: store.data.projects
+    .flatMap((project) =>
+      project.sessions.map((session) => ({
+        href: pathOf({
+          kind: "session",
+          projectId: project.id,
+          sessionId: session.id,
+          workspaceId: workspaceIdOf(store.route, store.data),
+        }),
+        id: session.id,
+        title: session.title,
+      })),
+    )
+    .slice(0, RECENT),
+  user: { handle: "operator", name: "You" },
+});
+
+/**
+ * The full-width menu bar above the sidebar and the panes: the top bar
+ * builder's `TopBar`, wired to the routes, the launcher and the frame's
+ * shortcuts. The Workspace switcher and the Inbox bell live in it.
+ */
+export const TopRow = ({
+  onShortcut,
+  shown,
+  store,
+}: {
+  readonly onShortcut: (action: ShortcutAction) => void;
+  readonly shown: PanesShown;
+  readonly store: PreviewStore;
+}) => {
+  const router = useRouter();
+  const pathname = usePathname();
+  const status = useShellStatus();
+  const reconnecting = useShellSource()?.reconnecting === true;
+  return (
+    <TopBar
+      data={{
+        ...barOf(store, status, reconnecting),
+        notifications: bellRowsOf(
+          workspaceIdOf(store.route, store.data),
+          inboxItemsOf(store.data, workspaceIdOf(store.route, store.data)),
+        ),
+        usage: store.data.usage,
+      }}
+      isMac={useIsMac()}
+      onCommand={(id) => {
+        runCommand(id, { onShortcut, router, shown, store });
+      }}
+      onSignOut={() => {
+        router.push(settingsHref("account"));
+      }}
+      screen={screenOf(pathname)}
+      shown={shown}
+      title={titleOf(crumbLabelsOf(store.data, store.route))}
+      workspace={{
+        currentId: workspaceIdOf(store.route, store.data),
+        onSelect: (workspaceId) => {
+          router.push(pathOf({ kind: "workspace", workspaceId }));
+        },
+        workspaces: store.data.workspaces ?? [],
+      }}
+    />
+  );
+};

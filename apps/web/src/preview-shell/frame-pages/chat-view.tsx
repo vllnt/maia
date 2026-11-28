@@ -1,0 +1,375 @@
+"use client";
+
+import { ArrowLeft, PanelRight, X } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+
+import { AwayRecap, useArchiveSession } from "../attention";
+import { ForkDialog, useChatTools, useSessionFiles } from "../chat-tools";
+import {
+  Conversation,
+  type ConversationProps,
+  subjectOf,
+} from "../conversation";
+import { useDock } from "../dock";
+import {
+  type CentreChat,
+  centreChatOf,
+  conversationDataOf,
+  draftRouteOf,
+  NO_PROJECT_ID,
+  pathOf,
+  type Route,
+  sessionRouteOf,
+  type StartedSession,
+  usePreviewStore,
+  useShellSource,
+} from "../frame";
+import { SessionGitChips } from "../review";
+
+import { useChatCommands } from "./chat-commands";
+import { ViewPlaceholder } from "./placeholders";
+import { NotFoundPanel } from "./states";
+
+import type { PreviewData, SwitchTarget } from "..";
+
+const ICON_LINK =
+  "grid size-7 place-items-center rounded-[var(--radius-control)] text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))]";
+
+/** A Workspace's home with no Assistant: its Projects, each opening its manager's chat. */
+const ProjectsHome = ({
+  data,
+  workspaceId,
+}: {
+  readonly data: PreviewData;
+  readonly workspaceId: string;
+}) => (
+  <ViewPlaceholder
+    line={
+      data.projects.length === 0
+        ? "This Workspace has no Project yet."
+        : "Open a Project to talk with its manager."
+    }
+    rows={data.projects.map((project) => ({
+      href: pathOf({
+        kind: "project",
+        projectId: project.id,
+        view: "home",
+        workspaceId,
+      }),
+      id: project.id,
+      title: project.name,
+    }))}
+    title={
+      data.workspaces?.find(({ id }) => id === workspaceId)?.name ?? "Home"
+    }
+  />
+);
+
+/** Shows the right panel while it stays closed. */
+const ShowPanel = ({ onShow }: { readonly onShow: () => void }) => (
+  <button
+    aria-label="Show the panel"
+    className={ICON_LINK}
+    onClick={onShow}
+    title="Panel ]"
+    type="button"
+  >
+    <PanelRight aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+  </button>
+);
+
+/**
+ * A Session chat's Node tools: its changed files link to the Changes pane
+ * at the file, Fork on the newest reply opens the fork's confirmation, and
+ * "New Session with…" in the picker opens the switch's.
+ * A Project's or an Agent's chat gets neither.
+ */
+const useSessionTools = (sessionId?: string) => {
+  const tools = useChatTools();
+  const files = useSessionFiles(sessionId);
+  const { openAt } = useDock();
+  return {
+    ...(files === undefined
+      ? {}
+      : {
+          files,
+          onOpenFile: (path: string, line?: number) => {
+            openAt("changes", {
+              path,
+              ...(line === undefined ? {} : { line }),
+            });
+          },
+        }),
+    ...(tools === undefined || sessionId === undefined
+      ? {}
+      : {
+          onFork: () => {
+            tools.startFork(sessionId);
+          },
+          onSwitch: (target: SwitchTarget) => {
+            tools.startSwitch(sessionId, target);
+          },
+        }),
+  };
+};
+
+/** The fork's confirmation; "Open the fork" waits until the Node lists the new Session. */
+const ForkHost = ({
+  data,
+  route,
+}: {
+  readonly data: PreviewData;
+  readonly route: Route;
+}) => {
+  const router = useRouter();
+  const tools = useChatTools();
+  if (tools === undefined) return null;
+  const { askAgain, cancelFork, confirmFork, fork } = tools;
+  const next =
+    fork.status === "forked"
+      ? sessionRouteOf(data, route, fork.sessionId)
+      : undefined;
+  const href = next === undefined ? undefined : pathOf(next);
+  return (
+    <ForkDialog
+      fork={fork}
+      onAskAgain={askAgain}
+      onCancel={cancelFork}
+      onConfirm={confirmFork}
+      {...(href === undefined
+        ? {}
+        : {
+            onOpen: () => {
+              cancelFork();
+              router.push(href);
+            },
+          })}
+    />
+  );
+};
+
+/** The way back from a Session full page to the chat or home it opened from. */
+const BackLink = ({
+  back,
+}: {
+  readonly back: NonNullable<CentreChat["back"]>;
+}) => (
+  <Link
+    aria-label={`Back to ${back.label}`}
+    className={ICON_LINK}
+    href={pathOf(back.route)}
+  >
+    <ArrowLeft aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+  </Link>
+);
+
+/**
+ * A new Session's Project chip: every Project, each opening its own New
+ * Session draft, so the person picks where the first message starts it.
+ */
+const projectSwitchOf = (
+  data: PreviewData,
+  route: Route,
+  go: (href: string) => void,
+) =>
+  route.kind !== "new-session" || route.projectId === NO_PROJECT_ID
+    ? {}
+    : {
+        onTargetChange: (projectId: string) => {
+          if (projectId === route.projectId) return;
+          go(pathOf({ ...route, projectId }));
+        },
+        targets: data.projects.map(({ id, name }) => ({
+          id,
+          label: name,
+        })),
+      };
+
+/**
+ * Archive in a Session's header (`session.archive`, with Undo): the page
+ * goes back where the Session came from, and a refusal puts the row back
+ * with the Node's words. Nothing for any other conversation.
+ */
+const useArchiveOpen = (chat: CentreChat | undefined, route: Route) => {
+  const router = useRouter();
+  const archive = useArchiveSession();
+  const { data } = usePreviewStore();
+  if (
+    archive === undefined ||
+    chat?.show.kind !== "session" ||
+    route.kind === "settings"
+  )
+    return {};
+  const { sessionId } = chat.show;
+  const title = subjectOf(conversationDataOf(data), chat.show)?.title ?? "";
+  const back = chat.back?.route ?? {
+    kind: "workspace" as const,
+    workspaceId: route.workspaceId,
+  };
+  return {
+    onArchive: () => {
+      archive({ id: sessionId, title });
+      router.push(pathOf(back));
+    },
+  };
+};
+
+type NodeActions = Pick<
+  ConversationProps,
+  "onCancelQueued" | "onReload" | "onSend" | "onStop"
+>;
+
+/** The conversation's Node actions on `route`: send, stop, remove a queued message, and read again after a failed read. */
+const useNodeActions = (route: Route): NodeActions => {
+  const { cancelQueued, reload, send, stop } = usePreviewStore();
+  return {
+    ...(cancelQueued === undefined
+      ? {}
+      : {
+          onCancelQueued: (queued, onOutcome) => {
+            cancelQueued(route, queued, onOutcome);
+          },
+        }),
+    ...(reload === undefined ? {} : { onReload: reload }),
+    onSend: (text, options) => {
+      send(route, text, options);
+    },
+    ...(stop === undefined
+      ? {}
+      : {
+          onStop: (onOutcome) => {
+            stop(route, onOutcome);
+          },
+        }),
+  };
+};
+
+/**
+ * The centre's conversation for a route: a Project's chat, a Session full
+ * page with a way back, an Agent's chat or a new Session whose first message
+ * starts it. A "show panel" button sits in the header while the right panel
+ * stays closed.
+ */
+const ChatBody = ({ route }: { readonly route: Route }) => {
+  const router = useRouter();
+  const { data, drafts, panelOpen, togglePanel } = usePreviewStore();
+  const nodeActions = useNodeActions(route);
+  const chat = centreChatOf(data, route);
+  const sessionTools = useSessionTools(
+    chat?.show.kind === "session" ? chat.show.sessionId : undefined,
+  );
+  const archiveOpen = useArchiveOpen(chat, route);
+  const commands = useChatCommands(route, (href) => {
+    router.push(href);
+  });
+  // The frame renders a page once the Node answered: an id it does not list is not found.
+  if (
+    chat === undefined ||
+    subjectOf(conversationDataOf(data), chat.show) === undefined
+  )
+    return route.kind === "workspace" || route.kind === "new-loose" ? (
+      <ProjectsHome data={data} workspaceId={route.workspaceId} />
+    ) : (
+      <NotFoundPanel homeHref="/preview" />
+    );
+  const sessionHref = (sessionId: string) => {
+    const next = sessionRouteOf(data, route, sessionId);
+    return next === undefined ? undefined : pathOf(next);
+  };
+  return (
+    <>
+      <ForkHost data={data} route={route} />
+      <Conversation
+        {...sessionTools}
+        {...archiveOpen}
+        {...commands}
+        data={conversationDataOf(data)}
+        drafts={drafts}
+        headerEnd={
+          <>
+            {chat.show.kind === "session" ? (
+              <SessionGitChips sessionId={chat.show.sessionId} />
+            ) : null}
+            {panelOpen ? null : <ShowPanel onShow={togglePanel} />}
+          </>
+        }
+        headerStart={
+          chat.back === undefined ? undefined : <BackLink back={chat.back} />
+        }
+        onOpenSession={(sessionId) => {
+          const href = sessionHref(sessionId);
+          if (href !== undefined) router.push(href);
+        }}
+        {...nodeActions}
+        show={chat.show}
+        {...projectSwitchOf(data, route, (href) => {
+          router.push(href);
+        })}
+      />
+    </>
+  );
+};
+
+/** "Started ‹title› · Open" on the New Session draft, after a Mod+Enter start kept the page here. */
+const StartedLine = ({
+  started: { dismiss: handleDismiss, route, title },
+}: {
+  readonly started: StartedSession;
+}) => (
+  <p
+    className="flex min-w-0 items-center gap-x-1.5 border-b border-[oklch(var(--shell-divider))] px-4 py-2 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))]"
+    role="status"
+  >
+    <span className="min-w-0 truncate">Started “{title}”</span>
+    <span aria-hidden="true">·</span>
+    <Link
+      className="shrink-0 font-medium text-[oklch(var(--shell-text-primary))] underline-offset-2 hover:underline"
+      href={pathOf(route)}
+      onClick={handleDismiss}
+    >
+      Open
+    </Link>
+    <button
+      aria-label="Dismiss"
+      className="ml-auto grid size-6 shrink-0 place-items-center rounded-[var(--radius-control)] hover:bg-[oklch(var(--shell-row-hover))]"
+      onClick={handleDismiss}
+      type="button"
+    >
+      <X aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+    </button>
+  </p>
+);
+
+/**
+ * The centre for a route. A Workspace's Home opens with "While you were
+ * away" above its chat or its Projects; a New Session draft names the
+ * Session its last background start opened.
+ */
+export const ChatView = ({ route: shown }: { readonly route: Route }) => {
+  const router = useRouter();
+  const { data } = usePreviewStore();
+  // A Workspace's New Session drafts in the Project used last while the Node keeps no Session outside one.
+  const route = draftRouteOf(data, shown);
+  const started = useShellSource()?.started;
+  if (route.kind === "new-session" && started !== undefined)
+    return (
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <StartedLine started={started} />
+        <ChatBody route={route} />
+      </div>
+    );
+  if (route.kind !== "workspace") return <ChatBody route={route} />;
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <AwayRecap
+        data={data}
+        onOpen={(href) => {
+          router.push(href);
+        }}
+        workspaceId={route.workspaceId}
+      />
+      <ChatBody route={route} />
+    </div>
+  );
+};

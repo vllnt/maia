@@ -1,0 +1,415 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+import { cn } from "@vllnt/ui";
+import { ChevronLeft } from "lucide-react";
+import { useRouter } from "next/navigation";
+
+import {
+  isTextField,
+  onWindowKeyDown,
+  usePreviewStore,
+  useShellNow,
+} from "../frame";
+import { ageOf } from "../goals";
+import {
+  CAPS,
+  type Principal,
+  PrincipalAvatar,
+  principalOf,
+  rosterOf,
+} from "../people";
+
+import { Crumbs, InboxDetail } from "./detail";
+import type { InboxFilter, InboxItem, InboxKind } from "./model";
+import { inboxItemsOf } from "./queue";
+import {
+  clampActive,
+  INBOX_FILTERS,
+  inboxBadgeOf,
+  inboxCountsOf,
+  inboxKeyOf,
+  inboxViewOf,
+  type TriageAction,
+  triageItem,
+} from "./triage";
+import { targetOf } from "./where";
+
+const META =
+  "text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]";
+const FOCUS =
+  "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[oklch(var(--status-unread))]";
+
+/** An item's age, from the Node's last read. */
+const Age = ({ at }: { readonly at: string }) => (
+  <>{ageOf(at, useShellNow())}</>
+);
+
+const KIND_LABEL: Readonly<Record<InboxKind, string>> = {
+  approval: "Approval",
+  assignment: "Assigned",
+  failure: "Failed",
+  mention: "Mention",
+  proposal: "Proposal",
+  question: "Question",
+  review: "Review",
+};
+
+const EMPTY: Readonly<Record<InboxFilter, string>> = {
+  all: "Nothing needs you.",
+  approvals: "No approvals wait for you.",
+  assigned: "Nothing is assigned to you.",
+  mentions: "No one mentioned you.",
+};
+
+const Row = ({
+  active,
+  actor,
+  item,
+  onPress,
+}: {
+  readonly active: boolean;
+  readonly actor?: Principal;
+  readonly item: InboxItem;
+  readonly onPress: () => void;
+}) => (
+  <li className="border-b border-[oklch(var(--shell-divider))]">
+    <button
+      aria-current={active ? "true" : undefined}
+      className={cn(
+        "flex h-14 w-full items-center gap-x-2.5 px-3 text-left",
+        FOCUS,
+        active
+          ? "bg-[oklch(var(--shell-rail-row-active))]"
+          : "hover:bg-[oklch(var(--shell-row-hover))]",
+      )}
+      data-inbox-row=""
+      onClick={onPress}
+      type="button"
+    >
+      <span className="flex w-2 shrink-0 justify-center">
+        {item.unread ? (
+          <span className="h-2 w-2 rounded-full bg-[oklch(var(--status-unread))]">
+            <span className="sr-only">Unread</span>
+          </span>
+        ) : null}
+      </span>
+      {actor === undefined ? null : <PrincipalAvatar principal={actor} />}
+      <span className="flex min-w-0 flex-1 flex-col gap-y-0.5">
+        <span className="truncate text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]">
+          <span
+            className={
+              item.unread
+                ? "font-[var(--shell-fw-semibold)]"
+                : "font-[var(--shell-fw-medium)]"
+            }
+          >
+            {actor?.name ?? item.actorId}
+          </span>{" "}
+          <span className="text-[oklch(var(--shell-text-soft))]">
+            {item.summary}
+          </span>
+        </span>
+        <Crumbs item={item} withWorkspace={false} />
+      </span>
+      <span className="flex shrink-0 flex-col items-end gap-y-0.5">
+        <span className={cn(META, "tabular-nums")}>
+          <Age at={item.at} />
+        </span>
+        <span className={cn(CAPS, "text-[0.625rem]")}>
+          {KIND_LABEL[item.kind]}
+        </span>
+      </span>
+    </button>
+  </li>
+);
+
+const Header = ({ unread }: { readonly unread: number }) => (
+  <header className="flex h-[var(--shell-header-h)] shrink-0 items-center gap-x-2 border-b border-[oklch(var(--shell-divider))] px-[var(--shell-header-pad-x)]">
+    <h1 className="text-[length:var(--shell-fs-body)] font-[var(--shell-fw-semibold)] text-[oklch(var(--shell-text-primary))]">
+      Inbox
+    </h1>
+    <span
+      aria-label={`${String(unread)} unread`}
+      className={cn(META, "tabular-nums")}
+    >
+      {unread}
+    </span>
+    <span
+      className={cn(
+        META,
+        "ml-auto hidden [@container(min-width:44rem)]:inline",
+      )}
+    >
+      j k move · u unread · ↵ open
+    </span>
+  </header>
+);
+
+const Tabs = ({
+  counts,
+  filter,
+  onFilter,
+}: {
+  readonly counts: Readonly<Record<InboxFilter, number>>;
+  readonly filter: InboxFilter;
+  readonly onFilter: (filter: InboxFilter) => void;
+}) => (
+  <nav
+    aria-label="Inbox filters"
+    className="flex shrink-0 flex-wrap gap-1 border-b border-[oklch(var(--shell-divider))] px-3 py-1.5"
+  >
+    {INBOX_FILTERS.map((each) => (
+      <button
+        aria-pressed={filter === each.id}
+        className={cn(
+          "inline-flex h-7 shrink-0 items-center gap-x-1.5 rounded-[var(--radius-control)] px-2 text-[length:var(--shell-fs-meta)]",
+          FOCUS,
+          filter === each.id
+            ? "bg-[oklch(var(--shell-rail-row-active))] text-[oklch(var(--shell-text-primary))]"
+            : "text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))]",
+        )}
+        key={each.id}
+        onClick={() => {
+          onFilter(each.id);
+        }}
+        type="button"
+      >
+        {each.label}
+        <span className="tabular-nums text-[oklch(var(--shell-text-muted))]">
+          {counts[each.id]}
+        </span>
+      </button>
+    ))}
+  </nav>
+);
+
+/**
+ * The items with the read marks the person set on this page: the frame's
+ * waiting Sessions. Read and unread are the viewer's own marks; a Session
+ * that stops waiting, or the person archives, leaves.
+ */
+const useItems = (workspaceId: string) => {
+  const { data } = usePreviewStore();
+  const [read, setRead] = useState<ReadonlyMap<string, boolean>>(
+    () => new Map(),
+  );
+  const items = inboxItemsOf(data, workspaceId).map((item) => {
+    const unread = read.get(item.id);
+    return unread === undefined ? item : { ...item, unread };
+  });
+  const triage = (id: string, action: TriageAction) => {
+    const [next] = triageItem(
+      items.filter((item) => item.id === id),
+      { action, id },
+    );
+    if (next === undefined) return;
+    setRead((current) => new Map(current).set(id, next.unread));
+  };
+  return { items, triage };
+};
+
+/** The Inbox's state: the items, the tab, the active row and the phone's open detail. */
+const useInbox = (workspaceId: string, initialFilter: InboxFilter) => {
+  const { items, triage } = useItems(workspaceId);
+  const [filter, setFilter] = useState<InboxFilter>(initialFilter);
+  const [active, setActive] = useState(0);
+  const [phoneDetail, setPhoneDetail] = useState(false);
+  const view = inboxViewOf(items, filter);
+  const index = clampActive(active, view.length);
+  const choose = (next: InboxFilter) => {
+    setFilter(next);
+    setActive(0);
+    setPhoneDetail(false);
+  };
+  return {
+    act: triage,
+    choose,
+    current: view[index],
+    filter,
+    index,
+    items,
+    phoneDetail,
+    setActive,
+    setPhoneDetail,
+    view,
+  };
+};
+
+type Inbox = ReturnType<typeof useInbox>;
+
+/** What one triage key does to the Inbox. */
+const runKey = (
+  inbox: Inbox,
+  action: NonNullable<ReturnType<typeof inboxKeyOf>>,
+  open: (item: InboxItem) => void,
+) => {
+  const { current, index, view } = inbox;
+  if (current === undefined) return;
+  switch (action) {
+    case "next":
+    case "previous": {
+      const step = action === "next" ? 1 : -1;
+      inbox.setActive(clampActive(index + step, view.length));
+      return;
+    }
+    case "open":
+      open(current);
+      return;
+
+    case "toggle-unread":
+      inbox.act(current.id, "toggle-unread");
+      return;
+  }
+};
+
+/** Whether a key press starts on a button or link that is not an Inbox row: Enter stays that control's own. */
+const onControl = (target: EventTarget | null) =>
+  target instanceof Element &&
+  target.closest("a, button, [role=menuitem]") !== null &&
+  target.closest("[data-inbox-row]") === null;
+
+/** j/k move, u unread, Enter opens: outside text fields, without modifiers. */
+const useTriageKeys = (inbox: Inbox, open: (item: InboxItem) => void) => {
+  useEffect(
+    () =>
+      onWindowKeyDown((event) => {
+        const action = inboxKeyOf({
+          altKey: event.altKey,
+          ctrlKey: event.ctrlKey,
+          key: event.key,
+          metaKey: event.metaKey,
+          typing: isTextField(event.target),
+        });
+        if (action === undefined || inbox.current === undefined) return;
+        if (action === "open" && onControl(event.target)) return;
+        event.preventDefault();
+        runKey(inbox, action, open);
+      }),
+    [inbox, open],
+  );
+};
+
+const List = ({
+  inbox,
+  roster,
+}: {
+  readonly inbox: Inbox;
+  readonly roster: ReturnType<typeof rosterOf>;
+}) => (
+  <ul
+    aria-label={`${INBOX_FILTERS.find(({ id }) => id === inbox.filter)?.label ?? "All"} items`}
+    className={cn(
+      "min-h-0 w-full overflow-y-auto [@container(min-width:44rem)]:w-[24rem] [@container(min-width:44rem)]:shrink-0 [@container(min-width:44rem)]:border-r [@container(min-width:44rem)]:border-[oklch(var(--shell-divider))]",
+      inbox.phoneDetail ? "hidden [@container(min-width:44rem)]:block" : "",
+    )}
+  >
+    {inbox.view.length === 0 ? (
+      <li className={cn(META, "px-4 py-6")}>{EMPTY[inbox.filter]}</li>
+    ) : null}
+    {inbox.view.map((item, position) => (
+      <Row
+        active={position === inbox.index}
+        actor={principalOf(roster, item.actorId)}
+        item={item}
+        key={item.id}
+        onPress={() => {
+          inbox.setActive(position);
+          inbox.act(item.id, "open");
+          inbox.setPhoneDetail(true);
+        }}
+      />
+    ))}
+  </ul>
+);
+
+const Pane = ({
+  inbox,
+  roster,
+}: {
+  readonly inbox: Inbox;
+  readonly roster: ReturnType<typeof rosterOf>;
+}) => {
+  const { current, phoneDetail } = inbox;
+  return (
+    <div
+      className={cn(
+        "min-h-0 flex-1 overflow-y-auto",
+        phoneDetail ? "block" : "hidden [@container(min-width:44rem)]:block",
+      )}
+    >
+      {phoneDetail ? (
+        <button
+          className={cn(
+            META,
+            "flex h-10 items-center gap-x-1 px-3 [@container(min-width:44rem)]:hidden",
+            FOCUS,
+          )}
+          onClick={() => {
+            inbox.setPhoneDetail(false);
+          }}
+          type="button"
+        >
+          <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+          Inbox
+        </button>
+      ) : null}
+      {current === undefined ? (
+        <p
+          className={cn(
+            META,
+            "hidden px-5 py-6 [@container(min-width:44rem)]:block",
+          )}
+        >
+          Select an item to see it here.
+        </p>
+      ) : (
+        <InboxDetail
+          actor={principalOf(roster, current.actorId)}
+          item={current}
+        />
+      )}
+    </div>
+  );
+};
+
+/**
+ * The Inbox page (owner decision 31): one queue with All, Mentions,
+ * Approvals and Assigned to me. A split view on a wide window; a
+ * full-screen list on a phone, where a row opens its detail full screen.
+ */
+export const InboxView = ({
+  initialFilter = "all",
+  workspaceId,
+}: {
+  readonly initialFilter?: InboxFilter;
+  readonly workspaceId: string;
+}) => {
+  const router = useRouter();
+  const roster = rosterOf(workspaceId);
+  const inbox = useInbox(workspaceId, initialFilter);
+  const open = (item: InboxItem) => {
+    inbox.act(item.id, "open");
+    router.push(targetOf(item.place));
+  };
+  useTriageKeys(inbox, open);
+  const { choose: handleFilter, filter, items } = inbox;
+  return (
+    <section
+      aria-label="Inbox"
+      className="flex h-full min-h-0 flex-col bg-[oklch(var(--shell-canvas))] font-[family-name:var(--shell-font-sans)] [container-type:inline-size]"
+    >
+      <Header unread={inboxBadgeOf(items)} />
+      <Tabs
+        counts={inboxCountsOf(items)}
+        filter={filter}
+        onFilter={handleFilter}
+      />
+      <div className="flex min-h-0 flex-1">
+        <List inbox={inbox} roster={roster} />
+        <Pane inbox={inbox} roster={roster} />
+      </div>
+    </section>
+  );
+};

@@ -87,7 +87,8 @@ describe("the Threads list", () => {
   it("says why a Needs you row needs a person", () => {
     expect(markup).toContain("Asked you a question");
     expect(markup).toContain("Approval needed");
-    expect(markup).toContain("Stopped on an error");
+    // A failure reads in plain words; the Node's own text is never the line.
+    expect(markup).toContain(">Failed<");
     expect(markup).not.toContain("Tests did not pass");
   });
 
@@ -106,7 +107,7 @@ describe("the Threads list", () => {
   });
 
   it("tells an idle row it is ready, and says nothing more on a working or done row", () => {
-    expect(markup.match(/Ready for your next message/gu)).toHaveLength(1);
+    expect(markup.match(/>Ready</gu)).toHaveLength(1);
   });
 
   it("ends each row with its age", () => {

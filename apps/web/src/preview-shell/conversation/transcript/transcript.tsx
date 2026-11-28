@@ -1,0 +1,257 @@
+"use client";
+
+import { useRef, useState } from "react";
+
+import { ArrowDown } from "lucide-react";
+
+import type { ConversationMessage, TurnState } from "../..";
+import { RequestPeekCard } from "../../requests";
+import { type Answer, AnswerCard } from "../answer";
+import {
+  type LinkContext,
+  MessageFrame,
+  MessageRuntimeProvider,
+} from "../message";
+import type { MentionSource } from "../multiplayer";
+
+import { ChildRow, type ChildRowProps } from "./child-row";
+import { type FlowItem, flowOf, type Gap, isAway } from "./flow";
+import {
+  AssistantMessage,
+  PersonMessage,
+  ReceiptLine,
+  speakerOf,
+  ToolMessage,
+} from "./messages";
+import { TurnNotice } from "./notice";
+import { ThreadCard } from "./thread-card";
+
+export type TranscriptProps = Pick<
+  ChildRowProps,
+  "hrefOf" | "onArchive" | "onStop"
+> &
+  Pick<LinkContext, "files" | "onOpenFile"> & {
+    /** Shows each child Session as a card, as in a Project chat; absent shows the inline row. */
+    readonly cards?: boolean;
+    /** What mentions can name and who is who: chips in the text, the authors' faces. Absent shows plain text. */
+    readonly mentions?: MentionSource;
+    readonly messages: readonly ConversationMessage[];
+    /** Called with what the person answers on the question card; absent shows the question as text. */
+    readonly onAnswer?: (answer: Answer) => void;
+    /** Forks the Session from its newest turn, from the newest reply's actions; absent leaves Fork disabled. */
+    readonly onFork?: () => void;
+    /** Called with the child Session's id when the person opens its row. */
+    readonly onOpenSession?: (sessionId: string) => void;
+    /** Sends a message the Node refused again, by its id; absent shows no Retry. */
+    readonly onRetry?: (messageId: string) => void;
+    /** Ids of the child Sessions that run now; their rows show the spinner. */
+    readonly running?: readonly string[];
+    readonly turn: TurnState;
+  };
+
+const NO_RUNNING: readonly string[] = [];
+
+/**
+ * The turn's notice under the last message, or under the empty state of a
+ * conversation with none: a Session waiting on the person, failed or working
+ * shows it either way. A prompt the Node holds becomes its request card, read
+ * and answered in place; a question with options the data carries becomes an
+ * answer card.
+ */
+export const TurnFooter = ({
+  onAnswer,
+  turn,
+}: Pick<TranscriptProps, "onAnswer" | "turn">) => {
+  if (turn.kind === "idle") return null;
+  if (turn.kind === "question" && turn.wait?.requestId !== undefined)
+    return (
+      <div className="mt-4">
+        <RequestPeekCard wait={turn.wait} />
+      </div>
+    );
+  const options = turn.kind === "question" ? turn.options : undefined;
+  return (
+    <div className="mt-4">
+      {turn.kind === "question" &&
+      options !== undefined &&
+      options.length > 0 &&
+      onAnswer !== undefined ? (
+        <AnswerCard
+          onAnswer={onAnswer}
+          options={options}
+          question={turn.question}
+          recommended={turn.recommended}
+        />
+      ) : (
+        <TurnNotice turn={turn} />
+      )}
+    </div>
+  );
+};
+
+const GAPS: Readonly<Record<Gap, string>> = {
+  child: "",
+  "child-first": "mt-2.5",
+  none: "",
+  paragraph: "mt-3",
+  turn: "mt-[var(--shell-turn-gap)]",
+  "turn-user": "mt-[var(--shell-turn-gap-user)]",
+};
+
+/** Cards are boxes: they sit a little apart where inline rows stack tight. */
+const gapClassOf = (gap: Gap, cards: boolean) =>
+  cards && (gap === "child" || gap === "child-first") ? "mt-2" : GAPS[gap];
+
+type EntryProps = Pick<
+  ChildRowProps,
+  "hrefOf" | "onArchive" | "onOpen" | "onStop"
+> & {
+  readonly cards: boolean;
+  /** The place of the message in the conversation, for its actions. */
+  readonly index: number;
+  readonly item: FlowItem;
+  readonly links: Pick<LinkContext, "files" | "onOpenFile">;
+  readonly mentions?: MentionSource;
+  readonly messages: readonly ConversationMessage[];
+  readonly onFork?: () => void;
+  readonly onRetry?: (messageId: string) => void;
+  readonly running: readonly string[];
+};
+
+const Entry = ({
+  cards,
+  index,
+  item,
+  links,
+  mentions,
+  messages,
+  onFork,
+  onRetry,
+  running,
+  ...row
+}: EntryProps) => {
+  const { connector, message } = item;
+  if (message.kind === "child-session") {
+    const props = {
+      running: running.includes(message.session.id),
+      session: message.session,
+      ...row,
+    };
+    return cards ? (
+      <ThreadCard {...props} />
+    ) : (
+      <ChildRow connector={connector} {...props} />
+    );
+  }
+  if (message.kind === "receipt") return <ReceiptLine text={message.text} />;
+  if (message.kind === "tool") return <ToolMessage message={message} />;
+  const frame = {
+    index,
+    label: speakerOf(mentions, message),
+    messages,
+    ...(onFork === undefined ? {} : { onFork }),
+  };
+  return message.kind === "person" ? (
+    <MessageFrame {...frame} side="end">
+      <PersonMessage
+        {...links}
+        mentions={mentions}
+        message={message}
+        {...(onRetry === undefined || message.delivery?.status !== "failed"
+          ? {}
+          : {
+              onRetry: () => {
+                onRetry(message.id);
+              },
+            })}
+      />
+    </MessageFrame>
+  ) : (
+    <MessageFrame {...frame} side="start">
+      <AssistantMessage {...links} mentions={mentions} message={message} />
+    </MessageFrame>
+  );
+};
+
+/** The button that scrolls back to the newest message once the person has scrolled up. */
+const JumpToLatest = ({ onJump }: { readonly onJump: () => void }) => (
+  <button
+    className="absolute bottom-3 left-1/2 inline-flex h-8 -translate-x-1/2 items-center gap-x-1.5 rounded-full border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-3 text-[length:var(--shell-fs-row)] text-[oklch(var(--shell-text-primary))] shadow-sm outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]"
+    onClick={onJump}
+    type="button"
+  >
+    <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.5} />
+    Jump to latest
+  </button>
+);
+
+/**
+ * The messages of a conversation. The scroller runs in reverse, so it keeps
+ * the latest message in view as text arrives until the person scrolls up; then
+ * "Jump to latest" appears. A short conversation sits at the top.
+ */
+export const Transcript = ({
+  cards = false,
+  files,
+  hrefOf,
+  mentions,
+  messages,
+  onAnswer,
+  onOpenFile,
+  onOpenSession,
+  running = NO_RUNNING,
+  turn,
+  ...actions
+}: TranscriptProps) => {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [away, setAway] = useState(false);
+  const links = {
+    ...(files === undefined ? {} : { files }),
+    ...(onOpenFile === undefined ? {} : { onOpenFile }),
+  };
+  return (
+    <MessageRuntimeProvider>
+      <div className="relative min-h-0 flex-1">
+        <div
+          aria-label="Conversation"
+          className="absolute inset-0 flex flex-col-reverse overflow-y-auto overscroll-contain"
+          onScroll={(event) => {
+            setAway(isAway(event.currentTarget.scrollTop));
+          }}
+          ref={scroller}
+          role="log"
+        >
+          <div className="mx-auto mb-auto w-full max-w-[56rem] px-[var(--shell-chat-pad-x)] py-6">
+            {flowOf(messages).map((item, index) => (
+              <div
+                className={gapClassOf(item.gap, cards)}
+                key={item.message.id}
+              >
+                <Entry
+                  {...actions}
+                  cards={cards}
+                  hrefOf={hrefOf}
+                  index={index}
+                  item={item}
+                  links={links}
+                  mentions={mentions}
+                  messages={messages}
+                  onOpen={onOpenSession}
+                  running={running}
+                />
+              </div>
+            ))}
+            <TurnFooter onAnswer={onAnswer} turn={turn} />
+          </div>
+        </div>
+        {away ? (
+          <JumpToLatest
+            onJump={() => {
+              scroller.current?.scrollTo({ top: 0 });
+            }}
+          />
+        ) : null}
+      </div>
+    </MessageRuntimeProvider>
+  );
+};

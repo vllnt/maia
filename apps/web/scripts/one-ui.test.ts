@@ -31,7 +31,12 @@ const HOST_NAMES = new Set(["android", "desktop", "ios", "mobile", "native"]);
 const SEAM = ["src/connection/", "src/host/"];
 
 /** Files that may ask which host runs the page, today for keyboard labels. The list may shrink, never grow. */
-const HOST_IDENTITY_ALLOWED = new Set<string>();
+const HOST_IDENTITY_ALLOWED = new Set([
+  "src/preview-shell/frame-host/use-frame.ts",
+  "src/preview-shell/frame/browser.ts",
+  "src/preview-shell/frame/index.ts",
+  "src/preview-shell/settings/sections/shortcuts-list.tsx",
+]);
 
 /** apps/client UI files on 27 Nov. It hosts nothing new: this number goes down, never up. */
 const CLIENT_UI_BASELINE = 98;

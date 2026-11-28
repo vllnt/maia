@@ -1,0 +1,64 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import { PREVIEW_DATA } from "../testing/workspace";
+
+import { ProjectList } from "./projects";
+
+import type { AgentRow, Project } from "..";
+
+/** A Project with its default Agent and `count - 1` Agents of its own. */
+const crowded = (count: number): Project => ({
+  agents: Array.from({ length: count }, (_, index): AgentRow => ({
+    id: `agent-${String(index)}`,
+    name: `Agent ${String(index).padStart(3, "0")}`,
+    scope: { kind: "project", projectId: "crowd" },
+    ...(index === 0 ? { isDefault: true } : {}),
+  })),
+  avatar: { initial: "C", tone: 1 },
+  id: "crowd",
+  name: "Crowd",
+  sessions: [],
+  unread: 0,
+});
+
+describe("ProjectList", () => {
+  it("counts the Projects the Node listed", () => {
+    const html = renderToStaticMarkup(
+      <ProjectList nav={{}} projects={PREVIEW_DATA.projects} />,
+    );
+    expect(html).toContain(`>${String(PREVIEW_DATA.projects.length)}</span>`);
+    expect(html).not.toContain("Couldn&#x27;t load the Projects.");
+  });
+
+  it("shows a dash and says the list did not load, never Projects 0", () => {
+    const html = renderToStaticMarkup(<ProjectList nav={{}} />);
+    expect(html).toContain(">—</span>");
+    expect(html).not.toContain(">0</span>");
+    expect(html).toContain("Couldn&#x27;t load the Projects.");
+    expect(html).not.toContain("No Project matches.");
+  });
+
+  it("lists 5 of a Project's 100 Agents, then Show all 100", () => {
+    const html = renderToStaticMarkup(
+      <ProjectList
+        nav={{ active: { kind: "project", projectId: "crowd" } }}
+        projects={[crowded(100)]}
+      />,
+    );
+    expect(html.match(/data-rail-agent=/gu)?.length).toBe(5);
+    expect(html).toContain("Show all 100");
+    expect(html).toContain("New Agent");
+  });
+
+  it("lists a Project with 5 Agents whole, with no Show all", () => {
+    const html = renderToStaticMarkup(
+      <ProjectList
+        nav={{ active: { kind: "project", projectId: "crowd" } }}
+        projects={[crowded(5)]}
+      />,
+    );
+    expect(html.match(/data-rail-agent=/gu)?.length).toBe(5);
+    expect(html).not.toContain("Show all");
+  });
+});

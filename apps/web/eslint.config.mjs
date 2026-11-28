@@ -4,11 +4,14 @@ import { effectBoundaries } from "../../scripts/eslint/effect-boundaries/index.m
 import { sourceOrganization } from "../../scripts/eslint/source-organization/index.mjs";
 import { testQuality } from "../../scripts/eslint/test-quality/index.mjs";
 
+import { productCopy } from "./scripts/product-copy.ts";
+
 export default [
   {
     ignores: [
       ".artifacts/**",
       ".next/**",
+      ".next-dev/**",
       "eslint.config.mjs",
       "next-env.d.ts",
       "node_modules/**",
@@ -21,4 +24,5 @@ export default [
   sourceOrganization,
   effectBoundaries,
   testQuality,
+  ...productCopy,
 ];

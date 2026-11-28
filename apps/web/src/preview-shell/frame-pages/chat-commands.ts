@@ -1,0 +1,162 @@
+"use client";
+
+import type { CommandName, PanelTab } from "../conversation";
+import { prefillNewSessionDraft } from "../conversation";
+import { useDock } from "../dock";
+import {
+  agentsOf,
+  dockProjectIdOf,
+  pathOf,
+  type Route,
+  usePreviewStore,
+} from "../frame";
+import { newGoalOf, previewGoalLinksOf, useGoalBoard } from "../goals";
+import { rosterOf } from "../people";
+
+import type { PreviewData } from "..";
+
+/**
+ * What one "/" command does in a chat: add a goal through the Goals board
+ * and open that board, open the page that does the work (with the text as
+ * its draft when it takes one), or open a panel tab. The transcript gets
+ * no line of the browser's own: the page that acts shows the Node's answer.
+ */
+export type CommandStep =
+  | {
+      readonly draft?: { readonly projectId: string; readonly text: string };
+      readonly href: string;
+      readonly kind: "open";
+    }
+  | {
+      readonly href: string;
+      readonly kind: "add-goal";
+      readonly projectId: string;
+      readonly text: string;
+    }
+  | { readonly kind: "panel"; readonly tab: PanelTab };
+
+const sameName = (name: string, typed: string) =>
+  name.localeCompare(typed, undefined, { sensitivity: "base" }) === 0;
+
+/** What a command reads to pick its step: the frame's data, the chat's Workspace and Project, and the text after the name. */
+type CommandInput = {
+  readonly data: PreviewData;
+  readonly projectId?: string;
+  readonly text: string;
+  readonly workspaceId: string;
+};
+
+const HOME: CommandStep = { kind: "panel", tab: "home" };
+const SETTINGS: CommandStep = { kind: "panel", tab: "settings" };
+
+/** The page of the Agent the text names, or Home, which lists Agents and creates new ones. */
+const agentPageOf = ({ data, text, workspaceId }: CommandInput) => {
+  const agent = agentsOf(data).find((row) => sameName(row.name, text));
+  return agent === undefined
+    ? HOME
+    : {
+        href: pathOf({ agentId: agent.id, kind: "agent", workspaceId }),
+        kind: "open" as const,
+      };
+};
+
+/** The page of the Routine the text names, or Home, which lists Routines and creates new ones. */
+const routinePageOf = ({ data, text, workspaceId }: CommandInput) => {
+  const routine = (data.routines ?? []).find((row) => sameName(row.name, text));
+  return routine === undefined
+    ? HOME
+    : {
+        href: pathOf({ kind: "routine", routineId: routine.id, workspaceId }),
+        kind: "open" as const,
+      };
+};
+
+/** A goal lives on a Project's board: without a Project, the Goals page picks one. */
+const goalStepOf = ({ projectId, text, workspaceId }: CommandInput) => {
+  const href = previewGoalLinksOf(workspaceId).goals(projectId);
+  return projectId === undefined
+    ? { href, kind: "open" as const }
+    : { href, kind: "add-goal" as const, projectId, text };
+};
+
+/** The Project's New Session with the task as its draft, or the Workspace's. */
+const newStepOf = ({ projectId, text, workspaceId }: CommandInput) =>
+  projectId === undefined
+    ? {
+        href: pathOf({ kind: "new-loose", workspaceId }),
+        kind: "open" as const,
+      }
+    : {
+        ...(text === "" ? {} : { draft: { projectId, text } }),
+        href: pathOf({ kind: "new-session", projectId, workspaceId }),
+        kind: "open" as const,
+      };
+
+const STEPS: Readonly<
+  Record<CommandName, (input: CommandInput) => CommandStep>
+> = {
+  agent: agentPageOf,
+  goal: goalStepOf,
+  new: newStepOf,
+  routine: routinePageOf,
+  sessions: () => HOME,
+  settings: () => SETTINGS,
+};
+
+/** The step a command takes from this chat's route; a route outside a Workspace opens the panel tab. */
+export const commandStepOf = ({
+  data,
+  name,
+  route,
+  text,
+}: {
+  readonly data: PreviewData;
+  readonly name: CommandName;
+  readonly route: Route;
+  readonly text: string;
+}): CommandStep => {
+  if (!("workspaceId" in route)) return name === "settings" ? SETTINGS : HOME;
+  const projectId = dockProjectIdOf(data, route);
+  return STEPS[name]({
+    data,
+    ...(projectId === undefined ? {} : { projectId }),
+    text,
+    workspaceId: route.workspaceId,
+  });
+};
+
+/**
+ * The chat's "/" commands and panel tabs: each command adds through the
+ * Goals board (`board.task.create`, which needs no confirmation) or opens
+ * the page or tab that does it. `push` is the chat's navigation.
+ */
+export const useChatCommands = (route: Route, push: (href: string) => void) => {
+  const { data, drafts } = usePreviewStore();
+  const dock = useDock();
+  const workspaceId = "workspaceId" in route ? route.workspaceId : "";
+  const board = useGoalBoard(workspaceId);
+  const onOpenPanel = (tab: PanelTab) => {
+    dock.open(tab);
+  };
+  const onCommand = (name: CommandName, text: string) => {
+    const step = commandStepOf({ data, name, route, text });
+    if (step.kind === "panel") {
+      onOpenPanel(step.tab);
+      return;
+    }
+    if (step.kind === "add-goal") {
+      const goal = newGoalOf({
+        actorId: rosterOf(workspaceId).viewerId,
+        id: `${step.projectId}-${String(board.state.goals.length + 1)}`,
+        now: board.state.now,
+        projectId: step.projectId,
+        text: step.text,
+      });
+      if (goal !== undefined) board.change({ goal, kind: "add" });
+    }
+    if (step.kind === "open" && step.draft !== undefined)
+      prefillNewSessionDraft(drafts, step.draft.projectId, step.draft.text);
+    push(step.href);
+  };
+  return { onCommand, onOpenPanel };
+};

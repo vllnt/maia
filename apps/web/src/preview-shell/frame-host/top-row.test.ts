@@ -1,0 +1,127 @@
+import { describe, expect, it } from "vitest";
+
+import { pathOf, type Route } from "../frame";
+import { inboxBadgeOf, inboxPath } from "../inbox";
+import { principalOf } from "../people";
+import { inboxMockOf } from "../testing/inbox";
+import { rosterOf } from "../testing/roster";
+
+import { bellRowsOf, commandPathOf, newGoalPathOf, titleOf } from "./top-row";
+
+const PROJECT: Route = {
+  kind: "project",
+  projectId: "pantry",
+  view: "home",
+  workspaceId: "studio",
+};
+
+describe("commandPathOf", () => {
+  it("opens the list a New command starts from", () => {
+    expect(commandPathOf("new-goal", undefined, "studio")).toBe(
+      newGoalPathOf("studio"),
+    );
+    expect(commandPathOf("new-agent", undefined, "studio")).toBe(
+      pathOf({ kind: "agents", workspaceId: "studio" }),
+    );
+    expect(commandPathOf("new-routine", undefined, "studio")).toBe(
+      `${pathOf({ kind: "routines", workspaceId: "studio" })}?new=1`,
+    );
+  });
+
+  it("opens the form on the Project's page for a New Routine started in a Project", () => {
+    expect(commandPathOf("new-routine", PROJECT, "studio")).toBe(
+      `${pathOf(PROJECT)}?new=1`,
+    );
+    const session: Route = { ...PROJECT, kind: "session", sessionId: "sync" };
+    expect(commandPathOf("new-routine", session, "studio")).toBe(
+      `${pathOf(session)}?new=1`,
+    );
+    // After the query a Settings tab holds.
+    expect(
+      commandPathOf("new-routine", { ...PROJECT, view: "settings" }, "studio"),
+    ).toBe(`${pathOf({ ...PROJECT, view: "settings" })}&new=1`);
+    expect(
+      commandPathOf(
+        "new-routine",
+        { kind: "goals", workspaceId: "studio" },
+        "studio",
+      ),
+    ).toBe(`${pathOf({ kind: "routines", workspaceId: "studio" })}?new=1`);
+  });
+
+  it("switches the Project's tab between Home and Settings", () => {
+    expect(commandPathOf("tab-settings", PROJECT, "studio")).toBe(
+      pathOf({ ...PROJECT, view: "settings" }),
+    );
+    expect(commandPathOf("tab-home", PROJECT, "studio")).toBe(
+      pathOf({ ...PROJECT, view: "home" }),
+    );
+    expect(commandPathOf("tab-settings", PROJECT, "studio")).not.toBe(
+      commandPathOf("tab-home", PROJECT, "studio"),
+    );
+  });
+
+  it("leaves the tabs alone outside a Project", () => {
+    expect(
+      commandPathOf(
+        "tab-settings",
+        { kind: "goals", workspaceId: "studio" },
+        "studio",
+      ),
+    ).toBeUndefined();
+    expect(commandPathOf("tab-home", undefined, "studio")).toBeUndefined();
+  });
+
+  it("gives no page to a command that is not one", () => {
+    expect(commandPathOf("go-back", PROJECT, "studio")).toBeUndefined();
+    expect(commandPathOf("launcher", PROJECT, "studio")).toBeUndefined();
+    expect(
+      commandPathOf("new-loose-session", PROJECT, "studio"),
+    ).toBeUndefined();
+  });
+});
+
+describe("titleOf", () => {
+  it("names the deepest thing the page shows", () => {
+    expect(
+      titleOf({ project: "Pantry", session: "Fix sync", workspace: "Studio" }),
+    ).toBe("Fix sync");
+    expect(titleOf({ agent: "Scout", workspace: "Studio" })).toBe("Scout");
+    expect(titleOf({ project: "Pantry", workspace: "Studio" })).toBe("Pantry");
+  });
+
+  it("stays empty on a Workspace page, which the switcher already names", () => {
+    expect(titleOf({ workspace: "Studio" })).toBe("");
+    expect(titleOf({})).toBe("");
+  });
+});
+
+describe("bellRowsOf", () => {
+  it("carries the Inbox counter and sends every row to the Inbox page", () => {
+    const items = inboxMockOf("maia-labs");
+    const rows = bellRowsOf("maia-labs", items, rosterOf("maia-labs"));
+    expect(rows.filter(({ read }) => !read)).toHaveLength(inboxBadgeOf(items));
+    expect(rows.every(({ href }) => href === inboxPath("maia-labs"))).toBe(
+      true,
+    );
+  });
+
+  it("names each actor from the Workspace's roster", () => {
+    const roster = rosterOf("maia-labs");
+    const titles = new Map(
+      bellRowsOf("maia-labs", inboxMockOf("maia-labs"), roster).map(
+        ({ id, title }) => [id, title] as const,
+      ),
+    );
+    const expected = inboxMockOf("maia-labs")
+      .filter(({ id }) => titles.has(id))
+      .map(({ actorId, id, summary }) => [
+        id,
+        `${principalOf(roster, actorId)?.name ?? actorId} ${summary}`,
+      ]);
+    expect(expected.length).toBeGreaterThan(0);
+    expect(expected).toEqual(
+      expected.map(([id]) => [id, titles.get(id ?? "")]),
+    );
+  });
+});

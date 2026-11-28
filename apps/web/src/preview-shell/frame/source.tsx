@@ -1,0 +1,188 @@
+"use client";
+
+import { createContext, type ReactNode, use } from "react";
+
+import type { SessionCreateParameters } from "@maiaos/protocol";
+
+import type { Route } from "./routes";
+
+import type { PreviewData, SendMode } from "..";
+
+/**
+ * How the Node took a message this page sent: accepted (a turn started, it
+ * queued behind the running one, or it steered that turn), or refused with
+ * the Node's words and a Retry that sends it again under the same command id.
+ */
+export type SendOutcome =
+  | {
+      readonly delivery: "queued" | "started" | "steered";
+      readonly status: "accepted";
+    }
+  | {
+      readonly retry: () => void;
+      readonly status: "failed";
+      readonly text: string;
+      /** The Node never answered: the message may have landed. */
+      readonly unanswered?: true;
+    };
+
+/** The `session.create` fields of one Session a first message starts, from the picker. */
+export type SessionCreateFields = {
+  readonly connectionId?: string;
+  readonly effort?: NonNullable<SessionCreateParameters["effort"]>;
+  readonly executor?: string;
+  readonly hostAuthority?: true;
+  readonly model?: string;
+  readonly permission?: NonNullable<SessionCreateParameters["permission"]>;
+  readonly worktree?: { readonly baseRef: string; readonly branch?: string };
+};
+
+/** How a message that starts Sessions goes out. */
+export type SessionStart = {
+  /** The page stays on its New Session draft, with the same choices, rather than open the Session. */
+  readonly background?: true;
+  /** One `session.create` each; more than one fans the first message out. */
+  readonly starts: readonly SessionCreateFields[];
+};
+
+/**
+ * How a send goes: the mode for a running turn, who hears how the Node took
+ * it, and, on a conversation with no message yet, the Sessions it starts.
+ */
+export type SendOptions = {
+  readonly mode?: SendMode;
+  readonly onOutcome?: (outcome: SendOutcome) => void;
+  readonly start?: SessionStart;
+};
+
+/** How a Stop or a removal went: done, or refused with the Node's words. */
+export type WriteOutcome =
+  | { readonly status: "done" }
+  | { readonly status: "failed"; readonly text: string };
+
+/**
+ * Where the shell stands with the Node: the page still starts, no Node signs
+ * it in, the Node has not answered yet, its first read failed, or its data
+ * is here.
+ */
+export type ShellStatus =
+  "failed" | "loading" | "ready" | "signed-out" | "starting";
+
+/** Why the Node's first read failed, in the person's words, and the read again. */
+export type ShellFailure = {
+  readonly retry: () => void;
+  readonly text: string;
+};
+
+/**
+ * The shell's data, from the adapter (`src/shell-data`) of the Node that
+ * signed the page in. The shell stays presentational: it never learns how
+ * the adapter reads the data.
+ */
+/** A Session a background start (Mod+Enter) opened while the page stayed on its draft. */
+export type StartedSession = {
+  /** Forgets it, once the person opened it or moved on. */
+  readonly dismiss: () => void;
+  readonly route: Route;
+  /** The first line of the message that started it, until the Node names it. */
+  readonly title: string;
+};
+
+export type ShellSource = {
+  /**
+   * Archives a Session the Node lists (`session.archive` at the revision the
+   * Node holds now); absent where nothing can archive. It sends at once: the
+   * caller holds it behind its Undo window. `onFailed` hears the Node's
+   * words when it refuses, so the caller can put the row back.
+   */
+  readonly archive?: (
+    sessionId: string,
+    onFailed: (text: string) => void,
+  ) => void;
+  /** Removes a message waiting behind the running turn (`turn.cancel`); `onOutcome` hears whether the Node removed it. */
+  readonly cancelQueued?: (
+    route: Route,
+    queued: { readonly id: string; readonly revision: string },
+    onOutcome?: (outcome: WriteOutcome) => void,
+  ) => void;
+  /**
+   * A Workspace's data from the Node; the empty base for an id the Node does
+   * not stand for. Without an id (a page outside a Workspace, as Settings),
+   * the Node's first Workspace.
+   */
+  readonly dataOf: (workspaceId?: string) => PreviewData;
+  /** What the last command left to say: a refusal or a step that failed. */
+  readonly notice?: string;
+  /** The clock of the Node's last read (ISO): ages count from it. */
+  readonly now: string;
+  /** True while the page checks its sign-in again after the Node refused it once (a restart): the bar shows "reconnecting". */
+  readonly reconnecting?: boolean;
+  /** Reads the Node again now, for a Retry after a read that failed. */
+  readonly refresh?: () => void;
+  /**
+   * Sends a message on a route; `false` when the route reaches nothing the
+   * Node holds. `options` picks queue or steer for a running turn, hears how
+   * the Node took it, and its `start` holds the `session.create` fields of
+   * each Session the message starts and whether the page stays on its draft.
+   */
+  readonly send: (route: Route, text: string, options?: SendOptions) => boolean;
+  /** The last Session a background start opened; none before one. */
+  readonly started?: StartedSession;
+  /** Stops the running turn of the conversation a route shows; `onOutcome` hears whether the Node stopped it. */
+  readonly stop: (
+    route: Route,
+    onOutcome?: (outcome: WriteOutcome) => void,
+  ) => void;
+};
+
+const SourceContext = createContext<ShellSource | undefined>(undefined);
+const StatusContext = createContext<ShellStatus>("starting");
+const FailureContext = createContext<ShellFailure | undefined>(undefined);
+
+/** Gives the shell its data source and where it stands; no source shows nothing. */
+export const ShellSourceProvider = ({
+  children,
+  failure,
+  source,
+  status = source === undefined ? "starting" : "ready",
+}: {
+  readonly children: ReactNode;
+  /** Why the first read failed, while `status` is `failed`. */
+  readonly failure?: ShellFailure;
+  readonly source?: ShellSource;
+  readonly status?: ShellStatus;
+}) => (
+  <StatusContext value={status}>
+    <FailureContext value={failure}>
+      <SourceContext value={source}>{children}</SourceContext>
+    </FailureContext>
+  </StatusContext>
+);
+
+/** Why the Node's first read failed, and its Retry; none otherwise. */
+export const useShellFailure = () => use(FailureContext);
+
+/** The page's data source; none before the Node's first answer. */
+export const useShellSource = () => use(SourceContext);
+
+/** Where the shell stands with the Node. */
+export const useShellStatus = () => use(StatusContext);
+
+const EPOCH = new Date(0).toISOString();
+
+/** The clock of the Node's last read (ISO); the epoch before the first. */
+export const useShellNow = () => useShellSource()?.now ?? EPOCH;
+
+/** What the last command left to say, under the rail; nothing when all went well. */
+export const CommandNotice = () => {
+  const notice = useShellSource()?.notice;
+  if (notice === undefined) return null;
+  return (
+    <p
+      className="px-[var(--shell-rail-row-pad-l)] pb-2 text-[length:var(--shell-fs-meta)] text-[oklch(var(--status-failed))]"
+      role="status"
+    >
+      {notice}
+    </p>
+  );
+};

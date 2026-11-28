@@ -226,6 +226,8 @@ const SKIP_DIRECTORY_NAMES = new Set([
   "coverage",
   "dist",
   "node_modules",
+  // Next's default folder for a static export (D-378); no tracked folder has this name.
+  "out",
   "playwright-report",
   "target",
   "test-results",

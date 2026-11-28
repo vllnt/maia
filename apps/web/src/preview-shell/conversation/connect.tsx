@@ -1,0 +1,665 @@
+"use client";
+
+import { useState } from "react";
+
+import { runInBrowser, useStoredText, writeKey } from "../../browser-store";
+import { usePlacementRefusal } from "../chat-tools";
+
+import type { Answer } from "./answer";
+import type { DraftStore } from "./drafts";
+import { Header } from "./header";
+import {
+  type ConversationRef,
+  type ConversationSubject,
+  subjectOf,
+} from "./lookup";
+import { mentionSourceOf, presenceOf } from "./multiplayer";
+import {
+  draftAfter,
+  isSending,
+  type Outgoing as Bubble,
+  outgoingOf,
+  restoresDraft,
+  type SendMode,
+  type SendOptions,
+  type SendOutcome,
+  settledOf,
+  withOutbox,
+  type WriteOutcome,
+} from "./outbox";
+import {
+  choiceOf,
+  choose,
+  decodeChoice,
+  phaseOf,
+  type PickerChange,
+  type PickerChoice,
+  type PickerOffer,
+  rememberChoice,
+  rememberKey,
+  type SessionStart,
+  startProblemOf,
+  startsOf,
+  worktreeProblem,
+} from "./picker";
+import {
+  type Latches,
+  NO_LATCHES,
+  settledLatches,
+  shownTurnOf,
+  stopAfter,
+  stopOf,
+} from "./turn-latch";
+import { ConversationView, type ConversationViewProps } from "./view";
+
+import type {
+  ConversationMessage,
+  PreviewData,
+  QueuedMessage,
+  TurnState,
+} from "..";
+
+type Passthrough = Omit<
+  ConversationViewProps,
+  | "choice"
+  | "draft"
+  | "mentions"
+  | "onAnswer"
+  | "onChoose"
+  | "onDraftChange"
+  | "onRemoveQueued"
+  | "onRetry"
+  | "onSend"
+  | "onStop"
+  | "onToggleMode"
+  | "pickerOptions"
+  | "presence"
+  | "queued"
+  | "refusal"
+  | "sending"
+  | "sendMode"
+  | "subject"
+>;
+
+/** Removes a queued message; `onOutcome` hears whether the Node removed it. */
+type CancelQueued = (
+  queued: QueuedMessage,
+  onOutcome: (outcome: WriteOutcome) => void,
+) => void;
+
+export type ConversationProps = Passthrough & {
+  readonly data: PreviewData;
+  /** Keeps unsent text per conversation beyond this component's life; absent keeps it while mounted. */
+  readonly drafts?: DraftStore;
+  /** Removes a message waiting behind the running turn; absent shows the queue without Remove. */
+  readonly onCancelQueued?: CancelQueued;
+  /** Called with the new selection after the person changes the executor, model or effort. */
+  readonly onPickerChange?: (choice: PickerChoice) => void;
+  /**
+   * Called with the text of a sent message; the view shows it at once as
+   * "Sending…" and keeps the text in the composer until `options.onOutcome`
+   * says the Node took it. A Session with no message yet adds the Sessions it
+   * starts as `options.start`, from the picker: one, or one per executor when
+   * the person fans it out. `options.mode` says whether a running turn queues it or takes it live.
+   */
+  readonly onSend?: (text: string, options?: SendOptions) => void;
+  /** Stops the running turn; `onOutcome` hears whether the Node stopped it. Absent shows no Stop. */
+  readonly onStop?: (onOutcome: (outcome: WriteOutcome) => void) => void;
+  /** Which conversation to show. */
+  readonly show: ConversationRef;
+};
+
+type LiveProps = Passthrough & {
+  readonly data: PreviewData;
+  readonly drafts?: DraftStore;
+  readonly onCancelQueued?: CancelQueued;
+  readonly onPickerChange?: ConversationProps["onPickerChange"];
+  readonly onSend?: ConversationProps["onSend"];
+  readonly onStop?: ConversationProps["onStop"];
+  readonly subject: ConversationSubject;
+};
+
+/** The subject as the view shows it: the messages on their way and the turn as played. */
+const shownOf = (
+  subject: ConversationSubject,
+  shown: { readonly outbox: readonly Bubble[]; readonly turn: TurnState },
+): ConversationSubject => ({
+  ...subject,
+  messages: withOutbox(subject.messages, shown.outbox),
+  turn: shown.turn,
+});
+
+/** The people around the conversation: what a mention can name, and the strip of who is here in a Project chat or a Session. */
+const peopleOf = (data: PreviewData, subject: ConversationSubject) => {
+  const mentions = mentionSourceOf(data, subject.projectId);
+  const presence =
+    subject.kind === "project" || subject.kind === "session"
+      ? presenceOf(data, subject.projectId)
+      : undefined;
+  return {
+    ...(mentions === undefined ? {} : { mentions }),
+    ...(presence === undefined ? {} : { presence }),
+  };
+};
+
+/**
+ * The unsent text of this conversation; the draft store keeps it beyond the
+ * view's life. `settle` applies the Node's answer to a send of that text:
+ * cleared once accepted, back in the field once refused (`draftAfter`), in
+ * the store too, so a view the person left still gets it.
+ */
+const useDraft = (drafts: DraftStore | undefined, key: string) => {
+  const [draft, setDraft] = useState(() => drafts?.read(key) ?? "");
+  return {
+    changeDraft: (value: string) => {
+      setDraft(value);
+      drafts?.write(key, value);
+    },
+    draft,
+    /** Returns whether a refused text is in the composer, so its bubble can say so. */
+    settle: (sent: string, outcome: Pick<SendOutcome, "status">): boolean => {
+      const before = drafts?.read(key) ?? draft;
+      setDraft((current) => draftAfter(current, sent, outcome));
+      if (drafts !== undefined)
+        drafts.write(key, draftAfter(drafts.read(key), sent, outcome));
+      return restoresDraft(before, sent, outcome);
+    },
+  };
+};
+
+type Outbox = { readonly items: readonly Bubble[]; readonly next: number };
+
+/** One message to post: its text, the transcript it goes out over, the send, and who hears the answer. */
+type Post = {
+  /** Hears the Node's answer; returns whether a refused text is back in the composer. */
+  readonly after: (outcome: SendOutcome) => boolean;
+  readonly deliver: (onOutcome: (outcome: SendOutcome) => void) => void;
+  readonly messages: readonly ConversationMessage[];
+  readonly text: string;
+};
+
+/**
+ * The messages this view sent until the transcript holds them: each shows
+ * "Sending…", then leaves once the transcript has it (never twice), or stays
+ * as "Not sent" with Retry, which sends it again under its first command id.
+ */
+const useOutbox = (key: string) => {
+  const [outbox, setOutbox] = useState<Outbox>({ items: [], next: 1 });
+  const answered = (id: string, outcome: SendOutcome, restored: boolean) => {
+    setOutbox((current) => ({
+      ...current,
+      items: current.items.flatMap((item) => {
+        if (item.id !== id) return [item];
+        const settled = settledOf(item, outcome, restored);
+        return settled === undefined ? [] : [settled];
+      }),
+    }));
+  };
+  return {
+    items: outbox.items,
+    /** Shows `text` as sending, then runs `deliver`, whose answer settles the bubble and reaches `after`. */
+    post: ({ after, deliver, messages, text }: Post) => {
+      const id = `${key}:out:${String(outbox.next)}`;
+      setOutbox((current) => ({
+        // Sending the same text again replaces the refused copy.
+        items: [
+          ...current.items.filter(
+            (item) => item.status !== "failed" || item.text !== text,
+          ),
+          outgoingOf(id, text, messages),
+        ],
+        next: current.next + 1,
+      }));
+      deliver((outcome) => {
+        answered(id, outcome, after(outcome));
+      });
+    },
+    retry: (id: string) => {
+      const item = outbox.items.find((candidate) => candidate.id === id);
+      if (item?.retry === undefined) return;
+      setOutbox((current) => ({
+        ...current,
+        items: current.items.map((candidate) =>
+          candidate.id === id ? { ...candidate, status: "sending" } : candidate,
+        ),
+      }));
+      item.retry();
+    },
+  };
+};
+
+/** Where this browser keeps what Enter does while a turn runs. */
+const SEND_MODE_KEY = "maia.chat.running-send";
+
+/**
+ * What a message to a running turn does: queue (the default) or steer
+ * (D-357), switched with one press and remembered in this browser.
+ */
+const useSendMode = () => {
+  const stored = useStoredText(SEND_MODE_KEY);
+  const [picked, setPicked] = useState<SendMode>();
+  const mode: SendMode = picked ?? (stored === "steer" ? "steer" : "queue");
+  return {
+    mode,
+    toggle: () => {
+      const next: SendMode = mode === "queue" ? "steer" : "queue";
+      setPicked(next);
+      runInBrowser(writeKey(SEND_MODE_KEY, next));
+    },
+  };
+};
+
+/** The queue over the composer: a removal waits, and the Node's words stay on a row it did not remove. */
+const useQueue = (
+  queue: readonly QueuedMessage[],
+  onCancel: CancelQueued | undefined,
+) => {
+  const [removal, setRemoval] = useState<
+    ReadonlyMap<
+      string,
+      { readonly problem?: string; readonly removed: boolean }
+    >
+  >(new Map());
+  const rows = queue.flatMap((queued) => {
+    const state = removal.get(queued.id);
+    if (state?.removed === true) return [];
+    return [
+      {
+        ...queued,
+        ...(state?.problem === undefined ? {} : { problem: state.problem }),
+        ...(state === undefined || state.problem !== undefined
+          ? {}
+          : { removing: true }),
+      },
+    ];
+  });
+  const remove =
+    onCancel === undefined
+      ? undefined
+      : (id: string) => {
+          const queued = queue.find((candidate) => candidate.id === id);
+          if (queued === undefined) return;
+          setRemoval((current) => new Map(current).set(id, { removed: false }));
+          onCancel(queued, (outcome) => {
+            setRemoval((current) =>
+              new Map(current).set(
+                id,
+                outcome.status === "done"
+                  ? { removed: true }
+                  : { problem: outcome.text, removed: false },
+              ),
+            );
+          });
+        };
+  return { remove, rows };
+};
+
+/**
+ * What the picker offers this conversation: a new Session alone offers a
+ * worktree, since worktrees belong to normal Sessions the message creates,
+ * never to an Agent's chat or the Project's manager.
+ */
+const offerFor = (
+  subject: ConversationSubject,
+  options: PickerOffer | undefined,
+): PickerOffer | undefined => {
+  if (subject.kind === "new" || options === undefined) return options;
+  const { worktrees: _none, ...offer } = options;
+  return offer;
+};
+
+/** The Project whose new Sessions remember the picker's last choice: a Session with no message yet. */
+const rememberedProject = (subject: ConversationSubject) =>
+  phaseOf(subject.messages.length) === "new" ? subject.projectId : undefined;
+
+/**
+ * The picker's selection; a change reaches `onPickerChange` too. A new
+ * Session of a Project starts from the choice this browser last made there
+ * while it still fits the offer; a choice made on this page wins.
+ */
+const useChoice = (
+  subject: ConversationSubject,
+  options: PickerOffer | undefined,
+  onPickerChange: ConversationProps["onPickerChange"],
+) => {
+  const [picked, setPicked] = useState<PickerChoice | undefined>();
+  const projectId = rememberedProject(subject);
+  const stored = useStoredText(rememberKey(projectId ?? ""));
+  const recalled =
+    projectId === undefined || options === undefined
+      ? undefined
+      : decodeChoice(stored, options);
+  const choice =
+    picked ?? recalled ?? choiceOf(subject.picker, options, subject.machine);
+  return {
+    change: (change: PickerChange) => {
+      if (options === undefined) return;
+      const next = choose(choice, options, change);
+      setPicked(next);
+      if (projectId !== undefined)
+        runInBrowser(rememberChoice(projectId, next));
+      onPickerChange?.(next);
+    },
+    choice,
+    ...(options === undefined ? {} : { offer: options }),
+    setChoice: setPicked,
+  };
+};
+
+/**
+ * Why the send waits, in the picker's words: a new Session's executor that
+ * cannot start (signed out, not installed), or a worktree the Node would
+ * refuse. The picker shows the first beside its chip.
+ */
+const heldBy = (
+  subject: ConversationSubject,
+  { choice, offer }: Pick<Picked, "choice" | "offer">,
+) =>
+  (offer !== undefined && phaseOf(subject.messages.length) === "new"
+    ? startProblemOf(choice, offer)
+    : undefined) ??
+  (choice.checkout === "worktree" ? worktreeProblem(choice) : undefined);
+
+/**
+ * What a message carries to the Sessions it starts while the conversation
+ * has no message yet; nothing on a started one. A fan-out, like Mod+Enter,
+ * starts in the background: the page stays on its draft.
+ */
+const startOf = (
+  subject: ConversationSubject,
+  { choice, offer }: Pick<Picked, "choice" | "offer">,
+  background: boolean,
+): SessionStart | undefined => {
+  if (offer === undefined || phaseOf(subject.messages.length) !== "new")
+    return undefined;
+  const starts = startsOf(choice, offer);
+  return background || starts.length > 1
+    ? { background: true, starts }
+    : { starts };
+};
+
+type Picked = {
+  readonly choice: PickerChoice;
+  readonly offer?: PickerOffer;
+  readonly setChoice: (choice: PickerChoice) => void;
+};
+
+type Outgoing = Picked & {
+  readonly onSend: ConversationProps["onSend"];
+  readonly post: ReturnType<typeof useOutbox>["post"];
+  readonly settle: ReturnType<typeof useDraft>["settle"];
+  readonly subject: ConversationSubject;
+};
+
+/**
+ * Sends the draft. The text stays in the composer until the Node takes it;
+ * a message to the conversation shows at once as "Sending…" and reconciles
+ * with the transcript. A start in the background shows nothing here and
+ * keeps the choices for the next draft, less a typed branch, which one
+ * Session alone can take.
+ */
+const sendOut = (
+  out: Outgoing,
+  text: string,
+  {
+    background,
+    mode,
+  }: { readonly background: boolean; readonly mode: SendMode },
+) => {
+  const { choice, onSend, post, setChoice, settle, subject } = out;
+  if (heldBy(subject, out) !== undefined || onSend === undefined) return;
+  const start = startOf(subject, out, background);
+  const after = (outcome: SendOutcome) => settle(text, outcome);
+  if (start?.background === true) {
+    const { branch: _taken, ...next } = choice;
+    setChoice(next);
+    onSend(text, { onOutcome: after, start });
+    return;
+  }
+  post({
+    after,
+    deliver: (onOutcome) => {
+      onSend(text, {
+        mode,
+        onOutcome,
+        ...(start === undefined ? {} : { start }),
+      });
+    },
+    messages: subject.messages,
+    text,
+  });
+};
+
+/**
+ * An answer to the Session's question, sent like a message: "Sending…"
+ * until the Node takes it, else "Not sent" with Retry and the text back in
+ * the composer. `after` hears how the Node took it.
+ */
+export const answerOut = (
+  {
+    onSend,
+    post,
+    settle,
+    subject,
+  }: Pick<Outgoing, "onSend" | "post" | "settle" | "subject">,
+  text: string,
+  {
+    after,
+    mode,
+  }: {
+    readonly after: (outcome: SendOutcome) => void;
+    readonly mode: SendMode;
+  },
+) => {
+  if (onSend === undefined) return;
+  post({
+    after: (outcome) => {
+      const restored = settle(text, outcome);
+      after(outcome);
+      return restored;
+    },
+    deliver: (onOutcome) => {
+      onSend(text, { mode, onOutcome });
+    },
+    messages: subject.messages,
+    text,
+  });
+};
+
+/**
+ * The view's two sends: Enter (queued or steering while a turn runs), and
+ * Mod+Enter's start in the background on a New Session page that has the
+ * Node's offer.
+ */
+const sendsOf = (out: Outgoing) => ({
+  onSend: (text: string, mode: SendMode = "queue") => {
+    sendOut(out, text, { background: false, mode });
+  },
+  ...(out.subject.kind === "new" && out.offer !== undefined
+    ? {
+        onSendInBackground: (text: string) => {
+          sendOut(out, text, { background: true, mode: "queue" });
+        },
+      }
+    : {}),
+});
+
+/**
+ * Everything the composer sends with: the draft (kept until the Node takes
+ * a message), the bubbles on their way, queue or steer for a running turn,
+ * and the queue over the composer with Remove. `outgoing` feeds the
+ * transcript; `props` goes to the view as is.
+ */
+const useSending = (
+  {
+    drafts,
+    onCancelQueued,
+    onSend,
+    subject,
+  }: Pick<LiveProps, "drafts" | "onCancelQueued" | "onSend" | "subject">,
+  picked: Picked,
+) => {
+  const { changeDraft, draft, settle } = useDraft(drafts, subject.key);
+  const { items, post, retry } = useOutbox(subject.key);
+  const { mode, toggle } = useSendMode();
+  const { remove, rows } = useQueue(subject.queue, onCancelQueued);
+  const out = { ...picked, onSend, post, settle, subject };
+  return {
+    ...(onSend === undefined
+      ? {}
+      : {
+          answer: (text: string, after: (outcome: SendOutcome) => void) => {
+            answerOut(out, text, { after, mode });
+          },
+        }),
+    outgoing: items,
+    props: {
+      draft,
+      onDraftChange: changeDraft,
+      ...(remove === undefined ? {} : { onRemoveQueued: remove }),
+      onRetry: retry,
+      onToggleMode: toggle,
+      queued: rows,
+      sending: isSending(items, draft.trim()),
+      sendMode: mode,
+      ...sendsOf(out),
+    },
+  };
+};
+
+/**
+ * The turn as the view shows it: an answer settles a question and a stop
+ * ends the working turn at once. Each latch holds until the Node's read
+ * moves past it, so a later question or a later turn (with its Stop) shows
+ * again, and a refused stop shows the turn working again.
+ */
+const useTurn = (turn: TurnState, onStop: ConversationProps["onStop"]) => {
+  const [latches, setLatches] = useState<Latches>(NO_LATCHES);
+  const settled = settledLatches(turn, latches);
+  if (settled !== latches) setLatches(settled);
+  return {
+    answer: (answered: boolean) => {
+      setLatches((current) => ({ ...current, answered }));
+    },
+    ...(onStop === undefined
+      ? {}
+      : {
+          stop: () => {
+            const stopping = stopOf(turn);
+            setLatches((current) => ({ ...current, stopping }));
+            onStop((outcome) => {
+              setLatches((current) => {
+                // A later stop owns the latch; this answer is about an earlier one.
+                if (current.stopping !== stopping) return current;
+                const next = stopAfter(current.stopping, outcome);
+                return next === undefined
+                  ? { answered: current.answered }
+                  : { ...current, stopping: next };
+              });
+            });
+          },
+        }),
+    turn: shownTurnOf(turn, settled),
+  };
+};
+
+/**
+ * The conversation with its own state: draft, picker selection and the
+ * messages on their way. A "/" command goes to `onCommand`, which runs it
+ * or opens the page that does; with none, the commands that act are not
+ * offered. An answer goes out as a message: the question card leaves while
+ * it goes and comes back if the Node refuses it. Without `onSend` the card
+ * is not offered.
+ */
+const Live = (props: LiveProps) => {
+  const {
+    data,
+    drafts: _drafts,
+    onCancelQueued: _onCancelQueued,
+    onCommand,
+    onPickerChange,
+    onSend: _onSend,
+    onStop,
+    subject,
+    ...rest
+  } = props;
+  const offer = offerFor(subject, data.pickerOptions);
+  const picked = useChoice(subject, offer, onPickerChange);
+  const { change, choice } = picked;
+  const sending = useSending(props, picked);
+  const { answer, stop, turn } = useTurn(subject.turn, onStop);
+  // A new chat's first message starts a Session per executor: ask the Node for room first.
+  const refusal = usePlacementRefusal(
+    subject.kind === "new"
+      ? [choice.executor, ...(choice.fanOut ?? [])]
+      : undefined,
+  );
+  return (
+    <ConversationView
+      {...rest}
+      {...sending.props}
+      choice={choice}
+      {...(refusal === undefined ? {} : { refusal })}
+      {...(sending.answer === undefined
+        ? {}
+        : {
+            onAnswer: ({ text }: Answer) => {
+              answer(true);
+              sending.answer?.(text, (outcome) => {
+                if (outcome.status === "failed") answer(false);
+              });
+            },
+          })}
+      onChoose={change}
+      {...(onCommand === undefined ? {} : { onCommand })}
+      {...(stop === undefined ? {} : { onStop: stop })}
+      pickerOptions={offer}
+      {...peopleOf(data, subject)}
+      subject={shownOf(subject, { outbox: sending.outgoing, turn })}
+    />
+  );
+};
+
+/**
+ * Shows the conversation `show` names, read from `data`. Each conversation
+ * mounts fresh, so the draft, the picker selection and the local sends never
+ * leak from one to the next.
+ */
+export const Conversation = ({
+  data,
+  drafts,
+  onPickerChange,
+  onSend,
+  show,
+  ...rest
+}: ConversationProps) => {
+  const subject = subjectOf(data, show);
+  if (subject === undefined)
+    return (
+      <section
+        aria-label="Conversation"
+        className="flex h-full min-h-0 flex-col bg-[oklch(var(--shell-canvas))]"
+      >
+        <Header
+          end={rest.headerEnd}
+          mark={{ initial: "?", kind: "initial" }}
+          name="Conversation not found"
+          start={rest.headerStart}
+        />
+        <p className="m-auto text-[length:var(--shell-fs-body)] text-[oklch(var(--shell-text-secondary))]">
+          This conversation is not available.
+        </p>
+      </section>
+    );
+  return (
+    <Live
+      {...rest}
+      data={data}
+      drafts={drafts}
+      key={subject.key}
+      onPickerChange={onPickerChange}
+      onSend={onSend}
+      subject={subject}
+    />
+  );
+};

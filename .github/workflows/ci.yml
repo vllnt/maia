@@ -291,7 +291,7 @@ jobs:
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.packages != 'false' && needs.scope.outputs.tested != 'true')) }}
     runs-on: linux-2vcpu
-    timeout-minutes: 10
+    timeout-minutes: 25
     env:
       MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
     strategy:

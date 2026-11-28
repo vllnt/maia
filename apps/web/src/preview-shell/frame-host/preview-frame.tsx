@@ -1,0 +1,488 @@
+"use client";
+
+import { type ReactNode, Suspense, useMemo } from "react";
+
+import { useSelectedLayoutSegments } from "next/navigation";
+
+import { useAgentList, withAgentList } from "../agents";
+import {
+  AttentionHost,
+  UndoProvider,
+  UndoToast,
+  useUndo,
+  withoutSessions,
+} from "../attention";
+import { createDraftStore } from "../conversation";
+import { CustomizeHost } from "../customize";
+import { DockHost, useDock } from "../dock";
+import {
+  FrameDrawer,
+  type FrameMode,
+  hasProjectPanel,
+  layoutKeyOf,
+  Pane,
+  type PaneGroup,
+  PaneGroupView,
+  PaneHandle,
+  type PreviewStore,
+  PreviewStoreProvider,
+  routeOfSegments,
+  rowPanesOf,
+  type SidebarContext,
+  sidebarContextOf,
+  useDockSync,
+  usePaneGroup,
+  useShellFailure,
+  useShellStatus,
+  withWorkspaceSuggestions,
+} from "../frame";
+import {
+  CentreSkeleton,
+  ErrorPanel,
+  NotFoundPanel,
+  PanelSkeleton,
+  ProjectRoutineForm,
+  RailSkeleton,
+  SignInPrompt,
+  skeletonShapeOf,
+} from "../frame-pages";
+import { Launcher } from "../launcher";
+import { useAddressChange } from "../navigation";
+import { newSessionKeysOf } from "../topbar";
+
+import { ProjectPanelSync } from "./project-panel";
+import {
+  CentreCard,
+  CentreColumn,
+  FrameDock,
+  PANEL_ID,
+  PanelCard,
+  RAIL_ID,
+  type SheetState,
+  useColumnGroup,
+} from "./regions";
+import { ShortcutsSheet } from "./shortcuts-sheet";
+import {
+  SidebarRegion,
+  useBackToAppHref,
+  useEscapeTo,
+  useRememberAppPath,
+} from "./sidebar";
+import { TopRow } from "./top-row";
+import { useFrameActions, useLauncher } from "./use-actions";
+import {
+  togglesOf,
+  useFrameMode,
+  useFrontSheet,
+  useIsDesktopApp,
+  useIsMac,
+  useLocalData,
+  useOverlay,
+} from "./use-frame";
+
+/**
+ * The centre before the Node's first answer: the page's shape while the
+ * shell waits for the Node, the way to sign in when none signed the window in, and
+ * the page itself once the Node answered. No page renders without its data.
+ */
+const CentreGate = ({
+  children,
+  store,
+}: {
+  readonly children: ReactNode;
+  readonly store: PreviewStore;
+}) => {
+  const status = useShellStatus();
+  const failure = useShellFailure();
+  const { data, route } = store;
+  if (status === "ready")
+    return route !== undefined &&
+      "workspaceId" in route &&
+      !(data.workspaces ?? []).some(({ id }) => id === route.workspaceId) ? (
+      <NotFoundPanel homeHref="/preview" />
+    ) : (
+      children
+    );
+  if (status === "signed-out") return <SignInPrompt />;
+  // A first read that failed says so: never an empty Workspace, never waiting forever.
+  if (status === "failed" && failure !== undefined) {
+    const { retry, text } = failure;
+    return <ErrorPanel line={text} onRetry={retry} />;
+  }
+  return (
+    <CentreSkeleton
+      label="Waiting for the Node"
+      shape={skeletonShapeOf(route)}
+    />
+  );
+};
+
+type SidebarProps = {
+  readonly backHref: string;
+  readonly context: SidebarContext;
+  readonly store: PreviewStore;
+};
+
+/**
+ * The sidebar's contents for the route's context. The Workspace rail shows
+ * its rows' shape until the Node answered; Settings needs no Node data, so
+ * its list shows at once. A first read that failed shows the rail itself,
+ * whose counts say "—", never a shape that waits forever. Nothing shows when
+ * signed out.
+ */
+const FrameRail = (props: SidebarProps) => {
+  const status = useShellStatus();
+  if (status === "signed-out") return null;
+  return status === "ready" ||
+    status === "failed" ||
+    props.context.kind === "settings" ? (
+    <SidebarRegion {...props} />
+  ) : (
+    <RailSkeleton />
+  );
+};
+
+/**
+ * The right dock: the Sessions panel's shape until the Node answered.
+ * Nothing when signed out, or when the first read failed: the centre says
+ * why and offers Retry.
+ */
+const FramePanel = (props: Parameters<typeof FrameDock>[0]) => {
+  const status = useShellStatus();
+  if (status === "ready") return <FrameDock {...props} />;
+  return status === "signed-out" || status === "failed" ? null : (
+    <PanelSkeleton />
+  );
+};
+
+type RowProps = {
+  /** The page has the right panel (`hasProjectPanel`). */
+  readonly allowPanel: boolean;
+  readonly centre: ReactNode;
+  readonly mode: FrameMode;
+  readonly row: PaneGroup;
+  readonly sidebar: SidebarProps;
+  readonly store: PreviewStore;
+};
+
+/**
+ * The resizable row: rail, centre card and (on desktop) the right dock. The
+ * dock decides whether its pane shows; a maximized right dock fills the card.
+ * A phone keeps the same row with the centre alone (its rails are drawers),
+ * so the page keeps its place when the server's desktop render gives way to
+ * the phone layout after hydration.
+ */
+const Row = ({ allowPanel, centre, mode, row, sidebar, store }: RowProps) => {
+  const dock = useDock();
+  const phone = mode === "mobile";
+  const maximized = allowPanel && dock.layout.maximized === "right";
+  const withPanel = allowPanel && mode === "desktop" && !maximized;
+  useDockSync({
+    dockOpen: dock.isOpen("right"),
+    enabled: withPanel,
+    group: row,
+    id: "panel",
+    setDockOpen: (open) => {
+      dock.setCollapsed("right", !open);
+    },
+  });
+  return (
+    <PaneGroupView
+      className="min-h-0 flex-1"
+      group={row}
+      orientation="horizontal"
+    >
+      {phone ? null : (
+        <Pane
+          className="bg-[oklch(var(--shell-rail-bg))]"
+          group={row}
+          id="rail"
+        >
+          <aside aria-label="Sidebar" className="h-full" id={RAIL_ID}>
+            <FrameRail {...sidebar} />
+          </aside>
+        </Pane>
+      )}
+      {phone ? null : (
+        <PaneHandle label="Resize the sidebar" orientation="vertical" />
+      )}
+      <Pane group={row} id="centre">
+        <CentreCard
+          closedLeft={row.collapsed("rail")}
+          closedRight={!withPanel || row.collapsed("panel")}
+          flat={phone}
+        >
+          {maximized ? <FrameDock dock="right" store={store} /> : centre}
+        </CentreCard>
+      </Pane>
+      {withPanel ? (
+        <PaneHandle label="Resize the panel" orientation="vertical" />
+      ) : null}
+      {withPanel ? (
+        <Pane group={row} id="panel">
+          <PanelCard>
+            <FramePanel dock="right" store={store} />
+          </PanelCard>
+        </Pane>
+      ) : null}
+    </PaneGroupView>
+  );
+};
+
+type Frame = ReturnType<typeof useFrame>;
+
+/**
+ * On a phone both docks are full-screen sheets: with both open, one shows
+ * (the last opened) and its header switches to the other.
+ */
+const useSheets = (
+  mode: FrameMode,
+  open: { readonly bottom: boolean; readonly panel: boolean },
+) => {
+  const front = useFrontSheet(open);
+  const both = mode === "mobile" && open.bottom && open.panel;
+  const sheetOf = (sheet: "bottom" | "panel"): SheetState =>
+    both
+      ? {
+          hidden: front.front !== sheet,
+          onSwitch: () => {
+            front.show(sheet === "bottom" ? "panel" : "bottom");
+          },
+        }
+      : { hidden: false };
+  return { bottom: sheetOf("bottom"), panel: sheetOf("panel") };
+};
+
+/** The frame's state: the route, the mode, the panes, the overlays and the store. */
+const useFrame = () => {
+  const segments = useSelectedLayoutSegments();
+  const route = routeOfSegments(segments);
+  useRememberAppPath(segments);
+  const mode = useFrameMode();
+  const overlay = useOverlay();
+  const launcher = useLauncher();
+  const dock = useDock();
+  const local = useLocalData(route);
+  // Renamed, archived and new Agents show everywhere the frame's data reaches.
+  const { agents } = useAgentList();
+  // Sessions an Undo toast holds (or that this page archived) leave every list at once.
+  const hidden = useUndo()?.hidden;
+  const drafts = useMemo(() => createDraftStore(), []);
+  const column = useColumnGroup();
+  const row = usePaneGroup(layoutKeyOf(mode), rowPanesOf(mode), "width");
+  const allowPanel = hasProjectPanel(route);
+  const toggles = togglesOf({ allowPanel, dock, mode, overlay, row });
+  const sheets = useSheets(mode, {
+    bottom: toggles.bottomOpen,
+    panel: toggles.panelOpen,
+  });
+  const store: PreviewStore = {
+    ...local,
+    data: withWorkspaceSuggestions(
+      withAgentList(
+        hidden === undefined ? local.data : withoutSessions(local.data, hidden),
+        agents,
+      ),
+    ),
+    drafts,
+    openLauncher: launcher.openLauncher,
+    panelOpen: toggles.panelOpen,
+    route,
+    togglePanel: toggles.togglePanel,
+  };
+  const actions = useFrameActions({ launcher, overlay, store, toggles });
+  const sidebarContext = sidebarContextOf(segments);
+  const backHref = useBackToAppHref(store);
+  // In Settings, Esc goes back to the app when nothing else takes it.
+  useEscapeTo(sidebarContext.kind === "settings" ? backHref : undefined);
+  const sidebar: SidebarProps = { backHref, context: sidebarContext, store };
+  return {
+    actions,
+    allowPanel,
+    column,
+    launcher,
+    mode,
+    overlay,
+    row,
+    sheets,
+    sidebar,
+    store,
+    toggles,
+  };
+};
+
+/**
+ * Shuts the sidebar drawer once a link in it changes the query alone, as an
+ * Agent's settings parts do (`?tab=`); a new path shuts it already.
+ */
+const ShutOnAddress = ({ onShut }: { readonly onShut: () => void }) => {
+  useAddressChange(onShut);
+  return null;
+};
+
+/** The rail and the panel as drawers below their breakpoints. */
+const Drawers = ({ frame }: { readonly frame: Frame }) => {
+  const { mode, overlay, sheets, sidebar, store, toggles } = frame;
+  const panelShown = toggles.panelOpen && !sheets.panel.hidden;
+  return (
+    <>
+      {mode === "mobile" ? (
+        <FrameDrawer
+          id={RAIL_ID}
+          label="Sidebar"
+          onOpenChange={(open) => {
+            overlay.setOverlay(open ? "rail-drawer" : undefined);
+          }}
+          open={toggles.railOpen}
+          side="left"
+        >
+          <FrameRail {...sidebar} />
+          <Suspense fallback={null}>
+            <ShutOnAddress
+              onShut={() => {
+                if (overlay.overlay === "rail-drawer")
+                  overlay.setOverlay(undefined);
+              }}
+            />
+          </Suspense>
+        </FrameDrawer>
+      ) : null}
+      {mode === "desktop" ? null : (
+        <FrameDrawer
+          id={PANEL_ID}
+          label="Panel"
+          onOpenChange={(open) => {
+            if (!open) overlay.setOverlay(undefined);
+          }}
+          open={panelShown}
+          side="right"
+        >
+          <FramePanel
+            className="max-md:static"
+            dock="right"
+            // The drawer covers the bottom panel: a pane "+" shows there needs it shut.
+            onOpenElsewhere={() => {
+              toggles.togglePanel();
+            }}
+            store={store}
+            {...(sheets.panel.onSwitch === undefined
+              ? {}
+              : { onSwitch: sheets.panel.onSwitch })}
+          />
+        </FrameDrawer>
+      )}
+    </>
+  );
+};
+
+/** The drawers below their breakpoints, the launcher and the shortcut sheet. */
+const Overlays = ({ frame }: { readonly frame: Frame }) => {
+  const { actions, launcher, overlay, row } = frame;
+  const isMac = useIsMac();
+  const desktop = useIsDesktopApp();
+  const handleClose = () => {
+    overlay.setOverlay(undefined);
+  };
+  return (
+    <>
+      <Drawers frame={frame} />
+      <Launcher
+        isMac={isMac}
+        items={actions.launcherItems}
+        mode={launcher.mode}
+        onBack={() => {
+          launcher.openLauncher("all");
+        }}
+        onOpenChange={(open) => {
+          launcher.setOpen(open);
+        }}
+        onPick={actions.handlePick}
+        open={launcher.open}
+        recents={launcher.recents}
+      />
+      <ShortcutsSheet
+        isMac={isMac}
+        newSessionKeys={newSessionKeysOf(desktop)}
+        onClose={handleClose}
+        open={overlay.overlay === "shortcuts"}
+      />
+      <UndoToast />
+      <CustomizeHost
+        onRailWidth={(px) => {
+          row.panelRef("rail").current?.resize(`${String(px)}px`);
+        }}
+      />
+    </>
+  );
+};
+
+const FrameBody = ({ children }: { readonly children: ReactNode }) => {
+  const frame = useFrame();
+  const {
+    actions,
+    allowPanel,
+    column,
+    mode,
+    row,
+    sheets,
+    sidebar,
+    store,
+    toggles,
+  } = frame;
+  const centre = (
+    <CentreColumn bottomSheet={sheets.bottom} column={column} store={store}>
+      <CentreGate store={store}>{children}</CentreGate>
+    </CentreColumn>
+  );
+  return (
+    <PreviewStoreProvider store={store}>
+      <div className="flex h-dvh flex-col overflow-hidden bg-[oklch(var(--shell-rail-bg))] font-[family-name:var(--shell-font-sans)] text-[oklch(var(--shell-text-primary))]">
+        <TopRow
+          onShortcut={actions.handleShortcut}
+          shown={{
+            bottom: toggles.bottomOpen,
+            panel: toggles.panelOpen,
+            rail: toggles.railOpen,
+          }}
+          store={store}
+        />
+        <Row
+          allowPanel={allowPanel}
+          centre={centre}
+          mode={mode}
+          row={row}
+          sidebar={sidebar}
+          store={store}
+        />
+      </div>
+      <Overlays frame={frame} />
+      <AttentionHost go={actions.go} store={store} />
+      <Suspense fallback={null}>
+        <ProjectPanelSync
+          {...(store.route === undefined ? {} : { route: store.route })}
+        />
+        {store.route !== undefined && "projectId" in store.route ? (
+          <ProjectRoutineForm route={store.route} />
+        ) : null}
+      </Suspense>
+    </PreviewStoreProvider>
+  );
+};
+
+/**
+ * The `/preview` frame: the top bar across the window, then the sidebar, the
+ * page (above the bottom dock) and the right dock, each divider draggable.
+ * Below 1100 px the right dock opens in a drawer; below 768 px the sidebar
+ * does too. The URL names what the centre and the right dock show.
+ */
+export const PreviewFrame = ({
+  children,
+}: {
+  readonly children: ReactNode;
+}) => (
+  <DockHost>
+    <UndoProvider>
+      <FrameBody>{children}</FrameBody>
+    </UndoProvider>
+  </DockHost>
+);

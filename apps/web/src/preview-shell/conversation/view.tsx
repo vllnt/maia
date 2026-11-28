@@ -1,0 +1,395 @@
+"use client";
+
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+} from "react";
+
+import { Server } from "lucide-react";
+
+import { ExecutorIcon } from "../executor-icon";
+import type { Principal } from "../people";
+import { HereNowStrip } from "../presence";
+
+import type { Answer } from "./answer";
+import type { CommandName, PanelTab, Reach } from "./commands";
+import { resolveCommand } from "./commands";
+import {
+  Composer,
+  type ComposerRefusal,
+  type QueuedRow,
+  TargetChip,
+  type TargetOption,
+} from "./composer";
+import { EmptyState } from "./empty-state";
+import { mayTakeFocus, openFocusOf } from "./focus";
+import { GoalBar, type SessionGoal } from "./goal-bar";
+import { Header } from "./header";
+import type { ConversationSubject } from "./lookup";
+import { MachineChip } from "./machine";
+import type { MentionSource } from "./multiplayer";
+import type { SendMode } from "./outbox";
+import {
+  fieldStepOf,
+  metaOf,
+  phaseOf,
+  type PickerChange,
+  type PickerChoice,
+  pickerSections,
+  SessionPicker,
+  summaryOf,
+} from "./picker";
+import { ReadNotice } from "./read-notice";
+import { Transcript, TurnFooter } from "./transcript";
+
+import type { PickerOptions, SwitchTarget } from "..";
+
+export type ConversationViewProps = {
+  /** What the picker has selected now; it starts from `subject.picker`. */
+  readonly choice: PickerChoice;
+  /** The unsent text. The caller owns it, so it can outlive the view. */
+  readonly draft: string;
+  /** The file paths the Node listed for this conversation (a Session's changed files): the transcript links them. */
+  readonly files?: readonly string[];
+  /** The goal the Session works on, pinned over the transcript; absent shows no bar. */
+  readonly goal?: SessionGoal;
+  readonly headerEnd?: ReactNode;
+  readonly headerStart?: ReactNode;
+  /** Gives each child row and each waiting Session a real link, for an app that routes by URL. */
+  readonly hrefOf?: (sessionId: string) => string;
+  /** What mentions can name and who is who: the composer's `@`, `#` and `~` menu, the chips in the transcript and the authors' faces. Absent shows plain text. */
+  readonly mentions?: MentionSource;
+  /** Called with the answer to a question card; absent shows the question as text. */
+  readonly onAnswer?: (answer: Answer) => void;
+  /** Archives the Session the view shows, with Undo; absent leaves the header without Archive. */
+  readonly onArchive?: () => void;
+  readonly onArchiveSession?: (sessionId: string) => void;
+  readonly onChoose: (change: PickerChange) => void;
+  /** Runs `/new`, `/goal`, `/agent` and `/routine`; absent leaves them out of the menu. */
+  readonly onCommand?: (name: CommandName, arguments_: string) => void;
+  readonly onDraftChange: (value: string) => void;
+  /** Saves the edited goal; absent shows the goal as plain text. */
+  readonly onEditGoal?: (text: string) => void;
+  /** Forks the Session from its newest turn, from the newest reply's actions; absent leaves Fork disabled with what it needs. */
+  readonly onFork?: () => void;
+  /** Opens a file the transcript links in the right panel; absent leaves paths as text. */
+  readonly onOpenFile?: (path: string, line?: number) => void;
+  /** Opens a right-panel tab for `/sessions` and `/settings`, and for `/agent` and `/routine` with no text; absent leaves them out. */
+  readonly onOpenPanel?: (tab: PanelTab) => void;
+  /** Opens an Agent's profile from its chat header. */
+  readonly onOpenProfile?: () => void;
+  readonly onOpenSession?: (sessionId: string) => void;
+  /** Reads the transcript again after a read that failed; absent shows no Retry. */
+  readonly onReload?: () => void;
+  /** Removes a queued message by its turn id; absent shows the queue without Remove. */
+  readonly onRemoveQueued?: (id: string) => void;
+  /** Sends a message the Node refused again, by its id; absent shows no Retry. */
+  readonly onRetry?: (messageId: string) => void;
+  /** Sends plain text to the conversation, queued or steering while a turn runs; a command goes to `onCommand` or `onOpenPanel` instead. */
+  readonly onSend: (text: string, mode?: SendMode) => void;
+  /** Starts a new Session with plain text in the background on Mod+Enter, keeping the draft page; absent makes Mod+Enter send. */
+  readonly onSendInBackground?: (text: string) => void;
+  readonly onStop?: () => void;
+  readonly onStopSession?: (sessionId: string) => void;
+  /** "New Session with…" in a started Session's picker: the Node carries this conversation to that executor or model (`session.switch`); absent hides the action. */
+  readonly onSwitch?: (target: SwitchTarget) => void;
+  /** Switches the Project a new chat goes to; needs `targets`. */
+  readonly onTargetChange?: (projectId: string) => void;
+  /** Switches what Enter does while a turn runs (queue or steer); absent shows no switch. */
+  readonly onToggleMode?: () => void;
+  /** The executors, models and efforts the picker offers; absent shows the selection as text. */
+  readonly pickerOptions?: PickerOptions;
+  /** The people and Agents here now, for the strip in a Project chat or Session header; absent shows no strip. */
+  readonly presence?: readonly Principal[];
+  /** The queue over the composer, with what a removal left; absent shows `subject.queue` unchanged. */
+  readonly queued?: readonly QueuedRow[];
+  /** The Node would refuse the Session a new chat's first message starts (no room): the composer says why and Send waits. */
+  readonly refusal?: ComposerRefusal;
+  /** A message with the draft's text is on its way, so Send waits. */
+  readonly sending?: boolean;
+  /** What Enter does with a message while a turn runs; queue when absent. */
+  readonly sendMode?: SendMode;
+  readonly subject: ConversationSubject;
+  /** The Projects a new chat could go to. */
+  readonly targets?: readonly TargetOption[];
+};
+
+const COMMAND_HINT = "Type / for commands";
+
+const reachOf = ({
+  onCommand,
+  onOpenPanel,
+}: Pick<ConversationViewProps, "onCommand" | "onOpenPanel">): Reach => ({
+  command: onCommand !== undefined,
+  panel: onOpenPanel !== undefined,
+});
+
+const Top = ({
+  choice,
+  goal,
+  headerEnd,
+  headerStart,
+  onArchive,
+  onEditGoal,
+  onOpenProfile,
+  pickerOptions,
+  presence,
+  subject,
+}: ConversationViewProps) => {
+  const summary = summaryOf(choice, pickerOptions);
+  return (
+    <>
+      <Header
+        agent={subject.kind === "agent" ? { onOpen: onOpenProfile } : undefined}
+        end={headerEnd}
+        machine={
+          subject.machine === undefined ? undefined : (
+            <MachineChip machine={subject.machine} />
+          )
+        }
+        mark={subject.mark}
+        meta={metaOf(summary, { machine: subject.machine === undefined })}
+        metaMarks={
+          <>
+            {subject.machine === undefined ? (
+              <Server
+                aria-hidden="true"
+                className="h-3.5 w-3.5 text-[oklch(var(--shell-text-secondary))]"
+                strokeWidth={1.5}
+              />
+            ) : null}
+            <ExecutorIcon decorative executorId={summary.executorId} />
+          </>
+        }
+        name={subject.title}
+        {...(onArchive === undefined ? {} : { onArchive })}
+        presence={
+          presence === undefined ? undefined : (
+            <HereNowStrip principals={presence} />
+          )
+        }
+        scope={subject.scope}
+        start={headerStart}
+      />
+      {goal === undefined ? null : <GoalBar goal={goal} onEdit={onEditGoal} />}
+    </>
+  );
+};
+
+/** Steps a picker field with its Alt chord from the composer, without opening the picker. */
+const stepFieldOn =
+  ({ choice, onChoose, pickerOptions, subject }: ConversationViewProps) =>
+  (event: KeyboardEvent<HTMLElement>) => {
+    if (pickerOptions === undefined) return;
+    const change = fieldStepOf(
+      event,
+      pickerSections({
+        changeable: subject.picker.changeable,
+        choice,
+        options: pickerOptions,
+        phase: phaseOf(subject.messages.length),
+      }),
+    );
+    if (change === undefined) return;
+    event.preventDefault();
+    onChoose(change);
+  };
+
+/** Mod+Enter's start in the background: plain text alone; a command runs as Enter runs it. */
+const inBackgroundOf = (
+  { onSendInBackground }: ConversationViewProps,
+  reach: Reach,
+  send: (text: string) => void,
+) =>
+  onSendInBackground === undefined
+    ? undefined
+    : (text: string) => {
+        if (resolveCommand(text, reach).kind === "text")
+          onSendInBackground(text);
+        else send(text);
+      };
+
+const Foot = ({
+  onLeave,
+  ...props
+}: ConversationViewProps & { readonly onLeave: () => void }) => {
+  const { choice, draft, mentions, onChoose, onDraftChange } = props;
+  const { onOpenPanel, onSend, onStop, onSwitch } = props;
+  const { onRemoveQueued, onTargetChange, onToggleMode, pickerOptions } = props;
+  const { queued, refusal, sending, sendMode, subject, targets } = props;
+  const reach = reachOf(props);
+  const send = (text: string, mode?: SendMode) => {
+    const outcome = resolveCommand(text, reach);
+    if (outcome.kind === "needs-args") return;
+    if (outcome.kind === "text") {
+      onSend(text, mode);
+      return;
+    }
+    onDraftChange("");
+    if (outcome.kind === "panel") onOpenPanel?.(outcome.tab);
+    else props.onCommand?.(outcome.name, outcome.args);
+  };
+  const inBackground = inBackgroundOf(props, reach, send);
+  return (
+    <footer className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-composer-inset-x)] pb-[max(var(--shell-chat-foot-pad-b),env(safe-area-inset-bottom))]">
+      <Composer
+        draft={draft}
+        focusOnMount={openFocusOf(subject.kind) === "composer"}
+        mentions={mentions}
+        onChord={stepFieldOn(props)}
+        onDraftChange={onDraftChange}
+        onLeave={onLeave}
+        onSend={send}
+        {...(inBackground === undefined
+          ? {}
+          : { onSendInBackground: inBackground })}
+        onStop={onStop}
+        {...(onRemoveQueued === undefined ? {} : { onRemoveQueued })}
+        {...(onToggleMode === undefined ? {} : { onToggleMode })}
+        queued={queued ?? subject.queue}
+        reach={reach}
+        {...(refusal === undefined ? {} : { refusal })}
+        {...(sending === undefined ? {} : { sending })}
+        {...(sendMode === undefined ? {} : { sendMode })}
+        target={
+          subject.target === undefined ? undefined : (
+            <TargetChip
+              label={subject.target}
+              onChange={onTargetChange}
+              options={targets}
+              selected={subject.targetId}
+            />
+          )
+        }
+        targetIsNew={subject.kind === "new"}
+        turn={subject.turn}
+      />
+      <div className="mt-[var(--shell-composer-gap)]">
+        <SessionPicker
+          changeable={subject.picker.changeable}
+          choice={choice}
+          onChange={onChoose}
+          {...(onSwitch === undefined ? {} : { onSwitch })}
+          options={pickerOptions}
+          phase={phaseOf(subject.messages.length)}
+        />
+      </div>
+    </footer>
+  );
+};
+
+/** Moves the focus to the conversation itself, where the frame's single keys act. */
+const focusConversation = (section: RefObject<HTMLElement | null>) => {
+  section.current?.focus({ preventScroll: true });
+};
+
+/**
+ * Focuses an opened conversation (not its composer, see `openFocusOf`)
+ * once per conversation, unless the person works the rail or the panel.
+ */
+const useOpenFocus = (
+  section: RefObject<HTMLElement | null>,
+  subject: ConversationSubject,
+) => {
+  const { key, kind } = subject;
+  useEffect(() => {
+    const element = section.current;
+    if (element === null || openFocusOf(kind) !== "conversation") return;
+    if (mayTakeFocus(document.activeElement, element.closest("main")))
+      element.focus({ preventScroll: true });
+  }, [key, kind, section]);
+};
+
+/**
+ * The centre of a conversation whose transcript the Node has not given yet:
+ * its title and what the page already knows of it (its latest answer), never
+ * that it has no messages. The strip above says how the read goes.
+ */
+const NotYetRead = ({ subject }: { readonly subject: ConversationSubject }) => (
+  <div className="flex flex-1 flex-col items-center justify-center gap-y-2 px-[var(--shell-chat-pad-x)] text-center">
+    <h2 className="m-0 text-lg font-[var(--shell-fw-semibold)] leading-7 text-[oklch(var(--shell-text-primary))] md:text-2xl md:leading-8">
+      {subject.emptyHeading}
+    </h2>
+    {subject.lastKnown === undefined ? null : (
+      <p className="m-0 max-w-xl text-[length:var(--shell-fs-body)] text-[oklch(var(--shell-text-secondary))]">
+        {subject.lastKnown}
+      </p>
+    )}
+  </div>
+);
+
+/**
+ * One conversation, whoever the person talks to: a Project's manager, a Session shown
+ * full page, an Agent's chat or a new Session with no messages. The view
+ * renders and nothing more. Each state, choice and send arrives as a prop or
+ * leaves as a callback, so the Session launcher can render an empty `subject` too.
+ */
+export const ConversationView = (props: ConversationViewProps) => {
+  const { hrefOf, mentions, onAnswer, onArchiveSession, onDraftChange } = props;
+  const { files, onFork, onOpenFile, onReload, onRetry } = props;
+  const { onOpenSession, onStopSession, subject } = props;
+  const reach = reachOf(props);
+  const section = useRef<HTMLElement>(null);
+  useOpenFocus(section, subject);
+  return (
+    <section
+      aria-label={subject.title}
+      className="flex h-full min-h-0 min-w-0 flex-col bg-[oklch(var(--shell-canvas))] outline-none"
+      ref={section}
+      // Focusable by script alone: the conversation holds the focus between the rail and the composer.
+      tabIndex={-1}
+    >
+      <Top {...props} />
+      <ReadNotice onReload={onReload} read={subject.read} />
+      {subject.messages.length === 0 ? (
+        <>
+          {subject.read === undefined ? (
+            <EmptyState
+              heading={subject.emptyHeading}
+              hint={reach.command || reach.panel ? COMMAND_HINT : undefined}
+              hrefOf={hrefOf}
+              line={subject.emptyLine}
+              onOpenSession={onOpenSession}
+              onSuggest={onDraftChange}
+              suggestions={subject.suggestions}
+              waiting={subject.waiting}
+            />
+          ) : (
+            // A read that has not answered, failed or met a busy Node never says the conversation has no messages.
+            <NotYetRead subject={subject} />
+          )}
+          {/* A question, a failure or a working turn needs the person even before the first message shows. */}
+          <div className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-chat-pad-x)] empty:hidden">
+            <TurnFooter onAnswer={onAnswer} turn={subject.turn} />
+          </div>
+        </>
+      ) : (
+        <Transcript
+          cards={subject.kind === "project"}
+          files={files}
+          hrefOf={hrefOf}
+          mentions={mentions}
+          messages={subject.messages}
+          onAnswer={onAnswer}
+          onArchive={onArchiveSession}
+          onFork={onFork}
+          onOpenFile={onOpenFile}
+          onOpenSession={onOpenSession}
+          onRetry={onRetry}
+          onStop={onStopSession}
+          running={subject.running}
+          turn={subject.turn}
+        />
+      )}
+      <Foot
+        {...props}
+        onLeave={() => {
+          focusConversation(section);
+        }}
+      />
+    </section>
+  );
+};
