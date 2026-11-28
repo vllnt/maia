@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 141] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -60,6 +60,10 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 141] = [
     ("container.show", DesktopRisk::Read),
     ("context.show", DesktopRisk::Read),
     ("discovery.sessions.list", DesktopRisk::Read),
+    ("goal.clear", DesktopRisk::Reversible),
+    ("goal.set", DesktopRisk::Reversible),
+    ("goal.show", DesktopRisk::Read),
+    ("goal.update", DesktopRisk::Reversible),
     ("harness.installed.list", DesktopRisk::Read),
     ("interaction.cancel", DesktopRisk::Reversible),
     ("interaction.list", DesktopRisk::Read),
@@ -307,6 +311,7 @@ mod tests {
             "connection.github.show",
             "connection.models.list",
             "context.show",
+            "goal.show",
             "harness.installed.list",
             "node.pairing.show",
             "node.reach.show",
@@ -382,6 +387,9 @@ mod tests {
             "board.task.create",
             "board.task.reopen",
             "container.create.preview",
+            "goal.clear",
+            "goal.set",
+            "goal.update",
             "node.remote.remove.preview",
             "node.update.apply.preview",
             "node.update.pause",

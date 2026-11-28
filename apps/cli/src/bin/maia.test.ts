@@ -205,7 +205,8 @@ const PACKED_CEILING_BYTES = 661 * 1024;
 // D-377 (2026-11-27, D-SPAWN slice 4): merged with main at cc06a6d76 (#577), the SDK's one resume path and the coordinator's resume routed through it need 2092 KiB (2,141,279 bytes measured; +1,227 over main's 2,140,052 measured at cc06a6d76, which left 108 under 2090 KiB; at 47ae4c868 the same change measured 2,140,979, +1,111 over 2,139,868).
 // D-403 (2026-11-28, PLACEMENT-LIMIT): merged with main at a9edf2bd (#611), the limit column of `session placement show` and the refusal schema the CLI bundles need 2093 KiB (2,142,667 bytes measured; +1,334 over main's 2,141,333 measured at a9edf2bd, which left 875 under 2092 KiB).
 // D-407 (2026-11-28, D-SPAWN P1-21): merged with main at 556ffc96 (#620), the refusal that names `session reconcile`, the line of a refused pass and the resume claim handed over by identity need 2094 KiB (2,143,831 bytes measured; +1,164 over main's 2,142,667 measured at 959274b0, which left 565 under 2093 KiB).
-const UNPACKED_CEILING_BYTES = 2094 * 1024;
+// D-414 (2026-11-28, Desktop goal ops): merged with main at 0e259c93 (#631, after #630), the Desktop projection of the four goal descriptors that the CLI bundles needs 2095 KiB (2,144,619 bytes measured, the same in the CI run; +504 over main's 2,144,115 measured at 0e259c93, which left 141 under 2094 KiB).
+const UNPACKED_CEILING_BYTES = 2095 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
