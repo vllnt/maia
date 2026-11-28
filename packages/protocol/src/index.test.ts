@@ -149,7 +149,7 @@ test("validates success and structured error response envelopes", () => {
           code: "not_supported",
           message: "Invalid extra error data.",
           retryable: false,
-          secret: "must-not-pass",
+          unexpected: "must-not-pass",
         },
         ok: false,
       },
@@ -272,14 +272,14 @@ test("validates the Node API lifecycle and discovery descriptor", () => {
       token: "too-short",
     }),
   );
-  const secret = "must-not-appear-in-validation-output";
+  const leaked = "must-not-appear-in-validation-output";
   const secretFailure = nodeApiAuthenticationSchema.safeParse({
     ...authentication,
-    token: secret,
+    token: leaked,
   });
   assert.equal(secretFailure.success, false);
   if (!secretFailure.success) {
-    assert.doesNotMatch(String(secretFailure.error), new RegExp(secret, "u"));
+    assert.doesNotMatch(String(secretFailure.error), new RegExp(leaked, "u"));
   }
   ["node.status", "node.shutdown", "harness.installed.list", "context.show"]
     .flatMap((method) =>
