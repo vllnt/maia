@@ -41,6 +41,11 @@
     "title": "Providers"
   },
   {
+    "id": "operations",
+    "pages": ["operations/replacement-readiness"],
+    "title": "Operations"
+  },
+  {
     "id": "contributing",
     "pages": [
       "contributing/development",
