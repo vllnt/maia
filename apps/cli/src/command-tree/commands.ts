@@ -61,10 +61,6 @@ export const runCompletion = (
     const [shell, ...rest] = tokens;
     if (rest.length > 0 || !isCompletionShell(shell))
       throw new CliArgumentError("Name one shell: bash, zsh or fish.");
-    if (context.json)
-      throw new CliArgumentError(
-        "Completion prints a shell script; omit '--json'.",
-      );
     context.io.stdout(completionScript(shell));
     return 0;
   });
@@ -73,12 +69,6 @@ const agentArguments = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect => {
-  if (context.json)
-    return Effect.fail(
-      new CliArgumentError(
-        "Global '--json' is not supported by maia agent; use '--json-events' with print mode.",
-      ),
-    );
   const operation = context.dependencies.runAgent;
   if (operation === undefined)
     return Effect.fail(

@@ -7,6 +7,8 @@ import type { CliDependencies, CliIo } from "../index.js";
 import { makeTestCli } from "../testing/cli.js";
 
 import { CLI_PROTOCOL_VERSION } from "./commands.js";
+import { leafExample } from "./help.js";
+import { treeNodes } from "./tree.js";
 
 const capture = () => {
   const stdout: string[] = [];
@@ -57,4 +59,31 @@ void test("completion prints one shell's script, and refuses others and --json",
     ].map((argv) => cli(argv, "0.0.0", capture().io)),
   );
   assert.deepEqual(results, [64, 64, 64, 64]);
+});
+
+void test("every leaf the tree marks json: false refuses the global --json", async () => {
+  const marked = treeNodes().filter((node) => node.json === false);
+  assert.deepEqual(
+    marked.map((node) => node.path.join(" ")),
+    ["agent", "agent extension digest", "completion"],
+  );
+  const outcomes = await Promise.all(
+    marked.map(async (node) => {
+      const output = capture();
+      const [, ...argv] = (leafExample(node) ?? "").split(" ");
+      const code = await cli(["--json", ...argv], "0.0.0", output.io);
+      const failure = JSON.parse(output.stderr.join("")) as {
+        readonly error: { readonly message: string };
+      };
+      return [code, failure.error.message, output.stdout];
+    }),
+  );
+  assert.deepEqual(
+    outcomes,
+    marked.map((node) => [
+      64,
+      `'maia ${node.path.join(" ")}' does not print JSON; omit '--json'.`,
+      [],
+    ]),
+  );
 });

@@ -33,10 +33,12 @@ import { findNode, treeNodes } from "./tree.js";
  * takes it to 3,892 bytes; this review sets 3,904 (3.8125 KiB) (D-361).
  * `session pause` (DRIFT, D-364) on top of main at fbdf9edb4 (#566, #568)
  * takes it to 4,041 bytes; this review sets 4,096 (4 KiB) (D-366,
- * 2026-11-27).
+ * 2026-11-27). The status of every node (HLS-1), which each of the page's
+ * child groups now states, on top of main at 3df63719 takes it to 4,665
+ * bytes; this review sets 4,672 (4.5625 KiB) (D-428).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 4096;
+const NODE_HELP_BUDGET_BYTES = 4672;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -137,8 +139,11 @@ const NODE_HELP_BUDGET_BYTES = 4096;
  * D-413 (2026-11-28, ROUTINE-EDIT): merged with main at df6eece9f (#627),
  * the routine update and move leaves reach 112,301 bytes with a nightly
  * version; this review sets 110 KiB.
+ * The status of every node (HLS-1), which each of the 99 groups now states,
+ * on top of main at a5ede46f (ROUTINE-EDIT, #635) reaches 116,702 bytes with
+ * a nightly version; this review sets 114 KiB (D-428).
  */
-const TREE_HELP_BUDGET_BYTES = 110 * 1024;
+const TREE_HELP_BUDGET_BYTES = 114 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";
@@ -241,6 +246,81 @@ void test("describes the whole tree once with the stable contract", () => {
     JSON.stringify(tree).includes('"args"'),
     false,
     "the whole tree leaves typed arguments to each command's help",
+  );
+});
+
+const STATUSES: ReadonlySet<unknown> = new Set([
+  "implemented",
+  "source_implemented_candidate",
+]);
+
+type StatusRecord = {
+  readonly availability?: unknown;
+  readonly children?: readonly StatusRecord[];
+  readonly forms?: readonly StatusRecord[];
+  readonly name?: string;
+  readonly usage?: string;
+};
+
+/** Every command, usage and child record under a help record, with its path. */
+const statusRecords = (
+  record: StatusRecord,
+  path: string,
+): (readonly [string, StatusRecord])[] => [
+  [path, record],
+  ...(record.forms ?? []).map(
+    (form) => [`${path}: ${form.usage ?? ""}`, form] as const,
+  ),
+  ...(record.children ?? []).flatMap((child) =>
+    statusRecords(child, `${path} ${child.name ?? ""}`),
+  ),
+];
+
+void test("states the status of every node of the JSON help (HLS-1)", () => {
+  const tree = createHelpTree("0.0.0");
+  const whole = tree.commands.flatMap((command) =>
+    statusRecords(command, command.name),
+  );
+  const pages = treeNodes().flatMap((node) =>
+    statusRecords(
+      createNodeHelp("0.0.0", node),
+      `${node.path.join(" ")} --help`,
+    ),
+  );
+  assert.ok(whole.length >= treeNodes().length);
+  assert.ok(pages.length > treeNodes().length);
+  assert.deepEqual(
+    [...whole, ...pages]
+      .filter(([, record]) => !STATUSES.has(record.availability))
+      .map(([path]) => path),
+    [],
+  );
+  assert.deepEqual(
+    whole
+      .filter(
+        ([, record]) =>
+          record.usage === undefined && record.forms === undefined,
+      )
+      .filter(
+        ([path, record]) =>
+          (record.availability === "implemented") !==
+          statusRecords(record, path).some(
+            ([, under]) =>
+              (under.usage !== undefined || under.forms !== undefined) &&
+              under.availability === "implemented",
+          ),
+      )
+      .map(([path]) => path),
+    [],
+    "a group is implemented when one command under it is",
+  );
+  const statusOf = (path: readonly string[]): unknown =>
+    createNodeHelp("0.0.0", findNode(path).node).availability;
+  assert.equal(statusOf(["session"]), "implemented");
+  assert.equal(statusOf(["presentation"]), "source_implemented_candidate");
+  assert.match(
+    formatNodeHelp(findNode(["presentation"]).node),
+    /\n {2}catalog +The presentation view catalog\. \(candidate\)\n/u,
   );
 });
 

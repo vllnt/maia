@@ -561,6 +561,42 @@ const runGrammarLint = (...arguments_: readonly string[]) =>
     timeout: 20_000,
   });
 
+const SURFACE_CHECK_PATH = fileURLToPath(
+  new URL("../../../../scripts/quality/headless-surface.mjs", import.meta.url),
+);
+
+void test("the headless surface check reads exactly the leaves, statuses, marks and options of the tree", () => {
+  const read = spawnSync(process.execPath, [SURFACE_CHECK_PATH, "--leaves"], {
+    encoding: "utf8",
+    env: { ["PATH"]: process.env.PATH ?? "" },
+    maxBuffer: 1_048_576,
+    timeout: 20_000,
+  });
+  assert.equal(read.status, 0, read.stderr);
+  const printed: unknown = JSON.parse(read.stdout);
+  assert.deepEqual(printed, {
+    flags: TWO_PHASE_FLAGS,
+    leaves: leaves()
+      .map((node) => ({
+        json: node.json !== false,
+        leaf: pathOf(node),
+        options: [
+          ...new Set(
+            node.forms.flatMap((form) =>
+              parseUsage(form.usage)
+                .args.map((argument) => argument.name)
+                .filter((name) => /^--[a-z]/u.test(name)),
+            ),
+          ),
+        ].toSorted(),
+        status: node.forms.every((form) => form.availability === "implemented")
+          ? "implemented"
+          : "candidate",
+      }))
+      .toSorted((left, right) => (left.leaf < right.leaf ? -1 : 1)),
+  });
+});
+
 void test("the grammar lint reads exactly the usages of the tree and finds none to fix", () => {
   const read = runGrammarLint("--usages");
   assert.equal(read.status, 0, read.stderr);

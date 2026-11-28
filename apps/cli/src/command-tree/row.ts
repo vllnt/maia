@@ -45,6 +45,8 @@ export type RunnerReference = readonly [
 
 export type LeafExtra = {
   readonly example?: string;
+  /** The CLI refuses the global `--json` for this leaf, from this mark alone: it prints a script or hands the terminal to the agent. */
+  readonly json?: false;
   readonly kind?: Exclude<TreeLeafKind, "operation">;
   /** A local leaf that still reaches a Node, so it admits `--profile` and `--node`. */
   readonly node?: true;

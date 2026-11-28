@@ -182,6 +182,10 @@ const checkGlobalOptions = (
     throw new CliArgumentError(
       "Option '--profile' is supported only by Node-backed commands.",
     );
+  if (parsed.json && leaf.json === false)
+    throw new CliArgumentError(
+      `'maia ${leaf.path.join(" ")}' does not print JSON; omit '--json'.`,
+    );
 };
 
 /** `MAIA_NO_INPUT` set to anything but empty or `0` forbids prompts. */

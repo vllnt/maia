@@ -20,6 +20,7 @@ import { runIsolatedGit } from "../lib/process.mjs";
 import {
   classifyReadinessCases,
   classifyRuntimeStatus,
+  collectMaiaCatalogIdentity,
   collectOrcaBundleIdentity,
   collectOrcaCatalogIdentity,
   collectOrcaGuideIdentities,
@@ -114,6 +115,7 @@ const maiaCatalogObservation = () =>
       ok: true,
       result: {
         commands: allFamilies.map((name) => ({
+          availability: "implemented",
           children: [
             {
               availability: "implemented",
@@ -411,6 +413,64 @@ void test("fails closed for catalog drift and requires both version-matched guid
       status: "unavailable",
     },
   );
+});
+
+/** A `maia help --json` family as HLS-1 prints it: every group states a status of its own. */
+const statusFamily = {
+  availability: "implemented",
+  children: [
+    {
+      availability: "implemented",
+      kind: "operation",
+      name: "show",
+      usage: "maia session show",
+    },
+    {
+      availability: "implemented",
+      forms: [
+        { availability: "implemented", usage: "maia session list" },
+        {
+          availability: "source_implemented_candidate",
+          usage: "maia session list --all",
+        },
+      ],
+      kind: "operation",
+      name: "list",
+    },
+    {
+      availability: "source_implemented_candidate",
+      children: [
+        {
+          availability: "source_implemented_candidate",
+          kind: "operation",
+          name: "send",
+          usage: "maia session turn send",
+        },
+      ],
+      kind: "group",
+      name: "turn",
+    },
+  ],
+  kind: "group",
+  name: "session",
+};
+
+void test("counts each usage of the JSON help once, and never a group's own status", () => {
+  const identity = collectMaiaCatalogIdentity("maia", () =>
+    observation(
+      JSON.stringify({
+        ok: true,
+        result: {
+          commands: [statusFamily],
+          registryDigest: "registry-fixture",
+          version: REQUIRED_MAIA_VERSION,
+        },
+      }),
+    ),
+  );
+  assert.deepEqual("families" in identity ? identity.families : identity, [
+    { candidateUsageCount: 2, implementedUsageCount: 2, name: "session" },
+  ]);
 });
 
 void test("records runtime_unavailable without converting it to readiness", () => {

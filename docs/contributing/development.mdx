@@ -199,6 +199,48 @@ closes it, and the check prints each open gap on every run. The
 [add-a-harness guide](./add-a-harness.mdx) lists the points and the
 list's rules.
 
+### Headless surface check
+
+An agent sets Maia up, configures it and migrates to it through the CLI alone,
+with no person at a screen and no file to edit. `pnpm check:static` (so CI
+too) and `pnpm check:changed` run `node scripts/quality/headless-surface.mjs`,
+which measures that against the command tree. The `ACTIONS` list in the script
+names each setup, configuration and migration action and the leaf that does
+it. The check reads the tree's feature fragments as source, so it runs before
+any build, and the CLI's `tree.test.ts` proves that the leaves it reads are the
+ones of the typed tree.
+
+| Measure           | What the check requires                                                                                                                                                                                                          |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `leaf`            | A leaf of the tree does the action. An action may name the option its leaf needs for it, as `--config` on `maia setup`.                                                                                                          |
+| `--json`          | The leaf takes the global `--json`. A leaf that refuses it carries `json: false` in its tree row.                                                                                                                                |
+| `--dry-run`       | A leaf whose action mutates previews first and writes nothing.                                                                                                                                                                   |
+| `--yes`           | A leaf whose action mutates runs without a person.                                                                                                                                                                               |
+| `--confirm-stdin` | A leaf whose action mutates applies a preview by its digest, so an agent shows a person the preview first. An action whose leaf applies a plan by another option names it as `confirmation`, as `--plan` on `integration apply`. |
+
+The check carries each leaf's status in the tree. A release-disabled candidate
+counts as present, because the measure is of the surface the source has and
+not of a release; the table's Status column and the summary line say which
+measured leaves are candidates.
+
+A measure that fails is a gap. The gaps of today sit in
+`scripts/quality/headless-surface-gaps.json`, one entry for each action, leaf
+and missing flag, and the list only shrinks:
+
+- A gap that the list lacks fails the check. The finding names the leaf, the
+  flag and the fix. The check covers the actions `ACTIONS` names: a setup leaf
+  that no action names is not measured until an action names it.
+- An entry that is no longer a gap fails as `stale`. The row that adds a leaf
+  or a flag removes its entries and lowers `GAP_COUNT` in the script to the
+  new length of the list, in the same pull request.
+- An entry is added only with a new action in `ACTIONS` that no leaf does yet.
+  It raises `GAP_COUNT`, and the pull request says why.
+
+`node scripts/quality/headless-surface.mjs --table` prints the measure as a
+Markdown table with the count of gaps and of candidates. The check reads what the tree states:
+the CLI's own tests prove that a leaf prints JSON under `--json` and never
+prompts.
+
 ### Confirmation flags
 
 Every two-phase command, in `maia` and in `maia-node`, takes the same three
@@ -574,6 +616,7 @@ gains a check that no CI job runs, or when this table lacks one.
 | Lint policy                                                                                                    | staged files | yes                   | quality                                                                            |
 | Documentation policy, documentation contract, registry parity, CLI grammar, environment variables, add harness | -            | yes                   | quality                                                                            |
 | CLI qualification                                                                                              | -            | yes                   | quality                                                                            |
+| Headless surface ([check](#headless-surface-check))                                                            | -            | yes                   | quality                                                                            |
 | Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | quality                                                                            |
 | Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | quality (every script)                                                             |
 | Tooling typecheck                                                                                              | -            | when a script changed | quality                                                                            |

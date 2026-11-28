@@ -46,6 +46,8 @@ export type TreeNode = {
   readonly example?: string;
   /** Empty for a group; a node with forms and children is a leaf with subcommands. */
   readonly forms: readonly TreeLeafForm[];
+  /** The leaf refuses the global `--json`. */
+  readonly json?: false;
   readonly kind?: TreeLeafKind;
   readonly name: string;
   /** A local leaf that still reaches a Node. */
@@ -141,6 +143,7 @@ type MutableNode = {
   children: MutableNode[];
   example?: string;
   forms: TreeLeafForm[];
+  json?: false;
   kind?: TreeLeafKind;
   name: string;
   node?: true;
@@ -182,6 +185,7 @@ const addLeaf = (root: MutableNode, row: LeafRow): void => {
   node.operations = operations === "" ? [] : [operations].flat();
   node.kind = extra.kind ?? "operation";
   node.run = extra.run;
+  if (extra.json !== undefined) node.json = extra.json;
   if (extra.node !== undefined) node.node = extra.node;
   if (extra.remote !== undefined) node.remote = extra.remote;
   if (extra.route !== undefined) node.route = extra.route;

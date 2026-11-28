@@ -48,6 +48,7 @@ export const LOCAL_TREE: TreeFragment = {
       "Print a shell completion script.",
       {
         example: "maia completion zsh",
+        json: false,
         kind: "local",
         run: [local, "runCompletion"],
       },
@@ -69,7 +70,7 @@ export const LOCAL_TREE: TreeFragment = {
       0,
       "",
       "Run Maia's coding agent interactively.",
-      { kind: "local", run: agent },
+      { json: false, kind: "local", run: agent },
     ],
     [
       "agent --print [--no-session] [-e|--extension <path>] [--no-extensions] [--model <provider/model>] [--effort <level>] [extension flags] [--] <prompt>",
@@ -90,7 +91,11 @@ export const LOCAL_TREE: TreeFragment = {
       0,
       "",
       "Print an agent extension's digest.",
-      { kind: "local", run: [local, "runAgentExtensionDigest"] },
+      {
+        json: false,
+        kind: "local",
+        run: [local, "runAgentExtensionDigest"],
+      },
     ],
     [
       "presentation catalog show",

@@ -240,6 +240,7 @@ const policyScripts = [
   ["registry-parity.mjs", "registry parity"],
   ["cli-grammar.mjs", "cli grammar"],
   ["cli-qualification.mjs", "cli qualification"],
+  ["headless-surface.mjs", "headless surface"],
   ["environment-variables.mjs", "environment variables"],
   ["add-harness.mjs", "add harness"],
   ["test-quarantine.mjs", "test quarantine"],

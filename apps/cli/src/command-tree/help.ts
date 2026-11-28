@@ -8,6 +8,7 @@ import {
   type TreeAvailability,
   type TreeLeafForm,
   type TreeNode,
+  treeNodes,
 } from "./tree.js";
 
 /** The stable machine contract every command keeps; text may change, this may not. */
@@ -54,7 +55,8 @@ const GLOBAL_OPTIONS = [
 const GLOBAL_LINE = `Global options: ${GLOBAL_OPTIONS.join(", ")} (anywhere before --)`;
 
 type HelpChild = {
-  readonly availability?: TreeAvailability;
+  /** The node's status: a leaf's own usages, a group's commands. */
+  readonly availability: TreeAvailability;
   readonly kind: "group" | TreeLeafKind;
   readonly name: string;
   readonly summary: string;
@@ -95,20 +97,25 @@ export type CliHelpNodeResult = CliHelpNode & {
 
 export type CliHelpResult = CliHelpNodeResult | CliHelpTreeResult;
 
-const nodeAvailability = (node: TreeNode): TreeAvailability | undefined => {
-  const values = new Set(node.forms.map((form) => form.availability));
-  return values.size === 1 ? [...values][0] : undefined;
-};
+/**
+ * Every node has a status (HLS-1): implemented when one of its usages is, and
+ * a source candidate otherwise. A leaf reads its own usages, each of which
+ * keeps its own status; a group reads the usages of every command under it.
+ */
+const nodeAvailability = (node: TreeNode): TreeAvailability =>
+  (node.forms.length > 0
+    ? node.forms
+    : treeNodes(node).flatMap((child) => child.forms)
+  ).some((form) => form.availability === "implemented")
+    ? "implemented"
+    : "source_implemented_candidate";
 
-const describeChild = (node: TreeNode): HelpChild => {
-  const availability = nodeAvailability(node);
-  return {
-    ...(availability === undefined ? {} : { availability }),
-    kind: node.kind ?? "group",
-    name: node.name,
-    summary: node.summary,
-  };
-};
+const describeChild = (node: TreeNode): HelpChild => ({
+  availability: nodeAvailability(node),
+  kind: node.kind ?? "group",
+  name: node.name,
+  summary: node.summary,
+});
 
 /** The example a person sees: hand-written, or generated from the first form. */
 export const leafExample = (node: TreeNode): string | undefined => {

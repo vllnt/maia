@@ -84,7 +84,7 @@ const withoutPlaceholders = (usage) => {
 };
 
 /** The distinct options of a usage, in order. @param {string} usage */
-const optionsOf = (usage) => [
+export const optionsOf = (usage) => [
   ...new Set(
     [...withoutPlaceholders(usage).matchAll(optionToken)].map(
       (match) => match[1] ?? "",

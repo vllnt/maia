@@ -497,7 +497,9 @@ export const collectOrcaGuideIdentities = (wrapper, observe) => {
 
 /**
  * The availability of every usage below one `maia help --json` tree node: a
- * leaf states its own, or each of its forms', and a group its children's.
+ * leaf states its own beside its `usage`, or each of its forms', and a group
+ * its children's. A group's own status is a summary of them (HLS-1), not a
+ * usage.
  * @param {unknown} node
  * @returns {string[]}
  */
@@ -505,9 +507,12 @@ const usageAvailabilities = (node) => {
   if (!isRecord(node)) return [];
   const forms = Array.isArray(node.forms) ? node.forms : [];
   const children = Array.isArray(node.children) ? node.children : [];
-  const own = readString(node, "availability");
+  const own =
+    readString(node, "usage") === undefined
+      ? undefined
+      : readString(node, "availability");
   return [
-    ...(own === undefined || forms.length > 0 ? [] : [own]),
+    ...(own === undefined ? [] : [own]),
     ...forms.flatMap((form) => {
       const availability = readString(form, "availability");
       return availability === undefined ? [] : [availability];

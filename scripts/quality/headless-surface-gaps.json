@@ -1,0 +1,108 @@
+{
+  "gaps": [
+    { "action": "config get", "lacks": "leaf" },
+    { "action": "config set", "lacks": "leaf" },
+    { "action": "config unset", "lacks": "leaf" },
+    { "action": "config list", "lacks": "leaf" },
+    { "action": "config validate", "lacks": "leaf" },
+    { "action": "config path", "lacks": "leaf" },
+    { "action": "secret rotate", "lacks": "leaf" },
+    { "action": "secret list", "lacks": "leaf" },
+    { "action": "secret delete", "lacks": "leaf" },
+    {
+      "action": "integration apply",
+      "lacks": "--dry-run",
+      "leaf": "integration apply codex"
+    },
+    {
+      "action": "integration apply",
+      "lacks": "--yes",
+      "leaf": "integration apply codex"
+    },
+    {
+      "action": "integration apply",
+      "lacks": "--dry-run",
+      "leaf": "integration apply claude-code"
+    },
+    {
+      "action": "integration apply",
+      "lacks": "--yes",
+      "leaf": "integration apply claude-code"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--confirm-stdin",
+      "leaf": "integration remove codex"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--dry-run",
+      "leaf": "integration remove codex"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--yes",
+      "leaf": "integration remove codex"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--confirm-stdin",
+      "leaf": "integration remove claude-code"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--dry-run",
+      "leaf": "integration remove claude-code"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--yes",
+      "leaf": "integration remove claude-code"
+    },
+    {
+      "action": "project add or register",
+      "lacks": "--confirm-stdin",
+      "leaf": "project register"
+    },
+    {
+      "action": "project add or register",
+      "lacks": "--dry-run",
+      "leaf": "project register"
+    },
+    {
+      "action": "project add or register",
+      "lacks": "--yes",
+      "leaf": "project register"
+    },
+    { "action": "skills install from a folder", "lacks": "leaf" },
+    { "action": "updater enable", "lacks": "leaf" },
+    {
+      "action": "updater policy set",
+      "lacks": "--confirm-stdin",
+      "leaf": "node update policy set"
+    },
+    {
+      "action": "updater policy set",
+      "lacks": "--dry-run",
+      "leaf": "node update policy set"
+    },
+    {
+      "action": "updater policy set",
+      "lacks": "--yes",
+      "leaf": "node update policy set"
+    },
+    { "action": "panel origin set", "lacks": "leaf" },
+    { "action": "panel origin read", "lacks": "leaf" },
+    {
+      "action": "pairing",
+      "lacks": "--confirm-stdin",
+      "leaf": "node pair redeem"
+    },
+    { "action": "pairing", "lacks": "--dry-run", "leaf": "node pair redeem" },
+    { "action": "pairing", "lacks": "--yes", "leaf": "node pair redeem" },
+    { "action": "setup from a declarative file", "lacks": "leaf" },
+    { "action": "migrate plan", "lacks": "leaf" },
+    { "action": "migrate apply", "lacks": "leaf" },
+    { "action": "migrate verify", "lacks": "leaf" }
+  ]
+}
