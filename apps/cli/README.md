@@ -22,21 +22,27 @@ pnpm add -g @maiaos/cli@canary
 ```
 
 From a source checkout, `pnpm dev:cli` installs `maia` for that checkout and
-`pnpm maia <args>` runs it without installing. See the
-[quick start](https://github.com/vllnt/maia#quick-start).
+`pnpm maia <args>` runs it without installing. See
+[Run Maia from a source checkout](https://github.com/vllnt/maia/blob/main/docs/contributing/development.mdx#run-maia-from-a-source-checkout).
 
 ## Usage
 
+With a Node running, these commands take you to a first Session. The
+[quick start](https://github.com/vllnt/maia/blob/main/docs/getting-started/quick-start.mdx)
+explains each one.
+
 ```sh
-maia status                                    # the Node reports ready
-maia --json project list
-maia --json project register . --name app --command-id project-1
-maia --json session create --project <project-id> --harness codex-cli --base HEAD --text 'Fix the build' --command-id create-1
+maia status                # the Node reports ready
+maia setup                 # uses your installed coding-agent CLI as a worker account
+maia project register .    # in your repository; prints the project ID
+maia connection grant set <account> --project <project-id>
+maia session create --project <project-id> --base HEAD --harness claude-code --text 'Describe this repository in five lines.'
 ```
 
-`--json` prints one bounded JSON result for scripts and LLMs. A mutation takes
-a command ID you choose; retry with the same one and the Node replays the first
-result instead of acting twice. `maia help` lists every command, `maia help
+`--json`, written before the command as in `maia --json project list`, prints
+one bounded JSON result for scripts and LLMs. A mutation takes a command ID you
+choose with `--command-id`; retry with the same one and the Node replays the
+first result instead of acting twice. `maia help` lists every command, `maia help
 --json` describes them, and `maia doctor` checks the installation, the Node and
 the accounts.
 

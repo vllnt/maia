@@ -14,7 +14,8 @@ rules and agents carry them out.
 > **Pre-release.** Most of the roadmap is planned, and "Source candidate" means
 > built and tested here but not release-qualified. Maia publishes `canary` builds
 > to npm only, and `latest` follows the newest one; Maia has no stable release
-> ([D-202](https://maia-os.vllnt.com/en/docs/decisions#d-202)). Run Maia from a source checkout.
+> ([D-202](https://maia-os.vllnt.com/en/docs/decisions#d-202)). Install a `canary` build, or run Maia from a source
+> checkout.
 
 ## Status
 
@@ -32,35 +33,26 @@ The [roadmap](./ROADMAP.md) lists each slice, and
 
 ## Quick start
 
-You need Node.js 24.22.1, pnpm 11.20.0, macOS or Linux, and Claude Code or the
-Codex CLI for workers.
+The [quick start](./docs/getting-started/quick-start.mdx) takes you from nothing
+to a running Session and explains each step. You need Node.js 24.22.1, pnpm,
+macOS or Linux, a Git repository, and Claude Code or the Codex CLI installed
+and signed in. In short:
 
 ```sh
-git clone https://github.com/vllnt/maia.git
-cd maia
-pnpm dev:setup                      # frozen install, Desktop Rust toolchain, Git hooks
-pnpm dev:doctor                     # checks the toolchain, hooks and dev isolation
-pnpm dev:cli                        # installs ~/.local/bin/maia for this checkout
-pnpm dev:worktree create try-maia   # an isolated worktree with its own profile and port block
-cd ../maia-worktrees/try-maia
-pnpm dev:node                       # builds and runs a Node in the foreground
+pnpm add -g @maiaos/cli@canary
+pnpm add -g @maiaos/node@canary
+maia-node --desktop        # the Node, in the foreground; run the rest in a second terminal
+maia setup                 # uses your installed coding-agent CLI as a worker account
+maia project register .    # in your repository; prints the project ID
+maia connection grant set <account> --project <project-id>
+maia session create --project <project-id> --base HEAD --harness claude-code --text 'Describe this repository in five lines.'
 ```
 
-In a second terminal, in the same worktree:
-
-```sh
-maia status                                  # the Node reports ready
-maia login claude                            # or: maia login codex
-maia integration plan claude-code            # a person approves the vendor executable
-maia integration apply claude-code --plan <plan-id>
-maia project register <path-to-repository>   # returns a projectId and a workspaceId
-```
-
-`pnpm dev:node` runs only in a dev worktree and never touches your real
-`~/.maia`. To drive Maia from Claude Code or Codex, see the
+On Linux, set pnpm's import method before the install; the quick start has the
+line. If the last command reports an unknown option, the installed build is
+older; the quick start names the earlier option names. To drive Maia from Claude
+Code or Codex, see the
 [coordinator plugin](https://maia-os.vllnt.com/en/docs/maia-swarm/external-executors#coordinator-plugin-and-maia-mcp).
-The [development guide](./docs/contributing/development.mdx) covers the daily loop, local
-gates, CI and troubleshooting.
 
 ## Repository map
 
@@ -94,6 +86,10 @@ operating-system user: a worktree is not a sandbox.
 ## Contributing
 
 Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) and [`AGENTS.md`](./AGENTS.md) first.
+To run Maia from a source checkout, follow
+[Run Maia from a source checkout](./docs/contributing/development.mdx#run-maia-from-a-source-checkout)
+in the development guide, which also covers the daily loop, local gates, CI and
+troubleshooting.
 
 ## License
 

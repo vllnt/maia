@@ -22,6 +22,43 @@ TypeScript 6 API as `typescript` (CLI `tsc6`) for ESLint, Expo and
 repository scripts ([D-063](https://maia-os.vllnt.com/en/docs/decisions#d-063)). Nothing in development,
 tests or CI needs Docker or starts a container.
 
+## Run Maia from a source checkout
+
+To use Maia rather than change it, install the packages and follow the
+[quick start](../getting-started/quick-start.mdx). This section runs the Node
+and the CLI that this checkout builds. You need Node.js 24.22.1, pnpm 11.20.0,
+macOS or Linux, and Claude Code or the Codex CLI for workers.
+
+```sh
+git clone https://github.com/vllnt/maia.git
+cd maia
+pnpm dev:setup                      # frozen install, Desktop Rust toolchain, Git hooks
+pnpm dev:doctor                     # checks the toolchain, hooks and dev isolation
+pnpm dev:cli                        # installs ~/.local/bin/maia for this checkout
+pnpm dev:worktree create try-maia   # an isolated worktree with its own profile and port block
+cd ../maia-worktrees/try-maia
+pnpm dev:node                       # builds and runs a Node in the foreground
+```
+
+In a second terminal, in the same worktree:
+
+```sh
+maia status                                  # the Node reports ready
+maia login claude                            # or: maia login codex
+maia integration plan claude-code            # a person approves the vendor executable
+maia integration apply claude-code --plan <plan-id>
+maia project register <path-to-repository>   # returns a projectId and a workspaceId
+```
+
+`pnpm dev:node` runs only in a dev worktree and never touches your real
+`~/.maia` ([parallel worktrees](#parallel-worktrees)). `maia login` adds an
+account that Maia manages, signed in apart from your own CLI login, and the two
+`maia integration` commands approve the vendor executable. `maia setup` does
+both in one step for a coding-agent CLI that is already installed and signed in:
+it creates an account that uses your own login and approves the executable.
+From there, steps 5 to 7 of the quick start grant the account to the Project
+and create a Session with a first message.
+
 ## Daily loop
 
 | Command                | What it does                                                                                                             |

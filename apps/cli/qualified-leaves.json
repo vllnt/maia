@@ -1,6 +1,6 @@
 {
   "leaves": [
-    { "leaf": "session create", "usedBy": ["B6"] },
+    { "leaf": "session create", "usedBy": ["B6", "quick-start"] },
     { "leaf": "session list", "usedBy": ["B6", "N1"] },
     { "leaf": "session start", "usedBy": ["B6", "cutover"] },
     { "leaf": "session turn send", "usedBy": ["B6", "cutover", "S8"] },
@@ -17,6 +17,8 @@
     { "leaf": "setup", "usedBy": ["quick-start"] },
     { "leaf": "login", "usedBy": ["quick-start"] },
     { "leaf": "project register", "usedBy": ["quick-start"] },
+    { "leaf": "connection grant set", "usedBy": ["quick-start"] },
+    { "leaf": "session attach", "usedBy": ["quick-start"] },
     { "leaf": "executors list", "usedBy": ["H6-CLI"] },
     { "leaf": "executors show", "usedBy": ["H6-CLI"] },
     { "leaf": "session switch", "usedBy": ["H6-CLI"] },

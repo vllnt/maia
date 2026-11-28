@@ -1,0 +1,118 @@
+---
+title: Quick start
+description: From nothing to a running Session, with the package install. Install Maia, start a Node, set up a worker account, register a repository, send a first message.
+---
+
+This page takes you from nothing to a running Session, with the packages from npm. A **Session** is one coding agent at work in your repository. The **Node** is the program that owns your Sessions and accounts, and `maia` is the command that talks to it.
+
+Maia is pre-release: these commands are a source candidate, built and tested but not release-qualified. To run Maia from a source checkout instead, see the [development guide](../contributing/development.mdx#run-maia-from-a-source-checkout).
+
+## Before you start
+
+- Node.js 24.22.1 and pnpm, on macOS on Apple silicon or Linux x64. [Install Maia and start a Node](./install.mdx) has the details.
+- A supported coding-agent CLI (`claude` or `codex`), installed and signed in with its own login. Maia uses it as it is, and does not sign it in for you.
+- A Git repository for the agent to work in.
+
+## 1. Install the CLI and the Node
+
+```sh
+pnpm config set package-import-method clone-or-copy --global   # Linux only, once, before the install
+pnpm add -g @maiaos/cli@canary
+pnpm add -g @maiaos/node@canary
+maia version
+```
+
+The first line matters on Linux only; the [install page](./install.mdx) says why.
+
+## 2. Start the Node
+
+```sh
+maia-node --desktop
+```
+
+The Node runs in the foreground and prints its log, so leave this terminal open. Start it from a shell that finds your coding-agent CLI: a Session runs that CLI only when the Node's own `PATH` resolves its name.
+
+In a second terminal, check that the Node is ready:
+
+```sh
+maia status
+```
+
+If the answer is `The local Maia node is unavailable`, the Node is not running. Start it and try again.
+
+## 3. Set up a worker account
+
+```sh
+maia setup
+```
+
+`maia setup` is the one front door for accounts. It looks for the coding-agent CLIs installed on this machine and shows what it will do for each: create an account that uses the CLI with your own login and configuration (a system-default account), and approve its executable. It changes nothing until you answer its question, `Use them?`.
+
+After you confirm, it prints one line per account, with the account's name and its ID in brackets:
+
+```text
+claude-code: account <name> (<connection-id>), created, executable approved
+```
+
+Keep the account's name for step 5.
+
+When `maia setup` skips a CLI, it says why:
+
+- `signed out; sign in with the CLI itself first`: sign in with that CLI, then run `maia setup` again.
+- `not on the Node's PATH; start the Node from a shell that finds it`: stop the Node, start it from a shell where the CLI's name resolves, then run `maia setup` again.
+
+`maia login` is a different thing and not a step of this page. `maia login claude` or `maia login codex` adds an account that Maia manages itself, with a sign-in of its own, apart from the login of your CLI. `maia login` with a model provider signs in the provider for Maia's own agent. Use it when you want such an account; `maia setup` is enough for a first Session.
+
+## 4. Register your repository
+
+```sh
+cd <path-to-your-repository>
+maia project register .
+```
+
+A Project is a registered Git repository. The command prints three IDs, `project`, `workspace` and `repository`, and a `next:` line. Keep the project ID.
+
+## 5. Let the Project use the account
+
+```sh
+maia connection grant set <account> --project <project-id>
+```
+
+`<account>` is the name from step 3. A new account is granted to no Project, and a Session can only run on an account that its Project or Workspace was granted. The command shows the grant and asks `Apply this change?` before it writes it.
+
+Without this step, the next one is refused with a message that starts `No claude-code account is granted to Project`.
+
+## 6. Create a Session with a first message
+
+```sh
+maia session create --project <project-id> --base HEAD --harness claude-code --text 'Describe this repository in five lines.'
+```
+
+- `--harness` names the coding agent by its executor ID: `claude-code` or `codex-cli`. The Node picks an account of that kind among those granted to the Project.
+- `--base` gives the Session its own Git worktree, started from that branch, tag or commit, so the agent never edits your checkout. See [Session worktrees](./session-worktrees.mdx).
+- `--text` is the first message. With it, one command creates the Session, starts it and sends the message.
+
+If `maia session create --help` lists `--executor` and `--message`, the installed build is older than this page. Those are the earlier names of `--harness` and `--text`, and the same line works with them.
+
+The command prints the `stage` it reached, the `session` ID and the `turn` ID. The stage `sent` means the Session was created and started, and the first message was sent.
+
+## 7. Watch it work
+
+```sh
+maia session attach <session-id>   # follows the Session's live items
+maia session show <session-id>     # shows the Session as it is now
+```
+
+## If something fails
+
+```sh
+maia doctor
+```
+
+`maia doctor` checks this installation, the Node and the accounts, and names the next command for each failure.
+
+## Next
+
+- [Install Maia and start a Node](./install.mdx): profiles, running the Node in the background on macOS, and troubleshooting.
+- [Answer what waits for you](./inbox.mdx): approvals, questions and results from your Sessions.
+- [Schedule routines and import routine files](./routines.mdx).
