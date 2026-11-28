@@ -13,6 +13,7 @@ import {
   startNode,
   type TestNode,
 } from "./node.ts";
+import { appendRunLog } from "./run-log.ts";
 import { type Seeded, seedNode } from "./seed.ts";
 
 /**
@@ -84,7 +85,17 @@ export const startStack = async (options?: NodeOptions): Promise<Stack> => {
       codex: options?.codexDriver !== undefined,
     });
     const nodePort = Number(new URL(node.origin).port);
-    const front = await startFront({ nextPort, nodePort, port });
+    const front = await startFront({
+      nextPort,
+      nodePort,
+      onRefusedUpgrade: (answer) => {
+        appendRunLog(
+          "refused-upgrades.log",
+          answer.replaceAll(/\r?\n/gu, " | "),
+        );
+      },
+      port,
+    });
     return { front, node, seeded };
   } catch (error: unknown) {
     await node.stop();

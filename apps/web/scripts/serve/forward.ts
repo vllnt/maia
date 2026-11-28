@@ -21,6 +21,7 @@ export const isPanelPath = (url: string | undefined): boolean => {
  * guard needs. The proxy adds no `X-Forwarded-*` header. Each request opens its own
  * connection: a pooled one to a server that has since stopped (a colour after
  * a swap, a Node after a restart) would fail the next request that reused it.
+ * A browser that leaves before the answer drops the upstream request with it.
  */
 export const forward = (
   request: IncomingMessage,
@@ -44,6 +45,10 @@ export const forward = (
   upstream.on("error", () => {
     if (response.headersSent) response.destroy();
     else response.writeHead(502).end();
+  });
+  // A browser that leaves before the answer frees the upstream's slot at once.
+  response.once("close", () => {
+    if (!response.writableFinished) upstream.destroy();
   });
   request.pipe(upstream);
 };
@@ -70,20 +75,36 @@ export type Upgrade = {
   readonly socket: Duplex;
 };
 
-/** An upgrade (a WebSocket) as a plain byte tunnel to the upstream. */
-export const tunnel = ({ head, request, socket }: Upgrade, port: number) => {
+/**
+ * An upgrade (a WebSocket) as a plain byte tunnel to the upstream. When the
+ * browser's side closes, the upstream goes too, so the upstream's
+ * connection slot frees. A browser's own end already reaches the upstream
+ * through the pipe; a browser side destroyed before its end (a stop, a
+ * time-out) reaches it by this close alone. `onAnswer` sees the upstream's
+ * first bytes, its answer to the upgrade.
+ */
+export const tunnel = (
+  { head, request, socket }: Upgrade,
+  port: number,
+  onAnswer?: (answer: Buffer) => void,
+) => {
   const upstream = connect(port, LOOPBACK, () => {
     upstream.write(requestHead(request));
     upstream.write(head);
     socket.pipe(upstream);
     upstream.pipe(socket);
   });
+  if (onAnswer !== undefined) upstream.once("data", onAnswer);
   const end = () => {
     socket.destroy();
     upstream.destroy();
   };
   upstream.on("error", end);
   socket.on("error", end);
+  // The upstream's own end reaches the browser through the pipe, flushed.
+  socket.once("close", () => {
+    upstream.destroy();
+  });
 };
 
 /** The open connections of a server, tunnels included: they outlive `close`, so a stop drops them itself. */

@@ -13,13 +13,15 @@ import {
 } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 import type { LocalNodeClient } from "@maiaos/sdk";
 import { connectNodeApi } from "@maiaos/sdk/node";
+
+import { appendRunLog, lineSplitter } from "./run-log.ts";
 
 const run = promisify(execFile);
 
@@ -182,13 +184,21 @@ const whenReady = (
     });
   });
 
-/** Starts the Node under the root and waits for its ready line. */
+/** Starts the Node under the root and waits for its ready line; its output also goes to the run's record. */
 const launch = (root: string, environment: NodeJS.ProcessEnv) => {
   const child = spawn(
     process.execPath,
     [NODE_BIN, "--desktop", "--profile", PROFILE, "--json"],
     { cwd: root, env: environment, stdio: ["ignore", "pipe", "pipe"] },
   );
+  const record = `node-${basename(root)}.log`;
+  [child.stdout, child.stderr].forEach((stream) => {
+    const lines = lineSplitter((line) => {
+      appendRunLog(record, line);
+    });
+    stream.on("data", lines.push);
+    stream.once("close", lines.end);
+  });
   return whenReady(child, tailOf(child.stderr));
 };
 
@@ -269,6 +279,58 @@ const fieldOf = (value: unknown, name: string): unknown =>
     : undefined;
 
 /**
+ * The number of tries in all a sign-in the Node turned away at its request slots
+ * gets, and the first wait between them (it doubles). The CLI's own
+ * admission retries span about 1.5 s; a page load of the whole suite holds
+ * the slots longer than that.
+ */
+const ADMISSION_TRIES = 5;
+const ADMISSION_FIRST_WAIT_MS = 200;
+
+/** The CLI printed the Node's refusal at its request slots, which free within moments (D-398). */
+const heldAtAdmission = (error: unknown): boolean => {
+  const printed = fieldOf(error, "stdout");
+  if (typeof printed !== "string") return false;
+  try {
+    const refusal = fieldOf(JSON.parse(printed), "error");
+    return (
+      fieldOf(refusal, "code") === "saturated" &&
+      fieldOf(refusal, "saturation") === "admission"
+    );
+  } catch {
+    return false;
+  }
+};
+
+const pause = (ms: number) =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+/**
+ * Runs the CLI; a refusal at the Node's request slots goes again with the
+ * same arguments, so the same command id, for at most `ADMISSION_TRIES`
+ * tries in all. Every other failure, and the last refusal, passes on.
+ */
+const runAdmitted = async (
+  cliArguments: readonly string[],
+  options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv },
+  attempt = 0,
+): Promise<{ readonly stdout: string }> => {
+  try {
+    return await run(process.execPath, [...cliArguments], options);
+  } catch (error: unknown) {
+    if (!heldAtAdmission(error) || attempt + 1 >= ADMISSION_TRIES) throw error;
+    appendRunLog(
+      "sign-in.log",
+      `admission refusal ${String(attempt + 1)}: ${String(fieldOf(error, "stdout")).trim()}`,
+    );
+    await pause(ADMISSION_FIRST_WAIT_MS * 2 ** attempt);
+    return runAdmitted(cliArguments, options, attempt + 1);
+  }
+};
+
+/**
  * The sign-in link that `maia panel open --json` prints for the front, run
  * with the built CLI as a person does at the terminal. A code works once, so
  * each call mints a new link.
@@ -277,8 +339,7 @@ export const pairingLink = async (
   node: Pick<TestNode, "environment" | "root">,
   frontOrigin: string,
 ): Promise<string> => {
-  const { stdout } = await run(
-    process.execPath,
+  const { stdout } = await runAdmitted(
     [
       CLI_BIN,
       "--profile",

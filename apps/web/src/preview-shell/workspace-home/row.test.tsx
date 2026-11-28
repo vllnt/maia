@@ -25,7 +25,7 @@ const ROW: HomeRow = {
   },
 };
 
-const row = (showChip: boolean, line = "") =>
+const row = (showChip: boolean, line = "", selected = false) =>
   renderToStaticMarkup(
     <HomeRowItem
       active={false}
@@ -33,12 +33,20 @@ const row = (showChip: boolean, line = "") =>
       onFocus={ignore}
       onOpen={ignore}
       row={{ ...ROW, line }}
-      selected={false}
+      selected={selected}
       showChip={showChip}
     />,
   );
 
 describe("a Home row", () => {
+  it("is a list item whose link says it is selected, never an option holding a link", () => {
+    expect(row(false)).toMatch(/^<li /u);
+    expect(row(false, "", true)).not.toContain('role="option"');
+    expect(row(false, "", true)).not.toContain("aria-selected");
+    expect(row(false, "", true)).toContain('aria-current="true"');
+    expect(row(false)).not.toContain("aria-current");
+  });
+
   it("names its Project only when the list holds more than one", () => {
     expect(row(true)).toContain(">Pantry</span>");
     expect(row(false)).not.toContain("Pantry");

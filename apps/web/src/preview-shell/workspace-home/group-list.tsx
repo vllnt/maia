@@ -123,7 +123,7 @@ const Group = ({
       {group.label}
       <span className="tabular-nums">{group.rows.length}</span>
     </h2>
-    <ul className="flex flex-col" role="presentation">
+    <ul className="flex flex-col">
       {group.rows.map((row) => {
         const { id, status } = row.session;
         const href = hrefs.get(id);
@@ -161,8 +161,10 @@ const Group = ({
 );
 
 /**
- * The groups as one listbox: Tab reaches one row (the one the keys stand
- * on, else the first), and the list's own keys move, open and select.
+ * The groups as one list of links, as the Sessions panel is: Tab reaches one
+ * row (the one the keys stand on, else the first), and the list's own keys
+ * move, open and select. Rows hold a link and Retry, so they are list items,
+ * not options; the selected rows' links say so with `aria-current`.
  */
 export const GroupList = ({
   activeId,
@@ -174,24 +176,26 @@ export const GroupList = ({
   const tabStopId = activeId ?? groups[0]?.rows[0]?.session.id;
   const showChips = showsProjectChips(groups.flatMap(({ rows }) => rows));
   return (
-    <div
-      aria-label="Sessions"
-      aria-multiselectable="true"
-      className="outline-none"
-      onKeyDown={onKeyDown}
-      ref={listRef}
-      role="listbox"
-      tabIndex={-1}
-    >
-      {groups.map((group) => (
-        <Group
-          group={group}
-          key={group.id}
-          showChips={showChips}
-          {...rest}
-          {...(tabStopId === undefined ? {} : { tabStopId })}
-        />
-      ))}
-    </div>
+    <section aria-label="Sessions">
+      {/* The wrapper takes the list's keys: every row's key bubbles up to its one handler. */}
+      <div
+        className="outline-none"
+        data-home-list=""
+        onKeyDown={onKeyDown}
+        ref={listRef}
+        role="presentation"
+        tabIndex={-1}
+      >
+        {groups.map((group) => (
+          <Group
+            group={group}
+            key={group.id}
+            showChips={showChips}
+            {...rest}
+            {...(tabStopId === undefined ? {} : { tabStopId })}
+          />
+        ))}
+      </div>
+    </section>
   );
 };

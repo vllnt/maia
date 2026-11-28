@@ -18,9 +18,19 @@ import {
 export type FrontOptions = {
   readonly nextPort: number;
   readonly nodePort: number;
+  /** Called with the upstream's answer to an upgrade it refused (anything but a 101), such as the Node's reason. */
+  readonly onRefusedUpgrade?: (answer: string) => void;
   /** The port the front listens on, on the loopback address; 0 takes a free one. */
   readonly port: number;
 };
+
+/** Passes on the upstream's answer to an upgrade when the answer refuses it. */
+const refusalWatch =
+  ({ onRefusedUpgrade }: FrontOptions) =>
+  (answer: Buffer) => {
+    const text = answer.toString("utf8", 0, 512);
+    if (!text.startsWith("HTTP/1.1 101")) onRefusedUpgrade?.(text);
+  };
 
 /** A running front: the HTTPS origin a browser opens, and how to stop it. */
 export type Front = {
@@ -79,7 +89,13 @@ const makeServer = (options: FrontOptions) => {
     forward(request, response, portFor(request.url, options));
   });
   server.on("upgrade", (request, socket, head) => {
-    tunnel({ head, request, socket }, portFor(request.url, options));
+    tunnel(
+      { head, request, socket },
+      portFor(request.url, options),
+      options.onRefusedUpgrade === undefined
+        ? undefined
+        : refusalWatch(options),
+    );
   });
   return server;
 };

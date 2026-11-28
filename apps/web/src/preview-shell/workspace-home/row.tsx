@@ -124,16 +124,15 @@ export const HomeRowItem = ({
   showChip,
 }: HomeRowItemProps) => (
   <li
-    aria-selected={selected}
     className={cn(
       ROW,
       selected &&
         "bg-[oklch(var(--shell-bubble-bg))] ring-1 ring-inset ring-[oklch(var(--shell-composer-border))]",
     )}
     data-home-row={row.session.id}
-    role="option"
   >
     <a
+      aria-current={selected ? "true" : undefined}
       className={LINK}
       href={href}
       onClick={(event) => {

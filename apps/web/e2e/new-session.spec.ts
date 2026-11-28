@@ -45,9 +45,12 @@ const stackOf = (): Stack => {
 /**
  * This Node runs no harness. A Session with no executor is one of the Node's
  * own agent, which needs a default provider pool the test Node has none of,
- * so the Node creates the Session and refuses its start.
+ * so the Node creates the Session and refuses its start: `configuration_invalid`,
+ * which the Node answers 409, a refusal for the target's state, never a
+ * server fault (#576).
  */
-const NO_START = "500 session.start";
+const NO_START = "409 session.start";
+const NO_START_STATUS = 409;
 const NO_POOL = "Exactly one default Maia provider pool is required.";
 
 /**
@@ -246,14 +249,14 @@ test.describe(
       const refused = answerTo(page, "session.start");
       await startButton(dialog).click();
       const id = await createdId(created);
-      await expectStatus(refused, 500);
+      await expectStatus(refused, NO_START_STATUS);
       await expectStartRefused(dialog);
       expect(await sessionCount(stackOf(), documents)).toBe(before + 1);
       await expectNoViolations(page);
       await shot(page, `new-session-${testInfo.project.name}-dark-exists`);
       const again = answerTo(page, "session.start");
       await retryButton(dialog).click();
-      await expectStatus(again, 500);
+      await expectStatus(again, NO_START_STATUS);
       await expectStartRefused(dialog);
       expect(await sessionCount(stackOf(), documents)).toBe(before + 1);
       expectOneCommandEach(asked);

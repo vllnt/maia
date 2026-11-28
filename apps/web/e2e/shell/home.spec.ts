@@ -90,9 +90,7 @@ test.describe(
       await expect(rows(page).first()).toBeVisible();
       await page.getByRole("button", { exact: true, name: "Finished" }).click();
       await expect(page).toHaveURL(/[?&]status=done/u);
-      const groups = page
-        .getByRole("listbox", { name: "Sessions" })
-        .locator("h2");
+      const groups = page.locator("[data-home-list] h2");
       await expect(groups).toHaveText([/^Finished\s*\d+$/u]);
       await page.reload();
       await expect(
@@ -108,7 +106,7 @@ test.describe(
       await openIn(page, await inProject("load"));
       await expect(rows(page).first()).toBeVisible();
       const linkAt = (index: number) => rows(page).nth(index).getByRole("link");
-      await page.getByRole("listbox", { name: "Sessions" }).focus();
+      await page.locator("[data-home-list]").focus();
       await page.keyboard.press("j");
       await page.keyboard.press("j");
       await expect(linkAt(1)).toBeFocused();

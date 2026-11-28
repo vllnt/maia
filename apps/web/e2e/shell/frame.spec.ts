@@ -258,8 +258,15 @@ test.describe(
           .first()
           .click();
         await expect(page).toHaveURL(await urlOf(`/w/${containers.team}`));
+        // Workspace Home's own heading is "Sessions"; the top bar names the Workspace.
+        const switched = new RegExp(
+          `^Workspace: ${CONTAINERS.team.name}\\..* Switch Workspace$`,
+          "u",
+        );
         await expect(
-          page.getByRole("heading", { level: 1, name: CONTAINERS.team.name }),
+          bar
+            .getByRole("menuitem", { name: switched })
+            .or(bar.getByRole("button", { name: switched })),
         ).toBeVisible();
         expectQuiet(watched);
       },
