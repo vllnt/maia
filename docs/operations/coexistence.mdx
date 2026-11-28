@@ -1,0 +1,109 @@
+---
+title: Run Maia beside another session manager
+description: The planned design for driving the same harness sessions from Maia and from another session manager, one writer at a time, with its limits and commands.
+---
+
+This page states a design that is **Planned**. Nothing on it is built except what the section "What works today" lists. The rows are COE-1a to COE-1w in the [roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md), and the command grammar below can still change until its operations land.
+
+## The goal
+
+You already run harness sessions with another session manager. You want to try Maia on the same machine without moving everything on one day.
+
+With coexistence, Maia and the other session manager drive the **same** harness sessions, each from its own interface. You move one session at a time, and you can move it back.
+
+Example: a session runs in your current session manager. You attach it in Maia and read it there while the other driver still sends the turns. Later you hand it off to Maia, send a turn from Maia, and hand it back.
+
+## Words
+
+- **Runtime**: the harness that owns the session, named by its executor id, such as `claude-code` or `codex-cli`.
+- **Native id**: the id the runtime gave the session.
+- **Driver**: a program that sends turns to a session. Maia is one driver; the other session manager is another driver.
+- **Attach**: Maia records a claim on a native session and shows it as a Maia Session. The session stays where it is.
+- **Lease**: a row in the Maia store that says which driver may send turns now, and until when.
+
+## The rules
+
+1. **Attached in place.** Maia attaches a native session by its runtime and native id. It never copies the session and never forks it. There is one session and one history, the runtime's.
+2. **One writer at a time.** One driver sends turns at a time, under a single-writer lease kept in the Maia store. The lease has an expiry. Maia renews it while its own turn runs.
+3. **Checked against the runtime.** Before every turn, Maia reads what the runtime itself shows: its process record, the open session file and its writer lock. Maia sends the turn only when it holds the lease and that evidence shows no other writer.
+4. **Read-only while another driver holds it.** Maia then shows the Session read-only and follows new turns from the runtime's files.
+5. **Fail closed.** Evidence Maia cannot read means read-only. Maia never guesses that a session is free.
+6. **Maia never writes a session file.** Only the harness process that Maia runs writes the runtime's session file. The Node itself opens it for reading only.
+7. **Back off.** When Maia sees another writer during its own turn, it interrupts its turn, releases the lease and marks the Session read-only.
+
+```text
+                attach                      handoff --to maia
+  not attached -------> attached, read-only -----------------> attached, Maia writes
+        ^                   |        ^                               |
+        |      detach       |        |   handoff --to external       |
+        +-------------------+        +-------------------------------+
+                                     |   another writer seen, or     |
+                                     +--- the lease expired ---------+
+```
+
+## The limit
+
+The lease binds Maia alone. The other driver does not read the Maia store, so it cannot see the lease and nothing stops it from sending a turn.
+
+So a driver that ignores the lease is **detected, not prevented**:
+
+- Maia can refuse to send its own turn. It cannot stop the other driver's turn.
+- Two drivers that send at the same moment can both reach the runtime before Maia sees the second one. Maia then backs off; it does not undo the other turn and does not repair the session file.
+- What you keep safe by habit, not by a lock: hand the session off before you type in the other interface.
+
+Other limits:
+
+- Evidence differs by runtime. Where a runtime keeps no record Maia can read, the Session stays read-only until the evidence exists (COE-1h).
+- A process of another user, a container, or a host with no readable process table gives no evidence. The Session stays read-only there.
+- The check and the turn are two moments. A writer that starts between them is caught by the back-off, not by the check.
+- The tail shows what the runtime wrote to its files. A turn the other driver has not yet written is not shown.
+
+## Evidence Maia reads
+
+| Evidence                             | What it shows                                | Read today                                         |
+| ------------------------------------ | -------------------------------------------- | -------------------------------------------------- |
+| The runtime's process record         | a process that runs this session             | yes, for `claude-code`                             |
+| The process table and its open files | a process that holds the session file open   | yes, for `codex-cli`, for the observed status only |
+| The runtime's own active mark        | the runtime reports the session as active    | yes, for `codex-cli`                               |
+| The writer lock                      | a process that holds the session for writing | not established; COE-1h records it                 |
+
+## Commands
+
+Planned grammar. Each mutating command is a preview and a confirmation, and follows the headless rule: `--json`, stable exit codes, `--dry-run` with a preview, apply by the preview's digest, and `--yes` only where your role may confirm.
+
+```sh
+maia session attach --runtime <executor> --external-id <id> [--cwd <dir>]
+maia session detach <session>
+maia session handoff <session> --to <maia|external>
+```
+
+- `session attach --runtime` attaches a native session in place. A session that is live elsewhere attaches read-only. `--cwd` names the directory the session ran in; Maia refuses when the runtime's own record names another.
+- `session detach` releases Maia's claim and its lease. The native session is left untouched, and the other driver keeps it.
+- `session handoff --to maia` takes the lease when the evidence shows no other writer. `--to external` releases the lease and marks the Session read-only.
+
+`maia session attach` with a Session id and no `--runtime` already exists and keeps its meaning: it follows the live items of a Session. On a read-only Session that stream carries the tail.
+
+```sh
+maia --json session attach --runtime claude-code --external-id <id> --dry-run
+maia session attach <session>
+maia session handoff <session> --to maia
+maia session handoff <session> --to external
+maia session detach <session>
+```
+
+Four journal events record every change: `session.attached`, `session.detached`, `session.lease.acquired` and `session.lease.released`. Each names the Session, the runtime, the native id, the holder and a reason. None carries prompt or transcript text.
+
+## What works today
+
+These are a source candidate: built and tested, not release-qualified.
+
+- `maia import scan` lists native sessions on the machine that Maia did not start.
+- `maia session adopt` attaches an **ended** native session in place after a preview and a confirmation. It refuses a session that is live elsewhere.
+- `maia session history read` reads one bounded page of a native session's past messages.
+- When you run `maia session resume` on an adopted Session, Maia reads the native session's liveness again and refuses when another client runs it or the evidence is unreadable. A launch nobody asks for, such as the recovery at a Node start or a relaunch after a failure, makes that new read for a Session with host authority alone.
+
+Missing today, and planned in COE-1: attaching a live session, the lease with its expiry and handoff, the evidence check before every turn of every attached Session, the live tail, the release of a claim, the back-off during a turn, and the four journal events.
+
+## Moving to Maia step by step
+
+A session that a migration file lists is attached in place by its pointer, the runtime and the native id. Its history is not copied. The guide for a gradual move, one session at a time, comes with COE-1g.
