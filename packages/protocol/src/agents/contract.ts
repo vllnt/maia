@@ -17,6 +17,7 @@ import {
   agentSpecEffectSchema,
   agentsShowParametersEffectSchema,
   agentsShowResultEffectSchema,
+  MAX_AGENT_INSTRUCTION_BYTES as maximumInstructionBytes,
   MAX_AGENT_PAGE_SIZE as maximumPageSize,
 } from "./effect-schema.js";
 
@@ -95,4 +96,5 @@ export type AgentsChangeConfirmResult = InferRuntimeSchema<
 // Keep public declarations independent of the private Effect schema module.
 export const AGENT_AGGREGATE_TYPE: "agent" = aggregateType;
 export const AGENT_SCHEMA_VERSION: "maia.agent/v1" = schemaVersion;
+export const MAX_AGENT_INSTRUCTION_BYTES: number = maximumInstructionBytes;
 export const MAX_AGENT_PAGE_SIZE: number = maximumPageSize;

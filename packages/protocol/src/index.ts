@@ -27,6 +27,7 @@ export {
   agentsShowParametersSchema,
   type AgentsShowResult,
   agentsShowResultSchema,
+  MAX_AGENT_INSTRUCTION_BYTES,
   MAX_AGENT_PAGE_SIZE,
 } from "./agents/index.js";
 export {

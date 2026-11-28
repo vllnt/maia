@@ -4,6 +4,7 @@ import * as Schema from "effect/Schema";
 import { test } from "vitest";
 
 import {
+  agentSpecSchema,
   capabilityListSchema,
   createProtocolEnvelopeSchema,
   createRequestEnvelopeSchema,
@@ -34,6 +35,7 @@ import {
   localNodeResponseEnvelopeSchema,
   localNodeTokenSchema,
   MAIA_PROTOCOL_VERSION,
+  MAX_AGENT_INSTRUCTION_BYTES,
   MAX_LOCAL_NODE_FRAME_BYTES,
   MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES,
   MAX_RECEIPT_LIST_PAGE_SIZE,
@@ -639,6 +641,22 @@ test("exports the receipt list ordinary-read contract", () => {
       items: [{ ...result.items[0], result: { leaked: true } }],
     }),
   );
+});
+
+test("exports the Agent instruction limit the Agent schema enforces", () => {
+  const spec = {
+    accountableActorId: "actor_local_user",
+    harness: "claude-code",
+    name: "Reviewer",
+    placement: "local",
+  } as const;
+  const accepts = (bytes: number): boolean =>
+    agentSpecSchema.safeParse({ ...spec, instruction: "x".repeat(bytes) })
+      .success;
+
+  assert.equal(MAX_AGENT_INSTRUCTION_BYTES, 16_384);
+  assert.equal(accepts(MAX_AGENT_INSTRUCTION_BYTES), true);
+  assert.equal(accepts(MAX_AGENT_INSTRUCTION_BYTES + 1), false);
 });
 
 test("validates status, shutdown, and structured local errors", () => {
