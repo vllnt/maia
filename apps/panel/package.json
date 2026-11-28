@@ -3,6 +3,22 @@
   "version": "0.0.0",
   "private": true,
   "description": "The local web panel of Maia OS: a static single-page build of @maiaos/web-ui that a Maia Node serves to its own browser.",
+  "keywords": [
+    "maia",
+    "maiaos",
+    "ai-agents",
+    "coding-agents",
+    "web-panel",
+    "react",
+    "effect",
+    "typescript"
+  ],
+  "homepage": "https://github.com/vllnt/maia/tree/main/apps/panel#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vllnt/maia.git",
+    "directory": "apps/panel"
+  },
   "type": "module",
   "engines": {
     "node": "24.22.1"

@@ -8,6 +8,9 @@ source-candidate and canary packages carry no production support claim.
 Do not disclose a suspected vulnerability, credential, transcript, artifact or
 exploit in a public issue or discussion.
 
+Report it through the repository's private report form: open the **Security**
+tab and choose **Report a vulnerability**.
+
 Repository collaborators create a private draft advisory under `vllnt/maia`
 **Security -> Advisories**. Include the affected revision and component,
 prerequisites, exact reproduction, impact, evidence with secrets removed and

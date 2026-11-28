@@ -2,6 +2,23 @@
   "name": "@maiaos/client",
   "version": "0.0.0",
   "private": true,
+  "description": "The shared Expo application for Maia OS: one React Native codebase that renders Maia Node state for the Tauri desktop app today and native iOS and Android builds later.",
+  "keywords": [
+    "maia",
+    "maiaos",
+    "ai-agents",
+    "coding-agents",
+    "expo",
+    "react-native",
+    "effect",
+    "typescript"
+  ],
+  "homepage": "https://github.com/vllnt/maia/tree/main/apps/client#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vllnt/maia.git",
+    "directory": "apps/client"
+  },
   "type": "module",
   "main": "expo-router/entry",
   "engines": {

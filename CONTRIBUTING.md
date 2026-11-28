@@ -1,6 +1,9 @@
 # Contributing to Maia
 
 Read [`AGENTS.md`](./AGENTS.md) first: it holds the rules for every change.
+Everyone who takes part follows the [code of conduct](./CODE_OF_CONDUCT.md).
+New issues and pull requests start from the [issue templates](./.github/ISSUE_TEMPLATE)
+and the [pull request template](./.github/pull_request_template.md).
 
 ## Set up
 

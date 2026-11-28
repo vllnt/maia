@@ -3,6 +3,23 @@
   "version": "0.0.0",
   "private": true,
   "description": "The Maia web app: a Next.js client of a Maia Node, built on @vllnt/ui.",
+  "keywords": [
+    "maia",
+    "maiaos",
+    "ai-agents",
+    "coding-agents",
+    "web-app",
+    "nextjs",
+    "react",
+    "effect",
+    "typescript"
+  ],
+  "homepage": "https://github.com/vllnt/maia/tree/main/apps/web#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vllnt/maia.git",
+    "directory": "apps/web"
+  },
   "type": "module",
   "engines": {
     "node": "24.22.1"

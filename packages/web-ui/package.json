@@ -3,6 +3,21 @@
   "version": "0.0.0",
   "private": true,
   "description": "Shared web screens for Maia OS: the app shell and the Agents, Sessions, Routines and Interactions screens, rendered over client-core records for any host that supplies an SDK transport.",
+  "keywords": [
+    "maia",
+    "maiaos",
+    "ai-agents",
+    "coding-agents",
+    "react",
+    "ui",
+    "typescript"
+  ],
+  "homepage": "https://github.com/vllnt/maia/tree/main/packages/web-ui#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vllnt/maia.git",
+    "directory": "packages/web-ui"
+  },
   "type": "module",
   "sideEffects": [
     "**/*.css"
