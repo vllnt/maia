@@ -26,7 +26,10 @@ import {
   type SessionAttachFrame,
   sessionAttachFrameSchema,
 } from "@maiaos/protocol";
-import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
+import {
+  type LocalNodeProfileLocation,
+  resolveCurrentLocalNodeProfileLocation,
+} from "@maiaos/protocol/node-profile";
 
 import { MaiaClientError } from "../index.js";
 
@@ -41,6 +44,8 @@ import {
 import {
   cleanup,
   createDiscoveryFixture,
+  descriptor,
+  type DiscoveryFixture,
   INSTANCE_ID,
   SOCKET_CLOSE_PROOF_MS,
   startHttpFixture,
@@ -199,6 +204,112 @@ void test(
     }
   },
 );
+
+type DiscoveryFailureCase = {
+  /** Breaks a working fixture in the one way the case names. */
+  readonly arrange: (
+    fixture: DiscoveryFixture,
+    location: LocalNodeProfileLocation,
+  ) => Promise<void>;
+  readonly name: string;
+  readonly reason: string;
+  readonly sentence: string;
+};
+
+const rewriteDescriptor = async (
+  location: LocalNodeProfileLocation,
+  content: string,
+): Promise<void> => {
+  await rm(location.connectionDescriptorPath);
+  await writeFile(location.connectionDescriptorPath, content, {
+    flag: "wx",
+    mode: 0o600,
+  });
+};
+
+/** Each cause of a failed discovery, with the reason and the sentence a client reads on the error's cause. */
+const DISCOVERY_FAILURE_CASES: readonly DiscoveryFailureCase[] = [
+  {
+    arrange: (_fixture, location) =>
+      rm(location.runtimeDirectory, { force: true, recursive: true }),
+    name: "no folder, because no Node started",
+    reason: "transport_failed",
+    sentence: "No Maia Node is running for this profile.",
+  },
+  {
+    arrange: (_fixture, location) => rm(location.connectionDescriptorPath),
+    name: "no descriptor, because the Node stopped",
+    reason: "transport_failed",
+    sentence: "No Maia Node is running for this profile.",
+  },
+  {
+    arrange: (_fixture, location) => chmod(location.runtimeDirectory, 0o755),
+    name: "an unsafe folder",
+    reason: "discovery_invalid",
+    sentence: "The Maia Node API connection directory is unsafe.",
+  },
+  {
+    arrange: (_fixture, location) => rewriteDescriptor(location, "{}\n"),
+    name: "a bad descriptor",
+    reason: "discovery_invalid",
+    sentence: "The Maia Node API connection descriptor is invalid.",
+  },
+  {
+    arrange: (fixture, location) =>
+      rewriteDescriptor(
+        location,
+        `${JSON.stringify({
+          ...descriptor(location.credentialPath, fixture.http.origin),
+          instanceId: "another_node_api_instance",
+        })}\n`,
+      ),
+    name: "an identity mismatch",
+    reason: "discovery_invalid",
+    sentence: "The discovered Maia local node identity did not match.",
+  },
+  {
+    arrange: (_fixture, location) => chmod(location.credentialPath, 0o644),
+    name: "an unsafe credential",
+    reason: "credential_invalid",
+    sentence: "The Maia local credential is not private.",
+  },
+];
+
+DISCOVERY_FAILURE_CASES.forEach((failure) => {
+  void test(
+    `keeps the reason and its sentence on the cause of a failed discovery: ${failure.name}`,
+    { skip: process.platform === "win32" },
+    async () => {
+      const fixture = await createDiscoveryFixture("respond");
+      try {
+        await failure.arrange(
+          fixture,
+          resolveCurrentLocalNodeProfileLocation({
+            profile: "default",
+            runtimeRootOverride: fixture.root,
+          }),
+        );
+        await assert.rejects(
+          connectNodeApi({ runtimeRootOverride: fixture.root }),
+          (error: unknown) => {
+            assert.ok(error instanceof MaiaClientError);
+            assert.equal(error.code, "transport_failure");
+            assert.deepEqual(
+              {
+                reason: Reflect.get(error.cause as object, "reason"),
+                sentence: Reflect.get(error.cause as object, "message"),
+              },
+              { reason: failure.reason, sentence: failure.sentence },
+            );
+            return true;
+          },
+        );
+      } finally {
+        await cleanup(fixture);
+      }
+    },
+  );
+});
 
 void test("cancels Node API discovery and closes its HTTP request", async () => {
   const fixture = await createDiscoveryFixture("hold");

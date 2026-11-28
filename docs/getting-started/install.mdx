@@ -55,7 +55,7 @@ Maia node ready
   profile: node-a
 ```
 
-If the answer is `The local Maia node is unavailable`, the Node from step 3 is not running. Start it and try again.
+If the answer starts with `The local Maia node is unavailable`, it goes on to say why and names one command to type. `No Maia Node is running for this profile` means the Node from step 3 is not running: start it and try again. For the other reasons, see [`maia` says the local Maia node is unavailable](#maia-says-the-local-maia-node-is-unavailable).
 
 ## 5. Add a worker
 
@@ -113,6 +113,27 @@ Setting the method now is not enough, because pnpm reuses the copy it already ha
 pnpm remove -g @maiaos/node
 pnpm add -g @maiaos/node@canary --store-dir <new-empty-directory>
 ```
+
+### `maia` says the local Maia node is unavailable
+
+A `maia` command that cannot find this machine's Node exits with 69 and one line: `The local Maia node is unavailable:`, the reason, and one command to type. For example:
+
+```text
+The local Maia node is unavailable: No Maia Node is running for this profile. Start the Node: maia-node --profile node-a
+```
+
+The command carries `--profile` when you passed one. The reason never names a path or shows a credential.
+
+| The reason says                                                                                         | What it means                                                                                            | The command it names                 |
+| ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `No Maia Node is running for this profile.`, or `The discovered Maia local node is unavailable.`        | No Node started for the profile, or the one that started refused the check.                              | `maia-node`, to start it             |
+| A connection directory, a connection descriptor or a local credential is unsafe, not private or invalid | A file the Node writes for `maia` to find it is open to other users, linked or damaged.                  | `maia-node`, to restart it           |
+| `The discovered Maia local node identity did not match.`                                                | The Node that answered is not the ready Node the descriptor names: it is stopping, or it was replaced.   | `maia-node`, to restart it           |
+| `The requested Maia Node origin is invalid.`                                                            | The Node address that `maia` was given, in place of the one the Node wrote, is not a valid Node address. | `maia doctor`, to check this machine |
+
+A Node writes its folder, its credential and its descriptor again each time it starts, so a restart repairs them: stop the running Node first, then run the command. If the Node cannot repair one, for example a folder that belongs to another user, it stops and says which. `maia doctor` changes nothing: it runs each check of this machine and, for one that failed, names the next command.
+
+A Node that runs as a service uses its own runtime folder, so `maia` reports that no Node is running while the service runs; [serve the panel](./serve-the-panel.mdx) shows how to point `maia` at it.
 
 ### `maia` says the Node serves another protocol version
 

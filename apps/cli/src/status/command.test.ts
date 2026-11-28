@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import test from "node:test";
 
+import { MaiaClientError } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import type { CliDependencies, CliIo } from "../command-line/index.js";
 import { makeCli } from "../index.js";
+import { makeCliNodeOperations } from "../local-node/index.js";
 import { runWithCliServices, unexpected } from "../testing/cli.js";
 import {
   measured,
@@ -14,6 +16,7 @@ import {
   unmeasured,
 } from "../testing/node-status.js";
 
+import { makeStatusClient } from "./client.js";
 import { runNodeStatus } from "./command.js";
 import { formatHumanStatus, projectStatusResult } from "./output/index.js";
 
@@ -453,11 +456,50 @@ void test("returns a stable unavailable result", async () => {
     error: {
       code: "node_unavailable",
       message:
-        "The local Maia node is unavailable: start it with 'maia-node', or 'pnpm dev:node' in a dev worktree, then retry.",
+        "The local Maia node is unavailable: start it with 'maia-node', then retry.",
       retryable: true,
     },
     ok: false,
   });
+});
+
+void test("status reports why a local discovery failed and the one command to type", async () => {
+  const capture = createIo();
+  const { readStatus } = makeStatusClient(
+    makeCliNodeOperations({
+      connector: () =>
+        Effect.fail(
+          new MaiaClientError(
+            "transport_failure",
+            "The Maia Node API could not be discovered.",
+            {
+              cause: {
+                message: "The Maia local credential is not private.",
+                reason: "credential_invalid",
+              },
+            },
+          ),
+        ),
+      discoveryOptions: { profile: "node-a" },
+    }),
+  );
+
+  assert.equal(
+    await runWithCliServices(
+      runNodeStatus([], {
+        dependencies: makeDependencies(readStatus),
+        io: capture.io,
+        json: false,
+        version: "0.0.0",
+      }),
+    ),
+    69,
+  );
+  assert.deepEqual(capture.stdout, []);
+  assert.match(
+    capture.stderr.join(""),
+    /The local Maia node is unavailable: The Maia local credential is not private\. Restart the Node: maia-node --profile node-a\n/u,
+  );
 });
 
 void test("status names a kernel below Landlock ABI 6 and the upgrade, for humans", () => {

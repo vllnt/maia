@@ -140,6 +140,7 @@ void test("doctor names the next command for each failure, and stops at an unrea
     ["cli", true],
     ["node", false],
   ]);
+  assert.match(offline.stdout, /"next":"maia-node"/u);
 });
 
 /** A doctor run whose Node reports this Codex worker prompt check. */

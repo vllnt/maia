@@ -5,6 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import * as Effect from "effect/Effect";
+import ts from "typescript";
 
 import { makeCliDependencies } from "../cli/index.js";
 import { exitCodeOf, TWO_PHASE_FLAGS } from "../command-line/index.js";
@@ -462,6 +463,77 @@ void test("only command-line/emit/output.ts and the listed writers call io.stdou
   assert.deepEqual(
     writers.toSorted(),
     STDOUT_WRITERS.map(([path]) => path).toSorted(),
+  );
+});
+
+/**
+ * A command of the contributor workflow: a package-manager script, a package
+ * runner or a script of the repository. A person who installed the package
+ * has none of them; a global install (`pnpm add -g`) is theirs.
+ */
+const CONTRIBUTOR_COMMAND =
+  /\bpnpm\s+(?!add\s+-g\b)[\w:.@/-]+|\bnpm\s+(?:run|test|ci|exec|start)\b|\bnpx\s+\S+|\bnode\s+(?:\.\/)?scripts\/\S*/u;
+
+/** The text of every string and template literal of a source file, with its line. */
+const literalsOf = (
+  path: string,
+): readonly (readonly [line: number, text: string])[] => {
+  const file = ts.createSourceFile(
+    path,
+    readFileSync(path, "utf8"),
+    ts.ScriptTarget.Latest,
+  );
+  const found: (readonly [number, string])[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isStringLiteralLike(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddleOrTemplateTail(node)
+    )
+      found.push([
+        file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1,
+        node.text,
+      ]);
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+};
+
+void test("the contributor-command pattern finds a workspace script and passes what a person installed", () => {
+  [
+    "start it with 'pnpm dev:node' in a dev worktree",
+    "run pnpm --filter @maiaos/cli test",
+    "npm run build",
+    "npx tsx tool.ts",
+    "node scripts/quality/registry-parity.mjs --inventory",
+  ].forEach((text) => {
+    assert.match(text, CONTRIBUTOR_COMMAND);
+  });
+  [
+    "pnpm add -g @maiaos/cli@canary",
+    "on the npm registry",
+    "start it with 'maia-node --desktop'",
+  ].forEach((text) => {
+    assert.doesNotMatch(text, CONTRIBUTOR_COMMAND);
+  });
+});
+
+void test("no text a person reads names a contributor command", () => {
+  const files = sources(SOURCE_ROOT);
+  assert.ok(files.length > 300, `scanned ${String(files.length)} files`);
+  const found = files.flatMap((path) =>
+    literalsOf(path).flatMap(([line, text]) => {
+      const command = CONTRIBUTOR_COMMAND.exec(text)?.[0];
+      return command === undefined
+        ? []
+        : [`${relative(SOURCE_ROOT, path)}:${String(line)} names '${command}'`];
+    }),
+  );
+  assert.deepEqual(
+    found,
+    [],
+    "A person who installed the package cannot run a contributor command: name the installed command (maia or maia-node) instead, or remove the text.",
   );
 });
 

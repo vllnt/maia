@@ -52,6 +52,7 @@ export {
   connectNodeApiEffect,
   type DiscoveredNodeApiEffectConnection,
   type NodeApiEffectDiscoveryOptions,
+  type NodeDiscoveryFailureReason,
   sendAttachedSessionMessageEffect,
   showAttachedCurrentContextEffect,
 } from "./discovery.js";

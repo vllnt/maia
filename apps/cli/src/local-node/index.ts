@@ -11,6 +11,7 @@ export {
   type CliNodeResult,
   commandIdentifier,
   connectLocalNode,
+  discoveryError,
   discoveryOptionsFor,
   fillCommandIdentifier,
   holdsSessionCredential,

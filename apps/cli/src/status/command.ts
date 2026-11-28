@@ -11,17 +11,22 @@ import {
   writeNodeResult,
   writeSuccess,
 } from "../command-line/index.js";
+import { discoveryError } from "../local-node/index.js";
 
 import { formatHumanStatus, projectStatusResult } from "./output/index.js";
 
 const createUnavailableError = (): ProtocolError => ({
   code: "node_unavailable",
   message:
-    "The local Maia node is unavailable: start it with 'maia-node', or 'pnpm dev:node' in a dev worktree, then retry.",
+    "The local Maia node is unavailable: start it with 'maia-node', then retry.",
   retryable: true,
 });
 
-/** A remote Node that `--node` names reports why nothing answered, or that no Node has that name. */
+/**
+ * A remote Node that `--node` names reports why nothing answered, or that no
+ * Node has that name; a failed local discovery reports its reason and the
+ * command to type.
+ */
 const unavailableError = (cause: Cause.Cause<unknown>): ProtocolError => {
   const error = Cause.squash(cause);
   const remote = Predicate.hasProperty(error, "remoteError")
@@ -31,7 +36,7 @@ const unavailableError = (cause: Cause.Cause<unknown>): ProtocolError => {
     (remote.data.code === "node_unavailable" ||
       remote.data.code === "invalid_argument")
     ? remote.data
-    : createUnavailableError();
+    : (discoveryError(error) ?? createUnavailableError());
 };
 
 /**

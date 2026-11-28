@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import {
@@ -161,11 +164,159 @@ void test("maps connection failures to an unavailable node without recovery", ()
         error: {
           code: "node_unavailable",
           message:
-            "The local Maia node is unavailable: start it with 'maia-node', or 'pnpm dev:node' in a dev worktree, then retry.",
+            "The local Maia node is unavailable: start it with 'maia-node', then retry.",
           retryable: true,
         },
         ok: false,
       });
+    }),
+  ));
+
+/**
+ * Each reason of a failed SDK discovery with one of its sentences, as the
+ * SDK's discovery tests pin them, and the one command the CLI names for it.
+ */
+const DISCOVERY_FAILURES = [
+  {
+    name: "no Node running",
+    next: "Start the Node: maia-node --profile work",
+    reason: "transport_failed",
+    sentence: "No Maia Node is running for this profile.",
+  },
+  {
+    name: "an unsafe folder",
+    next: "Restart the Node: maia-node --profile work",
+    reason: "discovery_invalid",
+    sentence: "The Maia Node API connection directory is unsafe.",
+  },
+  {
+    name: "an unsafe credential",
+    next: "Restart the Node: maia-node --profile work",
+    reason: "credential_invalid",
+    sentence: "The Maia local credential is not private.",
+  },
+  {
+    name: "a bad descriptor",
+    next: "Restart the Node: maia-node --profile work",
+    reason: "discovery_invalid",
+    sentence: "The Maia Node API connection descriptor is invalid.",
+  },
+  {
+    name: "an identity mismatch",
+    next: "Restart the Node: maia-node --profile work",
+    reason: "discovery_invalid",
+    sentence: "The discovered Maia local node identity did not match.",
+  },
+  {
+    name: "an invalid requested origin",
+    next: "Check this machine: maia --profile work doctor",
+    reason: "endpoint_invalid",
+    sentence: "The requested Maia Node origin is invalid.",
+  },
+] as const;
+
+/** The error the SDK's discovery fails with: the reason and its sentence are on the cause. */
+const discoveryFailure = (reason: string, sentence: string) =>
+  new MaiaClientError(
+    "transport_failure",
+    "The Maia Node API could not be discovered.",
+    { cause: { message: sentence, reason } },
+  );
+
+/** A command a person types: `maia` or `maia-node`, in lower case. */
+const COMMAND = /(?<![\w-])maia(?:-node)?(?= )/gu;
+
+DISCOVERY_FAILURES.forEach((failure) => {
+  void test(`a failed discovery names its reason and one command: ${failure.name}`, () =>
+    runWithCliServices(
+      Effect.gen(function* () {
+        const node = makeCliNodeOperations({
+          connector: () =>
+            Effect.fail(discoveryFailure(failure.reason, failure.sentence)),
+          discoveryOptions: { profile: "work" },
+        });
+
+        const result = yield* node.runNodeClientOperation(
+          () => Effect.succeed("unreachable"),
+          { commandId: "command_discovery_01" },
+        );
+
+        assert.deepEqual(result, {
+          error: {
+            code: "node_unavailable",
+            message: `The local Maia node is unavailable: ${failure.sentence} ${failure.next}`,
+            retryable: true,
+          },
+          ok: false,
+        });
+        assert.equal(result.error.message.match(COMMAND)?.length, 1);
+      }),
+    ));
+});
+
+/** A local or remote operation whose connector fails with `error`. */
+const failingWith = (error: unknown, remote = false) =>
+  makeCliNodeOperations({
+    connector: () => Effect.fail(error),
+    discoveryOptions: {},
+    remote,
+  }).runNodeClientOperation(() => Effect.succeed("unreachable"));
+
+void test("a real discovery in an empty runtime folder says that no Node runs and how to start one", async () => {
+  const root = await mkdtemp(join(tmpdir(), "maia-cli-discovery-"));
+  try {
+    const result = await runWithCliServices(
+      makeCliNodeOperations({
+        discoveryOptions: { runtimeRootOverride: root },
+      }).runNodeClientOperation(() => Effect.succeed("unreachable")),
+    );
+
+    assert.deepEqual(result, {
+      error: {
+        code: "node_unavailable",
+        message:
+          "The local Maia node is unavailable: No Maia Node is running for this profile. Start the Node: maia-node",
+        retryable: true,
+      },
+      ok: false,
+    });
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+void test("a discovery failure keeps the general text for a remote Node, an unknown reason and an unbounded sentence", () =>
+  runWithCliServices(
+    Effect.gen(function* () {
+      const general = {
+        error: {
+          code: "node_unavailable",
+          message:
+            "The local Maia node is unavailable: start it with 'maia-node', then retry.",
+          retryable: true,
+        },
+        ok: false,
+      };
+      assert.deepEqual(
+        yield* failingWith(
+          discoveryFailure(
+            "transport_failed",
+            "No Maia Node is running for this profile.",
+          ),
+          true,
+        ),
+        general,
+      );
+      assert.deepEqual(
+        yield* failingWith(discoveryFailure("unlisted_reason", "A sentence.")),
+        general,
+      );
+      assert.deepEqual(
+        yield* failingWith(
+          discoveryFailure("transport_failed", "x".repeat(161)),
+        ),
+        general,
+      );
     }),
   ));
 

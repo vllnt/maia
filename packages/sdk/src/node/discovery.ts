@@ -33,6 +33,7 @@ import {
 import * as Crypto from "effect/Crypto";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
 import type { LocalNodeEffectClient } from "../client/effect.js";
@@ -61,6 +62,15 @@ type LocalNodeTransportErrorReason =
   | "saturated"
   | "transport_failed";
 
+/**
+ * Why a discovery failed. The public error keeps it as `reason` on its cause,
+ * beside one sentence in `message` that names no path and no credential.
+ */
+export type NodeDiscoveryFailureReason = Exclude<
+  LocalNodeTransportErrorReason,
+  "deadline_exceeded" | "outcome_unknown" | "saturated"
+>;
+
 class LocalNodeTransportError extends Data.TaggedError(
   "LocalNodeTransportError",
 )<{
@@ -85,6 +95,16 @@ const failTransport = (
   message: string,
 ): Effect.Effect<never, LocalNodeTransportError> =>
   Effect.fail(makeTransportError(reason, message));
+
+const isMissing = (error: unknown): boolean =>
+  Predicate.hasProperty(error, "code") && error.code === "ENOENT";
+
+/** A Node creates its folder and its descriptor on start: without one, none runs. */
+const nodeAbsent = (): LocalNodeTransportError =>
+  makeTransportError(
+    "transport_failed",
+    "No Maia Node is running for this profile.",
+  );
 
 const ownedByCurrentUser = (metadata: BigIntStats): boolean =>
   typeof process.getuid !== "function" ||
@@ -129,11 +149,13 @@ const validatePrivateDirectory = Effect.fn(
   "LocalNodeTransport.validatePrivateDirectory",
 )(function* (path: string): Effect.fn.Return<void, LocalNodeTransportError> {
   const metadata = yield* Effect.tryPromise({
-    catch: () =>
-      makeTransportError(
-        "endpoint_invalid",
-        "A Maia local transport directory is unavailable.",
-      ),
+    catch: (error) =>
+      isMissing(error)
+        ? nodeAbsent()
+        : makeTransportError(
+            "endpoint_invalid",
+            "A Maia local transport directory is unavailable.",
+          ),
     try: () => lstat(path, { bigint: true }),
   });
 
@@ -586,16 +608,21 @@ const statDescriptorHandle = Effect.fn(
   });
 });
 
+const descriptorChanged = (): LocalNodeTransportError =>
+  makeTransportError(
+    "discovery_invalid",
+    "The Maia local connection descriptor changed while being read.",
+  );
+
+/** `whenMissing` is the error of a descriptor that is not there: before the read, no Node wrote one. */
 const statDescriptorPath = Effect.fn("LocalNodeDiscovery.statDescriptorPath")(
   function* (
     path: string,
+    whenMissing: () => LocalNodeTransportError = descriptorChanged,
   ): Effect.fn.Return<BigIntStats, LocalNodeTransportError> {
     return yield* Effect.tryPromise({
-      catch: () =>
-        makeTransportError(
-          "discovery_invalid",
-          "The Maia local connection descriptor changed while being read.",
-        ),
+      catch: (error) =>
+        isMissing(error) ? whenMissing() : descriptorChanged(),
       try: () => lstat(path, { bigint: true }),
     });
   },
@@ -755,14 +782,16 @@ const readNodeApiDescriptor = Effect.fn("NodeApiDiscovery.readDescriptor")(
     path: string,
   ): Effect.fn.Return<NodeApiConnectionDescriptor, LocalNodeTransportError> {
     yield* validatePrivateDirectory(dirname(path)).pipe(
-      Effect.mapError(() =>
-        makeTransportError(
-          "discovery_invalid",
-          "The Maia Node API connection directory is unsafe.",
-        ),
+      Effect.mapError((error) =>
+        error.reason === "transport_failed"
+          ? error
+          : makeTransportError(
+              "discovery_invalid",
+              "The Maia Node API connection directory is unsafe.",
+            ),
       ),
     );
-    const beforeOpen = yield* statDescriptorPath(path);
+    const beforeOpen = yield* statDescriptorPath(path, nodeAbsent);
     yield* validateDescriptorMetadata(beforeOpen);
     return yield* Effect.acquireUseRelease(
       openDescriptor(path),

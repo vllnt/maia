@@ -9,6 +9,7 @@ import type {
   LocalNodeEffectClient,
   NodeApiEffectDiscoveryOptions,
   NodeBridge,
+  NodeDiscoveryFailureReason,
   SessionNodeApiEffectOptions,
 } from "@maiaos/sdk/node/effect";
 import * as Cause from "effect/Cause";
@@ -238,6 +239,90 @@ const maiaClientErrorCode = (error: unknown): string | undefined => {
   return error.code;
 };
 
+const profileOption = (profile: string | undefined): string =>
+  profile === undefined ? "" : ` --profile ${profile}`;
+
+const startNode = (profile: string | undefined): string =>
+  `maia-node${profileOption(profile)}`;
+
+/**
+ * The one command a person types after a discovery failure, per SDK reason.
+ * A Node writes its folder, credential and descriptor again on every start,
+ * so a restart repairs an unsafe or invalid one, or names why it cannot.
+ */
+const nextCommand = (
+  reason: NodeDiscoveryFailureReason,
+  profile: string | undefined,
+): string => {
+  switch (reason) {
+    case "credential_invalid":
+    case "discovery_invalid":
+      return `Restart the Node: ${startNode(profile)}`;
+    case "endpoint_invalid":
+      return `Check this machine: maia${profileOption(profile)} doctor`;
+    case "transport_failed":
+      return `Start the Node: ${startNode(profile)}`;
+  }
+};
+
+const DISCOVERY_REASONS: readonly string[] = [
+  "credential_invalid",
+  "discovery_invalid",
+  "endpoint_invalid",
+  "transport_failed",
+] satisfies readonly NodeDiscoveryFailureReason[];
+
+const isDiscoveryReason = (
+  reason: unknown,
+): reason is NodeDiscoveryFailureReason =>
+  Predicate.isString(reason) && DISCOVERY_REASONS.includes(reason);
+
+const MAX_DISCOVERY_SENTENCE_LENGTH = 160;
+
+/**
+ * The error of a failed discovery: the SDK's reason and one command to type.
+ * The SDK keeps the reason and its sentence, which names no path and no
+ * credential, on the cause of its public error. Any other failure, or a
+ * sentence beyond the bound, gives nothing.
+ */
+const discoveryUnavailable = (
+  error: unknown,
+  profile: string | undefined,
+): CliLocalNodeError | undefined => {
+  if (maiaClientErrorCode(error) !== "transport_failure") return undefined;
+  const cause = Predicate.hasProperty(error, "cause") ? error.cause : undefined;
+  if (
+    !Predicate.hasProperty(cause, "reason") ||
+    !isDiscoveryReason(cause.reason) ||
+    !Predicate.hasProperty(cause, "message") ||
+    !Predicate.isString(cause.message) ||
+    cause.message.length > MAX_DISCOVERY_SENTENCE_LENGTH
+  )
+    return undefined;
+  return new CliLocalNodeError({
+    error: {
+      code: "node_unavailable",
+      message: `The local Maia node is unavailable: ${cause.message} ${nextCommand(cause.reason, profile)}`,
+      retryable: true,
+    },
+  });
+};
+
+/** A failed local discovery reports why and what to type; any other failure passes unchanged. */
+const explainingDiscovery =
+  (connector: CliNodeConnector): CliNodeConnector =>
+  (options) =>
+    Effect.mapError(
+      connector(options),
+      (error) => discoveryUnavailable(error, options.profile) ?? error,
+    );
+
+/** The `node_unavailable` error a failed local discovery carries, if `error` is one. */
+export const discoveryError = (error: unknown): ProtocolError | undefined =>
+  error instanceof CliLocalNodeError && error.error.code === "node_unavailable"
+    ? error.error
+    : undefined;
+
 const localOperationError = (code: string): ProtocolError | undefined => {
   if (code === "deadline_exceeded") return LOCAL_DEADLINE_ERROR;
   if (code === "outcome_unknown") return LOCAL_OUTCOME_UNKNOWN_ERROR;
@@ -267,7 +352,7 @@ const operationError = (error: unknown): ProtocolError => {
   return {
     code: "node_unavailable",
     message:
-      "The local Maia node is unavailable: start it with 'maia-node', or 'pnpm dev:node' in a dev worktree, then retry.",
+      "The local Maia node is unavailable: start it with 'maia-node', then retry.",
     retryable: true,
   };
 };
@@ -622,6 +707,12 @@ const discoveryOperation = <TValue>(
         Effect.fail(sessionAttachmentDenied()),
       );
 
+/** The connector of one command: a local one explains a failed discovery. */
+const connectorOf = (options: CliNodeOperationsOptions): CliNodeConnector => {
+  const connector = options.connector ?? connectLocalNode;
+  return options.remote === true ? connector : explainingDiscovery(connector);
+};
+
 /**
  * The Node operations of one command, sharing its discovery options and
  * connector. A Session's launch credential replaces both: the command then
@@ -631,10 +722,9 @@ export const makeCliNodeOperations = (
   options: CliNodeOperationsOptions = {},
 ): CliNodeOperations => {
   const discoveryOptions = discoveryOptionsOf(options.discoveryOptions);
-  const connector = options.connector ?? connectLocalNode;
   const connect: Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto> =
     asSessionOr(
-      Effect.flatMap(discoveryOptions, connector),
+      Effect.flatMap(discoveryOptions, connectorOf(options)),
       boundSession(options),
       options.requireSession === true,
     );
