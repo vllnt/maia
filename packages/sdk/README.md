@@ -117,6 +117,18 @@ openChannel, nextId)`, the same `NodeChangeSource` as the browser's, with
   SDK asks once, with no retry and no cache: read it at boot and after a
   service step, never in a loop. A shell without the command rejects, which
   a caller treats like false, false.
+- `readShellUpdateStatus(invoke)` reads what the shell knows about updates,
+  over `shell_update_status`: `bundleVersion`, and `pendingBundle`,
+  `nativeUpdate` and `fallback`, each `null` when the shell reported none.
+- `reportShellPageBusy(invoke, busy)` tells the shell whether the page is
+  busy, over `page_busy_set`, once per call with no debounce.
+
+Both update functions ask the shell once, with no retry and no cache, and
+reject with a `MaiaClientError`: `invalid_response` for an answer that is not
+a whole record (or, for the busy report, not `null`), `invalid_request` when
+the shell does not offer the command or denied the page, and
+`transport_failure` otherwise, also when the host has not answered after 6
+seconds.
 
 The three boot functions and the capabilities read reject with a
 `MaiaClientError`, mapped as the transport maps a refusal. The lifecycle

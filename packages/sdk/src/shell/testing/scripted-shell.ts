@@ -49,6 +49,24 @@ export const scriptedShell = (
   return { calls, invoke, openChannel };
 };
 
+/**
+ * A stand-in for a shell's plain commands. It records the arguments of every
+ * call as the host's `invoke` got them, so a call with no parameter
+ * records one argument, and answers each call with `answer(command)`.
+ */
+export const scriptedCommands = (
+  answer: (command: string) => Promise<unknown>,
+) => {
+  const sent: unknown[][] = [];
+  const invoke = (
+    ...sentArguments: [command: string, parameters?: unknown]
+  ): Promise<unknown> => {
+    sent.push(sentArguments);
+    return answer(sentArguments[0]);
+  };
+  return { invoke, sent };
+};
+
 /** The host's ID source: `observation_1`, `attach_2`, and so on. */
 export const numberedIds = () => {
   let next = 0;

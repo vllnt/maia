@@ -168,8 +168,8 @@ const call = (
     try: () => invoke(command),
   });
 
-/** How long the page waits on a quick boot command: the bridge's deadline, then its cancellation deadline. */
-const ANSWER_DEADLINE = Duration.sum(
+/** How long the page waits on a quick shell command: the bridge's deadline, then its cancellation deadline. */
+export const ANSWER_DEADLINE = Duration.sum(
   Duration.millis(shellBridgePolicy.deadlineMs),
   Duration.fromInputUnsafe(shellBridgePolicy.cancellationDeadline),
 );

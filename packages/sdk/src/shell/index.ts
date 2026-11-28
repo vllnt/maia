@@ -20,3 +20,9 @@ export {
   type ShellNodeTarget,
   type ShellTransportOptions,
 } from "./transport.js";
+export {
+  readShellUpdateStatus,
+  reportShellPageBusy,
+  type ShellUpdateInvoke,
+  type ShellUpdateStatus,
+} from "./update.js";
