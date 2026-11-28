@@ -10,6 +10,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
+import {
+  MIN_WEBHOOK_SECRET_BYTES,
+  WEBHOOK_SECRET_ENV_PREFIX,
+} from "../../packages/protocol/src/webhooks/policy.ts";
 import { repositoryRoot } from "../dev/environment.mjs";
 import {
   initializeFixtureRepository,
@@ -20,6 +24,7 @@ import {
   checkEnvironmentVariables,
   deprecatedAliases,
   deprecatedVariableNames,
+  ENVIRONMENT_VARIABLE_FAMILIES,
   ENVIRONMENT_VARIABLES,
   expiredAliases,
   newestCanary,
@@ -84,12 +89,91 @@ void test("the shipped source reads only listed variables, and at most five are 
   assert.deepEqual(
     checkEnvironmentVariables({
       deprecated: deprecatedVariableNames(),
+      families: ENVIRONMENT_VARIABLE_FAMILIES,
       reads,
       registry: ENVIRONMENT_VARIABLES,
     }),
     [],
   );
   assert.ok(ENVIRONMENT_VARIABLES.user.length <= USER_FACING_LIMIT);
+});
+
+/** The findings for a tree holding one line of shipped source. @param {string} line @param {ReadonlyArray<string>} families */
+const findingsOfLine = (line, families) => {
+  /** @type {ReadonlyArray<string>} */
+  let findings = [];
+  withTree([["apps/web/src/form.tsx", `${line}\n`]], (root) => {
+    findings = checkEnvironmentVariables({
+      deprecated: [],
+      families,
+      reads: [...readsOf(families), ...readShippedVariables(root)],
+      registry: {},
+    });
+  });
+  return findings;
+};
+
+void test("the one family is the prefix of a webhook's signing variable", () => {
+  assert.deepEqual(ENVIRONMENT_VARIABLE_FAMILIES, ["MAIA_WEBHOOK_SECRET_"]);
+});
+
+void test("the webhooks page names the protocol's prefix and its fewest secret bytes", () => {
+  const page = readFileSync(
+    join(repositoryRoot, "docs/getting-started/webhooks.mdx"),
+    "utf8",
+  );
+  assert.ok(
+    page.includes(
+      `The name is \`${WEBHOOK_SECRET_ENV_PREFIX}\` followed by 1 to 43 characters`,
+    ),
+    "docs/getting-started/webhooks.mdx names another prefix",
+  );
+  assert.ok(
+    page.includes(
+      `The value holds at least ${String(MIN_WEBHOOK_SECRET_BYTES)} bytes.`,
+    ),
+    "docs/getting-started/webhooks.mdx names another fewest number of bytes",
+  );
+});
+
+void test("a name under a listed family passes, and fails without the family", () => {
+  const line = 'const example = "MAIA_WEBHOOK_SECRET_EXAMPLE";';
+  assert.deepEqual(findingsOfLine(line, ENVIRONMENT_VARIABLE_FAMILIES), []);
+  assert.deepEqual(findingsOfLine(line, []), [
+    `apps/web/src/form.tsx:1: [unclassified] MAIA_WEBHOOK_SECRET_EXAMPLE is read but not listed in ${SELF}; a setting a person chooses belongs in config.toml, so list it as "internal" or "build" when Maia alone sets it, and as "test" for a test hook`,
+  ]);
+});
+
+void test("a name under no family still fails, and the finding names the family prefix", () => {
+  assert.deepEqual(
+    findingsOfLine(
+      'const other = "MAIA_WEBHOOK_KEY";',
+      ENVIRONMENT_VARIABLE_FAMILIES,
+    ),
+    [
+      `apps/web/src/form.tsx:1: [unclassified] MAIA_WEBHOOK_KEY is read but not listed in ${SELF}; a setting a person chooses belongs in config.toml, so list it as "internal" or "build" when Maia alone sets it, and as "test" for a test hook; a name a person picks for one of their own things starts with a listed family prefix (MAIA_WEBHOOK_SECRET_)`,
+    ],
+  );
+});
+
+void test("a form placeholder with angle brackets is not a variable name, with or without the family", () => {
+  const line = '<input placeholder="MAIA_WEBHOOK_SECRET_<NAME>" />';
+  assert.deepEqual(findingsOfLine(line, ENVIRONMENT_VARIABLE_FAMILIES), []);
+  assert.deepEqual(findingsOfLine(line, []), []);
+});
+
+void test("a listed family that nothing reads fails as stale", () => {
+  assert.deepEqual(
+    checkEnvironmentVariables({
+      deprecated: [],
+      families: ["MAIA_GONE_FAMILY_"],
+      reads: readsOf(["MAIA_HOME"]),
+      registry: { user: ["MAIA_HOME"] },
+    }),
+    [
+      `${SELF}: [stale] the family MAIA_GONE_FAMILY_ is listed but no shipped source reads a name under it; delete it from the families`,
+    ],
+  );
 });
 
 void test("every alias of a moved key is read by shipped source, so the list of aliases is not stale", () => {
@@ -114,6 +198,7 @@ void test("a sixth user-facing variable fails naming all six", () => {
   assert.equal(user.length, USER_FACING_LIMIT + 1);
   const findings = checkEnvironmentVariables({
     deprecated: deprecatedVariableNames(),
+    families: ENVIRONMENT_VARIABLE_FAMILIES,
     reads: [
       ...readShippedVariables(repositoryRoot),
       ...readsOf(planted).map((read) => ({

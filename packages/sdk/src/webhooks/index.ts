@@ -3,7 +3,9 @@ export { type WebhooksClient } from "./webhooks.js";
 export {
   MAX_WEBHOOK_PAGE_SIZE,
   MAX_WEBHOOKS,
+  MIN_WEBHOOK_SECRET_BYTES,
   WEBHOOK_AGGREGATE_TYPE,
+  WEBHOOK_SECRET_ENV_PREFIX,
   type WebhookChange,
   webhookChangeSchema,
   type WebhookDelivery,

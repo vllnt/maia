@@ -4,11 +4,16 @@ import { hookDataEffectSchema } from "./hook-effect-schema.js";
 import {
   HOOK_EVENT_KINDS,
   hookBodySchema,
+  MIN_WEBHOOK_SECRET_BYTES,
+  storedWebhookSpecSchema,
+  WEBHOOK_SECRET_ENV_PREFIX,
   webhookChangeSchema,
+  webhookRecordSchema,
   webhooksChangeConfirmParametersSchema,
   webhooksChangePreviewParametersSchema,
   webhooksDeliveriesParametersSchema,
   webhooksListParametersSchema,
+  webhooksListResultSchema,
   webhookSpecSchema,
 } from "./index.js";
 
@@ -16,9 +21,91 @@ const spec = {
   allowPrivate: false,
   events: ["session.idle", "node.started"],
   filters: [{ key: "label.owner", value: "team-a" }],
-  secretEnv: "MAIA_HOOK_SECRET",
+  secretEnv: `${WEBHOOK_SECRET_ENV_PREFIX}HOOK`,
   url: "https://receiver.example/hook",
 };
+const named = (variable: string) => ({ ...spec, secretEnv: variable });
+/** A webhook as a Node before the signing rule stored and listed it. */
+const recordBefore = {
+  actorId: "actor_local_user",
+  createdAt: "2026-11-01T09:00:00.000Z",
+  droppedParked: 0,
+  gapResets: 0,
+  id: "hook_1",
+  revision: "1",
+  schemaVersion: "maia.webhook/v1",
+  spec: named("MAIA_HOOK_SECRET"),
+  state: "active",
+  updatedAt: "2026-11-01T09:00:00.000Z",
+};
+
+describe("webhook signing variable (WEBHOOK-SECRETENV)", () => {
+  it("names one prefix and one fewest number of secret bytes", () => {
+    expect(WEBHOOK_SECRET_ENV_PREFIX).toBe("MAIA_WEBHOOK_SECRET_");
+    expect(MIN_WEBHOOK_SECRET_BYTES).toBe(32);
+  });
+
+  it("accepts the prefix followed by 1 to 43 characters of A-Z, 0-9 and _", () => {
+    ["A", "A".repeat(43), "TEAM_2", "_", "9"].forEach((suffix) => {
+      const candidate = named(`${WEBHOOK_SECRET_ENV_PREFIX}${suffix}`);
+      expect(webhookSpecSchema.safeParse(candidate).success).toBe(true);
+      expect(
+        webhookChangeSchema.safeParse({ kind: "add", spec: candidate }).success,
+      ).toBe(true);
+    });
+  });
+
+  it("refuses every other name wherever a new webhook enters", () => {
+    [
+      "HOME",
+      "PATH",
+      "HOOK_SECRET",
+      "MAIA_HOOK_SECRET",
+      "MAIA_SESSION_CREDENTIAL",
+      WEBHOOK_SECRET_ENV_PREFIX,
+      `${WEBHOOK_SECRET_ENV_PREFIX}${"A".repeat(44)}`,
+      `${WEBHOOK_SECRET_ENV_PREFIX}a`,
+      `${WEBHOOK_SECRET_ENV_PREFIX}X-Y`,
+      `${WEBHOOK_SECRET_ENV_PREFIX}A\n`,
+      `X${WEBHOOK_SECRET_ENV_PREFIX}A`,
+      WEBHOOK_SECRET_ENV_PREFIX.slice(0, -1),
+    ].forEach((name) => {
+      const change = { kind: "add", spec: named(name) };
+      const confirm = {
+        change,
+        commandId: "cmd_1",
+        inputDigest: `sha256:${"a".repeat(64)}`,
+        proof: "p".repeat(43),
+      };
+      expect([
+        name,
+        webhookSpecSchema.safeParse(change.spec).success,
+        webhookChangeSchema.safeParse(change).success,
+        webhooksChangePreviewParametersSchema.safeParse({
+          change,
+          commandId: "cmd_1",
+        }).success,
+        webhooksChangeConfirmParametersSchema.safeParse(confirm).success,
+      ]).toEqual([name, false, false, false, false]);
+    });
+  });
+
+  it("still reads a webhook stored under an older name, in a record and a list", () => {
+    expect(webhookRecordSchema.safeParse(recordBefore).success).toBe(true);
+    expect(
+      webhooksListResultSchema.safeParse({
+        items: [recordBefore],
+        method: "webhooks.list",
+      }).success,
+    ).toBe(true);
+    ["HOME", "MAIA_HOOK_SECRET", spec.secretEnv].forEach((name) => {
+      expect(storedWebhookSpecSchema.safeParse(named(name)).success).toBe(true);
+    });
+    expect(storedWebhookSpecSchema.safeParse(named("lowercase")).success).toBe(
+      false,
+    );
+  });
+});
 
 describe("webhook spec", () => {
   it("accepts a bounded HTTPS destination with a named secret variable", () => {

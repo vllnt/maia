@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { HOOK_EVENT_KINDS } from "@maiaos/protocol";
+import { HOOK_EVENT_KINDS, WEBHOOK_SECRET_ENV_PREFIX } from "@maiaos/protocol";
 import { Duration, Effect, Semaphore } from "effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -28,7 +28,7 @@ import { isHookActive, recoverInFlight } from "./queue.js";
 
 /** Real SQLite file, real loopback HTTP and the real pinned connector. */
 const hookId = `hook_${"b".repeat(32)}`;
-const goodSecret = "proof-secret";
+const goodSecret = "proof-secret".padEnd(32, "k");
 const KINDS = [
   "session.started",
   "session.working",
@@ -109,7 +109,7 @@ const addHook = (database: DatabaseSync, events: readonly string[] = KINDS) => {
         allowPrivate: false,
         events,
         filters: [],
-        secretEnv: "HOOK_SECRET",
+        secretEnv: `${WEBHOOK_SECRET_ENV_PREFIX}HOOK`,
         url: `http://127.0.0.1:${String(port)}/hook`,
       }),
     );

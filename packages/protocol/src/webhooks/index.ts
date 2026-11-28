@@ -6,6 +6,7 @@ export {
   MAX_HOOK_BODY_BYTES,
   MAX_WEBHOOK_PAGE_SIZE,
   MAX_WEBHOOKS,
+  storedWebhookSpecSchema,
   WEBHOOK_AGGREGATE_TYPE,
   WEBHOOK_SCHEMA_VERSION,
   type WebhookChange,
@@ -34,3 +35,7 @@ export {
   webhookSpecSchema,
 } from "./contract.js";
 export { WEBHOOKS_FEATURE } from "./feature.js";
+export {
+  MIN_WEBHOOK_SECRET_BYTES,
+  WEBHOOK_SECRET_ENV_PREFIX,
+} from "./policy.js";

@@ -1,0 +1,44 @@
+---
+title: Send Node events to a signed webhook
+description: Add an outbound webhook, name the variable it signs with, and read why a delivery was not sent.
+---
+
+A webhook posts Node events to an HTTP address of yours. Each delivery is signed, so the receiver can prove it came from your Node. The Node never stores the signing secret: a webhook holds the name of an environment variable, and the Node reads that variable when it sends.
+
+## Name the signing variable
+
+A webhook signs only with a variable meant for it. The name is `MAIA_WEBHOOK_SECRET_` followed by 1 to 43 characters of `A-Z`, `0-9` and `_`, such as `MAIA_WEBHOOK_SECRET_BUILDS`. The value holds at least 32 bytes.
+
+Set the variable in the environment the Node runs in, then add the webhook. Adding is a two-phase change, and the preview writes nothing:
+
+```sh
+maia webhooks add --url https://receiver.example/hook --secret-env MAIA_WEBHOOK_SECRET_BUILDS --event session.idle --dry-run
+```
+
+The Node refuses any other name as an invalid request, at the preview and at the confirmation. The refusal is the same whether or not the variable exists, and no command, receipt, event or log shows a value. A webhook can therefore never sign with one of the Node's own variables, such as a credential or a path.
+
+## Verify a delivery
+
+Each delivery carries these headers:
+
+- `Maia-Timestamp`: the send time in whole seconds since the Unix epoch.
+- `Maia-Signature`: `v1=` followed by the lowercase hex of HMAC-SHA256, keyed with the secret, over the timestamp, a dot and the exact body bytes.
+- `Maia-Delivery-Id`: the delivery.
+- `Idempotency-Key`: the event, the same on every retry.
+
+Compute the signature over the bytes you received, not a re-encoded copy, and compare it in constant time. This is the scheme a [trigger](./triggers.mdx) verifies on an inbound call.
+
+## When the Node does not sign
+
+`maia webhooks deliveries --failed` lists each delivery the Node gave up on, with the reason:
+
+| Reason               | Meaning                                                                                        | Fix                                                                      |
+| -------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `secret_unavailable` | The variable is unset, empty or shorter than 32 bytes. The Node retried, 10 attempts in all.   | Set a value of 32 bytes or more where the Node runs, then redeliver.     |
+| `secret_refused`     | The webhook names a variable outside the rule. The Node did not read it, and made one attempt. | Remove the webhook and add it again under a `MAIA_WEBHOOK_SECRET_` name. |
+
+`maia webhooks redeliver` sends a failed delivery again after a preview.
+
+## A webhook added before the rule
+
+A webhook added by an earlier Node may name any variable. It stays in `maia webhooks list` and you can remove it, but it signs nothing: each of its deliveries is parked once as `secret_refused` and the variable it names is never read. To send again, set a `MAIA_WEBHOOK_SECRET_` variable holding at least 32 bytes, add a webhook with that name and remove the old one.

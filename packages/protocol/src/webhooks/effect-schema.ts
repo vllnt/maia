@@ -11,6 +11,7 @@ import {
   HOOK_EVENT_KINDS,
   hookKindEffectSchema,
 } from "./hook-effect-schema.js";
+import { WEBHOOK_SECRET_ENV_PREFIX } from "./policy.js";
 
 export const WEBHOOK_SCHEMA_VERSION = "maia.webhook/v1";
 export const WEBHOOK_AGGREGATE_TYPE = "webhook";
@@ -49,8 +50,23 @@ const webhookUrl = Schema.String.check(
   }),
 );
 
-/** The environment variable of the Node that holds the signing secret; its value is never stored. */
+/**
+ * The environment variable of the Node that holds a new webhook's signing
+ * secret: the prefix and 1 to 43 more characters, so a webhook can name no
+ * other variable of the Node. Its value is never stored.
+ */
 const secretEnvironment = Schema.String.check(
+  Schema.isPattern(
+    new RegExp(`^${WEBHOOK_SECRET_ENV_PREFIX}[A-Z0-9_]{1,43}$`, "u"),
+  ),
+);
+
+/**
+ * The variable name a stored webhook holds. A Node before the signing rule
+ * accepted any variable name, so reading stays this wide and its owner can
+ * still list and remove that webhook; the Node never reads such a variable.
+ */
+const storedSecretEnvironment = Schema.String.check(
   Schema.isPattern(/^[A-Z][A-Z0-9_]{0,63}$/u),
 );
 
@@ -63,7 +79,7 @@ const filterValue = Schema.String.check(
 );
 const webhookFilter = Schema.Struct({ key: filterKey, value: filterValue });
 
-export const webhookSpecEffectSchema = Schema.Struct({
+const specFields = {
   allowPrivate: Schema.Boolean,
   events: Schema.Array(hookKindEffectSchema).check(
     Schema.isBetweenLength(1, HOOK_EVENT_KINDS.length),
@@ -76,8 +92,19 @@ export const webhookSpecEffectSchema = Schema.Struct({
         new Set(filters.map((item) => item.key)).size === filters.length,
     ),
   ),
-  secretEnv: secretEnvironment,
   url: webhookUrl,
+};
+
+/** The spec of a new webhook. */
+export const webhookSpecEffectSchema = Schema.Struct({
+  ...specFields,
+  secretEnv: secretEnvironment,
+});
+
+/** The spec a stored webhook holds, under the new rule or the older, wider one. */
+export const storedWebhookSpecEffectSchema = Schema.Struct({
+  ...specFields,
+  secretEnv: storedSecretEnvironment,
 });
 
 export const webhookRecordEffectSchema = Schema.Struct({
@@ -92,7 +119,7 @@ export const webhookRecordEffectSchema = Schema.Struct({
   lastErrorClass: Schema.optional(classCode),
   revision,
   schemaVersion: Schema.Literal(WEBHOOK_SCHEMA_VERSION),
-  spec: webhookSpecEffectSchema,
+  spec: storedWebhookSpecEffectSchema,
   state: Schema.Literals(["active", "removed"]),
   updatedAt: recordedAtEffectSchema,
 });

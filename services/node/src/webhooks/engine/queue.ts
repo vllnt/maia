@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { type WebhookSpec, webhookSpecSchema } from "@maiaos/protocol";
+import { storedWebhookSpecSchema, type WebhookSpec } from "@maiaos/protocol";
 
 import { decodeJsonObject } from "../../canonical-json/index.js";
 
@@ -37,8 +37,9 @@ export type Settlement =
 
 const text = String;
 
+/** A stored spec, under the signing rule or the wider one before it; a send checks the variable name before it reads anything. */
 const specOf = (row: Record<string, unknown>): undefined | WebhookSpec => {
-  const parsed = webhookSpecSchema.safeParse(
+  const parsed = storedWebhookSpecSchema.safeParse(
     decodeJsonObject(text(row.specJson)),
   );
   return parsed.success ? parsed.data : undefined;

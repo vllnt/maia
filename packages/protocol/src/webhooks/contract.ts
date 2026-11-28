@@ -4,6 +4,7 @@ import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 import {
   MAX_WEBHOOK_PAGE_SIZE as maximumPageSize,
   MAX_WEBHOOKS as maximumWebhooks,
+  storedWebhookSpecEffectSchema,
   WEBHOOK_AGGREGATE_TYPE as aggregateType,
   WEBHOOK_SCHEMA_VERSION as schemaVersion,
   webhookChangeEffectSchema,
@@ -86,6 +87,10 @@ export const webhookSpecSchema = makeEffectRuntimeSchema(
   webhookSpecEffectSchema,
 );
 export type WebhookSpec = InferRuntimeSchema<typeof webhookSpecSchema>;
+
+export const storedWebhookSpecSchema = makeEffectRuntimeSchema(
+  storedWebhookSpecEffectSchema,
+);
 
 export const webhookRecordSchema = makeEffectRuntimeSchema(
   webhookRecordEffectSchema,

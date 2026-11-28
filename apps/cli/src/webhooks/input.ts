@@ -1,4 +1,5 @@
 import {
+  WEBHOOK_SECRET_ENV_PREFIX,
   type WebhookChange,
   type WebhooksDeliveriesParameters,
   type WebhooksListParameters,
@@ -69,8 +70,7 @@ const required = (options: ReadonlyMap<string, string>, name: string) => {
   return value;
 };
 
-const INVALID_SPEC =
-  "The webhook is invalid: check '--url' (http or https, no credentials), '--secret-env' (an upper-case variable name), '--event' (a hook event) and '--label' (key=value, no comma).";
+const INVALID_SPEC = `The webhook is invalid: check '--url' (http or https, no credentials), '--secret-env' (${WEBHOOK_SECRET_ENV_PREFIX} then 1 to 43 of A-Z, 0-9 and _), '--event' (a hook event) and '--label' (key=value, no comma).`;
 
 const labelFilter = (label: string) => {
   const [key, ...rest] = label.split("=");

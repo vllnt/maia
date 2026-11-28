@@ -21,7 +21,7 @@ const spec = {
   allowPrivate: false,
   events: ["session.blocked", "session.ended"],
   filters: [{ key: "label.team", value: "core" }],
-  secretEnv: "HOOK_SECRET",
+  secretEnv: "MAIA_WEBHOOK_SECRET_HOOK",
   url: "https://hooks.example.com/maia",
 } as const;
 const record = {
@@ -64,7 +64,7 @@ const addFlags = [
   "--url",
   "https://hooks.example.com/maia",
   "--secret-env",
-  "HOOK_SECRET",
+  "MAIA_WEBHOOK_SECRET_HOOK",
   "--event",
   "session.blocked",
   "--event",
@@ -330,4 +330,25 @@ void test("webhooks add refuses an invalid spec before any request", async () =>
   );
   assert.deepEqual(codes, [64, 64, 64, 64]);
   assert.deepEqual(output.requests, []);
+});
+
+void test("webhooks add refuses a variable outside the signing prefix before any request, and names the prefix (WEBHOOK-SECRETENV)", async () => {
+  const output = answering({});
+  const names = ["PATH", "HOOK_SECRET", "MAIA_HOOK_SECRET"];
+  const codes = await Promise.all(
+    names.map((name) =>
+      output.run([
+        "webhooks",
+        "add",
+        "--dry-run",
+        ...replacing("--secret-env", name),
+      ]),
+    ),
+  );
+  assert.deepEqual(codes, [64, 64, 64]);
+  assert.deepEqual(output.requests, []);
+  assert.equal(
+    output.stderr.join("").split("MAIA_WEBHOOK_SECRET_ then 1 to 43 of").length,
+    names.length + 1,
+  );
 });

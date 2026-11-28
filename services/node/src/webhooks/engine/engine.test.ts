@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { WEBHOOK_SECRET_ENV_PREFIX } from "@maiaos/protocol";
 import { Duration, Effect } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -27,14 +28,16 @@ import {
   MAX_ATTEMPTS,
   recoverInFlight,
 } from "./queue.js";
+import { sendDelivery } from "./send.js";
 
 const hookId = `hook_${"a".repeat(32)}`;
-const secret = "s3cret-value";
+const secret = "s3cret-value".padEnd(32, "k");
+const signingVariable = `${WEBHOOK_SECRET_ENV_PREFIX}HOOK`;
 const spec = {
   allowPrivate: false,
   events: ["session.idle", "session.blocked", "session.ended"],
   filters: [],
-  secretEnv: "HOOK_SECRET",
+  secretEnv: signingVariable,
   url: "https://receiver.example/hook",
 };
 const NOW = Date.parse("2026-11-03T10:00:00.000Z");
@@ -50,14 +53,15 @@ let calls: Call[];
 let statuses: number[];
 let authorized: boolean;
 let secretValue: string;
+let secretReads: string[];
 
-const hasHook = (state = "active") => {
+const hasHook = (state = "active", stored: object = spec) => {
   database
     .prepare(
       `INSERT INTO webhooks(webhook_id, actor_id, spec_json, state, revision, cursor, created_at, updated_at)
        VALUES (?, 'actor_local_user', ?, ?, 1, '', '2026-11-03T09:00:00.000Z', '2026-11-03T09:00:00.000Z')`,
     )
-    .run(hookId, JSON.stringify(spec), state);
+    .run(hookId, JSON.stringify(stored), state);
 };
 
 const journal = (
@@ -151,7 +155,11 @@ const input = (): WebhookEngineInput => ({
     authorize: () => Effect.succeed(authorized),
     fetch: () => fakeFetch,
     nodeId: "node_1",
-    secret: () => Effect.sync(() => secretValue),
+    secret: (name) =>
+      Effect.sync(() => {
+        secretReads.push(name);
+        return secretValue;
+      }),
   }),
   store: {
     atLock: (body) =>
@@ -201,6 +209,7 @@ beforeEach(() => {
   statuses = [];
   authorized = true;
   secretValue = secret;
+  secretReads = [];
 });
 
 describe("webhook engine", () => {
@@ -830,5 +839,96 @@ describe("webhook engine", () => {
       ),
     );
     expect(rows()[0]).toMatchObject({ state: "delivered" });
+  });
+});
+
+/** The spec text a Node before the signing rule stored, for any variable name it accepted. */
+const storedBefore = (name: string) => ({ ...spec, secretEnv: name });
+
+const queue = (deliveryId: string) => {
+  enqueueDelivery(database, {
+    bodyJson: '{"sample":false}',
+    deliveryId,
+    eventId: "event_pinned",
+    kind: "session.idle",
+    now: new Date(NOW).toISOString(),
+    webhookId: hookId,
+  });
+};
+
+const hookError = () =>
+  database.prepare("SELECT last_error_class AS error FROM webhooks").get()
+    ?.error;
+
+describe("webhook signing variable (WEBHOOK-SECRETENV)", () => {
+  it.each(["HOME", "PATH", "HOOK_SECRET", "MAIA_HOOK_SECRET"])(
+    "never reads %s for a webhook stored before the rule, and settles its delivery once",
+    async (name) => {
+      hasHook("active", storedBefore(name));
+      journal("idle");
+      await tick();
+      clock += 24 * 60 * 60_000;
+      await tick();
+      expect(rows()).toEqual([
+        {
+          attempts: 1,
+          errorClass: "secret_refused",
+          kind: "session.idle",
+          state: "dead",
+        },
+      ]);
+      expect(secretReads).toEqual([]);
+      expect(calls).toHaveLength(0);
+      expect(hookError()).toBe("secret_refused");
+    },
+  );
+
+  it("does not sign with a 31-byte value and signs with a 32-byte one", async () => {
+    hasHook();
+    journal("idle");
+    secretValue = "k".repeat(31);
+    await tick();
+    expect(rows()[0]).toMatchObject({
+      errorClass: "secret_unavailable",
+      state: "retry",
+    });
+    expect(calls).toHaveLength(0);
+    secretValue = "k".repeat(32);
+    clock += 10 * 60_000;
+    await tick();
+    expect(rows()[0]).toMatchObject({ attempts: 2, state: "delivered" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("counts a value's bytes, not its characters", async () => {
+    hasHook();
+    journal("idle");
+    secretValue = "é".repeat(16);
+    await tick();
+    expect(rows()[0]).toMatchObject({ state: "delivered" });
+    expect(secretReads).toEqual([signingVariable]);
+  });
+
+  it("signs with an allowed variable exactly as before the rule", async () => {
+    hasHook();
+    queue(`delivery_${"1".repeat(32)}`);
+    const [claimed] = inImmediateTransaction(database, () =>
+      claimDue(database, { limit: 1, now: new Date(NOW).toISOString() }),
+    );
+    expect(claimed).toBeDefined();
+    if (claimed === undefined) return;
+    const settlement = await Effect.runPromise(
+      Effect.flatMap(input().services, (services) =>
+        sendDelivery(services, claimed, NOW),
+      ),
+    );
+    expect(settlement).toEqual({ kind: "delivered" });
+    expect(secretReads).toEqual([signingVariable]);
+    expect(calls[0]?.body).toBe('{"sample":false}');
+    expect(calls[0]?.headers["maia-timestamp"]).toBe("1793700000");
+    // HMAC-SHA256 of `1793700000.{"sample":false}` under the fixture key, computed outside this code.
+    expect(calls[0]?.headers["maia-signature"]).toBe(
+      "v1=cfe570966e27bf0cd9946d8c7285f159c7c1a13801bc41b462c178509420f049",
+    );
   });
 });

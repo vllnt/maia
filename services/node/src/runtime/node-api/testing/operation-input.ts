@@ -2,6 +2,7 @@ import {
   MAIA_PROTOCOL_VERSION,
   nodeApiHttpRequestSchema,
   operationParametersJsonSchemas,
+  WEBHOOK_SECRET_ENV_PREFIX,
 } from "@maiaos/protocol";
 
 // One input per Node operation that its request schema accepts, generated
@@ -191,7 +192,7 @@ const WEBHOOK = {
       allowPrivate: false,
       events: ["webhook.test"],
       filters: [],
-      secretEnv: "A",
+      secretEnv: `${WEBHOOK_SECRET_ENV_PREFIX}A`,
       url: "https://hooks.invalid/matrix",
     },
   },

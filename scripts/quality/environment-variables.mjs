@@ -8,6 +8,7 @@ import {
   DEPRECATED_VARIABLES,
   DEPRECATED_VARIABLES_CANARY_LINE,
 } from "../../packages/agent/src/config/deprecated-variables.ts";
+import { WEBHOOK_SECRET_ENV_PREFIX } from "../../packages/protocol/src/webhooks/policy.ts";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { runChecked } from "../lib/process.mjs";
 
@@ -19,11 +20,12 @@ import { runChecked } from "../lib/process.mjs";
  * finding reads `file:line: [rule] message`, names the fix, and any finding
  * exits 1. The rules:
  *
- * - `unclassified`: a shipped source reads a name the list does not hold.
+ * - `unclassified`: a shipped source reads a name that the list does not hold
+ *   and no family covers.
  * - `user-facing-limit`: more than `USER_FACING_LIMIT` names are `user`.
  * - `listed-twice`: a name has two kinds, or is a deprecated alias that the
  *   list holds as well.
- * - `stale`: the list holds a name that no shipped source reads.
+ * - `stale`: the list holds a name, or a family, that no shipped source reads.
  * - `expired-alias`: a deprecated alias is still listed after the last canary
  *   that reads it, per the newest canary tag of the clone.
  *
@@ -93,6 +95,16 @@ export const ENVIRONMENT_VARIABLES = {
   ],
   user: ["MAIA_HOME", "MAIA_NODE", "MAIA_NO_INPUT", "MAIA_PROFILE"],
 };
+
+/**
+ * Families: a prefix under which a person picks the names, one variable for
+ * each thing they configure, so no list can hold them. Shipped source may
+ * hold the prefix and example names under it. A family is not one of the
+ * `user` settings and does not count toward `USER_FACING_LIMIT`: Maia runs
+ * without any of its names. Each prefix comes from the module that enforces
+ * it, here the protocol's rule for a webhook's signing variable.
+ */
+export const ENVIRONMENT_VARIABLE_FAMILIES = [WEBHOOK_SECRET_ENV_PREFIX];
 
 /** @typedef {Readonly<{ name: string; where: string }>} Read */
 /** @typedef {Readonly<{ lastCanary: number; variable: string }>} Alias */
@@ -266,9 +278,43 @@ const limitFindings = (user, limit) =>
     : [];
 
 /**
+ * The reads that no list holds and no family covers, then each family that
+ * nothing reads.
+ * @param {Readonly<{
+ *   families: ReadonlyArray<string>;
+ *   kinds: ReadonlyMap<string, string>;
+ *   reads: ReadonlyArray<Read>;
+ * }>} input
+ * @returns {ReadonlyArray<string>}
+ */
+const unlistedFindings = ({ families, kinds, reads }) => {
+  /** @param {string} name */
+  const inFamily = (name) => families.some((prefix) => name.startsWith(prefix));
+  const familyFix =
+    families.length === 0
+      ? ""
+      : `; a name a person picks for one of their own things starts with a listed family prefix (${families.join(", ")})`;
+  return [
+    ...reads
+      .filter(({ name }) => !kinds.has(name) && !inFamily(name))
+      .map(
+        ({ name, where }) =>
+          `${where}: [unclassified] ${name} is read but not listed in ${SELF}; a setting a person chooses belongs in config.toml, so list it as "internal" or "build" when Maia alone sets it, and as "test" for a test hook${familyFix}`,
+      ),
+    ...families
+      .filter((prefix) => !reads.some(({ name }) => name.startsWith(prefix)))
+      .map(
+        (prefix) =>
+          `${SELF}: [stale] the family ${prefix} is listed but no shipped source reads a name under it; delete it from the families`,
+      ),
+  ];
+};
+
+/**
  * Pure: every finding, in a stable order.
  * @param {Readonly<{
  *   deprecated: ReadonlyArray<string>;
+ *   families?: ReadonlyArray<string>;
  *   limit?: number;
  *   reads: ReadonlyArray<Read>;
  *   registry: Registry;
@@ -277,6 +323,7 @@ const limitFindings = (user, limit) =>
  */
 export const checkEnvironmentVariables = ({
   deprecated,
+  families = [],
   limit = USER_FACING_LIMIT,
   reads,
   registry,
@@ -285,12 +332,7 @@ export const checkEnvironmentVariables = ({
   const read = new Set(reads.map(({ name }) => name));
   return [
     ...findings,
-    ...reads
-      .filter(({ name }) => !kinds.has(name))
-      .map(
-        ({ name, where }) =>
-          `${where}: [unclassified] ${name} is read but not listed in ${SELF}; a setting a person chooses belongs in config.toml, so list it as "internal" or "build" when Maia alone sets it, and as "test" for a test hook`,
-      ),
+    ...unlistedFindings({ families, kinds, reads }),
     ...limitFindings(registry.user ?? [], limit),
     ...Object.entries(registry).flatMap(([kind, names]) =>
       names
@@ -313,6 +355,7 @@ if (isDirectRun(import.meta.url)) {
       : [
           ...checkEnvironmentVariables({
             deprecated: deprecatedVariableNames(),
+            families: ENVIRONMENT_VARIABLE_FAMILIES,
             reads,
             registry: ENVIRONMENT_VARIABLES,
           }),

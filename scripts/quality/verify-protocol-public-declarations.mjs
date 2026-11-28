@@ -100,17 +100,20 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * adds three more to both, measured (218 and 186).
  * The Session command scope (entry, contract, policy and descriptor) adds
  * four more to both (222 and 190).
+ * The webhooks policy, the signing-variable rule that the schema, the Node
+ * and the environment-variable lint share, adds one more to both, measured
+ * (223 and 191).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 222,
+      ["."]: 223,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 190,
+      ["./feature-registry"]: 191,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

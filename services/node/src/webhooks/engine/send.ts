@@ -1,3 +1,4 @@
+import { MIN_WEBHOOK_SECRET_BYTES, webhookSpecSchema } from "@maiaos/protocol";
 import { Effect, Layer } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -15,7 +16,7 @@ export type SendServices = {
   /** The pinned fetch for a hook; `allowPrivate` is the hook's own choice. */
   readonly fetch: (allowPrivate: boolean) => typeof globalThis.fetch;
   readonly nodeId: string;
-  /** The value of a Node environment variable, or an empty string; never logged or stored. */
+  /** The value of a webhook's signing variable, or an empty string; never logged or stored. A send asks for no name the protocol refuses. */
   readonly secret: (name: string) => Effect.Effect<string>;
 };
 
@@ -119,6 +120,11 @@ const signedBodyOf = (
 /**
  * One admitted send: the Node checks authority and reads the secret now, and
  * the body goes out signed. Every outcome is a settlement; nothing throws.
+ *
+ * A webhook stored before the signing rule may name any variable. The Node
+ * reads no name that a new webhook could not carry, so such a delivery parks as
+ * `secret_refused` with the environment untouched. A value under the
+ * protocol's fewest bytes never signs: it settles as a missing one does.
  */
 export const sendDelivery = (
   services: SendServices,
@@ -128,8 +134,11 @@ export const sendDelivery = (
   Effect.gen(function* () {
     if (!(yield* services.authorize(claimed.actorId)))
       return { errorClass: "authority_lost", kind: "denied" } as const;
+    if (!webhookSpecSchema.safeParse(claimed.spec).success)
+      return { errorClass: "secret_refused", kind: "dead" } as const;
     const secret = yield* services.secret(claimed.spec.secretEnv);
-    if (secret === "") return retry("secret_unavailable");
+    if (new TextEncoder().encode(secret).length < MIN_WEBHOOK_SECRET_BYTES)
+      return retry("secret_unavailable");
     const signed = signedBodyOf(services, claimed, { nowMilliseconds, secret });
     return yield* post(services, claimed, signed).pipe(
       Effect.map(settlementOfStatus),
