@@ -2939,7 +2939,7 @@ mod tests {
 
     #[test]
     fn node_status_errors_are_static_and_do_not_disclose_native_material() {
-        let secret = "secret_bearer_material";
+        let bearer = "fixture_bearer_material";
         let path = "/private/maia/connection.json";
         for error in [
             discovery_invalid(),
@@ -2948,7 +2948,7 @@ mod tests {
             status_response_too_large(),
         ] {
             let serialized = serde_json::to_string(&error).expect("serialize bridge error");
-            assert!(!serialized.contains(secret));
+            assert!(!serialized.contains(bearer));
             assert!(!serialized.contains(path));
         }
     }
