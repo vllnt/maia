@@ -2691,12 +2691,19 @@ mod tests {
             BridgeErrorReason::Saturated
         );
         // A status probe that did not run is never `outcome_unknown`.
-        for (label, status, fields) in [
-            ("at 200", 200, ADMISSION),
-            ("account saturation", 429, &[("saturation", "account")][..]),
+        let mut not_retryable = uncorrelated("saturated", ADMISSION);
+        not_retryable["payload"]["error"]["retryable"] = json!(false);
+        for (label, status, body) in [
+            ("at 200", 200, uncorrelated("saturated", ADMISSION)),
+            (
+                "account saturation",
+                429,
+                uncorrelated("saturated", &[("saturation", "account")]),
+            ),
+            ("admission not retryable", 429, not_retryable),
         ] {
             assert_eq!(
-                preflight(uncorrelated("saturated", fields), status),
+                preflight(body, status),
                 BridgeErrorReason::ResponseInvalid,
                 "{label}"
             );

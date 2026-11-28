@@ -810,6 +810,8 @@ impl Supervisor {
 /// credential, or its connection limit), stay definite; anything else may
 /// have reached the Node. The SDK passes a Node refusal on only as
 /// `remote_error`, and the Node always marks its connection limit retryable.
+/// It checks less of `remoteError`'s shape than the local path checks of the
+/// Node's answer (extra fields, `resource`); that is not widened here.
 fn failure_error(frame: &Value) -> BridgeError {
     let remote = &frame["remoteError"];
     match (
@@ -1246,6 +1248,17 @@ mod tests {
         for (label, frame, reason) in definite {
             assert_eq!(failure_error(&frame).reason, reason, "{label}");
         }
+        // The two `saturated` arms differ only in what they tell the page.
+        let message =
+            |frame: &Value| serde_json::to_value(failure_error(frame)).unwrap()["message"].clone();
+        assert_eq!(
+            message(&frame("saturated", None)),
+            "The remote node bridge reached its concurrency bound."
+        );
+        assert_eq!(
+            message(&frame("remote_error", Some(admission.clone()))),
+            "The remote Maia Node refused the request at its connection limit."
+        );
         let mut account = admission.clone();
         account["saturation"] = json!("account");
         let mut not_retryable = admission.clone();

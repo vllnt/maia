@@ -121,9 +121,11 @@ text works and microphone startup fails closed.
   sends no subscription. When a page starts loading or the window closes,
   Desktop ends every relay the page before it held. Each ended relay sends the
   page an end notice; after a navigation that notice reaches the new page,
-  which never opened the relay, so the console shows Tauri's warning
-  `Couldn't find callback id <id>` once per relay the old page held. It is a
-  console warning, not an error, and tests pin that the relays stop.
+  which never opened the relay, so the console can show Tauri's warning
+  `Couldn't find callback id <id>`, at most once per relay the old page held.
+  The answer to a command still in flight at the navigation, and the end of
+  dictation's channel, print the same text. It is a console warning, not an
+  error, and tests pin that the relays stop.
 - **Remote Nodes.** `node_request` takes an optional `target`: `local`, or
   `remote:<name>` for a Node the local Node registered with `maia node install`
   ([D-088](https://maia-os.vllnt.com/en/docs/decisions#d-088)). Rust reads that Node's host,
