@@ -9,6 +9,8 @@ import { parseDocument } from "yaml";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { runRepositoryGit } from "../lib/process.mjs";
 
+import { checkLlmsFiles } from "./llms-files.mjs";
+
 /**
  * Documentation contract (DOCS-1a, DOCS-1b): the rules the external docs site
  * relies on when it imports `docs/` at a release tag. A finding reads
@@ -40,6 +42,9 @@ import { runRepositoryGit } from "../lib/process.mjs";
  * moving or renaming a page fails every link to it, naming the source file and
  * the target. The check reads the target file, never its anchor, and skips a
  * link to anything outside `docs/`.
+ *
+ * Generated index: `llms.txt` at the root must equal what `llms-files.mjs`
+ * writes from nav.json and each page's title and description.
  *
  * `genericity.mjs` scans every tracked file, docs included, so this check owns
  * no denylist of deployment-specific or third-party names.
@@ -504,7 +509,11 @@ export const checkRepositoryLinks = ({ root = repositoryRoot } = {}) =>
   );
 
 if (isDirectRun(import.meta.url)) {
-  const findings = [...checkDocumentationContract(), ...checkRepositoryLinks()];
+  const findings = [
+    ...checkDocumentationContract(),
+    ...checkRepositoryLinks(),
+    ...checkLlmsFiles(),
+  ];
   findings.forEach((message) => {
     console.error(message);
   });

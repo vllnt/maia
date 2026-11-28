@@ -166,7 +166,15 @@ in both directions. A page links a file outside `docs/` over https, at its
 place in the public repository (`https://github.com/vllnt/maia/blob/main/<path>`),
 because the site imports `docs/` alone. The same script also fails a Markdown
 or MDX link anywhere else in the repository that points into `docs/` at a file
-that does not exist, so moving a page fails every link to it. A finding names
+that does not exist, so moving a page fails every link to it. It also fails
+when `llms.txt` at the root, the index of the docs for AI tools, differs from
+what `docs/nav.json`, the pages' titles and descriptions, the status paragraph
+of `docs/index.mdx` and the README's repository map give: a pull request that
+adds, renames or re-describes a docs page, or changes a row of that map, runs
+`node scripts/quality/llms-files.mjs` and commits `llms.txt`. The
+repository commits the index alone. The index followed by the text of every
+page is produced on demand, at a path you name:
+`node scripts/quality/llms-files.mjs --full <path>`. A finding names
 the file, the line and the rule, and the comment at the top of the script
 states the whole contract. The genericity check scans `docs/` for
 deployment-specific and third-party names.

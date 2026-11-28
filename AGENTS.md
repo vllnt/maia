@@ -52,8 +52,9 @@ changing its scope:
 - [node service](./services/node/README.md)
 
 Component rules: [CLI](./apps/cli/AGENTS.md), [client](./apps/client/AGENTS.md),
-[desktop](./apps/desktop/AGENTS.md), [protocol](./packages/protocol/AGENTS.md),
-[SDK](./packages/sdk/AGENTS.md) and [Node](./services/node/AGENTS.md).
+[desktop](./apps/desktop/AGENTS.md), [web](./apps/web/AGENTS.md),
+[protocol](./packages/protocol/AGENTS.md), [SDK](./packages/sdk/AGENTS.md) and
+[Node](./services/node/AGENTS.md).
 
 ## Scope and evidence
 

@@ -25,8 +25,9 @@ rules and agents carry them out.
 | Claude Code and Codex workers in Git worktrees; `maia agent` on the official Pi SDK                     | Source candidate |
 | Remote Nodes over SSH; macOS and Linux process hosts (Windows unsupported)                              | Source candidate |
 | Desktop (Tauri) and shared Expo client: Session list, live Session view, Node status                    | Source candidate |
-| Project Agent definitions and cron Routines                                                             | Source candidate |
-| Workspace Agents, multi-step and event Routines, organizations, enterprise controls, installer, updates | Planned          |
+| Project Agent definitions and cron, once, interval and event Routines                                   | Source candidate |
+| `maia node update`: check, install, pause, resume and roll back a Node's release                        | Source candidate |
+| Workspace Agents, multi-step Routines, organizations, enterprise controls, installer, `maia update`     | Planned          |
 
 The [roadmap](./ROADMAP.md) lists each slice, and
 `maia help --json` reports which commands are implemented.
@@ -61,10 +62,13 @@ Code or Codex, see the
 | [`apps/cli`](./apps/cli/README.md)                         | `@maiaos/cli`: the `maia` command and MCP server                        |
 | [`apps/desktop`](./apps/desktop/README.md)                 | Tauri desktop app hosting the shared client                             |
 | [`apps/client`](./apps/client/README.md)                   | Shared Expo application for Desktop, iOS and Android                    |
+| [`apps/panel`](./apps/panel/README.md)                     | `@maiaos/panel`: the local web panel a Node serves                      |
+| [`apps/web`](./apps/web/README.md)                         | `@maiaos/web`: the Maia web app                                         |
 | [`packages/protocol`](./packages/protocol/README.md)       | `@maiaos/protocol`: operation registry, schemas, errors, receipts       |
 | [`packages/sdk`](./packages/sdk/README.md)                 | `@maiaos/sdk`: typed TypeScript client for Maia Node                    |
 | [`packages/agent`](./packages/agent/README.md)             | `@maiaos/agent`: `maia agent` and the managed worker                    |
 | [`packages/client-core`](./packages/client-core/README.md) | `@maiaos/client-core`: client use cases between renderers and the SDK   |
+| [`packages/web-ui`](./packages/web-ui/README.md)           | `@maiaos/web-ui`: shared web screens                                    |
 | [`services/node`](./services/node/README.md)               | `@maiaos/node`: Maia Node, the local authority                          |
 | [`plugins/maia`](./plugins/maia)                           | Claude Code and Codex plugin: `maia-orchestration` Skill and `maia mcp` |
 
@@ -76,6 +80,16 @@ the Maia site per release tag; the roadmap lives in this repository too:
 - [Documentation](https://maia-os.vllnt.com/en/docs)
 - [Roadmap](./ROADMAP.md)
 - [Changelog](https://maia-os.vllnt.com/en/changelog)
+
+## For AI tools
+
+- [`llms.txt`](./llms.txt): an index of the documentation and the component
+  READMEs, one line each. `node scripts/quality/llms-files.mjs --full <path>`
+  writes that index followed by the full text of every docs page.
+- [`AGENTS.md`](./AGENTS.md): the rules for every change, with the
+  documentation and component maps.
+- [`docs/index.mdx`](./docs/index.mdx): what Maia is, what works today and
+  where to start.
 
 ## Security
 
