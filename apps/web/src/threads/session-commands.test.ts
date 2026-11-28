@@ -2,9 +2,15 @@ import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { Connection, makeConnection } from "../connection";
-import { failedWith, fakePage } from "../testing/fake-page";
+import {
+  failedWith,
+  fakePage,
+  sessionRecord,
+  succeeded,
+} from "../testing/fake-page";
 
 import {
+  archiveCurrent,
   archiveSession,
   renameSession,
   type SessionTarget,
@@ -70,5 +76,31 @@ describe("Session commands", () => {
       sessionId: "session_one",
     });
     expect(failure.text).toBe("The Session has a newer revision.");
+  });
+
+  it("archives at the revision the Node holds now, after a turn moved it", async () => {
+    const page = fakePage((sent) =>
+      sent.body.includes("session.show")
+        ? succeeded(sent, {
+            method: "session.show",
+            session: sessionRecord("session_one", { revision: "9" }),
+          })
+        : failedWith(sent, {
+            code: "storage_conflict",
+            message: "The Session is still stopping.",
+          }),
+    );
+    const failure = await Effect.runPromise(
+      archiveCurrent("session_one").pipe(
+        Effect.flip,
+        Effect.provide(
+          Layer.succeed(Connection, makeConnection(page.platform)),
+        ),
+      ),
+    );
+    const archive = page.sent[1]?.body ?? "";
+    expect(archive).toContain("session.archive");
+    expect(archive).toContain('"expectedRevision":"9"');
+    expect(failure.text).toBe("The Session is still stopping.");
   });
 });

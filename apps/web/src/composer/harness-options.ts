@@ -1,26 +1,10 @@
-import type { InstalledHarnessListResult, Session } from "@maiaos/sdk";
-import { Effect } from "effect";
+import type { Session } from "@maiaos/sdk";
 
-import { readNode } from "../connection";
-
-/** One harness the Node found on its host, to show by name. */
+/** One harness the selector offers, to show by name. */
 export type HarnessOption = {
   readonly id: string;
   readonly label: string;
 };
-
-/** The harnesses the Node found on its host: `harness.installed.list`. */
-export const listHarnesses = readNode((client, options) =>
-  client.listInstalledHarnesses({}, options),
-).pipe(Effect.map(({ items }) => harnessOptions(items)));
-
-/** The detected harnesses, in the Node's order. A harness the Node did not detect has no option. */
-export const harnessOptions = (
-  items: InstalledHarnessListResult["items"],
-): readonly HarnessOption[] =>
-  items.flatMap(({ detected, displayName, harnessId }) =>
-    detected ? [{ id: harnessId, label: displayName }] : [],
-  );
 
 /** What the selector shows for a Session: the harness it runs on, and the model and effort its record carries. */
 export type Choice = {

@@ -9,7 +9,7 @@ export const SPEC = {
   allowPrivate: false,
   events: ["session.idle"],
   filters: [],
-  secretEnv: "MAIA_HOOK_SECRET",
+  secretEnv: "MAIA_WEBHOOK_SECRET_HOOK",
   url: "https://receiver.example/hook",
 } as const;
 

@@ -1,0 +1,174 @@
+import { EXECUTOR_IDS, type Session } from "@maiaos/sdk";
+import { describe, expect, it } from "vitest";
+
+import { groupOf } from "../preview-shell";
+import { bucketOf, type SessionAttention } from "../session-state";
+import { entryOf, FIXTURE_AT } from "../testing/session-fixtures";
+
+import {
+  glyphOf,
+  PAUSED_REASON,
+  resultLineOf,
+  sessionRowOf,
+  statusLineOf,
+  viewStatusOf,
+  whenText,
+} from "./rows";
+
+const NOW = Date.parse(FIXTURE_AT);
+const MINUTE = 60_000;
+const at = (ago: number) => new Date(NOW - ago).toISOString();
+
+type Status = NonNullable<Session["status"]>;
+
+const STATUSES: readonly Status[] = [
+  "approval",
+  "compacting",
+  "done",
+  "ended",
+  "error",
+  "idle",
+  "question",
+  "rate_limited",
+  "starting",
+  "unknown",
+  "working",
+];
+
+const ATTENTION: readonly (SessionAttention | undefined)[] = [
+  undefined,
+  "approval_pending",
+  "failed",
+  "question",
+  "settled_unreviewed",
+  "stalled",
+  "turn_failed",
+];
+
+const GROUP_OF_BUCKET = {
+  done: "done",
+  idle: "idle",
+  needsYou: "needs-you",
+  working: "working",
+} as const;
+
+describe("viewStatusOf", () => {
+  it("lands every status and attention pair in the section Threads gives it", () => {
+    STATUSES.forEach((status) => {
+      ATTENTION.forEach((attention) => {
+        const entry = entryOf({ status }, attention);
+        expect(groupOf(viewStatusOf(entry))).toBe(
+          GROUP_OF_BUCKET[bucketOf(entry)],
+        );
+      });
+    });
+  });
+
+  it("marks a question as needs-you and an error as failed, never unread", () => {
+    expect(viewStatusOf(entryOf({ status: "question" }))).toBe("needs-you");
+    expect(viewStatusOf(entryOf({ status: "error" }))).toBe("failed");
+    expect(viewStatusOf(entryOf({ status: "working" }))).toBe("running");
+    expect(viewStatusOf(entryOf({ status: "ended" }))).toBe("done");
+    STATUSES.forEach((status) => {
+      expect(viewStatusOf(entryOf({ status }))).not.toBe("unread");
+    });
+  });
+});
+
+describe("statusLineOf", () => {
+  it("names a usage pause as the reference does", () => {
+    expect(statusLineOf(entryOf({ status: "rate_limited" }))).toBe(
+      PAUSED_REASON,
+    );
+  });
+
+  it("says why a Session needs you and what a working one does", () => {
+    expect(statusLineOf(entryOf({ status: "approval" }))).toBe(
+      "Approval needed",
+    );
+    expect(
+      statusLineOf(
+        entryOf({
+          failure: {
+            code: "worker_start_failed",
+            message: "The harness crashed.",
+          },
+          state: "failed",
+          status: "error",
+        }),
+      ),
+    ).toBe("Failed");
+    expect(statusLineOf(entryOf({ status: "compacting" }))).toBe(
+      "Compacting context",
+    );
+    expect(statusLineOf(entryOf({ status: "working" }))).toBe("Working");
+    expect(statusLineOf(entryOf({ status: "idle" }))).toBe("Ready");
+    expect(statusLineOf(entryOf({ status: "done" }))).toBe("");
+  });
+});
+
+describe("whenText", () => {
+  it("counts back within a week and gives the UTC date after", () => {
+    expect(whenText(at(56 * MINUTE), NOW)).toBe("56m ago");
+    expect(whenText(at(10_000), NOW)).toBe("just now");
+    expect(whenText("2026-11-01T23:30:00.000Z", NOW)).toBe("11/01/2026");
+    expect(whenText("not an instant", NOW)).toBe("");
+  });
+});
+
+describe("resultLineOf", () => {
+  it("keeps the first non-empty line, trimmed", () => {
+    expect(resultLineOf("\n  Heard: ship it  \nmore")).toBe("Heard: ship it");
+    expect(resultLineOf()).toBe("");
+  });
+});
+
+describe("glyphOf", () => {
+  it("draws each vendor executor and one glyph for every other", () => {
+    expect(glyphOf(EXECUTOR_IDS.claudeCode)).toBe("alpha");
+    expect(glyphOf(EXECUTOR_IDS.codex)).toBe("beta");
+    expect(glyphOf(EXECUTOR_IDS.maiaAgent)).toBe("gamma");
+    expect(glyphOf()).toBe("gamma");
+  });
+});
+
+describe("sessionRowOf", () => {
+  it("maps a listed Session to a row with the executor id passed through", () => {
+    const row = sessionRowOf(
+      entryOf({
+        executor: { connectionId: "connection_one", kind: EXECUTOR_IDS.codex },
+        id: "session_two",
+        status: "done",
+        title: "Fix the parser",
+        updatedAt: at(19 * MINUTE),
+      }),
+      NOW,
+      "Heard: fix",
+    );
+    expect(row).toEqual({
+      age: "19m",
+      executor: "beta",
+      executorId: EXECUTOR_IDS.codex,
+      id: "session_two",
+      result: "Heard: fix",
+      status: "done",
+      statusLine: "",
+      title: "Fix the parser",
+      updatedAt: at(19 * MINUTE),
+      when: "19m ago",
+    });
+  });
+
+  it("names an untitled Session and keeps a result off running rows", () => {
+    const row = sessionRowOf(entryOf({ status: "working" }), NOW, "ignored");
+    expect(row.title).toBe("Untitled session");
+    expect(row.result).toBe("");
+    expect(row).not.toHaveProperty("executorId");
+  });
+
+  it("summarises an idle row with its latest answer", () => {
+    expect(
+      sessionRowOf(entryOf({ status: "idle" }), NOW, "Heard: ship it").result,
+    ).toBe("Heard: ship it");
+  });
+});

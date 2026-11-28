@@ -3,9 +3,10 @@ import { type Duration, Effect, Stream } from "effect";
 import { type Interest, SAFETY_EVERY, type Wake } from "./changes";
 import { Connection } from "./connection";
 
-/** How a live read follows the Node: its slow safety poll, and the changes that wake it. */
+/** How a live read follows the Node: its slow safety poll, the wait before it reads again after a failed or busy answer, and the changes that wake it. */
 export type Pace = {
   readonly every: Duration.Input;
+  readonly retry: Duration.Input;
   readonly wake: Stream.Stream<unknown, never, Connection>;
 };
 
@@ -35,15 +36,25 @@ export const sessionChanges = (
  * A live read that follows the Node's changes: it reads again at each change
  * of the records `interest` names, and every `SAFETY_EVERY` besides. While
  * the change stream is down it reads every `fallback`, its interval before
- * the stream, while the page tries the stream again with backoff.
+ * the stream, while the page tries the stream again with backoff. A read
+ * that fails, or answers busy (`unsettled`), reads again every `fallback`
+ * too, until one settles: a change may never come to wake it.
  */
 export const followChanges = (
   interest: Interest,
   fallback: Duration.Input,
-): Pace => ({ every: SAFETY_EVERY, wake: nodeChanges(interest, fallback) });
+): Pace => ({
+  every: SAFETY_EVERY,
+  retry: fallback,
+  wake: nodeChanges(interest, fallback),
+});
 
 /** A live read of one Session's transcript: as `followChanges`, woken by that Session's items. */
 export const followSession = (
   sessionId: string,
   fallback: Duration.Input,
-): Pace => ({ every: SAFETY_EVERY, wake: sessionChanges(sessionId, fallback) });
+): Pace => ({
+  every: SAFETY_EVERY,
+  retry: fallback,
+  wake: sessionChanges(sessionId, fallback),
+});

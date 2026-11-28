@@ -1,3 +1,4 @@
+import { EXECUTOR_IDS } from "@maiaos/protocol/executor";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -10,14 +11,14 @@ import {
   succeeded,
 } from "../testing/fake-page";
 
-import { readStream } from "./read";
+import { hasHistory, readStream } from "./read";
 
-const read = (answer: (sent: Sent) => Response) => {
+const read = (answer: (sent: Sent) => Response, history = true) => {
   const page = fakePage(answer);
   return {
     page,
     stream: Effect.runPromise(
-      readStream("session_one").pipe(
+      readStream("session_one", history).pipe(
         Effect.provide(
           Layer.succeed(Connection, makeConnection(page.platform)),
         ),
@@ -74,26 +75,6 @@ describe("reading a Session's stream", () => {
     ).toBe(true);
   });
 
-  it("follows the next page of a long history", async () => {
-    const { stream } = read((sent) => {
-      if (sent.body.includes("turn.queue.list")) return succeeded(sent, QUIET);
-      return succeeded(
-        sent,
-        sent.body.includes('"offset":0')
-          ? { ...HISTORY, nextOffset: 2 }
-          : {
-              ...HISTORY,
-              messages: [
-                { index: 2, role: "user", text: "More", truncated: false },
-              ],
-              offset: 2,
-            },
-      );
-    });
-    const { messages } = await stream;
-    expect(messages.map(({ index }) => index)).toEqual([0, 1, 2]);
-  });
-
   it("still says no turn runs when the Node has no history, and names why", async () => {
     const { stream } = read((sent) =>
       sent.body.includes("turn.queue.list")
@@ -123,5 +104,39 @@ describe("reading a Session's stream", () => {
     const result = await stream;
     expect(result.fault).toBeUndefined();
     expect(result.messages).toEqual([]);
+  });
+
+  it("asks only for the queue of a Session the Node holds no history for", async () => {
+    const { page, stream } = read(
+      (sent) =>
+        succeeded(
+          sent,
+          sent.body.includes("turn.queue.list") ? QUEUE : HISTORY,
+        ),
+      false,
+    );
+    const result = await stream;
+    expect(result.messages).toEqual([]);
+    expect(result.fault).toBeUndefined();
+    expect(result.activeTurn?.id).toBe("turn_one");
+    expect(
+      page.sent.map(({ body }) => body.includes("session.history.read")),
+    ).toEqual([false]);
+  });
+});
+
+describe("whether a Session has a history to read", () => {
+  const executor = { connectionId: "connection_one", kind: EXECUTOR_IDS.codex };
+
+  it("has one once its executor ran a turn", () => {
+    expect(hasHistory({ executor, latestTurnId: "turn_one" })).toBe(true);
+  });
+
+  it("has none while the Session just created has run no turn", () => {
+    expect(hasHistory({ executor })).toBe(false);
+  });
+
+  it("has none without a vendor executor", () => {
+    expect(hasHistory({ latestTurnId: "turn_one" })).toBe(false);
   });
 });

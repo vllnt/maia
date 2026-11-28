@@ -103,7 +103,7 @@ describe("tokensOf", () => {
 
   it("keeps the text whole and the offsets right", () => {
     const text =
-      "@Reviewer opened README.md, see https://x.dev and ses_01HXYZ.";
+      "@Reviewer opened README.md, see https://docs.example and ses_01HXYZ.";
     const tokens = tokensOf(text, SOURCE);
     expect(joined(tokens)).toBe(text);
     expect(
@@ -114,14 +114,14 @@ describe("tokensOf", () => {
   it("links nothing with an empty source", () => {
     expect(
       kinds(
-        tokensOf("@Reviewer README.md https://x.dev", {
+        tokensOf("@Reviewer README.md https://docs.example", {
           candidates: [],
           files: [],
         }),
       ),
     ).toEqual([
       ["text", "@Reviewer README.md "],
-      ["url", "https://x.dev"],
+      ["url", "https://docs.example"],
     ]);
   });
 });

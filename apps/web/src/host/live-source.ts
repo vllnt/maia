@@ -9,14 +9,17 @@ import { type Followed, useFollowed } from "./use-resource";
 /**
  * One live read a screen follows, behind one shape: the read, how often it
  * runs again (`Schedule.spaced(every)`), and the events that run it at once.
- * Polling sets `every`; push from the Node later sets `wake` to its event
- * stream instead, and no view changes.
+ * A read that follows the Node's changes takes both from `followChanges`:
+ * the slow safety poll and the change signals, which tick at its old
+ * interval while the change stream is down. No view changes.
  */
 export type LiveSource<TValue, TFault> = {
   readonly every?: Duration.Input;
   readonly onDefect: TFault;
   readonly read: Effect.Effect<TValue, TFault, Connection>;
-  readonly wake?: Stream.Stream<unknown>;
+  /** The wait before a failed read reads again, until one answers (`Settings.retry`). */
+  readonly retry?: Duration.Input;
+  readonly wake?: Stream.Stream<unknown, never, Connection>;
 };
 
 /**
@@ -27,9 +30,11 @@ export const useLiveSource = <TValue, TFault>({
   every,
   onDefect,
   read,
+  retry,
   wake,
 }: LiveSource<TValue, TFault>): Followed<TValue, TFault> =>
   useFollowed(read, onDefect, {
     ...(every === undefined ? {} : { every }),
+    ...(retry === undefined ? {} : { retry }),
     ...(wake === undefined ? {} : { wake }),
   });

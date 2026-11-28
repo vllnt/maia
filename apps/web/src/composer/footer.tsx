@@ -1,19 +1,20 @@
 import type { Session } from "@maiaos/sdk";
 
-import type { Fault } from "../connection";
-import type { Loaded } from "../host";
-
 import { choiceFor, type HarnessOption } from "./harness-options";
 import { HarnessSelector } from "./harness-selector";
 import { SendControls } from "./send-controls";
 import type { SendMode } from "./send-mode";
 
+/**
+ * The harnesses the selector offers: none, so it names the Session's own.
+ * `harness.installed.list` would list them, but the paired surface may not
+ * call it yet (`projections.paired: false`), so the page does not ask.
+ */
 const NO_OPTIONS: readonly HarnessOption[] = [];
 
 /** The line under the field: the harness the Session runs on, then the send controls. */
 export const Footer = ({
   blocked,
-  harnesses,
   mode,
   onMode,
   onSubmit,
@@ -21,24 +22,23 @@ export const Footer = ({
   session,
 }: {
   readonly blocked: boolean;
-  readonly harnesses: Loaded<readonly HarnessOption[], Fault>;
   readonly mode: SendMode;
   readonly onMode: (mode: SendMode) => void;
   readonly onSubmit: () => void;
   readonly running: boolean;
   readonly session: Session;
-}) => {
-  const options = harnesses.status === "ready" ? harnesses.value : NO_OPTIONS;
-  return (
-    <div className="flex items-center justify-between gap-2">
-      <HarnessSelector choice={choiceFor(session, options)} options={options} />
-      <SendControls
-        blocked={blocked}
-        mode={mode}
-        onMode={onMode}
-        onSubmit={onSubmit}
-        running={running}
-      />
-    </div>
-  );
-};
+}) => (
+  <div className="flex items-center justify-between gap-2">
+    <HarnessSelector
+      choice={choiceFor(session, NO_OPTIONS)}
+      options={NO_OPTIONS}
+    />
+    <SendControls
+      blocked={blocked}
+      mode={mode}
+      onMode={onMode}
+      onSubmit={onSubmit}
+      running={running}
+    />
+  </div>
+);

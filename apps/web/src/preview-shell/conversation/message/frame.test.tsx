@@ -59,6 +59,15 @@ describe("MessageBody", () => {
     expect(html).toContain('aria-label="Copy code"');
   });
 
+  it("shows agent-written code as text, never as markup, whatever its language says", () => {
+    const html = body(
+      '```html"><img src=x onerror=alert(1)>\n<script>alert(1)</script>\n```',
+    );
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("<img");
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  });
+
   it("links a URL to a new tab", () => {
     const html = body("See https://example.com.");
     expect(html).toContain('href="https://example.com"');

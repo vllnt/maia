@@ -5,50 +5,170 @@
       "shell-data/agents/commands.ts",
       "shell-data/skills/commands.ts"
     ],
-    "agents.list": ["shell-data/skills/reads.ts"],
-    "agents.show": ["shell-data/agents/commands.ts"],
-    "connection.detect": ["shell-data/skills/reads.ts"],
-    "connection.list": ["usage/usage.ts"],
-    "connection.usage.show": ["usage/usage.ts"],
-    "context.show": ["shell-data/agents/commands.ts"],
-    "harness.installed.list": [
-      "composer/harness-options.ts",
+    "agents.list": ["shell-data/read.ts", "shell-data/skills/reads.ts"],
+    "agents.show": [
+      "shell-data/agents/commands.ts",
+      "shell-data/opened/opened.ts"
+    ],
+    "approval.respond": ["shell-data/requests/programs.ts"],
+    "approval.show": ["shell-data/requests/programs.ts"],
+    "board.task.assign": ["shell-data/goals/commands.ts"],
+    "board.task.cancel": ["shell-data/goals/commands.ts"],
+    "board.task.claim": ["shell-data/commands.ts"],
+    "board.task.create": ["shell-data/goals/commands.ts"],
+    "board.task.list": ["shell-data/read.ts"],
+    "board.task.release": ["shell-data/commands.ts"],
+    "board.task.reopen": ["shell-data/goals/commands.ts"],
+    "board.task.show": ["shell-data/read.ts"],
+    "connection.detect": [
+      "shell-data/onboarding/reads.ts",
+      "shell-data/picker/sources.ts",
       "shell-data/skills/reads.ts"
+    ],
+    "connection.github.show": ["shell-data/review/programs.ts"],
+    "connection.list": [
+      "shell-data/onboarding/reads.ts",
+      "shell-data/picker/sources.ts",
+      "shell-data/settings.ts",
+      "usage/usage.ts"
+    ],
+    "connection.models.list": [
+      "shell-data/picker/sources.ts",
+      "shell-data/read.ts"
+    ],
+    "connection.system.confirm": ["shell-data/onboarding/commands.ts"],
+    "connection.system.preview": ["shell-data/onboarding/commands.ts"],
+    "connection.usage.show": ["usage/usage.ts"],
+    "container.index.list": ["shell-data/read.ts"],
+    "context.show": ["shell-data/agents/commands.ts", "shell-data/settings.ts"],
+    "discovery.sessions.list": ["shell-data/onboarding/reads.ts"],
+    "harness.installed.list": [
+      "shell-data/onboarding/reads.ts",
+      "shell-data/skills/reads.ts"
+    ],
+    "node.pairing.show": ["shell-data/settings.ts"],
+    "node.reach.show": ["shell-data/settings.ts"],
+    "node.remote.list": [
+      "shell-data/machines/reads.ts",
+      "shell-data/onboarding/reads.ts",
+      "shell-data/picker/sources.ts"
     ],
     "node.status": [
       "connection/connection.ts",
       "connection/recheck.ts",
-      "node-status/node-status.ts"
+      "node-status/node-status.ts",
+      "shell-data/machines/reads.ts",
+      "shell-data/settings.ts"
     ],
-    "node.update.check": ["updater/follow.ts"],
+    "node.update.apply.confirm": ["shell-data/machines/commands.ts"],
+    "node.update.apply.preview": ["shell-data/machines/commands.ts"],
+    "node.update.check": ["shell-data/settings.ts", "updater/follow.ts"],
     "node.update.pause": ["updater/commands.ts"],
-    "node.update.policy.get": ["updater/follow.ts"],
+    "node.update.policy.get": ["shell-data/settings.ts", "updater/follow.ts"],
     "node.update.policy.set": ["updater/commands.ts"],
     "node.update.resume": ["updater/commands.ts"],
     "node.update.rollback.confirm": ["updater/commands.ts"],
     "node.update.rollback.preview": ["updater/commands.ts"],
     "node.update.show": ["updater/follow.ts"],
-    "project.instructions.show": ["shell-data/skills/reads.ts"],
-    "project.list": ["projects/projects.ts"],
+    "pr.link": ["shell-data/review/programs.ts"],
+    "pr.status": ["shell-data/review/programs.ts"],
+    "pr.watch": ["shell-data/review/programs.ts"],
+    "project.guard.show": ["shell-data/project-settings/commands.ts"],
+    "project.instructions.change.confirm": [
+      "shell-data/project-settings/commands.ts"
+    ],
+    "project.instructions.change.preview": [
+      "shell-data/project-settings/commands.ts"
+    ],
+    "project.instructions.show": [
+      "shell-data/project-settings/commands.ts",
+      "shell-data/skills/reads.ts"
+    ],
+    "project.knowledge.list": ["shell-data/project-settings/commands.ts"],
+    "project.knowledge.remove.confirm": [
+      "shell-data/project-settings/commands.ts"
+    ],
+    "project.knowledge.remove.preview": [
+      "shell-data/project-settings/commands.ts"
+    ],
+    "project.list": ["projects/projects.ts", "shell-data/onboarding/reads.ts"],
+    "project.register": ["shell-data/onboarding/commands.ts"],
+    "routine.create.confirm": ["shell-data/routines/create.ts"],
+    "routine.create.preview": ["shell-data/routines/create.ts"],
+    "routine.disable.confirm": ["shell-data/routines/commands.ts"],
+    "routine.disable.preview": ["shell-data/routines/commands.ts"],
+    "routine.list": ["shell-data/read.ts"],
+    "routine.pause": ["shell-data/routines/commands.ts"],
+    "routine.resume": ["shell-data/routines/commands.ts"],
+    "routine.run.confirm": ["shell-data/routines/commands.ts"],
+    "routine.run.preview": ["shell-data/routines/commands.ts"],
+    "routine.runs": ["shell-data/read.ts"],
+    "routine.show": [
+      "shell-data/opened/opened.ts",
+      "shell-data/routines/commands.ts"
+    ],
+    "session.adopt.confirm": ["shell-data/onboarding/commands.ts"],
+    "session.adopt.preview": ["shell-data/onboarding/commands.ts"],
     "session.archive": ["threads/session-commands.ts"],
     "session.create": ["new-session/commands.ts"],
-    "session.history.read": ["stream/read.ts"],
+    "session.diff": [
+      "shell-data/chat/programs.ts",
+      "shell-data/review/programs.ts"
+    ],
+    "session.events.list": ["shell-data/usage-stats/read.ts"],
+    "session.fork.confirm": ["shell-data/chat/programs.ts"],
+    "session.fork.preview": ["shell-data/chat/programs.ts"],
+    "session.history.read": [
+      "shell-data/usage-stats/read.ts",
+      "stream/history.ts"
+    ],
     "session.list": ["sessions/sessions.ts"],
+    "session.placement.show": ["shell-data/machines/reads.ts"],
     "session.rename": ["threads/session-commands.ts"],
-    "session.show": ["new-session/commands.ts"],
+    "session.show": [
+      "new-session/commands.ts",
+      "shell-data/opened/opened.ts",
+      "shell-data/review/programs.ts",
+      "shell-data/send/outbox.ts",
+      "shell-data/terminal/programs.ts",
+      "threads/session-commands.ts"
+    ],
     "session.start": ["new-session/commands.ts"],
     "session.stop": ["threads/session-commands.ts"],
+    "session.switch.confirm": ["shell-data/chat/programs.ts"],
+    "session.switch.preview": ["shell-data/chat/programs.ts"],
     "skills.sync.confirm": ["shell-data/skills/commands.ts"],
     "skills.sync.preview": ["shell-data/skills/commands.ts"],
     "skills.sync.show": ["shell-data/skills/reads.ts"],
-    "turn.queue.list": ["stream/read.ts"],
+    "terminal.controller.acquire": ["shell-data/terminal/programs.ts"],
+    "terminal.controller.release": ["shell-data/terminal/programs.ts"],
+    "terminal.controller.request": ["shell-data/terminal/programs.ts"],
+    "terminal.input.write": ["shell-data/terminal/programs.ts"],
+    "terminal.list": ["shell-data/terminal/programs.ts"],
+    "terminal.read": ["shell-data/terminal/programs.ts"],
+    "terminal.show": ["shell-data/terminal/programs.ts"],
+    "turn.cancel": ["shell-data/send/outbox.ts"],
+    "turn.interrupt": ["shell-data/commands.ts"],
+    "turn.queue.list": [
+      "shell-data/commands.ts",
+      "shell-data/send/outbox.ts",
+      "stream/read.ts"
+    ],
     "turn.send": ["composer/commands.ts", "new-session/commands.ts"],
+    "turn.show": ["shell-data/read.ts"],
     "turn.steer.confirm": ["composer/commands.ts"],
     "turn.steer.preview": ["composer/commands.ts"],
     "webhooks.change.confirm": ["shell-data/webhooks/commands.ts"],
     "webhooks.change.preview": ["shell-data/webhooks/commands.ts"],
-    "webhooks.list": ["shell-data/webhooks/commands.ts"],
-    "workspace.list": ["new-session/commands.ts"]
+    "webhooks.list": [
+      "shell-data/settings.ts",
+      "shell-data/webhooks/commands.ts"
+    ],
+    "workspace.list": [
+      "new-session/commands.ts",
+      "shell-data/onboarding/commands.ts",
+      "shell-data/read.ts"
+    ]
   },
   "named": {
     "execution.file.read": ["preview-shell/skills/gaps.ts"],

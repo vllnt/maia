@@ -1,3 +1,5 @@
+import { readKey, runInBrowser, writeKey } from "../../browser-store";
+
 /**
  * The frame's one door to the browser: remembered layouts, the window's
  * width and key presses, and the platform. Every other frame module takes
@@ -5,22 +7,13 @@
  * read fails soft: a private window or blocked storage gives the defaults.
  */
 
-/** A remembered string, or `undefined` on the server or when storage throws. */
-export const readStored = (key: string): string | undefined => {
-  try {
-    return globalThis.localStorage.getItem(key) ?? undefined;
-  } catch {
-    return undefined;
-  }
-};
+/** A remembered string from this browser's store (`src/browser-store`), or `undefined` when it holds none. */
+export const readStored = (key: string): string | undefined =>
+  runInBrowser(readKey(key));
 
-/** Remembers a string; a blocked storage keeps nothing. */
+/** Remembers a string in this browser's store; a blocked storage keeps nothing. */
 export const writeStored = (key: string, value: string) => {
-  try {
-    globalThis.localStorage.setItem(key, value);
-  } catch {
-    // Nothing to keep: the next visit starts from the defaults.
-  }
+  runInBrowser(writeKey(key, value));
 };
 
 /** The window's width in CSS px; the desktop width on the server. */

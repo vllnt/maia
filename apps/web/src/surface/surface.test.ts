@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -15,7 +15,7 @@ import { SURFACE_BASELINE } from "./baseline";
 import { SURFACE_EXEMPT } from "./exempt";
 
 /** The baseline's entry count; lower it as entries leave. A new operation's own pull request is the one change that raises it (D-391). */
-const BASELINE_SIZE = 228;
+const BASELINE_SIZE = 168;
 
 const MAP = JSON.parse(readFileSync(PLACEMENTS_FILE, "utf8")) as Placements;
 const PAIRED = new Map(
@@ -115,9 +115,8 @@ describe("web surface placements (D-354): every user-facing op has a screen", ()
 
   it("rule 7: no screen promises a later version in plain text, where rules 2 to 4 cannot see it", () => {
     const shell = fileURLToPath(new URL("../preview-shell/", import.meta.url));
-    const screensLandedYet = existsSync(shell);
     expect(
-      (screensLandedYet ? readdirSync(shell, { recursive: true }) : [])
+      readdirSync(shell, { recursive: true })
         .map(String)
         .filter((file) => /\.tsx?$/u.test(file) && !file.includes(".test."))
         .flatMap((file) =>

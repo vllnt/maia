@@ -2,16 +2,16 @@ import { NativeSelect } from "@vllnt/ui";
 
 import type { Choice, HarnessOption } from "./harness-options";
 
-/** Why this page cannot change the harness of a Session. */
+/** Where a person changes the harness or model of a started Session instead of this line. */
 export const CHANGE_HINT =
-  "Changing the harness of a Session arrives in a later version.";
+  "To move this Session to another harness or model, use New Session with… in the conversation's picker.";
 
 /**
  * The compact harness, model and effort line under the composer. It shows
- * what the Node supplied: the harnesses `harness.installed.list` found, and
- * the harness, model and effort the Session's record carries. The Node has no
- * model list and no operation that changes the harness of a Session, so the
- * harness field cannot change and model and effort are text. A part the data
+ * the options its caller passes and the harness, model and effort the
+ * Session's record carries, as text: the conversation's picker owns the
+ * change (`session.switch`, which starts a successor Session), and no
+ * operation changes the effort of a started Session. A part the data
  * cannot supply does not appear, and with none the line is absent.
  */
 export const HarnessSelector = ({

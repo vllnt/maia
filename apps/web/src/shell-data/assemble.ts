@@ -1,0 +1,436 @@
+import type {
+  AgentRecord,
+  ConnectionUsageShowResult,
+  Routine,
+  RoutineFire,
+  SessionHistoryMessage,
+} from "@maiaos/sdk";
+
+import type { Fault } from "../connection";
+import type { QueuedMessage, TranscriptRead } from "../preview-shell";
+import {
+  type ConversationMessage,
+  DEFAULT_WORKSPACE_ID,
+  DEFAULT_WORKSPACE_NAME,
+  EMPTY_DATA,
+  type Picker,
+  type PreviewData,
+  type SessionRow,
+  type TurnState,
+  waitingOf,
+  withWaitingCounts,
+  type Workspace,
+} from "../preview-shell";
+import type { AgentEntry } from "../preview-shell/agents";
+import type { RoutineBoard } from "../preview-shell/routines";
+import type { SessionEntry } from "../session-state";
+
+import { agentRowOf, lastFiresOf, meterOf, routineRowOf } from "./catalog";
+import { conversationOf, turnOf } from "./conversation";
+import { agentEntryOf, routineBoardOf } from "./entries";
+import type { ProjectBoard } from "./goals";
+import { type ModelLists, pickerOptionsOf } from "./models";
+import { managerOf, projectOf } from "./project";
+import { sessionRowOf } from "./rows";
+
+/** One Workspace of the Node (`container.index.list`) and the Projects it groups. */
+export type LiveContainer = {
+  readonly id: string;
+  readonly name: string;
+  readonly projectIds: readonly string[];
+};
+
+/** The lists that hold more than the shell read (`MAX_LIST_PAGES` pages): their counts read "1000+". */
+export type LiveMore = {
+  readonly agents?: boolean;
+  /** The Projects whose Routines run past the pages read. */
+  readonly routines?: ReadonlySet<string>;
+  /** The Projects whose Sessions run past the pages read. */
+  readonly sessions?: ReadonlySet<string>;
+};
+
+/**
+ * What one read of the Node gave the shell. A part the Node refused or does
+ * not offer is absent, and the shell shows nothing for it.
+ */
+export type LiveSnapshot = {
+  readonly agents?: readonly AgentRecord[];
+  /** The goal board of each Project's working areas; absent when the Node refused a board read. */
+  readonly boards?: readonly ProjectBoard[];
+  /** The Sessions of each Project, by Project id. */
+  readonly byProject: ReadonlyMap<string, readonly SessionEntry[]>;
+  /** The Node's Workspaces (`container.index.list`); absent when the Node refused it. */
+  readonly containers?: readonly LiveContainer[];
+  /** The models each gateway account listed, by connection id. */
+  readonly models?: ModelLists;
+  /** The lists that hold more than the shell read; absent when it read every list whole. */
+  readonly more?: LiveMore;
+  readonly projects: readonly { readonly id: string; readonly name: string }[];
+  /** The clock at the read, in milliseconds: ages count from it. */
+  readonly readAt: number;
+  /** The first line of each completed turn's answer the page read, by turn id. */
+  readonly results?: ReadonlyMap<string, string>;
+  readonly routines?: readonly Routine[];
+  /** The newest page of every Routine's fires (`routine.runs`), newest first; absent when the Node refused it. */
+  readonly runs?: readonly RoutineFire[];
+  readonly usage?: readonly ConnectionUsageShowResult[];
+};
+
+/** One Session's transcript, read for the conversation the centre shows. */
+export type LiveTranscript = {
+  /** The turn that runs now, by id: a Stop holds for that turn alone. */
+  readonly activeTurnId?: string;
+  /** Why the Node gave no transcript (`busy`: the page keeps the one it shows and reads again). */
+  readonly fault?: Fault;
+  readonly messages: readonly SessionHistoryMessage[];
+  /**
+   * The Node has not given this Session's transcript once on this page: its
+   * first read is on its way, or the Node was busy. `messages` is then empty
+   * because the page has nothing yet, never because the Session has none.
+   */
+  readonly notYetRead?: true;
+  /** The messages that wait behind the running turn. */
+  readonly queue?: readonly QueuedMessage[];
+  /** Whether a turn runs now (`turn.queue.list`). */
+  readonly running: boolean;
+  readonly sessionId: string;
+};
+
+const projectIdsOf = (live: LiveSnapshot) => live.projects.map(({ id }) => id);
+
+/**
+ * The Workspaces the switcher lists, with the Projects each holds: the
+ * Node's containers, then the one Workspace standing for the Node when a
+ * Project belongs to none of them or the Node has no container.
+ */
+export const workspacesOf = (live: LiveSnapshot): readonly LiveContainer[] => {
+  const containers = live.containers ?? [];
+  const placed = new Set(containers.flatMap(({ projectIds }) => projectIds));
+  const loose = projectIdsOf(live).filter((id) => !placed.has(id));
+  return containers.length > 0 && loose.length === 0
+    ? containers
+    : [
+        ...containers,
+        {
+          id: DEFAULT_WORKSPACE_ID,
+          name: DEFAULT_WORKSPACE_NAME,
+          projectIds: loose,
+        },
+      ];
+};
+
+/** The Projects of one Workspace; none for a Workspace the Node does not have. */
+const projectsIn = (live: LiveSnapshot, workspaceId: string) => {
+  const ids = new Set(
+    workspacesOf(live).find(({ id }) => id === workspaceId)?.projectIds ?? [],
+  );
+  return live.projects.filter(({ id }) => ids.has(id));
+};
+
+const pickerOf = ({ session }: SessionEntry): Picker => ({
+  effort: session.executor?.effort ?? "",
+  ...(session.executor === undefined
+    ? {}
+    : { executor: session.executor.kind }),
+  model: session.executor?.model ?? "",
+});
+
+const allEntries = (live: LiveSnapshot): readonly SessionEntry[] =>
+  [...live.byProject.values()].flat();
+
+const childrenOf = (
+  entries: readonly SessionEntry[],
+  parentId: string | undefined,
+): readonly SessionEntry[] =>
+  parentId === undefined
+    ? []
+    : entries.filter(({ session }) => session.parentSessionId === parentId);
+
+type ById<TValue> = Record<string, TValue>;
+
+/**
+ * How a transcript read went, for the view: the first read on its way, a
+ * busy Node before any read (`busy`) or after one (`refreshing`, which keeps
+ * what it shows), any other fault fails; none once the Node gave it.
+ */
+const readOf = ({
+  fault,
+  notYetRead,
+}: LiveTranscript): TranscriptRead | undefined => {
+  if (fault === undefined) return notYetRead === true ? "loading" : undefined;
+  if (fault !== "busy") return "failed";
+  return notYetRead === true ? "busy" : "refreshing";
+};
+
+/** The queue and how the read went of each transcript the page read, by Session id. */
+const transcriptStates = (transcripts: readonly LiveTranscript[]) => {
+  const queues: ById<readonly QueuedMessage[]> = Object.fromEntries(
+    transcripts.map(({ queue, sessionId }) => [sessionId, queue ?? []]),
+  );
+  const reads: ById<TranscriptRead> = Object.fromEntries(
+    transcripts.flatMap((transcript) => {
+      const read = readOf(transcript);
+      return read === undefined ? [] : [[transcript.sessionId, read] as const];
+    }),
+  );
+  return { queues, reads };
+};
+
+/** Why the Session's latest turn failed, when the page read it. */
+const failedTurnOf = (
+  { session }: SessionEntry,
+  results: ReadonlyMap<string, string>,
+) => {
+  const words =
+    session.latestTurnState === "failed" && session.latestTurnId !== undefined
+      ? results.get(session.latestTurnId)
+      : undefined;
+  return words === undefined ? {} : { turnFailure: words };
+};
+
+const turnIdOf = (turnId: string | undefined) =>
+  turnId === undefined ? {} : { turnId };
+
+/** The turn and picker of every Session the page read, by Session id. */
+const sessionStates = (
+  entries: readonly SessionEntry[],
+  transcripts: readonly LiveTranscript[],
+  results: ReadonlyMap<string, string> = new Map(),
+) => {
+  const running = new Map(
+    transcripts
+      .filter((shown) => shown.running)
+      .map((shown) => [shown.sessionId, shown.activeTurnId]),
+  );
+  const pickers: ById<Picker> = Object.fromEntries(
+    entries.map((entry) => [entry.session.id, pickerOf(entry)]),
+  );
+  const turns: ById<TurnState> = Object.fromEntries(
+    entries.map((entry) => [
+      entry.session.id,
+      turnOf(entry, {
+        running: running.has(entry.session.id),
+        ...failedTurnOf(entry, results),
+        ...turnIdOf(running.get(entry.session.id)),
+      }),
+    ]),
+  );
+  return { pickers, turns };
+};
+
+/**
+ * The turn, picker and transcript of every Session the page read, by Session
+ * id, and each Project's manager's under the Project id too: the Project's
+ * chat is its manager's conversation.
+ */
+const perSession = (
+  live: LiveSnapshot,
+  transcripts: readonly LiveTranscript[],
+) => {
+  const entries = allEntries(live);
+  const { pickers, turns } = sessionStates(entries, transcripts, live.results);
+  const { queues, reads } = transcriptStates(transcripts);
+  const conversations: ById<readonly ConversationMessage[]> =
+    Object.fromEntries(
+      transcripts.map(({ messages, sessionId }) => [
+        sessionId,
+        conversationOf(messages, childrenOf(entries, sessionId)),
+      ]),
+    );
+  live.projects.forEach(({ id }) => {
+    const managerId = managerOf(live.byProject.get(id) ?? [])?.session.id;
+    if (managerId === undefined) return;
+    Object.assign(turns, { [id]: turns[managerId] });
+    Object.assign(pickers, { [id]: pickers[managerId] });
+    Object.assign(queues, { [id]: queues[managerId] ?? [] });
+    if (reads[managerId] !== undefined) reads[id] = reads[managerId];
+    conversations[id] =
+      conversations[managerId] ??
+      conversationOf([], childrenOf(entries, managerId));
+  });
+  return { conversations, pickers, queues, reads, turns };
+};
+
+const homeOf = (live: LiveSnapshot, agent: AgentRecord) =>
+  allEntries(live).find(
+    ({ session }) => session.id === agent.spec.homeSessionId,
+  );
+
+/** The Node's Agents of the Projects `projectIds`. */
+const agentsIn = (live: LiveSnapshot, projectIds: ReadonlySet<string>) =>
+  (live.agents ?? []).filter(({ projectId }) => projectIds.has(projectId));
+
+/** The Sessions each Agent's home Session started, newest first. */
+const agentSessionsOf = (
+  live: LiveSnapshot,
+  agents: readonly AgentRecord[],
+): ById<readonly SessionRow[]> => {
+  const entries = allEntries(live);
+  return Object.fromEntries(
+    agents.map((agent) => [
+      agent.id,
+      childrenOf(entries, agent.spec.homeSessionId)
+        .toSorted((left, right) =>
+          right.session.updatedAt.localeCompare(left.session.updatedAt),
+        )
+        .map((entry) => sessionRowOf(entry, live.readAt)),
+    ]),
+  );
+};
+
+/** The Workspace's Projects with their Sessions, goals and Agents. */
+const projectRowsOf = (
+  live: LiveSnapshot,
+  projects: ReturnType<typeof projectsIn>,
+  agents: ReturnType<typeof agentsIn>,
+) => {
+  const { byProject, readAt, results } = live;
+  return projects.map((summary) => ({
+    ...projectOf(summary, byProject.get(summary.id) ?? [], {
+      now: readAt,
+      ...(results === undefined ? {} : { results }),
+    }),
+    agents: agents
+      .filter((agent) => agent.projectId === summary.id)
+      .map((agent) => agentRowOf(agent, homeOf(live, agent))),
+  }));
+};
+
+/** The Node's Routines whose Sessions run in the Projects `ids`. */
+const routinesIn = (live: LiveSnapshot, ids: ReadonlySet<string>) =>
+  (live.routines ?? []).filter(({ template }) => ids.has(template.projectId));
+
+/** The Routines of the Workspace's Projects, each with its last fire. */
+const routineRowsOf = (live: LiveSnapshot, ids: ReadonlySet<string>) => {
+  const { readAt, runs } = live;
+  const fires = lastFiresOf(runs ?? []);
+  return routinesIn(live, ids).map((routine) => {
+    const fire = fires.get(routine.id);
+    return routineRowOf(routine, {
+      ...(fire === undefined ? {} : { last: fire }),
+      now: readAt,
+    });
+  });
+};
+
+/**
+ * The shell's data for one Workspace of the Node: its Projects and their
+ * Sessions, the Agents and Routines of those Projects, the goal boards, the
+ * accounts' usage and models, and the Node's Workspace list. Nothing comes
+ * from anywhere else: a part the Node did not give stays empty.
+ */
+/** The Project rows of one Workspace, with its Agents. */
+const rowsIn = (live: LiveSnapshot, workspaceId: string) => {
+  const projects = projectsIn(live, workspaceId);
+  const ids = new Set(projects.map(({ id }) => id));
+  return projectRowsOf(live, projects, agentsIn(live, ids));
+};
+
+/**
+ * The Node's Workspaces with what waits on the person in each: `waitingOf`
+ * over the same Project rows the rail, the Sessions panel and the Inbox
+ * count, so the switcher's "elsewhere" badge agrees with them. The shown
+ * Workspace reuses its rows.
+ */
+const workspaceRowsOf = (
+  live: LiveSnapshot,
+  shown: { readonly id: string; readonly rows: PreviewData["projects"] },
+): readonly Workspace[] =>
+  workspacesOf(live).map(({ id, name }) => {
+    const rows = id === shown.id ? shown.rows : rowsIn(live, id);
+    const needsYou = waitingOf({ projects: rows }).length;
+    return { id, name, ...(needsYou === 0 ? {} : { needsYou }) };
+  });
+
+/** The per-Session parts of the shell's data; a read that went well leaves no mark. */
+const sessionPartsOf = ({
+  reads,
+  ...parts
+}: ReturnType<typeof perSession>) => ({
+  ...parts,
+  ...(Object.keys(reads).length === 0 ? {} : { transcriptReads: reads }),
+});
+
+/** The lists of the frame that run past the pages read, so their counts never read capped. */
+const moreOf = (
+  live: LiveSnapshot,
+  ids: ReadonlySet<string>,
+): PreviewData["more"] => {
+  const { agents = false } = live.more ?? {};
+  const routinesIn = [...(live.more?.routines ?? [])].filter((id) =>
+    ids.has(id),
+  );
+  const routines = routinesIn.length > 0;
+  const sessions = (live.more?.sessions?.size ?? 0) > 0;
+  return agents || routines || sessions
+    ? {
+        ...(agents ? { agents } : {}),
+        ...(routines ? { routines, routinesIn } : {}),
+        ...(sessions ? { sessions } : {}),
+      }
+    : undefined;
+};
+
+export const shellDataOf = (
+  live: LiveSnapshot,
+  workspaceId: string,
+  transcripts: readonly LiveTranscript[] = [],
+): PreviewData => {
+  const { models, usage } = live;
+  const projects = projectsIn(live, workspaceId);
+  const ids = new Set(projects.map(({ id }) => id));
+  const agents = agentsIn(live, ids);
+  const pickerOptions = pickerOptionsOf(usage, models);
+  const rows = projectRowsOf(live, projects, agents);
+  const more = moreOf(live, ids);
+  return withWaitingCounts({
+    ...EMPTY_DATA,
+    agents: agents.map((agent) => agentRowOf(agent, homeOf(live, agent))),
+    agentSessions: agentSessionsOf(live, agents),
+    ...(pickerOptions === undefined ? {} : { pickerOptions }),
+    ...sessionPartsOf(perSession(live, transcripts)),
+    ...(more === undefined ? {} : { more }),
+    projects: rows,
+    routines: routineRowsOf(live, ids),
+    usage: (usage ?? []).map(meterOf),
+    workspaceId,
+    workspaces: workspaceRowsOf(live, { id: workspaceId, rows }),
+  });
+};
+
+/** The Agents views' entries of one Workspace: its Projects' Agents with their setups. */
+export const agentEntriesOf = (
+  live: LiveSnapshot,
+  workspaceId: string,
+): readonly AgentEntry[] => {
+  const ids = new Set(projectsIn(live, workspaceId).map(({ id }) => id));
+  return agentsIn(live, ids).map((agent) =>
+    agentEntryOf(agent, agentRowOf(agent, homeOf(live, agent))),
+  );
+};
+
+/** The Routines board of the Projects `ids`: their Routines and those Routines' runs. */
+const routineBoardIn = (
+  live: LiveSnapshot,
+  ids: ReadonlySet<string>,
+): RoutineBoard => {
+  const routines = routinesIn(live, ids);
+  const routineIds = new Set(routines.map(({ id }) => id));
+  const runs = (live.runs ?? []).filter(({ routineId }) =>
+    routineIds.has(routineId),
+  );
+  return routineBoardOf(routines, runs, {
+    last: lastFiresOf(runs),
+    now: live.readAt,
+  });
+};
+
+/** The Routines board of one Workspace. */
+export const routineEntriesOf = (
+  live: LiveSnapshot,
+  workspaceId: string,
+): RoutineBoard =>
+  routineBoardIn(
+    live,
+    new Set(projectsIn(live, workspaceId).map(({ id }) => id)),
+  );

@@ -1,0 +1,237 @@
+import {
+  EXECUTOR_IDS,
+  remoteNodeListResultSchema,
+  sessionEffortLevels,
+} from "@maiaos/protocol";
+import type {
+  ConnectionDetectResult,
+  ConnectionListResult,
+  RemoteNodeListResult,
+} from "@maiaos/sdk";
+import { describe, expect, it } from "vitest";
+
+import { remoteNodeRecord } from "../../testing/remote-node-fixtures";
+import {
+  after,
+  connectionRecord,
+  gatewayRecord,
+  HOUR,
+  NOW,
+} from "../../testing/usage-fixtures";
+
+import {
+  pickerOfferOf,
+  type PickerSources,
+  THIS_NODE,
+  withThisMachineLoad,
+} from "./offer";
+
+type ConnectionRecord = ConnectionListResult["items"][number];
+type Detected = ConnectionDetectResult["executors"][number];
+
+/** The fixtures build the Node's records field by field; the SDK decodes the real ones. */
+const record = (value: object) => value as ConnectionRecord;
+
+const detected = (
+  executor: Detected["executor"],
+  fields: Partial<Detected> = {},
+): Detected => ({
+  auth: "vendor-login",
+  binary: { found: true, onNodePath: true, path: `/usr/bin/${executor}` },
+  executableApproved: true,
+  executor,
+  ...fields,
+});
+
+const detection = (
+  claude: Detected,
+  codex: Detected,
+): ConnectionDetectResult => ({
+  executors: [claude, codex],
+  method: "connection.detect",
+});
+
+const sourcesOf = (fields: Partial<PickerSources> = {}): PickerSources => ({
+  connections: [
+    record(connectionRecord("conn_claude", "claude")),
+    record(
+      connectionRecord("conn_codex", "codex", { executor: EXECUTOR_IDS.codex }),
+    ),
+  ],
+  detected: detection(
+    detected(EXECUTOR_IDS.claudeCode),
+    detected(EXECUTOR_IDS.codex),
+  ),
+  models: new Map(),
+  now: NOW,
+  ...fields,
+});
+
+/** Why each offered executor cannot start, in order. */
+const reasons = (sources: PickerSources) =>
+  pickerOfferOf(sources).executors.map(({ unavailable }) => unavailable);
+
+describe("pickerOfferOf", () => {
+  it("offers each vendor executor with the protocol's effort levels and permission modes, through its account", () => {
+    const offer = pickerOfferOf(sourcesOf());
+    expect(offer.executors.map(({ id }) => id)).toEqual([
+      EXECUTOR_IDS.claudeCode,
+      EXECUTOR_IDS.codex,
+    ]);
+    expect(offer.executors[0]).toMatchObject({
+      connectionId: "conn_claude",
+      efforts: sessionEffortLevels(EXECUTOR_IDS.claudeCode),
+      label: "Claude Code",
+      models: [],
+    });
+    expect(offer.executors[0]?.permissions).toContain("plan");
+    expect(offer.executors[0]?.unavailable).toBeUndefined();
+    expect(offer.worktrees).toBe(true);
+    expect(offer.machines).toBeUndefined();
+  });
+
+  it("says why an executor cannot start: signed out, not approved, no account, disabled, usage limit", () => {
+    expect(
+      reasons(
+        sourcesOf({
+          detected: detection(
+            detected(EXECUTOR_IDS.claudeCode, { auth: "none" }),
+            detected(EXECUTOR_IDS.codex, { executableApproved: false }),
+          ),
+        }),
+      ),
+    ).toEqual(["Signed out", "Not approved on this Node"]);
+    expect(reasons(sourcesOf({ connections: [] }))).toEqual([
+      "No account set up",
+      "No account set up",
+    ]);
+    expect(
+      reasons(
+        sourcesOf({
+          connections: [
+            record(
+              connectionRecord("conn_claude", "claude", { state: "disabled" }),
+            ),
+            record(
+              connectionRecord("conn_codex", "codex", {
+                executor: EXECUTOR_IDS.codex,
+                limitedUntil: after(2 * HOUR),
+              }),
+            ),
+          ],
+        }),
+      ),
+    ).toEqual(["Account disabled", "Usage limit until 14:00 UTC"]);
+  });
+
+  it("leaves out a vendor CLI the Node neither found nor has an account for", () => {
+    const offer = pickerOfferOf(
+      sourcesOf({
+        connections: [record(connectionRecord("conn_claude", "claude"))],
+        detected: detection(
+          detected(EXECUTOR_IDS.claudeCode),
+          detected(EXECUTOR_IDS.codex, { binary: { found: false } }),
+        ),
+      }),
+    );
+    expect(offer.executors.map(({ id }) => id)).toEqual([
+      EXECUTOR_IDS.claudeCode,
+    ]);
+  });
+
+  it("offers the gateway accounts as one executor with their listed models, each once", () => {
+    const offer = pickerOfferOf(
+      sourcesOf({
+        connections: [
+          record(gatewayRecord("gw_a", "gw-a")),
+          record(gatewayRecord("gw_b", "gw-b")),
+        ],
+        detected: detection(
+          detected(EXECUTOR_IDS.claudeCode, { binary: { found: false } }),
+          detected(EXECUTOR_IDS.codex, { binary: { found: false } }),
+        ),
+        models: new Map([
+          ["gw_a", ["m-1", "m-2"]],
+          ["gw_b", ["m-2", "m-3"]],
+        ]),
+      }),
+    );
+    expect(offer.executors).toEqual([
+      expect.objectContaining({
+        connectionId: "gw_a",
+        connectionOnly: true,
+        id: "gateway",
+        models: ["m-1", "m-2", "m-3"],
+      }),
+    ]);
+  });
+
+  it("lists this Node and each registered machine, which says why no Session starts there yet", () => {
+    const node = (name: string, state: string) =>
+      remoteNodeRecord(name, state, {
+        executors: [
+          {
+            executor: EXECUTOR_IDS.codex,
+            source: "discovered",
+            state: "available",
+          },
+        ],
+      });
+    const remote: RemoteNodeListResult = remoteNodeListResultSchema.parse({
+      method: "node.remote.list",
+      nodes: [
+        node("builder", "ready"),
+        node("fresh", "installing"),
+        node("old", "removed"),
+      ],
+    });
+    const machines = pickerOfferOf(sourcesOf({ remote })).machines ?? [];
+    expect(
+      machines.map(({ id, online, reason }) => [id, online, reason]),
+    ).toEqual([
+      [THIS_NODE, true, undefined],
+      [
+        "builder",
+        true,
+        "The Node cannot start a Session on another machine yet",
+      ],
+      ["fresh", false, "Installing"],
+    ]);
+    expect(machines.every(({ loadUnknown }) => loadUnknown === true)).toBe(
+      true,
+    );
+    expect(machines[1]?.executors).toEqual([EXECUTOR_IDS.codex]);
+  });
+});
+
+const machine = (id: string) => ({
+  executors: [],
+  id,
+  load: 0,
+  loadUnknown: true as const,
+  name: id,
+  online: true,
+});
+
+describe("withThisMachineLoad", () => {
+  const offer = {
+    executors: [],
+    machines: [machine(THIS_NODE), machine("builder")],
+  };
+
+  it("puts the live load on this Node alone, and drops the unknown mark", () => {
+    const [here, there] =
+      withThisMachineLoad(offer, { load: 0.4 }).machines ?? [];
+    expect(here).toMatchObject({ load: 0.4, name: THIS_NODE });
+    expect(here?.loadUnknown).toBeUndefined();
+    expect(there).toEqual(machine("builder"));
+  });
+
+  it("keeps the unknown mark while the Node reports no load, and an offer with no machines", () => {
+    expect(
+      withThisMachineLoad(offer, { load: 0, loadUnknown: true }).machines?.[0],
+    ).toEqual(machine(THIS_NODE));
+    const bare = { executors: [] };
+    expect(withThisMachineLoad(bare, { load: 0.4 })).toBe(bare);
+  });
+});

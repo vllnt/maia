@@ -37,7 +37,7 @@ const flowAt = (state: FlowState): ChangeFlow<WebhookAsk> => ({
 const DRAFT = {
   allowPrivate: true,
   events: ["session.idle", "node.started"],
-  secretEnv: "MAIA_HOOK_SECRET",
+  secretEnv: "MAIA_WEBHOOK_SECRET_HOOK",
   url: "https://a.example/in",
 } as const;
 
@@ -47,9 +47,9 @@ describe("a new webhook's draft", () => {
     expect(
       draftProblemOf({ ...DRAFT, url: "https://me:pw@a.example/in" }),
     ).toContain("without a user name");
-    expect(draftProblemOf({ ...DRAFT, secretEnv: "secret" })).toContain(
-      "in capitals",
-    );
+    expect(
+      draftProblemOf({ ...DRAFT, secretEnv: "maia_webhook_secret_hook" }),
+    ).toContain("in capitals");
     expect(draftProblemOf({ ...DRAFT, events: [] })).toBe(
       "Pick at least one event to post.",
     );
@@ -68,7 +68,7 @@ describe("a new webhook's draft", () => {
 
   it("names the CLI line of the exact change", () => {
     expect(cliLineOf({ draft: DRAFT, kind: "add" })).toBe(
-      "maia webhooks add --url https://a.example/in --secret-env MAIA_HOOK_SECRET --event session.idle --event node.started --allow-private",
+      "maia webhooks add --url https://a.example/in --secret-env MAIA_WEBHOOK_SECRET_HOOK --event session.idle --event node.started --allow-private",
     );
     expect(
       cliLineOf({ kind: "remove", revision: "4", webhookId: "hook_one" }),

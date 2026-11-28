@@ -24,7 +24,7 @@ export {
   PRIMARY,
   ROW_TEXT,
 } from "./styles";
-export { checkSummaryOf, overallOf } from "./summary";
+export { checkSummaryOf, overallOf, webLinkOf } from "./summary";
 export { TERMINAL_ID, TerminalPane } from "./terminal";
 export {
   type TerminalRead,

@@ -1,5 +1,5 @@
 export type { ChangeFeed, Interest } from "./changes";
-export { CHANGE_SETTLE, SAFETY_EVERY } from "./changes";
+export { CHANGE_SETTLE, SAFETY_EVERY, ticksWhile } from "./changes";
 export type { ConnectionService, Reconnecting } from "./connection";
 export { Connection, makeConnection } from "./connection";
 export type { Pace } from "./follow";

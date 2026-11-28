@@ -1,5 +1,10 @@
-export type { Block, Segment, Speaker, TurnGroup } from "./messages";
-export { initialOf, parseBody, speakerOf, turnsOf } from "./messages";
+export type { HeldHistories } from "./history";
+export {
+  earlierOf,
+  makeHeldHistories,
+  readEarlier,
+  readNewest,
+  TAIL,
+} from "./history";
 export type { ActiveTurn, Stream } from "./read";
-export { readStream } from "./read";
-export { Transcript } from "./transcript";
+export { hasHistory, readStream } from "./read";

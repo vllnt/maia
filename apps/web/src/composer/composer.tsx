@@ -5,8 +5,6 @@ import { useCallback, useState } from "react";
 import type { Session } from "@maiaos/sdk";
 import { Alert, AlertDescription } from "@vllnt/ui";
 
-import type { Fault } from "../connection";
-import type { Loaded } from "../host";
 import type { ActiveTurn } from "../stream";
 
 import {
@@ -17,7 +15,6 @@ import {
 } from "./commands";
 import { Field } from "./field";
 import { Footer } from "./footer";
-import type { HarnessOption } from "./harness-options";
 import {
   composerStateOf,
   modeFor,
@@ -29,7 +26,6 @@ import { SteerConfirmation } from "./steer-confirmation";
 import { useSend } from "./use-send";
 
 type Props = {
-  readonly harnesses: Loaded<readonly HarnessOption[], Fault>;
   /** Called after the Node took a message, so the screen reads again. */
   readonly onSent: () => void;
   readonly session: Session;
@@ -65,7 +61,7 @@ const Notices = ({
  * preview, then the person confirms. The Node's own error text shows on a
  * refusal.
  */
-export const Composer = ({ harnesses, onSent, session, turn }: Props) => {
+export const Composer = ({ onSent, session, turn }: Props) => {
   const [text, setText] = useState("");
   const [chosen, setChosen] = useState<SendMode>("queue");
   const [preview, setPreview] = useState<SteerPreview | undefined>();
@@ -122,7 +118,6 @@ export const Composer = ({ harnesses, onSent, session, turn }: Props) => {
       />
       <Footer
         blocked={blocked}
-        harnesses={harnesses}
         mode={mode}
         onMode={(next) => {
           setChosen(next);

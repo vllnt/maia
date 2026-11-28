@@ -1,4 +1,6 @@
-import { writeNode } from "../connection";
+import { Effect } from "effect";
+
+import { readNode, type WriteFailure, writeNode } from "../connection";
 
 /** What a command on one Session names: the Session and the revision the page read. */
 export type SessionTarget = {
@@ -37,5 +39,22 @@ export const archiveSession = ({ revision, sessionId }: SessionTarget) =>
     client.archiveSession(
       { commandId, expectedRevision: revision, sessionId },
       options,
+    ),
+  );
+
+/**
+ * Archives a Session at the revision the Node holds now (`session.show`,
+ * then `session.archive`), so a turn that ran since the page's last read
+ * does not turn the archive into a revision conflict.
+ */
+export const archiveCurrent = (sessionId: string) =>
+  readNode((client, options) =>
+    client.showSession({ sessionId }, options),
+  ).pipe(
+    Effect.mapError((): WriteFailure => ({
+      text: "The Node did not say where the Session stands, so it was not archived.",
+    })),
+    Effect.flatMap(({ session }) =>
+      archiveSession({ revision: session.revision, sessionId }),
     ),
   );

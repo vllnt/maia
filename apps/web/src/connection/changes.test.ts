@@ -5,6 +5,7 @@ import {
   type MaiaClientErrorCode,
   type MaiaTransport,
   type NodeChange,
+  type SessionWatchItem,
 } from "@maiaos/sdk";
 import type { NodeChangeSource } from "@maiaos/sdk/browser/effect";
 import {
@@ -19,7 +20,7 @@ import {
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
-import { readsOf } from "../host";
+import { readsOf, stepOf } from "../host";
 
 import {
   CHANGE_SETTLE,
@@ -77,18 +78,17 @@ const fakeSource = Effect.gen(function* () {
     yield* Ref.set(current, Option.some(queue));
     return Stream.fromQueue(queue);
   });
+  const sessionItems = yield* Queue.unbounded<SessionWatchItem>();
   const source: NodeChangeSource = {
     watchNodeChanges: () => Stream.unwrap(subscribe),
-    watchSession: () => Stream.never,
+    watchSession: () => Stream.fromQueue(sessionItems),
   };
   // The shared stream subscribes on its own fiber: wait for it, on the scheduler.
   const open: Effect.Effect<Subscription> = Ref.get(current).pipe(
     Effect.flatMap(
       Option.match({
         onNone: () =>
-          TestClock.withLive(Effect.sleep("1 millis")).pipe(
-            Effect.andThen(Effect.suspend(() => open)),
-          ),
+          Effect.yieldNow.pipe(Effect.andThen(Effect.suspend(() => open))),
         onSome: (queue) => Effect.succeed(queue),
       }),
     ),
@@ -104,6 +104,8 @@ const fakeSource = Effect.gen(function* () {
     opened: Ref.get(opened),
     push: (changes: readonly NodeChange[]) =>
       open.pipe(Effect.flatMap((queue) => Queue.offerAll(queue, changes))),
+    /** Sends one item on the Session's stream, as a running turn does. */
+    pushSessionItem: Queue.offer(sessionItems, { kind: "resync" }),
     source,
   };
 });
@@ -229,6 +231,110 @@ describe("a live read over the change feed", () => {
   );
 });
 
+/** How long a transcript waits before it reads again after a busy answer: its interval before the stream. */
+const TRANSCRIPT_RETRY = "3 seconds";
+
+/**
+ * A transcript read over the feed, as `followSession` paces it: `answers`
+ * says, read by read, whether the Node gave the transcript ("whole"), held
+ * it back as busy ("busy") or failed the read ("failed").
+ */
+const transcriptRead = (
+  wake: Stream.Stream<unknown>,
+  answers: readonly ("busy" | "failed" | "whole")[] = [],
+) =>
+  Effect.gen(function* () {
+    const reads = yield* Ref.make(0);
+    const program = Ref.updateAndGet(reads, (count) => count + 1).pipe(
+      Effect.flatMap((count) => {
+        const answer = answers[count - 1] ?? "whole";
+        return answer === "failed"
+          ? Effect.fail("offline" as const)
+          : Effect.succeed(answer === "busy" ? { fault: "busy" } : {});
+      }),
+    );
+    const step = stepOf(
+      program,
+      () => {
+        // The test reads the count of reads, not the held state.
+      },
+      ({ fault }: { readonly fault?: string }) => fault !== undefined,
+    );
+    const fiber = yield* Effect.forkChild(
+      readsOf(step, {
+        every: SAFETY_EVERY,
+        retry: TRANSCRIPT_RETRY,
+        wake,
+      }),
+    );
+    yield* idle;
+    return { fiber, reads: Ref.get(reads) };
+  });
+
+describe("a woken read the Node does not settle", () => {
+  it.each(["busy", "failed"] as const)(
+    "reads again at its old interval after a %s answer until one settles, then waits for changes",
+    async (answer) => {
+      await onTestClock(
+        Effect.gen(function* () {
+          const { fake, feed } = yield* feedOf();
+          // The first read settles; the change's read and the first retry do not.
+          const read = yield* transcriptRead(
+            feed.wakeOf({}, TRANSCRIPT_RETRY),
+            ["whole", answer, answer],
+          );
+          yield* fake.push([recordsOf("session")]);
+          yield* pass(CHANGE_SETTLE);
+          expect(yield* read.reads).toBe(2);
+          // A change while the read waits to retry adds no read: the retry reads it.
+          yield* fake.push([recordsOf("session")]);
+          yield* pass("2900 millis");
+          expect(yield* read.reads).toBe(2);
+          yield* pass("100 millis");
+          expect(yield* read.reads).toBe(3);
+          yield* pass(TRANSCRIPT_RETRY);
+          expect(yield* read.reads).toBe(4);
+          // Settled: no more reads until a change or the safety poll (30 s after the first read).
+          yield* pass("20 seconds");
+          expect(yield* read.reads).toBe(4);
+          yield* Fiber.interrupt(read.fiber);
+        }),
+      );
+    },
+  );
+});
+
+describe("a transcript over its Session's stream", () => {
+  it("reads at most once per its old interval while a turn streams items, and soon after a lone item", async () => {
+    await onTestClock(
+      Effect.gen(function* () {
+        const { fake, feed } = yield* feedOf();
+        const read = yield* transcriptRead(
+          feed.wakeOfSession("session_one", TRANSCRIPT_RETRY),
+        );
+        expect(yield* read.reads).toBe(1);
+        // The Node changes' socket delivers, so no fallback ticks; its change wakes no transcript.
+        yield* fake.push([recordsOf("terminal")]);
+        // A running turn: an item every 250 ms for 10 s.
+        yield* Effect.forEach(
+          Array.from({ length: 40 }, (_, index) => index),
+          () => fake.pushSessionItem.pipe(Effect.andThen(pass("250 millis"))),
+          { discard: true },
+        );
+        // The read that opened counts: reads at 3.5 s, 7 s and 10.5 s at most.
+        expect(yield* read.reads).toBe(3);
+        yield* pass("10 seconds");
+        expect(yield* read.reads).toBe(4);
+        // A lone item after quiet reads within the settle.
+        yield* fake.pushSessionItem;
+        yield* pass(CHANGE_SETTLE);
+        expect(yield* read.reads).toBe(5);
+        yield* Fiber.interrupt(read.fiber);
+      }),
+    );
+  });
+});
+
 /** A Node that answers each read after 20 ms, counting the reads it holds at once. */
 const slowNode = () => {
   const seen = { inFlight: 0, most: 0, sent: 0 };
@@ -253,6 +359,16 @@ const slowNode = () => {
   };
   return { seen, transport };
 };
+
+/** Waits until the Node saw `count` reads, on the real clock, for 5 s at most: a busy host runs the reads late. */
+const sentReaches = (seen: { readonly sent: number }, count: number) =>
+  Effect.sleep("10 millis").pipe(
+    Effect.repeat({ times: 500, until: () => seen.sent >= count }),
+    Effect.andThen(Effect.sync(() => seen.sent)),
+    Effect.map((sent) => {
+      expect(sent).toBe(count);
+    }),
+  );
 
 describe("a burst of changes over many live reads", () => {
   it("never sends the Node more than READS_AT_ONCE reads at once, and each read once", async () => {
@@ -282,10 +398,11 @@ describe("a burst of changes over many live reads", () => {
               readsOf(readPage(offset), { wake: feed.wakeOf({}, FALLBACK) }),
             ),
         );
-        yield* Effect.sleep("200 millis");
-        expect(node.seen.sent).toBe(12);
+        yield* sentReaches(node.seen, 12);
         yield* fake.push(burstOf(50));
-        yield* Effect.sleep("1500 millis");
+        yield* sentReaches(node.seen, 24);
+        // Each read once: nothing more comes once the burst settled.
+        yield* Effect.sleep("1 second");
         expect(node.seen.sent).toBe(24);
         expect(node.seen.most).toBeLessThanOrEqual(READS_AT_ONCE);
         yield* Fiber.interruptAll(fibers);

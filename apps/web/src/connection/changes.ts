@@ -102,10 +102,14 @@ export const concerns =
 /**
  * Gathers a burst of signals into one: the first waits `CHANGE_SETTLE`,
  * every signal meanwhile joins it, and the signals that land while the
- * consumer still reads leave one more behind, never a queue.
+ * consumer still reads leave one more behind, never a queue. With `gap`,
+ * two wakes stand at least that far apart, and the first comes no sooner
+ * than `gap` after the stream opens (the read that opened the page counts),
+ * so a costly read never runs more often than it polled before the stream.
  */
 export const settled = <TContext>(
   signals: Stream.Stream<unknown, never, TContext>,
+  gap: Duration.Input = "0 millis",
 ): Stream.Stream<Wake, never, TContext> =>
   Stream.callback<Wake, never, TContext>(
     (out) =>
@@ -115,11 +119,16 @@ export const settled = <TContext>(
           Stream.runForEach(signals, () => Queue.offer(pending, WAKE)),
         );
         yield* Effect.forkScoped(
-          Effect.forever(
-            Queue.take(pending).pipe(
-              Effect.andThen(Effect.sleep(CHANGE_SETTLE)),
-              Effect.andThen(Queue.clear(pending)),
-              Effect.andThen(Queue.offer(out, WAKE)),
+          Effect.sleep(gap).pipe(
+            Effect.andThen(
+              Effect.forever(
+                Queue.take(pending).pipe(
+                  Effect.andThen(Effect.sleep(CHANGE_SETTLE)),
+                  Effect.andThen(Queue.clear(pending)),
+                  Effect.andThen(Queue.offer(out, WAKE)),
+                  Effect.andThen(Effect.sleep(gap)),
+                ),
+              ),
             ),
           ),
         );
@@ -127,19 +136,26 @@ export const settled = <TContext>(
     { bufferSize: 1, strategy: "sliding" },
   );
 
+/** One tick every `every` while `on` holds, the first `every` after it turns on; none while it does not. */
+export const ticksWhile = (
+  on: Stream.Stream<boolean>,
+  every: Duration.Input,
+): Stream.Stream<Wake> =>
+  on.pipe(
+    Stream.changes,
+    Stream.switchMap((ticking) =>
+      ticking
+        ? Stream.fromSchedule(Schedule.spaced(every)).pipe(Stream.as(WAKE))
+        : Stream.empty,
+    ),
+  );
+
 /** One tick every `fallback` while `up` says the stream is down; none while it delivers. */
 const whileDown = (
   up: Stream.Stream<boolean>,
   fallback: Duration.Input,
 ): Stream.Stream<Wake> =>
-  up.pipe(
-    Stream.changes,
-    Stream.switchMap((isUp) =>
-      isUp
-        ? Stream.empty
-        : Stream.fromSchedule(Schedule.spaced(fallback)).pipe(Stream.as(WAKE)),
-    ),
-  );
+  ticksWhile(up.pipe(Stream.map((isUp) => !isUp)), fallback);
 
 /** A stream kept open: up at each element, down at a failure of any kind, tried again with backoff; down once it stops. */
 const kept = <TValue>(
@@ -195,31 +211,41 @@ const sharedChanges = (input: FeedInput): Stream.Stream<NodeChange> => {
 const sessionWakeOf = (
   input: FeedInput,
   shared: Stream.Stream<NodeChange>,
-  fresh: (signals: Stream.Stream<unknown>) => Stream.Stream<Wake>,
+  fresh: (
+    signals: Stream.Stream<unknown>,
+    gap?: Duration.Input,
+  ) => Stream.Stream<Wake>,
 ): ChangeFeed["wakeOfSession"] => {
-  const watched = (sessionId: string, link: Link) =>
+  // A transcript read goes through the Session's vendor: never more often than `fallback`.
+  const watched = (sessionId: string, link: Link, fallback: Duration.Input) =>
     fresh(
       whileSignedIn(
         input.signedIn,
         kept(input.source.watchSession(sessionId), link),
       ),
+      fallback,
     );
-  const bothUp = (link: Link) =>
-    Stream.zipLatest(
-      SubscriptionRef.changes(link),
-      SubscriptionRef.changes(input.link),
-    ).pipe(Stream.map(([session, node]) => session && node));
   return (sessionId, fallback) =>
     Stream.unwrap(
       SubscriptionRef.make(false).pipe(
         Effect.map((link) =>
-          Stream.mergeAll([watched(sessionId, link), Stream.drain(shared)], {
-            concurrency: "unbounded",
-          }).pipe(Stream.merge(whileDown(bothUp(link), fallback))),
+          Stream.mergeAll(
+            [watched(sessionId, link, fallback), Stream.drain(shared)],
+            {
+              concurrency: "unbounded",
+            },
+          ).pipe(Stream.merge(whileDown(bothUp(link, input.link), fallback))),
         ),
       ),
     );
 };
+
+/** Up while both links are up. */
+const bothUp = (one: Link, other: Link): Stream.Stream<boolean> =>
+  Stream.zipLatest(
+    SubscriptionRef.changes(one),
+    SubscriptionRef.changes(other),
+  ).pipe(Stream.map(([first, second]) => first && second));
 
 /**
  * The page's change feed. Each signal a read takes forgets the read gate's
@@ -227,8 +253,8 @@ const sessionWakeOf = (
  */
 export const makeChangeFeed = (input: FeedInput): ChangeFeed => {
   const shared = sharedChanges(input);
-  const fresh = (signals: Stream.Stream<unknown>) =>
-    settled(signals).pipe(Stream.tap(() => input.forget));
+  const fresh = (signals: Stream.Stream<unknown>, gap?: Duration.Input) =>
+    settled(signals, gap).pipe(Stream.tap(() => input.forget));
   return {
     wakeOf: (interest, fallback) =>
       Stream.merge(

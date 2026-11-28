@@ -1,0 +1,159 @@
+import type {
+  NodeUpdateCheckResult,
+  NodeUpdatePolicyGetResult,
+  WebhooksListResult,
+} from "@maiaos/sdk";
+import { Option } from "effect";
+import { describe, expect, it } from "vitest";
+
+import { snapshotOf, usageResult, windowOf } from "../testing/usage-fixtures";
+
+import {
+  type SettingsBase,
+  settingsDataOf,
+  type SettingsReading,
+} from "./settings";
+
+const BASE: SettingsBase = {
+  counts: { agents: 2 },
+  now: Date.parse("2026-11-24T12:00:00.000Z"),
+  projects: [{ id: "project_web", name: "Web" }],
+  workspaceId: "node",
+  workspaces: [{ id: "node", name: "Workspace" }],
+};
+
+const NOTHING: SettingsReading = {
+  check: Option.none(),
+  connections: Option.none(),
+  context: Option.none(),
+  node: Option.none(),
+  pairings: Option.none(),
+  policy: Option.none(),
+  reach: Option.none(),
+  webhooks: Option.none(),
+};
+
+/** The Node writes "none" as `null`, which the source rules do not allow as a literal. */
+const NONE = JSON.parse("null") as null;
+
+const CHECK: NodeUpdateCheckResult = {
+  available: "0.2.0",
+  channel: "canary",
+  checkedAt: "2026-11-24T11:00:00.000Z",
+  current: "0.1.0",
+  method: "node.update.check",
+  node: NONE,
+  paused: NONE,
+  policy: { revision: "1", value: "automatic" },
+  requested: NONE,
+  revision: "1",
+  web: NONE,
+};
+
+const POLICY: NodeUpdatePolicyGetResult = {
+  method: "node.update.policy.get",
+  revision: "1",
+  value: "notify",
+};
+
+/** A webhook as the Node lists it. */
+const hook = (
+  id: string,
+  state: "active" | "removed",
+): WebhooksListResult["items"][number] => ({
+  actorId: "actor_owner",
+  createdAt: "2026-11-24T10:00:00.000Z",
+  droppedParked: 0,
+  gapResets: 0,
+  id,
+  lastErrorClass: "http_503",
+  revision: "1",
+  schemaVersion: "maia.webhook/v1",
+  spec: {
+    allowPrivate: false,
+    events: ["session.ended"],
+    filters: [],
+    secretEnv: "HOOK_SECRET",
+    url: `https://hooks.example.com/${id}`,
+  },
+  state,
+  updatedAt: "2026-11-24T10:00:00.000Z",
+});
+
+describe("settingsDataOf", () => {
+  it("leaves out every part the Node did not give", () => {
+    expect(settingsDataOf(NOTHING, BASE)).toEqual({
+      ...BASE,
+      remembered: false,
+    });
+  });
+
+  it("lists the accounts with their glyph and the usage the snapshot read", () => {
+    const work = usageResult("work", snapshotOf([]));
+    const gateway = usageResult("gw", undefined, "connection_gw");
+    const connections = Option.some([
+      work.connection,
+      { ...gateway.connection, executor: "gateway" as const },
+    ]);
+    const data = settingsDataOf(
+      { ...NOTHING, connections },
+      {
+        ...BASE,
+        usage: [
+          usageResult("work", {
+            ...snapshotOf([windowOf({ usedPercent: 40 })]),
+            unavailable: { reason: "probe_failed" },
+          }),
+        ],
+      },
+    );
+    expect(data.connections).toEqual([
+      expect.objectContaining({
+        connectionId: "connection_work",
+        executor: "alpha",
+        usage: expect.objectContaining({
+          unavailable: { reason: "probeFailed" },
+          windows: [expect.objectContaining({ usedPercent: 40 })],
+        }),
+      }),
+      expect.objectContaining({
+        connectionId: "connection_gw",
+        executor: "gateway",
+      }),
+    ]);
+    expect(data.connections?.[1]).not.toHaveProperty("usage");
+  });
+
+  it("shows the updater once the Node gave both its finding and its policy", () => {
+    const check = Option.some(CHECK);
+    expect(settingsDataOf({ ...NOTHING, check }, BASE)).not.toHaveProperty(
+      "update",
+    );
+    expect(
+      settingsDataOf({ ...NOTHING, check, policy: Option.some(POLICY) }, BASE)
+        .update,
+    ).toEqual({
+      available: "0.2.0",
+      channel: "canary",
+      checkedAt: "2026-11-24T11:00:00.000Z",
+      current: "0.1.0",
+      paused: false,
+      policy: "notify",
+    });
+  });
+
+  it("lists the webhooks that still post, with their events and last failure", () => {
+    const webhooks = Option.some([
+      hook("hook_on", "active"),
+      hook("hook_gone", "removed"),
+    ]);
+    expect(settingsDataOf({ ...NOTHING, webhooks }, BASE).webhooks).toEqual([
+      {
+        events: ["session.ended"],
+        id: "hook_on",
+        lastErrorClass: "http_503",
+        url: "https://hooks.example.com/hook_on",
+      },
+    ]);
+  });
+});

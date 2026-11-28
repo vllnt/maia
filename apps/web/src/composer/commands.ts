@@ -12,18 +12,27 @@ export type Message = {
   readonly text: string;
 };
 
-/** Queues a message behind the Session's running turn, or starts a turn when none runs: `turn.send`. */
-export const queueMessage = ({ revision, sessionId, text }: Message) =>
-  writeNode((client, { commandId, options }) =>
-    client.sendTurn(
-      {
-        commandId,
-        expectedRevision: revision,
-        input: { text, type: "text" },
-        sessionId,
-      },
-      options,
-    ),
+/**
+ * Queues a message behind the Session's running turn, or starts a turn when
+ * none runs: `turn.send`. A retry passes the first attempt's command id as `reuse`, so
+ * the Node answers both as one command.
+ */
+export const queueMessage = (
+  { revision, sessionId, text }: Message,
+  reuse?: string,
+) =>
+  writeNode(
+    (client, { commandId, options }) =>
+      client.sendTurn(
+        {
+          commandId,
+          expectedRevision: revision,
+          input: { text, type: "text" },
+          sessionId,
+        },
+        options,
+      ),
+    reuse,
   );
 
 /** What a steer names beyond the words: the running turn. */
@@ -31,19 +40,28 @@ export type Steer = Pick<Message, "revision" | "text"> & {
   readonly turnId: string;
 };
 
-/** Asks the Node what steering the running turn would do: `turn.steer.preview`. Nothing changes yet. */
-export const previewSteer = ({ revision, text, turnId }: Steer) =>
-  writeNode((client, { commandId, options }) =>
-    client.call(
-      "turn.steer.preview",
-      {
-        commandId,
-        expectedRevision: revision,
-        input: { text, type: "text" },
-        turnId,
-      },
-      options,
-    ),
+/**
+ * Asks the Node what steering the running turn would do: `turn.steer.preview`.
+ * Nothing changes yet. The confirmation repeats the preview's command id, so a
+ * retry that passes the first command id as `reuse` confirms the same command.
+ */
+export const previewSteer = (
+  { revision, text, turnId }: Steer,
+  reuse?: string,
+) =>
+  writeNode(
+    (client, { commandId, options }) =>
+      client.call(
+        "turn.steer.preview",
+        {
+          commandId,
+          expectedRevision: revision,
+          input: { text, type: "text" },
+          turnId,
+        },
+        options,
+      ),
+    reuse,
   );
 
 /**

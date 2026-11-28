@@ -5,7 +5,10 @@ import {
   type ManagedRuntime,
   Schedule,
   Stream,
+  SubscriptionRef,
 } from "effect";
+
+import { ticksWhile } from "../connection";
 
 import { whenShown } from "./visible";
 
@@ -16,15 +19,26 @@ export type Loaded<TValue, TFault> =
   | { readonly status: "ready"; readonly value: TValue };
 
 /** How a read repeats, and the fault a bug in the read shows as. */
-export type Settings<TFault> = {
+export type Settings<TFault, TContext = never, TValue = unknown> = {
   /** The wait after each answer before the read runs again; absent, the read runs once. */
   readonly every?: Duration.Input;
   readonly onDefect: TFault;
   /**
-   * Events that make the read run again at once, such as the page regaining
-   * focus. The wait of `every` does not restart when one arrives.
+   * The wait before a read whose answer did not settle (it failed, or
+   * `unsettled` names its value, such as a transcript a busy Node held
+   * back) runs again, and again until one settles. Absent, such a read waits
+   * for the next turn of `every` or the next `wake`.
    */
-  readonly wake?: Stream.Stream<unknown>;
+  readonly retry?: Duration.Input;
+  /** Whether a value the read answered still needs another read; absent, every value settles it. */
+  readonly unsettled?: (value: TValue) => boolean;
+  /**
+   * Events that make the read run again at once, such as the page regaining
+   * focus or a change the Node committed (`followChanges`). The wait of
+   * `every` does not restart when one arrives. An event while the page
+   * hides waits until it shows again.
+   */
+  readonly wake?: Stream.Stream<unknown, never, TContext>;
 };
 
 /** One read of the Node that React subscribes to with `useSyncExternalStore`. */
@@ -96,40 +110,85 @@ export const store = <TValue>(
   };
 };
 
-/** One pass of a read: the program, then its answer folded into the held state. */
+/** Whether an answer settles its read: a failure never does, a value unless `unsettled` names it. */
+const settles = <TValue, TFault>(
+  answer: Loaded<TValue, TFault>,
+  unsettled?: (value: TValue) => boolean,
+): boolean => answer.status === "ready" && unsettled?.(answer.value) !== true;
+
+/**
+ * One pass of a read: the program, then its answer folded into the held
+ * state. It answers whether the answer settled the read (`settles`).
+ */
 export const stepOf = <TValue, TFault, TContext>(
   program: Effect.Effect<TValue, TFault, TContext>,
   put: Put<Loaded<TValue, TFault>>,
-): Effect.Effect<void, never, TContext> =>
+  unsettled?: (value: TValue) => boolean,
+): Effect.Effect<boolean, never, TContext> =>
   answerOf(program).pipe(
-    Effect.flatMap((answer) =>
-      Effect.sync(() => {
-        put((held) => afterAnswer(held, answer));
-      }),
-    ),
+    Effect.map((answer) => {
+      put((held) => afterAnswer(held, answer));
+      return settles(answer, unsettled);
+    }),
   );
 
 /**
  * The reads of a resource: its schedule, and the events of `wake` that run it
- * again at once. A repeating read waits while the page hides, so a tab in
- * the background sends the Node nothing, and reads at once when it shows
- * again; a read that runs once runs at once.
+ * again at once. A repeating read and a woken one wait while the page
+ * hides, so a tab in the background sends the Node nothing, and read at
+ * once when it shows again; a read that runs once runs at once. With
+ * `retry`, a pass that answers `false` (it did not settle) reads again
+ * every `retry` until one settles, through the same consumer as `wake`;
+ * meanwhile the retries alone read and `wake` waits, so a Node that answered
+ * busy gets one read per `retry`, not one per change too.
  */
 export const readsOf = <TContext>(
-  step: Effect.Effect<void, never, TContext>,
-  { every, wake }: Pick<Settings<unknown>, "every" | "wake">,
-) => {
-  const scheduled =
-    every === undefined
-      ? step
-      : Effect.repeat(Effect.andThen(whenShown, step), Schedule.spaced(every));
-  return wake === undefined
-    ? scheduled
-    : Effect.all([scheduled, Stream.runForEach(wake, () => step)], {
-        concurrency: 2,
-        discard: true,
-      });
-};
+  step: Effect.Effect<unknown, never, TContext>,
+  {
+    every,
+    retry,
+    wake,
+  }: Pick<Settings<unknown, TContext>, "every" | "retry" | "wake">,
+) =>
+  Effect.gen(function* () {
+    const open = yield* SubscriptionRef.make(false);
+    const tracked = step.pipe(
+      Effect.flatMap((settled) => SubscriptionRef.set(open, settled === false)),
+    );
+    const shown = Effect.andThen(whenShown, tracked);
+    const scheduled =
+      every === undefined
+        ? tracked
+        : Effect.repeat(shown, Schedule.spaced(every));
+    if (wake === undefined && retry === undefined) return yield* scheduled;
+    return yield* Effect.all(
+      [
+        scheduled,
+        Stream.runForEach(
+          wokenOf(wake ?? Stream.empty, open, retry),
+          () => shown,
+        ),
+      ],
+      { concurrency: 2, discard: true },
+    );
+  });
+
+/** The wakes of a read: `wake`, or with `retry`, a tick every `retry` while `open`, and `wake` while not. */
+const wokenOf = <TContext>(
+  wake: Stream.Stream<unknown, never, TContext>,
+  open: SubscriptionRef.SubscriptionRef<boolean>,
+  retry: Duration.Input | undefined,
+): Stream.Stream<unknown, never, TContext> =>
+  retry === undefined
+    ? wake
+    : Stream.merge(
+        wake.pipe(
+          Stream.filterEffect(() =>
+            Effect.map(SubscriptionRef.get(open), (unsettled) => !unsettled),
+          ),
+        ),
+        ticksWhile(SubscriptionRef.changes(open), retry),
+      );
 
 /**
  * A read as a resource: its program starts when the first listener
@@ -144,11 +203,11 @@ export const readsOf = <TContext>(
 export const makeResource = <TValue, TFault, TContext>(
   runtime: ManagedRuntime.ManagedRuntime<TContext, never>,
   program: Effect.Effect<TValue, TFault, TContext>,
-  { onDefect, ...repeat }: Settings<TFault>,
+  { onDefect, unsettled, ...repeat }: Settings<TFault, TContext, TValue>,
 ): Resource<TValue, TFault> => {
-  let step: Effect.Effect<void, never, TContext> = Effect.void;
+  let step: Effect.Effect<unknown, never, TContext> = Effect.void;
   const cell = store<Loaded<TValue, TFault>>(LOADING, (put) => {
-    step = stepOf(program, put);
+    step = stepOf(program, put, unsettled);
     return runtime.runCallback(readsOf(step, repeat), {
       onExit: (exit) => {
         if (Exit.isFailure(exit) && !Exit.hasInterrupts(exit))

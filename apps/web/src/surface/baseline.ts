@@ -12,7 +12,7 @@ import type { MaiaFeatureOperationMethod } from "@maiaos/protocol/feature-regist
  * and does not place it adds it here with its ask ID and raises
  * `BASELINE_SIZE` by one (D-391).
  */
-const SURFACE_GAPS: Partial<
+export const SURFACE_BASELINE: Partial<
   Readonly<Record<MaiaFeatureOperationMethod, `SP-${"R" | "W"}${number}`>>
 > = {
   ["agents.detect"]: "SP-W3",
@@ -186,80 +186,3 @@ const SURFACE_GAPS: Partial<
   ["workspace.select"]: "SP-W20",
   ["workspace.show"]: "SP-W20",
 };
-
-/**
- * Interim, while the web app lands on main in six slices (27 Nov 2026): the
- * operations the web app's screens place once slices 4 and 5 bring them.
- * Slice 4 removes the 14 its screens place and slice 5 the other 60, so this
- * list ends empty and goes with it. SP-W0 marks "lands with the web app";
- * an operation the registry does not pair keeps its runtime ask's id.
- */
-const LANDING_INTERIM: Partial<
-  Readonly<Record<MaiaFeatureOperationMethod, `SP-${"R" | "W"}${number}`>>
-> = {
-  ["approval.respond"]: "SP-W0",
-  ["approval.show"]: "SP-W0",
-  ["board.task.assign"]: "SP-W0",
-  ["board.task.cancel"]: "SP-W0",
-  ["board.task.claim"]: "SP-W0",
-  ["board.task.create"]: "SP-W0",
-  ["board.task.list"]: "SP-W0",
-  ["board.task.release"]: "SP-W0",
-  ["board.task.reopen"]: "SP-W0",
-  ["board.task.show"]: "SP-W0",
-  ["connection.github.show"]: "SP-W0",
-  ["connection.models.list"]: "SP-W0",
-  ["connection.system.confirm"]: "SP-W0",
-  ["connection.system.preview"]: "SP-W0",
-  ["container.index.list"]: "SP-W0",
-  ["discovery.sessions.list"]: "SP-W0",
-  ["node.pairing.show"]: "SP-W0",
-  ["node.reach.show"]: "SP-W0",
-  ["node.update.apply.confirm"]: "SP-W0",
-  ["node.update.apply.preview"]: "SP-W0",
-  ["pr.link"]: "SP-W0",
-  ["pr.status"]: "SP-W0",
-  ["pr.watch"]: "SP-W0",
-  ["project.guard.show"]: "SP-W0",
-  ["project.instructions.change.confirm"]: "SP-W0",
-  ["project.instructions.change.preview"]: "SP-W0",
-  ["project.knowledge.list"]: "SP-W0",
-  ["project.knowledge.remove.confirm"]: "SP-W0",
-  ["project.knowledge.remove.preview"]: "SP-W0",
-  ["project.register"]: "SP-W0",
-  ["routine.create.confirm"]: "SP-W0",
-  ["routine.create.preview"]: "SP-W0",
-  ["routine.disable.confirm"]: "SP-W0",
-  ["routine.disable.preview"]: "SP-W0",
-  ["routine.list"]: "SP-W0",
-  ["routine.pause"]: "SP-W0",
-  ["routine.resume"]: "SP-W0",
-  ["routine.run.confirm"]: "SP-W0",
-  ["routine.run.preview"]: "SP-W0",
-  ["routine.runs"]: "SP-W0",
-  ["routine.show"]: "SP-W0",
-  ["session.adopt.confirm"]: "SP-W0",
-  ["session.adopt.preview"]: "SP-W0",
-  ["session.diff"]: "SP-W0",
-  ["session.events.list"]: "SP-W0",
-  ["session.fork.confirm"]: "SP-W0",
-  ["session.fork.preview"]: "SP-W0",
-  ["session.placement.show"]: "SP-W0",
-  ["session.switch.confirm"]: "SP-W0",
-  ["session.switch.preview"]: "SP-W0",
-  ["terminal.controller.acquire"]: "SP-W0",
-  ["terminal.controller.release"]: "SP-W0",
-  ["terminal.controller.request"]: "SP-W0",
-  ["terminal.input.write"]: "SP-W0",
-  ["terminal.list"]: "SP-W0",
-  ["terminal.read"]: "SP-W0",
-  ["terminal.show"]: "SP-W0",
-  ["turn.cancel"]: "SP-W0",
-  ["turn.interrupt"]: "SP-W0",
-  ["turn.show"]: "SP-W0",
-};
-
-/** The gaps, with the landing's interim entries until slice 5 removes them. */
-export const SURFACE_BASELINE: Partial<
-  Readonly<Record<MaiaFeatureOperationMethod, `SP-${"R" | "W"}${number}`>>
-> = { ...SURFACE_GAPS, ...LANDING_INTERIM };

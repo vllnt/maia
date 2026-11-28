@@ -17,6 +17,7 @@ import {
   ROW_TEXT,
   STATE,
   StatusGlyph,
+  webLinkOf,
 } from "../dock";
 
 import {
@@ -169,6 +170,22 @@ const StateLine = ({ pr }: { readonly pr: PrBadge }) => {
   );
 };
 
+/** The link out to the code host, when the Node gave a web address (`webLinkOf`); none otherwise. */
+const OpenPullRequest = ({ url }: { readonly url: string }) => {
+  const href = webLinkOf(url);
+  return href === undefined ? null : (
+    <a
+      className={cn(FOCUS_RING, BUTTON_LINK, "mt-3")}
+      href={href}
+      rel="noreferrer"
+      target="_blank"
+    >
+      Open pull request
+      <ExternalLink aria-hidden="true" className="h-3 w-3" strokeWidth={1.5} />
+    </a>
+  );
+};
+
 /** One linked pull request: its state, merge state, check counts, the watch switch and a link out. */
 const PullRequestCard = ({
   book,
@@ -203,15 +220,7 @@ const PullRequestCard = ({
     )}
     <CheckCounts pr={pr} />
     <WatchToggle book={book} pr={pr} />
-    <a
-      className={cn(FOCUS_RING, BUTTON_LINK, "mt-3")}
-      href={pr.url}
-      rel="noreferrer"
-      target="_blank"
-    >
-      Open pull request
-      <ExternalLink aria-hidden="true" className="h-3 w-3" strokeWidth={1.5} />
-    </a>
+    <OpenPullRequest url={pr.url} />
     <p className={cn(META_TEXT, "mt-1.5")}>
       Merging from Maia isn&apos;t available yet.
     </p>

@@ -22,29 +22,32 @@ export type Followed<TValue, TFault> = {
  * stays the same between renders (`useMemo` it on what it reads), because a
  * new program starts a new read. With `every`, the program reads again that
  * long after each answer, and with `wake` (also kept the same between
- * renders) it reads again at each event of that stream. The server render
- * shows `loading`. `refresh` reads again at once, for a screen that changed
- * what it shows.
+ * renders) it reads again at each event of that stream; with `retry`, it
+ * reads again that often after a failed answer or one `unsettled` names
+ * (kept the same between renders too). The server render shows `loading`.
+ * `refresh` reads again at once, for a screen that changed what it shows.
  */
 export const useFollowed = <TValue, TFault>(
   program: Effect.Effect<TValue, TFault, Connection>,
   onDefect: TFault,
-  { every, wake }: Omit<Settings<TFault>, "onDefect"> = {},
+  settings: Omit<Settings<TFault, Connection, TValue>, "onDefect"> = {},
 ): Followed<TValue, TFault> => {
+  const { every, retry, unsettled, wake } = settings;
   const { runtime } = useHost();
   const resource = useMemo(
-    () => makeResource(runtime, program, { every, onDefect, wake }),
-    [every, onDefect, program, runtime, wake],
+    () =>
+      makeResource(runtime, program, {
+        every,
+        onDefect,
+        retry,
+        unsettled,
+        wake,
+      }),
+    [every, onDefect, program, retry, runtime, unsettled, wake],
   );
-  const state = useSyncExternalStore(
-    resource.subscribe,
-    resource.current,
-    loading,
-  );
-  return useMemo(
-    () => ({ refresh: resource.refresh, state }),
-    [resource.refresh, state],
-  );
+  const { current, refresh, subscribe } = resource;
+  const state = useSyncExternalStore(subscribe, current, loading);
+  return useMemo(() => ({ refresh, state }), [refresh, state]);
 };
 
 /** What `useFollowed` shows, for a screen that never reads again on its own account. */

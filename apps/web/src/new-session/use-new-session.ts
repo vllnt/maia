@@ -4,8 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Effect, Exit } from "effect";
 
-import { listHarnesses } from "../composer";
-import { useHost, useResource } from "../host";
+import { useHost } from "../host";
 import type { ProjectSummary } from "../projects";
 
 import { startSession } from "./commands";
@@ -54,28 +53,20 @@ const useDraft = (projectId: string) => {
   return { attempted, draft, handleChange, markAttempted };
 };
 
-/** The reading of the draft; `harness.installed.list` supplies the harnesses, and a refusal or no answer leaves the selector out. */
+/**
+ * The reading of the draft. The harness selector stays out and the Node
+ * chooses: `harness.installed.list` would supply the harnesses, but the
+ * paired surface may not call it yet (`projections.paired: false`).
+ */
 const useForm = (
   draft: NewSessionDraft,
   projects: readonly ProjectSummary[],
   attempted: boolean,
-) => {
-  const harnesses = useResource(listHarnesses, "offline");
-  return useMemo(
-    () =>
-      newSessionForm(
-        draft,
-        {
-          ...(harnesses.status === "ready"
-            ? { harnesses: harnesses.value }
-            : {}),
-          projects,
-        },
-        attempted,
-      ),
-    [attempted, draft, harnesses, projects],
+) =>
+  useMemo(
+    () => newSessionForm(draft, { projects }, attempted),
+    [attempted, draft, projects],
   );
-};
 
 /** `startSession`, then its end folded into the dialog: the started Session goes to `onStarted`, a failure into the state. */
 const runProgram = (

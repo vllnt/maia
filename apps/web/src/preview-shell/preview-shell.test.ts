@@ -1,9 +1,162 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const APP = resolve(import.meta.dirname, "../..");
+const ENTRY = resolve(APP, "app/preview/page.tsx");
+const FORBIDDEN_PACKAGES = ["@maiaos/sdk", "@maiaos/client-core"];
+const FORBIDDEN_SCOPES = ["connection", "host", "sign-in"].map((scope) =>
+  resolve(APP, "src", scope),
+);
+
+/**
+ * The modules a file imports or re-exports, static or dynamic, as the
+ * TypeScript scanner reads them: text inside a string (a sample diff line
+ * such as `import { a } from "./a"`) is not an import.
+ */
+const specifiersOf = (source: string): readonly string[] =>
+  ts
+    .preProcessFile(source, true, true)
+    .importedFiles.map(({ fileName }) => fileName);
+
+const resolveLocal = (from: string, specifier: string) => {
+  const base = resolve(dirname(from), specifier);
+  const file = [
+    base,
+    `${base}.ts`,
+    `${base}.tsx`,
+    `${base}/index.ts`,
+    `${base}/index.tsx`,
+  ].find((candidate) => existsSync(candidate) && statSync(candidate).isFile());
+  if (file === undefined)
+    throw new Error(`Cannot resolve ${specifier} from ${from}`);
+  return file;
+};
+
+type Imports = {
+  readonly locals: readonly string[];
+  readonly packages: readonly string[];
+};
+
+/**
+ * Each file's imports, read and resolved once for every walk in this file:
+ * the route walks share most of their modules, so reading them again for
+ * each route cost seconds.
+ */
+const importsByFile = new Map<string, Imports>();
+
+const importsOf = (file: string): Imports => {
+  const known = importsByFile.get(file);
+  if (known !== undefined) return known;
+  const specifiers = specifiersOf(readFileSync(file, "utf8"));
+  const imports = {
+    locals: specifiers
+      .filter((specifier) => specifier.startsWith("."))
+      .map((specifier) => resolveLocal(file, specifier)),
+    packages: specifiers.filter((specifier) => !specifier.startsWith(".")),
+  };
+  importsByFile.set(file, imports);
+  return imports;
+};
+
+/** Every file and package `entry` reaches through static imports. */
+const reach = (entry = ENTRY) => {
+  const files = new Set<string>();
+  const packages = new Set<string>();
+  const visit = (file: string): void => {
+    if (files.has(file)) return;
+    files.add(file);
+    const imports = importsOf(file);
+    imports.packages.forEach((name) => packages.add(name));
+    imports.locals.forEach(visit);
+  };
+  visit(entry);
+  return { files: [...files], packages: [...packages] };
+};
+
+describe("the preview skeleton page", () => {
+  it("reaches no Node client, connection or sign-in module: its layout brings the connection", () => {
+    const { files, packages } = reach();
+    expect(files.length).toBeGreaterThan(5);
+    expect(
+      packages.filter((name) =>
+        FORBIDDEN_PACKAGES.some(
+          (forbidden) => name === forbidden || name.startsWith(`${forbidden}/`),
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      files.filter((file) =>
+        FORBIDDEN_SCOPES.some((scope) => file.startsWith(`${scope}/`)),
+      ),
+    ).toEqual([]);
+  });
+});
+
+/** The route files Next renders: every page, layout and route state under `app/`. */
+const ROUTE_FILE = /^(?:error|layout|loading|not-found|page)\.tsx$/u;
+
+const routeFilesIn = (folder: string): readonly string[] =>
+  readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) return routeFilesIn(path);
+    return ROUTE_FILE.test(entry.name) ? [path] : [];
+  });
+
+/** A page's URL path: its folders under `app/`, with route groups such as `(node)` left out. */
+const urlPathOf = (page: string) =>
+  dirname(page.slice(resolve(APP, "app").length))
+    .split("/")
+    .filter((segment) => !/^\([^.].*\)$/u.test(segment))
+    .join("/") || "/";
+
+/** A module that holds sample data: a `testing/` fixture, or a mock or sample file. */
+const isFixture = (file: string) =>
+  file.split("/").includes("testing") ||
+  /(?:^|[-.])(?:fixtures?|mock|sample)(?:[-.]|$)/u.test(basename(file));
+
+describe("every route file", () => {
+  const routes = routeFilesIn(resolve(APP, "app"));
+
+  it("is found", () => {
+    expect(routes.length).toBeGreaterThan(20);
+  });
+
+  it("gives each URL path one page, since Next refuses two pages on one path", () => {
+    const paths = routes
+      .filter((route) => basename(route) === "page.tsx")
+      .map(urlPathOf);
+    expect(
+      paths.filter((path, index) => paths.indexOf(path) !== index),
+    ).toEqual([]);
+  });
+
+  it("reaches no fixture, mock or sample module: the app shows the Node's data alone", () => {
+    expect(
+      routes.flatMap((route) =>
+        reach(route)
+          .files.filter(isFixture)
+          .map(
+            (file) =>
+              `${route.slice(APP.length + 1)} -> ${file.slice(APP.length + 1)}`,
+          ),
+      ),
+    ).toEqual([]);
+  });
+
+  it("tells a fixture from a module of the app", () => {
+    expect(
+      isFixture(resolve(APP, "src/preview-shell/testing/workspace.ts")),
+    ).toBe(true);
+    expect(isFixture(resolve(APP, "src/x/mock.ts"))).toBe(true);
+    expect(isFixture(resolve(APP, "src/x/sample.ts"))).toBe(true);
+    expect(isFixture(resolve(APP, "src/x/sample-data.ts"))).toBe(true);
+    expect(isFixture(resolve(APP, "src/x/samples-view.ts"))).toBe(false);
+    expect(isFixture(resolve(APP, "src/preview-shell/data.ts"))).toBe(false);
+  });
+});
 
 /** The app's own sources: tests and `testing/` fixtures may show anything. */
 const appSourcesIn = (folder: string): readonly string[] =>

@@ -2,14 +2,14 @@
 
 import { createContext, type ReactNode, use, useMemo } from "react";
 
-import type { Fault } from "../connection";
+import { type Fault, followChanges } from "../connection";
 import { type Loaded, useFollowed } from "../host";
 import { useProjectScope } from "../projects";
 
 import { listProjectSessions, type ProjectSessions } from "./sessions";
 
-/** How long the tree waits after an answer before it reads the Sessions again. */
-const TREE_EVERY = "10 seconds";
+/** The tree reads the Sessions again at each change the Node commits; every 10 seconds while the change stream is down. */
+const TREE_PACE = followChanges({}, "10 seconds");
 
 /** The Sessions of every Project, followed, and the call that reads them again at once. */
 export type SessionsScopeValue = {
@@ -22,8 +22,8 @@ const SessionsScopeContext = createContext<SessionsScopeValue | undefined>(
 );
 
 /**
- * Reads the Sessions of every Project the Node lists, and again every 10
- * seconds, once for the whole app: the sidebar tree and the centre pane both
+ * Reads the Sessions of every Project the Node lists, and again at each
+ * change the Node commits, once for the whole app: the sidebar tree and the centre pane both
  * read from it, so a Session is never shown in two states.
  */
 export const SessionsScope = ({
@@ -38,9 +38,7 @@ export const SessionsScope = ({
     [projects],
   );
   const program = useMemo(() => listProjectSessions(ids), [ids]);
-  const { refresh, state } = useFollowed(program, "offline", {
-    every: TREE_EVERY,
-  });
+  const { refresh, state } = useFollowed(program, "offline", TREE_PACE);
   const value = useMemo(
     (): SessionsScopeValue => ({ refresh, sessions: state }),
     [refresh, state],

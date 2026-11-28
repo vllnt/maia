@@ -1173,6 +1173,7 @@ void test("test shards together run exactly the pnpm test gate", () => {
 void test("the web suite runs alone, with two workers that the job's command names", () => {
   // Sized for a suite of 2,720 tests with two workers.
   assert.equal(workflowJob("test-web")["timeout-minutes"], 20);
+  assert.equal(workflowJob("test")["timeout-minutes"], 10);
   // Vitest takes VITEST_MAX_WORKERS over the worker count the package script
   // names, and rejects a second `--maxWorkers` on its command line.
   assert.deepEqual(

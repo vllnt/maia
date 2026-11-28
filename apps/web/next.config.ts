@@ -5,6 +5,32 @@ import type { NextConfig } from "next";
 const development = process.env.NODE_ENV === "development";
 
 /**
+ * The origin of a TLS proxy in front of the dev server, from
+ * `pnpm dev:web start --public https://<host>[:<port>]`. Development alone
+ * reads it, and no host name belongs in the repository: the proxy's host may
+ * load the dev assets and open the hot-reload socket (`wss` on the proxy's
+ * port).
+ */
+const proxy = (() => {
+  const origin = process.env.MAIA_WEB_PUBLIC_ORIGIN;
+  if (!development || origin === undefined || origin === "") return;
+  const url = new URL(origin);
+  if (url.protocol !== "https:") {
+    throw new Error("MAIA_WEB_PUBLIC_ORIGIN must be an https origin.");
+  }
+  return url;
+})();
+
+/**
+ * The dist directory of `pnpm dev:web`'s server, read in development. Next
+ * locks the dist directory of a dev server, so a second `next dev` in this
+ * checkout (a bare run, another agent's) and `next build` never share it.
+ */
+const developmentDistribution = development
+  ? process.env.MAIA_WEB_DIST_DIR
+  : undefined;
+
+/**
  * Next serves the app's own security headers, so the HTTPS front that maps `/`
  * to Next and `/panel/` to the Node adds none.
  *
@@ -22,7 +48,7 @@ const policy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self'",
-  `connect-src 'self'${development ? " ws://127.0.0.1:* wss://127.0.0.1:*" : ""}`,
+  `connect-src 'self'${development ? " ws://127.0.0.1:* wss://127.0.0.1:*" : ""}${proxy === undefined ? "" : ` ${proxy.origin} wss://${proxy.host}`}`,
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -57,7 +83,15 @@ const buildId =
 
 const config: NextConfig = {
   ...buildId,
-  allowedDevOrigins: ["127.0.0.1"],
+  ...(developmentDistribution === undefined || developmentDistribution === ""
+    ? {}
+    : { distDir: developmentDistribution }),
+  allowedDevOrigins: [
+    "127.0.0.1",
+    ...(proxy === undefined ? [] : [proxy.hostname]),
+  ],
+  // The dev badge sits over the shell's bottom-left Settings row; the terminal has the same news.
+  devIndicators: false,
   headers: () =>
     Promise.resolve([{ headers: securityHeaders, source: "/:path*" }]),
   output: "standalone",

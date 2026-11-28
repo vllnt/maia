@@ -21,7 +21,10 @@ describe("the harness selector", () => {
     );
     expect(markup).toContain('aria-label="Harness"');
     expect(markup).toMatch(/<select[^>]*disabled/u);
-    expect(markup).toContain(CHANGE_HINT);
+    // React writes the hint's apostrophe as an entity inside the attribute.
+    expect(markup).toContain(
+      `title="${CHANGE_HINT.replaceAll("'", "&#x27;")}"`,
+    );
     expect(markup.match(/<option/gu)).toHaveLength(2);
     expect(markup).toMatch(/<option[^>]*value="pi"[^>]*>Pi<\/option>/u);
   });

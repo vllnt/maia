@@ -49,3 +49,14 @@ export const mergeBlockerOf = (view: PullRequestView): string => {
     return "A reviewer asked for changes.";
   return "Merging from Maia needs a Node operation that does not exist yet.";
 };
+
+/**
+ * A pull request's address as a link target: an `http:` or `https:` URL as
+ * the Node gave it, else none. The address comes from the code host, so a
+ * `javascript:` or `data:` one never becomes a link the person can open.
+ */
+export const webLinkOf = (url: string): string | undefined => {
+  if (!URL.canParse(url)) return;
+  const { protocol } = new URL(url);
+  return protocol === "https:" || protocol === "http:" ? url : undefined;
+};

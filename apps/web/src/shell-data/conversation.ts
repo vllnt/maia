@@ -1,0 +1,133 @@
+import type { SessionHistoryMessage } from "@maiaos/sdk";
+
+import type { ConversationMessage, TurnState } from "../preview-shell";
+import {
+  markOf,
+  reasonOf,
+  type SessionEntry,
+  statusOf,
+  titleOf,
+} from "../session-state";
+
+import { glyphOf, viewStatusOf, waitOf } from "./rows";
+
+/** One history message as the conversation shows it: the person's, a reply, or a tool the agent ran with its output. */
+const messageOf = ({
+  index,
+  role,
+  text,
+  toolName,
+  truncated,
+}: SessionHistoryMessage): ConversationMessage => {
+  const id = `msg-${String(index)}`;
+  const cut = truncated ? { truncated } : {};
+  switch (role) {
+    case "user":
+      return { id, kind: "person", text, ...cut };
+    case "assistant":
+      return { id, kind: "assistant", text, ...cut };
+    case "tool":
+      return {
+        id,
+        kind: "tool",
+        name: toolName ?? "Tool",
+        output: text,
+        ...cut,
+      };
+  }
+};
+
+/** A child Session's row in its parent's conversation. */
+const childOf = ({ session, ...rest }: SessionEntry): ConversationMessage => ({
+  id: `child-${session.id}`,
+  kind: "child-session",
+  session: {
+    executor: glyphOf(session.executor?.kind),
+    ...(session.executor === undefined
+      ? {}
+      : { executorId: session.executor.kind }),
+    id: session.id,
+    title: titleOf({ session, ...rest }),
+  },
+});
+
+const oldestFirst = (left: SessionEntry, right: SessionEntry) =>
+  left.session.createdAt.localeCompare(right.session.createdAt) ||
+  left.session.id.localeCompare(right.session.id);
+
+/**
+ * A Session's transcript as the conversation shows it: the person's
+ * messages, the replies and the tools the agent ran, in the Node's order,
+ * then the Session's children,
+ * oldest first. History messages carry no time or turn, so a child cannot
+ * sit beside the message that started it (runtime ask 5.1): the children
+ * follow the transcript.
+ */
+export const conversationOf = (
+  messages: readonly SessionHistoryMessage[],
+  children: readonly SessionEntry[] = [],
+): readonly ConversationMessage[] => [
+  ...messages.map(messageOf),
+  ...children.toSorted(oldestFirst).map(childOf),
+];
+
+const STEPS: Readonly<Record<string, string>> = {
+  compacting: "Compacting context",
+  starting: "Starting",
+};
+
+/** What the page knows of a Session's turn beyond its record. */
+export type TurnSeen = {
+  /** Whether the queue names a running turn (`turn.queue.list`). */
+  readonly running?: boolean;
+  /** Why the latest turn failed (`turn.show`). */
+  readonly turnFailure?: string;
+  /** The turn that runs now, by id. */
+  readonly turnId?: string;
+};
+
+/**
+ * Why a blocked Session stopped: the bucket's plain words, and the Node's
+ * own words (the record's reason, else its latest turn's) for a details
+ * view. The Node's words can be a raw error, so they never stand alone.
+ */
+const failureOf = (entry: SessionEntry, turnFailure?: string) => {
+  const detail =
+    entry.session.failure?.message ??
+    (turnFailure === "" ? undefined : turnFailure);
+  return {
+    ...(detail === undefined ? {} : { detail }),
+    kind: "failed" as const,
+    reason: reasonOf(entry) ?? "",
+  };
+};
+
+/**
+ * What a Session's turn is doing, for the notice and the Stop button: a
+ * question or approval it waits on, a failure and why, a pause for usage
+ * limits, a running turn (from the record or the queue), or nothing.
+ */
+export const turnOf = (
+  entry: SessionEntry,
+  { running = false, turnFailure, turnId }: TurnSeen = {},
+): TurnState => {
+  const status = statusOf(entry.session);
+  const wait = waitOf(entry);
+  if (wait !== undefined)
+    return {
+      kind: "question",
+      question: entry.session.prompt?.summary ?? reasonOf(entry) ?? "",
+      wait,
+    };
+  if (markOf(entry) === "blocked") return failureOf(entry, turnFailure);
+  if (status === "rate_limited") return { kind: "paused" };
+  if (running || viewStatusOf(entry) === "running") {
+    const step = STEPS[status];
+    return {
+      kind: "working",
+      ...(step === undefined ? {} : { step }),
+      ...(turnId === undefined ? {} : { turnId }),
+    };
+  }
+  return { kind: "idle" };
+};

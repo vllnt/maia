@@ -24,7 +24,12 @@ import {
   PRIMARY,
   ROW_TEXT,
 } from "./styles";
-import { checkLineOf, checkSummaryOf, mergeBlockerOf } from "./summary";
+import {
+  checkLineOf,
+  checkSummaryOf,
+  mergeBlockerOf,
+  webLinkOf,
+} from "./summary";
 
 import type { PullRequestView, ReviewRow } from "..";
 
@@ -113,6 +118,25 @@ const Section = ({
   </section>
 );
 
+/** The link out to the code host, when the Node gave a web address (`webLinkOf`); none otherwise. */
+const OpenPullRequest = ({ url }: { readonly url: string }) => {
+  const href = webLinkOf(url);
+  return href === undefined ? null : (
+    <a
+      className={cn(
+        FOCUS_RING,
+        "inline-flex h-7 items-center gap-x-1.5 rounded-[var(--radius-control)] border border-[oklch(var(--shell-composer-border))] px-2.5 text-[length:var(--shell-fs-meta)] font-[var(--shell-fw-medium)] text-[oklch(var(--shell-text-primary))] hover:bg-[oklch(var(--shell-row-hover))]",
+      )}
+      href={href}
+      rel="noreferrer"
+      target="_blank"
+    >
+      Open pull request
+      <ExternalLink aria-hidden="true" className="h-3 w-3" strokeWidth={1.5} />
+    </a>
+  );
+};
+
 /**
  * Merge beside the link out, with the reason for its off state. A merge would be a
  * consequential step: a preview bound to this pull request and its head
@@ -130,22 +154,7 @@ const MergeRow = ({ view }: { readonly view: PullRequestView }) => (
         <GitMerge aria-hidden="true" className="h-3 w-3" strokeWidth={1.5} />
         Merge
       </button>
-      <a
-        className={cn(
-          FOCUS_RING,
-          "inline-flex h-7 items-center gap-x-1.5 rounded-[var(--radius-control)] border border-[oklch(var(--shell-composer-border))] px-2.5 text-[length:var(--shell-fs-meta)] font-[var(--shell-fw-medium)] text-[oklch(var(--shell-text-primary))] hover:bg-[oklch(var(--shell-row-hover))]",
-        )}
-        href={view.url}
-        rel="noreferrer"
-        target="_blank"
-      >
-        Open pull request
-        <ExternalLink
-          aria-hidden="true"
-          className="h-3 w-3"
-          strokeWidth={1.5}
-        />
-      </a>
+      <OpenPullRequest url={view.url} />
     </div>
     <p className={cn(META_TEXT, "mt-1.5")} id={MERGE_REASON_ID}>
       {mergeBlockerOf(view)}

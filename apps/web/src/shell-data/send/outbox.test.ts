@@ -1,0 +1,361 @@
+import { Effect, Layer } from "effect";
+import { describe, expect, it } from "vitest";
+
+import { Connection, makeConnection } from "../../connection";
+import {
+  failedWith,
+  fakePage,
+  listed,
+  type Sent,
+  sessionRecord,
+  succeeded,
+} from "../../testing/fake-page";
+import { entryOf } from "../../testing/session-fixtures";
+
+import {
+  cancelQueued,
+  deliver,
+  messageTo,
+  type Retriable,
+  tellingFailure,
+} from "./outbox";
+
+const AT = "2026-11-23T08:00:00.000Z";
+
+const payloadOf = (sent: Sent): object =>
+  Reflect.get(JSON.parse(sent.body), "payload") as object;
+const methodOf = (sent: Sent): string =>
+  String(Reflect.get(payloadOf(sent), "method"));
+const parametersOf = (sent: Sent): Record<string, unknown> =>
+  Reflect.get(payloadOf(sent), "parameters") as Record<string, unknown>;
+
+const receipt = (commandId: unknown, method: string, target: string) => ({
+  actorId: "actor_panel",
+  aggregateRevision: "1",
+  commandId,
+  createdAt: AT,
+  eventCursor: "1",
+  method,
+  receiptId: `receipt_${String(commandId)}`,
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: target, type: method.startsWith("turn") ? "turn" : "session" },
+  updatedAt: AT,
+});
+
+const turn = (id: string, sessionId: unknown, state: string) => ({
+  createdAt: AT,
+  id,
+  input: { text: "x", type: "text" },
+  revision: "1",
+  schemaVersion: 1,
+  sessionId,
+  sessionRevision: "4",
+  state,
+  updatedAt: AT,
+});
+
+const BUSY = { code: "rate_limited", message: "The Node is busy." };
+
+/**
+ * A Node in memory: it answers each method from `answers`, refuses a method
+ * once per entry queued with `refuse`, and keeps `session.create` idempotent
+ * by command id, as the real one does.
+ */
+const makeNode = (options: { readonly running?: boolean } = {}) => {
+  const created = new Map<string, string>();
+  const refusals = new Map<string, number>();
+  const answers: Record<string, (sent: Sent) => Response> = {
+    ["session.create"]: (sent) => {
+      const commandId = String(parametersOf(sent).commandId);
+      const known = created.get(commandId);
+      const id = known ?? `session_${String(created.size + 1)}`;
+      created.set(commandId, id);
+      return succeeded(sent, {
+        delivery: known === undefined ? "new" : "duplicate",
+        method: "session.create",
+        receipt: receipt(commandId, "session.create", id),
+        session: sessionRecord(id, {
+          state: "idle",
+          workspaceId: "workspace_main",
+        }),
+      });
+    },
+    ["session.show"]: (sent) =>
+      succeeded(sent, {
+        method: "session.show",
+        session: sessionRecord(String(parametersOf(sent).sessionId), {
+          revision: "9",
+          workspaceId: "workspace_main",
+        }),
+      }),
+    ["session.start"]: (sent) => {
+      const { commandId, sessionId } = parametersOf(sent);
+      return succeeded(sent, {
+        delivery: "new",
+        method: "session.start",
+        receipt: receipt(commandId, "session.start", String(sessionId)),
+        session: sessionRecord(String(sessionId), {
+          state: "starting",
+          workspaceId: "workspace_main",
+        }),
+      });
+    },
+    ["turn.cancel"]: (sent) => {
+      const { commandId, turnId } = parametersOf(sent);
+      return succeeded(sent, {
+        delivery: "new",
+        method: "turn.cancel",
+        outcome: "already_dispatched",
+        receipt: receipt(commandId, "turn.cancel", String(turnId)),
+        turn: turn(String(turnId), "session_one", "running"),
+      });
+    },
+    ["turn.queue.list"]: (sent) =>
+      succeeded(sent, {
+        ...(options.running === true
+          ? { activeTurn: { id: "turn_live", revision: "2", state: "running" } }
+          : {}),
+        method: "turn.queue.list",
+        queue: [],
+        sessionId: parametersOf(sent).sessionId,
+      }),
+    ["turn.send"]: (sent) => {
+      const { commandId, sessionId } = parametersOf(sent);
+      return succeeded(sent, {
+        delivery: "new",
+        method: "turn.send",
+        receipt: receipt(commandId, "turn.send", "turn_one"),
+        turn: turn(
+          "turn_one",
+          sessionId,
+          options.running === true ? "queued" : "running",
+        ),
+      });
+    },
+    ["turn.steer.confirm"]: (sent) => {
+      const { commandId, turnId } = parametersOf(sent);
+      return succeeded(sent, {
+        delivery: "new",
+        method: "turn.steer.confirm",
+        path: "native",
+        receipt: receipt(commandId, "turn.steer.confirm", String(turnId)),
+        source: turn(String(turnId), "session_one", "running"),
+        turn: turn(String(turnId), "session_one", "running"),
+      });
+    },
+    ["turn.steer.preview"]: (sent) => {
+      const { commandId, expectedRevision, input, turnId } = parametersOf(sent);
+      return succeeded(sent, {
+        commandId,
+        expectedRevision,
+        input,
+        inputDigest: "a".repeat(64),
+        method: "turn.steer.preview",
+        path: "native",
+        proof: "b".repeat(43),
+        turnId,
+        validUntil: "2026-11-23T08:05:00.000Z",
+      });
+    },
+    ["workspace.list"]: (sent) =>
+      listed(sent, "workspace.list", [
+        {
+          createdAt: AT,
+          id: "workspace_main",
+          kind: "local-main",
+          name: "main",
+          projectId: "project_one",
+          revision: "1",
+          schemaVersion: 1,
+          state: "ready",
+          updatedAt: AT,
+        },
+      ]),
+  };
+  const page = fakePage((sent) => {
+    const method = methodOf(sent);
+    const left = refusals.get(method) ?? 0;
+    if (left > 0) {
+      refusals.set(method, left - 1);
+      return failedWith(sent, BUSY, 409);
+    }
+    const answer = answers[method];
+    return answer === undefined
+      ? failedWith(sent, { code: "unknown", message: `No ${method}.` }, 404)
+      : answer(sent);
+  });
+  return {
+    created,
+    methods: () => page.sent.map(methodOf),
+    page,
+    refuse: (method: string, times = 1) => {
+      refusals.set(method, times);
+    },
+    sent: (method: string) =>
+      page.sent.filter((sent) => methodOf(sent) === method).map(parametersOf),
+  };
+};
+
+const runOn = <TValue, TFailure>(
+  node: ReturnType<typeof makeNode>,
+  program: Effect.Effect<TValue, TFailure, Connection>,
+) =>
+  Effect.runPromise(
+    Effect.result(program).pipe(
+      Effect.provide(
+        Layer.succeed(Connection, makeConnection(node.page.platform)),
+      ),
+    ),
+  );
+
+/** The failure of a run that must fail, with its Retry. */
+const failureOf = async <TValue>(
+  node: ReturnType<typeof makeNode>,
+  program: Effect.Effect<TValue, Retriable<TValue>, Connection>,
+) => {
+  const result = await runOn(node, program);
+  if (result._tag !== "Failure") throw new Error("The run did not fail.");
+  return result.failure;
+};
+
+const SESSION = { id: "session_one", revision: "4" };
+
+describe("deliver", () => {
+  it("sends a message as turn.send and says the turn started", async () => {
+    const node = makeNode();
+    const result = await runOn(node, deliver(SESSION, "Fix it", "queue"));
+    expect(result).toMatchObject({ _tag: "Success", success: "started" });
+    expect(node.sent("turn.send")[0]).toMatchObject({
+      expectedRevision: "4",
+      sessionId: "session_one",
+    });
+  });
+
+  it("retries a refused send under the same command id, at the revision the Node holds now", async () => {
+    const node = makeNode();
+    node.refuse("turn.send");
+    const failure = await failureOf(node, deliver(SESSION, "Fix it", "queue"));
+    expect(failure.text).toBe("The Node is busy.");
+    const result = await runOn(node, failure.again);
+    expect(result._tag).toBe("Success");
+    const [first, second] = node.sent("turn.send");
+    expect(second?.commandId).toBe(first?.commandId);
+    expect(second?.expectedRevision).toBe("9");
+    expect(node.methods()).toContain("session.show");
+  });
+
+  it("says a message to a running turn queued behind it", async () => {
+    const node = makeNode({ running: true });
+    expect(await runOn(node, deliver(SESSION, "Later", "queue"))).toMatchObject(
+      {
+        success: "queued",
+      },
+    );
+  });
+
+  it("steers the running turn with no confirm step for the person: preview, then confirm at once", async () => {
+    const node = makeNode({ running: true });
+    const result = await runOn(node, deliver(SESSION, "Use pnpm", "steer"));
+    expect(result).toMatchObject({ success: "steered" });
+    expect(node.methods()).toEqual([
+      "turn.queue.list",
+      "turn.steer.preview",
+      "turn.steer.confirm",
+    ]);
+    const [preview] = node.sent("turn.steer.preview");
+    const [confirm] = node.sent("turn.steer.confirm");
+    expect(preview?.turnId).toBe("turn_live");
+    expect(confirm?.commandId).toBe(preview?.commandId);
+  });
+
+  it("sends a steer as a new turn when nothing runs", async () => {
+    const node = makeNode();
+    expect(await runOn(node, deliver(SESSION, "Go", "steer"))).toMatchObject({
+      success: "started",
+    });
+    expect(node.methods()).toEqual(["turn.queue.list", "turn.send"]);
+  });
+});
+
+describe("cancelQueued", () => {
+  it("says so when the message already left the queue", async () => {
+    const node = makeNode();
+    const result = await runOn(
+      node,
+      cancelQueued({ revision: "1", turnId: "turn_two" }),
+    );
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { text: "That message already started, so it was not removed." },
+    });
+    expect(node.sent("turn.cancel")[0]).toMatchObject({
+      expectedRevision: "1",
+      turnId: "turn_two",
+    });
+  });
+});
+
+describe("a start that stops half-way", () => {
+  it("resumes the same Session on Retry instead of creating a second one", async () => {
+    const node = makeNode();
+    node.refuse("turn.send", 1);
+    const failure = await failureOf(
+      node,
+      messageTo({ kind: "new", projectId: "project_one" }, "Fix the build", {
+        mode: "queue",
+        starts: [{ executor: "harness-a" }],
+      }),
+    );
+    expect(node.created.size).toBe(1);
+    const result = await runOn(node, failure.again);
+    expect(result).toMatchObject({
+      _tag: "Success",
+      success: { sessionId: "session_1" },
+    });
+    expect(node.created.size).toBe(1);
+    const sends = node.sent("turn.send");
+    expect(sends).toHaveLength(2);
+    expect(sends[1]?.commandId).toBe(sends[0]?.commandId);
+  });
+
+  it("sends a message to a started Session's manager as a turn", async () => {
+    const node = makeNode();
+    const manager = entryOf({ id: "session_one" });
+    const result = await runOn(
+      node,
+      messageTo(
+        { kind: "manager", manager, projectId: "project_one" },
+        "Plan the week",
+        { mode: "queue", starts: [] },
+      ),
+    );
+    expect(result).toMatchObject({ success: "started" });
+  });
+});
+
+describe("a refusal the view hears", () => {
+  it("reaches the view with the Node's words and leaves the frame's notice empty, so it never shows twice", async () => {
+    const told: string[] = [];
+    const left = await Effect.runPromise(
+      tellingFailure(
+        Effect.fail({ text: "The Node is busy.", unanswered: true } as const),
+        ({ text }) => {
+          told.push(text);
+        },
+      ).pipe(
+        Effect.flip,
+        Effect.provide(
+          Layer.succeed(
+            Connection,
+            makeConnection(
+              fakePage(() => Response.json({}, { status: 500 })).platform,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(told).toEqual(["The Node is busy."]);
+    expect(left).toEqual({ text: "" });
+  });
+});

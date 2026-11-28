@@ -2,7 +2,9 @@
  * Whether a viewer may see an object, from the roles and memberships of
  * the rosters. The Node has no per-person access yet (R-MP3); this pure
  * check keeps a hidden object out of every mention list and turns a chip the
- * viewer lost access to into "Restricted".
+ * viewer lost access to into "Restricted". It filters what the page shows
+ * of data the Node already returned, and nothing else: no read, write or
+ * grant waits on it, and the Node decides what a viewer may reach.
  */
 
 import type { Roster, WorkspaceRole } from "../people";

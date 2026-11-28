@@ -62,4 +62,5 @@ export {
   type TerminalWrite,
   terminalWrite,
   useTerminalRead,
+  webLinkOf,
 } from "./panes";

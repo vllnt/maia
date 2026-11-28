@@ -1,3 +1,7 @@
+import { Option } from "effect";
+
+import { readKey, runInBrowser, writeKey } from "../../browser-store";
+
 import type { LayoutStorage } from "./storage";
 
 /**
@@ -6,14 +10,14 @@ import type { LayoutStorage } from "./storage";
  * server rendering need no browser.
  */
 
-/** The browser's local storage, or none on the server or when the browser blocks it. */
-export const browserStorage = (): LayoutStorage | undefined => {
-  try {
-    return typeof window === "undefined" ? undefined : window.localStorage;
-  } catch {
-    return undefined;
-  }
-};
+/** The dock's layout over this browser's store (`src/browser-store`), which keeps nothing on the server or where the browser blocks storage. */
+export const browserStorage = (): LayoutStorage => ({
+  getItem: (key) =>
+    Option.getOrNull(Option.fromNullishOr(runInBrowser(readKey(key)))),
+  setItem: (key, value) => {
+    runInBrowser(writeKey(key, value));
+  },
+});
 
 /** Listens to key presses on the window; returns the call that stops listening. */
 export const onWindowKeyDown = (listener: (event: KeyboardEvent) => void) => {

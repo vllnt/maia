@@ -1,0 +1,295 @@
+import type {
+  ConnectionListResult,
+  ConnectionUsageShowResult,
+  InvocationContextShowResult,
+  LocalNodeStatusResult,
+  NodeUpdateCheckResult,
+  NodeUpdatePolicyGetResult,
+  PairingShowResult,
+  ReachShowResult,
+  WebhooksListResult,
+} from "@maiaos/sdk";
+import { Effect, Option } from "effect";
+
+import { readNode } from "../connection";
+import type {
+  ConnectionRecord,
+  ConnectionUsage,
+  NamedEntry,
+  SectionCounts,
+  SettingsData,
+  UpdateCheck,
+  WebhookEntry,
+} from "../preview-shell/settings";
+
+import { glyphOf } from "./rows";
+
+/** The largest page the Node serves for a list. */
+const PAGE_SIZE = 100;
+
+/**
+ * What one read of the Node's settings gave. Each answer the Node refused or
+ * does not offer is `None`, and the sections that need it say so.
+ */
+export type SettingsReading = {
+  readonly check: Option.Option<NodeUpdateCheckResult>;
+  readonly connections: Option.Option<ConnectionListResult["items"]>;
+  readonly context: Option.Option<InvocationContextShowResult>;
+  readonly node: Option.Option<LocalNodeStatusResult>;
+  readonly pairings: Option.Option<PairingShowResult["pairings"]>;
+  readonly policy: Option.Option<NodeUpdatePolicyGetResult>;
+  readonly reach: Option.Option<ReachShowResult>;
+  readonly webhooks: Option.Option<WebhooksListResult["items"]>;
+};
+
+/** A read the Node may refuse or not offer: `None` then. */
+const optional = <TValue, TFault, TContext>(
+  read: Effect.Effect<TValue, TFault, TContext>,
+) => Effect.option(read);
+
+/**
+ * The Node's settings: who signed the page in, the Node, its private network
+ * listener, the paired devices, the updater, the provider accounts and the
+ * outbound webhooks. The
+ * reads run side by side, never one after another, and a refusal leaves its
+ * own place empty.
+ */
+export const readSettings = Effect.all(
+  {
+    check: optional(
+      readNode((client, options) => client.checkNodeUpdate(options)),
+    ),
+    connections: optional(
+      readNode((client, options) =>
+        client.listConnections({ limit: PAGE_SIZE }, options),
+      ).pipe(Effect.map(({ items }) => items)),
+    ),
+    context: optional(
+      readNode((client, options) => client.showCurrentContext({}, options)),
+    ),
+    node: optional(readNode((client, options) => client.status(options))),
+    pairings: optional(
+      readNode((client, options) => client.showPairings(options)).pipe(
+        Effect.map(({ pairings }) => pairings),
+      ),
+    ),
+    policy: optional(
+      readNode((client, options) => client.getNodeUpdatePolicy(options)),
+    ),
+    reach: optional(readNode((client, options) => client.showReach(options))),
+    webhooks: optional(
+      readNode((client, options) =>
+        client.listWebhooks({ limit: PAGE_SIZE }, options),
+      ).pipe(Effect.map(({ items }) => items)),
+    ),
+  },
+  { concurrency: "unbounded" },
+).pipe(Effect.map((parts): SettingsReading => parts));
+
+/** What the shell's snapshot already knows that Settings shows beside its own reads. */
+export type SettingsBase = {
+  readonly counts: SectionCounts;
+  /** The clock of the last read, in milliseconds. */
+  readonly now: number;
+  readonly projects: readonly NamedEntry[];
+  /** The accounts' last usage (`connection.usage.show`), when the snapshot read it. */
+  readonly usage?: readonly ConnectionUsageShowResult[];
+  readonly workspaceId: string;
+  readonly workspaces: readonly NamedEntry[];
+};
+
+type Connection = ConnectionListResult["items"][number];
+type Usage = NonNullable<Connection["usage"]>;
+type Unavailable = NonNullable<Usage["unavailable"]>;
+
+/** The Node's reason an account's usage is unknown, in the shell's words. */
+const reasonOf = ({
+  reason,
+}: Unavailable): NonNullable<ConnectionUsage["unavailable"]>["reason"] => {
+  if (reason === "probe_failed") return "probeFailed";
+  return reason === "signed_out" ? "signedOut" : "unsupported";
+};
+
+/** An account's last usage as Settings shows it: the quota windows, no cost. */
+const usageOf = ({
+  account,
+  checkedAt,
+  unavailable,
+  windows,
+}: Usage): ConnectionUsage => ({
+  ...(account === undefined ? {} : { account }),
+  checkedAt,
+  ...(unavailable === undefined
+    ? {}
+    : {
+        unavailable: {
+          ...(unavailable.message === undefined
+            ? {}
+            : { message: unavailable.message }),
+          reason: reasonOf(unavailable),
+        },
+      }),
+  windows,
+});
+
+/** One account as Settings lists it, with the usage the Node last read for it. */
+const connectionOf = (
+  connection: Connection,
+  usage: readonly ConnectionUsageShowResult[],
+): ConnectionRecord => {
+  const {
+    connectionId,
+    executor,
+    limitedUntil,
+    maxConcurrentSessions,
+    name,
+    state,
+    usage: listed,
+  } = connection;
+  const last =
+    usage.find((entry) => entry.connection.connectionId === connectionId)
+      ?.connection.usage ?? listed;
+  return {
+    connectionId,
+    ...(executor === "gateway"
+      ? { executor: "gateway" as const }
+      : { executor: glyphOf(executor), executorId: executor }),
+    ...(limitedUntil === undefined || limitedUntil === null
+      ? {}
+      : { limitedUntil }),
+    maxConcurrentSessions,
+    name,
+    state,
+    ...(last === undefined ? {} : { usage: usageOf(last) }),
+  };
+};
+
+/** The updater's last finding and its policy, as Settings › Node shows them. */
+const updateOf = (
+  { available, channel, checkedAt, current, paused }: NodeUpdateCheckResult,
+  { value }: NodeUpdatePolicyGetResult,
+): UpdateCheck => ({
+  ...(available === null ? {} : { available }),
+  channel,
+  ...(checkedAt === null ? {} : { checkedAt }),
+  current,
+  paused: paused !== null,
+  policy: value,
+});
+
+/** A part of Settings: present when the Node gave what it needs, absent otherwise. */
+const part = <TKey extends string, TValue>(
+  key: TKey,
+  value: Option.Option<TValue>,
+): Partial<Record<TKey, TValue>> =>
+  Option.match(value, {
+    onNone: () => ({}),
+    onSome: (some) => ({ [key]: some }) as Record<TKey, TValue>,
+  });
+
+/** Who signed the page in, as Settings › Account shows it. */
+const contextOf = ({
+  actorId,
+  deviceId,
+  expiresAt,
+  issuedAt,
+  nodeId,
+  principal,
+}: InvocationContextShowResult): NonNullable<SettingsData["context"]> => ({
+  actorId,
+  ...(deviceId === undefined ? {} : { deviceId }),
+  ...(expiresAt === undefined ? {} : { expiresAt }),
+  ...(issuedAt === undefined ? {} : { issuedAt }),
+  ...(nodeId === undefined ? {} : { nodeId }),
+  principal,
+});
+
+/** The Node's own status, as Settings › Node shows it. */
+const nodeOf = ({
+  admissionCaps,
+  executorHost,
+  hostAuthority,
+  instanceId,
+  lifecycle,
+  profile,
+  startedAt,
+  storage,
+  version,
+}: LocalNodeStatusResult): NonNullable<SettingsData["node"]> => ({
+  ...(admissionCaps === undefined
+    ? {}
+    : {
+        admissionCaps: {
+          maximumActiveSessions: admissionCaps.maximumActiveSessions,
+        },
+      }),
+  ...(executorHost === undefined ? {} : { executorHost }),
+  ...(hostAuthority === undefined ? {} : { hostAuthority }),
+  instanceId,
+  lifecycle,
+  profile,
+  startedAt,
+  storage,
+  ...(version === undefined ? {} : { version }),
+});
+
+/** The private network listener, as Settings › Node shows it. */
+const reachOf = ({
+  bind,
+  code,
+  state,
+}: ReachShowResult): NonNullable<SettingsData["reach"]> => ({
+  ...(bind === undefined ? {} : { bind }),
+  ...(code === undefined ? {} : { code }),
+  state,
+});
+
+/** The webhooks that still post, as Settings › Webhooks lists them; the page leaves out a removed one. */
+const webhooksOf = (
+  items: WebhooksListResult["items"],
+): readonly WebhookEntry[] =>
+  items
+    .filter(({ state }) => state === "active")
+    .map(({ id, lastErrorClass, spec }) => ({
+      events: spec.events,
+      id,
+      ...(lastErrorClass === undefined ? {} : { lastErrorClass }),
+      url: spec.url,
+    }));
+
+/** The lists Settings shows: the provider accounts with their last usage, and the webhooks. */
+const listsOf = (
+  { connections, webhooks }: SettingsReading,
+  usage: readonly ConnectionUsageShowResult[],
+) => ({
+  ...part(
+    "connections",
+    connections.pipe(
+      Option.map((all) => all.map((one) => connectionOf(one, usage))),
+    ),
+  ),
+  ...part("webhooks", webhooks.pipe(Option.map(webhooksOf))),
+});
+
+/**
+ * Settings from one read of the Node and the shell's snapshot. A part the
+ * Node did not give stays absent, never filled in: the sections that need
+ * it say the Node does not offer it.
+ */
+export const settingsDataOf = (
+  reading: SettingsReading,
+  { usage = [], ...base }: SettingsBase,
+): SettingsData => {
+  const { check, context, node, pairings, policy, reach } = reading;
+  return {
+    ...base,
+    ...listsOf(reading, usage),
+    ...part("context", context.pipe(Option.map(contextOf))),
+    ...part("node", node.pipe(Option.map(nodeOf))),
+    ...part("pairings", pairings),
+    ...part("reach", reach.pipe(Option.map(reachOf))),
+    // The page's own choice, not the Node's: Settings starts it off.
+    remembered: false,
+    ...part("update", Option.zipWith(check, policy, updateOf)),
+  };
+};

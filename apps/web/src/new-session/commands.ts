@@ -179,7 +179,7 @@ export const startSession = (
   onProgress: (outcome: SessionCreationOutcome) => void,
 ): Effect.Effect<RunEnd, never, Connection> =>
   Effect.gen(function* () {
-    const { client } = yield* Connection;
+    const { client, forgetReads } = yield* Connection;
     const run: Run = { client, newId: yield* newIdentifier };
     const { input, resume } = next;
     const plan = resume?.plan ?? (yield* planOf(run, next));
@@ -193,6 +193,8 @@ export const startSession = (
           status: "failed",
         }),
       ),
+      // A run that got anywhere made Sessions or turns the page read before.
+      Effect.tap(() => forgetReads),
     );
   }).pipe(
     Effect.catch((error) =>

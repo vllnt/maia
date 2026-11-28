@@ -259,13 +259,13 @@ const Outcome = ({
   <>
     <div aria-live="polite" role="status">
       {state.status === "running" ? (
-        <p
+        <div
           className="flex items-center gap-2 text-muted-foreground"
           data-testid="new-session-step"
         >
           <Spinner aria-hidden="true" size="sm" />
           {STEP_TEXT[state.step]}
-        </p>
+        </div>
       ) : null}
     </div>
     {state.status === "failed" ? (

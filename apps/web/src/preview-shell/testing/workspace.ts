@@ -662,7 +662,7 @@ const PANEL_TOOLS: PanelTools = {
     ],
     state: "open",
     title: "Keep a recipe unchanged for zero servings",
-    url: "https://github.com/example/pantry/pull/128",
+    url: "https://code.example/example/pantry/pull/128",
   },
   runs: [
     {

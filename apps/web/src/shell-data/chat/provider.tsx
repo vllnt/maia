@@ -1,0 +1,405 @@
+"use client";
+
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+
+import { Clock, Effect } from "effect";
+
+import type { Connection, Fault, WriteFailure } from "../../connection";
+import {
+  type ConfirmLatch,
+  HostProvider,
+  type LiveSource,
+  makeConfirmLatch,
+  shownAgain,
+  useHost,
+  useLiveSource,
+  whenShown,
+} from "../../host";
+import type { SwitchTarget } from "../../preview-shell";
+import {
+  type ChatTools,
+  ChatToolsProvider,
+  type ForkState,
+  type PlacementRefusal,
+} from "../../preview-shell/chat-tools";
+import { countedOf } from "../requests";
+import { makeReadingSessions } from "../review";
+
+import {
+  forkedOf,
+  type ForkPreview,
+  forkViewOf,
+  hasExpired,
+  type SwitchPreview,
+  switchViewOf,
+} from "./map";
+import {
+  confirmFork,
+  confirmSwitch,
+  previewFork,
+  previewSwitch,
+  readChangedFiles,
+  readPlacementRefusals,
+} from "./programs";
+
+type Files = ReadonlyMap<string, readonly string[]>;
+
+/** How often a shown Session's changed files read again. */
+const EVERY = "10 seconds";
+const NO_FILES: Effect.Effect<Files> = Effect.succeed(new Map());
+
+/** The changed files of the Sessions some chat shows, side by side, every ten seconds while any shows. */
+const useFiles = () => {
+  const [counts, setCounts] = useState<ReadonlyMap<string, number>>(
+    () => new Map(),
+  );
+  const watchFiles = useCallback((sessionId: string) => {
+    setCounts((current) => countedOf(current, [sessionId], 1));
+    return () => {
+      setCounts((current) => countedOf(current, [sessionId], -1));
+    };
+  }, []);
+  const key = [...counts.keys()].toSorted().join("\n");
+  const reading = useMemo(() => makeReadingSessions(), []);
+  const source = useMemo((): LiveSource<Files, Fault> => {
+    const ids = key === "" ? [] : key.split("\n");
+    return ids.length === 0
+      ? { onDefect: "offline", read: NO_FILES }
+      : {
+          every: EVERY,
+          onDefect: "offline",
+          read: readChangedFiles(ids, reading),
+        };
+  }, [key, reading]);
+  const followed = useLiveSource(source);
+  const files =
+    followed.state.status === "ready" ? followed.state.value : NO_FILE_MAP;
+  return { files, watchFiles };
+};
+
+const NO_FILE_MAP: Files = new Map();
+
+type Refusals = ReadonlyMap<string, PlacementRefusal>;
+
+/** How often a draft's placement reads again while it shows. */
+const PLACEMENT_EVERY = "30 seconds";
+const NO_REFUSALS: Refusals = new Map();
+
+/**
+ * Whether the Node has room for a new Session of each executor some draft
+ * shows: read at once, every 30 seconds while the page shows, at once when
+ * it shows again, and on Try again.
+ */
+const usePlacements = () => {
+  const [counts, setCounts] = useState<ReadonlyMap<string, number>>(
+    () => new Map(),
+  );
+  const watchPlacement = useCallback((executors: readonly string[]) => {
+    setCounts((current) => countedOf(current, executors, 1));
+    return () => {
+      setCounts((current) => countedOf(current, executors, -1));
+    };
+  }, []);
+  const key = [...counts.keys()].toSorted().join("\n");
+  const source = useMemo((): LiveSource<Refusals, Fault> => {
+    const executors = key === "" ? [] : key.split("\n");
+    return executors.length === 0
+      ? { onDefect: "offline", read: Effect.succeed(NO_REFUSALS) }
+      : {
+          every: PLACEMENT_EVERY,
+          onDefect: "offline",
+          read: Effect.andThen(whenShown, readPlacementRefusals(executors)),
+          wake: shownAgain,
+        };
+  }, [key]);
+  const followed = useLiveSource(source);
+  const refusals =
+    followed.state.status === "ready" ? followed.state.value : NO_REFUSALS;
+  return { checkPlacementAgain: followed.refresh, refusals, watchPlacement };
+};
+
+/** What the person asked for: a fork of a Session, or a switch when `target` names where to. */
+type Request = { readonly sessionId: string; readonly target?: SwitchTarget };
+
+type Preview =
+  | { readonly fork: ForkPreview }
+  | { readonly switch: SwitchPreview; readonly target: SwitchTarget };
+
+/**
+ * A fork's or a switch's state, the preview a confirmation repeats, which
+ * attempt it belongs to, what the person asked for (to ask again), and
+ * whether the person closed the dialog while the Node works (the answer
+ * still lands and opens it again).
+ */
+type Fork = {
+  readonly attempt: number;
+  readonly hidden?: true;
+  readonly preview?: Preview;
+  readonly request?: Request;
+  readonly view: ForkState;
+};
+
+const IDLE: Fork = { attempt: 0, view: { status: "idle" } };
+
+/** The fork as the dialog shows it: closed while the person put it away during a confirmation. */
+const shownOf = ({ hidden, view }: Fork): ForkState =>
+  hidden === true ? { status: "idle" } : view;
+
+/**
+ * Closes the dialog. Before a confirmation it drops the attempt, so a late
+ * preview never shows. During one the fork goes on: the dialog hides,
+ * and the Node's answer, forked or refused, opens it again to say which.
+ */
+const closed = (current: Fork): Fork =>
+  current.view.status === "confirming"
+    ? { ...current, hidden: true }
+    : { attempt: current.attempt + 1, view: { status: "idle" } };
+
+const targetOf = (target?: SwitchTarget) =>
+  target === undefined ? {} : { target };
+
+/** Asks the Node for the preview the request needs, as the dialog holds it. */
+const previewOf = ({
+  sessionId,
+  target,
+}: Request): Effect.Effect<Omit<Fork, "attempt">, WriteFailure, Connection> =>
+  target === undefined
+    ? Effect.map(previewFork(sessionId), (preview) => ({
+        preview: { fork: preview },
+        view: { preview: forkViewOf(preview), status: "ready" },
+      }))
+    : Effect.map(previewSwitch(sessionId, target), (preview) => ({
+        preview: { switch: preview, target },
+        view: { preview: switchViewOf(preview, target), status: "ready" },
+      }));
+
+/** Confirms the held preview under its own command id; the answer names the new Session. */
+const confirmOf = (
+  preview: Preview,
+): Effect.Effect<ForkState, WriteFailure, Connection> =>
+  "fork" in preview
+    ? Effect.map(confirmFork(preview.fork), (result) => forkedOf(result))
+    : Effect.map(confirmSwitch(preview.switch), (result) =>
+        forkedOf(result, preview.target),
+      );
+
+/** Settles the Node's answer to one attempt while that attempt still stands. */
+type Settle = (attempt: number, next: Omit<Fork, "attempt">) => void;
+
+const settled =
+  (settle: Settle, attempt: number, request?: Request) =>
+  <A,>(
+    work: Effect.Effect<A, WriteFailure, Connection>,
+    next: (a: A) => Omit<Fork, "attempt">,
+  ) =>
+    Effect.matchEffect(work, {
+      onFailure: ({ text }) =>
+        Effect.sync(() => {
+          settle(attempt, {
+            ...(request === undefined ? {} : { request }),
+            view: { status: "failed", text, ...targetOf(request?.target) },
+          });
+        }),
+      onSuccess: (value) =>
+        Effect.sync(() => {
+          settle(attempt, next(value));
+        }),
+    });
+
+/** The ways into the flow: a fork, a switch, or the same request again after its offer expired. */
+const useStarts = (start: (request: Request) => void, request?: Request) => {
+  const askAgain = useCallback(() => {
+    if (request !== undefined) start(request);
+  }, [request, start]);
+  const startFork = useCallback(
+    (sessionId: string) => {
+      start({ sessionId });
+    },
+    [start],
+  );
+  const startSwitch = useCallback(
+    (sessionId: string, target: SwitchTarget) => {
+      start({ sessionId, target });
+    },
+    [start],
+  );
+  return { askAgain, startFork, startSwitch };
+};
+
+/**
+ * Confirms a ready offer under its own command id, or, once its time ran
+ * out, settles it as expired and sends nothing. None before an offer is
+ * ready, and none for a second press on the same offer: `fork` is the
+ * render's, so two presses in one tick both see it ready, and the latch,
+ * which the next ask opens, lets one through.
+ */
+export const confirmFlow = ({
+  fork,
+  latch,
+  setFork,
+  settle,
+}: {
+  readonly fork: Fork;
+  readonly latch: ConfirmLatch;
+  readonly setFork: (fork: Fork) => void;
+  readonly settle: Settle;
+}) => {
+  const { attempt, preview, request, view } = fork;
+  if (preview === undefined || view.status !== "ready" || !latch.pass()) return;
+  const kept = { preview, ...(request === undefined ? {} : { request }) };
+  return Clock.currentTimeMillis.pipe(
+    Effect.flatMap((now) =>
+      hasExpired(view.preview, now)
+        ? Effect.sync(() => {
+            settle(attempt, { ...kept, view: { ...view, status: "expired" } });
+          })
+        : Effect.andThen(
+            Effect.sync(() => {
+              setFork({
+                attempt,
+                ...kept,
+                view: { ...view, status: "confirming" },
+              });
+            }),
+            settled(
+              settle,
+              attempt,
+              request,
+            )(confirmOf(preview), (done) => ({
+              view: done,
+            })),
+          ),
+    ),
+  );
+};
+
+/**
+ * The fork and switch flow: preview, then the person's explicit
+ * confirmation, then the receipt. The dialog shows each step at once; the
+ * hook drops an answer that arrives after the person cancelled or started
+ * again. A confirmation after the offer expired sends nothing and offers to
+ * ask again.
+ */
+const useFork = () => {
+  const { runtime } = useHost();
+  const [fork, setFork] = useState<Fork>(IDLE);
+  const latch = useMemo(() => makeConfirmLatch(), []);
+  const settle = useCallback<Settle>((attempt, next) => {
+    setFork((current) =>
+      current.attempt === attempt ? { attempt, ...next } : current,
+    );
+  }, []);
+  const start = useCallback(
+    (request: Request) => {
+      const attempt = fork.attempt + 1;
+      const { sessionId, target } = request;
+      latch.open();
+      setFork({
+        attempt,
+        request,
+        view: { sessionId, status: "previewing", ...targetOf(target) },
+      });
+      runtime.runFork(
+        settled(
+          settle,
+          attempt,
+          request,
+        )(previewOf(request), (next) => ({
+          ...next,
+          request,
+        })),
+      );
+    },
+    [fork.attempt, latch, runtime, settle],
+  );
+  const confirm = useCallback(() => {
+    const program = confirmFlow({ fork, latch, setFork, settle });
+    if (program !== undefined) runtime.runFork(program);
+  }, [fork, latch, runtime, settle]);
+  const cancelFork = useCallback(() => {
+    setFork(closed);
+  }, []);
+  return {
+    cancelFork,
+    confirmFork: confirm,
+    fork: shownOf(fork),
+    ...useStarts(start, fork.request),
+  };
+};
+
+/** Builds the chat's tools in the page's runtime and hands them up; it renders nothing. */
+const ToolsSource = memo(function ToolsSource({
+  onTools,
+}: {
+  readonly onTools: (tools: ChatTools) => void;
+}) {
+  const { files, watchFiles } = useFiles();
+  const { checkPlacementAgain, refusals, watchPlacement } = usePlacements();
+  const flow = useFork();
+  const { askAgain, cancelFork, confirmFork: confirm, fork } = flow;
+  const { startFork, startSwitch } = flow;
+  const tools = useMemo(
+    (): ChatTools => ({
+      askAgain,
+      cancelFork,
+      checkPlacementAgain,
+      confirmFork: confirm,
+      files,
+      fork,
+      refusals,
+      startFork,
+      startSwitch,
+      watchFiles,
+      watchPlacement,
+    }),
+    [
+      askAgain,
+      cancelFork,
+      checkPlacementAgain,
+      confirm,
+      files,
+      fork,
+      refusals,
+      startFork,
+      startSwitch,
+      watchFiles,
+      watchPlacement,
+    ],
+  );
+  useEffect(() => {
+    onTools(tools);
+  }, [onTools, tools]);
+  return null;
+});
+
+/**
+ * The chat's Node tools on the signed-in Node: a shown Session's changed
+ * files (`session.diff`) for file links, and forking from the newest turn
+ * (`session.fork.preview`, then `session.fork.confirm` with its receipt).
+ * The shell's tree sits beside the page's connection, as with the live
+ * shell, so connecting after hydration never mounts the shell again.
+ */
+export const LiveChatTools = ({
+  children,
+}: {
+  readonly children: ReactNode;
+}) => {
+  const [tools, setTools] = useState<ChatTools>();
+  return (
+    <>
+      <HostProvider fallback={null}>
+        <ToolsSource onTools={setTools} />
+      </HostProvider>
+      <ChatToolsProvider {...(tools === undefined ? {} : { tools })}>
+        {children}
+      </ChatToolsProvider>
+    </>
+  );
+};
