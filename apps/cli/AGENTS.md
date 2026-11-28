@@ -11,7 +11,7 @@ the [CLI README](./README.md) and the
   `src/index.ts` as dependency-light command composition, not a registry of
   parsing, formatting, transport, and domain implementations.
 - The CLI never owns the Node lifecycle. The operator starts the Node
-  (`maia-node --desktop`, for example through `pnpm dev:node`); Desktop does
+  (`maia-node`, for example through `pnpm dev:node`); Desktop does
   not spawn it either. Read and probe commands attach to a running Node; they
   must not spawn, stop, replace, or adopt it implicitly. The one exception is
   `node bootstrap` (`src/team-workspace/`): it starts an empty Node for the

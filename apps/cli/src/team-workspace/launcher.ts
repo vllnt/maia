@@ -33,6 +33,10 @@ const spawner = NodeChildProcessSpawner.layer.pipe(
 
 const failure = (message: string) => new BootstrapNodeError({ message });
 
+/**
+ * Starts the `maia-node` on the `PATH`, which may be older than this CLI, so
+ * it starts with `--desktop`: every release accepts that form.
+ */
 const spawnNode = (profile: string) =>
   ChildProcess.make(
     NODE_EXECUTABLE,

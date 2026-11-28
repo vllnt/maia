@@ -45,13 +45,18 @@ describe("built Node CLI runtime-profile surface", () => {
     ));
 
   it.each([
+    ["--profile"],
+    ["--profile", "../outside"],
+    ["--profile", "a", "--profile", "b"],
     ["--desktop", "--profile"],
     ["--desktop", "--profile", "../outside"],
     ["--desktop", "--profile", "a", "--profile", "b"],
     ["--version", "--profile", "a"],
+    ["help", "--profile", "a"],
+    ["--background"],
     ["service", "show", "--profile", "../outside"],
     ["service", "install", "--profile", "a", "--yes", "--dry-run"],
-  ])("rejects invalid profile invocation before startup: %j", (...arguments_) =>
+  ])("rejects an invalid invocation before startup: %j", (...arguments_) =>
     Effect.runPromise(
       Effect.gen(function* () {
         const result = yield* invoke([...arguments_, "--json"]);

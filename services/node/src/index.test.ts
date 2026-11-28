@@ -53,7 +53,7 @@ describe("maia-node CLI", () => {
   it("prints truthful help for the implemented desktop mode", () => {
     const capture = createIo();
 
-    expect(execute([], capture)).toBe(0);
+    expect(execute(["--help"], capture)).toBe(0);
     expect(capture.stdout.join("")).toMatch(/desktop-local node sidecar/u);
     expect(capture.stdout.join("")).toMatch(/SSH stdio\s+bridge/u);
     expect(capture.stdout.join("")).toMatch(/remote install\s+--local/u);

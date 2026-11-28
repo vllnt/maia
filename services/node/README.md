@@ -37,7 +37,7 @@ Run the Node in the foreground, then check it from a second terminal with the
 CLI:
 
 ```sh
-maia-node --desktop --profile <name>   # --profile defaults to "default"
+maia-node --profile <name>             # --profile defaults to "default"
 maia --profile <name> status           # the Node reports ready
 ```
 

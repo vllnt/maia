@@ -33,7 +33,6 @@ void test("refuses to run a dev Node in a checkout without isolation", () => {
     assert.equal(existsSync(isolation.maiaHome), true);
     assert.deepEqual(developmentNodeArguments(root, isolation), [
       join(root, "services", "node", "dist", "bin", "maia-node.mjs"),
-      "--desktop",
       "--profile",
       "dev-alpha-0a1b2c",
     ]);

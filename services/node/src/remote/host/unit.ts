@@ -121,7 +121,9 @@ const requireRenderable = (service: ServiceDefinition): void => {
 
 /**
  * The systemd user unit. It runs the fixed entry point through the `current`
- * link, so its text names no release: a switch rewrites nothing here.
+ * link, so its text names no release: a switch rewrites nothing here. It
+ * spells the start `--desktop`, the form every release accepts: a rollback
+ * may point `current` at a release from before the bare start.
  */
 export const renderUnit = (
   service: ServiceDefinition,

@@ -257,7 +257,7 @@ export const deploy = async ({ environment, options, release: name, root }) => {
   await streamToHost({ environment, files, host: options.host, root, script });
   const base = remoteDirectoryWord(options.directory);
   console.info(
-    `Run the dev Node on ${options.host} without touching its real ~/.maia:\n  ssh ${options.host}\n  cd ${base}/current && MAIA_HOME=${base}/maia-home node services/node/dist/bin/maia-node.mjs --desktop --profile dev-remote`,
+    `Run the dev Node on ${options.host} without touching its real ~/.maia:\n  ssh ${options.host}\n  cd ${base}/current && MAIA_HOME=${base}/maia-home node services/node/dist/bin/maia-node.mjs --profile dev-remote`,
   );
   return release;
 };

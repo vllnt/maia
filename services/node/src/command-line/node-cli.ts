@@ -143,11 +143,11 @@ const HELP_ALIASES = new Set(["help", "--help", "-h"]);
 const VERSION_ALIASES = new Set(["version", "--version", "-v"]);
 
 const HELP_USAGE = [
-  "maia-node [--json] [--help]",
+  "maia-node [--json] [--profile <name>] [--bootstrap-channel]",
+  "maia-node [--json] --help",
   "maia-node [--json] help",
   "maia-node [--json] --version",
   "maia-node [--json] version",
-  "maia-node [--json] --desktop [--profile <name>] [--bootstrap-channel]",
   "maia-node state check [--profile <name>] [--json]",
   ...RELEASE_USAGE,
   ...SERVICE_USAGE,
@@ -163,7 +163,7 @@ const HELP_COMMANDS = [
   {
     name: "desktop",
     summary:
-      "Run the authenticated desktop-local node sidecar with an optional runtime profile (not configuration).",
+      "With no command, start the Node: the authenticated desktop-local node sidecar, with an optional runtime profile (not configuration). `--desktop` is the same start.",
   },
   { name: "help", summary: "Show the implemented command surface." },
   {
@@ -263,11 +263,18 @@ const argumentError = (message: string): ProtocolError => ({
   retryable: false,
 });
 
+/** A word of the command line, safe to print: control characters replaced. */
+const printable = (word: string): string => word.replaceAll(/[\p{C}]/gu, "�");
+
 const commandError = (command: string): ProtocolError => ({
   code: "command_not_implemented",
-  message: `Command '${command.replaceAll(/[\p{C}]/gu, "�")}' is not implemented.`,
+  message: `Command '${printable(command)}' is not implemented.`,
   retryable: false,
 });
+
+const EXTRA_ARGUMENTS =
+  "The start, help and version forms accept no additional arguments.";
+const START_ALIAS = "--desktop";
 
 const validateArguments = (
   arguments_: readonly string[],
@@ -315,6 +322,18 @@ const parseStateCheck = (
     : invalidProfileError();
 };
 
+/**
+ * `--profile` beside a word that is not the start. Before the word it may
+ * belong to a command that takes it after itself (`state check --profile`),
+ * so the refusal names the position; after the word it names the word.
+ */
+const profileBeside = (word: string, follows: boolean): ProtocolError =>
+  argumentError(
+    follows
+      ? `Option '--profile' cannot come before '${printable(word)}'; put it after the command.`
+      : `Option '--profile' starts the Node and cannot be used with '${printable(word)}'.`,
+  );
+
 const parseDesktopProfile = (
   arguments_: readonly string[],
   json: boolean,
@@ -333,9 +352,12 @@ const parseDesktopProfile = (
   const commands = arguments_.filter(
     (_, index) => index !== profileIndex && index !== profileIndex + 1,
   );
-  return commands.length === 1 && commands[0] === "--desktop"
-    ? { command: "desktop", json, profile }
-    : argumentError("Option '--profile' may be used only with '--desktop'.");
+  const other = commands.find((word) => word !== START_ALIAS);
+  if (other !== undefined)
+    return profileBeside(other, arguments_.indexOf(other) > profileIndex);
+  return commands.length > 1
+    ? argumentError(EXTRA_ARGUMENTS)
+    : { command: "desktop", json, profile };
 };
 
 const parseCommand = (
@@ -345,23 +367,19 @@ const parseCommand = (
   const optioned =
     parseStateCheck(commands, json) ?? parseDesktopProfile(commands, json);
   if (optioned !== undefined) return optioned;
-  if (commands.length > 1) {
-    return argumentError(
-      "Desktop, help, and version do not accept additional arguments.",
-    );
-  }
+  if (commands.length > 1) return argumentError(EXTRA_ARGUMENTS);
   const command = commands[0];
-  if (command === undefined || HELP_ALIASES.has(command)) {
+  if (command === undefined || command === START_ALIAS) {
+    return { command: "desktop", json };
+  }
+  if (HELP_ALIASES.has(command)) {
     return { command: "help", json };
   }
   if (VERSION_ALIASES.has(command)) {
     return { command: "version", json };
   }
-  if (command === "--desktop") {
-    return { command: "desktop", json };
-  }
   return command.startsWith("-")
-    ? argumentError(`Unknown option '${command.replaceAll(/[\p{C}]/gu, "�")}'.`)
+    ? argumentError(`Unknown option '${printable(command)}'.`)
     : commandError(command);
 };
 
@@ -388,7 +406,7 @@ const parseArguments = (
   return parsed.command === "desktop"
     ? { ...parsed, bootstrapChannel: true }
     : argumentError(
-        `Option '${BOOTSTRAP_CHANNEL_OPTION}' may be used only with '--desktop'.`,
+        `Option '${BOOTSTRAP_CHANNEL_OPTION}' may be used only when starting the Node.`,
       );
 };
 

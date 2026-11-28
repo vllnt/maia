@@ -29,7 +29,6 @@ import {
 /** @param {string} root @param {Readonly<{ profile: string }>} isolation */
 export const developmentNodeArguments = (root, isolation) => [
   join(root, "services", "node", "dist", "bin", "maia-node.mjs"),
-  "--desktop",
   "--profile",
   isolation.profile,
 ];

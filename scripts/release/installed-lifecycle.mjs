@@ -537,7 +537,7 @@ const readiness = (child, describeFailure) =>
 
 /** @param {InstalledPaths} paths @returns {RunningNode} */
 export const startInstalledNode = (paths) => {
-  const child = spawn(process.execPath, [paths.node, "--desktop", "--json"], {
+  const child = spawn(process.execPath, [paths.node, "--json"], {
     cwd: paths.root,
     env: process.env,
     shell: false,

@@ -161,7 +161,7 @@ void test("maps connection failures to an unavailable node without recovery", ()
         error: {
           code: "node_unavailable",
           message:
-            "The local Maia node is unavailable: start it with 'maia-node --desktop', or 'pnpm dev:node' in a dev worktree, then retry.",
+            "The local Maia node is unavailable: start it with 'maia-node', or 'pnpm dev:node' in a dev worktree, then retry.",
           retryable: true,
         },
         ok: false,

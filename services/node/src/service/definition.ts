@@ -70,9 +70,11 @@ export type ServicePins = {
 
 /**
  * The service that runs the launcher of one Maia home for one profile, as a
- * person starts it by hand: `maia-node --desktop --profile <profile>`. The
+ * person starts it by hand with `maia-node --profile <profile>`. The
  * launcher reads the selected version at each start, so the definition names
- * no release and a switch rewrites nothing here. Its environment is the two
+ * no release and a switch rewrites nothing here. It spells the start
+ * `--desktop`, the form every release accepts: `release use` may select a
+ * version from before the bare start. Its environment is the two
  * pinned values: a PATH on which the Node resolves each vendor CLI found at
  * install, and the temporary directory, so the Node publishes its connection
  * descriptor where a hand-started Node of this user and profile does. A

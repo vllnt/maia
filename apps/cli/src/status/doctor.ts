@@ -176,7 +176,7 @@ const nodeCheck = (lifecycle: string | undefined): DoctorCheck =>
   lifecycle === undefined
     ? {
         code: "node",
-        next: "maia-node --desktop, or pnpm dev:node in a dev worktree",
+        next: "maia-node, or pnpm dev:node in a dev worktree",
         ok: false,
       }
     : { code: "node", detail: lifecycle, ok: true };

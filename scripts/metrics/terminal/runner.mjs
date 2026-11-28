@@ -266,14 +266,10 @@ const readyOf = (output, stop) =>
  * @param {string} binary @param {string} home @param {string} marker
  */
 const startNode = (binary, home, marker) => {
-  const node = spawn(
-    process.execPath,
-    [binary, "--desktop", "--profile", "metrics"],
-    {
-      env: { ...toolEnvironment(home, marker), ["MAIA_HOME"]: home },
-      stdio: ["ignore", "pipe", "ignore"],
-    },
-  );
+  const node = spawn(process.execPath, [binary, "--profile", "metrics"], {
+    env: { ...toolEnvironment(home, marker), ["MAIA_HOME"]: home },
+    stdio: ["ignore", "pipe", "ignore"],
+  });
   const idle = new globalThis.AbortController();
   /** @type {Promise<string>} */
   const ended = new Promise((resolve) => {

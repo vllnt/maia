@@ -55,45 +55,60 @@ afterEach(async () => {
 });
 
 describe("a run with nothing in the environment but HOME and PATH", () => {
-  it("starts the Node, answers the CLI and warns of no deprecated variable", async () => {
-    home = await mkdtemp(join(tmpdir(), "m-"));
-    const environment = { ["HOME"]: home, ["PATH"]: process.env.PATH ?? "" };
-    child = spawn(process.execPath, [NODE_BIN_PATH, "--desktop", "--json"], {
-      env: environment,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    let stderr = "";
-    child.stderr?.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString("utf8");
-    });
-
-    const ready = JSON.parse(await readReadiness(child)) as unknown;
-    expect(ready).toMatchObject({
-      kind: "maia.node-api.ready",
-      lifecycle: "ready",
-      profile: "default",
-    });
-
-    const status = spawnSync(
-      process.execPath,
-      [CLI_BIN_PATH, "status", "--json"],
-      {
-        encoding: "utf8",
+  it.each([
+    { profile: "default", selectProfile: [], start: [] },
+    { profile: "default", selectProfile: [], start: ["--desktop"] },
+    {
+      profile: "work",
+      selectProfile: ["--profile", "work"],
+      start: ["--profile", "work"],
+    },
+  ])(
+    "started with $start, the Node answers the CLI and warns of no deprecated variable",
+    async ({ profile, selectProfile, start }) => {
+      home = await mkdtemp(join(tmpdir(), "m-"));
+      const environment = { ["HOME"]: home, ["PATH"]: process.env.PATH ?? "" };
+      child = spawn(process.execPath, [NODE_BIN_PATH, ...start, "--json"], {
         env: environment,
-        timeout: DEADLINE_MS,
-      },
-    );
-    expect(status.error).toBeUndefined();
-    expect(status.status).toBe(0);
-    expect(JSON.parse(status.stdout) as unknown).toMatchObject({
-      ok: true,
-      result: {
-        admissionCaps: { defaultAccountSessions: 2, maximumActiveSessions: 8 },
-        hostAuthority: "disabled",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let stderr = "";
+      child.stderr?.on("data", (chunk: Buffer) => {
+        stderr += chunk.toString("utf8");
+      });
+
+      const ready = JSON.parse(await readReadiness(child)) as unknown;
+      expect(ready).toMatchObject({
+        kind: "maia.node-api.ready",
         lifecycle: "ready",
-      },
-    });
-    expect(status.stderr).toBe("");
-    expect(stderr).not.toContain("deprecated");
-  }, 60_000);
+        profile,
+      });
+
+      const status = spawnSync(
+        process.execPath,
+        [CLI_BIN_PATH, ...selectProfile, "status", "--json"],
+        {
+          encoding: "utf8",
+          env: environment,
+          timeout: DEADLINE_MS,
+        },
+      );
+      expect(status.error).toBeUndefined();
+      expect(status.status).toBe(0);
+      expect(JSON.parse(status.stdout) as unknown).toMatchObject({
+        ok: true,
+        result: {
+          admissionCaps: {
+            defaultAccountSessions: 2,
+            maximumActiveSessions: 8,
+          },
+          hostAuthority: "disabled",
+          lifecycle: "ready",
+        },
+      });
+      expect(status.stderr).toBe("");
+      expect(stderr).not.toContain("deprecated");
+    },
+    60_000,
+  );
 });

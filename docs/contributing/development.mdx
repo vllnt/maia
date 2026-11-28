@@ -1153,7 +1153,7 @@ remove` and `dev:clean` find a Node's files through that record, so they
   workers from a Claude Code or Codex session started in another repository,
   run a Node on the real profile (`~/.maia`) from the main checkout:
   `pnpm --filter "@maiaos/node..." build`, then
-  `node services/node/dist/bin/maia-node.mjs --desktop`.
+  `node services/node/dist/bin/maia-node.mjs`.
 - **Remote:** `pnpm dev:remote <ssh-host> [--dir <path>] [--dry-run]` sends the
   tracked files (`git ls-files`, working-tree content) to
   `<path>/releases/<time>-<commit>` on the host, checks for Node 24.22.1 and
