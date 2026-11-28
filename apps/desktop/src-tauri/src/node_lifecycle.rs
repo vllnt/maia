@@ -72,11 +72,18 @@ pub enum NodeLifecycleState {
         profile: String,
     },
     /// No Node can be used and Desktop is not configured to start one.
+    /// `profile` is the shell's valid profile, omitted when it holds none
+    /// (`profile_invalid` never carries one).
     Unavailable {
         reason: LifecycleReason,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
     },
+    /// Starting or keeping the Node failed; `profile` as for `Unavailable`.
     Failed {
         reason: LifecycleReason,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        profile: Option<String>,
     },
 }
 
@@ -132,6 +139,27 @@ impl NodeLifecycle {
         }
     }
 
+    /// The profile a state may name: the shell's own, and only when valid.
+    fn named_profile(&self) -> Option<String> {
+        self.profile
+            .clone()
+            .filter(|profile| valid_profile_name(profile))
+    }
+
+    fn unavailable(&self, reason: LifecycleReason) -> NodeLifecycleState {
+        NodeLifecycleState::Unavailable {
+            reason,
+            profile: self.named_profile(),
+        }
+    }
+
+    fn failed(&self, reason: LifecycleReason) -> NodeLifecycleState {
+        NodeLifecycleState::Failed {
+            reason,
+            profile: self.named_profile(),
+        }
+    }
+
     fn set(&self, state: NodeLifecycleState) -> NodeLifecycleState {
         if let Ok(mut supervision) = self.supervision.lock() {
             supervision.state = state.clone();
@@ -142,9 +170,7 @@ impl NodeLifecycle {
     /// Reports the child's exit and returns the recorded state.
     fn reap(&self) -> NodeLifecycleState {
         let Ok(mut supervision) = self.supervision.lock() else {
-            return NodeLifecycleState::Failed {
-                reason: LifecycleReason::ExitedAfterReady,
-            };
+            return self.failed(LifecycleReason::ExitedAfterReady);
         };
         let exited = supervision
             .child
@@ -152,9 +178,7 @@ impl NodeLifecycle {
             .is_some_and(|child| !matches!(child.try_wait(), Ok(None)));
         if exited {
             supervision.child = None;
-            supervision.state = NodeLifecycleState::Failed {
-                reason: LifecycleReason::ExitedAfterReady,
-            };
+            supervision.state = self.failed(LifecycleReason::ExitedAfterReady);
         }
         supervision.state.clone()
     }
@@ -185,9 +209,7 @@ impl NodeLifecycle {
         match self.detect(descriptor_path).await {
             Some(node) => self.set(ready(node, NodeOwner::External)),
             None if matches!(state, NodeLifecycleState::Ready { .. }) => {
-                self.set(NodeLifecycleState::Unavailable {
-                    reason: LifecycleReason::NodeNotRunning,
-                })
+                self.set(self.unavailable(LifecycleReason::NodeNotRunning))
             }
             None => state,
         }
@@ -203,26 +225,20 @@ impl NodeLifecycle {
         let (Some(profile), Some(descriptor_path)) =
             (self.profile.clone(), self.descriptor_path.clone())
         else {
-            return self.set(NodeLifecycleState::Unavailable {
-                reason: if self.profile.is_none() {
-                    LifecycleReason::ProfileInvalid
-                } else {
-                    LifecycleReason::PlatformUnsupported
-                },
-            });
+            return self.set(self.unavailable(if self.profile.is_none() {
+                LifecycleReason::ProfileInvalid
+            } else {
+                LifecycleReason::PlatformUnsupported
+            }));
         };
         if let Some(node) = self.detect(&descriptor_path).await {
             return self.set(ready(node, NodeOwner::External));
         }
         let Some(executable) = self.executable.clone() else {
-            return self.set(NodeLifecycleState::Unavailable {
-                reason: LifecycleReason::NodeNotRunning,
-            });
+            return self.set(self.unavailable(LifecycleReason::NodeNotRunning));
         };
         if !valid_executable(&executable) {
-            return self.set(NodeLifecycleState::Unavailable {
-                reason: LifecycleReason::ExecutableInvalid,
-            });
+            return self.set(self.unavailable(LifecycleReason::ExecutableInvalid));
         }
         {
             let Ok(mut supervision) = self.supervision.lock() else {
@@ -252,12 +268,8 @@ impl NodeLifecycle {
         };
         let (child, record) = match spawned {
             Ok(Ok(started)) => started,
-            Ok(Err(reason)) => return self.set(NodeLifecycleState::Failed { reason }),
-            Err(_) => {
-                return self.set(NodeLifecycleState::Failed {
-                    reason: LifecycleReason::SpawnFailed,
-                })
-            }
+            Ok(Err(reason)) => return self.set(self.failed(reason)),
+            Err(_) => return self.set(self.failed(LifecycleReason::SpawnFailed)),
         };
         match self.detect(&descriptor_path).await {
             Some(node) if node.pid == child.id() && node.instance_id == record.instance_id => {
@@ -277,9 +289,7 @@ impl NodeLifecycle {
                     drop(child);
                 })
                 .await;
-                self.set(NodeLifecycleState::Failed {
-                    reason: LifecycleReason::IdentityMismatch,
-                })
+                self.set(self.failed(LifecycleReason::IdentityMismatch))
             }
         }
     }
@@ -767,7 +777,8 @@ mod tests {
         assert_eq!(
             tauri::async_runtime::block_on(lifecycle.start()),
             NodeLifecycleState::Unavailable {
-                reason: LifecycleReason::NodeNotRunning
+                reason: LifecycleReason::NodeNotRunning,
+                profile: Some("work".into()),
             }
         );
         let invalid = NodeLifecycle::with_executable(
@@ -780,15 +791,98 @@ mod tests {
         assert_eq!(
             tauri::async_runtime::block_on(invalid.start()),
             NodeLifecycleState::Unavailable {
-                reason: LifecycleReason::ProfileInvalid
+                reason: LifecycleReason::ProfileInvalid,
+                profile: None,
             }
         );
         let relative = NodeLifecycle::with_executable(&profile(&missing), Some("maia-node".into()));
         assert_eq!(
             tauri::async_runtime::block_on(relative.start()),
             NodeLifecycleState::Unavailable {
-                reason: LifecycleReason::ExecutableInvalid
+                reason: LifecycleReason::ExecutableInvalid,
+                profile: Some("work".into()),
             }
+        );
+    }
+
+    /// Every reason a state can report, and whether the shell can hold a
+    /// valid profile alongside it: only `profile_invalid` means it holds none.
+    #[test]
+    fn failed_and_unavailable_name_the_profile_only_when_the_shell_holds_a_valid_one() {
+        // Exhaustive, so a new reason must say whether it can hold a profile.
+        let holds_profile = |reason| match reason {
+            LifecycleReason::ProfileInvalid => false,
+            LifecycleReason::ExecutableInvalid
+            | LifecycleReason::ExitedBeforeReady
+            | LifecycleReason::ExitedAfterReady
+            | LifecycleReason::IdentityMismatch
+            | LifecycleReason::NodeNotRunning
+            | LifecycleReason::PlatformUnsupported
+            | LifecycleReason::ReadinessInvalid
+            | LifecycleReason::ReadinessTimeout
+            | LifecycleReason::SpawnFailed => true,
+        };
+        let reasons = [
+            LifecycleReason::ExecutableInvalid,
+            LifecycleReason::ExitedBeforeReady,
+            LifecycleReason::ExitedAfterReady,
+            LifecycleReason::IdentityMismatch,
+            LifecycleReason::NodeNotRunning,
+            LifecycleReason::PlatformUnsupported,
+            LifecycleReason::ProfileInvalid,
+            LifecycleReason::ReadinessInvalid,
+            LifecycleReason::ReadinessTimeout,
+            LifecycleReason::SpawnFailed,
+        ];
+        let named = NodeLifecycle::with_executable(&profile(Path::new("/missing")), None);
+        let unnamed = NodeLifecycle::with_executable(
+            &DesktopNodeProfile {
+                name: None,
+                descriptor_path: None,
+            },
+            None,
+        );
+        let forged = NodeLifecycle::with_executable(
+            &DesktopNodeProfile {
+                name: Some("../work".into()),
+                descriptor_path: None,
+            },
+            None,
+        );
+        for reason in reasons {
+            let holds_profile = holds_profile(reason);
+            let lifecycle = if holds_profile { &named } else { &unnamed };
+            for state in [lifecycle.unavailable(reason), lifecycle.failed(reason)] {
+                let json = serde_json::to_value(&state).unwrap();
+                let tag = json["state"].as_str().unwrap().to_owned();
+                let expected = if holds_profile {
+                    serde_json::json!({ "state": tag, "reason": json["reason"], "profile": "work" })
+                } else {
+                    serde_json::json!({ "state": tag, "reason": "profile_invalid" })
+                };
+                assert_eq!(json, expected, "{reason:?}");
+            }
+            for state in [forged.unavailable(reason), forged.failed(reason)] {
+                let json = serde_json::to_value(&state).unwrap();
+                assert!(json.get("profile").is_none(), "{reason:?}");
+            }
+        }
+        // The real paths: no profile yields `profile_invalid` without one,
+        // and a missing descriptor path keeps the valid profile.
+        assert_eq!(
+            tauri::async_runtime::block_on(unnamed.start()),
+            unnamed.unavailable(LifecycleReason::ProfileInvalid)
+        );
+        let no_descriptor = NodeLifecycle::with_executable(
+            &DesktopNodeProfile {
+                name: Some("work".into()),
+                descriptor_path: None,
+            },
+            None,
+        );
+        assert_eq!(
+            serde_json::to_value(tauri::async_runtime::block_on(no_descriptor.start())).unwrap(),
+            serde_json::json!({ "state": "unavailable", "reason": "platform_unsupported", "profile": "work" })
         );
     }
 
@@ -804,7 +898,8 @@ mod tests {
         assert_eq!(
             tauri::async_runtime::block_on(lifecycle.start()),
             NodeLifecycleState::Failed {
-                reason: LifecycleReason::IdentityMismatch
+                reason: LifecycleReason::IdentityMismatch,
+                profile: Some("work".into()),
             }
         );
         let pid: u32 = std::fs::read_to_string(script.directory.join("pid"))
@@ -816,7 +911,8 @@ mod tests {
         assert_eq!(
             tauri::async_runtime::block_on(lifecycle.start()),
             NodeLifecycleState::Failed {
-                reason: LifecycleReason::IdentityMismatch
+                reason: LifecycleReason::IdentityMismatch,
+                profile: Some("work".into()),
             }
         );
         lifecycle.shutdown();
