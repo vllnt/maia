@@ -1119,11 +1119,19 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
      packages built, the version set in the manifests, the tarballs packed and
      verified, the test switches scanned, the tarballs installed and the
      lifecycle run, the digests recorded, and the canary staged for the
-     update. A tooling test compares that list with the process host and build
-     jobs of the release workflow: a step it mirrors runs the same commands,
-     and each step it leaves out (the web app, the references, the dependency
-     install and two runner-only steps) is in a named list with its reason,
-     which the report's window repeats;
+     update. A tooling test compares that list with every job of the release
+     workflow that builds, packs or tests the tarballs: the two process host
+     jobs, the build and the Linux test. A step the path mirrors must run the
+     workflow step's whole script, so a flag or a command added in the
+     workflow fails the test, which names the step. Where the path runs a step
+     another way (the lifecycle run is a user unit here and a system unit in
+     the workflow), it carries the workflow's script next to its own and the
+     test compares that one. Each step it leaves out (the web app, the
+     references, the dependency install, the macOS helper, the check of
+     downloaded tarballs and the runner-only steps) is in a named list with
+     its reason, which the report's window repeats, and each job it leaves
+     out whole (plan, publish, verify, release and latest) is in a second
+     list with its reason;
   2. starts a user service manager of its own under a scratch home in `/tmp`,
      and runs the packed-install case of the upgrade suite in it: the
      updater's own install step puts the previous build on 2 test Nodes, each
@@ -1132,17 +1140,47 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   3. writes the timing file (`maia.canary-timing/v1`: commit, version, each
      step's seconds, their sum, the build's start and the load) and collects
      the report from it and the suite's ship result, into
-     `scripts/metrics/dx/reports/canary/`, named by the date and the commit;
-  4. runs `check --require-measured` on the report and exits 1 when metric 1
-     or 5 is `unmeasured`, when the run left a unit or its scratch folder, or
-     when the account's unit folder or unit files differ from before.
+     `scripts/metrics/dx/reports/canary/`, named by the run: its build's start
+     in UTC to the second and the first 12 characters of the commit, as in
+     `20261118T115500Z-0123456789ab.json`. A run never writes over a report:
+     two runs at one commit leave two files, and a run that would take a name
+     that exists exits 1 and leaves that file as it was;
+  4. runs `check --require-measured` on the report and exits 1 when it fails,
+     when the upgrade suite failed, when the run left a unit or its scratch
+     folder, or when the account's unit folder or unit files differ from
+     before. A failed canary stays recordable: the report is written first,
+     with the true numbers (D-390).
+
+  What each command exits, by what happened to the canary:
+
+  | What happened                                                           | `pnpm metrics:canary`                                   | `check <report> --require-measured` | `check --folder <folder>` |
+  | ----------------------------------------------------------------------- | ------------------------------------------------------- | ----------------------------------- | ------------------------- |
+  | A Session dropped                                                       | 1, report written                                       | 1, names the count                  | 0, prints the count       |
+  | An update failed or rolled back                                         | 1, report written, metric 1 `unmeasured`                | 1, names the count                  | 0, prints the count       |
+  | Metric 5 `unmeasured`, or metric 1 with no failed or rolled-back update | 1, report written                                       | 1, names the metric                 | 1, names the report       |
+  | The suite failed for another reason                                     | 1, report written, its label says that the suite failed | 0                                   | 0                         |
+
+  The folder check keeps accepting an honest report of a failed canary as a
+  well-formed record: metric 5 is a number, and metric 1 is a number, or
+  `unmeasured` only when the same report counts at least one failed or
+  rolled-back update (such a canary has no time to ship; a number there
+  would be invented). So a red canary does not turn every later pull request
+  red. The third row is a run whose suite left no ship result or the
+  in-process stand-in's: the folder check fails on it, as on a report that
+  names no canary or is not named as its run. The last row is a suite that
+  failed after it wrote a ship result that counts no failure: the command's
+  exit code and the report's label carry that, the report's numbers do not.
 
   Every unit and the scratch folder carry the run's ID, which the command
   prints first. It stops the units and removes the folder on every way out,
   an interrupt included, and `--clean <run id>` removes what a killed run
   left. It installs nothing in the account's home: the lifecycle check works
   in a folder of its own under the home, as in the release workflow, and
-  removes it. `prepare` rewrites the six package manifests, and the command
+  removes it, and the staged installs keep the package manager's
+  configuration, store, cache and state in the scratch folder, so a store
+  named in the account's own configuration is not read and the account's
+  package store gets no entry of the canary's packages. `prepare` rewrites
+  the six package manifests, and the command
   puts them back. The packages' `dist` folders hold the canary's release build
   afterwards, so build again before a suite that runs the built CLI. The logs,
   the timing file, the ship result and the listing of the account's unit
@@ -1174,7 +1212,9 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   leaves metrics 1 and 5 `unmeasured`, with that reason, so it never fills a
   canary report. `collect` refuses a result of another commit than `--sha`, a
   build with uncommitted changes, fewer than 2 Nodes, a Node with no live
-  Session before the update, counts that do not add up or exceed the Nodes,
+  Session before the update, counts that do not add up, updated and failed or
+  rolled-back updates that together count more Nodes than there are (2
+  updated and 1 failed on 2 Nodes),
   Nodes' answers that do not match the count of updates, zero update seconds,
   and a result of another canary than the timing file's or recorded before
   that canary's build started.
@@ -1187,21 +1227,41 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   steps it leaves out. `collect` takes the timing file alone, never seconds
   typed on the command line, and refuses one of another commit than `--sha`,
   of another version than a canary's, without its steps in order, or whose
-  total is not their sum. Metric 1 stays `unmeasured`, with the reason, when
-  the timing file or the ship result is missing, when the ship result is of
-  the in-process restart, or when a Node did not reach the canary. The number
-  of the two 18 November reports is comparable where it timed the same steps:
-  the process host, the package build, the version, the pack and verify, and
-  the install with its lifecycle run (D-368). It is not comparable in three
-  places: a recorded canary also times the test-switch scan, the digests and
-  the staging; its updater run installs the canary on each Node, where the
-  18 November run restarted the Nodes in process; and it is one run, not a
-  median of three.
+  total is not their sum to the millisecond. Metric 1 stays `unmeasured`,
+  with the reason, when the timing file or the ship result is missing, when
+  the ship result is of the in-process restart, or when a Node did not reach
+  the canary. `check` refuses a canary report whose metric 1 is not the
+  minutes of the parts its own window names (the timed steps, which add up,
+  plus the updater run), so `0.001` or `1e1` typed into a report fails, and
+  one that has a time for metric 1 while it counts a failed or rolled-back
+  update.
+
+  The number of the two 18 November reports and a recorded canary's are not
+  like for like. On 18 November metric 1 was the median of 3 runs of six
+  commands on one host: the process host built, the packages built, the
+  version set, the six packages packed and verified, and the tarballs
+  installed with one Node lifecycle run (D-368). No Node was updated and no
+  Session was live. A recorded canary's metric 1 is one run, not a median,
+  of those steps and three more (the test-switch scan, the digests and the
+  staging), plus one updater run that installs the canary on 2 Nodes that
+  each hold a live Session. `gate` compares the two by key and prints a
+  rise or a fall; read it as a change of what is measured, not of speed.
+
+- **Which report counts.** Each run of a canary leaves its own report. For a
+  canary, which is a commit, the report that counts is the newest run: the
+  greatest file name of that commit in the folder, since the name starts
+  with the run's start. `check --folder` prints that report for each canary
+  with the number of runs, and `gate` reads it in place of an earlier run of
+  the same commit and says so. An earlier report stays in the folder and
+  readable; `check <report>` reads exactly the file it is given.
 - **Limits.** No CI job runs the packed install: CI runs the in-process case,
   and a canary is recorded with the command above on a host with a user
   service manager. A published canary cannot be recorded today, because none
   can be published while npm is blocked (CP1) and the release workflow does
-  not write a timing file or a ship result.
+  not write a timing file or a ship result. The checks read a report as
+  written: one relabelled by hand so that its window, its number and its
+  counts still agree passes, and so does a report file renamed to another
+  run's start, which changes which run counts.
 - **Quarantine.** Flaky tests count as reruns only: a successful run on a
   later attempt counts when `earlierFailedJobs` names a job that failed in an
   earlier attempt, other than `Growth, secrets, file size and subject` (a
@@ -1220,11 +1280,20 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   when metric 1 (`mergeToCanary`) or 5 (`updateFailures`) is `unmeasured`, or
   when the report names no canary: `canary` holds its `kind` (`local` or
   `published`), `version`, `commit` and `installPath`, and metrics 1 and 5
-  must be of that commit. Canary reports live in
-  `scripts/metrics/dx/reports/canary/`; a tooling test, which PR CI runs with
-  `pnpm test:tooling`, runs this check on every report there and fails naming
-  the report. Without the option, any metric may stay `unmeasured` with a
-  reason.
+  must be of that commit. It exits 1 too, naming the count, when the report
+  counts a dropped Session or a failed or rolled-back update: a dropped
+  Session fails the check (D-390). Without the option, any metric may stay
+  `unmeasured` with a reason.
+- **`check --folder <folder>`** checks a folder of canary reports as
+  records. Canary reports live in `scripts/metrics/dx/reports/canary/`; a
+  tooling test, which PR CI runs with `pnpm test:tooling`, runs this check
+  on that folder. It reads the `.json` files of the folder and nothing else:
+  a note beside the reports or a subfolder is not checked. It exits 1, naming
+  each file, on an invalid report, one that names no canary, one that leaves
+  metric 5 `unmeasured` or metric 1 `unmeasured` without a failed or
+  rolled-back update, and a file whose name is not its run's: another shape,
+  or a commit other than its canary's. It exits 0 on a well-formed report of
+  a failed canary and prints what the newest run of each canary counts.
 - **`gate <report> --against <report>`** exits 1 and names each regressed
   number, and fails closed when either report is missing, unreadable or
   invalid. A number regresses when it rises by more than its tolerance, and

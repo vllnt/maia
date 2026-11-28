@@ -42,7 +42,7 @@ import {
 
 import { canaryPath, stagedStep } from "./canary-path.mjs";
 import { run as dx } from "./dx.mjs";
-import { timingSchemaVersion } from "./report.mjs";
+import { canaryReportName, timingSchemaVersion } from "./report.mjs";
 
 const usage = `Usage:
   node scripts/metrics/dx/canary.mjs --runs <file> --window <from>..<to>
@@ -254,6 +254,21 @@ const runPath = (run, version, steps) => {
 };
 
 /**
+ * The package manager's configuration, store, cache and state for the staged
+ * installs: in the run's scratch folder, as the updater gives its own install
+ * a home, so the account's package store gets no entry of the packed canary.
+ * The configuration folder moves too: a store named in the account's own
+ * configuration would win over the scratch store.
+ * @param {string} scratch
+ */
+export const packageFolders = (scratch) => ({
+  ["XDG_CACHE_HOME"]: join(scratch, "pnpm", "cache"),
+  ["XDG_CONFIG_HOME"]: join(scratch, "pnpm", "config"),
+  ["XDG_DATA_HOME"]: join(scratch, "pnpm", "data"),
+  ["XDG_STATE_HOME"]: join(scratch, "pnpm", "state"),
+});
+
+/**
  * Stages one packed version as the updater stages a release it fetched, and
  * gives its release manifest. `prepare` rewrote the manifests for the pack;
  * this puts them back as the commit has them first.
@@ -265,7 +280,8 @@ const stage = async (run, version) => {
   const directory = join(run.scratch, `npm-${version}`);
   writeInstallProject(root, releaseDependencies({ directory, version }));
   stageTarballs(root, directory);
-  await pnpmInstall(root, 0);
+  // prettier-ignore
+  await pnpmInstall(root, 0, { ...process.env, ...packageFolders(run.scratch) });
   assertInstalledVersions(root, version);
   return join(
     root,
@@ -296,11 +312,24 @@ const build = async (run) => {
 };
 
 /**
+ * That the suite failed, with its log, as the one thing wrong; a signal ends
+ * the run instead.
+ * @param {unknown} error
+ */
+const suiteFailure = (error) => {
+  if (state.interrupted !== undefined) throw error;
+  return [
+    `the upgrade ${error instanceof Error ? error.message : String(error)}`,
+  ];
+};
+
+/**
  * Starts the run's own user service manager under the scratch home, as a unit
  * that carries the run's ID, and runs the packed-install case of the upgrade
  * suite against it. A failed case still leaves its result, which counts the
- * failure; the report then says so.
+ * failure; the report then says so, and so does this step.
  * @param {Run} run @param {Readonly<{ canary: string; previous: string }>} staged
+ * @returns {Promise<ReadonlyArray<string>>} that the suite failed, and its log; nothing when it passed
  */
 const update = async (run, staged) => {
   const home = join(run.scratch, "h");
@@ -318,7 +347,7 @@ const update = async (run, staged) => {
     run: run.id,
     runtime,
   };
-  await logged(run, "suite", {
+  return logged(run, "suite", {
     arguments: ["run", "--maxWorkers=2", suite.file, "-t", suite.case],
     command: join(repositoryRoot, "services/node/node_modules/.bin/vitest"),
     cwd: join(repositoryRoot, "services/node"),
@@ -330,42 +359,54 @@ const update = async (run, staged) => {
       [suite.plan]: JSON.stringify(plan),
       ["XDG_RUNTIME_DIR"]: runtime,
     },
-  }).catch((/** @type {unknown} */ error) => {
-    if (state.interrupted !== undefined) throw error;
-    console.error(error instanceof Error ? error.message : String(error));
-  });
+  }).then(() => [], suiteFailure);
+};
+
+/**
+ * Writes a run's report. `wx` refuses a file that exists: no run writes over
+ * another run's report, and the refusal keeps what the run already found
+ * wrong.
+ * @param {string} report @param {string} text @param {ReadonlyArray<string>} wrong
+ */
+const writeNew = (report, text, wrong) => {
+  try {
+    writeFileSync(report, text, { flag: "wx" });
+  } catch (error) {
+    const refused = error instanceof Error ? error.message : String(error);
+    throw new Error([...wrong, refused].join("\n"), { cause: error });
+  }
 };
 
 /**
  * The run, from the build to the checked report: it collects the report from
- * the run's own timing file and ship result into the folder of canary reports
- * and checks it as one.
- * @param {Run} run @returns {Promise<number>} the exit code of `check --require-measured`
+ * the run's own timing file and ship result into the folder of canary
+ * reports, under a name no other run has, and checks it as one. A canary that
+ * dropped a Session, failed an update or failed its suite still leaves its
+ * report, with the true numbers.
+ * @param {Run} run @param {Host} on
+ * @returns {Promise<ReadonlyArray<string>>} what is wrong with the canary: that the suite failed, and what `check --require-measured` says
  */
-const record = async (run) => {
-  const { before, startedAt, steps, ...staged } = await build(run);
-  await update(run, staged);
+const record = async (run, on) => {
+  const { before, startedAt, steps, ...staged } = await on.build(run);
+  const failed = await on.update(run, staged);
   const load = { after: loadavg()[0] ?? 0, before };
   const timing = join(run.evidence, "canary-timing.json");
-  writeFileSync(
-    timing,
-    `${JSON.stringify(timingFile({ commit: run.sha, load, startedAt, steps }), undefined, 2)}\n`,
-  );
-  const ship = join(run.evidence, "ship-result.json");
-  const name = `${startedAt.slice(0, 10)}-${run.sha.slice(0, 12)}`;
   // prettier-ignore
-  const collected = dx(["collect", "--runs", run.runs, "--window", run.window, "--sha", run.sha, "--label", `local canary ${name}`, "--canary-timing", timing, ...(existsSync(ship) ? ["--ship-result", ship] : [])]);
-  if (collected.exitCode !== 0) throw new Error(collected.output);
-  const folder = join(repositoryRoot, "scripts/metrics/dx/reports/canary");
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, `${name}.json`), `${collected.output}\n`);
-  const checked = dx([
-    "check",
-    join(folder, `${name}.json`),
-    "--require-measured",
-  ]);
-  (checked.exitCode === 0 ? console.info : console.error)(checked.output);
-  return checked.exitCode;
+  writeFileSync(timing, `${JSON.stringify(timingFile({ commit: run.sha, load, startedAt, steps }), undefined, 2)}\n`);
+  const ship = join(run.evidence, "ship-result.json");
+  const name = canaryReportName(startedAt, run.sha);
+  const label = `local canary ${name.slice(0, -5)}${failed.length === 0 ? "" : "; the upgrade suite failed"}`;
+  // prettier-ignore
+  const collected = dx(["collect", "--runs", run.runs, "--window", run.window, "--sha", run.sha, "--label", label, "--canary-timing", timing, ...(existsSync(ship) ? ["--ship-result", ship] : [])]);
+  if (collected.exitCode !== 0) {
+    throw new Error([...failed, collected.output].join("\n"));
+  }
+  mkdirSync(on.folder, { recursive: true });
+  const report = join(on.folder, name);
+  writeNew(report, `${collected.output}\n`, failed);
+  const checked = dx(["check", report, "--require-measured"]);
+  if (checked.exitCode === 0) on.log.info(checked.output);
+  return [...failed, ...(checked.exitCode === 0 ? [] : [checked.output])];
 };
 
 /**
@@ -393,22 +434,22 @@ const prepare = (runs, window) => {
 /**
  * One run, then its cleanup and the comparison of the account's units with
  * their listing from before.
- * @param {Run} run @returns {Promise<ReadonlyArray<string>>} what is wrong, if anything
+ * @param {Run} run @param {Host} on @returns {Promise<ReadonlyArray<string>>} what is wrong, if anything
  */
-const settled = async (run) => {
-  const before = accountUnits();
+const settled = async (run, on) => {
+  const before = on.accountUnits();
   mkdirSync(run.evidence);
   mkdirSync(run.scratch);
   /** @type {Array<string>} */
   const wrong = [];
   try {
-    if ((await record(run)) !== 0) wrong.push("the report is no canary report");
+    wrong.push(...(await record(run, on)));
   } catch (error) {
     wrong.push(error instanceof Error ? error.message : String(error));
   } finally {
-    wrong.push(...clean(run.id).map((line) => `the run left ${line}`));
+    wrong.push(...on.clean(run.id).map((line) => `the run left ${line}`));
   }
-  const after = accountUnits();
+  const after = on.accountUnits();
   const listing = join(run.evidence, "account-units.txt");
   writeFileSync(listing, `# before\n${before}\n# after\n${after}\n`);
   return after === before
@@ -416,25 +457,46 @@ const settled = async (run) => {
     : [...wrong, `the account's units changed during the run; see ${listing}`];
 };
 
-/** @param {ReadonlyArray<string>} argv @returns {Promise<number>} the exit code */
-const main = async (argv) => {
+/**
+ * What a run does on its host, and where its report goes; a test hands `main`
+ * stand-ins for the build and the update.
+ * @typedef {Readonly<{ accountUnits: () => string; build: (run: Run) => Promise<Readonly<{ before: number; canary: string; previous: string; startedAt: string; steps: ReadonlyArray<Readonly<{ name: string; seconds: number }>> }>>; clean: (id: string) => ReadonlyArray<string>; folder: string; log: Pick<Console, "error" | "info">; prepare: (runs: string | undefined, window: string | undefined) => Run; update: (run: Run, staged: Readonly<{ canary: string; previous: string }>) => Promise<ReadonlyArray<string>> }>} Host
+ * @type {Host}
+ */
+const host = Object.freeze({
+  accountUnits,
+  build,
+  clean,
+  folder: join(repositoryRoot, "scripts/metrics/dx/reports/canary"),
+  log: console,
+  prepare,
+  update,
+});
+
+/**
+ * The command. It exits 1 when anything is wrong with the run: a dropped
+ * Session, a failed or rolled-back update, an unmeasured ship metric, a suite
+ * that failed, or something the run left behind.
+ * @param {ReadonlyArray<string>} argv @param {Host} [on] @returns {Promise<number>} the exit code
+ */
+export const main = async (argv, on = host) => {
   const { values } = parseArgs({
     args: [...argv],
     // prettier-ignore
     options: { clean: { type: "string" }, runs: { type: "string" }, window: { type: "string" } },
   });
   if (values.clean !== undefined) {
-    const left = clean(values.clean);
-    console.info(left.length === 0 ? "Nothing remains." : left.join("\n"));
+    const left = on.clean(values.clean);
+    on.log.info(left.length === 0 ? "Nothing remains." : left.join("\n"));
     return left.length === 0 ? 0 : 1;
   }
   process.umask(0o022);
-  const run = prepare(values.runs, values.window);
-  console.info(
+  const run = on.prepare(values.runs, values.window);
+  on.log.info(
     `Run ${run.id}: evidence in ${run.evidence}; a killed run is cleaned with --clean ${run.id}`,
   );
-  const wrong = await settled(run);
-  if (wrong.length > 0) console.error(wrong.join("\n"));
+  const wrong = await settled(run, on);
+  if (wrong.length > 0) on.log.error(wrong.join("\n"));
   return wrong.length === 0 ? 0 : 1;
 };
 

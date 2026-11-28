@@ -4,30 +4,41 @@
  * (`canary.mjs`) times on one host. Each step runs its `script` under
  * `bash -e` with `VERSION`, `ARTIFACTS` and `PROCESS_HOST` set, as the
  * workflow does, and `UNIT`, the name of the run's unit for the lifecycle
- * check. `canary-path.test.mjs` compares this list with the workflow:
- * a step marked `same` runs the workflow step's script unchanged, any other
- * runs the commands in `shares`, and every other `run` step of the two jobs
- * is in `leftOut` with its reason.
+ * check. `canary-path.test.mjs` compares this list with the workflow, whole
+ * script for whole script: a step names each workflow step it stands for in
+ * `mirrors`, with the script the workflow runs there when that differs from
+ * the step's own. Every other `run` step of those jobs is in `leftOut` with its
+ * reason, and every other job in `leftOutJobs`.
  *
- * @typedef {Readonly<{ environment?: ReadonlyArray<string>; job: "build" | "linux-host"; name: string; same?: true; script: string; shares?: ReadonlyArray<string>; step: string }>} CanaryStep
+ * @typedef {Readonly<{ job: string; script?: string; step: string }>} Mirrored
+ * @typedef {Readonly<{ environment?: ReadonlyArray<string>; mirrors: ReadonlyArray<Mirrored>; name: string; script: string }>} CanaryStep
  */
 
 const processHost = "services/node/dist/bin/maia-process-host-linux-x64";
+const compile = `node services/node/scripts/build-linux-process-host.mjs --output ${processHost}`;
+const delegated =
+  "-p Delegate=yes -p DelegateSubgroup=node -p RuntimeMaxSec=600";
+const unitPlace =
+  '"--working-directory=$PWD" "--setenv=PATH=$PATH" "--setenv=HOME=$HOME"';
 const lifecycle =
-  'scripts/release/installed-lifecycle.mjs --version "$VERSION" --directory "$ARTIFACTS" --lifecycle';
+  '"$(command -v node)" scripts/release/installed-lifecycle.mjs --version "$VERSION" --directory "$ARTIFACTS" --lifecycle';
+const lifecycleStep = "Install the tarballs and run the Node lifecycle";
+/** The workflow's lifecycle run: a system unit of the runner's user, which gets the job's values by name. */
+const workflowLifecycle = `sudo systemd-run --quiet --wait --collect --pipe "--uid=$(id -u)" "--gid=$(id -g)" ${delegated} ${unitPlace} --setenv=CI=true "--setenv=VERSION=$VERSION" "--setenv=ARTIFACTS=$ARTIFACTS" ${lifecycle}`;
+
+/** @param {string} step @returns {ReadonlyArray<Mirrored>} a step of the build job that the path runs unchanged */
+const built = (step) => [{ job: "build", step }];
 
 /** @type {ReadonlyArray<CanaryStep>} */
 export const canaryPath = Object.freeze([
   {
     environment: ["MAIA_SOURCE_REVISION"],
-    job: "linux-host",
+    mirrors: [
+      { job: "linux-host", script: compile, step: "Compile the helper" },
+    ],
     name: "process host built",
     // The workflow hands the helper to the build job as an artifact; this step copies the helper there.
-    script: `node services/node/scripts/build-linux-process-host.mjs --output ${processHost}\nmkdir -p "$PROCESS_HOST"\ncp -p ${processHost} ${processHost}.build.json "$PROCESS_HOST/"`,
-    shares: [
-      `node services/node/scripts/build-linux-process-host.mjs --output ${processHost}`,
-    ],
-    step: "Compile the helper",
+    script: `${compile}\nmkdir -p "$PROCESS_HOST"\ncp -p ${processHost} ${processHost}.build.json "$PROCESS_HOST/"`,
   },
   {
     environment: [
@@ -36,61 +47,56 @@ export const canaryPath = Object.freeze([
       "MAIA_RELEASE_VERSION",
       "MAIA_SOURCE_REVISION",
     ],
-    job: "build",
+    mirrors: built("Build the public packages"),
     name: "public packages built",
-    same: true,
     script:
       "pnpm --filter @maiaos/node... --filter @maiaos/client-core... --filter @maiaos/cli... build",
-    step: "Build the public packages",
   },
   {
     // `prepare` refuses to run outside CI, so this step alone gets the two variables that say CI.
     environment: ["CI", "GITHUB_ACTIONS"],
-    job: "build",
+    mirrors: built("Set the release version in every manifest"),
     name: "version set in the manifests",
-    same: true,
     script:
       'node scripts/release/npm-packages.mjs prepare --version "$VERSION"',
-    step: "Set the release version in every manifest",
   },
   {
-    job: "build",
+    mirrors: built("Pack and verify the tarballs"),
     name: "tarballs packed and verified",
-    same: true,
     script: `mkdir -p "$ARTIFACTS"
 for DIRECTORY in packages/protocol packages/sdk packages/agent services/node packages/client-core apps/cli
 do
   pnpm --dir "$DIRECTORY" pack --pack-destination "$ARTIFACTS"
 done
 node scripts/release/npm-packages.mjs verify --directory "$ARTIFACTS" --version "$VERSION"`,
-    step: "Pack and verify the tarballs",
   },
   {
-    job: "build",
+    mirrors: built("Check that no test switch reaches the tarballs"),
     name: "test switches scanned",
-    same: true,
     script:
       'node scripts/release/test-switch-scan.mjs --directory "$ARTIFACTS"',
-    step: "Check that no test switch reaches the tarballs",
   },
   {
-    job: "build",
+    // The build job runs the lifecycle, then the test job runs it again on a clean runner; one host runs it once.
+    mirrors: [
+      { job: "build", script: workflowLifecycle, step: lifecycleStep },
+      {
+        job: "test-linux",
+        script: `uname -r\n${workflowLifecycle}`,
+        step: lifecycleStep,
+      },
+    ],
     name: "tarballs installed and lifecycle run",
     // The workflow's delegated unit is a system unit of the runner's user; this one is a user unit that carries the run's name.
-    script: `systemd-run --user --quiet --wait --collect --pipe "--unit=$UNIT" -p Delegate=yes -p DelegateSubgroup=node -p RuntimeMaxSec=600 "--working-directory=$PWD" "--setenv=PATH=$PATH" "--setenv=HOME=$HOME" "$(command -v node)" ${lifecycle}`,
-    shares: [
-      "-p Delegate=yes -p DelegateSubgroup=node -p RuntimeMaxSec=600",
-      lifecycle,
-    ],
-    step: "Install the tarballs and run the Node lifecycle",
+    script: `systemd-run --user --quiet --wait --collect --pipe "--unit=$UNIT" ${delegated} ${unitPlace} ${lifecycle}`,
   },
   {
-    job: "build",
+    mirrors: built(
+      "Record the digests of the tarballs and the install lockfile",
+    ),
     name: "digests recorded",
-    same: true,
     script:
       '(cd "$ARTIFACTS" && sha256sum -- *.tgz maia-install.json > SHA256SUMS)',
-    step: "Record the digests of the tarballs and the install lockfile",
   },
 ]);
 
@@ -107,30 +113,46 @@ const web =
   "the web app is a release file of its own that no test Node installs, and its build is not a small cost";
 const references =
   "the references are documentation assets of a release; no package holds them";
+const runtime =
+  "a runner's Node.js runtime is group-writable; a local one is private already, and the install refuses it otherwise";
+const noMac = "no macOS process host is built on a Linux host";
 
 /**
- * The `run` steps of the two workflow jobs that the path leaves out, each with
- * its reason. A report's window names them.
+ * The `run` steps of the mirrored jobs that the path leaves out, each named
+ * `<job>: <step>` with its reason. A report's window names them.
  * @type {Readonly<Record<string, string>>}
  */
 export const leftOut = Object.freeze({
-  ["Build the web app"]: web,
-  ["Check that the Node package carries the web archive's digest"]: web,
-  ["Check that the references are reproducible"]: references,
-  ["Give the Node.js runtime private permissions"]:
-    "a runner's Node.js runtime is group-writable; a local one is private already, and the install refuses it otherwise",
-  ["Install dependencies"]:
+  ["build: Build the web app"]: web,
+  ["build: Check that the Node package carries the web archive's digest"]: web,
+  ["build: Check that the references are reproducible"]: references,
+  ["build: Give the Node.js runtime private permissions"]: runtime,
+  ["build: Install dependencies"]:
     "the command runs in a checkout whose dependencies are installed",
-  ["Pack the web app into a release file"]: web,
-  ["Put the web archive's digest in the Node package"]: web,
-  ["Record the digests of the web archive"]: web,
-  ["Say that the Node package carries the Linux process host only"]:
+  ["build: Pack the web app into a release file"]: web,
+  ["build: Put the web archive's digest in the Node package"]: web,
+  ["build: Record the digests of the web archive"]: web,
+  ["build: Say that the Node package carries the Linux process host only"]:
     "a notice for the workflow's summary",
-  ["Write the machine-readable references"]: references,
+  ["build: Write the machine-readable references"]: references,
+  ["darwin-host: Compile the helper"]: noMac,
+  ["test-linux: Check the tarballs against the build's digests"]:
+    "one host packs and installs the same files, so no download needs a check",
+  ["test-linux: Give the Node.js runtime private permissions"]: runtime,
+});
+
+const unpublished = "nothing is published, so no registry holds the canary";
+
+/** The jobs of the release workflow the path mirrors no step of, each with its reason. */
+export const leftOutJobs = Object.freeze({
+  latest: unpublished,
+  plan: "it plans a release's version and channel; a local canary's two versions are fixed",
+  publish: unpublished,
+  release: "a local canary gets no tag, changelog entry or pre-release",
+  verify: unpublished,
 });
 
 /** The variables of a mirrored workflow step that the path does not set, each with its reason. */
 export const leftOutEnvironment = Object.freeze({
-  ["MAIA_NODE_PREBUILT_DARWIN_PROCESS_HOST"]:
-    "no macOS process host is built on a Linux host",
+  ["MAIA_NODE_PREBUILT_DARWIN_PROCESS_HOST"]: noMac,
 });

@@ -10,19 +10,11 @@ import {
   canaryStepNames,
   leftOut,
   leftOutEnvironment,
+  leftOutJobs,
   stagedStep,
 } from "./canary-path.mjs";
 
-const workflow = /** @type {unknown} */ (
-  parse(
-    readFileSync(
-      fileURLToPath(
-        new URL("../../../.github/workflows/publish.yml", import.meta.url),
-      ),
-      "utf8",
-    ),
-  )
-);
+/** @typedef {Readonly<{ environment: ReadonlyArray<string>; id: string; script: string }>} WorkflowStep */
 
 /** @param {unknown} value @returns {Record<string, unknown>} */
 const recordOf = (value) =>
@@ -30,59 +22,90 @@ const recordOf = (value) =>
     ? /** @type {Record<string, unknown>} */ (value)
     : {};
 
-/** The two jobs that build, pack and verify the packages, in the order they run. */
-const jobs = /** @type {const} */ (["linux-host", "build"]);
+const releaseJobs = recordOf(
+  recordOf(
+    parse(
+      readFileSync(
+        fileURLToPath(
+          new URL("../../../.github/workflows/publish.yml", import.meta.url),
+        ),
+        "utf8",
+      ),
+    ),
+  ).jobs,
+);
+
+/** @param {Readonly<{ job: string; step: string }>} mirrored */
+const idOf = ({ job, step }) => `${job}: ${step}`;
 
 /**
- * The steps of a workflow job that run a script: name, script and variables.
- * @param {string} job
+ * The steps that run a script in every job the path does not leave out, in
+ * the order the workflow lists them: `<job>: <step>`, script and variables.
+ * @type {ReadonlyArray<WorkflowStep>}
  */
-const runSteps = (job) => {
-  const { steps } = recordOf(recordOf(recordOf(workflow).jobs)[job]);
-  assert.ok(Array.isArray(steps), job);
-  return steps
-    .map(recordOf)
-    .filter(({ run }) => typeof run === "string")
-    .map(({ env, name, run }) => ({
-      environment: Object.keys(recordOf(env)),
-      job,
-      name: String(name),
-      script: String(run),
-    }));
-};
-
-const workflowSteps = jobs.flatMap(runSteps);
+const workflowSteps = Object.keys(releaseJobs)
+  .filter((job) => !Object.hasOwn(leftOutJobs, job))
+  .flatMap((job) => {
+    const { steps } = recordOf(releaseJobs[job]);
+    assert.ok(Array.isArray(steps), job);
+    return steps
+      .map(recordOf)
+      .filter(({ run }) => typeof run === "string")
+      .map(({ env, name, run }) => ({
+        environment: Object.keys(recordOf(env)),
+        id: idOf({ job, step: String(name) }),
+        script: String(run),
+      }));
+  });
 
 /** A script on one line: continuations joined and blanks collapsed. @param {string} script */
 const flat = (script) =>
   script.replaceAll("\\\n", " ").replaceAll(/\s+/gu, " ").trim();
 
-/** @param {import("./canary-path.mjs").CanaryStep} step */
-const workflowStepOf = (step) => {
-  const found = workflowSteps.filter(
-    ({ job, name }) => job === step.job && name === step.step,
-  );
-  const [only, ...others] = found;
-  assert.ok(only !== undefined && others.length === 0, step.step);
+/** @param {ReadonlyArray<WorkflowStep>} steps @param {Readonly<{ job: string; step: string }>} mirrored */
+const stepOf = (steps, mirrored) => {
+  const [only, ...others] = steps.filter(({ id }) => id === idOf(mirrored));
+  assert.ok(only !== undefined && others.length === 0, idOf(mirrored));
   return only;
 };
 
-void test("every step of the release workflow's process host and build jobs that runs a script is timed by the local-canary path or left out with its reason, once", () => {
-  const timed = canaryPath.map(({ step }) => step);
+/**
+ * Each timed step whose mirrored workflow step runs another script than the
+ * path says it runs, named with that workflow step.
+ * @param {ReadonlyArray<WorkflowStep>} steps
+ */
+const differences = (steps) =>
+  canaryPath.flatMap(({ mirrors, name, script }) =>
+    mirrors
+      .filter(
+        (mirrored) =>
+          flat(stepOf(steps, mirrored).script) !==
+          flat(mirrored.script ?? script),
+      )
+      .map((mirrored) => `${name} (${idOf(mirrored)})`),
+  );
+
+void test("every step that runs a script in the release workflow's jobs that build, pack and test the tarballs is timed by the local-canary path or left out with its reason, once, and every other job is left out with its reason", () => {
+  const timed = canaryPath.flatMap(({ mirrors }) => mirrors.map(idOf));
   const named = [...timed, ...Object.keys(leftOut)];
   assert.deepEqual(
     named.toSorted(),
-    workflowSteps.map(({ name }) => name).toSorted(),
+    workflowSteps.map(({ id }) => id).toSorted(),
   );
   assert.equal(new Set(named).size, named.length);
-  Object.entries(leftOut).forEach(([step, reason]) => {
-    assert.ok(reason.trim().length > 0, step);
+  Object.entries({ ...leftOut, ...leftOutJobs }).forEach(([name, reason]) => {
+    assert.ok(reason.trim().length > 0, name);
+  });
+  Object.keys(leftOutJobs).forEach((job) => {
+    assert.ok(Object.hasOwn(releaseJobs, job), job);
   });
 });
 
 void test("the local-canary path runs its steps in the workflow's order", () => {
-  const order = canaryPath.map((step) =>
-    workflowSteps.indexOf(workflowStepOf(step)),
+  const order = canaryPath.map(({ mirrors: [first] }) =>
+    workflowSteps.indexOf(
+      stepOf(workflowSteps, first ?? { job: "", step: "" }),
+    ),
   );
   assert.deepEqual(
     order,
@@ -90,17 +113,21 @@ void test("the local-canary path runs its steps in the workflow's order", () => 
   );
 });
 
-void test("a timed step runs the workflow step's script unchanged, or the commands it names as shared with it", () => {
-  canaryPath.forEach((step) => {
-    const { script } = workflowStepOf(step);
-    if (step.same === true) {
-      assert.equal(flat(step.script), flat(script), step.name);
-      return;
-    }
-    assert.ok(step.shares !== undefined && step.shares.length > 0, step.name);
-    step.shares.forEach((command) => {
-      assert.ok(flat(script).includes(flat(command)), `${step.name}: workflow`);
-      assert.ok(flat(step.script).includes(flat(command)), step.name);
+void test("each workflow step a timed step stands for runs the whole script the path says it runs: the step's own, or the one it names where its own differs", () => {
+  assert.deepEqual(differences(workflowSteps), []);
+});
+
+void test("a mirrored workflow step that gains a flag or a command fails the comparison, which names the timed step and the workflow step", () => {
+  canaryPath.forEach(({ mirrors, name }) => {
+    mirrors.forEach((mirrored) => {
+      [" --verbose", "\necho done"].forEach((gained) => {
+        const changed = workflowSteps.map((step) =>
+          step.id === idOf(mirrored)
+            ? { ...step, script: `${step.script}${gained}` }
+            : step,
+        );
+        assert.deepEqual(differences(changed), [`${name} (${idOf(mirrored)})`]);
+      });
     });
   });
 });
@@ -108,11 +135,11 @@ void test("a timed step runs the workflow step's script unchanged, or the comman
 // A runner sets these two itself; the path sets them for the one step that refuses to run without them.
 const runnerOnly = new Set(["CI", "GITHUB_ACTIONS"]);
 
-void test("a timed step sets the variables its workflow step sets, and one it does not set is left out with its reason", () => {
+void test("a timed step sets the variables its workflow steps set, and one it does not set is left out with its reason", () => {
   canaryPath.forEach((step) => {
-    const wanted = workflowStepOf(step).environment.filter(
-      (name) => !Object.hasOwn(leftOutEnvironment, name),
-    );
+    const wanted = step.mirrors
+      .flatMap((mirrored) => stepOf(workflowSteps, mirrored).environment)
+      .filter((name) => !Object.hasOwn(leftOutEnvironment, name));
     const set = (step.environment ?? []).filter(
       (name) => !runnerOnly.has(name),
     );

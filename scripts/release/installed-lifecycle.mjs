@@ -358,9 +358,10 @@ export const writeInstallProject = (root, dependencies) => {
  * Runs `pnpm install`, retrying while a fresh release has not reached every
  * registry mirror yet.
  * @param {string} root @param {number} retries
+ * @param {NodeJS.ProcessEnv} [environment] pnpm's environment: this process's, unless a caller keeps pnpm's folders elsewhere
  * @returns {Promise<void>}
  */
-export const pnpmInstall = async (root, retries) => {
+export const pnpmInstall = async (root, retries, environment = process.env) => {
   // The Node refuses a worker package that group or others can write, so the
   // install must not inherit a runner's umask 002.
   const previousUmask = process.umask(0o022);
@@ -369,7 +370,7 @@ export const pnpmInstall = async (root, retries) => {
       return spawnSync(
         "pnpm",
         ["install", "--ignore-scripts", `--registry=${registry}`],
-        { cwd: root, encoding: "utf8", env: process.env, shell: false },
+        { cwd: root, encoding: "utf8", env: environment, shell: false },
       );
     } finally {
       process.umask(previousUmask);
@@ -381,7 +382,7 @@ export const pnpmInstall = async (root, retries) => {
   if (retries === 0) throw new Error(failure);
   process.stderr.write(`${failure}\nRetrying, ${String(retries)} left.\n`);
   await delay(installRetryMilliseconds);
-  await pnpmInstall(root, retries - 1);
+  await pnpmInstall(root, retries - 1, environment);
 };
 
 /**

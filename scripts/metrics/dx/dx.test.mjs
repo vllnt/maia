@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -17,7 +15,8 @@ import { fileURLToPath, URL } from "node:url";
 import { runCommand } from "../../lib/process.mjs";
 
 import { run } from "./dx.mjs";
-import { readJson, readReport } from "./report.mjs";
+import { failedCanaries } from "./fixtures/failed-canaries.mjs";
+import { canaryReportName, readJson, readReport } from "./report.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const entry = join(here, "dx.mjs");
@@ -420,39 +419,216 @@ void test("check, with and without --require-measured, refuses a negative value,
     });
   });
   const fraction = checkChanged("number-minutes", (report) =>
-    withMetric(report, "mergeToCanary", { values: { median: 0.5 } }),
+    withMetric(report, "prCiTime", { values: { median: 0.5, p90: 0.5 } }),
   );
   assert.equal(fraction.required.exitCode, 0, fraction.required.output);
 });
 
-/** `check --require-measured` on every file of a folder of canary reports: the failures, each naming its report. @param {string} folder */
-const uncheckedCanaryReports = (folder) =>
-  (existsSync(folder) ? readdirSync(folder) : [])
-    .map((name) => run(["check", join(folder, name), "--require-measured"]))
-    .filter(({ exitCode }) => exitCode !== 0)
-    .map(({ output }) => output);
+/** What a canary report's metric 1 must be: the minutes of the parts its window names. */
+const notItsParts =
+  /mergeToCanary: its number must be the minutes of the parts/u;
 
-void test("every canary report committed under reports/canary passes check --require-measured", () => {
-  assert.deepEqual(uncheckedCanaryReports(canaryReports), []);
+/** @type {ReadonlyArray<[string, (window: string) => object]>} */
+const refusedTimes = [
+  ["tiny", () => ({ values: { median: 0.001 } })],
+  ["exponent", () => ({ values: { median: 1e1 } })],
+  [
+    "tiny-path",
+    (window) => ({ window: window.replace(" in 99.9 s", " in 0.001 s") }),
+  ],
+  [
+    "exponent-path",
+    (window) => ({ window: window.replace(" in 99.9 s", " in 1e1 s") }),
+  ],
+  [
+    "tiny-step",
+    (window) => ({ window: window.replace("built 44,", "built 0.001,") }),
+  ],
+  [
+    "exponent-update",
+    (window) => ({ window: window.replace("12.3 s for", "1e1 s for") }),
+  ],
+  [
+    "other-update",
+    (window) => ({ window: window.replace("12.3 s for", "0.001 s for") }),
+  ],
+  ["no-parts", () => ({ window: "typed by hand" })],
+];
+
+void test("check refuses a canary report whose metric 1 is not the minutes of the parts its own window names: a tiny or exponent number, a path that takes less than its steps, a step or an updater run in other seconds", () => {
+  refusedTimes.forEach(([name, change]) => {
+    const { path, plain, required } = checkChanged(`time-${name}`, (report) =>
+      withMetric(
+        report,
+        "mergeToCanary",
+        change(report.metrics.mergeToCanary?.window ?? ""),
+      ),
+    );
+    [plain, required].forEach((result) => {
+      assert.equal(result.exitCode, 1, name);
+      assert.ok(result.output.includes(path), result.output);
+      assert.match(result.output, notItsParts, name);
+    });
+  });
 });
 
-void test("the check of the canary reports folder fails naming each report that leaves a ship metric unmeasured or names no canary", () => {
-  const folder = join(directory, "canary-reports");
+void test("check refuses a canary report whose counts contradict each other: a time for metric 1, which only a canary that reached every Node has, with 1 or 2 failed or rolled-back updates", () => {
+  [1, 2].forEach((failedOrRolledBack) => {
+    const { plain, required } = checkChanged(
+      `contradiction-${String(failedOrRolledBack)}`,
+      (report) =>
+        withMetric(report, "updateFailures", {
+          values: { failedOrRolledBack, sessionsDropped: 0 },
+        }),
+    );
+    [plain, required].forEach((result) => {
+      assert.equal(result.exitCode, 1);
+      assert.match(
+        result.output,
+        new RegExp(
+          `failedOrRolledBack is ${String(failedOrRolledBack)}, yet mergeToCanary has a time`,
+          "u",
+        ),
+      );
+    });
+  });
+});
+
+void test("check --require-measured exits 1 on the valid report of a canary that dropped a Session or whose update failed or rolled back, and names the count", () => {
+  Object.entries(failedCanaries).forEach(([name, { counts, ship }]) => {
+    const failed = collectCanary(`failed-${name}.json`, { ship });
+    assert.equal(failed.exitCode, 0, failed.output);
+    assert.equal(run(["check", failed.path]).exitCode, 0, name);
+    const required = run(["check", failed.path, "--require-measured"]);
+    assert.equal(required.exitCode, 1, name);
+    assert.equal(
+      required.output,
+      `Canary report ${failed.path} counts ${counts}.`,
+    );
+  });
+});
+
+const commit = "a".repeat(40);
+
+/**
+ * Checks a new folder that holds the reports, in order, as runs of one
+ * canary a minute apart.
+ * @param {string} name @param {ReadonlyArray<string>} reports
+ */
+const checkFolder = (name, reports) => {
+  const folder = join(directory, name);
   mkdirSync(folder);
-  writeFileSync(join(folder, "good.json"), readFileSync(canary.path));
-  assert.deepEqual(uncheckedCanaryReports(folder), []);
-  writeFileSync(
-    join(folder, "unmeasured.json"),
-    readFileSync(reportWithout("folder.json", ["updateFailures"])),
-  );
-  writeFileSync(join(folder, "baseline.json"), readFileSync(baseline));
-  const failures = uncheckedCanaryReports(folder);
-  assert.equal(failures.length, 2);
-  assert.match(failures.join("\n"), /baseline\.json names no canary/u);
-  assert.match(
-    failures.join("\n"),
-    /unmeasured\.json leaves updateFailures unmeasured/u,
-  );
+  const paths = reports.map((path, index) => {
+    const run_ = canaryReportName(
+      `2026-11-18T11:5${String(index)}:00Z`,
+      commit,
+    );
+    writeFileSync(join(folder, run_), readFileSync(path));
+    return join(folder, run_);
+  });
+  return { folder, paths, ...run(["check", "--folder", folder]) };
+};
+
+void test("the check of the canary reports folder passes on the committed reports, and on no folder at all", () => {
+  const committed = run(["check", "--folder", canaryReports]);
+  assert.equal(committed.exitCode, 0, committed.output);
+  const none = run(["check", "--folder", join(directory, "absent")]);
+  assert.equal(none.exitCode, 0, none.output);
+  assert.match(none.output, /^No canary report in /u);
+});
+
+void test("the check of the canary reports folder keeps the report of a failed canary as a record: it passes and prints what the newest run of the canary counts", () => {
+  Object.entries(failedCanaries).forEach(([name, { counts, ship }]) => {
+    const failed = collectCanary(`record-${name}.json`, { ship });
+    const { exitCode, output, paths } = checkFolder(`records-${name}`, [
+      canary.path,
+      failed.path,
+    ]);
+    assert.equal(exitCode, 0, output);
+    assert.equal(
+      output,
+      `${String(paths[1])}: the newest of 2 for its canary, the one that counts; it counts ${counts}.`,
+    );
+  });
+  const { folder } = checkFolder("records-kept", [canary.path]);
+  writeFileSync(join(folder, "README.md"), "Canary reports.\n");
+  mkdirSync(join(folder, "older.json"));
+  const kept = run(["check", "--folder", folder]);
+  assert.match(kept.output, /the newest of 1 .* it counts no dropped Session/u);
+});
+
+const misnamedAs =
+  "is not named <run start in UTC>Z-<first 12 characters of its canary's commit>.json.";
+/** A run's name that carries another commit than the canary report's. */
+const otherCommitRun = canaryReportName("2026-11-18T11:59:00Z", "b".repeat(40));
+
+/**
+ * Copies the canary report into `folder` under each name.
+ * @param {string} folder @param {ReadonlyArray<string>} names
+ */
+const copies = (folder, names) =>
+  names.map((name) => {
+    writeFileSync(join(folder, name), readFileSync(canary.path));
+    return join(folder, name);
+  });
+
+void test("the check of the canary reports folder fails naming each file that is no record of a canary: an unmeasured ship metric, the stand-in, no canary, an invalid report, a name of another shape and a run's name with another commit", () => {
+  const standIn = collectCanary("folder-stand-in.json", {
+    ship: { install: { path: "in-process-restart" } },
+  });
+  const { folder, paths } = checkFolder("no-records", [
+    canary.path,
+    reportWithout("folder-5.json", ["updateFailures"]),
+    reportWithout("folder-1.json", ["mergeToCanary"]),
+    standIn.path,
+    baseline,
+  ]);
+  const misnamed = copies(folder, ["report.json", otherCommitRun]);
+  writeFileSync(join(folder, "broken.json"), "{}");
+  const checked = run(["check", "--folder", folder]);
+  assert.equal(checked.exitCode, 1);
+  const lines = checked.output.split("\n");
+  const missing = [
+    `${String(paths[1])} leaves updateFailures unmeasured.`,
+    `${String(paths[2])} leaves mergeToCanary unmeasured.`,
+    `${String(paths[3])} names no canary (kind, version, commit and install path) and leaves mergeToCanary and updateFailures unmeasured.`,
+    `${String(paths[4])} names no canary (kind, version, commit and install path).`,
+    `Invalid report ${join(folder, "broken.json")}:`,
+    ...misnamed.map((path) => `${path} ${misnamedAs}`),
+  ].filter((problem) => !lines.some((line) => line.endsWith(problem)));
+  assert.deepEqual(missing, []);
+  assert.ok(!lines.some((line) => line.includes(String(paths[0]))));
+});
+
+void test("the newest run of a canary is the report that counts: gate reads it in place of an earlier run of the same commit and says so, and the earlier report stays readable", () => {
+  const dropped = collectCanary("newest-dropped.json", {
+    ship: failedCanaries.dropped?.ship ?? {},
+  });
+  const row = /^updateFailures\.sessionsDropped\s+(\w+)\s+(.*)$/mu;
+  /** @param {string} name @param {ReadonlyArray<string>} reports */
+  const gateFirst = (name, reports) => {
+    const { paths } = checkFolder(name, reports);
+    const [earlier, newest] = paths.map(String);
+    assert.equal(run(["check", earlier ?? ""]).exitCode, 0);
+    const gated = run(["gate", earlier ?? "", "--against", phaseExit]);
+    const note = `${String(earlier)} is an earlier run of its canary: ${String(newest)} counts.\n`;
+    assert.ok(gated.output.startsWith(note), gated.output);
+    const own = run(["gate", newest ?? "", "--against", phaseExit]);
+    assert.doesNotMatch(own.output, /is an earlier run/u);
+    return row.exec(gated.output)?.slice(1);
+  };
+  assert.deepEqual(gateFirst("newest-1", [canary.path, dropped.path]), [
+    "regressed",
+    "0 -> 1 count",
+  ]);
+  assert.deepEqual(gateFirst("newest-2", [dropped.path, canary.path]), [
+    "same",
+    "0 -> 0 count",
+  ]);
+  const { paths } = checkFolder("newest-3", [canary.path, dropped.path]);
+  const against = run(["gate", phaseExit, "--against", String(paths[0])]);
+  assert.match(against.output, /is an earlier run of its canary/u);
+  assert.match(against.output, /sessionsDropped\s+improved\s+1 -> 0 count/u);
 });
 
 void test("collect without --ship-result and --canary-timing leaves metrics 1 and 5 unmeasured and names no canary, so check --require-measured exits 1", () => {
@@ -548,7 +724,10 @@ void test("collect counts each failed or rolled-back update and each dropped Ses
   assert.match(mergeToCanary.reason, /1 of 2 Nodes/u);
   const check = run(["check", partial.path, "--require-measured"]);
   assert.equal(check.exitCode, 1);
-  assert.match(check.output, /leaves mergeToCanary unmeasured/u);
+  assert.match(
+    check.output,
+    /counts 1 dropped Session and 1 failed or rolled-back update\.$/u,
+  );
 });
 
 void test("collect no longer takes seconds typed by hand for metric 1, and refuses gate seconds that are not plain decimal numbers", () => {
@@ -627,12 +806,22 @@ const refusedShipResults = [
   [
     "updated-over",
     { updates: { failedOrRolledBack: 0, updated: 3 } },
-    /more Nodes updated than there are Nodes/u,
+    /updated and failedOrRolledBack count more Nodes than there are/u,
   ],
   [
     "failed-over",
-    { updates: { failedOrRolledBack: 3, updated: 2 } },
-    /more updates failed or rolled back than there are Nodes/u,
+    { updates: { failedOrRolledBack: 3, updated: 0 } },
+    /updated and failedOrRolledBack count more Nodes than there are/u,
+  ],
+  [
+    "one-failed-of-two-updated",
+    { updates: { failedOrRolledBack: 1, updated: 2 } },
+    /updated and failedOrRolledBack count more Nodes than there are/u,
+  ],
+  [
+    "two-failed-of-two-updated",
+    { updates: { failedOrRolledBack: 2, updated: 2 } },
+    /updated and failedOrRolledBack count more Nodes than there are/u,
   ],
   ["text-count", { nodes: "2" }, /at least 2 Nodes/u],
   ["no-install", { install: undefined }, /install\.path must be packed-/u],
@@ -714,6 +903,15 @@ const refusedTimings = [
     /each with seconds above 0/u,
   ],
   ["total", { seconds: 60 }, /seconds must be the sum of the steps/u],
+  [
+    "tiny-total",
+    {
+      seconds: 0.001,
+      steps: steps.map((step) => ({ ...step, seconds: 0.005 })),
+    },
+    /seconds must be the sum of the steps/u,
+  ],
+  ["near-total", { seconds: 99.94 }, /seconds must be the sum of the steps/u],
   ["no-total", { seconds: undefined }, /seconds must be the sum/u],
   ["load", { load: { before: 1.5 } }, /load needs before and after/u],
 ];

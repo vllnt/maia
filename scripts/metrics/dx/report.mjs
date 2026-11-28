@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 import { nearestRank, summarize } from "../statistics/index.mjs";
 
@@ -115,9 +116,101 @@ const canaryInstalls = Object.freeze({
 const isCanaryVersion = (value) =>
   typeof value === "string" && /^\d+\.\d+\.\d+-canary\.[1-9]\d*$/u.test(value);
 
+/** @param {unknown} value */
+const isSeconds = (value) => Number.isFinite(value) && Number(value) >= 0;
+
+/** @param {unknown} value */
+const isElapsed = (value) => isSeconds(value) && Number(value) > 0;
+
+/** @param {unknown} value @returns {Record<string, unknown>} */
+const recordOf = (value) => (isRecord(value) ? value : {});
+
+/** @param {unknown} value @returns {ReadonlyArray<Record<string, unknown>>} */
+const recordsOf = (value) => (Array.isArray(value) ? value.map(recordOf) : []);
+
+/** Seconds to the millisecond. @param {number} seconds */
+const toMillisecond = (seconds) => Math.round(seconds * 1000) / 1000;
+
+/** The minutes of metric 1, to the hundredth. @param {number} seconds */
+const minutesOf = (seconds) => Math.round(seconds / 0.6) / 100;
+
+/** @typedef {ReadonlyArray<[boolean, string]>} Rules what must hold, and the problem when it does not */
+
+/**
+ * The steps of the local-canary path, in order and each with its seconds, and
+ * their sum to the millisecond, as the recorded-canary command adds them: a
+ * path takes no less than its parts.
+ * @param {Record<string, unknown>} timing @returns {Rules}
+ */
+const timedStepRules = ({ seconds, steps }) => {
+  const timed = recordsOf(steps);
+  const sum = timed.reduce((total, step) => total + Number(step.seconds), 0);
+  return [
+    [
+      timed.length === canaryStepNames.length &&
+        timed.every(
+          (step, index) =>
+            step.name === canaryStepNames[index] && isElapsed(step.seconds),
+        ),
+      `steps must be, in order and each with seconds above 0: ${canaryStepNames.join("; ")}`,
+    ],
+    [
+      isElapsed(seconds) && seconds === toMillisecond(sum),
+      "seconds must be the sum of the steps",
+    ],
+  ];
+};
+
+const digits = String.raw`\d+(?:\.\d+)?`;
+/** The parts metric 1's window names: the path's seconds with each step's, and the updater run's. */
+const windowParts = Object.freeze({
+  path: new RegExp(` in (${digits}) s \\(([^)]*)\\); 1-minute load`, "u"),
+  step: new RegExp(`^(.+) (${digits})$`, "u"),
+  update: new RegExp(`: (${digits}) s for the updater run`, "u"),
+});
+
+/**
+ * What is wrong with the number of a canary report's metric 1 against the
+ * parts its own window names: the minutes of the timed steps, which add up,
+ * plus the updater run, never less and never another number.
+ * @param {unknown} metric @returns {ReadonlyArray<string>}
+ */
+const canaryTimeProblems = (metric) => {
+  const { values, window } = recordOf(metric);
+  if (!isRecord(values)) return [];
+  const [, seconds, list = ""] = windowParts.path.exec(String(window)) ?? [];
+  const [, update] = windowParts.update.exec(String(window)) ?? [];
+  const steps = list.split(", ").map((part) => {
+    const [, name, taken] = windowParts.step.exec(part) ?? [];
+    return { name, seconds: Number(taken) };
+  });
+  return timedStepRules({ seconds: Number(seconds), steps }).every(
+    ([holds]) => holds,
+  ) && values.median === minutesOf(Number(seconds) + Number(update))
+    ? []
+    : [
+        "mergeToCanary: its number must be the minutes of the parts its window names, the timed steps, which add up, and the updater run",
+      ];
+};
+
+/**
+ * What is wrong with the counts of a canary report: a time for metric 1 says
+ * every Node reached the canary, so no update failed or rolled back.
+ * @param {Record<string, unknown>} metrics @returns {ReadonlyArray<string>}
+ */
+const canaryCountProblems = ({ mergeToCanary, updateFailures }) => {
+  const failed = recordOf(recordOf(updateFailures).values).failedOrRolledBack;
+  return isRecord(recordOf(mergeToCanary).values) && Number(failed) > 0
+    ? [
+        `updateFailures: failedOrRolledBack is ${String(failed)}, yet mergeToCanary has a time, which only a canary that reached every Node has`,
+      ]
+    : [];
+};
+
 /**
  * What is wrong with the canary a report names: its kind, version, commit and
- * install path, and metrics 1 and 5 recorded at another commit than its own.
+ * install path, metrics 1 and 5 recorded at another commit than its own, a
+ * time that is not its parts, and counts that contradict each other.
  * @param {unknown} canary @param {unknown} metrics @returns {ReadonlyArray<string>}
  */
 const canaryProblems = (canary, metrics) => {
@@ -125,6 +218,8 @@ const canaryProblems = (canary, metrics) => {
   const { commit, installPath, kind, version } = isRecord(canary) ? canary : {};
   const install = canaryInstalls[String(kind)];
   return [
+    ...canaryTimeProblems(recordOf(metrics).mergeToCanary),
+    ...canaryCountProblems(recordOf(metrics)),
     ...(install === undefined
       ? [`canary: kind must be ${Object.keys(canaryInstalls).join(" or ")}`]
       : []),
@@ -148,14 +243,69 @@ const canaryProblems = (canary, metrics) => {
   ];
 };
 
+/** Metric 5's two counts, 0 where the report has none. @param {Report} report */
+const failureCounts = (report) => {
+  const metric = report.metrics.updateFailures;
+  const { failedOrRolledBack = 0, sessionsDropped = 0 } =
+    metric !== undefined && "values" in metric ? metric.values : {};
+  return { failedOrRolledBack, sessionsDropped };
+};
+
+/** @param {number} count @param {string} what */
+const counted = (count, what) =>
+  count > 0 ? [`${String(count)} ${what}${count === 1 ? "" : "s"}`] : [];
+
 /**
- * Why a valid report is no checked canary report: it names no canary, or
- * leaves metric 1 or 5 unmeasured.
+ * What a canary report counts against its canary: each dropped Session and
+ * each failed or rolled-back update. A canary that kept every Session and
+ * updated every Node counts nothing.
+ * @param {Report} report @returns {ReadonlyArray<string>}
+ */
+export const canaryFailures = (report) => {
+  const { failedOrRolledBack, sessionsDropped } = failureCounts(report);
+  return [
+    ...counted(sessionsDropped, "dropped Session"),
+    ...counted(failedOrRolledBack, "failed or rolled-back update"),
+  ];
+};
+
+/** A canary report's file: its run's start in UTC to the second, then the first 12 characters of the canary's commit, so the runs of one commit sort by time. */
+const canaryFile = /^\d{8}T\d{6}Z-([0-9a-f]{12})\.json$/u;
+
+/** The file name of the canary report of a run. @param {string} startedAt the run's start, an ISO date and time @param {string} sha */
+export const canaryReportName = (startedAt, sha) =>
+  `${startedAt.slice(0, 19).replaceAll(/[-:]/gu, "")}Z-${sha.slice(0, 12)}.json`;
+
+/** The start of the canary's commit a file name carries; nothing for any other name. @param {string} path */
+export const canaryCommitOf = (path) => canaryFile.exec(basename(path))?.[1];
+
+/**
+ * The report that counts for the canary of `path`: the newest run of the same
+ * commit in its folder. A file not named as a canary report is its own.
+ * @param {string} path
+ */
+export const newestCanaryReport = (path) => {
+  const commit = canaryCommitOf(path);
+  if (commit === undefined) return path;
+  const runs = readdirSync(dirname(path)).filter(
+    (name) => canaryCommitOf(name) === commit,
+  );
+  const newest = runs.toSorted().at(-1) ?? basename(path);
+  return newest === basename(path) ? path : join(dirname(path), newest);
+};
+
+/**
+ * Why a valid report is no record of a canary: it names no canary, or leaves
+ * metric 1 or 5 unmeasured. A canary whose update failed or rolled back has
+ * no time to installed, so its metric 1 alone may say so.
  * @param {Report} report @returns {ReadonlyArray<string>}
  */
 export const canaryReportProblems = (report) => {
-  const unmeasured = canaryMetrics.filter((name) =>
-    isUnmeasured(report.metrics[name]),
+  const failed = failureCounts(report).failedOrRolledBack > 0;
+  const unmeasured = canaryMetrics.filter(
+    (name) =>
+      isUnmeasured(report.metrics[name]) &&
+      !(failed && name === "mergeToCanary"),
   );
   return [
     ...(report.canary === undefined
@@ -330,24 +480,11 @@ const standIn =
 /** @param {unknown} value */
 const isCount = (value) => Number.isInteger(value) && Number(value) >= 0;
 
-/** @param {unknown} value */
-const isSeconds = (value) => Number.isFinite(value) && Number(value) >= 0;
-
-/** @param {unknown} value */
-const isElapsed = (value) => isSeconds(value) && Number(value) > 0;
-
 /** The date and time in a recorded file. @param {unknown} value */
 const isInstant = (value) =>
   isText(value) && Number.isFinite(Date.parse(value));
 
-/** @param {unknown} value @returns {Record<string, unknown>} */
-const recordOf = (value) => (isRecord(value) ? value : {});
-
-/** @param {unknown} value @returns {ReadonlyArray<Record<string, unknown>>} */
-const recordsOf = (value) => (Array.isArray(value) ? value.map(recordOf) : []);
-
 /**
- * @typedef {ReadonlyArray<[boolean, string]>} Rules what must hold, and the problem when it does not
  * @typedef {{ path: string; canary?: string; limit?: string; previous?: string }} ShipInstall
  * @typedef {{ install: ShipInstall; nodes: number; recordedAt: string; seconds: { build: number; update: number }; sessions: { after: number; before: number; dropped: number }; updates: { failedOrRolledBack: number; updated: number } }} ShipResult
  * @typedef {{ load: { after: number; before: number }; seconds: number; startedAt: string; steps: ReadonlyArray<{ name: string; seconds: number }>; version: string }} Timing
@@ -387,12 +524,8 @@ const shipCountRules = ({ nodes, sessions, updates }) => {
       "updates needs failedOrRolledBack and updated",
     ],
     [
-      !(Number(updated) > Number(nodes)),
-      "more Nodes updated than there are Nodes",
-    ],
-    [
-      !(Number(failedOrRolledBack) > Number(nodes)),
-      "more updates failed or rolled back than there are Nodes",
+      !(Number(updated) + Number(failedOrRolledBack) > Number(nodes)),
+      "updated and failedOrRolledBack count more Nodes than there are: one updater run leaves a Node updated, or failed or rolled back, never both",
     ],
   ];
 };
@@ -474,26 +607,6 @@ const shipOf = (result, sha) => {
     ...shipCountRules(ship),
     ...shipInstallRules(ship),
   ]);
-};
-
-/** @param {Record<string, unknown>} timing @returns {Rules} */
-const timedStepRules = ({ seconds, steps }) => {
-  const timed = recordsOf(steps);
-  const sum = timed.reduce((total, step) => total + Number(step.seconds), 0);
-  return [
-    [
-      timed.length === canaryStepNames.length &&
-        timed.every(
-          (step, index) =>
-            step.name === canaryStepNames[index] && isElapsed(step.seconds),
-        ),
-      `steps must be, in order and each with seconds above 0: ${canaryStepNames.join("; ")}`,
-    ],
-    [
-      isElapsed(seconds) && Math.abs(Number(seconds) - sum) < 0.05,
-      "seconds must be the sum of the steps",
-    ],
-  ];
 };
 
 /**
@@ -625,12 +738,7 @@ const canaryTime = (timing, ship, sha) => {
   const outcome =
     reason !== undefined || timing === undefined || ship === undefined
       ? { reason: String(reason), status: /** @type {const} */ ("unmeasured") }
-      : {
-          values: {
-            median:
-              Math.round((timing.seconds + ship.seconds.update) / 0.6) / 100,
-          },
-        };
+      : { values: { median: minutesOf(timing.seconds + ship.seconds.update) } };
   return metric("mergeToCanary", {
     ...canaryProvenance(timing, ship),
     sha,

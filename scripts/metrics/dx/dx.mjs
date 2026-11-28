@@ -1,4 +1,6 @@
 import console from "node:console";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
 
@@ -6,8 +8,11 @@ import { isDirectRun } from "../../dev/environment.mjs";
 
 import { gateReport } from "./gate.mjs";
 import {
+  canaryCommitOf,
+  canaryFailures,
   canaryReportProblems,
   collectReport,
+  newestCanaryReport,
   readJson,
   readReport,
 } from "./report.mjs";
@@ -16,6 +21,7 @@ import { targetReport } from "./target.mjs";
 const usage = `Usage:
   node scripts/metrics/dx/dx.mjs collect --runs <file|-> --window <from>..<to> --sha <commit> --label <name> [--date YYYY-MM-DD] [--gate-seconds <n> ... --change-set <text>] [--ship-result <file>] [--canary-timing <file>] [--phase-exit]
   node scripts/metrics/dx/dx.mjs check <report> [--require-measured]
+  node scripts/metrics/dx/dx.mjs check --folder <folder of canary reports>
   node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepted report>
   node scripts/metrics/dx/dx.mjs target --runs <file|->`;
 
@@ -46,22 +52,103 @@ const required = (value, name) => {
 const decimal = (text) =>
   /^\d+(\.\d+)?$/u.test(text) ? Number(text) : Number.NaN;
 
+const misnamed =
+  "is not named <run start in UTC>Z-<first 12 characters of its canary's commit>.json";
+
+/**
+ * Why one file of a folder of canary reports is no record of a canary, as a
+ * line that names it: an invalid report, no canary, an unmeasured ship
+ * metric, or a name that is not its run's. A record may count a failure.
+ * @param {string} path @returns {ReadonlyArray<string>}
+ */
+const recordProblems = (path) => {
+  try {
+    const report = readReport(path);
+    const named =
+      report.canary === undefined ||
+      canaryCommitOf(path) === report.canary.commit.slice(0, 12);
+    const problems = [
+      ...canaryReportProblems(report),
+      ...(named ? [] : [misnamed]),
+    ];
+    return problems.length === 0
+      ? []
+      : [`Canary report ${path} ${problems.join(" and ")}.`];
+  } catch (error) {
+    return [error instanceof Error ? error.message : String(error)];
+  }
+};
+
+/**
+ * The check of a folder of canary reports, which CI runs on the committed
+ * ones: every `.json` file is a record of a canary, and for each canary the
+ * newest run is the report that counts. A failed canary stays a record: this
+ * check prints its counts and passes. It reads no other file and no
+ * subfolder.
+ * @param {string} folder
+ */
+const checkFolder = (folder) => {
+  const entries = existsSync(folder)
+    ? readdirSync(folder, { withFileTypes: true })
+    : [];
+  const paths = entries
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".json"))
+    .map((entry) => join(folder, entry.name))
+    .toSorted();
+  const problems = paths.flatMap(recordProblems);
+  if (problems.length > 0) throw new Error(problems.join("\n"));
+  const lines = paths
+    .filter((path) => newestCanaryReport(path) === path)
+    .map((path) => {
+      const failures = canaryFailures(readReport(path));
+      const runs = paths.filter(
+        (other) => canaryCommitOf(other) === canaryCommitOf(path),
+      ).length;
+      return `${path}: the newest of ${String(runs)} for its canary, the one that counts; it counts ${failures.length === 0 ? "no dropped Session and no failed or rolled-back update" : failures.join(" and ")}.`;
+    });
+  return lines.length === 0
+    ? `No canary report in ${folder}.`
+    : lines.join("\n");
+};
+
 /** @param {ReadonlyArray<string>} argv */
 const check = (argv) => {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     args: [...argv],
-    options: { ["require-measured"]: { type: "boolean" } },
+    // prettier-ignore
+    options: { folder: { type: "string" }, ["require-measured"]: { type: "boolean" } },
   });
+  if (values.folder !== undefined) return checkFolder(values.folder);
   const path = required(positionals[0], "<report>");
   const report = readReport(path);
+  const failures = canaryFailures(report);
   const problems = values["require-measured"]
-    ? canaryReportProblems(report)
+    ? [
+        ...canaryReportProblems(report),
+        ...(failures.length === 0 ? [] : [`counts ${failures.join(" and ")}`]),
+      ]
     : [];
   if (problems.length > 0) {
     throw new Error(`Canary report ${path} ${problems.join(" and ")}.`);
   }
   return `${report.label}: every metric has a command, window and commit.`;
+};
+
+/**
+ * Reads the report that counts for `path`: the newest run of its canary, and
+ * a line that says so when that is another file.
+ * @param {string} path
+ */
+const newestRun = (path) => {
+  const newest = newestCanaryReport(path);
+  return {
+    note:
+      newest === path
+        ? []
+        : [`${path} is an earlier run of its canary: ${newest} counts.`],
+    report: readReport(newest),
+  };
 };
 
 /** @param {ReadonlyArray<string>} argv */
@@ -71,12 +158,12 @@ const gate = (argv) => {
     args: [...argv],
     options: { against: { type: "string" } },
   });
-  const { failures, table } = gateReport(
-    readReport(required(positionals[0], "<report>")),
-    readReport(required(values.against, "--against")),
-  );
-  if (failures.length === 0) return table;
-  throw new Error(`${table}\n\nGate failed:\n- ${failures.join("\n- ")}`);
+  const report = newestRun(required(positionals[0], "<report>"));
+  const against = newestRun(required(values.against, "--against"));
+  const { failures, table } = gateReport(report.report, against.report);
+  const output = [...report.note, ...against.note, table].join("\n");
+  if (failures.length === 0) return output;
+  throw new Error(`${output}\n\nGate failed:\n- ${failures.join("\n- ")}`);
 };
 
 /** @param {ReadonlyArray<string>} argv */
