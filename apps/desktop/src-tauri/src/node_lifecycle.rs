@@ -1257,22 +1257,55 @@ mod tests {
     /// `service_show` outside a lifecycle: no registered group, not closing.
     #[cfg(target_os = "macos")]
     fn show(executable: &Path, profile: &str, timeout: Duration) -> Option<Vec<u8>> {
-        service_show(
-            executable,
-            profile,
-            timeout,
-            &Arc::new(Mutex::new(None)),
-            &AtomicBool::new(false),
-        )
+        show_in(executable, profile, timeout, &Arc::new(Mutex::new(None)))
     }
 
+    /// `show` with a group slot the caller keeps, to see the check released.
     #[cfg(target_os = "macos")]
-    fn helper_pid(directory: &Path) -> u32 {
-        std::fs::read_to_string(directory.join("helper"))
-            .expect("helper pid")
-            .trim()
-            .parse()
-            .expect("helper pid")
+    fn show_in(
+        executable: &Path,
+        profile: &str,
+        timeout: Duration,
+        group: &Arc<Mutex<Option<libc::pid_t>>>,
+    ) -> Option<Vec<u8>> {
+        service_show(executable, profile, timeout, group, &AtomicBool::new(false))
+    }
+
+    /// The process ID a fixture wrote to `directory/helper`, once it is there
+    /// in full: `echo` creates the file before it writes the line, so a file
+    /// that exists may still be empty. Waits with the fixture deadline.
+    #[cfg(target_os = "macos")]
+    fn written_pid(directory: &Path) -> u32 {
+        let read = || {
+            std::fs::read_to_string(directory.join("helper"))
+                .ok()
+                .filter(|text| text.ends_with('\n'))
+                .and_then(|text| text.trim().parse().ok())
+        };
+        wait_until(|| read().is_some());
+        read().expect("helper pid")
+    }
+
+    /// `executable` spawned as `service_show` spawns it, held as its check.
+    #[cfg(target_os = "macos")]
+    fn spawn_check(executable: &Path) -> (CheckChild, Arc<Mutex<Option<libc::pid_t>>>) {
+        use std::os::unix::process::CommandExt;
+
+        let child = Command::new(executable)
+            .process_group(0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn check");
+        let leader = libc::pid_t::try_from(child.id()).expect("leader pid");
+        let group = Arc::new(Mutex::new(Some(leader)));
+        let check = CheckChild {
+            child,
+            leader,
+            group: Arc::clone(&group),
+        };
+        (check, group)
     }
 
     #[cfg(target_os = "macos")]
@@ -1287,10 +1320,14 @@ mod tests {
             "{SHOW_ARGUMENTS}\nprintf '%s' '{}'",
             String::from_utf8_lossy(answer)
         ));
+        // `service_show` registers its check in the slot, and only dropping
+        // the check (`CheckChild::drop`) clears it again.
+        let group = Arc::new(Mutex::new(None));
         assert_eq!(
-            show(&ok.path, "work", timeout).as_deref(),
+            show_in(&ok.path, "work", timeout, &group).as_deref(),
             Some(&answer[..])
         );
+        assert!(group.lock().unwrap().is_none());
         assert_eq!(show(&ok.path, "other", timeout), None);
         let failed = script(&format!(
             "printf '%s' '{}'\nexit 1",
@@ -1304,26 +1341,55 @@ mod tests {
         );
         let oversized = script("head -c 65537 /dev/zero");
         assert_eq!(show(&oversized.path, "work", timeout), None);
-        // A helper the check started holds stdout open; the group is killed.
+        // A helper the check started holds stdout open; the check still ends
+        // at its limit. Killing the helper is pinned below.
         let slow = script(SLOW_WITH_HELPER);
         let started = Instant::now();
-        assert_eq!(show(&slow.path, "work", Duration::from_millis(200)), None);
+        assert_eq!(
+            show_in(&slow.path, "work", Duration::from_millis(200), &group),
+            None
+        );
         assert!(started.elapsed() >= Duration::from_millis(200));
         assert!(started.elapsed() < Duration::from_secs(3));
-        let helper = helper_pid(&slow.directory);
+        // It dropped its check at the limit, which kills what the two tests
+        // below name; the drop runs before the return, so no load can race it.
+        assert!(group.lock().unwrap().is_none());
+    }
+
+    // The two tests below stop a check the way `service_show` does when its
+    // limit passes: by dropping it. `service_show` starts counting its limit
+    // when it spawns the launcher, so these hold the check themselves and
+    // drop it only once the launcher is ready; a loaded machine cannot make
+    // them pass without testing what they name, or fail before it.
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_stopped_check_kills_the_helpers_in_its_group() {
+        let slow = script(SLOW_WITH_HELPER);
+        let (check, group) = spawn_check(&slow.path);
+        let helper = written_pid(&slow.directory);
+        assert!(alive(helper));
+        drop(check);
         wait_until(|| !alive(helper));
+        assert!(group.lock().unwrap().is_none());
     }
 
     #[cfg(target_os = "macos")]
     #[test]
     fn a_launcher_that_leaves_its_group_still_stops_at_the_limit() {
         let moved = script(LEAVES_ITS_GROUP);
-        let started = Instant::now();
-        assert_eq!(show(&moved.path, "work", Duration::from_millis(200)), None);
-        // It ran to the limit: a launcher that failed to start exits at once.
-        assert!(started.elapsed() >= Duration::from_millis(200));
-        assert!(started.elapsed() < Duration::from_secs(3));
-        assert!(!alive(helper_pid(&moved.directory)));
+        let (check, group) = spawn_check(&moved.path);
+        let launcher = written_pid(&moved.directory);
+        assert_eq!(launcher as libc::pid_t, check.leader);
+        // Ready: it left its own group for the test's, out of the group kill.
+        // SAFETY: getpgid and getpgrp only read process groups.
+        wait_until(|| unsafe { libc::getpgid(check.leader) } == unsafe { libc::getpgrp() });
+        let stopped = Instant::now();
+        drop(check);
+        // Without the leader kill, the drop waits for `sleep 30`.
+        assert!(stopped.elapsed() < Duration::from_secs(3));
+        assert!(!alive(launcher));
+        assert!(group.lock().unwrap().is_none());
     }
 
     /// A launcher that joins the test's own group, out of reach of the group
@@ -1347,8 +1413,7 @@ mod tests {
                 checking.capabilities_in(Some(home), Duration::from_secs(30)),
             )
         });
-        wait_until(|| bin.join("helper").exists());
-        let launcher = helper_pid(&bin);
+        let launcher = written_pid(&bin);
         // SAFETY: getpgid only reads the group of a process ID.
         wait_until(
             || unsafe { libc::getpgid(launcher as libc::pid_t) } == unsafe { libc::getpgrp() },
@@ -1405,13 +1470,12 @@ mod tests {
                 checking.capabilities_in(Some(home), Duration::from_secs(30)),
             )
         });
-        wait_until(|| bin.join("helper").exists());
+        let helper = written_pid(&bin);
         wait_until(|| lifecycle.check_group.lock().unwrap().is_some());
         lifecycle.shutdown();
         let answer = worker.join().expect("check thread");
         assert!(!answer.node_service);
         assert!(started.elapsed() < Duration::from_secs(10));
-        let helper = helper_pid(&bin);
         wait_until(|| !alive(helper));
         assert!(lifecycle.check_group.lock().unwrap().is_none());
     }
