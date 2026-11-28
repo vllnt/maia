@@ -46,6 +46,63 @@ describe("session headroom check", () => {
   );
 });
 
+/** A 460 GB disk with the given bytes free, on a host that is idle otherwise. */
+const large = (freeBytes: number) =>
+  Layer.succeed(HostCapacity, {
+    read: Effect.succeed({
+      diskFreePercent: (freeBytes * 100) / 460e9,
+      diskTotalBytes: 460e9,
+      loadPerCpu: 0,
+      memoryAvailablePercent: 100,
+    }),
+  });
+const sessionOn = (
+  host: Layer.Layer<HostCapacity>,
+  settings: Partial<typeof defaultNodeSettings>,
+) =>
+  Effect.gen(function* () {
+    const { session } = yield* makeSessionHeadroom("/", host, ignore);
+    return yield* session;
+  }).pipe(
+    Effect.provide(
+      Layer.succeed(CurrentNodeSettings, {
+        ...defaultNodeSettings,
+        ...settings,
+      }),
+    ),
+  );
+
+describe("the free-disk floor of [node] at a Session's admission", () => {
+  it.effect("admits 40 GB free of 460 GB under the default settings", () =>
+    sessionOn(large(40e9), {}),
+  );
+  it.effect("refuses under min_disk_free_gib, and names it", () =>
+    Effect.gen(function* () {
+      const failure = yield* Effect.flip(
+        sessionOn(large(40e9), { minDiskFreeGib: 38 }),
+      );
+      expect(failure).toMatchObject({ resource: "disk", saturation: "host" });
+      expect(failure.message).toContain("(node.min_disk_free_gib).");
+      yield* sessionOn(large(40e9), { minDiskFreeGib: 37 });
+    }),
+  );
+  it.effect(
+    "holds min_disk_free_percent alone when min_disk_free_gib is 0",
+    () =>
+      Effect.gen(function* () {
+        const failure = yield* Effect.flip(
+          sessionOn(large(40e9), { minDiskFreeGib: 0 }),
+        );
+        expect(failure.limit?.required).toBe(10);
+        expect(failure.message).toContain("(node.min_disk_free_percent).");
+        yield* sessionOn(large(40e9), {
+          minDiskFreeGib: 0,
+          minDiskFreePercent: 8,
+        });
+      }),
+  );
+});
+
 const calm: HostCapacityFacts = {
   diskFreePercent: 50,
   loadPerCpu: 0.1,

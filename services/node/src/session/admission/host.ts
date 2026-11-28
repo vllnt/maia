@@ -11,11 +11,45 @@ export class HostCapacityUnavailable extends Data.TaggedError(
   readonly resource: HostResource;
 }> {}
 
+/** The three readings a client sees. */
 export type HostCapacityFacts = {
   readonly diskFreePercent: number;
   readonly loadPerCpu: number;
   readonly memoryAvailablePercent: number;
 };
+
+/**
+ * What the host read: the three readings, and the size of the state disk that
+ * turns `min_disk_free_gib` into a share of it. The size stays in the Node; on a
+ * host that gives none the percentage alone decides.
+ */
+export type HostCapacityReading = HostCapacityFacts & {
+  readonly diskTotalBytes?: number;
+};
+
+/** The readings of a host reading, without the disk's size, for an answer a client reads. */
+export const hostFactsOf = ({
+  diskFreePercent,
+  loadPerCpu,
+  memoryAvailablePercent,
+}: HostCapacityReading): HostCapacityFacts => ({
+  diskFreePercent,
+  loadPerCpu,
+  memoryAvailablePercent,
+});
+
+/** The free share and the size of a disk from its block counts; a disk with no blocks stays unavailable, never zero. */
+export const diskReading = (disk: {
+  readonly bavail: bigint;
+  readonly blocks: bigint;
+  readonly bsize: bigint;
+}): Pick<HostCapacityReading, "diskFreePercent" | "diskTotalBytes"> =>
+  disk.blocks > 0n
+    ? {
+        diskFreePercent: (Number(disk.bavail) * 100) / Number(disk.blocks),
+        diskTotalBytes: Number(disk.blocks * disk.bsize),
+      }
+    : { diskFreePercent: Number.NaN };
 
 /** Unknown or impossible memory facts remain unavailable, never zero. */
 export const memoryAvailablePercent = (
@@ -61,19 +95,13 @@ const readDisk = (stateDirectory: string) =>
   Effect.tryPromise({
     catch: () => new HostCapacityUnavailable({ resource: "disk" }),
     try: () => statfs(stateDirectory, { bigint: true }),
-  }).pipe(
-    Effect.map((disk) =>
-      disk.blocks > 0n
-        ? (Number(disk.bavail) * 100) / Number(disk.blocks)
-        : Number.NaN,
-    ),
-  );
+  }).pipe(Effect.map(diskReading));
 
 /** Linux MemAvailable; Darwin uses Node's memory available to the process. */
 export class HostCapacity extends Context.Service<
   HostCapacity,
   {
-    readonly read: Effect.Effect<HostCapacityFacts, HostCapacityUnavailable>;
+    readonly read: Effect.Effect<HostCapacityReading, HostCapacityUnavailable>;
   }
 >()("@maiaos/node/session/HostCapacity") {
   static layer = (stateDirectory: string) =>
@@ -85,8 +113,8 @@ export class HostCapacity extends Context.Service<
           read: Effect.gen(function* () {
             const loadPerCpu = yield* readLoad;
             const memoryAvailablePercent = yield* readMemory(fs);
-            const diskFreePercent = yield* readDisk(stateDirectory);
-            return { diskFreePercent, loadPerCpu, memoryAvailablePercent };
+            const disk = yield* readDisk(stateDirectory);
+            return { ...disk, loadPerCpu, memoryAvailablePercent };
           }),
         });
       }),

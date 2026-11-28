@@ -177,6 +177,8 @@ const panelOrigin = Schema.String.check(
 );
 
 const AUTO_RESUME_LIMIT_MAXIMUM = 100;
+/** 1 TiB: a size floor above it would never be the lower of the two on a disk a Node keeps its state on. */
+const MIN_DISK_FREE_GIB_MAXIMUM = 1024;
 
 const nodeFields = {
   autoResumeLimit: Schema.Int.check(
@@ -207,7 +209,7 @@ const nodeFields = {
   ),
   headroomEnabled: flag(
     true,
-    "Whether the Node refuses new work when the host's load, disk or memory is short of the four limits below.",
+    "Whether the Node refuses new work when the host's load, disk or memory is short of the five limits below.",
   ),
   hostAuthority: Schema.Literals(["disabled", "enabled"]).pipe(
     Schema.annotate({
@@ -231,9 +233,19 @@ const nodeFields = {
     }),
     Schema.withDecodingDefaultTypeKey(Effect.succeed(1)),
   ),
+  minDiskFreeGib: Schema.Int.check(
+    Schema.isBetween({ maximum: MIN_DISK_FREE_GIB_MAXIMUM, minimum: 0 }),
+  ).pipe(
+    Schema.annotate({
+      default: 10,
+      description:
+        "The Node refuses new work below this many GiB of free disk, from 0 to 1024, when that is the lower of the two floors. 0 turns it off.",
+    }),
+    Schema.withDecodingDefaultTypeKey(Effect.succeed(10)),
+  ),
   minDiskFreePercent: percent(
     10,
-    "The Node refuses new work below this percentage of free disk, from 0 to 100.",
+    "The Node refuses new work below this percentage of free disk, from 0 to 100, when that is the lower of the two floors.",
   ),
   minMemoryAvailablePercent: percent(
     10,
@@ -320,6 +332,7 @@ export const maiaConfigSchema = Schema.Struct({
       hostAuthority: "host_authority",
       maxActiveSessions: "max_active_sessions",
       maxLoadPerCpu: "max_load_per_cpu",
+      minDiskFreeGib: "min_disk_free_gib",
       minDiskFreePercent: "min_disk_free_percent",
       minMemoryAvailablePercent: "min_memory_available_percent",
       panelOrigin: "panel_origin",

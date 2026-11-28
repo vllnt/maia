@@ -4,5 +4,6 @@ export {
   HostCapacity,
   type HostCapacityFacts,
   HostCapacityUnavailable,
+  hostFactsOf,
 } from "./host.js";
 export type { MemoryCrossing, MemoryLevel } from "./memory-pressure.js";

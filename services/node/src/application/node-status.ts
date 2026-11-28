@@ -13,7 +13,7 @@ import {
 } from "../harness/sandbox-host/index.js";
 import { describeNodeLifecycle } from "../lifecycle/index.js";
 import type { ProcessResourceManager } from "../runtime/process/resource/index.js";
-import { HostCapacity } from "../session/admission/index.js";
+import { HostCapacity, hostFactsOf } from "../session/admission/index.js";
 import type { HostAuthoritySetting } from "../session/host-authority/index.js";
 import type {
   DatabaseHealth,
@@ -44,7 +44,7 @@ const readHost = (stateDirectory: string | undefined) =>
     ? Effect.undefined
     : Effect.gen(function* () {
         const { read } = yield* HostCapacity;
-        const facts = yield* read;
+        const facts = hostFactsOf(yield* read);
         return Object.values(facts).every(Number.isFinite)
           ? { ...facts, observedAt: DateTime.formatIso(yield* DateTime.now) }
           : undefined;

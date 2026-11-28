@@ -13,6 +13,7 @@ describe("host headroom configuration", () => {
       expect(defaultHeadroomConfig).toEqual({
         enabled: true,
         maximumLoadPerCpu: 1,
+        minimumDiskFreeGib: 10,
         minimumDiskFreePercent: 10,
         minimumMemoryAvailablePercent: 10,
         warnMemoryAvailablePercent: 20,
@@ -20,7 +21,7 @@ describe("host headroom configuration", () => {
     }),
   );
   it.effect(
-    "reads the four thresholds and the switch from the node settings",
+    "reads the five thresholds and the switch from the node settings",
     () =>
       Effect.gen(function* () {
         expect(
@@ -29,6 +30,7 @@ describe("host headroom configuration", () => {
               ...defaultNodeSettings,
               headroomEnabled: false,
               maxLoadPerCpu: 0.75,
+              minDiskFreeGib: 25,
               minDiskFreePercent: 15,
               minMemoryAvailablePercent: 20,
               warnMemoryAvailablePercent: 35,
@@ -37,6 +39,7 @@ describe("host headroom configuration", () => {
         ).toEqual({
           enabled: false,
           maximumLoadPerCpu: 0.75,
+          minimumDiskFreeGib: 25,
           minimumDiskFreePercent: 15,
           minimumMemoryAvailablePercent: 20,
           warnMemoryAvailablePercent: 35,

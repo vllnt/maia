@@ -64,6 +64,7 @@ void test("every key has a type, a range, and a default unless it is unset by de
       "node.host_authority",
       "node.max_active_sessions",
       "node.max_load_per_cpu",
+      "node.min_disk_free_gib",
       "node.min_disk_free_percent",
       "node.min_memory_available_percent",
       "node.panel_origin",
@@ -196,7 +197,7 @@ void test("the generated JSON Schema is pinned", () => {
           ["headroom_enabled"]: {
             default: true,
             description:
-              "Whether the Node refuses new work when the host's load, disk or memory is short of the four limits below.",
+              "Whether the Node refuses new work when the host's load, disk or memory is short of the five limits below.",
             type: "boolean",
           },
           ["host_authority"]: {
@@ -222,10 +223,18 @@ void test("the generated JSON Schema is pinned", () => {
             minimum: 0,
             type: "number",
           },
+          ["min_disk_free_gib"]: {
+            default: 10,
+            description:
+              "The Node refuses new work below this many GiB of free disk, from 0 to 1024, when that is the lower of the two floors. 0 turns it off.",
+            maximum: 1024,
+            minimum: 0,
+            type: "integer",
+          },
           ["min_disk_free_percent"]: {
             default: 10,
             description:
-              "The Node refuses new work below this percentage of free disk, from 0 to 100.",
+              "The Node refuses new work below this percentage of free disk, from 0 to 100, when that is the lower of the two floors.",
             maximum: 100,
             minimum: 0,
             type: "number",
@@ -397,6 +406,11 @@ void test("the published JSON Schema accepts and refuses what the decoder does",
     [{ node: { ["max_active_sessions"]: 0 } }, false],
     [{ node: { ["max_active_sessions"]: 1.5 } }, false],
     [{ node: { ["min_disk_free_percent"]: 100.5 } }, false],
+    [{ node: { ["min_disk_free_gib"]: 0 } }, true],
+    [{ node: { ["min_disk_free_gib"]: 1024 } }, true],
+    [{ node: { ["min_disk_free_gib"]: 1025 } }, false],
+    [{ node: { ["min_disk_free_gib"]: -1 } }, false],
+    [{ node: { ["min_disk_free_gib"]: 10.5 } }, false],
     [{ node: { ["headless_approvals"]: "yes" } }, false],
     [{ node: { ["secret_store"]: "keychain" } }, false],
     [{ node: { ["panel_origin"]: "https://panel.example.internal" } }, true],

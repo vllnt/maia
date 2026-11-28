@@ -19,9 +19,10 @@ port_range = "42000-42499"
 | `auto_resume_limit`             | whole number, 0 to 100                                                  | `3`                                           | How many times the Node resumes one Session that a hard stop cut, in a rolling hour. `0` turns automatic resumes off.                                                |
 | `max_active_sessions`           | whole number, 1 to 64                                                   | `8`                                           | How many Sessions the Node runs at once.                                                                                                                             |
 | `default_account_sessions`      | whole number, 1 to 64                                                   | `2`                                           | How many Sessions one account may run at once by default.                                                                                                            |
-| `headroom_enabled`              | `true` or `false`                                                       | `true`                                        | Whether the Node refuses new work when the host is short of the four limits below.                                                                                   |
+| `headroom_enabled`              | `true` or `false`                                                       | `true`                                        | Whether the Node refuses new work when the host is short of the five limits below.                                                                                   |
 | `max_load_per_cpu`              | number, 0 to 1000                                                       | `1`                                           | The Node refuses new work above this host load per CPU.                                                                                                              |
-| `min_disk_free_percent`         | number, 0 to 100                                                        | `10`                                          | The Node refuses new work below this percentage of free disk.                                                                                                        |
+| `min_disk_free_percent`         | number, 0 to 100                                                        | `10`                                          | The Node refuses new work below this percentage of free disk, when that is less than `min_disk_free_gib`; see [the free-disk floor](#the-free-disk-floor).           |
+| `min_disk_free_gib`             | whole number, 0 to 1024                                                 | `10`                                          | The Node refuses new work below this many GiB of free disk, when that is less than `min_disk_free_percent` of the disk. `0` turns the size floor off.                |
 | `min_memory_available_percent`  | number, 0 to 100                                                        | `10`                                          | The Node refuses new work below this percentage of available memory.                                                                                                 |
 | `warn_memory_available_percent` | number, 0 to 100                                                        | `20`                                          | The Node reports a warning, and keeps admitting, below this percentage of available memory.                                                                          |
 | `panel_origin`                  | `"https://<host>[:<port>]"`, no user, path, query or fragment           | unset                                         | One extra origin the panel admits from another machine; see [reach the panel](#reach-the-panel-from-another-machine).                                                |
@@ -33,6 +34,27 @@ port_range = "42000-42499"
 | `turn_attachment_types`         | a comma list of `image/gif`, `image/jpeg`, `image/png` and `image/webp` | `"image/gif,image/jpeg,image/png,image/webp"` | The media types a turn may carry as attachments. A file whose own bytes show another type is refused before it uploads.                                              |
 | `compile_cache`                 | `true` or `false`                                                       | `true`                                        | Whether the Node keeps a compile cache in its state folder to start faster. A change takes effect at the next start.                                                 |
 
+## The free-disk floor
+
+The Node holds the free space of the disk that keeps its state against one floor: the lower of `min_disk_free_percent` of that disk and `min_disk_free_gib`. A percentage alone asks too much of a large disk, and a size alone asks too much of a small one, so each disk is held to the one that asks less. Free space equal to the floor is admitted.
+
+With the defaults, 10 percent and 10 GiB:
+
+| Disk   | 10 percent of it | 10 GiB   | The floor that applies             | Free space | New work |
+| ------ | ---------------- | -------- | ---------------------------------- | ---------- | -------- |
+| 460 GB | 46 GB            | 10.74 GB | 10 GiB, from `min_disk_free_gib`   | 40 GB      | admitted |
+| 460 GB | 46 GB            | 10.74 GB | 10 GiB, from `min_disk_free_gib`   | 9 GiB      | refused  |
+| 40 GB  | 4 GB             | 10.74 GB | 4 GB, from `min_disk_free_percent` | 5 GB       | admitted |
+| 40 GB  | 4 GB             | 10.74 GB | 4 GB, from `min_disk_free_percent` | 3 GB       | refused  |
+
+- `min_disk_free_gib = 0` turns the size floor off: the percentage alone decides, as it did before the key existed.
+- A Node that set only the percentage now also gets the default size. With `min_disk_free_percent = 15` and no size key, a 460 GB disk had to keep 69 GB free and now has to keep 10 GiB; add `min_disk_free_gib = 0` to keep the percentage alone.
+- `min_disk_free_percent = 100` leaves the size alone to decide, on any disk larger than it.
+- `min_disk_free_percent = 0` turns the disk floor off, whatever the size: the lower of the two is then nothing.
+- One GiB is 1024 MiB, 1,073,741,824 bytes.
+
+A refusal names the key that set the floor it applied, and gives that floor as a percentage of the disk, to two decimals in its message: on the 460 GB disk above, 10 GiB is 2.33 % of it.
+
 ## What a headroom refusal says
 
 When the host is past a headroom limit, the Node refuses a new Session, a start and a resume. A new turn and a Run ledger dispatch are held to the memory limit alone. The host takes its three readings together, and a reading the Node cannot take refuses each of these, so a turn can be refused with `resource` set to `cpu` or `disk` when that reading is missing. The answer is the error `saturated` with `retryable` set to `true` and two fields a client matches on:
@@ -42,7 +64,7 @@ When the host is past a headroom limit, the Node refuses a new Session, a start 
 | `saturation` | `host`                    | The machine is short of headroom. The refusal holds until the machine frees it. |
 | `resource`   | `cpu`, `memory` or `disk` | The limit the host is past, or the reading the Node could not take.             |
 
-The message holds the figures and names the setting, for example `Host disk headroom refused: measured 2.91 % free; required >= 10 % free (node.min_disk_free_percent).` Show it as text and do not parse it.
+The message holds the figures and names the setting, for example `Host disk headroom refused: measured 2.91 % free; required >= 10 % free (node.min_disk_free_percent).` For the disk it names the key that set [the floor](#the-free-disk-floor): `node.min_disk_free_gib` where the size is the lower of the two. Show it as text and do not parse it.
 
 `saturation` has two other values: `admission`, when the Node's request slots are full, and `account`, when an account's Session slots or its vendor limit are full. Only `admission` clears within moments, so `maia` retries at once on `admission` alone and reports a `host` or `account` refusal the first time. `maia` exits 75 for it, and `--json` prints both fields in `error`. The SDK's classified error carries `saturation` and `resource` beside `kind: "refused"`.
 
@@ -58,7 +80,7 @@ The message holds the figures and names the setting, for example `Host disk head
 | `measured`   | a number                               | The reading that refuses.                                                                                  |
 | `required`   | a number                               | The limit the reading is held against.                                                                     |
 
-`measured` and `required` come together or not at all, in the units of `capacity`: free disk and available memory in percent against their minimum, load per CPU against its maximum. A Node that runs as many Sessions as `max_active_sessions` allows sends `code: "saturated"` with the active Sessions as `measured`, the limit as `required` and no `saturation`; there a create still succeeds and the start is refused. A host that could not take a reading sends `saturation: "host"`, the `resource` and no numbers. An account whose Session slots or vendor limit are full sends `code: "saturated"` with `saturation: "account"` and no numbers. Every other refusal, such as an executor that is not installed, an account that is signed out or one that is held, sends `code` alone. The text table prints the same in its `LIMIT` column, for example `disk 8% free, min 10%`. Match on the fields, and show `reason` as text.
+`measured` and `required` come together or not at all, in the units of `capacity`: free disk and available memory in percent against their minimum, load per CPU against its maximum. For the disk, `required` is [the floor](#the-free-disk-floor) the Node applied, as a percentage of the disk: `min_disk_free_percent`, or `min_disk_free_gib` as a share of the disk where that is lower. A Node that runs as many Sessions as `max_active_sessions` allows sends `code: "saturated"` with the active Sessions as `measured`, the limit as `required` and no `saturation`; there a create still succeeds and the start is refused. A host that could not take a reading sends `saturation: "host"`, the `resource` and no numbers. An account whose Session slots or vendor limit are full sends `code: "saturated"` with `saturation: "account"` and no numbers. Every other refusal, such as an executor that is not installed, an account that is signed out or one that is held, sends `code` alone. The text table prints the same in its `LIMIT` column, for example `disk 8% free, min 10%`. Match on the fields, and show `reason` as text.
 
 ## Reach the panel from another machine
 
@@ -82,7 +104,7 @@ For the whole set-up, the user service, the proxy's contract and troubleshooting
 
 ## Move off the environment variables
 
-Each key was an environment variable before. Each variable still works for one canary, as a deprecated alias:
+Each key in the table below was an environment variable before. `min_disk_free_gib` never was: the settings file alone sets it. Each variable still works for one canary, as a deprecated alias:
 
 - While the variable is set, it wins over the key, and the Node writes one warning to standard error that names the variable. A key set in the file and its variable set in the environment is the same case: the environment value is used, and the warning says so.
 - A variable the Node cannot read as its key's type stops the Node at start and names the variable, never its value.

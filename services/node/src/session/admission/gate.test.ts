@@ -11,6 +11,7 @@ import { peekHostHeadroom, requireHostHeadroom } from "./gate.js";
 import {
   HostCapacity,
   type HostCapacityFacts,
+  type HostCapacityReading,
   HostCapacityUnavailable,
   type HostResource,
 } from "./host.js";
@@ -26,7 +27,7 @@ const readingOf = {
   disk: "diskFreePercent",
   memory: "memoryAvailablePercent",
 } as const;
-const check = (facts: HostCapacityFacts) =>
+const check = (facts: HostCapacityReading) =>
   requireHostHeadroom(defaultHeadroomConfig).pipe(
     Effect.provide(
       Layer.succeed(HostCapacity, { read: Effect.succeed(facts) }),
@@ -231,8 +232,136 @@ describe("host headroom admission", () => {
   });
 });
 
+const GIB = 1024 ** 3;
+const GB = 1e9;
+/** A host that reads a disk of this size with this much free, and headroom everywhere else. */
+const disk = (totalBytes: number, freeBytes: number): HostCapacityReading => ({
+  ...threshold,
+  diskFreePercent: (freeBytes * 100) / totalBytes,
+  diskTotalBytes: totalBytes,
+});
+const checkWith = (config: HeadroomConfig, facts: HostCapacityReading) =>
+  requireHostHeadroom(config).pipe(
+    Effect.provide(
+      Layer.succeed(HostCapacity, { read: Effect.succeed(facts) }),
+    ),
+  );
+
+describe("the free-disk floor at admission", () => {
+  it.effect("admits a 460 GB disk with 40 GB free under the defaults", () =>
+    check(disk(460 * GB, 40 * GB)),
+  );
+  it.effect(
+    "refuses a 460 GB disk with 9 GiB free, naming the size key and the floor it applied",
+    () =>
+      Effect.gen(function* () {
+        const required = (10 * GIB * 100) / (460 * GB);
+        const error = yield* Effect.flip(check(disk(460 * GB, 9 * GIB)));
+        expect(error).toMatchObject({
+          code: "saturated",
+          limit: { measured: (9 * GIB * 100) / (460 * GB), required },
+          resource: "disk",
+          retryable: true,
+          saturation: "host",
+        });
+        expect(required).toBeCloseTo(2.3342, 4);
+        expect(error.message).toContain(
+          "required >= 2.33 % free (node.min_disk_free_gib).",
+        );
+        expect(error.message).not.toContain("node.min_disk_free_percent");
+      }),
+  );
+  it.effect(
+    "refuses a 40 GB disk with 3 GB free, naming the percentage key",
+    () =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(check(disk(40 * GB, 3 * GB)));
+        expect(error).toMatchObject({
+          limit: { measured: 7.5, required: 10 },
+          resource: "disk",
+          saturation: "host",
+        });
+        expect(error.message).toContain(
+          "required >= 10 % free (node.min_disk_free_percent).",
+        );
+        expect(error.message).not.toContain("node.min_disk_free_gib");
+      }),
+  );
+  it.effect(
+    "admits free space equal to the size floor and refuses one byte less",
+    () =>
+      Effect.gen(function* () {
+        yield* check(disk(400 * GIB, 10 * GIB));
+        const error = yield* Effect.flip(check(disk(400 * GIB, 10 * GIB - 1)));
+        expect(error.limit?.required).toBe(2.5);
+        expect(error.message).toContain("(node.min_disk_free_gib).");
+      }),
+  );
+  it.effect("holds the percentage alone when the size floor is 0", () =>
+    Effect.gen(function* () {
+      const error = yield* Effect.flip(
+        checkWith(
+          { ...defaultHeadroomConfig, minimumDiskFreeGib: 0 },
+          disk(460 * GB, 40 * GB),
+        ),
+      );
+      expect(error.limit).toEqual({
+        measured: (40 * GB * 100) / (460 * GB),
+        required: 10,
+      });
+      expect(error.message).toContain("(node.min_disk_free_percent).");
+    }),
+  );
+  it.effect("holds no floor when the percentage is 0, whatever the size", () =>
+    checkWith(
+      { ...defaultHeadroomConfig, minimumDiskFreePercent: 0 },
+      disk(460 * GB, 0),
+    ),
+  );
+  it.effect("applies a configured size", () =>
+    Effect.gen(function* () {
+      const config = { ...defaultHeadroomConfig, minimumDiskFreeGib: 20 };
+      yield* checkWith(config, disk(400 * GIB, 20 * GIB));
+      const error = yield* Effect.flip(
+        checkWith(config, disk(400 * GIB, 19 * GIB)),
+      );
+      expect(error.limit).toEqual({ measured: 4.75, required: 5 });
+    }),
+  );
+  it.effect(
+    "holds the percentage when the host gives no usable disk size",
+    () =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(
+          check({ ...disk(460 * GB, 40 * GB), diskTotalBytes: Number.NaN }),
+        );
+        expect(error.limit?.required).toBe(10);
+        expect(error.message).toContain("(node.min_disk_free_percent).");
+      }),
+  );
+  it.effect("logs the key that decided and the floor it applied", () =>
+    Effect.gen(function* () {
+      const logged: unknown[] = [];
+      const logger = Logger.make(({ message }) => {
+        logged.push(message);
+      });
+      yield* Effect.flip(check(disk(400 * GIB, 9 * GIB))).pipe(
+        Effect.provide(Logger.layer([logger])),
+      );
+      expect(logged.flat().find((part) => part instanceof Map)).toEqual(
+        new Map<string, unknown>([
+          ["measured", 2.25],
+          ["required", 2.5],
+          ["resource", "disk"],
+          ["setting", "node.min_disk_free_gib"],
+        ]),
+      );
+    }),
+  );
+});
+
 const peek = (
-  read: Effect.Effect<HostCapacityFacts, HostCapacityUnavailable>,
+  read: Effect.Effect<HostCapacityReading, HostCapacityUnavailable>,
   config: HeadroomConfig = defaultHeadroomConfig,
 ) =>
   peekHostHeadroom(config).pipe(
@@ -253,6 +382,23 @@ describe("host headroom peek", () => {
         }),
     );
   });
+  it.effect(
+    "answers the size floor as the gate refuses it, and never the disk's size",
+    () =>
+      Effect.gen(function* () {
+        const short = disk(460 * GB, 9 * GIB);
+        const roomy = disk(460 * GB, 40 * GB);
+        const refused = yield* Effect.flip(check(short));
+        expect(refused.message).toContain("(node.min_disk_free_gib).");
+        expect(yield* peek(Effect.succeed(short))).toStrictEqual({
+          facts: { ...threshold, diskFreePercent: short.diskFreePercent },
+          refusal: refused,
+        });
+        expect(yield* peek(Effect.succeed(roomy))).toStrictEqual({
+          facts: { ...threshold, diskFreePercent: roomy.diskFreePercent },
+        });
+      }),
+  );
   it.effect(
     "answers the readings, and no refusal, when the host has room",
     () =>

@@ -6,6 +6,8 @@ import { CurrentNodeSettings, defaultNodeSettings } from "../settings/index.js";
 export type HeadroomConfig = {
   readonly enabled: boolean;
   readonly maximumLoadPerCpu: number;
+  /** A size floor in whole GiB; 0 leaves the percentage alone. The lower of the two disk floors applies. */
+  readonly minimumDiskFreeGib: number;
   readonly minimumDiskFreePercent: number;
   /** Below this the Node refuses new work. */
   readonly minimumMemoryAvailablePercent: number;
@@ -16,6 +18,7 @@ export type HeadroomConfig = {
 const headroomOf = (settings: NodeSettings): HeadroomConfig => ({
   enabled: settings.headroomEnabled,
   maximumLoadPerCpu: settings.maxLoadPerCpu,
+  minimumDiskFreeGib: settings.minDiskFreeGib,
   minimumDiskFreePercent: settings.minDiskFreePercent,
   minimumMemoryAvailablePercent: settings.minMemoryAvailablePercent,
   warnMemoryAvailablePercent: settings.warnMemoryAvailablePercent,

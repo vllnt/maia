@@ -334,6 +334,35 @@ describe.each(MOVED)("$variable and node.$key", (moved) => {
   );
 });
 
+describe("node.min_disk_free_gib, a key the settings file alone sets", () => {
+  it("reads the key from config.toml, and no variable changes it", async () => {
+    cleanEnvironment();
+    vi.stubEnv("MAIA_NODE_MIN_DISK_FREE_GIB", "25");
+    const outcome = await start(
+      LAST_HONORED,
+      "[node]\nmin_disk_free_gib = 0\n",
+    );
+    expect(outcome).toEqual({
+      code: 0,
+      reported: [],
+      seen: [{ ...defaultNodeSettings, minDiskFreeGib: 0 }],
+    });
+  });
+
+  it("stops at start on a size that is not a whole number, naming the key and the line", async () => {
+    cleanEnvironment();
+    const outcome = await start(
+      LAST_HONORED,
+      "[node]\nmin_disk_free_gib = 2.5\n",
+    );
+    expect(outcome.code).toBe(70);
+    expect(outcome.seen).toEqual([]);
+    expect(outcome.reported[0]).toMatch(
+      new RegExp(`^${FILE}:2: node\\.min_disk_free_gib: `, "u"),
+    );
+  });
+});
+
 describe("a Node started with a value its alias refuses", () => {
   it("stops at start with exit code 70, naming the variable", async () => {
     cleanEnvironment();

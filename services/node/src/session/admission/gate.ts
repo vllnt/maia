@@ -6,9 +6,12 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 
+import { diskFloorOf } from "./disk-floor.js";
 import {
   HostCapacity,
   type HostCapacityFacts,
+  type HostCapacityReading,
+  hostFactsOf,
   type HostResource,
 } from "./host.js";
 
@@ -24,12 +27,13 @@ type Limit = {
 /**
  * The refusal of a reading past its limit, or of one the host could not take:
  * the error a create fails with and a placement read names, with its figures
- * when the host took the reading.
+ * when the host took the reading. The sentence gives the limit to two
+ * decimals, as the CLI's table does; `limit` keeps the exact figure.
  */
 const refusalOf = (limit: Limit, measured: "unavailable" | number) =>
   makeSaturatedError(
     { host: limit.resource },
-    `Host ${limit.resource} headroom refused: measured ${String(measured)} ${limit.unit}; required ${limit.maximum ? "<=" : ">="} ${String(limit.required)} ${limit.unit} (${limit.setting}).`,
+    `Host ${limit.resource} headroom refused: measured ${String(measured)} ${limit.unit}; required ${limit.maximum ? "<=" : ">="} ${String(Math.round(limit.required * 100) / 100)} ${limit.unit} (${limit.setting}).`,
     measured === "unavailable"
       ? undefined
       : { measured, required: limit.required },
@@ -46,29 +50,40 @@ const refuse = (limit: Limit, measured: "unavailable" | number) =>
     ]),
   ).pipe(Effect.andThen(Effect.fail(refusalOf(limit, measured))));
 
-const limitsFor = (config: HeadroomConfig): Record<HostResource, Limit> => ({
-  cpu: {
-    maximum: true,
-    required: config.maximumLoadPerCpu,
-    resource: "cpu",
-    setting: "node.max_load_per_cpu",
-    unit: "load/CPU",
-  },
-  disk: {
-    maximum: false,
-    required: config.minimumDiskFreePercent,
-    resource: "disk",
-    setting: "node.min_disk_free_percent",
-    unit: "% free",
-  },
-  memory: {
-    maximum: false,
-    required: config.minimumMemoryAvailablePercent,
-    resource: "memory",
-    setting: "node.min_memory_available_percent",
-    unit: "% available",
-  },
-});
+/**
+ * The limits of one reading. The disk's is the floor its size gives, so
+ * `required` and `setting` are the floor and the key that refuse; with no
+ * size, as when the host could not read, the percentage decides.
+ */
+const limitsFor = (
+  config: HeadroomConfig,
+  diskTotalBytes?: number,
+): Record<HostResource, Limit> => {
+  const disk = diskFloorOf(config, diskTotalBytes);
+  return {
+    cpu: {
+      maximum: true,
+      required: config.maximumLoadPerCpu,
+      resource: "cpu",
+      setting: "node.max_load_per_cpu",
+      unit: "load/CPU",
+    },
+    disk: {
+      maximum: false,
+      required: disk.percent,
+      resource: "disk",
+      setting: disk.setting,
+      unit: "% free",
+    },
+    memory: {
+      maximum: false,
+      required: config.minimumMemoryAvailablePercent,
+      resource: "memory",
+      setting: "node.min_memory_available_percent",
+      unit: "% available",
+    },
+  };
+};
 
 /** The reading that breaks the limit, or none when the resource has headroom. */
 const breachOf = (limit: Limit, measured: number) => {
@@ -109,11 +124,13 @@ export const requireHostHeadroom = (
 ) =>
   Effect.gen(function* () {
     if (!config.enabled) return;
-    const limits = limitsFor(config);
     const host = yield* HostCapacity;
     const facts = yield* host.read.pipe(
-      Effect.catch((error) => refuse(limits[error.resource], "unavailable")),
+      Effect.catch((error) =>
+        refuse(limitsFor(config)[error.resource], "unavailable"),
+      ),
     );
+    const limits = limitsFor(config, facts.diskTotalBytes);
     yield* onMemory?.(facts.memoryAvailablePercent) ?? Effect.void;
     yield* Effect.forEach(
       readingsOf(facts).filter(([resource]) => resources.includes(resource)),
@@ -133,9 +150,10 @@ export type HostPlacement = {
 
 const placementOf = (
   config: HeadroomConfig,
-  facts: HostCapacityFacts,
+  reading: HostCapacityReading,
 ): HostPlacement => {
-  const limits = limitsFor(config);
+  const facts = hostFactsOf(reading);
+  const limits = limitsFor(config, reading.diskTotalBytes);
   const checked = readingsOf(facts).map(([resource, measured]) => ({
     breach: breachOf(limits[resource], measured),
     limit: limits[resource],
@@ -161,7 +179,7 @@ export const peekHostHeadroom = (config: HeadroomConfig) =>
   Effect.gen(function* () {
     const host = yield* HostCapacity;
     return yield* host.read.pipe(
-      Effect.map((facts) => placementOf(config, facts)),
+      Effect.map((reading) => placementOf(config, reading)),
       Effect.catch((error) =>
         Effect.succeed<HostPlacement>(
           config.enabled

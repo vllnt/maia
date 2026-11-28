@@ -29,6 +29,7 @@ const NODE_DEFAULTS: NodeSettings = {
   hostAuthority: "disabled",
   maxActiveSessions: 8,
   maxLoadPerCpu: 1,
+  minDiskFreeGib: 10,
   minDiskFreePercent: 10,
   minMemoryAvailablePercent: 10,
   portRange: "41000-41999",
@@ -298,6 +299,12 @@ const NODE_KEYS: readonly {
     refused: ["-0.5", "1000.5", '"1"'],
   },
   {
+    accepted: ["25", 25],
+    key: "min_disk_free_gib",
+    property: "minDiskFreeGib",
+    refused: ["-1", "1025", "2.5", "1e30", '"10"'],
+  },
+  {
     accepted: ["15", 15],
     key: "min_disk_free_percent",
     property: "minDiskFreePercent",
@@ -373,7 +380,7 @@ const NODE_KEYS: readonly {
   },
 ];
 
-void test("the node table holds the sixteen keys, fifteen of them once environment variables", () => {
+void test("the node table holds the seventeen keys, fifteen of them once environment variables", () => {
   assert.deepEqual(
     NODE_KEYS.map(({ key }) => key),
     [
@@ -385,6 +392,7 @@ void test("the node table holds the sixteen keys, fifteen of them once environme
       "host_authority",
       "max_active_sessions",
       "max_load_per_cpu",
+      "min_disk_free_gib",
       "min_disk_free_percent",
       "min_memory_available_percent",
       "panel_origin",
@@ -432,6 +440,26 @@ void test("a key of the node table that is left out takes its default, and secre
       .node,
     { ...NODE_DEFAULTS, maxActiveSessions: 3 },
   );
+});
+
+const size = (value: string) =>
+  parseMaiaConfig({
+    file: FILE,
+    text: `[node]\nmin_disk_free_gib = ${value}\n`,
+  }).node.minDiskFreeGib;
+
+void test("the size floor of the disk is a whole number of GiB from 0 to 1024, and 0 is a value of its own", () => {
+  assert.deepEqual([size("0"), size("1"), size("1024")], [0, 1, 1024]);
+  ["-1", "0.5", "10.5", "1025", "9007199254740993"].forEach((value) => {
+    assert.match(
+      refused(`[node]\nmin_disk_free_gib = ${value}\n`).message,
+      new RegExp(
+        `^${FILE.replaceAll(".", "\\.")}:2: node\\.min_disk_free_gib: `,
+        "u",
+      ),
+      value,
+    );
+  });
 });
 
 void test("the port range accepts the bounds and refuses a range over 4096 ports", () => {
