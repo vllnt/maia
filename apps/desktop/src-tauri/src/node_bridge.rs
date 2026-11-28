@@ -1286,17 +1286,23 @@ fn validate_protocol_http_response(
     request: &Value,
     phase: HttpRequestPhase,
 ) -> Result<(), BridgeError> {
-    match (status, uncorrelated_rejection_code(response)) {
-        (401, Some("authentication_failed")) => {
+    match (status, uncorrelated_rejection(response)) {
+        (401, Some(("authentication_failed", _))) => {
             return Err(BridgeError::new(
                 BridgeErrorReason::CredentialInvalid,
                 "The local Maia credential was rejected.",
             ));
         }
-        (400, Some("frame_invalid")) => {
+        (400, Some(("frame_invalid", _))) => {
             return Err(BridgeError::new(
                 BridgeErrorReason::RequestDenied,
                 "The local Maia Node refused the request frame before dispatch.",
+            ));
+        }
+        (429, Some(("saturated", Some("admission")))) => {
+            return Err(BridgeError::new(
+                BridgeErrorReason::Saturated,
+                "The local Maia Node refused the request at its connection limit.",
             ));
         }
         _ => {}
@@ -1361,10 +1367,11 @@ fn valid_protocol_error(error: &serde_json::Map<String, Value>) -> bool {
         && host_names_resource
 }
 
-/// The error code of an exact protocol rejection that names no correlation.
-/// The Node answers so only before it trusts the frame: a rejected credential
-/// or a frame it could not read, so nothing was dispatched.
-fn uncorrelated_rejection_code(response: &Value) -> Option<&str> {
+/// The error code and saturation kind of an exact protocol rejection that
+/// names no correlation. The Node answers so only before it trusts the frame:
+/// a rejected credential, a frame it could not read, or a connection past its
+/// limit, so nothing was dispatched.
+fn uncorrelated_rejection(response: &Value) -> Option<(&str, Option<&str>)> {
     let object = response.as_object()?;
     let payload = object.get("payload").and_then(Value::as_object)?;
     let error = payload.get("error").and_then(Value::as_object)?;
@@ -1379,9 +1386,8 @@ fn uncorrelated_rejection_code(response: &Value) -> Option<&str> {
         && payload.len() == 2
         && payload.get("ok").and_then(Value::as_bool) == Some(false)
         && valid_protocol_error(error);
-    exact
-        .then(|| error.get("code").and_then(Value::as_str))
-        .flatten()
+    let code = error.get("code").and_then(Value::as_str)?;
+    exact.then(|| (code, error.get("saturation").and_then(Value::as_str)))
 }
 
 fn validate_status_result(
@@ -2364,6 +2370,8 @@ mod tests {
         /// can trust the frame.
         Uncorrelated {
             code: &'static str,
+            resource: Option<&'static str>,
+            saturation: Option<&'static str>,
             status: u16,
         },
         ValidRejection,
@@ -2465,21 +2473,32 @@ mod tests {
                     .expect("authentication rejection");
                     write_http_response(&mut operation_stream, 401, body.len(), &body);
                 }
-                OperationReply::Uncorrelated { code, status } => {
-                    let body = serde_json::to_vec(&json!({
+                OperationReply::Uncorrelated {
+                    code,
+                    resource,
+                    saturation,
+                    status,
+                } => {
+                    let mut value = json!({
                         "kind": "response",
                         "messageId": "response_terminal_uncorrelated_http",
                         "payload": {
                             "error": {
                                 "code": code,
-                                "message": "The request frame is invalid.",
+                                "message": "The request was refused.",
                                 "retryable": false
                             },
                             "ok": false
                         },
                         "protocolVersion": "maia.protocol/v1alpha1"
-                    }))
-                    .expect("uncorrelated rejection");
+                    });
+                    if let Some(kind) = saturation {
+                        value["payload"]["error"]["saturation"] = json!(kind);
+                    }
+                    if let Some(name) = resource {
+                        value["payload"]["error"]["resource"] = json!(name);
+                    }
+                    let body = serde_json::to_vec(&value).expect("uncorrelated rejection");
                     write_http_response(&mut operation_stream, status, body.len(), &body);
                 }
                 OperationReply::Drop => {}
@@ -2610,6 +2629,8 @@ mod tests {
             run_terminal_http_case(
                 OperationReply::Uncorrelated {
                     code: "frame_invalid",
+                    resource: None,
+                    saturation: None,
                     status: 400,
                 },
                 Duration::from_secs(2),
@@ -2617,6 +2638,25 @@ mod tests {
             .expect_err("frame rejection became a response")
             .reason,
             BridgeErrorReason::RequestDenied
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn an_uncorrelated_connection_limit_refusal_is_saturated() {
+        assert_eq!(
+            run_terminal_http_case(
+                OperationReply::Uncorrelated {
+                    code: "saturated",
+                    resource: None,
+                    saturation: Some("admission"),
+                    status: 429,
+                },
+                Duration::from_secs(2),
+            )
+            .expect_err("connection limit refusal became a response")
+            .reason,
+            BridgeErrorReason::Saturated
         );
     }
 
@@ -2630,14 +2670,50 @@ mod tests {
             OperationReply::Oversized,
             OperationReply::Stall,
             OperationReply::Truncated,
-            // Only the Node's frame refusal is definite without a correlation.
+            // Only the Node's frame and connection-limit (`admission`) refusals
+            // are definite without a correlation.
             OperationReply::Uncorrelated {
                 code: "frame_invalid",
+                resource: None,
+                saturation: None,
                 status: 500,
             },
             OperationReply::Uncorrelated {
                 code: "internal_error",
+                resource: None,
+                saturation: None,
                 status: 400,
+            },
+            OperationReply::Uncorrelated {
+                code: "internal_error",
+                resource: None,
+                saturation: None,
+                status: 429,
+            },
+            OperationReply::Uncorrelated {
+                code: "saturated",
+                resource: None,
+                saturation: None,
+                status: 429,
+            },
+            OperationReply::Uncorrelated {
+                code: "saturated",
+                resource: None,
+                saturation: Some("account"),
+                status: 429,
+            },
+            OperationReply::Uncorrelated {
+                code: "saturated",
+                resource: None,
+                saturation: Some("admission"),
+                status: 503,
+            },
+            // Host headroom is refused after admission, with a correlation.
+            OperationReply::Uncorrelated {
+                code: "saturated",
+                resource: Some("memory"),
+                saturation: Some("host"),
+                status: 429,
             },
         ] {
             assert_eq!(
