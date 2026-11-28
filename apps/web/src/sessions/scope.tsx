@@ -8,8 +8,15 @@ import { useProjectScope } from "../projects";
 
 import { listProjectSessions, type ProjectSessions } from "./sessions";
 
-/** The tree reads the Sessions again at each change the Node commits; every 10 seconds while the change stream is down. */
-const TREE_PACE = followChanges({}, "10 seconds");
+/**
+ * The tree reads the Sessions again at each change of a Project or a
+ * Session the Node commits, not at every change of every record; every 10
+ * seconds while the change stream is down.
+ */
+const TREE_PACE = followChanges(
+  { types: ["project", "session"] },
+  "10 seconds",
+);
 
 /** The Sessions of every Project, followed, and the call that reads them again at once. */
 export type SessionsScopeValue = {

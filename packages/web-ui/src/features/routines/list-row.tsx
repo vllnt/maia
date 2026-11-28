@@ -5,7 +5,11 @@ import type {
   RoutineResumeResult,
 } from "@maiaos/sdk";
 
-import type { CommandFailure, CommandState } from "../../command/index.js";
+import {
+  busyText,
+  type CommandFailure,
+  type CommandState,
+} from "../../command/index.js";
 import { Meta, type MetaItem, Moment } from "../../screens/index.js";
 
 import type { RoutineScheduleInput } from "./operations.js";
@@ -116,6 +120,8 @@ export const pausedReasonLabel = (code: string): string => {
 /** A failed pause or resume in the words a person reads. */
 export const failureText = (failure: CommandFailure): string => {
   switch (failure.reason) {
+    case "busy":
+      return busyText(failure);
     case "conflict":
       return "Changed on the Node; reload and try again.";
     case "denied":

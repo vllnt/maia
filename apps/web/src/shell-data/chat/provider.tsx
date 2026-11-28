@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -281,16 +282,61 @@ export const confirmFlow = ({
 };
 
 /**
+ * Asks for a fork or a switch under a new attempt: the dialog shows it
+ * previewing, the Node's preview settles it, and the latch opens, so the
+ * person can confirm the new offer even after confirming the one before.
+ */
+export const startFork = (
+  {
+    attempt,
+    latch,
+    runtime,
+    setFork,
+    settle,
+  }: {
+    readonly attempt: number;
+    readonly latch: ConfirmLatch;
+    readonly runtime: {
+      readonly runFork: (
+        program: Effect.Effect<void, never, Connection>,
+      ) => unknown;
+    };
+    readonly setFork: (fork: Fork) => void;
+    readonly settle: Settle;
+  },
+  request: Request,
+): void => {
+  const { sessionId, target } = request;
+  latch.open();
+  setFork({
+    attempt,
+    request,
+    view: { sessionId, status: "previewing", ...targetOf(target) },
+  });
+  runtime.runFork(
+    settled(
+      settle,
+      attempt,
+      request,
+    )(previewOf(request), (next) => ({
+      ...next,
+      request,
+    })),
+  );
+};
+
+/**
  * The fork and switch flow: preview, then the person's explicit
  * confirmation, then the receipt. The dialog shows each step at once; the
  * hook drops an answer that arrives after the person cancelled or started
  * again. A confirmation after the offer expired sends nothing and offers to
- * ask again.
+ * ask again. The latch lives for the screen (`useRef`) and the handlers
+ * alone read it.
  */
 const useFork = () => {
   const { runtime } = useHost();
   const [fork, setFork] = useState<Fork>(IDLE);
-  const latch = useMemo(() => makeConfirmLatch(), []);
+  const latch = useRef(makeConfirmLatch());
   const settle = useCallback<Settle>((attempt, next) => {
     setFork((current) =>
       current.attempt === attempt ? { attempt, ...next } : current,
@@ -298,31 +344,28 @@ const useFork = () => {
   }, []);
   const start = useCallback(
     (request: Request) => {
-      const attempt = fork.attempt + 1;
-      const { sessionId, target } = request;
-      latch.open();
-      setFork({
-        attempt,
-        request,
-        view: { sessionId, status: "previewing", ...targetOf(target) },
-      });
-      runtime.runFork(
-        settled(
+      startFork(
+        {
+          attempt: fork.attempt + 1,
+          latch: latch.current,
+          runtime,
+          setFork,
           settle,
-          attempt,
-          request,
-        )(previewOf(request), (next) => ({
-          ...next,
-          request,
-        })),
+        },
+        request,
       );
     },
-    [fork.attempt, latch, runtime, settle],
+    [fork.attempt, runtime, settle],
   );
   const confirm = useCallback(() => {
-    const program = confirmFlow({ fork, latch, setFork, settle });
+    const program = confirmFlow({
+      fork,
+      latch: latch.current,
+      setFork,
+      settle,
+    });
     if (program !== undefined) runtime.runFork(program);
-  }, [fork, latch, runtime, settle]);
+  }, [fork, runtime, settle]);
   const cancelFork = useCallback(() => {
     setFork(closed);
   }, []);

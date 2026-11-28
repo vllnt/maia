@@ -127,10 +127,14 @@ export const refused = (sent: Sent): Response =>
     401,
   );
 
-/** The Node refuses the request with its own code and text. */
+/** The Node refuses the request with its own code and text, and the kind of `saturated` refusal it names. */
 export const failedWith = (
   sent: Sent,
-  error: { readonly code: string; readonly message: string },
+  error: {
+    readonly code: string;
+    readonly message: string;
+    readonly saturation?: "account" | "admission" | "host";
+  },
   status = 409,
 ): Response =>
   envelopeFor(

@@ -1,4 +1,8 @@
-import type { MaiaTransport } from "@maiaos/sdk";
+import {
+  classifyClientError,
+  MaiaClientError,
+  type MaiaTransport,
+} from "@maiaos/sdk";
 import {
   Cache,
   Clock,
@@ -110,8 +114,30 @@ const isAdmissionBusy = (answer: unknown): boolean =>
   errorCodeOf(answer) === BUSY_CODE &&
   errorFieldOf(answer, "saturation") === ADMISSION;
 
+/**
+ * The transport refused the read before the Node ran it, at a limit that
+ * frees within moments (D-398): the Node's connection limit over HTTP, which
+ * the SDK raises as the Node's `saturated` with `admission`, or a shell
+ * limit, which it raises as its own `saturated` with no remote error. A
+ * native confirmation already open (`confirmation_unavailable`), a machine
+ * or an account with no room, and a `saturated` of no kind are not.
+ */
+const isHeldBack = (cause: unknown): boolean => {
+  const { code, saturation } = classifyClientError(cause, { mutation: false });
+  if (code !== BUSY_CODE) return false;
+  return (
+    saturation === ADMISSION ||
+    (cause instanceof MaiaClientError && cause.remoteError === undefined)
+  );
+};
+
 /** The Node turned the read away at its limit: it never ran, so it may go again. */
 class Busy extends Data.TaggedError("Busy")<{ readonly answer: unknown }> {}
+
+/** The transport held the read back at a limit (`isHeldBack`): it never ran, so it may go again. */
+class HeldBack extends Data.TaggedError("HeldBack")<{
+  readonly cause: unknown;
+}> {}
 
 /** A transport failure, kept as the error the SDK sees. */
 class Failed extends Data.TaggedError("Failed")<{ readonly cause: unknown }> {}
@@ -165,7 +191,8 @@ const sending = (inner: MaiaTransport, busy: BusyPolicy) => {
   );
   return (envelope: Envelope) =>
     Effect.tryPromise({
-      catch: (cause) => new Failed({ cause }),
+      catch: (cause) =>
+        isHeldBack(cause) ? new HeldBack({ cause }) : new Failed({ cause }),
       try: (signal) => inner.request(envelope, { signal }),
     }).pipe(
       Semaphore.withPermit(permits),
@@ -177,9 +204,12 @@ const sending = (inner: MaiaTransport, busy: BusyPolicy) => {
       Effect.retry({
         schedule: retryBusy,
         times: busy.retries,
-        while: (error) => error._tag === "Busy",
+        while: (error) => error._tag === "Busy" || error._tag === "HeldBack",
       }),
       Effect.catchTag("Busy", ({ answer }) => Effect.succeed(answer)),
+      Effect.catchTag("HeldBack", ({ cause }) =>
+        Effect.fail(new Failed({ cause })),
+      ),
     );
 };
 

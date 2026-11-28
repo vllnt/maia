@@ -55,7 +55,7 @@ export const authorizeCodex = async (
       commandId: "command_web_codex_connection",
       configRootKind: "system-default",
       executor: EXECUTOR_IDS.codex,
-      maxConcurrentSessions: 4,
+      maxConcurrentSessions: 64,
       name: "codex-web",
     },
     options("connection"),

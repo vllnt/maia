@@ -8,6 +8,7 @@ import {
 } from "@maiaos/sdk";
 
 import {
+  busyText,
   type CommandCall,
   type CommandFailure,
   type CommandState,
@@ -48,6 +49,8 @@ const CODE_TEXT: Readonly<Record<string, string>> = {
 /** A failed send in the words a person reads. */
 export const failureText = (failure: CommandFailure): string => {
   switch (failure.reason) {
+    case "busy":
+      return busyText(failure);
     case "conflict":
       return "The Session changed before the message arrived. It is read again every 2 seconds; send the message again.";
     case "denied":

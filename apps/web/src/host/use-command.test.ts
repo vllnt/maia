@@ -54,6 +54,15 @@ describe("a command's runs", () => {
     expect(done).toStrictEqual([]);
   });
 
+  it("drop the answer of a run in flight when the screen leaves, setting nothing", async () => {
+    const { done, onDone, runner, settle, states } = held();
+    runner.run(Effect.succeed("after leaving"), onDone);
+    runner.leave();
+    await settle(0);
+    expect(states).toStrictEqual([{ status: "running" }]);
+    expect(done).toStrictEqual([]);
+  });
+
   it("show a refusal of the last run with the Node's words", async () => {
     const { runner, settle, states } = held();
     runner.run(Effect.fail({ detail: "quota", text: "No room." }));

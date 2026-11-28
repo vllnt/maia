@@ -6,13 +6,19 @@ import { failedWith, fakePage, type Sent } from "../testing/fake-page";
 
 import { Connection, makeConnection } from "./connection";
 import { faultOf } from "./read";
-import { noRoomOf, noRoomText } from "./room";
+import { noRoomOf, noRoomOfError, noRoomText } from "./room";
 import { failureText, writeNode } from "./write";
 
 /** The Node's sentence: it names the figures, and the page shows it unchanged. */
 const SENTENCE = "Disk free 3% is below the 5% a new Session needs.";
 
-const saturated = (fields: object = {}) => ({
+/** The Node's `saturated` refusal, with the kind and resource the protocol types. */
+const saturated = (
+  fields: {
+    readonly resource?: "cpu" | "disk" | "memory";
+    readonly saturation?: "account" | "admission" | "host";
+  } = {},
+) => ({
   code: "saturated",
   message: SENTENCE,
   retryable: true,
@@ -47,10 +53,8 @@ describe("a refusal for lack of room", () => {
     expect(room === undefined ? "" : noRoomText(room)).toBe(text);
   });
 
-  it("names the machine without a resource it does not know", () => {
-    expect(
-      noRoomOf(saturated({ resource: "gpu", saturation: "host" })),
-    ).toEqual({ kind: "host" });
+  it("names the machine without a resource when the refusal names none", () => {
+    expect(noRoomOf({ saturation: "host" })).toEqual({ kind: "host" });
     expect(noRoomText({ kind: "host" })).toBe(
       "This machine is low on disk space, memory or CPU.",
     );
@@ -59,9 +63,30 @@ describe("a refusal for lack of room", () => {
   it("leaves the Node's request slots, a refusal with no kind, and every other code to their own handling", () => {
     expect(noRoomOf(saturated({ saturation: "admission" }))).toBeUndefined();
     expect(noRoomOf(saturated())).toBeUndefined();
-    expect(noRoomOf(saturated({ saturation: "later" }))).toBeUndefined();
-    expect(noRoomOf({ code: "storage_conflict" })).toBeUndefined();
+    expect(
+      noRoomOfError(
+        new MaiaClientError("remote_error", "x", {
+          remoteError: {
+            code: "storage_conflict",
+            message: "x",
+            retryable: false,
+          },
+        }),
+      ),
+    ).toBeUndefined();
     expect(noRoomOf()).toBeUndefined();
+  });
+
+  it("reads the room from the SDK's classified error, resource included (D-398)", () => {
+    expect(
+      noRoomOfError(
+        sdkError(saturated({ resource: "memory", saturation: "host" })),
+      ),
+    ).toEqual({ kind: "host", resource: "memory" });
+    expect(
+      noRoomOfError(new MaiaClientError("saturated", "The bridge is full.")),
+    ).toBeUndefined();
+    expect(noRoomOfError(new Error("not the SDK's"))).toBeUndefined();
   });
 
   it("is a read's own fault, not a busy Node that refreshes", () => {
@@ -72,6 +97,31 @@ describe("a refusal for lack of room", () => {
     expect(faultOf(sdkError(saturated({ saturation: "admission" })))).toBe(
       "busy",
     );
+  });
+
+  it("reads a request the shell held back at its limit as a busy Node, and an open native confirmation as no answer (D-398)", () => {
+    expect(
+      faultOf(
+        new MaiaClientError(
+          "saturated",
+          "The shell request bridge is saturated.",
+          {
+            cause: { reason: "saturated" },
+          },
+        ),
+      ),
+    ).toBe("busy");
+    expect(
+      faultOf(
+        new MaiaClientError(
+          "saturated",
+          "A native confirmation is already open.",
+          {
+            cause: { reason: "confirmation_unavailable" },
+          },
+        ),
+      ),
+    ).toBe("offline");
   });
 
   // Regression: a brief limit the Node names no kind for (as a transcript read meets) left a Session page without its transcript.

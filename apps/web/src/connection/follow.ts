@@ -2,13 +2,29 @@ import { type Duration, Effect, Stream } from "effect";
 
 import { type Interest, SAFETY_EVERY, type Wake } from "./changes";
 import { Connection } from "./connection";
+import type { Fault } from "./read";
 
-/** How a live read follows the Node: its slow safety poll, the wait before it reads again after a failed or busy answer, and the changes that wake it. */
+/**
+ * How a live read follows the Node: its slow safety poll, the wait before it
+ * reads again after a failed or busy answer, which failures read again so,
+ * and the changes that wake it.
+ */
 export type Pace = {
   readonly every: Duration.Input;
+  readonly retried: (fault: Fault) => boolean;
   readonly retry: Duration.Input;
   readonly wake: Stream.Stream<unknown, never, Connection>;
 };
+
+/**
+ * The failures a live read asks again for on its own: a busy Node and one
+ * that did not answer. A machine or an account with no room (`full`), a
+ * role that may not read (`denied`) and a read the Node lacks
+ * (`unavailable`) hold until a person acts, so the read waits for a change
+ * or the safety poll instead (D-398).
+ */
+export const retriedFault = (fault: Fault): boolean =>
+  fault === "busy" || fault === "offline";
 
 /** The page's wake for the records `interest` names, ticking every `fallback` while the change stream is down. */
 export const nodeChanges = (
@@ -37,14 +53,16 @@ export const sessionChanges = (
  * of the records `interest` names, and every `SAFETY_EVERY` besides. While
  * the change stream is down it reads every `fallback`, its interval before
  * the stream, while the page tries the stream again with backoff. A read
- * that fails, or answers busy (`unsettled`), reads again every `fallback`
- * too, until one settles: a change may never come to wake it.
+ * that answers busy (`unsettled`) or fails for a fault `retriedFault`
+ * names reads again every `fallback` too, until one settles: a change may
+ * never come to wake it.
  */
 export const followChanges = (
   interest: Interest,
   fallback: Duration.Input,
 ): Pace => ({
   every: SAFETY_EVERY,
+  retried: retriedFault,
   retry: fallback,
   wake: nodeChanges(interest, fallback),
 });
@@ -55,6 +73,7 @@ export const followSession = (
   fallback: Duration.Input,
 ): Pace => ({
   every: SAFETY_EVERY,
+  retried: retriedFault,
   retry: fallback,
   wake: sessionChanges(sessionId, fallback),
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ArrowDown } from "lucide-react";
 
@@ -14,6 +14,7 @@ import {
 } from "../message";
 import type { MentionSource } from "../multiplayer";
 
+import { keepScrollTabStop } from "./browser";
 import { ChildRow, type ChildRowProps } from "./child-row";
 import { type FlowItem, flowOf, type Gap, isAway } from "./flow";
 import {
@@ -205,6 +206,9 @@ export const Transcript = ({
 }: TranscriptProps) => {
   const scroller = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
+  useEffect(() => {
+    if (scroller.current !== null) return keepScrollTabStop(scroller.current);
+  }, []);
   const links = {
     ...(files === undefined ? {} : { files }),
     ...(onOpenFile === undefined ? {} : { onOpenFile }),

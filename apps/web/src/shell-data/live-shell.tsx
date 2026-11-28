@@ -2,6 +2,11 @@
 
 import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
 
+import {
+  BOARD_AGGREGATE_TYPE,
+  BOARD_TASK_AGGREGATE_TYPE,
+  BOARD_THREAD_AGGREGATE_TYPE,
+} from "@maiaos/protocol";
 import { Effect, Option, Stream } from "effect";
 import {
   usePathname,
@@ -335,7 +340,13 @@ const settingsOf = (
 
 /** The open goal's thread reads again at each change of a board, task or thread; every 10 seconds while the change stream is down. */
 const THREAD_PACE = followChanges(
-  { types: ["board", "board_task", "board_thread"] },
+  {
+    types: [
+      BOARD_AGGREGATE_TYPE,
+      BOARD_TASK_AGGREGATE_TYPE,
+      BOARD_THREAD_AGGREGATE_TYPE,
+    ],
+  },
   "10 seconds",
 );
 

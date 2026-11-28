@@ -1,3 +1,4 @@
+import { MAX_AGENT_INSTRUCTION_BYTES } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
 import { agentsMockOf } from "../testing/agents";
@@ -12,7 +13,6 @@ import type { AgentDraft } from "./model";
 import {
   draftErrorsOf,
   filterAgents,
-  MAX_AGENT_INSTRUCTION_BYTES,
   MAX_AGENT_NAME_CHARACTERS,
   scopeCountsOf,
   withAgentList,

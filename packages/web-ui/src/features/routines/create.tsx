@@ -16,6 +16,7 @@ import {
 import { Effect } from "effect";
 
 import {
+  busyText,
   type PreviewConfirmRun,
   type PreviewConfirmState,
   usePreviewConfirm,
@@ -98,6 +99,8 @@ const CODE_TEXT: Readonly<Record<string, string>> = {
 
 const failureText = (failure: FailedState): string => {
   switch (failure.reason) {
+    case "busy":
+      return busyText(failure);
     case "conflict":
       return failure.stage === "confirm"
         ? "The preview expired or the Project changed. Preview again."

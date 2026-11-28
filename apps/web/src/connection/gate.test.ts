@@ -200,8 +200,74 @@ describe("the read gate", () => {
   });
 
   it.each([
+    [
+      "the Node's connection limit over HTTP",
+      new MaiaClientError("remote_error", "Refused at the connection limit.", {
+        remoteError: {
+          code: "saturated",
+          message: "The Node API connection limit was reached.",
+          retryable: true,
+          saturation: "admission",
+        },
+      }),
+    ],
+    [
+      "a shell limit, which carries no remote error",
+      new MaiaClientError(
+        "saturated",
+        "The shell request bridge is saturated.",
+        {
+          cause: { reason: "saturated" },
+        },
+      ),
+    ],
+  ])(
+    "asks again when the transport held the read back at %s, then passes its error on (D-398)",
+    async (_, held) => {
+      let calls = 0;
+      const gate = makeReadGate(
+        {
+          request: () => {
+            calls += 1;
+            return Promise.reject(held);
+          },
+        },
+        FAST,
+      );
+      const caught = await gate.transport
+        .request(envelopeOf("message_one", DIFF))
+        .catch((error: unknown) => error);
+      expect(calls).toBe(1 + FAST.retries);
+      expect(caught).toBe(held);
+    },
+  );
+
+  it("does not ask again while a native confirmation is already open (D-398)", async () => {
+    let calls = 0;
+    const open = new MaiaClientError(
+      "saturated",
+      "A native confirmation is unavailable or already open; nothing was sent.",
+      { cause: { reason: "confirmation_unavailable" } },
+    );
+    const gate = makeReadGate(
+      {
+        request: () => {
+          calls += 1;
+          return Promise.reject(open);
+        },
+      },
+      FAST,
+    );
+    await gate.transport
+      .request(envelopeOf("message_one", DIFF))
+      .catch((error: unknown) => error);
+    expect(calls).toBe(1);
+  });
+
+  it.each([
     ["an account's limit", { saturation: "account" }],
-    ["the host's headroom (no kind yet)", {}],
+    ["the machine's disk", { resource: "disk", saturation: "host" }],
+    ["a refusal of no kind", {}],
   ])(
     "does not ask again when the Node is full for %s, which does not free in moments",
     async (_, kind) => {
@@ -226,6 +292,43 @@ describe("the read gate", () => {
       );
       expect(inner.sent).toHaveLength(1);
       expect(errorCodeOf(answer)).toBe("saturated");
+    },
+  );
+
+  it.each([
+    ["an account's limit", { saturation: "account" } as const],
+    ["the machine's disk", { resource: "disk", saturation: "host" } as const],
+    ["a refusal of no kind", {}],
+  ])(
+    "sends once and passes the error on when the transport throws the Node's refusal for %s (D-398)",
+    async (_, kind) => {
+      let calls = 0;
+      const refused = new MaiaClientError(
+        "remote_error",
+        "Refused by the Node.",
+        {
+          remoteError: {
+            code: "saturated",
+            message: "Host disk headroom refused: 3% free, 10% required.",
+            retryable: true,
+            ...kind,
+          },
+        },
+      );
+      const gate = makeReadGate(
+        {
+          request: () => {
+            calls += 1;
+            return Promise.reject(refused);
+          },
+        },
+        FAST,
+      );
+      const caught = await gate.transport
+        .request(envelopeOf("message_one", DIFF))
+        .catch((error: unknown) => error);
+      expect(calls).toBe(1);
+      expect(caught).toBe(refused);
     },
   );
 

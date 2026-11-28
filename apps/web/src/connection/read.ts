@@ -1,13 +1,9 @@
 import { attemptRead, type ReadOptions } from "@maiaos/client-core/records";
-import {
-  classifyClientError,
-  type LocalNodeClient,
-  MaiaClientError,
-} from "@maiaos/sdk";
+import { classifyClientError, type LocalNodeClient } from "@maiaos/sdk";
 import { Effect } from "effect";
 
 import { Connection } from "./connection";
-import { noRoomOf, noRoomOfError } from "./room";
+import { noRoomOf } from "./room";
 
 /**
  * Why a read of the Node gave no answer a page can show: the Node refuses it
@@ -26,17 +22,19 @@ export const FAULT_MESSAGES: Readonly<Record<Fault, string>> = {
   unavailable: "This Node does not offer this read yet.",
 };
 
-/** The Node turned the request away at its request slots: the Node runs, and the read goes again. */
-const isBusy = (error: unknown): boolean =>
-  error instanceof MaiaClientError &&
-  error.remoteError?.code === "saturated" &&
-  noRoomOf(error.remoteError) === undefined;
-
-/** The page's word for the failure of a read. */
+/**
+ * The page's word for the failure of a read, from the SDK's classified
+ * error. A machine or an account with no room is `full`. Any other
+ * `saturated` refusal is `busy`: the Node's request slots, a refusal of no
+ * kind, or a request the SDK or the shell held back at its limit (D-398).
+ * A native confirmation already open is not one: the SDK names it
+ * `confirmation_unavailable`.
+ */
 export const faultOf = (error: unknown): Fault => {
-  if (isBusy(error)) return "busy";
-  if (noRoomOfError(error) !== undefined) return "full";
-  const { kind } = classifyClientError(error, { mutation: false });
+  const classified = classifyClientError(error, { mutation: false });
+  if (noRoomOf(classified) !== undefined) return "full";
+  if (classified.code === "saturated") return "busy";
+  const { kind } = classified;
   return kind === "denied" || kind === "unavailable" ? kind : "offline";
 };
 

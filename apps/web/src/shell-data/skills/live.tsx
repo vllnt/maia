@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 
+import { MAX_AGENT_INSTRUCTION_BYTES } from "@maiaos/protocol";
 import type {
   AgentRecord,
   ProjectInstructions,
@@ -61,9 +62,6 @@ import {
   syncMatrixOf,
   textLayer,
 } from "./view";
-
-/** The most an Agent's instruction may hold (`MAX_AGENT_INSTRUCTION_BYTES`). */
-const AGENT_LIMIT_BYTES = 16_384;
 
 /** The request a New Session of the Project starts with, for the person to finish. */
 const CHANGE_REQUEST =
@@ -215,7 +213,7 @@ const useAgentEditor = (projectId: string | undefined) => {
       ...(agent === undefined ? {} : { current: heldOf(agentText(agent)) }),
       draft,
       draftBytes: bytesOf(draft),
-      limitBytes: AGENT_LIMIT_BYTES,
+      limitBytes: MAX_AGENT_INSTRUCTION_BYTES,
       onAgent: setPicked,
       onDraft: (text: string) => {
         if (agent !== undefined) setEdit({ agentId: agent.id, text });

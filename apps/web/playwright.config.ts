@@ -13,6 +13,8 @@ const { next } = webPorts().e2e;
 export default defineConfig({
   expect: { timeout: 15_000 },
   fullyParallel: false,
+  // One seeded stack for the shell specs (`e2e/stack.ts`); the older specs start their own.
+  globalSetup: "./e2e/global-setup.ts",
   outputDir: "../../.artifacts/playwright/web",
   projects: [
     {
@@ -20,6 +22,29 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         viewport: { height: 900, width: 1440 },
+      },
+    },
+    // The frame's tablet layout spans 768 to 1099 px (`src/preview-shell/frame/layout.ts`):
+    // both ends of it, as a tablet held either way.
+    {
+      name: "tablet-landscape",
+      // The older specs cover the `/sessions` pages at desktop and phone widths.
+      testMatch: "shell/**/*.spec.ts",
+      use: {
+        ...devices["Desktop Chrome"],
+        hasTouch: true,
+        isMobile: true,
+        viewport: { height: 768, width: 1024 },
+      },
+    },
+    {
+      name: "tablet",
+      testMatch: "shell/**/*.spec.ts",
+      use: {
+        ...devices["Desktop Chrome"],
+        hasTouch: true,
+        isMobile: true,
+        viewport: { height: 1024, width: 768 },
       },
     },
     {
@@ -32,8 +57,14 @@ export default defineConfig({
       },
     },
   ],
-  reporter: [["line"]],
+  // The JSON report feeds `pnpm --filter @maiaos/web flows:report` (e2e/flows.ts).
+  reporter: [
+    ["line"],
+    ["json", { outputFile: "../../.artifacts/playwright/web-report.json" }],
+  ],
   testDir: "./e2e",
+  // The specs: `e2e/flows.test.ts` is a vitest check over them, not a spec.
+  testMatch: "**/*.spec.ts",
   timeout: 60_000,
   use: {
     colorScheme: "light",

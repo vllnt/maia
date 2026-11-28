@@ -1,0 +1,292 @@
+import { expect, type Page, test } from "@playwright/test";
+
+import { AGENTS, FIXTURES, PROJECTS, replyTo, ROUTINES } from "../fixture.ts";
+import { idOf } from "../seed.ts";
+
+import { expectLayoutHolds } from "./layout.ts";
+import {
+  composer,
+  expectQuiet,
+  inProject,
+  isMobile,
+  openIn,
+  openQuestion,
+  projectUrl,
+  rightPanel,
+  seededOf,
+  showPanel,
+  urlOf,
+  watchPage,
+} from "./shell.ts";
+
+/**
+ * A Project's page on the seeded Node: the centre holds the Project chat,
+ * the right panel's Home tab lists the Project's Sessions in their groups,
+ * its Agents and its Routines.
+ */
+const sessionsOf = (page: Page) =>
+  rightPanel(page).getByRole("region", { name: "Sessions" });
+
+/** A Session's row in the Sessions panel, by its title. */
+const rowOf = (page: Page, title: string) =>
+  sessionsOf(page).getByRole("link", { name: new RegExp(title, "u") });
+
+const titleOf = (key: (typeof FIXTURES)[number]["key"]) =>
+  FIXTURES.find((fixture) => fixture.key === key)?.title ?? key;
+
+const WEB_TITLES = FIXTURES.filter(({ project }) => project === "web").map(
+  ({ title }) => title,
+);
+
+test.describe(
+  "a Project on the seeded Node",
+  { tag: "@flow:project-home" },
+  () => {
+    test("the centre is the Project chat and the right panel opens on Home", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await openIn(page, await projectUrl("web"));
+      await expect(
+        page.getByRole("heading", { level: 1, name: PROJECTS.web.name }),
+      ).toBeVisible();
+      await expect(composer(page)).toBeVisible();
+      await showPanel(page);
+      // Owner decision 17: the right panel has two tabs, Home and Settings.
+      await expect(
+        rightPanel(page)
+          .getByRole("tablist", { name: "Right panel tabs" })
+          .getByRole("tab"),
+      ).toHaveText(["Home", "Settings"]);
+      await expect(
+        rightPanel(page).getByRole("tab", { exact: true, name: "Home" }),
+      ).toHaveAttribute("aria-selected", "true");
+      await expectLayoutHolds(page);
+      expectQuiet(watched);
+    });
+
+    test("Home lists every seeded Session of the Project once", async ({
+      page,
+    }) => {
+      await openIn(page, await projectUrl("web"));
+      await showPanel(page);
+      await expect(sessionsOf(page)).toBeVisible();
+      await Promise.all(
+        WEB_TITLES.map(async (title) => {
+          await expect(rowOf(page, title), title).toHaveCount(1);
+        }),
+      );
+      // The Docs Project's Sessions belong to its own page.
+      await expect(rowOf(page, titleOf("question"))).toHaveCount(0);
+    });
+
+    test("each row's status line says where the Session stands", async ({
+      page,
+    }) => {
+      await openIn(page, await projectUrl("web"));
+      await showPanel(page);
+      await expect(rowOf(page, titleOf("broken"))).toContainText(
+        /The stand-in failed the turn\.|Failed/u,
+      );
+      // An idle Session's line is the newest line the Node holds for it: the stand-in's reply.
+      await expect(rowOf(page, titleOf("review"))).toContainText(
+        replyTo("Review the pull request"),
+      );
+    });
+
+    test(
+      "a Session that asks a person sits under NEEDS YOU",
+      { tag: "@flow:session-question" },
+      async ({ page }) => {
+        await openQuestion();
+        await openIn(page, await projectUrl("docs"));
+        await showPanel(page);
+        const needsYou = sessionsOf(page).getByRole("region", {
+          name: /NEEDS YOU/u,
+        });
+        await expect(
+          needsYou.getByRole("link", {
+            name: new RegExp(titleOf("question"), "u"),
+          }),
+        ).toContainText("Ship the docs today?");
+      },
+    );
+
+    test("Home lists the Project's seeded Agents and Routines", async ({
+      page,
+    }) => {
+      await openIn(page, await projectUrl("web"));
+      await showPanel(page);
+      const panel = rightPanel(page).getByRole("tabpanel");
+      const agents = panel.getByRole("region", { name: "Agents" });
+      const routines = panel.getByRole("region", { name: "Routines" });
+      await expect(agents.getByText(AGENTS.reviewer.name)).toBeVisible();
+      await expect(agents.getByText(AGENTS.triager.name)).toBeVisible();
+      await expect(routines.getByText(ROUTINES.triage.name)).toBeVisible();
+      await expect(routines.getByText(ROUTINES.digest.name)).toBeVisible();
+    });
+
+    test(
+      "the Settings tab keeps the chat's draft",
+      { tag: "@flow:project-settings" },
+      async ({ page }) => {
+        await openIn(page, await projectUrl("web"));
+        const message = composer(page);
+        await message.fill("A draft that survives the tab switch");
+        await showPanel(page);
+        await rightPanel(page)
+          .getByRole("tab", { name: /Settings/u })
+          .click();
+        await expect(
+          rightPanel(page).getByRole("tab", { name: /Settings/u }),
+        ).toHaveAttribute("aria-selected", "true");
+        if (isMobile(page) || (page.viewportSize()?.width ?? 0) < 1100)
+          await page.keyboard.press("Escape");
+        await expect(message).toHaveValue(
+          "A draft that survives the tab switch",
+        );
+      },
+    );
+
+    test("a Session row opens the Session and its back link returns to the Project", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      const seeded = await seededOf();
+      await openIn(page, await projectUrl("web"));
+      await showPanel(page);
+      await rowOf(page, titleOf("review")).click();
+      await expect(page).toHaveURL(
+        await projectUrl("web", `/s/${idOf(seeded, "review")}`),
+      );
+      await page
+        .getByRole("link", {
+          name: new RegExp(`^Back to .*${PROJECTS.web.name}`, "u"),
+        })
+        .click();
+      await expect(page).toHaveURL(await projectUrl("web"));
+      expectQuiet(watched);
+    });
+
+    test("a Project the Node holds no Session for says how to start one", async ({
+      page,
+    }) => {
+      const { containers } = await seededOf();
+      await openIn(
+        page,
+        await urlOf(`/w/${containers.team}/p/${containers.teamProject}`),
+      );
+      await showPanel(page);
+      await expect(sessionsOf(page)).toContainText(
+        "No Sessions yet. Describe a task to start one.",
+      );
+      const panel = rightPanel(page).getByRole("tabpanel");
+      await expect(panel.getByRole("region", { name: "Agents" })).toContainText(
+        "No Agents in this Project yet.",
+      );
+      const routines = panel.getByRole("region", { name: "Routines" });
+      await expect(routines).toContainText("No Routines yet.");
+      // The empty state offers the form, as the heading does.
+      await expect(
+        routines.getByRole("link", { name: "New Routine" }),
+      ).toHaveCount(2);
+      await expectLayoutHolds(page);
+    });
+  },
+);
+
+/** The Project's Routines on its Home, in the right panel. */
+const homeRoutinesOf = (page: Page) =>
+  rightPanel(page)
+    .getByRole("tabpanel")
+    .getByRole("region", { name: "Routines" });
+
+test.describe(
+  "a Project's Routines live on its Home",
+  { tag: "@flow:routine-create" },
+  () => {
+    test("New Routine on Home previews, confirms and opens the new Routine under its Project, then Home lists it", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      const { projects } = await seededOf();
+      // One Routine per viewport: the run shares one Node.
+      const name = `Weekday check ${test.info().project.name}`;
+      await openIn(page, await projectUrl("web"));
+      await showPanel(page);
+      await homeRoutinesOf(page)
+        .getByRole("link", { name: "New Routine" })
+        .first()
+        .click();
+      await expect(page).toHaveURL(/\?new=1$/u);
+      const form = page.getByRole("form", { name: "New Routine" });
+      await expect(form.getByLabel("Project")).toHaveValue(projects.web);
+      await form.getByLabel("Name").fill(name);
+      await form.getByLabel("Prompt").fill("Check the open pull requests.");
+      await expect(page.getByTestId("routine-schedule-words")).toContainText(
+        "Every weekday at 09:00",
+      );
+      await form.getByText("More").click();
+      await form
+        .getByLabel("Create it paused: it fires after you resume it")
+        .check();
+      await form.getByRole("button", { name: "Create Routine…" }).click();
+      const review = page.getByRole("alertdialog");
+      await expect(review).toContainText(`Create ${name}?`);
+      await expect(review).toContainText("Next fires:");
+      await review.getByRole("button", { name: "Create Routine" }).click();
+      await expect(page).toHaveURL(
+        new RegExp(`/p/${projects.web}/routines/[^/?]+\\?receipt=`, "u"),
+      );
+      await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+      await expect(
+        page.getByRole("status").filter({ hasText: "Created. Receipt" }),
+      ).toBeVisible();
+      await openIn(page, await projectUrl("web"));
+      await showPanel(page);
+      await expect(homeRoutinesOf(page).getByText(name)).toBeVisible();
+      await expectLayoutHolds(page);
+      expectQuiet(watched);
+    });
+
+    test("a New Routine address opened directly shows the form once the page connects, with no error", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      const { projects } = await seededOf();
+      // The form mounts before the page connects; connecting must not break it.
+      await openIn(page, `${await projectUrl("web")}?new=1`);
+      const form = page.getByRole("form", { name: "New Routine" });
+      await expect(form.getByLabel("Project")).toHaveValue(projects.web);
+      await form.getByLabel("Name").fill("Direct open");
+      await expect(form.getByLabel("Name")).toHaveValue("Direct open");
+      expectQuiet(watched);
+    });
+
+    test("a Project's Routines address opens its Home, and a Routine under the wrong Project moves to its own", async ({
+      page,
+    }) => {
+      const { projects, routines } = await seededOf();
+      await openIn(page, await projectUrl("web", "/routines"));
+      await expect(page).toHaveURL(`${await projectUrl("web")}#routines`);
+      await showPanel(page);
+      await expect(
+        homeRoutinesOf(page).getByText(ROUTINES.triage.name),
+      ).toBeVisible();
+      // The Web Project's Routine, opened under the Docs Project.
+      await openIn(
+        page,
+        await inProject(
+          "web",
+          `/p/${projects.docs}/routines/${routines.triage}`,
+        ),
+      );
+      await expect(page).toHaveURL(
+        await projectUrl("web", `/routines/${routines.triage}`),
+      );
+      await expect(
+        page.getByRole("heading", { level: 1, name: ROUTINES.triage.name }),
+      ).toBeVisible();
+    });
+  },
+);

@@ -3,6 +3,8 @@
  * and the create form's checks (the protocol's bounds).
  */
 
+import { MAX_AGENT_INSTRUCTION_BYTES } from "@maiaos/protocol";
+
 import type {
   AgentDraft,
   AgentDraftErrors,
@@ -14,8 +16,6 @@ import type { AgentRow, AgentScope, PickerExecutor, PreviewData } from "..";
 
 /** The protocol's display-name bound. */
 export const MAX_AGENT_NAME_CHARACTERS = 128;
-/** The protocol's instruction bound (`MAX_AGENT_INSTRUCTION_BYTES`). */
-export const MAX_AGENT_INSTRUCTION_BYTES = 16_384;
 
 const utf8 = new TextEncoder();
 

@@ -1,43 +1,112 @@
 /**
  * TEST INFRASTRUCTURE. The source of a stand-in for the Codex app-server: the
  * JSON lines the Node exchanges with it to start a Session, run a turn and
- * read the thread back. It answers the handshake, opens a thread, ends each
- * turn with one line that repeats the turn's words, and keeps each thread's
- * items in a file beside itself, because the Node reads a transcript through
- * a new process.
+ * read the thread back. It keeps each thread's items and token total in a
+ * file beside itself, because the Node reads a transcript through a new
+ * process.
+ *
+ * Each turn reports one model call's token usage and, unless it asks or
+ * fails, one command it ran, then a reply that repeats the turn's words
+ * ("Heard: <words>"). The words choose the turn's course:
+ *
+ * - `Ask: <question>` asks a person `<question>` with the options Yes and
+ *   No, and replies with the answer once the person answers.
+ * - `Fail: <words>` ends the turn as failed.
+ * - `Wait: <words>` keeps its command running for 20 seconds before it
+ *   ends, so a page can show a Session at work.
  */
 export const CODEX_DRIVER_SOURCE = `
-const { randomUUID } = require("node:crypto");
 const { existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 const fileOf = (threadId) => join(__dirname, "thread-" + threadId.replaceAll(/[^a-z0-9_]/gu, "") + ".json");
-const itemsOf = (threadId) => existsSync(fileOf(threadId)) ? JSON.parse(readFileSync(fileOf(threadId), "utf8")) : [];
+const stateOf = (threadId) => existsSync(fileOf(threadId)) ? JSON.parse(readFileSync(fileOf(threadId), "utf8")) : { items: [], total: 0 };
+const save = (threadId, state) => writeFileSync(fileOf(threadId), JSON.stringify(state));
+const counterFile = join(__dirname, "codex-counter");
+const nextId = (prefix) => {
+  const next = (existsSync(counterFile) ? Number(readFileSync(counterFile, "utf8")) : 0) + 1;
+  writeFileSync(counterFile, String(next));
+  return prefix + "_" + String(next).padStart(4, "0");
+};
 const wordsOf = (params) => (params.input ?? []).map((part) => part.text ?? "").join(" ").trim();
 const open = (threadId) => ({ sandbox: { type: "readOnly" }, thread: { id: threadId } });
+const breakdown = (input, output) => ({ cachedInputTokens: Math.floor(input / 4), inputTokens: input, outputTokens: output, reasoningOutputTokens: Math.floor(output / 2), totalTokens: input + output });
 const answers = {
   "account/rateLimits/read": () => ({ rateLimits: { primary: null, secondary: null } }),
   "account/read": () => ({ account: { planType: "pro", type: "chatgpt" }, requiresOpenaiAuth: true }),
   initialize: () => ({ codexHome: "/private/codex", platformFamily: "unix", platformOs: "linux", userAgent: "maia_node/0.153.4 (test)" }),
   "mcpServerStatus/list": () => ({ data: [], nextCursor: null }),
-  "thread/read": ({ includeTurns, threadId }) => ({ thread: { historyMode: "legacy", id: threadId, ...(includeTurns ? { turns: [{ id: "turn_web", items: itemsOf(threadId) }] } : {}) } }),
+  "thread/read": ({ includeTurns, threadId }) => ({ thread: { historyMode: "legacy", id: threadId, ...(includeTurns ? { turns: [{ id: "turn_web", items: stateOf(threadId).items }] } : {}) } }),
   "thread/resume": ({ threadId }) => open(threadId),
-  "thread/start": () => open("thread_" + randomUUID().replaceAll("-", "")),
+  "thread/start": () => open(nextId("thread")),
   "turn/interrupt": () => ({}),
-  "turn/start": () => ({ turn: { id: "turn_web", status: "inProgress" } }),
 };
-const run = ({ threadId, ...params }) => {
-  const reply = { id: "item_" + randomUUID().replaceAll("-", ""), text: "Heard: " + wordsOf(params), type: "agentMessage" };
-  const asked = { content: [{ text: wordsOf(params), type: "text" }], id: "item_" + randomUUID().replaceAll("-", ""), type: "userMessage" };
-  writeFileSync(fileOf(threadId), JSON.stringify([...itemsOf(threadId), asked, reply]));
-  send({ method: "item/completed", params: { item: reply, threadId } });
-  send({ method: "turn/completed", params: { threadId, turn: { id: "turn_web", status: "completed" } } });
+/** Questions waiting on a person, by the request id the stand-in sent. */
+const asked = new Map();
+const usage = (threadId, turnId, words) => {
+  const state = stateOf(threadId);
+  const input = 1200 + words.length * 10;
+  const output = 300 + words.length * 3;
+  const total = state.total + input + output;
+  save(threadId, { ...state, total });
+  const before = state.total;
+  send({ method: "thread/tokenUsage/updated", params: { threadId, tokenUsage: { last: breakdown(input, output), modelContextWindow: 200000, total: breakdown(Math.round(before * 0.8) + input, total - Math.round(before * 0.8) - input) }, turnId } });
+};
+const item = (threadId, turnId, value) => {
+  const state = stateOf(threadId);
+  save(threadId, { ...state, items: [...state.items, value] });
+  send({ method: "item/completed", params: { item: value, threadId, turnId } });
+};
+const reply = (threadId, turnId, text) => {
+  item(threadId, turnId, { id: nextId("item"), text, type: "agentMessage" });
+  send({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
+};
+const run = (turnId, { threadId, ...params }) => {
+  const words = wordsOf(params);
+  const state = stateOf(threadId);
+  save(threadId, { ...state, items: [...state.items, { content: [{ text: words, type: "text" }], id: nextId("item"), type: "userMessage" }] });
+  usage(threadId, turnId, words);
+  if (words.startsWith("Fail:")) {
+    send({ method: "error", params: { error: { message: "The stand-in failed the turn." }, threadId, turnId, willRetry: false } });
+    send({ method: "turn/completed", params: { threadId, turn: { error: { message: "The stand-in failed the turn." }, id: turnId, status: "failed" } } });
+    return;
+  }
+  if (words.startsWith("Ask:")) {
+    const id = nextId("ask");
+    asked.set(id, { threadId, turnId });
+    send({ id, method: "item/tool/requestUserInput", params: { itemId: nextId("item"), questions: [{ header: "Question", id: "question_1", options: [{ label: "Yes" }, { label: "No" }], question: words.slice(4).trim() }], threadId, turnId } });
+    return;
+  }
+  const command = { aggregatedOutput: "On branch main\\nnothing to commit, working tree clean\\n", command: "git status", exitCode: 0, id: nextId("item"), status: "completed", type: "commandExecution" };
+  send({ method: "item/started", params: { item: { ...command, aggregatedOutput: null, exitCode: null, status: "inProgress" }, threadId, turnId } });
+  const finish = () => {
+    item(threadId, turnId, command);
+    reply(threadId, turnId, "Heard: " + words);
+  };
+  if (words.startsWith("Wait:")) setTimeout(finish, 20000);
+  else finish();
+};
+const answerOf = (result) => {
+  const answers = result?.answers ?? {};
+  const first = Object.values(answers)[0];
+  return (first?.answers ?? [])[0] ?? "no answer";
 };
 const take = (message) => {
+  if (message.method === undefined && asked.has(message.id)) {
+    const { threadId, turnId } = asked.get(message.id);
+    asked.delete(message.id);
+    reply(threadId, turnId, "Answered: " + answerOf(message.result));
+    return;
+  }
+  if (message.id === undefined) return;
+  if (message.method === "turn/start") {
+    const turnId = nextId("turn");
+    send({ id: message.id, result: { turn: { id: turnId, status: "inProgress" } } });
+    run(turnId, message.params ?? {});
+    return;
+  }
   const answer = answers[message.method];
-  if (answer === undefined || message.id === undefined) return;
-  send({ id: message.id, result: answer(message.params ?? {}) });
-  if (message.method === "turn/start") run(message.params);
+  if (answer !== undefined) send({ id: message.id, result: answer(message.params ?? {}) });
 };
 let buffer = "";
 process.stdin.setEncoding("utf8");

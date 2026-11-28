@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { makeConfirmLatch } from "../../host";
 
-import { confirmFlow } from "./provider";
+import { confirmFlow, startFork } from "./provider";
 
 /** A fork whose preview is ready, as the render that two presses share holds it. */
 const READY = {
@@ -43,12 +43,27 @@ describe("the fork and switch confirmation", () => {
     expect(press()).toBeUndefined();
   });
 
-  it("confirms again once the person asks for a new offer", () => {
+  it("confirms the new offer once the person asks again, after it sent a confirmation", () => {
     const latch = makeConfirmLatch();
+    const asked: unknown[] = [];
     const press = () =>
       confirmFlow({ fork: READY, latch, setFork: IGNORED, settle: IGNORED });
-    press();
-    latch.open();
+    expect(press()).toBeDefined();
+    startFork(
+      {
+        attempt: 2,
+        latch,
+        runtime: {
+          runFork: (program) => {
+            asked.push(program);
+          },
+        },
+        setFork: IGNORED,
+        settle: IGNORED,
+      },
+      { sessionId: "session_one" },
+    );
+    expect(asked).toHaveLength(1);
     expect(press()).toBeDefined();
   });
 

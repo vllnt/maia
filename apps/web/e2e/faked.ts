@@ -1,5 +1,5 @@
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
-import type { Page, Route } from "@playwright/test";
+import { expect, type Page, type Route } from "@playwright/test";
 
 import { type Fixture, FIXTURES } from "./fixture.ts";
 import type { Seeded } from "./seed.ts";
@@ -68,6 +68,9 @@ const overlay = (item: Json, fixture: Fixture, now: number): Json => ({
     kind: fixture.key === "question" ? "codex-cli" : "claude-code",
     model: "opus",
   },
+  // Each fixture stands for a Session that ran a turn: the page reads the
+  // history of a Session whose record names its latest turn, and of no other.
+  latestTurnId: `turn_${fixture.key}`,
   status: fixture.status,
   updatedAt: new Date(now - fixture.age).toISOString(),
   worktree: {
@@ -103,6 +106,23 @@ const messagesOf = ({ key, title }: Fixture) =>
         { role: "assistant", text: "On it. I will report back here." },
       ]
   ).map((message, index) => ({ ...message, index, truncated: false }));
+
+/**
+ * The page of a transcript a `session.history.read` asks for, as the Node
+ * pages it: from `offset`, at most `limit` messages, with `nextOffset` while
+ * more follow. The page reads from the newest end and the SDK refuses an
+ * answer whose `offset` is not the one asked for.
+ */
+const pageOf = (messages: readonly Json[], parameters: unknown): Json => {
+  const offset = Number(fieldOf(parameters, "offset") ?? 0);
+  const limit = Number(fieldOf(parameters, "limit") ?? messages.length);
+  const end = offset + limit;
+  return {
+    messages: messages.slice(offset, end),
+    offset,
+    ...(end < messages.length ? { nextOffset: end } : {}),
+  };
+};
 
 const sessionIdOf = (parameters: unknown): unknown =>
   fieldOf(fieldOf(parameters, "target"), "sessionId") ??
@@ -166,48 +186,15 @@ const read = (
   if (operation.method === "session.history.read")
     return answer(route, operation.messageId, {
       executor: "claude-code",
-      messages: messagesOf(fixture),
       method: "session.history.read",
       nativeId: `native_${fixture.key}`,
-      offset: 0,
+      ...pageOf(messagesOf(fixture), operation.parameters),
     });
   return answer(route, operation.messageId, queueOf(fixture, sessionId));
 };
 
-/** The five harnesses the Node's inventory names; the fake host has Codex alone. */
-const INVENTORY = [
-  ["codex", "Codex"],
-  ["cursor", "Cursor"],
-  ["grok", "Grok"],
-  ["mistral-vibe", "Mistral Vibe"],
-  ["pi", "Pi"],
-] as const;
-
-/** `harness.installed.list` for a host that has Codex installed. */
-const inventoryOf = (): Json => ({
-  items: INVENTORY.map(([harnessId, displayName]) => ({
-    authorized: false,
-    displayName,
-    harnessId,
-    selected: false,
-    ...(harnessId === "codex"
-      ? { detected: true, status: "detected" }
-      : {
-          detected: false,
-          reason: "executable_not_found",
-          status: "not_detected",
-        }),
-  })),
-  method: "harness.installed.list",
-  schemaVersion: 2,
-});
-
 /** Answers one request: a read the fixtures change, or the request as it stands. */
-const respond = (
-  route: Route,
-  fixtures: ReadonlyMap<string, Fixture>,
-  inventory: boolean,
-) => {
+const respond = (route: Route, fixtures: ReadonlyMap<string, Fixture>) => {
   const operation = operationOf(route);
   if (operation?.method === "session.list")
     return listed(route, operation.messageId, fixtures);
@@ -216,8 +203,6 @@ const respond = (
     operation?.method === "turn.queue.list"
   )
     return read(route, operation, fixtures);
-  if (inventory && operation?.method === "harness.installed.list")
-    return answer(route, operation.messageId, inventoryOf());
   return route.continue();
 };
 
@@ -226,25 +211,39 @@ const respond = (
  * goes to the Node, and its answer returns with each seeded Session's status,
  * age, harness and worktree set. This handler answers `session.history.read`
  * and `turn.queue.list` for a seeded Session itself, because the test Node runs
- * no process and has no history or running turn. It answers
- * `harness.installed.list` with an inventory too, unless `inventory` is false:
- * the Node refuses that operation to every role today, and one test reads that
- * refusal as it stands. Every other request and every command reaches the Node
- * unchanged.
+ * no process and has no history or running turn. Every other request and
+ * every command reaches the Node unchanged.
  */
-export const fakeReads = async (
-  page: Page,
-  seeded: Seeded,
-  { inventory = true } = {},
-) => {
+export const fakeReads = async (page: Page, seeded: Seeded) => {
   const byId = new Map<string, Fixture>(
     FIXTURES.flatMap((fixture) => {
-      const id = seeded.sessions.get(fixture.key);
+      const id = seeded.sessions[fixture.key];
       return id === undefined ? [] : [[id, fixture] as const];
     }),
   );
   await page.route("**/*", async (route) => {
-    await respond(route, byId, inventory);
+    await respond(route, byId);
+  });
+};
+
+/**
+ * Names an executor on the page's `session.create`. The New Session dialog
+ * offers no harness and lets the Node choose (the paired surface may not list
+ * the harnesses yet), so a spec that needs one executor names it on the
+ * request. Register it after `fakeReads`: the newest route answers first.
+ */
+export const nameExecutor = async (page: Page, executor: string) => {
+  await page.route("**/panel/api/operations", async (route) => {
+    if (operationOf(route)?.method !== "session.create") {
+      await route.fallback();
+      return;
+    }
+    const envelope = route.request().postDataJSON() as {
+      payload: { parameters: { executor?: string } };
+    };
+    expect(envelope.payload.parameters.executor).toBeUndefined();
+    envelope.payload.parameters.executor = executor;
+    await route.fallback({ postData: JSON.stringify(envelope) });
   });
 };
 

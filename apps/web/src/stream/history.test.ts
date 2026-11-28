@@ -144,7 +144,7 @@ const REQUEST_SLOTS_FULL = {
   code: "saturated",
   message: "Busy.",
   saturation: "admission",
-};
+} as const;
 
 describe("a stream read while the Node is busy", () => {
   it("fails as busy, so the page keeps the transcript it shows instead of an empty one", async () => {

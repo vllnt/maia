@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { Effect } from "effect";
 
@@ -73,10 +73,17 @@ const makeTurns = (): Turns => {
   };
 };
 
+/** A screen's command runner: its runs and resets, and `leave`, which the screen calls as it unmounts. */
+export type CommandRunner<TValue> = Pick<Command<TValue>, "reset" | "run"> & {
+  /** Drops the answer of every run in flight, state and `onDone` alike, and sets nothing: the screen left. */
+  readonly leave: () => void;
+};
+
 /**
  * One command's runs and resets, outside React: a run's answer sets the
- * state and calls `onDone` while no later run or reset came, so a late
- * answer never overwrites a newer one. `useCommand` keeps one per screen.
+ * state and calls `onDone` while no later run, reset or leave came, so a
+ * late answer never overwrites a newer one, nor moves a person who left the
+ * screen. `useCommand` keeps one per screen.
  */
 export const makeCommandRunner = <TValue>(
   runtime: {
@@ -85,9 +92,10 @@ export const makeCommandRunner = <TValue>(
     ) => unknown;
   },
   setState: (state: CommandState<TValue>) => void,
-): Pick<Command<TValue>, "reset" | "run"> => {
+): CommandRunner<TValue> => {
   const turns = makeTurns();
   return {
+    leave: turns.drop,
     reset: () => {
       turns.drop();
       setState(IDLE);
@@ -116,9 +124,10 @@ export const makeCommandRunner = <TValue>(
 export const useCommand = <TValue>(): Command<TValue> => {
   const { runtime } = useHost();
   const [state, setState] = useState<CommandState<TValue>>(IDLE);
-  const { reset, run } = useMemo(
+  const { leave, reset, run } = useMemo(
     () => makeCommandRunner<TValue>(runtime, setState),
     [runtime],
   );
+  useEffect(() => leave, [leave]);
   return useMemo(() => ({ reset, run, state }), [reset, run, state]);
 };

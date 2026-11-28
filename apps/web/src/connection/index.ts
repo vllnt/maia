@@ -7,6 +7,7 @@ export {
   followChanges,
   followSession,
   nodeChanges,
+  retriedFault,
   sessionChanges,
 } from "./follow";
 export { makeReadGate } from "./gate";

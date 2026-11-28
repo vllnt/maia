@@ -16,6 +16,10 @@ const SRC = resolve(import.meta.dirname, "..");
 /** The folders that may name the browser's storage: this store, and the connection, which keeps the sign-in. */
 const OWNERS = new Set(["browser-store", "connection", "testing"]);
 
+/** Each way a page can keep a value in the browser: local and session storage, IndexedDB and cookies. */
+const BROWSER_STORAGE =
+  /\b(?:localStorage|sessionStorage|indexedDB)\b|\bdocument\.cookie\b/u;
+
 /** Every source file under `src`, tests left out. */
 const sourcesIn = (folder: string): readonly string[] =>
   readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
@@ -34,18 +38,27 @@ describe("the browser store", () => {
     expect(inMemory(readKey("absent"))).toBeUndefined();
   });
 
-  it("is the one door to local storage outside the connection", () => {
+  it("is the one door to the browser's storage outside the connection", () => {
     expect(
       sourcesIn(SRC)
         .map((file) => relative(SRC, file))
         .filter((file) => !OWNERS.has(file.split("/")[0] ?? ""))
         .filter((file) =>
-          /\blocalStorage\b/u.test(readFileSync(join(SRC, file), "utf8")),
+          BROWSER_STORAGE.test(readFileSync(join(SRC, file), "utf8")),
         )
         .map(
           (file) =>
-            `src/${file} reads local storage itself: keep the value with readKey and writeKey from src/browser-store, run with runInBrowser.`,
+            `src/${file} reads the browser's storage itself: keep the value with readKey and writeKey from src/browser-store, run with runInBrowser.`,
         ),
     ).toStrictEqual([]);
+  });
+
+  it.each([
+    "localStorage.getItem(key)",
+    "window.sessionStorage.setItem(key, value)",
+    "indexedDB.open('maia')",
+    "document.cookie = value",
+  ])("finds the browser's storage in %s", (line) => {
+    expect(BROWSER_STORAGE.test(line)).toBe(true);
   });
 });

@@ -315,6 +315,8 @@ that `loopback-port` file (mode 0600), and use the same number in the unit.
 
 The ports come from the checkout's port block, so parallel worktrees never
 share one (see [Ports](../../docs/contributing/development.mdx#ports)).
+For a mock-data preview with no Node, run `pnpm --silent dev:web start --json` from the repository root and `pnpm dev:web stop` after
+([Run the web app](../../docs/contributing/development.mdx#run-the-web-app)); its state is `.maia/dev/web.json`.
 
 ```sh
 pnpm --filter @maiaos/web dev http://127.0.0.1:<node-port>   # or MAIA_NODE_ORIGIN
@@ -329,6 +331,19 @@ certificate once in the browser. To sign in:
 2. Run `maia panel open --origin <the front's origin>`. It prints a link.
 3. Paste the link, or the code at its end, into the app's "Sign-in link or
    code" field. Opening `<the front's origin>/#code=<code>` works too.
+
+With no Node of your own, start a sample one: the e2e test Node under a
+fresh root, with the stand-in Codex driver and the e2e sample Projects and
+Sessions, already set for the front's origin. Build the Node and the CLI
+first (`pnpm --filter "@maiaos/node..." --filter "@maiaos/cli..." build`).
+
+```sh
+pnpm --filter @maiaos/web dev:sample-node   # prints the `dev` command and a sign-in link
+pnpm --filter @maiaos/web dev:sample-node --public https://<host>:<port>   # behind a TLS proxy
+```
+
+`kill -USR2 <pid>` prints a new sign-in link (a code works once); Ctrl+C
+stops the Node and removes its root.
 
 ```sh
 pnpm --filter @maiaos/web build   # next build, then copies the browser assets into .next/standalone

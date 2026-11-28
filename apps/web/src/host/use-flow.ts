@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useRef } from "react";
 
 import type { Effect } from "effect";
 
@@ -75,26 +75,42 @@ export type FlowInput<TPreview, TReceipt, TReview> = {
 };
 
 /**
- * Lets one confirmation through per preview: `pass` says yes once, until
+ * Lets one confirmation through per preview: `pass` lets one through, until
  * `open` on the next ask. The screen's state lags a render behind, so two
  * presses in one tick both see the preview; the latch does not.
  */
 export type ConfirmLatch = {
+  /** Lets the next confirmation through: the person asked for a new preview. */
   readonly open: () => void;
-  readonly pass: () => boolean;
+  /**
+   * Takes the preview's one pass. It gives the call that lets this
+   * confirmation through again, as a refusal does, and that call does
+   * nothing once a newer ask opened the latch, so a late answer of an
+   * earlier confirmation never lets a second one through for the newer
+   * preview. It gives nothing when an earlier press holds the pass.
+   */
+  readonly pass: () => Reopen;
 };
 
-/** A latch that starts open. */
+/** The call that lets a refused confirmation through again; none when an earlier press holds the pass. */
+type Reopen = (() => void) | undefined;
+
+/** A latch that starts open; a screen holds it in a ref and reads it in its handlers alone. */
 export const makeConfirmLatch = (): ConfirmLatch => {
+  let asks = 0;
   let sent = false;
   return {
     open: () => {
+      asks += 1;
       sent = false;
     },
     pass: () => {
-      if (sent) return false;
+      if (sent) return;
       sent = true;
-      return true;
+      const mine = asks;
+      return () => {
+        if (asks === mine) sent = false;
+      };
     },
   };
 };
@@ -131,13 +147,27 @@ export const flowControls = <TPreview, TReceipt, TReview>(
  * Runs one preview → confirm → receipt change for a screen. `preview` builds
  * the program from the inputs of the moment the person asks; the
  * confirmation repeats the Node's preview and goes to the Node once, and
- * `onDone` gets the receipt.
+ * `onDone` gets the receipt. The latch lives for the screen (`useRef`), and
+ * the presses read it, never the render.
  */
 export const useFlow = <TPreview, TReceipt, TReview>(
   input: FlowInput<TPreview, TReceipt, TReview>,
 ): FlowControls<TReview> => {
   const preview = useCommand<TPreview>();
   const confirm = useCommand<TReceipt>();
-  const latch = useMemo(() => makeConfirmLatch(), []);
-  return flowControls({ confirm, latch, preview }, input);
+  const latch = useRef(makeConfirmLatch());
+  const controls = (): FlowControls<TReview> =>
+    flowControls({ confirm, latch: latch.current, preview }, input);
+  return {
+    onAsk: () => {
+      controls().onAsk();
+    },
+    onCancel: () => {
+      preview.reset();
+    },
+    onConfirm: () => {
+      controls().onConfirm();
+    },
+    state: stepOf(preview.state, confirm.state, input),
+  };
 };

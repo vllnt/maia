@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 
-import type { CommandState } from "../../../command/index.js";
+import { busyText, type CommandState } from "../../../command/index.js";
 import type { Fault } from "../../../host/index.js";
 import { type Loaded, Loading } from "../../../records/index.js";
 import { Meta, Moment } from "../../../screens/index.js";
@@ -38,6 +38,8 @@ const FAULT_TEXT: Readonly<Record<Fault, string>> = {
 /** The words for a failed change; `unavailable` after a goal that read means the executor, not the Node. */
 const failureText = (failure: FailedState): string => {
   switch (failure.reason) {
+    case "busy":
+      return busyText(failure);
     case "conflict":
       return "The goal changed elsewhere. Reload it, then try again.";
     case "denied":

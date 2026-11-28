@@ -1,0 +1,115 @@
+import { expect, type Page, test } from "@playwright/test";
+
+import { PROJECTS, replyTo } from "../fixture.ts";
+
+import { expectLayoutHolds } from "./layout.ts";
+import {
+  composer,
+  expectQuiet,
+  isMobile,
+  openIn,
+  projectUrl,
+  showPanel,
+  watchPage,
+} from "./shell.ts";
+
+/**
+ * A person's first turn on the seeded Node: a New Session in the Web
+ * Project sends its message to the stand-in Codex, the page moves to the
+ * new Session and shows the reply, and the Sessions panel lists it. A turn
+ * that starts with `Wait:` keeps running for 20 seconds
+ * (`codex-driver.ts`), so the page shows the Session at work.
+ */
+const conversation = (page: Page) =>
+  page.getByRole("log", { name: "Conversation" });
+
+/**
+ * A live mark on screen: an `AsciiSpinner` is an image named for its state,
+ * as on the running Session's row in the Sessions panel.
+ */
+const liveMark = (page: Page) =>
+  page
+    .getByRole("img", { name: /^(\d+ )?(running|working|thinking)$/iu })
+    .filter({ visible: true })
+    .first();
+
+/** The animation on the mark's frames, which its `::before` draws. */
+const motionOf = (page: Page) =>
+  liveMark(page).evaluate(
+    (element) => getComputedStyle(element, "::before").animationName,
+  );
+
+/** Opens a New Session in the Web Project, sends `words` and waits for the Session's own page. */
+const startSession = async (page: Page, words: string) => {
+  await openIn(page, await projectUrl("web", "/s/new"));
+  await expect(
+    page.getByRole("heading", {
+      name: `What should we work on in ${PROJECTS.web.name}?`,
+    }),
+  ).toBeVisible();
+  const message = composer(page);
+  if (!isMobile(page)) await expect(message).toBeFocused();
+  await message.fill(words);
+  await page.getByRole("button", { name: "Send message" }).click();
+  await expect(page).toHaveURL(/\/s\/(?!new)[^/?]+$/u, { timeout: 30_000 });
+};
+
+test.describe(
+  "a New Session on the seeded Node",
+  { tag: "@flow:session-new" },
+  () => {
+    test("runs its first turn and shows the reply", async ({ page }) => {
+      const watched = watchPage(page);
+      const words = `Count the open pull requests on ${test.info().project.name}`;
+      await startSession(page, words);
+      await expect(
+        conversation(page).getByRole("article", { name: "You" }).last(),
+      ).toContainText(words);
+      await expect(conversation(page).getByText(replyTo(words))).toBeVisible({
+        timeout: 60_000,
+      });
+      await expectLayoutHolds(page);
+      expectQuiet(watched);
+    });
+
+    test("the Sessions panel lists the new Session after its turn", async ({
+      page,
+    }) => {
+      const words = `List the stale branches on ${test.info().project.name}`;
+      await startSession(page, words);
+      await expect(conversation(page).getByText(replyTo(words))).toBeVisible({
+        timeout: 60_000,
+      });
+      await openIn(page, await projectUrl("web"));
+      await showPanel(page);
+      await expect(
+        page
+          .getByRole("region", { name: "Sessions" })
+          .getByRole("link", { name: new RegExp(words, "u") }),
+      ).toHaveCount(1);
+    });
+  },
+);
+
+test.describe(
+  "ASCII motion on a Session at work",
+  { tag: "@flow:session-transcript" },
+  () => {
+    test("animates while motion is allowed", async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await startSession(page, "Wait: read the whole tree");
+      await showPanel(page);
+      await expect(liveMark(page)).toBeVisible({ timeout: 15_000 });
+      // The mark can render again as the page settles, so the check polls.
+      await expect.poll(() => motionOf(page)).toMatch(/^ascii-/u);
+    });
+
+    test("keeps still under prefers-reduced-motion", async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await startSession(page, "Wait: read the whole tree again");
+      await showPanel(page);
+      await expect(liveMark(page)).toBeVisible({ timeout: 15_000 });
+      await expect.poll(() => motionOf(page)).toBe("none");
+    });
+  },
+);

@@ -7,6 +7,7 @@ import {
 } from "@maiaos/sdk";
 
 import {
+  busyText,
   type PreviewConfirmRun,
   type PreviewConfirmState,
   usePreviewConfirm,
@@ -99,6 +100,8 @@ const DELIVERY_TEXT: Readonly<Record<Steered["delivery"], string>> = {
  */
 const failureText = (failure: FailedState): string => {
   switch (failure.reason) {
+    case "busy":
+      return busyText(failure);
     case "conflict":
       return failure.stage === "confirm"
         ? "The steer was not sent: the preview expired, the turn is no longer running, or the Session changed. Preview again."

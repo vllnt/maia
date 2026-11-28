@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import type { ConnectionSystemPreviewResult } from "@maiaos/sdk";
 import { Effect, Stream } from "effect";
@@ -44,7 +44,7 @@ import {
   previewAccounts,
   registerRepository,
 } from "./commands";
-import { confirmOnce } from "./confirm-once";
+import { confirmOnce, previewAgain } from "./confirm-once";
 import {
   makeHeldReading,
   type OnboardingReading,
@@ -74,22 +74,22 @@ const readingOf = (state: Loaded<OnboardingReading, Fault>): Reading =>
 const useAccounts = (refresh: () => void) => {
   const preview = useCommand<ConnectionSystemPreviewResult>();
   const confirm = useCommand<readonly ReceiptLine[]>();
-  const latch = useMemo(() => makeConfirmLatch(), []);
+  const latch = useRef(makeConfirmLatch());
   return {
     confirm: confirm.state,
     onCancel: () => {
       preview.reset();
       confirm.reset();
     },
-    onConfirm: confirmOnce(
-      { confirm, latch, preview },
-      confirmAccounts,
-      refresh,
-    ),
+    onConfirm: () => {
+      confirmOnce(
+        { confirm, latch: latch.current, preview },
+        confirmAccounts,
+        refresh,
+      );
+    },
     onPreview: () => {
-      latch.open();
-      confirm.reset();
-      preview.run(previewAccounts);
+      previewAgain({ confirm, latch: latch.current, preview }, previewAccounts);
     },
     plan:
       preview.state.status === "done"
@@ -104,7 +104,7 @@ const useImport = (reading: Reading, refresh: () => void) => {
   const [attest, setAttest] = useState(false);
   const prepare = useCommand<PreparedImport>();
   const confirm = useCommand<readonly ReceiptLine[]>();
-  const latch = useMemo(() => makeConfirmLatch(), []);
+  const latch = useRef(makeConfirmLatch());
   const view = importOf(reading, attest);
   const all = useMemo(
     () =>
@@ -130,16 +130,17 @@ const useImport = (reading: Reading, refresh: () => void) => {
       prepare.reset();
       confirm.reset();
     },
-    onConfirm: confirmOnce(
-      { confirm, latch, preview: prepare },
-      ({ pending }) => confirmImport(pending),
-      refresh,
-    ),
+    onConfirm: () => {
+      confirmOnce(
+        { confirm, latch: latch.current, preview: prepare },
+        ({ pending }) => confirmImport(pending),
+        refresh,
+      );
+    },
     onPrepare: () => {
       if (discovery === undefined) return;
-      latch.open();
-      confirm.reset();
-      prepare.run(
+      previewAgain(
+        { confirm, latch: latch.current, preview: prepare },
         prepareImport({ attest, discovery, keys: selected }),
         refresh,
       );

@@ -3,11 +3,25 @@ import { describe, expect, it } from "vitest";
 
 import { sdkFailure } from "../testing/command-fixtures.js";
 
-import { type CommandFailure, failureOf } from "./failure.js";
+import { busyText, type CommandFailure, failureOf } from "./failure.js";
 
 const failureOfAnswer = (
   reply: Parameters<typeof sdkFailure>[0],
 ): Promise<CommandFailure> => sdkFailure(reply).catch(failureOf);
+
+/** The Node's `saturated` refusal of one kind, or of none; a host refusal names the disk. */
+const saturated = (
+  saturation?: "account" | "admission" | "host",
+): MaiaClientError =>
+  new MaiaClientError("remote_error", "The Node is saturated.", {
+    remoteError: {
+      code: "saturated",
+      message: "Disk 2 GiB free, 5 GiB required.",
+      retryable: true,
+      ...(saturation === undefined ? {} : { saturation }),
+      ...(saturation === "host" ? { resource: "disk" as const } : {}),
+    },
+  });
 
 describe("the words of a failed command", () => {
   it.each([
@@ -40,6 +54,53 @@ describe("the words of a failed command", () => {
     expect(
       await failureOfAnswer({ refusal: "saturated", retryable: true }),
     ).toEqual({ reason: "offline" });
+  });
+
+  it("names a request the SDK held back at a connection or shell limit offline, so a retry may send it (D-398)", () => {
+    expect(
+      failureOf(
+        new MaiaClientError(
+          "saturated",
+          "The shell request bridge is saturated.",
+        ),
+      ),
+    ).toStrictEqual({ reason: "offline" });
+  });
+
+  it("names the Node's full request slots offline, so a retry may send it (D-398)", () => {
+    expect(failureOf(saturated("admission"))).toStrictEqual({
+      reason: "offline",
+    });
+  });
+
+  it("names a machine or an account with no room busy, never offline (D-398)", () => {
+    expect(failureOf(saturated("host"))).toStrictEqual({
+      reason: "busy",
+      resource: "disk",
+      saturation: "host",
+    });
+    expect(failureOf(saturated("account"))).toStrictEqual({
+      reason: "busy",
+      saturation: "account",
+    });
+  });
+
+  it("keeps a saturated answer of no kind offline, as before (D-398)", () => {
+    expect(failureOf(saturated())).toStrictEqual({ reason: "offline" });
+  });
+
+  it("words a busy machine by the resource it lacks, and a busy account by its limit", () => {
+    expect(
+      busyText({ reason: "busy", resource: "disk", saturation: "host" }),
+    ).toBe(
+      "The Node's machine is low on disk space, so nothing ran. Try again once it has room.",
+    );
+    expect(busyText({ reason: "busy", saturation: "host" })).toContain(
+      "disk space, memory or CPU",
+    );
+    expect(busyText({ reason: "busy", saturation: "account" })).toContain(
+      "Session limit or its vendor limit",
+    );
   });
 
   it("names a refusal of the input invalid, with its code and no text of the Node's", async () => {

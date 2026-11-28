@@ -10,6 +10,7 @@ import {
 import { Effect } from "effect";
 
 import {
+  busyText,
   type CommandRun,
   type CommandState,
   useCommand,
@@ -203,8 +204,10 @@ export const useChat = (): Chat => {
   };
 };
 
-const createFailureText = ({ reason }: Failure): string => {
-  switch (reason) {
+const createFailureText = (failure: Failure): string => {
+  switch (failure.reason) {
+    case "busy":
+      return busyText(failure);
     case "conflict":
       return "The Agent or its Workspace changed or is gone. Wait for the list to update, then try Chat again.";
     case "denied":
@@ -220,9 +223,11 @@ const createFailureText = ({ reason }: Failure): string => {
   }
 };
 
-const startFailureText = ({ reason }: Failure): string => {
+const startFailureText = (failure: Failure): string => {
   const prefix = "The Session was created but is not running.";
-  switch (reason) {
+  switch (failure.reason) {
+    case "busy":
+      return `${prefix} ${busyText(failure)}`;
     case "conflict":
       return `${prefix} It changed before it could start. Open it to see where it stands.`;
     case "denied":

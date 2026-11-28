@@ -4,9 +4,10 @@ import type {
   SkillsSyncPreviewResult,
 } from "@maiaos/sdk";
 
-import type {
-  PreviewConfirmRun,
-  PreviewConfirmState,
+import {
+  busyText,
+  type PreviewConfirmRun,
+  type PreviewConfirmState,
 } from "../../command/index.js";
 import { readOnce } from "../../host/index.js";
 
@@ -72,6 +73,8 @@ const CODE_TEXT: ReadonlyMap<string, string> = new Map([
 /** Why a rollback did not complete, in the words a person reads; a refusal is never hidden. */
 export const failureText = (failure: Failed): string => {
   switch (failure.reason) {
+    case "busy":
+      return busyText(failure);
     case "conflict":
       return failure.stage === "confirm"
         ? "The Workspace's pin changed since the preview, or the preview expired. Preview again."

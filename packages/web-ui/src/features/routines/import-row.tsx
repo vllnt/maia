@@ -1,4 +1,5 @@
 import {
+  busyText,
   type CommandFailure,
   type PreviewConfirmHandle,
   usePreviewConfirm,
@@ -29,6 +30,8 @@ const CODE_TEXT: ReadonlyMap<string, string> = new Map([
 
 const failureText = (name: string, failure: CommandFailure): string => {
   switch (failure.reason) {
+    case "busy":
+      return busyText(failure);
     case "conflict":
       return `${name} changed, is gone, or its preview expired. Import it again.`;
     case "denied":

@@ -9,6 +9,7 @@ import type {
 import { Effect } from "effect";
 
 import {
+  busyText,
   type PreviewConfirmRun,
   type PreviewConfirmState,
   usePreviewConfirm,
@@ -65,6 +66,8 @@ type Mode = PersonaTarget["kind"];
 
 const failureText = (mode: Mode, failure: FailedState): string => {
   switch (failure.reason) {
+    case "busy":
+      return busyText(failure);
     case "conflict":
       if (failure.stage === "confirm")
         return "The preview expired or the Agent changed. Preview again.";

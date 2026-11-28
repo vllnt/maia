@@ -9,6 +9,10 @@ import {
   useState,
 } from "react";
 
+import {
+  APPROVAL_AGGREGATE_TYPE,
+  INBOX_AGGREGATE_TYPE,
+} from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import { type Fault, followChanges } from "../../connection";
@@ -40,7 +44,7 @@ type Reads = ReadonlyMap<string, ReadRequest>;
  * 5 seconds while the change stream is down.
  */
 const PACE = followChanges(
-  { types: ["approval", "inbox_item", "session"] },
+  { types: [APPROVAL_AGGREGATE_TYPE, INBOX_AGGREGATE_TYPE, "session"] },
   "5 seconds",
 );
 const NO_READS: Effect.Effect<Reads> = Effect.succeed(new Map());

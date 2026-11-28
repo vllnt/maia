@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 
+import { ROUTINE_AGGREGATE_TYPE } from "@maiaos/protocol";
 import type { Routine } from "@maiaos/sdk";
 import { Clock, Effect, Option } from "effect";
 
@@ -133,7 +134,7 @@ export const useLiveRoutineChange = (): ChangeFlow<RoutineRequest> => {
 
 /** The Routine page reads its Routine again at each change of a Routine or a run; every 10 seconds while the change stream is down. */
 const PACE = followChanges(
-  { types: ["routine", "routine_fire"] },
+  { types: [ROUTINE_AGGREGATE_TYPE, "routine_fire"] },
   "10 seconds",
 );
 

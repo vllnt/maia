@@ -258,7 +258,10 @@ const transcriptRead = (
       () => {
         // The test reads the count of reads, not the held state.
       },
-      ({ fault }: { readonly fault?: string }) => fault !== undefined,
+      {
+        unsettled: ({ fault }: { readonly fault?: string }) =>
+          fault !== undefined,
+      },
     );
     const fiber = yield* Effect.forkChild(
       readsOf(step, {

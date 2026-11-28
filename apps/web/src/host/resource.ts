@@ -24,6 +24,14 @@ export type Settings<TFault, TContext = never, TValue = unknown> = {
   readonly every?: Duration.Input;
   readonly onDefect: TFault;
   /**
+   * Whether a failure is worth reading again every `retry`, such as a busy
+   * Node or one that did not answer; absent, every failure is. A refusal
+   * that holds until a person acts (a machine or an account with no room,
+   * a role that may not read) settles the read: it waits for `every` or a
+   * `wake` instead (D-398).
+   */
+  readonly retried?: (fault: TFault) => boolean;
+  /**
    * The wait before a read whose answer did not settle (it failed, or
    * `unsettled` names its value, such as a transcript a busy Node held
    * back) runs again, and again until one settles. Absent, such a read waits
@@ -110,11 +118,20 @@ export const store = <TValue>(
   };
 };
 
-/** Whether an answer settles its read: a failure never does, a value unless `unsettled` names it. */
+/** Which answers leave a read unsettled: a value `unsettled` names, and a failure `retried` names (every failure without it). */
+type Unsettled<TValue, TFault> = {
+  readonly retried?: (fault: TFault) => boolean;
+  readonly unsettled?: (value: TValue) => boolean;
+};
+
+/** Whether an answer settles its read: a failure unless `retried` names its fault, a value unless `unsettled` names it. */
 const settles = <TValue, TFault>(
   answer: Loaded<TValue, TFault>,
-  unsettled?: (value: TValue) => boolean,
-): boolean => answer.status === "ready" && unsettled?.(answer.value) !== true;
+  { retried, unsettled }: Unsettled<TValue, TFault>,
+): boolean => {
+  if (answer.status === "failed") return retried?.(answer.fault) === false;
+  return answer.status === "ready" && unsettled?.(answer.value) !== true;
+};
 
 /**
  * One pass of a read: the program, then its answer folded into the held
@@ -123,7 +140,7 @@ const settles = <TValue, TFault>(
 export const stepOf = <TValue, TFault, TContext>(
   program: Effect.Effect<TValue, TFault, TContext>,
   put: Put<Loaded<TValue, TFault>>,
-  unsettled?: (value: TValue) => boolean,
+  unsettled: Unsettled<TValue, TFault> = {},
 ): Effect.Effect<boolean, never, TContext> =>
   answerOf(program).pipe(
     Effect.map((answer) => {
@@ -203,11 +220,16 @@ const wokenOf = <TContext>(
 export const makeResource = <TValue, TFault, TContext>(
   runtime: ManagedRuntime.ManagedRuntime<TContext, never>,
   program: Effect.Effect<TValue, TFault, TContext>,
-  { onDefect, unsettled, ...repeat }: Settings<TFault, TContext, TValue>,
+  {
+    onDefect,
+    retried,
+    unsettled,
+    ...repeat
+  }: Settings<TFault, TContext, TValue>,
 ): Resource<TValue, TFault> => {
   let step: Effect.Effect<unknown, never, TContext> = Effect.void;
   const cell = store<Loaded<TValue, TFault>>(LOADING, (put) => {
-    step = stepOf(program, put, unsettled);
+    step = stepOf(program, put, { retried, unsettled });
     return runtime.runCallback(readsOf(step, repeat), {
       onExit: (exit) => {
         if (Exit.isFailure(exit) && !Exit.hasInterrupts(exit))

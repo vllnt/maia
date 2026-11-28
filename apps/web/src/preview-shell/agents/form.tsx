@@ -2,6 +2,7 @@
 
 import { type SyntheticEvent, useState } from "react";
 
+import { MAX_AGENT_INSTRUCTION_BYTES } from "@maiaos/protocol";
 import {
   cn,
   Select,
@@ -22,7 +23,6 @@ import type { AgentDraft } from "./model";
 import { BUTTON, FOCUS, META, PRIMARY } from "./parts";
 import {
   draftErrorsOf,
-  MAX_AGENT_INSTRUCTION_BYTES,
   MAX_AGENT_NAME_CHARACTERS,
   withExecutor,
 } from "./rules";

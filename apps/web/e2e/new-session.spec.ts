@@ -17,7 +17,7 @@ import {
   sessionCount,
   unexpected,
 } from "./dialog.ts";
-import { fakeReads } from "./faked.ts";
+import { fakeReads, nameExecutor } from "./faked.ts";
 import { PROJECTS } from "./fixture.ts";
 import {
   chooseTheme,
@@ -51,10 +51,10 @@ const NO_START = "500 session.start";
 const NO_POOL = "Exactly one default Maia provider pool is required.";
 
 /**
- * A Session the Node created has no native session until it starts, and this
- * Node starts none, so the Node refuses the centre's transcript read.
+ * An executor id the Node does not register: named on `session.create`, it
+ * makes the Node refuse the create ("The codex executor is not registered").
  */
-const NO_HISTORY = "404 session.history.read";
+const UNREGISTERED = "codex";
 
 /** The Node answered the awaited request with this status. */
 const expectStatus = async (answer: Promise<Response>, status: number) => {
@@ -103,7 +103,6 @@ const expectCreateRefused = async (dialog: Locator) => {
   await expect(dialog.getByLabel("Title")).toHaveValue(
     "Draft the release notes",
   );
-  await expect(dialog.getByLabel("Harness")).toHaveValue("codex");
   await expect(dialog.getByLabel("First message")).toBeEnabled();
 };
 
@@ -121,7 +120,7 @@ const refuseThenClose = async (page: Page, name: string) => {
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel("Project")).toHaveValue("");
   await expect(dialog.getByLabel("First message")).toHaveValue("");
-  await expect(dialog.getByLabel("Harness")).toHaveValue("");
+  await expect(dialog.getByLabel("Harness")).toHaveCount(0);
   await expectNoViolations(page);
   await shot(page, `${name}-empty`);
   // Start Session with nothing filled says what is missing and sends nothing.
@@ -137,8 +136,6 @@ const refuseThenClose = async (page: Page, name: string) => {
     .getByLabel("First message")
     .fill("Draft the notes for the next release.");
   await dialog.getByLabel("Title").fill("Draft the release notes");
-  // The Node's inventory names Codex `codex`, and the Node has no executor by that id.
-  await dialog.getByLabel("Harness").selectOption({ label: "Codex" });
   await expectNoViolations(page);
   await shot(page, `${name}-filled`);
   const refused = answerTo(page, "session.create");
@@ -178,137 +175,121 @@ const expectOneCommandEach = (asked: readonly Asked[]) => {
   });
 };
 
-test.describe("New Session on a Node that runs no harness", () => {
-  test.beforeAll(async () => {
-    test.setTimeout(180_000);
-    run.stack = await startStack();
-  });
-
-  test.afterAll(async () => {
-    await stopStack(run.stack);
-  });
-
-  // A poll can be in flight when a test ends; this waits for it and drops its error.
-  test.afterEach(async ({ page }) => {
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-  });
-
-  test("opens from the header from the keyboard, keeps the input on a refused create, retries the same command and gives focus back, dark and light", async ({
-    page,
-  }, testInfo) => {
-    await fakeReads(page, stackOf().seeded);
-    const errors = collectErrors(page);
-    const asked = followRequests(page);
-    const project = stackOf().seeded.projects.web;
-    const before = await sessionCount(stackOf(), project);
-    await signIn(page, stackOf());
-    await refuseThenClose(page, `new-session-${testInfo.project.name}-dark`);
-    await chooseTheme(page, "Light");
-    await refuseThenClose(page, `new-session-${testInfo.project.name}-light`);
-    // Two openings, each with a first try and a Retry under the same command ID.
-    const creates = askedOf(asked, "session.create");
-    expect(creates.map(({ status }) => status)).toEqual([404, 404, 404, 404]);
-    expect(creates[1]?.commandId).toBe(creates[0]?.commandId);
-    expect(creates[3]?.commandId).toBe(creates[2]?.commandId);
-    expect(creates[2]?.commandId).not.toBe(creates[0]?.commandId);
-    expect(askedOf(asked, "session.start")).toEqual([]);
-    expect(await sessionCount(stackOf(), project)).toBe(before);
-    expect(
-      unexpected(errors, asked, ["404 session.create"]),
-      "console errors",
-    ).toEqual([]);
-  });
-
-  test("starts from a project row's + with that Project chosen: the Node creates the Session and refuses its start, Retry makes no second one, and the link opens it", async ({
-    page,
-  }, testInfo) => {
-    await fakeReads(page, stackOf().seeded);
-    const errors = collectErrors(page);
-    const asked = followRequests(page);
-    const documents = stackOf().seeded.projects.docs;
-    const before = await sessionCount(stackOf(), documents);
-    await signIn(page, stackOf());
-    await openSidebar(page);
-    const row = sidebarOf(page).getByRole("link", {
-      exact: true,
-      name: PROJECTS.docs.slug,
+test.describe(
+  "New Session on a Node that runs no harness",
+  { tag: "@flow:older-new-session" },
+  () => {
+    test.beforeAll(async () => {
+      test.setTimeout(180_000);
+      run.stack = await startStack();
     });
-    await row.hover();
-    await sidebarOf(page)
-      .getByRole("button", { name: `New Session in ${PROJECTS.docs.slug}` })
-      .click();
-    const dialog = dialogOf(page);
-    await expect(dialog.getByLabel("Project")).toHaveValue(documents);
-    await dialog.getByLabel("First message").fill("Plan the launch week.");
-    await dialog.getByLabel("Title").fill("  Plan the launch  ");
-    const created = answerTo(page, "session.create");
-    const refused = answerTo(page, "session.start");
-    await startButton(dialog).click();
-    const id = await createdId(created);
-    await expectStatus(refused, 500);
-    await expectStartRefused(dialog);
-    expect(await sessionCount(stackOf(), documents)).toBe(before + 1);
-    await expectNoViolations(page);
-    await shot(page, `new-session-${testInfo.project.name}-dark-exists`);
-    const again = answerTo(page, "session.start");
-    await retryButton(dialog).click();
-    await expectStatus(again, 500);
-    await expectStartRefused(dialog);
-    expect(await sessionCount(stackOf(), documents)).toBe(before + 1);
-    expectOneCommandEach(asked);
-    expect(askedOf(asked, "turn.send")).toEqual([]);
-    await dialog.getByRole("link", { name: "Open the Session" }).click();
-    await expectLandedIn(page, {
-      id,
-      project: documents,
-      title: "Plan the launch",
-    });
-    await expect(crumbsOf(page)).toContainText(PROJECTS.docs.name);
-    await expectAccessibleInBothThemes(page);
-    expect(
-      unexpected(errors, asked, [NO_START, NO_HISTORY]),
-      "console errors",
-    ).toEqual([]);
-  });
 
-  test("hides the harness when the Node refuses its list, and lets the Node choose", async ({
-    page,
-  }) => {
-    // The Node refuses `harness.installed.list` to the panel session today.
-    await fakeReads(page, stackOf().seeded, { inventory: false });
-    const errors = collectErrors(page);
-    const asked = followRequests(page);
-    await signIn(page, stackOf());
-    await openSidebar(page);
-    await headerPlus(page).click();
-    const dialog = dialogOf(page);
-    await dialog
-      .getByLabel("Project")
-      .selectOption({ label: PROJECTS.web.name });
-    await dialog.getByLabel("First message").fill("Sort the backlog by age.");
-    await dialog.getByLabel("Title").fill("Sort the backlog");
-    await expect(dialog.getByLabel("Harness")).toHaveCount(0);
-    const created = answerTo(page, "session.create");
-    await startButton(dialog).click();
-    const answer = await created;
-    expect(answer.request().postData()).not.toContain('"executor"');
-    const id = await createdId(created);
-    await expectStartRefused(dialog);
-    await dialog.getByRole("link", { name: "Open the Session" }).click();
-    await expectLandedIn(page, {
-      id,
-      project: stackOf().seeded.projects.web,
-      title: "Sort the backlog",
+    test.afterAll(async () => {
+      await stopStack(run.stack);
     });
-    await expect(crumbsOf(page)).toContainText(PROJECTS.web.name);
-    await expectAccessibleInBothThemes(page);
-    expect(
-      unexpected(errors, asked, [
-        "403 harness.installed.list",
-        NO_START,
-        NO_HISTORY,
-      ]),
-      "console errors",
-    ).toEqual([]);
-  });
-});
+
+    // A poll can be in flight when a test ends; this waits for it and drops its error.
+    test.afterEach(async ({ page }) => {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    });
+
+    test("opens from the header from the keyboard, keeps the input on a refused create, retries the same command and gives focus back, dark and light", async ({
+      page,
+    }, testInfo) => {
+      await fakeReads(page, stackOf().seeded);
+      await nameExecutor(page, UNREGISTERED);
+      const errors = collectErrors(page);
+      const asked = followRequests(page);
+      const project = stackOf().seeded.projects.web;
+      const before = await sessionCount(stackOf(), project);
+      await signIn(page, stackOf());
+      await refuseThenClose(page, `new-session-${testInfo.project.name}-dark`);
+      await chooseTheme(page, "Light");
+      await refuseThenClose(page, `new-session-${testInfo.project.name}-light`);
+      // Two openings, each with a first try and a Retry under the same command ID.
+      const creates = askedOf(asked, "session.create");
+      expect(creates.map(({ status }) => status)).toEqual([404, 404, 404, 404]);
+      expect(creates[1]?.commandId).toBe(creates[0]?.commandId);
+      expect(creates[3]?.commandId).toBe(creates[2]?.commandId);
+      expect(creates[2]?.commandId).not.toBe(creates[0]?.commandId);
+      expect(askedOf(asked, "session.start")).toEqual([]);
+      expect(await sessionCount(stackOf(), project)).toBe(before);
+      expect(
+        unexpected(errors, asked, ["404 session.create"]),
+        "console errors",
+      ).toEqual([]);
+    });
+
+    test("starts from a project row's + with that Project chosen: the Node creates the Session and refuses its start, Retry makes no second one, and the link opens it", async ({
+      page,
+    }, testInfo) => {
+      await fakeReads(page, stackOf().seeded);
+      const errors = collectErrors(page);
+      const asked = followRequests(page);
+      const documents = stackOf().seeded.projects.docs;
+      const before = await sessionCount(stackOf(), documents);
+      await signIn(page, stackOf());
+      await openSidebar(page);
+      const row = sidebarOf(page).getByRole("link", {
+        exact: true,
+        name: PROJECTS.docs.slug,
+      });
+      await row.hover();
+      await sidebarOf(page)
+        .getByRole("button", { name: `New Session in ${PROJECTS.docs.slug}` })
+        .click();
+      const dialog = dialogOf(page);
+      await expect(dialog.getByLabel("Project")).toHaveValue(documents);
+      await dialog.getByLabel("First message").fill("Plan the launch week.");
+      await dialog.getByLabel("Title").fill("  Plan the launch  ");
+      const created = answerTo(page, "session.create");
+      const refused = answerTo(page, "session.start");
+      await startButton(dialog).click();
+      const id = await createdId(created);
+      await expectStatus(refused, 500);
+      await expectStartRefused(dialog);
+      expect(await sessionCount(stackOf(), documents)).toBe(before + 1);
+      await expectNoViolations(page);
+      await shot(page, `new-session-${testInfo.project.name}-dark-exists`);
+      const again = answerTo(page, "session.start");
+      await retryButton(dialog).click();
+      await expectStatus(again, 500);
+      await expectStartRefused(dialog);
+      expect(await sessionCount(stackOf(), documents)).toBe(before + 1);
+      expectOneCommandEach(asked);
+      expect(askedOf(asked, "turn.send")).toEqual([]);
+      await dialog.getByRole("link", { name: "Open the Session" }).click();
+      await expectLandedIn(page, {
+        id,
+        project: documents,
+        title: "Plan the launch",
+      });
+      await expect(crumbsOf(page)).toContainText(PROJECTS.docs.name);
+      await expectAccessibleInBothThemes(page);
+      expect(unexpected(errors, asked, [NO_START]), "console errors").toEqual(
+        [],
+      );
+    });
+
+    test("the New Session dialog shows no harness selector and the page logs 0 console errors", async ({
+      page,
+    }) => {
+      await fakeReads(page, stackOf().seeded);
+      const errors = collectErrors(page);
+      const asked = followRequests(page);
+      await signIn(page, stackOf());
+      await openSidebar(page);
+      await headerPlus(page).click();
+      const dialog = dialogOf(page);
+      await dialog
+        .getByLabel("Project")
+        .selectOption({ label: PROJECTS.web.name });
+      await dialog.getByLabel("First message").fill("Sort the backlog by age.");
+      await expect(dialog.getByLabel("Harness")).toHaveCount(0);
+      await expectNoViolations(page);
+      // The page asks nothing the paired surface may not call.
+      expect(askedOf(asked, "harness.installed.list")).toEqual([]);
+      expect(unexpected(errors, asked, []), "console errors").toEqual([]);
+    });
+  },
+);

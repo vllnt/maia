@@ -1,6 +1,6 @@
 import type { Approval } from "@maiaos/sdk";
 
-import type { CommandFailure } from "../../command/index.js";
+import { busyText, type CommandFailure } from "../../command/index.js";
 
 /** What a request asks a person for, in the words of the screen. */
 export const kindLabel = (kind: Approval["kind"]): string => {
@@ -57,6 +57,8 @@ export const changedUnderThem = (failure: CommandFailure): boolean =>
 /** A failed answer in the words a person reads. */
 export const failureText = (failure: CommandFailure): string => {
   switch (failure.reason) {
+    case "busy":
+      return busyText(failure);
     case "conflict":
       return "This request is gone or has changed on the Node, so your answer was not recorded. It is read again below.";
     case "denied":

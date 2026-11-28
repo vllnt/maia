@@ -1,0 +1,176 @@
+import { expect, type Locator, test } from "@playwright/test";
+
+import {
+  GOAL_TITLE_LENGTH,
+  LOAD_COUNT,
+  loadName,
+  LONG_TITLE,
+  longName,
+  UI_PAGE_SIZE,
+} from "../fixture.ts";
+
+import {
+  expectQuiet,
+  inProject,
+  openIn,
+  openRail,
+  projectUrl,
+  rightPanel,
+  showPanel,
+  sidebar,
+  watchPage,
+} from "./shell.ts";
+
+/**
+ * The Load Project holds 105 numbered Sessions, Agents, Routines and goals
+ * plus one of each under the longest name, more than the 100 rows one page
+ * of each list holds. Every list shows each record once: no row missing past
+ * the first page and no row twice.
+ */
+test.skip(
+  ({ viewport }) =>
+    (viewport?.width ?? 0) >= 768 && (viewport?.width ?? 0) < 1100,
+  "The rows do not change with the width; the tablet band runs the layout checks of `overflow.spec.ts`.",
+);
+
+/** The names the seed gave one kind of the Load Project's records. */
+const loadNames = (kind: string, long = longName(kind)) => [
+  ...Array.from({ length: LOAD_COUNT }, (_, index) => loadName(kind, index)),
+  long,
+];
+
+/** What `texts` lacks of `names`, and the names it holds more than once. */
+const tally = (texts: readonly string[], names: readonly string[]) => {
+  const countOf = (name: string) =>
+    texts.filter((text) => text.includes(name)).length;
+  return {
+    missing: names.filter((name) => countOf(name) === 0),
+    twice: names.filter((name) => countOf(name) > 1),
+  };
+};
+
+/** The text of every link `scope` holds, as a person reads it. */
+const linkTexts = (scope: Locator) =>
+  scope
+    .getByRole("link")
+    .evaluateAll((links) =>
+      links.map(
+        (link) =>
+          `${link.textContent ?? ""} ${link.getAttribute("title") ?? ""}`,
+      ),
+    );
+
+const expectEachOnce = async (scope: Locator, names: readonly string[]) => {
+  // A row that holds a number padded to three digits never contains another.
+  const { missing, twice } = tally(await linkTexts(scope), names);
+  expect(
+    {
+      missing: missing.slice(0, 10),
+      shown: names.length - missing.length,
+      twice,
+    },
+    `every one of ${String(names.length)} rows once (the shell reads ${String(UI_PAGE_SIZE)} at a time)`,
+  ).toEqual({ missing: [], shown: names.length, twice: [] });
+};
+
+test.describe(
+  "lists past one page on the Load Project",
+  { tag: "@flow:lists-paging" },
+  () => {
+    test("the Sessions panel lists every Session once", async ({ page }) => {
+      const watched = watchPage(page);
+      await openIn(page, await projectUrl("load"));
+      await showPanel(page);
+      const sessions = rightPanel(page).getByRole("region", {
+        name: "Sessions",
+      });
+      await expect(sessions.getByRole("link").first()).toBeVisible();
+      await expectEachOnce(sessions, loadNames("Session", LONG_TITLE));
+      expectQuiet(watched);
+    });
+
+    test("Agents lists every Agent once", async ({ page }) => {
+      const watched = watchPage(page);
+      await openIn(page, await inProject("load", "/agents"));
+      const list = page.getByRole("list", { name: "Agents" });
+      await expect(list.getByRole("link").first()).toBeVisible();
+      await expectEachOnce(list, loadNames("Agent"));
+      expectQuiet(watched);
+    });
+
+    test("Routines lists every Routine once across Active and Paused", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await openIn(page, await inProject("load", "/routines"));
+      const state = page.getByRole("radiogroup", { name: "State" });
+      const main = page.getByRole("main");
+      await state.getByRole("radio", { name: /^Active/u }).click();
+      const active = await linkTexts(main);
+      await state.getByRole("radio", { name: /^Paused/u }).click();
+      await expect(main.getByRole("link").first()).toBeVisible();
+      const paused = await linkTexts(main);
+      const { missing, twice } = tally(
+        [...active, ...paused],
+        loadNames("Routine"),
+      );
+      expect({ missing: missing.slice(0, 10), twice }).toEqual({
+        missing: [],
+        twice: [],
+      });
+      expectQuiet(watched);
+    });
+
+    test("Goals counts and lists every goal once", async ({ page }) => {
+      const watched = watchPage(page);
+      // The board titles a goal with the first 120 characters of its text, so the long one shows cut there.
+      const names = loadNames(
+        "Goal",
+        longName("Goal").slice(0, GOAL_TITLE_LENGTH),
+      );
+      await openIn(page, await inProject("load", "/goals"));
+      await expect(
+        page.getByRole("heading", { level: 1 }),
+      ).toHaveAccessibleName(`Goals, ${String(names.length)}`);
+      await expectEachOnce(page.getByRole("main"), names);
+      expectQuiet(watched);
+    });
+
+    test("a Session past the first page opens by its own link", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await openIn(page, await projectUrl("load"));
+      await showPanel(page);
+      const link = rightPanel(page)
+        .getByRole("region", { name: "Sessions" })
+        .getByRole("link")
+        .filter({ hasText: LONG_TITLE.slice(0, 40) })
+        .first();
+      const href = await link.getAttribute("href");
+      expect(href, "the Session's row links to it").not.toBeNull();
+      // The row links by path; the address resolves against the page's.
+      await page.goto(new URL(href ?? "", page.url()).toString());
+      await expect(page.getByText(/^Nothing here/u)).toHaveCount(0);
+      await expect(
+        page.getByRole("main").getByText(LONG_TITLE.slice(0, 40)).first(),
+      ).toBeVisible();
+      expectQuiet(watched);
+    });
+
+    test("the sidebar counts every Agent and Routine, not the first page", async ({
+      page,
+    }) => {
+      await openIn(page, await projectUrl("load"));
+      await openRail(page);
+      const rail = sidebar(page);
+      const total = String(LOAD_COUNT + 1);
+      await expect(rail.getByRole("link", { name: /^Agents/u })).toContainText(
+        total,
+      );
+      await expect(
+        rail.getByRole("link", { name: /^Routines/u }),
+      ).toContainText(total);
+    });
+  },
+);

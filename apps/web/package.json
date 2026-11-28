@@ -28,10 +28,12 @@
     "build": "NEXT_TELEMETRY_DISABLED=1 next build && node scripts/standalone.ts",
     "bundle:serve": "node scripts/serve/bundle.ts",
     "dev": "NEXT_TELEMETRY_DISABLED=1 node scripts/development.ts",
+    "dev:sample-node": "node e2e/sample-node.ts",
     "lint": "eslint . --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
     "surface:map": "node scripts/surface-map.ts",
     "start": "NEXT_TELEMETRY_DISABLED=1 PORT=${PORT:-4381} HOSTNAME=127.0.0.1 node .next/standalone/apps/web/server.js",
-    "test": "vitest run --maxWorkers=1 src scripts",
+    "flows:report": "node scripts/flows-report.ts",
+    "test": "vitest run --maxWorkers=1 src scripts e2e/flows.test.ts",
     "test:e2e": "pnpm build && NEXT_TELEMETRY_DISABLED=1 playwright test --workers=1",
     "typecheck": "tsc --project tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo"
   },

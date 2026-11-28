@@ -64,13 +64,22 @@ const driverPathOf = (root: string) => join(root, "bin", "codex");
 const executableOf = (source: string) => `#!${process.execPath}\n${source}`;
 
 /**
+ * A `maia` program that runs the built CLI. A coding Session's tools reach
+ * the Node through it, and the Node refuses one inside the root, which the
+ * Session may write, so it lives in a folder of its own.
+ */
+const maiaShimOf = () =>
+  `#!/bin/sh\nexec "${process.execPath}" "${CLI_BIN}" "$@"\n`;
+
+/**
  * Where the Node looks programs up. The stand-in's folder comes first when a
  * run has one: without it the Node fails the Session's start with "The test
- * process target is not admitted.".
+ * process target is not admitted.". The `maia` folder follows.
  */
-const pathOf = (root: string, { codexDriver }: NodeOptions) =>
+const pathOf = (root: string, bin: string, { codexDriver }: NodeOptions) =>
   [
     ...(codexDriver === undefined ? [] : [dirname(driverPathOf(root))]),
+    bin,
     dirname(process.execPath),
     "/usr/bin",
     "/bin",
@@ -79,6 +88,7 @@ const pathOf = (root: string, { codexDriver }: NodeOptions) =>
 /** Next's types make `NODE_ENV` a required key of every environment. */
 const environmentOf = (
   root: string,
+  bin: string,
   options: NodeOptions,
 ): NodeJS.ProcessEnv => ({
   ["HOME"]: root,
@@ -101,7 +111,7 @@ const environmentOf = (
   ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
   ["MAIA_TEST_MODE"]: "1",
   ["NODE_ENV"]: "test",
-  ["PATH"]: pathOf(root, options),
+  ["PATH"]: pathOf(root, bin, options),
   ["TMPDIR"]: root,
   ["USERPROFILE"]: root,
   ["XDG_RUNTIME_DIR"]: join(root, "run"),
@@ -197,6 +207,19 @@ const waitForExit = (child: ChildProcess) =>
     });
   });
 
+/** The run's fresh root, its `maia` folder, and how to remove both. */
+const makeFolders = async () => {
+  const root = await mkdtemp("/tmp/m-web-");
+  const bin = await mkdtemp("/tmp/m-web-bin-");
+  await writeFile(join(bin, "maia"), maiaShimOf(), { mode: 0o700 });
+  const remove = async () => {
+    await Promise.all(
+      [root, bin].map((path) => rm(path, { force: true, recursive: true })),
+    );
+  };
+  return { bin, remove, root };
+};
+
 /**
  * Starts the built Node in test mode under a fresh root and connects the SDK
  * to it. Build the Node first: `pnpm --filter "@maiaos/node..." build`.
@@ -205,12 +228,12 @@ export const startNode = async (
   panelOrigin: string,
   options: NodeOptions = {},
 ): Promise<TestNode> => {
-  const root = await mkdtemp("/tmp/m-web-");
-  const environment = environmentOf(root, options);
+  const { bin, remove, root } = await makeFolders();
+  const environment = environmentOf(root, bin, options);
   await prepare(root, panelOrigin, options);
   const child = await launch(root, environment).catch(
     async (error: unknown) => {
-      await rm(root, { force: true, recursive: true });
+      await remove();
       throw error;
     },
   );
@@ -226,9 +249,18 @@ export const startNode = async (
     stop: async () => {
       await client.shutdown({ messageId: "web_e2e_shutdown" });
       await waitForExit(child);
-      await rm(root, { force: true, recursive: true });
+      await remove();
     },
   };
+};
+
+/** A client of a running test Node by its state root, for a worker that holds nothing but the stack's view. */
+export const nodeClientOf = async (root: string): Promise<LocalNodeClient> => {
+  const { client } = await connectNodeApi({
+    profile: PROFILE,
+    runtimeRootOverride: root,
+  });
+  return client;
 };
 
 const fieldOf = (value: unknown, name: string): unknown =>
@@ -242,7 +274,7 @@ const fieldOf = (value: unknown, name: string): unknown =>
  * each call mints a new link.
  */
 export const pairingLink = async (
-  node: TestNode,
+  node: Pick<TestNode, "environment" | "root">,
   frontOrigin: string,
 ): Promise<string> => {
   const { stdout } = await run(

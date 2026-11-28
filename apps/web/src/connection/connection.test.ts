@@ -166,6 +166,10 @@ const statusReads = (page: FakePage) =>
     .filter(({ body }) => body.includes('"node.status"'))
     .map(({ headers }) => headers.get(NODE_API_PANEL_SESSION_HEADER));
 
+/** The operation a request body names: `payload.method`. */
+const methodOfBody = (body: string): unknown =>
+  Reflect.get(Reflect.get(JSON.parse(body), "payload"), "method");
+
 /** A Node that grants a pasted code as `granted` and answers `node.status` with `status`. */
 const nodeAnswering =
   (status: (sent: Sent) => Response) =>
@@ -228,6 +232,42 @@ describe("the held answers of the read gate", () => {
     );
     await Effect.runPromise(readThroughGate(connection));
     expect(statusReads(page)).toStrictEqual(["one", "one"]);
+  });
+});
+
+describe("a write the Node turns away at its request slots", () => {
+  // D-398: a read may ask again on its own, a change never. It goes to the Node once,
+  // past the read gate, even when the Node answers it (correlated) with an
+  // admission refusal, as a connection limit, an integration authorization,
+  // a probe limit or a Team Workspace bootstrap lock may.
+  it("goes to the Node once and fails with the Node's answer, never through the read gate's retries", async () => {
+    const page = fakePage((sent) =>
+      failedWith(
+        sent,
+        {
+          code: "saturated",
+          message: "The Node API ordinary operation limit was reached.",
+          saturation: "admission",
+        },
+        429,
+      ),
+    );
+    page.values.set(PANEL_SESSION_STORAGE_KEY, "one");
+    const connection = makeConnection(page.platform);
+    const exit = await Effect.runPromise(
+      Effect.exit(
+        writeNode((client, { commandId, options }) =>
+          client.stopSession(
+            { commandId, expectedRevision: "1", sessionId: "session_one" },
+            options,
+          ),
+        ).pipe(Effect.provideService(Connection, connection)),
+      ),
+    );
+    expect(exit._tag).toBe("Failure");
+    expect(page.sent.map(({ body }) => methodOfBody(body))).toStrictEqual([
+      "session.stop",
+    ]);
   });
 });
 

@@ -1,0 +1,346 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
+import { AGENTS, CONTAINERS, PROJECTS } from "../fixture.ts";
+import { sizeOf } from "../page.ts";
+
+import { expectLayoutHolds } from "./layout.ts";
+import {
+  expectQuiet,
+  inProject,
+  isMobile,
+  openIn,
+  openQuestion,
+  openRail,
+  projectRow,
+  projectUrl,
+  seededOf,
+  sidebar,
+  topBarRemovals,
+  urlOf,
+  watchPage,
+  watchTopBar,
+} from "./shell.ts";
+
+/**
+ * The frame around every page on the seeded Node: the sidebar with the
+ * Workspace's Projects and their Agents, the top bar, the Workspace
+ * switcher, the dividers and the drawers below each breakpoint.
+ */
+const widthOf = async (target: Locator) => {
+  // Right after load the panes can leave the page for a moment and come
+  // back, so the read retries until the element has a box.
+  const measured = { width: 0 };
+  await expect(async () => {
+    ({ width: measured.width } = await sizeOf(target));
+  }).toPass();
+  return measured.width;
+};
+
+const WEB = PROJECTS.web.name;
+
+/** The Web Project's row, opened to show its Agents. */
+const expandWeb = async (page: Page) => {
+  const row = projectRow(page, WEB);
+  if ((await row.getAttribute("aria-expanded")) === "true") return row;
+  await row.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(row).toHaveAttribute("aria-expanded", "true");
+  return row;
+};
+
+const agentsOf = (page: Page) =>
+  sidebar(page)
+    .getByRole("group", { name: `${WEB} Agents` })
+    .getByRole("treeitem");
+
+test.describe(
+  "the shell frame on the seeded Node",
+  { tag: "@flow:frame" },
+  () => {
+    test("/preview opens a Workspace of the Node", async ({ page }) => {
+      const watched = watchPage(page);
+      await openIn(page, await urlOf());
+      await expect(page).toHaveURL(/\/preview\/w\/[^/]+$/u);
+      await expect(page).toHaveTitle(/· Maia$/u);
+      await expectLayoutHolds(page);
+      expectQuiet(watched);
+    });
+
+    test("the sidebar runs search, New Session, Inbox, Goals, Agents, Routines, then the Workspace's Projects", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await openIn(page, await inProject("web"));
+      await openRail(page);
+      const rail = sidebar(page);
+      await expect(
+        rail.getByRole("button", { name: /^Search…/u }),
+      ).toHaveAttribute("aria-keyshortcuts", "Control+K Meta+K");
+      await expect(
+        rail
+          .getByRole("list", { name: "Workspace pages" })
+          .getByRole("listitem"),
+      ).toHaveText([
+        /New Session/u,
+        /Inbox/u,
+        /Goals/u,
+        /Agents/u,
+        /Routines/u,
+      ]);
+      await expect(
+        rail
+          .getByRole("tree", { name: "Projects" })
+          .getByRole("treeitem", { level: 1 }),
+      ).toHaveText([new RegExp(WEB, "u")]);
+      expectQuiet(watched);
+    });
+
+    test("the Web Project expands to its seeded Agents, then New Agent, and folds back", async ({
+      page,
+    }) => {
+      await openIn(page, await inProject("web"));
+      await openRail(page);
+      const row = await expandWeb(page);
+      await expect(
+        agentsOf(page).filter({ hasText: AGENTS.reviewer.name }),
+      ).toHaveCount(1);
+      await expect(
+        agentsOf(page).filter({ hasText: AGENTS.triager.name }),
+      ).toHaveCount(1);
+      await expect(agentsOf(page).last()).toHaveText("New Agent");
+      await page.keyboard.press("ArrowLeft");
+      await expect(row).toHaveAttribute("aria-expanded", "false");
+      await expect(
+        sidebar(page).getByRole("group", { name: `${WEB} Agents` }),
+      ).toHaveCount(0);
+    });
+
+    test("the Projects tree is valid ARIA: treeitems and groups alone", async ({
+      page,
+    }) => {
+      await openIn(page, await inProject("web"));
+      await openRail(page);
+      await expandWeb(page);
+      const { violations } = await new AxeBuilder({ page })
+        .include('[role="tree"]')
+        .withRules(["aria-required-children", "aria-required-parent"])
+        .analyze();
+      expect(violations.map(({ id }) => id)).toEqual([]);
+    });
+
+    test("a click on a Project's chevron shows its Agents and keeps the page", async ({
+      page,
+    }) => {
+      test.skip(
+        isMobile(page),
+        "A phone shows the chevron on the open Project.",
+      );
+      const home = await inProject("web");
+      const { projects } = await seededOf();
+      await openIn(page, home);
+      const row = projectRow(page, WEB);
+      await row.hover();
+      await sidebar(page)
+        .locator(`[data-rail-project="${projects.web}"] [data-rail-chevron]`)
+        .click();
+      await expect(row).toHaveAttribute("aria-expanded", "true");
+      await expect(page).toHaveURL(home);
+    });
+
+    test("a Project row opens the Project's page", async ({ page }) => {
+      await openIn(page, await inProject("web"));
+      await openRail(page);
+      await projectRow(page, WEB).click();
+      await expect(page).toHaveURL(await projectUrl("web"));
+      await expect(
+        page.getByRole("heading", { level: 1, name: WEB }),
+      ).toBeVisible();
+    });
+
+    test("an Agent row opens the Agent's page", async ({ page }) => {
+      const { agents } = await seededOf();
+      await openIn(page, await inProject("web"));
+      await openRail(page);
+      await expandWeb(page);
+      await agentsOf(page).filter({ hasText: AGENTS.reviewer.name }).click();
+      await expect(page).toHaveURL(
+        await inProject("web", `/agents/${agents.reviewer}`),
+      );
+      await expect(
+        page.getByRole("heading", { level: 1, name: AGENTS.reviewer.name }),
+      ).toBeVisible();
+    });
+
+    test("the frame mounts once: the top bar never leaves the page after load", async ({
+      page,
+    }) => {
+      await watchTopBar(page);
+      await openIn(page, await projectUrl("web"));
+      // The page connects right after hydration; give it time to settle.
+      await page.waitForLoadState("networkidle");
+      expect(await topBarRemovals(page)).toBe(0);
+    });
+
+    test("the top bar holds the Inbox bell, Node status and the avatar, and no usage ring without a reading", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await openIn(page, await inProject("web"));
+      const bar = page.getByRole("banner");
+      await expect(
+        bar.getByRole("button", { name: /^Inbox(, \d+ unread)?$/u }),
+      ).toBeVisible();
+      await expect(
+        bar.getByRole("button", { name: /^Account menu, /u }),
+      ).toBeVisible();
+      // Below `md` the Node dot folds away.
+      if (!isMobile(page)) {
+        await expect(
+          bar.getByRole("link", { name: /\. Open Node settings$/u }),
+        ).toBeVisible();
+      }
+      // The seeded Node has no signed-in account, so no allowance reads in percent and no
+      // usage ring shows: the ring is never made up (`topbar/status.test.ts` covers its readings).
+      await expect(
+        bar.getByRole("link", { name: /^Usage: .*\. Open providers$/u }),
+      ).toHaveCount(0);
+      expectQuiet(watched);
+    });
+
+    test(
+      "a Session's question reaches the Inbox, and the bell counts what the Inbox counts",
+      { tag: "@flow:inbox" },
+      async ({ page }) => {
+        const watched = watchPage(page);
+        await openQuestion();
+        await openIn(page, await inProject("docs", "/inbox"));
+        const inbox = page.getByRole("region", { name: "Inbox" });
+        await expect(
+          inbox.getByText(/asked you a question/u).first(),
+        ).toBeVisible();
+        const all = page
+          .getByRole("navigation", { name: "Inbox filters" })
+          .getByRole("button", { name: /^All/u });
+        const listed = Number(
+          /\d+/u.exec((await all.textContent()) ?? "")?.[0],
+        );
+        expect(
+          listed,
+          "the Inbox lists what waits on the person",
+        ).toBeGreaterThan(0);
+        await expect(
+          page
+            .getByRole("banner")
+            .getByRole("button", { name: `Inbox, ${String(listed)} unread` }),
+        ).toBeVisible();
+        expectQuiet(watched);
+      },
+    );
+
+    test(
+      "the Workspace switcher names the Workspace and switches to another the Node holds",
+      { tag: "@flow:workspace-switch" },
+      async ({ page }) => {
+        const watched = watchPage(page);
+        const { containers } = await seededOf();
+        await openIn(page, await inProject("web"));
+        const bar = page.getByRole("banner");
+        const name = /^Workspace: .+ Switch Workspace$/u;
+        await bar
+          .getByRole("menuitem", { name })
+          .or(bar.getByRole("button", { name }))
+          .click();
+        const team = new RegExp(CONTAINERS.team.name, "u");
+        await page
+          .getByRole("menuitemradio", { name: team })
+          .or(page.getByRole("button", { name: team }))
+          .first()
+          .click();
+        await expect(page).toHaveURL(await urlOf(`/w/${containers.team}`));
+        await expect(
+          page.getByRole("heading", { level: 1, name: CONTAINERS.team.name }),
+        ).toBeVisible();
+        expectQuiet(watched);
+      },
+    );
+
+    test("on a phone the top bar's sidebar button opens the sidebar", async ({
+      page,
+    }) => {
+      test.skip(
+        !isMobile(page),
+        "The sidebar sits beside the page from 768 px.",
+      );
+      await openIn(page, await inProject("web"));
+      await page.getByRole("button", { name: "Show the sidebar" }).click();
+      await expect(page.getByRole("dialog", { name: "Sidebar" })).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Show the sidebar" }),
+      ).toBeHidden();
+    });
+
+    test("the right panel's divider resizes with the arrow keys", async ({
+      page,
+    }) => {
+      test.skip(
+        (page.viewportSize()?.width ?? 0) < 1100,
+        "Below 1100 px the right panel is a drawer.",
+      );
+      await openIn(page, await projectUrl("web"));
+      const panel = page.getByRole("region", { name: "Right panel" });
+      const before = await widthOf(panel);
+      await page.getByRole("separator", { name: "Resize the panel" }).focus();
+      await page.keyboard.press("ArrowLeft");
+      await expect.poll(() => widthOf(panel)).toBeGreaterThan(before);
+    });
+
+    test("the sidebar's divider resizes with the arrow keys", async ({
+      page,
+    }) => {
+      test.skip(isMobile(page), "The sidebar is a drawer below 768 px.");
+      await openIn(page, await inProject("web"));
+      const rail = sidebar(page);
+      const before = await widthOf(rail);
+      await page.getByRole("separator", { name: "Resize the sidebar" }).focus();
+      await page.keyboard.press("ArrowRight");
+      await expect.poll(() => widthOf(rail)).toBeGreaterThan(before);
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowLeft");
+      await expect.poll(() => widthOf(rail)).toBeLessThan(before);
+    });
+
+    test("below 1100 px the right panel is a drawer that opens and shuts", async ({
+      page,
+    }) => {
+      test.skip(
+        (page.viewportSize()?.width ?? 0) >= 1100,
+        "From 1100 px the right panel sits beside the page.",
+      );
+      const watched = watchPage(page);
+      await openIn(page, await projectUrl("web"));
+      await page.getByRole("button", { name: "Show the panel" }).click();
+      const panel = page.getByRole("dialog", { name: "Panel" });
+      await expect(panel).toBeVisible();
+      await expectLayoutHolds(page);
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeHidden();
+      expectQuiet(watched);
+    });
+
+    test("on a phone the sidebar drawer opens and shuts", async ({ page }) => {
+      test.skip(
+        !isMobile(page),
+        "The sidebar sits beside the page from 768 px.",
+      );
+      await openIn(page, await projectUrl("web"));
+      await expect(
+        page.getByRole("complementary", { name: "Sidebar" }),
+      ).toHaveCount(0);
+      await openRail(page);
+      await expectLayoutHolds(page);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog", { name: "Sidebar" })).toBeHidden();
+    });
+  },
+);
