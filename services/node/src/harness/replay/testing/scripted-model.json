@@ -1,0 +1,342 @@
+{
+  "messages": {
+    "hold": {
+      "head": [
+        {
+          "type": "message_start",
+          "message": {
+            "content": [],
+            "id": "msg_{call}",
+            "model": "scripted",
+            "role": "assistant",
+            "stop_reason": null,
+            "stop_sequence": null,
+            "type": "message",
+            "usage": { "input_tokens": 10, "output_tokens": 1 }
+          }
+        },
+        {
+          "type": "content_block_start",
+          "index": 0,
+          "content_block": { "text": "", "type": "text" }
+        },
+        {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": { "text": "scripted partial", "type": "text_delta" }
+        }
+      ],
+      "tail": [
+        { "type": "content_block_stop", "index": 0 },
+        {
+          "type": "message_delta",
+          "delta": { "stop_reason": "end_turn", "stop_sequence": null },
+          "usage": { "output_tokens": 5 }
+        },
+        { "type": "message_stop" }
+      ]
+    },
+    "question": {
+      "head": [
+        {
+          "type": "message_start",
+          "message": {
+            "content": [],
+            "id": "msg_{call}",
+            "model": "scripted",
+            "role": "assistant",
+            "stop_reason": null,
+            "stop_sequence": null,
+            "type": "message",
+            "usage": { "input_tokens": 10, "output_tokens": 1 }
+          }
+        },
+        {
+          "type": "content_block_start",
+          "index": 0,
+          "content_block": {
+            "id": "toolu_{call}",
+            "input": {},
+            "name": "AskUserQuestion",
+            "type": "tool_use"
+          }
+        },
+        {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "partial_json": "{\"questions\":[{\"header\":\"Database\",\"multiSelect\":false,\"options\":[{\"description\":\"The first one.\",\"label\":\"First\"},{\"description\":\"The second one.\",\"label\":\"Second\"}],\"question\":\"Which database?\"}]}",
+            "type": "input_json_delta"
+          }
+        }
+      ],
+      "tail": [
+        { "type": "content_block_stop", "index": 0 },
+        {
+          "type": "message_delta",
+          "delta": { "stop_reason": "tool_use", "stop_sequence": null },
+          "usage": { "output_tokens": 5 }
+        },
+        { "type": "message_stop" }
+      ]
+    },
+    "text": {
+      "head": [
+        {
+          "type": "message_start",
+          "message": {
+            "content": [],
+            "id": "msg_{call}",
+            "model": "scripted",
+            "role": "assistant",
+            "stop_reason": null,
+            "stop_sequence": null,
+            "type": "message",
+            "usage": { "input_tokens": 10, "output_tokens": 1 }
+          }
+        },
+        {
+          "type": "content_block_start",
+          "index": 0,
+          "content_block": { "text": "", "type": "text" }
+        },
+        {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": { "text": "scripted answer", "type": "text_delta" }
+        }
+      ],
+      "tail": [
+        { "type": "content_block_stop", "index": 0 },
+        {
+          "type": "message_delta",
+          "delta": { "stop_reason": "end_turn", "stop_sequence": null },
+          "usage": { "output_tokens": 5 }
+        },
+        { "type": "message_stop" }
+      ]
+    },
+    "tool": {
+      "head": [
+        {
+          "type": "message_start",
+          "message": {
+            "content": [],
+            "id": "msg_{call}",
+            "model": "scripted",
+            "role": "assistant",
+            "stop_reason": null,
+            "stop_sequence": null,
+            "type": "message",
+            "usage": { "input_tokens": 10, "output_tokens": 1 }
+          }
+        },
+        {
+          "type": "content_block_start",
+          "index": 0,
+          "content_block": {
+            "id": "toolu_{call}",
+            "input": {},
+            "name": "Read",
+            "type": "tool_use"
+          }
+        },
+        {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "partial_json": "{\"file_path\":\"{worktree}/README.md\"}",
+            "type": "input_json_delta"
+          }
+        }
+      ],
+      "tail": [
+        { "type": "content_block_stop", "index": 0 },
+        {
+          "type": "message_delta",
+          "delta": { "stop_reason": "tool_use", "stop_sequence": null },
+          "usage": { "output_tokens": 5 }
+        },
+        { "type": "message_stop" }
+      ]
+    }
+  },
+  "responses": {
+    "hold": {
+      "head": [
+        { "type": "response.created", "response": { "id": "resp_{call}" } },
+        {
+          "type": "response.output_item.added",
+          "output_index": 0,
+          "item": {
+            "content": [],
+            "id": "msg_{call}",
+            "role": "assistant",
+            "type": "message"
+          }
+        },
+        {
+          "type": "response.output_text.delta",
+          "output_index": 0,
+          "item_id": "msg_{call}",
+          "delta": "scripted partial"
+        }
+      ],
+      "tail": [
+        {
+          "type": "response.output_item.done",
+          "output_index": 0,
+          "item": {
+            "content": [{ "text": "scripted partial", "type": "output_text" }],
+            "id": "msg_{call}",
+            "role": "assistant",
+            "type": "message"
+          }
+        },
+        {
+          "type": "response.completed",
+          "response": {
+            "id": "resp_{call}",
+            "usage": {
+              "input_tokens": 10,
+              "input_tokens_details": { "cached_tokens": 0 },
+              "output_tokens": 5,
+              "output_tokens_details": { "reasoning_tokens": 0 },
+              "total_tokens": 15
+            }
+          }
+        }
+      ]
+    },
+    "question": {
+      "head": [
+        { "type": "response.created", "response": { "id": "resp_{call}" } },
+        {
+          "type": "response.output_item.added",
+          "output_index": 0,
+          "item": {
+            "arguments": "",
+            "call_id": "call_{call}",
+            "id": "fc_call_{call}",
+            "name": "exec_command",
+            "type": "function_call"
+          }
+        },
+        {
+          "type": "response.output_item.done",
+          "output_index": 0,
+          "item": {
+            "arguments": "{\"cmd\":\"touch ../README.md\",\"yield_time_ms\":5000}",
+            "call_id": "call_{call}",
+            "id": "fc_call_{call}",
+            "name": "exec_command",
+            "type": "function_call"
+          }
+        }
+      ],
+      "tail": [
+        {
+          "type": "response.completed",
+          "response": {
+            "id": "resp_{call}",
+            "usage": {
+              "input_tokens": 10,
+              "input_tokens_details": { "cached_tokens": 0 },
+              "output_tokens": 5,
+              "output_tokens_details": { "reasoning_tokens": 0 },
+              "total_tokens": 15
+            }
+          }
+        }
+      ]
+    },
+    "text": {
+      "head": [
+        { "type": "response.created", "response": { "id": "resp_{call}" } },
+        {
+          "type": "response.output_item.added",
+          "output_index": 0,
+          "item": {
+            "content": [],
+            "id": "msg_{call}",
+            "role": "assistant",
+            "type": "message"
+          }
+        },
+        {
+          "type": "response.output_text.delta",
+          "output_index": 0,
+          "item_id": "msg_{call}",
+          "delta": "scripted answer"
+        }
+      ],
+      "tail": [
+        {
+          "type": "response.output_item.done",
+          "output_index": 0,
+          "item": {
+            "content": [{ "text": "scripted answer", "type": "output_text" }],
+            "id": "msg_{call}",
+            "role": "assistant",
+            "type": "message"
+          }
+        },
+        {
+          "type": "response.completed",
+          "response": {
+            "id": "resp_{call}",
+            "usage": {
+              "input_tokens": 10,
+              "input_tokens_details": { "cached_tokens": 0 },
+              "output_tokens": 5,
+              "output_tokens_details": { "reasoning_tokens": 0 },
+              "total_tokens": 15
+            }
+          }
+        }
+      ]
+    },
+    "tool": {
+      "head": [
+        { "type": "response.created", "response": { "id": "resp_{call}" } },
+        {
+          "type": "response.output_item.added",
+          "output_index": 0,
+          "item": {
+            "arguments": "",
+            "call_id": "call_{call}",
+            "id": "fc_call_{call}",
+            "name": "exec_command",
+            "type": "function_call"
+          }
+        },
+        {
+          "type": "response.output_item.done",
+          "output_index": 0,
+          "item": {
+            "arguments": "{\"cmd\":\"cat README.md\",\"yield_time_ms\":5000}",
+            "call_id": "call_{call}",
+            "id": "fc_call_{call}",
+            "name": "exec_command",
+            "type": "function_call"
+          }
+        }
+      ],
+      "tail": [
+        {
+          "type": "response.completed",
+          "response": {
+            "id": "resp_{call}",
+            "usage": {
+              "input_tokens": 10,
+              "input_tokens_details": { "cached_tokens": 0 },
+              "output_tokens": 5,
+              "output_tokens_details": { "reasoning_tokens": 0 },
+              "total_tokens": 15
+            }
+          }
+        }
+      ]
+    }
+  }
+}

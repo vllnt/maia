@@ -10,3 +10,5 @@
 {"saw":"started","session":"session_a","turn":"turn_2"}
 {"saw":"completed","session":"session_a","turn":"turn_2","text":"echo: <prompt>"}
 {"event":"turn-completed","saw":"stream","session":"session_a","status":"completed","turn":"turn_2"}
+{"do":"steer","session":"session_a","text":"<prompt>","turn":"turn_1","via":"interrupt-restart"}
+{"reason":"The live Session turn is not available.","saw":"steer-refused","session":"session_a","turn":"turn_1"}

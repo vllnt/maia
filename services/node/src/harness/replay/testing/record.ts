@@ -11,11 +11,11 @@ import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   fixturePath,
   hostNames,
-  observeScenario,
+  recordedScenarios,
+  type Recorder,
   type RecordingHost,
-  REPLAYED_EXECUTORS,
+  recordScenario,
 } from "./fixture.js";
-import { SCENARIOS } from "./scenarios.js";
 
 /** Fails naming the file, the line and the kind of a leak the scan finds, never the value. */
 export const requireRedacted = (
@@ -34,42 +34,51 @@ export const requireRedacted = (
       );
 };
 
-/** Records every scenario of one executor; a recording the scan rejects never reaches the answer. */
+/**
+ * Records every scenario an executor has a fixture for, one at a time; a
+ * recording the scan rejects never reaches the answer.
+ */
 export const recordExecutor = (
   directory: string,
   executorId: string,
-  host?: RecordingHost,
+  recorder: Recorder = {},
 ) =>
-  Effect.forEach(SCENARIOS, (scenario) =>
+  Effect.forEach(recordedScenarios(executorId), (scenario) =>
     Effect.gen(function* () {
-      const lines = yield* observeScenario(executorId, scenario, host);
+      const text = yield* recordScenario(executorId, scenario, recorder);
       const path = fixturePath(directory, executorId, scenario.name);
-      const file = { path, text: `${lines.join("\n")}\n` };
-      yield* requireRedacted(directory, file, host);
+      const file = { path, text };
+      yield* requireRedacted(directory, file, recorder.host);
       return file;
     }),
   );
 
-/** Writes the recordings of the named executors under `directory`, which must be replayable ones. */
+/** Fails naming the first executor that has no scenario to record. */
+const requireRecordable = (executorIds: readonly string[]) => {
+  const unsupported = executorIds.find(
+    (id) => recordedScenarios(id).length === 0,
+  );
+  return unsupported === undefined
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          `The ${unsupported} executor has no scenario to record on this node.`,
+        ),
+      );
+};
+
+/** Writes the recordings of the named executors under `directory`; each must have a scenario to record. */
 export const writeFixtures = (
   directory: string,
   executorIds: readonly string[],
-  host?: RecordingHost,
+  recorder: Recorder = {},
 ) =>
   Effect.gen(function* () {
-    const unsupported = executorIds.find(
-      (id) => !REPLAYED_EXECUTORS.includes(id),
-    );
-    if (unsupported !== undefined)
-      return yield* Effect.fail(
-        makeNodeRuntimeError(
-          "command_not_implemented",
-          `The ${unsupported} executor has no recording adapter on this node.`,
-        ),
-      );
+    yield* requireRecordable(executorIds);
     const fileSystem = yield* FileSystem.FileSystem;
     const files = yield* Effect.forEach(executorIds, (id) =>
-      recordExecutor(directory, id, host),
+      recordExecutor(directory, id, recorder),
     );
     yield* Effect.forEach(
       files.flat(),

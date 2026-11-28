@@ -1,6 +1,7 @@
 import { Deferred, Effect } from "effect";
 
 type TraceKey =
+  | "cli"
   | "declares"
   | "do"
   | "event"

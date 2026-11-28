@@ -9,10 +9,10 @@ import { findSecrets } from "../../../scripts/hooks/staged-guard.mjs";
 
 /**
  * Fails when a harness replay fixture holds a value a recording must not keep
- * (H3): a path, home directory, hostname, token, email or scenario prompt. A
- * finding names the file, the line and the kind, never the value. The same
- * patterns drive the recorder's redaction, so what the scan rejects is what
- * redaction removes. Exit 0: every fixture is clean. Exit 1: a finding, or no
+ * (H3): a path, home directory, hostname, token, email, scenario prompt or a
+ * vendor CLI's catalog. A finding names the file, the line and the kind, never
+ * the value. The same patterns and catalog keys drive the recorder, so what
+ * the scan rejects is what a recording removes. Exit 0: every fixture is clean. Exit 1: a finding, or no
  * fixture at all, because a scan of nothing proves nothing.
  *
  * Usage: node services/node/scripts/harness-fixture-scan.mjs [directory]
@@ -91,6 +91,74 @@ export const FIXTURE_PATTERNS = [
 ];
 
 /**
+ * The keys under which a vendor CLI lists its own catalog in the two frames
+ * that carry it: its commands, agents, Skills, plugins, tools, models, styles
+ * and feature flags. No adapter reads them, so a recording empties each one
+ * and a fixture that holds one filled fails the scan.
+ */
+export const VENDOR_CATALOG_KEYS = [
+  "agents",
+  "available_output_styles",
+  "capabilities",
+  "commands",
+  "models",
+  "output_style",
+  "plugins",
+  "skills",
+  "slash_commands",
+  "terminal_slash_commands",
+  "tools",
+];
+
+/** The three lists that mark the answer to an adapter's first request. */
+const HANDSHAKE_LISTS = ["agents", "commands", "models"];
+
+/**
+ * Whether a frame's record carries the vendor's catalog: the frame that opens
+ * a turn, or the answer to the adapter's first request.
+ * @param {Readonly<Record<string, unknown>>} record
+ */
+export const holdsVendorCatalog = (record) =>
+  (record.type === "system" && record.subtype === "init") ||
+  HANDSHAKE_LISTS.every((name) => Array.isArray(record[name]));
+
+/** How a line the vendor process put on the wire ends; no other line carries the catalog. */
+const PROCESS_LINE_END = '"wire":"out"}';
+
+/** @param {unknown} value @returns {value is Readonly<Record<string, unknown>>} */
+const isRecord = (value) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** @param {unknown} value */
+const isFilled = (value) =>
+  (Array.isArray(value) || typeof value === "string") && value.length > 0;
+
+/**
+ * Whether a value holds a filled catalog key, in itself or in what it holds.
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+const holdsCatalogText = (value) => {
+  if (Array.isArray(value)) return value.some(holdsCatalogText);
+  if (!isRecord(value)) return false;
+  return (
+    (holdsVendorCatalog(value) &&
+      VENDOR_CATALOG_KEYS.some((key) => isFilled(value[key]))) ||
+    Object.values(value).some(holdsCatalogText)
+  );
+};
+
+/** Whether a fixture line is a process line whose frame keeps catalog text. @param {string} text */
+const keepsCatalog = (text) => {
+  if (!text.endsWith(PROCESS_LINE_END)) return false;
+  try {
+    return holdsCatalogText(/** @type {unknown} */ (JSON.parse(text)));
+  } catch {
+    return false;
+  }
+};
+
+/**
  * A recording host's own name as a whole word, so a short user name does not
  * match inside another word.
  * @param {string} name
@@ -121,6 +189,7 @@ export const findingKinds = (text, names = []) => {
       ...kinds,
       ...(named ? ["name"] : []),
       ...(secret ? ["token"] : []),
+      ...(keepsCatalog(text) ? ["catalog"] : []),
     ]),
   ];
 };

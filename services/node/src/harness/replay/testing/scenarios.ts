@@ -44,7 +44,9 @@ export type Step =
 /**
  * `needs` are the capabilities an executor declares to run the scenario. A
  * steer and a fork need none: the registry names the path each takes, or
- * refuses naming the executor and the capability.
+ * refuses naming the executor and the capability. A native steer joins the
+ * running turn, so the turn its `next` names never starts and a wait on that
+ * turn waits on the running one.
  */
 export type Scenario = {
   readonly name: string;
@@ -110,6 +112,8 @@ export const SCENARIOS: readonly Scenario[] = [
       { do: "steer", next: "turn_2", text: prompt("steer"), ...first },
       { do: "wait", until: "settled", ...first },
       { do: "wait", until: "settled", ...second },
+      /* The turn has settled: the Session refuses a steer while idle. */
+      { do: "steer", next: "turn_3", text: prompt("late"), ...first },
     ],
   },
   {

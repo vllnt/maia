@@ -6,9 +6,13 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
-import { makeSessionRuntimeAdmission } from "../../../session/runtime/index.js";
+import {
+  makeSessionRuntimeAdmission,
+  type SessionRuntimeAdmission,
+} from "../../../session/runtime/index.js";
 import { fakeExecutorRuntimes } from "../../../testing/fake-executors.js";
 import type {
+  ExecutorRegistration,
   ExecutorRegistry,
   ExecutorRuntimeService,
   ExecutorSessionActivationInput,
@@ -17,10 +21,13 @@ import { makeNodeExecutorRegistry } from "../../registry/index.js";
 
 import { makeRig, type Rig } from "./rig.js";
 import { FIRST_SESSION, type Scenario, type Step } from "./scenarios.js";
-import type { TraceEvent } from "./trace.js";
+import type { Trace, TraceEvent } from "./trace.js";
 
 /** The fixture format, named in each file's header so a reader and a replay agree on it. */
 export const FIXTURE_FORMAT = "maia.harness-replay/v1";
+
+/** The Connection every driven Session names. */
+export const REPLAY_CONNECTION = "connection_replay";
 
 /** Fails a wait that never ends, so a broken adapter fails the test instead of hanging it. */
 const WAIT_LIMIT = "20 seconds";
@@ -41,13 +48,49 @@ type Session = {
   thread?: Thread;
 };
 
+/**
+ * Where a run happens and what stands behind its executor. The test executor
+ * runs in the Node's own process on names of folders; a vendor adapter needs
+ * real folders, and a process manager that records its process or replays one.
+ */
+export type World = {
+  readonly access: ExecutorSessionActivationInput["access"];
+  /**
+   * Runs before the step that adds the `acted`-th driver line. A recording
+   * waits for the process to go quiet, and a replay for the lines recorded
+   * before that step, so both take the step at the same point.
+   */
+  readonly beforeStep: (
+    trace: Trace,
+    acted: number,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly folders: Pick<
+    ExecutorSessionActivationInput,
+    "nodePrivateRoot" | "runtimeDirectory" | "workingDirectory"
+  >;
+  /** What the header says beyond the kit's own fields. */
+  readonly header: TraceEvent;
+  readonly model?: string;
+  readonly registry: (
+    rig: Rig,
+  ) => Effect.Effect<ExecutorRegistry, NodeRuntimeError, Scope.Scope>;
+  /** Runs after the last step, before the driver reads the run's lines. */
+  readonly settle: (trace: Trace) => Effect.Effect<void, NodeRuntimeError>;
+  /** Runs once a native steer landed; a recording lets its model answer. */
+  readonly steered: (trace: Trace) => Effect.Effect<void, NodeRuntimeError>;
+};
+
 type Run = {
+  acted: number;
   readonly executorId: string;
+  /** A turn a native steer joined to the running one, by the turn it would have been. */
+  readonly joined: Map<string, string>;
   readonly registry: ExecutorRegistry;
   readonly rig: Rig;
   readonly runtime: ExecutorRuntimeService;
   readonly sessions: Map<string, Session>;
   readonly turnSessions: Map<string, Session>;
+  readonly world: World;
 };
 
 type Of<TStep extends Step["do"]> = Extract<Step, { readonly do: TStep }>;
@@ -102,11 +145,15 @@ const activationFor = (
   session: Session,
   request: ExecutorSessionActivationInput["request"],
 ): ExecutorSessionActivationInput => ({
-  access: "read",
+  ...run.world.folders,
+  access: run.world.access,
   activationAttemptId: `launching:${session.id}`,
   commandId: `command_${session.id}`,
-  executor: { connectionId: "connection_replay", kind: run.executorId },
-  nodePrivateRoot: "/private/maia",
+  executor: {
+    connectionId: REPLAY_CONNECTION,
+    kind: run.executorId,
+    ...(run.world.model === undefined ? {} : { model: run.world.model }),
+  },
   onFailed: (reason) =>
     note(run, { reason, saw: "session-failed", session: session.id }),
   onStarted: (binding) =>
@@ -119,10 +166,8 @@ const activationFor = (
       });
     }),
   request,
-  runtimeDirectory: "/private/run/maia/0000000000000000",
   sessionId: session.id,
   turns: turnOperations(run, session),
-  workingDirectory: "/repositories/replay",
   workspaceId: "workspace_replay",
 });
 
@@ -192,8 +237,10 @@ const reached =
       ? event.saw === "stream" && event.event === "turn-completed"
       : event.saw === until);
 
-const waitFor = (run: Run, step: Of<"wait">) =>
-  run.rig.trace.until(reached(step)).pipe(
+const waitFor = (run: Run, wait: Of<"wait">) => {
+  /* A turn a native steer joined to the running one settles as that turn does. */
+  const step = { ...wait, turn: run.joined.get(wait.turn) ?? wait.turn };
+  return run.rig.trace.until(reached(step)).pipe(
     Effect.timeoutOrElse({
       duration: WAIT_LIMIT,
       orElse: () =>
@@ -205,7 +252,9 @@ const waitFor = (run: Run, step: Of<"wait">) =>
         ),
     }),
   );
+};
 
+/** A question gets the step's text as its answer; any other request gets one approval. */
 const answerApproval = (run: Run, step: Of<"answer">) => {
   const pending = run.rig.answers.get(step.turn);
   if (pending === undefined)
@@ -215,9 +264,17 @@ const answerApproval = (run: Run, step: Of<"answer">) => {
         `Turn ${step.turn} asked no approval.`,
       ),
     );
+  const asked = run.rig.trace.events.findLast(
+    ({ saw, turn }) => saw === "approval" && turn === step.turn,
+  );
   run.rig.trace.add({ do: "answer", text: step.text, turn: step.turn });
   return Effect.asVoid(
-    Deferred.succeed(pending, { answer: step.text, decision: "answer" }),
+    Deferred.succeed(
+      pending,
+      asked?.kind === "question"
+        ? { answer: step.text, decision: "answer" }
+        : { decision: "approve", forSession: false },
+    ),
   );
 };
 
@@ -243,15 +300,64 @@ const restartSession = (run: Run) =>
     );
   });
 
-/** A steer sends the new input, then interrupts the running turn: the fallback the replayed test executors take. */
+/** Hands the input to the running turn, which keeps its work: the path of an executor that declares `steer`. */
+const steerNatively = (run: Run, step: Of<"steer">, session: string) =>
+  Effect.gen(function* () {
+    const runtimeTurnId = run.turnSessions
+      .get(step.turn)
+      ?.runtimeTurns.get(step.turn);
+    const { delivery } = yield* run.runtime.steerRunningTurn({
+      commandId: `command_steer_${step.next}`,
+      message: step.text,
+      runtimeTurnId: runtimeTurnId ?? "",
+      sessionId: session,
+    });
+    run.joined.set(step.next, step.turn);
+    run.rig.trace.add({
+      saw: "steered",
+      session,
+      status: delivery,
+      turn: step.turn,
+    });
+    yield* run.world.steered(run.rig.trace);
+  });
+
+/**
+ * A steer takes the registry's path. Native: the input joins the running
+ * turn. Otherwise the fallback sends the new input, then interrupts the
+ * running turn. On a turn that has settled the fallback sends nothing: its
+ * interrupt comes first, so either path meets the scheduler's refusal, which
+ * the trace keeps in place of failing the run.
+ */
 const steerTurn = (run: Run, step: Of<"steer">) =>
   Effect.gen(function* () {
     const via = yield* run.registry.path(run.executorId, "steer");
     const { next, text, turn } = step;
     const session = run.turnSessions.get(turn)?.id ?? FIRST_SESSION;
+    const settled = run.rig.trace.events.some(
+      reached({ do: "wait", turn, until: "settled" }),
+    );
     run.rig.trace.add({ do: "steer", session, text, turn, via });
-    yield* sendTurn(run, { session, text, turn: next });
-    yield* interruptTurn(run, turn);
+    const steer =
+      via === "native"
+        ? steerNatively(run, step, session)
+        : (settled
+            ? Effect.void
+            : sendTurn(run, { session, text, turn: next })
+          ).pipe(Effect.andThen(interruptTurn(run, turn)), Effect.asVoid);
+    yield* settled
+      ? Effect.matchEffect(steer, {
+          onFailure: ({ message }) =>
+            note(run, { reason: message, saw: "steer-refused", session, turn }),
+          onSuccess: () =>
+            Effect.fail(
+              makeNodeRuntimeError(
+                "frame_invalid",
+                `The ${run.executorId} executor steered ${turn}, which had settled.`,
+              ),
+            ),
+        })
+      : steer;
   });
 
 /** A fork takes the registry's path: a new Session whose first turn carries the handoff. */
@@ -272,10 +378,7 @@ const forkSession = (run: Run, step: Of<"fork">) =>
     });
   });
 
-const perform = (
-  run: Run,
-  step: Step,
-): Effect.Effect<void, NodeRuntimeError> => {
+const act = (run: Run, step: Step): Effect.Effect<void, NodeRuntimeError> => {
   switch (step.do) {
     case "answer":
       return answerApproval(run, step);
@@ -293,6 +396,18 @@ const perform = (
       return waitFor(run, step);
   }
 };
+
+/** Every step but a wait adds one driver line; the world places it. */
+const perform = (
+  run: Run,
+  step: Step,
+): Effect.Effect<void, NodeRuntimeError> =>
+  step.do === "wait"
+    ? act(run, step)
+    : Effect.suspend(() => {
+        run.acted += 1;
+        return run.world.beforeStep(run.rig.trace, run.acted);
+      }).pipe(Effect.andThen(Effect.suspend(() => act(run, step))));
 
 /** The capabilities an executor declares, sorted and comma separated. */
 const declaredNames = (registry: ExecutorRegistry, executorId: string) =>
@@ -327,14 +442,34 @@ const requireCapabilities = (
       );
 };
 
-/** The test Node's executor registry, with the rig's streams and approvals behind the test executor. */
-const makeRegistry = (rig: Rig) =>
+/**
+ * The test Node's executor registry, with the rig's streams and approvals
+ * behind the test executor. `replace` puts a real adapter's registration in
+ * place of the stand-in the test Node registers under the same id.
+ */
+export const makeRegistry = (
+  rig: Rig,
+  replace: (
+    admission: SessionRuntimeAdmission,
+  ) => Effect.Effect<
+    readonly ExecutorRegistration[],
+    NodeRuntimeError,
+    Scope.Scope
+  > = () => Effect.succeed([]),
+) =>
   Effect.gen(function* () {
+    const admission = yield* makeSessionRuntimeAdmission();
+    const replaced = yield* replace(admission);
     const registrations = yield* fakeExecutorRuntimes(undefined, rig.streams)(
-      yield* makeSessionRuntimeAdmission(),
+      admission,
       { approvals: rig.approvals, sessionCredential: () => Effect.succeed({}) },
     );
-    return yield* makeNodeExecutorRegistry(registrations);
+    return yield* makeNodeExecutorRegistry([
+      ...registrations.filter(
+        ({ id }) => !replaced.some((each) => each.id === id),
+      ),
+      ...replaced,
+    ]);
   });
 
 /** Every executor id the test Node registers. */
@@ -344,14 +479,30 @@ export const registeredExecutors = Effect.scoped(
   ),
 );
 
+/** The world of the test executor: names of folders, no process, no pacing. */
+const TEST_WORLD: World = {
+  access: "read",
+  beforeStep: () => Effect.void,
+  folders: {
+    nodePrivateRoot: "/private/maia",
+    runtimeDirectory: "/private/run/maia/0000000000000000",
+    workingDirectory: "/repositories/replay",
+  },
+  header: {},
+  registry: (rig) => makeRegistry(rig),
+  settle: () => Effect.void,
+  steered: () => Effect.void,
+};
+
 /** A run of one scenario on one executor: the registry, its runtime and a rig that holds the header. */
-const startRun = (executorId: string, scenario: Scenario) =>
+const startRun = (executorId: string, scenario: Scenario, world: World) =>
   Effect.gen(function* () {
     const rig = makeRig();
-    const registry = yield* makeRegistry(rig);
+    const registry = yield* world.registry(rig);
     const runtime = yield* registry.runtime(executorId);
     yield* requireCapabilities(registry, executorId, scenario);
     rig.trace.add({
+      ...world.header,
       declares: declaredNames(registry, executorId),
       executor: executorId,
       format: FIXTURE_FORMAT,
@@ -359,12 +510,15 @@ const startRun = (executorId: string, scenario: Scenario) =>
       scenario: scenario.name,
     });
     const run: Run = {
+      acted: 0,
       executorId,
+      joined: new Map(),
       registry,
       rig,
       runtime,
       sessions: new Map(),
       turnSessions: new Map(),
+      world,
     };
     return run;
   });
@@ -378,10 +532,12 @@ const startRun = (executorId: string, scenario: Scenario) =>
 export const runScenario = Effect.fn("HarnessReplay.runScenario")(function* (
   executorId: string,
   scenario: Scenario,
+  world: World = TEST_WORLD,
 ): Effect.fn.Return<readonly TraceEvent[], NodeRuntimeError, Scope.Scope> {
-  const run = yield* startRun(executorId, scenario);
+  const run = yield* startRun(executorId, scenario, world);
   yield* Effect.forEach(scenario.steps, (step) => perform(run, step), {
     discard: true,
   });
+  yield* world.settle(run.rig.trace);
   return run.rig.trace.events;
 });

@@ -13,6 +13,7 @@ import {
   PROMPT_MARKER,
   scanFixtures,
   scanFixtureText,
+  VENDOR_CATALOG_KEYS,
 } from "./harness-fixture-scan.mjs";
 
 const script = fileURLToPath(
@@ -72,6 +73,58 @@ describe("harness fixture scan findings", () => {
       expect(report).not.toContain(text.slice(10, 30));
     },
   );
+});
+
+/** A process line whose frame opens a turn, with one catalog key set. */
+const opening = (/** @type {string} */ key, /** @type {unknown} */ value) =>
+  JSON.stringify({
+    frame: { [key]: value, subtype: "init", type: "system" },
+    process: 1,
+    wire: "out",
+  });
+
+/** A process line that answers an adapter's first request, with its three lists. */
+const answer = (/** @type {ReadonlyArray<string>} */ commands) =>
+  JSON.stringify({
+    frame: { response: { response: { agents: [], commands, models: [] } } },
+    process: 1,
+    wire: "out",
+  });
+
+describe("harness fixture scan catalog keys", () => {
+  it.each(VENDOR_CATALOG_KEYS)(
+    "reports a filled %s in the frame that opens a turn",
+    (key) => {
+      const filled = key === "output_style" ? "one" : ["one"];
+      expect(scanFixtureText("f.jsonl", opening(key, filled))).toEqual([
+        { file: "f.jsonl", kind: "catalog", line: 1 },
+      ]);
+      const emptied = key === "output_style" ? "" : [];
+      expect(scanFixtureText("f.jsonl", opening(key, emptied))).toEqual([]);
+    },
+  );
+});
+
+describe("harness fixture scan catalog frames", () => {
+  it("reports a filled list in the answer to the first request, wherever the frame nests it", () => {
+    expect(scanFixtureText("f.jsonl", answer(["one"]))).toEqual([
+      { file: "f.jsonl", kind: "catalog", line: 1 },
+    ]);
+    expect(scanFixtureText("f.jsonl", answer([]))).toEqual([]);
+  });
+
+  it("leaves the same keys alone outside those two frames and outside a process line", () => {
+    const header = JSON.stringify({ capabilities: ["steer"], format: "v1" });
+    const other = JSON.stringify({
+      frame: { tools: ["one"], type: "assistant" },
+      process: 1,
+      wire: "out",
+    });
+    const written = opening("tools", ["one"]).replace('"out"', '"in"');
+    expect(
+      scanFixtureText("f.jsonl", [header, other, written].join("\n")),
+    ).toEqual([]);
+  });
 });
 
 describe("harness fixture scan names", () => {

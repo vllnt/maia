@@ -261,6 +261,92 @@ void test("an entry whose point now exists fails, so the list only shrinks", () 
   );
 });
 
+/** A fixtures gap of the native executor that excuses the scenarios it names alone. @param {unknown} scenarioNames */
+const narrowed = (scenarioNames) => ({
+  closedBy: "H3",
+  executor: "alpha-cli",
+  point: "fixtures",
+  reason: "its recording lands later",
+  scenarios: scenarioNames,
+});
+
+void test("a gap that names its scenarios excuses those and no other fixture", () => {
+  const data = /** @type {Changes} */ ([
+    [GAPS, gapsFile(spawnGap, narrowed(["steer"]))],
+  ]);
+  const { findings, notices } = check([
+    ...without(`${fixtures}/alpha-cli/steer.jsonl`),
+    ...data,
+  ]);
+  assert.deepEqual(findings, []);
+  assert.equal(
+    notices[1],
+    "Known gap: alpha-cli fixtures (steer), closed by H3: its recording lands later.",
+  );
+  assert.deepEqual(
+    check([
+      ...without(`${fixtures}/alpha-cli/steer.jsonl`),
+      ...without(`${fixtures}/alpha-cli/simple.jsonl`),
+      ...data,
+    ]).findings,
+    [
+      `${fixtures}/alpha-cli: [fixtures] alpha-cli: no fixture for the simple scenario; record them with node services/node/scripts/record-harness-fixtures.mjs alpha-cli`,
+    ],
+  );
+});
+
+/** A case name, the scenarios an entry names with the steer fixture absent, and why the entry fails. @type {ReadonlyArray<readonly [string, unknown, string]>} */
+const badScenarios = [
+  [
+    "a scenario whose fixture exists",
+    ["simple", "steer"],
+    "a fixture exists for simple, so remove that name from its scenarios; the list only shrinks",
+  ],
+  [
+    "a name that is no scenario",
+    ["steer", "dance"],
+    "no scenario has the name dance",
+  ],
+  ["no name", [], "its scenarios must be a list of scenario names"],
+  [
+    "a value that is no list",
+    "steer",
+    "its scenarios must be a list of scenario names",
+  ],
+];
+
+badScenarios.forEach(([title, scenarioNames, why]) => {
+  void test(`a gap whose scenarios hold ${title} fails`, () => {
+    const { findings } = check([
+      ...without(`${fixtures}/alpha-cli/steer.jsonl`),
+      [GAPS, gapsFile(spawnGap, narrowed(scenarioNames))],
+    ]);
+    assert.equal(findings[0], `${GAPS}: [gaps] alpha-cli fixtures: ${why}`);
+    assert.deepEqual(named(findings.slice(1)), ["fixtures alpha-cli"]);
+  });
+});
+
+void test("a gap that misspells its scenarios key fails, and excuses no fixture", () => {
+  const { scenarios, ...rest } = narrowed(["steer"]);
+  const { findings } = check([
+    ...without(`${fixtures}/alpha-cli/steer.jsonl`),
+    [GAPS, gapsFile(spawnGap, { ...rest, scenario: scenarios })],
+  ]);
+  assert.equal(
+    findings[0],
+    `${GAPS}: [gaps] alpha-cli fixtures: it holds the unknown key scenario; an entry holds executor, point, closedBy, reason, scenarios`,
+  );
+  assert.deepEqual(named(findings.slice(1)), ["fixtures alpha-cli"]);
+});
+
+void test("a gap of another point that names scenarios fails", () => {
+  assert.deepEqual(
+    check([[GAPS, gapsFile({ ...spawnGap, scenarios: ["steer"] })]])
+      .findings[0],
+    `${GAPS}: [gaps] beta-agent adapter: only a fixtures entry names scenarios`,
+  );
+});
+
 /** A case name, the data file, and the one finding it causes. @type {ReadonlyArray<readonly [string, string, string]>} */
 const badGaps = [
   [

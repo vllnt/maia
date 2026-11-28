@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { accessSync, constants, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { homedir, hostname, tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
@@ -17,25 +17,43 @@ import { NEUTRAL_HOSTNAME } from "./harness-fixture-scan.mjs";
  * go to the recorder to redact and scan for them. CI never records: it replays
  * what this wrote.
  *
+ * A vendor executor records its real CLI, found on `PATH` and asked for its
+ * version alone, against a scripted model on loopback: a recording reads and
+ * reaches no model account, key or endpoint of a person or a team. Each
+ * recording must replay to itself, with no process, before the recorder
+ * writes the file.
+ *
  * Usage: node services/node/scripts/record-harness-fixtures.mjs [executor-id ...]
- * With no id it records the test executor, which has the one recording adapter
- * on this node.
+ * With no id it records the test executor.
  */
 
 const serviceRoot = fileURLToPath(new URL("..", import.meta.url));
 const recorder = "src/harness/replay/testing/record.test.ts";
 const vitest = join(serviceRoot, "node_modules/vitest/vitest.mjs");
 
+/** The command each vendor executor's adapter launches. */
+export const VENDOR_COMMANDS =
+  /** @type {Readonly<Record<string, string>>} */ ({
+    ["claude-code"]: "claude",
+    ["codex-cli"]: "codex",
+  });
+
+/**
+ * @typedef {Readonly<{ executable: string; version: string }>} VendorCli
+ */
+
 /** The clean environment a recording runs in: a temporary home, a neutral host and a neutral user. */
 export const cleanEnvironment = (
   /** @type {string} */ home,
   /** @type {ReadonlyArray<string>} */ executors,
+  /** @type {Readonly<Record<string, VendorCli>>} */ clis = {},
 ) =>
   /** @type {Record<string, string>} */ (
     Object.fromEntries([
       ["HOME", home],
       ["HOSTNAME", NEUTRAL_HOSTNAME],
       ["LOGNAME", "maia"],
+      ["MAIA_RECORD_CLI", JSON.stringify(clis)],
       ["MAIA_RECORD_FIXTURES", executors.join(",")],
       ["MAIA_RECORD_HOME", homedir()],
       ["MAIA_RECORD_HOSTNAME", hostname()],
@@ -52,11 +70,68 @@ export const cleanEnvironment = (
     ])
   );
 
+/**
+ * The first executable file of a name on a `PATH`.
+ * @param {string} command
+ * @param {string} path
+ * @returns {string | undefined}
+ */
+const onPath = (command, path) =>
+  path
+    .split(delimiter)
+    .filter((directory) => directory !== "")
+    .map((directory) => join(directory, command))
+    .find((candidate) => {
+      try {
+        accessSync(candidate, constants.X_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+
+/**
+ * The vendor CLIs of the named executors that this host has, each with the
+ * version it reports. `--version` is the one thing run: it reads no login and
+ * reaches no network, and it runs in the clean environment all the same.
+ * @param {ReadonlyArray<string>} executors
+ * @param {Readonly<Record<string, string>>} environment
+ * @param {(executable: string) => string} [versionOf]
+ * @returns {Readonly<Record<string, VendorCli>>}
+ */
+export const vendorClis = (
+  executors,
+  environment,
+  versionOf = (executable) =>
+    spawnSync(executable, ["--version"], {
+      encoding: "utf8",
+      env: environment,
+      timeout: 30_000,
+    }).stdout,
+) =>
+  Object.fromEntries(
+    executors.flatMap((id) => {
+      const command = VENDOR_COMMANDS[id];
+      const executable =
+        command === undefined
+          ? undefined
+          : onPath(command, environment.PATH ?? "");
+      const version =
+        executable === undefined
+          ? undefined
+          : /\d+\.\d+\.\d+[\w.-]*/u.exec(versionOf(executable))?.[0];
+      return executable === undefined || version === undefined
+        ? []
+        : [[id, { executable, version }]];
+    }),
+  );
+
 /** @param {ReadonlyArray<string>} executors */
 const record = (executors) => {
   const home = mkdtempSync(join(tmpdir(), "maia-record-"));
   try {
-    Object.values(cleanEnvironment(home, executors))
+    const bare = cleanEnvironment(home, executors);
+    Object.values(bare)
       .filter((value) => value.startsWith(home))
       .forEach((directory) => {
         mkdirSync(directory, { mode: 0o700, recursive: true });
@@ -66,7 +141,7 @@ const record = (executors) => {
       [vitest, "run", "--maxWorkers=1", recorder],
       {
         cwd: serviceRoot,
-        env: cleanEnvironment(home, executors),
+        env: cleanEnvironment(home, executors, vendorClis(executors, bare)),
         stdio: "inherit",
       },
     );

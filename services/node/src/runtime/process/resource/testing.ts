@@ -261,6 +261,30 @@ const testStandardInput = (child: ChildProcess) => ({
   write: (bytes: Uint8Array) => writeInput(child, bytes),
 });
 
+/**
+ * A managed process whose streams, input, exit and stop a test supplies, with
+ * the test tier's capability and no samples. No child stands behind it unless
+ * the caller put one there.
+ */
+export const makeScriptedTestProcess = (
+  parts: Pick<
+    ManagedOrdinaryProcess,
+    | "exit"
+    | "standardError"
+    | "standardInput"
+    | "standardOutput"
+    | "terminate"
+    | "treeId"
+  >,
+): ManagedOrdinaryProcess => ({
+  capability: testCapability,
+  control: "process",
+  latestSnapshot: Effect.succeed(testSnapshot(parts.treeId)),
+  recentSnapshots: Effect.succeed([]),
+  samplingDiagnostics: Effect.succeed(testSamplingDiagnostics()),
+  ...parts,
+});
+
 const makeManagedTestProcess = (input: {
   readonly child: ChildProcess;
   readonly exit: ManagedProcess["exit"];
@@ -269,21 +293,17 @@ const makeManagedTestProcess = (input: {
   readonly standardOutput: NonNullable<ChildProcess["stdout"]>;
   readonly terminate: ManagedOrdinaryProcess["terminate"];
   readonly treeId: string;
-}): ManagedOrdinaryProcess => ({
-  capability: testCapability,
-  control: "process",
-  exit: input.exit,
-  latestSnapshot: Effect.succeed(testSnapshot(input.treeId)),
-  recentSnapshots: Effect.succeed([]),
-  samplingDiagnostics: Effect.succeed(testSamplingDiagnostics()),
-  standardError: processOutput(input.standardError, "stderr"),
-  ...(input.request.standardInput === "pipe"
-    ? { standardInput: testStandardInput(input.child) }
-    : {}),
-  standardOutput: processOutput(input.standardOutput, "stdout"),
-  terminate: input.terminate,
-  treeId: input.treeId,
-});
+}): ManagedOrdinaryProcess =>
+  makeScriptedTestProcess({
+    exit: input.exit,
+    standardError: processOutput(input.standardError, "stderr"),
+    ...(input.request.standardInput === "pipe"
+      ? { standardInput: testStandardInput(input.child) }
+      : {}),
+    standardOutput: processOutput(input.standardOutput, "stdout"),
+    terminate: input.terminate,
+    treeId: input.treeId,
+  });
 
 const unavailableTestOutput = (child: ChildProcess) => {
   child.kill("SIGKILL");

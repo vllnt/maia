@@ -13,6 +13,11 @@ export type FixtureFinding = {
 export const PROMPT_MARKER: string;
 export const NEUTRAL_HOSTNAME: string;
 export const FIXTURE_PATTERNS: readonly FixturePattern[];
+export const VENDOR_CATALOG_KEYS: readonly string[];
+
+export function holdsVendorCatalog(
+  record: Readonly<Record<string, unknown>>,
+): boolean;
 
 export function namePattern(name: string): RegExp;
 

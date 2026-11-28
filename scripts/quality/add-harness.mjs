@@ -34,13 +34,15 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
  * entry fails when its point exists, when its executor has no registration,
  * when its row has no place in ROADMAP.md, or when it repeats another. A new
  * entry shows in the diff of the data file. Each open gap prints on every run,
- * so a pass never hides one.
+ * so a pass never hides one. A `fixtures` entry may name the `scenarios` it
+ * excuses: every other scenario then needs its fixture, and a named scenario
+ * whose fixture exists fails the entry.
  *
  * Usage: node scripts/quality/add-harness.mjs [root]
  *
  * @typedef {"adapter" | "docs" | "fixtures" | "registry"} Point
  * @typedef {Readonly<{ id: string; points: ReadonlyArray<Point> }>} Executor
- * @typedef {Readonly<{ message: string; where: string }>} Absence
+ * @typedef {Readonly<{ lacking?: ReadonlyArray<string>; message: string; where: string }>} Absence
  * @typedef {Readonly<{ id: string; point: Point } & Absence>} Missing
  * @typedef {Readonly<{
  *   adapters: ReadonlySet<string>;
@@ -49,11 +51,12 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
  *   spawn: ReadonlySet<string>;
  *   testExecutor: string | undefined;
  * }>} Facts
- * @typedef {Readonly<{ closedBy: string; executor: string; point: string; reason: string }>} Gap
+ * @typedef {Readonly<{ closedBy: string; executor: string; point: string; reason: string; scenarios?: unknown }>} Gap
  * @typedef {Readonly<{
  *   executors: ReadonlyArray<Executor>;
- *   missing: ReadonlySet<string>;
+ *   missing: ReadonlyMap<string, ReadonlyArray<string>>;
  *   rows: ReadonlySet<string>;
+ *   scenarios: ReadonlyArray<string>;
  * }>} Judgment
  * @typedef {Readonly<{ executors: number; findings: ReadonlyArray<string>; notices: ReadonlyArray<string>; points: number }>} Result
  */
@@ -176,6 +179,13 @@ const unreadable = (facts, rows) =>
         `${file}: [unreadable] cannot read ${what}; the check fails closed, so update scripts/quality/add-harness.mjs to the new shape`,
     );
 
+/** The absence of an executor's fixtures for the `lacking` scenarios. @param {string} id @param {ReadonlyArray<string>} lacking @returns {Absence} */
+const lackingFixtures = (id, lacking) => ({
+  lacking,
+  message: `no fixture for the ${lacking.join(", ")} scenario${lacking.length === 1 ? "" : "s"}; record them with node services/node/scripts/record-harness-fixtures.mjs ${id}`,
+  where: `${FIXTURES}/${id}`,
+});
+
 /**
  * What each point needs, and the absence when an executor lacks it.
  * @type {Readonly<Record<Point, (id: string, facts: Facts, root: string) => Absence | undefined>>}
@@ -199,12 +209,7 @@ const ABSENT = {
     const lacking = scenarios.filter(
       (name) => !existsSync(join(root, FIXTURES, id, `${name}.jsonl`)),
     );
-    return lacking.length === 0
-      ? undefined
-      : {
-          message: `no fixture for the ${lacking.join(", ")} scenario${lacking.length === 1 ? "" : "s"}; record them with node services/node/scripts/record-harness-fixtures.mjs ${id}`,
-          where: `${FIXTURES}/${id}`,
-        };
+    return lacking.length === 0 ? undefined : lackingFixtures(id, lacking);
   },
   registry: (id, { adapters, ids, spawn }) => {
     if (!ids.has(id))
@@ -272,6 +277,13 @@ const GAP_FIELDS = /** @type {const} */ ([
   "reason",
 ]);
 
+/**
+ * Every key an entry may hold. A misspelled `scenarios` would otherwise read
+ * as an entry without one, which excuses its whole point.
+ * @type {ReadonlyArray<string>}
+ */
+const GAP_KEYS = [...GAP_FIELDS, "scenarios"];
+
 /** @param {unknown} entry @returns {entry is Gap} */
 const isGap = (entry) =>
   typeof entry === "object" &&
@@ -281,13 +293,51 @@ const isGap = (entry) =>
     return typeof value === "string" && value.trim() !== "";
   });
 
-/** What stops a gap entry from excusing a point, or undefined when it excuses it. @param {Gap} gap @param {boolean} repeated @param {Judgment} context */
-const gapProblem = (gap, repeated, { executors, missing, rows }) => {
-  const label = `${gap.executor} ${gap.point}`;
-  /** @type {ReadonlyArray<string>} */
-  const points = executors.find(({ id }) => id === gap.executor)?.points ?? [];
+/** The scenarios a gap entry names, or undefined when it excuses its whole point. @param {Gap} gap @returns {ReadonlyArray<string> | undefined} */
+const scenariosOf = ({ scenarios }) =>
+  Array.isArray(scenarios)
+    ? scenarios.filter((name) => typeof name === "string")
+    : undefined;
+
+/**
+ * What stops an entry's `scenarios` from narrowing it, or undefined.
+ * @param {Gap} gap @param {ReadonlyArray<string>} lacking @param {ReadonlyArray<string>} known
+ */
+const scenariosProblem = (gap, lacking, known) => {
+  if (gap.scenarios === undefined) return;
+  const named = scenariosOf(gap) ?? [];
+  const unknown = named.filter((name) => !known.includes(name));
+  const recorded = named.filter((name) => !lacking.includes(name));
   /** @type {ReadonlyArray<readonly [boolean, string]>} */
   const problems = [
+    [gap.point !== "fixtures", "only a fixtures entry names scenarios"],
+    [
+      !Array.isArray(gap.scenarios) ||
+        named.length === 0 ||
+        named.length !== gap.scenarios.length,
+      "its scenarios must be a list of scenario names",
+    ],
+    [unknown.length > 0, `no scenario has the name ${unknown.join(", ")}`],
+    [
+      recorded.length > 0,
+      `a fixture exists for ${recorded.join(", ")}, so remove that name from its scenarios; the list only shrinks`,
+    ],
+  ];
+  return problems.find(([failed]) => failed)?.[1];
+};
+
+/** What stops a gap entry from excusing a point, or undefined when it excuses it. @param {Gap} gap @param {boolean} repeated @param {Judgment} context */
+const gapProblem = (gap, repeated, { executors, missing, rows, scenarios }) => {
+  const lacking = missing.get(`${gap.executor} ${gap.point}`);
+  /** @type {ReadonlyArray<string>} */
+  const points = executors.find(({ id }) => id === gap.executor)?.points ?? [];
+  const unknown = Object.keys(gap).filter((key) => !GAP_KEYS.includes(key));
+  /** @type {ReadonlyArray<readonly [boolean, string]>} */
+  const problems = [
+    [
+      unknown.length > 0,
+      `it holds the unknown key ${unknown.join(", ")}; an entry holds ${GAP_KEYS.join(", ")}`,
+    ],
     [points.length === 0, "it is not a registered executor"],
     [
       !points.includes(gap.point),
@@ -296,11 +346,14 @@ const gapProblem = (gap, repeated, { executors, missing, rows }) => {
     [repeated, "it repeats an earlier entry"],
     [!rows.has(gap.closedBy), `row ${gap.closedBy} has no place in ROADMAP.md`],
     [
-      !missing.has(label),
+      lacking === undefined,
       "the point exists, so remove this entry; the list only shrinks",
     ],
   ];
-  return problems.find(([failed]) => failed)?.[1];
+  return (
+    problems.find(([failed]) => failed)?.[1] ??
+    scenariosProblem(gap, lacking ?? [], scenarios)
+  );
 };
 
 /**
@@ -327,15 +380,33 @@ const judgeGaps = (entries, context) =>
 
 /** The finding of each absent point that no accepted gap excuses. @param {ReadonlyArray<Missing>} absent @param {ReadonlyArray<Gap>} accepted */
 const unexcused = (absent, accepted) => {
-  const excused = new Set(
-    accepted.map(({ executor, point }) => `${executor} ${point}`),
+  const excused = new Map(
+    accepted.map((gap) => [`${gap.executor} ${gap.point}`, scenariosOf(gap)]),
   );
   return absent
-    .filter(({ id, point }) => !excused.has(`${id} ${point}`))
+    .flatMap((missing) => {
+      const label = `${missing.id} ${missing.point}`;
+      const named = excused.get(label);
+      if (named === undefined) return excused.has(label) ? [] : [missing];
+      /** A narrowed entry excuses the scenarios it names, and no other one. */
+      const open = (missing.lacking ?? []).filter(
+        (name) => !named.includes(name),
+      );
+      return open.length === 0
+        ? []
+        : [{ ...missing, ...lackingFixtures(missing.id, open) }];
+    })
     .map(
       ({ id, message, point, where }) =>
         `${where}: [${point}] ${id}: ${message}`,
     );
+};
+
+/** The line an accepted gap prints, with the scenarios it names. @param {Gap} gap */
+const noticeOf = (gap) => {
+  const named = scenariosOf(gap);
+  const which = named === undefined ? "" : ` (${named.join(", ")})`;
+  return `Known gap: ${gap.executor} ${gap.point}${which}, closed by ${gap.closedBy}: ${gap.reason}.`;
 };
 
 /**
@@ -351,8 +422,11 @@ export const checkAddHarness = ({ root }) => {
   const { entries, problem } = readGaps(root);
   const judged = judgeGaps(entries, {
     executors,
-    missing: new Set(absent.map(({ id, point }) => `${id} ${point}`)),
+    missing: new Map(
+      absent.map(({ id, lacking, point }) => [`${id} ${point}`, lacking ?? []]),
+    ),
     rows,
+    scenarios: facts.scenarios,
   });
   const accepted = judged.filter((item) => typeof item !== "string");
   return {
@@ -363,10 +437,7 @@ export const checkAddHarness = ({ root }) => {
       ...judged.filter((item) => typeof item === "string"),
       ...unexcused(absent, accepted),
     ],
-    notices: accepted.map(
-      ({ closedBy, executor, point, reason }) =>
-        `Known gap: ${executor} ${point}, closed by ${closedBy}: ${reason}.`,
-    ),
+    notices: accepted.map(noticeOf),
     points: executors.reduce((sum, { points }) => sum + points.length, 0),
   };
 };

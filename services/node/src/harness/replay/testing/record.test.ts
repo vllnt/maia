@@ -1,6 +1,9 @@
+import process from "node:process";
+
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
-import { Config, Effect, FileSystem, Option } from "effect";
+import { EXECUTOR_IDS } from "@maiaos/protocol";
+import { Config, Effect, FileSystem, Option, Schema } from "effect";
 import { expect } from "vitest";
 
 import {
@@ -68,40 +71,90 @@ it.effect(
 );
 
 it.live(
-  "writes every scenario of an executor and refuses one without a recording adapter",
+  "writes every scenario of an executor and refuses one with no scenario to record",
   () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const directory = yield* fileSystem.makeTempDirectoryScoped({
         prefix: "h-",
       });
-      const written = yield* writeFixtures(directory, [ECHO_EXECUTOR_ID], host);
+      const written = yield* writeFixtures(directory, [ECHO_EXECUTOR_ID], {
+        host,
+      });
       expect(written).toHaveLength(SCENARIOS.length);
       const refusal = yield* Effect.flip(
-        writeFixtures(directory, ["claude-code"]),
+        writeFixtures(directory, [EXECUTOR_IDS.pi]),
       );
       expect(refusal.message).toBe(
-        "The claude-code executor has no recording adapter on this node.",
+        "The pi executor has no scenario to record on this node.",
       );
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );
 
+it.live("refuses a vendor recording on a host without the vendor CLI", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const directory = yield* fileSystem.makeTempDirectoryScoped({
+      prefix: "h-",
+    });
+    const refusal = yield* Effect.flip(
+      writeFixtures(directory, [EXECUTOR_IDS.claudeCode], {
+        host,
+        vendors: { clis: {}, environment: {} },
+      }),
+    );
+    expect(refusal.message).toBe(
+      "The claude-code CLI is not installed on this host, so nothing records it.",
+    );
+    expect(yield* fileSystem.readDirectory(directory)).toEqual([]);
+  }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+);
+
+const decodeClis = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({ executable: Schema.String, version: Schema.String }),
+    ),
+  ),
+);
+
+/** This process's variables without the recorder's own, which no vendor process gets. */
+const vendorEnvironment = () =>
+  Object.fromEntries(
+    Object.entries(process.env).flatMap(([name, value]) =>
+      value === undefined || name.startsWith("MAIA_RECORD_")
+        ? []
+        : [[name, value]],
+    ),
+  );
+
 /**
  * The recorder's entry, run by `scripts/record-harness-fixtures.mjs` in a clean
  * home under a neutral hostname with the real names passed in. It writes the
- * committed fixtures; with no `MAIA_RECORD_FIXTURES` it does nothing.
+ * committed fixtures; with no `MAIA_RECORD_FIXTURES` it does nothing. A vendor
+ * CLI runs in this process's variables, the clean ones, without the recorder's.
  */
-it.live("records the executors named in MAIA_RECORD_FIXTURES", () =>
-  Effect.gen(function* () {
-    const ids = yield* Config.String("MAIA_RECORD_FIXTURES").pipe(
-      Config.option,
-    );
-    if (Option.isNone(ids)) return;
-    const recording: RecordingHost = {
-      home: yield* Config.String("MAIA_RECORD_HOME"),
-      hostname: yield* Config.String("MAIA_RECORD_HOSTNAME"),
-      user: yield* Config.String("MAIA_RECORD_USER"),
-    };
-    yield* writeFixtures(FIXTURES_DIRECTORY, ids.value.split(","), recording);
-  }).pipe(Effect.provide(NodeFileSystem.layer)),
+it.live(
+  "records the executors named in MAIA_RECORD_FIXTURES",
+  () =>
+    Effect.gen(function* () {
+      const ids = yield* Config.String("MAIA_RECORD_FIXTURES").pipe(
+        Config.option,
+      );
+      if (Option.isNone(ids)) return;
+      const recording: RecordingHost = {
+        home: yield* Config.String("MAIA_RECORD_HOME"),
+        hostname: yield* Config.String("MAIA_RECORD_HOSTNAME"),
+        user: yield* Config.String("MAIA_RECORD_USER"),
+      };
+      const clis = yield* Config.String("MAIA_RECORD_CLI").pipe(
+        Config.withDefault("{}"),
+      );
+      yield* writeFixtures(FIXTURES_DIRECTORY, ids.value.split(","), {
+        host: recording,
+        vendors: { clis: decodeClis(clis), environment: vendorEnvironment() },
+      });
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  { timeout: 600_000 },
 );
