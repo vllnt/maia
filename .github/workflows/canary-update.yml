@@ -1,0 +1,190 @@
+name: Canary update
+
+# The packed case of the recorded canary (DX-SHIP): the documented command
+# builds and packs this commit twice, installs the previous build on 2 test
+# Nodes through the updater's own install step, gives each a live Session and
+# updates both to the canary in one updater run. It runs once a day and when a
+# person starts it, never on a pull request: runner time is the scarce
+# resource, and pull request CI keeps the in-process case of the same suite.
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+# One run at a time; a second one waits for the first.
+concurrency:
+  cancel-in-progress: false
+  group: canary-update
+
+# `actions: read` lists the pull request runs that the report's CI metrics
+# count. The job holds no repository secret, publishes nothing and pushes
+# nothing: the report is an artifact, and a person commits one.
+permissions:
+  actions: read
+  contents: read
+
+env:
+  DO_NOT_TRACK: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+  TURBO_TELEMETRY_DISABLED: "1"
+
+jobs:
+  canary-update:
+    name: Packed canary update on 2 test Nodes
+    # The pool lane whose kernel has Landlock ABI 6 or later (Linux 6.12), as
+    # the Linux process host checks of ci.yml use.
+    runs-on: linux-4vcpu-hwe
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Require Linux 6.12 or later
+        run: |
+          IFS=.- read -r major minor _ <<< "$(uname -r)"
+          if ((major < 6 || (major == 6 && minor < 12))); then
+            echo "::error::This runner's kernel is $(uname -r); the test Nodes need Linux 6.12 or later."
+            exit 1
+          fi
+      - name: Install pnpm
+        uses: ./.github/actions/install-pnpm
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          node-version-file: .node-version
+      # The whole workspace, as the release build installs it: the command
+      # builds the three public package trees and runs the Node's upgrade suite.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      # The installed Nodes start with this runtime and refuse one that group
+      # or others can write, which a runner's tool cache may be. A copy made
+      # under umask 022 goes first on PATH, as in the release workflow.
+      - name: Give the Node.js runtime private permissions
+        run: |
+          umask 022
+          cp -R "$(dirname "$(dirname "$(command -v node)")")" "$RUNNER_TEMP/node"
+          echo "$RUNNER_TEMP/node/bin" >> "$GITHUB_PATH"
+      # The command installs its test Nodes as units of a user service manager
+      # and refuses a host where none answers. A runner has passwordless sudo
+      # and may have no user manager: this step then starts the account's own,
+      # and the last step stops it. A manager that runs already and does not
+      # answer, because the job has no runtime folder named, is not this job's
+      # to stop: the flag is set only when the unit was not active before the
+      # start, and right after the start, so that a manager this job started
+      # is stopped even when this step then fails. These two commands are the
+      # job's only use of sudo.
+      - name: Start the account's service manager when none answers
+        run: |
+          state=$(systemctl --user is-system-running 2> /dev/null || true)
+          if [ "$state" = running ] || [ "$state" = degraded ]; then exit 0; fi
+          unit="user@$(id -u).service"
+          if systemctl is-active --quiet "$unit"; then started=0; else started=1; fi
+          sudo systemctl start "$unit"
+          if [ "$started" = 1 ]; then echo "SERVICE_MANAGER_STARTED=1" >> "$GITHUB_ENV"; fi
+          XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export XDG_RUNTIME_DIR
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+          state=$(systemctl --user is-system-running --wait 2> /dev/null || true)
+          if [ "$state" != running ] && [ "$state" != degraded ]; then
+            echo "::error::The account's service manager answers '$state' after its start."
+            exit 1
+          fi
+      # The input of the report's CI metrics, as the development guide builds
+      # it: the pull request runs of the window, and for each rerun the jobs
+      # that failed in its earlier attempts. The file stays outside the
+      # checkout, which the command needs clean. The token is this step's alone.
+      - name: List the pull request runs of the last 3 days
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          from=$(date -u -d '3 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          to=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          echo "WINDOW=$from..$to" >> "$GITHUB_ENV"
+          listed=$(gh run list --workflow ci.yml --event pull_request --created "$from..$to" \
+            --limit 500 --json attempt,conclusion,createdAt,databaseId,updatedAt \
+            --jq '.[] | "\(.databaseId) \(.attempt) \(tojson)"')
+          while read -r id attempt run; do
+            if [ -z "$id" ]; then continue; fi
+            if [ "$attempt" -le 1 ]; then
+              echo "$run"
+              continue
+            fi
+            failed=$(for n in $(seq 1 $((attempt - 1))); do
+              gh api --paginate "repos/$GH_REPO/actions/runs/$id/attempts/$n/jobs?per_page=100" \
+                --jq '.jobs[] | select(.conclusion == "failure") | .name | tojson'
+            done | paste -sd, -)
+            echo "${run%?},\"earlierFailedJobs\":[$failed]}"
+          done <<< "$listed" > "$RUNNER_TEMP/runs.jsonl"
+          { printf '['; paste -sd, "$RUNNER_TEMP/runs.jsonl"; printf ']\n'; } > "$RUNNER_TEMP/runs.json"
+      # Exit 1 on a dropped Session, a failed or rolled-back update, an
+      # unmeasured ship metric, a suite that failed or anything the run left
+      # behind. The report is written first in each of those cases (D-390).
+      - name: Record the canary update
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          # As the process host checks of ci.yml do: the Node refuses a
+          # package that group or others can write, and the package manager
+          # may write files before the command sets its own mask.
+          umask 022
+          pnpm metrics:canary --runs "$RUNNER_TEMP/runs.json" --window "$WINDOW" 2>&1 | tee "$RUNNER_TEMP/canary.log"
+      # The command checked the report it wrote; this step checks the file a
+      # person would commit, by the same rule.
+      - name: Check the report the run wrote
+        run: |
+          report=$(git ls-files --others --exclude-standard -- scripts/metrics/dx/reports/canary)
+          if [ ! -f "$report" ]; then
+            echo "::error::The run wrote no single report: [$report]."
+            exit 1
+          fi
+          node scripts/metrics/dx/dx.mjs check "$report" --require-measured
+      # A failed canary keeps its report and its logs too: the report, the
+      # command's output and the run's evidence folder.
+      - name: Gather the report and the evidence
+        if: ${{ always() }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/canary"
+          run_id=$(sed -n 's/^Run \([a-z0-9]*\): evidence in .*/\1/p' "$RUNNER_TEMP/canary.log" 2> /dev/null || true)
+          echo "CANARY_RUN=$run_id" >> "$GITHUB_ENV"
+          if [ -f "$RUNNER_TEMP/canary.log" ]; then cp "$RUNNER_TEMP/canary.log" "$RUNNER_TEMP/canary/"; fi
+          if [ -n "$run_id" ] && [ -d "/tmp/maia-canary-$run_id" ]; then
+            cp -R "/tmp/maia-canary-$run_id" "$RUNNER_TEMP/canary/evidence"
+          fi
+          git ls-files --others --exclude-standard -- scripts/metrics/dx/reports/canary |
+            while read -r report; do cp "$report" "$RUNNER_TEMP/canary/"; done
+          ls -la "$RUNNER_TEMP/canary"
+      - name: Upload the report and the evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          if-no-files-found: warn
+          name: canary-update-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/canary
+          retention-days: 30
+      # What `--clean` does for a killed run, on every way out: the run's units
+      # and their files, its scratch folder and its updater's folders. Then the
+      # evidence folder, and the service manager when this job started it. A
+      # command that was killed leaves its suite running, and the first pass
+      # can still name a folder that the suite removes as it ends: a second
+      # pass follows a failed first one, and the step fails by the second.
+      - name: Remove what the run left on the runner
+        if: ${{ always() }}
+        run: |
+          status=0
+          if [ -n "$CANARY_RUN" ]; then
+            if ! pnpm metrics:canary --clean "$CANARY_RUN"; then
+              sleep 10
+              pnpm metrics:canary --clean "$CANARY_RUN" || status=1
+            fi
+            rm -rf "/tmp/maia-canary-$CANARY_RUN"
+          fi
+          if [ "$SERVICE_MANAGER_STARTED" = 1 ]; then
+            sudo systemctl stop "user@$(id -u).service" || status=1
+          fi
+          exit "$status"

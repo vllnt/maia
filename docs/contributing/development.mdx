@@ -1049,7 +1049,8 @@ catalog, thresholds, CI job and how to accept a regression with a
 Five numbers say how fast a change ships. `scripts/metrics/dx/dx.mjs` keeps
 them in JSON reports under `scripts/metrics/dx/reports/<date>-<label>.json`
 and compares a report with an earlier one. Lower is better for all five. It
-runs at phase exits, not in CI.
+runs at phase exits. In CI, a tooling test checks the committed canary
+reports and a daily workflow records a canary update (both below).
 
 | Metric                                | Key and numbers                                           | Source                                             | Regressed when it rises by more than |
 | ------------------------------------- | --------------------------------------------------------- | -------------------------------------------------- | ------------------------------------ |
@@ -1174,7 +1175,16 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   Every unit and the scratch folder carry the run's ID, which the command
   prints first. It stops the units and removes the folder on every way out,
   an interrupt included, and `--clean <run id>` removes what a killed run
-  left. It installs nothing in the account's home: the lifecycle check works
+  left. The suite's updater keeps its state in a folder of its own,
+  `/tmp/maia-ship-updater-<random>`, which a suite that met a signal leaves:
+  the command and `--clean` remove the one whose state file names a test Node
+  of the run. A folder without a state file (a signal before the updater's
+  first write) names no run, so it stays. A kill of the command alone leaves
+  its suite running, and the first `--clean` after it can name the run's
+  updater folder and exit 1 although the folder is gone seconds later; run
+  it again. The likely cause, not traced: `--clean` stops the Nodes under the
+  suite, which fails and writes its state once more before it removes its
+  folder. It installs nothing in the account's home: the lifecycle check works
   in a folder of its own under the home, as in the release workflow, and
   removes it, and the staged installs keep the package manager's
   configuration, store, cache and state in the scratch folder, so a store
@@ -1215,9 +1225,11 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   Session before the update, counts that do not add up, updated and failed or
   rolled-back updates that together count more Nodes than there are (2
   updated and 1 failed on 2 Nodes),
-  Nodes' answers that do not match the count of updates, zero update seconds,
-  and a result of another canary than the timing file's or recorded before
-  that canary's build started.
+  Nodes' answers that do not match the count of updates, a Node named more
+  than once, an answer after the update without the instance ID of the
+  process behind it, zero update seconds, and a result of another canary
+  than the timing file's or recorded before that canary's build and its own
+  updater run could have ended.
 
 - **Merge to canary (metric 1).** The number is the seconds of the timed
   steps plus the ship result's updater run, in minutes: build start to packed
@@ -1244,8 +1256,8 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   Session was live. A recorded canary's metric 1 is one run, not a median,
   of those steps and three more (the test-switch scan, the digests and the
   staging), plus one updater run that installs the canary on 2 Nodes that
-  each hold a live Session. `gate` compares the two by key and prints a
-  rise or a fall; read it as a change of what is measured, not of speed.
+  each hold a live Session. So `gate` never sets the one number against the
+  other: of metric 1 it compares the minutes of the five steps both time.
 
 - **Which report counts.** Each run of a canary leaves its own report. For a
   canary, which is a commit, the report that counts is the newest run: the
@@ -1254,14 +1266,29 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   with the number of runs, and `gate` reads it in place of an earlier run of
   the same commit and says so. An earlier report stays in the folder and
   readable; `check <report>` reads exactly the file it is given.
-- **Limits.** No CI job runs the packed install: CI runs the in-process case,
-  and a canary is recorded with the command above on a host with a user
-  service manager. A published canary cannot be recorded today, because none
+- **Where canaries are recorded.** Pull request CI runs the in-process case
+  of the upgrade suite and never the packed install, because runner time is
+  the scarce resource. The `Canary update` workflow
+  (`.github/workflows/canary-update.yml`) runs the command above once a day
+  and when a person starts it: it fails on a dropped Session or a failed
+  update, runs `check --require-measured` on the report the run wrote, keeps
+  the report and the run's evidence as an artifact, and removes what the run
+  left on the runner as `--clean` does, a second time when the first pass
+  fails. It publishes nothing and pushes nothing. It uses `sudo` for one
+  thing: to start the account's service manager when none runs, and to stop
+  it at the end when the job started it. The committed record is `scripts/metrics/dx/reports/canary/`: a
+  report goes there as its run wrote it, byte for byte, from a run by someone
+  other than the builder of the change it records (a verifier's run of the
+  command, or the daily job's artifact).
+- **Limits.** A published canary cannot be recorded today, because none
   can be published while npm is blocked (CP1) and the release workflow does
   not write a timing file or a ship result. The checks read a report as
-  written: one relabelled by hand so that its window, its number and its
-  counts still agree passes, and so does a report file renamed to another
-  run's start, which changes which run counts.
+  written. These still pass: a report relabelled by hand so that its commit,
+  its windows, its numbers and its counts all still agree; a ship result and
+  timing file re-dated together to a later time; step or update seconds made
+  small (no property of a report tells a fast step from an impossible one);
+  and a report file renamed to another run's start, which changes which run
+  counts.
 - **Quarantine.** Flaky tests count as reruns only: a successful run on a
   later attempt counts when `earlierFailedJobs` names a job that failed in an
   earlier attempt, other than `Growth, secrets, file size and subject` (a
@@ -1275,6 +1302,14 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   is missing, or a number is not recorded.
 - **`check <report>`** also refuses a number below 0, a count that is not
   whole, and a metric that carries both `unmeasured` and `values`.
+- **`check <report>`** refuses a report that is not as a command writes one,
+  where a plain rule can tell: a key no report has, at any level, and a
+  number not written the way the collector writes it (`1e1`, `-0`, `99.90`),
+  in a report, a ship result or a timing file. In a canary report it also
+  refuses `phaseExit` set to true, a `version` or `installPath` other than
+  the ones its updater run names, any of the five metrics at another commit
+  than the canary's, an updater run recorded before the build and that run
+  could have ended, and a `recordedOn` earlier than the day of that run.
 - **`check <report> --require-measured`** runs on the report of each canary
   release, local-canary builds included. It also exits 1, naming the report,
   when metric 1 (`mergeToCanary`) or 5 (`updateFailures`) is `unmeasured`, or
@@ -1301,7 +1336,16 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   table lives in `metricTable`, `scripts/metrics/dx/report.mjs`). `unmeasured`
   against `unmeasured` is no change; a number against `unmeasured` is a new
   measurement, not an improvement; a measured number that is `unmeasured` now
-  regresses.
+  regresses. Given a canary report and a phase report, in either order, it
+  says in one line that the two are not comparable as wholes and names the
+  keys it compares: `mergeToCanary.fiveSharedSteps`, the minutes of the five
+  timed steps both hold (the process host built, the public packages built,
+  the version set, the tarballs packed and verified, and the tarballs
+  installed with the lifecycle run, D-368), and the two counts of metric 5.
+  It exits by those alone and prints no line for any other key. A canary
+  report that times no step (one collected without a timing file) leaves the
+  two counts.
+  Two phase reports, and two canary reports, compare key by key.
 - **`target --runs <file|->`** is the Phase 1 exit target for PR CI time: the
   median of the runs at most 8 minutes, the p90 at most 15 and no required job
   over 10. A run takes `createdAt` to `updatedAt`, the median and p90 are the

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -20,11 +21,14 @@ import {
   main,
   packageFolders,
   refusal,
+  removeUpdaterFolders,
+  stepEnvironment,
   suite,
+  suiteRun,
   timingFile,
   versions,
 } from "./canary.mjs";
-import { canaryStepNames } from "./canary-path.mjs";
+import { canaryPath, canaryStepNames } from "./canary-path.mjs";
 import { run } from "./dx.mjs";
 import { failedCanaries } from "./fixtures/failed-canaries.mjs";
 import { newestCanaryReport, readJson, readReport } from "./report.mjs";
@@ -288,6 +292,87 @@ void test("the staged installs keep the package manager's configuration, store, 
     assert.ok(folder.startsWith(`${scratch}/pnpm/`), folder);
   });
   assert.equal(new Set(Object.values(folders)).size, 4);
+});
+
+/** An updater's state file as an interrupted run of `id` left one: it names a test Node's home. @param {string} id */
+const state = (id) =>
+  JSON.stringify({
+    attempts: { [`a|local|/tmp/mc-${id}/h/a|${id}a`]: versions.canary },
+    available: { channel: "canary", checkedAt: 0, version: versions.canary },
+    nodes: {},
+  });
+
+void test("each step of the path runs with the run's own value for every variable the release workflow takes from its run, every other variable as the path holds it, and the four every step gets", () => {
+  // prettier-ignore
+  const run_ = { evidence: "/tmp/maia-canary-t0abc", id: "t0abc", runs: "", scratch: "/tmp/mc-t0abc", sha: commit, window: "" };
+  const helper = "/tmp/mc-t0abc/process-host/maia-process-host-linux-x64";
+  /** @type {Record<string, Record<string, string>>} */
+  const own = {
+    ["process host built"]: { ["MAIA_SOURCE_REVISION"]: commit },
+    // prettier-ignore
+    ["public packages built"]: { ["MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST"]: helper, ["MAIA_RELEASE_BUILD"]: "1", ["MAIA_RELEASE_VERSION"]: versions.canary, ["MAIA_SOURCE_REVISION"]: commit },
+    ["version set in the manifests"]: {
+      ["CI"]: "true",
+      ["GITHUB_ACTIONS"]: "true",
+    },
+  };
+  canaryPath.forEach((step) => {
+    assert.deepEqual(
+      stepEnvironment(run_, versions.canary, step),
+      {
+        ...own[step.name],
+        ["ARTIFACTS"]: `/tmp/mc-t0abc/npm-${versions.canary}`,
+        ["PROCESS_HOST"]: "/tmp/mc-t0abc/process-host",
+        ["UNIT"]: "maia-canary-t0abc-lifecycle",
+        ["VERSION"]: versions.canary,
+      },
+      step.name,
+    );
+  });
+});
+
+void test("cleaning removes the folder the updater of the run's suite left, the one whose state file names the run's scratch folder, and no other: another run's, one without a state file, a file of that name, a folder of another name", () => {
+  const root = mkdtempSync(join(directory, "tmp-"));
+  /** @param {string} name @param {string} [text] */
+  const left = (name, text) => {
+    mkdirSync(join(root, name, "update-lock"), { recursive: true });
+    if (text !== undefined) writeFileSync(join(root, name, "state.json"), text);
+    return join(root, name);
+  };
+  const own = left("maia-ship-updater-AbC123", state("t0abc"));
+  const kept = [
+    left("maia-ship-updater-DeF456", state("t0abcd")),
+    left("maia-ship-updater-GhI789"),
+    left("another-folder", state("t0abc")),
+    join(root, "maia-ship-updater-file"),
+  ];
+  writeFileSync(kept.at(-1) ?? "", state("t0abc"));
+  assert.deepEqual(removeUpdaterFolders("t0abc", root), []);
+  assert.equal(existsSync(own), false);
+  kept.forEach((path) => {
+    assert.equal(existsSync(path), true, path);
+  });
+});
+
+void test("the command hands the upgrade suite the plan that switches its packed-install case on, in the variable the suite reads, and runs that one case under the run's scratch home", () => {
+  const staged = { canary: "/c/release.json", previous: "/p/release.json" };
+  // prettier-ignore
+  const run_ = { evidence: "/tmp/maia-canary-t0abc", id: "t0abc", runs: "", scratch: "/tmp/mc-t0abc", sha: commit, window: "" };
+  const packed = suiteRun(run_, staged);
+  assert.deepEqual(packed.arguments.slice(-3), [suite.file, "-t", suite.case]);
+  const { [suite.plan]: plan = "", ...others } = packed.environment;
+  assert.deepEqual(/** @type {unknown} */ (JSON.parse(plan)), {
+    canary: { manifest: staged.canary, version: versions.canary },
+    home: "/tmp/mc-t0abc/h",
+    previous: { manifest: staged.previous, version: versions.previous },
+    run: "t0abc",
+    runtime: "/tmp/mc-t0abc/r",
+  });
+  assert.equal(others.HOME, "/tmp/mc-t0abc/h");
+  assert.equal(
+    others.MAIA_NODE_SHIP_RESULT,
+    "/tmp/maia-canary-t0abc/ship-result.json",
+  );
 });
 
 void test("cleaning takes a run ID and nothing that could name another folder or unit", () => {

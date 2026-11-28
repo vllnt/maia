@@ -3,7 +3,7 @@ import { basename, dirname, join } from "node:path";
 
 import { nearestRank, summarize } from "../statistics/index.mjs";
 
-import { canaryStepNames, leftOut } from "./canary-path.mjs";
+import { canaryStepNames, leftOut, phaseStepNames } from "./canary-path.mjs";
 
 /**
  * The `maia.dx-report/v1` report: the five ship-velocity metrics of one
@@ -162,12 +162,36 @@ const timedStepRules = ({ seconds, steps }) => {
 };
 
 const digits = String.raw`\d+(?:\.\d+)?`;
-/** The parts metric 1's window names: the path's seconds with each step's, and the updater run's. */
+/** The parts a canary report's windows name: the build's start, the path's seconds with each step's, the instant of the updater run's record and that run's seconds. */
 const windowParts = Object.freeze({
   path: new RegExp(` in (${digits}) s \\(([^)]*)\\); 1-minute load`, "u"),
+  recorded: /(?:^|; )1 run recorded (\S+) on /u,
+  started: / built from (\S+) in /u,
   step: new RegExp(`^(.+) (${digits})$`, "u"),
   update: new RegExp(`: (${digits}) s for the updater run`, "u"),
 });
+
+/**
+ * The parts the window of a metric names, each `NaN` or absent where the
+ * window does not name it.
+ * @param {unknown} metric
+ */
+const partsOf = (metric) => {
+  const window = String(recordOf(metric).window);
+  /** @param {RegExp} part */
+  const named = (part) => part.exec(window)?.[1];
+  const [, seconds, list = ""] = windowParts.path.exec(window) ?? [];
+  return {
+    recorded: Date.parse(named(windowParts.recorded) ?? ""),
+    seconds: Number(seconds),
+    started: Date.parse(named(windowParts.started) ?? ""),
+    steps: list.split(", ").map((part) => {
+      const [, name, taken] = windowParts.step.exec(part) ?? [];
+      return { name, seconds: Number(taken) };
+    }),
+    update: Number(named(windowParts.update)),
+  };
+};
 
 /**
  * What is wrong with the number of a canary report's metric 1 against the
@@ -176,21 +200,63 @@ const windowParts = Object.freeze({
  * @param {unknown} metric @returns {ReadonlyArray<string>}
  */
 const canaryTimeProblems = (metric) => {
-  const { values, window } = recordOf(metric);
+  const { values } = recordOf(metric);
   if (!isRecord(values)) return [];
-  const [, seconds, list = ""] = windowParts.path.exec(String(window)) ?? [];
-  const [, update] = windowParts.update.exec(String(window)) ?? [];
-  const steps = list.split(", ").map((part) => {
-    const [, name, taken] = windowParts.step.exec(part) ?? [];
-    return { name, seconds: Number(taken) };
-  });
-  return timedStepRules({ seconds: Number(seconds), steps }).every(
-    ([holds]) => holds,
-  ) && values.median === minutesOf(Number(seconds) + Number(update))
+  const { seconds, steps, update } = partsOf(metric);
+  return timedStepRules({ seconds, steps }).every(([holds]) => holds) &&
+    values.median === minutesOf(seconds + update)
     ? []
     : [
         "mergeToCanary: its number must be the minutes of the parts its window names, the timed steps, which add up, and the updater run",
       ];
+};
+
+/**
+ * The minutes of the timed steps a phase report's metric 1 also holds, read
+ * from a canary report's window; nothing when the window does not name each.
+ * @param {Report} report
+ */
+export const phaseStepMinutes = (report) => {
+  const shared = partsOf(report.metrics.mergeToCanary).steps.filter(
+    ({ name, seconds }) =>
+      phaseStepNames.includes(name ?? "") && isElapsed(seconds),
+  );
+  return shared.length === phaseStepNames.length
+    ? minutesOf(shared.reduce((total, { seconds }) => total + seconds, 0))
+    : undefined;
+};
+
+/** The day of an instant, in UTC. @param {number} instant */
+const dayOf = (instant) => new Date(instant).toISOString().slice(0, 10);
+
+/** The instant `seconds` after `started`, to the millisecond. @param {number} started @param {number} seconds */
+const endOf = (started, seconds) => started + Math.round(seconds * 1000);
+
+/**
+ * What is wrong with the times a canary report names: the record of the
+ * updater run comes after the build and that run ended, so no earlier than the
+ * build's start plus the timed steps and the updater run, and the report's day
+ * is the day of that run or a later one.
+ * @param {Record<string, unknown>} metrics @param {unknown} recordedOn @returns {ReadonlyArray<string>}
+ */
+const canaryOrderProblems = ({ mergeToCanary, updateFailures }, recordedOn) => {
+  const { recorded, seconds, started, update } = partsOf(mergeToCanary);
+  const run = partsOf(updateFailures).recorded;
+  return [
+    ...(endOf(started, seconds + update) > recorded
+      ? [
+          "mergeToCanary: its updater run is recorded before the canary's build and that run could have ended",
+        ]
+      : []),
+    ...(Number.isFinite(run) &&
+    typeof recordedOn === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/u.test(recordedOn) &&
+    dayOf(run) <= recordedOn
+      ? []
+      : [
+          "recordedOn must be a day (YYYY-MM-DD) no earlier than the updater run its updateFailures window names",
+        ]),
+  ];
 };
 
 /**
@@ -208,18 +274,21 @@ const canaryCountProblems = ({ mergeToCanary, updateFailures }) => {
 };
 
 /**
- * What is wrong with the canary a report names: its kind, version, commit and
- * install path, metrics 1 and 5 recorded at another commit than its own, a
- * time that is not its parts, and counts that contradict each other.
- * @param {unknown} canary @param {unknown} metrics @returns {ReadonlyArray<string>}
+ * How the window of an updater run names the version it installed and the
+ * install path that put it on the Nodes.
+ * @param {unknown} version @param {unknown} installPath
  */
-const canaryProblems = (canary, metrics) => {
-  if (canary === undefined) return [];
-  const { commit, installPath, kind, version } = isRecord(canary) ? canary : {};
+const installedBy = (version, installPath) =>
+  ` to ${String(version)} by the updater's install step (${String(installPath)})`;
+
+/**
+ * What is wrong with what a canary says of itself: its kind, version, commit
+ * and the install path of its kind.
+ * @param {Record<string, unknown>} canary @returns {ReadonlyArray<string>}
+ */
+const canaryNameProblems = ({ commit, installPath, kind, version }) => {
   const install = canaryInstalls[String(kind)];
   return [
-    ...canaryTimeProblems(recordOf(metrics).mergeToCanary),
-    ...canaryCountProblems(recordOf(metrics)),
     ...(install === undefined
       ? [`canary: kind must be ${Object.keys(canaryInstalls).join(" or ")}`]
       : []),
@@ -234,12 +303,40 @@ const canaryProblems = (canary, metrics) => {
       : [
           `canary: installPath must be ${Object.values(canaryInstalls).join(" or ")}, the one of its kind`,
         ]),
-    ...canaryMetrics.flatMap((name) => {
-      const metric = isRecord(metrics) ? metrics[name] : undefined;
-      return isRecord(metric) && metric.sha === commit
+  ];
+};
+
+/**
+ * What is wrong with the canary a report names: what it says of itself, a
+ * version or install path that is not the one its updater run names, a metric
+ * of another commit than its own, a time that is not its parts, times out of
+ * order, counts that contradict each other, and a claim to be a phase exit,
+ * which a canary report never is.
+ * @param {Record<string, unknown>} report @returns {ReadonlyArray<string>}
+ */
+const canaryProblems = ({ canary, metrics, phaseExit, recordedOn }) => {
+  if (canary === undefined) return [];
+  const named = recordOf(canary);
+  const measured = recordOf(metrics);
+  const run = String(recordOf(measured.updateFailures).window);
+  return [
+    ...canaryTimeProblems(measured.mergeToCanary),
+    ...canaryOrderProblems(measured, recordedOn),
+    ...canaryCountProblems(measured),
+    ...(phaseExit === true
+      ? ["canary: a canary report is no phase exit, so phaseExit must be false"]
+      : []),
+    ...(run.includes(installedBy(named.version, named.installPath))
+      ? []
+      : [
+          "canary: version and installPath must be the ones the updater run in its updateFailures window names",
+        ]),
+    ...canaryNameProblems(named),
+    ...Object.keys(metricTable).flatMap((name) =>
+      recordOf(measured[name]).sha === named.commit
         ? []
-        : [`${name}: its commit is not the canary's`];
-    }),
+        : [`${name}: its commit is not the canary's`],
+    ),
   ];
 };
 
@@ -324,14 +421,69 @@ const isException = (exception) =>
   Object.hasOwn(metricTable, exception.metric) &&
   isText(exception.reference);
 
+/** The keys of a metric: its provenance, its unit and one outcome. */
+const metricKeys = [
+  "command",
+  "reason",
+  "sha",
+  "status",
+  "unit",
+  "values",
+  "window",
+];
+// prettier-ignore
+const reportKeys = ["acceptedExceptions", "canary", "label", "metrics", "phaseExit", "recordedOn", "schema"];
+const canaryKeys = ["commit", "installPath", "kind", "version"];
+
+/**
+ * The keys of `value` that are none of `known`, each as its path from the
+ * report's top; none for anything but an object.
+ * @param {string} path @param {unknown} value @param {ReadonlyArray<string>} known
+ */
+const unknownIn = (path, value, known) =>
+  Object.keys(recordOf(value))
+    .filter((key) => !known.includes(key))
+    .map((key) => `${path}${key}`);
+
+/**
+ * What is wrong with the keys of a report: one that no report has, at the
+ * top, in the canary, in a metric or its values, or in an accepted exception.
+ * @param {Record<string, unknown>} report @returns {ReadonlyArray<string>}
+ */
+const keyProblems = (report) => {
+  const { acceptedExceptions, canary, metrics } = report;
+  const unknown = [
+    ...unknownIn("", report, reportKeys),
+    ...unknownIn("canary.", canary, canaryKeys),
+    ...unknownIn("metrics.", metrics, Object.keys(metricTable)),
+    ...Object.entries(metricTable).flatMap(([name, rule]) => {
+      const metric = recordOf(recordOf(metrics)[name]);
+      const at = `metrics.${name}.`;
+      return [
+        ...unknownIn(at, metric, metricKeys),
+        ...unknownIn(`${at}values.`, metric.values, Object.keys(rule.values)),
+      ];
+    }),
+    ...recordsOf(acceptedExceptions).flatMap((exception, index) =>
+      unknownIn(`acceptedExceptions.${String(index)}.`, exception, [
+        "metric",
+        "reference",
+      ]),
+    ),
+  ];
+  return unknown.length === 0
+    ? []
+    : [`holds a key no report has: ${unknown.join(", ")}`];
+};
+
 /** @param {unknown} report @returns {ReadonlyArray<string>} */
 const reportProblems = (report) => {
   if (!isRecord(report)) return ["the report is not a JSON object"];
   const { acceptedExceptions, label, metrics, phaseExit, recordedOn, schema } =
     report;
-  const { canary } = report;
   return [
-    ...canaryProblems(canary, metrics),
+    ...keyProblems(report),
+    ...canaryProblems(report),
     ...(schema === reportSchemaVersion &&
     isText(label) &&
     isText(recordedOn) &&
@@ -348,11 +500,31 @@ const reportProblems = (report) => {
   ];
 };
 
-/** Reads JSON from a file, or from standard input for `-`. @param {string} path @returns {unknown} */
+/**
+ * Refuses a number written another way than JSON writes it back (`1e1` for
+ * 10, `-0`, `1.0`): a recorded file holds each number as its writer printed
+ * it, so any other form is an edit.
+ * @param {string} key @param {unknown} value @param {Readonly<{ source?: string }>} [context]
+ */
+const canonical = (key, value, context) => {
+  const source = context?.source ?? String(value);
+  if (typeof value === "number" && source !== String(value)) {
+    throw new TypeError(
+      `the number ${source} of ${key} is not written as ${String(value)}`,
+    );
+  }
+  return value;
+};
+
+/**
+ * Reads JSON from a file, or from standard input for `-`; a number in any
+ * form but the canonical one throws.
+ * @param {string} path @returns {unknown}
+ */
 export const readJson = (path) => {
   try {
     return /** @type {unknown} */ (
-      JSON.parse(readFileSync(path === "-" ? 0 : path, "utf8"))
+      JSON.parse(readFileSync(path === "-" ? 0 : path, "utf8"), canonical)
     );
   } catch (error) {
     throw new Error(`Cannot read ${path}: ${String(error)}`, { cause: error });
@@ -531,17 +703,44 @@ const shipCountRules = ({ nodes, sessions, updates }) => {
 };
 
 /**
+ * What each Node answered before and after the update, and whether it
+ * answered after it at all.
+ * @param {unknown} reported
+ */
+const answersOf = (reported) =>
+  recordsOf(reported).map(({ after, before, node }) => ({
+    after: recordOf(after),
+    answered: after !== undefined,
+    before: recordOf(before),
+    node,
+  }));
+
+/**
+ * Each Node appears once, and every answer after the update names its
+ * process.
+ * @param {ReadonlyArray<Readonly<{ after: Record<string, unknown>; answered: boolean; node: unknown }>>} answers @returns {Rules}
+ */
+const answerIdentityRules = (answers) => [
+  [
+    new Set(answers.map(({ node }) => node)).size === answers.length,
+    "install.reported names a Node more than once",
+  ],
+  [
+    answers.every(
+      ({ after, answered }) => !answered || isText(after.instanceId),
+    ),
+    "install.reported needs the instance ID of the process behind every answer after the update",
+  ],
+];
+
+/**
  * What each Node itself answered around a packed install: the previous
  * version before, and the canary's from a new process on every Node counted
  * as updated.
  * @param {Record<string, unknown>} install @param {unknown} nodes @param {unknown} updated @returns {Rules}
  */
 const shipAnswerRules = ({ canary, previous, reported }, nodes, updated) => {
-  const answers = recordsOf(reported).map(({ after, before, node }) => ({
-    after: recordOf(after),
-    before: recordOf(before),
-    node,
-  }));
+  const answers = answersOf(reported);
   const fromPrevious = answers.filter(
     ({ before, node }) =>
       isText(node) && isText(before.instanceId) && before.version === previous,
@@ -555,6 +754,7 @@ const shipAnswerRules = ({ canary, previous, reported }, nodes, updated) => {
       answers.length === nodes && fromPrevious.length === answers.length,
       "install.reported needs what each Node answered before the update, at the previous version",
     ],
+    ...answerIdentityRules(answers),
     [
       reached.length === updated,
       "updates.updated is not the number of Nodes that answered at the canary's version from a new process",
@@ -637,7 +837,8 @@ const timingOf = (file, sha) => {
 
 /**
  * Refuses a ship result that is not of the timed canary: another version, or
- * recorded before that canary's build started, so an earlier run's file.
+ * recorded before that canary's build and its own updater run could have
+ * ended, so an earlier run's file or one that is not as the run wrote it.
  * @param {Timing | undefined} timing @param {ShipResult | undefined} ship
  */
 const assertSameCanary = (timing, ship) => {
@@ -648,8 +849,12 @@ const assertSameCanary = (timing, ship) => {
       `it is of canary ${String(ship.install.canary)}, the timing of ${timing.version}`,
     ],
     [
-      Date.parse(ship.recordedAt) >= Date.parse(timing.startedAt),
-      "it was recorded before this canary's build started, so it is an earlier run's",
+      Date.parse(ship.recordedAt) >=
+        endOf(
+          Date.parse(timing.startedAt),
+          timing.seconds + ship.seconds.update,
+        ),
+      "it was recorded before this canary's build and its own updater run could have ended, so it is an earlier run's or not as the run wrote it",
     ],
   ]);
 };
@@ -658,7 +863,7 @@ const assertSameCanary = (timing, ship) => {
 const shipRun = ({ install, nodes, recordedAt }) =>
   `1 run recorded ${recordedAt} on ${String(nodes)} local test Nodes, ${
     install.path === packedInstall
-      ? `updated from ${String(install.previous)} to ${String(install.canary)} by the updater's install step (${packedInstall}); ${String(install.limit)}`
+      ? `updated from ${String(install.previous)}${installedBy(install.canary, packedInstall)}; ${String(install.limit)}`
       : `stopped and started in the test process (${inProcessRestart}), nothing installed`
   }`;
 

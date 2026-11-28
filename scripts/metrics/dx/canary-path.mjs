@@ -8,11 +8,27 @@
  * script for whole script: a step names each workflow step it stands for in
  * `mirrors`, with the script the workflow runs there when that differs from
  * the step's own. Every other `run` step of those jobs is in `leftOut` with its
- * reason, and every other job in `leftOutJobs`.
+ * reason, and every other job in `leftOutJobs`. A step's `environment` holds
+ * each variable the workflow step sets with the value it sets, and the test
+ * compares the two, value for value.
  *
  * @typedef {Readonly<{ job: string; script?: string; step: string }>} Mirrored
- * @typedef {Readonly<{ environment?: ReadonlyArray<string>; mirrors: ReadonlyArray<Mirrored>; name: string; script: string }>} CanaryStep
+ * @typedef {Readonly<{ environment?: Readonly<Record<string, string>>; mirrors: ReadonlyArray<Mirrored>; name: string; script: string }>} CanaryStep
  */
+
+/** A workflow expression, as a step's variable holds it. @param {string} text */
+const expression = (text) => ["$", `{{ ${text} }}`].join("");
+
+/**
+ * The values of a workflow step's variables that are a run's own, as the
+ * workflow writes them. The recorded-canary command gives each its own run's
+ * value, and sets every other value of a step's variable as the path holds it.
+ */
+export const runValues = Object.freeze({
+  processHost: `${expression("github.workspace")}/.artifacts/linux-process-host/maia-process-host-linux-x64`,
+  revision: expression("env.RELEASE_SHA"),
+  version: expression("needs.plan.outputs.version"),
+});
 
 const processHost = "services/node/dist/bin/maia-process-host-linux-x64";
 const compile = `node services/node/scripts/build-linux-process-host.mjs --output ${processHost}`;
@@ -30,9 +46,9 @@ const workflowLifecycle = `sudo systemd-run --quiet --wait --collect --pipe "--u
 const built = (step) => [{ job: "build", step }];
 
 /** @type {ReadonlyArray<CanaryStep>} */
-export const canaryPath = Object.freeze([
+const steps = [
   {
-    environment: ["MAIA_SOURCE_REVISION"],
+    environment: { ["MAIA_SOURCE_REVISION"]: runValues.revision },
     mirrors: [
       { job: "linux-host", script: compile, step: "Compile the helper" },
     ],
@@ -41,12 +57,12 @@ export const canaryPath = Object.freeze([
     script: `${compile}\nmkdir -p "$PROCESS_HOST"\ncp -p ${processHost} ${processHost}.build.json "$PROCESS_HOST/"`,
   },
   {
-    environment: [
-      "MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST",
-      "MAIA_RELEASE_BUILD",
-      "MAIA_RELEASE_VERSION",
-      "MAIA_SOURCE_REVISION",
-    ],
+    environment: {
+      ["MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST"]: runValues.processHost,
+      ["MAIA_RELEASE_BUILD"]: "1",
+      ["MAIA_RELEASE_VERSION"]: runValues.version,
+      ["MAIA_SOURCE_REVISION"]: runValues.revision,
+    },
     mirrors: built("Build the public packages"),
     name: "public packages built",
     script:
@@ -54,7 +70,7 @@ export const canaryPath = Object.freeze([
   },
   {
     // `prepare` refuses to run outside CI, so this step alone gets the two variables that say CI.
-    environment: ["CI", "GITHUB_ACTIONS"],
+    environment: { ["CI"]: "true", ["GITHUB_ACTIONS"]: "true" },
     mirrors: built("Set the release version in every manifest"),
     name: "version set in the manifests",
     script:
@@ -98,7 +114,10 @@ node scripts/release/npm-packages.mjs verify --directory "$ARTIFACTS" --version 
     script:
       '(cd "$ARTIFACTS" && sha256sum -- *.tgz maia-install.json > SHA256SUMS)',
   },
-]);
+];
+
+/** The timed steps of the path, in the workflow's order. */
+export const canaryPath = Object.freeze(steps);
 
 /** The step after the workflow's: the packed canary staged for the updater's install, as the updater stages a release it fetched. */
 export const stagedStep = "canary staged for the update";
@@ -107,6 +126,19 @@ export const stagedStep = "canary staged for the update";
 export const canaryStepNames = Object.freeze([
   ...canaryPath.map(({ name }) => name),
   stagedStep,
+]);
+
+/**
+ * The timed steps a phase report's metric 1 also holds (the five steps of its
+ * six commands, D-368): the one part of that metric a canary report and a
+ * phase report both hold, so the part the gate compares the two by.
+ */
+export const phaseStepNames = Object.freeze([
+  "process host built",
+  "public packages built",
+  "version set in the manifests",
+  "tarballs packed and verified",
+  "tarballs installed and lifecycle run",
 ]);
 
 const web =

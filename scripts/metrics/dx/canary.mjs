@@ -10,7 +10,8 @@
  * itself, under a scratch home in `/tmp`, so no install reaches the account's
  * home or units. Every unit and the scratch folder carry the run's ID; the
  * run removes them on every way out, and `--clean <run id>` removes what a
- * killed run left.
+ * killed run left. Both also remove the folder the suite's updater leaves in
+ * `/tmp` when a signal ends it, which the updater's state file ties to the run.
  */
 import { spawn } from "node:child_process";
 import console from "node:console";
@@ -21,6 +22,7 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -40,7 +42,7 @@ import {
   writeInstallProject,
 } from "../../release/installed-lifecycle.mjs";
 
-import { canaryPath, stagedStep } from "./canary-path.mjs";
+import { canaryPath, runValues, stagedStep } from "./canary-path.mjs";
 import { run as dx } from "./dx.mjs";
 import { canaryReportName, timingSchemaVersion } from "./report.mjs";
 
@@ -144,7 +146,41 @@ const accountUnits = () =>
   ].join("\n");
 
 /**
- * What a run left behind: its units, their files and its scratch folder.
+ * The folders in `root` that the updater of a run's upgrade suite left. The
+ * suite makes one there under a random name and removes it when its case ends,
+ * so a suite that met a signal leaves it. The folder is the run's when the
+ * updater's state file in it names a test Node's home, which sits in the
+ * run's scratch folder. One without a state file is no run's to remove.
+ * @param {string} id @param {string} root
+ */
+const updaterFolders = (id, root) =>
+  readdirSync(root)
+    .filter((name) => name.startsWith("maia-ship-updater-"))
+    .map((name) => join(root, name))
+    .filter((folder) => {
+      try {
+        const state = readFileSync(join(folder, "state.json"), "utf8");
+        return state.includes(`${scratchOf(id)}/`);
+      } catch {
+        return false;
+      }
+    });
+
+/**
+ * Removes the folders the updater of a run's upgrade suite left in `root`;
+ * gives those that remain.
+ * @param {string} id @param {string} [root]
+ */
+export const removeUpdaterFolders = (id, root = "/tmp") => {
+  updaterFolders(id, root).forEach((folder) => {
+    rmSync(folder, { force: true, recursive: true });
+  });
+  return updaterFolders(id, root);
+};
+
+/**
+ * What a run left behind: its units, their files, its scratch folder and its
+ * updater's folders.
  * @param {string} id
  */
 const leftBy = (id) => {
@@ -153,11 +189,13 @@ const leftBy = (id) => {
     ask("systemctl", ["--user", "list-units", "--all", pattern, "--no-legend"]),
     ask("systemctl", ["--user", "list-unit-files", pattern, "--no-legend"]),
     existsSync(scratchOf(id)) ? scratchOf(id) : "",
+    ...updaterFolders(id, "/tmp"),
   ].filter((line) => line !== "");
 };
 
 /**
- * Stops the run's units and removes its scratch folder; gives what remains.
+ * Stops the run's units and removes its updater's folders and its scratch
+ * folder; gives what remains.
  * @param {string} id
  */
 export const clean = (id) => {
@@ -174,6 +212,7 @@ export const clean = (id) => {
     });
     chmodSync(sealed, 0o700);
   }
+  removeUpdaterFolders(id);
   rmSync(scratchOf(id), { force: true, recursive: true });
   return leftBy(id);
 };
@@ -216,37 +255,44 @@ const logged = (run, name, options) =>
   });
 
 /**
+ * The variables one step of the path runs with: the step's own, each value
+ * that the workflow takes from its run replaced by this run's, then the four
+ * every step gets.
+ * @param {Run} run @param {string} version @param {import("./canary-path.mjs").CanaryStep} step
+ * @returns {Record<string, string>}
+ */
+export const stepEnvironment = (run, version, step) => {
+  const processHost = join(run.scratch, "process-host");
+  const own = new Map([
+    [runValues.processHost, join(processHost, "maia-process-host-linux-x64")],
+    [runValues.revision, run.sha],
+    [runValues.version, version],
+  ]);
+  return {
+    ...Object.fromEntries(
+      Object.entries(step.environment ?? {}).map(([name, value]) => [
+        name,
+        own.get(value) ?? value,
+      ]),
+    ),
+    ["ARTIFACTS"]: join(run.scratch, `npm-${version}`),
+    ["PROCESS_HOST"]: processHost,
+    ["UNIT"]: `${unitOf(run.id)}-lifecycle`,
+    ["VERSION"]: version,
+  };
+};
+
+/**
  * Runs steps of the local-canary path for one version, one after the other,
  * and gives each step's seconds.
  * @param {Run} run @param {string} version @param {ReadonlyArray<import("./canary-path.mjs").CanaryStep>} steps
  */
 const runPath = (run, version, steps) => {
-  const processHost = join(run.scratch, "process-host");
-  /** @type {Record<string, string>} */
-  const values = {
-    ["CI"]: "true",
-    ["GITHUB_ACTIONS"]: "true",
-    ["MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST"]: join(
-      processHost,
-      "maia-process-host-linux-x64",
-    ),
-    ["MAIA_RELEASE_BUILD"]: "1",
-    ["MAIA_RELEASE_VERSION"]: version,
-    ["MAIA_SOURCE_REVISION"]: run.sha,
-  };
   /** @type {Promise<ReadonlyArray<{ name: string; seconds: number }>>} */
   const none = Promise.resolve([]);
   return steps.reduce(async (before, step) => {
     const done = await before;
-    const environment = {
-      ...Object.fromEntries(
-        (step.environment ?? []).map((name) => [name, values[name]]),
-      ),
-      ["ARTIFACTS"]: join(run.scratch, `npm-${version}`),
-      ["PROCESS_HOST"]: processHost,
-      ["UNIT"]: `${unitOf(run.id)}-lifecycle`,
-      ["VERSION"]: version,
-    };
+    const environment = stepEnvironment(run, version, step);
     // prettier-ignore
     const seconds = await logged(run, `${version}-${step.name}`, { arguments: ["-ec", step.script], command: "bash", environment });
     return [...done, { name: step.name, seconds }];
@@ -324,22 +370,15 @@ const suiteFailure = (error) => {
 };
 
 /**
- * Starts the run's own user service manager under the scratch home, as a unit
- * that carries the run's ID, and runs the packed-install case of the upgrade
- * suite against it. A failed case still leaves its result, which counts the
- * failure; the report then says so, and so does this step.
+ * How the run starts the packed-install case of the upgrade suite, under the
+ * scratch home and runtime folder it names. The plan in the variable
+ * `suite.plan` is the switch of that case: without it the suite skips the
+ * case and installs nothing.
  * @param {Run} run @param {Readonly<{ canary: string; previous: string }>} staged
- * @returns {Promise<ReadonlyArray<string>>} that the suite failed, and its log; nothing when it passed
  */
-const update = async (run, staged) => {
+export const suiteRun = (run, staged) => {
   const home = join(run.scratch, "h");
   const runtime = join(run.scratch, "r");
-  mkdirSync(home);
-  mkdirSync(runtime, { mode: 0o700 });
-  // prettier-ignore
-  const manager = ["--user", "--quiet", `--unit=${unitOf(run.id)}`, "--collect", "-p", "Delegate=yes", "-p", "KillMode=mixed", "-p", "TimeoutStopSec=30", "-p", "Type=notify", `--setenv=HOME=${home}`, `--setenv=XDG_RUNTIME_DIR=${runtime}`, `--setenv=PATH=${process.env.PATH ?? ""}`, "--", "/usr/lib/systemd/systemd", "--user"];
-  // prettier-ignore
-  await logged(run, "service-manager", { arguments: manager, command: "systemd-run" });
   const plan = {
     canary: { manifest: staged.canary, version: versions.canary },
     home,
@@ -347,7 +386,7 @@ const update = async (run, staged) => {
     run: run.id,
     runtime,
   };
-  return logged(run, "suite", {
+  return {
     arguments: ["run", "--maxWorkers=2", suite.file, "-t", suite.case],
     command: join(repositoryRoot, "services/node/node_modules/.bin/vitest"),
     cwd: join(repositoryRoot, "services/node"),
@@ -359,7 +398,28 @@ const update = async (run, staged) => {
       [suite.plan]: JSON.stringify(plan),
       ["XDG_RUNTIME_DIR"]: runtime,
     },
-  }).then(() => [], suiteFailure);
+    home,
+    runtime,
+  };
+};
+
+/**
+ * Starts the run's own user service manager under the scratch home, as a unit
+ * that carries the run's ID, and runs the packed-install case of the upgrade
+ * suite against it. A failed case still leaves its result, which counts the
+ * failure; the report then says so, and so does this step.
+ * @param {Run} run @param {Readonly<{ canary: string; previous: string }>} staged
+ * @returns {Promise<ReadonlyArray<string>>} that the suite failed, and its log; nothing when it passed
+ */
+const update = async (run, staged) => {
+  const { home, runtime, ...packedCase } = suiteRun(run, staged);
+  mkdirSync(home);
+  mkdirSync(runtime, { mode: 0o700 });
+  // prettier-ignore
+  const manager = ["--user", "--quiet", `--unit=${unitOf(run.id)}`, "--collect", "-p", "Delegate=yes", "-p", "KillMode=mixed", "-p", "TimeoutStopSec=30", "-p", "Type=notify", `--setenv=HOME=${home}`, `--setenv=XDG_RUNTIME_DIR=${runtime}`, `--setenv=PATH=${process.env.PATH ?? ""}`, "--", "/usr/lib/systemd/systemd", "--user"];
+  // prettier-ignore
+  await logged(run, "service-manager", { arguments: manager, command: "systemd-run" });
+  return logged(run, "suite", packedCase).then(() => [], suiteFailure);
 };
 
 /**

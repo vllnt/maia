@@ -5,6 +5,7 @@ import { fileURLToPath, URL } from "node:url";
 
 import { parse } from "yaml";
 
+import { suite, suiteRun } from "./canary.mjs";
 import {
   canaryPath,
   canaryStepNames,
@@ -14,7 +15,7 @@ import {
   stagedStep,
 } from "./canary-path.mjs";
 
-/** @typedef {Readonly<{ environment: ReadonlyArray<string>; id: string; script: string }>} WorkflowStep */
+/** @typedef {Readonly<{ environment: Readonly<Record<string, string>>; id: string; script: string }>} WorkflowStep */
 
 /** @param {unknown} value @returns {Record<string, unknown>} */
 const recordOf = (value) =>
@@ -52,7 +53,12 @@ const workflowSteps = Object.keys(releaseJobs)
       .map(recordOf)
       .filter(({ run }) => typeof run === "string")
       .map(({ env, name, run }) => ({
-        environment: Object.keys(recordOf(env)),
+        environment: Object.fromEntries(
+          Object.entries(recordOf(env)).map(([variable, value]) => [
+            variable,
+            String(value),
+          ]),
+        ),
         id: idOf({ job, step: String(name) }),
         script: String(run),
       }));
@@ -135,21 +141,310 @@ void test("a mirrored workflow step that gains a flag or a command fails the com
 // A runner sets these two itself; the path sets them for the one step that refuses to run without them.
 const runnerOnly = new Set(["CI", "GITHUB_ACTIONS"]);
 
-void test("a timed step sets the variables its workflow steps set, and one it does not set is left out with its reason", () => {
-  canaryPath.forEach((step) => {
-    const wanted = step.mirrors
-      .flatMap((mirrored) => stepOf(workflowSteps, mirrored).environment)
-      .filter((name) => !Object.hasOwn(leftOutEnvironment, name));
-    const set = (step.environment ?? []).filter(
-      (name) => !runnerOnly.has(name),
-    );
-    assert.deepEqual(set.toSorted(), wanted.toSorted(), step.name);
+/**
+ * The variables that count in a comparison, each with its value, as one text.
+ * @param {Readonly<Record<string, string>>} variables @param {(variable: string) => boolean} skipped
+ */
+const kept = (variables, skipped) =>
+  Object.entries(variables)
+    .filter(([variable]) => !skipped(variable))
+    .map(([variable, value]) => `${variable}=${value}`)
+    .toSorted()
+    .join("\n");
+
+/**
+ * Each timed step whose mirrored workflow step sets other variables, or
+ * another value for one, than the path says it sets, named with that workflow
+ * step. The comparison skips a variable the path leaves out with its reason.
+ * @param {ReadonlyArray<WorkflowStep>} steps
+ */
+const variableDifferences = (steps) =>
+  canaryPath.flatMap(({ environment = {}, mirrors, name }) => {
+    const set = kept(environment, (variable) => runnerOnly.has(variable));
+    return mirrors
+      .filter(
+        (mirrored) =>
+          kept(stepOf(steps, mirrored).environment, (variable) =>
+            Object.hasOwn(leftOutEnvironment, variable),
+          ) !== set,
+      )
+      .map((mirrored) => `${name} (${idOf(mirrored)})`);
   });
-  const all = new Set(workflowSteps.flatMap(({ environment }) => environment));
+
+void test("a timed step sets the variables its workflow steps set, each to the value the workflow gives it, and one it does not set is left out with its reason", () => {
+  assert.deepEqual(variableDifferences(workflowSteps), []);
+  const all = new Set(
+    workflowSteps.flatMap(({ environment }) => Object.keys(environment)),
+  );
   Object.entries(leftOutEnvironment).forEach(([name, reason]) => {
     assert.ok(all.has(name), name);
     assert.ok(reason.trim().length > 0, name);
   });
+});
+
+void test("a mirrored workflow step that changes the value of a variable, drops one or gains one fails the comparison, which names the timed step and the workflow step", () => {
+  canaryPath.forEach(({ mirrors, name }) => {
+    mirrors.forEach((mirrored) => {
+      const { environment } = stepOf(workflowSteps, mirrored);
+      const compared = Object.keys(environment).filter(
+        (variable) => !Object.hasOwn(leftOutEnvironment, variable),
+      );
+      const changes = [
+        { ...environment, ["MAIA_GAINED"]: "1" },
+        ...compared.map((variable) => ({
+          ...environment,
+          [variable]: `${environment[variable] ?? ""}0`,
+        })),
+        ...compared.map((variable) =>
+          Object.fromEntries(
+            Object.entries(environment).filter(([name_]) => name_ !== variable),
+          ),
+        ),
+      ];
+      changes.forEach((changed) => {
+        const steps = workflowSteps.map((step) =>
+          step.id === idOf(mirrored) ? { ...step, environment: changed } : step,
+        );
+        assert.deepEqual(variableDifferences(steps), [
+          `${name} (${idOf(mirrored)})`,
+        ]);
+      });
+    });
+  });
+});
+
+void test("the release workflow's switch that compiles every test hook out is the value the path sets: another value there fails the comparison", () => {
+  const build = { job: "build", step: "Build the public packages" };
+  assert.equal(
+    stepOf(workflowSteps, build).environment.MAIA_RELEASE_BUILD,
+    "1",
+  );
+  const steps = workflowSteps.map((step) =>
+    step.id === idOf(build)
+      ? {
+          ...step,
+          environment: { ...step.environment, ["MAIA_RELEASE_BUILD"]: "0" },
+        }
+      : step,
+  );
+  assert.deepEqual(variableDifferences(steps), [
+    `public packages built (${idOf(build)})`,
+  ]);
+});
+
+/** @param {string} path a file of the repository, from its root */
+const sourceOf = (path) =>
+  readFileSync(
+    fileURLToPath(new URL(`../../../${path}`, import.meta.url)),
+    "utf8",
+  );
+
+/**
+ * The daily job as the rules below read it: the workflow, the package scripts
+ * and the variables the command hands the upgrade suite.
+ * @typedef {Readonly<{ scripts: Record<string, unknown>; suiteVariables: ReadonlyArray<string>; workflow: Record<string, unknown> }>} DailyJob
+ */
+
+/** @type {DailyJob} */
+const dailyJob = {
+  scripts: recordOf(
+    recordOf(/** @type {unknown} */ (JSON.parse(sourceOf("package.json"))))
+      .scripts,
+  ),
+  suiteVariables: Object.keys(
+    suiteRun(
+      // prettier-ignore
+      { evidence: "/tmp/maia-canary-t0abc", id: "t0abc", runs: "", scratch: "/tmp/mc-t0abc", sha: "0".repeat(40), window: "" },
+      { canary: "/c/release.json", previous: "/p/release.json" },
+    ).environment,
+  ),
+  workflow: recordOf(parse(sourceOf(".github/workflows/canary-update.yml"))),
+};
+
+/** @param {Record<string, unknown>} workflow @returns {ReadonlyArray<Record<string, unknown>>} its jobs */
+const jobsOf = (workflow) =>
+  Object.values(recordOf(workflow.jobs)).map(recordOf);
+
+/** @param {Record<string, unknown>} workflow @returns {ReadonlyArray<Record<string, unknown>>} the steps of its jobs, in order */
+const stepsIn = (workflow) =>
+  jobsOf(workflow).flatMap(({ steps }) =>
+    Array.isArray(steps) ? steps.map(recordOf) : [],
+  );
+
+/** @param {Record<string, unknown>} workflow @param {RegExp} command @returns {ReadonlyArray<number>} the places of the steps that run it */
+const placesOf = (workflow, command) =>
+  stepsIn(workflow).flatMap(({ run }, place) =>
+    command.test(String(run)) ? [place] : [],
+  );
+
+const documented = /^pnpm metrics:canary --runs \S+ --window \S+/mu;
+const checked =
+  /^node scripts\/metrics\/dx\/dx\.mjs check \S+ --require-measured$/mu;
+const cleaned = /^\s*pnpm metrics:canary --clean \S+/mu;
+
+/**
+ * Whether a `permissions` block lists its scopes and gives each `read` or
+ * `none`. A block that is absent, or one word such as `write-all`, leaves the
+ * token whatever the repository's default gives it; `id-token` has no read
+ * level, so a block that names that scope fails.
+ * @param {unknown} permissions
+ */
+const readsAlone = (permissions) =>
+  typeof permissions === "object" &&
+  permissions !== null &&
+  Object.entries(permissions).every(
+    ([scope, level]) =>
+      scope !== "id-token" && (level === "read" || level === "none"),
+  );
+
+/**
+ * What the daily workflow of the packed canary update must keep, each rule
+ * with the sentence a failure prints.
+ * @type {ReadonlyArray<readonly [string, (job: DailyJob) => boolean]>}
+ */
+const dailyJobRules = [
+  [
+    "a schedule and a manual start are its triggers, so no pull request starts it",
+    ({ workflow }) =>
+      Object.keys(recordOf(workflow.on)).toSorted().join(",") ===
+      "schedule,workflow_dispatch",
+  ],
+  [
+    "one step runs the documented command, which the package script gives to canary.mjs",
+    ({ scripts, workflow }) =>
+      placesOf(workflow, documented).length === 1 &&
+      scripts["metrics:canary"] === "node scripts/metrics/dx/canary.mjs",
+  ],
+  [
+    "the command hands the upgrade suite the switch of its packed-install case",
+    ({ suiteVariables }) => suiteVariables.includes(suite.plan),
+  ],
+  [
+    "a later step checks the report with --require-measured",
+    ({ workflow }) =>
+      placesOf(workflow, checked).some(
+        (place) => place > (placesOf(workflow, documented)[0] ?? Infinity),
+      ),
+  ],
+  [
+    "a step that always runs cleans the run as --clean does",
+    ({ workflow }) =>
+      stepsIn(workflow).some(
+        (step) =>
+          cleaned.test(String(step.run)) &&
+          String(step.if).includes("always()"),
+      ),
+  ],
+  [
+    "each job has a time limit",
+    ({ workflow }) =>
+      jobsOf(workflow).every(
+        (job) => typeof job["timeout-minutes"] === "number",
+      ),
+  ],
+  [
+    "no repository secret is named",
+    ({ workflow }) => !JSON.stringify(workflow).includes("secrets."),
+  ],
+  [
+    "its token reads and no more: no write scope and no id-token, for the workflow and for each job",
+    ({ workflow }) =>
+      readsAlone(workflow.permissions) &&
+      jobsOf(workflow).every(
+        ({ permissions }) =>
+          permissions === undefined || readsAlone(permissions),
+      ),
+  ],
+];
+
+/** @param {DailyJob} job @returns {ReadonlyArray<string>} the rules the job breaks */
+const dailyJobProblems = (job) =>
+  dailyJobRules.filter(([, holds]) => !holds(job)).map(([rule]) => rule);
+
+/**
+ * The daily job with each step that runs `command` changed.
+ * @param {RegExp} command @param {(step: Record<string, unknown>) => Record<string, unknown>} change
+ * @returns {DailyJob}
+ */
+const withStep = (command, change) => ({
+  ...dailyJob,
+  workflow: {
+    ...dailyJob.workflow,
+    jobs: Object.fromEntries(
+      Object.entries(recordOf(dailyJob.workflow.jobs)).map(([name, job]) => [
+        name,
+        {
+          ...recordOf(job),
+          steps: stepsIn({ jobs: { [name]: job } }).map((step) =>
+            command.test(String(step.run)) ? change(step) : step,
+          ),
+        },
+      ]),
+    ),
+  },
+});
+
+void test("the daily workflow runs the documented command of the packed canary update, which sets the packed-case switch, checks the report, cleans up on every way out, has a time limit, names no secret, holds a token that reads alone and is started by no pull request", () => {
+  assert.deepEqual(dailyJobProblems(dailyJob), []);
+  assert.equal(suite.plan, "MAIA_NODE_CANARY_INSTALL");
+});
+
+void test("a daily workflow whose token may write or sign, that lists no scope, or one of whose jobs widens its token breaks the token's rule, and that rule alone", () => {
+  const { workflow } = dailyJob;
+  const token = dailyJobRules.at(-1)?.[0];
+  const scopes = recordOf(workflow.permissions);
+  /** @type {ReadonlyArray<unknown>} */
+  const widened = [
+    { ...scopes, contents: "write" },
+    { ...scopes, ["id-token"]: "write" },
+    undefined,
+    "write-all",
+  ];
+  widened.forEach((permissions) => {
+    // prettier-ignore
+    assert.deepEqual(dailyJobProblems({ ...dailyJob, workflow: { ...workflow, permissions } }), [token]);
+  });
+  // prettier-ignore
+  const jobs = Object.fromEntries(Object.entries(recordOf(workflow.jobs)).map(([name, job]) => [name, { ...recordOf(job), permissions: { contents: "write" } }]));
+  // prettier-ignore
+  assert.deepEqual(dailyJobProblems({ ...dailyJob, workflow: { ...workflow, jobs } }), [token]);
+});
+
+void test("a daily workflow that a pull request starts, that runs another command, whose command sets no switch, that skips the check or the cleanup, that has no time limit or that names a secret breaks its rule, and that rule alone", () => {
+  const { scripts, suiteVariables, workflow } = dailyJob;
+  const [trigger, command, switched, check, cleanup, limit, secret] =
+    dailyJobRules.map(([rule]) => rule);
+  /** @type {ReadonlyArray<readonly [string | undefined, DailyJob]>} */
+  const broken = [
+    // prettier-ignore
+    [trigger, { ...dailyJob, workflow: { ...workflow, on: { ...recordOf(workflow.on), ["pull_request"]: {} } } }],
+    // prettier-ignore
+    [trigger, { ...dailyJob, workflow: { ...workflow, on: { ["pull_request_target"]: {}, ["workflow_dispatch"]: {} } } }],
+    // prettier-ignore
+    [command, { ...dailyJob, scripts: { ...scripts, ["metrics:canary"]: "node scripts/metrics/dx/dx.mjs" } }],
+    // prettier-ignore
+    [switched, { ...dailyJob, suiteVariables: suiteVariables.filter((name) => name !== suite.plan) }],
+    // prettier-ignore
+    [check, withStep(checked, (step) => ({ ...step, run: String(step.run).replace(" --require-measured", "") }))],
+    [cleanup, withStep(cleaned, ({ if: _, ...step }) => step)],
+    // prettier-ignore
+    [limit, { ...dailyJob, workflow: { ...workflow, jobs: Object.fromEntries(Object.entries(recordOf(workflow.jobs)).map(([name, job]) => [name, { ...recordOf(job), ["timeout-minutes"]: undefined }])) } }],
+    // prettier-ignore
+    [secret, withStep(documented, (step) => ({ ...step, env: { ["TOKEN"]: "$" + "{{ secrets.TOKEN }}" } }))],
+  ];
+  broken.forEach(([rule, job]) => {
+    assert.deepEqual(dailyJobProblems(job), [rule]);
+  });
+  // Without its command the job checks no report of a run either.
+  assert.deepEqual(
+    dailyJobProblems(
+      withStep(documented, (step) => ({
+        ...step,
+        run: "pnpm metrics:compare",
+      })),
+    ),
+    [command, check],
+  );
 });
 
 void test("a timing file's steps are the path's, each named once, then the canary staged for the update", () => {

@@ -370,9 +370,39 @@ const refusedCanaries = [
     (report) => withMetric(report, "updateFailures", { sha: "b".repeat(40) }),
     /updateFailures: its commit is not the canary's/u,
   ],
+  ...["flakyCiReruns", "localLoop", "prCiTime"].map(
+    /** @returns {[string, (report: Report) => object, RegExp]} */
+    (name) => [
+      `metric-${name}`,
+      (report) => withMetric(report, name, { sha: "b".repeat(40) }),
+      new RegExp(`${name}: its commit is not the canary's`, "u"),
+    ],
+  ),
+  [
+    "published-by-hand",
+    (report) => ({
+      ...report,
+      // prettier-ignore
+      canary: { ...report.canary, installPath: "published-canary", kind: "published" },
+    }),
+    /version and installPath must be the ones the updater run/u,
+  ],
+  [
+    "other-version",
+    (report) => ({
+      ...report,
+      canary: { ...report.canary, version: "0.0.0-canary.7" },
+    }),
+    /version and installPath must be the ones the updater run/u,
+  ],
+  [
+    "phase-exit",
+    (report) => ({ ...report, phaseExit: true }),
+    /a canary report is no phase exit, so phaseExit must be false/u,
+  ],
 ];
 
-void test("check refuses a canary without its kind, version, commit or the install path of its kind, and metrics 1 and 5 of another commit", () => {
+void test("check refuses a canary without its kind, version, commit or the install path of its kind, a metric of another commit, a version or install path its updater run does not name, and a claim to be a phase exit", () => {
   refusedCanaries.forEach(([name, change, problem]) => {
     const { plain, required } = checkChanged(`canary-${name}`, change);
     assert.equal(plain.exitCode, 1, name);
@@ -760,20 +790,89 @@ void test("collect no longer takes seconds typed by hand for metric 1, and refus
   assert.equal(gated("12.5").exitCode, 0);
 });
 
-void test("gate against the Phase 0 exit report never prints improved for metric 1: unmeasured from a ship result alone, compared like for like with the timing file", () => {
-  const row = /^mergeToCanary\.median\s+(\w+)\s+(.*)$/mu;
-  const alone = collectCanary("gate-alone.json", { timing: false });
-  const dropped = run(["gate", alone.path, "--against", phaseExit]);
-  assert.equal(dropped.exitCode, 1);
-  assert.deepEqual(row.exec(dropped.output)?.slice(1), [
-    "regressed",
-    "1.87 -> unmeasured minutes",
-  ]);
+/** The rows of a gate's output: each line that holds a verdict, as its key, verdict and change. @param {string} output */
+const gateRows = (output) =>
+  output
+    .split("\n")
+    .map((line) => /^(\S+)\s+(new|same|improved|regressed)\s+(.*)$/u.exec(line))
+    .flatMap((row) => (row === null ? [] : [row.slice(1)]));
+
+const notComparable =
+  /^A canary report and a phase report are not comparable as wholes; the keys compared: /u;
+const sharedSteps =
+  "mergeToCanary.fiveSharedSteps (the minutes of the timed steps both hold: process host built; public packages built; version set in the manifests; tarballs packed and verified; tarballs installed and lifecycle run) and updateFailures.failedOrRolledBack and .sessionsDropped.";
+const sameCounts = [
+  ["updateFailures.failedOrRolledBack", "same", "0 -> 0 count"],
+  ["updateFailures.sessionsDropped", "same", "0 -> 0 count"],
+];
+
+void test("gate of a canary report against the Phase 0 exit report says in its first line that the two are not comparable and which keys are, compares only the five shared steps of metric 1 and metric 5, and exits by them; no line says unmeasured", () => {
   const gated = run(["gate", canary.path, "--against", phaseExit]);
-  assert.deepEqual(row.exec(gated.output)?.slice(1), [
-    "same",
-    "1.87 -> 1.87 minutes",
+  assert.equal(gated.exitCode, 0, gated.output);
+  const [first = ""] = gated.output.split("\n");
+  assert.match(first, notComparable);
+  assert.ok(first.endsWith(sharedSteps), first);
+  // The five shared steps of the timing fixture take 3.4 + 44 + 0.5 + 13 + 27.5 = 88.4 s; the phase report's metric 1 is 1.87 minutes.
+  assert.deepEqual(gateRows(gated.output), [
+    ["mergeToCanary.fiveSharedSteps", "improved", "1.87 -> 1.47 minutes"],
+    ...sameCounts,
   ]);
+  assert.doesNotMatch(gated.output, /unmeasured/u);
+  const back = run(["gate", phaseExit, "--against", canary.path]);
+  assert.equal(back.exitCode, 1);
+  assert.match(back.output.split("\n")[0] ?? "", notComparable);
+  assert.deepEqual(gateRows(back.output), [
+    ["mergeToCanary.fiveSharedSteps", "regressed", "1.47 -> 1.87 minutes"],
+    ...sameCounts,
+  ]);
+  assert.ok(
+    back.output.includes("\n- mergeToCanary.fiveSharedSteps regressed\n"),
+    back.output,
+  );
+});
+
+void test("gate of a canary report that timed no step against a phase report compares metric 5 alone and says why; it exits 1 on a dropped Session", () => {
+  const alone = collectCanary("gate-alone.json", { timing: false });
+  const gated = run(["gate", alone.path, "--against", phaseExit]);
+  assert.equal(gated.exitCode, 0, gated.output);
+  assert.match(
+    gated.output.split("\n")[0] ?? "",
+    /the keys compared: updateFailures\.failedOrRolledBack and \.sessionsDropped, because this canary report times no step\.$/u,
+  );
+  assert.deepEqual(gateRows(gated.output), sameCounts);
+  assert.doesNotMatch(gated.output, /unmeasured/u);
+  const dropped = collectCanary("gate-dropped.json", {
+    ship: failedCanaries.dropped?.ship ?? {},
+  });
+  const failed = run(["gate", dropped.path, "--against", phaseExit]);
+  assert.equal(failed.exitCode, 1);
+  assert.ok(
+    failed.output.endsWith("- updateFailures.sessionsDropped regressed"),
+    failed.output,
+  );
+});
+
+void test("gate of two phase reports, and of two canary reports, compares every number as before and prints no line about comparability", () => {
+  const keys = [
+    "flakyCiReruns.runs",
+    "localLoop.median",
+    "mergeToCanary.median",
+    "prCiTime.median",
+    "prCiTime.p90",
+    "updateFailures.failedOrRolledBack",
+    "updateFailures.sessionsDropped",
+  ];
+  [
+    [phaseExit, baseline],
+    [canary.path, canary.path],
+  ].forEach(([report = "", against = ""]) => {
+    const gated = run(["gate", report, "--against", against]);
+    assert.doesNotMatch(gated.output, /comparable/u);
+    assert.deepEqual(
+      gateRows(gated.output).map(([key]) => key),
+      keys,
+    );
+  });
 });
 
 /** @param {object} changes */
@@ -863,6 +962,32 @@ const refusedShipResults = [
     }),
     /from a new process/u,
   ],
+  [
+    "node-twice",
+    install({ reported: [first, { ...second, node: first?.node }] }),
+    /install\.reported names a Node more than once/u,
+  ],
+  [
+    "no-instance",
+    install({
+      reported: shipFixture.install.reported.map((answer) => ({
+        ...answer,
+        after: { version: shipFixture.install.canary },
+      })),
+    }),
+    /needs the instance ID of the process behind every answer after the update/u,
+  ],
+  [
+    "failed-no-instance",
+    {
+      ...install({
+        // prettier-ignore
+        reported: [first, { ...second, after: { version: "0.0.0-canary.1" } }],
+      }),
+      updates: { failedOrRolledBack: 1, updated: 1 },
+    },
+    /needs the instance ID of the process behind every answer after the update/u,
+  ],
 ];
 
 void test("collect refuses a ship result that is not this commit's clean build on 2 Nodes with possible counts, a named install path and what each Node answered, and one it cannot read", () => {
@@ -935,7 +1060,7 @@ void test("collect refuses a timing file of another commit, without its fields, 
   assert.match(absent.output, /Cannot read/u);
 });
 
-void test("collect refuses a ship result that is not of the timed canary: another version, or one recorded before the canary's build started, as an earlier run's file is", () => {
+void test("collect refuses a ship result that is not of the timed canary: another version, or one recorded before the canary's build and its own updater run could have ended, as an earlier run's file is", () => {
   const other = collectCanary("other-canary.json", {
     timing: { version: "0.0.0-canary.3" },
   });
@@ -944,13 +1069,161 @@ void test("collect refuses a ship result that is not of the timed canary: anothe
     other.output,
     /of canary 0\.0\.0-canary\.2, the timing of 0\.0\.0-canary\.3/u,
   );
-  const earlier = collectCanary("earlier-run.json", {
-    ship: { recordedAt: "2026-11-18T11:54:59.000Z" },
+  // The build started at 11:55:00 and took 99.9 s, the updater run 12.3 s: both end at 11:56:52.2.
+  ["11:54:59.000", "11:55:01.000", "11:56:52.199"].forEach((time) => {
+    const earlier = collectCanary(`earlier-run-${time}.json`, {
+      ship: { recordedAt: `2026-11-18T${time}Z` },
+    });
+    assert.equal(earlier.exitCode, 1, time);
+    assert.match(earlier.output, /Invalid ship result/u);
+    assert.match(
+      earlier.output,
+      /recorded before this canary's build and its own updater run could have ended/u,
+    );
   });
-  assert.equal(earlier.exitCode, 1);
-  assert.match(earlier.output, /recorded before this canary's build started/u);
   const same = collectCanary("same-instant.json", {
-    ship: { recordedAt: "2026-11-18T11:55:00.000Z" },
+    ship: { recordedAt: "2026-11-18T11:56:52.200Z" },
   });
   assert.equal(same.exitCode, 0, same.output);
+});
+
+/** @type {ReadonlyArray<[string, (report: Report) => object, RegExp]>} */
+const refusedOrders = [
+  [
+    "run-before-build-ended",
+    (report) => ({
+      ...report,
+      metrics: Object.fromEntries(
+        Object.entries(report.metrics).map(([name, metric]) => [
+          name,
+          {
+            ...metric,
+            window: metric.window.replaceAll(
+              "recorded 2026-11-18T12:00:00.000Z",
+              "recorded 2026-11-18T11:55:01.000Z",
+            ),
+          },
+        ]),
+      ),
+    }),
+    /mergeToCanary: its updater run is recorded before the canary's build and that run could have ended/u,
+  ],
+  [
+    "recorded-before-its-run",
+    (report) => ({ ...report, recordedOn: "2026-11-17" }),
+    /recordedOn must be a day \(YYYY-MM-DD\) no earlier than the updater run/u,
+  ],
+  [
+    "recorded-on-no-day",
+    (report) => ({ ...report, recordedOn: "the day after" }),
+    /recordedOn must be a day/u,
+  ],
+];
+
+void test("check refuses a canary report whose times are out of order: an updater run recorded before the build and that run could have ended, and a report recorded before the day of its updater run; collect refuses a ship result of a later day than the report's", () => {
+  refusedOrders.forEach(([name, change, problem]) => {
+    const { plain, required } = checkChanged(`order-${name}`, change);
+    assert.equal(plain.exitCode, 1, name);
+    assert.match(plain.output, problem, name);
+    assert.equal(required.exitCode, 1, name);
+  });
+  const later = checkChanged("order-later-day", (report) => ({
+    ...report,
+    recordedOn: "2026-11-19",
+  }));
+  assert.equal(later.required.exitCode, 0, later.required.output);
+  const ahead = collectCanary("ship-a-year-ahead.json", {
+    ship: { recordedAt: "2027-11-18T12:00:00.000Z" },
+  });
+  assert.equal(ahead.exitCode, 1);
+  assert.match(ahead.output, /recordedOn must be a day/u);
+});
+
+/** @type {ReadonlyArray<[string, (report: Report) => object, string]>} */
+const unknownKeys = [
+  ["top", (report) => ({ ...report, note: "typed by hand" }), "note"],
+  [
+    "canary",
+    (report) => ({ ...report, canary: { ...report.canary, host: "one" } }),
+    "canary.host",
+  ],
+  [
+    "metrics",
+    (report) => withMetric(report, "sixth", { unit: "count" }),
+    "metrics.sixth",
+  ],
+  [
+    "metric",
+    (report) => withMetric(report, "prCiTime", { runs: 3 }),
+    "metrics.prCiTime.runs",
+  ],
+  [
+    "values",
+    (report) =>
+      withMetric(report, "updateFailures", {
+        values: { extra: 1, failedOrRolledBack: 0, sessionsDropped: 0 },
+      }),
+    "metrics.updateFailures.values.extra",
+  ],
+  [
+    "exception",
+    (report) => ({
+      ...report,
+      // prettier-ignore
+      acceptedExceptions: [{ by: "nobody", metric: "prCiTime", reference: "D-1" }],
+    }),
+    "acceptedExceptions.0.by",
+  ],
+];
+
+void test("check refuses a report that holds a key no report has, and names it: at the top, in the canary, among the metrics, in a metric, in its values and in an accepted exception", () => {
+  unknownKeys.forEach(([name, change, key]) => {
+    const { plain, required } = checkChanged(`key-${name}`, change);
+    [plain, required].forEach((result) => {
+      assert.equal(result.exitCode, 1, name);
+      assert.ok(
+        result.output.includes(`- holds a key no report has: ${key}\n`) ||
+          result.output.endsWith(`- holds a key no report has: ${key}`),
+        result.output,
+      );
+    });
+  });
+  const phase = join(directory, "phase-with-a-key.json");
+  // prettier-ignore
+  writeFileSync(phase, JSON.stringify({ ...readReport(phaseExit), reviewedBy: "nobody" }));
+  assert.match(run(["check", phase]).output, /no report has: reviewedBy$/u);
+});
+
+void test("a recorded file holds each number as JSON writes it: check and collect refuse a report, a ship result and a timing file with a number in another form (an exponent, -0, a trailing zero), and name it", () => {
+  /** @param {string} name @param {string} from @param {readonly [string, string]} change */
+  const rewritten = (name, from, [find, put]) => {
+    const text = readFileSync(from, "utf8");
+    assert.ok(text.includes(find), find);
+    const path = join(directory, `number-form-${name}.json`);
+    writeFileSync(path, text.replace(find, put));
+    return path;
+  };
+  // prettier-ignore
+  const report = rewritten("report", canary.path, ['"sessionsDropped": 0', '"sessionsDropped": -0']);
+  const checked = run(["check", report]);
+  assert.equal(checked.exitCode, 1);
+  assert.match(
+    checked.output,
+    /Cannot read .*the number -0 of sessionsDropped is not written as 0/u,
+  );
+  // prettier-ignore
+  const ship = rewritten("ship", shipFile, ['"update": 12.3', '"update": 1.23e1']);
+  // prettier-ignore
+  const timing = rewritten("timing", timingFile, ['"seconds": 99.9', '"seconds": 99.90']);
+  /** @type {ReadonlyArray<[string, string, RegExp]>} */
+  const inputs = [
+    [ship, timingFile, /the number 1\.23e1 of update is not written as 12\.3/u],
+    [shipFile, timing, /the number 99\.90 of seconds is not written as 99\.9/u],
+  ];
+  inputs.forEach(([shipResult, canaryTiming, problem]) => {
+    // prettier-ignore
+    const collected = run(["collect", "--runs", runsFile, "--ship-result", shipResult, "--canary-timing", canaryTiming, ...collectArguments]);
+    assert.equal(collected.exitCode, 1);
+    assert.match(collected.output, problem);
+  });
 });

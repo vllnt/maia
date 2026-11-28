@@ -1,0 +1,61 @@
+{
+  "acceptedExceptions": [],
+  "canary": {
+    "commit": "56deb193df4d84960c4d8f9da79317c830252b00",
+    "installPath": "packed-local-canary",
+    "kind": "local",
+    "version": "0.0.0-canary.2"
+  },
+  "label": "local canary 20261128T040245Z-56deb193df4d",
+  "metrics": {
+    "flakyCiReruns": {
+      "unit": "runs",
+      "command": "gh run list --workflow ci.yml --event pull_request --created 2026-11-27T01:47:08Z..2026-11-28T01:47:08Z --limit 500 --json attempt,conclusion,createdAt,databaseId,updatedAt; each run with attempt > 1 gets earlierFailedJobs, the names of the jobs with conclusion failure in gh api repos/<owner>/<repo>/actions/runs/<databaseId>/attempts/<n>/jobs for every earlier attempt n",
+      "sha": "56deb193df4d84960c4d8f9da79317c830252b00",
+      "window": "created 2026-11-27T01:47:08Z..2026-11-28T01:47:08Z; 50 successful of 72 runs",
+      "values": {
+        "runs": 1
+      }
+    },
+    "localLoop": {
+      "unit": "seconds",
+      "command": "none yet",
+      "reason": "Not measured yet.",
+      "sha": "56deb193df4d84960c4d8f9da79317c830252b00",
+      "status": "unmeasured",
+      "window": "not started"
+    },
+    "mergeToCanary": {
+      "unit": "minutes",
+      "command": "pnpm metrics:canary (scripts/metrics/dx/canary.mjs), which times each step of the local-canary path (scripts/metrics/dx/canary-path.mjs), runs the packed-install case of the upgrade suite and passes its own timing file and ship result to collect; then MAIA_NODE_RUN_LINUX_HOST=1 MAIA_NODE_SHIP_RESULT=<file> vitest run src/testing/restart-session.integration.test.ts in services/node, in a delegated cgroup; node scripts/metrics/dx/dx.mjs collect --ship-result <file>",
+      "window": "Build start to packed canary installed on the test Nodes, each with a live Session, on one host; no merge, CI or registry time is in it; canary 0.0.0-canary.2 built from 2026-11-28T04:02:45.168Z in 100.493 s (process host built 3.189, public packages built 44.233, version set in the manifests 0.198, tarballs packed and verified 12.849, test switches scanned 0.672, tarballs installed and lifecycle run 27.243, digests recorded 0.335, canary staged for the update 11.774); 1-minute load 11.44 before and 14.77 after; steps of the release workflow's build left out: build: Build the web app, build: Check that the Node package carries the web archive's digest, build: Check that the references are reproducible, build: Give the Node.js runtime private permissions, build: Install dependencies, build: Pack the web app into a release file, build: Put the web archive's digest in the Node package, build: Record the digests of the web archive, build: Say that the Node package carries the Linux process host only, build: Write the machine-readable references, darwin-host: Compile the helper, test-linux: Check the tarballs against the build's digests, test-linux: Give the Node.js runtime private permissions; 1 run recorded 2026-11-28T04:07:22.756Z on 2 local test Nodes, updated from 0.0.0-canary.1 to 0.0.0-canary.2 by the updater's install step (packed-local-canary); The previous build is the same commit packed as an earlier version: both builds hold the same code, so the run proves the install and what it keeps, not a change of code.: 66.233 s for the updater run, drains included; the 0 s the suite took to build the process host are not in the number",
+      "sha": "56deb193df4d84960c4d8f9da79317c830252b00",
+      "values": {
+        "median": 2.78
+      }
+    },
+    "prCiTime": {
+      "unit": "minutes",
+      "command": "gh run list --workflow ci.yml --event pull_request --created 2026-11-27T01:47:08Z..2026-11-28T01:47:08Z --limit 500 --json attempt,conclusion,createdAt,databaseId,updatedAt",
+      "sha": "56deb193df4d84960c4d8f9da79317c830252b00",
+      "window": "created 2026-11-27T01:47:08Z..2026-11-28T01:47:08Z; 50 successful of 72 runs",
+      "values": {
+        "median": 24.8,
+        "p90": 60.6
+      }
+    },
+    "updateFailures": {
+      "unit": "count",
+      "command": "MAIA_NODE_RUN_LINUX_HOST=1 MAIA_NODE_SHIP_RESULT=<file> vitest run src/testing/restart-session.integration.test.ts in services/node, in a delegated cgroup; node scripts/metrics/dx/dx.mjs collect --ship-result <file>",
+      "sha": "56deb193df4d84960c4d8f9da79317c830252b00",
+      "window": "1 run recorded 2026-11-28T04:07:22.756Z on 2 local test Nodes, updated from 0.0.0-canary.1 to 0.0.0-canary.2 by the updater's install step (packed-local-canary); The previous build is the same commit packed as an earlier version: both builds hold the same code, so the run proves the install and what it keeps, not a change of code.: 2 of 2 Nodes updated, 0 failed or rolled back; 2 live Sessions before the update, 2 kept, 0 dropped",
+      "values": {
+        "failedOrRolledBack": 0,
+        "sessionsDropped": 0
+      }
+    }
+  },
+  "phaseExit": false,
+  "recordedOn": "2026-11-28",
+  "schema": "maia.dx-report/v1"
+}

@@ -1,4 +1,5 @@
-import { metricTable } from "./report.mjs";
+import { phaseStepNames } from "./canary-path.mjs";
+import { metricTable, phaseStepMinutes } from "./report.mjs";
 
 /**
  * Compares a report with the baseline or the last accepted report, number by
@@ -8,12 +9,17 @@ import { metricTable } from "./report.mjs";
  * fails whatever the baseline holds, and no accepted exception stands in for
  * the measurement.
  *
+ * A canary report and a phase report are not comparable as wholes: one says so
+ * in its first line and compares the numbers both hold, the five timed steps
+ * of metric 1 that both time and the two counts of metric 5, and nothing else.
+ *
  * @typedef {import("./report.mjs").Report} Report
  * @typedef {Readonly<{ key: string; metric: string; tolerance: number; unit: string; value: number | undefined }>} Point
  */
 
 const slack = 1e-9; // absorbs floating-point error at a tolerance's edge
 const loopTime = "localLoop.median";
+const sharedSteps = "mergeToCanary.fiveSharedSteps";
 
 /** @param {Report} report @returns {ReadonlyArray<Point>} */
 const pointsOf = (report) =>
@@ -25,6 +31,21 @@ const pointsOf = (report) =>
       return { key, metric, tolerance, unit: rule.unit, value };
     }),
   );
+
+/**
+ * The numbers a canary report and a phase report both hold: the minutes of the
+ * five timed steps both time, which are a phase report's whole metric 1 and a
+ * part of a canary report's, and the two counts of metric 5.
+ * @param {Report} report @returns {ReadonlyArray<Point>}
+ */
+const sharedPointsOf = (report) =>
+  pointsOf(report).flatMap((point) => {
+    if (point.metric === "updateFailures") return [point];
+    if (point.metric !== "mergeToCanary") return [];
+    const value =
+      report.canary === undefined ? point.value : phaseStepMinutes(report);
+    return [{ ...point, key: "fiveSharedSteps", value }];
+  });
 
 /** @param {number | undefined} was @param {number | undefined} is @param {number} tolerance */
 const verdictOf = (was, is, tolerance) => {
@@ -47,7 +68,38 @@ const rowOf = (point, was, reference) => {
     improved: verdict === "improved",
     line: `${name.padEnd(34)}${verdict.padEnd(10)}${change}${note}`,
     name,
-    unmeasured: point.value === undefined,
+  };
+};
+
+/**
+ * How the gate compares two reports: number by number when both are phase
+ * reports or both canary reports, and by the numbers both hold, with a line
+ * that says so, when one is a canary report and the other is not. A canary
+ * report that timed no step holds no part of metric 1, so the gate then
+ * compares metric 5 alone.
+ * @param {Report} report @param {Report} baseline
+ */
+const comparison = (report, baseline) => {
+  const canary = report.canary === undefined ? baseline : report;
+  if ((report.canary === undefined) === (baseline.canary === undefined)) {
+    return { notes: [], points: pointsOf };
+  }
+  const timed = phaseStepMinutes(canary) !== undefined;
+  const counts = "updateFailures.failedOrRolledBack and .sessionsDropped";
+  /** @param {Report} one */
+  const points = (one) =>
+    sharedPointsOf(one).filter(
+      ({ metric }) => timed || metric !== "mergeToCanary",
+    );
+  return {
+    notes: [
+      `A canary report and a phase report are not comparable as wholes; the keys compared: ${
+        timed
+          ? `${sharedSteps} (the minutes of the timed steps both hold: ${phaseStepNames.join("; ")}) and ${counts}`
+          : `${counts}, because this canary report times no step`
+      }.`,
+    ],
+    points,
   };
 };
 
@@ -63,23 +115,27 @@ export const gateReport = (report, baseline) => {
   const accepted = new Map(
     report.acceptedExceptions.map((entry) => [entry.metric, entry.reference]),
   );
-  const earlier = pointsOf(baseline);
-  const rows = pointsOf(report).map((point, index) =>
+  const { notes, points } = comparison(report, baseline);
+  const earlier = points(baseline);
+  const rows = points(report).map((point, index) =>
     rowOf(point, earlier[index]?.value, accepted.get(point.metric)),
+  );
+  const unrecorded = pointsOf(report).some(
+    (point) =>
+      `${point.metric}.${point.key}` === loopTime && point.value === undefined,
   );
   return {
     failures: [
       ...rows
         .filter((row) => row.failing)
         .map((row) => `${row.name} regressed`),
-      ...(report.phaseExit &&
-      rows.some((row) => row.name === loopTime && row.unmeasured)
+      ...(report.phaseExit && unrecorded
         ? [`${loopTime} is unmeasured in a phase-exit report`]
         : []),
       ...(report.phaseExit && !rows.some((row) => row.improved)
         ? ["a phase-exit report must improve at least one metric"]
         : []),
     ],
-    table: rows.map((row) => row.line).join("\n"),
+    table: [...notes, ...rows.map((row) => row.line)].join("\n"),
   };
 };
