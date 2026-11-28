@@ -1419,6 +1419,7 @@
     "prWatchParametersSchema": "value",
     "PrWatchResult": "type",
     "prWatchResultSchema": "value",
+    "prWebUrlSchema": "value",
     "ReachConfirmParameters": "type",
     "reachConfirmParametersSchema": "value",
     "ReachConfirmResult": "type",

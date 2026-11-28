@@ -60,6 +60,7 @@ const STATUS_HEADERS = [
   "WOKEN",
   "SKIPPED",
   "POLL",
+  "ADDRESS",
 ];
 
 const statusLine = ({
@@ -79,6 +80,7 @@ const statusLine = ({
     String(wakes.delivered),
     String(wakes.skipped),
     pollError ?? "ok",
+    observation?.webUrl ?? "-",
   ].join("\t");
 };
 

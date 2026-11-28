@@ -105,7 +105,7 @@ export const MAIA_SURFACE_GAPS = [
   ["project.knowledge.search", "node-internal"],
   ["project.rename.confirm", "pending-ask", "SP-R12"],
   ["project.rename.preview", "pending-ask", "SP-R12"],
-  ["run.create", "node-internal"],
+  ["run.create", "pending-ask", "SP-R38"],
   ["run.dispatch.settle-terminal", "node-internal"],
   ["run.inbox.ack", "node-internal"],
   ["run.inbox.check", "node-internal"],

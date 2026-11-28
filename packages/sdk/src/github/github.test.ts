@@ -278,6 +278,40 @@ void test("a read that answers another request is an invalid response", async ()
   );
 });
 
+/** A status whose one reading carries this address. */
+const read = (webUrl: string) => ({
+  ...statusResult,
+  statuses: [
+    {
+      link,
+      observation: {
+        checks: { failed: 0, passed: 1, pending: 0 },
+        headSha: "a".repeat(40),
+        mergeable: "mergeable",
+        observedAt: AT,
+        state: "open",
+        webUrl,
+      },
+      wakes: { delivered: 0, skipped: 0 },
+    },
+  ],
+});
+
+void test("a status carries the pull request's address as the Node read it, and refuses one that is no address", async () => {
+  const address = "https://code.example.test/a/b/-/changes/7";
+  const status = await clientFor(read(address)).showPullRequestStatus(
+    { sessionId: "session_01" },
+    options,
+  );
+  assert.equal(status.statuses[0]?.observation?.webUrl, address);
+  await assert.rejects(
+    clientFor(
+      read("https://user:secret@code.example.test/a"),
+    ).showPullRequestStatus({ sessionId: "session_01" }, options),
+    failsWith("invalid_response"),
+  );
+});
+
 void test("a response that carries key material is refused", async () => {
   await assert.rejects(
     clientFor({ ...createResult, privateKey: PEM }).createGithubConnection(

@@ -31,6 +31,7 @@ type Observation = {
   readonly mergeable: "conflicting" | "mergeable" | "unknown";
   readonly observedAt: string;
   readonly state: "closed" | "merged" | "open";
+  readonly webUrl?: string;
 };
 
 const FAILED: ReadonlySet<string> = new Set(["failure", "timed_out"]);
@@ -69,6 +70,7 @@ export const observationOf = (
   mergeable: mergeableOf(reading),
   observedAt,
   state: reading.state,
+  ...(reading.webUrl === undefined ? {} : { webUrl: reading.webUrl }),
 });
 
 /**

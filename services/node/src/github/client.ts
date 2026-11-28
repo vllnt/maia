@@ -1,5 +1,6 @@
 import type { KeyObject } from "node:crypto";
 
+import { prWebUrlSchema } from "@maiaos/protocol";
 import { Clock, Data, Effect, Redacted, Ref, Schema, Stream } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -43,6 +44,8 @@ export type PrReading = {
   readonly headSha: string;
   readonly mergeable?: boolean;
   readonly state: "closed" | "merged" | "open";
+  /** The pull request's address as GitHub gave it; absent when it gave none a client may open. */
+  readonly webUrl?: string;
 };
 
 export type PrReadInput = {
@@ -66,6 +69,8 @@ const pullSchema = Schema.Struct({
   head: Schema.Struct({
     sha: Schema.String.check(Schema.isPattern(/^[0-9a-f]{40,64}$/u)),
   }),
+  /** Any value decodes: `webUrlOf` leaves out a bad address, so it never costs the reading. */
+  ["html_url"]: Schema.optional(Schema.Unknown),
   mergeable: Schema.optional(Schema.NullOr(Schema.Boolean)),
   merged: Schema.optional(Schema.Boolean),
   state: Schema.Literals(["closed", "open"]),
@@ -262,6 +267,16 @@ const readComments = (get: ReturnType<typeof getJson>, input: PrReadInput) =>
     return [...commentsOf("issue", issue), ...commentsOf("review", review)];
   });
 
+/**
+ * The address as GitHub gave it, unchanged, when it passes the protocol's
+ * grammar: absolute `https`, no credentials, bounded length. The Node never
+ * builds or repairs one.
+ */
+const webUrlOf = (given: unknown): Pick<PrReading, "webUrl"> => {
+  const address = prWebUrlSchema.safeParse(given);
+  return address.success ? { webUrl: address.data } : {};
+};
+
 const readWith = (send: Send, input: PrReadInput, token: Token) =>
   Effect.gen(function* () {
     const get = getJson(send, token);
@@ -285,6 +300,7 @@ const readWith = (send: Send, input: PrReadInput, token: Token) =>
         ? { mergeable: pull.mergeable }
         : {}),
       state: pull.merged === true ? "merged" : pull.state,
+      ...webUrlOf(pull.html_url),
     } satisfies PrReading;
   });
 

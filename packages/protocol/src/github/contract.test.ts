@@ -21,6 +21,7 @@ import {
   prStatusResultSchema as statusResult,
   prWatchParametersSchema as watch,
   prWatchResultSchema as watchResult,
+  prWebUrlSchema as webUrl,
 } from "./index.js";
 
 const agentAccess = (method: string) =>
@@ -355,6 +356,58 @@ describe("github contract", () => {
     ].forEach((candidate) => {
       expect(statusResult.safeParse(candidate).success).toBe(false);
     });
+  });
+
+  it("carries the pull request's address on the last reading alone, and refuses one a client could not open safely", () => {
+    const observation = {
+      checks: { failed: 0, passed: 1, pending: 0 },
+      headSha: "a".repeat(40),
+      mergeable: "mergeable",
+      observedAt: AT,
+      state: "open",
+    };
+    const withAddress = (webUrl: unknown, target: "link" | "reading") => ({
+      method: "pr.status",
+      sessionId: "session_1",
+      statuses: [
+        {
+          link: target === "link" ? { ...link, webUrl } : link,
+          observation:
+            target === "reading" ? { ...observation, webUrl } : observation,
+          wakes: { delivered: 0, skipped: 0 },
+        },
+      ],
+    });
+    const address = "https://code.example.test:8443/a/b/-/changes/7?tab=1#top";
+    const parsed = statusResult.parse(withAddress(address, "reading"));
+    expect(parsed.statuses[0]?.observation?.webUrl).toBe(address);
+    expect(webUrl.safeParse(address).success).toBe(true);
+    expect(webUrl.safeParse(`https://h/${"a".repeat(2038)}`).success).toBe(
+      true,
+    );
+    [
+      "http://code.example.test/a/b/pull/7",
+      "https://user:secret@code.example.test/a/b/pull/7",
+      "https://user@code.example.test/a/b/pull/7",
+      String.raw`https://code.example.test\@evil.example.test/a`,
+      "//code.example.test/a/b/pull/7",
+      "/a/b/pull/7",
+      "https://",
+      "https://code.example.test/a b",
+      "https://code.example.test/a\n",
+      "https://code.example.test/\u001B[31m",
+      "javascript:alert(1)",
+      `https://h/${"a".repeat(2039)}`,
+      7,
+    ].forEach((candidate) => {
+      expect(webUrl.safeParse(candidate).success).toBe(false);
+      expect(
+        statusResult.safeParse(withAddress(candidate, "reading")).success,
+      ).toBe(false);
+    });
+    expect(statusResult.safeParse(withAddress(address, "link")).success).toBe(
+      false,
+    );
   });
 
   it("joins the Node request and result unions, for the operator alone", () => {

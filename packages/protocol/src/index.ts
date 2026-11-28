@@ -540,6 +540,7 @@ export {
   prWatchParametersSchema,
   type PrWatchResult,
   prWatchResultSchema,
+  prWebUrlSchema,
   SESSION_PR_AGGREGATE_TYPE,
 } from "./github/index.js";
 export {

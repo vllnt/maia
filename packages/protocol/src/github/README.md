@@ -42,6 +42,25 @@ without an Invocation attachment may call these operations.
   failed (`not_found`, `rate_limited`, `unauthorized`, `unavailable`) and how
   many events woke the Session (`delivered`) or did not (`skipped`).
 
+## The pull request's address
+
+- A reading (`statuses[].observation` of `pr.status`) carries `webUrl`: the
+  pull request's address exactly as GitHub gave it. The Node never builds one
+  from the repository and the number, and a client shows this one or none.
+- `webUrl` is optional. It is absent while a link has no reading (it was never
+  watched, or no poll succeeded yet), on a reading the Node stored before it
+  kept the address (the next successful poll adds it), and when GitHub gave no
+  address that passes the grammar.
+- The grammar: absolute `https`, a plain host name with an optional port, no
+  credentials, printable ASCII without a space, at most 2048 characters. The
+  Node leaves out an address that fails it and keeps the rest of the reading.
+- The link row (`link` in `pr.link`, `pr.watch` and `pr.status`) holds no
+  address: it is the record a person changes at a revision, and it holds
+  nothing the Node read from GitHub.
+- Compatibility: every object rejects unknown fields, so a client built
+  before `webUrl` fails to decode a `pr.status` answer that carries it. Update
+  the clients with the Node.
+
 ## Waking a Session
 
 - The Node polls every 60 seconds by its own clock. There is no inbound

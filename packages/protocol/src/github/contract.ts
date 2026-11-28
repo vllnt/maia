@@ -17,6 +17,7 @@ import {
   prStatusResultEffectSchema,
   prWatchParametersEffectSchema,
   prWatchResultEffectSchema,
+  prWebUrlEffectSchema,
 } from "./effect-schema.js";
 
 export const MAX_PR_LINKS_PER_SESSION: number = maximumLinksPerSession;
@@ -36,6 +37,12 @@ export type GithubConnection = InferRuntimeSchema<
 >;
 export const prLinkSchema = makeEffectRuntimeSchema(prLinkEffectSchema);
 export type PrLink = InferRuntimeSchema<typeof prLinkSchema>;
+/**
+ * The grammar of `webUrl` in a `pr.status` reading. The Node checks the
+ * address its code host gave against it and leaves out one that fails, so a
+ * bad address never costs the reading.
+ */
+export const prWebUrlSchema = makeEffectRuntimeSchema(prWebUrlEffectSchema);
 
 export const connectionGithubCreateParametersSchema = makeEffectRuntimeSchema(
   connectionGithubCreateParametersEffectSchema,

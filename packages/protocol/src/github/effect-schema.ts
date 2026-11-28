@@ -10,6 +10,7 @@ import {
 const MAX_GITHUB_ID = Number.MAX_SAFE_INTEGER;
 const MAX_PULL_NUMBER = 1_000_000_000;
 const MAX_PRIVATE_KEY_CHARS = 4096;
+const MAX_PR_WEB_URL_CHARS = 2048;
 /** The allow-list of comment authors holds at most this number of logins. */
 const MAX_PR_ALLOWED_AUTHORS = 20;
 /** A Session links at most this number of pull requests. */
@@ -93,6 +94,18 @@ export const prLinkEffectSchema = Schema.Struct({
 
 const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
+/**
+ * A pull request's address as the code host gave it, safe for a client to
+ * open unchanged: absolute `https`, a plain host name with an optional port,
+ * no credentials, printable ASCII without a space, at most 2048 characters.
+ */
+export const prWebUrlEffectSchema = Schema.String.check(
+  Schema.isMaxLength(MAX_PR_WEB_URL_CHARS),
+  Schema.isPattern(
+    /^https:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\d{1,5})?(?:[/?#][!-~]*)?$/u,
+  ),
+);
+
 /** What the Node last read from GitHub for the pull request. */
 const prObservation = Schema.Struct({
   checks: Schema.Struct({ failed: count, passed: count, pending: count }),
@@ -100,6 +113,8 @@ const prObservation = Schema.Struct({
   mergeable: Schema.Literals(["conflicting", "mergeable", "unknown"]),
   observedAt: at,
   state: Schema.Literals(["closed", "merged", "open"]),
+  /** Absent when the reading predates the field or the host gave no address a client may open. */
+  webUrl: Schema.optional(prWebUrlEffectSchema),
 });
 
 /** One link as `pr status` shows it: the last reading, why a poll failed, and the wakes by outcome. */

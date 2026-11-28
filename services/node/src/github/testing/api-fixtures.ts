@@ -9,6 +9,9 @@ export const NEXT_HEAD_SHA = "89abcdef0123456789abcdef0123456789abcdef";
 export const APP_ID = 12_345;
 export const INSTALLATION_ID = 67_890;
 export const PULL_NUMBER = 7;
+/** The address GitHub gives for the pull request, in the pull request's `html_url`. */
+export const PULL_WEB_URL =
+  "https://github.com/example-org/example-repo/pull/7";
 /** Dated before every comment and check the fixtures hold, so a test links later. */
 export const LINKED_AT = "2026-11-20T10:00:00.000Z";
 
@@ -27,6 +30,8 @@ export const pullPayload = (
     /** GitHub computes mergeability on demand and answers null until it has. */
     readonly computing?: boolean;
     readonly headSha?: string;
+    /** What the host gives as the address; a test sets one a broken or hostile host would give. */
+    readonly htmlUrl?: unknown;
     readonly mergeable?: boolean;
     readonly merged?: boolean;
     readonly state?: "closed" | "open";
@@ -34,6 +39,7 @@ export const pullPayload = (
 ) => ({
   base: { ref: "main", sha: "fedcba9876543210fedcba9876543210fedcba98" },
   head: { ref: "feature", sha: overrides.headSha ?? HEAD_SHA },
+  ["html_url"]: "htmlUrl" in overrides ? overrides.htmlUrl : PULL_WEB_URL,
   id: 5001,
   mergeable:
     overrides.computing === true ? NOT_YET : (overrides.mergeable ?? true),

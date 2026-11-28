@@ -12,6 +12,7 @@ import {
   INSTALLATION_ID,
   LINKED_AT,
   PULL_NUMBER,
+  PULL_WEB_URL,
   pullPayload,
   REPOSITORY,
 } from "./testing/api-fixtures.js";
@@ -156,6 +157,44 @@ describe("reading a pull request as the App's installation", () => {
         expect(reading).not.toHaveProperty("mergeable");
       }),
   );
+});
+
+describe("the pull request's address", () => {
+  it.effect("is the one GitHub gave, never one built from the link", () =>
+    Effect.gen(function* () {
+      const { client, host, input } = yield* setup;
+      expect((yield* client.readPullRequest(input)).webUrl).toBe(PULL_WEB_URL);
+      const moved = "https://code.example.test:8443/a/b/-/changes/41?tab=1";
+      host.state.pull = pullPayload({ htmlUrl: moved });
+      expect((yield* client.readPullRequest(input)).webUrl).toBe(moved);
+    }),
+  );
+
+  const refused: readonly (readonly [string, unknown])[] = [
+    ["is not https", "http://github.com/example-org/example-repo/pull/7"],
+    ["holds credentials", "https://user:secret@github.com/a/b/pull/7"],
+    ["is relative", "/example-org/example-repo/pull/7"],
+    ["is over the length bound", `https://github.com/${"a".repeat(2048)}`],
+    ["holds a control character", "https://github.com/a/b/pull/7\u001B[31m"],
+    ["is no string", 7],
+    ["is missing", undefined],
+  ];
+
+  refused.forEach(([name, htmlUrl]) => {
+    it.effect(`is left out when it ${name}, and the reading stays`, () =>
+      Effect.gen(function* () {
+        const { client, host, input } = yield* setup;
+        host.state.pull = pullPayload({ htmlUrl });
+        const reading = yield* client.readPullRequest(input);
+        expect(reading).not.toHaveProperty("webUrl");
+        expect(reading).toMatchObject({
+          headSha: pullPayload().head.sha,
+          mergeable: true,
+          state: "open",
+        });
+      }),
+    );
+  });
 });
 
 describe("the installation token", () => {

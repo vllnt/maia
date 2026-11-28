@@ -340,8 +340,51 @@ void test("pr status shows what the Node saw and how many events woke the Sessio
   ]);
   assert.match(
     output.stdout.join(""),
-    /open +failed=1,passed=2,pending=0 +mergeable +1 +2 +ok\n$/u,
+    /open +failed=1,passed=2,pending=0 +mergeable +1 +2 +ok +-\n$/u,
   );
+});
+
+void test("pr status prints the address the Node read, in text and in JSON, and a dash when it read none", async () => {
+  const webUrl = "https://code.example.test/a/b/-/changes/7";
+  const reading = {
+    checks: { failed: 0, passed: 1, pending: 0 },
+    headSha: "a".repeat(40),
+    mergeable: "mergeable",
+    observedAt: at,
+    state: "open",
+  };
+  const answer = {
+    method: "pr.status",
+    sessionId,
+    statuses: [
+      {
+        link,
+        observation: { ...reading, webUrl },
+        wakes: { delivered: 0, skipped: 0 },
+      },
+      {
+        link: { ...link, linkId: `prlink_${"d".repeat(32)}`, number: 8 },
+        observation: reading,
+        wakes: { delivered: 0, skipped: 0 },
+      },
+    ],
+  };
+  const text = answering(answer);
+  assert.equal(await text.run(["pr", "status", sessionId]), 0);
+  const [header, first, second] = text.stdout.join("").split("\n");
+  assert.match(header ?? "", / +POLL +ADDRESS$/u);
+  assert.match(
+    first ?? "",
+    / +ok +https:\/\/code\.example\.test\/a\/b\/-\/changes\/7$/u,
+  );
+  assert.match(second ?? "", /#8 .* +ok +-$/u);
+  const json = answering(answer);
+  assert.equal(await json.run(["--json", "pr", "status", sessionId]), 0);
+  assert.match(
+    json.stdout.join(""),
+    /"webUrl": ?"https:\/\/code\.example\.test\/a\/b\/-\/changes\/7"/u,
+  );
+  assert.equal(json.stdout.join("").split('"webUrl"').length, 2);
 });
 
 const watched = (watching: boolean, allowedAuthors: readonly string[]) => ({

@@ -278,7 +278,7 @@ const FAILURE_DIFFERS = "link_id = ? AND poll_error IS NOT ?";
  * What the last poll read, or why it could not; a reading clears an earlier
  * failure. Every poll moves the reading's time, so that alone signals
  * nothing: the Session's stream moves when the state, the merge state, the
- * head, a check count or the failure changes.
+ * head, a check count, the address or the failure changes.
  */
 export const writeObservation = (
   database: DatabaseSync,

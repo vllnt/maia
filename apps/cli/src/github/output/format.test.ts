@@ -54,6 +54,6 @@ void test("a link that was never polled shows dashes, and a failed poll names wh
   assert.match(text, /^LINK +PULL REQUEST +SESSION +WATCH/u);
   assert.match(
     text,
-    /prlink_1 +example-org\/example-repo#3 +session_1 +not-watching +1 +authors=- +- +- +- +0 +0 +rate_limited\n$/u,
+    /prlink_1 +example-org\/example-repo#3 +session_1 +not-watching +1 +authors=- +- +- +- +0 +0 +rate_limited +-\n$/u,
   );
 });

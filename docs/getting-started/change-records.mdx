@@ -40,6 +40,8 @@ The Node writes other aggregate types too, such as the ones of Sessions. This ta
 
 A pull request link also keeps its own `pr-link` stream. `pr.watch` compares that revision, so follow `session-pr` to know when to read `pr.status` again.
 
+A reading in `pr.status` carries `webUrl`, the pull request's address as the code host gave it. The Node never builds the address, so show that one or none: it is absent until a poll of a watched pull request succeeds, and `session-pr` moves when a poll first reads it or reads another one.
+
 ## Who receives a record
 
 The stream checks the subscriber's credential first, then filters by the scopes the subscription names:

@@ -15,6 +15,7 @@ import {
   commentPayload,
   LINKED_AT,
   NEXT_HEAD_SHA,
+  PULL_WEB_URL,
   pullPayload,
 } from "./testing/api-fixtures.js";
 import { makeFakeGithub } from "./testing/fake-host.js";
@@ -388,6 +389,44 @@ describe("what a poll polls", () => {
         });
         yield* watcher.tick;
         expect(host.seen).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "gives `pr.status` the address the host gave: none before a poll, none for a reading stored without one, none the host got wrong",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const { database, host, watcher } = fixture;
+        const link = yield* watchPull(fixture);
+        expect(yield* statusOf(fixture)).not.toHaveProperty("observation");
+        database
+          .prepare("UPDATE pr_links SET observation_json = ? WHERE link_id = ?")
+          .run(
+            JSON.stringify({
+              checks: { failed: 0, passed: 0, pending: 0 },
+              headSha: pullPayload().head.sha,
+              mergeable: "mergeable",
+              observedAt: LINKED_AT,
+              state: "open",
+            }),
+            link.linkId,
+          );
+        const stored = yield* statusOf(fixture);
+        expect(stored?.observation?.state).toBe("open");
+        expect(stored?.observation).not.toHaveProperty("webUrl");
+        yield* watcher.tick;
+        expect((yield* statusOf(fixture))?.observation?.webUrl).toBe(
+          PULL_WEB_URL,
+        );
+        host.state.pull = pullPayload({
+          htmlUrl: "https://user:secret@github.com/a/b/pull/7",
+        });
+        yield* watcher.tick;
+        const refused = yield* statusOf(fixture);
+        expect(refused).not.toHaveProperty("pollError");
+        expect(refused?.observation?.state).toBe("open");
+        expect(refused?.observation).not.toHaveProperty("webUrl");
       }),
   );
 
