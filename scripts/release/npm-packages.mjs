@@ -1034,6 +1034,7 @@ const assertPackedArchivePaths = (entries, expectedId, tarballName) => {
     const allowed =
       path === "package" ||
       path === "package/package.json" ||
+      path === "package/LICENSE" ||
       path === "package/README.md" ||
       path === "package/dist" ||
       path === distribution ||
@@ -1086,6 +1087,9 @@ const assertPackedDocumentation = (entries, tarballName) => {
   });
 };
 
+/** The files every published package carries. */
+const commonPackedTargets = ["./package.json", "./LICENSE", "./README.md"];
+
 /**
  * The Node tarball must carry the required hosts, and the checks cover any
  * other host it packs.
@@ -1093,8 +1097,7 @@ const assertPackedDocumentation = (entries, tarballName) => {
  */
 const requiredPackedTargets = (manifest, expectedId, byPath) => {
   const targets = [
-    "./package.json",
-    "./README.md",
+    ...commonPackedTargets,
     ...declaredPackageTargets(manifest.exports),
     ...declaredPackageTargets(manifest.bin),
   ];

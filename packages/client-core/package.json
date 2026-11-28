@@ -20,6 +20,7 @@
     "url": "git+https://github.com/vllnt/maia.git",
     "directory": "packages/client-core"
   },
+  "license": "MIT",
   "type": "module",
   "sideEffects": false,
   "exports": {

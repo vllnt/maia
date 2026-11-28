@@ -135,7 +135,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // D-403 (2026-11-28, PLACEMENT-LIMIT): merged with main at a9edf2bd (#611), the limit column of `session placement show` and the refusal schema the CLI bundles need 660 KiB (675,498 bytes measured; +741 over main's 674,757 measured at a9edf2bd, which left 59 under 659 KiB).
 // D-407 (2026-11-28, D-SPAWN P1-21): merged with main at 556ffc96 (#620), the refusal that names `session reconcile`, the line of a refused pass and the resume claim handed over by identity need 661 KiB (675,848 bytes measured; +350 over main's 675,498 measured at 959274b0, which left 342 under 660 KiB).
 // D-413 (2026-11-28, ROUTINE-EDIT): merged with main at a8485839c (#634, after #632), the routine update and move leaves and the schemas the CLI bundles need 665 KiB (680,208 bytes measured; +3,652 over main's 676,556 measured at a8485839c, which left 308 under 661 KiB).
-const PACKED_CEILING_BYTES = 665 * 1024;
+// D-427 (2026-11-28, MIT licence): merged with main at 2d46d5a4d (#640, after #635), the `LICENSE` the pack now carries (1,062 bytes unpacked) and the licence field need 666 KiB (681,116 bytes measured on the builder's host; +711 over the 680,405 the same build of main reads there. The CI run of 2d46d5a4d read 680,399, which left 561 under 665 KiB).
+const PACKED_CEILING_BYTES = 666 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -208,7 +209,8 @@ const PACKED_CEILING_BYTES = 665 * 1024;
 // D-407 (2026-11-28, D-SPAWN P1-21): merged with main at 556ffc96 (#620), the refusal that names `session reconcile`, the line of a refused pass and the resume claim handed over by identity need 2094 KiB (2,143,831 bytes measured; +1,164 over main's 2,142,667 measured at 959274b0, which left 565 under 2093 KiB).
 // D-414 (2026-11-28, Desktop goal ops): merged with main at 0e259c93 (#631, after #630), the Desktop projection of the four goal descriptors that the CLI bundles needs 2095 KiB (2,144,619 bytes measured, the same in the CI run; +504 over main's 2,144,115 measured at 0e259c93, which left 141 under 2094 KiB).
 // D-413 (2026-11-28, ROUTINE-EDIT): merged with main at a8485839c (#634, after #632), the routine update and move leaves and the schemas the CLI bundles need 2114 KiB (2,164,066 bytes measured; +19,447 over main's 2,144,619 measured at a8485839c, which left 661 under 2095 KiB).
-const UNPACKED_CEILING_BYTES = 2114 * 1024;
+// D-427 (2026-11-28, MIT licence): merged with main at 2d46d5a4d (#640, after #635), the `LICENSE` the pack now carries (1,062 bytes) and the licence field (20 bytes) need 2116 KiB (2,165,836 bytes measured on the builder's host, where the same build of main reads 2,164,754, 440 bytes above the CI run's 2,164,314 for 2d46d5a4d; +1,082 over main on that host. The CI run left 422 under 2114 KiB).
+const UNPACKED_CEILING_BYTES = 2116 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.

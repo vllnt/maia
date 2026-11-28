@@ -233,6 +233,7 @@ const createRepositoryFixture = (root) => {
 /** @param {string} packageDirectory @param {string} id */
 const writeCommonFixtureFiles = (packageDirectory, id) => {
   writeFileSync(join(packageDirectory, "README.md"), `${id}\n`, "utf8");
+  writeFileSync(join(packageDirectory, "LICENSE"), "MIT License\n", "utf8");
   const distributionDirectory = join(packageDirectory, "dist");
   mkdirSync(distributionDirectory);
   if (id === nodePackage) return distributionDirectory;
@@ -792,6 +793,35 @@ void test("rejects extra archive entries", () => {
       () => verifyNpmTarballs({ directory, version: canaryVersion }),
       /unexpected path package\/secret\.txt/u,
     );
+  });
+});
+
+void test("rejects an archive without the licence file", () => {
+  withTemporary((directory) => {
+    makeCanaryTarballs(directory, (id) =>
+      id === "@maiaos/protocol"
+        ? (packageDirectory) => {
+            rmSync(join(packageDirectory, "LICENSE"));
+          }
+        : undefined,
+    );
+    assert.throws(
+      () => verifyNpmTarballs({ directory, version: canaryVersion }),
+      /missing required file package\/LICENSE/u,
+    );
+  });
+});
+
+void test("the six published packages name the licence and carry the repository's licence text", () => {
+  const licence = readFileSync(join(repositoryRoot, "LICENSE"), "utf8");
+  RELEASE_PACKAGES.forEach(({ directory }) => {
+    assert.equal(
+      readFileSync(join(repositoryRoot, directory, "LICENSE"), "utf8"),
+      licence,
+      `${directory}/LICENSE is a copy of the root LICENSE`,
+    );
+    const manifest = readJson(join(repositoryRoot, directory, "package.json"));
+    assert.equal(manifest.license, "MIT", directory);
   });
 });
 

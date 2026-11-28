@@ -97,4 +97,4 @@ Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) and [`AGENTS.md`](./AGENTS.md) first
 
 ## License
 
-No license has been published yet. All rights reserved.
+Maia is licensed under the [MIT License](./LICENSE).

@@ -18,6 +18,7 @@
     "url": "git+https://github.com/vllnt/maia.git",
     "directory": "packages/web-ui"
   },
+  "license": "MIT",
   "type": "module",
   "sideEffects": [
     "**/*.css"

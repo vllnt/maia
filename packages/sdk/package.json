@@ -22,6 +22,7 @@
     "url": "git+https://github.com/vllnt/maia.git",
     "directory": "packages/sdk"
   },
+  "license": "MIT",
   "packageManager": "pnpm@11.20.0",
   "type": "module",
   "sideEffects": false,

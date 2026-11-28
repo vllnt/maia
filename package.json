@@ -19,6 +19,7 @@
     "type": "git",
     "url": "git+https://github.com/vllnt/maia.git"
   },
+  "license": "MIT",
   "packageManager": "pnpm@11.20.0",
   "engines": {
     "node": "24.22.1",
