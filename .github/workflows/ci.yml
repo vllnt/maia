@@ -68,6 +68,7 @@ jobs:
       node: ${{ steps.scope.outputs.node }}
       packages: ${{ steps.scope.outputs.packages }}
       tested: ${{ steps.tested.outputs.tested }}
+      web: ${{ steps.scope.outputs.web }}
     steps:
       # Depth 100 reaches a merge group's base commit: the group's commit sits
       # a few commits above it, one per queued pull request. A base the history
@@ -79,10 +80,7 @@ jobs:
           persist-credentials: false
           set-safe-directory: false
       - name: Install pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        with:
-          run_install: false
-          version: 11.20.0
+        uses: ./.github/actions/install-pnpm
       - name: Install Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -114,7 +112,8 @@ jobs:
           node scripts/quality/change-scope.mjs --github-output packages plan
           node scripts/quality/change-scope.mjs --include @maiaos/node --github-output node plan
           node scripts/quality/change-scope.mjs --include @maiaos/client --github-output client plan
-          node scripts/quality/change-scope.mjs --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --github-output native plan
+          node scripts/quality/change-scope.mjs --include @maiaos/web --github-output web plan
+          node scripts/quality/change-scope.mjs --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan
       - name: Say that macOS does not run without a macOS runner
         if: ${{ always() && vars.MAIA_MACOS_RUNNER == '' && steps.scope.outputs.node != 'false' }}
         run: |
@@ -148,10 +147,7 @@ jobs:
           persist-credentials: false
           set-safe-directory: false
       - name: Install pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        with:
-          run_install: false
-          version: 11.20.0
+        uses: ./.github/actions/install-pnpm
       - name: Install Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -303,7 +299,7 @@ jobs:
       matrix:
         include:
           - shard: tooling and packages
-            command: pnpm test:tooling && node scripts/quality/change-scope.mjs --exclude @maiaos/node turbo run test
+            command: pnpm test:tooling && node scripts/quality/change-scope.mjs --exclude @maiaos/node --exclude @maiaos/web turbo run test
     steps:
       - name: Require the scope job
         env:
@@ -320,10 +316,7 @@ jobs:
           persist-credentials: false
           set-safe-directory: false
       - name: Install pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        with:
-          run_install: false
-          version: 11.20.0
+        uses: ./.github/actions/install-pnpm
       - name: Install Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -370,10 +363,53 @@ jobs:
           persist-credentials: false
           set-safe-directory: false
       - name: Install pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        uses: ./.github/actions/install-pnpm
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          run_install: false
-          version: 11.20.0
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          node-version-file: .node-version
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Run package tests
+        run: ${{ matrix.command }}
+
+  # The web suite has a job of its own, so a change that leaves the web app
+  # alone skips it and the other package tests do not wait behind it. Vitest
+  # takes VITEST_MAX_WORKERS over the worker count the package script names.
+  # The limit leaves room for a suite of 2,720 tests with two workers.
+  test-web:
+    name: Package tests (${{ matrix.shard }})
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.web != 'false' && needs.scope.outputs.tested != 'true')) }}
+    runs-on: linux-2vcpu
+    timeout-minutes: 20
+    env:
+      MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: web
+            command: VITEST_MAX_WORKERS=2 node scripts/quality/change-scope.mjs --include @maiaos/web turbo run test
+    steps:
+      - name: Require the scope job
+        env:
+          SCOPE_RESULT: ${{ needs.scope.result }}
+        run: |
+          if [ "$SCOPE_RESULT" != success ]; then
+            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
+            exit 1
+          fi
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 100
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Install pnpm
+        uses: ./.github/actions/install-pnpm
       - name: Install Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -406,10 +442,7 @@ jobs:
           persist-credentials: false
           set-safe-directory: false
       - name: Install pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        with:
-          run_install: false
-          version: 11.20.0
+        uses: ./.github/actions/install-pnpm
       - name: Install Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -467,10 +500,7 @@ jobs:
       - name: Build, analyze, fuzz and run every lifecycle scenario
         run: bash services/node/native/process-host/testing/run-linux-host-checks.sh "$RUNNER_TEMP/maia-process-host"
       - name: Install pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        with:
-          run_install: false
-          version: 11.20.0
+        uses: ./.github/actions/install-pnpm
       - name: Install Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -534,10 +564,7 @@ jobs:
           persist-credentials: false
           set-safe-directory: false
       - name: Install pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        with:
-          run_install: false
-          version: 11.20.0
+        uses: ./.github/actions/install-pnpm
       - name: Install Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -592,10 +619,7 @@ jobs:
           persist-credentials: false
           set-safe-directory: false
       - name: Install pnpm
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
-        with:
-          run_install: false
-          version: 11.20.0
+        uses: ./.github/actions/install-pnpm
       - name: Install Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -696,6 +720,7 @@ jobs:
       - growth
       - test
       - test-node
+      - test-web
       - client-e2e
       - native-host-linux
       - native-host-macos
@@ -770,6 +795,21 @@ jobs:
   cancel-after-test-node:
     name: Cancel the run if Node package tests fails
     needs: test-node
+    if: ${{ failure() && github.event_name == 'pull_request' }}
+    runs-on: linux-2vcpu
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel the run
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh run cancel "$GITHUB_RUN_ID" || echo "::notice::The run was not cancelled; the token cannot cancel it."
+
+  cancel-after-test-web:
+    name: Cancel the run if Web package tests fails
+    needs: test-web
     if: ${{ failure() && github.event_name == 'pull_request' }}
     runs-on: linux-2vcpu
     timeout-minutes: 2

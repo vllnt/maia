@@ -1,0 +1,27 @@
+name: Install pnpm
+description: >-
+  Installs the pnpm version the repository pins, without installing
+  dependencies. A first attempt that fails, such as a connection the package
+  registry drops, gets one more after a short pause. The step fails only when
+  both attempts fail. The job must check the repository out first.
+runs:
+  using: composite
+  steps:
+    - name: Install pnpm
+      id: first
+      continue-on-error: true
+      uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      with:
+        run_install: false
+        version: 11.20.0
+    - name: Wait before the second attempt
+      if: ${{ steps.first.outcome == 'failure' }}
+      shell: bash
+      run: sleep 10
+    # The setup removes what an earlier attempt left before it installs.
+    - name: Install pnpm (second attempt)
+      if: ${{ steps.first.outcome == 'failure' }}
+      uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      with:
+        run_install: false
+        version: 11.20.0

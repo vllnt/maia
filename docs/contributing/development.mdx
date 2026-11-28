@@ -1327,11 +1327,11 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
 ```text
                  scope (2 vCPU): finds the base, decides which jobs run
                                    │
-   ┌────────────┬─────────────┬────┴────────┬───────────────┬───────────────┬───────────────┐
- quality:     test: tooling  test: Node    client E2E     Linux process   macOS process   metrics
- format,      + packages     in 3 shards   (client        host (native    host (Node      (size, health,
- policy, lint (tooling or    (Node         changed)       sources, CI)    changed)        startup; tooling
- typecheck,   any package)   changed)                                                     or any package)
+   ┌────────────┬─────────────┬────┴────────┬────────────┬───────────────┬───────────────┬───────────────┐
+ quality:     test: tooling  test: Node    test: web   client E2E     Linux process   macOS process   metrics
+ format,      + packages     in 3 shards   (web        (client        host (native    host (Node      (size, health,
+ policy, lint (tooling or    (Node         changed)    changed)       sources, CI)    changed)        startup; tooling
+ typecheck,   any package)   changed)                                                                 or any package)
  build (saves
  the Turborepo
  cache)
@@ -1375,8 +1375,8 @@ would keep main red after one finding, since history cannot change. A merge
 group's run is never cancelled or replaced. Publishing ships the newest
 passing commit that main holds, so a replaced run delays a canary.
 
-A push to main skips the test jobs (`test`, `test-node`, `client-e2e` and the
-two process host jobs) when earlier runs already tested every commit it lands.
+A push to main skips the test jobs (`test`, `test-node`, `test-web`,
+`client-e2e` and the two process host jobs) when earlier runs already tested every commit it lands.
 A pull request run tests the merge of its head with its base, and a merge group
 run tests the commit that lands on main, so the push would repeat them. The
 scope job
@@ -1403,6 +1403,13 @@ the newest commit says nothing about an older commit whose run failed: skipping
 the tests would make the newest commit the green base and drop that failure from
 every later scope. The lookups stop at the first commit that no run vouches for,
 and the log names it.
+
+The merge group lookup lists every merge group run of the commit and checks
+each run's outcome itself. When the listing holds no passing run of this
+workflow, the scope job asks once more after 10 seconds and the second answer
+stands. The log then says which it was: no passing run (with the number of this
+workflow's runs the listing held), an answer without a run list, or a request
+that failed (`the lookup failed`), which is not repeated.
 
 Any other case, and any failed lookup, runs the tests. The `quality`, `growth`
 and `metrics` jobs and the `CI result` job always run on a push: `quality`
@@ -1436,11 +1443,18 @@ nothing, so its quality job runs on the small lane and the run uses no 4-vCPU
 runner; every check and the `CI result` job still report, which a path filter
 on the workflow would not allow. Jobs restore the pnpm store and the
 newest Turborepo cache, so unchanged packages are cache hits; only the quality
-job saves it. The E2E job installs the Playwright browsers while the client
+job saves it. Every job that needs pnpm installs it through one local action
+(`.github/actions/install-pnpm`), which tries once more after 10 seconds when
+the first attempt fails, so one dropped connection does not fail the job. The E2E job installs the Playwright browsers while the client
 builds. The scope, growth, CI result and Linux cancel-watcher jobs run on the small
 `linux-2vcpu` pool lane, which shares one capacity budget with the 4-vCPU
 builds and tests. The tooling and package tests run there too: a small runner
-is free sooner, and the job stays within its 10 minutes. Every job runs on a self-hosted runner. The macOS job runs
+is free sooner, and the job stays within its 10 minutes. The web suite has a
+job of its own on the same lane (`test-web`), which a change that cannot affect
+the web app skips. Its command sets `VITEST_MAX_WORKERS=2`, which Vitest takes
+over the one worker the package script names: on two cores of a development
+host the suite ran 161 seconds with two workers and 274 with one. Its limit is
+20 minutes, which leaves room for a suite of 2,720 tests with two workers. Every job runs on a self-hosted runner. The macOS job runs
 on the self-hosted macOS runner whose label the repository variable
 `MAIA_MACOS_RUNNER` names, and installs only the Node's dependencies; while
 the variable is empty, the macOS job is skipped, never passed, and the scope

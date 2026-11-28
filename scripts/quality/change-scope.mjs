@@ -3,6 +3,7 @@ import console from "node:console";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { join, matchesGlob, posix } from "node:path";
 import process from "node:process";
+import { setTimeout as delay } from "node:timers/promises";
 import { URLSearchParams } from "node:url";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
@@ -1111,7 +1112,8 @@ export const runBaseMode = async ({
  * @typedef {Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; fetchJson: FetchJson }>} GitHubApi
  * @typedef {Readonly<{ head: string; tree: string }>} TreeClaim A pull request head and the tree its run must have tested.
  * @typedef {Readonly<{ parent: string; sha: string; tree: string }>} Landed A commit of the push, with its sole parent.
- * @typedef {GitHubApi & Readonly<{ root: string }>} PushCheck The GitHub API and the checkout of the push.
+ * @typedef {(milliseconds: number) => Promise<unknown>} Sleep A wait; tests pass one that returns at once.
+ * @typedef {GitHubApi & Readonly<{ root: string; sleep: Sleep }>} PushCheck The GitHub API, the checkout of the push and the wait before a repeated lookup.
  */
 
 const mainRef = "refs/heads/main";
@@ -1301,33 +1303,59 @@ const findTestingRun = async (api, { sha, tree }) => {
   );
 };
 
+/** The wait before the one repeat of a merge group lookup that found no passing run. */
+const mergeGroupRepeatMilliseconds = 10_000;
+
 /**
- * The link to a passing merge group run of this workflow and repository for
- * the commit. The queue ran the tests on that commit, on top of its parent,
- * before the commit landed. @param {GitHubApi} api @param {string} sha
- * @returns {Promise<string | undefined>}
+ * One listing of the merge group runs of a commit: `url` links the first
+ * passing run of this workflow and repository, and `missing` says why there is
+ * none. The query names no status: this code checks the outcome of each run,
+ * not the server's filter. @param {GitHubApi} api @param {string} sha
+ * @returns {Promise<Readonly<{ missing: string } | { url: string }>>}
  */
-const mergeGroupRunOf = async (api, sha) => {
+const listMergeGroupRuns = async (api, sha) => {
   const body = await readRepository(api, "actions/runs", {
     event: "merge_group",
     ["head_sha"]: sha,
     ["per_page"]: "100",
-    status: "success",
   });
+  const listed = isRecord(body) ? body.workflow_runs : undefined;
+  if (!Array.isArray(listed)) {
+    return {
+      missing: "the merge group lookup failed: the answer holds no run list",
+    };
+  }
   const repository = api.environment.GITHUB_REPOSITORY ?? "";
-  return listOf(isRecord(body) ? body.workflow_runs : undefined)
-    .flatMap((run) =>
-      isRecord(run) &&
-      run.conclusion === "success" &&
-      run.event === "merge_group" &&
-      run.head_sha === sha &&
-      run.path === ciWorkflowPath &&
-      isRecord(run.head_repository) &&
-      run.head_repository.full_name === repository
-        ? [String(run.html_url ?? "")]
-        : [],
-    )
-    .at(0);
+  const runs = listed.flatMap((/** @type {unknown} */ run) =>
+    isRecord(run) &&
+    run.event === "merge_group" &&
+    run.head_sha === sha &&
+    run.path === ciWorkflowPath &&
+    isRecord(run.head_repository) &&
+    run.head_repository.full_name === repository
+      ? [run]
+      : [],
+  );
+  const passed = runs.find((run) => run.conclusion === "success");
+  return passed === undefined
+    ? {
+        missing: `no passing merge group run: the listing held ${String(runs.length)} of this workflow's runs`,
+      }
+    : { url: String(passed.html_url ?? "") };
+};
+
+/**
+ * The passing merge group run of this workflow and repository for the commit.
+ * The queue ran the tests on that commit, on top of its parent, before the
+ * commit landed. A listing without that run gets one more request after a
+ * fixed wait, and the second answer stands; a request that fails gets none.
+ * @param {PushCheck} check @param {string} sha
+ */
+const mergeGroupRunOf = async (check, sha) => {
+  const first = await listMergeGroupRuns(check, sha);
+  if ("url" in first) return first;
+  await check.sleep(mergeGroupRepeatMilliseconds);
+  return listMergeGroupRuns(check, sha);
 };
 
 /**
@@ -1348,10 +1376,12 @@ const testedOnItsOwn = async (check, { parent, sha, tree }) => {
   const pull = await findTestingRun(check, { sha, tree });
   if (pull.tested) return pull;
   const group = await mergeGroupRunOf(check, sha);
-  return group === undefined
-    ? untested(`commit ${short}: no passing merge group run; ${pull.reason}`)
+  return "missing" in group
+    ? untested(
+        `commit ${short}: ${group.missing} (asked twice); ${pull.reason}`,
+      )
     : {
-        reason: `a passing merge group run tested this commit: ${group}`,
+        reason: `a passing merge group run tested this commit: ${group.url}`,
         tested: true,
       };
 };
@@ -1390,13 +1420,15 @@ const testedChain = async (check, commits, proofs = []) => {
  * Anything short of that runs the tests: no base, a base that is not an
  * ancestor, no commit or more than 20, a merge commit, a commit with no
  * vouching run, a failed lookup. The lookups stop at the first such commit.
- * @param {PushCheck} input
+ * @param {Omit<PushCheck, "sleep"> & Readonly<{ sleep?: Sleep }>} input
  * @returns {Promise<TestedTree>}
  */
-export const findTestedTree = async (input) => {
+export const findTestedTree = async ({ sleep = delay, ...input }) => {
   try {
     const chain = landedSinceBase(input.environment, input.root);
-    return "landed" in chain ? await testedChain(input, chain.landed) : chain;
+    return "landed" in chain
+      ? await testedChain({ ...input, sleep }, chain.landed)
+      : chain;
   } catch (error) {
     return untested(
       `the lookup failed: ${error instanceof Error ? error.message : String(error)}`,

@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
+import { URL } from "node:url";
 
 import { repositoryRoot } from "../dev/environment.mjs";
 import { gitFixtureInjectedEnvironmentEntries } from "../lib/git-fixture-environment.mjs";
@@ -881,6 +882,7 @@ const findOnMain = ({ parent, root }, fetchJson, change = {}) =>
     environment: { ...pushToMain(parent), ...change },
     fetchJson,
     root,
+    sleep: () => Promise.resolve(),
   });
 
 /**
@@ -1123,14 +1125,23 @@ const pullRequestAnswer = (url, pulls, commit) => {
 
 /**
  * A GitHub that knows which commits a merge group run vouches for (`groups`
- * lists the runs of each commit) and which commits a pull request run recorded
- * (`pulls`), and records every request as `path?query`. `failing` names the
- * lookup that rejects: a run event, or "pulls".
- * @param {Readonly<{ failing?: string; groups?: Readonly<Record<string, ReadonlyArray<unknown>>>; pulls?: ReadonlyArray<string> }>} known
+ * holds the run list of each commit; `later` holds the list its second lookup
+ * gets, the same one unless given) and which commits a pull request run
+ * recorded (`pulls`), and records every request as `path?query`. `failing`
+ * names the lookup that rejects: a run event, or "pulls".
+ * @typedef {Readonly<{ failing?: string; groups?: Readonly<Record<string, unknown>>; later?: Readonly<Record<string, unknown>>; pulls?: ReadonlyArray<string> }>} KnownRuns
+ * @param {KnownRuns} known
  */
-const lookupsOfChain = ({ failing, groups = {}, pulls = [] }) => {
+const lookupsOfChain = ({
+  failing,
+  groups = {},
+  later = groups,
+  pulls = [],
+}) => {
   /** @type {Array<string>} */
   const requests = [];
+  /** @type {Set<string>} */
+  const asked = new Set();
   /** @type {import("./change-scope.mjs").FetchJson} */
   const fetchJson = (url) => {
     requests.push(`${url.pathname}${url.search}`);
@@ -1140,13 +1151,36 @@ const lookupsOfChain = ({ failing, groups = {}, pulls = [] }) => {
       return Promise.reject(new Error("HTTP 502"));
     }
     const head = url.searchParams.get("head_sha") ?? "";
-    return Promise.resolve(
-      event === "merge_group"
-        ? { ["workflow_runs"]: groups[head] ?? [] }
-        : pullRequestAnswer(url, pulls, commit),
-    );
+    if (event !== "merge_group") {
+      return Promise.resolve(pullRequestAnswer(url, pulls, commit));
+    }
+    const runs = (asked.has(head) ? later : groups)[head] ?? [];
+    asked.add(head);
+    return Promise.resolve({ ["workflow_runs"]: runs });
   };
   return { fetchJson, requests };
+};
+
+/**
+ * The tested decision for a chain on that GitHub, with its requests and the
+ * waits the lookup asked for; no wait is real.
+ * @param {Readonly<{ base: string; root: string }>} chain
+ * @param {KnownRuns} known
+ */
+const findWithWaits = async ({ base, root }, known) => {
+  /** @type {Array<number>} */
+  const waits = [];
+  const { fetchJson, requests } = lookupsOfChain(known);
+  const found = await findTestedTree({
+    environment: pushToMain(base),
+    fetchJson,
+    root,
+    sleep: (milliseconds) => {
+      waits.push(milliseconds);
+      return Promise.resolve();
+    },
+  });
+  return { found, requests, waits };
 };
 
 /** @typedef {Readonly<{ parent: string; sha: string; tree: string }>} Landed */
@@ -1195,10 +1229,17 @@ const onChain = async (count, check) => {
 const groupRunsOf = (commits) =>
   Object.fromEntries(commits.map(({ sha }) => [sha, [mergeGroupRun(sha)]]));
 
-/** The two lookups of a commit no pull request tied: the pulls, then the group run. @param {string} sha */
-const lookupsOf = (sha) => [
+/**
+ * The lookups of a commit no pull request tied: the pulls, then the group
+ * runs, asked `groupLookups` times. @param {string} sha @param {number} [groupLookups]
+ */
+const lookupsOf = (sha, groupLookups = 1) => [
   `/repos/owner/repo/commits/${sha}/pulls?per_page=100`,
-  `/repos/owner/repo/actions/runs?event=merge_group&head_sha=${sha}&per_page=100&status=success`,
+  ...Array.from(
+    { length: groupLookups },
+    () =>
+      `/repos/owner/repo/actions/runs?event=merge_group&head_sha=${sha}&per_page=100`,
+  ),
 ];
 
 void test("a push is tested when a passing merge group run vouches for its one commit", () =>
@@ -1245,7 +1286,7 @@ void test("a push is not tested while any commit since the base has no run to vo
     assert.match(found.reason, /no pull request is associated/u);
     assert.deepEqual(requests, [
       ...lookupsOf(first.sha),
-      ...lookupsOf(middle.sha),
+      ...lookupsOf(middle.sha, 2),
     ]);
   }));
 
@@ -1389,23 +1430,136 @@ const unprovenGroupRuns = [
   ["another commit", { ["head_sha"]: "2".repeat(40) }, noGroupRun],
   ["a failed run", { ["conclusion"]: "failure" }, noGroupRun],
   ["a cancelled run", { ["conclusion"]: "cancelled" }, noGroupRun],
+  // The listing names no status, so it holds the runs that have not ended.
+  ["a run that has not ended", { ["conclusion"]: undefined }, noGroupRun],
   ["a pull request run", { ["event"]: "pull_request" }, noGroupRun],
   ["a push run", { ["event"]: "push" }, noGroupRun],
 ];
 
-void test("a merge group run of another repository, workflow, commit or outcome vouches for nothing", () =>
+void test("a merge group run of another repository, workflow, commit, event or outcome vouches for nothing, however often it is listed", () =>
   onChain(1, async ({ base, commits, root }) => {
     const { sha } = commitAt(commits, 0);
     const found = await Promise.all(
       unprovenGroupRuns.map(([, change]) =>
-        findOnMain(
-          { parent: base, root },
-          lookupsOfChain({ groups: { [sha]: [mergeGroupRun(sha, change)] } })
-            .fetchJson,
+        findWithWaits(
+          { base, root },
+          { groups: { [sha]: [mergeGroupRun(sha, change)] } },
         ),
       ),
     );
-    assertDenied(unprovenGroupRuns, found);
+    assertDenied(
+      unprovenGroupRuns,
+      found.map((result) => result.found),
+    );
+    found.forEach(({ requests }) => {
+      assert.deepEqual(requests, lookupsOf(sha, 2));
+    });
+  }));
+
+void test("the merge group lookup asks for every run of the commit and leaves the outcome to its own check", () =>
+  onChain(1, async ({ base, commits, root }) => {
+    const { sha } = commitAt(commits, 0);
+    const { requests } = await findWithWaits(
+      { base, root },
+      { groups: groupRunsOf(commits) },
+    );
+    const lookup = new URL(
+      requests.at(-1) ?? "",
+      "https://api.example.invalid",
+    );
+    assert.deepEqual(
+      [...lookup.searchParams.keys()],
+      ["event", "head_sha", "per_page"],
+      "no status filter",
+    );
+    assert.equal(lookup.searchParams.get("head_sha"), sha);
+  }));
+
+void test("a passing merge group run is found among the runs that did not pass, in one lookup", () =>
+  onChain(1, async ({ base, commits, root }) => {
+    const { sha } = commitAt(commits, 0);
+    const others = [
+      { ["conclusion"]: undefined },
+      { ["conclusion"]: "failure" },
+      { ["conclusion"]: "cancelled" },
+      { ["path"]: ".github/workflows/genericity.yml" },
+    ].map((change) => mergeGroupRun(sha, { ...change, ["html_url"]: "other" }));
+    const { found, requests, waits } = await findWithWaits(
+      { base, root },
+      { groups: { [sha]: [...others, mergeGroupRun(sha)] } },
+    );
+    assert.deepEqual(found, {
+      reason: `a passing merge group run tested this commit: https://run/group-${sha.slice(0, 7)}`,
+      tested: true,
+    });
+    assert.deepEqual(requests, lookupsOf(sha));
+    assert.deepEqual(waits, []);
+  }));
+
+void test("a merge group run the first lookup does not list is found by the second, 10 seconds later", () =>
+  onChain(1, async ({ base, commits, root }) => {
+    const { sha } = commitAt(commits, 0);
+    const { found, requests, waits } = await findWithWaits(
+      { base, root },
+      { groups: {}, later: groupRunsOf(commits) },
+    );
+    assert.deepEqual(found, {
+      reason: `a passing merge group run tested this commit: https://run/group-${sha.slice(0, 7)}`,
+      tested: true,
+    });
+    assert.deepEqual(requests, lookupsOf(sha, 2));
+    assert.deepEqual(waits, [10_000]);
+  }));
+
+void test("a commit that two lookups list no passing merge group run for is not tested, and the reason counts what the second listed", () =>
+  onChain(1, async ({ base, commits, root }) => {
+    const { sha } = commitAt(commits, 0);
+    const short = sha.slice(0, 12);
+    const none = await findWithWaits({ base, root }, {});
+    assert.deepEqual(none.found, {
+      reason: `commit ${short}: no passing merge group run: the listing held 0 of this workflow's runs (asked twice); no pull request is associated with the commit`,
+      tested: false,
+    });
+    assert.deepEqual(none.requests, lookupsOf(sha, 2));
+    assert.deepEqual(none.waits, [10_000]);
+    const failed = await findWithWaits(
+      { base, root },
+      {
+        groups: { [sha]: [mergeGroupRun(sha, { ["conclusion"]: "failure" })] },
+      },
+    );
+    assert.match(failed.found.reason, /held 1 of this workflow's runs/u);
+  }));
+
+void test("a failed merge group request is not asked again, and an answer without a run list is: both run the tests and say the lookup failed", () =>
+  onChain(1, async ({ base, commits, root }) => {
+    const { sha } = commitAt(commits, 0);
+    const short = sha.slice(0, 12);
+    const rejected = await findWithWaits(
+      { base, root },
+      { failing: "merge_group", groups: groupRunsOf(commits) },
+    );
+    assert.deepEqual(rejected.found, {
+      reason: "the lookup failed: HTTP 502",
+      tested: false,
+    });
+    assert.deepEqual(rejected.requests, lookupsOf(sha));
+    assert.deepEqual(rejected.waits, []);
+    const malformed = await findWithWaits(
+      { base, root },
+      { groups: { [sha]: "no list" } },
+    );
+    assert.deepEqual(malformed.found, {
+      reason: `commit ${short}: the merge group lookup failed: the answer holds no run list (asked twice); no pull request is associated with the commit`,
+      tested: false,
+    });
+    assert.deepEqual(malformed.requests, lookupsOf(sha, 2));
+    // A list after an answer without one counts like any second answer.
+    const recovered = await findWithWaits(
+      { base, root },
+      { groups: { [sha]: "no list" }, later: groupRunsOf(commits) },
+    );
+    assert.equal(recovered.found.tested, true);
   }));
 
 void test("a push is not tested when a lookup of the chain fails", () =>

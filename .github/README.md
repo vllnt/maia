@@ -1,8 +1,10 @@
 # GitHub Automation
 
-`.github/` owns repository-hosted GitHub configuration. Its current executable
-surface is `workflows/*.yml`; future local actions must live in a focused child
-with an `action.yml` and must not hide product policy or credentials.
+`.github/` owns repository-hosted GitHub configuration. Its executable surface
+is `workflows/*.yml` and one local action, `actions/install-pnpm`: it installs
+the pinned pnpm for every CI job and tries once more when the first attempt
+fails. A local action lives in a focused child with an `action.yml` and must
+not hide product policy or credentials.
 
 Workflows orchestrate repository commands instead of reimplementing their
 logic. They use least-privilege permissions, immutable third-party action and
@@ -10,7 +12,8 @@ container references, bounded timeouts, and explicit artifact retention. CI is
 evidence for the exact commit and runner it executes, not a release claim.
 
 The CI quality job saves the Turborepo cache for the next run. Package tests
-(sharded: tooling and most packages, then the Node tests in three shards) and
+(sharded: tooling and most packages, the web suite, then the Node tests in
+three shards) and
 client renderer E2E retain their separate status checks. They do not wait for
 the quality job: they restore the newest cache and build what they need, and
 only the quality job saves it, so no two jobs race to write one entry. CI cache

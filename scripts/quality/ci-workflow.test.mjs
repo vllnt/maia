@@ -34,9 +34,10 @@ const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const workflow = /** @type {Record<string, unknown>} */ (
   parse(readFileSync(`${repositoryRoot}/.github/workflows/ci.yml`, "utf8"))
 );
-const rootManifest = /** @type {{ scripts: Record<string, string> }} */ (
-  JSON.parse(readFileSync(`${repositoryRoot}/package.json`, "utf8"))
-);
+const rootManifest =
+  /** @type {{ packageManager: string; scripts: Record<string, string> }} */ (
+    JSON.parse(readFileSync(`${repositoryRoot}/package.json`, "utf8"))
+  );
 const restoreCacheAction =
   "actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809";
 const saveCacheAction =
@@ -57,6 +58,7 @@ const workflowJobs = [
   "growth",
   "test",
   "test-node",
+  "test-web",
   "client-e2e",
   "native-host-linux",
   "native-host-macos",
@@ -71,7 +73,15 @@ const watchedGates = gateJobs.filter((name) => name !== "metrics");
 /** The job that cancels the run when its gate fails, after that gate ends. */
 const watcherJobs = watchedGates.map((name) => `cancel-after-${name}`);
 /** Jobs that run change-scope and so need the history back to the base. */
-const scopedJobs = new Set(["scope", "quality", "test", "test-node"]);
+const scopedJobs = new Set([
+  "scope",
+  "quality",
+  "test",
+  "test-node",
+  "test-web",
+]);
+/** The jobs that run package tests, each from its matrix command. */
+const testJobs = ["test", "test-node", "test-web"];
 /**
  * Jobs that wait for the scope job's outputs to start them.
  * @type {Readonly<Record<string, string>>}
@@ -82,6 +92,7 @@ const gatedJobs = {
   ["native-host-macos"]: "node",
   ["test"]: "packages",
   ["test-node"]: "node",
+  ["test-web"]: "web",
 };
 
 /** The repository variable naming the self-hosted macOS runner; empty skips the macOS job. */
@@ -248,21 +259,20 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
 });
 
 void test("keeps the job order, display names and runner lanes", () => {
-  assert.deepEqual(jobNames.slice(0, 9), workflowJobs);
+  assert.deepEqual(jobNames.slice(0, workflowJobs.length), workflowJobs);
   assert.deepEqual(
-    ["scope", "quality", "growth", "test", "test-node", "client-e2e"].map(
-      (name) => {
-        const job = workflowJob(name);
-        return [job.name, job["runs-on"]];
-      },
-    ),
+    workflowJobs.slice(0, 7).map((name) => {
+      const job = workflowJob(name);
+      return [name, job.name, job["runs-on"]];
+    }),
     [
-      ["Decide which jobs run", "linux-2vcpu"],
-      ["Format, lint, typecheck, build", qualityLane],
-      ["Growth, secrets, file size and subject", "linux-2vcpu"],
-      ["Package tests (${{ matrix.shard }})", "linux-2vcpu"],
-      ["Package tests (${{ matrix.shard }})", "linux-4vcpu"],
-      ["Client renderer E2E", "linux-4vcpu"],
+      ["scope", "Decide which jobs run", "linux-2vcpu"],
+      ["quality", "Format, lint, typecheck, build", qualityLane],
+      ["growth", "Growth, secrets, file size and subject", "linux-2vcpu"],
+      ["test", "Package tests (${{ matrix.shard }})", "linux-2vcpu"],
+      ["test-node", "Package tests (${{ matrix.shard }})", "linux-4vcpu"],
+      ["test-web", "Package tests (${{ matrix.shard }})", "linux-2vcpu"],
+      ["client-e2e", "Client renderer E2E", "linux-4vcpu"],
     ],
   );
 });
@@ -384,8 +394,8 @@ void test("only the scope and metrics jobs may read workflow runs and artifacts,
 });
 
 void test("the CI result job follows the other jobs, and the watchers follow it, one per watched gate", () => {
-  assert.equal(jobNames[9], "result");
-  assert.deepEqual(jobNames.slice(10), watcherJobs);
+  assert.equal(jobNames[workflowJobs.length], "result");
+  assert.deepEqual(jobNames.slice(workflowJobs.length + 1), watcherJobs);
 });
 
 void test("a watcher alone may write to Actions, to cancel its run", () => {
@@ -411,6 +421,7 @@ void test("a pull request run cancels at its first failed gate and a push never 
     "cancel-after-quality",
     "cancel-after-test",
     "cancel-after-test-node",
+    "cancel-after-test-web",
     "cancel-after-client-e2e",
     "cancel-after-native-host-linux",
     "cancel-after-native-host-macos",
@@ -496,6 +507,7 @@ void test("every gate runs unless cancelled, so a failed scope job cannot skip i
     "quality",
     "test",
     "test-node",
+    "test-web",
     "client-e2e",
     "native-host-linux",
     "native-host-macos",
@@ -560,6 +572,69 @@ void test("no job or step may fail without failing its check", () => {
       );
     });
   });
+});
+
+const installPnpmAction = "./.github/actions/install-pnpm";
+
+void test("every job that installs pnpm does it through the one local action, after the checkout", () => {
+  const installing = workflowJobs.filter((name) =>
+    workflowSteps(workflowJob(name)).some((step) =>
+      String(step.uses ?? "").includes("pnpm"),
+    ),
+  );
+  assert.deepEqual(
+    installing,
+    workflowJobs.filter((name) => name !== "growth"),
+  );
+  installing.forEach((name) => {
+    const steps = workflowSteps(workflowJob(name));
+    const install = steps.findIndex(({ uses }) => uses === installPnpmAction);
+    const checkout = steps.findIndex(({ uses }) =>
+      String(uses).startsWith("actions/checkout@"),
+    );
+    assert.ok(checkout !== -1 && checkout < install, name);
+    assert.equal(steps[install]?.name, "Install pnpm", name);
+    assert.equal(steps[install]?.with, undefined, name);
+    assert.equal(
+      steps.filter(({ uses }) => String(uses ?? "").includes("pnpm")).length,
+      1,
+      name,
+    );
+  });
+});
+
+/** The steps of the local action that installs pnpm. */
+const installPnpmSteps = () => {
+  const manifest = `${repositoryRoot}/.github/actions/install-pnpm/action.yml`;
+  const action = requireRecord(parse(readFileSync(manifest, "utf8")));
+  const runs = requireRecord(action.runs);
+  assert.equal(runs.using, "composite");
+  assert.ok(Array.isArray(runs.steps));
+  return runs.steps.map(requireRecord);
+};
+
+void test("the local action installs the pinned pnpm and tries once more, after a pause, only when the first attempt failed", () => {
+  const [first, pause, second, ...more] = installPnpmSteps();
+  assert.deepEqual(more, []);
+  assert.match(
+    String(first?.uses),
+    /^pnpm\/action-setup@[0-9a-f]{40}$/u,
+    "a commit, not a tag",
+  );
+  assert.deepEqual(first?.with, {
+    ["run_install"]: false,
+    version: rootManifest.packageManager.replace(/^pnpm@/u, ""),
+  });
+  // The first attempt alone may fail without failing the job: the second
+  // attempt stands for it, and fails the step when it fails too.
+  assert.equal(first?.["continue-on-error"], true);
+  const afterFailure = `\${{ steps.${String(first?.id)}.outcome == 'failure' }}`;
+  assert.equal(pause?.if, afterFailure);
+  assert.match(String(pause?.run), /^sleep \d+$/u);
+  assert.equal(second?.if, afterFailure);
+  assert.equal(second?.uses, first?.uses);
+  assert.deepEqual(second?.with, first?.with);
+  assert.equal(second?.["continue-on-error"], undefined);
 });
 
 void test("the quality job records and uploads the tested tree before it saves the cache", () => {
@@ -628,7 +703,7 @@ void test("the quality and metrics jobs restore the newest Turbo cache; the test
     workflowStep(workflowJob("quality"), "Run quality check").run,
     "pnpm check:quality",
   );
-  ["test", "test-node"].forEach((name) => {
+  testJobs.forEach((name) => {
     assert.equal(
       workflowStep(workflowJob(name), "Run package tests").run,
       "${{ matrix.command }}",
@@ -686,7 +761,7 @@ void test("the jobs that run change-scope read the base the scope job found", ()
     workflowStep(workflowJob("quality"), "Run quality check").env,
     { [baseVariable]: pushBase },
   );
-  ["test", "test-node"].forEach((name) => {
+  testJobs.forEach((name) => {
     assert.deepEqual(workflowJob(name).env, { [baseVariable]: pushBase });
   });
 });
@@ -1002,7 +1077,8 @@ void test("each gated job starts on exactly the scope output it needs", () => {
     `${scopeScript} --github-output packages plan`,
     `${scopeScript} --include @maiaos/node --github-output node plan`,
     `${scopeScript} --include @maiaos/client --github-output client plan`,
-    `${scopeScript} --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --github-output native plan`,
+    `${scopeScript} --include @maiaos/web --github-output web plan`,
+    `${scopeScript} --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan`,
   ]);
 });
 
@@ -1032,6 +1108,7 @@ void test("exactly the test jobs carry the tested-tree condition", () => {
     "native-host-macos",
     "test",
     "test-node",
+    "test-web",
   ]);
   // The quality, growth, metrics and result jobs still run on a tested tree.
   [...workflowJobs, "result"].forEach((name) => {
@@ -1075,7 +1152,7 @@ void test("test shards together run exactly the pnpm test gate", () => {
   assert.deepEqual(packages.length, 1);
   assert.deepEqual(packages[0]?.split(" && "), [
     "pnpm test:tooling",
-    `${scopeScript} --exclude @maiaos/node turbo run test`,
+    `${scopeScript} --exclude @maiaos/node --exclude @maiaos/web turbo run test`,
   ]);
   const nodeShards = matrixEntries("test-node").map(({ command }) =>
     String(command),
@@ -1087,10 +1164,23 @@ void test("test shards together run exactly the pnpm test gate", () => {
       `${scopeScript} --include @maiaos/node turbo run test -- --shard=${String(index + 1)}/${String(nodeShards.length)}`,
     );
   });
-  const shards = [...matrixEntries("test"), ...matrixEntries("test-node")].map(
-    ({ shard }) => shard,
-  );
+  const shards = testJobs
+    .flatMap((name) => matrixEntries(name))
+    .map(({ shard }) => shard);
   assert.equal(new Set(shards).size, shards.length);
+});
+
+void test("the web suite runs alone, with two workers that the job's command names", () => {
+  // Sized for a suite of 2,720 tests with two workers.
+  assert.equal(workflowJob("test-web")["timeout-minutes"], 20);
+  // Vitest takes VITEST_MAX_WORKERS over the worker count the package script
+  // names, and rejects a second `--maxWorkers` on its command line.
+  assert.deepEqual(
+    matrixEntries("test-web").map(({ command }) => command),
+    [
+      `VITEST_MAX_WORKERS=2 ${scopeScript} --include @maiaos/web turbo run test`,
+    ],
+  );
 });
 
 void test("installs the Playwright browsers while the client builds, and waits for them before E2E", () => {
