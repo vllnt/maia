@@ -353,6 +353,22 @@ export const readPermission = <TPermission extends string>(
 export const readExpectedRevision = (value: string | undefined): string =>
   readRevisionOption(value, "--expected-revision");
 
+/**
+ * The revision to replace, when given. A retry with `--command-id` must name
+ * the revision of its first attempt: a revision read again would be the one
+ * that attempt wrote, and the Node would refuse the retry as other input.
+ */
+export const readOptionalRevision = (
+  options: ReadonlyMap<string, string>,
+): string | undefined => {
+  const value = options.get("--expected-revision");
+  if (value === undefined && options.has("--command-id"))
+    throw new CliArgumentError(
+      "Option '--command-id' needs '--expected-revision' with the revision of the first attempt.",
+    );
+  return value === undefined ? undefined : readExpectedRevision(value);
+};
+
 const DURATION = /^([1-9]\d{0,5})(s|m|h)$/u;
 const unitSeconds = (unit: string | undefined): number => {
   if (unit === "h") return 3600;

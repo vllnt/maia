@@ -700,10 +700,42 @@ const waitResult = (
   ],
 });
 
-/** A send whose Session reads at revision 6, whose turn settles as `state`. */
+/** The Node's refusal of a send whose Session is past the revision it carries. */
+const movedOn = {
+  error: {
+    code: "storage_conflict",
+    message: "The session revision changed before the turn was sent.",
+    retryable: true,
+  },
+  ok: false,
+} as const;
+
+/** The Node's refusal of a send to a Session that does not run: the same code, no revision involved. */
+const notRunning = {
+  error: {
+    code: "storage_conflict",
+    message: "The session is idle, not running: start it first.",
+    retryable: true,
+  },
+  ok: false,
+} as const;
+
+const accepted = { ok: true, value: sentTurn } as const;
+
+type SendAnswers = {
+  readonly later?: string;
+  readonly sent?: Effect.Success<ReturnType<CliDependencies["sendTurn"]>>;
+};
+
+/**
+ * A send whose Session reads at revision 6, then at `later` on every read
+ * after the first, whose turn settles as `state`; the Node answers the send
+ * with `sent`.
+ */
 const runSend = async (
   extra: readonly string[],
   state: "completed" | "failed" | "outcome-unknown" | "running" = "completed",
+  { later = session.revision, sent = accepted }: SendAnswers = {},
 ) => {
   const calls: unknown[] = [];
   const capture = createIo();
@@ -711,13 +743,14 @@ const runSend = async (
     makeDependencies({
       sendTurn: (input) => {
         calls.push(["send", input]);
-        return Effect.succeed({ ok: true, value: sentTurn });
+        return Effect.succeed(sent);
       },
       showSession: (sessionId) => {
+        const revision = calls.length === 0 ? session.revision : later;
         calls.push(["show", sessionId]);
         return Effect.succeed({
           ok: true,
-          value: { method: "session.show", session },
+          value: { method: "session.show", session: { ...session, revision } },
         });
       },
       waitTurns: (input) => {
@@ -739,8 +772,82 @@ const runSend = async (
     "0.0.0",
     capture.io,
   );
-  return { calls, code, stdout: capture.stdout.join("") };
+  return {
+    calls,
+    code,
+    stderr: capture.stderr.join(""),
+    stdout: capture.stdout.join(""),
+  };
 };
+
+const sendAt = (expectedRevision: string) => [
+  "send",
+  {
+    expectedRevision,
+    prompt: "Inspect the repository.",
+    sessionId: session.id,
+  },
+];
+
+void test("turn send without --expected-revision reads the Session's revision, then sends at it", async () => {
+  const run = await runSend([]);
+  assert.equal(run.code, 0);
+  assert.deepEqual(run.calls, [["show", session.id], sendAt("6")]);
+});
+
+void test("turn send --expected-revision sends that revision and reads nothing", async () => {
+  const run = await runSend(["--expected-revision", "4"]);
+  assert.equal(run.code, 0);
+  assert.deepEqual(run.calls, [sendAt("4")]);
+});
+
+void test("turn send at a named stale revision is refused with the Node's conflict, exit 75", async () => {
+  const run = await runSend(["--expected-revision", "4"], "completed", {
+    later: "7",
+    sent: movedOn,
+  });
+  assert.equal(run.code, 75);
+  assert.equal(run.stdout, "");
+  assert.equal(run.stderr, `maia: ${movedOn.error.message}\n`);
+  assert.deepEqual(run.calls, [sendAt("4")]);
+});
+
+void test("turn send whose Session moves between the read and the send names the command to run again and sends once", async () => {
+  const run = await runSend([], "completed", { later: "7", sent: movedOn });
+  assert.equal(run.code, 75);
+  assert.equal(run.stdout, "");
+  assert.equal(
+    run.stderr,
+    `maia: The revision changed after this command read it (6, now 7). Run 'maia session turn send --session ${session.id} --prompt-stdin' again.\n`,
+  );
+  assert.deepEqual(run.calls, [
+    ["show", session.id],
+    sendAt("6"),
+    ["show", session.id],
+  ]);
+});
+
+void test("turn send to a Session that does not run keeps the Node's message and sends once", async () => {
+  const run = await runSend([], "completed", { sent: notRunning });
+  assert.equal(run.code, 75);
+  assert.equal(run.stdout, "");
+  assert.equal(run.stderr, `maia: ${notRunning.error.message}\n`);
+  assert.deepEqual(run.calls, [
+    ["show", session.id],
+    sendAt("6"),
+    ["show", session.id],
+  ]);
+});
+
+void test("turn send refuses --command-id without --expected-revision before any request", async () => {
+  const run = await runSend(["--command-id", "send-1"]);
+  assert.equal(run.code, 64);
+  assert.deepEqual(run.calls, []);
+  assert.match(
+    run.stderr,
+    /'--command-id' needs '--expected-revision' with the revision of the first attempt/u,
+  );
+});
 
 void test("turn send passes the same command ID and revision on a retry", async () => {
   const retryArguments = ["--expected-revision", "6", "--command-id", "send-1"];

@@ -200,9 +200,10 @@ void test("prints a leaf's usage, typed arguments, example and operation", () =>
   const text = formatNodeHelp(node);
   assert.match(
     text,
-    /^Usage: maia session start <session-id> --expected-revision <revision>/u,
+    /^Usage: maia session start <session-id> \[--expected-revision <revision>\]/u,
   );
-  assert.match(text, /--expected-revision <revision> +integer, required/u);
+  assert.match(text, /<session-id> +id, required/u);
+  assert.match(text, /--expected-revision <revision> +integer\n/u);
   assert.match(text, /Example:\n {2}maia --json session start session_1/u);
   assert.match(text, /Operation: session\.start/u);
   assert.match(text, /Global options: --json, --profile <name>/u);

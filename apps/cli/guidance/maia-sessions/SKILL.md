@@ -25,8 +25,9 @@ the CLI only reads and requests changes. Confirm each command on
    (outcome unknown), run `maia receipt show <command-id>` before any retry,
    and retry with the same id.
 5. A change to an existing Session carries its current
-   `--expected-revision <revision>`. Exit code 75 also covers a full or held
-   Node and guard limits, so read `error.code` first. For `revision_conflict`
+   `--expected-revision <revision>`; `session start` and `session turn send`
+   read it when none is named. Exit code 75 also covers a full or held Node
+   and guard limits, so read `error.code` first. For `revision_conflict`
    or `storage_conflict`, read the Session again and retry at its current
    revision only if it is idle and the change still applies; else observe or
    report. For `saturated`, `held` or `guard_*`, wait or report; never raise a
@@ -56,7 +57,7 @@ maia --json session placement show --harness <executor-id>
 maia --json session spawn <session-id> --harness <executor-id> --workspace <workspace-id> --to-node <name> --yes
 maia --json session stop <session-id> --expected-revision <revision> --children
 maia --json session reconcile <session-id>
-maia --json session start <session-id> --expected-revision <revision> --wait
+maia --json session start <session-id> --wait
 maia --json session wait <session-id> --until running --timeout 5m
 maia --json session turn queue <session-id>
 maia --json session approval list --session <session-id>

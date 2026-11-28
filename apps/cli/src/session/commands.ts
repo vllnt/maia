@@ -50,6 +50,7 @@ import {
   readDuration,
   readExpectedRevision,
   readLabels,
+  readOptionalRevision,
   readPageSize,
   readPermission,
   readSessionRole,
@@ -61,7 +62,11 @@ import {
   writeSuccess,
 } from "../command-line/index.js";
 import { freshnessOf, mergeLists, type NodeAnswer } from "../fleet/index.js";
-import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
+import {
+  changeAtRevision,
+  type CliNodeEffect,
+  type CliNodeResult,
+} from "../local-node/index.js";
 
 import type {
   CreateSessionInput,
@@ -895,20 +900,24 @@ export const runSessionWait = (
     return result.ok && !result.value.satisfied ? EXIT_DEADLINE : code;
   });
 
-const readLifecycleInput = (parsed: ParsedOptions): StartSessionInput => {
+/** The Session a lifecycle command names, and its command ID when given. */
+const readLifecycleTarget = (
+  parsed: ParsedOptions,
+): Omit<StartSessionInput, "expectedRevision"> => {
   const sessionId = parsed.positionals[0];
   if (sessionId === undefined) {
     throw new CliArgumentError("The session identifier is missing.");
   }
   const commandId = parsed.options.get("--command-id");
-  return {
-    expectedRevision: readExpectedRevision(
-      parsed.options.get("--expected-revision"),
-    ),
-    sessionId,
-    ...(commandId === undefined ? {} : { commandId }),
-  };
+  return { sessionId, ...(commandId === undefined ? {} : { commandId }) };
 };
+
+const readLifecycleInput = (parsed: ParsedOptions): StartSessionInput => ({
+  ...readLifecycleTarget(parsed),
+  expectedRevision: readExpectedRevision(
+    parsed.options.get("--expected-revision"),
+  ),
+});
 
 const parseSessionLifecycle = (
   verb: "resume" | "start" | "stop",
@@ -927,27 +936,48 @@ const parseSessionLifecycle = (
   return { flags: parsed.flags, input: readLifecycleInput(parsed) };
 };
 
+const RUNNING_DEADLINE_MILLISECONDS = 120_000;
+
+/** What `session start` names: the Session, the revision when given, and how long `--wait` waits. */
+const readStartInput = (tokens: readonly string[]) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--command-id", "--expected-revision", "--timeout"]),
+    new Set(["--wait"]),
+  );
+  requirePositionals(parsed.positionals, 1);
+  const target = readLifecycleTarget(parsed);
+  const named = readOptionalRevision(parsed.options);
+  const wait = parsed.flags.has("--wait");
+  const timeout = parsed.options.get("--timeout");
+  if (timeout !== undefined && !wait)
+    throw new CliArgumentError("Option '--timeout' needs '--wait'.");
+  const deadlineMilliseconds =
+    timeout === undefined
+      ? RUNNING_DEADLINE_MILLISECONDS
+      : readDuration(timeout, "--timeout", { max: 3600, min: 1 }) * 1000;
+  return { deadlineMilliseconds, named, target, wait };
+};
+
+/**
+ * `maia session start <session-id>`: without `--expected-revision` it reads
+ * the Session's revision, then starts at it.
+ */
 export const runSessionStart = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const parsed = parseOptions(
-      tokens,
-      new Set(["--command-id", "--expected-revision", "--timeout"]),
-      new Set(["--wait"]),
-    );
-    requirePositionals(parsed.positionals, 1);
-    const input = readLifecycleInput(parsed);
-    const wait = parsed.flags.has("--wait");
-    const timeout = parsed.options.get("--timeout");
-    if (timeout !== undefined && !wait)
-      throw new CliArgumentError("Option '--timeout' needs '--wait'.");
-    const deadlineMilliseconds =
-      timeout === undefined
-        ? RUNNING_DEADLINE_MILLISECONDS
-        : readDuration(timeout, "--timeout", { max: 3600, min: 1 }) * 1000;
-    const result = yield* context.dependencies.startSession(input);
+    const { deadlineMilliseconds, named, target, wait } =
+      readStartInput(tokens);
+    const { showSession, startSession } = context.dependencies;
+    const result = yield* changeAtRevision(named, {
+      change: (expectedRevision) =>
+        startSession({ ...target, expectedRevision }),
+      read: () => showSession(target.sessionId),
+      retry: `session start ${target.sessionId}`,
+      revisionOf: ({ session }) => ({ ok: true, value: session.revision }),
+    });
     if (!wait || !result.ok)
       return writeSessionResult(result, context, (value) => ({
         command: "session.start",
@@ -956,7 +986,6 @@ export const runSessionStart = (
     return yield* waitUntilRunning(result.value, context, deadlineMilliseconds);
   });
 
-const RUNNING_DEADLINE_MILLISECONDS = 120_000;
 const EXIT_NOT_RUNNING = 70;
 const EXIT_STILL_STARTING = 74;
 

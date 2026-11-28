@@ -10,6 +10,7 @@ import {
   type CliNodeEffect,
   type CliNodeResult,
   commandIdentifier,
+  revisionOrCurrent,
 } from "../local-node/index.js";
 import { readTextInput } from "../text-input/index.js";
 
@@ -68,22 +69,21 @@ const withStaleHint = (
 
 /**
  * The revision an update or a clear replaces: the one the person named, or
- * else the goal's current one. The Node still compares it when it applies the
- * change, so a goal changed after the read stays untouched and the call fails.
+ * else the goal's current one; a Session without a goal has none to replace.
  */
 const revisionToReplace = (
   show: GoalCliDependencies["showGoal"],
   sessionId: string,
   named: string | undefined,
 ): CliNodeEffect<string> =>
-  named === undefined
-    ? Effect.map(show({ sessionId }), (shown): CliNodeResult<string> => {
-        if (!shown.ok) return shown;
-        return shown.value.goal === null
-          ? { error: NO_GOAL, ok: false }
-          : { ok: true, value: shown.value.goal.revision };
-      })
-    : Effect.succeed({ ok: true, value: named });
+  revisionOrCurrent(
+    named,
+    () => show({ sessionId }),
+    ({ goal }) =>
+      goal === null
+        ? { error: NO_GOAL, ok: false }
+        : { ok: true, value: goal.revision },
+  );
 
 /** `maia goal set <session-id> [--file <path>] [--dod <line>...] [--budget-turns <n>] [--command-id <id>]`. */
 export const runGoalSet = (

@@ -317,6 +317,53 @@ export type CliNodeEffect<TValue> = Effect.Effect<
   Crypto.Crypto
 >;
 
+/**
+ * The revision a change expects: the one the person named, or else the one
+ * `read` shows now. A named revision reads nothing. The Node still compares
+ * the revision when it applies the change, so a target changed after the read
+ * stays untouched and the call fails.
+ */
+export const revisionOrCurrent = <TShown>(
+  named: string | undefined,
+  read: () => CliNodeEffect<TShown>,
+  revisionOf: (shown: TShown) => CliNodeResult<string>,
+): CliNodeEffect<string> =>
+  named === undefined
+    ? Effect.map(read(), (shown) =>
+        shown.ok ? revisionOf(shown.value) : shown,
+      )
+    : Effect.succeed({ ok: true, value: named });
+
+/**
+ * A change at the revision the person named, or else at the one `read` shows
+ * now. After a conflict on a revision the command read itself, it reads once
+ * more: when the revision moved, the message gives both revisions and the
+ * command to run again, which reads anew. A conflict that leaves the revision
+ * unchanged, and every conflict on a named revision, keeps the Node's own
+ * message.
+ */
+export const changeAtRevision = <TShown, TValue>(
+  named: string | undefined,
+  input: {
+    readonly change: (revision: string) => CliNodeEffect<TValue>;
+    readonly read: () => CliNodeEffect<TShown>;
+    readonly retry: string;
+    readonly revisionOf: (shown: TShown) => CliNodeResult<string>;
+  },
+): CliNodeEffect<TValue> =>
+  Effect.gen(function* () {
+    const { change, read, retry, revisionOf } = input;
+    const expected = yield* revisionOrCurrent(named, read, revisionOf);
+    if (!expected.ok) return expected;
+    const changed = yield* change(expected.value);
+    if (named !== undefined || changed.ok) return changed;
+    if (changed.error.code !== "storage_conflict") return changed;
+    const now = yield* revisionOrCurrent(undefined, read, revisionOf);
+    if (!now.ok || now.value === expected.value) return changed;
+    const message = `The revision changed after this command read it (${expected.value}, now ${now.value}). Run 'maia ${retry}' again.`;
+    return { ...changed, error: { ...changed.error, message } };
+  });
+
 export type CliNodeOperations = {
   /**
    * The same operations as an external coordinator (`maia mcp`): the Node

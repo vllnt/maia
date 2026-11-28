@@ -1,5 +1,6 @@
 export { type CliNodeCall, makeCallClient } from "./call.js";
 export {
+  changeAtRevision,
   type CliMutationRecovery,
   type CliNodeBinding,
   type CliNodeConnection,
@@ -19,6 +20,7 @@ export {
   outcomeCanBeAmbiguous,
   type ParameterSchema,
   retryBriefSaturation,
+  revisionOrCurrent,
   runLazyNodeDependency,
 } from "./client.js";
 export { repeatBoundedWait } from "./wait.js";

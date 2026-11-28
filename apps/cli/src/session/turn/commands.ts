@@ -19,7 +19,7 @@ import {
   type ParsedOptions,
   parseOptions,
   parseOptionsWith,
-  readExpectedRevision,
+  readOptionalRevision,
   readRevisionOption,
   readWaitTimeoutSeconds,
   reportError,
@@ -32,6 +32,7 @@ import {
   writeSuccess,
 } from "../../command-line/index.js";
 import {
+  changeAtRevision,
   type CliNodeCall,
   type CliNodeEffect,
   type CliNodeResult,
@@ -71,7 +72,8 @@ type TurnSendArguments = {
   /** The files `--attach` names, in the order given. */
   readonly attach: readonly string[];
   readonly commandId?: string;
-  readonly expectedRevision: string;
+  /** The revision the person named; without one the command reads the Session's. */
+  readonly expectedRevision?: string;
   readonly sessionId: string;
   readonly wait: boolean;
 };
@@ -101,14 +103,13 @@ const parseTurnSendArguments = (
     throw new CliArgumentError("Option '--prompt-stdin' is required.");
   }
   const commandId = parsed.options.get("--command-id");
+  const expectedRevision = readOptionalRevision(parsed.options);
   return {
     attach: parsed.options.get("--attach")?.split(",") ?? [],
-    expectedRevision: readExpectedRevision(
-      parsed.options.get("--expected-revision"),
-    ),
     sessionId,
     wait: parsed.flags.has("--wait"),
     ...(commandId === undefined ? {} : { commandId }),
+    ...(expectedRevision === undefined ? {} : { expectedRevision }),
   };
 };
 
@@ -177,11 +178,45 @@ const attachedFiles = (
   });
 
 /**
+ * The send, at the revision the person named or else the Session's current
+ * one, read last so that the fewest changes can land between it and the send.
+ */
+const sendAtRevision = (
+  context: CommandContext,
+  input: TurnSendArguments,
+  {
+    attachments,
+    prompt,
+  }: {
+    readonly attachments: readonly TurnAttachmentUpload[];
+    readonly prompt: string;
+  },
+): CliNodeEffect<TurnSendResult> => {
+  const { sendTurn, showSession } = context.dependencies;
+  return changeAtRevision(input.expectedRevision, {
+    change: (expectedRevision) =>
+      sendTurn({
+        ...(attachments.length === 0 ? {} : { attachments }),
+        ...(input.commandId === undefined
+          ? {}
+          : { commandId: input.commandId }),
+        expectedRevision,
+        prompt,
+        sessionId: input.sessionId,
+      }),
+    read: () => showSession(input.sessionId),
+    retry: `session turn send --session ${input.sessionId} --prompt-stdin`,
+    revisionOf: ({ session }) => ({ ok: true, value: session.revision }),
+  });
+};
+
+/**
  * `maia session turn send --session <session-id>`: the message queues behind
  * the running turn. With `--wait` it then waits for that turn and exits by its
  * outcome, as `session turn wait` does. `--attach <path>` sends image files
  * with it. The Session's limits gate each file first, and a refused file stops
- * the send before any byte goes out.
+ * the send before any byte goes out. Without `--expected-revision` it reads
+ * the Session's revision, then sends at it.
  */
 export const runTurnSend = (
   tokens: readonly string[],
@@ -192,12 +227,9 @@ export const runTurnSend = (
     const prompt = yield* readTurnPrompt(context);
     const attached = yield* attachedFiles(context, input);
     if (!attached.ok) return reportError(attached.error, context);
-    const sent = yield* context.dependencies.sendTurn({
-      ...(attached.value.length === 0 ? {} : { attachments: attached.value }),
-      ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
-      expectedRevision: input.expectedRevision,
+    const sent = yield* sendAtRevision(context, input, {
+      attachments: attached.value,
       prompt,
-      sessionId: input.sessionId,
     });
     if (!sent.ok || !input.wait)
       return writeNodeResult(sent, context, {

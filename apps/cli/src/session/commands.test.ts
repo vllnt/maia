@@ -2044,6 +2044,134 @@ void test("session start --wait reports the Session once it runs, stops or the d
   assert.deepEqual([failed.code, starting.code], [70, 74]);
 });
 
+/** The Node's refusal of a start whose Session is past the revision it carries. */
+const movedOn = {
+  error: {
+    code: "storage_conflict",
+    message: "The session revision changed before the start.",
+    retryable: true,
+  },
+  ok: false,
+} as const;
+
+/** The Node's refusal of a start of a Session that runs: the same code, no revision involved. */
+const notIdle = {
+  error: {
+    code: "storage_conflict",
+    message: "The session is not idle.",
+    retryable: true,
+  },
+  ok: false,
+} as const;
+
+const startAccepted = { ok: true, value: startResult } as const;
+
+/**
+ * A start of a Session that reads at revision 1, then at `later` on every
+ * read after the first; the Node answers the start with `started`.
+ */
+const runStart = async (
+  extra: readonly string[],
+  started: Effect.Success<
+    ReturnType<CliDependencies["startSession"]>
+  > = startAccepted,
+  later: string = session.revision,
+) => {
+  const calls: unknown[] = [];
+  const capture = createIo();
+  const code = await makeTestCli(
+    makeDependencies({
+      showSession: (sessionId) => {
+        const revision = calls.length === 0 ? session.revision : later;
+        calls.push(["show", sessionId]);
+        return Effect.succeed({
+          ok: true,
+          value: { method: "session.show", session: { ...session, revision } },
+        });
+      },
+      startSession: (input) => {
+        calls.push(["start", input]);
+        return Effect.succeed(started);
+      },
+    }),
+  )(["session", "start", session.id, ...extra], "0.0.0", capture.io);
+  return {
+    calls,
+    code,
+    stderr: capture.stderr.join(""),
+    stdout: capture.stdout.join(""),
+  };
+};
+
+const startAt = (expectedRevision: string) => [
+  "start",
+  { expectedRevision, sessionId: session.id },
+];
+
+void test("session start without --expected-revision reads the Session's revision, then starts at it", async () => {
+  const run = await runStart([]);
+  assert.equal(run.code, 0);
+  assert.deepEqual(run.calls, [["show", session.id], startAt("1")]);
+});
+
+void test("session start --expected-revision sends that revision and reads nothing", async () => {
+  const run = await runStart(["--expected-revision", "7"]);
+  assert.equal(run.code, 0);
+  assert.deepEqual(run.calls, [startAt("7")]);
+});
+
+void test("session start at a named stale revision is refused with the Node's conflict, exit 75", async () => {
+  const run = await runStart(["--expected-revision", "0"], movedOn);
+  assert.equal(run.code, 75);
+  assert.equal(run.stdout, "");
+  assert.equal(run.stderr, `maia: ${movedOn.error.message}\n`);
+  assert.deepEqual(run.calls, [startAt("0")]);
+});
+
+void test("session start whose Session moves between the read and the start names the command to run again and starts once", async () => {
+  const run = await runStart([], movedOn, "2");
+  assert.equal(run.code, 75);
+  assert.equal(run.stdout, "");
+  assert.equal(
+    run.stderr,
+    `maia: The revision changed after this command read it (1, now 2). Run 'maia session start ${session.id}' again.\n`,
+  );
+  assert.deepEqual(run.calls, [
+    ["show", session.id],
+    startAt("1"),
+    ["show", session.id],
+  ]);
+});
+
+void test("session start of a Session that is not idle keeps the Node's message and starts once", async () => {
+  const run = await runStart([], notIdle);
+  assert.equal(run.code, 75);
+  assert.equal(run.stdout, "");
+  assert.equal(run.stderr, `maia: ${notIdle.error.message}\n`);
+  assert.deepEqual(run.calls, [
+    ["show", session.id],
+    startAt("1"),
+    ["show", session.id],
+  ]);
+});
+
+void test("session start at a named revision of a Session that is not idle reads nothing", async () => {
+  const run = await runStart(["--expected-revision", "1"], notIdle, "2");
+  assert.equal(run.code, 75);
+  assert.equal(run.stderr, `maia: ${notIdle.error.message}\n`);
+  assert.deepEqual(run.calls, [startAt("1")]);
+});
+
+void test("session start refuses --command-id without --expected-revision before any request", async () => {
+  const run = await runStart(["--command-id", "start-1"]);
+  assert.equal(run.code, 64);
+  assert.deepEqual(run.calls, []);
+  assert.match(
+    run.stderr,
+    /'--command-id' needs '--expected-revision' with the revision of the first attempt/u,
+  );
+});
+
 const runWaitCli = async (argv: readonly string[], value = reached) => {
   const calls: unknown[] = [];
   const output: string[] = [];

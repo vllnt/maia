@@ -2,7 +2,7 @@ import {
   CliArgumentError,
   type OptionSpec,
   parseOptionsWith,
-  readRevisionOption,
+  readOptionalRevision,
   requirePositionals,
 } from "../command-line/input/index.js";
 
@@ -35,22 +35,6 @@ export const GOAL_OPTIONS = {
     allowed: new Set(["--command-id", "--file", "--expected-revision"]),
   },
 } satisfies Record<string, OptionSpec>;
-
-/**
- * The revision to replace, when given. A retry with `--command-id` must name
- * the revision of its first attempt: a revision read again would be the one
- * that attempt wrote, and the Node would refuse the retry as other input.
- */
-const optionalRevision = (options: ReadonlyMap<string, string>) => {
-  const value = options.get("--expected-revision");
-  if (value === undefined && options.has("--command-id"))
-    throw new CliArgumentError(
-      "Option '--command-id' needs '--expected-revision' with the revision of the first attempt.",
-    );
-  return value === undefined
-    ? undefined
-    : readRevisionOption(value, "--expected-revision");
-};
 
 const DOD_VALUE_MISSING = "Option '--dod' requires a value.";
 
@@ -123,7 +107,7 @@ export const readGoalUpdate = (tokens: readonly string[]) => {
   return {
     commandId: options.get("--command-id"),
     file: options.get("--file"),
-    revision: optionalRevision(options),
+    revision: readOptionalRevision(options),
     sessionId: positionals[0] ?? "",
   };
 };
@@ -134,7 +118,7 @@ export const readGoalClear = (tokens: readonly string[]) => {
   requirePositionals(positionals, 1);
   return {
     commandId: options.get("--command-id"),
-    revision: optionalRevision(options),
+    revision: readOptionalRevision(options),
     sessionId: positionals[0] ?? "",
   };
 };
@@ -155,7 +139,7 @@ export const readGoalMark = (tokens: readonly string[]) => {
     commandId: options.get("--command-id"),
     evidence,
     line: Number(line),
-    revision: optionalRevision(options),
+    revision: readOptionalRevision(options),
     sessionId: positionals[0] ?? "",
   };
 };
@@ -169,7 +153,7 @@ export const readGoalTransition = (tokens: readonly string[]) => {
   requirePositionals(positionals, 2);
   return {
     commandId: options.get("--command-id"),
-    revision: optionalRevision(options),
+    revision: readOptionalRevision(options),
     sessionId: positionals[0] ?? "",
     state: positionals[1] ?? "",
   };

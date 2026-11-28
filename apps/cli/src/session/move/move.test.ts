@@ -31,6 +31,8 @@ void test("the move's own context type fits the CLI's context", () => {
 const at = "2026-11-01T00:00:00.000Z";
 const sourceId = `session_${"b".repeat(32)}`;
 const movedId = `session_${"0".repeat(31)}1`;
+/** The revision a Session a Node started reads at once it runs. */
+const STARTED_REVISION = "3";
 const noteId = `note_${"0".repeat(31)}1`;
 const turnId = `turn_${"1".repeat(32)}`;
 const projectId = `project_${"d".repeat(32)}`;
@@ -356,8 +358,13 @@ const world = ({
     showSession: (id) => {
       calls.push(`${name} session.show`);
       if (name === holder && unreachable) return refuse("node_unavailable");
-      return name === holder && id === sourceId
-        ? reply({ method: "session.show", session: sourceNow() })
+      if (name === holder && id === sourceId)
+        return reply({ method: "session.show", session: sourceNow() });
+      return live.has(`${name} ${id}`)
+        ? reply({
+            method: "session.show",
+            session: { ...session, id, revision: STARTED_REVISION },
+          })
         : refuse("resource_not_found");
     },
     showTurn: () => {
@@ -1026,13 +1033,11 @@ void test("--no-start prints commands that run against the real command tree and
   const { body } = envelope(shown.stdout).result.result.note as {
     body: string;
   };
-  const sent = await move(
-    fleet,
-    argv(send.replace("<revision>", "3")),
-    `${body}\n`,
-  );
+  const sent = await move(fleet, argv(send), `${body}\n`);
   assert.equal(sent.code, 0);
-  assert.ok(fleet.calls.includes(`worker turn.send ${movedId} 3`));
+  assert.ok(
+    fleet.calls.includes(`worker turn.send ${movedId} ${STARTED_REVISION}`),
+  );
   assert.deepEqual(
     fleet.prompts.map((prompt) => prompt.trimEnd()),
     [`${header}${finalText}`],

@@ -15,6 +15,7 @@ export {
   readExpectedRevision,
   readGlobalValue,
   readNodeName,
+  readOptionalRevision,
   readPageSize,
   readPermission,
   readRevisionOption,

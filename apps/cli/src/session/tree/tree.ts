@@ -223,13 +223,12 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session start <session-id> --expected-revision <revision> [--command-id <id>] [--wait [--timeout <duration>]]",
+      "session start <session-id> [--expected-revision <revision>] [--command-id <id>] [--wait [--timeout <duration>]]",
       1,
       "session.start",
       "Start a Session; --wait returns once it runs.",
       {
-        example:
-          "maia --json session start session_1 --expected-revision 1 --command-id start-1 --wait",
+        example: "maia --json session start session_1 --wait",
         route: "<session-id>",
         run: [session, "runSessionStart"],
       },
@@ -390,13 +389,13 @@ export const SESSION_TREE: TreeFragment = {
       { run: [session, "runSessionInboxAck"] },
     ],
     [
-      "session turn send --session <session-id> --prompt-stdin --expected-revision <revision> [--attach <path>...] [--wait] [--command-id <id>]",
+      "session turn send --session <session-id> --prompt-stdin [--expected-revision <revision>] [--attach <path>...] [--wait] [--command-id <id>]",
       1,
       "turn.send",
       "Send a turn from stdin; it queues. --attach adds images. --wait waits.",
       {
         example:
-          "printf %s 'Explain this chart' | maia --json session turn send --session session_1 --prompt-stdin --expected-revision 2 --attach chart.png --command-id send-1",
+          "printf %s 'Explain this chart' | maia --json session turn send --session session_1 --prompt-stdin --attach chart.png",
         route: "--session",
         run: [turn, "runTurnSend"],
       },
