@@ -4,13 +4,20 @@ import { MaiaClientError } from "../request/index.js";
 
 import { bridgeClientError, shellBridgePolicy } from "./transport.js";
 
-/** The native names of the first host: its ready command, and itself as the owner of a Node it started. */
-const HOST = { owner: "desktop", readyCommand: "desktop_ready" } as const;
+/** The native names of the first host: its ready command, itself as the owner of a Node it started, and the version of its capabilities record. */
+const HOST = {
+  capabilitiesVersion: "maia.desktop-shell/capabilities/v1",
+  owner: "desktop",
+  readyCommand: "desktop_ready",
+} as const;
 
-/** The shell's three boot commands, as the host's `invoke` offers them; none takes a parameter. */
+/** The shell's three boot commands and its capabilities read, as the host's `invoke` offers them; none takes a parameter. */
 export type ShellLifecycleInvoke = (
   command:
-    "node_lifecycle_start" | "node_lifecycle_status" | typeof HOST.readyCommand,
+    | "node_lifecycle_start"
+    | "node_lifecycle_status"
+    | "shell_capabilities"
+    | typeof HOST.readyCommand,
 ) => Promise<unknown>;
 
 /**
@@ -39,7 +46,9 @@ export type ShellNodeLifecycleReason =
  * What the shell knows about the Node on its machine. `ready` comes from the
  * shell alone, which authenticated that Node: `owner` is `shell` when the
  * shell started it and stops it on exit, `external` when another process
- * did. A page never infers readiness.
+ * did. A page never infers readiness. A `failed` or `unavailable` record
+ * carries `profile` when the shell reported one of 1 to 128 characters and
+ * none otherwise: an older shell sends none, and the SDK never invents one.
  */
 export type ShellNodeLifecycle =
   | {
@@ -51,6 +60,7 @@ export type ShellNodeLifecycle =
     }
   | { readonly profile: string; readonly state: "starting" }
   | {
+      readonly profile?: string;
       readonly reason: ShellNodeLifecycleReason;
       readonly state: "failed" | "unavailable";
     }
@@ -76,13 +86,16 @@ const recordSchema = Schema.Union([
     state: Schema.Literal("ready"),
   }),
   Schema.Struct({
+    profile: Schema.optional(Schema.Unknown),
     reason: Schema.optional(Schema.Unknown),
     state: Schema.Literals(["failed", "unavailable"]),
   }),
 ]);
 
 const decodeRecord = Schema.decodeUnknownOption(recordSchema);
-const decodeReason = Schema.decodeUnknownOption(text);
+
+/** A `failed` or `unavailable` record's `reason` or `profile`, read apart from the record: an unusable one never fails the record. */
+const decodeText = Schema.decodeUnknownOption(text);
 
 /**
  * The shell's answer as a lifecycle. Anything that is not a whole record is
@@ -99,11 +112,50 @@ const lifecycleOf = (answer: unknown): ShellNodeLifecycle =>
           ...record,
           owner: record.owner === "external" ? "external" : "shell",
         };
-      return {
-        reason: Option.getOrElse(decodeReason(record.reason), () => "unknown"),
+      const stopped = {
+        reason: Option.getOrElse(decodeText(record.reason), () => "unknown"),
         state: record.state,
       };
+      return Option.match(decodeText(record.profile), {
+        onNone: () => stopped,
+        onSome: (profile) => ({ ...stopped, profile }),
+      });
     },
+  });
+
+/**
+ * Which Node service steps the shell can offer now. `nodeService` is true
+ * when the shell ran the Node's own service check and got a whole answer;
+ * `nodeServiceInstalled` is that answer, and false whenever `nodeService`
+ * is. False means "not known to be available now", not "no service": the
+ * shell also answers false while another check runs.
+ */
+export type ShellCapabilities = {
+  readonly nodeService: boolean;
+  readonly nodeServiceInstalled: boolean;
+};
+
+/** The shell's capabilities record, version 1. Decoding drops a field it does not list, so a newer shell may add one. */
+const capabilitiesSchema = Schema.Struct({
+  nodeService: Schema.Boolean,
+  nodeServiceInstalled: Schema.Boolean,
+  schemaVersion: Schema.Literal(HOST.capabilitiesVersion),
+});
+
+const decodeCapabilities = Schema.decodeUnknownOption(capabilitiesSchema);
+
+/**
+ * The shell's answer as capabilities. Anything that is not the whole version
+ * 1 record reads false, false; so does a record that says installed without
+ * a service the shell could check. A partial answer is no evidence.
+ */
+const capabilitiesOf = (answer: unknown): ShellCapabilities =>
+  Option.match(decodeCapabilities(answer), {
+    onNone: () => ({ nodeService: false, nodeServiceInstalled: false }),
+    onSome: ({ nodeService, nodeServiceInstalled }) => ({
+      nodeService,
+      nodeServiceInstalled: nodeService && nodeServiceInstalled,
+    }),
   });
 
 /** One boot command; the shell's refusal becomes the SDK's error. */
@@ -138,8 +190,10 @@ const answered = (
       ),
   });
 
-/** The three boot calls as Effect values; each Promise function below runs one once. */
+/** The three boot calls and the capabilities read as Effect values; each Promise function below runs one once. */
 export const shellLifecycle = {
+  capabilities: (invoke: ShellLifecycleInvoke) =>
+    Effect.map(answered(invoke, "shell_capabilities"), capabilitiesOf),
   read: (invoke: ShellLifecycleInvoke) =>
     Effect.map(answered(invoke, "node_lifecycle_status"), lifecycleOf),
   ready: (invoke: ShellLifecycleInvoke) =>
@@ -205,3 +259,23 @@ export const startShellNode = (
  */
 export const reportShellReady = (invoke: ShellLifecycleInvoke): Promise<void> =>
   Effect.runPromise(shellLifecycle.ready(invoke));
+
+/**
+ * Reads which Node service steps the shell can offer now, through
+ * `shell_capabilities`, asking the shell once, with no retry and no cache.
+ * False means "not known to be available now", not "no service": the shell
+ * answers false, false whenever it could not finish its check, also while
+ * another read runs, and the SDK reads false, false from any answer that is
+ * not the whole version 1 record. Read it at boot and after a service step,
+ * never in a loop. It rejects as `readShellNodeLifecycle` does; a shell
+ * without the command rejects too, which a caller treats like false, false.
+ *
+ * @param invoke - The host's command call.
+ * @returns The shell's capabilities, decoded.
+ * @example
+ * const { nodeService } = await readShellCapabilities(invoke);
+ */
+export const readShellCapabilities = (
+  invoke: ShellLifecycleInvoke,
+): Promise<ShellCapabilities> =>
+  Effect.runPromise(shellLifecycle.capabilities(invoke));

@@ -98,15 +98,29 @@ openChannel, nextId)`, the same `NodeChangeSource` as the browser's, with
   start the Node on the shell's machine over `node_lifecycle_status` and
   `node_lifecycle_start`. Both answer a `ShellNodeLifecycle`: `detecting`,
   `starting` (with `profile`), `ready` (with `instanceId`, `owner`, `pid`
-  and `profile`), `unavailable` or `failed` (with `reason`). An answer that
-  is not a whole record reads as `unavailable` with the reason
-  `invalid_response`, never as `ready`. The shell sends no event: the page
-  calls the read again, and owns the pause and the deadline.
+  and `profile`), `unavailable` or `failed` (with `reason`, and with
+  `profile` when the shell reported one of 1 to 128 characters; any other
+  `profile` is dropped and the record keeps its state and reason). An answer
+  that is not a whole record reads as `unavailable` with the reason
+  `invalid_response` and no `profile`, never as `ready`. The shell sends no
+  event: the page calls the read again, and owns the pause and the deadline.
 - `reportShellReady(invoke)` tells the shell that the page mounted. It
   resolves on the shell's `null` answer and rejects any other.
+- `readShellCapabilities(invoke)` reads which Node service steps the shell
+  can offer now, over `shell_capabilities`. It answers a `ShellCapabilities`:
+  `nodeService` (the shell ran the Node's own service check and got a whole
+  answer) and `nodeServiceInstalled` (that answer). False means "not known to
+  be available now", not "no service": the shell answers false, false
+  whenever it could not finish its check, also while another read runs. Any
+  answer that is not the whole version 1 record reads false, false, and so
+  does one that says installed without a service the shell could check. The
+  SDK asks once, with no retry and no cache: read it at boot and after a
+  service step, never in a loop. A shell without the command rejects, which
+  a caller treats like false, false.
 
-The three boot functions reject with a `MaiaClientError`, mapped as the
-transport maps a refusal. The read and the ready report also reject as a
+The three boot functions and the capabilities read reject with a
+`MaiaClientError`, mapped as the transport maps a refusal. The lifecycle
+read, the ready report and the capabilities read also reject as a
 `transport_failure` when the host has not answered after 6 seconds (the
 bridge's 5-second deadline plus its 1-second cancellation deadline). The
 start has no page-side deadline: the shell answers it only once its Node is

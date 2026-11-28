@@ -7,9 +7,11 @@ import { TestClock } from "effect/testing";
 import { MaiaClientError } from "../request/index.js";
 
 import {
+  readShellCapabilities,
   readShellNodeLifecycle,
   reportShellReady,
   shellBridgePolicy,
+  type ShellCapabilities,
   type ShellLifecycleInvoke,
   type ShellNodeLifecycle,
   type ShellNodeLifecycleReason,
@@ -51,14 +53,17 @@ const failure = async (call: Promise<unknown>): Promise<MaiaClientError> => {
   return error;
 };
 
-/** The errors the three functions reject with over one `invoke`. */
+/** The errors the four functions reject with over one `invoke`. */
 const failures = (
   invoke: ShellLifecycleInvoke,
 ): Promise<readonly MaiaClientError[]> =>
   Promise.all(
-    [readShellNodeLifecycle, startShellNode, reportShellReady].map((call) =>
-      failure(call(invoke)),
-    ),
+    [
+      readShellNodeLifecycle,
+      startShellNode,
+      reportShellReady,
+      readShellCapabilities,
+    ].map((call) => failure(call(invoke))),
   );
 
 const brokenInvoke: ShellLifecycleInvoke = () => {
@@ -68,8 +73,12 @@ const brokenInvoke: ShellLifecycleInvoke = () => {
 /** The shell's answer to a command that returns nothing. */
 const NOTHING: unknown = JSON.parse("null");
 
-/** The first host's two native names, as its native side spells them. */
-const NATIVE = { owner: "desktop", readyCommand: "desktop_ready" } as const;
+/** The first host's three native names, as its native side spells them. */
+const NATIVE = {
+  capabilitiesVersion: "maia.desktop-shell/capabilities/v1",
+  owner: "desktop",
+  readyCommand: "desktop_ready",
+} as const;
 
 const READY = {
   instanceId: "instance_1",
@@ -148,6 +157,127 @@ void test("a reason that is absent, empty, over 128 characters or no string read
     reason: "unknown",
     state: "unavailable",
   });
+});
+
+/** What a read and then a start decode for each of the shell's `answers`: two results an answer, in order. */
+const decodedByBoth = (
+  answers: readonly unknown[],
+): Promise<readonly ShellNodeLifecycle[]> =>
+  Promise.all(
+    answers.flatMap((answer) => [
+      decoded(answer),
+      startShellNode(standIn(() => Promise.resolve(answer)).invoke),
+    ]),
+  );
+
+/** Each of `records` twice: what a read and a start both decode. */
+const twice = (records: readonly unknown[]): readonly unknown[] =>
+  records.flatMap((record) => [record, record]);
+
+/** The two states whose record may carry the shell's profile beside its reason. */
+const STOPPED = ["failed", "unavailable"] as const;
+
+void test("a failed or unavailable record keeps a profile of 1 to 128 characters, from a read and from a start", async () => {
+  const records = STOPPED.flatMap((state) =>
+    ["work", "p", "p".repeat(128)].map((profile) => ({
+      profile,
+      reason: "spawn_failed",
+      state,
+    })),
+  );
+  assert.equal(records.length, 6);
+  assert.deepEqual(await decodedByBoth(records), twice(records));
+});
+
+void test("a usable profile is kept beside a reason that reads as unknown", async () => {
+  assert.deepEqual(
+    await decodedByBoth(
+      STOPPED.map((state) => ({ profile: "work", reason: 7, state })),
+    ),
+    twice(
+      STOPPED.map((state) => ({ profile: "work", reason: "unknown", state })),
+    ),
+  );
+});
+
+void test("a failed or unavailable record without a profile decodes with no profile key", async () => {
+  const records = STOPPED.map((state) => ({
+    reason: "node_not_running",
+    state,
+  }));
+  const results = await decodedByBoth(records);
+  assert.deepEqual(results, twice(records));
+  assert.deepEqual(
+    results.map((result) => "profile" in result),
+    [false, false, false, false],
+  );
+});
+
+void test("a profile that is empty, over 128 characters or no string is dropped, and the state and reason stay", async () => {
+  const profiles = [
+    undefined,
+    "",
+    "p".repeat(129),
+    7,
+    NOTHING,
+    { name: "work" },
+    ["work"],
+  ];
+  const results = await decodedByBoth(
+    STOPPED.flatMap((state) =>
+      profiles.map((profile) => ({ profile, reason: "spawn_failed", state })),
+    ),
+  );
+  assert.equal(results.length, 28);
+  assert.deepEqual(
+    results,
+    twice(
+      STOPPED.flatMap((state) =>
+        profiles.map(() => ({ reason: "spawn_failed", state })),
+      ),
+    ),
+  );
+  assert.equal(
+    results.some((result) => "profile" in result),
+    false,
+  );
+});
+
+void test("a record whose reason and profile are both unusable reads as unknown, with no profile", async () => {
+  const results = await decodedByBoth(
+    STOPPED.flatMap((state) => [
+      { profile: 7, reason: 7, state },
+      { profile: "", state },
+      { profile: "p".repeat(129), reason: "r".repeat(129), state },
+    ]),
+  );
+  assert.deepEqual(
+    results,
+    twice(
+      STOPPED.flatMap((state) => [
+        { reason: "unknown", state },
+        { reason: "unknown", state },
+        { reason: "unknown", state },
+      ]),
+    ),
+  );
+  assert.equal(
+    results.some((result) => "profile" in result),
+    false,
+  );
+});
+
+void test("the SDK invents no profile: its own invalid_response record carries none, nor does a detecting one", async () => {
+  const results = await decodedByBoth([
+    { profile: "work", state: "running" },
+    { ...READY, instanceId: "", profile: "work" },
+    { profile: "work", state: "detecting" },
+  ]);
+  assert.deepEqual(results, twice([INVALID, INVALID, { state: "detecting" }]));
+  assert.equal(
+    results.some((result) => "profile" in result),
+    false,
+  );
 });
 
 void test("a ready record without an instance is unavailable, never ready", async () => {
@@ -234,18 +364,158 @@ void test("a read goes to node_lifecycle_status and a start to node_lifecycle_st
   assert.deepEqual(sent, [["node_lifecycle_status"], ["node_lifecycle_start"]]);
 });
 
-void test("the three functions send the three boot commands and no other", async () => {
+void test("the four functions send the shell's four commands and no other", async () => {
   const { calls, invoke } = standIn((command) =>
     Promise.resolve(command.startsWith("node_lifecycle_") ? READY : NOTHING),
   );
   await readShellNodeLifecycle(invoke);
   await startShellNode(invoke);
   await reportShellReady(invoke);
+  await readShellCapabilities(invoke);
   assert.deepEqual(calls, [
     "node_lifecycle_status",
     "node_lifecycle_start",
     NATIVE.readyCommand,
+    "shell_capabilities",
   ]);
+});
+
+/** The shell's whole capabilities record: a service it could check, and an installed one. */
+const CAPABLE = {
+  nodeService: true,
+  nodeServiceInstalled: true,
+  schemaVersion: NATIVE.capabilitiesVersion,
+} as const;
+
+/** What the SDK reads from anything but the whole version 1 record. */
+const INCAPABLE = { nodeService: false, nodeServiceInstalled: false } as const;
+
+/** What a capabilities read decodes for each of the shell's `answers`, in order. */
+const capabilitiesEach = (
+  answers: readonly unknown[],
+): Promise<readonly ShellCapabilities[]> =>
+  Promise.all(
+    answers.map((answer) =>
+      readShellCapabilities(standIn(() => Promise.resolve(answer)).invoke),
+    ),
+  );
+
+void test("a whole capabilities record reads as its two answers, without the shell's version", async () => {
+  assert.deepEqual(
+    await capabilitiesEach([
+      CAPABLE,
+      { ...CAPABLE, nodeServiceInstalled: false },
+      { ...CAPABLE, nodeService: false, nodeServiceInstalled: false },
+    ]),
+    [
+      { nodeService: true, nodeServiceInstalled: true },
+      { nodeService: true, nodeServiceInstalled: false },
+      INCAPABLE,
+    ],
+  );
+});
+
+void test("a capabilities record that lacks a field reads false, false", async () => {
+  const { nodeService: _service, ...withoutService } = CAPABLE;
+  const { nodeServiceInstalled: _installed, ...withoutInstalled } = CAPABLE;
+  const { schemaVersion: _version, ...withoutVersion } = CAPABLE;
+  assert.deepEqual(
+    await capabilitiesEach([withoutService, withoutInstalled, withoutVersion]),
+    [INCAPABLE, INCAPABLE, INCAPABLE],
+  );
+});
+
+void test("a capabilities record with a field that is no boolean reads false, false", async () => {
+  const wrong = [
+    { nodeService: "true" },
+    { nodeService: 1 },
+    { nodeService: NOTHING },
+    { nodeService: undefined },
+    { nodeService: { available: true } },
+    { nodeServiceInstalled: "true" },
+    { nodeServiceInstalled: 1 },
+    { nodeServiceInstalled: NOTHING },
+    { nodeServiceInstalled: undefined },
+    { nodeServiceInstalled: [true] },
+  ];
+  assert.deepEqual(
+    await capabilitiesEach(wrong.map((field) => ({ ...CAPABLE, ...field }))),
+    wrong.map(() => INCAPABLE),
+  );
+});
+
+void test("a capabilities record of another schema version reads false, false", async () => {
+  const versions = [
+    "maia.desktop-shell/capabilities/v2",
+    "maia.desktop-shell/capabilities/v10",
+    "maia.desktop-shell/capabilities/V1",
+    `${NATIVE.capabilitiesVersion} `,
+    "",
+    1,
+    NOTHING,
+    [NATIVE.capabilitiesVersion],
+  ];
+  assert.deepEqual(
+    await capabilitiesEach(
+      versions.map((schemaVersion) => ({ ...CAPABLE, schemaVersion })),
+    ),
+    versions.map(() => INCAPABLE),
+  );
+});
+
+void test("a capabilities record that says installed without a service it could check reads false, false", async () => {
+  assert.deepEqual(
+    await capabilitiesEach([{ ...CAPABLE, nodeService: false }]),
+    [INCAPABLE],
+  );
+});
+
+void test("a capabilities answer that is no record reads false, false", async () => {
+  const answers = [
+    undefined,
+    NOTHING,
+    true,
+    "true",
+    7,
+    [CAPABLE],
+    [true, true],
+    JSON.stringify(CAPABLE),
+    { capabilities: CAPABLE },
+  ];
+  assert.deepEqual(
+    await capabilitiesEach(answers),
+    answers.map(() => INCAPABLE),
+  );
+});
+
+void test("a capabilities field the record does not list is dropped, so a newer shell may add one", async () => {
+  assert.deepEqual(
+    await capabilitiesEach([
+      { ...CAPABLE, nodeUpdate: true, since: 7 },
+      { ...CAPABLE, nodeServiceInstalled: false, nodeUpdate: true },
+    ]),
+    [
+      { nodeService: true, nodeServiceInstalled: true },
+      { nodeService: true, nodeServiceInstalled: false },
+    ],
+  );
+});
+
+void test("a capabilities read goes to shell_capabilities once with no parameter, and each read asks the shell again", async () => {
+  const sent: unknown[][] = [];
+  const invoke: ShellLifecycleInvoke = (...sentArguments) => {
+    sent.push(sentArguments);
+    return Promise.resolve(
+      sent.length === 1 ? { ...CAPABLE, nodeService: false } : CAPABLE,
+    );
+  };
+  assert.deepEqual(await readShellCapabilities(invoke), INCAPABLE);
+  assert.deepEqual(sent, [["shell_capabilities"]]);
+  assert.deepEqual(await readShellCapabilities(invoke), {
+    nodeService: true,
+    nodeServiceInstalled: true,
+  });
+  assert.deepEqual(sent, [["shell_capabilities"], ["shell_capabilities"]]);
 });
 
 void test("a call the shell denied rejects as an invalid request, with the shell's record as the cause", async () => {
@@ -259,7 +529,7 @@ void test("a call the shell denied rejects as an invalid request, with the shell
       message: "The shell request was denied before dispatch.",
     })),
   );
-  assert.equal(errors.length, 3);
+  assert.equal(errors.length, 4);
 });
 
 void test("a rejection with no declared reason is a transport failure that never quotes the shell", async () => {
@@ -275,14 +545,19 @@ void test("a rejection with no declared reason is a transport failure that never
       message: "The shell request transport failed.",
     })),
   );
-  assert.equal(errors.length, 3);
+  assert.equal(errors.length, 4);
 });
 
 void test("an invoke that throws before it answers is a transport failure", async () => {
   const errors = await failures(brokenInvoke);
   assert.deepEqual(
     errors.map(({ code }) => code),
-    ["transport_failure", "transport_failure", "transport_failure"],
+    [
+      "transport_failure",
+      "transport_failure",
+      "transport_failure",
+      "transport_failure",
+    ],
   );
 });
 
@@ -322,7 +597,7 @@ const afterSilence = (
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
-void test("a status read and a ready report the host never settles fail as a transport failure once the bridge's deadline and its cancellation deadline passed, and not a millisecond before", async () => {
+void test("a status read, a ready report and a capabilities read the host never settles fail as a transport failure once the bridge's deadline and its cancellation deadline passed, and not a millisecond before", async () => {
   assert.equal(shellBridgePolicy.deadlineMs, 5000);
   assert.equal(shellBridgePolicy.cancellationDeadline, "1 second");
   const unanswered = {
@@ -335,8 +610,10 @@ void test("a status read and a ready report the host never settles fail as a tra
       await afterSilence(shellLifecycle.read, "6 seconds"),
       await afterSilence(shellLifecycle.ready, "5999 millis"),
       await afterSilence(shellLifecycle.ready, "6 seconds"),
+      await afterSilence(shellLifecycle.capabilities, "5999 millis"),
+      await afterSilence(shellLifecycle.capabilities, "6 seconds"),
     ],
-    ["pending", unanswered, "pending", unanswered],
+    ["pending", unanswered, "pending", unanswered, "pending", unanswered],
   );
 });
 
