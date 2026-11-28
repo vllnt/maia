@@ -1795,9 +1795,9 @@ static int scenario_detach_replay_reset(driver *state, const char *target,
 }
 
 /*
- * 300 frames of one line each, every one read: the next Node gets the last 256
- * of them (the most chunks the launch holds), the same frames by the same
- * indexes, and nothing older, then the line that follows.
+ * 300 frames of one line each, every one read: more chunks than the launch
+ * holds unsent (256), and the next Node gets every one of them again, the same
+ * frames by the same indexes, then the line that follows.
  */
 static int scenario_detach_replay_chunks(driver *state, const char *target,
                                          const char *work) {
@@ -1824,32 +1824,34 @@ static int scenario_detach_replay_chunks(driver *state, const char *target,
   }
   settle(state, 500);
   const size_t length = strlen(state->stdout_text);
-  if (state->replay_first != 44U || state->attached_stdout != total ||
-      state->attached_frames != 256U || state->next_frame != 300U ||
-      state->frame_changed ||
-      strncmp(state->stdout_text, "line 45\n", 8U) != 0 || length < 9U ||
+  if (state->replay_first != 0U || state->attached_stdout != total ||
+      state->attached_frames != 300U || state->next_frame != 300U ||
+      state->frame_changed || length != total ||
+      strncmp(state->stdout_text, "line 1\n", 7U) != 0 ||
       strcmp(state->stdout_text + length - 9U, "line 300\n") != 0) {
     (void)fprintf(stderr, "first=%llu frames=%zu next=%llu\n",
                   (unsigned long long)state->replay_first,
                   state->attached_frames, (unsigned long long)state->next_frame);
-    return fail("the replay is not the last 256 frames by their indexes");
+    return fail("the replay is not all 300 frames by their indexes");
   }
   if (open_gate(work, lines + 1) != 0 ||
       pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
-      state->attached_frames != 257U || state->frame_changed) {
+      state->attached_frames != 301U || state->frame_changed) {
     return fail("the line after the replay did not follow it");
   }
   return expect_clean(state) != 0 ? 1 : finish(state, 0);
 }
 
 /*
- * More numbered output than the launch holds, with no Node reading: what the
- * replay and the unsent output hold together fills the budget to within one
- * chunk and never passes it, and the output after it is whole to the last line.
+ * More numbered output than the launch holds unsent, with no Node reading:
+ * the helper keeps what it wrote to the Node that never read it, holds the
+ * unsent output up to the launch's bound and holds the target back for the
+ * rest. The next Node gets every byte once, from the first frame, whole to the
+ * last line: output no Node has taken costs none the helper kept.
  */
 static int scenario_detach_replay_tail(driver *state, const char *target,
                                        const char *work) {
-  const int blocks = 18;
+  const int blocks = 40;
   char count[16];
   (void)snprintf(count, sizeof(count), "%d", blocks);
   const char *const more[] = {count, "1024", count};
@@ -1868,19 +1870,88 @@ static int scenario_detach_replay_tail(driver *state, const char *target,
   if (adopt_with_replay(state) != 0) {
     return 1;
   }
-  settle(state, 800);
-  const size_t budget = 262144U;
-  if (state->replay_first == 0U || state->attached_frame_bytes > budget ||
-      state->attached_frame_bytes + 16384U < budget ||
-      state->attached_frames > 256U || state->lines_broken != 0U ||
-      !state->line_known || state->line_last != (uint64_t)blocks * 1024U - 1U) {
+  const uint64_t last_line = (uint64_t)blocks * 1024U - 1U;
+  if (await_line(state, last_line) != 0) {
+    return 1;
+  }
+  settle(state, 300);
+  if (state->replay_first != 0U ||
+      state->attached_frame_bytes != (size_t)blocks * 16384U ||
+      state->frame_changed || state->lines_broken != 0U ||
+      state->line_last != last_line) {
     (void)fprintf(stderr,
                   "first=%llu frames=%zu bytes=%zu broken=%llu last=%llu\n",
                   (unsigned long long)state->replay_first,
                   state->attached_frames, state->attached_frame_bytes,
                   (unsigned long long)state->lines_broken,
                   (unsigned long long)state->line_last);
-    return fail("the output held across the adoption is not the budget, whole");
+    return fail("the output nobody read did not all arrive once, whole");
+  }
+  return terminate(state) != 0 ||
+                 pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
+                 expect_clean(state) != 0
+             ? fail("the tree did not end")
+             : finish(state, 0);
+}
+
+/*
+ * Numbered output a Node reads in full, in blocks of 16 KiB. After 64 blocks
+ * the helper keeps exactly the 1 MiB it may, and the next Node gets all of it
+ * again from the first frame. After 16 more the oldest has gone: the next Node
+ * is told a later first frame and gets the newest output up to the bound, to
+ * within one chunk, whole from there to the last line.
+ */
+static int scenario_detach_replay_bound(driver *state, const char *target,
+                                        const char *work) {
+  /* The bound written out, as the documentation states it: 1 MiB. */
+  const size_t bound = 1048576U;
+  const int at_bound = 64;
+  const int blocks = at_bound + 16;
+  char count[16];
+  (void)snprintf(count, sizeof(count), "%d", blocks);
+  const char *const more[] = {count, "1024", count};
+  long pid = 0;
+  state->track_lines = true;
+  if (gated_launch(state, target, work, "numbered", more, 3U, LEASE_MILLISECONDS,
+                   &pid) != 0 ||
+      adopt_with_replay(state) != 0) {
+    return fail("the first replay Node did not attach");
+  }
+  for (int block = 1; block <= blocks; block += 1) {
+    if (open_gate(work, block) != 0 ||
+        await_line(state, (uint64_t)block * 1024U - 1U) != 0) {
+      return fail("a block was not read");
+    }
+    if (block != at_bound && block != blocks) {
+      continue;
+    }
+    settle(state, 200);
+    disconnect(state);
+    if (wait_detached(state) != 0 || reattach_replay(state) != 0 ||
+        expect_stable(state) != 0) {
+      return fail("the next replay Node did not attach");
+    }
+    if (await_line(state, (uint64_t)block * 1024U - 1U) != 0) {
+      return 1;
+    }
+    settle(state, 300);
+    const size_t bytes = state->attached_frame_bytes;
+    const bool whole = !state->frame_changed && state->lines_broken == 0U;
+    const bool kept =
+        block == at_bound
+            ? state->replay_first == 0U && bytes == bound
+            : state->replay_first != 0U && bytes <= bound &&
+                  bytes + 16384U > bound;
+    if (!whole || !kept) {
+      (void)fprintf(stderr,
+                    "block=%d first=%llu frames=%zu bytes=%zu broken=%llu\n",
+                    block, (unsigned long long)state->replay_first,
+                    state->attached_frames, bytes,
+                    (unsigned long long)state->lines_broken);
+      return fail(block == at_bound
+                      ? "the output at the bound was not all kept"
+                      : "the output past the bound is not the newest, whole");
+    }
   }
   return terminate(state) != 0 ||
                  pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0 ||
@@ -2065,6 +2136,9 @@ static int scenario_lease(driver *state, const char *target, const char *work,
   }
   if (strcmp(name, "detach-replay-tail") == 0) {
     return scenario_detach_replay_tail(state, target, work);
+  }
+  if (strcmp(name, "detach-replay-bound") == 0) {
+    return scenario_detach_replay_bound(state, target, work);
   }
   if (strcmp(name, "detach-replay-flood") == 0) {
     return scenario_detach_replay_flood(state, target, work);

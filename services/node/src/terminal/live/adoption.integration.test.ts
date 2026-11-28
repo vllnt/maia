@@ -442,6 +442,13 @@ const countsUp = (numbers: readonly number[]): boolean =>
 const floodLines = (from: number, to: number): string =>
   `for n in $(seq ${String(from)} ${String(to)}); do printf 'F%05d %01000d\\n' $n 0; [ $((n % 8)) -eq 0 ] && sleep 0.05; done`;
 
+/**
+ * How far behind the Node a reader is when the Node stops: more chunks than
+ * the helper holds unsent (256), and far fewer than it keeps of the output a
+ * Node took (4,096).
+ */
+const READER_LAG_CHUNKS = 300n;
+
 /** A log part as text: a log's details are a map, which `String` would hide. */
 const describedPart = (part: unknown): string =>
   part instanceof Map ? JSON.stringify([...part]) : String(part);
@@ -651,6 +658,76 @@ describeHost("A Terminal across restarts of its Node", () => {
   );
 
   it.live(
+    "reads on from a cursor 300 chunks behind the Node that stopped: every line shows once, in order",
+    () =>
+      Effect.gen(function* () {
+        const paths = yield* Effect.promise(prepareProfile);
+        const directory = yield* Effect.promise(() =>
+          mkdtemp(join(tmpdir(), "maia-lag-")),
+        );
+        roots.push(directory);
+        const gate = join(directory, "stop");
+        /** A line every 10 ms until the gate shows: the test counts chunks, not time. */
+        const command = `N=0; while [ ! -e '${gate}' ]; do N=$((N+1)); echo "tick-$N pid-$$"; sleep 0.01; done; echo END-$((6*7))\n`;
+
+        const first = yield* runNode(paths, (node) =>
+          Effect.gen(function* () {
+            const terminalId = yield* startLoop(node, "lag", command);
+            const reader = yield* readUntilShown(
+              node.runtime,
+              readerAfter(terminalId),
+              (text) => tickLines(text).length >= 3,
+            );
+            /** The reader stops here; the Node takes READER_LAG_CHUNKS more before it ends. */
+            const head = yield* heldCursors(node.runtime, terminalId).pipe(
+              Effect.flatMap((cursors) =>
+                cursors.head >= BigInt(reader.cursor) + READER_LAG_CHUNKS
+                  ? Effect.succeed(cursors.head)
+                  : Effect.fail(notYet()),
+              ),
+              Effect.retry({
+                schedule: Schedule.spaced("50 millis"),
+                times: 1200,
+              }),
+            );
+            return { head, reader, terminalId };
+          }),
+        );
+        const outcome = yield* runNode(paths, (node) =>
+          Effect.gen(function* () {
+            yield* Effect.promise(() => writeFile(gate, ""));
+            const reader = yield* readUntilShown(
+              node.runtime,
+              first.reader,
+              (text) => text.includes("END-42"),
+            );
+            const closed = yield* closeLoop(node, first.terminalId, "lag_end");
+            return { closed, reader };
+          }),
+        );
+
+        const lines = tickLines(outcome.reader.text);
+        const ticks = lines.map((line) => line.tick);
+        expect({
+          closed: outcome.closed.outcome,
+          everyLineOnce: countsUp(ticks),
+          gap: outcome.reader.gap,
+          lagged: first.head - BigInt(first.reader.cursor) >= READER_LAG_CHUNKS,
+          shells: shells(lines).length,
+          startsAtTheFirstLine: ticks[0],
+        }).toEqual({
+          closed: "acknowledged",
+          everyLineOnce: true,
+          gap: undefined,
+          lagged: true,
+          shells: 1,
+          startsAtTheFirstLine: 1,
+        });
+      }),
+    TIMEOUT_MILLISECONDS,
+  );
+
+  it.live(
     "tells a reader whose cursor is older than the helper's tail where the output starts, then reads on without a hole through a flood",
     () =>
       Effect.gen(function* () {
@@ -660,8 +737,8 @@ describeHost("A Terminal across restarts of its Node", () => {
         );
         roots.push(directory);
         const gate = join(directory, "go");
-        /** Over the 256 KiB the helper keeps, in two floods: one with a Node attached, one with none. */
-        const command = `${floodLines(1, 300)}; echo MID-$((6*7)); while [ ! -e '${gate}' ]; do sleep 0.1; done; ${floodLines(301, 600)}; echo END-$((6*7))\n`;
+        /** Two floods: 1.3 MiB a Node takes, over the 1 MiB the helper keeps of it, then more with no Node than the 256 KiB the helper holds unsent. */
+        const command = `${floodLines(1, 1300)}; echo MID-$((6*7)); while [ ! -e '${gate}' ]; do sleep 0.1; done; ${floodLines(1301, 1600)}; echo END-$((6*7))\n`;
 
         const first = yield* runNode(paths, (node) =>
           Effect.gen(function* () {
@@ -721,7 +798,7 @@ describeHost("A Terminal across restarts of its Node", () => {
             outcome.reader.gap?.oldestAvailableCursor ===
             outcome.reader.firstCursor,
           noHole: countsUp(numbers),
-          reachesTheEnd: numbers.at(-1) === 600,
+          reachesTheEnd: numbers.at(-1) === 1600,
           serving: Option.isNone(outcome.failed),
           startsAfterTheFirstLine: (numbers[0] ?? 0) > 1,
           state: outcome.state,

@@ -1476,10 +1476,29 @@ it on and a Node you install leaves it off. An installed Node keeps a Terminal
 exactly when its helper can live in the helper unit (ZU1a-3c, below).
 
 A helper under a lease also keeps a tail of the output it already sent, so the
-Node that adopts the Terminal reads again what the last Node took in its final
-moments (ZU1a-3d). The tail and the output not yet sent share the launch's
-pending-output budget (256 KiB and 256 chunks), attached or not; the oldest kept
-chunk gives way to new output. The adopting Node asks with `ATTACH_REPLAY`
+Node that adopts the Terminal reads again what the last Node took (ZU1a-3d): a
+Node holds a Terminal's output in memory only, so the tail is all of it that
+outlives the Node. The tail has bounds of its own, 4,096 chunks and 1 MiB, the
+same for every launch: the oldest kept chunk goes when a chunk the Node takes
+passes either. The output not yet sent keeps the launch's pending-output budget
+(256 KiB and 256 chunks) and never takes room from the tail: with no Node
+attached the helper fills that budget, then stops reading the program, which
+waits. So a reader that last read before a Node stopped reads on from its
+cursor after the next Node attached, every chunk once and in order, while the
+old Node took no more than 4,096 chunks or 1 MiB after that read; how long no
+Node was attached does not count. Past the bound the reader gets the
+`cursor_expired` gap below, which names the oldest chunk still held, never a
+silent hole. The bound comes from an update. What a reader falls behind by is
+what the old Node takes after the reader's last read, and during an update the
+old Node runs on through the install, whose limit is 10 minutes. 4,096 chunks
+are 13 minutes of a program that writes a line every 200 ms (the upgrade
+suite's Session), which covers that; 1 MiB is 256 bytes for each of those
+chunks. A program that writes faster reaches the bound sooner. A helper holds
+under 2 MiB for it (the tail, the pending budget, and a 48-byte header and its
+bookkeeping for each chunk), so the 16 live Terminals a Node runs hold under
+32 MiB together. That figure leaves out a helper whose Terminal no Node took
+back: it holds its tail until its lease ends. A helper started by an earlier
+release keeps its old, shared bound of 256 chunks until its Terminal ends. The adopting Node asks with `ATTACH_REPLAY`
 (`0x000C`, laid out like `ATTACH`). A helper of this release answers
 `ATTACHED_REPLAY` (`0x800B`) with a 25-byte payload: the bytes of each stream it
 wrote, the `u64` index of the first chunk it replays, and a flags byte whose

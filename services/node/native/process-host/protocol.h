@@ -26,6 +26,20 @@
 #define MAIA_MAX_PENDING_OUTPUT_BYTES (256U * 1024U)
 #define MAIA_MAX_PENDING_OUTPUT_CHUNKS 256U
 /*
+ * What a helper under a lease keeps of the output a Node already took, for the
+ * Node that attaches next: a reader that last read before an update goes on
+ * from its cursor after it. The bounds are the kept output's own, so output no
+ * Node has taken never costs a kept chunk. What a reader falls behind by is
+ * what the old Node takes after the reader's last read; with no Node attached
+ * only the pending budget fills and the program waits. During an update the
+ * old Node runs on through the install, whose limit is 10 minutes. 4,096
+ * chunks are 13 minutes of a program that writes 5 chunks a second (a line
+ * every 200 ms), which covers that. 1 MiB is 256 bytes for each of those
+ * chunks.
+ */
+#define MAIA_MAX_KEPT_OUTPUT_BYTES (1024U * 1024U)
+#define MAIA_MAX_KEPT_OUTPUT_CHUNKS 4096U
+/*
  * The host stops reading a full output queue, so the target's own pipe holds
  * its output back. A queue that makes no write progress for this long means the
  * Node does not read: the host reports a failure and ends the tree. One value
@@ -228,8 +242,9 @@ typedef struct {
   /*
    * Data frames written whole stay here while `retain` is set, oldest first,
    * so a Node that attaches later can read what the last one may have missed.
-   * Held with the unsent data frames, they never exceed the launch's pending
-   * output bounds: the oldest go first when a new frame needs the room.
+   * They have bounds of their own (MAIA_MAX_KEPT_OUTPUT_BYTES and
+   * MAIA_MAX_KEPT_OUTPUT_CHUNKS): the oldest go first when a frame written
+   * whole passes them, and an unsent frame never takes their room.
    */
   maia_outbound_frame *replay_head;
   maia_outbound_frame *replay_tail;

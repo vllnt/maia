@@ -115,9 +115,27 @@ static int maia_test_write_head(maia_outbound_queue *queue) {
 }
 
 /*
- * The kept and the unsent frames together stay inside the launch's pending
- * output bounds, the kept ones are the older ones, and every index counts up
- * by one in queue order.
+ * The kept frames stay inside the kept output's bounds, and with the frames
+ * still to write inside those and the launch's pending output bounds together
+ * (a replay puts the kept frames back in the queue).
+ */
+static const char *maia_test_bounds(const maia_outbound_queue *queue) {
+  if (queue->replay_bytes > MAIA_MAX_KEPT_OUTPUT_BYTES ||
+      queue->replay_chunks > MAIA_MAX_KEPT_OUTPUT_CHUNKS) {
+    return "the kept output exceeds its bounds";
+  }
+  if (queue->replay_bytes + queue->data_bytes >
+          MAIA_MAX_KEPT_OUTPUT_BYTES + MAIA_TEST_OUTPUT_BYTES ||
+      queue->replay_chunks + queue->data_chunks >
+          MAIA_MAX_KEPT_OUTPUT_CHUNKS + MAIA_MAX_PENDING_OUTPUT_CHUNKS) {
+    return "the queue holds more than the kept and the pending bounds allow";
+  }
+  return NULL;
+}
+
+/*
+ * The totals are those of the frames, inside the bounds, the kept frames are
+ * the older ones, and every index counts up by one in queue order.
  */
 static const char *maia_test_invariant(const maia_outbound_queue *queue) {
   size_t bytes = 0U;
@@ -159,12 +177,15 @@ static const char *maia_test_invariant(const maia_outbound_queue *queue) {
   if (!first && expected != queue->next_index) {
     return "the frames do not end at the next index";
   }
-  if (queue->replay_bytes + queue->data_bytes > MAIA_TEST_OUTPUT_BYTES ||
-      queue->replay_chunks + queue->data_chunks >
-          MAIA_MAX_PENDING_OUTPUT_CHUNKS) {
-    return "the kept and unsent output exceed the pending output bounds";
-  }
-  return NULL;
+  return maia_test_bounds(queue);
+}
+
+/* Queues a frame and writes it whole: a chunk the Node took. */
+static int maia_test_taken(maia_outbound_queue *queue, uint32_t length) {
+  return maia_test_data(queue, MAIA_MESSAGE_STDOUT_DATA, length) != 0 ||
+                 maia_test_write_head(queue) != 0
+             ? -1
+             : 0;
 }
 
 static int maia_replay_basics_test(void) {
@@ -269,62 +290,239 @@ static int maia_replay_basics_test(void) {
   return 0;
 }
 
+/*
+ * The kept output's bounds, written out: the numbers the documentation states,
+ * so a changed constant fails here until both say the same.
+ */
+#define MAIA_TEST_KEPT_BYTES 1048576U
+#define MAIA_TEST_KEPT_CHUNKS 4096U
+
 static int maia_replay_eviction_test(void) {
   maia_outbound_queue queue;
   memset(&queue, 0, sizeof(queue));
   queue.retain = true;
   const uint32_t length = MAIA_MAX_DATA_BYTES;
-  const size_t whole = MAIA_TEST_OUTPUT_BYTES / length;
+  const size_t whole = MAIA_TEST_KEPT_BYTES / length;
   for (size_t sent = 0U; sent < whole; sent += 1U) {
-    if (maia_test_data(&queue, MAIA_MESSAGE_STDOUT_DATA, length) != 0 ||
-        maia_test_write_head(&queue) != 0) {
+    if (maia_test_taken(&queue, length) != 0) {
       maia_queue_destroy(&queue);
       return maia_test_failed("the tail did not fill");
     }
   }
-  /* The tail is full, and the next frame takes room from its oldest end. */
-  if (queue.replay_chunks != whole || queue.replay_head->index != 0U ||
-      maia_test_data(&queue, MAIA_MESSAGE_STDOUT_DATA, length) != 0 ||
-      queue.replay_chunks != whole - 1U || queue.replay_head->index != 1U ||
+  /* Exactly the byte bound: every chunk the Node took is still kept. */
+  if (queue.replay_bytes != MAIA_TEST_KEPT_BYTES ||
+      queue.replay_chunks != whole || queue.replay_head->index != 0U ||
+      maia_queue_replay_first(&queue) != 0U) {
+    maia_queue_destroy(&queue);
+    return maia_test_failed("the kept output at its byte bound lost a chunk");
+  }
+  /* One byte past it costs the oldest chunk, and only that one. */
+  if (maia_test_taken(&queue, 1U) != 0 || queue.replay_chunks != whole ||
+      queue.replay_bytes != MAIA_TEST_KEPT_BYTES - length + 1U ||
+      queue.replay_head->index != 1U ||
       maia_queue_replay_first(&queue) != 1U ||
+      queue.replay_tail->index != whole ||
       maia_test_invariant(&queue) != NULL) {
     maia_queue_destroy(&queue);
-    return maia_test_failed("a new frame did not evict the oldest kept one");
+    return maia_test_failed("a byte past the bound did not cost one chunk");
   }
 
-  /* Unsent output alone still ends at the bound, with the same refusal. */
+  /* Unsent output ends at the pending bound, and costs no kept chunk. */
+  const size_t pending = MAIA_TEST_OUTPUT_BYTES / length;
   while (maia_test_data(&queue, MAIA_MESSAGE_STDOUT_DATA, length) == 0) {
     if (maia_test_invariant(&queue) != NULL) {
       maia_queue_destroy(&queue);
       return maia_test_failed("the bounds were exceeded while it filled");
     }
   }
-  if (queue.replay_chunks != 0U || queue.data_chunks != whole ||
+  if (queue.replay_chunks != whole || queue.replay_head->index != 1U ||
+      queue.data_chunks != pending ||
+      queue.data_bytes != MAIA_TEST_OUTPUT_BYTES ||
       maia_queue_data_room(&queue, MAIA_TEST_OUTPUT_BYTES) != 0U) {
     maia_queue_destroy(&queue);
-    return maia_test_failed("the unsent output did not take every byte");
+    return maia_test_failed("the unsent output did not end at its own bound");
   }
   maia_queue_destroy(&queue);
 
-  /* Many small frames end at the chunk bound instead. */
+  /* Many small frames end at the chunk bound instead: all of them at it. */
   memset(&queue, 0, sizeof(queue));
   queue.retain = true;
-  for (size_t step = 0U; step < MAIA_MAX_PENDING_OUTPUT_CHUNKS + 40U;
-       step += 1U) {
-    if (maia_test_data(&queue, MAIA_MESSAGE_STDERR_DATA, 1U) != 0 ||
-        maia_test_write_head(&queue) != 0 ||
+  for (size_t step = 0U; step < MAIA_TEST_KEPT_CHUNKS; step += 1U) {
+    if (maia_test_taken(&queue, 1U) != 0) {
+      maia_queue_destroy(&queue);
+      return maia_test_failed("a small frame was not kept");
+    }
+  }
+  if (queue.replay_chunks != MAIA_TEST_KEPT_CHUNKS ||
+      queue.replay_head->index != 0U ||
+      maia_test_invariant(&queue) != NULL) {
+    maia_queue_destroy(&queue);
+    return maia_test_failed("the kept output at its chunk bound lost a chunk");
+  }
+  /* One chunk past it costs the oldest, then each next one the next oldest. */
+  if (maia_test_taken(&queue, 1U) != 0 ||
+      queue.replay_chunks != MAIA_TEST_KEPT_CHUNKS ||
+      queue.replay_head->index != 1U) {
+    maia_queue_destroy(&queue);
+    return maia_test_failed("a chunk past the bound did not cost one chunk");
+  }
+  for (size_t step = 0U; step < 39U; step += 1U) {
+    if (maia_test_taken(&queue, 1U) != 0 ||
         maia_test_invariant(&queue) != NULL) {
       maia_queue_destroy(&queue);
       return maia_test_failed("small frames passed the chunk bound");
     }
   }
-  if (queue.replay_chunks != MAIA_MAX_PENDING_OUTPUT_CHUNKS ||
-      queue.replay_head->index != 40U) {
+  if (queue.replay_chunks != MAIA_TEST_KEPT_CHUNKS ||
+      queue.replay_head->index != 40U ||
+      queue.replay_tail->index != MAIA_TEST_KEPT_CHUNKS + 39U) {
     maia_queue_destroy(&queue);
     return maia_test_failed("the kept frames are not the newest chunks");
   }
   maia_queue_destroy(&queue);
   return 0;
+}
+
+/*
+ * A Node took 100 chunks nobody has read from it yet and stopped, and the
+ * program wrote on with no Node attached until the helper held it back: the
+ * next Node still gets the 100, by their indexes, ahead of the unsent ones.
+ * Output no Node has taken never costs a chunk a reader may still ask for.
+ */
+static int maia_replay_lag_test(void) {
+  maia_outbound_queue queue;
+  memset(&queue, 0, sizeof(queue));
+  queue.retain = true;
+  for (int taken = 0; taken < 100; taken += 1) {
+    if (maia_test_taken(&queue, 8U) != 0) {
+      maia_queue_destroy(&queue);
+      return maia_test_failed("a taken chunk was not kept");
+    }
+  }
+  size_t unsent = 0U;
+  while (maia_queue_data_room(&queue, MAIA_TEST_OUTPUT_BYTES) > 0U) {
+    if (maia_test_data(&queue, MAIA_MESSAGE_STDOUT_DATA, 8U) != 0) {
+      maia_queue_destroy(&queue);
+      return maia_test_failed("a chunk was refused while the queue had room");
+    }
+    unsent += 1U;
+  }
+  if (unsent != MAIA_MAX_PENDING_OUTPUT_CHUNKS ||
+      maia_test_data(&queue, MAIA_MESSAGE_STDOUT_DATA, 8U) == 0 ||
+      queue.replay_chunks != 100U || maia_queue_replay_first(&queue) != 0U ||
+      maia_test_invariant(&queue) != NULL) {
+    (void)fprintf(stderr, "kept=%zu first=%llu unsent=%zu\n",
+                  queue.replay_chunks,
+                  (unsigned long long)maia_queue_replay_first(&queue), unsent);
+    maia_queue_destroy(&queue);
+    return maia_test_failed("unsent output evicted chunks the Node had taken");
+  }
+  maia_queue_replay(&queue);
+  for (uint64_t index = 0U; index < 100U + unsent; index += 1U) {
+    if (queue.head == NULL || queue.head->index != index ||
+        maia_test_write_head(&queue) != 0) {
+      maia_queue_destroy(&queue);
+      return maia_test_failed("the replay is not every chunk once, in order");
+    }
+  }
+  if (queue.head != NULL || queue.stdout_sent_bytes != (100U + unsent) * 8U) {
+    maia_queue_destroy(&queue);
+    return maia_test_failed("a replayed chunk was counted twice or left over");
+  }
+  maia_queue_destroy(&queue);
+  return 0;
+}
+
+/* The Terminals one Node runs at most, each with a helper and a queue of its own. */
+#define MAIA_TEST_SESSIONS 16U
+
+/* The bytes and frames the queue has allocated, kept and still to write. */
+static void maia_test_held(const maia_outbound_queue *queue, size_t *bytes,
+                           size_t *frames) {
+  for (const maia_outbound_frame *frame = queue->replay_head; frame != NULL;
+       frame = frame->next) {
+    *bytes += frame->length;
+    *frames += 1U;
+  }
+  for (const maia_outbound_frame *frame = queue->head; frame != NULL;
+       frame = frame->next) {
+    *bytes += frame->length;
+    *frames += 1U;
+  }
+}
+
+/*
+ * 16 Sessions that each write far more than a helper keeps, in chunks of every
+ * size, to a Node that takes it all and then to none: what the helpers hold
+ * together never passes 16 times the kept and the pending bounds, after any
+ * step, and every helper ends with both full.
+ */
+static int maia_replay_sessions_test(void) {
+  static maia_outbound_queue queues[MAIA_TEST_SESSIONS];
+  const size_t frame_limit =
+      MAIA_MAX_KEPT_OUTPUT_CHUNKS + MAIA_MAX_PENDING_OUTPUT_CHUNKS;
+  const size_t byte_limit = MAIA_MAX_KEPT_OUTPUT_BYTES + MAIA_TEST_OUTPUT_BYTES +
+                            frame_limit * MAIA_FRAME_HEADER_BYTES;
+  const char *broken = NULL;
+  uint32_t state = 20261127U;
+  memset(queues, 0, sizeof(queues));
+  for (size_t session = 0U; session < MAIA_TEST_SESSIONS; session += 1U) {
+    queues[session].retain = true;
+  }
+  for (int round = 0; round < 6000 && broken == NULL; round += 1) {
+    size_t bytes = 0U;
+    size_t frames = 0U;
+    /* The frames are walked every 64th round and at the end, the totals always. */
+    const bool walked = round % 64 == 63 || round == 5999;
+    for (size_t session = 0U; session < MAIA_TEST_SESSIONS; session += 1U) {
+      maia_outbound_queue *queue = &queues[session];
+      state = state * 1664525U + 1013904223U;
+      /* Small chunks for the first 5,000 rounds, then chunks of every size. */
+      const uint32_t length =
+          round < 5000 ? 1U + ((state >> 8U) % 64U)
+                       : 1U + ((state >> 8U) % MAIA_MAX_DATA_BYTES);
+      /* The Node takes everything until round 5,600, then nothing. */
+      const int queued =
+          maia_test_data(queue, MAIA_MESSAGE_STDOUT_DATA, length);
+      if (round < 5600 && (queued != 0 || maia_test_write_head(queue) != 0)) {
+        broken = "an attached helper refused a chunk";
+      }
+      const size_t held = queue->replay_chunks + queue->data_chunks;
+      size_t walked_bytes = 0U;
+      size_t walked_frames = 0U;
+      if (walked) {
+        maia_test_held(queue, &walked_bytes, &walked_frames);
+      }
+      bytes += queue->replay_bytes + queue->data_bytes +
+               held * MAIA_FRAME_HEADER_BYTES;
+      frames += held;
+      if (broken == NULL) {
+        broken = walked ? maia_test_invariant(queue) : maia_test_bounds(queue);
+      }
+      if (broken == NULL && walked &&
+          (walked_frames != held ||
+           walked_bytes != queue->replay_bytes + queue->data_bytes +
+                               held * MAIA_FRAME_HEADER_BYTES)) {
+        broken = "a helper's totals differ from the frames it holds";
+      }
+    }
+    if (broken == NULL && (bytes > MAIA_TEST_SESSIONS * byte_limit ||
+                           frames > MAIA_TEST_SESSIONS * frame_limit)) {
+      broken = "the helpers hold more than their bounds together";
+    }
+  }
+  for (size_t session = 0U; session < MAIA_TEST_SESSIONS; session += 1U) {
+    const maia_outbound_queue *queue = &queues[session];
+    if (broken == NULL &&
+        (queue->replay_bytes + MAIA_MAX_DATA_BYTES <=
+             MAIA_MAX_KEPT_OUTPUT_BYTES ||
+         maia_queue_data_room(queue, MAIA_TEST_OUTPUT_BYTES) >=
+             MAIA_MAX_DATA_BYTES)) {
+      broken = "a helper did not fill what it may hold";
+    }
+    maia_queue_destroy(&queues[session]);
+  }
+  return broken == NULL ? 0 : maia_test_failed(broken);
 }
 
 /*
@@ -388,6 +586,8 @@ static int maia_replay_flood_test(void) {
 int main(void) {
   return maia_partial_head_test() != 0 || maia_replay_basics_test() != 0 ||
                  maia_replay_eviction_test() != 0 ||
+                 maia_replay_lag_test() != 0 ||
+                 maia_replay_sessions_test() != 0 ||
                  maia_replay_flood_test() != 0
              ? 1
              : 0;

@@ -921,7 +921,7 @@ const canaryPlan = Schema.Struct({
   runtime: Schema.String,
 });
 const PACKED_NODES = ["a", "b"] as const;
-/** A line every 200 ms: an install takes tens of seconds, and the helper replays its last 256 chunks to the next Node. */
+/** A line every 200 ms: an install takes tens of seconds, and the helper replays the last 4,096 chunks its Node took (13 minutes of these lines) to the next Node. */
 const PACKED_INTERVAL_MILLISECONDS = 200;
 const PACKED_DEADLINE = "330 seconds";
 const PACKED_TIMEOUT_MILLISECONDS = 360_000;
@@ -1076,11 +1076,11 @@ const git = (...arguments_: readonly string[]) =>
  * Session: the dummy program in a Terminal. One real updater run, with its
  * state file and no soak, takes the rig's Nodes in config order, through the
  * rig's operations. The reader follows the output up to each Node's swap, as
- * a client attached to the Terminal does: the helper replays its last 256
- * chunks to the next Node, and a reader further behind gets that Node's
- * `cursor_expired` gap. The update kept a Session when the process its READY
- * line named still runs afterwards and the reader, going on by cursor, finds
- * the output whole and still arriving.
+ * a client attached to the Terminal does: the helper replays the last 4,096
+ * chunks (1 MiB at most) its Node took to the next Node, and a reader further
+ * behind gets that Node's `cursor_expired` gap. The update kept a Session when
+ * the process its READY line named still runs afterwards and the reader, going
+ * on by cursor, finds the output whole and still arriving.
  */
 const shipScenario = <TError, TContext>(
   makeRig: Effect.Effect<ShipRig<TContext>, TError, Scope.Scope | TContext>,

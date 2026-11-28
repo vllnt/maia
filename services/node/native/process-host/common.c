@@ -226,14 +226,6 @@ int maia_queue_frame(maia_outbound_queue *queue, uint16_t type,
   if (data) {
     frame->index = queue->next_index;
     queue->next_index += 1U;
-    /* Output the Node has taken yields to output it has not. */
-    while (queue->replay_head != NULL &&
-           (queue->replay_bytes + queue->data_bytes + payload_length >
-                maximum_data_bytes ||
-            queue->replay_chunks + queue->data_chunks + 1U >
-                MAIA_MAX_PENDING_OUTPUT_CHUNKS)) {
-      maia_queue_drop_kept_head(queue);
-    }
   }
   if (queue->tail == NULL) {
     queue->head = frame;
@@ -266,7 +258,11 @@ static void maia_queue_remove_head(maia_outbound_queue *queue) {
   free(frame);
 }
 
-/* A data frame written whole moves to the kept frames, to be sent again. */
+/*
+ * A data frame written whole moves to the kept frames, to be sent again. The
+ * oldest kept frames go once the kept output passes its bounds: a Node that
+ * attaches later is told the index of the first one left.
+ */
 static void maia_queue_keep_head(maia_outbound_queue *queue) {
   maia_outbound_frame *frame = queue->head;
   queue->head = frame->next;
@@ -285,6 +281,11 @@ static void maia_queue_keep_head(maia_outbound_queue *queue) {
   queue->replay_tail = frame;
   queue->replay_bytes += frame->data_bytes;
   queue->replay_chunks += 1U;
+  while (queue->replay_head != NULL &&
+         (queue->replay_bytes > MAIA_MAX_KEPT_OUTPUT_BYTES ||
+          queue->replay_chunks > MAIA_MAX_KEPT_OUTPUT_CHUNKS)) {
+    maia_queue_drop_kept_head(queue);
+  }
 }
 
 const uint8_t *maia_queue_head(const maia_outbound_queue *queue,

@@ -92,7 +92,7 @@ if ((abi >= 6)); then
     burst-held burst-held-stderr burst-flood terminate-blocked
     detach-reattach detach-write-failure detach-exit detach-refuse detach-pipelined
     detach-partial detach-reset detach-replay-reset detach-replay-chunks
-    detach-replay-tail detach-replay-flood detach-replay-classic detach-probe
+    detach-replay-tail detach-replay-bound detach-replay-flood detach-replay-classic detach-probe
     detach-expiry detach-before-start detach-breakout
     lease-minimum lease-maximum lease-length lease-long lease-twice lease-after-start)
 else
