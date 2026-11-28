@@ -131,6 +131,15 @@ const installBaseline = async (host: TestHome) => {
   );
 };
 
+/** The units the update stopped on the host, in order. */
+const stoppedUnits = async (host: TestHome): Promise<string[]> => {
+  const log = await readFile(join(host.home, "systemctl.log"), "utf8");
+  return log
+    .split("\n")
+    .filter((call) => call.startsWith("--user stop "))
+    .map((call) => call.slice("--user stop ".length));
+};
+
 describe("the database restore inside an automatic rollback", () => {
   it("restores the database the new release migrated when the upgrade rolls back", async () => {
     await installBaseline(home);
@@ -188,8 +197,56 @@ describe("the database restore inside an automatic rollback", () => {
         "The database was restored from migration-v80-",
       );
       expect(versionOf(database)).toBe(80);
+      expect(await stoppedUnits(home)).toEqual([
+        plan.service.unitName,
+        plan.service.helperUnitName,
+      ]);
     } finally {
       await rm(state, { force: true, recursive: true });
+    }
+  });
+
+  it("stops the Node unit alone when the upgrade rolls back with nothing to restore, so the helper unit keeps its Sessions", async () => {
+    const host = await makeTestHome();
+    try {
+      await installBaseline(host);
+      const good = await activeRelease(host);
+      const plan = await runLocal(host, planFor(helperB));
+      const state = join(plan.service.workingDirectory, "state/maia/state/p");
+      const database = join(state, "maia.sqlite");
+      await mkdir(state, { recursive: true });
+      versionOf(database, 80);
+      // The new release migrates nothing and never gets ready; the previous one is ready again.
+      const awaitReady = () =>
+        Effect.gen(function* () {
+          const current = yield* Effect.promise(() =>
+            readlink(join(host.home, ".maia", "current")),
+          );
+          return current.endsWith(plan.release.id)
+            ? yield* Effect.fail(
+                new RemoteInstallError({
+                  code: "not_ready",
+                  message: "The new release is not ready.",
+                }),
+              )
+            : yield* NODE_HEALTH.awaitReady();
+        });
+
+      const failure = await runLocal(
+        host,
+        applyWithRollback(ROOT, plan, join(host.home, "never-paused")).pipe(
+          Effect.provideService(NodeHealth, { ...NODE_HEALTH, awaitReady }),
+          Effect.provideService(NodeDrain, () => Effect.void),
+          Effect.flip,
+        ),
+      );
+
+      expect(failure.code).toBe("rolled_back");
+      expect(await activeRelease(host)).toBe(good);
+      expect(versionOf(database)).toBe(80);
+      expect(await stoppedUnits(host)).toEqual([plan.service.unitName]);
+    } finally {
+      await removeTestHome(host);
     }
   });
 

@@ -1654,8 +1654,17 @@ beside the Node's `maia-node-<profile>.service`. It owns a delegated cgroup, run
 a placeholder in its `holder` subgroup and ends everything in it
 (`KillMode=control-group`) when it stops. Neither unit requires or orders the
 other, so a Node restart or a release switch leaves the helper unit running, and
-the install only starts it when it is not running. A rollback's database restore
-and an uninstall stop it, after the Node unit.
+the install only starts it when it is not running. An uninstall stops it, after
+the Node unit. An automatic rollback stops it only when it puts a migration
+backup back in place of the database, after the Node unit and after the copy of
+the backup passed its checks: the helpers belong to the database that goes. A
+rollback that restores nothing, because the update migrated nothing or the
+restore refuses before that point, stops the Node unit alone, so the helper unit
+keeps its Terminals as it does through an update. Two cases differ. A restore
+that refuses for a missing or unfinished restore point (`no_marker`) stops no
+unit at all, so the new release may still run. A swap of the database that
+fails after the helper unit stopped has already ended the helpers: the undo
+leaves the database as it was, with nothing restored and both units stopped.
 
 A helper that a Node launches for a Terminal lives in the helper unit. The Node
 derives that unit's cgroup from its own (`/proc/self/cgroup`): the Node unit's
@@ -1682,8 +1691,8 @@ manager; it does not restart the unit, and the running unit takes the new stop
 settings from the reload. A Node installed before the helper unit existed gets
 it from that install too, and keeps Terminals from then on.
 
-Stop the Node unit before the helper unit, as the rollback restore and the
-uninstall do. A Terminal helper that is killed under a running Node ends its
+Stop the Node unit before the helper unit, as the uninstall and a rollback that
+restores the database do. A Terminal helper that is killed under a running Node ends its
 own Terminal, and the Node keeps serving.
 
 No CI job runs two real user units yet. The packed-install case of the upgrade

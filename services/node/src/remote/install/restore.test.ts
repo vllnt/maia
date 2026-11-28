@@ -362,6 +362,7 @@ describe("restoring the database on an automatic rollback", () => {
 
   it("fails closed, changing nothing, when the backup fails its integrity check", async () => {
     const install = await setup();
+    await addHelperUnit(install);
     databaseAt(live(install), "before");
     await takeMarker(install);
     databaseAt(live(install), "migrated", 81);
@@ -374,11 +375,13 @@ describe("restoring the database on an automatic rollback", () => {
     expect(error.remedy).toContain("The rollback did not run");
     expect(error.remedy).toMatch(/named rolled-back-\d{8}T\d{6}Z there/u);
     await expectUntouched(install, "migrated");
-    expect(await stopCalls(install)).toBe(1);
+    // The helper unit stops after the copy passed its checks, so a copy that fails one leaves it running.
+    expect(await stoppedUnits(install)).toEqual([install.service.unitName]);
   });
 
   it("fails closed, changing nothing, when the backup is at another schema version", async () => {
     const install = await setup();
+    await addHelperUnit(install);
     databaseAt(live(install), "before");
     await takeMarker(install);
     databaseAt(live(install), "migrated", 81);
@@ -388,7 +391,7 @@ describe("restoring the database on an automatic rollback", () => {
 
     expect(error.message).toContain("another schema version");
     await expectUntouched(install, "migrated");
-    expect(await stopCalls(install)).toBe(1);
+    expect(await stoppedUnits(install)).toEqual([install.service.unitName]);
   });
 
   it("fails closed, changing nothing, when the restore point is missing", async () => {
@@ -611,6 +614,61 @@ describe("restoring the database on an automatic rollback", () => {
     expect(await stoppedUnits(install)).toEqual([install.service.unitName]);
   });
 
+  it("leaves the helper unit running when the update migrated nothing, so its Sessions live through the rollback", async () => {
+    const install = await setup();
+    await addHelperUnit(install);
+    databaseAt(live(install), "before");
+    await takeMarker(install);
+
+    expect(await restore(install)).toBeUndefined();
+
+    expect(valueAt(live(install))).toBe("before");
+    expect(await stoppedUnits(install)).toEqual([install.service.unitName]);
+  });
+
+  it("leaves the helper unit running when the restore refuses, because the database stays", async () => {
+    const install = await setup();
+    await addHelperUnit(install);
+    databaseAt(live(install), "before");
+    await takeMarker(install);
+    databaseAt(live(install), "migrated", 81);
+
+    const error = await failure(install);
+
+    expect(error.message).toContain("left no backup of the old one");
+    expect(await stoppedUnits(install)).toEqual([install.service.unitName]);
+    await expectUntouched(install, "migrated");
+  });
+
+  it("fails closed, changing nothing, when systemd cannot stop the helper unit", async () => {
+    const install = await setup();
+    await addHelperUnit(install);
+    databaseAt(live(install), "before");
+    await takeMarker(install);
+    databaseAt(live(install), "migrated", 81);
+    backupWith(install, { name: BACKUP_ONE, value: "before" });
+    const stops = join(install.root, "stops");
+
+    // The stand-in ends itself on the second stop it gets, which is the helper unit's.
+    const error = await runLocal(
+      {
+        ...home,
+        environment: {
+          ...home.environment,
+          ["MAIA_FAKE_ON_STOP"]: `[ ! -e '${stops}' ] || kill -TERM $PPID; : > '${stops}'`,
+        },
+      },
+      restoreBeforeRollback(install, NONCE).pipe(Effect.flip),
+    );
+
+    expect(error.message).toContain("could not stop the unit");
+    expect(await stoppedUnits(install)).toEqual([
+      install.service.unitName,
+      install.service.helperUnitName,
+    ]);
+    await expectUntouched(install, "migrated");
+  });
+
   it("keeps the newest three rolled-back folders", async () => {
     const install = await setup();
     databaseAt(live(install), "before");
@@ -698,6 +756,41 @@ describe("restoring the database on an automatic rollback", () => {
     expect(error.message).toContain("no longer holds the install lock");
     await expectUntouched(install, "migrated");
     expect(await stopCalls(install)).toBe(1);
+  });
+
+  it("fails closed, changing nothing, when the lock is lost while the helper unit stops", async () => {
+    const install = await setup();
+    await addHelperUnit(install);
+    databaseAt(live(install), "before");
+    await takeMarker(install);
+    databaseAt(live(install), "migrated", 81);
+    backupWith(install, { name: BACKUP_ONE, value: "before" });
+    // The helper unit's stop takes the lock away, the Node unit's does not.
+    const stealing = join(install.root, "stealing");
+    await mkdir(stealing);
+    await writeFile(
+      join(stealing, "systemctl"),
+      `#!/bin/sh\ncase "$*" in *"stop ${install.service.helperUnitName}") printf stolen > "${join(install.root, ".install-lock", "owner")}";; esac\nexec "${join(home.home, "bin", "systemctl")}" "$@"\n`,
+    );
+    await chmod(join(stealing, "systemctl"), 0o755);
+
+    const error = await runLocal(
+      {
+        ...home,
+        environment: {
+          ...home.environment,
+          ["PATH"]: `${stealing}:${home.environment.PATH ?? ""}`,
+        },
+      },
+      restoreBeforeRollback(install, NONCE).pipe(Effect.flip),
+    );
+
+    expect(error.message).toContain("no longer holds the install lock");
+    await expectUntouched(install, "migrated");
+    expect(await stoppedUnits(install)).toEqual([
+      install.service.unitName,
+      install.service.helperUnitName,
+    ]);
   });
 
   it("fails closed when the update migrated the database but left no backup", async () => {

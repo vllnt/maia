@@ -904,15 +904,25 @@ const stopAndCheck = (variable: string): readonly string[] => [
 ];
 
 /**
- * Stops the Node unit, then the helper unit when this install has one, and
- * checks that each stopped. Everything after reads a
+ * Stops the Node unit and checks that it stopped. Everything after reads a
  * database that no Node can change, and the unit stays down through the
  * rollback's activation: a Node that kept running, or that its supervisor
  * restarted, could migrate after a read and before the old release starts.
+ * The helper unit keeps running, and with it the Sessions it holds.
  */
 const stopUnit = (): readonly string[] => [
   "holds_lock",
   ...stopAndCheck("unit"),
+  "holds_lock",
+];
+
+/**
+ * Stops the helper unit when this install has one, after the Node unit and
+ * once the restore is about to replace the database: the helpers it ends
+ * belong to a database that is about to go. A rollback that restores nothing
+ * never gets here, so its Sessions live on as through an update.
+ */
+const stopHelperUnit = (): readonly string[] => [
   'if [ -e "$helper_path" ]; then',
   ...stopAndCheck("helper").map((line) => `  ${line}`),
   "fi",
@@ -995,7 +1005,7 @@ const undoOnExit = (): readonly string[] => [
   "trap 'exit 143' TERM",
 ];
 
-/** Copies the backup beside the database and proves it, before anything stops or moves. */
+/** Copies the backup beside the database and proves it, before the helper unit stops or anything moves. */
 const prepareRestoreCopy = (runtime: string): readonly string[] => [
   "drop",
   `cp -- "$backup" "$tmp" || ${refuse("restoreFailed")}`,
@@ -1020,7 +1030,7 @@ const pruneRolledBack = (): readonly string[] => [
 ];
 
 /**
- * With the unit stopped (see `stopUnit`), keeps the live database and its write-ahead files
+ * With both units stopped (see `stopUnit` and `stopHelperUnit`), keeps the live database and its write-ahead files
  * as evidence, then renames the proven copy over it in one step. The
  * evidence link of the database comes first, because it changes nothing else.
  * Until the rename, any exit undoes the moves, so the live database never
@@ -1069,6 +1079,7 @@ export const renderRestoreStateScript = (
     "holds_lock",
     ...undoOnExit(),
     ...prepareRestoreCopy(step.runtime),
+    ...stopHelperUnit(),
     ...swapRestoredDatabase(step.runtime),
   ].join("\n");
 
