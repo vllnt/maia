@@ -53,16 +53,20 @@ export const protocolErrorCodeEffectSchema = Schema.String.check(
   Schema.isPattern(PROTOCOL_ERROR_CODE_PATTERN),
 );
 
-export const protocolErrorEffectSchema = Schema.Struct({
+/**
+ * What a refusal names as fields, on the error a request fails with and on
+ * the `refusal` of a placement read: one vocabulary under one set of rules,
+ * so a client matches both alike.
+ */
+export const protocolRefusalFields = {
   code: protocolErrorCodeEffectSchema,
-  message: Schema.String.check(Schema.isBetweenLength(1, 1024)),
   /**
    * The headroom the machine is short of, or could not read: always present
-   * when `saturation` is `host`, never otherwise. The measured and required
-   * figures stay in `message`, which a client shows and never parses.
+   * when `saturation` is `host`, never otherwise. On an error the measured
+   * and required figures stay in `message`, which a client shows and never
+   * parses.
    */
   resource: Schema.optional(Schema.Literals(["cpu", "disk", "memory"])),
-  retryable: Schema.Boolean,
   /**
    * What is full when `code` is `saturated`: `admission`, the Node's request
    * slots, frees within moments; `account`, an account's Session slots or its
@@ -72,20 +76,38 @@ export const protocolErrorEffectSchema = Schema.Struct({
   saturation: Schema.optional(
     Schema.Literals(["admission", "account", "host"]),
   ),
-}).check(
+};
+
+type ProtocolRefusal = {
+  readonly code: string;
+  readonly resource?: string;
+  readonly saturation?: string;
+};
+
+/** The rules that hold `protocolRefusalFields` together, wherever they appear. */
+export const protocolRefusalChecks = [
   Schema.makeFilter(
-    (error) => error.saturation === undefined || error.code === "saturated",
+    (refusal: ProtocolRefusal) =>
+      refusal.saturation === undefined || refusal.code === "saturated",
     { expected: "a saturation kind only on a saturated error" },
   ),
   Schema.makeFilter(
-    (error) => error.resource === undefined || error.saturation === "host",
+    (refusal: ProtocolRefusal) =>
+      refusal.resource === undefined || refusal.saturation === "host",
     { expected: "a resource only on a host saturation" },
   ),
   Schema.makeFilter(
-    (error) => error.saturation !== "host" || error.resource !== undefined,
+    (refusal: ProtocolRefusal) =>
+      refusal.saturation !== "host" || refusal.resource !== undefined,
     { expected: "a resource on every host saturation" },
   ),
-);
+] as const;
+
+export const protocolErrorEffectSchema = Schema.Struct({
+  ...protocolRefusalFields,
+  message: Schema.String.check(Schema.isBetweenLength(1, 1024)),
+  retryable: Schema.Boolean,
+}).check(...protocolRefusalChecks);
 
 /**
  * Why a Session or a turn failed: a protocol error code and a short message

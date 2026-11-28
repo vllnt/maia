@@ -357,8 +357,8 @@ export type ExecutorPlacement = {
   readonly accounts: number;
   /** Any enabled account's last usage read answered (`signed-in`); else one never read (`unknown`); else none or all refused for lack of a login. */
   readonly login: "signed-in" | "signed-out" | "unknown";
-  /** What a create would refuse with, in its words; absent when an account can take the Session. */
-  readonly refusal?: string;
+  /** The error a create would fail with; absent when an account can take the Session. */
+  readonly refusal?: NodeRuntimeError;
 };
 
 const accountsLogin = (
@@ -395,15 +395,17 @@ const readAccounts = (
       (candidate) => executorExclusion(candidate, recordedAt) === undefined,
     ).length;
     if (accounts > 0) return { accounts };
-    const error =
-      candidates.length === 0
-        ? missingAccount(kind)
-        : noCandidate(kind, candidates, recordedAt);
-    return { accounts, refusal: error.message };
+    return {
+      accounts,
+      refusal:
+        candidates.length === 0
+          ? missingAccount(kind)
+          : noCandidate(kind, candidates, recordedAt),
+    };
   } catch (error) {
-    // Every account held: the hold's own words, as a create gives them.
+    // Every account held: the hold's own error, as a create gives it.
     if (error instanceof NodeRuntimeError)
-      return { accounts: 0, refusal: error.message };
+      return { accounts: 0, refusal: error };
     throw error;
   }
 };
@@ -420,11 +422,7 @@ export const readExecutorPlacement = (
 ): ExecutorPlacement => {
   const { kind, recordedAt } = input;
   if (!isVendorExecutor(kind))
-    return {
-      accounts: 0,
-      login: "unknown",
-      refusal: notVendorError(kind).message,
-    };
+    return { accounts: 0, login: "unknown", refusal: notVendorError(kind) };
   return {
     ...readAccounts(database, kind, recordedAt),
     login: accountsLogin(listStoredExecutorConnections(database, kind)),

@@ -52,6 +52,7 @@ const signedOut: Placement = {
   method: "session.placement.show",
   ready: false,
   reason: REASON,
+  refusal: { code: "configuration_invalid" },
 };
 
 const created = {
@@ -285,6 +286,7 @@ void test("the preview text lines up each Node's login, room, host and reason", 
     "MEM FREE",
     "DISK FREE",
     "READING",
+    "LIMIT",
     "REASON",
   ]);
   assert.deepEqual(rows.slice(1), [
@@ -300,6 +302,7 @@ void test("the preview text lines up each Node's login, room, host and reason", 
       "50%",
       "live",
       "-",
+      "-",
     ],
     [
       "beta",
@@ -312,9 +315,49 @@ void test("the preview text lines up each Node's login, room, host and reason", 
       "60%",
       "50%",
       "live",
+      "configuration_invalid",
       REASON,
     ],
   ]);
+});
+
+void test("the preview text names the limit that refuses, with its units", async () => {
+  const host = { code: "saturated", saturation: "host" } as const;
+  const limits: readonly (readonly [Placement["refusal"], string])[] = [
+    [
+      { ...host, measured: 8.456, required: 10, resource: "disk" },
+      "disk 8.46% free, min 10%",
+    ],
+    [
+      { ...host, measured: 4, required: 10, resource: "memory" },
+      "memory 4% free, min 10%",
+    ],
+    [
+      { ...host, measured: 3, required: 1.5, resource: "cpu" },
+      "cpu 3 load/CPU, max 1.5",
+    ],
+    [{ ...host, resource: "disk" }, "disk unreadable"],
+    [{ code: "saturated", measured: 8, required: 8 }, "sessions 8/8"],
+    [{ code: "saturated", saturation: "account" }, "account"],
+    [{ code: "held" }, "held"],
+  ];
+  const { resolver } = fleet(
+    Object.fromEntries(
+      limits.map(([refusal], index) => [
+        index === 0 ? "local" : `node-${String(index)}`,
+        { placement: { ...signedOut, ...(refusal && { refusal }) } },
+      ]),
+    ),
+  );
+  const output = await run(resolver, SHOW);
+  assert.deepEqual(
+    output.stdout
+      .trimEnd()
+      .split("\n")
+      .slice(1)
+      .map((line) => line.split(/ {2,}/u).at(-2)),
+    limits.map(([, text]) => text),
+  );
 });
 
 void test("a Node that did not answer is unknown beside the others, never ready", async () => {

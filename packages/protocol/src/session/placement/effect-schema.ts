@@ -1,6 +1,10 @@
 import * as Schema from "effect/Schema";
 
-import { recordedAtEffectSchema } from "../../envelope/effect-schema.js";
+import {
+  protocolRefusalChecks,
+  protocolRefusalFields,
+  recordedAtEffectSchema,
+} from "../../envelope/effect-schema.js";
 import { sessionExecutorKindEffectSchema } from "../effect-schema.js";
 
 /** Which executor to place: its id, which the Node's registry decides exists. */
@@ -23,6 +27,38 @@ const placementHostEffectSchema = Schema.Struct({
   memoryAvailablePercent: percentEffectSchema,
   observedAt: recordedAtEffectSchema,
 });
+
+const figureEffectSchema = Schema.Number.check(
+  Schema.isGreaterThanOrEqualTo(0),
+);
+
+/**
+ * The limit that refuses, as fields in the vocabulary of the error a create
+ * fails with: its `code`, and its `saturation` and `resource` under the same
+ * rules. `measured` is the reading that refuses and `required` the limit the
+ * Node set for it, in the units of `capacity`: the free disk or the available
+ * memory in percent and the least the Node needs, the load per CPU and the
+ * most it allows, or the active Sessions and the most it runs. A host that
+ * could not take the reading sends the `resource` and no figures; a refusal
+ * that holds no number sends the `code` alone. It never carries the sentence,
+ * a path or a name.
+ */
+const placementRefusalEffectSchema = Schema.Struct({
+  ...protocolRefusalFields,
+  measured: Schema.optional(figureEffectSchema),
+  required: Schema.optional(figureEffectSchema),
+}).check(
+  ...protocolRefusalChecks,
+  Schema.makeFilter(
+    (refusal) =>
+      (refusal.measured === undefined) === (refusal.required === undefined),
+    { expected: "a measured reading and its required limit together" },
+  ),
+  Schema.makeFilter(
+    (refusal) => refusal.measured === undefined || refusal.code === "saturated",
+    { expected: "figures only on a saturated refusal" },
+  ),
+);
 
 /** What a Node says of itself for one executor: capacity, executor availability and sign-in. */
 export const sessionPlacementShowResultEffectSchema = Schema.Struct({
@@ -55,10 +91,18 @@ export const sessionPlacementShowResultEffectSchema = Schema.Struct({
   ready: Schema.Boolean,
   /** Why the Node would refuse, in the words it refuses with; present when not ready, absent when ready. */
   reason: Schema.optional(Schema.String.check(Schema.isBetweenLength(1, 2048))),
+  /** What `reason` says, as fields a client matches on; present when not ready, absent when ready. */
+  refusal: Schema.optional(placementRefusalEffectSchema),
 }).check(
-  Schema.makeFilter((value) => value.ready === (value.reason === undefined), {
-    expected: "a reason when, and only when, the Node is not ready",
-  }),
+  Schema.makeFilter(
+    (value) =>
+      value.ready === (value.reason === undefined) &&
+      value.ready === (value.refusal === undefined),
+    {
+      expected:
+        "a reason and a refusal when, and only when, the Node is not ready",
+    },
+  ),
 );
 
 export const sessionPlacementShowRequestEffectSchema = Schema.Struct({

@@ -67,6 +67,9 @@ Exit code 74 means a wait reached its deadline.
 
 `session placement show` asks every Node (or the one `--node` names) whether it
 can take a Session of an executor: `ready`, `login`, `reason` and capacity. A
+Node that is not ready also sends `refusal`, the limit as fields: `code`, and
+where they apply `saturation`, `resource`, `measured` and `required`. Match on
+those, never on `reason`. A
 Node that did not answer is `unknown`, never ready. Maia never places a Session
 for you: read the answers, pick one Node, and pass `--node <name>` to
 `session create`. A create on a Node without the executor signed in is refused

@@ -13,6 +13,7 @@ import { Schema } from "effect";
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
 import {
   makeNodeRuntimeError,
+  makeSaturatedError,
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
@@ -137,13 +138,18 @@ const countActiveActivations = (database: DatabaseSync): number =>
       .get(),
   ).value;
 
-const ACTIVE_CAPACITY_EXHAUSTED = "The active session capacity is exhausted.";
+/** The Node already runs the Sessions its limit allows: the error a start fails with, and its figures. */
+const activeCapacityExhausted = (active: number, maximum: number) =>
+  makeSaturatedError(undefined, "The active session capacity is exhausted.", {
+    measured: active,
+    required: maximum,
+  });
 
 /**
  * What this Node's ledger says of taking one more Session of an executor: the
  * accounts that can run it and the room under the Node's active limit. It
- * reads and writes nothing; the refusal is the first one a create or a start
- * would give.
+ * reads and writes nothing; the refusal is the first error a create or a
+ * start would fail with.
  */
 export const readPlacement = (
   database: DatabaseSync,
@@ -161,7 +167,7 @@ export const readPlacement = (
   const refusal =
     accounts.refusal ??
     (activeSessions >= input.maximumActiveSessions
-      ? ACTIVE_CAPACITY_EXHAUSTED
+      ? activeCapacityExhausted(activeSessions, input.maximumActiveSessions)
       : undefined);
   return {
     ...accounts,
@@ -175,9 +181,9 @@ const requireActivationCapacity = (
   database: DatabaseSync,
   maximumActiveSessions: number,
 ): void => {
-  if (countActiveActivations(database) >= maximumActiveSessions) {
-    throw makeNodeRuntimeError("saturated", ACTIVE_CAPACITY_EXHAUSTED, true);
-  }
+  const active = countActiveActivations(database);
+  if (active >= maximumActiveSessions)
+    throw activeCapacityExhausted(active, maximumActiveSessions);
 };
 
 type ActivationInsert = {

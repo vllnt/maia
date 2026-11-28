@@ -528,6 +528,7 @@ void test("the typed call reads a Node's placement for one executor, and refuses
     method: "session.placement.show",
     ready: false,
     reason: "Every codex-cli account is disabled or signed out.",
+    refusal: { code: "configuration_invalid" },
   } as const;
   const seen: unknown[] = [];
   assert.deepEqual(

@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Connection } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
+import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   grantTestConnection,
   grantTestConnections,
@@ -271,8 +272,10 @@ describe("executor placement without a Project", () => {
     expect(read(open())).toEqual({
       accounts: 0,
       login: "signed-out",
-      refusal:
+      refusal: makeNodeRuntimeError(
+        "resource_not_found",
         "No codex-cli account exists on this node: sign one in with 'maia login codex --name <name>'.",
+      ),
     });
   });
 
@@ -299,10 +302,14 @@ describe("executor placement without a Project", () => {
     const id = seedTestConnection(database, "codex-a");
     usage(database, id, signedOut);
     const placement = read(database);
-    expect(placement).toMatchObject({ accounts: 0, login: "signed-out" });
-    expect(placement.refusal).toBe(
-      "Every codex-cli account is disabled or signed out: sign one in with 'maia login codex --name <name>', or reread its usage with 'maia connection usage show <name> --refresh'.",
-    );
+    expect(placement).toEqual({
+      accounts: 0,
+      login: "signed-out",
+      refusal: makeNodeRuntimeError(
+        "configuration_invalid",
+        "Every codex-cli account is disabled or signed out: sign one in with 'maia login codex --name <name>', or reread its usage with 'maia connection usage show <name> --refresh'.",
+      ),
+    });
   });
 
   it("names the hold when every account is held", () => {
@@ -318,7 +325,10 @@ describe("executor placement without a Project", () => {
     expect(read(database)).toEqual({
       accounts: 0,
       login: "unknown",
-      refusal: `Account ${id} is held by ${holdId}; release the hold to admit new work.`,
+      refusal: makeNodeRuntimeError(
+        "held",
+        `Account ${id} is held by ${holdId}; release the hold to admit new work.`,
+      ),
     });
   });
 
@@ -328,8 +338,10 @@ describe("executor placement without a Project", () => {
     expect(read(database, "test-echo")).toEqual({
       accounts: 0,
       login: "unknown",
-      refusal:
+      refusal: makeNodeRuntimeError(
+        "configuration_invalid",
         "The test-echo executor has no vendor account to pick: name a gateway account that serves it with '--connection'.",
+      ),
     });
   });
 });

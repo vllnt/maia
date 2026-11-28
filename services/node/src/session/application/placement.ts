@@ -3,12 +3,13 @@ import type {
   SessionPlacementShowResult,
 } from "@maiaos/protocol";
 import { Clock, Effect } from "effect";
-import { constUndefined } from "effect/Function";
+import { constUndefined, identity } from "effect/Function";
 
 import type { ExecutorRegistry } from "../../harness/registry/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
+  toProtocolError,
 } from "../../runtime/errors/index.js";
 import type { HostPlacement } from "../admission/index.js";
 
@@ -22,7 +23,7 @@ type PlacementLedger = {
   readonly activeSessions: number;
   readonly login: SessionPlacementShowResult["login"];
   readonly maximumActiveSessions: number;
-  readonly refusal?: string;
+  readonly refusal?: NodeRuntimeError;
 };
 
 /** What a placement read needs: the Node's ledger, its executors and its host. */
@@ -43,13 +44,13 @@ export type PlacementServices = {
 };
 
 /**
- * Whether the Node can run the executor at all, in the words a create
- * refuses with: registered, with an adapter that finds its tool usable.
+ * Whether the Node can run the executor at all, as the error a create fails
+ * with: registered, with an adapter that finds its tool usable.
  */
 const executorRefusal = (
   executors: PlacementServices["executors"],
   executor: string,
-): Effect.Effect<string | undefined> => {
+): Effect.Effect<NodeRuntimeError | undefined> => {
   const usable =
     executors === undefined
       ? Effect.fail(
@@ -66,11 +67,20 @@ const executorRefusal = (
             ),
           );
   return usable.pipe(
-    Effect.match({
-      onFailure: (error: NodeRuntimeError) => error.message,
-      onSuccess: constUndefined,
-    }),
+    Effect.match({ onFailure: identity, onSuccess: constUndefined }),
   );
+};
+
+/**
+ * What a refusal says as fields: the code, saturation and resource a client
+ * reads on the error a create fails with, and the figures of its limit. The
+ * sentence stays in `reason`.
+ */
+const refusalOf = (
+  error: NodeRuntimeError,
+): NonNullable<SessionPlacementShowResult["refusal"]> => {
+  const { message: _, retryable: __, ...named } = toProtocolError(error);
+  return { ...named, ...error.limit };
 };
 
 type PlacementReadings = {
@@ -84,7 +94,7 @@ type PlacementReadings = {
 /** The answer from what the reads found, and the first refusal among them. */
 const placementOf = (
   found: PlacementReadings,
-  reason: string | undefined,
+  refused: NodeRuntimeError | undefined,
 ): SessionPlacementShowResult => {
   const { executor, host, ledger, observedAt, registered } = found;
   return {
@@ -98,8 +108,10 @@ const placementOf = (
     executor: { accounts: ledger.accounts, id: executor, registered },
     login: ledger.login,
     method: "session.placement.show",
-    ready: reason === undefined,
-    ...(reason === undefined ? {} : { reason }),
+    ready: refused === undefined,
+    ...(refused === undefined
+      ? {}
+      : { reason: refused.message, refusal: refusalOf(refused) }),
   };
 };
 

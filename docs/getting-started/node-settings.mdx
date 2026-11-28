@@ -46,6 +46,20 @@ The message holds the figures and names the setting, for example `Host disk head
 
 `saturation` has two other values: `admission`, when the Node's request slots are full, and `account`, when an account's Session slots or its vendor limit are full. Only `admission` clears within moments, so `maia` retries at once on `admission` alone and reports a `host` or `account` refusal the first time. `maia` exits 75 for it, and `--json` prints both fields in `error`. The SDK's classified error carries `saturation` and `resource` beside `kind: "refused"`.
 
+### Read the limit before you create
+
+`maia --json session placement show --harness <executor-id>` asks a Node whether it would take a Session now, and writes nothing. A Node that is not ready answers with `reason`, the sentence above, and with `refusal`, the same refusal as fields:
+
+| Field        | Value                                  | What it means                                                                                              |
+| ------------ | -------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `code`       | an error code, for example `saturated` | The code of the refusal: a create's, or for the Session limit the start's. Always present.                 |
+| `saturation` | `admission`, `account` or `host`       | What is full, as on the error. Only when `code` is `saturated`.                                            |
+| `resource`   | `cpu`, `memory` or `disk`              | The limit the host is past, or the reading it could not take. Always and only when `saturation` is `host`. |
+| `measured`   | a number                               | The reading that refuses.                                                                                  |
+| `required`   | a number                               | The limit the reading is held against.                                                                     |
+
+`measured` and `required` come together or not at all, in the units of `capacity`: free disk and available memory in percent against their minimum, load per CPU against its maximum. A Node that runs as many Sessions as `max_active_sessions` allows sends `code: "saturated"` with the active Sessions as `measured`, the limit as `required` and no `saturation`; there a create still succeeds and the start is refused. A host that could not take a reading sends `saturation: "host"`, the `resource` and no numbers. An account whose Session slots or vendor limit are full sends `code: "saturated"` with `saturation: "account"` and no numbers. Every other refusal, such as an executor that is not installed, an account that is signed out or one that is held, sends `code` alone. The text table prints the same in its `LIMIT` column, for example `disk 8% free, min 10%`. Match on the fields, and show `reason` as text.
+
 ## Reach the panel from another machine
 
 The local web panel (`/panel/`) answers on the Node's loopback address alone. To use it from a browser on another machine of your private network, put an HTTPS reverse proxy in front of the loopback listener and name the address the browser uses in `panel_origin`:

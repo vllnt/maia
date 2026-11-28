@@ -224,7 +224,7 @@ describe("memory pressure guard", () => {
         yield* host.setMemory(5);
         const refused = yield* Effect.flip(host.checks.session);
         expect(yield* host.checks.peek).toMatchObject({
-          refusal: refused.message,
+          refusal: refused,
         });
         expect(yield* host.crossings).toHaveLength(1);
         yield* host.setMemory(60);

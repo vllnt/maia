@@ -1,7 +1,10 @@
 import { Effect } from "effect";
 
 import type { HeadroomConfig } from "../../configuration/index.js";
-import { makeSaturatedError } from "../../runtime/errors/index.js";
+import {
+  makeSaturatedError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
 
 import {
   HostCapacity,
@@ -18,8 +21,19 @@ type Limit = {
   readonly unit: string;
 };
 
-const refusalText = (limit: Limit, measured: "unavailable" | number) =>
-  `Host ${limit.resource} headroom refused: measured ${String(measured)} ${limit.unit}; required ${limit.maximum ? "<=" : ">="} ${String(limit.required)} ${limit.unit} (${limit.setting}).`;
+/**
+ * The refusal of a reading past its limit, or of one the host could not take:
+ * the error a create fails with and a placement read names, with its figures
+ * when the host took the reading.
+ */
+const refusalOf = (limit: Limit, measured: "unavailable" | number) =>
+  makeSaturatedError(
+    { host: limit.resource },
+    `Host ${limit.resource} headroom refused: measured ${String(measured)} ${limit.unit}; required ${limit.maximum ? "<=" : ">="} ${String(limit.required)} ${limit.unit} (${limit.setting}).`,
+    measured === "unavailable"
+      ? undefined
+      : { measured, required: limit.required },
+  );
 
 const refuse = (limit: Limit, measured: "unavailable" | number) =>
   Effect.logWarning(
@@ -30,16 +44,7 @@ const refuse = (limit: Limit, measured: "unavailable" | number) =>
       ["resource", limit.resource],
       ["setting", limit.setting],
     ]),
-  ).pipe(
-    Effect.andThen(
-      Effect.fail(
-        makeSaturatedError(
-          { host: limit.resource },
-          refusalText(limit, measured),
-        ),
-      ),
-    ),
-  );
+  ).pipe(Effect.andThen(Effect.fail(refusalOf(limit, measured))));
 
 const limitsFor = (config: HeadroomConfig): Record<HostResource, Limit> => ({
   cpu: {
@@ -122,8 +127,8 @@ export const requireHostHeadroom = (
 export type HostPlacement = {
   /** The readings; absent when the host cannot read one of them as a number. */
   readonly facts?: HostCapacityFacts;
-  /** The first threshold a reading breaks, in the words a create refuses with. */
-  readonly refusal?: string;
+  /** The first threshold a reading breaks: the error a create fails with. */
+  readonly refusal?: NodeRuntimeError;
 };
 
 const placementOf = (
@@ -144,7 +149,7 @@ const placementOf = (
       : { facts }),
     ...(first?.breach === undefined
       ? {}
-      : { refusal: refusalText(first.limit, first.breach) }),
+      : { refusal: refusalOf(first.limit, first.breach) }),
   };
 };
 
@@ -161,7 +166,7 @@ export const peekHostHeadroom = (config: HeadroomConfig) =>
         Effect.succeed<HostPlacement>(
           config.enabled
             ? {
-                refusal: refusalText(
+                refusal: refusalOf(
                   limitsFor(config)[error.resource],
                   "unavailable",
                 ),

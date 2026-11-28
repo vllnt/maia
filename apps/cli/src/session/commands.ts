@@ -701,12 +701,33 @@ const PLACEMENT_TABLE = {
     "MEM FREE",
     "DISK FREE",
     "READING",
+    "LIMIT",
     "REASON",
   ],
 };
 
 const percentCell = (value: number | undefined): string =>
   value === undefined ? "-" : `${value.toFixed(0)}%`;
+
+const figure = (value: number): string => String(Math.round(value * 100) / 100);
+
+/**
+ * The limit that refuses, with its units: a host reading against its limit,
+ * the active Sessions against theirs, else what is full or the code.
+ */
+const limitCell = (refusal: Placed["refusal"]): string => {
+  if (refusal === undefined) return "-";
+  const { code, measured, required, resource, saturation } = refusal;
+  if (measured === undefined || required === undefined)
+    return resource === undefined
+      ? (saturation ?? code)
+      : `${resource} unreadable`;
+  if (resource === undefined)
+    return `sessions ${figure(measured)}/${figure(required)}`;
+  return resource === "cpu"
+    ? `cpu ${figure(measured)} load/CPU, max ${figure(required)}`
+    : `${resource} ${figure(measured)}% free, min ${figure(required)}%`;
+};
 
 const placementRow = ({
   capacity,
@@ -715,6 +736,7 @@ const placementRow = ({
   reading,
   ready,
   reason,
+  refusal,
 }: Placed): string =>
   [
     executor.id,
@@ -726,6 +748,7 @@ const placementRow = ({
     percentCell(capacity.host?.memoryAvailablePercent),
     percentCell(capacity.host?.diskFreePercent),
     reading,
+    limitCell(refusal),
     cell(reason ?? "-"),
   ].join("\t");
 

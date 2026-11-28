@@ -20,6 +20,12 @@ const threshold: HostCapacityFacts = {
   loadPerCpu: 1,
   memoryAvailablePercent: 10,
 };
+/** The reading each limit applies to; `threshold` holds the default limits. */
+const readingOf = {
+  cpu: "loadPerCpu",
+  disk: "diskFreePercent",
+  memory: "memoryAvailablePercent",
+} as const;
 const check = (facts: HostCapacityFacts) =>
   requireHostHeadroom(defaultHeadroomConfig).pipe(
     Effect.provide(
@@ -52,6 +58,10 @@ describe("host headroom admission", () => {
         const error = yield* Effect.flip(check(facts));
         expect(error).toMatchObject({
           code: "saturated",
+          limit: {
+            measured: facts[readingOf[resource]],
+            required: threshold[readingOf[resource]],
+          },
           resource,
           retryable: true,
           saturation: "host",
@@ -195,6 +205,7 @@ describe("host headroom admission", () => {
           `Host ${resource} headroom refused: measured unavailable`,
         );
         expect(error.message).toContain("required");
+        expect(error.limit).toBeUndefined();
       }),
     );
   });
@@ -237,7 +248,7 @@ describe("host headroom peek", () => {
           const refused = yield* Effect.flip(check(facts));
           expect(yield* peek(Effect.succeed(facts))).toEqual({
             facts,
-            refusal: refused.message,
+            refusal: refused,
           });
         }),
     );
@@ -262,7 +273,7 @@ describe("host headroom peek", () => {
             Effect.provide(Layer.succeed(HostCapacity, { read })),
           ),
         );
-        expect(yield* peek(read)).toEqual({ refusal: refused.message });
+        expect(yield* peek(read)).toEqual({ refusal: refused });
       }),
     );
   });
@@ -273,7 +284,7 @@ describe("host headroom peek", () => {
         const facts = { ...threshold, loadPerCpu: Number.NaN };
         const refused = yield* Effect.flip(check(facts));
         expect(yield* peek(Effect.succeed(facts))).toEqual({
-          refusal: refused.message,
+          refusal: refused,
         });
       }),
   );

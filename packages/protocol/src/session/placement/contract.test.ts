@@ -31,7 +31,11 @@ const refused = {
   login: "signed-out",
   ready: false,
   reason: "Every codex-cli account is disabled or signed out.",
+  refusal: { code: "configuration_invalid" },
 } as const;
+
+const disk = { code: "saturated", resource: "disk", saturation: "host" };
+const refusedWith = (refusal: unknown) => ({ ...refused, refusal });
 
 describe("session.placement.show contract", () => {
   it("takes one executor id and nothing else", () => {
@@ -54,11 +58,56 @@ describe("session.placement.show contract", () => {
     );
   });
 
-  it("carries a reason exactly when the Node is not ready", () => {
+  it("names the limit that refuses as fields, with its figures together", () => {
+    [
+      { ...disk, measured: 8, required: 10 },
+      disk,
+      { code: "saturated", measured: 8, required: 8 },
+      { code: "saturated", saturation: "account" },
+      { code: "held" },
+    ].forEach((refusal) => {
+      expect(result.parse(refusedWith(refusal)).refusal).toEqual(refusal);
+    });
+    [
+      { ...disk, measured: 8 },
+      { ...disk, required: 10 },
+      { ...disk, measured: -1, required: 10 },
+      { ...disk, measured: 8, required: -1 },
+      { code: "held", measured: 1, required: 1 },
+      { ...disk, measured: 8, reason: "Disk is short.", required: 10 },
+      { ...disk, path: "/var/lib/maia" },
+      {},
+    ]
+      .map((invalid) => result.safeParse(refusedWith(invalid)).success)
+      .forEach((accepted) => {
+        expect(accepted).toBe(false);
+      });
+  });
+
+  it("holds a refusal to the rules of the error a create fails with", () => {
+    [
+      { code: "held", saturation: "account" },
+      { code: "saturated", saturation: "disk" },
+      { code: "saturated", resource: "network", saturation: "host" },
+      { code: "saturated", resource: "disk" },
+      { code: "saturated", resource: "disk", saturation: "account" },
+      { code: "saturated", saturation: "host" },
+      { code: "Not A Code" },
+    ]
+      .map((invalid) => result.safeParse(refusedWith(invalid)).success)
+      .forEach((accepted) => {
+        expect(accepted).toBe(false);
+      });
+  });
+
+  it("carries a reason and a refusal exactly when the Node is not ready", () => {
     const { reason: _reason, ...silent } = refused;
+    const { refusal: _refusal, ...unnamed } = refused;
     [
       silent,
+      unnamed,
       { ...ready, reason: "Why not." },
+      { ...ready, refusal: { code: "held" } },
       { ...ready, login: "maybe" },
       { ...ready, capacity: { ...ready.capacity, maximumActiveSessions: 0 } },
       {
