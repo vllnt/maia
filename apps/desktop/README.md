@@ -69,18 +69,25 @@ text works and microphone startup fails closed.
   concurrent requests per Node (sixteen overall); the Node validates the parameters. Every
   other method fails closed.
 - **Native confirmation.** A `consequential` or `destructive` request
-  (`approval.respond`, `connection.system.confirm`, `interaction.respond`,
-  `project.create.confirm`, `session.adopt.confirm`,
-  `terminal.create`, `terminal.session.signal`, `terminal.session.close`,
-  `voice.managed-turn.confirm`, `voice.pi.relay`) opens a native macOS sheet
-  before dispatch. Remembered approval text and previews are scoped to the
+  (`agents.change.confirm`, `approval.respond`, `connection.system.confirm`,
+  `connection.upkeep.confirm`, `container.create.confirm`,
+  `interaction.respond`, `project.create.confirm`,
+  `project.instructions.change.confirm`, `project.knowledge.remove.confirm`,
+  `routine.create.confirm`, `routine.disable.confirm`, `routine.run.confirm`,
+  `session.adopt.confirm`, `session.fork.confirm`, `session.switch.confirm`,
+  `terminal.create`, `terminal.session.close`, `terminal.session.signal`,
+  `turn.steer.confirm`, `voice.managed-turn.confirm`, `voice.pi.relay`,
+  `webhooks.change.confirm`) opens a native macOS sheet before dispatch.
+  Remembered approval text and previews are scoped to the
   exact Node registration; approval text also matches the approval ID and
   request digest. It shows the Node it goes to, the method, targets, revisions (at most eight of
   each, then a count), the Node-issued preview expiry when one was seen
   (matched by the preview's proof or preview ID), for an adoption what the
   Node previewed (executor and native session, working directory and its
   origin, Connection, liveness and whether you attested it ended), the
-  command ID, a digest of the exact parameters and the parameters themselves.
+  command ID, a top-level text `name` in quotes (so padding shows; at most 160
+  characters, then a count), a digest of the exact parameters and the
+  parameters themselves.
   Renderer text is bounded, and control and format characters and unusual
   whitespace are shown escaped. Approve has no keyboard shortcut and is
   disabled for 750 ms after the sheet appears, so only a deliberate click

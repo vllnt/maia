@@ -4,6 +4,8 @@ import { dirname, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { parseDesktopReviewedMethods } from "../../../scripts/quality/registry-parity.mjs";
+
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repositoryRoot = resolve(desktopRoot, "../..");
 const tauriRoot = resolve(desktopRoot, "src-tauri");
@@ -154,6 +156,49 @@ const readPlatformAdapters = () => ({
 /** The reviewed allowlist; `registry-parity.mjs` checks it against descriptors. */
 const readDesktopNodeMethods = () =>
   readFileSync(resolve(tauriRoot, "src/node_methods.rs"), "utf8");
+
+/** The requests the native sheet gates: consequential or destructive, minus the two exemptions. */
+const sheetGatedMethods = () => {
+  const source = readDesktopNodeMethods();
+  const declared = Number(
+    /const DESKTOP_NODE_METHODS: \[\(&str, DesktopRisk\); (\d+)\]/u.exec(
+      source,
+    )?.[1],
+  );
+  const rows = parseDesktopReviewedMethods(source);
+  // A row the parser cannot read fails here instead of vanishing.
+  assert.equal(rows.length, declared);
+  const exemptList =
+    /NATIVE_CONFIRMATION_EXEMPT_METHODS: \[&str; \d+\] = \[([^\]]*)\]/u.exec(
+      source,
+    )?.[1] ?? "";
+  const exempt = new Set(
+    [...exemptList.matchAll(/"([^"]+)"/gu)].map((match) => match[1]),
+  );
+  assert.equal(exempt.size, 2);
+  return rows
+    .filter(
+      ({ method, risk }) =>
+        (risk === "consequential" || risk === "destructive") &&
+        !exempt.has(method),
+    )
+    .map(({ method }) => method)
+    .toSorted();
+};
+
+void test("the README names every request the native sheet gates", () => {
+  const readme = readFileSync(resolve(desktopRoot, "README.md"), "utf8");
+  const bullet = readme.slice(
+    readme.indexOf("- **Native confirmation.**"),
+    readme.indexOf("opens a native macOS sheet"),
+  );
+  assert.deepEqual(
+    [...bullet.matchAll(/`([a-z-]+(?:\.[a-z-]+)+)`/gu)]
+      .map((match) => match[1])
+      .toSorted(),
+    sheetGatedMethods(),
+  );
+});
 
 void test("managed result read reuses registered read-only SDK operation and bounded Node output", () => {
   const methods = readRepositorySource(

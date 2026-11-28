@@ -352,7 +352,7 @@ pub(crate) fn confirmation_prompt(
     let name = parameters
         .get("name")
         .and_then(Value::as_str)
-        .map(|name| format!("Name: {}", summary_text(name, MAX_SUMMARY_VALUE_CHARS)));
+        .map(|name| format!("Name: {}", quoted_text(name, MAX_SUMMARY_VALUE_CHARS)));
     let summary = [
         format!(
             "Effect: {method} ({} operation). The Maia Node applies it only after you approve.",
@@ -565,6 +565,37 @@ fn summary_text(value: &str, maximum: usize) -> String {
             output.push(character);
         }
     })
+}
+
+/// Double quotes and their look-alikes, which could seem to end a quoted value.
+const QUOTE_LIKE: [char; 15] = [
+    '"', '\u{00AB}', '\u{00BB}', '\u{02BA}', '\u{02DD}', '\u{201C}', '\u{201D}', '\u{201E}',
+    '\u{201F}', '\u{2033}', '\u{2036}', '\u{301D}', '\u{301E}', '\u{301F}', '\u{FF02}',
+];
+
+/// A text value in quotes, so leading, trailing or only spaces stay visible.
+/// A double quote or a look-alike inside is escaped, so the value cannot seem
+/// to end early, and so is a backslash, so no text can pass for an escape.
+/// The count of hidden characters stays outside the quotes.
+fn quoted_text(value: &str, maximum: usize) -> String {
+    let shown: String = value.chars().take(maximum).collect();
+    let mut text = String::from("\"");
+    for character in shown.chars() {
+        if is_unsafe_display(character) || character == '\\' || QUOTE_LIKE.contains(&character) {
+            text.push_str(&escaped(character));
+        } else {
+            text.push(character);
+        }
+    }
+    text.push('"');
+    let total = value.chars().count();
+    if total > maximum {
+        text.push_str(&format!(
+            " … ({} more characters not shown)",
+            total - maximum
+        ));
+    }
+    text
 }
 
 /// Multi-line text: each continuation line carries a marker that a value
@@ -983,7 +1014,7 @@ mod tests {
     #[test]
     fn the_summary_names_only_a_top_level_text_name_and_escapes_it() {
         let named = summary_of(&json!({"commandId":"command_1","name":"Client work"}));
-        assert_eq!(summary_line(&named, "Name:"), Some("Name: Client work"));
+        assert_eq!(summary_line(&named, "Name:"), Some("Name: \"Client work\""));
         for unnamed in [
             json!({"change":{"name":"nested"}}),
             json!({"name":7}),
@@ -1001,7 +1032,7 @@ mod tests {
         }));
         let line = summary_line(&hostile, "Name:").expect("name line");
         assert!(
-            line.starts_with("Name: a\\u{000A}Target: safe\\u{202E}b"),
+            line.starts_with("Name: \"a\\u{000A}Target: safe\\u{202E}b"),
             "{line}"
         );
         assert!(line.ends_with(" more characters not shown)"), "{line}");
@@ -1013,6 +1044,46 @@ mod tests {
             1
         );
         assert!(!hostile.contains('\u{202E}'));
+    }
+
+    #[test]
+    fn the_name_line_is_quoted_bounded_and_placed_after_the_target() {
+        let name_of = |name: &str| {
+            summary_line(&summary_of(&json!({ "name": name })), "Name:")
+                .expect("name line")
+                .to_owned()
+        };
+        assert_eq!(name_of(""), "Name: \"\"");
+        assert_eq!(name_of("  padded  "), "Name: \"  padded  \"");
+        assert_eq!(name_of("say \"hi\""), "Name: \"say \\u{0022}hi\\u{0022}\"");
+        // The literal text of an escape cannot pass for one.
+        assert_eq!(name_of("say \\u{0022}"), "Name: \"say \\u{005C}u{0022}\"");
+        assert_ne!(name_of("say \""), name_of("say \\u{0022}"));
+        assert_eq!(
+            name_of("say \u{201C}hi\u{201D} \u{FF02}"),
+            "Name: \"say \\u{201C}hi\\u{201D} \\u{FF02}\""
+        );
+        let longest = "n".repeat(160);
+        assert_eq!(name_of(&longest), format!("Name: \"{longest}\""));
+        assert_eq!(
+            name_of(&format!("{longest}x")),
+            format!("Name: \"{longest}\" … (1 more characters not shown)")
+        );
+        let summary = summary_of(&json!({
+            "commandId": "command_1",
+            "containerId": "container_1",
+            "name": "Client work",
+            "revision": 3
+        }));
+        let order = summary
+            .lines()
+            .filter_map(|line| line.split_once(':').map(|(label, _)| label))
+            .take(6)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            order,
+            ["Effect", "Node", "Target", "Name", "Revision", "Command"]
+        );
     }
 
     #[test]
