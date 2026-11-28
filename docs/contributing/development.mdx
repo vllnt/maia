@@ -1112,7 +1112,11 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   data the collector does not take, and a host where no user service manager
   answers: it needs Linux and a login session where
   `systemctl --user is-system-running` says `running` or `degraded`, and it
-  never falls back to the in-process restart. Then it:
+  never falls back to the in-process restart. The installer has its own
+  conditions for the host, lingering on for the account among them
+  (`loginctl enable-linger`): on a host it refuses, the suite fails after the
+  builds, and its failure and `suite.log` in the evidence folder name each
+  blocker with its code, message and remedy. Then it:
   1. builds and packs the commit as the previous build (`0.0.0-canary.1`),
      untimed, then as the canary (`0.0.0-canary.2`), timing each step, with
      the 1-minute load before and after. The steps are in
@@ -1274,9 +1278,12 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   update, runs `check --require-measured` on the report the run wrote, keeps
   the report and the run's evidence as an artifact, and removes what the run
   left on the runner as `--clean` does, a second time when the first pass
-  fails. It publishes nothing and pushes nothing. It uses `sudo` for one
-  thing: to start the account's service manager when none runs, and to stop
-  it at the end when the job started it. The committed record is `scripts/metrics/dx/reports/canary/`: a
+  fails. It publishes nothing and pushes nothing. It uses `sudo` for two
+  things, and undoes each at the end only when the job did it: it starts the
+  account's service manager when none runs, and it turns lingering on for the
+  account when it is off, because the installer refuses an account without
+  lingering (`linger_disabled`). A failed run prints the upgrade suite's log
+  in the job's log. The committed record is `scripts/metrics/dx/reports/canary/`: a
   report goes there as its run wrote it, byte for byte, from a run by someone
   other than the builder of the change it records (a verifier's run of the
   command, or the daily job's artifact).

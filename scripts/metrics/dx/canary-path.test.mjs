@@ -297,6 +297,53 @@ const readsAlone = (permissions) =>
       scope !== "id-token" && (level === "read" || level === "none"),
   );
 
+/** @param {Record<string, unknown>} workflow @returns {ReadonlyArray<string>} the lines of its steps' scripts, trimmed */
+const scriptLines = (workflow) =>
+  stepsIn(workflow).flatMap(({ run }) =>
+    typeof run === "string" ? run.split("\n").map((line) => line.trim()) : [],
+  );
+
+/** The job's whole use of sudo: the account's service manager and its lingering, each with its undoing. */
+const sudoCommands = [
+  'sudo loginctl disable-linger "$(id -u)" || status=1',
+  'sudo loginctl enable-linger "$uid"',
+  'sudo systemctl start "$unit"',
+  'sudo systemctl stop "user@$(id -u).service" || status=1',
+];
+
+/**
+ * The step that turns lingering on: it reads the state before, leaves an
+ * account that lingers already, and sets the flag right after the change.
+ */
+const lingerOn =
+  /(?:^| )before=\$\(loginctl show-user "\$uid" -p Linger --value 2> \/dev\/null \|\| true\) (?:echo "[^"]*" )?if \[ "\$before" = yes \]; then exit 0; fi sudo loginctl enable-linger "\$uid" echo "LINGER_ENABLED=1" >> "\$GITHUB_ENV"(?: |$)/u;
+/** The undoing: lingering goes off under the flag alone. */
+const lingerOff =
+  /(?:^| )if \[ "\$LINGER_ENABLED" = 1 \]; then sudo loginctl disable-linger "\$\(id -u\)" \|\| status=1 fi(?: |$)/u;
+
+/**
+ * Whether the workflow leaves the account's lingering as it found it: one
+ * step turns it on by the rule of `lingerOn`, a step that always runs turns
+ * it off by the rule of `lingerOff`, and no other line of any script names
+ * the flag or changes lingering.
+ * @param {Record<string, unknown>} workflow
+ */
+const restoresLingering = (workflow) => {
+  const steps = stepsIn(workflow);
+  const touching = scriptLines(workflow).filter((line) =>
+    /LINGER_ENABLED|(?:enable|disable)-linger/u.test(line),
+  );
+  return (
+    touching.length === 4 &&
+    steps.filter(({ run }) => lingerOn.test(flat(String(run)))).length === 1 &&
+    steps.filter(
+      (step) =>
+        lingerOff.test(flat(String(step.run))) &&
+        String(step.if).includes("always()"),
+    ).length === 1
+  );
+};
+
 /**
  * What the daily workflow of the packed canary update must keep, each rule
  * with the sentence a failure prints.
@@ -345,6 +392,18 @@ const dailyJobRules = [
   [
     "no repository secret is named",
     ({ workflow }) => !JSON.stringify(workflow).includes("secrets."),
+  ],
+  [
+    "it uses sudo for four commands alone: the account's service manager started and stopped, its lingering turned on and off",
+    ({ workflow }) =>
+      scriptLines(workflow)
+        .filter((line) => /\bsudo\b/u.test(line))
+        .toSorted()
+        .join("\n") === sudoCommands.join("\n"),
+  ],
+  [
+    "lingering is turned on only where it was off, the flag follows the change, and a step that always runs turns it off under that flag alone",
+    ({ workflow }) => restoresLingering(workflow),
   ],
   [
     "its token reads and no more: no write scope and no id-token, for the workflow and for each job",
@@ -445,6 +504,40 @@ void test("a daily workflow that a pull request starts, that runs another comman
     ),
     [command, check],
   );
+});
+
+void test("a daily workflow that turns lingering on where it was on already, sets the flag before the change or not at all, turns lingering off without the flag or not on every way out, or gains a use of sudo breaks its rule", () => {
+  const [sudo, lingering] = dailyJobRules.slice(7, 9).map(([rule]) => rule);
+  const on = /enable-linger/u;
+  const off = /disable-linger/u;
+  const guard = 'if [ "$before" = yes ]; then exit 0; fi\n';
+  const flag = 'echo "LINGER_ENABLED=1" >> "$GITHUB_ENV"\n';
+  /** @param {RegExp} command @param {(script: string) => string} change */
+  const rewritten = (command, change) =>
+    withStep(command, (step) => ({ ...step, run: change(String(step.run)) }));
+  /** @type {ReadonlyArray<readonly [ReadonlyArray<string | undefined>, DailyJob]>} */
+  const broken = [
+    // An account that lingered before the run would lose its lingering.
+    [[lingering], rewritten(on, (script) => script.replace(guard, ""))],
+    // prettier-ignore
+    [[lingering], rewritten(on, (script) => flag + script.replace(flag, ""))],
+    // Lingering the job turned on would stay on.
+    [[lingering], rewritten(on, (script) => script.replace(flag, ""))],
+    // prettier-ignore
+    [[lingering], rewritten(off, (script) => script.replace('if [ "$LINGER_ENABLED" = 1 ]; then', "if true; then"))],
+    [[lingering], withStep(off, ({ if: _, ...step }) => step)],
+    // prettier-ignore
+    [[sudo], rewritten(documented, (script) => `sudo apt-get install -y a-package\n${script}`)],
+    // prettier-ignore
+    [[sudo, lingering], rewritten(documented, (script) => `sudo loginctl enable-linger "$uid"\n${script}`)],
+  ];
+  broken.forEach(([rules, job], place) => {
+    assert.deepEqual(dailyJobProblems(job), rules, String(place));
+  });
+  // Each change above changed the script it names.
+  broken.forEach(([, job], place) => {
+    assert.notDeepEqual(job.workflow, dailyJob.workflow, String(place));
+  });
 });
 
 void test("a timing file's steps are the path's, each named once, then the canary staged for the update", () => {

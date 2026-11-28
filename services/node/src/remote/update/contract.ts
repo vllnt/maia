@@ -70,6 +70,40 @@ const decodeStart = Schema.decodeUnknownOption(
   ),
 );
 
+/**
+ * One reason the installer gives for a host it refuses. The code is any text:
+ * the installer is the release that lands, and may check what this one does
+ * not know.
+ */
+const answeredBlocker = Schema.Struct({
+  code: Schema.String,
+  message: Schema.String,
+  remedy: Schema.optionalKey(Schema.String),
+});
+
+/**
+ * The detail of a failure the installer answers. A refused host adds its
+ * blockers as text, each code with its message and remedy, so the updater's
+ * report and its log name why the host cannot run the release.
+ */
+const detailOf = (
+  detail: string | undefined,
+  blockers: readonly (typeof answeredBlocker.Type)[],
+): string | undefined => {
+  if (blockers.length === 0) return detail;
+  const named = blockers
+    .map(({ code, message, remedy }) =>
+      [`${code}: ${message}`, ...(remedy === undefined ? [] : [remedy])].join(
+        " ",
+      ),
+    )
+    .join("; ");
+  return [
+    ...(detail === undefined ? [] : [detail]),
+    withoutTerminalControls(named).slice(0, MAX_LOG_LINE),
+  ].join(" ");
+};
+
 const decodeAnswer = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Union([
@@ -85,6 +119,7 @@ const decodeAnswer = Schema.decodeUnknownOption(
         }),
       }),
       Schema.Struct({
+        blockers: Schema.optionalKey(Schema.Array(answeredBlocker)),
         detail: Schema.optionalKey(Schema.String),
         error: Schema.Struct({
           code: Schema.Literals(REMOTE_INSTALL_ERROR_CODES),
@@ -175,7 +210,8 @@ const settle = (
     return Effect.fail(stopped);
   }
   if (!answer.ok) {
-    const { detail, error, remedy } = answer;
+    const { blockers = [], error, remedy } = answer;
+    const detail = detailOf(answer.detail, blockers);
     return Effect.fail(
       new RemoteInstallError({
         ...error,

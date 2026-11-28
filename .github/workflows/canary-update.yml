@@ -75,8 +75,8 @@ jobs:
       # answer, because the job has no runtime folder named, is not this job's
       # to stop: the flag is set only when the unit was not active before the
       # start, and right after the start, so that a manager this job started
-      # is stopped even when this step then fails. These two commands are the
-      # job's only use of sudo.
+      # is stopped even when this step then fails. These two commands and the
+      # two of the next step are the job's only use of sudo.
       - name: Start the account's service manager when none answers
         run: |
           state=$(systemctl --user is-system-running 2> /dev/null || true)
@@ -91,6 +91,28 @@ jobs:
           state=$(systemctl --user is-system-running --wait 2> /dev/null || true)
           if [ "$state" != running ] && [ "$state" != degraded ]; then
             echo "::error::The account's service manager answers '$state' after its start."
+            exit 1
+          fi
+      # The installer refuses an account whose lingering is off
+      # (`linger_disabled`): its Nodes' units would stop with the account's
+      # last session, and a runner's account has no session. This step turns
+      # lingering on for the job, and the last step turns it off again. An
+      # account that lingers already is left as it is: the flag is set only
+      # when lingering was not on before, and right after the change, so that
+      # lingering this job turned on is turned off even when this step then
+      # fails. The login manager does not know an account with no session and
+      # no lingering, and then answers nothing, which counts as off.
+      - name: Turn lingering on for the account when it is off
+        run: |
+          uid=$(id -u)
+          before=$(loginctl show-user "$uid" -p Linger --value 2> /dev/null || true)
+          echo "Lingering before the run: ${before:-off, the login manager does not know the account}"
+          if [ "$before" = yes ]; then exit 0; fi
+          sudo loginctl enable-linger "$uid"
+          echo "LINGER_ENABLED=1" >> "$GITHUB_ENV"
+          after=$(loginctl show-user "$uid" -p Linger --value 2> /dev/null || true)
+          if [ "$after" != yes ]; then
+            echo "::error::Lingering is '$after' for the account after it was turned on; the installer refuses such an account (linger_disabled)."
             exit 1
           fi
       # The input of the report's CI metrics, as the development guide builds
@@ -159,6 +181,14 @@ jobs:
           git ls-files --others --exclude-standard -- scripts/metrics/dx/reports/canary |
             while read -r report; do cp "$report" "$RUNNER_TEMP/canary/"; done
           ls -la "$RUNNER_TEMP/canary"
+      # Why a run failed is in the upgrade suite's log: a host the installer
+      # refuses is named there with each blocker and its remedy. The job's log
+      # shows it, so a person reads the reason without the artifact.
+      - name: Show the upgrade suite's log of a failed run
+        if: ${{ failure() }}
+        run: |
+          log="$RUNNER_TEMP/canary/evidence/suite.log"
+          if [ -f "$log" ]; then cat "$log"; fi
       - name: Upload the report and the evidence
         if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -169,10 +199,10 @@ jobs:
           retention-days: 30
       # What `--clean` does for a killed run, on every way out: the run's units
       # and their files, its scratch folder and its updater's folders. Then the
-      # evidence folder, and the service manager when this job started it. A
-      # command that was killed leaves its suite running, and the first pass
-      # can still name a folder that the suite removes as it ends: a second
-      # pass follows a failed first one, and the step fails by the second.
+      # evidence folder. A command that was killed leaves its suite running,
+      # and the first pass can still name a folder that the suite removes as
+      # it ends: a second pass follows a failed first one, and the step fails
+      # by the second.
       - name: Remove what the run left on the runner
         if: ${{ always() }}
         run: |
@@ -184,7 +214,21 @@ jobs:
             fi
             rm -rf "/tmp/maia-canary-$CANARY_RUN"
           fi
+          exit "$status"
+      # What the job changed for the account, undone on every way out and only
+      # when this job made the change: lingering goes off, then the service
+      # manager stops. The last two lines say what the job leaves.
+      - name: Leave the account's lingering and service manager as the job found them
+        if: ${{ always() }}
+        run: |
+          status=0
+          if [ "$LINGER_ENABLED" = 1 ]; then
+            sudo loginctl disable-linger "$(id -u)" || status=1
+          fi
           if [ "$SERVICE_MANAGER_STARTED" = 1 ]; then
             sudo systemctl stop "user@$(id -u).service" || status=1
           fi
+          lingering=$(loginctl show-user "$(id -u)" -p Linger --value 2> /dev/null || true)
+          echo "Lingering after the run: ${lingering:-off, the login manager does not know the account}"
+          echo "The account's service manager after the run: $(systemctl is-active "user@$(id -u).service" || true)"
           exit "$status"

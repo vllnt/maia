@@ -185,7 +185,7 @@ const stopped = (
 });
 
 /** The failure as the report and the next tick show it: its message, detail and remedy. */
-const describeError = ({
+export const describeError = ({
   code,
   detail,
   message,

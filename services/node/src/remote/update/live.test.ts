@@ -720,6 +720,19 @@ process.exitCode = 75;`,
     },
     {
       body: `line({ contract: 1 });
+line({ blockers: [{ code: "linger_disabled", message: "Lingering is off for the remote user.", remedy: "An administrator runs: sudo loginctl enable-linger 1001" }, { code: "a_later_code", message: "A later release checks this.\\u001b[2J" }], error: { code: "blocked", message: "--local cannot run a contained Maia Node." }, ok: false });
+process.exitCode = 69;`,
+      expected: {
+        code: "blocked",
+        detail:
+          "linger_disabled: Lingering is off for the remote user. An administrator runs: sudo loginctl enable-linger 1001; a_later_code: A later release checks this.?[2J",
+        message: "--local cannot run a contained Maia Node.",
+        remedy: undefined,
+      },
+      name: "names each blocker of a host the installer refuses, with its remedy, and one this release does not know",
+    },
+    {
+      body: `line({ contract: 1 });
 process.stderr.write("2026-11-25T10:00:00.000Z step=swap state=start\\n");
 process.exitCode = 1;`,
       expected: {

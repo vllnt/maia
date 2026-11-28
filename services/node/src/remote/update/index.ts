@@ -44,5 +44,10 @@ export {
   type UpdatePolicy,
   updatePolicySchema,
 } from "./policy.js";
-export { runUpdate, type UpdateOperations, type UpdateReport } from "./run.js";
+export {
+  describeError,
+  runUpdate,
+  type UpdateOperations,
+  type UpdateReport,
+} from "./run.js";
 export { clearRepair, defaultStateFile } from "./state.js";

@@ -33,6 +33,7 @@ import {
   RemoteInstallError,
 } from "../remote/install/index.js";
 import {
+  describeError,
   liveOperations,
   type LivePlatform,
   runUpdate,
@@ -959,7 +960,9 @@ const installedCli = (root: string, profile: string) =>
  * packages of this commit. `resolve` and `stage` alone differ from a real
  * update: the canary comes from the plan's folder, not from a registry. The
  * Nodes run as units of the run's own user service manager, under its scratch
- * home, and the rig refuses any other home or manager.
+ * home, and the rig refuses any other home or manager. A first install that
+ * fails ends the case with the installer's own words, which name each blocker
+ * of a host it refuses.
  */
 const packedRig = (planText: string) =>
   Effect.gen(function* () {
@@ -991,11 +994,20 @@ const packedRig = (planText: string) =>
     const hosts = yield* Effect.forEach(config.nodes, (node) =>
       Effect.gen(function* () {
         const { name, profile, root } = node;
-        yield* live.install(node, {
-          idleWait: Duration.zero,
-          restartBusy: false,
-          ...plan.previous,
-        });
+        yield* live
+          .install(node, {
+            idleWait: Duration.zero,
+            restartBusy: false,
+            ...plan.previous,
+          })
+          .pipe(
+            Effect.mapError(
+              (error) =>
+                new Error(
+                  `Node ${name} did not install ${plan.previous.version}: ${describeError(error)}`,
+                ),
+            ),
+          );
         const { instanceId } = yield* live.ready(node, plan.previous.version);
         const work = join(plan.home, `work-${name}`);
         yield* filesystem.makeDirectory(work);
