@@ -1,7 +1,10 @@
 export { relativeAge, spanText } from "./age";
 export {
   bucketOf,
+  failureDetailOf,
   IDLE_REASON,
+  inputKindOf,
+  isPlanWaiting,
   markOf,
   reasonOf,
   type SessionAttention,

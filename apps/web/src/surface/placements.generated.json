@@ -3,7 +3,11 @@
     "connection.list": ["usage/usage.ts"],
     "connection.usage.show": ["usage/usage.ts"],
     "harness.installed.list": ["composer/harness-options.ts"],
-    "node.status": ["node-status/node-status.ts"],
+    "node.status": [
+      "connection/connection.ts",
+      "connection/recheck.ts",
+      "node-status/node-status.ts"
+    ],
     "node.update.check": ["updater/follow.ts"],
     "node.update.pause": ["updater/commands.ts"],
     "node.update.policy.get": ["updater/follow.ts"],

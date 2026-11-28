@@ -1,13 +1,21 @@
 export type { SessionActions } from "./context";
 export {
   HostProvider,
+  PageHost,
+  useConnectedPage,
   useHost,
+  useReconnecting,
   useSessionActions,
   useSignInState,
 } from "./context";
+export type { LiveSource } from "./live-source";
+export { useLiveSource } from "./live-source";
 export type { Loaded, Put, Resource } from "./resource";
-export { LOADING, makeResource, store } from "./resource";
+export { LOADING, makeResource, readsOf, stepOf, store } from "./resource";
 export type { Command, CommandState } from "./use-command";
 export { useCommand } from "./use-command";
+export type { FlowControls, FlowState } from "./use-flow";
+export { useFlow } from "./use-flow";
 export type { Followed } from "./use-resource";
 export { useFollowed, useResource } from "./use-resource";
+export { shownAgain, visibilityChanges, whenShown } from "./visible";

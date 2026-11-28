@@ -1,0 +1,295 @@
+import {
+  createLocalNodeClient,
+  MAIA_PROTOCOL_VERSION,
+  MaiaClientError,
+  type MaiaClientErrorCode,
+  type MaiaTransport,
+  type NodeChange,
+} from "@maiaos/sdk";
+import type { NodeChangeSource } from "@maiaos/sdk/browser/effect";
+import {
+  type Duration,
+  Effect,
+  Fiber,
+  Option,
+  Queue,
+  Ref,
+  Stream,
+} from "effect";
+import { TestClock } from "effect/testing";
+import { describe, expect, it } from "vitest";
+
+import { readsOf } from "../host";
+
+import {
+  CHANGE_SETTLE,
+  type Interest,
+  makeChangeFeed,
+  makeLink,
+  SAFETY_EVERY,
+} from "./changes";
+import { makeReadGate, READS_AT_ONCE } from "./gate";
+
+/** The interval a read polled at before the stream, which it falls back to. */
+const FALLBACK = "10 seconds";
+
+const recordsOf = (type: string): NodeChange => ({
+  aggregateTypes: [type],
+  changed: [{ id: `${type}_one`, revision: "1", type }],
+  kind: "records",
+});
+
+const burstOf = (count: number): readonly NodeChange[] =>
+  Array.from({ length: count }, () => recordsOf("session"));
+
+type Subscription = Queue.Queue<NodeChange, MaiaClientError>;
+
+const failureOf = (code: MaiaClientErrorCode) =>
+  new MaiaClientError(code, "The fake stream failed.");
+
+/** Lets the shared stream's own fiber run: it waits on the scheduler, not on the test clock. */
+const idle = TestClock.withLive(Effect.sleep("10 millis"));
+
+/** Moves the test clock on, with the fibers settled before and after. */
+const pass = (duration: Duration.Input) =>
+  idle.pipe(Effect.andThen(TestClock.adjust(duration)), Effect.andThen(idle));
+
+/**
+ * A Node's change source a test drives: `push` sends a change on the open
+ * subscription, `drop` fails it with a code, and the next `refused`
+ * subscriptions fail at once with that code before one opens again.
+ */
+const fakeSource = Effect.gen(function* () {
+  const current = yield* Ref.make(Option.none<Subscription>());
+  const refusals = yield* Ref.make<{
+    readonly code: MaiaClientErrorCode;
+    readonly left: number;
+  }>({ code: "transport_failure", left: 0 });
+  const opened = yield* Ref.make(0);
+  const subscribe = Effect.gen(function* () {
+    yield* Ref.update(opened, (count) => count + 1);
+    const refusal = yield* Ref.get(refusals);
+    if (refusal.left > 0) {
+      yield* Ref.set(refusals, { ...refusal, left: refusal.left - 1 });
+      return Stream.fail(failureOf(refusal.code));
+    }
+    const queue = yield* Queue.unbounded<NodeChange, MaiaClientError>();
+    yield* Ref.set(current, Option.some(queue));
+    return Stream.fromQueue(queue);
+  });
+  const source: NodeChangeSource = {
+    watchNodeChanges: () => Stream.unwrap(subscribe),
+    watchSession: () => Stream.never,
+  };
+  // The shared stream subscribes on its own fiber: wait for it, on the scheduler.
+  const open: Effect.Effect<Subscription> = Ref.get(current).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () =>
+          TestClock.withLive(Effect.sleep("1 millis")).pipe(
+            Effect.andThen(Effect.suspend(() => open)),
+          ),
+        onSome: (queue) => Effect.succeed(queue),
+      }),
+    ),
+  );
+  return {
+    drop: (code: MaiaClientErrorCode, refused: number) =>
+      Effect.gen(function* () {
+        yield* Ref.set(refusals, { code, left: refused });
+        const queue = yield* open;
+        yield* Ref.set(current, Option.none());
+        yield* Queue.fail(queue, failureOf(code));
+      }),
+    opened: Ref.get(opened),
+    push: (changes: readonly NodeChange[]) =>
+      open.pipe(Effect.flatMap((queue) => Queue.offerAll(queue, changes))),
+    source,
+  };
+});
+
+/** A signed-in page's feed over the fake source, and the count of forgets of the read gate. */
+const feedOf = (forget: Effect.Effect<void> = Effect.void) =>
+  Effect.gen(function* () {
+    const fake = yield* fakeSource;
+    const forgets = yield* Ref.make(0);
+    const feed = makeChangeFeed({
+      forget: Ref.update(forgets, (count) => count + 1).pipe(
+        Effect.andThen(forget),
+      ),
+      instanceId: Effect.succeed("instance_one"),
+      link: makeLink(),
+      signedIn: Stream.concat(Stream.make(true), Stream.never),
+      source: fake.source,
+    });
+    return { fake, feed, forgets: Ref.get(forgets) };
+  });
+
+/** A live read that follows `interest`, counting its reads, as `followChanges` paces one. */
+const follow = (
+  feed: Effect.Success<ReturnType<typeof feedOf>>["feed"],
+  interest: Interest,
+) =>
+  Effect.gen(function* () {
+    const reads = yield* Ref.make(0);
+    const fiber = yield* Effect.forkChild(
+      readsOf(
+        Ref.update(reads, (count) => count + 1),
+        { every: SAFETY_EVERY, wake: feed.wakeOf(interest, FALLBACK) },
+      ),
+    );
+    // Let the read open the shared stream before the test moves.
+    yield* idle;
+    return { fiber, reads: Ref.get(reads) };
+  });
+
+const onTestClock = <TValue, TError>(program: Effect.Effect<TValue, TError>) =>
+  Effect.runPromise(program.pipe(Effect.provide(TestClock.layer())));
+
+describe("a live read over the change feed", () => {
+  it("reads once for a burst of changes it follows, forgetting the gate's answers first", async () => {
+    await onTestClock(
+      Effect.gen(function* () {
+        const { fake, feed, forgets } = yield* feedOf();
+        const read = yield* follow(feed, { types: ["session"] });
+        expect(yield* read.reads).toBe(1);
+        yield* fake.push(burstOf(20));
+        yield* pass(CHANGE_SETTLE);
+        expect(yield* read.reads).toBe(2);
+        expect(yield* forgets).toBe(1);
+        yield* pass("5 seconds");
+        expect(yield* read.reads).toBe(2);
+        yield* Fiber.interrupt(read.fiber);
+      }),
+    );
+  });
+
+  it("does not read for a change of records it does not follow, and reads for a resync", async () => {
+    await onTestClock(
+      Effect.gen(function* () {
+        const { fake, feed } = yield* feedOf();
+        const read = yield* follow(feed, { types: ["session"] });
+        yield* fake.push([recordsOf("terminal"), recordsOf("routine")]);
+        yield* pass("5 seconds");
+        expect(yield* read.reads).toBe(1);
+        yield* fake.push([{ kind: "resync" }]);
+        yield* pass(CHANGE_SETTLE);
+        expect(yield* read.reads).toBe(2);
+        yield* Fiber.interrupt(read.fiber);
+      }),
+    );
+  });
+
+  it("still reads every SAFETY_EVERY while the stream delivers, and not at the old interval", async () => {
+    await onTestClock(
+      Effect.gen(function* () {
+        const { fake, feed } = yield* feedOf();
+        const read = yield* follow(feed, {});
+        yield* fake.push([recordsOf("node")]);
+        yield* pass(CHANGE_SETTLE);
+        expect(yield* read.reads).toBe(2);
+        yield* pass("20 seconds");
+        expect(yield* read.reads).toBe(2);
+        yield* pass("10 seconds");
+        expect(yield* read.reads).toBe(3);
+        yield* Fiber.interrupt(read.fiber);
+      }),
+    );
+  });
+
+  // The browser source fails with its relay's own code (an invalid ticket is
+  // `invalid_response`); the fallback holds for any code.
+  it.each<MaiaClientErrorCode>(["transport_failure", "invalid_response"])(
+    "falls back to the old interval when the stream fails with %s, and leaves it once the stream delivers again",
+    async (code) => {
+      await onTestClock(
+        Effect.gen(function* () {
+          const { fake, feed } = yield* feedOf();
+          const read = yield* follow(feed, {});
+          yield* fake.push([recordsOf("session")]);
+          yield* pass(CHANGE_SETTLE);
+          expect(yield* read.reads).toBe(2);
+          // Two more tries fail at once with the same code, before one opens (backoff 1 s, 2 s, 4 s).
+          yield* fake.drop(code, 2);
+          yield* pass(FALLBACK);
+          expect(yield* read.reads).toBe(3);
+          yield* pass(FALLBACK);
+          expect(yield* read.reads).toBe(4);
+          expect(yield* fake.opened).toBe(4);
+          yield* fake.push([recordsOf("session")]);
+          yield* pass(CHANGE_SETTLE);
+          expect(yield* read.reads).toBe(5);
+          // Up again: no tick at the old interval (the safety poll is due at 30 s).
+          yield* pass("8 seconds");
+          expect(yield* read.reads).toBe(5);
+          yield* Fiber.interrupt(read.fiber);
+        }),
+      );
+    },
+  );
+});
+
+/** A Node that answers each read after 20 ms, counting the reads it holds at once. */
+const slowNode = () => {
+  const seen = { inFlight: 0, most: 0, sent: 0 };
+  const transport: MaiaTransport = {
+    request: (envelope) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          seen.sent += 1;
+          seen.inFlight += 1;
+          seen.most = Math.max(seen.most, seen.inFlight);
+          yield* Effect.sleep("20 millis");
+          seen.inFlight -= 1;
+          return {
+            correlationId: envelope.messageId,
+            kind: "response",
+            messageId: "response_fake",
+            payload: { ok: true, result: {} },
+            protocolVersion: MAIA_PROTOCOL_VERSION,
+          };
+        }),
+      ),
+  };
+  return { seen, transport };
+};
+
+describe("a burst of changes over many live reads", () => {
+  it("never sends the Node more than READS_AT_ONCE reads at once, and each read once", async () => {
+    const node = slowNode();
+    const gate = makeReadGate(node.transport);
+    const client = createLocalNodeClient(gate.transport);
+    const readPage = (offset: number) =>
+      Effect.ignore(
+        Effect.tryPromise(() =>
+          client.readSessionHistory(
+            {
+              limit: 50,
+              offset,
+              target: { kind: "session", sessionId: "session_one" },
+            },
+            { messageId: `request_${String(offset)}` },
+          ),
+        ),
+      );
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { fake, feed } = yield* feedOf(gate.forget);
+        const fibers = yield* Effect.forEach(
+          Array.from({ length: 12 }, (_, offset) => offset),
+          (offset) =>
+            Effect.forkChild(
+              readsOf(readPage(offset), { wake: feed.wakeOf({}, FALLBACK) }),
+            ),
+        );
+        yield* Effect.sleep("200 millis");
+        expect(node.seen.sent).toBe(12);
+        yield* fake.push(burstOf(50));
+        yield* Effect.sleep("1500 millis");
+        expect(node.seen.sent).toBe(24);
+        expect(node.seen.most).toBeLessThanOrEqual(READS_AT_ONCE);
+        yield* Fiber.interruptAll(fibers);
+      }),
+    );
+  });
+});

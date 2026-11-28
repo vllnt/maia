@@ -8,6 +8,7 @@ import {
 import { Effect } from "effect";
 
 import { Connection } from "./connection";
+import { type NoRoom, noRoomOf, noRoomText } from "./room";
 
 /** What one request of a command carries to the SDK call: the command's identity and the request options. */
 export type WriteCall = {
@@ -19,8 +20,21 @@ export type WriteCall = {
   };
 };
 
-/** Why a command did not complete, as the sentence a person reads. */
-export type WriteFailure = { readonly text: string };
+/**
+ * Why a command did not complete, as the sentence a person reads.
+ * `unanswered` marks a command the Node never answered (offline, or past
+ * the deadline): it may have landed, so a page never calls it "not sent".
+ */
+export type WriteFailure = {
+  /** The Node's protocol code (or the SDK's), when one applies, so a page can say it in plainer words. */
+  readonly code?: string;
+  /** The Node's own words, folded under `text` when a page says it plainer. */
+  readonly detail?: string;
+  /** The Node had no room for it (`room.ts`): `text` names it plainly, then gives the Node's figures, and the page may offer Try again. */
+  readonly room?: NoRoom;
+  readonly text: string;
+  readonly unanswered?: true;
+};
 
 /** How long a request waits for the Node before the page calls it unanswered. */
 const DEADLINE = "30 seconds";
@@ -42,15 +56,48 @@ const KIND_TEXT: Readonly<Record<MaiaErrorKind, string>> = {
 
 /**
  * The words for a failed command: the Node's own text when it answered with
- * one, else the page's words for the kind of failure.
+ * one (after the plain words for a refusal for lack of room, `room.ts`),
+ * else the page's words for the kind of failure.
  */
 export const failureText = (error: unknown): string => {
-  if (error instanceof MaiaClientError && error.remoteError !== undefined)
-    return error.remoteError.message;
+  if (error instanceof MaiaClientError && error.remoteError !== undefined) {
+    const room = noRoomOf(error.remoteError);
+    const { message } = error.remoteError;
+    return room === undefined ? message : `${noRoomText(room)} ${message}`;
+  }
   return KIND_TEXT[classifyClientError(error, { mutation: true }).kind];
 };
 
-const unanswered: WriteFailure = { text: KIND_TEXT.outcome_unknown };
+const unanswered: WriteFailure = {
+  text: KIND_TEXT.outcome_unknown,
+  unanswered: true,
+};
+
+/**
+ * A refusal for lack of room: the plain words, then the Node's sentence,
+ * in `text` (every page shows it), and the room it lacked, so a page can
+ * offer Try again. None for any other error.
+ */
+const roomFailureOf = (error: unknown): undefined | WriteFailure => {
+  if (!(error instanceof MaiaClientError) || error.remoteError === undefined)
+    return undefined;
+  const room = noRoomOf(error.remoteError);
+  return room === undefined
+    ? undefined
+    : { code: error.remoteError.code, room, text: failureText(error) };
+};
+
+/** A failed command as the page shows it: its words, and whether the Node never answered. */
+const writeFailureOf = (error: unknown): WriteFailure => {
+  const full = roomFailureOf(error);
+  if (full !== undefined) return full;
+  const text = failureText(error);
+  const { code, kind } = classifyClientError(error, { mutation: true });
+  const coded = code === undefined ? {} : { code };
+  return kind === "offline" || kind === "outcome_unknown"
+    ? { ...coded, text, unanswered: true }
+    : { ...coded, text };
+};
 
 /**
  * One command to the Node through the page's connection: a command ID and a
@@ -66,11 +113,11 @@ export const writeNode = <TResult>(
   commandId?: string,
 ): Effect.Effect<TResult, WriteFailure, Connection> =>
   Effect.gen(function* () {
-    const { client } = yield* Connection;
+    const { client, forgetReads } = yield* Connection;
     const command = commandId ?? (yield* nextCompactId("command"));
     const messageId = yield* nextCompactId("panel");
     return yield* Effect.tryPromise({
-      catch: (error): WriteFailure => ({ text: failureText(error) }),
+      catch: writeFailureOf,
       try: (signal) =>
         request(client, { commandId: command, options: { messageId, signal } }),
     }).pipe(
@@ -78,5 +125,8 @@ export const writeNode = <TResult>(
         duration: DEADLINE,
         orElse: () => Effect.fail(unanswered),
       }),
+      // Whatever the end (an answer, a refusal, no answer in time), the write
+      // may have changed what the page read before.
+      Effect.ensuring(forgetReads),
     );
   });

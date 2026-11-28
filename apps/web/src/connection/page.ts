@@ -9,10 +9,13 @@ import {
   type ConnectionService,
   makeConnection,
 } from "./connection";
+import { rememberingStorage, setRemembered } from "./remember";
 
 /** The parts of the browser window the connection touches. */
 export type BrowserPage = {
   readonly history: Pick<History, "replaceState" | "state">;
+  /** The origin's local storage, where a remembered sign-in lives; absent in tests that need none. */
+  readonly localStorage?: SessionStorage;
   readonly location: SignInPlatform["location"];
   readonly sessionStorage: SessionStorage;
 };
@@ -26,28 +29,47 @@ export type PageConnection = {
   readonly runtime: PageRuntime;
 };
 
-/** The origin's session storage, or none where the browser blocks it. */
-const storageOf = (page: BrowserPage): SessionStorage | undefined => {
+/** One of the page's storages, or none where the browser blocks it. */
+const reachable = (
+  read: () => SessionStorage | undefined,
+): SessionStorage | undefined => {
   try {
-    return page.sessionStorage;
+    return read();
   } catch {
     return;
   }
 };
 
+/** Where the page keeps its half of the sign-in: in the tab unless the person turned remembering on. */
+const storageOf = (page: BrowserPage): SessionStorage =>
+  rememberingStorage(
+    reachable(() => page.sessionStorage),
+    reachable(() => page.localStorage),
+  );
+
 const platformOf = (
   page: BrowserPage,
   fetch: typeof globalThis.fetch | undefined,
 ): SignInPlatform => {
-  const storage = storageOf(page);
   return {
     ...(fetch === undefined ? {} : { fetch }),
     location: page.location,
     replaceAddress: (address) => {
       page.history.replaceState(page.history.state, "", address);
     },
-    ...(storage === undefined ? {} : { storage }),
+    storage: storageOf(page),
   };
+};
+
+/**
+ * Keeps this page's sign-in on this device, or in this tab alone
+ * (`setRemembered`). Nothing changes where the browser blocks local storage.
+ */
+export const rememberOnPage = (page: BrowserPage, on: boolean): void => {
+  const local = reachable(() => page.localStorage);
+  if (local === undefined) return;
+  const session = reachable(() => page.sessionStorage);
+  setRemembered(on, { local, ...(session === undefined ? {} : { session }) });
 };
 
 const pages = new WeakMap<BrowserPage, PageConnection>();

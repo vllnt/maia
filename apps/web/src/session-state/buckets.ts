@@ -80,11 +80,23 @@ const isSettled = ({ attention, session }: SessionEntry): boolean =>
   (session.worktree !== undefined && session.worktree.state !== "active") ||
   (attention !== undefined && BY_ATTENTION[attention] === "settled");
 
+/**
+ * A plan-mode Session whose last turn finished waits on the person: in plan
+ * mode the executor writes a plan and stops, and nothing goes on until the
+ * person approves it with their next message. The Node records no prompt for
+ * it, so the record's permission mode, status and last turn say it.
+ */
+export const isPlanWaiting = ({ session }: SessionEntry): boolean =>
+  session.permission === "plan" &&
+  statusOf(session) === "idle" &&
+  session.latestTurnState === "completed";
+
 /** What a person must do for this Session, or `undefined` when it needs nothing. */
 export const markOf = (entry: SessionEntry): SessionMark | undefined => {
   const { attention, session } = entry;
   const fromStatus = BY_STATUS[statusOf(session)].mark;
   if (fromStatus !== undefined) return fromStatus;
+  if (isPlanWaiting(entry)) return "input";
   const fromAttention =
     attention === undefined ? undefined : BY_ATTENTION[attention];
   return fromAttention === "settled" ? undefined : fromAttention;
@@ -102,24 +114,45 @@ export const bucketOf = (entry: SessionEntry): ThreadBucket => {
 
 const INPUT_REASONS = {
   approval: "Approval needed",
+  plan: "Plan ready for your approval",
   question: "Asked you a question",
 } as const;
 
 const isApproval = ({ attention, session }: SessionEntry): boolean =>
   statusOf(session) === "approval" || attention === "approval_pending";
 
+/** What a Session that waits on an answer waits on: an approval, a plan to approve, or a question. */
+export const inputKindOf = (
+  entry: SessionEntry,
+): keyof typeof INPUT_REASONS | undefined => {
+  if (markOf(entry) !== "input") return undefined;
+  if (isApproval(entry)) return "approval";
+  return isPlanWaiting(entry) ? "plan" : "question";
+};
+
+/**
+ * A failure in plain words: a Node that turned the work away for its limits
+ * says so, any other says it stopped. The Node's own words, which can be a
+ * raw error, go to `failureDetailOf` for a tooltip or a details view.
+ */
+const failureLineOf = ({ attention, session }: SessionEntry): string => {
+  if (session.failure?.code === "saturated")
+    return "Stopped: the Node was busy";
+  return attention === "stalled"
+    ? "Stalled without progress"
+    : "Stopped on an error";
+};
+
+/** The Node's own words for why a Session stopped, when it gave them; a details view or tooltip shows them, never a title. */
+export const failureDetailOf = (entry: SessionEntry): string | undefined =>
+  markOf(entry) === "blocked" ? entry.session.failure?.message : undefined;
+
 /** Why a Session needs you, in the person's words; `undefined` for a Session that does not. */
 export const reasonOf = (entry: SessionEntry): string | undefined => {
   const mark = markOf(entry);
-  if (mark === "input")
-    return isApproval(entry) ? INPUT_REASONS.approval : INPUT_REASONS.question;
-  if (mark === "blocked")
-    return (
-      entry.session.failure?.message ??
-      (entry.attention === "stalled"
-        ? "Stalled without progress"
-        : "Stopped on an error")
-    );
+  const input = inputKindOf(entry);
+  if (input !== undefined) return INPUT_REASONS[input];
+  if (mark === "blocked") return failureLineOf(entry);
   return undefined;
 };
 

@@ -36,17 +36,31 @@ export const HostProvider = ({
   readonly children: ReactNode;
   readonly fallback: ReactNode;
 }) => {
-  const page = useSyncExternalStore(
-    stayConnected,
-    connectWindow,
-    beforeConnect,
-  );
+  const page = useConnectedPage();
   return page === undefined ? (
     fallback
   ) : (
     <HostContext value={page}>{children}</HostContext>
   );
 };
+
+/** The page's connection once the page connected; none in the server render and the hydration pass. */
+export const useConnectedPage = (): PageConnection | undefined =>
+  useSyncExternalStore(stayConnected, connectWindow, beforeConnect);
+
+/**
+ * Gives `children` a connection the caller holds, and renders them the same
+ * way without one: for a tree that sits beside `HostProvider` (the live
+ * shell's) and must not mount again when the page connects. A host hook
+ * below it still throws until `page` is there.
+ */
+export const PageHost = ({
+  children,
+  page,
+}: {
+  readonly children: ReactNode;
+  readonly page?: PageConnection;
+}) => <HostContext value={page}>{children}</HostContext>;
 
 /** The connection of the page; outside `HostProvider` is a bug. */
 export const useHost = (): PageConnection => {
@@ -57,6 +71,22 @@ export const useHost = (): PageConnection => {
 };
 
 const startingState = (): SignInState => "starting";
+
+const notReconnecting = () => false;
+
+/**
+ * Whether the page checks its session again after a 401 (the Node may be
+ * restarting): the shell shows "reconnecting" and keeps the sign-in. The
+ * server render and the hydration pass read `false`.
+ */
+export const useReconnecting = (): boolean => {
+  const { connection } = useHost();
+  return useSyncExternalStore(
+    connection.reconnecting.subscribe,
+    connection.reconnecting.current,
+    notReconnecting,
+  );
+};
 
 /** The page's sign-in state. The server render and the hydration pass read `starting`. */
 export const useSignInState = (): SignInState => {

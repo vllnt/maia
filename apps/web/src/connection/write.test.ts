@@ -47,7 +47,11 @@ describe("a command to the Node", () => {
         ),
       ),
     );
-    expect(failure).toEqual({ text: "The Session revision is stale." });
+    // The code stays beside the words, so a page can say it plainer.
+    expect(failure).toEqual({
+      code: "storage_conflict",
+      text: "The Session revision is stale.",
+    });
   });
 
   it("fails with the page's words when the Node gave none", async () => {
@@ -60,6 +64,8 @@ describe("a command to the Node", () => {
     expect(failure.text).toBe(
       "The Node did not answer, so the change may have been made. Read the current state again.",
     );
+    // The Node never answered: the write may have landed, so no page calls it "not sent".
+    expect(failure.unanswered).toBe(true);
   });
 });
 

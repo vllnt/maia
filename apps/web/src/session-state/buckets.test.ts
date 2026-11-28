@@ -8,6 +8,8 @@ import { entryOf } from "../testing/session-fixtures";
 
 import {
   bucketOf,
+  failureDetailOf,
+  inputKindOf,
   markOf,
   reasonOf,
   type SessionAttention,
@@ -193,14 +195,28 @@ describe("reasonOf", () => {
     expect(reasonOf(entryOf({ status: "working" }, "approval_pending"))).toBe(
       "Approval needed",
     );
-    expect(
-      reasonOf(
-        entryOf({
-          failure: { code: "internal_error", message: "The runtime exited." },
-          state: "failed",
-        }),
-      ),
-    ).toBe("The runtime exited.");
+    const failed = entryOf({
+      failure: { code: "internal_error", message: "The runtime exited." },
+      state: "failed",
+    });
+    expect(reasonOf(failed)).toBe("Stopped on an error");
+    expect(failureDetailOf(failed)).toBe("The runtime exited.");
+  });
+
+  it("never puts the Node's raw error in the line: a busy Node says so, and the raw words stay for a details view", () => {
+    const busy = entryOf({
+      failure: {
+        code: "saturated",
+        message:
+          "The integration authorization reached its maximum unsettled permits.",
+      },
+      state: "failed",
+    });
+    expect(reasonOf(busy)).toBe("Stopped: the Node was busy");
+    expect(failureDetailOf(busy)).toBe(
+      "The integration authorization reached its maximum unsettled permits.",
+    );
+    expect(failureDetailOf(entryOf({ status: "idle" }))).toBeUndefined();
   });
 
   it("falls back to words of its own when no error text is carried", () => {
@@ -212,6 +228,36 @@ describe("reasonOf", () => {
 
   it("gives no reason to a Session that needs no one", () => {
     expect(reasonOf(entryOf({ status: "idle" }))).toBeUndefined();
+  });
+});
+
+describe("a plan waiting for approval", () => {
+  it("needs you once a plan-mode Session finished its turn, and rests while it works or before it ran", () => {
+    const plan = (fields: Partial<Session>) =>
+      entryOf({ permission: "plan", state: "idle", status: "idle", ...fields });
+    const done = plan({ latestTurnState: "completed" });
+    expect(bucketOf(done)).toBe("needsYou");
+    expect(reasonOf(done)).toBe("Plan ready for your approval");
+    expect(inputKindOf(done)).toBe("plan");
+    expect(bucketOf(plan({}))).toBe("idle");
+    expect(
+      bucketOf(
+        plan({
+          latestTurnState: "running",
+          state: "running",
+          status: "working",
+        }),
+      ),
+    ).toBe("working");
+    expect(
+      bucketOf(
+        entryOf({
+          latestTurnState: "completed",
+          state: "idle",
+          status: "idle",
+        }),
+      ),
+    ).toBe("idle");
   });
 });
 

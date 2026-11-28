@@ -47,6 +47,23 @@ describe("the connection of a page", () => {
     await connected.runtime.dispose();
   });
 
+  it("stays signed in on a reload: the stored session serves, with no request and no code", async () => {
+    const signedIn = fakePage(grant, "#code=abc");
+    await Effect.runPromise(
+      settled(connectPage(signedIn.page, signedIn.fetch)),
+    );
+    // A reload is a new page over the same storage, its address already clean.
+    const reloaded = {
+      ...signedIn.page,
+      location: { ...signedIn.page.location, hash: "" },
+    };
+    const connected = connectPage(reloaded, signedIn.fetch);
+    expect(await Effect.runPromise(settled(connected))).toBe("signed-in");
+    expect(signedIn.sent).toHaveLength(1);
+    expect(signedIn.values.get(PANEL_SESSION_STORAGE_KEY)).toBe("granted");
+    await connected.runtime.dispose();
+  });
+
   it("keeps the address clean: the fragment leaves it before any request", async () => {
     const page = fakePage(grant, "#code=abc");
     const connected = connectPage(page.page, page.fetch);

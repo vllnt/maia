@@ -10,8 +10,13 @@ import { useHost } from "./context";
 
 /** Where one command stands: not started, in flight, answered, or refused with the Node's words. */
 export type CommandState<TValue> =
+  | {
+      /** The Node's own words, folded under `text` when a page says it plainer. */
+      readonly detail?: string;
+      readonly status: "failed";
+      readonly text: string;
+    }
   | { readonly status: "done"; readonly value: TValue }
-  | { readonly status: "failed"; readonly text: string }
   | { readonly status: "idle" }
   | { readonly status: "running" };
 
@@ -38,7 +43,11 @@ const settled = <TValue>(
   program: Effect.Effect<TValue, WriteFailure, Connection>,
 ) =>
   Effect.match(program, {
-    onFailure: ({ text }): CommandState<TValue> => ({ status: "failed", text }),
+    onFailure: ({ detail, text }): CommandState<TValue> => ({
+      ...(detail === undefined ? {} : { detail }),
+      status: "failed",
+      text,
+    }),
     onSuccess: (value): CommandState<TValue> => ({ status: "done", value }),
   });
 

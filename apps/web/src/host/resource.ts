@@ -7,6 +7,8 @@ import {
   Stream,
 } from "effect";
 
+import { whenShown } from "./visible";
+
 /** What a page shows of one read of the Node. */
 export type Loaded<TValue, TFault> =
   | { readonly fault: TFault; readonly status: "failed" }
@@ -95,7 +97,7 @@ export const store = <TValue>(
 };
 
 /** One pass of a read: the program, then its answer folded into the held state. */
-const stepOf = <TValue, TFault, TContext>(
+export const stepOf = <TValue, TFault, TContext>(
   program: Effect.Effect<TValue, TFault, TContext>,
   put: Put<Loaded<TValue, TFault>>,
 ): Effect.Effect<void, never, TContext> =>
@@ -107,13 +109,20 @@ const stepOf = <TValue, TFault, TContext>(
     ),
   );
 
-/** The reads of a resource: its schedule, and the events of `wake` that run it again at once. */
-const readsOf = <TContext>(
+/**
+ * The reads of a resource: its schedule, and the events of `wake` that run it
+ * again at once. A repeating read waits while the page hides, so a tab in
+ * the background sends the Node nothing, and reads at once when it shows
+ * again; a read that runs once runs at once.
+ */
+export const readsOf = <TContext>(
   step: Effect.Effect<void, never, TContext>,
   { every, wake }: Pick<Settings<unknown>, "every" | "wake">,
 ) => {
   const scheduled =
-    every === undefined ? step : Effect.repeat(step, Schedule.spaced(every));
+    every === undefined
+      ? step
+      : Effect.repeat(Effect.andThen(whenShown, step), Schedule.spaced(every));
   return wake === undefined
     ? scheduled
     : Effect.all([scheduled, Stream.runForEach(wake, () => step)], {

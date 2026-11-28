@@ -1,0 +1,240 @@
+import type { NodeChange, StreamRelay } from "@maiaos/sdk";
+import type { NodeChangeSource } from "@maiaos/sdk/browser/effect";
+import {
+  type Duration,
+  Effect,
+  Queue,
+  Schedule,
+  Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect";
+
+/**
+ * How often a read that follows the Node's changes still reads on its own,
+ * while the change stream delivers: the net for a change the stream missed.
+ */
+export const SAFETY_EVERY = "30 seconds";
+
+/**
+ * The wait that gathers a burst of changes into one read: a change shows
+ * within about this long, and one read follows a stream of changes at most
+ * once per this long plus the read itself.
+ */
+export const CHANGE_SETTLE = "500 millis";
+
+/** The wait before the page opens a stream that failed again; each next wait doubles, up to `RETRY_MOST`. */
+export const RETRY_FIRST = "1 second";
+
+/** The longest wait between two tries of a stream that keeps failing. */
+export const RETRY_MOST = "30 seconds";
+
+const RETRY = Schedule.min([
+  Schedule.exponential(RETRY_FIRST),
+  Schedule.spaced(RETRY_MOST),
+]);
+
+/** One signal that wakes a read. */
+export type Wake = "wake";
+
+const WAKE: Wake = "wake";
+
+/** The records a read shows: their record types, or every change when it names none. */
+export type Interest = { readonly types?: readonly string[] };
+
+/** Whether a stream delivers now: up at its frames, down at a close or a failure. */
+export type Link = SubscriptionRef.SubscriptionRef<boolean>;
+
+export const makeLink = (): Link => Effect.runSync(SubscriptionRef.make(false));
+
+/**
+ * The page's change signals, which a live read takes as its `wake`. One
+ * socket per tab carries the Node's changes; each Session a page follows
+ * has its own. While a stream is down, the wake ticks at the read's old
+ * interval instead, so the screen keeps working and shows no error.
+ */
+export type ChangeFeed = {
+  /** Each change of the records `interest` names and each resync, settled; every `fallback` while the stream is down. */
+  readonly wakeOf: (
+    interest: Interest,
+    fallback: Duration.Input,
+  ) => Stream.Stream<Wake>;
+  /** Each new item of one Session's transcript, settled; every `fallback` while its stream is down. */
+  readonly wakeOfSession: (
+    sessionId: string,
+    fallback: Duration.Input,
+  ) => Stream.Stream<Wake>;
+};
+
+/** What the feed runs on: the source, the sign-in, the Node's instance and the reads it makes fresh. */
+export type FeedInput = {
+  /** Forgets the answers the read gate holds, so a read a change woke asks the Node. */
+  readonly forget: Effect.Effect<void>;
+  /** The instance the Node runs now: a restart gives a new one, and its stream follows it. */
+  readonly instanceId: Effect.Effect<string, unknown>;
+  /** The Node changes' link; its relay may set it too (`watchedRelay`). */
+  readonly link: Link;
+  /** True while the page holds a sign-in: no stream opens before, or stays open after. */
+  readonly signedIn: Stream.Stream<boolean>;
+  readonly source: NodeChangeSource;
+};
+
+/** A relay that sets `link` at each event of its socket: up at a frame (the Node's heartbeats too), down at a close. */
+export const watchedRelay =
+  <TSubscribe>(
+    relay: StreamRelay<TSubscribe>,
+    link: Link,
+  ): StreamRelay<TSubscribe> =>
+  (subscribe, onEvent) =>
+    relay(subscribe, (event) => {
+      Effect.runSync(SubscriptionRef.set(link, event.kind === "frame"));
+      onEvent(event);
+    });
+
+/** Whether a change concerns a read: a resync concerns every read. */
+export const concerns =
+  ({ types }: Interest) =>
+  (change: NodeChange): boolean =>
+    change.kind === "resync" ||
+    types === undefined ||
+    change.aggregateTypes.some((type) => types.includes(type));
+
+/**
+ * Gathers a burst of signals into one: the first waits `CHANGE_SETTLE`,
+ * every signal meanwhile joins it, and the signals that land while the
+ * consumer still reads leave one more behind, never a queue.
+ */
+export const settled = <TContext>(
+  signals: Stream.Stream<unknown, never, TContext>,
+): Stream.Stream<Wake, never, TContext> =>
+  Stream.callback<Wake, never, TContext>(
+    (out) =>
+      Effect.gen(function* () {
+        const pending = yield* Queue.sliding<Wake>(1);
+        yield* Effect.forkScoped(
+          Stream.runForEach(signals, () => Queue.offer(pending, WAKE)),
+        );
+        yield* Effect.forkScoped(
+          Effect.forever(
+            Queue.take(pending).pipe(
+              Effect.andThen(Effect.sleep(CHANGE_SETTLE)),
+              Effect.andThen(Queue.clear(pending)),
+              Effect.andThen(Queue.offer(out, WAKE)),
+            ),
+          ),
+        );
+      }),
+    { bufferSize: 1, strategy: "sliding" },
+  );
+
+/** One tick every `fallback` while `up` says the stream is down; none while it delivers. */
+const whileDown = (
+  up: Stream.Stream<boolean>,
+  fallback: Duration.Input,
+): Stream.Stream<Wake> =>
+  up.pipe(
+    Stream.changes,
+    Stream.switchMap((isUp) =>
+      isUp
+        ? Stream.empty
+        : Stream.fromSchedule(Schedule.spaced(fallback)).pipe(Stream.as(WAKE)),
+    ),
+  );
+
+/** A stream kept open: up at each element, down at a failure of any kind, tried again with backoff; down once it stops. */
+const kept = <TValue>(
+  stream: Stream.Stream<TValue, unknown>,
+  link: Link,
+): Stream.Stream<TValue> =>
+  stream.pipe(
+    Stream.tap(() => SubscriptionRef.set(link, true)),
+    Stream.tapError(() => SubscriptionRef.set(link, false)),
+    Stream.retry(RETRY),
+    // The retries never end, so no failure gets here.
+    Stream.ignore,
+    Stream.ensuring(SubscriptionRef.set(link, false)),
+  );
+
+/** The stream while the page holds a sign-in; nothing while it has none. */
+const whileSignedIn = <TValue>(
+  signedIn: Stream.Stream<boolean>,
+  stream: Stream.Stream<TValue>,
+): Stream.Stream<TValue> =>
+  signedIn.pipe(
+    Stream.changes,
+    Stream.switchMap((on) => (on ? stream : Stream.empty)),
+  );
+
+/**
+ * The Node's changes as one stream every read shares: it opens with the
+ * first read that follows it and closes after the last. The page's one
+ * connection lives as long as the page, so its scope never closes.
+ */
+const sharedChanges = (input: FeedInput): Stream.Stream<NodeChange> => {
+  const changes = whileSignedIn(
+    input.signedIn,
+    kept(
+      Stream.unwrap(
+        input.instanceId.pipe(Effect.map(input.source.watchNodeChanges)),
+      ),
+      input.link,
+    ),
+  );
+  return Effect.runSync(
+    Stream.share(changes, { capacity: "unbounded" }).pipe(
+      Effect.provideService(Scope.Scope, Effect.runSync(Scope.make())),
+    ),
+  );
+};
+
+/**
+ * One Session's wake: its own stream, which ticks while it or the Node
+ * changes' socket is down. It keeps the shared stream open meanwhile, whose
+ * socket says whether sockets reach the Node at all.
+ */
+const sessionWakeOf = (
+  input: FeedInput,
+  shared: Stream.Stream<NodeChange>,
+  fresh: (signals: Stream.Stream<unknown>) => Stream.Stream<Wake>,
+): ChangeFeed["wakeOfSession"] => {
+  const watched = (sessionId: string, link: Link) =>
+    fresh(
+      whileSignedIn(
+        input.signedIn,
+        kept(input.source.watchSession(sessionId), link),
+      ),
+    );
+  const bothUp = (link: Link) =>
+    Stream.zipLatest(
+      SubscriptionRef.changes(link),
+      SubscriptionRef.changes(input.link),
+    ).pipe(Stream.map(([session, node]) => session && node));
+  return (sessionId, fallback) =>
+    Stream.unwrap(
+      SubscriptionRef.make(false).pipe(
+        Effect.map((link) =>
+          Stream.mergeAll([watched(sessionId, link), Stream.drain(shared)], {
+            concurrency: "unbounded",
+          }).pipe(Stream.merge(whileDown(bothUp(link), fallback))),
+        ),
+      ),
+    );
+};
+
+/**
+ * The page's change feed. Each signal a read takes forgets the read gate's
+ * answers first, so the read it wakes asks the Node and not the gate.
+ */
+export const makeChangeFeed = (input: FeedInput): ChangeFeed => {
+  const shared = sharedChanges(input);
+  const fresh = (signals: Stream.Stream<unknown>) =>
+    settled(signals).pipe(Stream.tap(() => input.forget));
+  return {
+    wakeOf: (interest, fallback) =>
+      Stream.merge(
+        fresh(shared.pipe(Stream.filter(concerns(interest)))),
+        whileDown(SubscriptionRef.changes(input.link), fallback),
+      ),
+    wakeOfSession: sessionWakeOf(input, shared, fresh),
+  };
+};

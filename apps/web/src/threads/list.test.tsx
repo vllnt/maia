@@ -87,7 +87,8 @@ describe("the Threads list", () => {
   it("says why a Needs you row needs a person", () => {
     expect(markup).toContain("Asked you a question");
     expect(markup).toContain("Approval needed");
-    expect(markup).toContain("Tests did not pass");
+    expect(markup).toContain("Stopped on an error");
+    expect(markup).not.toContain("Tests did not pass");
   });
 
   it("marks a waiting row with an amber dot and its harness, a done row with a green dot", () => {

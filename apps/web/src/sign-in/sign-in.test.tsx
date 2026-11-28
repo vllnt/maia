@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { SignInNotice } from "./gate";
 import { noticeText, type Unsigned } from "./notice";
+import { returnPathOf } from "./return";
 
 const ignore = () => {
   // The markup alone is under test: nothing submits.
@@ -67,5 +68,30 @@ describe("the sign-in notice", () => {
     const page = render("starting");
     expect(page).toContain("Signing in to this Node");
     expect(page).not.toContain("<input");
+  });
+});
+
+describe("the way back after signing in", () => {
+  it.each(["/", "/sessions?project=one", "/preview/settings/machines"])(
+    "leads to %s, a path on this origin",
+    (to) => {
+      expect(returnPathOf(to)).toBe(to);
+    },
+  );
+
+  it.each([
+    "//other.example/path",
+    "/\\other.example",
+    "/path\\to",
+    // A browser drops every tab and newline before it parses, so each reads as `//other.example`.
+    "/\t/other.example",
+    "/\n/other.example",
+    "/\r/other.example",
+    "https://other.example/",
+    "javascript:alert(1)",
+    "sessions",
+    "",
+  ])("leads to the root instead of %j, which could leave this origin", (to) => {
+    expect(returnPathOf(to)).toBe("/");
   });
 });

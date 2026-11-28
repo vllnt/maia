@@ -8,13 +8,35 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import {
+  failedWith,
   type FakePage,
   fakePage,
   refused,
   type Sent,
+  succeeded,
 } from "../testing/fake-page";
 
-import { type ConnectionService, makeConnection } from "./connection";
+import {
+  Connection,
+  type ConnectionService,
+  makeConnection,
+} from "./connection";
+import { recheckSession } from "./recheck";
+import { writeNode } from "./write";
+
+/** Resolves once the page stops reconnecting: its check of the session settled. */
+const settled = (connection: ConnectionService) =>
+  new Promise<void>((resolve) => {
+    if (!connection.reconnecting.current()) {
+      resolve();
+      return;
+    }
+    const stop = connection.reconnecting.subscribe(() => {
+      if (connection.reconnecting.current()) return;
+      stop();
+      resolve();
+    });
+  });
 
 /** Runs a program over the connection of a fake page, and returns the sign-in state it ends in. */
 const stateAfter = (
@@ -50,11 +72,34 @@ describe("the connection of the page", () => {
     expect(request?.headers.has("authorization")).toBe(false);
   });
 
-  it("moves the page to signed out and forgets the session when the Node answers 401", async () => {
+  it("keeps the session and shows reconnecting after one 401, then signs out once the Node refuses it again and again", async () => {
     const page = fakePage(refused);
     page.values.set(PANEL_SESSION_STORAGE_KEY, "one");
-    expect(await stateAfter(page, readStatus)).toBe("signed-out");
+    const connection = makeConnection(page.platform, (check) =>
+      recheckSession(check, "1 millis"),
+    );
+    await Effect.runPromise(readStatus(connection));
+    expect(connection.reconnecting.current()).toBe(true);
+    expect(page.values.get(PANEL_SESSION_STORAGE_KEY)).toBe("one");
+    await settled(connection);
+    expect(connection.status.current()).toBe("signed-out");
     expect(page.values.has(PANEL_SESSION_STORAGE_KEY)).toBe(false);
+  });
+
+  it("keeps the sign-in when the Node answers again after a 401, as after a restart", async () => {
+    let answers = 0;
+    const page = fakePage((sent) => {
+      answers += 1;
+      return answers === 1 ? refused(sent) : Response.json({}, { status: 500 });
+    });
+    page.values.set(PANEL_SESSION_STORAGE_KEY, "one");
+    const connection = makeConnection(page.platform, (check) =>
+      recheckSession(check, "1 millis"),
+    );
+    await Effect.runPromise(readStatus(connection));
+    await settled(connection);
+    expect(connection.status.current()).not.toBe("signed-out");
+    expect(page.values.get(PANEL_SESSION_STORAGE_KEY)).toBe("one");
   });
 
   it("removes the #code= fragment from the address before the first request, then redeems the code once", async () => {
@@ -106,5 +151,98 @@ describe("the connection of the page", () => {
     expect(request?.path).toBe(NODE_API_PANEL_SESSION_PATH);
     expect(request?.headers.get(NODE_API_PANEL_SESSION_HEADER)).toBe("one");
     expect(page.values.size).toBe(0);
+  });
+});
+
+/** One read of `node.status` through the read gate, whatever it answers. */
+const readThroughGate = ({ reads }: ConnectionService) =>
+  Effect.ignore(
+    Effect.tryPromise(() => reads.status({ messageId: "request_web_read" })),
+  );
+
+/** The requests the page sent for `node.status`, with the session value each carried. */
+const statusReads = (page: FakePage) =>
+  page.sent
+    .filter(({ body }) => body.includes('"node.status"'))
+    .map(({ headers }) => headers.get(NODE_API_PANEL_SESSION_HEADER));
+
+/** A Node that grants a pasted code as `granted` and answers `node.status` with `status`. */
+const nodeAnswering =
+  (status: (sent: Sent) => Response) =>
+  (sent: Sent): Response =>
+    sent.path === NODE_API_PANEL_SESSION_PATH ? grant(sent) : status(sent);
+
+describe("the held answers of the read gate", () => {
+  it("are never served to the next sign-in: a pasted sign-in reads the Node again", async () => {
+    const page = fakePage(nodeAnswering((sent) => succeeded(sent, {})));
+    page.values.set(PANEL_SESSION_STORAGE_KEY, "one");
+    const connection = makeConnection(page.platform);
+    await Effect.runPromise(connection.start);
+    await Effect.runPromise(readThroughGate(connection));
+    await Effect.runPromise(readThroughGate(connection));
+    expect(statusReads(page)).toStrictEqual(["one"]);
+    await Effect.runPromise(connection.signInWithPaste("bare"));
+    await Effect.runPromise(readThroughGate(connection));
+    expect(statusReads(page)).toStrictEqual(["one", "granted"]);
+  });
+
+  it("forget a held precondition refusal when the sign-in changes, not 60 s later", async () => {
+    const page = fakePage(
+      nodeAnswering((sent) =>
+        failedWith(sent, {
+          code: "configuration_invalid",
+          message: "The Session has no worktree of its own.",
+        }),
+      ),
+    );
+    page.values.set(PANEL_SESSION_STORAGE_KEY, "one");
+    const connection = makeConnection(page.platform);
+    await Effect.runPromise(connection.start);
+    await Effect.runPromise(readThroughGate(connection));
+    await Effect.runPromise(readThroughGate(connection));
+    expect(statusReads(page)).toStrictEqual(["one"]);
+    await Effect.runPromise(connection.signOut);
+    await Effect.runPromise(connection.signInWithPaste("bare"));
+    await Effect.runPromise(readThroughGate(connection));
+    expect(statusReads(page)).toStrictEqual(["one", "granted"]);
+  });
+
+  it("are forgotten when a write fails, since a failed write may have landed", async () => {
+    const page = fakePage((sent) =>
+      sent.body.includes('"node.status"')
+        ? succeeded(sent, {})
+        : failedWith(sent, { code: "internal_error", message: "No answer." }),
+    );
+    page.values.set(PANEL_SESSION_STORAGE_KEY, "one");
+    const connection = makeConnection(page.platform);
+    await Effect.runPromise(readThroughGate(connection));
+    await Effect.runPromise(
+      Effect.ignore(
+        writeNode((client, { commandId, options }) =>
+          client.stopSession(
+            { commandId, expectedRevision: "1", sessionId: "session_one" },
+            options,
+          ),
+        ).pipe(Effect.provideService(Connection, connection)),
+      ),
+    );
+    await Effect.runPromise(readThroughGate(connection));
+    expect(statusReads(page)).toStrictEqual(["one", "one"]);
+  });
+});
+
+describe("the recheck after a 401", () => {
+  it("ends only the session it checked: a sign-in pasted while it ran stays", async () => {
+    const page = fakePage(nodeAnswering(refused));
+    page.values.set(PANEL_SESSION_STORAGE_KEY, "one");
+    const later = { paste: Effect.void };
+    const connection = makeConnection(page.platform, () =>
+      Effect.suspend(() => later.paste).pipe(Effect.as("ended" as const)),
+    );
+    later.paste = connection.signInWithPaste("bare");
+    await Effect.runPromise(readStatus(connection));
+    await settled(connection);
+    expect(connection.status.current()).toBe("signed-in");
+    expect(page.values.get(PANEL_SESSION_STORAGE_KEY)).toBe("granted");
   });
 });
