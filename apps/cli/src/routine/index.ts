@@ -4,12 +4,14 @@ export {
   runRoutineDisable,
   runRoutineImport,
   runRoutineList,
+  runRoutineMove,
   runRoutinePause,
   runRoutineResume,
   runRoutineRun,
   runRoutineRuns,
   runRoutineShow,
   runRoutineTriggerAdd,
+  runRoutineUpdate,
 } from "./commands.js";
 export {
   runTriggerDisable as runRoutineTriggerDisable,

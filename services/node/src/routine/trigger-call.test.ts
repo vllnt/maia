@@ -201,6 +201,53 @@ describe("signed trigger calls", () => {
     }),
   );
 
+  it.effect(
+    "stays attached to a routine that moved and fires it in its new Project",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        const { database, operations, routine, trigger } = fixture;
+        database
+          .prepare(
+            `INSERT INTO projects(project_id, name, revision, created_at, updated_at, container_id)
+             SELECT 'project_02', 'Sibling', 1, created_at, updated_at, container_id
+             FROM projects WHERE project_id = 'project_01'`,
+          )
+          .run();
+        const parameters = {
+          commandId: "command_move",
+          expectedRevision: routine.revision,
+          projectId: "project_02",
+          routineId: routine.id,
+        };
+        const previewed = yield* operations.executeRoutineRequest(actorId, {
+          method: "routine.move.preview",
+          parameters,
+        });
+        if (previewed.method !== "routine.move.preview") throw new Error("p");
+        expect(previewed.moves).toEqual({ fires: 0, triggers: 1 });
+        const { inputDigest, proof } = previewed;
+        yield* operations.executeRoutineRequest(actorId, {
+          method: "routine.move.confirm",
+          parameters: { ...parameters, inputDigest, proof },
+        });
+        expect(
+          database
+            .prepare(
+              "SELECT trigger_id AS id, routine_id AS routineId, state FROM routine_triggers",
+            )
+            .all(),
+        ).toEqual([{ id: trigger.id, routineId: routine.id, state: "active" }]);
+        expect(yield* send(fixture)).toMatchObject({ outcome: "fired" });
+        expect((yield* operations.claimDueRoutineFires(32)).claimed).toEqual([
+          expect.objectContaining({
+            routineId: routine.id,
+            template: { ...routine.template, projectId: "project_02" },
+          }),
+        ]);
+      }),
+  );
+
   it.effect("refuses a replay of a signed call and fires nothing more", () =>
     Effect.gen(function* () {
       const fixture = yield* setup();

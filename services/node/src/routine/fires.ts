@@ -41,7 +41,7 @@ import {
   routineFromRow,
   sequenceOfCursor,
 } from "./record.js";
-import { type DueSlot, dueSlot, parseSchedule } from "./schedule.js";
+import { type DueSlot, dueSlot, parseSchedule } from "./schedule/index.js";
 
 type FireReason = NonNullable<RoutineFire["reason"]>;
 /** The reasons a fire fails for; an overlap or a precheck skips it instead. */
@@ -939,7 +939,9 @@ const LIVE_SESSION = `f.session_id IN (SELECT session_id FROM sessions
  * holds a turn the fire did not start, its first or a resume of it, belongs to
  * a person now, so it stays. A routine that continues never appears: its
  * Session is its Agent's home and outlives every fire. Each carries the Session
- * revision of this read, the stop's compare-and-set.
+ * revision of this read, the stop's compare-and-set, and the Project of the
+ * Session's own Workspace: a routine that moved since still stops the Session
+ * in the Project its fire ran in.
  */
 export const finishedFireSessions = (
   database: DatabaseSync,
@@ -949,10 +951,11 @@ export const finishedFireSessions = (
     .prepare(
       `${fireTurns(LIVE_SESSION)}
        SELECT f.fire_id AS fireId, f.session_id AS sessionId,
-         f.routine_id AS routineId, r.project_id AS projectId,
+         f.routine_id AS routineId, w.project_id AS projectId,
          CAST(s.revision AS TEXT) AS revision
        FROM sessions s JOIN routine_fires f ON f.session_id = s.session_id
          JOIN routines r ON r.routine_id = f.routine_id
+         JOIN workspaces w ON w.workspace_id = s.workspace_id
        WHERE ${LIVE_SESSION}
          AND f.outcome IN ('failed', 'started')
          AND r.mode = 'new'

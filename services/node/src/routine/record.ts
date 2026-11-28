@@ -220,6 +220,15 @@ export const moveEventCursorToHead = (
     .run(journalHead(database), routineId);
 };
 
+const requireOneRoutineSet = (changes: bigint | number): void => {
+  if (changes !== 1 && changes !== 1n)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The routine changed before the change was persisted.",
+      true,
+    );
+};
+
 /** Compare-and-set from the revision the caller read; a missed row never gets a receipt. */
 export const updateRoutineState = (
   database: DatabaseSync,
@@ -240,12 +249,46 @@ export const updateRoutineState = (
       id,
       BigInt(expectedRevision),
     );
-  if (changes !== 1 && changes !== 1n)
-    throw makeNodeRuntimeError(
-      "storage_conflict",
-      "The routine changed before the change was persisted.",
-      true,
-    );
+  requireOneRoutineSet(changes);
+};
+
+const UPDATE_DEFINITION = `UPDATE routines SET cron_expression = NULLIF(?1, ''),
+    time_zone = NULLIF(?2, ''),
+    event_cursor = CASE WHEN event_kind IS NULLIF(?3, '')
+      THEN event_cursor ELSE NULLIF(?4, -1) END,
+    event_kind = NULLIF(?3, ''), once_at = NULLIF(?5, ''),
+    interval_minutes = NULLIF(?6, 0), interval_start = NULLIF(?7, ''),
+    project_id = ?8, agent_id = NULLIF(?9, ''), prompt = ?10,
+    next_fire_at = NULLIF(?11, ''), revision = ?12, updated_at = ?13
+  WHERE routine_id = ?14 AND revision = ?15`;
+
+/**
+ * Writes a routine's edited definition, compare-and-set from the revision the
+ * caller read: its schedule, Project, Agent, prompt and next fire. An event
+ * routine whose kind stays keeps its place in the journal; a new event kind
+ * starts at the journal's head.
+ */
+export const updateRoutineDefinition = (
+  database: DatabaseSync,
+  routine: Routine,
+  expectedRevision: string,
+): void => {
+  const { id, nextFireAt, revision, schedule, template, updatedAt } = routine;
+  requireOneRoutineSet(
+    database
+      .prepare(UPDATE_DEFINITION)
+      .run(
+        ...scheduleValues(database, schedule),
+        template.projectId,
+        template.agentId ?? "",
+        template.prompt,
+        nextFireAt ?? "",
+        BigInt(revision),
+        updatedAt,
+        id,
+        BigInt(expectedRevision),
+      ).changes,
+  );
 };
 
 /** Cursors name the last row's sequence; a malformed cursor fails closed. */

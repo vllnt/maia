@@ -134,8 +134,11 @@ const NODE_HELP_BUDGET_BYTES = 4096;
  * The session pause leaf (DRIFT, D-364) on top of main at fbdf9edb4 (DRIFT
  * slice 2b, #566, and D-SPAWN slice 2, #568) reaches 110,985 bytes with a
  * nightly version; this review sets 109 KiB (D-366, 2026-11-27).
+ * D-413 (2026-11-28, ROUTINE-EDIT): merged with main at df6eece9f (#627),
+ * the routine update and move leaves reach 112,301 bytes with a nightly
+ * version; this review sets 110 KiB.
  */
-const TREE_HELP_BUDGET_BYTES = 109 * 1024;
+const TREE_HELP_BUDGET_BYTES = 110 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

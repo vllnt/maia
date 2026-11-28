@@ -25,12 +25,27 @@ import {
   type RoutineResult,
 } from "./contract.js";
 import {
+  commitMove,
+  commitUpdate,
+  type EditContext,
+  editIdentity,
+  type MoveConfirmRequest,
+  previewMove,
+  previewUpdate,
+  type UpdateConfirmRequest,
+} from "./edit.js";
+import {
   listFires,
   manualFireIdOf,
   recentFires,
   recordRequestedFire,
 } from "./fires.js";
-import { type CreateConfirmRequest, previewCreate } from "./preview.js";
+import {
+  type CreateConfirmRequest,
+  previewCreate,
+  requireLiveCapacity,
+  requireTemplateTargets,
+} from "./preview.js";
 import { parseJsonObject, type RoutineStoreContext } from "./proof.js";
 import { listRoutines, readRoutine } from "./record.js";
 import {
@@ -145,6 +160,22 @@ const run = (
     ) ?? commitRun(context, request),
   );
 
+/** A retried update or move returns its first receipt and writes nothing again. */
+const confirmEdit = (
+  context: EditContext,
+  request: MoveConfirmRequest | UpdateConfirmRequest,
+): RoutineResult =>
+  resultFromCommand(
+    request.parameters.commandId,
+    findPersistedCommand(
+      context.database,
+      editIdentity(context.actorId, request),
+    ) ??
+      (request.method === "routine.update.confirm"
+        ? commitUpdate(context, request)
+        : commitMove(context, request)),
+  );
+
 const confirmTriggerCreate = (
   context: RoutineStoreContext,
   request: TriggerConfirmRequest,
@@ -224,11 +255,40 @@ const executeReadRequest = (
   }
 };
 
-export const executeRoutineStoreRequest = (
+type EditRequest = Extract<
+  RoutineRequest,
+  { method: `routine.move.${string}` | `routine.update.${string}` }
+>;
+
+const isEditRequest = (request: RoutineRequest): request is EditRequest =>
+  /^routine\.(?:move|update)\./u.test(request.method);
+
+/** An edit applies the create's own checks to where the routine lands. */
+const executeEditRequest = (
   context: RoutineStoreContext,
-  raw: RoutineRequest,
+  request: EditRequest,
 ): RoutineResult => {
-  const request = parseRoutineRequest(raw);
+  const edit = {
+    ...context,
+    requireCapacity: requireLiveCapacity,
+    requireTargets: requireTemplateTargets,
+  };
+  switch (request.method) {
+    case "routine.update.preview":
+      return previewUpdate(edit, request);
+    case "routine.move.preview":
+      return previewMove(edit, request);
+    case "routine.update.confirm":
+    case "routine.move.confirm":
+      return confirmEdit(edit, request);
+  }
+};
+
+const executeParsedRequest = (
+  context: RoutineStoreContext,
+  request: RoutineRequest,
+): RoutineResult => {
+  if (isEditRequest(request)) return executeEditRequest(context, request);
   switch (request.method) {
     case "routine.list":
     case "routine.runs":
@@ -254,3 +314,8 @@ export const executeRoutineStoreRequest = (
       return executeTriggerRequest(context, request);
   }
 };
+
+export const executeRoutineStoreRequest = (
+  context: RoutineStoreContext,
+  raw: RoutineRequest,
+): RoutineResult => executeParsedRequest(context, parseRoutineRequest(raw));

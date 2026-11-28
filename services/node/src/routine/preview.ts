@@ -4,7 +4,6 @@ import {
   MAX_LIVE_ROUTINES_PER_PROJECT,
   MAX_ROUTINE_PREVIEW_FIRES,
   type RoutineCreatePreviewResult,
-  type RoutineSchedule,
   type RoutineTemplate,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
@@ -24,11 +23,16 @@ import {
 import {
   hash,
   issuance,
+  missing,
   retainPreview,
   routineConflict,
   type RoutineStoreContext,
 } from "./proof.js";
-import { admitSchedule } from "./schedule.js";
+import {
+  admitSchedule,
+  requirePrecheckOnTimeSchedule,
+  scheduleBinding,
+} from "./schedule/index.js";
 
 export type CreatePreviewRequest = Extract<
   RoutineRequest,
@@ -44,15 +48,6 @@ type CreateInput = (CreateConfirmRequest | CreatePreviewRequest)["parameters"];
 const routineIdOf = (actorId: string, commandId: string): string =>
   `routine_${hash(`routine|${actorId}|${commandId}`).slice(0, 32)}`;
 
-/** A schedule's fields in a fixed order, so the digest never depends on the order a client sent them. */
-const scheduleBinding = (schedule: RoutineSchedule) => {
-  if ("event" in schedule) return { event: schedule.event };
-  if ("at" in schedule) return { at: schedule.at };
-  if ("everyMinutes" in schedule)
-    return { everyMinutes: schedule.everyMinutes, startsAt: schedule.startsAt };
-  return { expression: schedule.expression, timezone: schedule.timezone };
-};
-
 /** The Node reads the script before the store; a precheck it did not read fails closed. */
 const requirePrecheckDigest = (context: RoutineStoreContext): string => {
   if (context.precheckDigest === undefined)
@@ -61,17 +56,6 @@ const requirePrecheckDigest = (context: RoutineStoreContext): string => {
       "This Node does not run routine prechecks: it has no contained script runner.",
     );
   return context.precheckDigest;
-};
-
-/** A precheck runs before a time fire, so an event routine takes none. */
-export const requirePrecheckOnTimeSchedule = (
-  parameters: CreateInput,
-): void => {
-  if (parameters.precheck !== undefined && "event" in parameters.schedule)
-    throw makeNodeRuntimeError(
-      "routine_schedule_invalid",
-      "A precheck runs before a time fire; an event routine takes none.",
-    );
 };
 
 /**
@@ -119,12 +103,6 @@ export const createBinding = (
     },
   };
 };
-
-const missing = (what: string) =>
-  makeNodeRuntimeError(
-    "resource_not_found",
-    `The routine ${what} was not found.`,
-  );
 
 /**
  * A routine names an existing Project and either one of its active Agents or a

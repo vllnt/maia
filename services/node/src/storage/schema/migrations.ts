@@ -142,6 +142,7 @@ import {
 } from "../migrations/v100-v109/index.js";
 import {
   migrationOneHundredElevenSql,
+  migrationOneHundredFifteenSql,
   migrationOneHundredFourteenSql,
   migrationOneHundredTenSql,
   migrationOneHundredThirteenSql,
@@ -1485,6 +1486,12 @@ const migrations: readonly Migration[] = [
     name: "drift-silent-turn-rule",
     sql: migrationOneHundredFourteenSql,
     version: 114,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFifteenSql),
+    name: "routine-definition-edit",
+    sql: migrationOneHundredFifteenSql,
+    version: 115,
   },
 ];
 

@@ -5,6 +5,8 @@ import {
   routineDisableConfirmParametersSchema,
   routineDisablePreviewParametersSchema,
   routineListParametersSchema,
+  routineMoveConfirmParametersSchema,
+  routineMovePreviewParametersSchema,
   routineRunConfirmParametersSchema,
   routineRunsParametersSchema,
   routineShowParametersSchema,
@@ -13,6 +15,8 @@ import {
   routineTriggerCreatePreviewParametersSchema,
   routineTriggerDisableParametersSchema,
   routineTriggerListParametersSchema,
+  routineUpdateConfirmParametersSchema,
+  routineUpdatePreviewParametersSchema,
 } from "@maiaos/sdk";
 import type { LocalNodeEffectClient } from "@maiaos/sdk/node/effect";
 import type * as Effect from "effect/Effect";
@@ -67,6 +71,10 @@ const OPERATIONS = {
     routineDisableConfirmParametersSchema,
     (client) => client.confirmRoutineDisable,
   ),
+  confirmRoutineMove: change(
+    routineMoveConfirmParametersSchema,
+    (client) => client.confirmRoutineMove,
+  ),
   confirmRoutineRun: change(
     routineRunConfirmParametersSchema,
     (client) => client.confirmRoutineRun,
@@ -74,6 +82,10 @@ const OPERATIONS = {
   confirmRoutineTriggerCreate: change(
     routineTriggerCreateConfirmParametersSchema,
     (client) => client.confirmRoutineTriggerCreate,
+  ),
+  confirmRoutineUpdate: change(
+    routineUpdateConfirmParametersSchema,
+    (client) => client.confirmRoutineUpdate,
   ),
   disableRoutineTrigger: change(
     routineTriggerDisableParametersSchema,
@@ -103,6 +115,10 @@ const OPERATIONS = {
     routineDisablePreviewParametersSchema,
     (client) => client.previewRoutineDisable,
   ),
+  previewRoutineMove: read(
+    routineMovePreviewParametersSchema,
+    (client) => client.previewRoutineMove,
+  ),
   previewRoutineRun: read(
     routineTransitionParametersSchema,
     (client) => client.previewRoutineRun,
@@ -110,6 +126,10 @@ const OPERATIONS = {
   previewRoutineTriggerCreate: read(
     routineTriggerCreatePreviewParametersSchema,
     (client) => client.previewRoutineTriggerCreate,
+  ),
+  previewRoutineUpdate: read(
+    routineUpdatePreviewParametersSchema,
+    (client) => client.previewRoutineUpdate,
   ),
   resumeRoutine: change(
     routineTransitionParametersSchema,
@@ -125,8 +145,10 @@ const OPERATIONS = {
 export const makeRoutineCliClient = (node: CliNodeOperations) => ({
   confirmRoutineCreate: OPERATIONS.confirmRoutineCreate(node),
   confirmRoutineDisable: OPERATIONS.confirmRoutineDisable(node),
+  confirmRoutineMove: OPERATIONS.confirmRoutineMove(node),
   confirmRoutineRun: OPERATIONS.confirmRoutineRun(node),
   confirmRoutineTriggerCreate: OPERATIONS.confirmRoutineTriggerCreate(node),
+  confirmRoutineUpdate: OPERATIONS.confirmRoutineUpdate(node),
   disableRoutineTrigger: OPERATIONS.disableRoutineTrigger(node),
   listRoutineRuns: OPERATIONS.listRoutineRuns(node),
   listRoutines: OPERATIONS.listRoutines(node),
@@ -134,8 +156,10 @@ export const makeRoutineCliClient = (node: CliNodeOperations) => ({
   pauseRoutine: OPERATIONS.pauseRoutine(node),
   previewRoutineCreate: OPERATIONS.previewRoutineCreate(node),
   previewRoutineDisable: OPERATIONS.previewRoutineDisable(node),
+  previewRoutineMove: OPERATIONS.previewRoutineMove(node),
   previewRoutineRun: OPERATIONS.previewRoutineRun(node),
   previewRoutineTriggerCreate: OPERATIONS.previewRoutineTriggerCreate(node),
+  previewRoutineUpdate: OPERATIONS.previewRoutineUpdate(node),
   resumeRoutine: OPERATIONS.resumeRoutine(node),
   showRoutine: OPERATIONS.showRoutine(node),
 });

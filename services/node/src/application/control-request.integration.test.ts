@@ -252,6 +252,104 @@ describe("change records (OBS-1)", () => {
   );
 
   it.effect(
+    "signals a routine once per confirmed update and move, and never for a preview, a refusal or a retry",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const node = yield* sessionPrincipalFixture;
+          node.raw
+            .prepare(
+              `INSERT INTO projects(project_id, name, revision, created_at, updated_at, container_id)
+               SELECT 'project_sibling', 'Sibling', 1, created_at, updated_at, container_id
+               FROM projects WHERE project_id = ?`,
+            )
+            .run(node.projectId);
+          const shown = yield* call(node, {
+            method: "routine.create.preview",
+            parameters: {
+              commandId: "command_edit_1",
+              name: "Morning digest",
+              schedule: { expression: "*/15 * * * *", timezone: "UTC" },
+              template: {
+                executor: "claude-code",
+                projectId: node.projectId,
+                prompt: "Summarize.",
+              },
+            },
+          });
+          const { routine: created } = yield* call(node, {
+            method: "routine.create.confirm",
+            parameters: {
+              commandId: shown.commandId,
+              inputDigest: shown.inputDigest,
+              name: shown.name,
+              proof: shown.proof,
+              schedule: shown.schedule,
+              template: shown.template,
+            },
+          });
+          const routine = (revision: number) =>
+            signal(ROUTINE_AGGREGATE_TYPE, created.id, revision);
+          const updating = {
+            commandId: "command_edit_2",
+            expectedRevision: created.revision,
+            prompt: "List the open reviews.",
+            routineId: created.id,
+          };
+          const previewed = yield* quiet(
+            node,
+            call(node, {
+              method: "routine.update.preview",
+              parameters: updating,
+            }),
+          );
+          const update = call(node, {
+            method: "routine.update.confirm",
+            parameters: {
+              ...updating,
+              inputDigest: previewed.inputDigest,
+              proof: previewed.proof,
+            },
+          });
+          const [updated, second] = yield* observed(node, update);
+          expect(second).toEqual([routine(2)]);
+          yield* quiet(node, update);
+
+          const moving = {
+            commandId: "command_edit_3",
+            expectedRevision: updated.routine.revision,
+            projectId: "project_sibling",
+            routineId: created.id,
+          };
+          yield* refused(
+            node,
+            call(node, {
+              method: "routine.move.preview",
+              parameters: { ...moving, expectedRevision: created.revision },
+            }),
+          );
+          const { inputDigest, proof } = yield* quiet(
+            node,
+            call(node, { method: "routine.move.preview", parameters: moving }),
+          );
+          const move = call(node, {
+            method: "routine.move.confirm",
+            parameters: { ...moving, inputDigest, proof },
+          });
+          const [moved, third] = yield* observed(node, move);
+          expect(third).toEqual([routine(3)]);
+          expect(moved.routine.template.projectId).toBe("project_sibling");
+          yield* quiet(node, move);
+          const listed = yield* call(node, {
+            method: "routine.list",
+            parameters: { limit: 50, projectId: "project_sibling" },
+          });
+          expect(listed.items).toEqual([moved.routine]);
+        }),
+      ),
+  );
+
+  it.effect(
     "signals an agent once per confirmed create, revision and disable",
     () =>
       Effect.scoped(

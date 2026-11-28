@@ -82,6 +82,32 @@ export const ROUTINE_TREE: TreeFragment = {
       { route: "<routine-id>", run: [routine, "runRoutineResume"] },
     ],
     [
+      "routine update <routine-id> --expected-revision <revision> [--prompt <text> | --prompt-file <path>] [--schedule <json>] [--agent <agent-id>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
+      1,
+      ["routine.update.preview", "routine.update.confirm"],
+      "Change a routine's prompt, schedule or Agent, after a preview.",
+      {
+        example:
+          "maia --json routine update <routine-id> --expected-revision 1 --prompt 'List the open reviews.' --dry-run",
+        kind: "two-phase",
+        route: "<routine-id>",
+        run: [routine, "runRoutineUpdate"],
+      },
+    ],
+    [
+      "routine move (<routine-id> --project <project-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      ["routine.move.preview", "routine.move.confirm"],
+      "Move a routine to another Project of its container, after a preview.",
+      {
+        example:
+          "maia --json routine move <routine-id> --project <project-id> --expected-revision 1 --dry-run",
+        kind: "two-phase",
+        route: "<routine-id>",
+        run: [routine, "runRoutineMove"],
+      },
+    ],
+    [
       "routine disable <routine-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       ["routine.disable.preview", "routine.disable.confirm"],

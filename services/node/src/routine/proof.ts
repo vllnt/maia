@@ -4,8 +4,10 @@ import type { DatabaseSync } from "node:sqlite";
 import type {
   RoutineCreatePreviewResult,
   RoutineDisablePreviewResult,
+  RoutineMovePreviewResult,
   RoutineRunPreviewResult,
   RoutineTriggerCreatePreviewResult,
+  RoutineUpdatePreviewResult,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
@@ -25,8 +27,10 @@ export type RoutineStoreContext = {
 export type RoutinePreview =
   | RoutineCreatePreviewResult
   | RoutineDisablePreviewResult
+  | RoutineMovePreviewResult
   | RoutineRunPreviewResult
-  | RoutineTriggerCreatePreviewResult;
+  | RoutineTriggerCreatePreviewResult
+  | RoutineUpdatePreviewResult;
 
 /** Long enough to read a schedule's next fires, short enough to stay a live decision. */
 const previewTtlMs = 120_000;
@@ -37,6 +41,12 @@ export const hash = (value: string): string =>
 
 export const routineConflict = (message: string) =>
   makeNodeRuntimeError("storage_conflict", message);
+
+export const missing = (what: string) =>
+  makeNodeRuntimeError(
+    "resource_not_found",
+    `The routine ${what} was not found.`,
+  );
 
 export const staleConfirmation = () =>
   routineConflict("The routine confirmation no longer matches its preview.");
@@ -141,4 +151,27 @@ export const consumePreview = (database: DatabaseSync, proof: string): void => {
       .changes.toString() !== "1"
   )
     throw staleConfirmation();
+};
+
+/** A confirmation spends the one-time proof of the preview of `method` that issued its `binding`. */
+export const spendProof = (
+  context: RoutineStoreContext,
+  spent: {
+    readonly binding: unknown;
+    readonly method: RoutinePreview["method"];
+    readonly parameters: {
+      readonly commandId: string;
+      readonly inputDigest: string;
+      readonly proof: string;
+    };
+  },
+): void => {
+  const { binding, method, parameters } = spent;
+  requireFreshProof({
+    binding,
+    context,
+    preview: readPreview(context.database, parameters.proof, method),
+    request: parameters,
+  });
+  consumePreview(context.database, parameters.proof);
 };

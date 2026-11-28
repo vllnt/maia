@@ -129,10 +129,14 @@ export const SURFACE_BASELINE: Partial<
   ["receipt.get"]: "SP-W24",
   ["receipt.list"]: "SP-W24",
   ["reference.resolve"]: "SP-W34",
+  ["routine.move.confirm"]: "SP-W39",
+  ["routine.move.preview"]: "SP-W39",
   ["routine.trigger.create.confirm"]: "SP-W5",
   ["routine.trigger.create.preview"]: "SP-W5",
   ["routine.trigger.disable"]: "SP-W5",
   ["routine.trigger.list"]: "SP-W5",
+  ["routine.update.confirm"]: "SP-W39",
+  ["routine.update.preview"]: "SP-W39",
   // A gap under D-354: it has a CLI command. The protocol's gap table lists
   // it as node-internal; main aligns the two.
   ["run.create"]: "SP-R38",

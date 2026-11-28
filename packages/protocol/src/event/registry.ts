@@ -190,6 +190,8 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "paused",
       "resumed",
       "disabled",
+      "updated",
+      "moved",
       "fire.recorded",
       "trigger.created",
       "trigger.disabled",

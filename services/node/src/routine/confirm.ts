@@ -35,6 +35,7 @@ import {
   retainPreview,
   routineConflict,
   type RoutineStoreContext,
+  spendProof,
 } from "./proof.js";
 import {
   insertRoutine,
@@ -42,7 +43,7 @@ import {
   readRoutine,
   updateRoutineState,
 } from "./record.js";
-import { admitSchedule } from "./schedule.js";
+import { admitSchedule } from "./schedule/index.js";
 
 export type TransitionRequest = Extract<
   RoutineRequest,
@@ -382,20 +383,14 @@ export const spendConfirmationProof = (
   context: RoutineStoreContext,
   { method, parameters }: ConfirmRequest,
 ): void => {
-  const preview = readPreview(
-    context.database,
-    parameters.proof,
-    method === "routine.run.confirm"
-      ? "routine.run.preview"
-      : "routine.disable.preview",
-  );
-  requireFreshProof({
+  spendProof(context, {
     binding: confirmBinding(context.actorId, parameters, method),
-    context,
-    preview,
-    request: parameters,
+    method:
+      method === "routine.run.confirm"
+        ? "routine.run.preview"
+        : "routine.disable.preview",
+    parameters,
   });
-  consumePreview(context.database, parameters.proof);
 };
 
 /**

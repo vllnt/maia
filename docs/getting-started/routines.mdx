@@ -3,7 +3,7 @@ title: Schedule routines and import routine files
 description: Fire a Session once, on an interval, at a weekday time or when an event happens, read what each routine fired, and import routine files after a preview.
 ---
 
-A routine is a stored Session template and a schedule. The Node fires it, and each fire starts one Session of a Project with the template's prompt. The `maia routine` commands create, list, pause, resume, run and disable routines on one Node. Every change previews first and takes an explicit confirmation.
+A routine is a stored Session template and a schedule. The Node fires it, and each fire starts one Session of a Project with the template's prompt. The `maia routine` commands create, list, update, move, pause, resume, run and disable routines on one Node. Every change previews first and takes an explicit confirmation.
 
 ## Schedules
 
@@ -87,6 +87,55 @@ A cron, once or interval routine can hold a precheck: a script that runs before 
 - **Where it fails**: a precheck the Node cannot start, or one that ends on a signal, fails the fire with `precheck_failed`. A Node with no contained script runner refuses a create with a precheck (`command_not_implemented`) and fails the time fires of a routine that has one with `precheck_failed`.
 
 `routine show` prints the precheck as `precheck`, its command, `timeout=<seconds>s` and the confirmed digest. A Node restart while a precheck runs marks that fire `outcome_unknown`, as for any launch in flight, and never runs the fire twice.
+
+## Change a routine in place
+
+```text
+maia routine update <routine-id> --expected-revision <revision> [--prompt <text> | --prompt-file <path>] [--schedule <json>] [--agent <agent-id>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+maia routine move (<routine-id> --project <project-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+```
+
+`routine update` changes the prompt, the schedule or the Agent of one routine, and `routine move` moves it to another Project. Neither disables the routine or creates a new one: its ID, name, state, webhook triggers and recorded fires stay. Both are source candidates (`routine.update.preview`, `routine.update.confirm`, `routine.move.preview` and `routine.move.confirm`).
+
+Each command previews first. `--dry-run` prints the preview and changes nothing, `--yes` previews and confirms in one run, and `--confirm-stdin` confirms a `--json --dry-run` preview piped back. At a terminal with no flag, the command shows the preview and asks. A preview lasts 120 seconds and is bound to the person, the command ID, the routine's revision and the exact values, so a confirmation that differs in any of them is refused (`storage_conflict`) and writes nothing. A retry with the same command ID returns the first receipt with `delivery` `duplicate`.
+
+An update names at least one field, and a field it does not name stays as it is:
+
+- `--prompt <text>` or `--prompt-file <path>` gives the new prompt. The file is read exactly as written.
+- `--schedule <json>` gives the new schedule as the JSON object a routine input holds, such as `'{"everyMinutes":60,"startsAt":"2026-12-05T09:00:00.000Z"}'`. The Node applies the rules of a create to it.
+- `--agent <agent-id>` gives another Agent of the routine's Project. A routine that runs no Agent cannot take one.
+
+The Node refuses a value the routine already holds (`configuration_invalid`). The update preview prints one line per changed field, with the value before and after, and for a schedule the next fire the change arms:
+
+```text
+routine_5f0c…	2026-12-05T09:02:00.000Z	Morning triage
+prompt	Triage the queue.	List the open reviews.
+schedule	*/15 * * * * UTC	every 60 min from 2026-12-05T09:00:00.000Z
+next	2026-12-05T10:00:00.000Z
+```
+
+The preview computes `next` at the time it runs. The confirmation computes the slot again at its own time and arms that one, and its result shows it: the last field of the routine's line, `nextFireAt` in `--json`.
+
+What a change does to fires:
+
+- **A fire that already started** keeps the prompt, the Agent and the Project it started with. The change applies from the next fire.
+- **A fire waiting to start**, a slot that is due, a manual run or a trigger call the scheduler has not started yet, refuses the change with the retryable `routine_busy`. Run the command again after the next tick.
+- **A new time schedule** replaces the armed slot with its first slot after the change, once. The slot of the old schedule that was not due does not fire, and no slot fires twice. `next` is `-` for an event schedule and for a paused or disabled routine.
+- **A new event schedule** starts after the change: events journaled before it do not fire the routine. A routine that keeps its event kind keeps its place in the journal.
+- **An event the scheduler has not read yet** is in the journal and is not a waiting fire, so it does not refuse a change. An update or a move confirmed before the next tick makes that event fire the routine with the new prompt, in the new Project. If the update gives the routine a time schedule, that event never fires it.
+- **A paused or disabled routine** takes an update and a move and stays paused or disabled.
+
+A move names a Project of the same container as the routine's own. Its preview names both Projects and counts what stays attached:
+
+```text
+routine_5f0c…	2026-12-05T09:02:00.000Z	Morning triage
+project	project_01	project_02
+moves	triggers=1	fires=3
+```
+
+A webhook trigger stores the routine it fires and no Project, so it stays attached and its calls fire the routine in the new Project. The Node applies the rules of a create to the destination: an unknown Project and an Agent the destination does not hold are refused (`resource_not_found`), a destination that already holds its limit of routines refuses an active or paused routine (`routine_limit_reached`), and the routine's own Project, a Project of another container and a routine with a precheck are refused (`configuration_invalid`). An Agent belongs to one Project, so a routine that runs an Agent cannot move.
+
+A confirmed change prints the routine's line, as `routine pause` does, and one more line: `changed` with the fields an update changed, or `project` with the Project a move left and the one it joined. `--json` prints the result as the Node returned it. The receipt names the routine and the person, and the journal event of an update names the changed fields, never the prompt. The routine's `confirmedBy` (in `--json`) names who confirmed its creation and does not change on an update or a move: who confirmed a change is in the receipt of `routine.update.confirm` or `routine.move.confirm`. A reader pairing credential may run neither command (`role_denied`, exit code 77).
 
 ## Read what a routine fired
 

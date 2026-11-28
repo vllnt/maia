@@ -6,7 +6,28 @@ import {
 } from "@maiaos/protocol";
 import { Cron, Result } from "effect";
 
-import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+
+/** A schedule's fields in a fixed order, so the digest never depends on the order a client sent them. */
+export const scheduleBinding = (schedule: RoutineSchedule) => {
+  if ("event" in schedule) return { event: schedule.event };
+  if ("at" in schedule) return { at: schedule.at };
+  if ("everyMinutes" in schedule)
+    return { everyMinutes: schedule.everyMinutes, startsAt: schedule.startsAt };
+  return { expression: schedule.expression, timezone: schedule.timezone };
+};
+
+/** A precheck runs before a time fire, so an event routine takes none. */
+export const requirePrecheckOnTimeSchedule = (parameters: {
+  readonly precheck?: unknown;
+  readonly schedule: RoutineSchedule;
+}): void => {
+  if (parameters.precheck !== undefined && "event" in parameters.schedule)
+    throw makeNodeRuntimeError(
+      "routine_schedule_invalid",
+      "A precheck runs before a time fire; an event routine takes none.",
+    );
+};
 
 /** A catch-up fire reports at most this number of folded slots, so the count stays cheap. */
 const MAX_COUNTED_MISSED_SLOTS = 1000;

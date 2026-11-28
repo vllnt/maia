@@ -17,6 +17,10 @@ import {
   routineIntervalScheduleEffectSchema,
   routineListParametersEffectSchema,
   routineListResultEffectSchema,
+  routineMoveConfirmParametersEffectSchema,
+  routineMoveConfirmResultEffectSchema,
+  routineMovePreviewParametersEffectSchema,
+  routineMovePreviewResultEffectSchema,
   routineOnceScheduleEffectSchema,
   routinePauseResultEffectSchema,
   routineResumeResultEffectSchema,
@@ -40,6 +44,10 @@ import {
   routineTriggerFilterEffectSchema,
   routineTriggerListParametersEffectSchema,
   routineTriggerListResultEffectSchema,
+  routineUpdateConfirmParametersEffectSchema,
+  routineUpdateConfirmResultEffectSchema,
+  routineUpdatePreviewParametersEffectSchema,
+  routineUpdatePreviewResultEffectSchema,
 } from "./effect-schema.js";
 
 export const routineSchema = makeEffectRuntimeSchema(routineEffectSchema);
@@ -202,6 +210,58 @@ export const routineRunConfirmResultSchema = makeEffectRuntimeSchema(
 );
 export type RoutineRunConfirmResult = InferRuntimeSchema<
   typeof routineRunConfirmResultSchema
+>;
+
+/** An update changes a routine's prompt, schedule or Agent in place, after a preview. */
+export const routineUpdatePreviewParametersSchema = makeEffectRuntimeSchema(
+  routineUpdatePreviewParametersEffectSchema,
+);
+export type RoutineUpdatePreviewParameters = InferRuntimeSchema<
+  typeof routineUpdatePreviewParametersSchema
+>;
+export const routineUpdatePreviewResultSchema = makeEffectRuntimeSchema(
+  routineUpdatePreviewResultEffectSchema,
+);
+export type RoutineUpdatePreviewResult = InferRuntimeSchema<
+  typeof routineUpdatePreviewResultSchema
+>;
+export const routineUpdateConfirmParametersSchema = makeEffectRuntimeSchema(
+  routineUpdateConfirmParametersEffectSchema,
+);
+export type RoutineUpdateConfirmParameters = InferRuntimeSchema<
+  typeof routineUpdateConfirmParametersSchema
+>;
+export const routineUpdateConfirmResultSchema = makeEffectRuntimeSchema(
+  routineUpdateConfirmResultEffectSchema,
+);
+export type RoutineUpdateConfirmResult = InferRuntimeSchema<
+  typeof routineUpdateConfirmResultSchema
+>;
+
+/** A move takes a routine to another Project of the same container, after a preview. */
+export const routineMovePreviewParametersSchema = makeEffectRuntimeSchema(
+  routineMovePreviewParametersEffectSchema,
+);
+export type RoutineMovePreviewParameters = InferRuntimeSchema<
+  typeof routineMovePreviewParametersSchema
+>;
+export const routineMovePreviewResultSchema = makeEffectRuntimeSchema(
+  routineMovePreviewResultEffectSchema,
+);
+export type RoutineMovePreviewResult = InferRuntimeSchema<
+  typeof routineMovePreviewResultSchema
+>;
+export const routineMoveConfirmParametersSchema = makeEffectRuntimeSchema(
+  routineMoveConfirmParametersEffectSchema,
+);
+export type RoutineMoveConfirmParameters = InferRuntimeSchema<
+  typeof routineMoveConfirmParametersSchema
+>;
+export const routineMoveConfirmResultSchema = makeEffectRuntimeSchema(
+  routineMoveConfirmResultEffectSchema,
+);
+export type RoutineMoveConfirmResult = InferRuntimeSchema<
+  typeof routineMoveConfirmResultSchema
 >;
 
 export const routineTriggerSchema = makeEffectRuntimeSchema(

@@ -276,6 +276,46 @@ describe("pairing credential request executor", () => {
     expect(calls.delegate).toEqual([]);
   });
 
+  it("refuses a reader every routine update and move before any handler, and lets an operator run them", async () => {
+    const editing = {
+      commandId: "command_06",
+      expectedRevision: "1",
+      routineId: `routine_${"a".repeat(32)}`,
+    };
+    const confirmation = {
+      inputDigest: `sha256:${"a".repeat(64)}`,
+      proof: "p".repeat(43),
+    };
+    const updating = { ...editing, prompt: "List the open reviews." };
+    const moving = { ...editing, projectId: "project_02" };
+    const edits = [
+      envelope({ method: "routine.update.preview", parameters: updating }),
+      envelope({
+        method: "routine.update.confirm",
+        parameters: { ...updating, ...confirmation },
+      }),
+      envelope({ method: "routine.move.preview", parameters: moving }),
+      envelope({
+        method: "routine.move.confirm",
+        parameters: { ...moving, ...confirmation },
+      }),
+    ];
+    const asReader = fixture(reader);
+    const errors = await Promise.all(edits.map(asReader.refused));
+    expect(errors.map(({ code, message }) => [code, message])).toEqual(
+      edits.map(({ payload }) => [
+        SESSION_ROLE_DENIED_ERROR_CODE,
+        `The reader role of this pairing credential does not allow ${payload.method}.`,
+      ]),
+    );
+    expect(asReader.calls.delegate).toEqual([]);
+    const asOperator = fixture(operator);
+    await Promise.all(edits.map(asOperator.run));
+    expect(asOperator.calls.delegate).toEqual(
+      edits.map(({ payload }) => payload.method),
+    );
+  });
+
   it("lets an operator run registered operations, never access setup changes, a secret set or an unregistered one", async () => {
     const { calls, refused, run } = fixture(operator);
     await run(read);

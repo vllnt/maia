@@ -404,6 +404,10 @@ import type {
   RoutineDisablePreviewResult,
   RoutineListParameters,
   RoutineListResult,
+  RoutineMoveConfirmParameters,
+  RoutineMoveConfirmResult,
+  RoutineMovePreviewParameters,
+  RoutineMovePreviewResult,
   RoutinePauseResult,
   RoutineResumeResult,
   RoutineRunConfirmParameters,
@@ -422,6 +426,10 @@ import type {
   RoutineTriggerDisableResult,
   RoutineTriggerListParameters,
   RoutineTriggerListResult,
+  RoutineUpdateConfirmParameters,
+  RoutineUpdateConfirmResult,
+  RoutineUpdatePreviewParameters,
+  RoutineUpdatePreviewResult,
 } from "../routine/index.js";
 import type {
   RunLedgerCreateParameters,
@@ -1025,6 +1033,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"routine.disable.confirm", RoutineDisableConfirmParameters>
   | LocalNodeRequest<"routine.disable.preview", RoutineDisablePreviewParameters>
   | LocalNodeRequest<"routine.list", RoutineListParameters>
+  | LocalNodeRequest<"routine.move.confirm", RoutineMoveConfirmParameters>
+  | LocalNodeRequest<"routine.move.preview", RoutineMovePreviewParameters>
   | LocalNodeRequest<"routine.pause", RoutineTransitionParameters>
   | LocalNodeRequest<"routine.resume", RoutineTransitionParameters>
   | LocalNodeRequest<"routine.run.confirm", RoutineRunConfirmParameters>
@@ -1041,6 +1051,8 @@ export type LocalNodeRequestPayload =
     >
   | LocalNodeRequest<"routine.trigger.disable", RoutineTriggerDisableParameters>
   | LocalNodeRequest<"routine.trigger.list", RoutineTriggerListParameters>
+  | LocalNodeRequest<"routine.update.confirm", RoutineUpdateConfirmParameters>
+  | LocalNodeRequest<"routine.update.preview", RoutineUpdatePreviewParameters>
   | LocalNodeRequest<"run.create", OrchestrationRunCreateParameters>
   | LocalNodeRequest<
       "run.dispatch.settle-terminal",
@@ -1476,6 +1488,8 @@ export type LocalNodeSuccessResult =
   | RoutineDisableConfirmResult
   | RoutineDisablePreviewResult
   | RoutineListResult
+  | RoutineMoveConfirmResult
+  | RoutineMovePreviewResult
   | RoutinePauseResult
   | RoutineResumeResult
   | RoutineRunConfirmResult
@@ -1486,6 +1500,8 @@ export type LocalNodeSuccessResult =
   | RoutineTriggerCreatePreviewResult
   | RoutineTriggerDisableResult
   | RoutineTriggerListResult
+  | RoutineUpdateConfirmResult
+  | RoutineUpdatePreviewResult
   | RunLedgerCreateResult
   | RunLedgerListResult
   | RunLedgerTaskDispatchResult

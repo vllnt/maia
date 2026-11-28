@@ -9,6 +9,10 @@ import type {
   RoutineDisablePreviewResult,
   RoutineListParameters,
   RoutineListResult,
+  RoutineMoveConfirmParameters,
+  RoutineMoveConfirmResult,
+  RoutineMovePreviewParameters,
+  RoutineMovePreviewResult,
   RoutinePauseResult,
   RoutineResumeResult,
   RoutineRunConfirmParameters,
@@ -27,6 +31,10 @@ import type {
   RoutineTriggerDisableResult,
   RoutineTriggerListParameters,
   RoutineTriggerListResult,
+  RoutineUpdateConfirmParameters,
+  RoutineUpdateConfirmResult,
+  RoutineUpdatePreviewParameters,
+  RoutineUpdatePreviewResult,
 } from "@maiaos/protocol";
 
 import { fromPromiseRequester, toPromiseClient } from "../request/effect.js";
@@ -46,6 +54,10 @@ export type RoutineClient = {
     parameters: RoutineDisableConfirmParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<RoutineDisableConfirmResult>;
+  readonly confirmRoutineMove: (
+    parameters: RoutineMoveConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<RoutineMoveConfirmResult>;
   readonly confirmRoutineRun: (
     parameters: RoutineRunConfirmParameters,
     options: LocalNodeRequestOptions,
@@ -54,6 +66,10 @@ export type RoutineClient = {
     parameters: RoutineTriggerCreateConfirmParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<RoutineTriggerCreateConfirmResult>;
+  readonly confirmRoutineUpdate: (
+    parameters: RoutineUpdateConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<RoutineUpdateConfirmResult>;
   readonly disableRoutineTrigger: (
     parameters: RoutineTriggerDisableParameters,
     options: LocalNodeRequestOptions,
@@ -82,6 +98,10 @@ export type RoutineClient = {
     parameters: RoutineDisablePreviewParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<RoutineDisablePreviewResult>;
+  readonly previewRoutineMove: (
+    parameters: RoutineMovePreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<RoutineMovePreviewResult>;
   readonly previewRoutineRun: (
     parameters: RoutineTransitionParameters,
     options: LocalNodeRequestOptions,
@@ -90,6 +110,10 @@ export type RoutineClient = {
     parameters: RoutineTriggerCreatePreviewParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<RoutineTriggerCreatePreviewResult>;
+  readonly previewRoutineUpdate: (
+    parameters: RoutineUpdatePreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<RoutineUpdatePreviewResult>;
   readonly resumeRoutine: (
     parameters: RoutineTransitionParameters,
     options: LocalNodeRequestOptions,
@@ -137,6 +161,12 @@ export {
   type RoutineListParameters,
   routineListParametersSchema,
   type RoutineListResult,
+  type RoutineMoveConfirmParameters,
+  routineMoveConfirmParametersSchema,
+  type RoutineMoveConfirmResult,
+  type RoutineMovePreviewParameters,
+  routineMovePreviewParametersSchema,
+  type RoutineMovePreviewResult,
   type RoutineOnceSchedule,
   routineOnceScheduleSchema,
   type RoutinePauseResult,
@@ -172,4 +202,10 @@ export {
   routineTriggerListParametersSchema,
   type RoutineTriggerListResult,
   routineTriggerPath,
+  type RoutineUpdateConfirmParameters,
+  routineUpdateConfirmParametersSchema,
+  type RoutineUpdateConfirmResult,
+  type RoutineUpdatePreviewParameters,
+  routineUpdatePreviewParametersSchema,
+  type RoutineUpdatePreviewResult,
 } from "@maiaos/protocol";

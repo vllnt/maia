@@ -1,1 +1,1 @@
-export { readTextInput } from "./text-input.js";
+export { readTextFile, readTextInput } from "./text-input.js";

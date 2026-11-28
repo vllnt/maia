@@ -6,17 +6,84 @@ import type {
   RoutineDisablePreviewResult,
   RoutineFire,
   RoutineListResult,
+  RoutineMoveConfirmResult,
+  RoutineMovePreviewResult,
   RoutinePauseResult,
   RoutineResumeResult,
   RoutineRunConfirmResult,
   RoutineRunPreviewResult,
   RoutineRunsResult,
   RoutineShowResult,
+  RoutineUpdateConfirmResult,
+  RoutineUpdatePreviewResult,
 } from "@maiaos/sdk";
 
 import { formatMerged } from "../../address-space/index.js";
 import { cell, formatRows, withNextPage } from "../../command-line/index.js";
 import type { ListedNode } from "../../fleet/index.js";
+
+/** A schedule in one cell, as `routine list` and `routine show` print it. */
+const scheduleText = ({ schedule }: Pick<Routine, "schedule">): string => {
+  if ("event" in schedule) return `on event ${schedule.event}`;
+  if ("at" in schedule) return `once at ${schedule.at}`;
+  if ("everyMinutes" in schedule)
+    return `every ${String(schedule.everyMinutes)} min from ${schedule.startsAt}`;
+  return `${schedule.expression} ${schedule.timezone}`;
+};
+
+/**
+ * One line per field an update changes: the field, its value before and
+ * after. A schedule change adds the next fire it arms, `-` when it arms none.
+ */
+export const formatUpdateChanges = ({
+  changes: { agentId, prompt, schedule },
+}: RoutineUpdatePreviewResult): string =>
+  [
+    ...(agentId === undefined
+      ? []
+      : [`agent\t${agentId.before}\t${agentId.after}`]),
+    ...(prompt === undefined
+      ? []
+      : [`prompt\t${cell(prompt.before)}\t${cell(prompt.after)}`]),
+    ...(schedule === undefined
+      ? []
+      : [
+          `schedule\t${scheduleText({ schedule: schedule.before })}\t${scheduleText({ schedule: schedule.after })}`,
+          `next\t${schedule.nextFireAt ?? "-"}`,
+        ]),
+  ]
+    .map((line) => `${line}\n`)
+    .join("");
+
+/** The Project a move leaves and the one it goes to, then what stays attached to the routine. */
+const formatMoveChanges = ({
+  fromProjectId,
+  moves,
+  projectId,
+}: RoutineMovePreviewResult): string =>
+  `project\t${fromProjectId}\t${projectId}\nmoves\ttriggers=${String(moves.triggers)}\tfires=${String(moves.fires)}\n`;
+
+const editHeader = (
+  result: RoutineMovePreviewResult | RoutineUpdatePreviewResult,
+): string => `${result.routineId}\t${result.expiresAt}\t${cell(result.name)}\n`;
+
+/** An update or move preview: the routine, then what the confirmation changes. */
+const formatEditPreview = (
+  result: RoutineMovePreviewResult | RoutineUpdatePreviewResult,
+): string =>
+  `${editHeader(result)}${
+    result.method === "routine.update.preview"
+      ? formatUpdateChanges(result)
+      : formatMoveChanges(result)
+  }`;
+
+/** What an update or move adds under the changed routine's line: the fields it changed, or the Projects it left and joined. */
+const formatEdited = (
+  result: RoutineMoveConfirmResult | RoutineUpdateConfirmResult,
+): string =>
+  result.method === "routine.update.confirm"
+    ? `changed\t${result.changed.join(",")}\n`
+    : `project\t${result.fromProjectId}\t${result.routine.template.projectId}\n`;
 
 export type RoutineResult =
   | RoutineCreateConfirmResult
@@ -24,12 +91,16 @@ export type RoutineResult =
   | RoutineDisableConfirmResult
   | RoutineDisablePreviewResult
   | RoutineListResult
+  | RoutineMoveConfirmResult
+  | RoutineMovePreviewResult
   | RoutinePauseResult
   | RoutineResumeResult
   | RoutineRunConfirmResult
   | RoutineRunPreviewResult
   | RoutineRunsResult
-  | RoutineShowResult;
+  | RoutineShowResult
+  | RoutineUpdateConfirmResult
+  | RoutineUpdatePreviewResult;
 
 /** JSON output is the lossless SDK result; text keeps one line per routine or fire. */
 export type CliRoutineResult = {
@@ -40,14 +111,6 @@ export type CliRoutineResult = {
 export const isRoutineResult = (result: {
   readonly command: string;
 }): result is CliRoutineResult => result.command.startsWith("routine.");
-
-const scheduleText = ({ schedule }: Routine): string => {
-  if ("event" in schedule) return `on event ${schedule.event}`;
-  if ("at" in schedule) return `once at ${schedule.at}`;
-  if ("everyMinutes" in schedule)
-    return `every ${String(schedule.everyMinutes)} min from ${schedule.startsAt}`;
-  return `${schedule.expression} ${schedule.timezone}`;
-};
 
 const routineRow = (routine: Routine): string =>
   [
@@ -143,8 +206,10 @@ const formatChangePreview = (
 type Changed =
   | RoutineCreateConfirmResult
   | RoutineDisableConfirmResult
+  | RoutineMoveConfirmResult
   | RoutinePauseResult
-  | RoutineResumeResult;
+  | RoutineResumeResult
+  | RoutineUpdateConfirmResult;
 
 /** The last column is the next fire: `-` while the routine does not fire. */
 const formatChanged = ({ delivery, receipt, routine }: Changed): string =>
@@ -186,17 +251,20 @@ const formatRuns = ({ items, nextCursor }: RoutineRunsResult): string =>
     nextCursor,
   );
 
+const formatList = ({ items, nextCursor }: RoutineListResult): string =>
+  withNextPage(
+    formatRows(items, routineRow, {
+      empty: "No routines.",
+      headers: ROUTINE_HEADERS,
+    }),
+    nextCursor,
+  );
+
 /** Human text never carries the preview proof; `--json` does, for confirmation. */
 export const formatRoutineResult = ({ result }: CliRoutineResult): string => {
   switch (result.method) {
     case "routine.list":
-      return withNextPage(
-        formatRows(result.items, routineRow, {
-          empty: "No routines.",
-          headers: ROUTINE_HEADERS,
-        }),
-        result.nextCursor,
-      );
+      return formatList(result);
     case "routine.runs":
       return formatRuns(result);
     case "routine.show":
@@ -211,6 +279,12 @@ export const formatRoutineResult = ({ result }: CliRoutineResult): string => {
     case "routine.resume":
     case "routine.disable.confirm":
       return formatChanged(result);
+    case "routine.update.preview":
+    case "routine.move.preview":
+      return formatEditPreview(result);
+    case "routine.update.confirm":
+    case "routine.move.confirm":
+      return `${formatChanged(result)}${formatEdited(result)}`;
     case "routine.run.confirm":
       return formatRun(result);
   }

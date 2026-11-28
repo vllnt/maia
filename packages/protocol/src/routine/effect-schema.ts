@@ -494,6 +494,143 @@ export const routineRunConfirmResultEffectSchema = Schema.Struct({
   ),
 );
 
+/**
+ * What an update may change on one routine: the prompt of its fires, its
+ * schedule and its Agent. An absent field keeps its value, and a given one
+ * names a new value: the Node refuses a value the routine already holds.
+ */
+const updateFields = {
+  ...transitionFields,
+  agentId: Schema.optional(agentIdentifierEffectSchema),
+  prompt: Schema.optional(turnInputTextEffectSchema),
+  schedule: Schema.optional(routineScheduleEffectSchema),
+};
+/** The fields an update names, in the order every result lists them. */
+const UPDATE_FIELDS = ["agentId", "prompt", "schedule"] as const;
+const namesOneField = Schema.makeFilter(
+  (value: Readonly<Partial<Record<(typeof UPDATE_FIELDS)[number], unknown>>>) =>
+    UPDATE_FIELDS.some((field) => value[field] !== undefined),
+  { expected: "at least one of a prompt, a schedule and an Agent" },
+);
+export const routineUpdatePreviewParametersEffectSchema =
+  Schema.Struct(updateFields).check(namesOneField);
+export const routineUpdateConfirmParametersEffectSchema = Schema.Struct({
+  ...updateFields,
+  ...confirmation,
+}).check(namesOneField);
+
+/**
+ * The preview shows each field an update changes, before and after, and
+ * changes nothing. A schedule change on an active routine also shows the next
+ * fire it arms: the first slot of the new schedule after the preview, absent
+ * for an event schedule and for a paused or disabled routine.
+ */
+export const routineUpdatePreviewResultEffectSchema = Schema.Struct({
+  ...updateFields,
+  ...issued,
+  changes: Schema.Struct({
+    agentId: Schema.optional(
+      Schema.Struct({
+        after: agentIdentifierEffectSchema,
+        before: agentIdentifierEffectSchema,
+      }),
+    ),
+    prompt: Schema.optional(
+      Schema.Struct({
+        after: turnInputTextEffectSchema,
+        before: turnInputTextEffectSchema,
+      }),
+    ),
+    schedule: Schema.optional(
+      Schema.Struct({
+        after: routineScheduleEffectSchema,
+        before: routineScheduleEffectSchema,
+        nextFireAt: Schema.optional(recordedAtEffectSchema),
+      }),
+    ),
+  }),
+  method: Schema.Literal("routine.update.preview"),
+  name: displayNameEffectSchema,
+}).check(
+  expiresAfterIssue,
+  Schema.makeFilter(
+    (value) =>
+      UPDATE_FIELDS.every(
+        (field) =>
+          (value[field] === undefined) === (value.changes[field] === undefined),
+      ),
+    { expected: "one change for each field the update names, and no other" },
+  ),
+);
+
+/**
+ * The updated routine, the fields the update changed and its receipt. The
+ * result names the fields and never repeats a prompt beside the receipt.
+ */
+export const routineUpdateConfirmResultEffectSchema = Schema.Struct({
+  changed: Schema.Array(Schema.Literals(UPDATE_FIELDS)).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(UPDATE_FIELDS.length),
+  ),
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("routine.update.confirm"),
+  receipt: commandReceiptEffectSchema,
+  routine: routineEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (value) => receiptMatches(value) && value.receipt.method === value.method,
+    { expected: "an updated routine matching its receipt" },
+  ),
+);
+
+/** A move names the routine and the Project, of the same container, it goes to. */
+const moveFields = { ...transitionFields, projectId: id };
+export const routineMovePreviewParametersEffectSchema =
+  Schema.Struct(moveFields);
+export const routineMoveConfirmParametersEffectSchema = Schema.Struct({
+  ...moveFields,
+  ...confirmation,
+});
+
+/**
+ * The preview names the Project a routine leaves and the one it goes to, and
+ * what stays attached to it: its webhook triggers and the fires of its run
+ * history. It changes nothing.
+ */
+export const routineMovePreviewResultEffectSchema = Schema.Struct({
+  ...moveFields,
+  ...issued,
+  fromProjectId: id,
+  method: Schema.Literal("routine.move.preview"),
+  moves: Schema.Struct({
+    fires: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+    triggers: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  }),
+  name: displayNameEffectSchema,
+}).check(
+  expiresAfterIssue,
+  Schema.makeFilter((value) => value.fromProjectId !== value.projectId, {
+    expected: "a destination Project other than the routine's own",
+  }),
+);
+
+/** The moved routine, the Project it left and its receipt. */
+export const routineMoveConfirmResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  fromProjectId: id,
+  method: Schema.Literal("routine.move.confirm"),
+  receipt: commandReceiptEffectSchema,
+  routine: routineEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      receiptMatches(value) &&
+      value.receipt.method === value.method &&
+      value.routine.template.projectId !== value.fromProjectId,
+    { expected: "a routine moved to another Project, matching its receipt" },
+  ),
+);
+
 const triggerIdentifier = id.check(Schema.isPattern(/^trigger_[a-f0-9]{32}$/u));
 
 /**
@@ -670,6 +807,22 @@ export const routineRequestEffectSchema = Schema.Union([
     parameters: routineRunConfirmParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("routine.update.preview"),
+    parameters: routineUpdatePreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("routine.update.confirm"),
+    parameters: routineUpdateConfirmParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("routine.move.preview"),
+    parameters: routineMovePreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("routine.move.confirm"),
+    parameters: routineMoveConfirmParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("routine.trigger.list"),
     parameters: routineTriggerListParametersEffectSchema,
   }),
@@ -698,6 +851,10 @@ export const routineResultEffectSchema = Schema.Union([
   routineDisableConfirmResultEffectSchema,
   routineRunPreviewResultEffectSchema,
   routineRunConfirmResultEffectSchema,
+  routineUpdatePreviewResultEffectSchema,
+  routineUpdateConfirmResultEffectSchema,
+  routineMovePreviewResultEffectSchema,
+  routineMoveConfirmResultEffectSchema,
   routineTriggerListResultEffectSchema,
   routineTriggerCreatePreviewResultEffectSchema,
   routineTriggerCreateConfirmResultEffectSchema,

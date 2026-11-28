@@ -134,7 +134,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // D-377 (2026-11-27, D-SPAWN slice 4): merged with main at cc06a6d76 (#577), the SDK's one resume path and the coordinator's resume routed through it need 659 KiB (673,925 bytes measured; +404 over main's 673,521 measured at cc06a6d76, which left 271 under 658 KiB).
 // D-403 (2026-11-28, PLACEMENT-LIMIT): merged with main at a9edf2bd (#611), the limit column of `session placement show` and the refusal schema the CLI bundles need 660 KiB (675,498 bytes measured; +741 over main's 674,757 measured at a9edf2bd, which left 59 under 659 KiB).
 // D-407 (2026-11-28, D-SPAWN P1-21): merged with main at 556ffc96 (#620), the refusal that names `session reconcile`, the line of a refused pass and the resume claim handed over by identity need 661 KiB (675,848 bytes measured; +350 over main's 675,498 measured at 959274b0, which left 342 under 660 KiB).
-const PACKED_CEILING_BYTES = 661 * 1024;
+// D-413 (2026-11-28, ROUTINE-EDIT): merged with main at a8485839c (#634, after #632), the routine update and move leaves and the schemas the CLI bundles need 665 KiB (680,208 bytes measured; +3,652 over main's 676,556 measured at a8485839c, which left 308 under 661 KiB).
+const PACKED_CEILING_BYTES = 665 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -206,7 +207,8 @@ const PACKED_CEILING_BYTES = 661 * 1024;
 // D-403 (2026-11-28, PLACEMENT-LIMIT): merged with main at a9edf2bd (#611), the limit column of `session placement show` and the refusal schema the CLI bundles need 2093 KiB (2,142,667 bytes measured; +1,334 over main's 2,141,333 measured at a9edf2bd, which left 875 under 2092 KiB).
 // D-407 (2026-11-28, D-SPAWN P1-21): merged with main at 556ffc96 (#620), the refusal that names `session reconcile`, the line of a refused pass and the resume claim handed over by identity need 2094 KiB (2,143,831 bytes measured; +1,164 over main's 2,142,667 measured at 959274b0, which left 565 under 2093 KiB).
 // D-414 (2026-11-28, Desktop goal ops): merged with main at 0e259c93 (#631, after #630), the Desktop projection of the four goal descriptors that the CLI bundles needs 2095 KiB (2,144,619 bytes measured, the same in the CI run; +504 over main's 2,144,115 measured at 0e259c93, which left 141 under 2094 KiB).
-const UNPACKED_CEILING_BYTES = 2095 * 1024;
+// D-413 (2026-11-28, ROUTINE-EDIT): merged with main at a8485839c (#634, after #632), the routine update and move leaves and the schemas the CLI bundles need 2114 KiB (2,164,066 bytes measured; +19,447 over main's 2,144,619 measured at a8485839c, which left 661 under 2095 KiB).
+const UNPACKED_CEILING_BYTES = 2114 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -266,7 +268,8 @@ const UNPACKED_CEILING_BYTES = 2095 * 1024;
 // D-366 (2026-11-27, for D-364): merged with main at fbdf9edb4 (DRIFT slice 2b, #566, and D-SPAWN slice 2, #568), the session pause leaf and the pause schemas the CLI bundles need 365 KiB (372,899 bytes counted; the leaf alone added 233 bytes before that merge).
 // HOST-KIND (2026-11-27): merged with main at 9cc353537 (READS-429, #576), the saturation kind and its resource in the error schema the CLI bundles still fit 365 KiB (373,693 bytes counted; +272 over main's 373,421 measured at 9cc353537).
 // D-393 (2026-11-27, D-SPAWN): merged with main at 60cd01e47 (#592), the walk of a whole subtree behind `session stop --children` and `session reconcile` needs 367 KiB (374,695 bytes counted, plus 272 for the host-kind change in the merge queue (#587), which lands before or after this one: 374,967; 366 KiB holds 374,784, so 367 KiB is the smallest whole KiB that holds both, with 841 bytes left). First counted at 3d0c51c3d (#582): 374,809, +1,455 over main's 373,354.
-const STANDALONE_CEILING_BYTES = 367 * 1024;
+// D-413 (2026-11-28, ROUTINE-EDIT): merged with main at a8485839c (#634, after #632), the routine update and move leaves and the schemas the CLI bundles need 369 KiB (376,995 bytes counted; +1,303 over main's 375,692 measured at a8485839c, which left 116 under 367 KiB).
+const STANDALONE_CEILING_BYTES = 369 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

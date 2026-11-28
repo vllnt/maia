@@ -562,6 +562,200 @@ void test("routine SDK validates input before transport", async () => {
   assert.equal(calls, 0);
 });
 
+const hourly = { expression: "0 * * * *", timezone: "UTC" } as const;
+const updateInput = {
+  ...transition,
+  prompt: "Triage twice.",
+  schedule: hourly,
+};
+const updateConfirmInput = { ...updateInput, inputDigest: digest, proof };
+const updatePreview = {
+  ...disablePreview,
+  ...updateInput,
+  changes: {
+    prompt: { after: updateInput.prompt, before: create.template.prompt },
+    schedule: {
+      after: hourly,
+      before: create.schedule,
+      nextFireAt: "2026-10-01T01:00:00.000Z",
+    },
+  },
+  method: "routine.update.preview",
+} as const;
+const updated = {
+  changed: ["prompt", "schedule"],
+  delivery: "new",
+  method: "routine.update.confirm",
+  receipt: receipt("routine.update.confirm", transition.commandId),
+  routine: {
+    ...routine,
+    nextFireAt: "2026-10-01T01:00:00.000Z",
+    revision: "2",
+    schedule: hourly,
+    template: { ...create.template, prompt: updateInput.prompt },
+  },
+} as const;
+const moveInput = { ...transition, projectId: "project_02" };
+const moveConfirmInput = { ...moveInput, inputDigest: digest, proof };
+const movePreview = {
+  ...disablePreview,
+  ...moveInput,
+  fromProjectId: "project_01",
+  method: "routine.move.preview",
+  moves: { fires: 2, triggers: 1 },
+} as const;
+const moved = {
+  delivery: "new",
+  fromProjectId: "project_01",
+  method: "routine.move.confirm",
+  receipt: receipt("routine.move.confirm", transition.commandId),
+  routine: {
+    ...routine,
+    revision: "2",
+    template: { ...create.template, projectId: "project_02" },
+  },
+} as const;
+
+void test("routine SDK previews and confirms an update and a move losslessly", async () => {
+  const seen: unknown[] = [];
+  const capture = (payload: unknown) => {
+    seen.push(payload);
+  };
+  assert.deepEqual(
+    [
+      await clientFor(updatePreview, capture).previewRoutineUpdate(
+        updateInput,
+        options,
+      ),
+      await clientFor(updated, capture).confirmRoutineUpdate(
+        updateConfirmInput,
+        options,
+      ),
+      await clientFor(movePreview, capture).previewRoutineMove(
+        moveInput,
+        options,
+      ),
+      await clientFor(moved, capture).confirmRoutineMove(
+        moveConfirmInput,
+        options,
+      ),
+    ],
+    [updatePreview, updated, movePreview, moved],
+  );
+  assert.deepEqual(seen, [
+    { method: "routine.update.preview", parameters: updateInput },
+    { method: "routine.update.confirm", parameters: updateConfirmInput },
+    { method: "routine.move.preview", parameters: moveInput },
+    { method: "routine.move.confirm", parameters: moveConfirmInput },
+  ]);
+});
+
+void test("routine SDK binds an update answer to the routine, revision and fields its request names", async () => {
+  const forgedPreviews = [
+    { ...updatePreview, routineId: `routine_${"c".repeat(32)}` },
+    { ...updatePreview, expectedRevision: "2" },
+    {
+      ...updatePreview,
+      changes: {
+        ...updatePreview.changes,
+        prompt: { after: "Another.", before: create.template.prompt },
+      },
+      prompt: "Another.",
+    },
+    {
+      ...updatePreview,
+      changes: {
+        ...updatePreview.changes,
+        schedule: { after: create.schedule, before: hourly },
+      },
+      schedule: create.schedule,
+    },
+  ];
+  await Promise.all(
+    forgedPreviews.map((forged) =>
+      assert.rejects(
+        clientFor(forged).previewRoutineUpdate(updateInput, options),
+        code("invalid_response"),
+      ),
+    ),
+  );
+  const forgedResults = [
+    { ...updated, changed: ["prompt"] },
+    { ...updated, routine: { ...updated.routine, template: create.template } },
+    { ...updated, routine: { ...updated.routine, schedule: create.schedule } },
+    { ...updated, receipt: receipt("routine.update.confirm", "command_other") },
+    {
+      ...updated,
+      changed: ["prompt", "schedule", "agentId"],
+    },
+  ];
+  await Promise.all(
+    forgedResults.map((forged) =>
+      assert.rejects(
+        clientFor(forged).confirmRoutineUpdate(updateConfirmInput, options),
+        code("outcome_unknown"),
+      ),
+    ),
+  );
+  await assert.rejects(
+    createLocalNodeClient({
+      request: () => Promise.reject(new Error("connection reset")),
+    }).confirmRoutineUpdate(updateConfirmInput, options),
+    code("outcome_unknown"),
+  );
+});
+
+void test("routine SDK binds a move answer to the routine and destination Project its request names", async () => {
+  await assert.rejects(
+    clientFor({ ...movePreview, projectId: "project_03" }).previewRoutineMove(
+      moveInput,
+      options,
+    ),
+    code("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor({ ...movePreview, expectedRevision: "2" }).previewRoutineMove(
+      moveInput,
+      options,
+    ),
+    code("invalid_response"),
+  );
+  const elsewhere = { ...create.template, projectId: "project_03" };
+  await assert.rejects(
+    clientFor({
+      ...moved,
+      routine: { ...moved.routine, template: elsewhere },
+    }).confirmRoutineMove(moveConfirmInput, options),
+    code("outcome_unknown"),
+  );
+  await assert.rejects(
+    clientFor({
+      ...moved,
+      receipt: receipt("routine.move.confirm", "command_other"),
+    }).confirmRoutineMove(moveConfirmInput, options),
+    code("outcome_unknown"),
+  );
+});
+
+void test("routine SDK refuses an update that names no field and a move without a Project before transport", async () => {
+  let calls = 0;
+  const client = clientFor(updatePreview, () => {
+    calls += 1;
+  });
+  await assert.rejects(client.previewRoutineUpdate(transition, options));
+  await assert.rejects(
+    client.confirmRoutineUpdate(disableConfirmInput, options),
+  );
+  const renamed = { ...updateInput, name: "Renamed" };
+  await assert.rejects(client.previewRoutineUpdate(renamed, options));
+  await assert.rejects(
+    client.previewRoutineMove({ ...transition, projectId: "" }, options),
+  );
+  const unbound = { ...moveConfirmInput, inputDigest: "sha256:short" };
+  await assert.rejects(client.confirmRoutineMove(unbound, options));
+  assert.equal(calls, 0);
+});
+
 const triggerId = `trigger_${"f".repeat(32)}`;
 const signingSecret = "s".repeat(40);
 const triggerCreate = {

@@ -13,6 +13,12 @@ import {
   type RoutineListParameters,
   type RoutineListResult,
   routineListResultSchema,
+  type RoutineMoveConfirmParameters,
+  type RoutineMoveConfirmResult,
+  routineMoveConfirmResultSchema,
+  type RoutineMovePreviewParameters,
+  type RoutineMovePreviewResult,
+  routineMovePreviewResultSchema,
   routinePauseResultSchema,
   routineResumeResultSchema,
   type RoutineRunConfirmParameters,
@@ -39,6 +45,12 @@ import {
   type RoutineTriggerListParameters,
   type RoutineTriggerListResult,
   routineTriggerListResultSchema,
+  type RoutineUpdateConfirmParameters,
+  type RoutineUpdateConfirmResult,
+  routineUpdateConfirmResultSchema,
+  type RoutineUpdatePreviewParameters,
+  type RoutineUpdatePreviewResult,
+  routineUpdatePreviewResultSchema,
 } from "@maiaos/protocol";
 
 import {
@@ -205,6 +217,71 @@ const parseChange =
     return result;
   };
 
+const parseUpdatePreviewTarget = parseTransitionPreview(
+  routineUpdatePreviewResultSchema,
+);
+const parseUpdateChange = parseChange(routineUpdateConfirmResultSchema);
+const parseMovePreviewTarget = parseTransitionPreview(
+  routineMovePreviewResultSchema,
+);
+const parseMoveChange = parseChange(routineMoveConfirmResultSchema);
+
+/** An update preview echoes each field the update names, and no other. */
+const parseUpdatePreview = (
+  value: unknown,
+  parameters: RoutineUpdatePreviewParameters,
+): RoutineUpdatePreviewResult => {
+  const result = parseUpdatePreviewTarget(value, parameters);
+  requireMatch(
+    result.agentId === parameters.agentId &&
+      result.prompt === parameters.prompt &&
+      JSON.stringify(result.schedule) === JSON.stringify(parameters.schedule),
+  );
+  return result;
+};
+
+/** An updated routine holds each value the update names, and lists it as changed. */
+const parseUpdate = (
+  value: unknown,
+  parameters: RoutineUpdateConfirmParameters,
+): RoutineUpdateConfirmResult => {
+  const result = parseUpdateChange(value, parameters);
+  const { schedule, template } = result.routine;
+  const named = [
+    ["agentId", parameters.agentId, template.agentId],
+    ["prompt", parameters.prompt, template.prompt],
+    ["schedule", JSON.stringify(parameters.schedule), JSON.stringify(schedule)],
+  ] as const;
+  requireMatch(
+    named.every(([field, asked, held]) =>
+      asked === undefined
+        ? !result.changed.includes(field)
+        : asked === held && result.changed.includes(field),
+    ),
+  );
+  return result;
+};
+
+/** A move preview names the destination Project asked for. */
+const parseMovePreview = (
+  value: unknown,
+  parameters: RoutineMovePreviewParameters,
+): RoutineMovePreviewResult => {
+  const result = parseMovePreviewTarget(value, parameters);
+  requireMatch(result.projectId === parameters.projectId);
+  return result;
+};
+
+/** A moved routine sits in the destination Project asked for. */
+const parseMove = (
+  value: unknown,
+  parameters: RoutineMoveConfirmParameters,
+): RoutineMoveConfirmResult => {
+  const result = parseMoveChange(value, parameters);
+  requireMatch(result.routine.template.projectId === parameters.projectId);
+  return result;
+};
+
 type TriggerCreated = Pick<
   RoutineTriggerCreatePreviewParameters,
   "commandId" | "filters" | "ratePerMinute" | "routineId"
@@ -336,6 +413,18 @@ const payloadOf = {
     method: "routine.list",
     parameters,
   }),
+  move: (
+    parameters: RoutineMoveConfirmParameters,
+  ): LocalNodeRequestPayload => ({
+    method: "routine.move.confirm",
+    parameters,
+  }),
+  movePreview: (
+    parameters: RoutineMovePreviewParameters,
+  ): LocalNodeRequestPayload => ({
+    method: "routine.move.preview",
+    parameters,
+  }),
   pause: (
     parameters: RoutineTransitionParameters,
   ): LocalNodeRequestPayload => ({
@@ -387,6 +476,18 @@ const payloadOf = {
     method: "routine.trigger.list",
     parameters,
   }),
+  update: (
+    parameters: RoutineUpdateConfirmParameters,
+  ): LocalNodeRequestPayload => ({
+    method: "routine.update.confirm",
+    parameters,
+  }),
+  updatePreview: (
+    parameters: RoutineUpdatePreviewParameters,
+  ): LocalNodeRequestPayload => ({
+    method: "routine.update.preview",
+    parameters,
+  }),
 };
 
 const parseDisable = parseChange(routineDisableConfirmResultSchema);
@@ -421,10 +522,31 @@ const makeTriggerOperations = <TError>(
   ),
 });
 
+/** The in-place changes of a routine's definition: an update and a move, each previewed then confirmed. */
+const makeEditOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Pick<
+  EffectClient<RoutineClient, MaiaClientError | TError>,
+  | "confirmRoutineMove"
+  | "confirmRoutineUpdate"
+  | "previewRoutineMove"
+  | "previewRoutineUpdate"
+> => ({
+  confirmRoutineMove: change(request, payloadOf.move, parseMove),
+  confirmRoutineUpdate: change(request, payloadOf.update, parseUpdate),
+  previewRoutineMove: query(request, payloadOf.movePreview, parseMovePreview),
+  previewRoutineUpdate: query(
+    request,
+    payloadOf.updatePreview,
+    parseUpdatePreview,
+  ),
+});
+
 /** Scheduled Session operations: a person confirms changes; coordinators read. */
 export const makeRoutineOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): EffectClient<RoutineClient, MaiaClientError | TError> => ({
+  ...makeEditOperations(request),
   ...makeTriggerOperations(request),
   confirmRoutineCreate: change(request, payloadOf.create, parseConfirmation),
   confirmRoutineDisable: change(request, payloadOf.disable, parseDisable),

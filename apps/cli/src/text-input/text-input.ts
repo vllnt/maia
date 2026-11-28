@@ -15,27 +15,33 @@ const STDIN_CHUNKS = 1024;
 /** `--file -` names standard input, as in most commands. */
 const STDIN = "-";
 
-const unreadable = () =>
-  new CliArgumentError("Option '--file' must name a readable file.");
+const unreadable = (option: string) =>
+  new CliArgumentError(`Option '${option}' must name a readable file.`);
 
-/** Reads a text file: a regular, UTF-8 file within the read limit. A usage error names no path. */
-const readTextFile = (path: string): Effect.Effect<string, CliArgumentError> =>
+/**
+ * Reads a text file: a regular, UTF-8 file within the read limit. A usage
+ * error names `option`, the option that gave the path, and never the path.
+ */
+export const readTextFile = (
+  path: string,
+  option = "--file",
+): Effect.Effect<string, CliArgumentError> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const info = yield* fs.stat(path);
-    if (info.type !== "File") return yield* unreadable();
+    if (info.type !== "File") return yield* unreadable(option);
     if (Number(info.size) > READ_LIMIT_BYTES)
       return yield* new CliArgumentError(
-        `Option '--file' must name a file of at most ${String(READ_LIMIT_BYTES)} bytes.`,
+        `Option '${option}' must name a file of at most ${String(READ_LIMIT_BYTES)} bytes.`,
       );
     const bytes = yield* fs.readFile(path);
     return yield* Effect.try({
       catch: () =>
-        new CliArgumentError("Option '--file' must name a UTF-8 file."),
+        new CliArgumentError(`Option '${option}' must name a UTF-8 file.`),
       try: () => new TextDecoder("utf-8", { fatal: true }).decode(bytes),
     });
   }).pipe(
-    Effect.catchTag("PlatformError", () => Effect.fail(unreadable())),
+    Effect.catchTag("PlatformError", () => Effect.fail(unreadable(option))),
     Effect.provide(NodeFileSystem.layer),
   );
 
