@@ -102,7 +102,7 @@ or its registration changes. A prepared lifecycle confirmation closes when its
 Node changes. Local Sessions keep the live item stream; remote Sessions read
 final turn text because the SSH bridge has no attach stream yet ([D-088](https://maia-os.vllnt.com/en/docs/decisions#d-088)).
 
-The visual language follows the owner's Provider6 Maia theme: `src/ui/theme`
+The visual language follows the Maia theme in the design file: `src/ui/theme`
 takes most light and dark color roles and the spacing scale from the shared
 `@vllnt/ui-core` package (white canvas, magenta primary, positive, attention
 and negative signals; the mapping lives in `tokens.ts`) and keeps the 16/24/28 px

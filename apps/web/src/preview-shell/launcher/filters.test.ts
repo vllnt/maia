@@ -5,17 +5,17 @@ import { type LauncherItem, rankLauncher } from "./rank";
 
 describe("the launcher's typed filters", () => {
   it("splits each filter word from the search words", () => {
-    expect(parseQuery("s:needs-you  a:Review m:host21 p:pantry fix")).toEqual(
-      {
-        filters: {
-          agent: "review",
-          machine: "host21",
-          project: "pantry",
-          status: "needs-you",
-        },
-        text: "fix",
+    expect(
+      parseQuery("s:needs-you  a:Review m:build-host-1 p:pantry fix"),
+    ).toEqual({
+      filters: {
+        agent: "review",
+        machine: "build-host-1",
+        project: "pantry",
+        status: "needs-you",
       },
-    );
+      text: "fix",
+    });
   });
 
   it("reads the start of a status, and the last word for a field wins", () => {
