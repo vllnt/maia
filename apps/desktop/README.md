@@ -65,7 +65,8 @@ text works and microphone startup fails closed.
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
   descriptors. Rust also enforces the exact SDK envelope, no `invocation` key
-  anywhere, 512 KiB and 16 levels of nesting, a 30-second deadline and four
+  anywhere, no `parent` claim on `session.resume` (only the SDK's supervised
+  resume path sends one), 512 KiB and 16 levels of nesting, a 30-second deadline and four
   concurrent requests per Node (sixteen overall); the Node validates the parameters. Every
   other method fails closed.
 - **Native confirmation.** A `consequential` or `destructive` request
@@ -125,7 +126,14 @@ text works and microphone startup fails closed.
   `Couldn't find callback id <id>`, at most once per relay the old page held.
   The answer to a command still in flight at the navigation, and the end of
   dictation's channel, print the same text. It is a console warning, not an
-  error, and tests pin that the relays stop.
+  error, and tests pin that the relays stop. A second console warning, Tauri's
+  `IPC custom protocol failed, …`, shows at most once, on a page restored by
+  Back from the back/forward cache that had a shell call in flight when it was
+  hidden. That call's request fails on restore, so Tauri sends the call again,
+  and that page's later calls, through its postMessage path. Desktop already
+  closed that page's observations when the next page started loading, so none
+  stays open on the Node. The restored page still shows whether the Node is up,
+  but it holds no observation until it loads again.
 - **Remote Nodes.** `node_request` takes an optional `target`: `local`, or
   `remote:<name>` for a Node the local Node registered with `maia node install`
   ([D-088](https://maia-os.vllnt.com/en/docs/decisions#d-088)). Rust reads that Node's host,

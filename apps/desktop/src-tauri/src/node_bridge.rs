@@ -1601,11 +1601,20 @@ fn validate_envelope(envelope: &Value) -> Result<DesktopRisk, BridgeError> {
     if !exact_envelope || contains_invocation_key(envelope) {
         return Err(denied());
     }
-    payload
-        .get("method")
-        .and_then(Value::as_str)
-        .and_then(desktop_method_risk)
-        .ok_or_else(denied)
+    let method = payload.get("method").and_then(Value::as_str);
+    // Only the SDK's supervised resume path may send a parent claim (D-236);
+    // the page never runs it, so a claim from the page is refused, not sent.
+    if method == Some("session.resume")
+        && payload["parameters"]
+            .as_object()
+            .is_some_and(|parameters| parameters.contains_key("parent"))
+    {
+        return Err(BridgeError::new(
+            BridgeErrorReason::RequestDenied,
+            "The renderer may not send a parent claim with session.resume.",
+        ));
+    }
+    method.and_then(desktop_method_risk).ok_or_else(denied)
 }
 
 fn within_nesting_bound(value: &Value, depth: usize) -> bool {
@@ -3637,6 +3646,31 @@ mod tests {
         validate_envelope(envelope)
             .expect_err("envelope admitted")
             .reason
+    }
+
+    #[test]
+    fn a_parent_claim_on_session_resume_from_the_page_is_refused() {
+        let resume = json!({
+            "commandId": "command_1",
+            "expectedRevision": "3",
+            "sessionId": "session_1"
+        });
+        assert_eq!(
+            validate_envelope(&request_envelope("session.resume", resume.clone())).ok(),
+            Some(DesktopRisk::Reversible),
+            "the page's own resume, without a claim, still goes through"
+        );
+        for parent in [json!({ "sessionId": "session_parent" }), json!(null)] {
+            let mut claimed = resume.clone();
+            claimed["parent"] = parent;
+            let error = validate_envelope(&request_envelope("session.resume", claimed))
+                .expect_err("parent claim admitted");
+            assert_eq!(error.reason, BridgeErrorReason::RequestDenied);
+            assert_eq!(
+                error.message,
+                "The renderer may not send a parent claim with session.resume."
+            );
+        }
     }
 
     #[test]
