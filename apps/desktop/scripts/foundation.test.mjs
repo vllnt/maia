@@ -56,7 +56,7 @@ const tauriDependencies = (dependencies) =>
 const assertMainCapability = (capability) => {
   assert.equal(
     capability.description,
-    "The local Maia renderer may use only the bounded credential-bearing local-node transport, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, and the one-time ready signal a self-update follower waits for.",
+    "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, and the one-time ready signal a self-update follower waits for.",
   );
   assert.deepEqual(stringArray(capability.windows), ["main"]);
   assert.deepEqual(stringArray(capability.platforms), ["linux", "macOS"]);
@@ -66,6 +66,7 @@ const assertMainCapability = (capability) => {
     "allow-node-status",
     "allow-node-lifecycle-status",
     "allow-node-lifecycle-start",
+    "allow-shell-capabilities",
     "allow-observation-subscribe",
     "allow-observation-cancel",
     "allow-session-attach",
@@ -94,6 +95,7 @@ const DESKTOP_COMMANDS = [
   "node_status",
   "node_lifecycle_status",
   "node_lifecycle_start",
+  "shell_capabilities",
   "observation_subscribe",
   "observation_cancel",
   "session_attach",
@@ -327,7 +329,7 @@ void test("registers only bounded transports and no plugin or bundled sidecar", 
   assert.deepEqual(
     [
       ...buildSource.matchAll(
-        /"((?:node|observation|session|terminal|voice|microphone|dictation|desktop)_[a-z_]+)"/gu,
+        /"((?:node|shell|observation|session|terminal|voice|microphone|dictation|desktop)_[a-z_]+)"/gu,
       ),
     ].map((match) => match[1]),
     DESKTOP_COMMANDS,
@@ -366,7 +368,7 @@ void test("reaches a remote Node only through the system ssh with the SDK's opti
   );
 });
 
-void test("starts only the configured maia-node and never installs a service", () => {
+void test("starts only the configured maia-node, reads only service show and never installs a service", () => {
   const lifecycle = readTauriSource("src/node_lifecycle.rs");
   // Exclude subprocess fixtures behind Rust's test configuration.
   const testBoundary = lifecycle.indexOf(
@@ -378,9 +380,15 @@ void test("starts only the configured maia-node and never installs a service", (
     [...production.matchAll(/Command::new\(([^)]*)\)/gu)].map(
       (match) => match[1],
     ),
-    ["executable"],
+    ["executable", "executable"],
   );
   assert.match(lifecycle, /\.args\(\["--desktop", "--profile", profile\]\)/u);
+  // The capability check reads the service state and changes nothing (D-395).
+  assert.match(
+    production,
+    /\.args\(\["service", "show", "--profile", profile, "--json"\]\)/u,
+  );
+  assert.doesNotMatch(production, /"install"|"remove"|"start"|"uninstall"/u);
   assert.doesNotMatch(lifecycle, /launchctl|LaunchAgent|systemctl/u);
 });
 

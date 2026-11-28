@@ -59,6 +59,7 @@ fn main() {
             "node_status",
             "node_lifecycle_status",
             "node_lifecycle_start",
+            "shell_capabilities",
             "observation_subscribe",
             "observation_cancel",
             "session_attach",

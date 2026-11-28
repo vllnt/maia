@@ -52,6 +52,7 @@ pub fn run() {
             node_bridge::node_status,
             node_lifecycle::node_lifecycle_status,
             node_lifecycle::node_lifecycle_start,
+            node_lifecycle::shell_capabilities,
             observation_bridge::observation_subscribe,
             observation_bridge::observation_cancel,
             session_attach::session_attach,

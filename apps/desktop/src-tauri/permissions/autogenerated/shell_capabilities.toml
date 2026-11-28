@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shell-capabilities"
+description = "Enables the shell_capabilities command without any pre-configured scope."
+commands.allow = ["shell_capabilities"]
+
+[[permission]]
+identifier = "deny-shell-capabilities"
+description = "Denies the shell_capabilities command without any pre-configured scope."
+commands.deny = ["shell_capabilities"]

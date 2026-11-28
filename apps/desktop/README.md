@@ -52,9 +52,10 @@ text works and microphone startup fails closed.
   `apps/client/dist`; no remote document is configured. A strict content
   security policy allows only local transports and the exact Vercel AI Gateway
   WebSocket.
-- **Narrow native bridge.** Fifteen Tauri commands (`node_request`,
+- **Narrow native bridge.** Sixteen Tauri commands (`node_request`,
   `node_cancel`, `node_status`, `node_lifecycle_status`,
-  `node_lifecycle_start`, `observation_subscribe`, `observation_cancel`,
+  `node_lifecycle_start`, [`shell_capabilities`](#node-lifecycle),
+  `observation_subscribe`, `observation_cancel`,
   `session_attach`, `session_detach`, `voice_realtime_token`,
   `microphone_permission`, the three [dictation](#dictation) commands, and
   `desktop_ready`, which only writes a ready record when a self-update
@@ -197,6 +198,32 @@ the shell's `profile` whenever it holds a valid one, which is every reason
 except `profile_invalid`; otherwise the key is absent. Desktop never
 installs a LaunchAgent or service; that is the CLI's job (RL3): on macOS,
 `maia-node service install` (MAC-SVC, D-385).
+
+`shell_capabilities` tells the page which of those steps the installed Node
+supports, so the page offers only those (D-395). It returns
+`{ schemaVersion: "maia.desktop-shell/capabilities/v1", nodeService, nodeServiceInstalled }`.
+On macOS it runs the Maia home's installed launcher (`$MAIA_HOME/bin/maia-node`,
+else `~/.maia/bin/maia-node`, held to the same ownership rule as
+`MAIA_DESKTOP_NODE_EXECUTABLE`) as
+`maia-node service show --profile <profile> --json`. It passes no token in its
+arguments or on stdin; the child inherits the shell's environment and working
+folder, like the Node the shell starts (D-397). `nodeService` is true only
+when that run exits 0 within 5 seconds with an `ok` answer of at most 64 KiB
+whose `result.installed` is a boolean; `nodeServiceInstalled` is that
+`installed`, and false whenever `nodeService` is false. A missing launcher, a
+failed, slow or malformed answer, another platform, a second call while one
+runs, or a closing shell all read as `nodeService: false`.
+
+`nodeService: false` means the shell could not confirm the service now; it is
+not proof the service is absent. A page that needs to know asks again (at boot
+and after a service step, never in a loop). Each call asks again: no answer is
+kept. The check runs in a process group of its own, killed as a whole at its
+time limit or when the shell shuts down. It starts, installs and writes
+nothing.
+
+The ownership rule follows symbolic links, checks no parent folder, and the
+path is resolved again when the check starts. On a real install the Maia home
+is `0700`, so only you can replace the launcher.
 
 Desktop holds a private stdin pipe for each Node it starts and sets
 `MAIA_DESKTOP_PARENT_PIPE=1` on that child only. Closing Desktop, SIGTERM,

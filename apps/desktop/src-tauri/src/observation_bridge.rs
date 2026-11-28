@@ -394,6 +394,40 @@ mod tests {
         });
     }
 
+    /// Sets its flag when the relay that owns it is dropped.
+    struct Released(Arc<std::sync::atomic::AtomicBool>);
+
+    impl Drop for Released {
+        fn drop(&mut self) {
+            self.0.store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+
+    #[test]
+    fn a_cancelled_relay_stops_rather_than_only_freeing_its_slot() {
+        tauri::async_runtime::block_on(async {
+            let registry = ObservationRegistry::default();
+            let released = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let held = Released(released.clone());
+            registry
+                .start("observation_abc".to_string(), async move {
+                    let _held = held;
+                    std::future::pending::<()>().await;
+                })
+                .unwrap();
+            tokio::task::yield_now().await;
+            assert!(!released.load(std::sync::atomic::Ordering::Acquire));
+            registry.cancel("observation_abc");
+            let stopped = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                while !released.load(std::sync::atomic::Ordering::Acquire) {
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+            })
+            .await;
+            assert!(stopped.is_ok(), "the cancelled relay kept running");
+        });
+    }
+
     #[test]
     fn a_new_page_frees_every_slot_the_page_before_it_held() {
         tauri::async_runtime::block_on(async {
