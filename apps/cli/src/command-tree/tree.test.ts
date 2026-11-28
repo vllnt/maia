@@ -589,7 +589,7 @@ void test("the headless surface check reads exactly the leaves, statuses, marks 
             ),
           ),
         ].toSorted(),
-        status: node.forms.every((form) => form.availability === "implemented")
+        status: node.forms.some((form) => form.availability === "implemented")
           ? "implemented"
           : "candidate",
       }))

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 
 import { repositoryRoot } from "../dev/environment.mjs";
@@ -47,9 +49,9 @@ const findings = (actions, rows, entries = []) =>
   }).findings;
 
 /** @type {Action} */
-const LIST = { action: "config list", leaves: ["config list"], mutates: false };
+const LIST = { action: "config list", leaf: "config list", mutates: false };
 /** @type {Action} */
-const SET = { action: "config set", leaves: ["config set"], mutates: true };
+const SET = { action: "config set", leaf: "config set", mutates: true };
 
 const TWO_PHASE_SET =
   '    ["config set <key> <value> [--dry-run | --confirm-stdin | --yes]", 0, "", "Set.", { run }],';
@@ -70,14 +72,71 @@ void test("the command tree has the gaps of the list and no other", () => {
   );
 });
 
-void test("every action names a leaf and is listed once", () => {
+void test("the check fails when the tree loses any leaf it measures, naming the leaf", () => {
+  const { leaves, measures } = checkHeadlessSurface(repositoryRoot);
+  const { entries } = parseGaps(
+    readFileSync(join(repositoryRoot, GAPS), "utf8"),
+  );
+  const measured = measures.flatMap(({ leaf }) =>
+    leaf === undefined ? [] : [leaf.leaf],
+  );
+  assert.ok(measured.length > 10, `${String(measured.length)} leaves measured`);
+  const silent = measured.filter((name) => {
+    const { findings: found } = checkSurface({
+      actions: ACTIONS,
+      count: GAP_COUNT,
+      entries,
+      leaves: leaves.filter(({ leaf }) => leaf !== name),
+    });
+    return !found.some(
+      (finding) =>
+        finding.includes(": [leaf] ") && finding.includes(`maia ${name}`),
+    );
+  });
+  assert.deepEqual(silent, []);
+});
+
+void test("every action names one leaf, or one group with its leaves, and is listed once", () => {
   assert.equal(
     new Set(ACTIONS.map(({ action }) => action)).size,
     ACTIONS.length,
   );
+  ACTIONS.forEach(({ action, leaf, matches }) => {
+    assert.match(leaf, /^[a-z-]+(?: [a-z-]+)*(?: \*)?$/u, action);
+    assert.equal(matches !== undefined, leaf.endsWith(" *"), action);
+  });
+});
+
+/** @type {Action} */
+const PLAN = {
+  action: "integration plan",
+  leaf: "integration plan *",
+  matches: ["integration plan one", "integration plan two"],
+  mutates: false,
+};
+
+void test("a group fails on a leaf the tree lost and on one its matches lack", () => {
+  const one = '    ["integration plan one", 1, "", "Plan.", { run }],';
+  const two = '    ["integration plan two", 1, "", "Plan.", { run }],';
+  assert.deepEqual(findings([PLAN], [one, two]), []);
+  assert.deepEqual(findings([PLAN], [one]), [
+    `${SCRIPT}: [leaf] integration plan: maia integration plan two is no longer a leaf of the command tree, so the action needs a screen or a file edit there; restore the leaf, or remove it from the action's "matches" in ACTIONS`,
+  ]);
   assert.deepEqual(
-    ACTIONS.filter(({ leaves }) => leaves.length === 0),
-    [],
+    findings(
+      [PLAN],
+      [one, two, '    ["integration plan three", 1, "", "Plan.", { run }],'],
+    ),
+    [
+      'tree.ts:5: [matches] maia integration plan three (integration plan): the action measures every leaf under maia integration plan and its "matches" in ACTIONS lack this one; add it there, so the check fails if the tree loses it',
+    ],
+  );
+  assert.deepEqual(
+    formatTable(measureSurface([PLAN], leavesIn([one]))).slice(2, 4),
+    [
+      "| integration plan | `maia integration plan one` | candidate | yes | n/a | n/a | n/a |",
+      "| integration plan | missing (`maia integration plan two`) | n/a | n/a | n/a | n/a | n/a |",
+    ],
   );
 });
 
@@ -227,7 +286,7 @@ void test("a list that is not readable fails", () => {
 /** @type {Action} */
 const FROM_FILE = {
   action: "setup from a file",
-  leaves: ["setup"],
+  leaf: "setup",
   mutates: true,
   options: ["--config"],
 };
@@ -260,7 +319,8 @@ void test("an action reads a group's leaves and its own confirmation", () => {
   const apply = {
     action: "integration apply",
     confirmation: "--plan",
-    leaves: ["integration apply *"],
+    leaf: "integration apply *",
+    matches: ["integration apply one", "integration apply two"],
     mutates: true,
   };
   const rows = [
@@ -284,26 +344,27 @@ void test("an action reads a group's leaves and its own confirmation", () => {
   );
 });
 
-void test("a leaf of several usages reads the options of each, the mark of the first, and is a candidate when one usage is", () => {
+void test("a leaf of several usages reads the options of each, the mark of the first, and is implemented when one usage is", () => {
   assert.deepEqual(
     leavesIn([
-      '    ["thing set <name> [--dry-run | --yes]", 0, "", "Set.", { kind: "two-phase", run }],',
-      "    [`thing set --confirm-stdin`, 1, [], 'Confirm.', { json: false, run }],",
-      '    ["thing show <id|other:<id>> [--text <the --ghost text>]", 0, "thing.show", "Show.", { run }],',
+      '    ["thing set <name> [--dry-run | --yes]", 1, "", "Set.", { kind: "two-phase", run }],',
+      "    [`thing set --confirm-stdin`, 0, [], 'Confirm.', { json: false, run }],",
+      '    ["thing show <id|other:<id>> [--text <the --ghost text>]", 1, "thing.show", "Show.", { run }],',
+      '    ["thing show --all", 1, "thing.show", "Show all.", { run }],',
     ]),
     [
       {
         json: true,
         leaf: "thing set",
         options: ["--confirm-stdin", "--dry-run", "--yes"],
-        status: "candidate",
+        status: "implemented",
         where: "tree.ts:3",
       },
       {
         json: true,
         leaf: "thing show",
-        options: ["--text"],
-        status: "implemented",
+        options: ["--all", "--text"],
+        status: "candidate",
         where: "tree.ts:5",
       },
     ],
@@ -356,10 +417,10 @@ void test("a row whose mark the check cannot read fails", () => {
 /** @type {ReadonlyArray<Action>} */
 const TABLE_ACTIONS = [
   SET,
-  { action: "config get", leaves: ["config get"], mutates: false },
+  { action: "config get", leaf: "config get", mutates: false },
   LIST,
   FROM_FILE,
-  { action: "setup", leaves: ["setup"], mutates: true },
+  { action: "setup", leaf: "setup", mutates: true },
 ];
 
 void test("the table states each measure and the count of gaps", () => {

@@ -16,9 +16,10 @@ import { listTreeSourcePaths } from "./registry-parity.mjs";
  * screen and no file to edit. `ACTIONS` lists those actions. For each one the
  * check reads the command tree and measures:
  *
- * - `leaf`: a leaf of the tree does the action. An action names the leaves
- *   that do it (`<group> *` is every leaf under a group) and, when the leaf
- *   exists for another purpose, the `options` it needs for this one.
+ * - `leaf`: a leaf of the tree does the action. An action names one leaf, or
+ *   one group as `<group> *` with the leaves under it as `matches`, so the
+ *   check fails when the tree loses a leaf it measured. When the leaf exists
+ *   for another purpose, the action names the `options` it needs for this one.
  * - `--json`: the leaf takes the global `--json`. The tree marks a leaf that
  *   refuses it with `json: false`.
  * - `--dry-run`, `--yes` and a digest confirmation, on a leaf whose action
@@ -26,8 +27,9 @@ import { listTreeSourcePaths } from "./registry-parity.mjs";
  *   `--confirm-stdin`, or the option the action names as `confirmation` when
  *   its leaf applies a plan by another option.
  *
- * The check also carries each leaf's status in the tree: `implemented`, or
- * `candidate` for a release-disabled leaf. A candidate counts as present, as
+ * The check also carries each leaf's status in the tree, as `maia help --json`
+ * states it: `implemented` when one of its usages is, and `candidate` for a
+ * release-disabled leaf. A candidate counts as present, as
  * the measure is of the surface the source has and not of a release; the
  * table's Status column and the summary line say which leaves are candidates.
  *
@@ -51,7 +53,8 @@ import { listTreeSourcePaths } from "./registry-parity.mjs";
  * @typedef {Readonly<{
  *   action: string;
  *   confirmation?: string;
- *   leaves: ReadonlyArray<string>;
+ *   leaf: string;
+ *   matches?: ReadonlyArray<string>;
  *   mutates: boolean;
  *   options?: ReadonlyArray<string>;
  * }>} Action
@@ -61,6 +64,7 @@ import { listTreeSourcePaths } from "./registry-parity.mjs";
  * @typedef {Readonly<{ action: string; lacks: string; leaf?: string }>} Gap
  * @typedef {Readonly<{
  *   action: Action;
+ *   gone?: string;
  *   lacks: ReadonlyArray<string>;
  *   leaf: Leaf | undefined;
  *   near: ReadonlyArray<Leaf>;
@@ -75,7 +79,7 @@ import { listTreeSourcePaths } from "./registry-parity.mjs";
 export const GAPS = "scripts/quality/headless-surface-gaps.json";
 const SCRIPT = "scripts/quality/headless-surface.mjs";
 
-/** The entries of the list when D-424 set the rule. The change that closes a gap lowers it; one that raises it says why. */
+/** The length of the list today. The change that closes a gap lowers it; one that raises it says why. */
 export const GAP_COUNT = 36;
 
 const DRY_RUN = "--dry-run";
@@ -91,6 +95,11 @@ export const CONFIRMATION_FLAGS = [CONFIRM, DRY_RUN, YES];
  * leaf for it corrects the entry. The check measures these actions alone: a
  * setup leaf that no action names is not measured until an action names it.
  *
+ * An action names one leaf, so the tree cannot lose a leaf while another one
+ * keeps the action present. A group's `matches` are the leaves under it: the
+ * check fails on one the tree lost, and on a leaf under the group that the
+ * list lacks.
+ *
  * `updater enable` starts the updater on a machine, which today is copying its
  * unit files and enabling its timer by hand. No leaf does that:
  * `node update policy set` chooses what a running updater does with a release
@@ -99,73 +108,69 @@ export const CONFIRMATION_FLAGS = [CONFIRM, DRY_RUN, YES];
  * @type {ReadonlyArray<Action>}
  */
 export const ACTIONS = [
-  { action: "config get", leaves: ["config get"], mutates: false },
-  { action: "config set", leaves: ["config set"], mutates: true },
-  { action: "config unset", leaves: ["config unset"], mutates: true },
-  { action: "config list", leaves: ["config list"], mutates: false },
-  { action: "config validate", leaves: ["config validate"], mutates: false },
-  { action: "config path", leaves: ["config path"], mutates: false },
-  { action: "secret create", leaves: ["secret set"], mutates: true },
-  { action: "secret rotate", leaves: ["secret rotate"], mutates: true },
-  { action: "secret list", leaves: ["secret list"], mutates: false },
-  { action: "secret delete", leaves: ["secret delete"], mutates: true },
+  { action: "config get", leaf: "config get", mutates: false },
+  { action: "config set", leaf: "config set", mutates: true },
+  { action: "config unset", leaf: "config unset", mutates: true },
+  { action: "config list", leaf: "config list", mutates: false },
+  { action: "config validate", leaf: "config validate", mutates: false },
+  { action: "config path", leaf: "config path", mutates: false },
+  { action: "secret create", leaf: "secret set", mutates: true },
+  { action: "secret rotate", leaf: "secret rotate", mutates: true },
+  { action: "secret list", leaf: "secret list", mutates: false },
+  { action: "secret delete", leaf: "secret delete", mutates: true },
   {
     action: "integration plan",
-    leaves: ["integration plan *"],
+    leaf: "integration plan *",
+    matches: ["integration plan codex", "integration plan claude-code"],
     mutates: false,
   },
   {
     action: "integration apply",
     confirmation: "--plan",
-    leaves: ["integration apply *"],
+    leaf: "integration apply *",
+    matches: ["integration apply codex", "integration apply claude-code"],
     mutates: true,
   },
   {
     action: "integration remove",
-    leaves: ["integration remove *"],
+    leaf: "integration remove *",
+    matches: ["integration remove codex", "integration remove claude-code"],
     mutates: true,
   },
   {
     action: "project add or register",
-    leaves: ["project register"],
+    leaf: "project register",
     mutates: true,
   },
-  { action: "Node add", leaves: ["node register"], mutates: true },
-  { action: "host add or install", leaves: ["node install"], mutates: true },
-  { action: "routine create", leaves: ["routine create"], mutates: true },
-  { action: "routine update", leaves: ["routine update"], mutates: true },
-  { action: "routine import", leaves: ["routine import"], mutates: true },
+  { action: "Node add", leaf: "node register", mutates: true },
+  { action: "host add or install", leaf: "node install", mutates: true },
+  { action: "routine create", leaf: "routine create", mutates: true },
+  { action: "routine update", leaf: "routine update", mutates: true },
+  { action: "routine import", leaf: "routine import", mutates: true },
   {
     action: "skills install from a folder",
-    leaves: ["skills install"],
+    leaf: "skills install",
     mutates: true,
   },
-  { action: "updater enable", leaves: ["node update enable"], mutates: true },
+  { action: "updater enable", leaf: "node update enable", mutates: true },
   {
     action: "updater policy set",
-    leaves: ["node update policy set"],
+    leaf: "node update policy set",
     mutates: true,
   },
-  { action: "panel origin set", leaves: ["panel origin set"], mutates: true },
-  {
-    action: "panel origin read",
-    leaves: ["panel origin show"],
-    mutates: false,
-  },
-  {
-    action: "pairing",
-    leaves: ["node pair", "node pair redeem"],
-    mutates: true,
-  },
+  { action: "panel origin set", leaf: "panel origin set", mutates: true },
+  { action: "panel origin read", leaf: "panel origin show", mutates: false },
+  { action: "pairing mint", leaf: "node pair", mutates: true },
+  { action: "pairing redeem", leaf: "node pair redeem", mutates: true },
   {
     action: "setup from a declarative file",
-    leaves: ["setup"],
+    leaf: "setup",
     mutates: true,
     options: ["--config"],
   },
-  { action: "migrate plan", leaves: ["migrate plan"], mutates: false },
-  { action: "migrate apply", leaves: ["migrate apply"], mutates: true },
-  { action: "migrate verify", leaves: ["migrate verify"], mutates: false },
+  { action: "migrate plan", leaf: "migrate plan", mutates: false },
+  { action: "migrate apply", leaf: "migrate apply", mutates: true },
+  { action: "migrate verify", leaf: "migrate verify", mutates: false },
 ];
 
 /** A leaf row of a fragment: `["<usage>", 0 | 1, ...]`. @param {ts.Node} node @returns {node is ts.ArrayLiteralExpression} */
@@ -265,7 +270,8 @@ export const parseSurfaceRows = (path, source) => {
 /**
  * The leaves of the tree: one per command path. The first row of a path
  * declares its `json` mark, as the tree builds a node; its options are those
- * of every usage, so one candidate usage makes the leaf a candidate.
+ * of every usage, and one implemented usage makes the leaf implemented, as in
+ * `maia help --json`.
  * @param {ReadonlyArray<SurfaceRow>} rows
  * @returns {ReadonlyArray<Leaf>}
  */
@@ -291,9 +297,9 @@ export const leavesOf = (rows) => {
                 ),
               ),
             ].toSorted(),
-            status: forms.some(({ status }) => status === "candidate")
-              ? "candidate"
-              : "implemented",
+            status: forms.some(({ status }) => status === "implemented")
+              ? "implemented"
+              : "candidate",
             where: first.where,
           },
         ];
@@ -315,12 +321,15 @@ export const readSurfaceLeaves = (root) => {
   };
 };
 
-/** The leaves an action names, in the order it names them. @param {Action} action @param {ReadonlyArray<Leaf>} leaves */
+/** Whether an action names a group, `<group> *`, and not one leaf. @param {Action} action */
+const isGroup = ({ leaf }) => leaf.endsWith(" *");
+
+/** The leaf an action names, or every leaf under its group, in the order of the tree. @param {Action} action @param {ReadonlyArray<Leaf>} leaves */
 const namedLeaves = (action, leaves) =>
-  action.leaves.flatMap((name) =>
-    leaves.filter(({ leaf }) =>
-      name.endsWith(" *") ? leaf.startsWith(name.slice(0, -1)) : leaf === name,
-    ),
+  leaves.filter(({ leaf }) =>
+    isGroup(action)
+      ? leaf.startsWith(action.leaf.slice(0, -1))
+      : leaf === action.leaf,
   );
 
 /** The confirmation contract a mutating action's leaf lacks. @param {Action} action @param {Leaf} leaf */
@@ -335,7 +344,8 @@ const lackingOf = (action, leaf) =>
   ].toSorted();
 
 /**
- * One measure per leaf that does the action, or one that names no leaf.
+ * One measure per leaf that does the action and one per leaf of its `matches`
+ * that the tree lost (`gone`), or one that names no leaf.
  * @param {Action} action @param {ReadonlyArray<Leaf>} leaves
  * @returns {ReadonlyArray<Measure>}
  */
@@ -344,15 +354,38 @@ const measuresOf = (action, leaves) => {
   const doing = near.filter((leaf) =>
     (action.options ?? []).every((option) => leaf.options.includes(option)),
   );
-  return doing.length === 0
-    ? [{ action, lacks: ["leaf"], leaf: undefined, near }]
-    : doing.map((leaf) => ({
-        action,
-        lacks: lackingOf(action, leaf),
-        leaf,
-        near,
-      }));
+  const missing = { action, lacks: ["leaf"], leaf: undefined, near };
+  const gone = (action.matches ?? []).filter(
+    (name) => !near.some(({ leaf }) => leaf === name),
+  );
+  return doing.length + gone.length === 0
+    ? [missing]
+    : [
+        ...doing.map((leaf) => ({
+          action,
+          lacks: lackingOf(action, leaf),
+          leaf,
+          near,
+        })),
+        ...gone.map((name) => ({ ...missing, gone: name })),
+      ];
 };
+
+/**
+ * The finding of each leaf under an action's group that its `matches` lack: a
+ * leaf the list does not hold could leave the tree with the check still green.
+ * @param {Action} action @param {ReadonlyArray<Leaf>} leaves
+ * @returns {ReadonlyArray<string>}
+ */
+const unlistedOf = (action, leaves) =>
+  isGroup(action)
+    ? namedLeaves(action, leaves)
+        .filter(({ leaf }) => !(action.matches ?? []).includes(leaf))
+        .map(
+          ({ leaf, where }) =>
+            `${where}: [matches] maia ${leaf} (${action.action}): the action measures every leaf under maia ${action.leaf.slice(0, -2)} and its "matches" in ACTIONS lack this one; add it there, so the check fails if the tree loses it`,
+        )
+    : [];
 
 /**
  * Pure: one measure per leaf that does an action, and one for an action that
@@ -372,12 +405,14 @@ const labelOf = ({ action, lacks, leaf }) =>
   `${action}${leaf === undefined ? "" : ` (maia ${leaf})`} ${lacks}`;
 
 /** @param {Measure} measure @returns {ReadonlyArray<Gap>} */
-const gapsOf = ({ action, lacks, leaf }) =>
-  lacks.map((lack) => ({
+const gapsOf = ({ action, gone, lacks, leaf }) => {
+  const name = leaf?.leaf ?? gone;
+  return lacks.map((lack) => ({
     action: action.action,
     lacks: lack,
-    ...(leaf === undefined ? {} : { leaf: leaf.leaf }),
+    ...(name === undefined ? {} : { leaf: name }),
   }));
+};
 
 /** The fix a missing flag names. @param {Action} action @param {string} flag */
 const fixOf = (action, flag) => {
@@ -395,10 +430,12 @@ const fixOf = (action, flag) => {
 };
 
 /** The line a gap the list lacks prints. @param {Measure} measure @param {string} lack */
-const newGap = ({ action, leaf, near }, lack) => {
+const newGap = ({ action, gone, leaf, near }, lack) => {
   if (leaf !== undefined)
     return `${leaf.where}: [${lack}] maia ${leaf.leaf} (${action.action}): ${fixOf(action, lack)}`;
-  const named = action.leaves.map((name) => `maia ${name}`).join(", ");
+  if (gone !== undefined)
+    return `${SCRIPT}: [leaf] ${action.action}: maia ${gone} is no longer a leaf of the command tree, so the action needs a screen or a file edit there; restore the leaf, or remove it from the action's "matches" in ACTIONS`;
+  const named = `maia ${action.leaf}`;
   const needs = (action.options ?? []).join(", ");
   return near.length === 0
     ? `${SCRIPT}: [leaf] ${action.action}: no leaf of the command tree does it, so it needs a screen or a file edit; add ${named}, or name the leaf that does it in ACTIONS`
@@ -489,6 +526,7 @@ export const checkSurface = ({ actions, count, entries, leaves }) => {
     findings: [
       ...judged.filter((item) => typeof item === "string"),
       ...countFinding(entries.length, count),
+      ...actions.flatMap((action) => unlistedOf(action, leaves)),
       ...measures.flatMap((measure) =>
         gapsOf(measure)
           .filter((gap) => !accepted.has(keyOf(gap)))
@@ -562,8 +600,9 @@ const measuredOf = (measures) =>
   measures.filter(({ leaf }) => leaf !== undefined).length;
 
 /** @param {Measure} measure */
-const leafCell = ({ action, leaf, near }) => {
+const leafCell = ({ action, gone, leaf, near }) => {
   if (leaf !== undefined) return `\`maia ${leaf.leaf}\``;
+  if (gone !== undefined) return `missing (\`maia ${gone}\`)`;
   return near.length === 0
     ? "missing"
     : `missing (${near.map((each) => `\`maia ${each.leaf}\``).join(", ")} without ${(action.options ?? []).map((option) => `\`${option}\``).join(", ")})`;

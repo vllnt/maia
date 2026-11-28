@@ -94,12 +94,20 @@
     { "action": "panel origin set", "lacks": "leaf" },
     { "action": "panel origin read", "lacks": "leaf" },
     {
-      "action": "pairing",
+      "action": "pairing redeem",
       "lacks": "--confirm-stdin",
       "leaf": "node pair redeem"
     },
-    { "action": "pairing", "lacks": "--dry-run", "leaf": "node pair redeem" },
-    { "action": "pairing", "lacks": "--yes", "leaf": "node pair redeem" },
+    {
+      "action": "pairing redeem",
+      "lacks": "--dry-run",
+      "leaf": "node pair redeem"
+    },
+    {
+      "action": "pairing redeem",
+      "lacks": "--yes",
+      "leaf": "node pair redeem"
+    },
     { "action": "setup from a declarative file", "lacks": "leaf" },
     { "action": "migrate plan", "lacks": "leaf" },
     { "action": "migrate apply", "lacks": "leaf" },
