@@ -1261,6 +1261,8 @@ mod tests {
         );
         let mut account = admission.clone();
         account["saturation"] = json!("account");
+        let mut node = admission.clone();
+        node["saturation"] = json!("node");
         let mut not_retryable = admission.clone();
         not_retryable["retryable"] = json!(false);
         let credential =
@@ -1272,6 +1274,7 @@ mod tests {
             ("outcome unknown", frame("outcome_unknown", None)),
             ("deadline", frame("deadline_exceeded", None)),
             ("account saturation", frame("remote_error", Some(account))),
+            ("node saturation", frame("remote_error", Some(node))),
             ("saturation unnamed", frame("remote_error", Some(unnamed))),
             (
                 "admission not retryable",

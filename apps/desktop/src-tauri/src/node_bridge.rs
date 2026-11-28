@@ -1353,7 +1353,7 @@ fn valid_protocol_error(error: &serde_json::Map<String, Value>) -> bool {
     let saturation = error.get("saturation").map(Value::as_str);
     let resource = error.get("resource").map(Value::as_str);
     let saturation_valid = saturation.is_none_or(|kind| {
-        code == Some("saturated") && matches!(kind, Some("admission" | "account" | "host"))
+        code == Some("saturated") && matches!(kind, Some("admission" | "account" | "host" | "node"))
     });
     let resource_valid = resource.is_none_or(|name| {
         saturation == Some(Some("host")) && matches!(name, Some("cpu" | "disk" | "memory"))
@@ -2601,6 +2601,18 @@ mod tests {
         for kind in ["admission", "account"] {
             assert_eq!(refusal("saturated", &[("saturation", kind)]), Some(false));
         }
+        // Any other limit the Node sets on itself, retryable or not (D-409).
+        for retryable in [true, false] {
+            assert_eq!(
+                answer(json!({
+                    "code": "saturated",
+                    "message": "Full.",
+                    "retryable": retryable,
+                    "saturation": "node"
+                })),
+                Some(false)
+            );
+        }
         for resource in ["cpu", "disk", "memory"] {
             assert_eq!(
                 refusal(
@@ -2610,8 +2622,10 @@ mod tests {
                 Some(false)
             );
         }
-        let refused: [&[(&str, &str)]; 7] = [
+        let refused: [&[(&str, &str)]; 9] = [
             &[("saturation", "disk")],
+            &[("saturation", "later")],
+            &[("saturation", "node"), ("resource", "disk")],
             &[("saturation", "host")],
             &[("resource", "disk")],
             &[("saturation", "admission"), ("resource", "disk")],
@@ -2709,6 +2723,11 @@ mod tests {
                 429,
                 uncorrelated("saturated", &[("saturation", "account")]),
             ),
+            (
+                "node saturation",
+                429,
+                uncorrelated("saturated", &[("saturation", "node")]),
+            ),
             ("admission not retryable", 429, not_retryable),
         ] {
             assert_eq!(
@@ -2758,6 +2777,10 @@ mod tests {
             (
                 "account saturation",
                 raw(429, uncorrelated("saturated", &[("saturation", "account")])),
+            ),
+            (
+                "node saturation",
+                raw(429, uncorrelated("saturated", &[("saturation", "node")])),
             ),
             ("admission at 503", raw(503, admission())),
             ("admission at 200", raw(200, admission())),
