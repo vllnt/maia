@@ -395,7 +395,8 @@ export const readPipedConfirmation = (
   return Effect.succeed(command);
 };
 
-const homeOf = (override: string | undefined) =>
+/** The Maia home a command works on: the override, `MAIA_HOME`, else `~/.maia`. */
+export const homeOf = (override: string | undefined) =>
   override === undefined
     ? Config.option(Config.String("MAIA_HOME")).pipe(
         Effect.orDie,
@@ -442,7 +443,8 @@ const statusResult = (layout: ReleaseLayout) =>
 
 type RootOverride = { readonly runtimeRootOverride?: string };
 
-const currentActor = Effect.try({
+/** The signed-in user who runs this command. */
+export const currentActor = Effect.try({
   catch: (error) =>
     makeNodeRuntimeError(
       "release_failed",

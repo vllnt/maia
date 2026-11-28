@@ -1,11 +1,14 @@
-export { runProcess } from "./child-process.js";
+export { type ProcessResult, runProcess } from "./child-process.js";
 export { FreeSpace, freeSpaceLayer } from "./disk/index.js";
 export { guardManagedStart, updatesSelectingThisNode } from "./guard.js";
 export { installRelease, type InstallResult } from "./install.js";
 export {
   channelOfVersion,
   compareVersions,
+  encodeSelection,
+  launcherScript,
   layoutOf,
+  programPath,
   type ReleaseLayout,
 } from "./layout.js";
 export { sha256Hex } from "./records.js";
@@ -15,7 +18,13 @@ export {
   ReleaseSource,
   releaseSourceLayer,
 } from "./source.js";
-export { readStatus, type ReleaseStatus } from "./store.js";
+export {
+  isSymlink,
+  readSelection,
+  readStatus,
+  type ReleaseStatus,
+  replaceAtomically,
+} from "./store.js";
 export {
   type UpdateConfirmation,
   updateRelease,

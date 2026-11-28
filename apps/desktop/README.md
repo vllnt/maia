@@ -193,7 +193,8 @@ SIGTERM, then SIGKILL after 10 seconds. A failed start is reported as
 `exited_after_ready`) and is not retried within 5 seconds. Without a Node or
 an executable, which is always the case in a release build, the state is
 `unavailable` (`node_not_running`). Desktop never
-installs a LaunchAgent or service; that is the CLI's job (RL3).
+installs a LaunchAgent or service; that is the CLI's job (RL3): on macOS,
+`maia-node service install` (MAC-SVC, D-385).
 
 Desktop holds a private stdin pipe for each Node it starts and sets
 `MAIA_DESKTOP_PARENT_PIPE=1` on that child only. Closing Desktop, SIGTERM,

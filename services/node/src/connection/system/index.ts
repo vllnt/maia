@@ -27,6 +27,7 @@ export {
 } from "./upkeep.js";
 export { commitUpkeep, readUpkeepState, replayUpkeep } from "./upkeep-store.js";
 export {
+  locateVendorCli,
   makeVendorCliService,
   type VendorCliInput,
   type VendorCliService,

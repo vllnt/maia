@@ -3,7 +3,11 @@ import type { ServiceDefinition } from "./plan.js";
 import { isPlainAbsolutePath, PROFILE_PATTERN, shellQuote } from "./quote.js";
 
 /** Node.js variables a login or user-manager environment could inject. */
-const NODE_ENVIRONMENT = ["NODE_OPTIONS", "NODE_PATH", "NODE_EXTRA_CA_CERTS"];
+export const NODE_ENVIRONMENT: readonly string[] = [
+  "NODE_OPTIONS",
+  "NODE_PATH",
+  "NODE_EXTRA_CA_CERTS",
+];
 
 /** The shell line that drops them before the pinned runtime runs. */
 export const UNSET_NODE_ENVIRONMENT = `unset ${NODE_ENVIRONMENT.join(" ")}`;

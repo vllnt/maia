@@ -39,6 +39,7 @@ export {
   type SystemSetupState,
 } from "./records.js";
 export {
+  locateVendorCli,
   makeUpdateAvailability,
   makeVendorCliService,
   type SystemIntegration,

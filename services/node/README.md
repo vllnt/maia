@@ -61,7 +61,12 @@ worktree and never touches your real `~/.maia`. See the
 the result in SQLite, writes a receipt and runs Codex and Claude Code workers
 as child processes under a native process host. On Linux,
 `maia-node remote install --local` installs a managed background service on
-this machine; other systems are planned. The
+this machine. On macOS, `maia-node service install` installs the selected
+release as a per-user background service that the Desktop app attaches to
+([install](../../docs/getting-started/install.mdx)); it is tested against a
+stand-in for the service manager and not yet proven on a Mac. The service
+commands write no receipt, like `maia-node release use`: the Node is not
+running when they run. Other systems are planned. The
 [roadmap](../../ROADMAP.md) tracks each
 slice.
 

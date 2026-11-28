@@ -18,6 +18,7 @@ import {
   toProtocolError,
 } from "../runtime/errors/index.js";
 import type { NativeProcessHostReleaseIdentity } from "../runtime/process/resource/native-host/artifact/index.js";
+import type { ServiceHost } from "../service/index.js";
 
 import { INVALID_PROFILE_MESSAGE, isProfileName } from "./profile-name.js";
 import {
@@ -31,6 +32,11 @@ import {
   releaseServicesLayer,
   runReleaseCommand,
 } from "./release-command.js";
+import {
+  runServiceCommandLine,
+  SERVICE_USAGE,
+  type ServiceServices,
+} from "./service-command.js";
 import {
   checkState,
   formatStateCheck,
@@ -58,6 +64,7 @@ export type NodeHelpResult = {
       | "help"
       | "release"
       | "remote"
+      | "service"
       | "state"
       | "version";
     readonly summary: string;
@@ -106,6 +113,10 @@ export type RunNodeCliOptions = {
   /** Child processes, files and standard streams for `bridge` and `remote`. */
   readonly remotePlatform?: Layer.Layer<RemotePlatform>;
   readonly runtimeRootOverride?: string;
+  /** The machine `service` works on; this one when absent. */
+  readonly serviceHost?: ServiceHost;
+  /** Files and the service manager for `service`. */
+  readonly serviceServices?: Layer.Layer<ServiceServices>;
   readonly version: string;
 };
 
@@ -139,6 +150,7 @@ const HELP_USAGE = [
   "maia-node [--json] --desktop [--profile <name>] [--bootstrap-channel]",
   "maia-node state check [--profile <name>] [--json]",
   ...RELEASE_USAGE,
+  ...SERVICE_USAGE,
   ...REMOTE_USAGE,
 ] as const;
 
@@ -163,6 +175,11 @@ const HELP_COMMANDS = [
     name: "remote",
     summary:
       "Probe a Linux host over SSH, install a pinned Node as a systemd user service, roll it back (swaps the release, never restores the database) or uninstall it.",
+  },
+  {
+    name: "service",
+    summary:
+      "On macOS, install, show or remove the per-user background service that runs the installed Node of one profile (source candidate).",
   },
   {
     name: "state",
@@ -202,8 +219,10 @@ ${commandLines}
 Desktop-local lifecycle, readiness, status, and shutdown are implemented.
 A remote Node runs as a systemd user service reached over the SSH stdio
 bridge; it never listens beyond loopback. On Linux, \`maia-node remote install
---local\` installs the same managed service on this machine, with no SSH. A
-local background service for other systems remains planned and unavailable.
+--local\` installs the same managed service on this machine, with no SSH. On
+macOS, \`maia-node service install\` runs the installed Node as a per-user
+background service. A local background service for other systems remains
+planned and unavailable.
 `;
 };
 
@@ -552,6 +571,19 @@ const runRemote = (
   }).pipe(Effect.provide(options.remotePlatform ?? remotePlatformLayer));
 };
 
+const runService = (
+  arguments_: readonly string[],
+  options: RunNodeCliOptions,
+): Effect.Effect<number> =>
+  runServiceCommandLine(arguments_, {
+    ...(options.releaseHome === undefined ? {} : { home: options.releaseHome }),
+    ...(options.serviceHost === undefined ? {} : { host: options.serviceHost }),
+    io: options.io,
+    ...(options.serviceServices === undefined
+      ? {}
+      : { services: options.serviceServices }),
+  });
+
 export const runNodeCli = (
   arguments_: readonly string[],
   options: RunNodeCliOptions,
@@ -559,26 +591,20 @@ export const runNodeCli = (
   if (arguments_[0] === "bridge" || arguments_[0] === "remote") {
     return runRemote(arguments_, options);
   }
+  const usageError = (error: ProtocolError): Effect.Effect<number> =>
+    Effect.sync(() =>
+      reportError({
+        error,
+        io: options.io,
+        json: arguments_.includes("--json"),
+      }),
+    );
   const validationError = validateArguments(arguments_);
-  if (validationError !== undefined) {
-    return Effect.sync(() =>
-      reportError({
-        error: validationError,
-        io: options.io,
-        json: arguments_.includes("--json"),
-      }),
-    );
-  }
+  if (validationError !== undefined) return usageError(validationError);
   if (arguments_[0] === "release") return runRelease(arguments_, options);
+  if (arguments_[0] === "service") return runService(arguments_, options);
   const parsed = parseArguments(arguments_);
-  if (isProtocolError(parsed)) {
-    return Effect.sync(() =>
-      reportError({
-        error: parsed,
-        io: options.io,
-        json: arguments_.includes("--json"),
-      }),
-    );
-  }
-  return runParsedCommand(parsed, options);
+  return isProtocolError(parsed)
+    ? usageError(parsed)
+    : runParsedCommand(parsed, options);
 };

@@ -130,8 +130,14 @@ type Context = {
   readonly timeout: Duration.Input;
 };
 
+/** What decides where the lookup finds a CLI: the files, the home and the PATH of the Node. */
+type Search = Pick<
+  Context,
+  "fileSystem" | "home" | "path" | "systemDirectories"
+>;
+
 /** Where the official installers and package managers put the CLIs. */
-const usualDirectories = (context: Context): readonly string[] => [
+const usualDirectories = (context: Search): readonly string[] => [
   ...(context.home === undefined
     ? []
     : [
@@ -143,14 +149,14 @@ const usualDirectories = (context: Context): readonly string[] => [
   ...context.systemDirectories,
 ];
 
-const isExecutable = (context: Context, path: string) =>
+const isExecutable = (context: Search, path: string) =>
   context.fileSystem.stat(path).pipe(
     Effect.map((info) => info.type === "File" && (info.mode & 0o111) !== 0),
     Effect.orElseSucceed(() => false),
   );
 
 /** The first PATH entry holding the name decides, as approval resolves it. */
-const onNodePath = (context: Context, command: string) => {
+const onNodePath = (context: Search, command: string) => {
   const search = parseHarnessSearchPath(context.path);
   const directories = search.state === "valid" ? search.directories : [];
   return Effect.findFirst(directories, (directory) =>
@@ -169,10 +175,51 @@ const onNodePath = (context: Context, command: string) => {
   );
 };
 
-const inUsualPlace = (context: Context, command: string) =>
+const inUsualPlace = (context: Search, command: string) =>
   Effect.findFirst(usualDirectories(context), (directory) =>
     isExecutable(context, join(directory, command)),
   ).pipe(Effect.map(Option.map((directory) => join(directory, command))));
+
+/** The binary of one CLI, and whether the Node's PATH resolves its name to it. */
+const locate = Effect.fn("VendorCli.locate")(function* (
+  context: Search,
+  name: Vendor["command"],
+) {
+  const onPath = yield* onNodePath(context, name);
+  const found = Option.isSome(onPath)
+    ? onPath
+    : yield* inUsualPlace(context, name);
+  return Option.map(found, (path) => ({
+    onNodePath: Option.isSome(onPath),
+    path,
+  }));
+});
+
+/**
+ * Where a Node with this home and PATH finds one vendor CLI, without running
+ * it: the lookup `detect` starts with. A Session uses the CLI when
+ * `onNodePath` is true, so whoever writes the environment of a Node (a
+ * service definition) reads its PATH from here.
+ */
+export const locateVendorCli = (
+  search: {
+    readonly home: string;
+    readonly path: string;
+    readonly systemDirectories?: readonly string[];
+  },
+  name: Vendor["command"],
+) =>
+  FileSystem.FileSystem.use((fileSystem) =>
+    locate(
+      {
+        fileSystem,
+        home: search.home,
+        path: search.path,
+        systemDirectories: search.systemDirectories ?? SYSTEM_DIRECTORIES,
+      },
+      name,
+    ),
+  );
 
 const bounded = <TError>(stream: Stream.Stream<Uint8Array, TError>) =>
   stream.pipe(
@@ -399,14 +446,11 @@ const detectWith = (context: Context) =>
     options: DetectOptions = {},
   ) {
     const vendor = executor === EXECUTOR_IDS.claudeCode ? CLAUDE : CODEX;
-    const onPath = yield* onNodePath(context, vendor.command);
-    const found = Option.isSome(onPath)
-      ? onPath
-      : yield* inUsualPlace(context, vendor.command);
+    const found = yield* locate(context, vendor.command);
     if (Option.isNone(found))
       return { auth: "unknown", binary: { found: false } } as const;
     return yield* probeBinary(context, vendor, {
-      found: { onNodePath: Option.isSome(onPath), path: found.value },
+      found: found.value,
       options,
     });
   });
