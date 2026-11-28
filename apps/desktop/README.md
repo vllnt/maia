@@ -392,6 +392,17 @@ pnpm --filter @maiaos/desktop test
 pnpm check:desktop
 ```
 
+`cargo` must be on `PATH`. A Rust toolchain installed without its shell
+setup keeps `cargo` in its own `bin` folder: add that folder to `PATH` first,
+or the native checks stop at the first `cargo` call. In a fresh worktree,
+build the renderer's workspace packages before the renderer, since
+`pnpm build:renderer` reads their `dist` output:
+
+```sh
+pnpm exec turbo run build --filter='@maiaos/client^...'
+pnpm --filter @maiaos/desktop build:renderer
+```
+
 Linux builds need the `webkit2gtk-4.1` and `openssl` development packages.
 Delete `apps/desktop/src-tauri/target` or `apps/client/dist` to recover from a
 corrupted local build; both are rebuilt per worktree.

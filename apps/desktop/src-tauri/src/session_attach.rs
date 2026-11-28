@@ -211,6 +211,40 @@ mod tests {
     }
 
     #[test]
+    fn a_new_page_ends_every_attachment_the_page_before_it_held() {
+        use crate::observation_bridge::tests::{all_stopped, held_relay};
+        use crate::observation_bridge::MAX_ACTIVE_OBSERVATIONS;
+
+        tauri::async_runtime::block_on(async {
+            let registry = AttachRegistry::default();
+            let mut flags = Vec::new();
+            for index in 0..MAX_ACTIVE_OBSERVATIONS {
+                let (relay, released) = held_relay();
+                registry
+                    .0
+                    .start(format!("attach_old{index}"), relay)
+                    .unwrap();
+                flags.push(released);
+            }
+            assert!(registry
+                .0
+                .start("attach_new0".to_string(), std::future::pending())
+                .is_err());
+            registry.cancel_all();
+            assert!(
+                all_stopped(&flags).await,
+                "a released attachment kept running"
+            );
+            for index in 0..MAX_ACTIVE_OBSERVATIONS {
+                registry
+                    .0
+                    .start(format!("attach_new{index}"), std::future::pending())
+                    .unwrap_or_else(|error| panic!("slot {index} still held: {:?}", error.reason));
+            }
+        });
+    }
+
+    #[test]
     fn attach_ids_are_bounded_tokens() {
         assert!(validate_attach_id("attach_0a1B").is_ok());
         for invalid in [

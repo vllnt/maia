@@ -24,7 +24,7 @@ use crate::node_bridge::{
     validate_window, BridgeError, BridgeErrorReason, DesktopNodeContext, ObservationTarget,
 };
 
-const MAX_ACTIVE_OBSERVATIONS: usize = 4;
+pub(crate) const MAX_ACTIVE_OBSERVATIONS: usize = 4;
 const MAX_FRAME_BYTES: usize = 262_144;
 const MAX_SUBSCRIBE_BYTES: usize = 4096;
 const MAX_SUBSCRIPTION_ID_BYTES: usize = 96;
@@ -273,7 +273,7 @@ pub fn observation_cancel(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::node_bridge::observation_target_for_test;
     use tokio_tungstenite::tungstenite::handshake::server::{
@@ -395,12 +395,42 @@ mod tests {
     }
 
     /// Sets its flag when the relay that owns it is dropped.
-    struct Released(Arc<std::sync::atomic::AtomicBool>);
+    pub(crate) struct Released(pub(crate) Arc<std::sync::atomic::AtomicBool>);
 
     impl Drop for Released {
         fn drop(&mut self) {
             self.0.store(true, std::sync::atomic::Ordering::Release);
         }
+    }
+
+    /// A relay that runs until it is aborted, and a flag set when it stops.
+    pub(crate) fn held_relay() -> (
+        impl Future<Output = ()> + Send + 'static,
+        Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        let released = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let held = Released(released.clone());
+        (
+            async move {
+                let _held = held;
+                std::future::pending::<()>().await;
+            },
+            released,
+        )
+    }
+
+    /// Waits up to 5 seconds for every relay to stop.
+    pub(crate) async fn all_stopped(flags: &[Arc<std::sync::atomic::AtomicBool>]) -> bool {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while !flags
+                .iter()
+                .all(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
+            {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .is_ok()
     }
 
     #[test]
@@ -432,16 +462,24 @@ mod tests {
     fn a_new_page_frees_every_slot_the_page_before_it_held() {
         tauri::async_runtime::block_on(async {
             let registry = ObservationRegistry::default();
+            let mut flags = Vec::new();
             for index in 0..MAX_ACTIVE_OBSERVATIONS {
+                let (relay, released) = held_relay();
                 registry
-                    .start(format!("observation_old{index}"), std::future::pending())
+                    .start(format!("observation_old{index}"), relay)
                     .unwrap();
+                flags.push(released);
             }
             let held = registry
                 .start("observation_new0".to_string(), std::future::pending())
                 .unwrap_err();
             assert_eq!(held.reason, BridgeErrorReason::Saturated);
+            tokio::task::yield_now().await;
+            assert!(!flags
+                .iter()
+                .any(|flag| flag.load(std::sync::atomic::Ordering::Acquire)));
             registry.cancel_all();
+            assert!(all_stopped(&flags).await, "a released relay kept running");
             for index in 0..MAX_ACTIVE_OBSERVATIONS {
                 registry
                     .start(format!("observation_new{index}"), std::future::pending())

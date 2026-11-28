@@ -413,6 +413,29 @@ void test("reaches a remote Node only through the system ssh with the SDK's opti
   );
 });
 
+void test("a new page or a closed window releases what the page before it held", () => {
+  const entry = readTauriSource("src/lib.rs");
+  assert.match(
+    entry,
+    /\.on_page_load\(\|webview, payload\| \{\s*if payload\.event\(\) == tauri::webview::PageLoadEvent::Started \{\s*renderer_gone\(webview\);\s*\}\s*\}\)/u,
+  );
+  assert.match(
+    entry,
+    /\.on_window_event\(\|window, event\| \{\s*if let tauri::WindowEvent::Destroyed = event \{\s*renderer_gone\(window\);\s*\}\s*\}\)/u,
+  );
+  const release = entry.slice(entry.indexOf("fn renderer_gone<"));
+  const calls = [
+    /dictation_bridge::renderer_gone\(\);/u,
+    /\.state::<observation_bridge::ObservationRegistry>\(\)\s*\.cancel_all\(\);/u,
+    /\.state::<session_attach::AttachRegistry>\(\)\s*\.cancel_all\(\);/u,
+  ];
+  assert.deepEqual(
+    calls.filter((call) => !call.test(release)),
+    [],
+  );
+  assert.equal(entry.match(/renderer_gone\((?:webview|window)\)/gu)?.length, 2);
+});
+
 void test("starts only the configured maia-node, reads only service show and never installs a service", () => {
   const lifecycle = readTauriSource("src/node_lifecycle.rs");
   // Exclude subprocess fixtures behind Rust's test configuration.
