@@ -15,8 +15,6 @@ import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import type { RoutineRequest } from "./contract.js";
 import { parseJsonObject } from "./proof.js";
 
-export const ROUTINE_AGGREGATE_TYPE = "routine";
-
 const statement = (database: DatabaseSync, sql: string): StatementSync => {
   const value = database.prepare(sql);
   value.setReadBigInts(true);

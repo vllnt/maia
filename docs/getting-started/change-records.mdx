@@ -1,0 +1,58 @@
+---
+title: Follow changes on a Node
+description: The Node signals each change with a record that names what moved and holds no data. A client reads the list again when its record arrives.
+---
+
+A **change record** says that something on the Node moved. It names one **aggregate** (a thing the Node keeps a revision for, such as one routine or one board task) and its new revision. It holds no data: a client that shows a list reads the list again through the operation that filled it.
+
+A client follows the Node's change stream with `observe.events`. In `@maiaos/sdk`, `watchNodeChanges` streams the records. Status: **Source candidate**.
+
+## What a record holds
+
+| Field               | Meaning                                                 |
+| ------------------- | ------------------------------------------------------- |
+| `aggregateType`     | The kind of thing that moved, from the table below.     |
+| `aggregateId`       | Which one moved.                                        |
+| `aggregateRevision` | Its revision after the change. It only grows.           |
+| `eventType`         | The name of the change, such as `node.pairing.changed`. |
+| `eventCursor`       | The record's place in the stream. Resume after it.      |
+| `recordedAt`        | When the Node recorded the change.                      |
+| `schemaVersion`     | The version of the record format.                       |
+
+A change that the Node refuses writes no record. A repeated command that the Node answers from its first receipt writes none either.
+
+## Aggregate types of the lists a client shows
+
+| What you show                | `aggregateType`        | `aggregateId`                  | Moves when                                                                                     | Read again                             |
+| ---------------------------- | ---------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Routines                     | `routine`              | The routine's ID               | A routine is created, paused, resumed or disabled.                                             | `routine.list`, `routine.show`         |
+| Agent definitions            | `agent`                | The agent's ID                 | An agent is created, revised or disabled.                                                      | `agents.list`, `agents.show`           |
+| Board tasks                  | `board_task`           | The task's ID                  | A task is created, claimed, renewed, released, settled, reopened, assigned or given new needs. | `board.task.list`, `board.task.show`   |
+| Board plans                  | `board`                | The Workspace's board          | A plan adds tasks.                                                                             | `board.task.list`                      |
+| Board threads                | `board_thread`         | The thread's ID                | A message is posted.                                                                           | `board.path.read`, `board.thread.show` |
+| A Session's goal             | `session-goal`         | The Session's ID               | The goal is set, updated, marked, moved to another state or cleared.                           | `goal.show`                            |
+| A Session's pull requests    | `session-pr`           | The Session's ID               | A pull request is linked, its watch changes, a poll reads another state or a wake is recorded. | `pr.status`                            |
+| Synced skills of a Workspace | `skills`               | `sync.` and the Workspace name | A skills set is applied or rolled back.                                                        | `skills.sync.show`                     |
+| Project instructions         | `project-instructions` | The Project's ID               | The instructions change.                                                                       | `project.instructions.show`            |
+| Pairings (paired devices)    | `pairing`              | The pairing's ID               | A code is confirmed, a device redeems it or the pairing is revoked.                            | `node.pairing.show`                    |
+
+The Node writes other aggregate types too, such as the ones of Sessions. This table covers the lists above only.
+
+A pull request link also keeps its own `pr-link` stream. `pr.watch` compares that revision, so follow `session-pr` to know when to read `pr.status` again.
+
+## Who receives a record
+
+The stream checks the subscriber's credential first, then filters by the scopes the subscription names:
+
+- A Node scope receives every record.
+- An aggregate scope names one type and one ID, and receives the records of that aggregate alone.
+- A subscriber whose credential the Node does not accept receives no record: the Node closes the socket.
+
+A record grants no read. The read that follows it is authorized as any other read, by the role of the credential that asks.
+
+## What does not signal today
+
+- A poll that reads the same pull-request state as the one before it. Only the time of the reading moves, and that writes no record.
+- A routine that fires on its schedule, and the next time it will fire.
+- The count of turns a goal has used. A goal that runs out of budget does signal.
+- A pairing code that expires. The Node derives expiry from the time when it reads the pairing.

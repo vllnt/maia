@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
+import { PROJECT_INSTRUCTIONS_AGGREGATE_TYPE } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { canonicalJson, hash } from "../canonical-json/index.js";
@@ -13,7 +14,6 @@ import {
 } from "../storage/journal/index.js";
 
 import {
-  PROJECT_INSTRUCTIONS_AGGREGATE,
   PROJECT_INSTRUCTIONS_PREVIEW_TTL_MS,
   type ProjectInstructionsRequest,
   type ProjectInstructionsResult,
@@ -224,7 +224,7 @@ const journalEntry = (
   return {
     ...identity,
     aggregateId: input.projectId,
-    aggregateType: PROJECT_INSTRUCTIONS_AGGREGATE,
+    aggregateType: PROJECT_INSTRUCTIONS_AGGREGATE_TYPE,
     eventPayloadJson: JSON.stringify({
       digest,
       previousRevision: input.expectedRevision,
@@ -235,7 +235,7 @@ const journalEntry = (
     expectedRevision: BigInt(input.expectedRevision),
     resultJson: JSON.stringify({ digest, revision }),
     targetId: input.projectId,
-    targetType: PROJECT_INSTRUCTIONS_AGGREGATE,
+    targetType: PROJECT_INSTRUCTIONS_AGGREGATE_TYPE,
   };
 };
 

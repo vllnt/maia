@@ -21,6 +21,7 @@ import {
   MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
   MAX_PROJECT_INSTRUCTIONS_BYTES,
   MAX_WORKSPACE_MEMBERSHIPS,
+  PROJECT_INSTRUCTIONS_AGGREGATE_TYPE,
 } from "./policy.js";
 import {
   PROJECT_CONTEXT_NOTE_SCHEMA_VERSION,
@@ -416,7 +417,7 @@ export const projectInstructionsChangeConfirmResultEffectSchema = Schema.Struct(
       value.receipt.actorId === value.actorId &&
       value.receipt.commandId === value.commandId &&
       value.receipt.method === value.method &&
-      value.receipt.target.type === "project-instructions" &&
+      value.receipt.target.type === PROJECT_INSTRUCTIONS_AGGREGATE_TYPE &&
       value.receipt.target.id === value.projectId &&
       value.receipt.aggregateRevision === value.revision &&
       BigInt(value.revision) === BigInt(value.expectedRevision) + 1n,

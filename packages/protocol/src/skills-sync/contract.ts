@@ -53,6 +53,9 @@ export type SkillsSyncConfirmResult = InferRuntimeSchema<
   typeof skillsSyncConfirmResultSchema
 >;
 
+/** The change stream of a Workspace's synced skills; a record names it as `sync.` and the Workspace's name. */
+export const SKILLS_SYNC_AGGREGATE_TYPE = "skills";
+
 /** Keep public declarations independent of the private Effect schema module. */
 export const SKILLS_SYNC_LIMITS: {
   readonly fileBytes: 131_072;

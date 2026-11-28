@@ -1,4 +1,5 @@
 export {
+  SKILLS_SYNC_AGGREGATE_TYPE,
   SKILLS_SYNC_LIMITS,
   type SkillsSyncConfirmParameters,
   skillsSyncConfirmParametersSchema,

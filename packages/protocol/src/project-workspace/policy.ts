@@ -6,6 +6,8 @@ export const MAX_PROJECT_CONTEXT_NOTES_PER_PROJECT = 1024;
  * together stay far inside one executor input.
  */
 export const MAX_PROJECT_INSTRUCTIONS_BYTES = 16_384;
+/** The change stream of one Project's instructions; a record names the Project by its ID. */
+export const PROJECT_INSTRUCTIONS_AGGREGATE_TYPE = "project-instructions";
 export const MAX_WORKSPACE_MEMBERSHIPS = 32;
 
 /** The most UTF-8 bytes one knowledge file of a Project may hold (1 MiB). */

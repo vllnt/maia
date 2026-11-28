@@ -5,6 +5,7 @@ import { Crypto, Effect, type Semaphore } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { wrapStoreWrite } from "../storage/journal/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import type {
   GithubRequest,
@@ -67,10 +68,22 @@ const writeRequest = (
     executeGithubStoreRequest({ ...context, now }, request),
   );
 
+/** One of the watcher's writes at the writer lock, in one transaction with the change record it appends. */
+const watcherWrite = (
+  { database, semaphore }: Omit<GithubDatabaseInput, "makeId">,
+  write: (now: string) => void,
+) =>
+  wrapStoreWrite(semaphore, Effect.void, (now) => {
+    inImmediateTransaction(database, () => {
+      write(now);
+    });
+  });
+
 /**
  * GitHub storage over the Node's one connection. Operator changes journal a
  * receipt; the watcher's readings and event marks are the Node's own state
- * and take the same lock without one.
+ * and take the same lock without one. Each commits with the change record
+ * of the Session whose `pr.status` it moved.
  */
 export const makeGithubDatabaseOperations = ({
   database,
@@ -93,11 +106,11 @@ export const makeGithubDatabaseOperations = ({
     listWatchedLinks(database, MAX_WATCHED_LINKS),
   ),
   recordPrEvents: (linkId, events) =>
-    wrapStoreWrite(semaphore, Effect.void, (now) => {
+    watcherWrite({ database, semaphore }, (now) => {
       insertEvents(database, { events, linkId, now });
     }),
   recordPrObservation: (linkId, outcome) =>
-    wrapStoreWrite(semaphore, Effect.void, () => {
-      writeObservation(database, linkId, outcome);
+    watcherWrite({ database, semaphore }, (recordedAt) => {
+      writeObservation(database, { linkId, recordedAt }, outcome);
     }),
 });

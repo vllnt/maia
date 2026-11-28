@@ -169,7 +169,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "knowledge.changed",
     ],
   ],
-  ["pr", ["linked", "watch.changed"]],
+  ["pr", ["linked", "status.changed", "watch.changed"]],
   ["question", ["opened", "answered", "cancelled"]],
   [
     "remote_node",

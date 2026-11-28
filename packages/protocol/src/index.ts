@@ -540,6 +540,7 @@ export {
   prWatchParametersSchema,
   type PrWatchResult,
   prWatchResultSchema,
+  SESSION_PR_AGGREGATE_TYPE,
 } from "./github/index.js";
 export {
   GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
@@ -1051,6 +1052,7 @@ export {
   orchestrationTaskSummarySchema,
 } from "./orchestration/index.js";
 export {
+  PAIRING_AGGREGATE_TYPE,
   type PairingConfirmParameters,
   pairingConfirmParametersSchema,
   type PairingConfirmResult,
@@ -1156,6 +1158,7 @@ export {
   MIN_PROJECT_KNOWLEDGE_TERM_CHARACTERS,
   type Project,
   PROJECT_CONTEXT_NOTE_SCHEMA_VERSION,
+  PROJECT_INSTRUCTIONS_AGGREGATE_TYPE,
   PROJECT_KNOWLEDGE_CONTEXT_BYTES,
   PROJECT_SCHEMA_VERSION,
   type ProjectContextListParameters,
@@ -1430,6 +1433,7 @@ export {
   MAX_ROUTINE_TRIGGERS_SHOWN,
   MIN_ROUTINE_INTERVAL_MINUTES,
   type Routine,
+  ROUTINE_AGGREGATE_TYPE,
   ROUTINE_ERROR_CODES,
   ROUTINE_FIRE_REASONS,
   ROUTINE_SCHEMA_VERSION,
@@ -1861,6 +1865,7 @@ export {
   sessionTurnStatusSchema,
 } from "./session-stream/index.js";
 export {
+  SKILLS_SYNC_AGGREGATE_TYPE,
   SKILLS_SYNC_LIMITS,
   type SkillsSyncConfirmParameters,
   skillsSyncConfirmParametersSchema,

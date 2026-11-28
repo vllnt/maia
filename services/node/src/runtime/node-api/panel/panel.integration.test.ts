@@ -11,6 +11,7 @@ import {
   NODE_API_WEBSOCKET_CLOSE_CODES,
   NODE_API_WEBSOCKET_PROTOCOL,
   type NodeApiObservationFrame,
+  PAIRING_AGGREGATE_TYPE,
 } from "@maiaos/protocol";
 import {
   Effect,
@@ -24,6 +25,10 @@ import {
 import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import {
+  listObservationRecords,
+  readEventJournalSnapshot,
+} from "../../../events/index.js";
 import { resolvePairedPersonContext } from "../../../invocation-context/index.js";
 import {
   makePairingDatabaseOperations,
@@ -216,8 +221,17 @@ const openNode = (
     const serverInput = {
       ...base,
       database: {
-        ...base.database,
+        listObservationRecords: (page: {
+          readonly afterCursor: string;
+          readonly limit: number;
+        }) => Effect.sync(() => listObservationRecords(database, page)),
         observationCommits: yield* makeObservationCommitSignal(database),
+        readEventJournalSnapshot: (
+          identities: readonly {
+            readonly aggregateId: string;
+            readonly aggregateType: string;
+          }[],
+        ) => Effect.sync(() => readEventJournalSnapshot(database, identities)),
       },
       ...(options.panel === false
         ? {}
@@ -253,10 +267,14 @@ const openNode = (
 type Node = Effect.Success<ReturnType<typeof openNode>>;
 
 /** A person on the Node asks for a code, as `maia panel open` does over loopback. */
-const mintCode = (node: Node, commandId: string) =>
+const mintCode = (
+  node: Node,
+  commandId: string,
+  role: "operator" | "reader" = "operator",
+) =>
   Effect.gen(function* () {
     const shown = yield* node.store.previewPairing(OPERATOR, {
-      change: { kind: "create", role: "operator" },
+      change: { kind: "create", role },
       commandId,
     });
     const receipt = yield* node.store.confirmPairing(OPERATOR, shown);
@@ -280,9 +298,13 @@ const signIn = (origin: string, code: string) =>
     path: "/panel/session",
   });
 
-const signedIn = (node: Node, commandId = "command_pair_1") =>
+const signedIn = (
+  node: Node,
+  commandId = "command_pair_1",
+  role: "operator" | "reader" = "operator",
+) =>
   Effect.gen(function* () {
-    const { code, pairingId } = yield* mintCode(node, commandId);
+    const { code, pairingId } = yield* mintCode(node, commandId, role);
     const reply = yield* signIn(node.loopback, code);
     expect(reply.status).toBe(200);
     const cookie = /^maia-panel=([^;]+);/u.exec(
@@ -1364,6 +1386,81 @@ describe.skipIf(process.platform !== "linux")("panel listeners (#389)", () => {
         );
         expect(statuses.every((status) => status >= 400)).toBe(true);
         expect((yield* signIn(reached.loopback, code)).status).toBe(200);
+      }),
+    );
+  });
+});
+
+/** The change records an event frame carries; any other frame carries none. */
+const recordsOf = (frame: NodeApiObservationFrame) =>
+  frame.kind === "event" ? frame.data.records : [];
+
+/** A socket that subscribed with the operator's bearer to one pairing alone, past its snapshot. */
+const followPairing = (origin: string, pairingId: string) =>
+  Effect.promise(async () => {
+    const socket = await openWebSocket(origin);
+    const snapshot = nextFrame(socket);
+    subscribe(socket, {
+      scopes: [
+        {
+          aggregateId: pairingId,
+          aggregateType: PAIRING_AGGREGATE_TYPE,
+          kind: "aggregate",
+        },
+      ],
+    });
+    await snapshot;
+    return socket;
+  });
+
+describe("panel change records (OBS-1)", () => {
+  it("delivers a pairing's change record to a paired reader, to no subscription of another pairing and to no socket whose credential fails", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database);
+        const session = yield* signedIn(node, "command_pair_1", "reader");
+        const issued = yield* ticket(node.loopback, session);
+        const reader = yield* openPanelSocket(node.loopback, issued.ticket);
+        const readerSnapshot = nextFrame(reader);
+        subscribe(reader, { credential: issued.ticket });
+        yield* Effect.promise(() => readerSnapshot);
+        const other = yield* followPairing(node.loopback, session.pairingId);
+        const readerFrame = nextFrame(reader);
+        const otherFrame = nextFrame(other);
+
+        const minted = yield* mintCode(node, "command_pair_2");
+        const [record] = recordsOf(yield* Effect.promise(() => readerFrame));
+        expect(record).toMatchObject({
+          aggregateId: minted.pairingId,
+          aggregateRevision: "1",
+          aggregateType: PAIRING_AGGREGATE_TYPE,
+        });
+        expect(Object.keys(record ?? {}).sort()).toEqual([
+          "aggregateId",
+          "aggregateRevision",
+          "aggregateType",
+          "eventCursor",
+          "eventType",
+          "recordedAt",
+          "schemaVersion",
+        ]);
+
+        const stranger = yield* Effect.promise(() =>
+          openWebSocket(node.loopback),
+        );
+        const strangerFrames: unknown[] = [];
+        stranger.on("message", (frame) => strangerFrames.push(frame));
+        const refused = nextClose(stranger);
+        subscribe(stranger, { credential: minted.code });
+        expect((yield* Effect.promise(() => refused)).code).toBe(4401);
+        expect(strangerFrames).toEqual([]);
+
+        yield* revoke(node, session.pairingId);
+        expect(
+          recordsOf(yield* Effect.promise(() => otherFrame)).map(
+            ({ aggregateId }) => aggregateId,
+          ),
+        ).toEqual([session.pairingId]);
       }),
     );
   });

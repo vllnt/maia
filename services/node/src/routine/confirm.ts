@@ -1,5 +1,6 @@
 import {
   type Routine,
+  ROUTINE_AGGREGATE_TYPE,
   ROUTINE_SCHEMA_VERSION,
   type RoutineCreatePreviewResult,
   type RoutineDisablePreviewResult,
@@ -39,7 +40,6 @@ import {
   insertRoutine,
   moveEventCursorToHead,
   readRoutine,
-  ROUTINE_AGGREGATE_TYPE,
   updateRoutineState,
 } from "./record.js";
 import { admitSchedule } from "./schedule.js";

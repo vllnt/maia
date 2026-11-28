@@ -21,6 +21,13 @@ import {
 
 export const MAX_PR_LINKS_PER_SESSION: number = maximumLinksPerSession;
 
+/**
+ * The change stream of a Session's pull requests: a record names the Session
+ * by its ID, and the revision moves whenever what `pr.status` answers for it
+ * changes: a link, a watch change, a changed reading or a new wake.
+ */
+export const SESSION_PR_AGGREGATE_TYPE = "session-pr";
+
 export const githubConnectionSchema = makeEffectRuntimeSchema(
   githubConnectionEffectSchema,
 );

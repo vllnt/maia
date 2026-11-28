@@ -31,6 +31,7 @@ import {
   MAX_ROUTINE_TRIGGER_FILTERS,
   MAX_ROUTINE_TRIGGER_RATE_PER_MINUTE,
   MAX_ROUTINE_TRIGGERS_SHOWN,
+  ROUTINE_AGGREGATE_TYPE,
   ROUTINE_FIRE_REASONS,
   ROUTINE_SCHEMA_VERSION,
   ROUTINE_TRIGGER_SCHEMA_VERSION,
@@ -387,7 +388,7 @@ const receiptMatches = (value: {
   readonly receipt: typeof commandReceiptEffectSchema.Type;
   readonly routine: typeof routineEffectSchema.Type;
 }) =>
-  value.receipt.target.type === "routine" &&
+  value.receipt.target.type === ROUTINE_AGGREGATE_TYPE &&
   value.receipt.target.id === value.routine.id &&
   value.receipt.aggregateRevision === value.routine.revision;
 

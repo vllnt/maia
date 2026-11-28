@@ -11,6 +11,9 @@ import {
   pairingShowResultEffectSchema,
 } from "./effect-schema.js";
 
+/** The change stream of one pairing: a paired device or its unused code. */
+export const PAIRING_AGGREGATE_TYPE = "pairing";
+
 export const pairingPreviewParametersSchema = makeEffectRuntimeSchema(
   pairingPreviewParametersEffectSchema,
 );

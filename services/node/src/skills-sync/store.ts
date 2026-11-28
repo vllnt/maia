@@ -1,7 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import type { SkillsSyncPreviewParameters } from "@maiaos/protocol";
+import {
+  SKILLS_SYNC_AGGREGATE_TYPE,
+  type SkillsSyncPreviewParameters,
+} from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { canonicalJson, hash } from "../canonical-json/index.js";
@@ -22,7 +25,10 @@ const METHOD = "skills.sync.confirm";
 const PREVIEW_TTL_MS = 300_000;
 
 const streamOf = (workspace: string) =>
-  ({ aggregateId: `sync.${workspace}`, aggregateType: "skills" }) as const;
+  ({
+    aggregateId: `sync.${workspace}`,
+    aggregateType: SKILLS_SYNC_AGGREGATE_TYPE,
+  }) as const;
 
 type Kind = "apply" | "rollback";
 type Change = SkillsSyncPreviewParameters["change"];

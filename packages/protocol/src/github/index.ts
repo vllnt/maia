@@ -28,5 +28,6 @@ export {
   prWatchParametersSchema,
   type PrWatchResult,
   prWatchResultSchema,
+  SESSION_PR_AGGREGATE_TYPE,
 } from "./contract.js";
 export { GITHUB_FEATURE } from "./feature.js";

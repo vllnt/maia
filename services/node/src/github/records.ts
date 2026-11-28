@@ -5,10 +5,12 @@ import {
   githubConnectionSchema,
   type PrLink,
   prLinkSchema,
+  SESSION_PR_AGGREGATE_TYPE,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { appendDerivedEvent } from "../storage/journal/index.js";
 
 const connectionRowSchema = Schema.Struct({
   appId: Schema.Number,
@@ -196,7 +198,52 @@ export type RecordedEvent = {
   readonly wake: "delivered" | "skipped";
 };
 
-/** Remembers each event once; one the link already holds keeps its first outcome. */
+/** One change of what `pr.status` answers for a Session: the link it came from and when. */
+export type PrStatusChange = {
+  readonly linkId: string;
+  readonly recordedAt: string;
+  readonly sessionId: string;
+};
+
+/**
+ * Signals the change in the caller's transaction, on the Session's own stream:
+ * the link's stream keeps the revision `pr.watch` compares. The record names
+ * the Session and holds no reading; a client reads `pr.status` again.
+ */
+export const signalPrStatus = (
+  database: DatabaseSync,
+  { linkId, recordedAt, sessionId }: PrStatusChange,
+): void => {
+  appendDerivedEvent(database, {
+    aggregateId: sessionId,
+    aggregateType: SESSION_PR_AGGREGATE_TYPE,
+    kind: "pr.status.changed",
+    payloadJson: JSON.stringify({ linkId }),
+    recordedAt,
+  });
+};
+
+const decodeSessionOfLink = Schema.decodeUnknownSync(
+  Schema.Struct({ sessionId: Schema.String }),
+);
+
+/** The Session of the link that matches `condition`, or nothing when none does. */
+const sessionWhere = (
+  database: DatabaseSync,
+  condition: string,
+  ...values: readonly string[]
+): string | undefined => {
+  const row = database
+    .prepare(`SELECT session_id AS sessionId FROM pr_links WHERE ${condition}`)
+    .get(...values);
+  return row === undefined ? undefined : decodeSessionOfLink(row).sessionId;
+};
+
+/**
+ * Remembers each event once; one the link already holds keeps its first
+ * outcome. A new event moves the wake counts `pr.status` shows, so it signals
+ * the Session; events the link already held signal nothing.
+ */
 export const insertEvents = (
   database: DatabaseSync,
   input: {
@@ -205,29 +252,54 @@ export const insertEvents = (
     readonly now: string;
   },
 ): void => {
+  const { events, linkId, now } = input;
   const insert = database.prepare(
     `INSERT OR IGNORE INTO pr_events(link_id, event_key, kind, wake, recorded_at)
      VALUES (?, ?, ?, ?, ?)`,
   );
-  input.events.forEach((event) => {
-    insert.run(input.linkId, event.key, event.kind, event.wake, input.now);
-  });
+  const added = events.filter(
+    (event) =>
+      insert.run(linkId, event.key, event.kind, event.wake, now).changes > 0,
+  );
+  const sessionId =
+    added.length === 0
+      ? undefined
+      : sessionWhere(database, "link_id = ?", linkId);
+  if (sessionId !== undefined)
+    signalPrStatus(database, { linkId, recordedAt: now, sessionId });
 };
 
-/** What the last poll read, or why it could not; a reading clears an earlier failure. */
+/** A reading differs when it follows a failure or holds another value in any field but its time. */
+const READING_DIFFERS = `link_id = ? AND (poll_error IS NOT NULL
+  OR json_remove(observation_json, '$.observedAt') IS NOT json_remove(?, '$.observedAt'))`;
+const FAILURE_DIFFERS = "link_id = ? AND poll_error IS NOT ?";
+
+/**
+ * What the last poll read, or why it could not; a reading clears an earlier
+ * failure. Every poll moves the reading's time, so that alone signals
+ * nothing: the Session's stream moves when the state, the merge state, the
+ * head, a check count or the failure changes.
+ */
 export const writeObservation = (
   database: DatabaseSync,
-  linkId: string,
+  { linkId, recordedAt }: Omit<PrStatusChange, "sessionId">,
   outcome: { readonly observation: unknown } | { readonly pollError: string },
 ): void => {
-  if ("observation" in outcome)
-    database
-      .prepare(
-        "UPDATE pr_links SET observation_json = ?, poll_error = NULL WHERE link_id = ?",
-      )
-      .run(JSON.stringify(outcome.observation), linkId);
-  else
-    database
-      .prepare("UPDATE pr_links SET poll_error = ? WHERE link_id = ?")
-      .run(outcome.pollError, linkId);
+  const reads = "observation" in outcome;
+  const value = reads ? JSON.stringify(outcome.observation) : outcome.pollError;
+  const sessionId = sessionWhere(
+    database,
+    reads ? READING_DIFFERS : FAILURE_DIFFERS,
+    linkId,
+    value,
+  );
+  database
+    .prepare(
+      reads
+        ? "UPDATE pr_links SET observation_json = ?, poll_error = NULL WHERE link_id = ?"
+        : "UPDATE pr_links SET poll_error = ? WHERE link_id = ?",
+    )
+    .run(value, linkId);
+  if (sessionId !== undefined)
+    signalPrStatus(database, { linkId, recordedAt, sessionId });
 };

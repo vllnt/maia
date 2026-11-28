@@ -38,8 +38,5 @@ export const isProjectInstructionsRequest = (
 ): request is ProjectInstructionsRequest =>
   PROJECT_INSTRUCTIONS_METHOD_SET.has(request.method);
 
-/** Each Project's instructions keep their own journal stream, named by the Project. */
-export const PROJECT_INSTRUCTIONS_AGGREGATE = "project-instructions";
-
 /** A preview stays confirmable this long; a person confirms within it. */
 export const PROJECT_INSTRUCTIONS_PREVIEW_TTL_MS = 30_000;

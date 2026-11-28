@@ -30,7 +30,13 @@ import {
   PR_LINK_AGGREGATE,
 } from "./contract.js";
 import { MAX_WATCHED_LINKS } from "./policy.js";
-import { requireConnection, requireLink, requireSession } from "./records.js";
+import {
+  type PrStatusChange,
+  requireConnection,
+  requireLink,
+  requireSession,
+  signalPrStatus,
+} from "./records.js";
 
 type Prepared = {
   readonly aggregateId: string;
@@ -297,6 +303,16 @@ const requireRoomForLink = (
     );
 };
 
+/** A link or a watch change moves what `pr.status` answers for the link's Session. */
+const statusChangeOf = (
+  context: GithubStoreContext,
+  link: PrLink,
+): PrStatusChange => ({
+  linkId: link.linkId,
+  recordedAt: context.now,
+  sessionId: link.sessionId,
+});
+
 const insertLink = (database: DatabaseSync, link: PrLink): void => {
   database
     .prepare(
@@ -342,6 +358,7 @@ const prepareLink = (
   return preparedLink(link, {
     apply: () => {
       insertLink(context.database, link);
+      signalPrStatus(context.database, statusChangeOf(context, link));
     },
     eventPayload: {
       connectionId: link.connectionId,
@@ -409,6 +426,7 @@ const prepareWatch = (
   return preparedLink(link, {
     apply: () => {
       updateWatch(context.database, link, current.revision);
+      signalPrStatus(context.database, statusChangeOf(context, link));
     },
     eventPayload: {
       linkId: link.linkId,

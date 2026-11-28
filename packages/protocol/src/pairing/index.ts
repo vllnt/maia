@@ -1,4 +1,5 @@
 export {
+  PAIRING_AGGREGATE_TYPE,
   type PairingConfirmParameters,
   pairingConfirmParametersSchema,
   type PairingConfirmResult,

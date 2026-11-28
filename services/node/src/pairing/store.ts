@@ -1,9 +1,10 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import type {
-  PairingConfirmParameters,
-  PairingPreviewParameters,
+import {
+  PAIRING_AGGREGATE_TYPE as AGGREGATE,
+  type PairingConfirmParameters,
+  type PairingPreviewParameters,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
@@ -20,7 +21,6 @@ import {
 // Each pairing has its own journal stream: its revision guards a revoke, and
 // every change leaves a receipt and an event that name the pairing and never a
 // code or a credential.
-const AGGREGATE = "pairing";
 const CONFIRM_METHOD = "node.pairing.confirm";
 const REDEEM_METHOD = "node.pairing.redeem";
 const EVENT_TYPE = "node.pairing.changed";

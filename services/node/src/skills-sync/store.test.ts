@@ -1,8 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { SKILLS_SYNC_LIMITS } from "@maiaos/protocol";
+import {
+  SKILLS_SYNC_AGGREGATE_TYPE,
+  SKILLS_SYNC_LIMITS,
+} from "@maiaos/protocol";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { listObservationRecords } from "../events/index.js";
 import { NodeRuntimeError } from "../runtime/errors/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 import { setOf, skillFolder } from "../testing/skills-sync.js";
@@ -82,7 +86,32 @@ const confirm = (text: string, commandId: string, previousDigest?: string) => {
   return recordPin(contextAt(), request, storedOf(text, previousDigest));
 };
 
+/** Every change record the journal holds, each as its type, ID and revision. */
+const signals = () =>
+  listObservationRecords(database, { afterCursor: "0", limit: 16 }).map(
+    ({ aggregateId, aggregateRevision, aggregateType }) =>
+      `${aggregateType} ${aggregateId} ${aggregateRevision}`,
+  );
+
 describe("skills sync store", () => {
+  it("signals the Workspace's stream once per recorded pin, and never for a preview, a replay or a stale confirmation (OBS-1)", () => {
+    const request = confirmationFor(applyOf("Review."));
+    const late = confirmationFor(applyOf("Review."), "command_skills_2");
+    expect(admitConfirmation(contextAt(), request)).toBeUndefined();
+    expect(signals()).toEqual([]);
+
+    recordPin(contextAt(), request, storedOf("Review."));
+    const once = [`${SKILLS_SYNC_AGGREGATE_TYPE} sync.${WORKSPACE} 1`];
+    expect(signals()).toEqual(once);
+    expect(recordPin(contextAt(), request, storedOf("Review.")).replayed).toBe(
+      true,
+    );
+    expect(
+      refused(() => recordPin(contextAt(), late, storedOf("Review."))),
+    ).not.toBe("");
+    expect(signals()).toEqual(once);
+  });
+
   it("has no pin at revision 0", () => {
     expect(readSkillsSyncState(database, WORKSPACE)).toEqual({ revision: "0" });
   });

@@ -19,7 +19,8 @@
       "getting-started/secrets",
       "getting-started/board",
       "getting-started/sync-skills",
-      "getting-started/bots"
+      "getting-started/bots",
+      "getting-started/change-records"
     ],
     "title": "Getting started"
   },
