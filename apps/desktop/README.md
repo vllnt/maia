@@ -118,7 +118,12 @@ text works and microphone startup fails closed.
   Session's `session.attach` item stream (at most four at once, view-only)
   to the Session detail. Each relay checks its bound before it opens the
   Node socket and again before it subscribes, so a request over the bound
-  sends no subscription.
+  sends no subscription. When a page starts loading or the window closes,
+  Desktop ends every relay the page before it held. Each ended relay sends the
+  page an end notice; after a navigation that notice reaches the new page,
+  which never opened the relay, so the console shows Tauri's warning
+  `Couldn't find callback id <id>` once per relay the old page held. It is a
+  console warning, not an error, and tests pin that the relays stop.
 - **Remote Nodes.** `node_request` takes an optional `target`: `local`, or
   `remote:<name>` for a Node the local Node registered with `maia node install`
   ([D-088](https://maia-os.vllnt.com/en/docs/decisions#d-088)). Rust reads that Node's host,

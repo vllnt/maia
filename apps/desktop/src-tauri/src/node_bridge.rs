@@ -1287,19 +1287,20 @@ fn validate_protocol_http_response(
     phase: HttpRequestPhase,
 ) -> Result<(), BridgeError> {
     match (status, uncorrelated_rejection(response)) {
-        (401, Some(("authentication_failed", _))) => {
+        (401, Some(("authentication_failed", _, _))) => {
             return Err(BridgeError::new(
                 BridgeErrorReason::CredentialInvalid,
                 "The local Maia credential was rejected.",
             ));
         }
-        (400, Some(("frame_invalid", _))) => {
+        (400, Some(("frame_invalid", _, _))) => {
             return Err(BridgeError::new(
                 BridgeErrorReason::RequestDenied,
                 "The local Maia Node refused the request frame before dispatch.",
             ));
         }
-        (429, Some(("saturated", Some("admission")))) => {
+        // The Node always marks its connection limit retryable.
+        (429, Some(("saturated", Some("admission"), true))) => {
             return Err(BridgeError::new(
                 BridgeErrorReason::Saturated,
                 "The local Maia Node refused the request at its connection limit.",
@@ -1367,16 +1368,16 @@ fn valid_protocol_error(error: &serde_json::Map<String, Value>) -> bool {
         && host_names_resource
 }
 
-/// The error code and saturation kind of an exact protocol rejection that
-/// names no correlation. The Node answers so only before it trusts the frame:
-/// a rejected credential, a frame it could not read, or a connection past its
-/// limit, so nothing was dispatched.
-fn uncorrelated_rejection(response: &Value) -> Option<(&str, Option<&str>)> {
+/// The error code, saturation kind and `retryable` of an exact protocol
+/// rejection that names no correlation. The Node answers so only before it
+/// trusts the frame: a rejected credential, a frame it could not read, or a
+/// connection past its limit, so nothing was dispatched.
+fn uncorrelated_rejection(response: &Value) -> Option<(&str, Option<&str>, bool)> {
     let object = response.as_object()?;
     let payload = object.get("payload").and_then(Value::as_object)?;
     let error = payload.get("error").and_then(Value::as_object)?;
+    // Exactly these four keys, so no `correlationId`.
     let exact = object.len() == 4
-        && !object.contains_key("correlationId")
         && object.get("kind").and_then(Value::as_str) == Some("response")
         && object.get("protocolVersion").and_then(Value::as_str) == Some("maia.protocol/v1alpha1")
         && object
@@ -1387,7 +1388,13 @@ fn uncorrelated_rejection(response: &Value) -> Option<(&str, Option<&str>)> {
         && payload.get("ok").and_then(Value::as_bool) == Some(false)
         && valid_protocol_error(error);
     let code = error.get("code").and_then(Value::as_str)?;
-    exact.then(|| (code, error.get("saturation").and_then(Value::as_str)))
+    exact.then(|| {
+        (
+            code,
+            error.get("saturation").and_then(Value::as_str),
+            error.get("retryable").and_then(Value::as_bool) == Some(true),
+        )
+    })
 }
 
 fn validate_status_result(
@@ -2705,6 +2712,8 @@ mod tests {
         correlated["correlationId"] = json!("another_request");
         let mut extra_envelope_field = admission();
         extra_envelope_field["detail"] = json!("more");
+        let mut not_retryable = admission();
+        not_retryable["payload"]["error"]["retryable"] = json!(false);
         // Only the Node's exact frame and connection-limit (`admission`)
         // refusals are definite without a correlation.
         let cases = [
@@ -2736,6 +2745,7 @@ mod tests {
             ),
             ("admission at 503", raw(503, admission())),
             ("admission at 200", raw(200, admission())),
+            ("admission not retryable", raw(429, not_retryable)),
             (
                 "admission with an extra error field",
                 raw(

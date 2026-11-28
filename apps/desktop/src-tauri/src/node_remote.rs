@@ -806,28 +806,33 @@ impl Supervisor {
 }
 
 /// A bridge failure frame: refusals the bridge answered without forwarding,
-/// and the remote Node's refusal at its connection limit, stay definite;
-/// anything else may have reached the Node.
+/// and the remote Node's own refusals before it ran anything (a rejected
+/// credential, or its connection limit), stay definite; anything else may
+/// have reached the Node. The SDK passes a Node refusal on only as
+/// `remote_error`, and the Node always marks its connection limit retryable.
 fn failure_error(frame: &Value) -> BridgeError {
     let remote = &frame["remoteError"];
     match (
         frame["code"].as_str(),
         remote["code"].as_str(),
         remote["saturation"].as_str(),
+        remote["retryable"].as_bool(),
     ) {
-        (Some("saturated"), _, _) => BridgeError::new(
+        (Some("saturated"), _, _, _) => BridgeError::new(
             BridgeErrorReason::Saturated,
             "The remote node bridge reached its concurrency bound.",
         ),
-        (Some("remote_error"), Some("saturated"), Some("admission")) => BridgeError::new(
-            BridgeErrorReason::Saturated,
-            "The remote Maia Node refused the request at its connection limit.",
-        ),
-        (Some("invalid_request"), _, _) => BridgeError::new(
+        (Some("remote_error"), Some("saturated"), Some("admission"), Some(true)) => {
+            BridgeError::new(
+                BridgeErrorReason::Saturated,
+                "The remote Maia Node refused the request at its connection limit.",
+            )
+        }
+        (Some("invalid_request"), _, _, _) => BridgeError::new(
             BridgeErrorReason::RequestDenied,
             "The remote node bridge refused the request.",
         ),
-        (_, Some("authentication_failed"), _) => BridgeError::new(
+        (Some("remote_error"), Some("authentication_failed"), _, _) => BridgeError::new(
             BridgeErrorReason::CredentialInvalid,
             "The remote Node rejected its bridge credential.",
         ),
@@ -998,6 +1003,15 @@ pub(crate) mod testing {
     /// A bridge that greets as `profile` and answers every request with a
     /// correlated success, logging each request line and its own process ID.
     pub(crate) fn answering_launcher(profile: &str) -> String {
+        replying_launcher(
+            profile,
+            "printf '{\"envelope\":{\"correlationId\":\"%s\",\"kind\":\"response\",\"messageId\":\"response_%s\",\"payload\":{\"ok\":true,\"result\":{\"remote\":true}},\"protocolVersion\":\"maia.protocol/v1alpha1\"},\"type\":\"response\"}\\n' \"$id\" \"$id\"",
+        )
+    }
+
+    /// A bridge that greets as `profile` and answers each request with the
+    /// shell command `reply`, which reads the request's ID from `$id`.
+    pub(crate) fn replying_launcher(profile: &str, reply: &str) -> String {
         format!(
             "#!/bin/sh\n\
              here=$(dirname \"$0\")\n\
@@ -1006,7 +1020,7 @@ pub(crate) mod testing {
              while IFS= read -r line; do\n\
                printf '%s\\n' \"$line\" >> \"$here/requests\"\n\
                id=$(printf '%s' \"$line\" | sed -n 's/.*\"messageId\":\"\\([^\"]*\\)\".*/\\1/p')\n\
-               printf '{{\"envelope\":{{\"correlationId\":\"%s\",\"kind\":\"response\",\"messageId\":\"response_%s\",\"payload\":{{\"ok\":true,\"result\":{{\"remote\":true}}}},\"protocolVersion\":\"maia.protocol/v1alpha1\"}},\"type\":\"response\"}}\\n' \"$id\" \"$id\"\n\
+               {reply}\n\
              done\n"
         )
     }
@@ -1234,6 +1248,10 @@ mod tests {
         }
         let mut account = admission.clone();
         account["saturation"] = json!("account");
+        let mut not_retryable = admission.clone();
+        not_retryable["retryable"] = json!(false);
+        let credential =
+            json!({ "code": "authentication_failed", "message": "No.", "retryable": false });
         let mut unnamed = admission.clone();
         unnamed.as_object_mut().unwrap().remove("saturation");
         let unknown = [
@@ -1243,8 +1261,16 @@ mod tests {
             ("account saturation", frame("remote_error", Some(account))),
             ("saturation unnamed", frame("remote_error", Some(unnamed))),
             (
+                "admission not retryable",
+                frame("remote_error", Some(not_retryable)),
+            ),
+            (
                 "admission from another code",
                 frame("transport_failure", Some(admission)),
+            ),
+            (
+                "credential from another code",
+                frame("transport_failure", Some(credential)),
             ),
         ];
         for (label, frame) in unknown {
@@ -1267,7 +1293,7 @@ mod tests {
 
     #[cfg(unix)]
     mod supervision {
-        use super::super::testing::{answering_launcher, FakeHost};
+        use super::super::testing::{answering_launcher, replying_launcher, FakeHost};
         use super::*;
         use crate::node_bridge::testing::admitted;
 
@@ -1312,6 +1338,23 @@ mod tests {
                 thread::sleep(Duration::from_millis(20));
             }
             false
+        }
+
+        #[test]
+        fn a_remote_connection_limit_refusal_frame_reaches_the_page_as_saturated() {
+            // As `maia-node bridge` frames the remote Node's refusals; the
+            // request's ID picks the refusal.
+            let reply = "case \"$id\" in\n\
+                 msg_admission) remote='{\"code\":\"saturated\",\"message\":\"Full.\",\"retryable\":true,\"saturation\":\"admission\"}' ;;\n\
+                 *) remote='{\"code\":\"saturated\",\"message\":\"Full.\",\"retryable\":true,\"saturation\":\"account\"}' ;;\n\
+               esac\n\
+               printf '{\"code\":\"remote_error\",\"message\":\"Refused.\",\"messageId\":\"%s\",\"remoteError\":%s,\"type\":\"failure\"}\\n' \"$id\" \"$remote\"";
+            let host = FakeHost::new(&replying_launcher("default", reply));
+            let remotes = host.remotes(SCALE);
+            let target = host.target();
+            let reason = |id| send(&remotes, &target, id).expect_err("refused").reason;
+            assert_eq!(reason("msg_admission"), BridgeErrorReason::Saturated);
+            assert_eq!(reason("msg_account"), BridgeErrorReason::OutcomeUnknown);
         }
 
         #[test]
