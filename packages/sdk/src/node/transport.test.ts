@@ -26,6 +26,14 @@ const saturated = {
   retryable: true,
   saturation: "admission",
 } as const;
+const hostRefusal = {
+  code: "saturated",
+  message:
+    "Host disk headroom refused: measured 2.91 % free; required >= 10 % free (node.min_disk_free_percent).",
+  resource: "disk",
+  retryable: true,
+  saturation: "host",
+} as const;
 const refusal = (correlationId?: string, error: object = saturated) => ({
   ...(correlationId === undefined ? {} : { correlationId }),
   kind: "response",
@@ -173,6 +181,7 @@ void test("reports an uncorrelated HTTP admission refusal as a definite remote e
         kind: "refused",
         message: saturated.message,
         retryable: true,
+        saturation: "admission",
       });
     }).pipe(Effect.scoped),
   ));
@@ -191,6 +200,11 @@ const correlationCases = [
   {
     body: refusal(undefined, { ...saturated, saturation: "account" }),
     name: "account saturation",
+    status: 429,
+  },
+  {
+    body: refusal(undefined, hostRefusal),
+    name: "host saturation",
     status: 429,
   },
   {
@@ -273,6 +287,26 @@ void test("keeps correlated admission refusals on the neutral client error path"
       assert.equal(error.code, "saturated");
       assert.equal(error.message, saturated.message);
       assert.deepEqual(error.remoteError, saturated);
+    }).pipe(Effect.scoped),
+  ));
+
+void test("reads a correlated host refusal as the Node's refusal, its host and resource in fields", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const error = yield* requestFailure({
+        body: JSON.stringify(refusal(messageId, hostRefusal)),
+        status: 429,
+      });
+      assert.deepEqual(error.remoteError, hostRefusal);
+      assert.deepEqual(classifyClientError(error, { mutation: true }), {
+        _tag: "MaiaError",
+        code: "saturated",
+        kind: "refused",
+        message: hostRefusal.message,
+        resource: "disk",
+        retryable: true,
+        saturation: "host",
+      });
     }).pipe(Effect.scoped),
   ));
 

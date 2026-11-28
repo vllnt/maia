@@ -67,6 +67,42 @@ void test("an update prompt is a refusal that carries the Node's words, for a mu
   });
 });
 
+const refused = (remoteError: NonNullable<MaiaClientError["remoteError"]>) =>
+  classifyClientError(
+    new MaiaClientError("remote_error", "The Node refused.", { remoteError }),
+    { mutation: true },
+  );
+
+void test("a host refusal names the host and its resource in fields, with the retry advice the Node sent", () => {
+  const message =
+    "Host disk headroom refused: measured 2.91 % free; required >= 10 % free (node.min_disk_free_percent).";
+  const host = { code: "saturated", message, saturation: "host" } as const;
+  assert.deepEqual(refused({ ...host, resource: "disk", retryable: true }), {
+    _tag: "MaiaError",
+    code: "saturated",
+    kind: "refused",
+    message,
+    resource: "disk",
+    retryable: true,
+    saturation: "host",
+  });
+  assert.equal(
+    refused({ ...host, resource: "cpu", retryable: false }).retryable,
+    false,
+  );
+  assert.deepEqual(
+    refused({ ...host, retryable: true, saturation: "account" }),
+    {
+      _tag: "MaiaError",
+      code: "saturated",
+      kind: "refused",
+      message,
+      retryable: true,
+      saturation: "account",
+    },
+  );
+});
+
 void test("names a Node refusal by its code and keeps its retry advice", () => {
   assert.deepEqual(
     classifyClientError(remote("saturated", true), { mutation: true }),

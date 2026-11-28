@@ -200,6 +200,31 @@ describe("protocol envelope primitives", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("names the host resource on a host saturation, always and only there", () => {
+    const host = {
+      code: "saturated",
+      message: "m",
+      retryable: true,
+      saturation: "host",
+    } as const;
+    ["cpu", "disk", "memory"].forEach((resource) => {
+      expect(protocolErrorSchema.parse({ ...host, resource })).toEqual({
+        ...host,
+        resource,
+      });
+    });
+    const refused = [
+      host,
+      { ...host, resource: "network" },
+      { ...host, resource: "disk", saturation: "admission" },
+      { ...host, resource: "disk", saturation: "account" },
+      { code: "saturated", message: "m", resource: "disk", retryable: true },
+      { ...host, code: "busy" },
+      { ...host, code: "busy", resource: "disk" },
+    ].map((error) => protocolErrorSchema.safeParse(error).success);
+    expect(refused).toEqual(refused.map(() => false));
+  });
 });
 
 describe("protocol envelope schemas", () => {

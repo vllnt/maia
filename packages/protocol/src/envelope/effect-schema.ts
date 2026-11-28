@@ -56,17 +56,34 @@ export const protocolErrorCodeEffectSchema = Schema.String.check(
 export const protocolErrorEffectSchema = Schema.Struct({
   code: protocolErrorCodeEffectSchema,
   message: Schema.String.check(Schema.isBetweenLength(1, 1024)),
+  /**
+   * The headroom the machine is short of, or could not read: always present
+   * when `saturation` is `host`, never otherwise. The measured and required
+   * figures stay in `message`, which a client shows and never parses.
+   */
+  resource: Schema.optional(Schema.Literals(["cpu", "disk", "memory"])),
   retryable: Schema.Boolean,
   /**
    * What is full when `code` is `saturated`: `admission`, the Node's request
    * slots, frees within moments; `account`, an account's Session slots or its
-   * vendor limit, holds until a Session ends or the limit resets.
+   * vendor limit, holds until a Session ends or the limit resets; `host`, the
+   * machine's CPU, memory or disk headroom, holds until the machine frees it.
    */
-  saturation: Schema.optional(Schema.Literals(["admission", "account"])),
+  saturation: Schema.optional(
+    Schema.Literals(["admission", "account", "host"]),
+  ),
 }).check(
   Schema.makeFilter(
     (error) => error.saturation === undefined || error.code === "saturated",
     { expected: "a saturation kind only on a saturated error" },
+  ),
+  Schema.makeFilter(
+    (error) => error.resource === undefined || error.saturation === "host",
+    { expected: "a resource only on a host saturation" },
+  ),
+  Schema.makeFilter(
+    (error) => error.saturation !== "host" || error.resource !== undefined,
+    { expected: "a resource on every host saturation" },
   ),
 );
 

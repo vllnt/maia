@@ -8,6 +8,7 @@ import { defaultHeadroomConfig } from "../configuration/index.js";
 import { makeJournalReader } from "../events/index.js";
 import { projectKnowledgeDeliveryFor } from "../project-knowledge/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
+import { localNodeErrorResponse } from "../runtime/node-api/request/index.js";
 import {
   HostCapacity,
   type HostCapacityFacts,
@@ -281,13 +282,20 @@ describe("Session headroom at the control boundary", () => {
           } as const;
           yield* Ref.set(node.facts, low);
           const beforeCreate = node.snapshot();
-          const refusal = yield* Effect.result(node.operator(create));
+          const refusal = yield* Effect.flip(node.operator(create));
           expect(refusal).toMatchObject({
-            _tag: "Failure",
-            failure: {
+            code: "saturated",
+            message: expect.stringContaining(resource),
+          });
+          expect(localNodeErrorResponse(refusal).payload).toEqual({
+            error: {
               code: "saturated",
-              message: expect.stringContaining(resource),
+              message: refusal.message,
+              resource,
+              retryable: true,
+              saturation: "host",
             },
+            ok: false,
           });
           expect(node.snapshot()).toEqual(beforeCreate);
           const worktreeDenied = {
@@ -322,6 +330,8 @@ describe("Session headroom at the control boundary", () => {
           const beforeStart = node.snapshot();
           expect(yield* Effect.flip(node.operator(start))).toMatchObject({
             code: "saturated",
+            resource,
+            saturation: "host",
           });
           expect(node.snapshot()).toEqual(beforeStart);
           yield* Ref.set(node.facts, healthy);
@@ -348,6 +358,8 @@ describe("Session headroom at the control boundary", () => {
           const beforeResume = node.snapshot();
           expect(yield* Effect.flip(node.operator(resume))).toMatchObject({
             code: "saturated",
+            resource,
+            saturation: "host",
           });
           expect(node.snapshot()).toEqual(beforeResume);
           yield* Ref.set(node.facts, healthy);
@@ -379,6 +391,8 @@ describe("Session headroom at the control boundary", () => {
       const before = node.snapshot();
       expect(yield* Effect.flip(node.asRoutine(scope, create))).toMatchObject({
         code: "saturated",
+        resource: "disk",
+        saturation: "host",
       });
       expect(node.snapshot()).toEqual(before);
       yield* Ref.set(node.facts, healthy);
@@ -466,7 +480,11 @@ describe("memory pressure events in the monitoring stream", () => {
         expect(yield* Effect.flip(session)).toMatchObject({
           code: "saturated",
         });
-        expect(yield* Effect.flip(turn)).toMatchObject({ code: "saturated" });
+        expect(yield* Effect.flip(turn)).toMatchObject({
+          code: "saturated",
+          resource: "memory",
+          saturation: "host",
+        });
         yield* Effect.flip(turn);
         yield* Ref.set(memory, 70);
         yield* Effect.all([session, turn]);

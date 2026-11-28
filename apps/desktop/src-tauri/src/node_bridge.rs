@@ -1338,14 +1338,27 @@ pub(crate) fn correlated_response_ok(response: &Value, request: &Value) -> Optio
     (common_valid && (success || rejection)).then_some(success)
 }
 
+/// The exact protocol error: `code`, `message` and `retryable`, plus what a
+/// `saturated` refusal says is full and, for the host, the resource it is
+/// short of. The protocol's error schema owns these rules.
 fn valid_protocol_error(error: &serde_json::Map<String, Value>) -> bool {
-    error.len() == 3
-        && error
-            .get("code")
-            .and_then(Value::as_str)
-            .is_some_and(valid_protocol_identifier)
+    let code = error.get("code").and_then(Value::as_str);
+    let saturation = error.get("saturation").map(Value::as_str);
+    let resource = error.get("resource").map(Value::as_str);
+    let saturation_valid = saturation.is_none_or(|kind| {
+        code == Some("saturated") && matches!(kind, Some("admission" | "account" | "host"))
+    });
+    let resource_valid = resource.is_none_or(|name| {
+        saturation == Some(Some("host")) && matches!(name, Some("cpu" | "disk" | "memory"))
+    });
+    let host_names_resource = saturation != Some(Some("host")) || resource.is_some();
+    error.len() == 3 + usize::from(saturation.is_some()) + usize::from(resource.is_some())
+        && code.is_some_and(valid_protocol_identifier)
         && error.get("message").and_then(Value::as_str).is_some()
         && error.get("retryable").and_then(Value::as_bool).is_some()
+        && saturation_valid
+        && resource_valid
+        && host_names_resource
 }
 
 /// The error code of an exact protocol rejection that names no correlation.
@@ -2515,6 +2528,65 @@ mod tests {
                 .expect("valid correlated terminal outcome");
             assert_eq!(response["correlationId"], "terminal_operation_http");
         }
+    }
+
+    #[test]
+    fn a_saturated_rejection_may_name_what_is_full_and_the_host_resource() {
+        let request = json!({ "messageId": "request_saturated" });
+        let answer = |error: Value| {
+            correlated_response_ok(
+                &json!({
+                    "correlationId": "request_saturated",
+                    "kind": "response",
+                    "messageId": "response_saturated",
+                    "payload": { "error": error, "ok": false },
+                    "protocolVersion": "maia.protocol/v1alpha1"
+                }),
+                &request,
+            )
+        };
+        let refusal = |code: &str, fields: &[(&str, &str)]| {
+            let mut error = json!({ "code": code, "message": "Full.", "retryable": true });
+            for (key, value) in fields {
+                error[*key] = json!(value);
+            }
+            answer(error)
+        };
+        assert_eq!(refusal("saturated", &[]), Some(false));
+        for kind in ["admission", "account"] {
+            assert_eq!(refusal("saturated", &[("saturation", kind)]), Some(false));
+        }
+        for resource in ["cpu", "disk", "memory"] {
+            assert_eq!(
+                refusal(
+                    "saturated",
+                    &[("saturation", "host"), ("resource", resource)]
+                ),
+                Some(false)
+            );
+        }
+        let refused: [&[(&str, &str)]; 7] = [
+            &[("saturation", "disk")],
+            &[("saturation", "host")],
+            &[("resource", "disk")],
+            &[("saturation", "admission"), ("resource", "disk")],
+            &[("saturation", "host"), ("resource", "network")],
+            &[("detail", "more")],
+            &[("saturation", "host"), ("detail", "more")],
+        ];
+        for fields in refused {
+            assert_eq!(refusal("saturated", fields), None);
+        }
+        assert_eq!(refusal("busy", &[("saturation", "host")]), None);
+        assert_eq!(
+            answer(json!({
+                "code": "saturated",
+                "message": "Full.",
+                "retryable": true,
+                "saturation": 1
+            })),
+            None
+        );
     }
 
     #[test]

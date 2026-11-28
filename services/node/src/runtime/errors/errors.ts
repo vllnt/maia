@@ -102,8 +102,11 @@ export const nodeRuntimeErrorSchema = Schema.TaggedStruct("NodeRuntimeError", {
 
 const MAX_FAILURE_MESSAGE_BYTES = 256;
 
-/** What a `saturated` refusal says is full: the Node's request slots or an account. */
+/** What a `saturated` refusal says is full: the Node's request slots, an account or the host. */
 export type SaturationKind = NonNullable<ProtocolError["saturation"]>;
+
+/** The headroom a `host` refusal says the machine is short of. */
+type SaturatedResource = NonNullable<ProtocolError["resource"]>;
 
 export class NodeRuntimeError extends Error {
   readonly _tag = "NodeRuntimeError";
@@ -112,6 +115,8 @@ export class NodeRuntimeError extends Error {
   readonly failure?: FailureDetail;
   /** True when the runtime's process ended, as opposed to a runtime error. */
   readonly processExit?: true;
+  /** The headroom the machine is short of, on a `host` refusal. */
+  readonly resource?: SaturatedResource;
   readonly retryable: boolean;
   /** What is full, on a `saturated` refusal that knows. */
   readonly saturation?: SaturationKind;
@@ -121,6 +126,7 @@ export class NodeRuntimeError extends Error {
     readonly failure?: FailureDetail;
     readonly message: string;
     readonly processExit?: true;
+    readonly resource?: SaturatedResource;
     readonly retryable: boolean;
     readonly saturation?: SaturationKind;
   }) {
@@ -129,6 +135,7 @@ export class NodeRuntimeError extends Error {
     this.code = options.code;
     if (options.failure !== undefined) this.failure = options.failure;
     if (options.processExit === true) this.processExit = true;
+    if (options.resource !== undefined) this.resource = options.resource;
     this.retryable = options.retryable;
     if (options.saturation !== undefined) this.saturation = options.saturation;
   }
@@ -215,23 +222,28 @@ export const makeStorageIncompatibleError = (input: {
  * A retryable `saturated` refusal that names what is full: `admission`, the
  * Node's request slots, frees within moments, so a client may retry at once;
  * `account`, an account's Session slots or vendor limit, holds until a
- * Session ends or the limit resets.
+ * Session ends or the limit resets; `{ host }`, the machine's headroom of
+ * that resource, holds until the machine frees it.
  */
 export const makeSaturatedError = (
-  saturation: SaturationKind,
+  saturation:
+    Exclude<SaturationKind, "host"> | { readonly host: SaturatedResource },
   message: string,
 ): NodeRuntimeError =>
   new NodeRuntimeError({
     code: "saturated",
     message,
     retryable: true,
-    saturation,
+    ...(typeof saturation === "string"
+      ? { saturation }
+      : { resource: saturation.host, saturation: "host" }),
   });
 
-/** The protocol error a client reads for a Node error, `saturation` included. */
+/** The protocol error a client reads for a Node error, `saturation` and `resource` included. */
 export const toProtocolError = (error: NodeRuntimeError): ProtocolError => ({
   code: error.code,
   message: error.message,
+  ...(error.resource === undefined ? {} : { resource: error.resource }),
   retryable: error.retryable,
   ...(error.saturation === undefined ? {} : { saturation: error.saturation }),
 });

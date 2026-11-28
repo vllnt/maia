@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 
 import type { HeadroomConfig } from "../../configuration/index.js";
-import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { makeSaturatedError } from "../../runtime/errors/index.js";
 
 import {
   HostCapacity,
@@ -33,7 +33,10 @@ const refuse = (limit: Limit, measured: "unavailable" | number) =>
   ).pipe(
     Effect.andThen(
       Effect.fail(
-        makeNodeRuntimeError("saturated", refusalText(limit, measured), true),
+        makeSaturatedError(
+          { host: limit.resource },
+          refusalText(limit, measured),
+        ),
       ),
     ),
   );

@@ -422,13 +422,14 @@ const saturatedTransport = (refusals: number, requests: unknown[]) => ({
   },
 });
 
-const remoteRefusal = (saturation?: "account" | "admission") =>
+const remoteRefusal = (saturation?: "account" | "admission" | "host") =>
   new MaiaClientError("remote_error", "Refused.", {
     remoteError: {
       code: "saturated",
       message: "Full.",
       retryable: true,
       ...(saturation === undefined ? {} : { saturation }),
+      ...(saturation === "host" ? { resource: "disk" } : {}),
     },
   });
 
@@ -464,6 +465,33 @@ void test("retries only a saturated answer that admission pressure caused", () =
           }),
       );
       assert.deepEqual(attempts, [5, 1, 1]);
+    }).pipe(Effect.provide(TestClock.layer())),
+  ));
+
+void test("reports a host headroom refusal at once, with the host and its resource in the error", () =>
+  runWithCliServices(
+    Effect.gen(function* () {
+      const requests: unknown[] = [];
+      const fiber = yield* Effect.forkChild(
+        makeCliNodeOperations({
+          connector: () =>
+            Effect.succeed(
+              scriptedConnection(
+                refusingTransport(remoteRefusal("host"), requests),
+              ),
+            ),
+        }).runNodeClientOperation((client, options) => client.status(options)),
+      );
+      yield* TestClock.adjust("30 seconds");
+      const refused = yield* Fiber.join(fiber);
+      assert.deepEqual(refused.ok ? undefined : refused.error, {
+        code: "saturated",
+        message: "Full.",
+        resource: "disk",
+        retryable: true,
+        saturation: "host",
+      });
+      assert.equal(requests.length, 1);
     }).pipe(Effect.provide(TestClock.layer())),
   ));
 

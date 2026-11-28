@@ -131,7 +131,7 @@ void test("each server frame decodes and a foreign protocol does not", () => {
   );
 });
 
-void test("a failure frame keeps the remote Node's saturation kind", () => {
+void test("a failure frame keeps the remote Node's saturation kind and host resource", () => {
   const remoteError = {
     code: "saturated",
     message: "The local Maia node is saturated.",
@@ -156,6 +156,9 @@ void test("a failure frame keeps the remote Node's saturation kind", () => {
     ...remoteError,
     saturation: "account",
   });
+  const host = { ...remoteError, resource: "disk", saturation: "host" };
+  assert.deepEqual(failure(host), host);
   assert.equal(failure({ ...remoteError, retryable: "yes" }), undefined);
   assert.equal(failure({ ...remoteError, saturation: "disk" }), undefined);
+  assert.equal(failure({ ...remoteError, resource: "disk" }), undefined);
 });

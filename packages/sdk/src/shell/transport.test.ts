@@ -114,6 +114,31 @@ void test("the SDK client reads the Node's refusal through the shell transport",
   assert.equal(error.remoteError?.code, "resource_not_found");
 });
 
+void test("a host headroom refusal through the shell transport stays the Node's refusal, its host and resource in fields", async () => {
+  const hostRefusal = {
+    code: "saturated",
+    message: "Host disk headroom refused.",
+    resource: "disk",
+    retryable: true,
+    saturation: "host",
+  };
+  const { invoke } = standIn(() =>
+    Promise.resolve(
+      response("request_shell_host", { error: hostRefusal, ok: false }),
+    ),
+  );
+  const error = await failure(
+    createLocalNodeClient(
+      createShellTransport(invoke, { newId: numbered() }),
+    ).showTerminal(
+      { terminalId: "terminal_01" },
+      { messageId: "request_shell_host" },
+    ),
+  );
+  assert.equal(error.code, "saturated");
+  assert.deepEqual(error.remoteError, hostRefusal);
+});
+
 void test("a request over the byte bound is refused before any native call", async () => {
   const { calls, invoke } = standIn(() => Promise.resolve(answered));
   const error = await failure(

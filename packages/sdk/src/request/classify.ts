@@ -1,3 +1,5 @@
+import type { ProtocolError } from "@maiaos/protocol";
+
 import { MaiaClientError } from "./client-error.js";
 
 /**
@@ -44,8 +46,19 @@ export type MaiaError = {
   readonly message?: string;
   /** The operation that failed, when the caller named it. */
   readonly operationId?: string;
+  /**
+   * The headroom the Node's machine is short of, when `saturation` is `host`.
+   * Match on it; the figures are in `message`, which is text to show.
+   */
+  readonly resource?: NonNullable<ProtocolError["resource"]>;
   /** Whether sending it again can succeed: a mutation with its same command ID. */
   readonly retryable: boolean;
+  /**
+   * What a `saturated` answer says is full, when the Node said: `admission`
+   * frees within moments, `account` holds until a Session ends or a limit
+   * resets, `host` holds until the machine frees CPU, memory or disk.
+   */
+  readonly saturation?: NonNullable<ProtocolError["saturation"]>;
 };
 
 const CONFLICT_CODES = new Set([
@@ -140,6 +153,8 @@ const fromRemote = (
   ...(synthetic === false && SHOWN_MESSAGE_CODES.has(remote.code)
     ? { message: remote.message }
     : {}),
+  ...(remote.resource === undefined ? {} : { resource: remote.resource }),
+  ...(remote.saturation === undefined ? {} : { saturation: remote.saturation }),
 });
 
 /** What a failure the Node never answered means: a sent mutation may have committed. */

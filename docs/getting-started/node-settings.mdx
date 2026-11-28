@@ -33,6 +33,19 @@ port_range = "42000-42499"
 | `turn_attachment_types`         | a comma list of `image/gif`, `image/jpeg`, `image/png` and `image/webp` | `"image/gif,image/jpeg,image/png,image/webp"` | The media types a turn may carry as attachments. A file whose own bytes show another type is refused before it uploads.                                              |
 | `compile_cache`                 | `true` or `false`                                                       | `true`                                        | Whether the Node keeps a compile cache in its state folder to start faster. A change takes effect at the next start.                                                 |
 
+## What a headroom refusal says
+
+When the host is past a headroom limit, the Node refuses a new Session, a start and a resume. A new turn and a Run ledger dispatch are held to the memory limit alone. The host takes its three readings together, and a reading the Node cannot take refuses each of these, so a turn can be refused with `resource` set to `cpu` or `disk` when that reading is missing. The answer is the error `saturated` with `retryable` set to `true` and two fields a client matches on:
+
+| Field        | Value                     | What it means                                                                   |
+| ------------ | ------------------------- | ------------------------------------------------------------------------------- |
+| `saturation` | `host`                    | The machine is short of headroom. The refusal holds until the machine frees it. |
+| `resource`   | `cpu`, `memory` or `disk` | The limit the host is past, or the reading the Node could not take.             |
+
+The message holds the figures and names the setting, for example `Host disk headroom refused: measured 2.91 % free; required >= 10 % free (node.min_disk_free_percent).` Show it as text and do not parse it.
+
+`saturation` has two other values: `admission`, when the Node's request slots are full, and `account`, when an account's Session slots or its vendor limit are full. Only `admission` clears within moments, so `maia` retries at once on `admission` alone and reports a `host` or `account` refusal the first time. `maia` exits 75 for it, and `--json` prints both fields in `error`. The SDK's classified error carries `saturation` and `resource` beside `kind: "refused"`.
+
 ## Reach the panel from another machine
 
 The local web panel (`/panel/`) answers on the Node's loopback address alone. To use it from a browser on another machine of your private network, put an HTTPS reverse proxy in front of the loopback listener and name the address the browser uses in `panel_origin`:

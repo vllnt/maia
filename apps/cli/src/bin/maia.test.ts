@@ -259,6 +259,7 @@ const UNPACKED_CEILING_BYTES = 2092 * 1024;
 // D-360: the worktree git operations (WT1–WT6) add about 1.5 KiB of CLI per slice (leaves plus the result schemas the CLI bundles); one raise covers the three slices instead of one decision per slice. Measured 370,439 bytes (WT-a merged with main at db5d79d2, DRIFT, #556, and ORCH-CTX, #557, unchanged at e846c99c; +1,509 over ORCH-CTX's recorded 368,930).
 // D-SPAWN: merged with main at 8fca959d (WT-a, #558), the session reconcile leaf and child supervision still fit 364 KiB (372,352 bytes counted; D-361).
 // D-366 (2026-11-27, for D-364): merged with main at fbdf9edb4 (DRIFT slice 2b, #566, and D-SPAWN slice 2, #568), the session pause leaf and the pause schemas the CLI bundles need 365 KiB (372,899 bytes counted; the leaf alone added 233 bytes before that merge).
+// HOST-KIND (2026-11-27): merged with main at 9cc353537 (READS-429, #576), the saturation kind and its resource in the error schema the CLI bundles still fit 365 KiB (373,693 bytes counted; +272 over main's 373,421 measured at 9cc353537).
 const STANDALONE_CEILING_BYTES = 365 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.

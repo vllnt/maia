@@ -50,7 +50,12 @@ describe("host headroom admission", () => {
     it.effect(`refuses low ${resource} with measured and required values`, () =>
       Effect.gen(function* () {
         const error = yield* Effect.flip(check(facts));
-        expect(error).toMatchObject({ code: "saturated", retryable: true });
+        expect(error).toMatchObject({
+          code: "saturated",
+          resource,
+          retryable: true,
+          saturation: "host",
+        });
         expect(error.message).toContain(
           `Host ${resource} headroom refused: measured ${measured}`,
         );
@@ -180,7 +185,12 @@ describe("host headroom admission", () => {
           ),
           Effect.flip,
         );
-        expect(error.code).toBe("saturated");
+        expect(error).toMatchObject({
+          code: "saturated",
+          resource,
+          retryable: true,
+          saturation: "host",
+        });
         expect(error.message).toContain(
           `Host ${resource} headroom refused: measured unavailable`,
         );
@@ -188,18 +198,23 @@ describe("host headroom admission", () => {
       }),
     );
   });
-  [
-    { ...threshold, loadPerCpu: Number.NaN },
-    { ...threshold, loadPerCpu: -1 },
-    { ...threshold, memoryAvailablePercent: Number.POSITIVE_INFINITY },
-    { ...threshold, memoryAvailablePercent: 101 },
-    { ...threshold, diskFreePercent: -1 },
-  ].forEach((facts) => {
+  (
+    [
+      ["cpu", { ...threshold, loadPerCpu: Number.NaN }],
+      ["cpu", { ...threshold, loadPerCpu: -1 }],
+      [
+        "memory",
+        { ...threshold, memoryAvailablePercent: Number.POSITIVE_INFINITY },
+      ],
+      ["memory", { ...threshold, memoryAvailablePercent: 101 }],
+      ["disk", { ...threshold, diskFreePercent: -1 }],
+    ] as const
+  ).forEach(([resource, facts]) => {
     it.effect(`refuses invalid facts ${JSON.stringify(facts)}`, () =>
       Effect.gen(function* () {
-        expect((yield* Effect.flip(check(facts))).message).toContain(
-          "measured unavailable",
-        );
+        const error = yield* Effect.flip(check(facts));
+        expect(error).toMatchObject({ resource, saturation: "host" });
+        expect(error.message).toContain("measured unavailable");
       }),
     );
   });
