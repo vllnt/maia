@@ -44,14 +44,24 @@ void test("accepts a complete description and refuses gaps and extra keys", () =
   assert.throws(() => decodeAdapter({ ...adapter, extra: true }));
 });
 
-void test("describes othertool1 and GNU screen in the same format", () => {
-  ["othertool1", "screen"].forEach((name) => {
+void test("describes the reference terminal multiplexer and GNU screen in the same format", () => {
+  ["reference-terminal-multiplexer", "screen"].forEach((name) => {
     const path = fileURLToPath(new URL(`${name}.json`, import.meta.url));
     assert.equal(
       decodeAdapter(JSON.parse(readFileSync(path, "utf8"))).name,
       name,
     );
   });
+});
+
+void test("names the reference terminal multiplexer's program once, in its executables", () => {
+  const path = fileURLToPath(
+    new URL("reference-terminal-multiplexer.json", import.meta.url),
+  );
+  const text = readFileSync(path, "utf8");
+  const [program = "", ...others] = decodeAdapter(JSON.parse(text)).executables;
+  assert.deepEqual(others, []);
+  assert.equal(text.toLowerCase().split(program).length - 1, 1);
 });
 
 void test("finds an executable by path or on PATH, and names a missing one", () => {
@@ -141,6 +151,19 @@ void test("splits visible panes breadth first and captures a dotted pane ID", as
     "p0.right1.down3",
   ]);
   assert.deepEqual(await session.addPanes(1, false), ["h4"]);
+});
+
+void test("starts the tool through {executable}, the real path of its first executable", async (context) => {
+  const { session } = await openShellTool(context, {
+    attach: ["{executable}", "-c", "true"],
+    open: {
+      capture: { pane: "" },
+      command: ["{executable}", "-c", "echo p0"],
+    },
+  });
+  const sh = findExecutable("sh", "/usr/bin:/bin");
+  assert.equal(session.firstPane, "p0");
+  assert.deepEqual(session.attach, [sh, "-c", "true"]);
 });
 
 /** Waits until `pid` has exited, at most 5 s. @param {number} pid @returns {Promise<boolean>} */

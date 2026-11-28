@@ -21,7 +21,7 @@ pnpm metrics                                # size, health, startup -> .artifact
 pnpm metrics --suite node,observation       # the existing Node benchmarks (minutes)
 pnpm coverage                               # line and branch coverage per package (minutes)
 pnpm metrics --suite all --build            # every suite but terminal, after building
-pnpm metrics --suite terminal [--quick]     # othertool1 and GNU screen, Linux (10 minutes; --quick under one)
+pnpm metrics --suite terminal [--quick]     # the reference terminal multiplexer and GNU screen, Linux (10 minutes; --quick under one)
 pnpm metrics:compare                        # HEAD against its merge base with origin/main, same machine
 pnpm metrics:compare --base origin/main~3 --runs 20
 pnpm metrics:compare --snapshot <file>      # against a stored snapshot, as CI does
@@ -297,18 +297,19 @@ fail.
 Source candidate (TM0, [D-175](https://maia-os.vllnt.com/en/docs/decisions#d-175)). It compares Maia's
 terminal multiplexer with other terminal multiplexers on one machine. The
 owner's target ([D-177](https://maia-os.vllnt.com/en/docs/decisions#d-177)): in every scenario, each
-terminal and each pane costs less CPU, memory and disk than in othertool1. Maia has
-no row yet: its rows and their failures against othertool1 come with its
+terminal and each pane costs less CPU, memory and disk than in the reference
+terminal multiplexer, the tool Maia is measured against. Maia has no row yet:
+its rows and their failures against that reference come with its
 multiplexer (TM2b). Until then only the Node's base can fail.
 
 | Metric                       | Measures                                                                              | Owner           | Unit  | Better | Noise  | Warn            | Fail                         |
 | ---------------------------- | ------------------------------------------------------------------------------------- | --------------- | ----- | ------ | ------ | --------------- | ---------------------------- |
-| `terminal.cpu.ms`            | A terminal's CPU time: every process of the tool during a scenario's window           | quality tooling | ms    | lower  | timing | +10 ms and +20% | above othertool1 (TM2b)            |
-| `terminal.memory.bytes`      | A terminal's peak PSS on Linux, summed across the tool's processes                    | quality tooling | bytes | lower  | timing | +1 MiB and +10% | above othertool1 (TM2b)            |
-| `terminal.disk.bytes`        | Bytes the tool's processes write to storage during a window                           | quality tooling | bytes | lower  | timing | any growth      | above othertool1 (TM2b)            |
-| `terminal.pane.cpu.ms`       | `terminal.cpu.ms` over the scenario's panes                                           | quality tooling | ms    | lower  | timing | +10 ms and +20% | above othertool1 (TM2b)            |
-| `terminal.pane.memory.bytes` | `terminal.memory.bytes` over the scenario's panes                                     | quality tooling | bytes | lower  | timing | +1 MiB and +10% | above othertool1 (TM2b)            |
-| `terminal.pane.disk.bytes`   | `terminal.disk.bytes` over the scenario's panes                                       | quality tooling | bytes | lower  | timing | any growth      | above othertool1 (TM2b)            |
+| `terminal.cpu.ms`            | A terminal's CPU time: every process of the tool during a scenario's window           | quality tooling | ms    | lower  | timing | +10 ms and +20% | above the reference (TM2b)   |
+| `terminal.memory.bytes`      | A terminal's peak PSS on Linux, summed across the tool's processes                    | quality tooling | bytes | lower  | timing | +1 MiB and +10% | above the reference (TM2b)   |
+| `terminal.disk.bytes`        | Bytes the tool's processes write to storage during a window                           | quality tooling | bytes | lower  | timing | any growth      | above the reference (TM2b)   |
+| `terminal.pane.cpu.ms`       | `terminal.cpu.ms` over the scenario's panes                                           | quality tooling | ms    | lower  | timing | +10 ms and +20% | above the reference (TM2b)   |
+| `terminal.pane.memory.bytes` | `terminal.memory.bytes` over the scenario's panes                                     | quality tooling | bytes | lower  | timing | +1 MiB and +10% | above the reference (TM2b)   |
+| `terminal.pane.disk.bytes`   | `terminal.disk.bytes` over the scenario's panes                                       | quality tooling | bytes | lower  | timing | any growth      | above the reference (TM2b)   |
 | `terminal.echo.ms`           | Keystroke to echo through an attached client, p95, local (over SSH: planned)          | quality tooling | ms    | lower  | timing | +1 ms and +20%  |                              |
 | `terminal.attach.ms`         | Client start until all 10 panes have drawn their first frame, median                  | quality tooling | ms    | lower  | timing | +10 ms and +20% |                              |
 | `terminal.node.base.bytes`   | The idle Node's memory with no terminal open, as `node.idle.memory.bytes` measures it | quality tooling | bytes | lower  | timing |                 | +10% over the accepted value |
@@ -316,8 +317,8 @@ multiplexer (TM2b). Until then only the Node's base can fail.
 The comparison rules:
 
 - **A terminal's cost:** the scenario's total across every process of the
-  tool. othertool1, GNU screen and other tools run no Node, so their cost is their
-  total. Maia's rows (TM2b) will subtract the same Node idle with no terminal
+  tool. The reference terminal multiplexer, GNU screen and other tools run no
+  Node, so their cost is their total. Maia's rows (TM2b) will subtract the same Node idle with no terminal
   open for as long as the scenario runs, measured for each scenario.
 - **A pane's cost:** that cost divided by the scenario's panes, the
   `terminal.pane.*` rows. They count every pane the scenario opens:
@@ -328,8 +329,8 @@ The comparison rules:
   what N panes cost at rest; the others show a loaded tool. It works the same
   for a tool loaded from outside the repository, adds no snapshot row and
   fails nothing.
-- **Against othertool1:** both costs must be below othertool1's in the same run, and othertool1
-  counts all its processes. The check comes with Maia's rows (TM2b), and so
+- **Against the reference terminal multiplexer:** both costs must be below
+  the reference's in the same run, and the reference counts all its processes. The check comes with Maia's rows (TM2b), and so
   does the rule that a run fails, whatever its numbers, if any terminal
   output reaches the disk (TM2a).
 - **The Node's base:** its own line. A full run starts the checkout's built
@@ -342,9 +343,10 @@ The comparison rules:
   the two side by side, a line that never fails. Every report shows the
   totals and the base too.
 
-Each row's subject is the tool and the scenario, such as `othertool1/idle-10`
-(`othertool1/quick/idle-10` with `--quick`). The scenarios, the same on every
-tool:
+Each row's subject is the tool and the scenario, such as
+`reference-terminal-multiplexer/idle-10`
+(`reference-terminal-multiplexer/quick/idle-10` with `--quick`). The
+scenarios, the same on every tool:
 
 | Scenario                       | What the panes do                                                                                                                                                  | Full run (`--quick`)             | Metrics              |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------- | -------------------- |
@@ -363,7 +365,7 @@ How it runs:
   scenario's fresh state directory. Each scenario starts its own server on a
   private socket in that directory, under `~/.cache/maia-os/terminal`
   (`$XDG_CACHE_HOME`), and removes it afterwards; nothing touches another
-  othertool1 server or screen session. The directory is on disk because writes to
+  multiplexer server or screen session. The directory is on disk because writes to
   tmpfs never reach `write_bytes`.
 - **Client:** one client is attached through every scenario, run by
   script(1), the PTY util-linux provides; the runner types into it and scans,
@@ -382,8 +384,10 @@ How it runs:
   bytes for every tool and needs no network. Each waits on a FIFO, so the
   window starts when the runner opens it, not when a slower tool gets to it.
 - **Tools:** each multiplexer is a JSON file of command templates that one
-  driver runs: `scripts/metrics/terminal/othertool1.json` and `screen.json` are
-  complete examples. Its keys:
+  driver runs: `scripts/metrics/terminal/reference-terminal-multiplexer.json`
+  and `screen.json` are complete examples. The reference's file names its
+  program once, in `executables`, the one place the runner needs the name to
+  find and start it. Its keys:
   - `name`, and `executables`: paths or names on the tool's `PATH`, whose
     processes count;
   - `environment` and `files`: variables, and files written into the state
@@ -397,11 +401,12 @@ How it runs:
     the commands that end the session.
 
   Templates may use `{state}`, `{session}`, `{columns}`, `{rows}`,
-  `{scrollback}`, `{shell}` and every captured value; `run` adds `{pane}`
+  `{scrollback}`, `{shell}`, `{executable}` (the real path of the first of
+  `executables`) and every captured value; `run` adds `{pane}`
   and `{line}`; pane steps add `{index}` (the panes added so far) and, for
   `visiblePane`, `{target}` and `{direction}` (`right` or `down`) of a
-  breadth-first split. A placeholder is lowercase letters, so othertool1's
-  `#{pane_id}` stays as written.
+  breadth-first split. A placeholder is lowercase letters, so a tool's
+  own `#{pane_id}` stays as written.
 
 - **Another multiplexer:** `MAIA_TERMINAL_ADAPTER=<file>` names such a file
   kept outside the repository. Its rows go to a file in
@@ -430,7 +435,7 @@ How it runs:
 
 Measured once, for the owner's pick before TM2b
 ([D-175](https://maia-os.vllnt.com/en/docs/decisions#d-175)), on the development host (12 vCPU, Linux
-x64, rustc 1.99.1, othertool1 3.6), 28–29 October 2026. A harness outside the
+x64, rustc 1.99.1, reference terminal multiplexer 3.6), 28–29 October 2026. A harness outside the
 repository links each candidate crate into a binary of its own, beside a
 baseline binary with no engine, and feeds each the same bytes: the suite's
 workloads with the terminal's newline translation applied. No crate joins a
@@ -442,7 +447,7 @@ for a 1-minute load below 4.
 | `alacritty_terminal` 0.26.0 | Apache-2.0 |                 27 |           52.4 |           121.5 |           47.7 |            46.7 MiB |              50 µs (71) |    +109,016 B | yes              |
 | `avt` 0.19.0                | Apache-2.0 |                  2 |           30.3 |            65.6 |           29.1 |            32.1 MiB |              33 µs (49) |    +114,248 B | yes              |
 | `vt100` 0.18.1              | MIT        |                  6 |           24.2 |            88.6 |           24.3 |            62.0 MiB |            155 µs (250) |     +89,344 B | no               |
-| othertool1 3.6, for reference     | ISC        |                  — |              — |               — |              — |            10.8 MiB |                       — |             — | yes              |
+| Reference multiplexer 3.6   | ISC        |                  — |              — |               — |              — |            10.8 MiB |                       — |             — | yes              |
 
 - **Conditions:** a 200 × 50 screen with 10,000 lines of scrollback, D-175's
   default, fed in 16 KiB reads. Every transitive license is Apache-2.0,
@@ -452,7 +457,7 @@ for a 1-minute load below 4.
   alternate screen, `lines` 100,000 lines through the scrollback. Engine
   times are parse-only wall time with 10,000 lines of history: the print
   takes 1.9 s in `alacritty_terminal`, 3.3 s in `avt` and 4.2 s in `vt100`.
-  For context only, othertool1 spent 8,169 ms of CPU on the same print in the
+  For context only, the reference terminal multiplexer spent 8,169 ms of CPU on the same print in the
   suite's full run, the whole tool with 100,000 lines of history and a
   client attached. These figures do not establish comparative speed or
   D-177 compliance.
@@ -461,7 +466,7 @@ for a 1-minute load below 4.
   instances in one process; `mixed` was measured with 1. Dividing by the
   2,000,000 cells gives an estimated 24 (`alacritty_terminal`), 17 (`avt`)
   and 32 bytes (`vt100`) a cell; memory can vary with content, such as
-  combining characters. othertool1, measured separately as its server's PSS over
+  combining characters. The reference terminal multiplexer, measured separately as its server's PSS over
   an empty pane with no client attached, holds the same 10,000 lines in
   10.8 MiB (`lines`) and 10.5 MiB (`mixed`), a third to a sixth of the
   candidates' figures.
@@ -473,7 +478,7 @@ for a 1-minute load below 4.
 - **Binary growth:** a stripped release binary (fat LTO, `panic = "abort"`)
   minus the baseline's 343,864 bytes. `alacritty_terminal`'s tree includes
   PTY and event-loop crates no feature turns off.
-- **Correctness:** each fixture also ran in othertool1 (private socket, the same
+- **Correctness:** each fixture also ran in the reference terminal multiplexer (private socket, the same
   size and history), and its capture was compared row by row, with the tabs
   it keeps expanded to 8-column stops and trailing whitespace removed. All
   three engines match its final text rows on colored log lines with wraps
@@ -482,10 +487,10 @@ for a 1-minute load below 4.
   and synchronized presentation were not checked. On a fixture of edge cases (wide
   and combining characters, tabs, cursor moves, erase, insert and delete,
   saved cursor, a scroll region) they match every visible row but DEC line
-  drawing: othertool1 keeps those cells in the line-drawing set, and
+  drawing: the reference terminal multiplexer keeps those cells in the line-drawing set, and
   `alacritty_terminal` and `avt` draw them as box characters; `vt100`
   ignores the character set and draws the letters. Scrollback differs in
-  one case: othertool1 also saves the lines that scroll out of a region whose top
+  one case: the reference terminal multiplexer also saves the lines that scroll out of a region whose top
   is below the screen's top, and the three engines save only lines leaving a
   region that starts at the top row.
 

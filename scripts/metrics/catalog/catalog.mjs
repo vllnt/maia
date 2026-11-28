@@ -79,7 +79,7 @@ export const suiteDescriptions = Object.freeze({
   size: "artifact, package, bundle, declaration and install sizes",
   startup: "CLI cold start",
   terminal:
-    "terminal multiplexers (othertool1, GNU screen) under the same scenarios, Linux; only when named (about 10 minutes, --quick under one)",
+    "terminal multiplexers (the reference terminal multiplexer, GNU screen) under the same scenarios, Linux; only when named (about 10 minutes, --quick under one)",
 });
 
 const sizeWarn = { absolute: 1024, relative: 0.005 };
@@ -591,7 +591,8 @@ const terminalTiming = (id, fields) =>
 
 /**
  * One row per tool and scenario. A pane's row is the terminal's over the
- * scenario's panes (D-177); the gate against othertool1 waits for Maia's rows (TM2b).
+ * scenario's panes (D-177); the gate against the reference terminal
+ * multiplexer waits for Maia's rows (TM2b).
  * @type {ReadonlyArray<MetricDefinition>}
  */
 const terminalMetrics = [

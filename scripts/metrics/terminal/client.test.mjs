@@ -7,12 +7,12 @@ import { clientCommand, markerWatchers, shellQuote } from "./client.mjs";
 void test("quotes the attach command for script(1) and sizes the PTY first", () => {
   assert.equal(shellQuote("it's"), `'it'\\''s'`);
   assert.equal(
-    clientCommand(["/usr/bin/othertool1", "-L", "a b"], {
+    clientCommand(["/usr/bin/tool", "-L", "a b"], {
       columns: 200,
       environment: {},
       rows: 50,
     }),
-    "stty cols 200 rows 50 && exec '/usr/bin/othertool1' '-L' 'a b'",
+    "stty cols 200 rows 50 && exec '/usr/bin/tool' '-L' 'a b'",
   );
 });
 

@@ -17,8 +17,10 @@ import * as Schema from "effect/Schema";
 
 /**
  * Each multiplexer is a JSON file of command templates that one driver runs:
- * othertool1.json and screen.json here, and a person's adapter kept outside the
- * repository. docs/contributing/benchmarks.mdx describes the format.
+ * reference-terminal-multiplexer.json and screen.json here, and a person's
+ * adapter kept outside the repository. docs/contributing/benchmarks.mdx
+ * describes the format. A file names its program once, in `executables`;
+ * its templates start it through `{executable}`.
  */
 
 /**
@@ -298,6 +300,7 @@ const openAdapter = async (adapter, setup) => {
   const executables = adapter.executables.map((name) =>
     findExecutable(name, environment.PATH ?? ""),
   );
+  known.set("executable", executables[0] ?? "");
   const where = { cwd: setup.state, environment };
   const runStep = stepRunner(known, where);
   const server = await startServer(adapter, known, where);
@@ -328,8 +331,8 @@ export const loadTool = (path, external) => {
   };
 };
 
-/** othertool1 and GNU screen, from the JSON files beside this module. */
+/** The reference terminal multiplexer and GNU screen, from the JSON files beside this module. */
 export const builtInTools = () =>
-  ["othertool1", "screen"].map((name) =>
+  ["reference-terminal-multiplexer", "screen"].map((name) =>
     loadTool(fileURLToPath(new URL(`${name}.json`, import.meta.url)), false),
   );

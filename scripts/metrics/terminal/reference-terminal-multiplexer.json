@@ -1,17 +1,16 @@
 {
-  "name": "othertool1",
+  "name": "reference-terminal-multiplexer",
   "executables": ["othertool1"],
-  "environment": { "OTHERTOOL1_TMPDIR": "{state}" },
   "files": {
-    "othertool1.conf": "set -g default-shell {shell}\nset -g default-command \"exec {shell}\"\nset -g history-limit {scrollback}\nset -g status off\n"
+    "multiplexer.conf": "set -g default-shell {shell}\nset -g default-command \"exec {shell}\"\nset -g history-limit {scrollback}\nset -g status off\n"
   },
   "open": {
     "command": [
-      "othertool1",
-      "-L",
-      "{session}",
+      "{executable}",
+      "-S",
+      "{state}/socket",
       "-f",
-      "{state}/othertool1.conf",
+      "{state}/multiplexer.conf",
       "new-session",
       "-d",
       "-s",
@@ -28,9 +27,9 @@
   },
   "visiblePane": {
     "command": [
-      "othertool1",
-      "-L",
-      "{session}",
+      "{executable}",
+      "-S",
+      "{state}/socket",
       "split-window",
       "-d",
       "-v",
@@ -49,9 +48,9 @@
   },
   "hiddenPane": {
     "command": [
-      "othertool1",
-      "-L",
-      "{session}",
+      "{executable}",
+      "-S",
+      "{state}/socket",
       "new-window",
       "-d",
       "-t",
@@ -63,9 +62,9 @@
     "capture": { "pane": "" }
   },
   "run": [
-    "othertool1",
-    "-L",
-    "{session}",
+    "{executable}",
+    "-S",
+    "{state}/socket",
     "send-keys",
     "-t",
     "{pane}",
@@ -77,6 +76,13 @@
     "{pane}",
     "Enter"
   ],
-  "attach": ["othertool1", "-L", "{session}", "attach-session", "-t", "bench"],
-  "stop": [["othertool1", "-L", "{session}", "kill-server"]]
+  "attach": [
+    "{executable}",
+    "-S",
+    "{state}/socket",
+    "attach-session",
+    "-t",
+    "bench"
+  ],
+  "stop": [["{executable}", "-S", "{state}/socket", "kill-server"]]
 }
