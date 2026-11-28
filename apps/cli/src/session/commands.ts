@@ -1043,6 +1043,29 @@ const subtreeRoute = (context: CommandContext) =>
   }));
 
 /**
+ * A `stop --children` its Node refused with a conflict asked nothing below
+ * the Session. The usual cause is a Session that has stopped already, whose
+ * subtree `session reconcile` asks again, so the refusal names that command
+ * (D-406).
+ * A stop without `--children` comes back as its Node answered it.
+ */
+const withReconcileHint = (
+  result: CliNodeResult<SessionStopResult>,
+  { flags, input }: ReturnType<typeof parseSessionLifecycle>,
+): CliNodeResult<SessionStopResult> =>
+  flags.has("--children") &&
+  !result.ok &&
+  result.error.code === "storage_conflict"
+    ? {
+        ...result,
+        error: {
+          ...result.error,
+          message: `${result.error.message} Nothing below it was asked. If it has stopped, run 'maia session reconcile ${input.sessionId}' to stop what runs below it.`,
+        },
+      }
+    : result;
+
+/**
  * Ends a Session's runtime: queued turns fail and in-flight turns settle
  * unknown. With `--children`, once the Session has stopped and so spawns no
  * more, every Session below it that has not ended stops too: its children,
@@ -1050,22 +1073,23 @@ const subtreeRoute = (context: CommandContext) =>
  * (D-375, D-389). A Node that gives no answer fails the command and the
  * result shows its error; the Node that holds a Session's parent marks it
  * orphaned when its own Node gives no answer by the fleet ask deadline, never
- * counting it as stopped (D-SPAWN).
+ * counting it as stopped (D-SPAWN). The result names a Session that refuses
+ * its stop with its Node's code, and the walk still asks that Node's other
+ * Sessions. A stop the Session's own Node refuses asks nothing below it: a
+ * Session that has stopped already takes `session reconcile`, which the
+ * refusal names.
  */
 export const runSessionStop = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const { flags, input } = parseSessionLifecycle(
-      "stop",
-      tokens,
-      new Set(["--children"]),
-    );
+    const stop = parseSessionLifecycle("stop", tokens, new Set(["--children"]));
+    const { flags, input } = stop;
     const { stopSession } = context.dependencies;
     if (stopSession === undefined)
       throw new CliArgumentError("Session stop is unavailable.");
-    const result = yield* stopSession(input);
+    const result = withReconcileHint(yield* stopSession(input), stop);
     if (!flags.has("--children") || !result.ok)
       return writeSessionResult(result, context, (value) =>
         summarizeSessionStop(value),
@@ -1122,7 +1146,11 @@ export const runSessionResume = (
  * below the parent, at any depth (D-389), answers again, reads the orphan's
  * real state there, applies the pending cancel and clears the orphan mark on
  * the Node that holds its own parent, with a receipt (D-236). An orphan whose
- * Node is still silent stays orphaned and fails the command.
+ * Node is still silent stays orphaned and fails the command. Below a parent
+ * that has ended it asks every Node again and stops what still runs there
+ * (D-405),
+ * orphan or not: a Session that refuses, or whose Node gives no answer, is
+ * named and fails the command, and one that had ended gets no second stop.
  */
 export const runSessionReconcile = (
   tokens: readonly string[],

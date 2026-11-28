@@ -922,3 +922,127 @@ it.live.skipIf(process.platform !== "linux")(
     ),
   120_000,
 );
+
+// A Session that answers every stop busy, on two started Nodes (P1-21): its
+// refusal is its own answer, not its Node's silence. Each busy pass runs the
+// real 12 s fleet ask deadline (24 s of the test).
+
+/** Each line of a pass as `<Node> <ID> <outcome or refusal code> under <its parent>`, sorted; a Node that gave no answer as `<Node> no answer`. */
+const namedBy = (
+  pass: Effect.Success<ReturnType<typeof reconcileSubtree<never>>>,
+) =>
+  pass.ok
+    ? pass.value
+        .map((line) =>
+          "outcome" in line
+            ? `${line.node} ${line.sessionId} ${line.error?.code ?? line.outcome} under ${line.parentSessionId}`
+            : `${line.node} no answer`,
+        )
+        .toSorted()
+    : [pass.error.code];
+
+/** Writes a Session's state into its Node's own database: no operation holds a never-started Session in a state a stop refuses. */
+const writeState = (root: string, sessionId: string, state: string) =>
+  withDatabase(root, (database) =>
+    database
+      .prepare("UPDATE sessions SET state = ? WHERE session_id = ?")
+      .run(state, sessionId),
+  );
+
+it.live.skipIf(process.platform !== "linux")(
+  "on two started Nodes a grandchild that answers every stop busy is refused with its Node's code and never orphaned, and its Node is still asked: the Sessions below its sibling stop; the built CLI's second stop names reconcile, which stops the busy one once it can, one stop receipt each (D-SPAWN)",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const roots = yield* Effect.all(
+        ["maia-busy-a-", "maia-busy-b-"].map((prefix) =>
+          fs.makeTempDirectoryScoped({ directory: "/tmp", prefix }),
+        ),
+      );
+      const [rootA = "", rootB = ""] = roots;
+      const a = yield* setUp(rootA);
+      const b = yield* setUp(rootB);
+      const rootId = yield* parentOn(a, "busy");
+      const parentId = yield* childOn(
+        a,
+        { depth: 0, sessionId: rootId },
+        "busy_child",
+      );
+      const under = { depth: 1, sessionId: parentId };
+      const busy = yield* childOn(b, under, "busy_grand");
+      const done = yield* childOn(b, under, "done_grand");
+      yield* linked(a, { childId: busy, parentId });
+      yield* linked(a, { childId: done, parentId });
+      const below = { depth: 2, sessionId: done };
+      const running = yield* childOn(b, below, "great_run");
+      yield* startAndRun(rootB, running);
+      const idle = yield* childOn(b, below, "great_idle");
+      const calm = held(rootB, busy).state;
+      writeState(rootB, busy, "interrupted");
+      const onB = [busy, done, running, idle];
+      const stops = () => onB.map((id) => stopsOf(rootB, id));
+      const fleet = fleetOf(a.client, b.client);
+      const root = { node: "local", sessionId: rootId };
+
+      // The parent stops alone, as `maia session stop` without `--children` leaves it.
+      yield* cliOn(rootA, [
+        "session",
+        "stop",
+        rootId,
+        "--expected-revision",
+        held(rootA, rootId).revision,
+      ]);
+      expect(namedBy(yield* cancelSubtree(fleet, root))).toEqual(
+        [
+          `local ${parentId} stopped under ${rootId}`,
+          `worker ${busy} storage_conflict under ${parentId}`,
+          `worker ${done} stopped under ${parentId}`,
+          `worker ${running} stopped under ${done}`,
+          `worker ${idle} stopped under ${done}`,
+        ].toSorted(),
+      );
+      expect(stops()).toEqual([0, 1, 1, 1]);
+      expect(stopsOf(rootA, parentId)).toBe(1);
+      // A refusal marks no orphan on the parent's Node.
+      const shown = yield* a.client.showSession(
+        { sessionId: parentId },
+        options(),
+      );
+      expect((shown.remoteChildren ?? []).map(({ state }) => state)).toEqual([
+        "linked",
+        "linked",
+      ]);
+
+      // A second stop of the stopped parent walks nothing and names the command that does.
+      const again = yield* runInteractionTestCli(rootA, [
+        "session",
+        "stop",
+        rootId,
+        "--expected-revision",
+        held(rootA, rootId).revision,
+        "--children",
+      ]);
+      expect(again.code).toBe(75);
+      expect(again.stderr).toContain(`maia session reconcile ${rootId}`);
+      expect(interactionCliError(again)).toBe("storage_conflict");
+
+      // Reconciling the stopped parent asks B again: still busy, still named.
+      expect(namedBy(yield* reconcileSubtree(fleet, root))).toEqual([
+        `worker ${busy} storage_conflict under ${parentId}`,
+      ]);
+      expect(stops()).toEqual([0, 1, 1, 1]);
+      writeState(rootB, busy, calm ?? "idle");
+      expect(namedBy(yield* reconcileSubtree(fleet, root))).toEqual([
+        `worker ${busy} stopped under ${parentId}`,
+      ]);
+      expect(namedBy(yield* reconcileSubtree(fleet, root))).toEqual([]);
+      expect(stops()).toEqual([1, 1, 1, 1]);
+      expect(onB.map((id) => held(rootB, id).state)).toEqual(
+        onB.map(() => "stopped"),
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide([interactionTestPlatform, NodeCrypto.layer]),
+    ),
+  120_000,
+);

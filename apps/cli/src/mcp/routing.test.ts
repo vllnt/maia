@@ -11,9 +11,18 @@ import { Effect, Fiber, Predicate } from "effect";
 import { TestClock } from "effect/testing";
 
 import type { Fleet } from "../fleet/index.js";
-import type { CliNodeResult } from "../local-node/index.js";
+import {
+  type CliNodeResult,
+  makeCliNodeOperations,
+} from "../local-node/index.js";
 import { testEnvironment } from "../testing/cli.js";
+import {
+  scriptedConnection,
+  scriptedConnector,
+  scriptedTransport,
+} from "../testing/scripted-node.js";
 
+import { callCoordinator } from "./calls.js";
 import {
   routeToolCall,
   TOOL_ROUTES,
@@ -533,6 +542,61 @@ void test("with one Node a coordinator's resume takes the same wait, and a Sessi
     "local node.remote.list",
     `local session.show ${sessionId}`,
     `local session.resume ${sessionId}`,
+  ]);
+});
+
+/** One Node behind the real SDK client: it shows the ended child and its reconciled parent, refuses the rest, and `left` holds each request that left the SDK. */
+const sdkNode = () => {
+  const left: unknown[] = [];
+  const shows: Readonly<Record<string, object>> = {
+    [parentId]: parentWith({ state: "linked" }),
+    [sessionId]: endedChild,
+  };
+  const transport = scriptedTransport((payload) => {
+    const named =
+      Predicate.hasProperty(payload, "parameters") &&
+      Predicate.hasProperty(payload.parameters, "sessionId")
+        ? shows[String(payload.parameters.sessionId)]
+        : undefined;
+    return Predicate.hasProperty(payload, "method") &&
+      payload.method === "session.show" &&
+      named !== undefined
+      ? { ok: true, result: named }
+      : { error: failed("role_denied", "Not now.").error, ok: false };
+  }, left);
+  const node = makeCliNodeOperations({
+    connector: scriptedConnector(scriptedConnection(transport)),
+    discoveryOptions: {},
+  });
+  const resumes = () =>
+    left.filter(
+      (payload) =>
+        Predicate.hasProperty(payload, "method") &&
+        payload.method === "session.resume",
+    );
+  return { reach: callCoordinator(node), resumes };
+};
+
+void test("over the real SDK client a coordinator's resume leaves with the claim the supervised path made, and the same claim handed to a Node's reach by a call with no types never leaves", async () => {
+  const { reach, resumes } = sdkNode();
+  const named: CoordinatorToolOperation = "session.resume";
+  const forged = await Effect.runPromise(
+    reach(named, claimed).pipe(
+      Effect.provide(NodeCrypto.layer),
+      Effect.provide(testEnvironment([])),
+    ),
+  );
+  assert.equal(codeOf(forged), "invalid_argument");
+  assert.deepEqual(resumes(), []);
+  const supervised = await call(
+    { chosen: true, local: { node: "local", reach } },
+    "session.resume",
+    claimed,
+  );
+  // The Node got the resume and refused it: the request left, claim and all.
+  assert.equal(codeOf(supervised), "role_denied");
+  assert.deepEqual(resumes(), [
+    { method: "session.resume", parameters: claimed },
   ]);
 });
 

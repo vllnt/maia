@@ -44,7 +44,11 @@ type RemoteChild = {
 /** What the two Nodes hold and what the tests read back. */
 type FleetState = {
   readonly asked: string[];
+  /** The Sessions whose Node refuses every stop as busy, with a retryable conflict. */
+  readonly busy: Set<string>;
   readonly held: Map<string, Held>;
+  /** The Sessions whose Node refuses every read. */
+  readonly hidden: Set<string>;
   /** The parent whose Node holds each recorded child's link. */
   readonly parents: Map<string, string>;
   readonly reach: { mode: WorkerReach };
@@ -70,6 +74,11 @@ const refusal = (code: string, message: string, retryable = false) =>
 const SILENT = refusal("node_unavailable", "Node worker did not answer.", true);
 
 const NOT_HELD = refusal("resource_not_found", "No such Session.");
+
+/** What a Node answers a stop of a Session it cannot stop yet. */
+const BUSY = refusal("storage_conflict", "The session is interrupted.", true);
+
+const HIDDEN = refusal("permission_denied", "This client may not read it.");
 
 const ok = (value: object): CliNodeResult<never> => ({
   ok: true,
@@ -279,6 +288,7 @@ const show = (state: FleetState, name: NodeName, id: string) =>
     if (!answered) return SILENT;
     const found = state.held.get(id);
     if (found?.node !== name) return NOT_HELD;
+    if (state.hidden.has(id)) return HIDDEN;
     const children = [...state.remote.values()].filter(
       ({ sessionId }) => state.parents.get(sessionId) === id,
     );
@@ -309,6 +319,7 @@ const stop = (
     if (!answered) return SILENT;
     const found = state.held.get(input.sessionId);
     if (found?.node !== name) return NOT_HELD;
+    if (state.busy.has(input.sessionId)) return BUSY;
     if (found.session.revision !== input.expectedRevision)
       return refusal("storage_conflict", "The revision moved.", true);
     if (!applyStop(state, name, found)) return SILENT;
@@ -399,6 +410,20 @@ const plantIn =
     return id;
   };
 
+/** Two Nodes that answer, with the parent on `local` and nothing below it. */
+const parentAlone = (): FleetState => ({
+  asked: [],
+  busy: new Set(),
+  held: new Map([[SUPERVISED_PARENT, parentHeld()]]),
+  hidden: new Set(),
+  parents: new Map(),
+  reach: { mode: "up" },
+  records: [],
+  remote: new Map(),
+  resumes: [],
+  stopsApplied: 0,
+});
+
 /**
  * Two deterministic Nodes for child supervision (D-SPAWN): `local` holds a
  * running Claude Code parent and records its children on other Nodes as a
@@ -407,19 +432,11 @@ const plantIn =
  * clock's milliseconds, `records` each record `local` accepted, and
  * `stopsApplied` each stop the worker carried out. `plant` puts a running
  * Session below another on a Node, outside any command: on the worker,
- * `local` holds its link.
+ * `local` holds its link. A Session in `busy` has every stop refused as
+ * busy, and one in `hidden` every read refused.
  */
 export const supervisedFleet = () => {
-  const state: FleetState = {
-    asked: [],
-    held: new Map([[SUPERVISED_PARENT, parentHeld()]]),
-    parents: new Map(),
-    reach: { mode: "up" },
-    records: [],
-    remote: new Map(),
-    resumes: [],
-    stopsApplied: 0,
-  };
+  const state = parentAlone();
   const resolver: CliDependencyResolver = (_profile, target) =>
     node(
       state,
@@ -427,6 +444,8 @@ export const supervisedFleet = () => {
     ) as CliDependencies;
   return {
     asked: state.asked,
+    busy: state.busy,
+    hidden: state.hidden,
     plant: plantIn(state),
     reach: state.reach,
     records: state.records,

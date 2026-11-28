@@ -1,19 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type {
-  ProtocolError,
-  Session,
-  SessionRemoteChild,
-  SessionShowResult,
-  SessionSpawnRecordParameters,
-  SessionSpawnRecordResult,
-  SessionStopResult,
+import {
+  localNodeRequestPayloadSchema,
+  type ProtocolError,
+  type Session,
+  type SessionRemoteChild,
+  type SessionShowResult,
+  type SessionSpawnRecordParameters,
+  type SessionSpawnRecordResult,
+  type SessionStopResult,
 } from "@maiaos/protocol";
 import { Clock, type Duration, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
-import type { LocalNodeClient } from "../client/index.js";
+import {
+  createLocalNodeClient,
+  type LocalNodeClient,
+} from "../client/index.js";
+import { createMaiaClient } from "../request/index.js";
 
 import {
   cancelSubtree,
@@ -32,6 +37,8 @@ import {
   type ChildSupervision,
   type DescendantSupervision,
   orphanRecordOf,
+  type SessionResumeRequest,
+  type SupervisedResumeClaim,
   type SupervisionAnswer,
 } from "./session-supervision.js";
 
@@ -857,7 +864,8 @@ const busy: ProtocolError = {
 /**
  * A scripted fleet of Nodes that hold a subtree. `asked` names each list and
  * stop with its Node; `down` holds the Nodes that give no reply, `refusing`
- * the Sessions whose stop a Node refuses, `busyOnce` those it refuses once.
+ * the Sessions whose stop a Node refuses, `busyOnce` those it refuses once,
+ * `answering` the error each stop of a Session gets instead.
  * A stop takes `inFlight.takes` milliseconds of the test clock, and
  * `inFlight.most` is the highest count of stops under way at once.
  */
@@ -869,6 +877,7 @@ const tree = (
   const down = new Set<string>();
   const refusing = new Set<string>();
   const busyOnce = new Set<string>();
+  const answering = new Map<string, ProtocolError>();
   const inFlight = { most: 0, now: 0, takes: 0 };
   const underWay = Effect.gen(function* () {
     inFlight.now += 1;
@@ -965,6 +974,8 @@ const tree = (
           if (down.has(name)) return silence;
           if (refusing.has(sessionId) || busyOnce.delete(sessionId))
             return { error: busy, ok: false };
+          const scripted = answering.get(sessionId);
+          if (scripted !== undefined) return { error: scripted, ok: false };
           const session = sessions.get(sessionId);
           if (session === undefined) return notHeld;
           const stopped: Session = {
@@ -982,6 +993,7 @@ const tree = (
     node: (name) => (names.includes(name) ? callsOf(name) : undefined),
   };
   return {
+    answering,
     asked,
     busyOnce,
     down,
@@ -1321,6 +1333,380 @@ void test("a Session that is its own ancestor is refused, not walked again", asy
     },
   ]);
   assert.deepEqual(nodes.stops(), ["local stop session_child"]);
+});
+
+const stoppedRoot: Planted = { ...root, state: "stopped" };
+
+/**
+ * A child on `local` with two grandchildren its Node recorded on the worker:
+ * one whose own children are there too, a running one and an idle one.
+ */
+const busyFamily: readonly Planted[] = [
+  stoppedRoot,
+  { id: "session_child", node: "local", parent: ROOT.sessionId },
+  { id: "grand_busy", linked: true, node: "worker", parent: "session_child" },
+  { id: "grand_done", linked: true, node: "worker", parent: "session_child" },
+  { id: "great_run", node: "worker", parent: "grand_done" },
+  { id: "great_idle", node: "worker", parent: "grand_done", state: "idle" },
+];
+
+const refusedOn = (node: string, sessionId: string, parentSessionId: string) =>
+  ({
+    error: busy,
+    node,
+    outcome: "refused",
+    parentSessionId,
+    sessionId,
+  }) as const;
+
+void test("a Session that answers every stop busy until the deadline is refused with its Node's code, never orphaned, and its Node is still asked: the Sessions below its stopped sibling get one stop each", async () => {
+  const nodes = tree(busyFamily);
+  nodes.refusing.add("grand_busy");
+  const done = lines(
+    await underClock(cancelSubtree(nodes.fleet, ROOT), "12 seconds"),
+  );
+  assert.deepEqual(done, [
+    stoppedOn("local", "session_child", ROOT.sessionId),
+    refusedOn("worker", "grand_busy", "session_child"),
+    stoppedOn("worker", "grand_done", "session_child"),
+    stoppedOn("worker", "great_run", "grand_done"),
+    stoppedOn("worker", "great_idle", "grand_done"),
+  ]);
+  // A refusal is the Session's answer: its parent's Node marks no orphan.
+  assert.deepEqual(nodes.records, []);
+  assert.equal(nodes.state("grand_busy"), "running");
+  assert.deepEqual(
+    nodes.stops().filter((call) => !call.endsWith("grand_busy")),
+    [
+      "local stop session_child",
+      "worker stop grand_done",
+      "worker stop great_idle",
+      "worker stop great_run",
+    ],
+  );
+  // Reconciling the stopped parent asks again: the Session that was busy stops once, and no other gets a second stop.
+  nodes.refusing.clear();
+  nodes.asked.length = 0;
+  assert.deepEqual(
+    lines(await underClock(reconcileSubtree(nodes.fleet, ROOT), 0)),
+    [stoppedOn("worker", "grand_busy", "session_child")],
+  );
+  assert.deepEqual(
+    lines(await underClock(reconcileSubtree(nodes.fleet, ROOT), 0)),
+    [],
+  );
+  assert.deepEqual(nodes.stops(), ["worker stop grand_busy"]);
+});
+
+void test("the walk goes past a refusal, retryable or not: the Sessions below the one that refused and below its siblings are still asked, on its Node too", async () => {
+  const denied: ProtocolError = {
+    code: "permission_denied",
+    message: "This client may not stop the Session.",
+    retryable: false,
+  };
+  const nodes = tree([
+    root,
+    { id: "session_near", node: "local", parent: ROOT.sessionId },
+    { id: "session_far", linked: true, node: "worker", parent: root.id },
+    { id: "grand_near", node: "local", parent: "session_near" },
+    { id: "grand_far", node: "worker", parent: "session_far" },
+    { id: "great_far", node: "worker", parent: "grand_far", state: "idle" },
+  ]);
+  nodes.refusing.add("session_near");
+  nodes.answering.set("session_far", denied);
+  const done = lines(await underClock(cancelSubtree(nodes.fleet, ROOT), 0));
+  assert.deepEqual(done, [
+    refusedOn("local", "session_near", ROOT.sessionId),
+    { ...refusedOn("worker", "session_far", ROOT.sessionId), error: denied },
+    stoppedOn("local", "grand_near", "session_near"),
+    stoppedOn("worker", "grand_far", "session_far"),
+    stoppedOn("worker", "great_far", "grand_far"),
+  ]);
+  assert.deepEqual(nodes.records, []);
+});
+
+/** The fleet of `nodes`, whose worker goes silent once it has answered `call`. */
+const droppingAfter = (
+  nodes: ReturnType<typeof tree>,
+  call: "listChildren" | "stopSession",
+): SupervisedFleet<never> => ({
+  ...nodes.fleet,
+  node: (name) => {
+    const calls = nodes.fleet.node(name);
+    if (calls === undefined || name !== "worker") return calls;
+    const drop = Effect.sync(() => nodes.down.add("worker"));
+    return {
+      ...calls,
+      listChildren: (page) =>
+        call === "listChildren"
+          ? Effect.tap(calls.listChildren(page), () => drop)
+          : calls.listChildren(page),
+      stopSession: (input) =>
+        call === "stopSession"
+          ? Effect.tap(calls.stopSession(input), () => drop)
+          : calls.stopSession(input),
+    };
+  },
+});
+
+void test("a child its Node listed, then gave no reply to the stop of, is unreachable with that silence, never stopped, and its Node is asked no more", async () => {
+  const nodes = tree([
+    root,
+    { id: "session_far", node: "worker", parent: ROOT.sessionId },
+    { id: "grand_far", node: "worker", parent: "session_far" },
+  ]);
+  const done = lines(
+    await underClock(
+      cancelSubtree(droppingAfter(nodes, "listChildren"), ROOT),
+      0,
+    ),
+  );
+  assert.deepEqual(done, [
+    {
+      error: silence.error,
+      node: "worker",
+      outcome: "unreachable",
+      parentSessionId: ROOT.sessionId,
+      sessionId: "session_far",
+    },
+  ]);
+  assert.equal(nodes.state("session_far"), "running");
+  assert.deepEqual(
+    nodes.asked.filter((call) => call.startsWith("worker")),
+    ["worker list session_parent", "worker stop session_far"],
+  );
+});
+
+void test("a stop whose outcome is unknown is silence, not a refusal: a listed child is unreachable with it, and its Node is asked no more", async () => {
+  const listed = tree([
+    root,
+    { id: "session_far", node: "worker", parent: ROOT.sessionId },
+    { id: "grand_far", node: "worker", parent: "session_far" },
+  ]);
+  listed.answering.set("session_far", outcomeUnknown.error);
+  assert.deepEqual(
+    lines(await underClock(cancelSubtree(listed.fleet, ROOT), 0)),
+    [
+      {
+        error: outcomeUnknown.error,
+        node: "worker",
+        outcome: "unreachable",
+        parentSessionId: ROOT.sessionId,
+        sessionId: "session_far",
+      },
+    ],
+  );
+  assert.deepEqual(
+    listed.asked.filter((call) => call.startsWith("worker")),
+    ["worker list session_parent", "worker stop session_far"],
+  );
+});
+
+void test("reconciling a stopped parent asks the Nodes again: what a Node that answered one level and dropped before the next left running is named while that Node is silent, then stopped once", async () => {
+  const nodes = tree([
+    stoppedRoot,
+    { id: "session_far", node: "worker", parent: ROOT.sessionId },
+    { id: "grand_left", node: "worker", parent: "session_far" },
+    { id: "great_left", node: "worker", parent: "grand_left", state: "idle" },
+  ]);
+  const unlisted = { error: silence.error, node: "worker" };
+  assert.deepEqual(
+    lines(
+      await underClock(
+        cancelSubtree(droppingAfter(nodes, "stopSession"), ROOT),
+        0,
+      ),
+    ),
+    [stoppedOn("worker", "session_far", ROOT.sessionId), unlisted],
+  );
+  // No orphan mark points at what still runs: the listing Node is the authority.
+  assert.deepEqual(nodes.records, []);
+  assert.equal(nodes.state("grand_left"), "running");
+  assert.deepEqual(
+    lines(await underClock(reconcileSubtree(nodes.fleet, ROOT), 0)),
+    [unlisted],
+  );
+  nodes.down.clear();
+  nodes.asked.length = 0;
+  assert.deepEqual(
+    lines(await underClock(reconcileSubtree(nodes.fleet, ROOT), 0)),
+    [
+      stoppedOn("worker", "grand_left", "session_far"),
+      stoppedOn("worker", "great_left", "grand_left"),
+    ],
+  );
+  assert.deepEqual(
+    lines(await underClock(reconcileSubtree(nodes.fleet, ROOT), 0)),
+    [],
+  );
+  // One stop each: the second pass sends none.
+  assert.deepEqual(nodes.stops(), [
+    "worker stop grand_left",
+    "worker stop great_left",
+  ]);
+});
+
+void test("reconciling a stopped parent marks a recorded child whose Node is silent orphaned, and names a Session that still refuses with its Node's code", async () => {
+  const nodes = tree([
+    stoppedRoot,
+    { id: "session_far", linked: true, node: "worker", parent: root.id },
+    { id: "session_near", node: "local", parent: ROOT.sessionId },
+  ]);
+  nodes.down.add("worker");
+  nodes.refusing.add("session_near");
+  const done = lines(
+    await underClock(reconcileSubtree(nodes.fleet, ROOT), "12 seconds"),
+  );
+  assert.deepEqual(
+    done.map((line) => [
+      "sessionId" in line ? line.sessionId : line.node,
+      "outcome" in line ? line.outcome : line.error.code,
+      line.error?.code,
+    ]),
+    [
+      ["worker", "node_unavailable", "node_unavailable"],
+      ["session_near", "refused", "storage_conflict"],
+      ["session_far", "orphaned", "node_unavailable"],
+    ],
+  );
+  assert.deepEqual(
+    nodes.records.map(({ childSessionId, outcome }) => [
+      childSessionId,
+      outcome,
+    ]),
+    [["session_far", "orphaned"]],
+  );
+});
+
+void test("reconciling a parent that still runs stops nothing below it", async () => {
+  const nodes = tree(family);
+  assert.deepEqual(
+    lines(await underClock(reconcileSubtree(nodes.fleet, ROOT), 0)),
+    [],
+  );
+  assert.deepEqual(nodes.stops(), []);
+});
+
+/** A client over a transport that records each request that left the SDK and answers none. */
+const leaving = () => {
+  const left: unknown[] = [];
+  const transport = {
+    request: (envelope: { readonly payload: unknown }) => {
+      left.push(envelope.payload);
+      return Promise.reject(new Error("No Node in this test."));
+    },
+  };
+  return { client: createLocalNodeClient(transport), left, transport };
+};
+
+/** The words of a resume's refusal before it left the SDK, or `sent`. */
+const refusalOf = async (resumed: Promise<unknown>): Promise<string> => {
+  const [outcome] = await Promise.allSettled([resumed]);
+  return outcome.status === "rejected" && outcome.reason instanceof Error
+    ? outcome.reason.message
+    : "sent";
+};
+
+const NOT_SUPERVISED =
+  "A session.resume carries a parent claim that resumeSupervised did not make for it.";
+
+void test("a resume that carries a parent claim leaves the SDK only from resumeSupervised: no cast, untyped call or request built by hand gets one past the request boundary", async () => {
+  const { client, left, transport } = leaving();
+  const options = { messageId: "request_resume" };
+  type Aliased = SupervisedResumeClaim;
+  const untyped: unknown = Reflect.get(client, "resumeSession");
+  const shapes: readonly (readonly [string, Promise<unknown>])[] = [
+    [
+      "a cast of the whole request",
+      client.resumeSession(askedToResume as SessionResumeRequest, options),
+    ],
+    [
+      "a cast through a type alias",
+      client.resumeSession(
+        { ...resume, parent: forged as Aliased, sessionId: "session_child" },
+        options,
+      ),
+    ],
+    [
+      "a request built by hand",
+      createMaiaClient(transport).request({
+        inputSchema: localNodeRequestPayloadSchema,
+        messageId: options.messageId,
+        outputSchema: { parse: (value: unknown) => value },
+        payload: { method: "session.resume", parameters: askedToResume },
+      }),
+    ],
+    [
+      "the method named by a variable, with no types",
+      Promise.resolve(
+        typeof untyped === "function"
+          ? Reflect.apply(untyped, client, [askedToResume, options])
+          : undefined,
+      ),
+    ],
+  ];
+  const refused = await Promise.all(
+    shapes.map(
+      async ([shape, resumed]) => [shape, await refusalOf(resumed)] as const,
+    ),
+  );
+  assert.deepEqual(
+    refused,
+    shapes.map(([shape]) => [shape, NOT_SUPERVISED]),
+  );
+  assert.deepEqual(left, []);
+});
+
+void test("the supervised path's own claim leaves once, for the Session it was made for, and a resume with no claim leaves as before", async () => {
+  const { client, left } = leaving();
+  const options = { messageId: "request_resume" };
+  const plain = { ...resume, sessionId: "session_child" };
+  // What a client that supervises nothing sends: no claim, so its Node decides.
+  await refusalOf(client.resumeSession(plain, options));
+  assert.deepEqual(left, [{ method: "session.resume", parameters: plain }]);
+  left.length = 0;
+  const kept: SupervisedResume[] = [];
+  const elsewhere: string[] = [];
+  const ended = resuming(child("failed"));
+  await Effect.runPromise(
+    resumeSupervised(
+      {
+        ...ended.calls,
+        resumeSession: (resumed) =>
+          Effect.promise(async () => {
+            kept.push(resumed);
+            elsewhere.push(
+              await refusalOf(
+                client.resumeSession(
+                  { ...resumed, ...resume, sessionId: "session_other" },
+                  options,
+                ),
+              ),
+            );
+            await refusalOf(
+              client.resumeSession({ ...resumed, ...resume }, options),
+            );
+            return { ok: true as const, value: "resumed" };
+          }),
+      },
+      askedToResume,
+    ),
+  );
+  assert.deepEqual(elsewhere, [NOT_SUPERVISED]);
+  assert.deepEqual(left, [
+    {
+      method: "session.resume",
+      parameters: { ...resume, parent: claim, sessionId: "session_child" },
+    },
+  ]);
+  // Once the pass has ended, the claim it made opens nothing.
+  const [after] = kept;
+  assert.ok(after !== undefined);
+  assert.equal(
+    await refusalOf(client.resumeSession({ ...after, ...resume }, options)),
+    NOT_SUPERVISED,
+  );
+  assert.equal(left.length, 1);
 });
 
 void test("a parent its Node does not show refuses the whole pass", async () => {

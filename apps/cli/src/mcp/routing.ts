@@ -7,7 +7,10 @@ import {
   type SessionShowResult,
   sessionShowResultSchema,
 } from "@maiaos/sdk";
-import { resumeSupervised } from "@maiaos/sdk/node/effect";
+import {
+  resumeSupervised,
+  type SupervisedResume,
+} from "@maiaos/sdk/node/effect";
 import { type Crypto, Effect, Predicate, Result } from "effect";
 
 import {
@@ -28,10 +31,15 @@ import {
   invalidNodeInput,
 } from "../local-node/index.js";
 
-/** One coordinator tool call on one Node, as the coordinator: that Node's coordinator gate decides it. */
-export type ToolReach = (
-  operation: CoordinatorToolOperation,
-  input: unknown,
+/**
+ * One coordinator tool call on one Node, as the coordinator: that Node's
+ * coordinator gate decides it. A call that names `session.resume` takes the
+ * resume as the supervised path sends it, so a parent claim made anywhere
+ * else does not typecheck here; the SDK's request boundary refuses the rest.
+ */
+export type ToolReach = <TOperation extends CoordinatorToolOperation>(
+  operation: TOperation,
+  input: TOperation extends "session.resume" ? SupervisedResume : unknown,
 ) => CliNodeEffect<unknown>;
 
 /** A tool's answer; a merged list where a Node failed still carries every other Node's rows. */

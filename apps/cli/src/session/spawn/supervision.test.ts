@@ -272,6 +272,90 @@ void test("a grandchild whose Node is down is named, orphaned on its own parent'
   assert.equal(cancelsTaken(fleet), 1);
 });
 
+const RECONCILE = [
+  "--json",
+  "--node",
+  "local",
+  "session",
+  "reconcile",
+  SUPERVISED_PARENT,
+] as const;
+
+/** Each line's Session, or its Node, with its state or its refusal's code. */
+const answersOf = (ran: Ran) =>
+  childrenOf(ran).map(({ error, node, sessionId, state }) => [
+    sessionId ?? node,
+    state ?? error?.code,
+  ]);
+
+void test("a grandchild that answers every stop busy is named with its Node's code and never orphaned, and its Node is still asked: the Sessions below its sibling stop; a rerun of the stop names reconcile, which stops the busy one once it can, each Session once (D-SPAWN)", async () => {
+  const fleet = supervisedFleet();
+  const child = fleet.plant("local", SUPERVISED_PARENT);
+  const busy = fleet.plant("worker", child);
+  const done = fleet.plant("worker", child);
+  const below = [fleet.plant("worker", done), fleet.plant("worker", done)];
+  fleet.busy.add(busy);
+  const stopped = await run(fleet, STOP_CHILDREN, 12_000);
+  assert.equal(stopped.code, 75, stopped.stderr);
+  assert.deepEqual(answersOf(stopped), [
+    [child, "stopped"],
+    [busy, "storage_conflict"],
+    [done, "stopped"],
+    ...below.map((id) => [id, "stopped"]),
+  ]);
+  assert.deepEqual(outcomes(fleet), []);
+  assert.equal(fleet.stateOf(busy), "running");
+  assert.equal(cancelsTaken(fleet), 3);
+  // The parent has stopped: a second stop asks nothing below it, and says which command does.
+  fleet.asked.length = 0;
+  const again = await run(fleet, STOP_CHILDREN);
+  assert.equal(again.code, 75, again.stderr);
+  assert.match(
+    again.stderr,
+    new RegExp(`maia session reconcile ${SUPERVISED_PARENT}`, "u"),
+  );
+  assert.deepEqual(fleet.asked, []);
+  const still = await run(fleet, RECONCILE, 12_000);
+  assert.equal(still.code, 75, still.stderr);
+  assert.deepEqual(answersOf(still), [[busy, "storage_conflict"]]);
+  assert.equal(cancelsTaken(fleet), 3);
+  fleet.busy.clear();
+  const reconciled = await run(fleet, RECONCILE);
+  assert.equal(reconciled.code, 0, reconciled.stderr);
+  assert.deepEqual(answersOf(reconciled), [[busy, "stopped"]]);
+  const idle = await run(fleet, RECONCILE);
+  assert.equal(idle.code, 0, idle.stderr);
+  assert.deepEqual(answersOf(idle), []);
+  // One stop each, over the three passes.
+  assert.equal(cancelsTaken(fleet), 4);
+  assert.deepEqual(outcomes(fleet), []);
+});
+
+void test("a pass the parent's Node refuses prints its line, in JSON and for a person: the Session nothing was asked below, the code and the words, and the command fails", async () => {
+  const words = `Nothing below ${SUPERVISED_PARENT} was asked: This client may not read it.`;
+  const refused = async (argv: readonly string[]) => {
+    const fleet = supervisedFleet();
+    const child = fleet.plant("local", SUPERVISED_PARENT);
+    fleet.hidden.add(SUPERVISED_PARENT);
+    const stopped = await run(fleet, argv);
+    assert.equal(fleet.stateOf(SUPERVISED_PARENT), "stopped");
+    assert.equal(fleet.stateOf(child), "running");
+    assert.notEqual(stopped.code, 0, stopped.stdout);
+    return stopped;
+  };
+  assert.deepEqual(childrenOf(await refused(STOP_CHILDREN)), [
+    {
+      error: { code: "permission_denied", message: words, retryable: false },
+      node: "local",
+    },
+  ]);
+  const read = await refused(STOP_CHILDREN.slice(1));
+  assert.ok(
+    read.stdout.includes(`child\tlocal\t-\tnot stopped: ${words}\n`),
+    read.stdout,
+  );
+});
+
 void test("an orphan whose cancel landed without a reply takes no resume until reconciliation, which applies exactly one cancel and clears the mark", async () => {
   const fleet = supervisedFleet();
   const child = await spawnChild(fleet);
@@ -351,6 +435,6 @@ void test("an orphan whose cancel never landed stays orphaned while its Node is 
   ]);
   const idle = await run(fleet, ["session", "reconcile", SUPERVISED_PARENT]);
   assert.equal(idle.code, 0, idle.stderr);
-  assert.match(idle.stdout, /^No orphaned child of /mu);
+  assert.match(idle.stdout, /^Nothing to reconcile below /mu);
   assert.equal(cancelsTaken(fleet), 1);
 });

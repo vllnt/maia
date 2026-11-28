@@ -14,10 +14,12 @@ import {
 } from "@maiaos/protocol";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 
 import { FLEET_ASK_DEADLINE_MS } from "../fleet-events/index.js";
+import { withAdmittedResumeClaim } from "../request/effect.js";
 
 import {
   type ChildSupervision,
@@ -162,9 +164,21 @@ const stopOnce = <TRequirements>(
   });
 
 /**
+ * Whether a Node gave a verdict: its result, or a refusal in its own code,
+ * retryable or not. No reply and a mutation whose outcome is unknown are that
+ * Node's silence, never a refusal from it.
+ */
+const heard = <TValue>(answer: SupervisionAnswer<TValue>): boolean =>
+  answer.ok ||
+  (answer.error.code !== NO_REPLY_CODE &&
+    answer.error.code !== "outcome_unknown");
+
+/**
  * Stops a child on its Node, retrying while that Node gives no reply or a
- * retryable refusal, until the fleet ask deadline. None: no answer by the
- * deadline, which never means stopped.
+ * retryable refusal, until the fleet ask deadline. At the deadline the last
+ * verdict that Node gave stands: a Session that answered busy to the end is
+ * refused with its Node's code. None: that Node was silent to the end, which
+ * never means stopped.
  */
 export const stopChildWithinDeadline = <TRequirements>(
   calls: ChildNodeCalls<TRequirements>,
@@ -174,16 +188,19 @@ export const stopChildWithinDeadline = <TRequirements>(
   never,
   TRequirements
 > =>
-  stopOnce(calls, sessionId).pipe(
-    Effect.repeat({ schedule: CANCEL_BACKOFF, until: answered }),
-    Effect.map((answer) =>
-      answered(answer) ? Option.some(answer) : Option.none(),
-    ),
-    Effect.timeoutOrElse({
-      duration: FLEET_ASK_DEADLINE_MS,
-      orElse: () => Effect.succeed(Option.none()),
-    }),
-  );
+  Effect.gen(function* () {
+    const last = yield* Ref.make(Option.none<SupervisionAnswer<Session>>());
+    const answer = yield* stopOnce(calls, sessionId).pipe(
+      Effect.tap((attempt) => Ref.set(last, Option.some(attempt))),
+      Effect.repeat({ schedule: CANCEL_BACKOFF, until: answered }),
+      Effect.map(Option.some),
+      Effect.timeoutOrElse({
+        duration: FLEET_ASK_DEADLINE_MS,
+        orElse: () => Ref.get(last),
+      }),
+    );
+    return Option.filter(answer, heard);
+  });
 
 type SupervisionError = NonNullable<ChildSupervision["error"]>;
 
@@ -275,6 +292,20 @@ const stillOrphaned = (
   ...(child.orphanedAt === undefined ? {} : { orphanedAt: child.orphanedAt }),
 });
 
+/**
+ * What a recorded child with no answer comes out as: orphaned on its
+ * parent's Node, or with `kept` (an orphan a reconciliation finds silent
+ * again) unreachable under its first mark.
+ */
+const unansweredAs =
+  <TRequirements>(supervising: Supervising<TRequirements>, kept: boolean) =>
+  (
+    why: SupervisionError,
+  ): Effect.Effect<ChildSupervision, never, TRequirements> =>
+    kept
+      ? Effect.succeed(stillOrphaned(supervising.child, why))
+      : orphan(supervising, why);
+
 /** One Node's answer by the fleet ask deadline; none by then is no reply. */
 const within = <TValue, TRequirements>(
   node: string,
@@ -305,10 +336,16 @@ const listedOn = <TRequirements>(
     },
   );
 
-/** The Nodes a walk asks and the children of one Session it reads per request. */
+/**
+ * The Nodes a walk asks, the children of one Session it reads per request,
+ * and whether the pass reconciles: it then cancels below the root once that
+ * root has ended and not before, keeps the first mark of an orphan it finds
+ * silent again, and names no Session its Node lists as ended.
+ */
 type Walk<TRequirements> = {
   readonly fleet: SupervisedFleet<TRequirements>;
   readonly pageSize: number;
+  readonly reconciling: boolean;
 };
 
 /** What each of `names` lists as the children of one Session, by the fleet ask deadline. */
@@ -472,8 +509,7 @@ const stopListed = <TRequirements>(
         : {
             error: stopped.error,
             node,
-            outcome:
-              stopped.error.code === NO_REPLY_CODE ? "unreachable" : "refused",
+            outcome: heard(stopped) ? "refused" : "unreachable",
             sessionId: id,
           },
   );
@@ -486,27 +522,27 @@ const stopListed = <TRequirements>(
  * recorded. Any other child gets one stop on the Node that listed it, four
  * of a level at a time (`stops`). With no answer by the deadline the parent's
  * Node marks the child orphaned, and an orphan a reconciliation finds silent
- * again keeps its first mark.
+ * again keeps its first mark. A reconciliation asks nothing of a recorded
+ * child its Node lists as ended, except an orphan, whose mark it still owes.
  */
 const superviseFound = <TRequirements>(
-  fleet: SupervisedFleet<TRequirements>,
+  { fleet, reconciling }: Walk<TRequirements>,
   found: Found<TRequirements>,
   stops: Semaphore.Semaphore,
 ): Effect.Effect<Option.Option<ChildSupervision>, never, TRequirements> => {
-  const { cancelling, listed, node, parent, sessionId, supervising } = found;
+  const { cancelling, listed, node, sessionId, supervising } = found;
   if (!cancelling) return Effect.succeedNone;
   const calls = fleet.node(node);
+  const ended = listed !== undefined && ENDED.has(listed.state);
   if (supervising === undefined)
-    return listed === undefined || ENDED.has(listed.state)
+    return listed === undefined || ended
       ? Effect.succeedNone
       : Effect.asSome(
           Semaphore.withPermit(stops, stopListed(calls, node, listed)),
         );
-  const { child } = supervising;
-  const unanswered = (why: SupervisionError) =>
-    child.state === "orphaned" && !parent.cancelling
-      ? Effect.succeed(stillOrphaned(child, why))
-      : orphan(supervising, why);
+  const orphaned = supervising.child.state === "orphaned";
+  if (reconciling && ended && !orphaned) return Effect.succeedNone;
+  const unanswered = unansweredAs(supervising, reconciling && orphaned);
   if (calls === undefined) return Effect.asSome(unanswered(unregistered(node)));
   return Effect.asSome(
     Effect.flatMap(
@@ -528,7 +564,7 @@ type Asked = { readonly line: DescendantSupervision; readonly node: string };
  * single stops of listed children run `LIST_CONCURRENCY` at a time.
  */
 const superviseLevel = <TRequirements>(
-  fleet: SupervisedFleet<TRequirements>,
+  walk: Walk<TRequirements>,
   fresh: readonly Found<TRequirements>[],
 ): Effect.Effect<readonly Asked[], never, TRequirements> =>
   Effect.gen(function* () {
@@ -537,7 +573,7 @@ const superviseLevel = <TRequirements>(
       fresh,
       (child) =>
         Effect.map(
-          superviseFound(fleet, child, stops),
+          superviseFound(walk, child, stops),
           Option.match({
             onNone: (): Asked[] => [],
             onSome: (outcome) => [
@@ -638,7 +674,7 @@ const walkLevel = <TRequirements>(
   Effect.gen(function* () {
     if (level.parents.length === 0) return [];
     const { fresh, refused, unanswered } = yield* discoverLevel(walk, level);
-    const asked = yield* superviseLevel(walk.fleet, fresh);
+    const asked = yield* superviseLevel(walk, fresh);
     const below = yield* walkLevel(walk, {
       depth: level.depth + 1,
       parents: fresh,
@@ -649,10 +685,15 @@ const walkLevel = <TRequirements>(
     return [...unanswered, ...outcomes, ...refused, ...below];
   });
 
-/** Walks the subtree below `root`, once the Node that holds it shows it: a refusal of that read refuses the whole pass. */
+/**
+ * Walks the subtree below `root`, once the Node that holds it shows it: a
+ * refusal of that read refuses the whole pass. A cancel stops everything
+ * below `root`; a reconciliation does once `root` has ended, since nothing
+ * below an ended Session may run, whatever marks its Node recorded.
+ */
 const superviseSubtree = <TRequirements>(
   walk: Walk<TRequirements>,
-  root: Walked,
+  root: Held,
 ): Supervised<TRequirements> =>
   Effect.flatMap(
     walk.fleet.node(root.node)?.showSession(root.sessionId) ??
@@ -662,7 +703,13 @@ const superviseSubtree = <TRequirements>(
         ? Effect.map(
             walkLevel(walk, {
               depth: 1,
-              parents: [root],
+              parents: [
+                {
+                  ...root,
+                  cancelling:
+                    !walk.reconciling || ENDED.has(shown.value.session.state),
+                },
+              ],
               quiet: new Set(),
               seen: new Set([root.sessionId]),
             }),
@@ -688,16 +735,21 @@ export const cancelSubtree = <TRequirements>(
   root: Held,
   pageSize: number = CHILDREN_PAGE,
 ): Supervised<TRequirements> =>
-  superviseSubtree({ fleet, pageSize }, { ...root, cancelling: true });
+  superviseSubtree({ fleet, pageSize, reconciling: false }, root);
 
 /**
- * Reconciles every orphan below `root`, at any depth (D-236, D-389): for
- * each, the client reads its real state from its Node, applies the pending
- * cancel when it still runs, and clears the orphan mark on its parent's Node
- * with a receipt once that Node reports it ended. An orphan whose Node gives
- * no reply stays orphaned. The cancel that orphaned it never reached the
- * Sessions below it, so the pass cancels that part of the subtree as
- * `cancelSubtree` does. Elsewhere the walk stops nothing: it follows each
+ * Reconciles the subtree below `root`, at any depth (D-236, D-389). Once
+ * `root` has ended the pass asks every Node again, as `cancelSubtree` does,
+ * and trusts no record of an earlier cancel (D-405): a Session that refused its
+ * stop, or one a Node that went silent mid-walk left running, gets its stop
+ * now, and the pass names one that still gives no verdict. It sends no stop to a
+ * Session that had ended and names none, so a pass over a subtree that has
+ * all stopped returns nothing. For each orphan, the client reads its real
+ * state from its Node, applies the pending cancel when it still runs, and
+ * clears the orphan mark on its parent's Node with a receipt once that Node
+ * reports it ended. An orphan whose Node gives no reply stays orphaned.
+ * Below a `root` that still runs the pass cancels below an orphan alone,
+ * which the cancel that orphaned it never reached; elsewhere it follows each
  * Session to the Node that holds it, where its children and their orphan
  * marks are.
  */
@@ -706,7 +758,7 @@ export const reconcileSubtree = <TRequirements>(
   root: Held,
   pageSize: number = CHILDREN_PAGE,
 ): Supervised<TRequirements> =>
-  superviseSubtree({ fleet, pageSize }, { ...root, cancelling: false });
+  superviseSubtree({ fleet, pageSize, reconciling: true }, root);
 
 /**
  * Links a child the client created on another Node to its parent, on the
@@ -829,9 +881,10 @@ const supervisedClaimOf = (
  * that claim, so every resume of an ended child passes here: it waits for
  * reconciliation (`requireReconciled`), then carries `claim`. It drops any
  * claim in `parameters`, so a caller's own never skips the wait, and no
- * client method takes a claim this function did not mark. A Session with no
- * parent, one still live, or one its Node does not show resumes with no
- * claim, and that Node decides.
+ * client method takes a claim this function did not mark. The request
+ * boundary admits the marked claim for this resume alone, while it leaves. A
+ * Session with no parent, one still live, or one its Node does not show
+ * resumes with no claim, and that Node decides.
  */
 export const resumeSupervised = <TRequirements, TResult = SessionResumeResult>(
   calls: ResumeCalls<TRequirements, TResult>,
@@ -846,10 +899,11 @@ export const resumeSupervised = <TRequirements, TResult = SessionResumeResult>(
     if (!reconciled.ok) return reconciled;
     const claim = yield* calls.claim(child);
     if (!claim.ok) return claim;
-    return yield* calls.resumeSession({
-      ...parameters,
-      ...(claim.value === undefined
-        ? {}
-        : { parent: supervisedClaimOf(claim.value) }),
-    });
+    if (claim.value === undefined)
+      return yield* calls.resumeSession(parameters);
+    return yield* withAdmittedResumeClaim(
+      supervisedClaimOf(claim.value),
+      parameters.sessionId,
+      (parent) => calls.resumeSession({ ...parameters, parent }),
+    );
   });

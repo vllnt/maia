@@ -20,6 +20,41 @@ import type {
   TransportRequestOptions,
 } from "./maia-client.js";
 import type { LocalNodeRequester, LocalNodeRequestOptions } from "./options.js";
+import {
+  admitResumeClaim,
+  releaseResumeClaim,
+  resumeClaimAdmitted,
+  UNSUPERVISED_RESUME_CLAIM,
+} from "./resume-claim.js";
+
+/**
+ * Runs `use` with a fresh copy of `claim` that the request boundary admits
+ * for the resume of `sessionId`, and ends the admission when `use` ends,
+ * whatever its outcome. The supervised resume path alone calls this (D-236),
+ * so the caller's own object, a cast and a copy all stay outside.
+ */
+export const withAdmittedResumeClaim = <
+  TClaim extends object,
+  TValue,
+  TError,
+  TRequirements,
+>(
+  claim: TClaim,
+  sessionId: string,
+  use: (admitted: TClaim) => Effect.Effect<TValue, TError, TRequirements>,
+): Effect.Effect<TValue, TError, TRequirements> =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const made = { ...claim };
+      admitResumeClaim(made, sessionId);
+      return made;
+    }),
+    use,
+    (made) =>
+      Effect.sync(() => {
+        releaseResumeClaim(made);
+      }),
+  );
 
 /** A transport whose requests are Effect values, so interruption reaches them. */
 export type MaiaEffectTransport = {
@@ -71,6 +106,11 @@ export const fromPromiseTransport = (
     }),
 });
 
+/**
+ * The validated envelope of one request. Every request the SDK sends passes
+ * here, so this refuses a `session.resume` whose parent claim the supervised
+ * path did not make (D-236).
+ */
 const createRequestEnvelope = <TInput, TOutput>(
   request: MaiaRequest<TInput, TOutput>,
 ): Effect.Effect<ProtocolRequestEnvelope<TInput>, MaiaClientError> =>
@@ -91,7 +131,12 @@ const createRequestEnvelope = <TInput, TOutput>(
       protocolRequestEnvelopeSchema.parse(envelope);
       return envelope;
     },
-  });
+  }).pipe(
+    Effect.filterOrFail(
+      ({ payload }) => resumeClaimAdmitted(payload, request.payload),
+      () => new MaiaClientError("invalid_request", UNSUPERVISED_RESUME_CLAIM),
+    ),
+  );
 
 const requireCorrelation = (
   response: { readonly correlationId?: string },

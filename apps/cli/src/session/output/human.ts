@@ -389,13 +389,13 @@ const formatInbox = (
     ? formatInboxAck(result.result)
     : formatSessionInbox(result.result.deliveries);
 
-/** A reconciliation: each orphaned child with its outcome, or that the parent has none. */
+/** A reconciliation: each Session it stopped, reconciled or could not, or that it found none. */
 const formatReconcile = ({
   children,
   sessionId,
 }: SessionResultOf<"session.reconcile">): string =>
   children.length === 0
-    ? `No orphaned child of ${sessionId}.\n`
+    ? `Nothing to reconcile below ${sessionId}.\n`
     : children.map(formatChildStop).join("");
 
 /** Each Session result as a person reads it, with the next command where one follows. */

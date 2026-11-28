@@ -168,7 +168,7 @@ export const SESSION_TREE: TreeFragment = {
       "session reconcile <session-id>",
       1,
       "session.spawn.record",
-      "Reconcile the orphans below a Session once their Nodes answer.",
+      "Stop what still runs below an ended Session and reconcile its orphans.",
       {
         example: "maia --json session reconcile session_1",
         route: "<session-id>",

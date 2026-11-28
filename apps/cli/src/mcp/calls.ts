@@ -91,6 +91,25 @@ export const bindSdkOperation =
         );
   };
 
+/**
+ * The parameters a call hands the SDK: the schema's validated copy, and for
+ * a `session.resume` the parent claim as the caller handed it. The SDK's
+ * request boundary admits a claim by identity, as the supervised resume path
+ * made it, so it refuses a copy; the schema checked the claim's shape and
+ * changes no field of it.
+ */
+const handedOver = (
+  { operation }: CallTool,
+  checked: unknown,
+  input: unknown,
+): unknown =>
+  operation === "session.resume" &&
+  Predicate.isObject(checked) &&
+  Predicate.hasProperty(input, "parent") &&
+  input.parent !== undefined
+    ? { ...checked, parent: input.parent }
+    : checked;
+
 /** The protocol checks the arguments before any Node discovery, then the descriptor's SDK operation runs. */
 const callFor = (tool: CallTool): CoordinatorCall => {
   const run = bindSdkOperation(tool);
@@ -104,7 +123,12 @@ const callFor = (tool: CallTool): CoordinatorCall => {
     });
     return payload.success
       ? node.runNodeClientOperation(
-          (client, options) => run(client, payload.data.parameters, options),
+          (client, options) =>
+            run(
+              client,
+              handedOver(tool, payload.data.parameters, input),
+              options,
+            ),
           recoveryOf(input),
         )
       : invalidNodeInput(payload.error);

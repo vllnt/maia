@@ -107,7 +107,9 @@ const asChildStop = (line: DescendantSupervision): ChildStop => {
  * Cancels every Session below the parent through the SDK (D-236, D-389): its
  * children, theirs, and on down, each asked on its own Node. A Node that
  * gives no answer by the fleet ask deadline has its child marked orphaned on
- * the Node that holds that child's parent.
+ * the Node that holds that child's parent. A pass the parent's Node refused
+ * asked no Session: its one line names the parent with that Node's refusal,
+ * so the command never reads as a clean stop.
  */
 export const cancelChildren = (
   route: SupervisionRoute,
@@ -121,10 +123,22 @@ export const cancelChildren = (
     (supervised) =>
       supervised.ok
         ? supervised.value.map(asChildStop)
-        : [{ error: supervised.error, node: route.node }],
+        : [
+            {
+              error: {
+                ...supervised.error,
+                message: `Nothing below ${parentSessionId} was asked: ${supervised.error.message}`,
+              },
+              node: route.node,
+            },
+          ],
   );
 
-/** Reconciles every orphan below the parent through the SDK, each with its Node's answer or still orphaned. */
+/**
+ * Reconciles the subtree below the parent through the SDK. Once the parent
+ * has ended, the pass asks every Node again and what still runs below it gets
+ * its stop; each orphan comes back with its Node's answer or still orphaned.
+ */
 export const reconcileChildren = (
   route: SupervisionRoute,
   parentSessionId: string,

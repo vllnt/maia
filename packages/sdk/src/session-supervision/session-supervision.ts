@@ -53,9 +53,12 @@ declare const supervisedClaim: unique symbol;
 
 /**
  * The parent claim of a resume (D-336) as `resumeSupervised` alone makes it,
- * after its wait for reconciliation (D-236). The mark lives in the type alone:
- * the request a Node gets is the protocol's. No client method takes a plain
- * claim, so a resume that carries one outside that path does not typecheck.
+ * after its wait for reconciliation (D-236). The request a Node gets is the
+ * protocol's. No client method takes a plain claim, so a resume that carries
+ * one outside that path does not typecheck; and the SDK's request boundary
+ * lets a claim leave as the same object that path made for that resume and
+ * no other, so it refuses a cast, a copy or a request built by hand before
+ * anything leaves.
  */
 export type SupervisedResumeClaim = NonNullable<
   SessionResumeParameters["parent"]
