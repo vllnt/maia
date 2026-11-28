@@ -3,12 +3,7 @@ export {
   runSessionSpawnCapsSet,
   runSessionSpawnCapsShow,
 } from "./caps.js";
-export {
-  type ChildrenDependencies,
-  type ChildStop,
-  type EveryNode,
-  stopChildren,
-} from "./children.js";
+export { type ChildStop, type EveryNode } from "./children.js";
 export {
   runSessionSpawn,
   type SpawnContext,
@@ -16,7 +11,7 @@ export {
 } from "./spawn.js";
 export { readResumeParent, type ResumeParent } from "./standing.js";
 export {
-  cancelChildrenOnOtherNodes,
+  cancelChildren,
   linkChild,
   reconcileChildren,
   resumeSupervised,

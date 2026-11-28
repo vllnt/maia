@@ -2,6 +2,7 @@ import type {
   ProtocolError,
   Session,
   SessionRemoteChild,
+  SessionResumeParameters,
   SessionShowResult,
 } from "@maiaos/protocol";
 
@@ -17,12 +18,13 @@ export type SupervisionAnswer<TValue> =
 export const NO_REPLY_CODE = "node_unavailable";
 
 /**
- * What supervision found for one child on another Node: `stopped` with the
+ * What supervision found for one Session below a parent: `stopped` with the
  * state its Node reported, `orphaned` when its Node gave no reply by the
  * fleet ask deadline, `reconciled` once its Node answered for an orphan,
- * `unreachable` for an orphan whose Node is still silent, and `refused` when
- * its Node answered with a refusal. No child reads as stopped without its
- * Node's answer.
+ * `unreachable` for an orphan whose Node is still silent or a stop that got
+ * no reply, and `refused` when its Node answered with a refusal or the walk
+ * refused to go past it. No Session reads as stopped without its Node's
+ * answer.
  */
 export type ChildSupervision = {
   readonly error?: ProtocolError;
@@ -32,6 +34,36 @@ export type ChildSupervision = {
     "orphaned" | "reconciled" | "refused" | "stopped" | "unreachable";
   readonly sessionId: string;
   readonly state?: Session["state"];
+};
+
+/** A Node that gave no answer a walk needed: the Sessions it holds were not checked. */
+export type UnansweredNode = {
+  readonly error: ProtocolError;
+  readonly node: string;
+};
+
+/**
+ * One line of a subtree's supervision (D-389): a descendant with its own
+ * parent, or a Node that did not answer.
+ */
+export type DescendantSupervision =
+  (ChildSupervision & { readonly parentSessionId: string }) | UnansweredNode;
+
+declare const supervisedClaim: unique symbol;
+
+/**
+ * The parent claim of a resume (D-336) as `resumeSupervised` alone makes it,
+ * after its wait for reconciliation (D-236). The mark lives in the type alone:
+ * the request a Node gets is the protocol's. No client method takes a plain
+ * claim, so a resume that carries one outside that path does not typecheck.
+ */
+export type SupervisedResumeClaim = NonNullable<
+  SessionResumeParameters["parent"]
+> & { readonly [supervisedClaim]: true };
+
+/** A resume as a client sends it: the protocol's parameters, with no parent claim but the one `resumeSupervised` made. */
+export type SessionResumeRequest = Omit<SessionResumeParameters, "parent"> & {
+  readonly parent?: SupervisedResumeClaim;
 };
 
 /**

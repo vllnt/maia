@@ -12,12 +12,12 @@ import type {
   SessionListResult,
   SessionMessageSendResult,
   SessionObserveResult,
-  SessionResumeParameters,
   SessionResumeResult,
   SessionShowResult,
   SessionStartResult,
   SessionStopResult,
   SessionWaitResult,
+  SupervisedResumeClaim,
 } from "@maiaos/sdk";
 import {
   MAX_SESSION_WAIT_MILLISECONDS,
@@ -104,9 +104,10 @@ export type StartSessionInput = {
   readonly sessionId: string;
 };
 
-/** A resume carries the parent claim of a stopped or failed child (D-336). */
-export type ResumeSessionInput = StartSessionInput &
-  Pick<SessionResumeParameters, "parent">;
+/** A resume carries the parent claim of a stopped or failed child (D-336), as the SDK's supervised path alone makes it. */
+export type ResumeSessionInput = StartSessionInput & {
+  readonly parent?: SupervisedResumeClaim;
+};
 
 type SendAttachedSessionMessageInput = {
   readonly body: string;
@@ -314,17 +315,21 @@ export const makeSessionClient = (node: CliNodeOperations) => {
   const resumeSession = (
     input: ResumeSessionInput,
   ): CliNodeEffect<SessionResumeResult> => {
+    // The claim as the supervised path marked it: the schema checks its shape, and the SDK client takes no other.
+    // The call below sends this one, not the schema's validated copy, on purpose: validation returns a plain claim without the mark, and the schema changes no field of it.
+    const supervised =
+      input.parent === undefined ? {} : { parent: input.parent };
     return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
       return node.runValidatedNodeOperation(
         {
           commandId,
           expectedRevision: input.expectedRevision,
           sessionId: input.sessionId,
-          ...(input.parent === undefined ? {} : { parent: input.parent }),
+          ...supervised,
         },
         sessionResumeParametersSchema,
-        (client, parameters, options) =>
-          client.resumeSession(parameters, options),
+        (client, { parent: _checked, ...parameters }, options) =>
+          client.resumeSession({ ...parameters, ...supervised }, options),
         { commandId },
       );
     });

@@ -28,6 +28,7 @@ import { Clock, Effect } from "effect";
 
 import {
   everyNode,
+  everyNodeName,
   formatMerged,
   listEach,
   writeMerged,
@@ -79,13 +80,12 @@ import {
   writeSessionResult,
 } from "./output/index.js";
 import {
-  cancelChildrenOnOtherNodes,
+  cancelChildren,
   type ChildStop,
   readResumeParent,
   reconcileChildren,
   resumeSupervised,
   runSessionSpawn as runSpawn,
-  stopChildren,
   type SupervisionRoute,
 } from "./spawn/index.js";
 
@@ -998,24 +998,36 @@ const writeChildOutcomes = (
   return failed === undefined ? 0 : exitCodeOf(failed);
 };
 
-/** The Node the command addresses holds the parent; its children's Nodes are this machine's and the registered ones, by name. */
-const supervisionRoute = (context: CommandContext): SupervisionRoute => ({
+/** The Node the command addresses holds the parent; the Nodes of its subtree are this machine's and the registered ones, by name. */
+const supervisionRoute = (
+  context: CommandContext,
+  names: readonly string[] = [],
+): SupervisionRoute => ({
   bindNode: (name) =>
     name === (context.node ?? LOCAL_NODE)
       ? context.dependencies
       : (context.bindNode?.(name) ??
         (name === LOCAL_NODE ? context.dependencies : undefined)),
-  parent: context.dependencies,
+  names,
+  node: context.node ?? LOCAL_NODE,
 });
+
+/** The route over every Node this client registered, and the registry's own error as a line when it gave no names. */
+const subtreeRoute = (context: CommandContext) =>
+  Effect.map(everyNodeName(context), (names) => ({
+    route: supervisionRoute(context, names.ok ? names.value : []),
+    unread: names.ok ? [] : [{ error: names.error, node: LOCAL_NODE }],
+  }));
 
 /**
  * Ends a Session's runtime: queued turns fail and in-flight turns settle
  * unknown. With `--children`, once the Session has stopped and so spawns no
- * more, its children that have not ended stop too, on every Node and a
- * never-started one included (D-375). A Node that gives no
- * answer fails the command and the result shows its error; the parent's
- * Node marks a child orphaned when that child's Node gives no answer by the
- * fleet ask deadline, never counting it as stopped (D-SPAWN).
+ * more, every Session below it that has not ended stops too: its children,
+ * theirs, and on down, on every Node and a never-started one included
+ * (D-375, D-389). A Node that gives no answer fails the command and the
+ * result shows its error; the Node that holds a Session's parent marks it
+ * orphaned when its own Node gives no answer by the fleet ask deadline, never
+ * counting it as stopped (D-SPAWN).
  */
 export const runSessionStop = (
   tokens: readonly string[],
@@ -1035,11 +1047,11 @@ export const runSessionStop = (
       return writeSessionResult(result, context, (value) =>
         summarizeSessionStop(value),
       );
-    const children = yield* cancelChildrenOnOtherNodes(
-      supervisionRoute(context),
-      input.sessionId,
-      yield* stopChildren(everyNode(context), input.sessionId),
-    );
+    const { route, unread } = yield* subtreeRoute(context);
+    const children = [
+      ...unread,
+      ...(yield* cancelChildren(route, input.sessionId)),
+    ];
     return writeChildOutcomes(
       summarizeSessionStop(result.value, children),
       children,
@@ -1083,11 +1095,11 @@ export const runSessionResume = (
   });
 
 /**
- * `maia session reconcile <parent-session-id>`: once the Node of an orphaned
- * child answers again, reads the child's real state there, applies the
- * parent's pending cancel and clears the orphan mark on the parent's Node with
- * a receipt (D-236). A child whose Node is still silent stays orphaned and
- * fails the command.
+ * `maia session reconcile <parent-session-id>`: once the Node of an orphan
+ * below the parent, at any depth (D-389), answers again, reads the orphan's
+ * real state there, applies the pending cancel and clears the orphan mark on
+ * the Node that holds its own parent, with a receipt (D-236). An orphan whose
+ * Node is still silent stays orphaned and fails the command.
  */
 export const runSessionReconcile = (
   tokens: readonly string[],
@@ -1097,27 +1109,15 @@ export const runSessionReconcile = (
     const { positionals } = parseOptions(tokens, new Set());
     requirePositionals(positionals, 1);
     const sessionId = positionals[0] ?? "";
-    const result = yield* reconcileChildren(
-      supervisionRoute(context),
-      sessionId,
-    );
-    if (!result.ok)
-      return writeSessionResult(
-        result,
-        context,
-        (children: readonly ChildStop[]) => ({
-          command: "session.reconcile",
-          result: { children, sessionId },
-        }),
-      );
-    return writeChildOutcomes(
-      {
-        command: "session.reconcile",
-        result: { children: result.value, sessionId },
-      },
-      result.value,
-      context,
-    );
+    const { route, unread } = yield* subtreeRoute(context);
+    const result = yield* reconcileChildren(route, sessionId);
+    const output = (children: readonly ChildStop[]) => ({
+      command: "session.reconcile" as const,
+      result: { children, sessionId },
+    });
+    if (!result.ok) return writeSessionResult(result, context, output);
+    const children = [...unread, ...result.value];
+    return writeChildOutcomes(output(children), children, context);
   });
 
 /** `maia session events list --session <session-id>`. */

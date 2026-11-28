@@ -1,23 +1,23 @@
 import type {
-  ChildSupervision,
+  DescendantSupervision,
+  SessionListResult,
   SessionResumeResult,
   SessionShowResult,
   SessionStopResult,
 } from "@maiaos/sdk";
 import {
-  cancelRemoteChildren,
-  type ChildNodes,
+  cancelSubtree,
   linkRemoteChild,
   type ParentNodeCalls,
-  reconcileRemoteChildren,
+  reconcileSubtree,
   type ResumeCalls,
   type ResumeRequest,
   resumeSupervised as resumeSupervisedSession,
+  type SupervisedFleet,
 } from "@maiaos/sdk/node/effect";
 import type * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 
-import { LOCAL_NODE } from "../../command-line/input/index.js";
 import {
   type CliNodeCall,
   type CliNodeEffect,
@@ -37,13 +37,23 @@ export type SupervisedNode = {
   }) => CliNodeEffect<SessionStopResult>;
 };
 
-/** The Node registered under a name, or none. */
-type NodeBinding = (name: string) => SupervisedNode | undefined;
+/** A Node a subtree may be on: supervision also lists a Session's children there. */
+type WalkedNode = SupervisedNode & {
+  readonly listSessions: (input: {
+    readonly afterCursor?: string;
+    readonly limit: number;
+    readonly parentSessionId: string;
+  }) => CliNodeEffect<SessionListResult>;
+};
 
-/** The Node that holds the parent, and the Nodes the client reaches its children on, by the names it registered. */
+/** The Node registered under a name, or none. */
+type BoundNode = (name: string) => undefined | WalkedNode;
+
+/** The Node that holds the parent, by name, the Nodes this client reaches, by the names it registered, and how to bind each. */
 export type SupervisionRoute = {
-  readonly bindNode?: NodeBinding;
-  readonly parent: SupervisedNode;
+  readonly bindNode: BoundNode;
+  readonly names: readonly string[];
+  readonly node: string;
 };
 
 const unavailable = (message: string): CliNodeResult<never> => ({
@@ -65,71 +75,65 @@ const parentCalls = ({
   showSession,
 });
 
-const childNodes =
-  (route: SupervisionRoute): ChildNodes<Crypto.Crypto> =>
-  (node) => {
-    const bound = route.bindNode?.(node);
-    const stop = bound?.stopSession;
-    if (bound === undefined || stop === undefined) return;
-    return { showSession: bound.showSession, stopSession: stop };
-  };
-
-/** A supervision outcome as `session stop --children` lists a child: its Node and state, or why the child has not stopped. */
-const asChildStop = ({
-  error,
+/** The fleet as the SDK walks it: any Node may hold a Session of the subtree, and so its children and their links. */
+const fleetOf = ({
+  bindNode,
+  names,
   node,
-  orphanedAt,
-  sessionId,
-  state,
-}: ChildSupervision): ChildStop => ({
-  node,
-  sessionId,
-  ...(error === undefined ? {} : { error }),
-  ...(orphanedAt === undefined ? {} : { orphanedAt }),
-  ...(state === undefined ? {} : { state }),
+}: SupervisionRoute): SupervisedFleet<Crypto.Crypto> => ({
+  names: [...new Set([node, ...names])],
+  node: (name) => {
+    const bound = bindNode(name);
+    return (
+      bound && {
+        ...parentCalls(bound),
+        listChildren: bound.listSessions,
+        stopSession:
+          bound.stopSession ??
+          (() => Effect.succeed(unavailable("Session stop is unavailable."))),
+      }
+    );
+  },
 });
 
+/** A supervision line as `session stop --children` lists it: a Session with its Node, parent and state, or why it has not stopped; or a Node that gave no answer. */
+const asChildStop = (line: DescendantSupervision): ChildStop => {
+  if (!("outcome" in line)) return line;
+  const { outcome: _outcome, ...child } = line;
+  return child;
+};
+
 /**
- * Cancels the parent's children on other Nodes through the SDK (D-236): a
- * Node that gives no answer by the fleet ask deadline has its child marked
- * orphaned on the parent's Node. Each outcome replaces what the fan-out
- * reported for the same child.
+ * Cancels every Session below the parent through the SDK (D-236, D-389): its
+ * children, theirs, and on down, each asked on its own Node. A Node that
+ * gives no answer by the fleet ask deadline has its child marked orphaned on
+ * the Node that holds that child's parent.
  */
-export const cancelChildrenOnOtherNodes = (
+export const cancelChildren = (
   route: SupervisionRoute,
   parentSessionId: string,
-  fannedOut: readonly ChildStop[],
 ): Effect.Effect<readonly ChildStop[], never, Crypto.Crypto> =>
   Effect.map(
-    cancelRemoteChildren(
-      parentCalls(route.parent),
-      childNodes(route),
-      parentSessionId,
-    ),
-    (supervised) => {
-      if (!supervised.ok)
-        return [...fannedOut, { error: supervised.error, node: LOCAL_NODE }];
-      const ids = new Set(supervised.value.map(({ sessionId }) => sessionId));
-      return [
-        ...fannedOut.filter(
-          ({ sessionId }) => sessionId === undefined || !ids.has(sessionId),
-        ),
-        ...supervised.value.map(asChildStop),
-      ];
-    },
+    cancelSubtree(fleetOf(route), {
+      node: route.node,
+      sessionId: parentSessionId,
+    }),
+    (supervised) =>
+      supervised.ok
+        ? supervised.value.map(asChildStop)
+        : [{ error: supervised.error, node: route.node }],
   );
 
-/** Reconciles the parent's orphaned children through the SDK, each with its Node's answer or still orphaned. */
+/** Reconciles every orphan below the parent through the SDK, each with its Node's answer or still orphaned. */
 export const reconcileChildren = (
   route: SupervisionRoute,
   parentSessionId: string,
 ): CliNodeEffect<readonly ChildStop[]> =>
   Effect.map(
-    reconcileRemoteChildren(
-      parentCalls(route.parent),
-      childNodes(route),
-      parentSessionId,
-    ),
+    reconcileSubtree(fleetOf(route), {
+      node: route.node,
+      sessionId: parentSessionId,
+    }),
     (supervised) =>
       supervised.ok
         ? { ok: true, value: supervised.value.map(asChildStop) }

@@ -2,27 +2,35 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type {
+  ProtocolError,
   Session,
   SessionRemoteChild,
   SessionShowResult,
   SessionSpawnRecordParameters,
+  SessionSpawnRecordResult,
+  SessionStopResult,
 } from "@maiaos/protocol";
 import { Clock, type Duration, Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
+import type { LocalNodeClient } from "../client/index.js";
+
 import {
-  cancelRemoteChildren,
+  cancelSubtree,
   type ChildNodeCalls,
   linkRemoteChild,
   type ParentNodeCalls,
-  reconcileRemoteChildren,
+  reconcileSubtree,
   requireReconciled,
   type ResumeCalls,
-  type ResumeRequest,
   resumeSupervised,
+  type SupervisedFleet,
+  type SupervisedNodeCalls,
+  type SupervisedResume,
 } from "./effect.js";
 import {
   type ChildSupervision,
+  type DescendantSupervision,
   orphanRecordOf,
   type SupervisionAnswer,
 } from "./session-supervision.js";
@@ -61,6 +69,73 @@ const child = (state: Session["state"]): Session => ({
   workspaceRevision: "1",
 });
 
+/** The parent every walk in this file starts from, on the Node that holds it. */
+const ROOT = { node: "local", sessionId: "session_parent" } as const;
+
+/** What a Node answers to a stop that landed. */
+const stopResult = (session: Session): SessionStopResult => ({
+  delivery: "new",
+  method: "session.stop",
+  receipt: {
+    actorId: "actor_local_user",
+    aggregateRevision: session.revision,
+    commandId: "command_stop",
+    createdAt: at,
+    eventCursor: "1",
+    method: "session.stop",
+    receiptId: "receipt_stop",
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: session.id, type: "session" },
+    updatedAt: at,
+  },
+  session,
+});
+
+/** What a parent's Node answers to its `count`th record. */
+const recordResult = (
+  parameters: Omit<SessionSpawnRecordParameters, "commandId">,
+  remote: SessionRemoteChild,
+  count: number,
+): SessionSpawnRecordResult => ({
+  child: remote,
+  delivery: "new",
+  method: "session.spawn.record",
+  parentSessionId: parameters.parentSessionId,
+  receipt: {
+    actorId: "actor_local_user",
+    aggregateRevision: String(count),
+    commandId: `command_${String(count)}`,
+    createdAt: remote.linkedAt,
+    eventCursor: String(count),
+    method: "session.spawn.record",
+    receiptId: `receipt_${String(count)}`,
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: parameters.childSessionId, type: "session-child" },
+    updatedAt: remote.linkedAt,
+  },
+});
+
+/** The link a parent's Node holds after a record, given the one it held. */
+const linkAfter = (
+  parameters: Omit<SessionSpawnRecordParameters, "commandId">,
+  before: SessionRemoteChild | undefined,
+  instant: string,
+): SessionRemoteChild => ({
+  linkedAt: before?.linkedAt ?? instant,
+  node: parameters.node,
+  sessionId: parameters.childSessionId,
+  ...(parameters.outcome === "orphaned"
+    ? { orphanedAt: before?.orphanedAt ?? instant, state: "orphaned" }
+    : {
+        state: "linked",
+        ...(parameters.state === undefined
+          ? {}
+          : { observedState: parameters.state }),
+      }),
+});
+
 /**
  * The parent's Node, which records each change a client sends, and the child's Node,
  * which a test drops or brings back. `asked` names each call to the child's
@@ -69,8 +144,13 @@ const child = (state: Session["state"]): Session => ({
 const world = () => {
   const records: Omit<SessionSpawnRecordParameters, "commandId">[] = [];
   const asked: string[] = [];
-  /** `lossy`: the next stop lands, then the Node goes silent before it replies. `unknown`: every stop answers that its outcome is unknown. */
-  const reach = { dropped: false, lossy: false, unknown: false };
+  /** `lossy`: the next stop lands, then the Node goes silent before it replies. `unknown`: every stop answers that its outcome is unknown. `elsewhere`: the child is on a Node this client has not registered, so the worker does not list it. */
+  const reach = {
+    dropped: false,
+    elsewhere: false,
+    lossy: false,
+    unknown: false,
+  };
   let remote: SessionRemoteChild | undefined;
   let held = child("running");
   const since = (call: string) =>
@@ -81,46 +161,10 @@ const world = () => {
     record: (parameters) =>
       Effect.map(Clock.currentTimeMillis, (now) => {
         records.push(parameters);
-        const instant = new Date(now).toISOString();
-        remote =
-          parameters.outcome === "orphaned"
-            ? {
-                linkedAt: remote?.linkedAt ?? instant,
-                node: parameters.node,
-                orphanedAt: remote?.orphanedAt ?? instant,
-                sessionId: parameters.childSessionId,
-                state: "orphaned",
-              }
-            : {
-                linkedAt: remote?.linkedAt ?? instant,
-                node: parameters.node,
-                sessionId: parameters.childSessionId,
-                state: "linked",
-                ...(parameters.state === undefined
-                  ? {}
-                  : { observedState: parameters.state }),
-              };
+        remote = linkAfter(parameters, remote, new Date(now).toISOString());
         return {
           ok: true as const,
-          value: {
-            child: remote,
-            delivery: "new" as const,
-            method: "session.spawn.record" as const,
-            parentSessionId: parameters.parentSessionId,
-            receipt: {
-              actorId: "actor_local_user",
-              aggregateRevision: String(records.length),
-              commandId: `command_${String(records.length)}`,
-              createdAt: instant,
-              eventCursor: String(records.length),
-              method: "session.spawn.record",
-              receiptId: `receipt_${String(records.length)}`,
-              schemaVersion: 1 as const,
-              state: "succeeded" as const,
-              target: { id: parameters.childSessionId, type: "session-child" },
-              updatedAt: instant,
-            },
-          },
+          value: recordResult(parameters, remote, records.length),
         };
       }),
     showSession: () =>
@@ -157,32 +201,44 @@ const world = () => {
           reach.dropped = true;
           return silence;
         }
-        return {
-          ok: true as const,
-          value: {
-            delivery: "new" as const,
-            method: "session.stop" as const,
-            receipt: {
-              actorId: "actor_local_user",
-              aggregateRevision: held.revision,
-              commandId: "command_stop",
-              createdAt: at,
-              eventCursor: "1",
-              method: "session.stop",
-              receiptId: "receipt_stop",
-              schemaVersion: 1 as const,
-              state: "succeeded" as const,
-              target: { id: held.id, type: "session" },
-              updatedAt: at,
-            },
-            session: held,
-          },
-        };
+        return { ok: true as const, value: stopResult(held) };
       }),
+  };
+  /** The fleet as supervision sees it: `local` holds the parent, and `worker` lists the child under it unless the test drops it. */
+  const fleetOf = (
+    parentCalls: ParentNodeCalls<never> = parent,
+    childCalls: ChildNodeCalls<never> = childNode,
+  ): SupervisedFleet<never> => {
+    const nodes: Record<string, SupervisedNodeCalls<never>> = {
+      local: {
+        ...parentCalls,
+        listChildren: () => Effect.succeed({ ok: true, value: { items: [] } }),
+        stopSession: () => Effect.die("The parent's Node holds no child."),
+      },
+      worker: {
+        ...childCalls,
+        listChildren: ({ parentSessionId }) =>
+          Effect.succeed(
+            reach.dropped
+              ? silence
+              : {
+                  ok: true,
+                  value: {
+                    items:
+                      parentSessionId === ROOT.sessionId && !reach.elsewhere
+                        ? [held]
+                        : [],
+                  },
+                },
+          ),
+        record: () => Effect.die("The child's Node records no link."),
+      },
+    };
+    return { names: ["local", "worker"], node: (name) => nodes[name] };
   };
   return {
     asked,
-    childNodes: (node: string) => (node === "worker" ? childNode : undefined),
+    fleetOf,
     held: () => held,
     parent,
     reach,
@@ -200,16 +256,10 @@ const link = (fleet: World, node = "worker") =>
   });
 
 const cancel = (fleet: World, advance: Duration.Input) =>
-  underClock(
-    cancelRemoteChildren(fleet.parent, fleet.childNodes, "session_parent"),
-    advance,
-  );
+  underClock(cancelSubtree(fleet.fleetOf(), ROOT), advance);
 
 const reconcile = (fleet: World, advance: Duration.Input) =>
-  underClock(
-    reconcileRemoteChildren(fleet.parent, fleet.childNodes, "session_parent"),
-    advance,
-  );
+  underClock(reconcileSubtree(fleet.fleetOf(), ROOT), advance);
 
 const recorded = (fleet: World) =>
   fleet.records.map(({ outcome, state }) => [outcome, state]);
@@ -233,22 +283,27 @@ const underClock = <TValue>(
     }).pipe(Effect.provide(TestClock.layer())),
   );
 
-const outcomes = (
-  answer: SupervisionAnswer<readonly ChildSupervision[]>,
-): readonly ChildSupervision[] => {
+type Walked = SupervisionAnswer<readonly DescendantSupervision[]>;
+
+/** Every line of a walk. */
+const lines = (answer: Walked): readonly DescendantSupervision[] => {
   assert.equal(answer.ok, true);
   return answer.ok ? answer.value : [];
 };
 
+/** The lines for the children of `session_parent`, without that parent's name. */
+const outcomes = (answer: Walked): readonly ChildSupervision[] =>
+  lines(answer).flatMap((line) => {
+    if (!("sessionId" in line)) return [];
+    const { parentSessionId, ...outcome } = line;
+    assert.equal(parentSessionId, ROOT.sessionId);
+    return [outcome];
+  });
+
 void test("a reachable child's Node stops it on the first attempt and nothing is orphaned", async () => {
   const fleet = world();
   await Effect.runPromise(link(fleet));
-  const done = outcomes(
-    await underClock(
-      cancelRemoteChildren(fleet.parent, fleet.childNodes, "session_parent"),
-      "0 millis",
-    ),
-  );
+  const done = outcomes(await cancel(fleet, "0 millis"));
   assert.deepEqual(done, [
     {
       node: "worker",
@@ -257,7 +312,8 @@ void test("a reachable child's Node stops it on the first attempt and nothing is
       state: "stopped",
     },
   ]);
-  assert.deepEqual(fleet.asked, ["0 show", "0 stop at 1"]);
+  // One show and one stop, then a read of the child's own links.
+  assert.deepEqual(fleet.asked, ["0 show", "0 stop at 1", "0 show"]);
   assert.deepEqual(
     fleet.records.map(({ outcome }) => outcome),
     ["linked"],
@@ -268,12 +324,13 @@ void test("a dropped child's Node is retried with backoff and the child is marke
   const fleet = world();
   await Effect.runPromise(link(fleet));
   fleet.reach.dropped = true;
-  const program = cancelRemoteChildren(
-    fleet.parent,
-    fleet.childNodes,
-    "session_parent",
+  const walked = await cancel(fleet, "12 seconds");
+  const done = outcomes(walked);
+  // The pass names the Node that could not list its children once, beside its child.
+  assert.deepEqual(
+    lines(walked).filter((line) => !("sessionId" in line)),
+    [{ error: silence.error, node: "worker" }],
   );
-  const done = outcomes(await underClock(program, "12 seconds"));
   // Backoff 250 ms doubling, at most 2 s apart, until the deadline.
   assert.deepEqual(fleet.asked, [
     "0 show",
@@ -313,28 +370,15 @@ void test("an orphan stays orphaned while its Node is silent, then reconciliatio
   const fleet = world();
   await Effect.runPromise(link(fleet));
   fleet.reach.dropped = true;
-  await underClock(
-    cancelRemoteChildren(fleet.parent, fleet.childNodes, "session_parent"),
-    "12 seconds",
-  );
-  const silent = outcomes(
-    await underClock(
-      reconcileRemoteChildren(fleet.parent, fleet.childNodes, "session_parent"),
-      "12 seconds",
-    ),
-  );
+  await cancel(fleet, "12 seconds");
+  const silent = outcomes(await reconcile(fleet, "12 seconds"));
   assert.deepEqual(
     silent.map(({ outcome }) => outcome),
     ["unreachable"],
   );
   fleet.reach.dropped = false;
   fleet.asked.length = 0;
-  const back = outcomes(
-    await underClock(
-      reconcileRemoteChildren(fleet.parent, fleet.childNodes, "session_parent"),
-      "0 millis",
-    ),
-  );
+  const back = outcomes(await reconcile(fleet, "0 millis"));
   assert.deepEqual(back, [
     {
       node: "worker",
@@ -343,7 +387,7 @@ void test("an orphan stays orphaned while its Node is silent, then reconciliatio
       state: "stopped",
     },
   ]);
-  assert.deepEqual(fleet.asked, ["0 show", "0 stop at 1"]);
+  assert.deepEqual(fleet.asked, ["0 show", "0 stop at 1", "0 show"]);
   assert.deepEqual(
     fleet.records.map(({ outcome, state }) => [outcome, state]),
     [
@@ -352,13 +396,7 @@ void test("an orphan stays orphaned while its Node is silent, then reconciliatio
       ["reconciled", "stopped"],
     ],
   );
-  const again = outcomes(
-    await underClock(
-      reconcileRemoteChildren(fleet.parent, fleet.childNodes, "session_parent"),
-      "0 millis",
-    ),
-  );
-  assert.deepEqual(again, []);
+  assert.deepEqual(lines(await reconcile(fleet, "0 millis")), []);
 });
 
 void test("a refusal from the child's Node is its answer: no retry, no orphan", async () => {
@@ -378,7 +416,7 @@ void test("a refusal from the child's Node is its answer: no retry, no orphan", 
   };
   const done = outcomes(
     await underClock(
-      cancelRemoteChildren(fleet.parent, () => refusing, "session_parent"),
+      cancelSubtree(fleet.fleetOf(fleet.parent, refusing), ROOT),
       "0 millis",
     ),
   );
@@ -419,8 +457,9 @@ void test("finds the orphan record of a child among the Nodes' answers for its p
   );
 });
 
-void test("a child on a Node name this client has not registered is orphaned at once, never stopped", async () => {
+void test("a child on a Node name this client has not registered, which no Node it reaches lists, is orphaned at once, never stopped", async () => {
   const fleet = world();
+  fleet.reach.elsewhere = true;
   await Effect.runPromise(link(fleet, "elsewhere"));
   const done = outcomes(await cancel(fleet, "0 millis"));
   assert.deepEqual(done, [
@@ -441,6 +480,7 @@ void test("a child on a Node name this client has not registered is orphaned at 
 
 void test("reconciling an orphan on a Node name this client has not registered keeps the mark", async () => {
   const fleet = world();
+  fleet.reach.elsewhere = true;
   await Effect.runPromise(link(fleet, "elsewhere"));
   await cancel(fleet, "0 millis");
   const done = outcomes(await reconcile(fleet, "0 millis"));
@@ -476,10 +516,7 @@ void test("a child whose orphan mark the parent's Node refuses is unreachable wi
         : fleet.parent.record(parameters),
   };
   const done = outcomes(
-    await underClock(
-      cancelRemoteChildren(parent, fleet.childNodes, "session_parent"),
-      "12 seconds",
-    ),
+    await underClock(cancelSubtree(fleet.fleetOf(parent), ROOT), "12 seconds"),
   );
   assert.deepEqual(done, [
     {
@@ -511,10 +548,7 @@ void test("an orphan whose reconciliation the parent's Node refuses is reported 
         : fleet.parent.record(parameters),
   };
   const done = outcomes(
-    await underClock(
-      reconcileRemoteChildren(parent, fleet.childNodes, "session_parent"),
-      "0 millis",
-    ),
+    await underClock(reconcileSubtree(fleet.fleetOf(parent), ROOT), "0 millis"),
   );
   assert.deepEqual(done, [
     {
@@ -561,7 +595,8 @@ void test("a cancel that landed before its Node went silent is reconciled once t
     done.map(({ outcome, state }) => [outcome, state]),
     [["reconciled", "stopped"]],
   );
-  assert.deepEqual(fleet.asked, ["0 show"]);
+  // The state read that reconciles it, then a read of its own links: no stop.
+  assert.deepEqual(fleet.asked, ["0 show", "0 show"]);
   assert.equal(fleet.held().revision, "2");
 });
 
@@ -678,7 +713,7 @@ const resuming = (
   parentAnswers: readonly ParentAnswer[] = [{ ok: true, value: {} }],
 ) => {
   const asked: string[] = [];
-  const sent: ResumeRequest[] = [];
+  const sent: SupervisedResume[] = [];
   const calls: ResumeCalls<never, string> = {
     claim: () => {
       asked.push("claim");
@@ -764,4 +799,539 @@ void test("resumeSupervised sends nothing while a Node that may hold the parent 
   assert.equal(refused.ok ? undefined : refused.error.code, "node_unavailable");
   assert.deepEqual(waiting.sent, []);
   assert.deepEqual(waiting.asked, ["parent session_parent"]);
+});
+
+void test("a resume that carries its own parent claim past resumeSupervised does not typecheck, in any shape", async () => {
+  const sent: unknown[] = [];
+  const client: Pick<LocalNodeClient, "resumeSession"> = {
+    resumeSession: (parameters) => {
+      sent.push(parameters);
+      return Promise.reject(new Error("No Node in this test."));
+    },
+  };
+  const options = { messageId: "request_resume" };
+  const method = "resumeSession";
+  const alias = client.resumeSession;
+  // Nothing at run time stops these: each unused directive below fails the build of this file.
+  await Promise.allSettled([
+    client.resumeSession(
+      // @ts-expect-error a claim written in the call
+      { ...resume, parent: forged, sessionId: "session_child" },
+      options,
+    ),
+    // @ts-expect-error a claim built in a variable
+    client.resumeSession(askedToResume, options),
+    // @ts-expect-error the method named by a variable
+    client[method](askedToResume, options),
+    // @ts-expect-error the method under an alias
+    alias(askedToResume, options),
+    // @ts-expect-error a claim carried by a spread
+    client.resumeSession({ ...askedToResume }, options),
+    // A client sends a resume itself when it carries no claim, and no other.
+    client.resumeSession({ ...resume, sessionId: "session_child" }, options),
+  ]);
+  assert.equal(sent.length, 6);
+});
+
+/**
+ * One Session of a scripted subtree: the Node that holds it, its parent, and
+ * whether that parent's Node recorded it as a child on another Node.
+ * `recordedAs` is the Node name in that record when it differs from the name
+ * this client reaches the Node by.
+ */
+type Planted = {
+  readonly id: string;
+  readonly linked?: boolean;
+  readonly node: string;
+  readonly parent?: string;
+  readonly recordedAs?: string;
+  readonly state?: Session["state"];
+};
+
+const busy: ProtocolError = {
+  code: "storage_conflict",
+  message: "The Session changed: read it again.",
+  retryable: true,
+};
+
+/**
+ * A scripted fleet of Nodes that hold a subtree. `asked` names each list and
+ * stop with its Node; `down` holds the Nodes that give no reply, `refusing`
+ * the Sessions whose stop a Node refuses, `busyOnce` those it refuses once.
+ * A stop takes `inFlight.takes` milliseconds of the test clock, and
+ * `inFlight.most` is the highest count of stops under way at once.
+ */
+const tree = (
+  planted: readonly Planted[],
+  names: readonly string[] = ["local", "worker"],
+) => {
+  const asked: string[] = [];
+  const down = new Set<string>();
+  const refusing = new Set<string>();
+  const busyOnce = new Set<string>();
+  const inFlight = { most: 0, now: 0, takes: 0 };
+  const underWay = Effect.gen(function* () {
+    inFlight.now += 1;
+    inFlight.most = Math.max(inFlight.most, inFlight.now);
+    yield* Effect.sleep(inFlight.takes);
+    inFlight.now -= 1;
+  });
+  const records: (Omit<SessionSpawnRecordParameters, "commandId"> & {
+    readonly on: string;
+  })[] = [];
+  const sessions = new Map(
+    planted.map(({ id, parent, state = "running" }): [string, Session] => [
+      id,
+      {
+        ...topLevel,
+        id,
+        state,
+        ...(parent === undefined ? {} : { parentSessionId: parent }),
+      },
+    ]),
+  );
+  const links = planted.reduce(
+    (all, { id, linked, node, parent, recordedAs = node }) =>
+      linked === true && parent !== undefined
+        ? all.set(parent, [
+            ...(all.get(parent) ?? []),
+            { linkedAt: at, node: recordedAs, sessionId: id, state: "linked" },
+          ])
+        : all,
+    new Map<string, readonly SessionRemoteChild[]>(),
+  );
+  const heldOn = (name: string, parentSessionId: string) =>
+    planted
+      .filter((session) => session.node === name)
+      .filter((session) => session.parent === parentSessionId)
+      .flatMap(({ id }) => sessions.get(id) ?? []);
+  const callsOf = (name: string): SupervisedNodeCalls<never> => ({
+    listChildren: ({ afterCursor, limit, parentSessionId }) =>
+      Effect.sync(() => {
+        const after = afterCursor === undefined ? "" : ` after ${afterCursor}`;
+        asked.push(`${name} list ${parentSessionId}${after}`);
+        if (down.has(name)) return silence;
+        const all = heldOn(name, parentSessionId);
+        const next = Number(afterCursor ?? 0) + limit;
+        return {
+          ok: true,
+          value: {
+            items: all.slice(next - limit, next),
+            ...(next < all.length ? { nextCursor: String(next) } : {}),
+          },
+        };
+      }),
+    record: (parameters) =>
+      Effect.map(Clock.currentTimeMillis, (now) => {
+        records.push({ ...parameters, on: name });
+        const under = links.get(parameters.parentSessionId) ?? [];
+        const remote = linkAfter(
+          parameters,
+          under.find(
+            ({ sessionId }) => sessionId === parameters.childSessionId,
+          ),
+          new Date(now).toISOString(),
+        );
+        links.set(parameters.parentSessionId, [
+          ...under.filter(({ sessionId }) => sessionId !== remote.sessionId),
+          remote,
+        ]);
+        return {
+          ok: true as const,
+          value: recordResult(parameters, remote, records.length),
+        };
+      }),
+    showSession: (sessionId) =>
+      Effect.sync(() => {
+        if (down.has(name)) return silence;
+        const session = sessions.get(sessionId);
+        const holder = planted.find(({ id }) => id === sessionId)?.node;
+        if (session === undefined || holder !== name) return notHeld;
+        const remoteChildren = links.get(sessionId);
+        return {
+          ok: true,
+          value: {
+            method: "session.show",
+            session,
+            ...(remoteChildren === undefined ? {} : { remoteChildren }),
+          },
+        };
+      }),
+    stopSession: ({ sessionId }) =>
+      Effect.andThen(
+        inFlight.takes === 0 ? Effect.void : underWay,
+        Effect.sync((): SupervisionAnswer<SessionStopResult> => {
+          asked.push(`${name} stop ${sessionId}`);
+          if (down.has(name)) return silence;
+          if (refusing.has(sessionId) || busyOnce.delete(sessionId))
+            return { error: busy, ok: false };
+          const session = sessions.get(sessionId);
+          if (session === undefined) return notHeld;
+          const stopped: Session = {
+            ...session,
+            revision: String(Number(session.revision) + 1),
+            state: "stopped",
+          };
+          sessions.set(sessionId, stopped);
+          return { ok: true, value: stopResult(stopped) };
+        }),
+      ),
+  });
+  const fleet: SupervisedFleet<never> = {
+    names,
+    node: (name) => (names.includes(name) ? callsOf(name) : undefined),
+  };
+  return {
+    asked,
+    busyOnce,
+    down,
+    fleet,
+    inFlight,
+    records,
+    refusing,
+    state: (id: string) => sessions.get(id)?.state,
+    stops: () => asked.filter((call) => call.includes(" stop ")).toSorted(),
+  };
+};
+
+const root: Planted = { id: ROOT.sessionId, node: "local" };
+
+/** A parent with one child, which has an idle grandchild on its own Node and a running one on another. */
+const family: readonly Planted[] = [
+  root,
+  { id: "session_child", node: "local", parent: ROOT.sessionId },
+  { id: "grand_idle", node: "local", parent: "session_child", state: "idle" },
+  { id: "grand_far", linked: true, node: "worker", parent: "session_child" },
+];
+
+const stoppedOn = (node: string, sessionId: string, parentSessionId: string) =>
+  ({
+    node,
+    outcome: "stopped",
+    parentSessionId,
+    sessionId,
+    state: "stopped",
+  }) as const;
+
+void test("the cancel reaches every level: an idle and a running grandchild get one stop each, named with their own parent and Node", async () => {
+  const nodes = tree(family);
+  const done = lines(await underClock(cancelSubtree(nodes.fleet, ROOT), 0));
+  assert.deepEqual(done, [
+    stoppedOn("local", "session_child", ROOT.sessionId),
+    stoppedOn("local", "grand_idle", "session_child"),
+    stoppedOn("worker", "grand_far", "session_child"),
+  ]);
+  assert.deepEqual(nodes.stops(), [
+    "local stop grand_idle",
+    "local stop session_child",
+    "worker stop grand_far",
+  ]);
+  assert.deepEqual(nodes.records, []);
+});
+
+void test("a Session that had ended is passed through, not named: the child it left running is still stopped", async () => {
+  const nodes = tree([
+    root,
+    { ...family[1], id: "session_child", node: "local", state: "stopped" },
+    { id: "grand_left", node: "worker", parent: "session_child" },
+  ]);
+  const done = lines(await underClock(cancelSubtree(nodes.fleet, ROOT), 0));
+  assert.deepEqual(done, [stoppedOn("worker", "grand_left", "session_child")]);
+  assert.deepEqual(nodes.stops(), ["worker stop grand_left"]);
+});
+
+void test("a grandchild whose Node is down is named and orphaned on its own parent's Node, never stopped; reconciliation stops it once", async () => {
+  const nodes = tree(family);
+  nodes.down.add("worker");
+  const done = lines(
+    await underClock(cancelSubtree(nodes.fleet, ROOT), "12 seconds"),
+  );
+  assert.deepEqual(done, [
+    { error: silence.error, node: "worker" },
+    stoppedOn("local", "session_child", ROOT.sessionId),
+    stoppedOn("local", "grand_idle", "session_child"),
+    {
+      error: {
+        code: "node_unavailable",
+        message: "Node worker did not answer within 12 seconds.",
+        retryable: true,
+      },
+      node: "worker",
+      orphanedAt: "1970-01-01T00:00:12.000Z",
+      outcome: "orphaned",
+      parentSessionId: "session_child",
+      sessionId: "grand_far",
+    },
+  ]);
+  assert.equal(nodes.state("grand_far"), "running");
+  assert.deepEqual(nodes.records, [
+    {
+      childSessionId: "grand_far",
+      node: "worker",
+      on: "local",
+      outcome: "orphaned",
+      parentSessionId: "session_child",
+    },
+  ]);
+  // The pass names the Node that gave no answer once, not once per level.
+  assert.deepEqual(
+    nodes.asked.filter((call) => call.startsWith("worker list")),
+    ["worker list session_parent"],
+  );
+  nodes.down.clear();
+  nodes.asked.length = 0;
+  const back = lines(await underClock(reconcileSubtree(nodes.fleet, ROOT), 0));
+  assert.deepEqual(back, [
+    {
+      node: "worker",
+      outcome: "reconciled",
+      parentSessionId: "session_child",
+      sessionId: "grand_far",
+      state: "stopped",
+    },
+  ]);
+  assert.deepEqual(nodes.stops(), ["worker stop grand_far"]);
+  assert.deepEqual(
+    nodes.records.map(({ on, outcome, parentSessionId, state }) => [
+      on,
+      outcome,
+      parentSessionId,
+      state,
+    ]),
+    [
+      ["local", "orphaned", "session_child", undefined],
+      ["local", "reconciled", "session_child", "stopped"],
+    ],
+  );
+  assert.deepEqual(
+    lines(await underClock(reconcileSubtree(nodes.fleet, ROOT), 0)),
+    [],
+  );
+});
+
+void test("what only an orphan's silent Node knows below it is not named by the cancel, and reconciliation cancels it with the orphan, one stop each", async () => {
+  const nodes = tree([
+    root,
+    { id: "session_far", linked: true, node: "worker", parent: ROOT.sessionId },
+    { id: "grand_under", node: "worker", parent: "session_far", state: "idle" },
+    { id: "session_near", node: "local", parent: ROOT.sessionId },
+  ]);
+  nodes.down.add("worker");
+  nodes.refusing.add("session_near");
+  const done = lines(
+    await underClock(cancelSubtree(nodes.fleet, ROOT), "12 seconds"),
+  );
+  assert.deepEqual(
+    done.map((line) => [
+      "sessionId" in line ? line.sessionId : line.node,
+      "outcome" in line ? line.outcome : line.error.code,
+    ]),
+    [
+      ["worker", "node_unavailable"],
+      ["session_near", "refused"],
+      ["session_far", "orphaned"],
+    ],
+  );
+  nodes.down.clear();
+  nodes.asked.length = 0;
+  // The walk lists an orphan's children on the orphan's own Node, also when the client names the parent's Node alone.
+  const narrow = { ...nodes.fleet, names: ["local"] };
+  const back = lines(await underClock(reconcileSubtree(narrow, ROOT), 0));
+  assert.deepEqual(back, [
+    {
+      node: "worker",
+      outcome: "reconciled",
+      parentSessionId: ROOT.sessionId,
+      sessionId: "session_far",
+      state: "stopped",
+    },
+    stoppedOn("worker", "grand_under", "session_far"),
+  ]);
+  // A child the cancel's own Node refused is no orphan: reconciliation leaves it.
+  assert.deepEqual(nodes.stops(), [
+    "worker stop grand_under",
+    "worker stop session_far",
+  ]);
+  assert.equal(nodes.state("session_near"), "running");
+  assert.deepEqual(
+    lines(await underClock(reconcileSubtree(nodes.fleet, ROOT), 0)),
+    [],
+  );
+});
+
+void test("a grandchild its Node refuses to stop is named with that refusal, and the rest of the subtree still stops", async () => {
+  const nodes = tree(family);
+  nodes.refusing.add("grand_idle");
+  const done = lines(await underClock(cancelSubtree(nodes.fleet, ROOT), 0));
+  assert.deepEqual(done, [
+    stoppedOn("local", "session_child", ROOT.sessionId),
+    {
+      error: busy,
+      node: "local",
+      outcome: "refused",
+      parentSessionId: "session_child",
+      sessionId: "grand_idle",
+    },
+    stoppedOn("worker", "grand_far", "session_child"),
+  ]);
+  assert.equal(nodes.state("grand_idle"), "idle");
+});
+
+void test("a child both listed by its Node and recorded by its parent's Node is asked once, through the retried cancel, and named once", async () => {
+  const nodes = tree([
+    root,
+    { id: "session_child", linked: true, node: "worker", parent: root.id },
+  ]);
+  nodes.busyOnce.add("session_child");
+  const done = lines(
+    await underClock(cancelSubtree(nodes.fleet, ROOT), "250 millis"),
+  );
+  // One stop at the listed revision would have reported the busy answer.
+  assert.deepEqual(done, [
+    stoppedOn("worker", "session_child", ROOT.sessionId),
+  ]);
+  assert.deepEqual(nodes.stops(), [
+    "worker stop session_child",
+    "worker stop session_child",
+  ]);
+});
+
+/** A child on the worker that the parent's Node recorded under another Node name. */
+const recordedElsewhere = (recordedAs: string): readonly Planted[] => [
+  root,
+  {
+    id: "session_child",
+    linked: true,
+    node: "worker",
+    parent: root.id,
+    recordedAs,
+  },
+];
+
+void test("a child recorded under a Node name this client has not registered is stopped once on the Node that lists it, named once, and not orphaned", async () => {
+  const nodes = tree(recordedElsewhere("desk"));
+  const done = lines(await underClock(cancelSubtree(nodes.fleet, ROOT), 0));
+  // The line keeps the Node name the parent's Node recorded.
+  assert.deepEqual(done, [stoppedOn("desk", "session_child", ROOT.sessionId)]);
+  assert.deepEqual(nodes.stops(), ["worker stop session_child"]);
+  assert.equal(nodes.state("session_child"), "stopped");
+  assert.deepEqual(nodes.records, []);
+});
+
+void test("a child recorded on a registered Node that does not hold it is stopped on the Node that lists it, not refused as unknown", async () => {
+  const nodes = tree(recordedElsewhere("spare"), ["local", "worker", "spare"]);
+  const done = lines(await underClock(cancelSubtree(nodes.fleet, ROOT), 0));
+  assert.deepEqual(done, [stoppedOn("spare", "session_child", ROOT.sessionId)]);
+  assert.deepEqual(nodes.stops(), ["worker stop session_child"]);
+  assert.deepEqual(nodes.records, []);
+});
+
+void test("the walk reads every page of a Session's children, not the first alone", async () => {
+  const children = ["a", "b", "c", "d", "e"].map((name) => ({
+    id: `session_${name}`,
+    node: "local",
+    parent: root.id,
+  }));
+  const nodes = tree([root, ...children]);
+  const done = lines(await underClock(cancelSubtree(nodes.fleet, ROOT, 2), 0));
+  assert.deepEqual(
+    done,
+    children.map(({ id }) => stoppedOn("local", id, ROOT.sessionId)),
+  );
+  assert.deepEqual(
+    nodes.asked.filter((call) => call.startsWith("local list session_parent")),
+    [
+      "local list session_parent",
+      "local list session_parent after 2",
+      "local list session_parent after 4",
+    ],
+  );
+});
+
+void test("a level sends the single stops of listed children four at a time, and the retried cancels of recorded children together", async () => {
+  const wide = (linked: boolean) =>
+    ["a", "b", "c", "d", "e", "f"].map((name) => ({
+      id: `session_${name}`,
+      linked,
+      node: "worker",
+      parent: root.id,
+    }));
+  const listed = tree([root, ...wide(false)]);
+  listed.inFlight.takes = 1000;
+  const single = await underClock(cancelSubtree(listed.fleet, ROOT), 2000);
+  assert.equal(lines(single).length, 6);
+  assert.equal(listed.inFlight.most, 4);
+  const recordedToo = tree([root, ...wide(true)]);
+  recordedToo.inFlight.takes = 1000;
+  const retried = await underClock(
+    cancelSubtree(recordedToo.fleet, ROOT),
+    1000,
+  );
+  assert.equal(lines(retried).length, 6);
+  assert.equal(recordedToo.inFlight.most, 6);
+});
+
+void test("a Session deeper than the spawn depth bound is refused, not asked, and nothing below it is listed", async () => {
+  const chain = Array.from({ length: 9 }, (_unused, index) => ({
+    id: `deep_${String(index + 1)}`,
+    node: "local",
+    parent: index === 0 ? root.id : `deep_${String(index)}`,
+  }));
+  const nodes = tree([root, ...chain]);
+  const done = lines(await underClock(cancelSubtree(nodes.fleet, ROOT), 0));
+  assert.deepEqual(done, [
+    ...chain
+      .slice(0, 8)
+      .map(({ id, parent }) => stoppedOn("local", id, parent)),
+    {
+      error: {
+        code: "spawn_depth_exceeded",
+        message: "Session deep_9 was not asked: it is more than 8 spawns down.",
+        retryable: false,
+      },
+      node: "local",
+      outcome: "refused",
+      parentSessionId: "deep_8",
+      sessionId: "deep_9",
+    },
+  ]);
+  assert.equal(nodes.state("deep_9"), "running");
+  assert.equal(nodes.asked.includes("local list deep_9"), false);
+});
+
+void test("a Session that is its own ancestor is refused, not walked again", async () => {
+  const nodes = tree([
+    { ...root, parent: "session_child" },
+    { id: "session_child", node: "local", parent: root.id },
+  ]);
+  const done = lines(await underClock(cancelSubtree(nodes.fleet, ROOT), 0));
+  assert.deepEqual(done, [
+    stoppedOn("local", "session_child", ROOT.sessionId),
+    {
+      error: {
+        code: "spawn_depth_exceeded",
+        message:
+          "Session session_parent was not asked: this subtree holds it twice.",
+        retryable: false,
+      },
+      node: "local",
+      outcome: "refused",
+      parentSessionId: "session_child",
+      sessionId: "session_parent",
+    },
+  ]);
+  assert.deepEqual(nodes.stops(), ["local stop session_child"]);
+});
+
+void test("a parent its Node does not show refuses the whole pass", async () => {
+  const nodes = tree([]);
+  assert.deepEqual(
+    await underClock(cancelSubtree(nodes.fleet, ROOT), 0),
+    notHeld,
+  );
+  assert.deepEqual(
+    await underClock(reconcileSubtree(nodes.fleet, ROOT), 0),
+    notHeld,
+  );
+  assert.deepEqual(nodes.asked, []);
 });

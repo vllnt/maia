@@ -1861,11 +1861,16 @@ const buildRegistryCases = (helpRows, inventory, streamInventory = []) => {
 
 /** The SDK's one resume path: no other client source puts a parent claim on a resume. */
 const RESUME_PATH = "packages/sdk/src/session-supervision/";
+/** The SDK client: the one client source that builds a `session.resume` request. */
+const RESUME_CLIENT_PATH = "packages/sdk/src/client/";
 const RESUME_SEND_PATTERN = /\bresumeSession\(|\(\s*"session\.resume"\s*,/gu;
+const RESUME_REQUEST_PATTERN =
+  /\bmethod:\s*"session\.resume"\s*,\s*parameters\b/u;
+const RESUME_CAST_PATTERN = /\bas\s+SupervisedResumeClaim\b/u;
 
 /** @param {string} relativePath */
 const isClientSource = (relativePath) =>
-  /^(?:apps|packages)\/.+\.(?:js|mjs|ts|tsx)$/u.test(relativePath) &&
+  /^(?:apps|packages|scripts)\/.+\.(?:js|mjs|ts|tsx)$/u.test(relativePath) &&
   !/\.test\.|^packages\/protocol\//u.test(relativePath) &&
   !relativePath.startsWith(RESUME_PATH);
 
@@ -1891,8 +1896,11 @@ const callArguments = (rest) => {
 /**
  * A resume of an ended child waits for its parent's reconciliation (D-236),
  * and that wait lives in `resumeSupervised`, which alone attaches the parent
- * claim. A client source that sends the resume operation with a `parent` in
- * the call skips the wait. It reads call sites, comments aside.
+ * claim. The signature of the SDK's `resumeSession` is the guard: it takes no
+ * claim but a `SupervisedResumeClaim`, which that function alone makes. This
+ * text check backs it where a type does not reach, comments aside: a call
+ * site that names a `parent` in a resume, a `session.resume` request built by
+ * hand, which no SDK method checks, and a cast that forges the claim.
  * @param {string} relativePath
  * @param {string} content
  * @returns {ReadonlyArray<string>}
@@ -1900,15 +1908,21 @@ const callArguments = (rest) => {
 export const inspectResumeClaim = (relativePath, content) => {
   if (!isClientSource(relativePath)) return [];
   const source = stripSourceComments(content);
-  return [...source.matchAll(RESUME_SEND_PATTERN)].some((match) =>
-    /\bparent\b/u.test(
-      callArguments(source.slice(match.index + match[0].length)),
-    ),
-  )
-    ? [
-        `${relativePath}: session.resume is sent with a parent claim outside ${RESUME_PATH}; resume through resumeSupervised (@maiaos/sdk/node/effect), which waits for reconciliation first (D-236)`,
-      ]
-    : [];
+  const fix = `resume through resumeSupervised (@maiaos/sdk/node/effect), which waits for reconciliation first (D-236)`;
+  return [
+    [...source.matchAll(RESUME_SEND_PATTERN)].some((match) =>
+      /\bparent\b/u.test(
+        callArguments(source.slice(match.index + match[0].length)),
+      ),
+    ) && `session.resume is sent with a parent claim outside ${RESUME_PATH}`,
+    !relativePath.startsWith(RESUME_CLIENT_PATH) &&
+      RESUME_REQUEST_PATTERN.test(source) &&
+      `a session.resume request is built by hand outside ${RESUME_CLIENT_PATH}`,
+    RESUME_CAST_PATTERN.test(source) &&
+      `a value is cast to SupervisedResumeClaim outside ${RESUME_PATH}`,
+  ].flatMap((finding) =>
+    finding === false ? [] : [`${relativePath}: ${finding}; ${fix}`],
+  );
 };
 
 /**

@@ -9,15 +9,17 @@ export {
   type SessionCreationEffectClient,
 } from "../session-creation/effect.js";
 export {
-  cancelRemoteChildren,
+  cancelSubtree,
   type ChildNodeCalls,
-  type ChildNodes,
   linkRemoteChild,
   type ParentNodeCalls,
-  reconcileRemoteChildren,
+  reconcileSubtree,
   type ResumeCalls,
   type ResumeRequest,
   resumeSupervised,
+  type SupervisedFleet,
+  type SupervisedNodeCalls,
+  type SupervisedResume,
 } from "../session-supervision/effect.js";
 export {
   confirmSkillsSyncFanOut,

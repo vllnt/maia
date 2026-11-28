@@ -1246,14 +1246,63 @@ void test("a client source that sends a resume with a parent claim outside the S
     ["apps/cli/src/session/commands.ts", claimed],
     ["apps/cli/src/mcp/routing.ts", raw],
     ["packages/client-core/src/cockpit/cockpit.ts", claimed],
+    // The web and client UI sources, and a script, are client sources too.
+    ["apps/web/src/session/resume.tsx", claimed],
+    ["apps/client/src/session/resume.js", claimed],
+    ["scripts/dev/resume.mjs", raw],
   ].map(([path = "", content = ""]) => {
     const findings = inspectResumeClaim(path, content);
     assert.deepEqual(inspectSnapshotContent(path, content), findings);
     return findings.filter((finding) => finding.includes("resumeSupervised"))
       .length;
   });
-  assert.deepEqual(refusedIn, [1, 1, 1]);
+  assert.deepEqual(refusedIn, [1, 1, 1, 1, 1, 1]);
+});
+
+const byHand =
+  'const body = JSON.stringify({ payload: { method: "session.resume", parameters }, kind: "request" });\n';
+const forged =
+  "client.resumeSession({ ...input, parent: mine as SupervisedResumeClaim }, options);\n";
+
+void test("a resume request built by hand (a raw fetch body) and a cast that forges the claim are findings: the signature of resumeSession reaches neither", () => {
+  assert.deepEqual(
+    [
+      ["apps/web/src/session/resume.ts", byHand],
+      ["packages/client-core/src/cockpit/cockpit.ts", forged],
+      [
+        "apps/web/src/session/resume.ts",
+        "const claim = mine as SupervisedResumeClaim;\n",
+      ],
+    ].map(([path = "", content = ""]) =>
+      inspectResumeClaim(path, content).map((finding) =>
+        finding.slice(path.length + 2, finding.indexOf(";")),
+      ),
+    ),
+    [
+      [
+        "a session.resume request is built by hand outside packages/sdk/src/client/",
+      ],
+      [
+        "session.resume is sent with a parent claim outside packages/sdk/src/session-supervision/",
+        "a value is cast to SupervisedResumeClaim outside packages/sdk/src/session-supervision/",
+      ],
+      [
+        "a value is cast to SupervisedResumeClaim outside packages/sdk/src/session-supervision/",
+      ],
+    ],
+  );
+});
+
+void test("the SDK resume path, a Node's own sources and a resume with no claim are no finding", () => {
   const allowed = [
+    // The SDK client builds the request, the supervised path makes the claim, and a Node's answer names its method.
+    ["packages/sdk/src/client/effect.ts", byHand],
+    ["packages/sdk/src/session-supervision/effect.ts", forged],
+    [
+      "apps/cli/src/testing/supervised-fleet.ts",
+      'return { method: "session.resume", session };\n',
+    ],
+    ["services/node/src/routine/runner/launcher.ts", byHand],
     ["packages/sdk/src/session-supervision/effect.ts", claimed],
     ["apps/cli/src/session/commands.test.ts", claimed],
     ["apps/cli/src/session/commands.ts", "resumeSession(parameters, options);"],

@@ -1,6 +1,7 @@
 export {
   contextOfNode,
   everyNode,
+  everyNodeName,
   formatMerged,
   listEach,
   nodeLines,

@@ -271,16 +271,18 @@ const world = ({
         sessionId,
         state: "linked",
       }));
-  /** A child of the parent that lands on a Node outside the command under test. */
-  const addChild = (name: NodeName, state = "idle") => {
-    const index = childrenOn(name, parentId).length;
-    const id = `session_${name === "local" ? "b" : "c"}${String(index).padStart(31, "0")}`;
+  /** A child of the parent, or of `below`, that lands on a Node outside the command under test. */
+  const addChild = (name: NodeName, state = "idle", below = parentId) => {
+    const index =
+      below === parentId ? childrenOn(name, parentId).length : held.size;
+    const kind = `${name === "local" ? "b" : "c"}${below === parentId ? "" : "f"}`;
+    const id = `session_${kind}${String(index).padStart(32 - kind.length, "0")}`;
     held.set(id, {
       node: name,
       session: {
         ...base,
         id,
-        parentSessionId: parentId,
+        parentSessionId: below,
         revision: "1",
         state,
       },
@@ -863,8 +865,111 @@ void test("a child its Node refuses to stop is named with that refusal, never re
       left.sessionId.localeCompare(right.sessionId),
     ),
     [
-      { error: STOP_REFUSED.error, node: "local", sessionId: refusing },
-      { node: "local", sessionId: stopping, state: "stopped" },
+      {
+        error: STOP_REFUSED.error,
+        node: "local",
+        parentSessionId: parentId,
+        sessionId: refusing,
+      },
+      {
+        node: "local",
+        parentSessionId: parentId,
+        sessionId: stopping,
+        state: "stopped",
+      },
+    ],
+  );
+});
+
+/** A parent with one child on its own Node, which has an idle grandchild there and a running one on the worker. */
+const family = () => {
+  const fleet = world({ siblings: { local: 1 } });
+  const child = fleet.children()[0]?.replace("local ", "") ?? "";
+  const idle = fleet.addChild("local", "idle", child);
+  const running = fleet.addChild("worker", "running", child);
+  return { child, fleet, idle, running };
+};
+
+const listedBySession = (stdout: string) =>
+  [...(envelope(stdout).result.result.children as ListedChild[])].sort(
+    (left, right) => left.sessionId.localeCompare(right.sessionId),
+  );
+
+void test("a parent's cancel with --children reaches its grandchildren: an idle and a running one get exactly one stop each, named with their own parent (D-389)", async () => {
+  const { child, fleet, idle, running } = family();
+  const stopped = await run(fleet, [...STOP_WITH_CHILDREN]);
+  assert.equal(stopped.code, 0, stopped.stderr);
+  assert.deepEqual(listedBySession(stopped.stdout), [
+    {
+      node: "local",
+      parentSessionId: parentId,
+      sessionId: child,
+      state: "stopped",
+    },
+    {
+      node: "local",
+      parentSessionId: child,
+      sessionId: idle,
+      state: "stopped",
+    },
+    {
+      node: "worker",
+      parentSessionId: child,
+      sessionId: running,
+      state: "stopped",
+    },
+  ]);
+  assert.deepEqual(stopsAsked(fleet).toSorted(), [
+    `local session.stop ${child}`,
+    `local session.stop ${idle}`,
+    `worker session.stop ${running}`,
+  ]);
+});
+
+void test("a grandchild its Node refuses to stop is named with that refusal and fails the command with a direct child's code (D-389)", async () => {
+  const { child, fleet, idle, running } = family();
+  fleet.reach.refusesStop = running;
+  const stopped = await run(fleet, [...STOP_WITH_CHILDREN]);
+  assert.equal(stopped.code, 75, stopped.stderr);
+  assert.equal(envelope(stopped.stdout).error?.code, "storage_conflict");
+  assert.deepEqual(
+    listedBySession(stopped.stdout).map(({ error, sessionId, state }) => [
+      sessionId,
+      state ?? error,
+    ]),
+    [
+      [child, "stopped"],
+      [idle, "stopped"],
+      [running, STOP_REFUSED.error],
+    ],
+  );
+});
+
+void test("the first error in walk order sets the exit code: a Node silent at the first level comes before a refusal at the second (D-389)", async () => {
+  const { child, fleet, idle } = family();
+  fleet.reach.unreachable = true;
+  fleet.reach.refusesStop = idle;
+  // The command names the parent's Node: with a Node silent, routing the ID across every Node refuses.
+  const [json, ...stop] = STOP_WITH_CHILDREN;
+  const stopped = await run(fleet, [json, "--node", "local", ...stop]);
+  assert.equal(stopped.code, 69, stopped.stderr);
+  assert.equal(envelope(stopped.stdout).error?.code, "node_unavailable");
+  const lines = envelope(stopped.stdout).result.result.children as {
+    readonly error?: { readonly code: string };
+    readonly node: string;
+    readonly sessionId?: string;
+    readonly state?: string;
+  }[];
+  // The refusal one level down is still named: the exit code is the first error's, not the last or the gravest.
+  assert.deepEqual(
+    lines.map(({ error, node, sessionId, state }) => [
+      sessionId ?? node,
+      state ?? error?.code,
+    ]),
+    [
+      ["worker", "node_unavailable"],
+      [child, "stopped"],
+      [idle, "storage_conflict"],
     ],
   );
 });

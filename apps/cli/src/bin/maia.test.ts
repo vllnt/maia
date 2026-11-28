@@ -260,7 +260,8 @@ const UNPACKED_CEILING_BYTES = 2092 * 1024;
 // D-SPAWN: merged with main at 8fca959d (WT-a, #558), the session reconcile leaf and child supervision still fit 364 KiB (372,352 bytes counted; D-361).
 // D-366 (2026-11-27, for D-364): merged with main at fbdf9edb4 (DRIFT slice 2b, #566, and D-SPAWN slice 2, #568), the session pause leaf and the pause schemas the CLI bundles need 365 KiB (372,899 bytes counted; the leaf alone added 233 bytes before that merge).
 // HOST-KIND (2026-11-27): merged with main at 9cc353537 (READS-429, #576), the saturation kind and its resource in the error schema the CLI bundles still fit 365 KiB (373,693 bytes counted; +272 over main's 373,421 measured at 9cc353537).
-const STANDALONE_CEILING_BYTES = 365 * 1024;
+// D-393 (2026-11-27, D-SPAWN): merged with main at 60cd01e47 (#592), the walk of a whole subtree behind `session stop --children` and `session reconcile` needs 367 KiB (374,695 bytes counted, plus 272 for the host-kind change in the merge queue (#587), which lands before or after this one: 374,967; 366 KiB holds 374,784, so 367 KiB is the smallest whole KiB that holds both, with 841 bytes left). First counted at 3d0c51c3d (#582): 374,809, +1,455 over main's 373,354.
+const STANDALONE_CEILING_BYTES = 367 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

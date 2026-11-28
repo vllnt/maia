@@ -85,18 +85,12 @@ const readEach = <TValue>(
  * (D-236). Each answer names its Node.
  */
 export const everyNode =
-  ({ bindNode, dependencies }: CommandContext) =>
+  (context: CommandContext) =>
   <TValue>(
     read: (dependencies: CliDependencies) => CliNodeEffect<TValue>,
-  ): CliNodeEffect<readonly NodeAnswer<TValue>[]> => {
-    const local = bindNode?.(LOCAL_NODE) ?? dependencies;
-    return Effect.flatMap(
-      fleetNodes({
-        bind: bindNode,
-        chosen: false,
-        listRemoteNodes: local.listRemoteNodes,
-        local: { node: LOCAL_NODE, reach: local },
-      }),
+  ): CliNodeEffect<readonly NodeAnswer<TValue>[]> =>
+    Effect.flatMap(
+      everyFleetNode(context),
       (nodes): CliNodeEffect<readonly NodeAnswer<TValue>[]> =>
         nodes.ok
           ? Effect.map(askEach(nodes.value, read), (value) => ({
@@ -105,7 +99,24 @@ export const everyNode =
             }))
           : Effect.succeed(nodes),
     );
-  };
+
+const everyFleetNode = ({ bindNode, dependencies }: CommandContext) => {
+  const local = bindNode?.(LOCAL_NODE) ?? dependencies;
+  return fleetNodes({
+    bind: bindNode,
+    chosen: false,
+    listRemoteNodes: local.listRemoteNodes,
+    local: { node: LOCAL_NODE, reach: local },
+  });
+};
+
+/** The names of the Nodes `everyNode` reads: a Session's subtree may be on any of them (D-389). */
+export const everyNodeName = (
+  context: CommandContext,
+): CliNodeEffect<readonly string[]> =>
+  Effect.map(everyFleetNode(context), (nodes) =>
+    nodes.ok ? { ok: true, value: nodes.value.map(({ node }) => node) } : nodes,
+  );
 
 /**
  * The command bound to the Node a name addresses: this machine's `local` or a

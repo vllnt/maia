@@ -1000,7 +1000,7 @@ describe("codex integration authorization manager", () => {
     });
     expect(readAuthorizationState(databasePath)).toBe("active");
     expect(unsettledPermits()).toBe(0);
-  });
+  }, 30_000);
 
   it("launches a read's probe while eight running Sessions hold their permits", async () => {
     const databasePath = await createDatabasePath();

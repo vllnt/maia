@@ -830,8 +830,11 @@ export {
 } from "./session-creation/index.js";
 export {
   type ChildSupervision,
+  type DescendantSupervision,
   NO_REPLY_CODE,
   orphanRecordOf,
+  type SessionResumeRequest,
+  type SupervisedResumeClaim,
   type SupervisionAnswer,
 } from "./session-supervision/index.js";
 export {

@@ -83,6 +83,7 @@ type ChildLine = {
   readonly error?: { readonly code: string };
   readonly node: string;
   readonly orphanedAt?: string;
+  readonly parentSessionId?: string;
   readonly sessionId?: string;
   readonly state?: string;
 };
@@ -144,6 +145,7 @@ void test("a cancel to a dropped destination is retried, and its child is orphan
     error: line?.error,
     node: "worker",
     orphanedAt: SUPERVISED_ORPHANED_AT,
+    parentSessionId: SUPERVISED_PARENT,
     sessionId: child,
   });
   assert.equal(line?.error?.code, "node_unavailable");
@@ -204,8 +206,70 @@ void test("a reachable destination stops its child on the cancel, and nothing is
   assert.equal(cancelsTaken(fleet), 1);
   assert.deepEqual(
     childrenOf(stopped).filter(({ sessionId }) => sessionId === child),
-    [{ node: "worker", sessionId: child, state: "stopped" }],
+    [
+      {
+        node: "worker",
+        parentSessionId: SUPERVISED_PARENT,
+        sessionId: child,
+        state: "stopped",
+      },
+    ],
   );
+});
+
+void test("a grandchild whose Node is down is named, orphaned on its own parent's Node, and fails the command; reconciling the parent stops it once (D-389)", async () => {
+  const fleet = supervisedFleet();
+  const child = fleet.plant("local", SUPERVISED_PARENT);
+  const grandchild = fleet.plant("worker", child);
+  fleet.reach.mode = "dropped";
+  const stopped = await run(fleet, STOP_CHILDREN, 12_000);
+  // Unreachable and orphaned: the code a direct child's silence gets.
+  assert.equal(stopped.code, 69, stopped.stderr);
+  const lines = childrenOf(stopped);
+  assert.deepEqual(
+    lines.map(({ error, ...line }) => [line, error?.code]),
+    [
+      [{ node: "worker" }, "node_unavailable"],
+      [
+        {
+          node: "local",
+          parentSessionId: SUPERVISED_PARENT,
+          sessionId: child,
+          state: "stopped",
+        },
+        undefined,
+      ],
+      [
+        {
+          node: "worker",
+          orphanedAt: SUPERVISED_ORPHANED_AT,
+          parentSessionId: child,
+          sessionId: grandchild,
+        },
+        "node_unavailable",
+      ],
+    ],
+  );
+  assert.equal(fleet.stateOf(grandchild), "running");
+  assert.deepEqual(
+    fleet.records.map(({ childSessionId, outcome, parentSessionId }) => [
+      outcome,
+      childSessionId,
+      parentSessionId,
+    ]),
+    [["orphaned", grandchild, child]],
+  );
+  fleet.reach.mode = "up";
+  const reconciled = await run(fleet, [
+    "--json",
+    "session",
+    "reconcile",
+    SUPERVISED_PARENT,
+  ]);
+  assert.equal(reconciled.code, 0, reconciled.stderr);
+  assert.deepEqual(outcomes(fleet), ["orphaned", "reconciled stopped"]);
+  assert.equal(fleet.stateOf(grandchild), "stopped");
+  assert.equal(cancelsTaken(fleet), 1);
 });
 
 void test("an orphan whose cancel landed without a reply takes no resume until reconciliation, which applies exactly one cancel and clears the mark", async () => {

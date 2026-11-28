@@ -45,6 +45,8 @@ type RemoteChild = {
 type FleetState = {
   readonly asked: string[];
   readonly held: Map<string, Held>;
+  /** The parent whose Node holds each recorded child's link. */
+  readonly parents: Map<string, string>;
   readonly reach: { mode: WorkerReach };
   readonly records: Record<string, unknown>[];
   readonly remote: Map<string, RemoteChild>;
@@ -149,7 +151,9 @@ const record = (state: FleetState, parameters: unknown): ScriptedAnswer => {
   if (refused !== undefined) return refused;
   state.records.push(fieldsOf(parameters));
   const child = recordedChild(parameters, prior);
+  const parentSessionId = String(field(parameters, "parentSessionId"));
   state.remote.set(sessionId, child);
+  state.parents.set(sessionId, parentSessionId);
   const commandId = String(field(parameters, "commandId"));
   return {
     ok: true,
@@ -157,7 +161,7 @@ const record = (state: FleetState, parameters: unknown): ScriptedAnswer => {
       child,
       delivery: "new",
       method: "session.spawn.record",
-      parentSessionId: SUPERVISED_PARENT,
+      parentSessionId,
       receipt: receipt("session.spawn.record", commandId, {
         id: sessionId,
         type: "session-child",
@@ -166,10 +170,14 @@ const record = (state: FleetState, parameters: unknown): ScriptedAnswer => {
   };
 };
 
-const childrenOn = (state: FleetState, name: NodeName) =>
+const childrenOn = (
+  state: FleetState,
+  name: NodeName,
+  parentSessionId: string = SUPERVISED_PARENT,
+) =>
   [...state.held.values()].filter(
     ({ node, session }) =>
-      node === name && session.parentSessionId === SUPERVISED_PARENT,
+      node === name && session.parentSessionId === parentSessionId,
   );
 
 const live = ({ session }: Held) =>
@@ -271,7 +279,9 @@ const show = (state: FleetState, name: NodeName, id: string) =>
     if (!answered) return SILENT;
     const found = state.held.get(id);
     if (found?.node !== name) return NOT_HELD;
-    const children = id === SUPERVISED_PARENT ? [...state.remote.values()] : [];
+    const children = [...state.remote.values()].filter(
+      ({ sessionId }) => state.parents.get(sessionId) === id,
+    );
     return ok({
       method: "session.show",
       ...(children.length === 0 ? {} : { remoteChildren: children }),
@@ -333,11 +343,11 @@ const resume = (state: FleetState, name: NodeName, sessionId: string) =>
 const list = (
   state: FleetState,
   name: NodeName,
-  states: readonly string[] | undefined,
+  { parentSessionId, states }: Parameters<CliDependencies["listSessions"]>[0],
 ): CliNodeResult<never> =>
   answers(state, name)
     ? ok({
-        items: childrenOn(state, name)
+        items: childrenOn(state, name, parentSessionId)
           .filter(
             ({ session }) =>
               states === undefined || states.includes(String(session.state)),
@@ -353,7 +363,7 @@ const node = (state: FleetState, name: NodeName): Partial<CliDependencies> => ({
     Effect.succeed(
       ok({ method: "node.remote.list", nodes: [registeredNode("worker")] }),
     ),
-  listSessions: (input) => Effect.succeed(list(state, name, input.states)),
+  listSessions: (input) => Effect.succeed(list(state, name, input)),
   resumeSession: (input) => resume(state, name, input.sessionId),
   showSession: (id) => show(state, name, id),
   stopSession: (input) => stop(state, name, input),
@@ -371,18 +381,39 @@ const parentHeld = (): Held => ({
   },
 });
 
+/** Puts a running Session below another on a Node, outside any command: on the worker, `local` holds its link. */
+const plantIn =
+  (state: FleetState) =>
+  (name: NodeName, parentSessionId: string): string => {
+    const id = `session_${String(state.held.size).padStart(32, "0")}`;
+    const session = { ...base, id, parentSessionId, revision: "1" };
+    state.held.set(id, {
+      node: name,
+      session: { ...session, state: "running" },
+    });
+    if (name === "worker") {
+      const link = { linkedAt: at, node: name, sessionId: id };
+      state.remote.set(id, { ...link, state: "linked" });
+      state.parents.set(id, parentSessionId);
+    }
+    return id;
+  };
+
 /**
  * Two deterministic Nodes for child supervision (D-SPAWN): `local` holds a
  * running Claude Code parent and records its children on other Nodes as a
  * Node does (`session.spawn.record`), and the registered `worker` creates
  * children and can drop. `asked` names each request the worker got with the
  * clock's milliseconds, `records` each record `local` accepted, and
- * `stopsApplied` each stop the worker carried out.
+ * `stopsApplied` each stop the worker carried out. `plant` puts a running
+ * Session below another on a Node, outside any command: on the worker,
+ * `local` holds its link.
  */
 export const supervisedFleet = () => {
   const state: FleetState = {
     asked: [],
     held: new Map([[SUPERVISED_PARENT, parentHeld()]]),
+    parents: new Map(),
     reach: { mode: "up" },
     records: [],
     remote: new Map(),
@@ -396,6 +427,7 @@ export const supervisedFleet = () => {
     ) as CliDependencies;
   return {
     asked: state.asked,
+    plant: plantIn(state),
     reach: state.reach,
     records: state.records,
     remote: state.remote,

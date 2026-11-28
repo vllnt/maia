@@ -90,7 +90,6 @@ import type {
   SessionListResult,
   SessionObserveParameters,
   SessionObserveResult,
-  SessionResumeParameters,
   SessionResumeResult,
   SessionShowParameters,
   SessionShowResult,
@@ -190,6 +189,7 @@ import type { RoutineClient } from "../routine/index.js";
 import type { RunLedgerClient } from "../run-ledger/index.js";
 import type { SecretClient } from "../secret/index.js";
 import type { SessionMailboxClient } from "../session/index.js";
+import type { SessionResumeRequest } from "../session-supervision/index.js";
 import type { SkillsSyncClient } from "../skills-sync/index.js";
 import type { TeamWorkspaceClient } from "../team-workspace/index.js";
 import type {
@@ -437,8 +437,9 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: LiveTerminalResizeParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<LiveTerminalResizeResult>;
+    /** A resume carries no parent claim here: `resumeSupervised` alone makes one, after its wait for reconciliation (D-236). */
     readonly resumeSession: (
-      parameters: SessionResumeParameters,
+      parameters: SessionResumeRequest,
       options: LocalNodeRequestOptions,
     ) => Promise<SessionResumeResult>;
     readonly runExecutionCommand: (

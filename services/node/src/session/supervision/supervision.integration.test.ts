@@ -16,12 +16,12 @@ import {
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import {
-  cancelRemoteChildren,
-  type ChildNodeCalls,
+  cancelSubtree,
   connectNodeApiEffect,
   linkRemoteChild,
-  type ParentNodeCalls,
-  reconcileRemoteChildren,
+  reconcileSubtree,
+  type SupervisedFleet,
+  type SupervisedNodeCalls,
 } from "@maiaos/sdk/node/effect";
 import { Clock, Effect, Exit, FileSystem, Schedule, Scope } from "effect";
 import { expect } from "vitest";
@@ -43,13 +43,30 @@ import {
 // on Node B, the SDK supervision program and A's own `session.spawn.record`
 // handler. B drops twice: stopped, so its port refuses the connection, then
 // replaced by a listener that accepts and never answers. Sockets wait on real
-// time, so each drop runs the real 12 s fleet ask deadline (24 s of the test);
+// time, so each drop runs the real 12 s fleet ask deadline (36 s of the test);
 // the scripted SDK and CLI suites keep the exact-millisecond cases on the test
 // clock.
 
+/**
+ * The fleet ask deadline of one child: its window opens at the first ask to
+ * its Node. The reads before it (the parent on its own Node, the listing of
+ * its children on every Node) are not in it, so load there takes none of it.
+ */
 const DEADLINE_MS = 12_000;
 /** How far past the deadline a loaded host may record the orphan. */
 const LATE_MS = 2500;
+/**
+ * How long a pass may take from its start to a child's window, so the reads
+ * the window leaves out cannot grow unseen. A port that refuses answers the
+ * listing at once: what remains is the pass's own requests to A on a loaded
+ * host. 5,000 ms is the SDK's deadline for one request, so a pass with a
+ * request that A held until that deadline does not pass the bound. A listener
+ * that accepts and never answers holds the listing until its own time limit,
+ * the fleet ask deadline at most, so that bound is the deadline plus the
+ * tolerance a loaded host gets after it.
+ */
+const BEFORE_REFUSED_MS = 5000;
+const BEFORE_SILENT_MS = DEADLINE_MS + LATE_MS;
 
 type Client = Effect.Success<ReturnType<typeof connect>>;
 type Answer<TValue> =
@@ -107,7 +124,12 @@ const options = () => {
   return { messageId: `message_two_nodes_${String(messages)}` };
 };
 
-const parentCalls = (client: Client): ParentNodeCalls<never> => ({
+/** One Node's supervision calls; `asked` takes the time of each read of a Session on it. */
+const callsOn = (
+  client: Client,
+  asked: number[] = [],
+): SupervisedNodeCalls<never> => ({
+  listChildren: (page) => answerOf(client.listSessions(page, options())),
   record: (parameters) =>
     answerOf(
       client.call(
@@ -117,36 +139,34 @@ const parentCalls = (client: Client): ParentNodeCalls<never> => ({
       ),
     ),
   showSession: (sessionId) =>
-    answerOf(client.showSession({ sessionId }, options())),
+    Effect.andThen(
+      Effect.map(Clock.currentTimeMillis, (now) => asked.push(now)),
+      answerOf(client.showSession({ sessionId }, options())),
+    ),
+  stopSession: ({ expectedRevision, sessionId }) =>
+    answerOf(
+      client.stopSession(
+        {
+          commandId: `command_stop_${String(messages)}`,
+          expectedRevision,
+          sessionId,
+        },
+        options(),
+      ),
+    ),
 });
 
-/** The child's Node, each call stamped with the milliseconds since `since`. */
-const childCalls = (
-  client: Client,
-  asked: number[],
-  since: number,
-): ChildNodeCalls<never> => {
-  const stamp = Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    Effect.sync(() => asked.push(now - since)),
-  );
-  return {
-    showSession: (sessionId) =>
-      Effect.andThen(
-        stamp,
-        answerOf(client.showSession({ sessionId }, options())),
-      ),
-    stopSession: ({ expectedRevision, sessionId }) =>
-      answerOf(
-        client.stopSession(
-          {
-            commandId: `command_stop_${String(messages)}`,
-            expectedRevision,
-            sessionId,
-          },
-          options(),
-        ),
-      ),
-  };
+/** The two Nodes as a client registered them: A as `local`, B as `worker`; `asked` takes each read of a Session on B. */
+const fleetOf = (
+  a: Client,
+  b: Client,
+  asked?: number[],
+): SupervisedFleet<never> => {
+  const nodes = new Map([
+    ["local", callsOn(a)],
+    ["worker", callsOn(b, asked)],
+  ]);
+  return { names: [...nodes.keys()], node: (name) => nodes.get(name) };
 };
 
 const locationOf = (root: string) =>
@@ -214,10 +234,17 @@ const written = (root: string) =>
         ?.n,
   );
 
-/** A Node in its own scope, so the test stops it and starts it again on the same state. */
+/**
+ * A Node in its own scope, so the test stops it and starts it again on the
+ * same state. The test's scope stops a Node the test left running, and does
+ * so before it removes that Node's root: a live Node still writes there, and
+ * a file that lands during the removal fails it with ENOTEMPTY.
+ */
 const startNode = (root: string) =>
   Effect.gen(function* () {
     const scope = yield* Scope.make();
+    const stop = Scope.close(scope, Exit.void);
+    yield* Effect.addFinalizer(() => stop);
     const { endpoint } = yield* Scope.provide(
       startFakeExecutorNode(root),
       scope,
@@ -225,7 +252,7 @@ const startNode = (root: string) =>
     return {
       origin: endpoint.origin,
       port: Number(new URL(endpoint.origin).port),
-      stop: Scope.close(scope, Exit.void),
+      stop,
     };
   });
 
@@ -261,18 +288,23 @@ const workspaceOf = (root: string) =>
     return workspace?.id ?? "";
   });
 
-/** A parent Session on A and its child, spawned on B and linked on A as `maia session spawn --to-node worker` does. */
-const spawnLinked = (
-  a: { readonly client: Client; readonly workspaceId: string },
-  b: {
-    readonly client: Client;
-    readonly root: string;
-    readonly workspaceId: string;
-  },
-  label: string,
-) =>
-  Effect.gen(function* () {
-    const created = yield* a.client.createSession(
+/** A started Node as a test spawns on it. */
+type Spawning = {
+  readonly client: Client;
+  readonly root: string;
+  readonly workspaceId: string;
+};
+
+/** A child on B, the Session on A whose Node recorded it, and the Session a cancel starts from when that is higher up. */
+type Link = {
+  readonly childId: string;
+  readonly parentId: string;
+  readonly rootId?: string;
+};
+
+const parentOn = (a: Spawning, label: string) =>
+  Effect.map(
+    a.client.createSession(
       {
         commandId: `command_parent_${label}`,
         executor: EXECUTOR_IDS.codex,
@@ -280,62 +312,112 @@ const spawnLinked = (
         workspaceId: a.workspaceId,
       },
       options(),
-    );
-    const parentId = created.session.id;
-    const { method: _method, ...minted } = yield* b.client.call(
+    ),
+    ({ session }) => session.id,
+  );
+
+/** A child of `parent`, spawned on `node` as `maia session spawn` does; `depth` is the parent's own. */
+const childOn = (
+  node: Spawning,
+  parent: { readonly depth: number; readonly sessionId: string },
+  label: string,
+) =>
+  Effect.gen(function* () {
+    const { method: _method, ...minted } = yield* node.client.call(
       "session.spawn.preview",
       {
         commandId: `command_spawn_${label}`,
         executor: EXECUTOR_IDS.codex,
-        parent: {
-          children: { live: 0, total: 0 },
-          depth: 0,
-          role: "worker",
-          sessionId: parentId,
-        },
-        workspaceId: b.workspaceId,
+        parent: { children: { live: 0, total: 0 }, role: "worker", ...parent },
+        workspaceId: node.workspaceId,
       },
       options(),
     );
-    const spawned = yield* b.client.call(
+    const spawned = yield* node.client.call(
       "session.spawn.confirm",
       minted,
       options(),
     );
     const childId = spawned.session.id;
     expect(
-      withDatabase(b.root, (database) => readSessionLineage(database, childId))
-        .role,
+      withDatabase(node.root, (database) =>
+        readSessionLineage(database, childId),
+      ).role,
     ).toBe("worker");
-    const linked = yield* linkRemoteChild(parentCalls(a.client), {
-      childSessionId: childId,
-      node: "worker",
-      parentSessionId: parentId,
-    });
-    expect(linked.ok).toBe(true);
-    return { childId, parentId };
+    return childId;
   });
 
-/** Cancels the parent's children while B does not answer, and checks the orphan mark A recorded. */
+/** Links a child on B to its parent on A, as `maia session spawn --to-node worker` does. */
+const linked = (a: Spawning, link: Link) =>
+  Effect.map(
+    linkRemoteChild(callsOn(a.client), {
+      childSessionId: link.childId,
+      node: "worker",
+      parentSessionId: link.parentId,
+    }),
+    (record) => {
+      expect(record.ok).toBe(true);
+      return link;
+    },
+  );
+
+/** A parent Session on A and its child, spawned on B and linked on A. */
+const spawnLinked = (a: Spawning, b: Spawning, label: string) =>
+  Effect.gen(function* () {
+    const parentId = yield* parentOn(a, label);
+    const childId = yield* childOn(b, { depth: 0, sessionId: parentId }, label);
+    return yield* linked(a, { childId, parentId });
+  });
+
+/** A Session on A whose child, also on A, has its own child on B, linked on A under that child (D-389). */
+const spawnDeep = (a: Spawning, b: Spawning) =>
+  Effect.gen(function* () {
+    const rootId = yield* parentOn(a, "deep");
+    const parentId = yield* childOn(a, { depth: 0, sessionId: rootId }, "deep");
+    const childId = yield* childOn(
+      b,
+      { depth: 1, sessionId: parentId },
+      "deep_grandchild",
+    );
+    return yield* linked(a, { childId, parentId, rootId });
+  });
+
+const rootOf = ({ parentId, rootId = parentId }: Link) => ({
+  node: "local",
+  sessionId: rootId,
+});
+
+/** Cancels the subtree while B does not answer, and checks the orphan mark A recorded; the child's window opens within `before` of the pass's start. */
 const cancelDropped = (
   a: { readonly client: Client; readonly root: string },
   b: Client,
-  link: { readonly childId: string; readonly parentId: string },
+  { before = BEFORE_REFUSED_MS, ...link }: Link & { readonly before?: number },
 ) =>
   Effect.gen(function* () {
     const asked: number[] = [];
-    const since = yield* Clock.currentTimeMillis;
-    const done = yield* cancelRemoteChildren(
-      parentCalls(a.client),
-      () => childCalls(b, asked, since),
-      link.parentId,
+    const started = yield* Clock.currentTimeMillis;
+    const done = yield* cancelSubtree(
+      fleetOf(a.client, b, asked),
+      rootOf(link),
     );
-    const took = (yield* Clock.currentTimeMillis) - since;
+    const ended = yield* Clock.currentTimeMillis;
     if (!done.ok) return yield* Effect.die("The parent's Node refused.");
-    expect(done.value.map(({ outcome }) => outcome)).toEqual(["orphaned"]);
-    expect(took).toBeGreaterThanOrEqual(DEADLINE_MS);
-    expect(took).toBeLessThan(DEADLINE_MS + LATE_MS);
-    expect(asked.every((at) => at < DEADLINE_MS)).toBe(true);
+    // The pass names B for the listing it never answered and its child as an orphan, and counts nothing on B as stopped.
+    expect(
+      done.value
+        .filter(({ node }) => node === "worker")
+        .map((line) =>
+          "outcome" in line
+            ? [line.outcome, line.sessionId, line.parentSessionId]
+            : ["no answer"],
+        ),
+    ).toEqual([["no answer"], ["orphaned", link.childId, link.parentId]]);
+    const [opened = ended] = asked;
+    const window = asked.map((at) => at - opened);
+    expect(opened - started).toBeLessThan(before);
+    expect(ended - opened).toBeGreaterThanOrEqual(DEADLINE_MS);
+    expect(ended - opened).toBeLessThan(DEADLINE_MS + LATE_MS);
+    expect(window.every((at) => at < DEADLINE_MS)).toBe(true);
     const shown = yield* a.client.showSession(
       { sessionId: link.parentId },
       options(),
@@ -346,7 +428,7 @@ const cancelDropped = (
       sessionId: link.childId,
       state: "orphaned",
     });
-    const orphanedAfter = Date.parse(mark?.orphanedAt ?? "") - since;
+    const orphanedAfter = Date.parse(mark?.orphanedAt ?? "") - opened;
     expect(orphanedAfter).toBeGreaterThanOrEqual(DEADLINE_MS);
     expect(orphanedAfter).toBeLessThan(DEADLINE_MS + LATE_MS);
     expect(
@@ -363,7 +445,7 @@ const cancelDropped = (
         link.childId,
       ),
     ).toHaveLength(2);
-    return asked;
+    return { lines: done.value, window };
   });
 
 const stopsOf = (root: string, childId: string) =>
@@ -379,39 +461,46 @@ const stateOn = (client: Client, sessionId: string) =>
     ({ session }): Session["state"] => session.state,
   );
 
-/** B is back: reconciliation applies the pending cancel once and clears the mark. */
+/**
+ * B is back: reconciliation applies the pending cancel once and clears the
+ * mark. `below` are the orphan's own children on B, which no Node but B
+ * knows of: the cancel that never reached B stops them too, once each.
+ */
 const reconcileBack = (
   a: { readonly client: Client },
   b: { readonly client: Client; readonly root: string },
-  link: { readonly childId: string; readonly parentId: string },
+  { below = [], ...link }: Link & { readonly below?: readonly string[] },
 ) =>
   Effect.gen(function* () {
-    expect(stopsOf(b.root, link.childId)).toBe(0);
+    const pending = [link.childId, ...below];
+    const stops = () => pending.map((id) => stopsOf(b.root, id));
+    expect(stops()).toEqual(pending.map(() => 0));
     expect(yield* stateOn(b.client, link.childId)).not.toBe("stopped");
-    const reconciled = yield* reconcileRemoteChildren(
-      parentCalls(a.client),
-      () => childCalls(b.client, [], 0),
-      link.parentId,
-    );
+    const fleet = fleetOf(a.client, b.client);
+    const reconciled = yield* reconcileSubtree(fleet, rootOf(link));
     expect(reconciled).toEqual({
       ok: true,
       value: [
         {
           node: "worker",
           outcome: "reconciled",
+          parentSessionId: link.parentId,
           sessionId: link.childId,
           state: "stopped",
         },
+        ...below.map((sessionId) => ({
+          node: "worker",
+          outcome: "stopped",
+          parentSessionId: link.childId,
+          sessionId,
+          state: "stopped",
+        })),
       ],
     });
-    expect(stopsOf(b.root, link.childId)).toBe(1);
-    const again = yield* reconcileRemoteChildren(
-      parentCalls(a.client),
-      () => childCalls(b.client, [], 0),
-      link.parentId,
-    );
+    expect(stops()).toEqual(pending.map(() => 1));
+    const again = yield* reconcileSubtree(fleet, rootOf(link));
     expect(again).toEqual({ ok: true, value: [] });
-    expect(stopsOf(b.root, link.childId)).toBe(1);
+    expect(stops()).toEqual(pending.map(() => 1));
   });
 
 /**
@@ -520,16 +609,36 @@ it.live.skipIf(process.platform !== "linux")(
       yield* refusesWiderKeys(a, { ...first, root: rootB });
       const refused = yield* spawnLinked(a, first, "refused");
       const silent = yield* spawnLinked(a, first, "silent");
+      // Below the second child, on B alone: no other Node knows of it.
+      const under = yield* childOn(
+        first,
+        { depth: 1, sessionId: silent.childId },
+        "under",
+      );
+      const deep = yield* spawnDeep(a, first);
 
       // Drop 1: B stopped, its port refuses every connection.
       yield* first.stop;
       const retries = yield* cancelDropped(a, first.client, refused);
-      expect(retries.length).toBeGreaterThanOrEqual(6);
+      expect(retries.window.length).toBeGreaterThanOrEqual(6);
+      // The pass names a grandchild on B under its own parent, as an orphan of that parent (D-389); its parent, on A, stops once.
+      const reached = yield* cancelDropped(a, first.client, deep);
+      expect(reached.lines.filter(({ node }) => node === "local")).toEqual([
+        {
+          node: "local",
+          outcome: "stopped",
+          parentSessionId: deep.rootId,
+          sessionId: deep.parentId,
+          state: "stopped",
+        },
+      ]);
+      expect(stopsOf(rootA, deep.parentId)).toBe(1);
 
       // Drop 2: a listener on B's port accepts and never answers.
       const close = yield* silentOn(first.port);
       // Each ask waits out the SDK's per-request bound before the next one.
-      const hung = yield* cancelDropped(a, first.client, silent);
+      const held = { ...silent, before: BEFORE_SILENT_MS };
+      const hung = (yield* cancelDropped(a, first.client, held)).window;
       expect(hung.length).toBeGreaterThanOrEqual(2);
       expect(
         hung.slice(1).every((at, index) => at - (hung[index] ?? 0) >= 4000),
@@ -540,7 +649,8 @@ it.live.skipIf(process.platform !== "linux")(
       const back = yield* startNode(rootB);
       const b = { client: yield* connect(rootB), root: rootB };
       yield* reconcileBack(a, b, refused);
-      yield* reconcileBack(a, b, silent);
+      yield* reconcileBack(a, b, { ...silent, below: [under] });
+      yield* reconcileBack(a, b, deep);
       yield* back.stop;
     }).pipe(
       Effect.scoped,
@@ -565,6 +675,19 @@ const held = (root: string, sessionId: string) => {
 const idOf = (result: unknown): string =>
   String(Reflect.get(result as object, "sessionId"));
 
+const createOn = (root: string, workspaceId: string) =>
+  Effect.map(
+    cliOn(root, [
+      "session",
+      "create",
+      "--harness",
+      EXECUTOR_IDS.codex,
+      "--workspace",
+      workspaceId,
+    ]),
+    idOf,
+  );
+
 /** A Node with a parent Session the built CLI created on it. */
 const withParent = (prefix: string) =>
   Effect.gen(function* () {
@@ -573,20 +696,11 @@ const withParent = (prefix: string) =>
       directory: "/tmp",
       prefix,
     });
-    yield* startFakeExecutorNode(root);
+    const { endpoint } = yield* startFakeExecutorNode(root);
     yield* setUpAsPerson(root);
     const workspaceId = yield* workspaceOf(root);
-    const parentId = idOf(
-      yield* cliOn(root, [
-        "session",
-        "create",
-        "--harness",
-        EXECUTOR_IDS.codex,
-        "--workspace",
-        workspaceId,
-      ]),
-    );
-    return { parentId, root, workspaceId };
+    const parentId = yield* createOn(root, workspaceId);
+    return { origin: endpoint.origin, parentId, root, workspaceId };
   });
 
 const spawnOn = (
@@ -632,29 +746,33 @@ const startAndRun = (root: string, sessionId: string) =>
     );
   });
 
-/** A resume sent straight to the Node, with no client supervision; its refusal code, or the state it answered. */
+/**
+ * A resume sent straight to the Node as raw JSON, with no client supervision:
+ * the SDK client takes no parent claim its supervised path did not make. Its
+ * refusal code, or the state the Node answered.
+ */
 const rawResume = (
-  root: string,
+  node: { readonly origin: string; readonly root: string },
   sessionId: string,
   parent?: { readonly sessionId: string },
 ) =>
-  Effect.gen(function* () {
-    const client = yield* connect(root);
-    const answer = yield* answerOf(
-      client.resumeSession(
-        {
-          commandId: `command_raw_resume_${String(messages)}`,
-          expectedRevision: held(root, sessionId).revision,
-          sessionId,
-          ...(parent === undefined
-            ? {}
-            : { parent: { ...parent, children: { live: 0, total: 0 } } }),
-        },
-        options(),
-      ),
-    );
-    return answer.ok ? answer.value.session.state : answer.error.code;
-  });
+  Effect.map(
+    raw(node, {
+      method: "session.resume",
+      parameters: {
+        commandId: `command_raw_resume_${String(messages)}`,
+        expectedRevision: held(node.root, sessionId).revision,
+        sessionId,
+        ...(parent === undefined
+          ? {}
+          : { parent: { ...parent, children: { live: 0, total: 0 } } }),
+      },
+    }),
+    (answer) =>
+      answer.ok
+        ? (answer.result as { readonly session: Session }).session.state
+        : answer.error.code,
+  );
 
 it.live.skipIf(process.platform !== "linux")(
   "a resume sent straight to the child's Node skips the client's wait for reconciliation and is still bounded by that Node: it refuses no claim and another parent's, and admits the parent's (D-236, D-336)",
@@ -673,13 +791,13 @@ it.live.skipIf(process.platform !== "linux")(
       ]);
       expect(held(root, child).state).toBe("stopped");
 
-      expect(yield* rawResume(root, child)).toBe("storage_conflict");
-      expect(yield* rawResume(root, child, { sessionId: child })).toBe(
+      expect(yield* rawResume(node, child)).toBe("storage_conflict");
+      expect(yield* rawResume(node, child, { sessionId: child })).toBe(
         "storage_conflict",
       );
       expect(held(root, child).state).toBe("stopped");
       // The Node holds no orphan mark, so the parent's claim is all it asks.
-      const resumed = yield* rawResume(root, child, { sessionId: parentId });
+      const resumed = yield* rawResume(node, child, { sessionId: parentId });
       expect(["failed", "stopped", "storage_conflict"]).not.toContain(resumed);
       expect(held(root, child).state).not.toBe("stopped");
     }).pipe(
@@ -689,42 +807,78 @@ it.live.skipIf(process.platform !== "linux")(
   120_000,
 );
 
+/** `session stop <parent> --children` by the built CLI: its exit code, and each Session it names as `<ID> <state or refusal> under <its parent>`. */
+const stopSubtree = (root: string, parentId: string) =>
+  Effect.map(
+    runInteractionTestCli(root, [
+      "session",
+      "stop",
+      parentId,
+      "--expected-revision",
+      held(root, parentId).revision,
+      "--children",
+    ]),
+    ({ code, stdout }) => {
+      const { children } = (
+        JSON.parse(stdout) as {
+          readonly result: {
+            readonly result: {
+              readonly children: readonly {
+                readonly error?: { readonly code: string };
+                readonly parentSessionId?: string;
+                readonly sessionId?: string;
+                readonly state?: string;
+              }[];
+            };
+          };
+        }
+      ).result.result;
+      return {
+        code,
+        named: children
+          .map(
+            ({ error, parentSessionId, sessionId, state }) =>
+              `${String(sessionId)} ${String(state ?? error?.code)} under ${String(parentSessionId)}`,
+          )
+          .toSorted(),
+      };
+    },
+  );
+
 it.live.skipIf(process.platform !== "linux")(
-  "the built CLI's `session stop --children` stops a never-started child on the parent's own Node, and a start can no longer run it (D-375)",
+  "the built CLI's `session stop --children` stops the whole subtree on the parent's own Node with one stop each, a never-started Session and grandchildren included, names a grandchild its Node refuses with that refusal and exit 75, and a start can no longer run a stopped one (D-375, D-389)",
   () =>
     Effect.gen(function* () {
       const node = yield* withParent("maia-children-");
-      const { parentId, root } = node;
+      const { parentId, root, workspaceId } = node;
       const idle = yield* spawnOn(node, "spawn_idle");
       const running = yield* spawnOn(node, "spawn_run");
       yield* startAndRun(root, running);
-      expect([held(root, idle).state, held(root, running).state]).toEqual([
+      const below = { ...node, parentId: running };
+      const grandIdle = yield* spawnOn(below, "spawn_grand_idle");
+      const grandRunning = yield* spawnOn(below, "spawn_grand_run");
+      yield* startAndRun(root, grandRunning);
+      const subtree = [idle, running, grandIdle, grandRunning];
+      expect(subtree.map((id) => held(root, id).state)).toEqual([
+        "idle",
+        "running",
         "idle",
         "running",
       ]);
 
-      const stopped = yield* cliOn(root, [
-        "session",
-        "stop",
-        parentId,
-        "--expected-revision",
-        held(root, parentId).revision,
-        "--children",
-      ]);
-      const children = Reflect.get(stopped as object, "children") as {
-        readonly sessionId: string;
-        readonly state: string;
-      }[];
-      expect(
-        children
-          .map(({ sessionId, state }) => `${sessionId} ${state}`)
-          .toSorted(),
-      ).toEqual([`${idle} stopped`, `${running} stopped`].toSorted());
-      expect([idle, running].map((id) => held(root, id).state)).toEqual([
-        "stopped",
-        "stopped",
-      ]);
-      expect([idle, running].map((id) => stopsOf(root, id))).toEqual([1, 1]);
+      expect(yield* stopSubtree(root, parentId)).toEqual({
+        code: 0,
+        named: [
+          `${idle} stopped under ${parentId}`,
+          `${running} stopped under ${parentId}`,
+          `${grandIdle} stopped under ${running}`,
+          `${grandRunning} stopped under ${running}`,
+        ].toSorted(),
+      });
+      expect(subtree.map((id) => held(root, id).state)).toEqual(
+        subtree.map(() => "stopped"),
+      );
+      expect(subtree.map((id) => stopsOf(root, id))).toEqual([1, 1, 1, 1]);
 
       // The stop is final: no start runs the child under its stopped parent.
       const restarted = yield* runInteractionTestCli(root, [
@@ -736,6 +890,32 @@ it.live.skipIf(process.platform !== "linux")(
       ]);
       expect(interactionCliError(restarted)).toBe("storage_conflict");
       expect(held(root, idle).state).toBe("stopped");
+
+      // A grandchild its Node refuses to stop. No operation holds a
+      // never-started Session in a state a stop refuses, so the test writes
+      // that state into this Node's own database.
+      const second = { ...node, parentId: yield* createOn(root, workspaceId) };
+      const child = yield* spawnOn(second, "spawn_second");
+      const kept = yield* spawnOn(
+        { ...node, parentId: child },
+        "spawn_second_grand",
+      );
+      withDatabase(root, (database) =>
+        database
+          .prepare(
+            "UPDATE sessions SET state = 'interrupted' WHERE session_id = ?",
+          )
+          .run(kept),
+      );
+      expect(yield* stopSubtree(root, second.parentId)).toEqual({
+        code: 75,
+        named: [
+          `${child} stopped under ${second.parentId}`,
+          `${kept} storage_conflict under ${child}`,
+        ].toSorted(),
+      });
+      expect([child, kept].map((id) => stopsOf(root, id))).toEqual([1, 0]);
+      expect(held(root, kept).state).toBe("interrupted");
     }).pipe(
       Effect.scoped,
       Effect.provide([interactionTestPlatform, NodeCrypto.layer]),

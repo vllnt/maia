@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { Effect } from "effect";
+
 import {
   createLocalNodeClient,
   type LocalNodeClient,
@@ -8,6 +10,7 @@ import {
   MaiaClientError,
   turnAttachmentRefusal,
 } from "../index.js";
+import { resumeSupervised } from "../session-supervision/effect.js";
 
 const claudeCodeIdentity = {
   integration: "claude-code",
@@ -1070,22 +1073,52 @@ void test("session.resume carries a stopped child's parent claim and refuses a m
     parent: { children: { live: 2, total: 3 }, sessionId: "session_parent" },
     sessionId: "session_01",
   } as const;
+  /** The client takes a parent claim from the supervised path alone, so the resume of this ended child goes through it. */
+  const resume = (live: number, messageId: string) =>
+    Effect.runPromise(
+      resumeSupervised(
+        {
+          claim: () =>
+            Effect.succeed({
+              ok: true,
+              value: {
+                ...parameters.parent,
+                children: { ...parameters.parent.children, live },
+              },
+            }),
+          parentShows: () => Effect.succeed({ ok: true, value: [] }),
+          resumeSession: (resumed) =>
+            Effect.map(
+              Effect.promise(() =>
+                client.resumeSession(
+                  { ...resumed, commandId: parameters.commandId },
+                  { messageId },
+                ),
+              ),
+              (value) => ({ ok: true as const, value }),
+            ),
+          showSession: () =>
+            Effect.succeed({
+              ok: true,
+              value: {
+                method: "session.show",
+                session: {
+                  ...session,
+                  parentSessionId: parameters.parent.sessionId,
+                  state: "stopped",
+                },
+              },
+            }),
+        },
+        { expectedRevision: "3", sessionId: "session_01" },
+      ),
+    );
 
-  const result = await client.resumeSession(parameters, {
-    messageId: "request_session_resume",
-  });
+  const result = await resume(2, "request_session_resume");
 
-  assert.equal(result.session.state, "starting");
+  assert.equal(result.ok && result.value.session.state, "starting");
   assert.deepEqual(payloads, [{ method: "session.resume", parameters }]);
-  await assert.rejects(
-    client.resumeSession(
-      {
-        ...parameters,
-        parent: { ...parameters.parent, children: { live: 4, total: 3 } },
-      },
-      { messageId: "request_session_resume_bad" },
-    ),
-  );
+  await assert.rejects(resume(4, "request_session_resume_bad"));
   assert.equal(payloads.length, 1);
 });
 
