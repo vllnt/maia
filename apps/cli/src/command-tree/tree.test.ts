@@ -56,6 +56,7 @@ const LEAVES_WITH_FORMS = ["login", "board tasks create", "agent"] as const;
 const ABSENT_FRAGMENTS = [
   "observer",
   "controller renew",
+  "restart",
   "delete",
   "--fields",
 ] as const;
@@ -130,7 +131,6 @@ const LEAF_VERBS = new Set([
   "resize",
   "resolve",
   "respond",
-  "restart",
   "resume",
   "revise",
   "revoke",

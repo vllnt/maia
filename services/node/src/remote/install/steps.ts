@@ -2,6 +2,7 @@ import {
   type BridgeHello,
   describeSshFailure,
   openNodeBridge,
+  shellQuote,
   SSH_FAILURE_EXIT_CODE,
 } from "@maiaos/sdk/node/effect";
 import {
@@ -316,6 +317,14 @@ export const readServiceState = (unitName: string) =>
       };
     }),
   );
+
+/** The command that starts a unit, which a failed start prints for a person to run. */
+export const unitStartCommand = (unitName: string): string =>
+  `systemctl --user start ${shellQuote(unitName)}`;
+
+/** Asks systemd to start the unit; a failure carries systemd's words. */
+export const startUnit = (unitName: string) =>
+  runStep("Service start", unitStartCommand(unitName));
 
 /**
  * Whether systemd runs the unit now; a stopped unit has no Sessions to

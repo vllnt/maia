@@ -13,14 +13,17 @@ the [CLI README](./README.md) and the
 - The CLI never owns the Node lifecycle. The operator starts the Node
   (`maia-node`, for example through `pnpm dev:node`); Desktop does
   not spawn it either. Read and probe commands attach to a running Node; they
-  must not spawn, stop, replace, or adopt it implicitly. Three explicit
+  must not spawn, stop, replace, or adopt it implicitly. Two explicit
   commands are the exceptions. `node bootstrap` (`src/team-workspace/`)
   starts an empty Node for the profile with a private bootstrap channel and
   stops it when the command ends
   ([D-136](https://maia-os.vllnt.com/en/docs/decisions#d-136)). `node start`
-  launches `maia-node` in the background only when no Node answers, and
-  `node restart` stops the Node through `node.shutdown` after a confirmation
-  and starts it the same way (UXF-11-r1, `src/remote-node/lifecycle.ts`).
+  acts only when no Node answers: it asks `maia-node service start` to start
+  the profile's installed service, and launches `maia-node` in the background
+  only when none is installed (UXF-11-r1, `src/remote-node/lifecycle.ts`,
+  `src/local-node/launch/`). A restart is a Node operation with a preview, a
+  confirmation and a receipt (UXF-11-r1b), never a CLI sequence around
+  `node.shutdown`.
 - Keep help/version on the dependency-light path. Load Node/Effect operational
   modules only for commands that need them, and measure cold-process latency
   before adding eager imports. Author each command once, as a leaf of a

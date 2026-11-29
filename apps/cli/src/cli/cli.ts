@@ -1192,10 +1192,7 @@ const makeDefaultCliDependencies = (
   ...lazyDependencies(
     loadStatus,
     (module, node) => module.makeStatusClient(node),
-    {
-      ...binding,
-      names: ["createMonitorBootstrap", "readStatus", "shutdownNode"],
-    },
+    { ...binding, names: ["createMonitorBootstrap", "readStatus"] },
   ),
   startLocalNode: (profile) =>
     Effect.flatMap(Effect.promise(loadLaunch), (module) =>

@@ -7,7 +7,6 @@ export {
   runNodeList,
   runNodeRegister,
   runNodeRemove,
-  runNodeRestart,
   runNodeStart,
 } from "./commands.js";
 export {

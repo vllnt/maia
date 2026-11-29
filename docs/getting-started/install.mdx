@@ -46,7 +46,7 @@ To keep your terminal, start the Node in the background instead (source candidat
 maia --profile node-a node start
 ```
 
-`maia node start` launches `maia-node` and waits until the Node answers ready. On a Node that already runs it changes nothing and says so, and a second start never makes a second Node. `maia node restart` stops the Node and starts it again. It first lists the Sessions the restart would cut, then asks you to confirm. In a script, confirm with `--yes`, or pipe the output of `maia --json node restart --dry-run` to `maia node restart --confirm-stdin`; that confirmation refuses when the Node or its active Sessions changed after the preview. With no person at the terminal and no confirmation flag, `maia node restart` shows the list and exits with code 64.
+`maia node start` starts the Node and waits until it answers ready. On a Node that already runs it changes nothing and says so, and a second start never makes a second Node. When the profile has a background service (step 6 on macOS, `maia-node remote install --local` on Linux), the start asks that service's manager to start it, through `maia-node service start`, and launches nothing beside it; if the manager refuses, the command says so and prints the one command to run by hand. Without a service it launches `maia-node` in the background. A Node that does not answer ready within 60 s ends the command with code 74; one that exits first ends it with code 69. There is no `maia node restart` yet: stop the Node, then start it.
 
 ## 4. Check that it is ready
 
@@ -89,7 +89,7 @@ maia-node service show --profile default
 
 `service install` writes the definition `~/Library/LaunchAgents/dev.maia.node.<profile>.plist`, readable by you alone, and hands it to the service manager for your user account. It also creates the log `~/Library/Logs/Maia/node-<profile>.log` and, when they are missing, the folders `~/Library/LaunchAgents`, `~/Library/Logs` and `~/Library/Logs/Maia`. It never asks for `sudo`. The file runs `<Maia home>/bin/maia-node --desktop --profile <profile>`, so a later `maia-node release use` changes the version the service starts without a new install. The Node's output goes to the log. The Node is not running at install, so the command writes no receipt, like `maia-node release use`.
 
-The service manager starts the Node at login, and starts it again after a failed exit, at most once every 5 seconds. A clean stop of the Node leaves the service loaded and not running until your next login. There is no start command: to start it sooner, run `service remove`, then `service install`.
+The service manager starts the Node at login, and starts it again after a failed exit, at most once every 5 seconds. A clean stop of the Node leaves the service loaded and not running until your next login. To start it sooner, run `maia-node service start --profile default` (or `maia node start`). It asks the service manager to start the service and changes nothing when no service is installed or the Node already runs. On Linux the same command starts the user unit that `maia-node remote install --local` installed.
 
 The service does not read your shell's environment, so its definition holds the two values the Node needs from it, and the preview prints both:
 

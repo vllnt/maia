@@ -46,18 +46,6 @@ export const NODE_TREE: TreeFragment = {
       },
     ],
     [
-      "node restart [--dry-run | --confirm-stdin | --yes]",
-      0,
-      ["node.status", "session.list", "node.shutdown"],
-      "Restart this machine's Node after a preview of the Sessions it cuts.",
-      {
-        example: "maia --json node restart --dry-run",
-        kind: "composite",
-        remote: false,
-        run: [remote, "runNodeRestart"],
-      },
-    ],
-    [
       "node monitor",
       0,
       "monitor.bootstrap.create",

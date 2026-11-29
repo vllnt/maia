@@ -29,7 +29,6 @@ import type {
   LiveTerminalResizeResult,
   LiveTerminalSignalResult,
   LiveTerminalWriteResult,
-  LocalNodeShutdownResult,
   LocalNodeStatusResult,
   MonitorBootstrapCreateResult,
   OrchestrationDispatchSettleTerminalResult,
@@ -471,14 +470,12 @@ export type CliDependencies = Partial<
   readonly showWorkspaceExecution?: (
     workspaceId: string,
   ) => CliNodeEffect<WorkspaceExecutionShowResult>;
-  /** Asks this machine's Node to stop (`node.shutdown`); `node restart` sends it after a confirmation. */
-  readonly shutdownNode?: () => CliNodeEffect<LocalNodeShutdownResult>;
   readonly signalTerminal: (
     input: Parameters<TerminalClient["signalTerminal"]>[0],
   ) => CliNodeEffect<LiveTerminalSignalResult>;
   /** What starts `ssh` for `node list`; defaults to the real process spawner. */
   readonly sshLayer?: SshLayer;
-  /** Launches this machine's Node in the background for `node start` and `node restart`. */
+  /** Starts this machine's Node in the background for `node start`: through its service when the profile has one. */
   readonly startLocalNode?: StartLocalNode;
   readonly startSession: (
     input: StartSessionInput,

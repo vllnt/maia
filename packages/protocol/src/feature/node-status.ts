@@ -88,7 +88,7 @@ export const NODE_STATUS_FEATURE_OPERATIONS = [
         access: "human-only",
         reason: "Only the operator or Desktop stops the Node.",
       },
-      cli: true,
+      cli: false,
       coordinator: false,
       desktop: false,
       mobile: false,

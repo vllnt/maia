@@ -522,7 +522,7 @@ describeBuilt("ordinary built Node profile isolation", () => {
   );
 
   /**
-   * What `maia node start` and `maia node restart` rely on (UXF-11-r1): a
+   * What `maia node start` relies on (UXF-11-r1): a
    * second start of a running profile exits and leaves the running Node
    * serving, and a start after a shutdown serves the same data again.
    */

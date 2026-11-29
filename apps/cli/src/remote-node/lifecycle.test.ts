@@ -4,11 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import { MaiaClientError } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
-import { constVoid } from "effect/Function";
+import * as Fiber from "effect/Fiber";
+import { TestClock } from "effect/testing";
 
-import { type CliIo, makeCli } from "../index.js";
+import { makeCli } from "../index.js";
 import { connectLocalNode } from "../local-node/index.js";
+import type { LaunchedNode } from "../local-node/launch/index.js";
+import { runWithCliServices } from "../testing/cli.js";
 import { NODE_STATUS } from "../testing/node-status.js";
 import {
   scriptedConnection,
@@ -16,117 +20,134 @@ import {
   scriptedTransport,
 } from "../testing/scripted-node.js";
 
-const at = "2026-11-29T12:00:00.000Z";
-const busy = {
-  createdAt: at,
-  id: "session_busy",
-  projectId: "project_01",
-  revision: "3",
-  schemaVersion: 4,
-  state: "running",
-  updatedAt: at,
-  workspaceId: "workspace_01",
-  workspaceRevision: "1",
-} as const;
-
 /** An empty runtime folder: the real SDK discovery there finds no Node. */
 const EMPTY_RUNTIME = mkdtempSync(join(tmpdir(), "maia-cli-lifecycle-"));
 test.after(() => {
   rmSync(EMPTY_RUNTIME, { force: true, recursive: true });
 });
 
+/** The SDK's own failure for "no Node runs", from a real discovery. */
+const nothingThere = await runWithCliServices(
+  Effect.flip(connectLocalNode({ runtimeRootOverride: EMPTY_RUNTIME })),
+);
+
+/**
+ * The SDK's failure for a Node that answers before its identity checks out,
+ * as a starting Node does: the same error class as `nothingThere`, with the
+ * `discovery_invalid` reason the SDK gives that Node.
+ */
+const startingNode = (() => {
+  const cause: unknown = Reflect.get(new Object(nothingThere), "cause");
+  const make: unknown = Reflect.get(new Object(cause), "constructor");
+  assert.equal(typeof make, "function");
+  const message = "The discovered Maia local node identity did not match.";
+  return new MaiaClientError("transport_failure", message, {
+    cause: Reflect.construct(typeof make === "function" ? make : Object, [
+      { message, reason: "discovery_invalid" },
+    ]),
+  });
+})();
+
 type Launch = { readonly exits?: number; readonly serves: boolean };
 
 /**
- * One machine's Node as the CLI sees it: discovery finds it while it runs and
- * finds nothing otherwise, the real SDK client asks it for its active
- * Sessions and its shutdown, and each launch starts a new instance unless the
- * test makes it exit first.
+ * One machine's Node as the CLI sees it: discovery finds it while it runs,
+ * finds nothing otherwise, and finds one that starts for `startingReads`
+ * reads. Each launch starts a new instance unless the test makes it exit.
  */
 const fakeMachine = (
   input: {
     readonly launches?: readonly Launch[];
     readonly running?: boolean;
-    readonly sessions?: readonly (typeof busy)[];
+    readonly startingReads?: number;
   } = {},
 ) => {
   const state = {
     instance: input.running === true ? 1 : 0,
     launched: [] as (string | undefined)[],
-    methods: [] as string[],
-    onList: constVoid,
-    refuseShutdown: false,
     running: input.running === true,
-    sessions: input.sessions ?? [],
+    startingReads: input.startingReads ?? 0,
   };
-  const transport = scriptedTransport((payload) => {
-    const method = String(Reflect.get(new Object(payload), "method"));
-    state.methods.push(method);
-    if (method === "node.shutdown" && state.refuseShutdown)
-      return {
-        error: { code: "role_denied", message: "Denied.", retryable: false },
-        ok: false,
-      };
-    if (method === "node.shutdown") {
-      state.running = false;
-      return { ok: true, result: { accepted: true, method } };
+  const transport = scriptedTransport(() => ({ ok: true, result: {} }));
+  const discover = () => {
+    if (state.startingReads > 0) {
+      state.startingReads -= 1;
+      if (state.startingReads === 0) {
+        state.instance += 1;
+        state.running = true;
+      }
+      return Effect.fail(startingNode);
     }
-    const items = state.sessions;
-    state.onList();
-    return { ok: true, result: { items, method } };
+    return state.running
+      ? Effect.succeed(
+          scriptedConnection(transport, {
+            ...NODE_STATUS,
+            instanceId: `instance_${String(state.instance)}`,
+          }),
+        )
+      : Effect.fail(nothingThere);
+  };
+  const dependencies = scriptedDependencies(discover, {
+    startLocalNode: (profile) =>
+      Effect.sync((): LaunchedNode => {
+        state.launched.push(profile);
+        const launch = input.launches?.[state.launched.length - 1] ?? {
+          serves: true,
+        };
+        if (launch.serves) {
+          state.instance += 1;
+          state.running = true;
+        }
+        return {
+          exited:
+            launch.exits === undefined
+              ? Effect.never
+              : Effect.succeed(launch.exits),
+          via: "process",
+        };
+      }),
   });
-  const dependencies = scriptedDependencies(
-    (options) =>
-      state.running
-        ? Effect.succeed(
-            scriptedConnection(transport, {
-              ...NODE_STATUS,
-              instanceId: `instance_${String(state.instance)}`,
-            }),
-          )
-        : connectLocalNode({ ...options, runtimeRootOverride: EMPTY_RUNTIME }),
-    {
-      startLocalNode: (profile) =>
-        Effect.sync(() => {
-          state.launched.push(profile);
-          const launch = input.launches?.[state.launched.length - 1] ?? {
-            serves: true,
-          };
-          if (launch.serves) {
-            state.instance += 1;
-            state.running = true;
-          }
-          return {
-            exited:
-              launch.exits === undefined
-                ? Effect.never
-                : Effect.succeed(launch.exits),
-          };
-        }),
-    },
-  );
   return { dependencies, state };
 };
 
+/**
+ * Runs the CLI under a test clock that moves 500 ms per step, 140 steps (70 s
+ * of clock time, past the 60 s start deadline). Between steps the real event
+ * loop runs once, so lazy imports and discovery settle before the clock
+ * moves again.
+ */
 const run = (
   argv: readonly string[],
-  machine: ReturnType<typeof fakeMachine>,
-  io: Partial<CliIo> = {},
+  dependencies: ReturnType<typeof fakeMachine>["dependencies"],
 ) => {
   const out: string[] = [];
   const error: string[] = [];
-  return Effect.runPromise(
-    makeCli(machine.dependencies)(argv, "0.0.0-test", {
-      stderr: (text) => error.push(text),
-      stdout: (text) => out.push(text),
-      ...io,
-    }),
-  ).then((code) => ({ code, stderr: error.join(""), stdout: out.join("") }));
+  const program = Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(
+      makeCli(dependencies)(argv, "0.0.0-test", {
+        stderr: (text) => error.push(text),
+        stdout: (text) => out.push(text),
+      }),
+    );
+    const step = Effect.promise(
+      () =>
+        new Promise<void>((resolve) => {
+          setImmediate(resolve);
+        }),
+    ).pipe(Effect.andThen(TestClock.adjust("500 millis")));
+    yield* Effect.repeat(step, { times: 139 });
+    return yield* Fiber.join(fiber);
+  }).pipe(Effect.provide(TestClock.layer()));
+  return Effect.runPromise(program).then((code) => ({
+    code,
+    stderr: error.join(""),
+    stdout: out.join(""),
+  }));
 };
 
 void test("node start on a running Node changes nothing and says so", async () => {
   const machine = fakeMachine({ running: true });
-  const result = await run(["--json", "node", "start"], machine);
+  const result = await run(["--json", "node", "start"], machine.dependencies);
   assert.equal(result.code, 0);
   assert.deepEqual(JSON.parse(result.stdout), {
     ok: true,
@@ -141,7 +162,7 @@ void test("node start on a running Node changes nothing and says so", async () =
     },
   });
   assert.deepEqual(machine.state.launched, []);
-  const text = await run(["node", "start"], machine);
+  const text = await run(["node", "start"], machine.dependencies);
   assert.equal(
     text.stdout,
     "The Node of profile default is already running (instance instance_1); nothing changed.\n",
@@ -151,35 +172,50 @@ void test("node start on a running Node changes nothing and says so", async () =
 
 void test("node start launches one Node for the profile and waits until it answers ready", async () => {
   const machine = fakeMachine();
-  const result = await run(["--profile", "work", "node", "start"], machine);
+  const result = await run(
+    ["--profile", "work", "node", "start"],
+    machine.dependencies,
+  );
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(machine.state.launched, ["work"]);
   assert.equal(
     result.stdout,
     "Started the Node of profile default (instance instance_1).\n",
   );
-  const again = await run(["--profile", "work", "node", "start"], machine);
+  const again = await run(
+    ["--profile", "work", "node", "start"],
+    machine.dependencies,
+  );
   assert.equal(again.code, 0);
   assert.deepEqual(machine.state.launched, ["work"]);
 });
 
+void test("node start waits for a Node that is starting and launches none beside it", async () => {
+  const machine = fakeMachine({ startingReads: 6 });
+  const result = await run(["--json", "node", "start"], machine.dependencies);
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(machine.state.launched, []);
+  assert.match(result.stdout, /"instanceId":"instance_1"/u);
+  assert.match(result.stdout, /"started":false/u);
+});
+
 void test("node start counts a Node that another start won as running when its own launch loses the lock, and launches no second one", async () => {
   const machine = fakeMachine({ launches: [{ exits: 75, serves: true }] });
-  const result = await run(["--json", "node", "start"], machine);
+  const result = await run(["--json", "node", "start"], machine.dependencies);
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /"instanceId":"instance_1"/u);
   assert.match(result.stdout, /"started":false/u);
   assert.equal(machine.state.launched.length, 1);
 });
 
-void test("node start launches again while a launch exits with a temporary failure and nothing serves", async () => {
+void test("node start launches again after a backoff while a launch exits with a temporary failure and nothing serves", async () => {
   const machine = fakeMachine({
     launches: [
       { exits: 75, serves: false },
       { exits: 75, serves: false },
     ],
   });
-  const result = await run(["--json", "node", "start"], machine);
+  const result = await run(["--json", "node", "start"], machine.dependencies);
   assert.equal(result.code, 0, result.stderr);
   assert.equal(machine.state.launched.length, 3);
   assert.match(result.stdout, /"started":true/u);
@@ -189,7 +225,7 @@ void test("node start reports at once a Node that exits before it is ready with 
   const machine = fakeMachine({ launches: [{ exits: 70, serves: false }] });
   const result = await run(
     ["--json", "--profile", "work", "node", "start"],
-    machine,
+    machine.dependencies,
   );
   assert.equal(result.code, 69);
   assert.equal(machine.state.launched.length, 1);
@@ -198,143 +234,32 @@ void test("node start reports at once a Node that exits before it is ready with 
   assert.match(result.stderr, /'maia-node --profile work'/u);
 });
 
+void test("node start gives up on a Node that never answers ready at the 60 s deadline", async () => {
+  const machine = fakeMachine({ launches: [{ serves: false }] });
+  const result = await run(
+    ["--json", "--profile", "work", "node", "start"],
+    machine.dependencies,
+  );
+  assert.equal(result.code, 74);
+  assert.equal(machine.state.launched.length, 1);
+  assert.match(result.stderr, /"code":"deadline_exceeded"/u);
+  assert.match(result.stderr, /within 60 s/u);
+  assert.match(result.stderr, /'maia --profile work node status'/u);
+});
+
 void test("node start refuses arguments", async () => {
   const machine = fakeMachine({ running: true });
-  const result = await run(["node", "start", "now"], machine);
+  const result = await run(["node", "start", "now"], machine.dependencies);
   assert.equal(result.code, 64);
 });
 
-void test("node restart with a busy Session shows the preview and, with no person and no flag, exits 64", async () => {
-  const machine = fakeMachine({ running: true, sessions: [busy] });
-  const result = await run(["node", "restart"], machine);
-  assert.equal(result.code, 64);
-  assert.equal(
-    result.stdout,
-    [
-      "Restart the Node of profile default (instance instance_1).",
-      "It cuts 1 active Session:",
-      "  session_busy  running  project_01",
-      "",
-    ].join("\n"),
-  );
-  assert.match(result.stderr, /No person can confirm here/u);
-  assert.equal(machine.state.methods.includes("node.shutdown"), false);
-  assert.deepEqual(machine.state.launched, []);
-});
-
-void test("node restart in JSON with no person and no flag writes nothing to stdout and names --dry-run", async () => {
-  const machine = fakeMachine({ running: true, sessions: [busy] });
-  const result = await run(["--json", "node", "restart"], machine);
-  assert.equal(result.code, 64);
-  assert.equal(result.stdout, "");
-  assert.match(result.stderr, /--dry-run/u);
-  assert.equal(machine.state.methods.includes("node.shutdown"), false);
-});
-
-void test("node restart --yes refuses when the Session set changes between its preview and the stop", async () => {
-  const machine = fakeMachine({ running: true, sessions: [busy] });
-  machine.state.onList = () => {
-    machine.state.sessions = [];
-  };
-  const result = await run(["--json", "node", "restart", "--yes"], machine);
-  assert.equal(result.code, 70);
-  assert.match(result.stderr, /"code":"storage_conflict"/u);
-  assert.equal(machine.state.methods.includes("node.shutdown"), false);
-  assert.deepEqual(machine.state.launched, []);
-});
-
-void test("node restart reports a refused shutdown and starts nothing", async () => {
-  const machine = fakeMachine({ running: true });
-  machine.state.refuseShutdown = true;
-  const result = await run(["--json", "node", "restart", "--yes"], machine);
-  assert.notEqual(result.code, 0);
-  assert.match(result.stderr, /"code":"role_denied"/u);
-  assert.deepEqual(machine.state.launched, []);
-});
-
-void test("node restart --yes cuts the previewed Sessions, stops the Node once and starts a new one", async () => {
-  const machine = fakeMachine({ running: true, sessions: [busy] });
-  const result = await run(["--json", "node", "restart", "--yes"], machine);
-  assert.equal(result.code, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), {
-    ok: true,
-    result: {
-      command: "node.restart",
-      result: {
-        instanceId: "instance_2",
-        lifecycle: "ready",
-        previousInstanceId: "instance_1",
-        profile: "default",
-        sessionsCut: 1,
-      },
-    },
-  });
-  assert.equal(
-    machine.state.methods.filter((method) => method === "node.shutdown").length,
-    1,
-  );
-  assert.deepEqual(machine.state.launched, [undefined]);
-});
-
-void test("node restart --dry-run piped to --confirm-stdin restarts; a changed Session set refuses", async () => {
-  const machine = fakeMachine({ running: true, sessions: [busy] });
-  const preview = await run(
-    ["--json", "node", "restart", "--dry-run"],
-    machine,
-  );
-  assert.equal(preview.code, 0);
-  assert.deepEqual(JSON.parse(preview.stdout).result, {
-    command: "node.restart.preview",
-    result: {
-      instanceId: "instance_1",
-      profile: "default",
-      sessions: [
-        { id: "session_busy", projectId: "project_01", state: "running" },
-      ],
-    },
-  });
-  machine.state.sessions = [];
-  const refused = await run(
-    ["--json", "node", "restart", "--confirm-stdin"],
-    machine,
-    { stdin: () => Effect.succeed(preview.stdout) },
-  );
-  assert.equal(refused.code, 70);
-  assert.match(refused.stderr, /"code":"storage_conflict"/u);
-  assert.equal(machine.state.methods.includes("node.shutdown"), false);
-  machine.state.sessions = [busy];
-  const confirmed = await run(
-    ["--json", "node", "restart", "--confirm-stdin"],
-    machine,
-    { stdin: () => Effect.succeed(preview.stdout) },
-  );
-  assert.equal(confirmed.code, 0, confirmed.stderr);
-  assert.match(confirmed.stdout, /"previousInstanceId":"instance_1"/u);
-  assert.deepEqual(machine.state.launched, [undefined]);
-});
-
-void test("node restart asks a person, and a no changes nothing", async () => {
-  const machine = fakeMachine({ running: true, sessions: [busy] });
-  const asked: string[] = [];
-  const result = await run(["node", "restart"], machine, {
-    interactive: true,
-    prompt: (question) => {
-      asked.push(question);
-      return Effect.succeed("n");
-    },
-  });
-  assert.equal(result.code, 1);
-  assert.deepEqual(asked, ["Restart the Node and cut 1 Session? [y/N] "]);
-  assert.equal(machine.state.methods.includes("node.shutdown"), false);
-});
-
-void test("node restart with no Node running names the start command", async () => {
+void test("node start without a launcher reports an internal error, not a usage error", async () => {
   const machine = fakeMachine();
-  const result = await run(
-    ["--json", "--profile", "work", "node", "restart", "--yes"],
-    machine,
-  );
-  assert.equal(result.code, 69);
-  assert.match(result.stderr, /maia --profile work node start/u);
-  assert.deepEqual(machine.state.launched, []);
+  const result = await run(["--json", "node", "start"], (profile, remote) => ({
+    ...machine.dependencies(profile, remote),
+    startLocalNode: undefined,
+  }));
+  assert.notEqual(result.code, 64);
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /"code":"internal_error"/u);
 });

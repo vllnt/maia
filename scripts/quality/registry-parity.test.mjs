@@ -287,7 +287,7 @@ void test("marks named CLI compact projectors without compacting the SDK", () =>
   const { report } = currentReport();
   assert.equal(
     report.cases.filter((entry) => entry.presentation.cli === "compact").length,
-    17,
+    16,
   );
   assert.equal(
     report.cases.every(
@@ -552,11 +552,11 @@ void test("names a request method that loses its only usage", () => {
 void test("names a request method that loses its exemption", () => {
   const current = currentCliCoverage();
   const surfaceGaps = current.surfaceGaps.filter(
-    (gap) => gap.method !== "voice.pi.relay",
+    (gap) => gap.method !== "node.shutdown",
   );
   assert.equal(surfaceGaps.length, current.surfaceGaps.length - 1);
   assert.deepEqual(coverageFindings({ ...current, surfaceGaps }), [
-    "CLI parity: voice.pi.relay has neither a usage nor an exemption",
+    "CLI parity: node.shutdown has neither a usage nor an exemption",
   ]);
 });
 
@@ -566,13 +566,13 @@ void test("reports an exemption beside a usage as stale", () => {
     ...current.leaves,
     {
       availability: /** @type {const} */ ("source_implemented_candidate"),
-      family: "voice",
-      operations: ["voice.pi.relay"],
-      usage: "maia voice relay",
+      family: "node",
+      operations: ["node.shutdown"],
+      usage: "maia node shutdown",
     },
   ];
   assert.deepEqual(coverageFindings({ ...current, leaves }), [
-    "CLI parity: the exemption for voice.pi.relay is stale, it has a usage",
+    "CLI parity: the exemption for node.shutdown is stale, it has a usage",
   ]);
 });
 
@@ -908,7 +908,7 @@ void test("the inventory holds one surface row per registry operation", () => {
     report.operations.find((row) => row.operationId === "node.shutdown"),
     {
       ask: false,
-      cliUsages: ["maia node restart [--dry-run | --confirm-stdin | --yes]"],
+      cliUsages: [],
       loopbackOnly: false,
       operationId: "node.shutdown",
       paired: false,
@@ -948,14 +948,14 @@ void test("only the inventory output carries the surface rows", () => {
 
 void test("B1: fails naming a web-called operation that has no CLI usage", () => {
   const { findings, report } = inspectWithPlacements([
+    "node.shutdown",
     "node.status",
     "session.attach",
     "session.gone",
-    "voice.pi.relay",
   ]);
   assert.deepEqual(findings, [
+    "Surface parity: the web calls node.shutdown, which has no CLI command: add a leaf naming it to the command tree (apps/cli/src/<feature>/tree/tree.ts), or move the web to an operation that has one",
     "Surface parity: the web calls session.gone, which has no CLI command: add a leaf naming it to the command tree (apps/cli/src/<feature>/tree/tree.ts), or move the web to an operation that has one",
-    "Surface parity: the web calls voice.pi.relay, which has no CLI command: add a leaf naming it to the command tree (apps/cli/src/<feature>/tree/tree.ts), or move the web to an operation that has one",
   ]);
   assert.equal(report.ok, false);
   assert.deepEqual(report.notices, []);

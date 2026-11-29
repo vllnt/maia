@@ -5,7 +5,9 @@ import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ChildProcess from "effect/process/ChildProcess";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 
 import { discoveryOptionsFor } from "../index.js";
 
@@ -13,20 +15,32 @@ export class LocalNodeLaunchError extends Data.TaggedError(
   "LocalNodeLaunchError",
 )<{ readonly message: string }> {}
 
-/** A `maia-node` this command launched: it settles with the exit code if the process ends. */
+/**
+ * A Node this command started. A process it launched settles `exited` with
+ * its exit code if it ends; a service the manager runs never settles it, as
+ * the manager, not this command, restarts that Node.
+ */
 export type LaunchedNode = {
   readonly exited: Effect.Effect<number>;
+  readonly via: "process" | "service";
 };
 
 /**
- * Launches this machine's Node for a profile in the background. The process
- * outlives the command; closing the scope never stops it.
+ * Starts this machine's Node for a profile in the background: through its
+ * service manager when the profile has a background service, otherwise as a
+ * process that outlives the command. Closing the scope never stops it.
  */
 export type StartLocalNode = (
   profile?: string,
 ) => Effect.Effect<LaunchedNode, LocalNodeLaunchError, Scope.Scope>;
 
 const NODE_EXECUTABLE = "maia-node";
+/** `launchctl` and `systemctl` each get 30 s from `maia-node service start`. */
+const SERVICE_DEADLINE = "35 seconds";
+const EXIT_USAGE = 64;
+
+const profileArguments = (profile?: string): readonly string[] =>
+  profile === undefined ? [] : ["--profile", profile];
 
 /**
  * The start on the `PATH`, which may be older than this CLI, so it uses
@@ -34,7 +48,15 @@ const NODE_EXECUTABLE = "maia-node";
  */
 export const launchArguments = (profile?: string): readonly string[] => [
   "--desktop",
-  ...(profile === undefined ? [] : ["--profile", profile]),
+  ...profileArguments(profile),
+];
+
+/** Asks `maia-node` to start the profile's background service, if the profile has one. */
+export const serviceStartArguments = (profile?: string): readonly string[] => [
+  "service",
+  "start",
+  ...profileArguments(profile),
+  "--json",
 ];
 
 const spawner = NodeChildProcessSpawner.layer.pipe(
@@ -50,10 +72,12 @@ const DETACHED = {
   stdout: "ignore",
 } as const;
 
+const failure = (message: string) => new LocalNodeLaunchError({ message });
+
 const launchFailed = () =>
-  new LocalNodeLaunchError({
-    message: `The Node could not be started: '${NODE_EXECUTABLE}' is not on the PATH or cannot run.`,
-  });
+  failure(
+    `The Node could not be started: '${NODE_EXECUTABLE}' is not on the PATH or cannot run.`,
+  );
 
 /** In test mode the Node serves the CLI's test runtime root; a release build has none. */
 const testEnvironment = (profile: string | undefined) =>
@@ -66,11 +90,94 @@ const testEnvironment = (profile: string | undefined) =>
         : {},
   );
 
+const text = (stream: Stream.Stream<Uint8Array, unknown>) =>
+  stream.pipe(Stream.decodeText(), Stream.mkString);
+
+/** The part of the `--json` answer of `maia-node service start` that this command reads. */
+const decodeStarted = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({ result: Schema.Struct({ installed: Schema.Boolean }) }),
+  ),
+);
+/** The sentence of a `--json` refusal, which names the command to run by hand. */
+const decodeRefusal = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({ error: Schema.Struct({ message: Schema.String }) }),
+  ),
+);
+
+const TOO_OLD = `The '${NODE_EXECUTABLE}' on the PATH predates 'maia-node service start', so this command cannot tell whether a background service owns the Node, and starts none beside it. Update maia-node, or start the Node yourself: ${NODE_EXECUTABLE}`;
+
+const byHand = (profile: string | undefined) =>
+  `${NODE_EXECUTABLE} service start${profile === undefined ? "" : ` --profile ${profile}`}`;
+
 /**
- * Starts `maia-node` detached, with no standard streams, and lets it go: the
- * Node writes its own log, and its profile lock refuses a second Node.
+ * What a finished `maia-node service start --json` says: true when the
+ * profile has a background service (its manager now runs it or already did),
+ * false when it has none. An answer this command cannot read fails closed
+ * and starts nothing.
  */
-export const startLocalNode: StartLocalNode = (profile) =>
+const serviceAnswer = (
+  profile: string | undefined,
+  [stdout, stderr, code]: readonly [string, string, number],
+): Effect.Effect<boolean, LocalNodeLaunchError> => {
+  if (code === EXIT_USAGE) return Effect.fail(failure(TOO_OLD));
+  if (code !== 0)
+    return decodeRefusal(stderr).pipe(
+      Effect.match({
+        onFailure: () =>
+          `The Node's background service did not start; run '${byHand(profile)}' to see why.`,
+        onSuccess: ({ error }) =>
+          `The Node's background service did not start: ${error.message}`,
+      }),
+      Effect.flatMap((message) => Effect.fail(failure(message))),
+    );
+  return decodeStarted(stdout).pipe(
+    Effect.map(({ result }) => result.installed),
+    Effect.mapError(() =>
+      failure(
+        `The answer of '${byHand(profile)}' was unreadable, so this command starts no Node beside a service that may own it.`,
+      ),
+    ),
+  );
+};
+
+/**
+ * Asks `maia-node service start` to start the profile's background service,
+ * and reads its answer with `serviceAnswer`.
+ */
+const startedService = (profile: string | undefined) =>
+  Effect.gen(function* () {
+    const handle = yield* ChildProcess.make(
+      NODE_EXECUTABLE,
+      serviceStartArguments(profile),
+      { extendEnv: true, stderr: "pipe", stdin: "ignore", stdout: "pipe" },
+    );
+    return yield* Effect.all(
+      [
+        text(handle.stdout),
+        text(handle.stderr),
+        Effect.map(handle.exitCode, Number),
+      ],
+      { concurrency: "unbounded" },
+    );
+  }).pipe(
+    Effect.scoped,
+    Effect.mapError(launchFailed),
+    Effect.flatMap((answer) => serviceAnswer(profile, answer)),
+    Effect.timeoutOrElse({
+      duration: SERVICE_DEADLINE,
+      orElse: () =>
+        Effect.fail(
+          failure(
+            `The Node's background service did not answer within ${SERVICE_DEADLINE}.`,
+          ),
+        ),
+    }),
+  );
+
+/** Starts `maia-node` detached, with no standard streams, and lets it go. */
+const spawnNode = (profile: string | undefined) =>
   Effect.gen(function* () {
     const environment = yield* testEnvironment(profile);
     const handle = yield* ChildProcess.make(
@@ -83,5 +190,21 @@ export const startLocalNode: StartLocalNode = (profile) =>
       Effect.map(Number),
       Effect.orElseSucceed(() => -1),
     );
-    return { exited };
-  }).pipe(Effect.mapError(launchFailed), Effect.provide(spawner));
+    return { exited, via: "process" } satisfies LaunchedNode;
+  }).pipe(Effect.mapError(launchFailed));
+
+/**
+ * Starts the Node through its background service when the profile has one, so
+ * the Node keeps the service's pinned release, entry and environment, and
+ * the manager restarts it. Without one it launches `maia-node` detached: the
+ * Node writes its own log, and its profile lock refuses a second Node.
+ */
+export const startLocalNode: StartLocalNode = (profile) =>
+  startedService(profile).pipe(
+    Effect.flatMap((installed) =>
+      installed
+        ? Effect.succeed<LaunchedNode>({ exited: Effect.never, via: "service" })
+        : spawnNode(profile),
+    ),
+    Effect.provide(spawner),
+  );
