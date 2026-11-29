@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
+import { speak } from "../faked.ts";
 import { FIXTURES, PROJECTS } from "../fixture.ts";
 import { idOf } from "../seed.ts";
 import { expectLayoutHolds } from "../shell/layout.ts";
@@ -48,6 +49,22 @@ const sessionRow = (page: Page) =>
 
 const sessionHeading = (page: Page) =>
   page.getByRole("heading", { level: 1, name: MAIN });
+
+const FRAME_PATH = "/html-preview/frame.html";
+
+/** A page that says its origin and whether a request to the Node left the frame. */
+const REACHING = `<p id="out">static</p>
+<script>fetch("/panel/api/escape-export").then(() => "sent", () => "refused").then((how) => { document.getElementById("out").textContent = self.origin + " " + how; });</script>`;
+
+/** Every request to an \`escape-\` address of the Node that left the browser, by its path. */
+const watchEscapes = async (page: Page) => {
+  const reached: string[] = [];
+  await page.route("**/panel/api/escape-*", async (route) => {
+    reached.push(new URL(route.request().url()).pathname);
+    await route.fulfill({ status: 204 });
+  });
+  return reached;
+};
 
 test.describe("the static export, served as a shell serves it", () => {
   test(
@@ -99,6 +116,43 @@ test.describe("the static export, served as a shell serves it", () => {
       await expect(sessionHeading(page)).toBeVisible();
       await expectLayoutHolds(page);
       expectQuiet(watched);
+    },
+  );
+
+  test(
+    "an html block runs in the frame's exported document, which no header guards, and sends nothing",
+    {
+      tag: "@flow:session-html-preview",
+    },
+    async ({ page }) => {
+      const sent = await watchEscapes(page);
+      const frameAnswer = page.waitForResponse((response) =>
+        response.url().endsWith(FRAME_PATH),
+      );
+      await speak(page, [
+        { role: "user", text: "Show me the page." },
+        { role: "assistant", text: `\`\`\`html\n${REACHING}\n\`\`\`` },
+      ]);
+      await openIn(
+        page,
+        await projectUrl("web", `/s/${idOf(await seededOf(), "main")}`),
+      );
+      const frame = page
+        .getByRole("log", { name: "Conversation" })
+        .getByRole("region", { name: "HTML preview" })
+        .locator('iframe[title="HTML preview"]');
+      await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
+      await expect(frame).toHaveAttribute("src", FRAME_PATH);
+      await expect(frame.contentFrame().locator("#out")).toHaveText(
+        "null refused",
+      );
+      const answer = await frameAnswer;
+      expect(answer.headers()["content-security-policy"]).toBeUndefined();
+      // The browser reports the refused request as a console error, so this
+      // test checks what left the browser instead: the page's own control alone.
+      await page.evaluate(() => fetch("/panel/api/escape-control"));
+      expect(sent).toEqual(["/panel/api/escape-control"]);
+      await expectLayoutHolds(page);
     },
   );
 
