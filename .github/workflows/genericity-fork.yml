@@ -1,0 +1,68 @@
+name: Genericity of a fork
+
+# A pull request from a fork gets no secret on pull_request, so genericity.yml
+# cannot scan it. This event runs the base branch's copy of this workflow and
+# of the script, with the secret, and reads the pull request as Git data: no
+# step checks out or runs a file of the pull request. A workflow of its own,
+# so each workflow has one run for a commit and the required check one source.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+
+# A new push to a pull request cancels that pull request's older run.
+concurrency:
+  cancel-in-progress: true
+  group: genericity-fork-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+
+permissions:
+  contents: read
+
+# The job scans a pull request from a fork and reports the check a ruleset
+# requires. For a branch of this repository genericity.yml does both, and this
+# job is skipped under another name: a skipped job reports success, and the
+# required name must carry the result of the scan, never that. A missing or
+# empty secret fails the job as unverified (exit 2), as in genericity.yml.
+jobs:
+  genericity:
+    name: ${{ github.event.pull_request.head.repo.full_name != github.repository && 'Deployment-specific identifiers' || 'Identifier scan of a fork, not needed here' }}
+    if: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+    runs-on: linux-2vcpu
+    timeout-minutes: 5
+    steps:
+      # No ref: the base branch, never the pull request.
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # The planted fixture holds the canary term. This step fails when the
+      # secret lacks it, so a secret that matches nothing never reads as a pass.
+      - name: Check that the denylist detects the planted fixture
+        env:
+          MAIA_GEN_DENYLIST: ${{ secrets.MAIA_GEN_DENYLIST }}
+        run: node scripts/quality/genericity.mjs --self-test
+      # The commits of the fork arrive as Git objects and stay objects. The
+      # token is the read-only one and reaches Git through its environment,
+      # never an argument; the step holds no other secret.
+      - name: Fetch the commits of the pull request
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 --wrap=0)"
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$GITHUB_SERVER_URL/.extraheader" GIT_CONFIG_VALUE_0="$header" \
+            git fetch --no-tags --quiet origin "$HEAD_SHA"
+      # The base branch's script scans the base branch's files from this
+      # checkout, and from Git the files the pull request adds or changes.
+      - name: Scan the files, commits, title and description of the pull request
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          MAIA_GEN_DENYLIST: ${{ secrets.MAIA_GEN_DENYLIST }}
+        run: node scripts/quality/genericity.mjs --changes "$BASE_SHA...$HEAD_SHA" --commits "$BASE_SHA..$HEAD_SHA" --event "$GITHUB_EVENT_PATH"

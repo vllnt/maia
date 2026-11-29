@@ -56,6 +56,7 @@ const workflowJobs = [
   "scope",
   "quality",
   "growth",
+  "secret-scan",
   "test",
   "test-node",
   "test-web",
@@ -64,9 +65,11 @@ const workflowJobs = [
   "native-host-macos",
   "metrics",
 ];
+/** The jobs that read the change on their own: no scope output starts or skips them. */
+const unscopedJobs = new Set(["growth", "secret-scan"]);
 /** Jobs a reviewer treats as gates: a failed scope job must fail, not skip them. */
 const gateJobs = workflowJobs.filter(
-  (name) => name !== "scope" && name !== "growth",
+  (name) => name !== "scope" && !unscopedJobs.has(name),
 );
 /** Gates whose failure cancels a pull request run; the metrics comparison ends the run, so it needs no watcher. */
 const watchedGates = gateJobs.filter((name) => name !== "metrics");
@@ -97,6 +100,9 @@ const gatedJobs = {
 
 /** The repository variable naming the self-hosted macOS runner; empty skips the macOS job. */
 const macosRunner = "vars.MAIA_MACOS_RUNNER";
+/** True for every event but a pull request from a fork. */
+const sameRepository =
+  "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository";
 
 /**
  * A gated job's condition: it runs unless scope says its output did not
@@ -106,7 +112,10 @@ const gatedCondition = (
   /** @type {string} */ name,
   /** @type {string} */ output,
 ) => {
-  const macos = name === "native-host-macos" ? `${macosRunner} != '' && ` : "";
+  const macos =
+    name === "native-host-macos"
+      ? `${macosRunner} != '' && (${sameRepository}) && `
+      : "";
   return `\${{ !cancelled() && ${macos}(needs.scope.result != 'success' || (needs.scope.outputs.${output} != 'false' && needs.scope.outputs.tested != 'true')) }}`;
 };
 
@@ -193,15 +202,15 @@ const reduceBooleans = (text) => {
 };
 
 /**
- * Evaluates `key == 'literal'` or `key != 'literal'` against the context.
+ * Evaluates `key == 'literal'`, `key != 'literal'` or the same against
+ * another key of the context.
  * @param {Readonly<Record<string, string>>} context
  * @param {string} comparison
  */
 const compare = (context, comparison) => {
-  const [key = "", operator, literal = ""] = comparison.split(" ");
-  return String(
-    (context[key] === literal.slice(1, -1)) === (operator === "=="),
-  );
+  const [key = "", operator, other = ""] = comparison.split(" ");
+  const value = other.startsWith("'") ? other.slice(1, -1) : context[other];
+  return String((context[key] === value) === (operator === "=="));
 };
 
 /**
@@ -216,20 +225,32 @@ const evaluateCondition = (condition, context, cancelled) =>
     String(condition)
       .replace(/^\$\{\{ (.*) \}\}$/u, "$1")
       .replaceAll("!cancelled()", String(!cancelled))
-      .replaceAll(/[\w.]+ (?:==|!=) '[^']*'/gu, (comparison) =>
+      .replaceAll(/[\w.]+ (?:==|!=) (?:'[^']*'|[\w.]+)/gu, (comparison) =>
         compare(context, comparison),
       ),
   );
 
 /**
+ * The context of a pull request event from this repository, or from a fork.
+ * @param {boolean} fork
+ */
+const pullRequestFrom = (fork) => ({
+  ["github.event.pull_request.head.repo.full_name"]: fork
+    ? "contributor/maia"
+    : "owner/maia",
+  ["github.event_name"]: "pull_request",
+  ["github.repository"]: "owner/maia",
+});
+
+/**
  * Whether a gate's `if` lets the job start, given the scope job's result, the
  * output the gate reads and whether the pushed tree was already tested.
  * @param {string} name
- * @param {{ cancelled?: boolean, event?: string, result: string, tested?: string, value: string }} state
+ * @param {{ cancelled?: boolean, event?: string, fork?: boolean, result: string, tested?: string, value: string }} state
  */
 const gateRuns = (
   name,
-  { cancelled = false, event = "push", result, tested = "false", value },
+  { cancelled = false, event = "push", fork, result, tested = "false", value },
 ) =>
   evaluateCondition(
     workflowJob(name).if,
@@ -238,6 +259,7 @@ const gateRuns = (
       ["github.event_name"]: event,
       ["needs.scope.outputs.tested"]: tested,
       ["needs.scope.result"]: result,
+      ...(fork === undefined ? {} : pullRequestFrom(fork)),
     },
     cancelled,
   );
@@ -261,7 +283,7 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
 void test("keeps the job order, display names and runner lanes", () => {
   assert.deepEqual(jobNames.slice(0, workflowJobs.length), workflowJobs);
   assert.deepEqual(
-    workflowJobs.slice(0, 7).map((name) => {
+    workflowJobs.slice(0, 8).map((name) => {
       const job = workflowJob(name);
       return [name, job.name, job["runs-on"]];
     }),
@@ -269,6 +291,7 @@ void test("keeps the job order, display names and runner lanes", () => {
       ["scope", "Decide which jobs run", "linux-2vcpu"],
       ["quality", "Format, lint, typecheck, build", qualityLane],
       ["growth", "Growth, secrets, file size and subject", "linux-2vcpu"],
+      ["secret-scan", "Secrets in the commits of the change", "linux-2vcpu"],
       ["test", "Package tests (${{ matrix.shard }})", "linux-2vcpu"],
       ["test-node", "Package tests (${{ matrix.shard }})", "linux-4vcpu"],
       ["test-web", "Package tests (${{ matrix.shard }})", "linux-2vcpu"],
@@ -314,13 +337,14 @@ void test("every workflow a pull request starts cancels that pull request's olde
   const started = pullRequestWorkflows();
   assert.deepEqual(
     started.map(({ file }) => file),
-    ["ci.yml", "genericity.yml", "secret-scan.yml"],
+    ["ci.yml", "genericity-fork.yml", "genericity.yml"],
   );
   started.forEach(({ file, parsed }) => {
     const concurrency = requireRecord(parsed.concurrency);
+    // The fork workflow starts on a pull request event alone.
     assert.equal(
       concurrency["cancel-in-progress"],
-      cancelOlderPullRequestRun,
+      file === "genericity-fork.yml" || cancelOlderPullRequestRun,
       file,
     );
     const group = String(concurrency.group);
@@ -491,12 +515,12 @@ void test("a pull request stops the other shards at the first failure, main does
   assert.equal(requireRecord(workflowJob("test").strategy)["fail-fast"], false);
 });
 
-void test("no job but scope and growth waits for another, and none waits for quality", () => {
+void test("no job but scope, growth and the secret scan waits for another, and none waits for quality", () => {
   workflowJobs.forEach((name) => {
     const { needs } = workflowJob(name);
     assert.equal(
       needs,
-      name === "scope" || name === "growth" ? undefined : "scope",
+      name === "scope" || unscopedJobs.has(name) ? undefined : "scope",
       name,
     );
   });
@@ -584,7 +608,7 @@ void test("every job that installs pnpm does it through the one local action, af
   );
   assert.deepEqual(
     installing,
-    workflowJobs.filter((name) => name !== "growth"),
+    workflowJobs.filter((name) => !unscopedJobs.has(name)),
   );
   installing.forEach((name) => {
     const steps = workflowSteps(workflowJob(name));
@@ -836,6 +860,35 @@ void test("checks the growth budget in a job only the CI result job waits on", (
     const { needs } = workflowJob(name);
     const waits = Array.isArray(needs) ? needs : [needs];
     assert.equal(waits.includes("growth"), name === "result", name);
+  });
+});
+
+void test("scans the commits for secrets on every event, in a job only the CI result job waits on", () => {
+  const scan = workflowJob("secret-scan");
+  assert.equal(scan.needs, undefined);
+  assert.equal(scan.if, undefined);
+  assert.equal(
+    requireRecord(workflowStep(scan, "Check out source").with)["fetch-depth"],
+    0,
+  );
+  const steps = workflowSteps(scan);
+  steps.forEach((step) => {
+    assert.equal(step["continue-on-error"], undefined, String(step.name));
+  });
+  // One scan per event the workflow starts on: an event without one would
+  // pass the job with nothing scanned.
+  assert.deepEqual(
+    steps.flatMap((step) =>
+      String(step.run).includes("--log-opts=") ? [step.if] : [],
+    ),
+    Object.keys(requireRecord(workflow.on)).map(
+      (event) => `\${{ github.event_name == '${event}' }}`,
+    ),
+  );
+  jobNames.forEach((name) => {
+    const { needs } = workflowJob(name);
+    const waits = Array.isArray(needs) ? needs : [needs];
+    assert.equal(waits.includes("secret-scan"), name === "result", name);
   });
 });
 
@@ -1320,6 +1373,87 @@ void test("skips only the macOS job while no macOS runner is named, and says so"
       file,
     );
   });
+});
+
+void test("a pull request from a fork never runs on the macOS runner; every other event does", () => {
+  const state = { result: "success", value: "true" };
+  assert.equal(gateRuns("native-host-macos", { ...state, fork: true }), false);
+  assert.equal(gateRuns("native-host-macos", { ...state, fork: false }), true);
+  ["merge_group", "push"].forEach((event) => {
+    assert.equal(
+      gateRuns("native-host-macos", { ...state, event }),
+      true,
+      event,
+    );
+  });
+});
+
+void test("a pull request from a fork skips the two steps that can use sudo; every other event runs them", () => {
+  // One step names sudo, the other runs the script that does.
+  const privileged = workflowSteps(workflowJob("native-host-linux")).filter(
+    ({ run }) => /\bsudo\b|run-linux-host-checks\.sh/u.test(String(run)),
+  );
+  assert.equal(privileged.length, 2);
+  privileged.forEach((step) => {
+    const name = String(step.name);
+    assert.equal(step.if, `\${{ ${sameRepository} }}`, name);
+    assert.equal(
+      evaluateCondition(step.if, pullRequestFrom(true), false),
+      false,
+      name,
+    );
+    assert.equal(
+      evaluateCondition(step.if, pullRequestFrom(false), false),
+      true,
+      name,
+    );
+    ["merge_group", "push"].forEach((event) => {
+      assert.equal(
+        evaluateCondition(step.if, { ["github.event_name"]: event }, false),
+        true,
+        `${name}, ${event}`,
+      );
+    });
+  });
+});
+
+void test("no job but the Linux process host calls sudo", () => {
+  // The scope job's notice prints the word, and a line that prints calls nothing.
+  workflowJobs.forEach((name) => {
+    const called = jobCommands(name)
+      .flatMap((command) => command.split("\n"))
+      .filter((line) => !line.trim().startsWith("echo "));
+    assert.ok(
+      name === "native-host-linux" || !/\bsudo\b/u.test(called.join("\n")),
+      name,
+    );
+  });
+});
+
+void test("the scope job says what a pull request from a fork does not run", () => {
+  const notice = workflowStep(
+    workflowJob("scope"),
+    "Say what a pull request from a fork does not run",
+  );
+  const fromFork =
+    "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository";
+  assert.equal(notice.if, `\${{ always() && ${fromFork} }}`);
+  assert.equal(evaluateCondition(fromFork, pullRequestFrom(true), false), true);
+  assert.equal(
+    evaluateCondition(fromFork, pullRequestFrom(false), false),
+    false,
+  );
+  assert.equal(
+    evaluateCondition(
+      fromFork,
+      { ["github.event_name"]: "merge_group" },
+      false,
+    ),
+    false,
+  );
+  const run = String(notice.run);
+  assert.ok(run.includes("::warning ") && run.includes("not run: "), run);
+  assert.ok(run.includes("GITHUB_STEP_SUMMARY"), run);
 });
 
 void test("checks both native process hosts on their own operating systems", () => {

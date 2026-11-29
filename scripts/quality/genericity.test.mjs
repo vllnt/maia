@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -271,6 +274,76 @@ void test("treats an unreadable commit range as unverified, not a pass", (contex
 });
 
 /**
+ * A repository whose second commit changes, adds and removes files that hold
+ * the term, with the first commit checked out.
+ * @param {import("node:test").TestContext} context
+ */
+const repositoryWithChanges = (context) => {
+  const root = fixtureRepository(context, {
+    ["a.txt"]: "a\n",
+    ["gone.txt"]: "gone\n",
+  });
+  /** @param {ReadonlyArray<string>} arguments_ */
+  const git = (arguments_) =>
+    runIsolatedGit({ arguments: arguments_, cwd: root }).trim();
+  const base = git(["rev-parse", "HEAD"]);
+  writeFileSync(join(root, "a.txt"), `a\n${term.toUpperCase()}\n`);
+  writeFileSync(join(root, "b.txt"), `fine\nuses ${term}\n`);
+  writeFileSync(join(root, "bin.dat"), Buffer.from(`\0${term}`));
+  writeFileSync(join(root, `${term}.txt`), "fine\n");
+  // A name that would start a log line of its own never prints.
+  writeFileSync(join(root, "a\n::error::b.txt"), `${term}\n`);
+  // A link counts by its name alone, as a tracked one does.
+  symlinkSync(term, join(root, "link"));
+  rmSync(join(root, "gone.txt"));
+  git(["add", "--all"]);
+  git(["commit", "--quiet", "--message", "feat: change"]);
+  const head = git(["rev-parse", "HEAD"]);
+  git(["checkout", "--quiet", base]);
+  return { base, head, root };
+};
+
+void test("scans the files a range adds or changes from Git, with none of them checked out", (context) => {
+  const { base, head, root } = repositoryWithChanges(context);
+  assert.equal(existsSync(join(root, "b.txt")), false);
+  const environment = withTerms(term);
+  assert.equal(runGenericity({}, { environment, root }).status, "clean");
+  const verdict = runGenericity(
+    { changes: `${base}...${head}` },
+    { environment, root },
+  );
+  assert.deepEqual(verdict.lines.slice(0, -1), [
+    "changed file 1:1",
+    "a.txt:2",
+    "b.txt:2",
+    "changed file 6: its name matches",
+  ]);
+  assert.equal(verdict.status, "failed");
+  assert.ok(!printed(verdict).includes(term));
+  assert.equal(existsSync(join(root, "b.txt")), false, "nothing checked out");
+  assert.equal(
+    runGenericity({ changes: `${base}...${base}` }, { environment, root })
+      .status,
+    "clean",
+  );
+});
+
+void test("treats a range of changes that is not two full commit ids as unverified", (context) => {
+  const { base, head, root } = repositoryWithChanges(context);
+  const environment = withTerms(term);
+  // Git would read an empty side as the checkout and find nothing.
+  [`nope...${head}`, `${base}...`, `...${head}`, `${base}..${head}`].forEach(
+    (changes) => {
+      assert.equal(
+        runGenericity({ changes }, { environment, root }).status,
+        "unverified",
+        changes,
+      );
+    },
+  );
+});
+
+/**
  * The verdict for a pull request event file holding `json`.
  * @param {import("node:test").TestContext} context @param {string} json
  */
@@ -421,6 +494,152 @@ void test("runs in CI on every pull request, merge group and push to main, with 
   assert.equal(source.match(/secrets\.MAIA_GEN_DENYLIST/gu)?.length, 4);
   assert.ok(source.includes("genericity.mjs --self-test"));
   assert.ok(source.includes('--event "$GITHUB_EVENT_PATH"'));
+});
+
+const requiredName = "Deployment-specific identifiers";
+/** True on a pull request event for a branch of this repository alone. */
+const sameRepository =
+  "github.event.pull_request.head.repo.full_name == github.repository";
+const fromFork = sameRepository.replace("==", "!=");
+
+/** The one job of an identifier scan workflow. @param {string} file */
+const scanJob = (file) => {
+  const jobs = requireRecord(requireRecord(parse(workflowSource(file))).jobs);
+  assert.deepEqual(Object.keys(jobs), ["genericity"]);
+  return requireRecord(jobs.genericity);
+};
+
+void test("one workflow scans a pull request and reports the required name: genericity.yml for this repository, genericity-fork.yml for a fork", () => {
+  // A skipped job reports success under its name, so each job takes the
+  // required name where it scans and nowhere else, and the two conditions
+  // never both hold.
+  const own = `github.event_name != 'pull_request' || ${sameRepository}`;
+  const main = scanJob("genericity.yml");
+  assert.equal(main.if, `\${{ ${own} }}`);
+  assert.equal(
+    main.name,
+    `\${{ (${own}) && '${requiredName}' || 'Identifier scan, run by the fork workflow' }}`,
+  );
+  const fork = scanJob("genericity-fork.yml");
+  assert.equal(fork.if, `\${{ ${fromFork} }}`);
+  assert.equal(
+    fork.name,
+    `\${{ ${fromFork} && '${requiredName}' || 'Identifier scan of a fork, not needed here' }}`,
+  );
+});
+
+/** The steps of the fork workflow's job. */
+const forkSteps = () =>
+  /** @type {Array<Record<string, unknown>>} */ (
+    scanJob("genericity-fork.yml").steps
+  );
+
+void test("one workflow starts on pull_request_target: the fork scan, on every event that changes the pull request", () => {
+  const triggered = readdirSync(join(repositoryRoot, ".github/workflows"))
+    .filter((file) => /\.ya?ml$/u.test(file))
+    .filter((file) =>
+      Object.keys(requireRecord(requireRecord(parse(workflowSource(file))).on))
+        .join(" ")
+        .includes("pull_request_target"),
+    );
+  assert.deepEqual(triggered, ["genericity-fork.yml"]);
+  const source = workflowSource("genericity-fork.yml");
+  const workflow = requireRecord(parse(source));
+  // This event alone: one run of the workflow for a commit.
+  assert.deepEqual(Object.keys(requireRecord(workflow.on)), [
+    "pull_request_target",
+  ]);
+  const { types } = requireRecord(
+    requireRecord(workflow.on).pull_request_target,
+  );
+  // Every event that changes the commits, the title or the description.
+  assert.deepEqual(types, ["opened", "edited", "reopened", "synchronize"]);
+  assert.deepEqual(workflow.permissions, { contents: "read" });
+  assert.ok(!source.includes("--warn-unverified"), "CI fails closed");
+});
+
+void test("the denylist reaches the two steps of the fork scan that scan", () => {
+  const source = workflowSource("genericity-fork.yml");
+  const steps = forkSteps();
+  // No wider environment holds it.
+  assert.equal(
+    requireRecord(parse(source)).env ?? scanJob("genericity-fork.yml").env,
+    undefined,
+  );
+  assert.equal(source.match(/secrets\.MAIA_GEN_DENYLIST/gu)?.length, 2);
+  assert.deepEqual(
+    steps.map(({ env }) => Object.keys(requireRecord(env ?? {})).sort()),
+    [
+      [],
+      [],
+      ["MAIA_GEN_DENYLIST"],
+      ["GITHUB_TOKEN", "HEAD_SHA"],
+      ["BASE_SHA", "HEAD_SHA", "MAIA_GEN_DENYLIST"],
+    ],
+  );
+});
+
+void test("the fork scan runs two actions and three commands, each one named here", () => {
+  const steps = forkSteps();
+  assert.deepEqual(
+    steps.map(({ run, uses }) =>
+      typeof uses === "string"
+        ? uses.replace(/@.*$/u, "")
+        : String(run).trim().split("\n").at(-1)?.trim(),
+    ),
+    [
+      "actions/checkout",
+      "actions/setup-node",
+      "node scripts/quality/genericity.mjs --self-test",
+      'git fetch --no-tags --quiet origin "$HEAD_SHA"',
+      'node scripts/quality/genericity.mjs --changes "$BASE_SHA...$HEAD_SHA" --commits "$BASE_SHA..$HEAD_SHA" --event "$GITHUB_EVENT_PATH"',
+    ],
+  );
+  assert.equal(
+    steps.filter(({ run }) => String(run).trim().includes("\n")).length,
+    1,
+    "the fetch alone has more than one line",
+  );
+});
+
+void test("a pull request from a fork is read as Git data by the base branch's script: no step checks out or runs its files", () => {
+  const steps = forkSteps();
+  // The checkout names no ref: the base branch on this event.
+  const checkouts = steps.filter(({ uses }) =>
+    String(uses).startsWith("actions/checkout@"),
+  );
+  assert.equal(checkouts.length, 1);
+  assert.deepEqual(Object.keys(requireRecord(checkouts[0]?.with)).sort(), [
+    "fetch-depth",
+    "persist-credentials",
+    "set-safe-directory",
+  ]);
+  // The pull request reaches a command as a commit id from the environment,
+  // and nothing else of it does.
+  steps.forEach((step) => {
+    assert.doesNotMatch(
+      JSON.stringify([step.run, step.with]),
+      /\$\{\{|refs\/pull|git (?:checkout|switch|worktree|merge|reset|restore)|head\.ref|clone_url/u,
+      String(step.name),
+    );
+  });
+});
+
+void test("the fetch of a fork's commits holds the read-only token and no denylist, and the token is no argument", () => {
+  const steps = forkSteps();
+  assert.deepEqual(steps.at(-2)?.env, {
+    ["GITHUB_TOKEN"]: "${{ github.token }}",
+    ["HEAD_SHA"]: "${{ github.event.pull_request.head.sha }}",
+  });
+  assert.deepEqual(
+    String(steps.at(-2)?.run)
+      .trim()
+      .split("\n")
+      .slice(0, -1)
+      .map((line) => line.trim().replace(/[= ].*$/u, "")),
+    ["header", "GIT_CONFIG_COUNT"],
+  );
+  assert.doesNotMatch(String(steps.at(-2)?.run), /git [^\n]*GITHUB_TOKEN/u);
 });
 
 void test("scans a merge group from its base commit to its head, through the environment", () => {

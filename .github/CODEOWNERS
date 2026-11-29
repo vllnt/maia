@@ -1,0 +1,14 @@
+# The owner reviews a change to what gates or ships every other change: the
+# workflows and their local actions, the release scripts, the Git hooks, the
+# quality guards, the secret scanner's rules, the dependency policy, the
+# security policy and the protocol registry. A ruleset that requires a code
+# owner's review enforces it; without one this file only requests the review.
+/.githooks/ @bntvllnt
+/.github/ @bntvllnt
+/.gitleaks.toml @bntvllnt
+/scripts/release/ @bntvllnt
+/scripts/hooks/ @bntvllnt
+/scripts/quality/ @bntvllnt
+/pnpm-workspace.yaml @bntvllnt
+/SECURITY.md @bntvllnt
+/packages/protocol/ @bntvllnt

@@ -119,6 +119,11 @@ jobs:
         run: |
           echo "::warning title=macOS process host::macOS not run: the repository variable MAIA_MACOS_RUNNER names no self-hosted macOS runner"
           echo "**macOS not run: no self-hosted macOS runner (MAIA_MACOS_RUNNER is empty).** The macOS process host job is skipped, not passed." >> "$GITHUB_STEP_SUMMARY"
+      - name: Say what a pull request from a fork does not run
+        if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          echo "::warning title=Pull request from a fork::not run: the macOS process host job and the Linux process host steps that can use sudo; the merge group runs them"
+          echo "**Not run for a pull request from a fork: the macOS process host job and the Linux process host steps that can use sudo.** They are skipped, not passed; the merge group runs them." >> "$GITHUB_STEP_SUMMARY"
 
   quality:
     name: Format, lint, typecheck, build
@@ -285,6 +290,96 @@ jobs:
         env:
           MAIA_PULL_REQUEST_TITLE: ${{ github.event.pull_request.title }}
         run: node scripts/quality/change-guard.mjs subject
+
+  # The gate for the scan the pre-commit hook runs when the scanner is
+  # installed. It reads the commits a change adds with the rules and the
+  # allowlist of .gitleaks.toml, and needs no secret. The scanner is one
+  # release, pinned by version and by the sha256 of its archive; a download that
+  # does not match fails the job before anything runs. It is a job of this
+  # workflow so that the CI result job waits on it, and no other job does; a
+  # release follows this workflow's run on main, so it waits on it too.
+  #
+  # What the log holds: the scanner writes its report to a file under
+  # RUNNER_TEMP and prints no finding. The reader the hook uses
+  # (scripts/hooks/secret-scan.mjs) then prints, for each finding, a file, a
+  # line, a rule and the start of the commit id. Redaction masks a finding's own
+  # value and leaves the text around it, so no step prints the report, the
+  # matched text, an author or an email, and no step uploads the report.
+  secret-scan:
+    name: Secrets in the commits of the change
+    runs-on: linux-2vcpu
+    timeout-minutes: 5
+    env:
+      SCANNER_ARCHIVE_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      SCANNER_VERSION: 8.30.1
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          set-safe-directory: false
+      # The reader imports Node built-ins alone: no install.
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Download the pinned scanner and verify its sha256
+        run: |
+          if [ "$(uname -sm)" != "Linux x86_64" ]; then
+            echo "::error::The pinned archive is the Linux x64 build; this runner is $(uname -sm)."
+            exit 1
+          fi
+          archive="$RUNNER_TEMP/secret-scanner.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${SCANNER_VERSION}/gitleaks_${SCANNER_VERSION}_linux_x64.tar.gz"
+          sha256sum --check --strict <<< "${SCANNER_ARCHIVE_SHA256}  ${archive}"
+          mkdir "$RUNNER_TEMP/secret-scanner"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/secret-scanner" gitleaks
+          test "$("$RUNNER_TEMP/secret-scanner/gitleaks" version)" = "$SCANNER_VERSION"
+      - name: Scan the commits of the pull request
+        if: ${{ github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          status=0
+          "$RUNNER_TEMP/secret-scanner/gitleaks" git --redact --no-banner --no-color --log-level error \
+            --config .gitleaks.toml --report-format json --report-path "$RUNNER_TEMP/secret-scan.json" \
+            --log-opts="$BASE_SHA..$HEAD_SHA" . || status=$?
+          node scripts/hooks/secret-scan.mjs --report "$RUNNER_TEMP/secret-scan.json" --status "$status"
+      # A new branch has an all-zero before; the scan then reads the pushed
+      # commit alone. A waiting run that a newer push to main replaced scans
+      # nothing; the merge group scanned each of its commits before main.
+      - name: Scan the commits of the push
+        if: ${{ github.event_name == 'push' }}
+        env:
+          AFTER_SHA: ${{ github.event.after }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          case "$BEFORE_SHA" in
+            *[!0]*) range="$BEFORE_SHA..$AFTER_SHA" ;;
+            *) range="$AFTER_SHA^!" ;;
+          esac
+          status=0
+          "$RUNNER_TEMP/secret-scanner/gitleaks" git --redact --no-banner --no-color --log-level error \
+            --config .gitleaks.toml --report-format json --report-path "$RUNNER_TEMP/secret-scan.json" \
+            --log-opts="$range" . || status=$?
+          node scripts/hooks/secret-scan.mjs --report "$RUNNER_TEMP/secret-scan.json" --status "$status"
+      # Every commit the group adds to its base.
+      - name: Scan the commits of the merge group
+        if: ${{ github.event_name == 'merge_group' }}
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: |
+          status=0
+          "$RUNNER_TEMP/secret-scanner/gitleaks" git --redact --no-banner --no-color --log-level error \
+            --config .gitleaks.toml --report-format json --report-path "$RUNNER_TEMP/secret-scan.json" \
+            --log-opts="$BASE_SHA..$HEAD_SHA" . || status=$?
+          node scripts/hooks/secret-scan.mjs --report "$RUNNER_TEMP/secret-scan.json" --status "$status"
 
   test:
     name: Package tests (${{ matrix.shard }})
@@ -497,7 +592,11 @@ jobs:
             echo "::error::This runner's kernel is $(uname -r); the lifecycle scenarios need Linux 6.12 or later."
             exit 1
           fi
+      # This step and the last one start a system unit through sudo where no
+      # user manager runs. A pull request from a fork gets no sudo: both steps
+      # are skipped for it and the scope job says so; the merge group runs them.
       - name: Build, analyze, fuzz and run every lifecycle scenario
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: bash services/node/native/process-host/testing/run-linux-host-checks.sh "$RUNNER_TEMP/maia-process-host"
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
@@ -523,6 +622,7 @@ jobs:
       # and fails when a live Session is dropped.
       # On a kernel below Linux 6.12 the listing checks the helper's refusal instead.
       - name: Run the Skills listing, the lease re-attach, the Terminal restart and the upgrade suite through the real process host
+        if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           umask 022
           # The same delegated cgroup the lifecycle scenarios use: a user unit
@@ -545,8 +645,10 @@ jobs:
     # Every job runs on a self-hosted runner. The repository variable
     # MAIA_MACOS_RUNNER names the label of a self-hosted macOS (Apple silicon)
     # runner; while it is empty the job is skipped (never passed) and the
-    # scope job says so.
-    if: ${{ !cancelled() && vars.MAIA_MACOS_RUNNER != '' && (needs.scope.result != 'success' || (needs.scope.outputs.node != 'false' && needs.scope.outputs.tested != 'true')) }}
+    # scope job says so. That runner outlives its jobs, so a pull request from
+    # a fork never runs on it: the job is skipped, the scope job says so, and
+    # the merge group runs it.
+    if: ${{ !cancelled() && vars.MAIA_MACOS_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.scope.result != 'success' || (needs.scope.outputs.node != 'false' && needs.scope.outputs.tested != 'true')) }}
     runs-on: ${{ vars.MAIA_MACOS_RUNNER }}
     timeout-minutes: 20
     steps:
@@ -705,7 +807,8 @@ jobs:
   # The one check a ruleset requires on main. It reports on every event this
   # workflow runs for, and fails unless every job it needs ended success or
   # skipped. A skipped job counts as passed: the scope job decided the change
-  # cannot affect it, or no macOS runner is named and the scope job says so. A
+  # cannot affect it, or no macOS runner is named, or the pull request comes
+  # from a fork, and the scope job says so. A
   # failed or cancelled job does not count. A job added to this workflow must
   # be added to needs (a test fails when one is missing); the cancel-after
   # watchers are not, since they only cancel the run. It runs whatever the
@@ -718,6 +821,7 @@ jobs:
       - scope
       - quality
       - growth
+      - secret-scan
       - test
       - test-node
       - test-web

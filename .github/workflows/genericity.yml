@@ -27,10 +27,16 @@ permissions:
 # never reach the log: a finding names a file and a line. A missing or empty
 # secret fails the job as unverified (exit 2), since a pass would claim a scan
 # that did not happen. The secret reaches the steps that scan, not the
-# checkout. A pull request from a fork has no secret and stays unverified.
+# checkout.
+#
+# A pull request from a fork gets no secret here, so genericity-fork.yml scans
+# it and reports the check a ruleset requires. This job is then skipped under
+# another name: a skipped job reports success, and the required name must
+# carry the result of the scan, never that.
 jobs:
   genericity:
-    name: Deployment-specific identifiers
+    name: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'Deployment-specific identifiers' || 'Identifier scan, run by the fork workflow' }}
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: linux-2vcpu
     timeout-minutes: 5
     steps:

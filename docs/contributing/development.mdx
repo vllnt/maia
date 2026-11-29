@@ -545,9 +545,23 @@ matches.
 | `2`       | Unverified: no terms (the secret is missing or empty), or a scan input could not be read. |
 
 An unverified scan never passes. CI and the publish workflow fail on exit 2,
-so both stay red until the owner sets the secret; a pull request from a fork
-has no secret and stays unverified. `--warn-unverified` turns exit 2 into a
-warning with exit 0, and only pre-push uses it.
+so both stay red until the owner sets the secret. `--warn-unverified` turns
+exit 2 into a warning with exit 0, and only pre-push uses it.
+
+A pull request from a fork gets no secret on the `pull_request` event, so
+`genericity-fork.yml` scans it on `pull_request_target`, which runs the base
+branch's copy of the workflow and of the script with the secret. That run
+checks out the base branch, fetches the pull request's commits as Git objects
+and scans them with `--changes <base>...<head>`: the files the pull request
+adds or changes are read from Git and never checked out, so no file of the
+fork runs. One of the two workflows scans a pull request and reports the
+required check, `genericity.yml` for a branch of this repository and
+`genericity-fork.yml` for a fork; the other skips its job under another name,
+because a skipped job reports success. A change to the fork workflow or to
+the script reaches fork pull requests only after it merges. No other workflow
+may start on `pull_request_target`, and a tooling test fails when one does or
+when a step of this one checks out the pull request (source candidate: no
+pull request from a fork has run it yet).
 
 To run it on your machine, keep a denylist file outside the repository (same
 format) and point `MAIA_GEN_DENYLIST_FILE` at it. `MAIA_GEN_DENYLIST` works too.
@@ -595,7 +609,9 @@ flag prints the matched text, the author and the email.
   Without the binary, or with another version of it ("found X, want
   8.30.1"), the hook prints one line that says the scan did not run, and
   continues.
-- **The `Secret scan` workflow** is the gate. It downloads the pinned Linux
+- **The `secret-scan` job of `ci.yml`** is the gate, and the `CI result`
+  check waits on it, so a change cannot merge, and a release cannot follow,
+  while it fails. It downloads the pinned Linux
   x64 archive, fails when its sha256 differs from the value written in the
   workflow, and runs `gitleaks git --redact` on the commits a pull request or
   a merge group adds to its base, and on the range each push to main adds. The
@@ -626,7 +642,9 @@ rm "$report"
 no merge commit among them; the merge group's run reads the squashed commit
 that lands. Commit messages and the pull request's text are not scanned. A
 pull request whose base changed is scanned again at its next push, not when
-the base changes.
+the base changes. A push run that a newer push replaces while it waits scans
+nothing: the merge group scanned each commit it landed, so only a push that
+did not come through the merge queue is missed.
 
 ## From change to main
 
@@ -660,7 +678,7 @@ gains a check that no CI job runs, or when this table lacks one.
 | Check                                                                                                          | pre-commit   | pre-push              | CI job                                                                             |
 | -------------------------------------------------------------------------------------------------------------- | ------------ | --------------------- | ---------------------------------------------------------------------------------- |
 | Token-shaped strings in added lines, files over 1 MiB                                                          | staged files | -                     | growth; quality on main (every commit since the last passing run)                  |
-| Secrets in the commits a change adds ([secret scan](#secret-scan))                                             | if installed | -                     | secret scan workflow                                                               |
+| Secrets in the commits a change adds ([secret scan](#secret-scan))                                             | if installed | -                     | secret scan (ci.yml)                                                               |
 | Conventional commit subject                                                                                    | `commit-msg` | -                     | growth (pull request title)                                                        |
 | Commit signatures                                                                                              | -            | yes                   | repository ruleset                                                                 |
 | Deployment-specific identifiers ([genericity](#genericity-check))                                              | -            | yes                   | genericity workflow                                                                |
@@ -1538,8 +1556,9 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
  cache)
 
  growth: budget, secrets, file size, subject (no scope, no install)
+ secret scan: the commits of the change (no scope, no install)
 
- every job above, and growth ──> CI result: the one required check
+ every job above, growth and the secret scan ──> CI result: the one required check
 ```
 
 Each job runs only when the change can affect it.
@@ -1637,7 +1656,7 @@ cannot list the files, for a deleted or renamed script, or for any other path
 outside the packages, every package is selected. A push to main tests every
 package after a change to the tooling alone, so a reach this rule misses still
 meets the package tests there. A documentation-only change runs only the scope, quality,
-growth and CI result jobs in CI, and only format, the lint and documentation
+growth, secret scan and CI result jobs in CI, and only format, the lint and documentation
 policies, the documentation contract, registry parity and the growth budget
 before a push; those checks run for every change. Such a change builds
 nothing, so its quality job runs on the small lane and the run uses no 4-vCPU
@@ -1647,7 +1666,7 @@ newest Turborepo cache, so unchanged packages are cache hits; only the quality
 job saves it. Every job that needs pnpm installs it through one local action
 (`.github/actions/install-pnpm`), which tries once more after 10 seconds when
 the first attempt fails, so one dropped connection does not fail the job. The E2E job installs the Playwright browsers while the client
-builds. The scope, growth, CI result and Linux cancel-watcher jobs run on the small
+builds. The scope, growth, secret scan, CI result and Linux cancel-watcher jobs run on the small
 `linux-2vcpu` pool lane, which shares one capacity budget with the 4-vCPU
 builds and tests. The tooling and package tests run there too: a small runner
 is free sooner, and the job stays within its 10 minutes. The web suite has a
@@ -1659,7 +1678,13 @@ host the suite ran 161 seconds with two workers and 274 with one. Its limit is
 on the self-hosted macOS runner whose label the repository variable
 `MAIA_MACOS_RUNNER` names, and installs only the Node's dependencies; while
 the variable is empty, the macOS job is skipped, never passed, and the scope
-job warns that macOS did not run. Publishing builds on the Linux pool's small lane and
+job warns that macOS did not run. A pull request from a fork never runs on
+the macOS runner, which outlives its jobs, and the workflow calls `sudo` in no
+step of its run: the macOS job and the two Linux process host steps that can
+start a system unit through `sudo` are skipped for it, the scope job warns so,
+and the merge group runs them before the change lands. The other jobs still
+run the pull request's own code on the Linux pool, so what that code can reach
+there is the pool's to bound, not this workflow's. Publishing builds on the Linux pool's small lane and
 ships the darwin-arm64 process host only when the same variable names a
 macOS runner; the publish job runs on the self-hosted pool with a token that
 only the `npm-publish` environment holds, and publishes without provenance;
@@ -1902,15 +1927,21 @@ becomes an annotation):
   rerun in CI over what a pull request, merge group or push adds (see
   [CI](#ci)); `pnpm audit` fails on high and critical advisories
   without a recorded exception; the lint policy keeps workflows at no
-  default token permissions and SHA-pinned actions, with no
-  `pull_request_target`.
+  default token permissions and SHA-pinned actions, and a tooling test keeps
+  `pull_request_target` on the [identifier scan of a fork](#genericity-check)
+  alone, which runs no file of the pull request. The
+  [secret scan](#secret-scan) is a job of `ci.yml`, so `CI result` waits on
+  it.
 - **Evidence.** The pull request template asks for the unit ID, the
   commands run and their results, metric deltas and AI disclosure; a check
   reads the body.
 - **Merging.** Every change lands through a pull request with one aggregate
   required check, `CI result` (D-125, D-289), then through the
   [merge queue](#merge-queue). A red main branch is reverted first, bisected,
-  then re-landed with a regression test.
+  then re-landed with a regression test. `.github/CODEOWNERS` names the owner
+  for the workflows, the release scripts, the Git hooks, the quality guards,
+  `.gitleaks.toml`, `pnpm-workspace.yaml`, `SECURITY.md` and the protocol
+  registry; a ruleset that requires a code owner's review enforces it.
 
 Approved (D-126): zizmor for workflow files and cargo-deny for the Desktop's
 Rust crates, pinned and CI-only, and GitHub Secret Protection's push

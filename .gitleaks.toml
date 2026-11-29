@@ -1,6 +1,6 @@
 # The secret scan's rules: the scanner's default rules, plus the repository's
 # own fixtures, each allowed by its path AND the one rule that matched it.
-# The pre-commit hook and the Secret scan workflow both read this file
+# The pre-commit hook and the secret-scan job of ci.yml both read this file
 # (docs/contributing/development.mdx, "Secret scan").
 #
 # Add an entry only for a value that is not a secret: a test fixture or a

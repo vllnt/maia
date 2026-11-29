@@ -12,8 +12,9 @@ import { runRepositoryGit } from "../lib/process.mjs";
  * the `MAIA_GEN_DENYLIST` secret, one per line, and on a developer machine
  * also from the file `MAIA_GEN_DENYLIST_FILE` names. A term matches as a whole
  * word, ignoring case.
- * The scan covers every tracked file, and on request commit messages and pull
- * request text. Nothing prints, logs or writes a term: a finding names a file
+ * The scan covers every tracked file, and on request commit messages, pull
+ * request text and the files a range changes (`--changes`), which it reads
+ * from Git without a checkout. Nothing prints, logs or writes a term: a finding names a file
  * and a line. Without a term the scan reports "unverified" and never passes.
  * Exit 0: scanned, no match. Exit 1: a match. Exit 2: unverified.
  */
@@ -33,6 +34,7 @@ class Unverified extends Error {}
 
 /**
  * @typedef {Readonly<{
+ *   changes?: string | undefined;
  *   commits?: string | undefined;
  *   event?: string | undefined;
  *   paths?: ReadonlyArray<string> | undefined;
@@ -149,22 +151,74 @@ export const lineMatcher = (terms, scopes) => {
 };
 
 /**
- * One finding per matching line, except the planted fixture's. A path that
- * holds a term never prints: the finding names the file's place in the list.
- * @param {string} root @param {ReadonlyArray<string>} paths @param {Matcher} matches
+ * One finding per matching line of a file, except the planted fixture's. A
+ * path that holds a term never prints, and neither does one that holds a
+ * control character, which could start a log line of its own: the finding
+ * names `place` instead.
+ * @param {Readonly<{ path: string; place: string; text: string }>} file @param {Matcher} matches
  */
+const pathFindings = ({ path, place, text }, matches) => {
+  if (path === plantedFixture) return [];
+  const nameHit = matches(path).length > 0;
+  const where = nameHit || /\p{Cc}/u.test(path) ? place : path;
+  return [
+    ...(nameHit ? [`${where}: its name matches`] : []),
+    ...matches(text).map((line) => `${where}:${String(line)}`),
+  ];
+};
+
+/** @param {string} root @param {ReadonlyArray<string>} paths @param {Matcher} matches */
 const fileFindings = (root, paths, matches) =>
-  paths.flatMap((path, index) => {
-    if (path === plantedFixture) return [];
-    const nameHit = matches(path).length > 0;
-    const where = nameHit ? `file ${String(index + 1)} of the list` : path;
-    return [
-      ...(nameHit ? [`${where}: its name matches`] : []),
-      ...matches(readText(resolve(root, path)) ?? "").map(
-        (line) => `${where}:${String(line)}`,
-      ),
-    ];
+  paths.flatMap((path, index) =>
+    pathFindings(
+      {
+        path,
+        place: `file ${String(index + 1)} of the list`,
+        text: readText(resolve(root, path)) ?? "",
+      },
+      matches,
+    ),
+  );
+
+/**
+ * The files a `base...head` range adds or changes, read as Git objects: the
+ * checkout holds no file of the range, so none of its code can run. A link, a
+ * submodule and a binary file count by name alone, as a tracked one does.
+ * Each side is a full commit id: Git reads an empty side as the checkout,
+ * which would scan nothing and pass.
+ * @param {string} root @param {string} range @param {Matcher} matches
+ */
+const changeFindings = (root, range, matches) => {
+  if (!/^[0-9a-f]{40,64}\.{3}[0-9a-f]{40,64}$/u.test(range)) {
+    throw new Unverified("--changes takes two full commit ids");
+  }
+  // Each change is two modes, the old and the new blob id and a status, then its path.
+  const fields = gitOutput(root, [
+    "diff",
+    "--raw",
+    "-z",
+    "--no-abbrev",
+    "--no-renames",
+    "--diff-filter=d",
+    "--end-of-options",
+    range,
+  ]).split("\0");
+  return fields.flatMap((change, index) => {
+    const [, mode = "", , blob = ""] = change.split(" ");
+    if (index % 2 === 1 || change === "") return [];
+    const text = mode.startsWith("100")
+      ? gitOutput(root, ["cat-file", "blob", blob])
+      : "";
+    return pathFindings(
+      {
+        path: fields[index + 1] ?? "",
+        place: `changed file ${String(index / 2 + 1)}`,
+        text: text.includes("\0") ? "" : text,
+      },
+      matches,
+    );
   });
+};
 
 /** @param {string} root @param {string} range @param {Matcher} matches */
 const commitFindings = (root, range, matches) =>
@@ -225,6 +279,9 @@ const scanTargets = (scan, { matches, root, tracked }) => {
   const files = scan.paths ?? tracked;
   const findings = [
     ...fileFindings(root, files, matches),
+    ...(scan.changes === undefined
+      ? []
+      : changeFindings(root, scan.changes, matches)),
     ...(scan.commits === undefined
       ? []
       : commitFindings(root, scan.commits, matches)),
@@ -279,6 +336,7 @@ if (isDirectRun(import.meta.url)) {
     const { positionals, values } = parseArgs({
       allowPositionals: true,
       options: {
+        changes: { type: "string" },
         commits: { type: "string" },
         event: { type: "string" },
         paths: { type: "boolean" },
@@ -288,6 +346,7 @@ if (isDirectRun(import.meta.url)) {
     });
     const { lines, status } = runGenericity(
       {
+        changes: values.changes,
         commits: values.commits,
         event: values.event,
         paths: values.paths === true ? positionals : undefined,

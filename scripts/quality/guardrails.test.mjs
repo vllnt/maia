@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import process from "node:process";
 import test from "node:test";
@@ -124,16 +124,18 @@ void test("CI runs the checks that only the pre-commit and commit-msg hooks ran"
   assert.match(runs("growth"), /change-guard\.mjs subject/u);
 });
 
-void test("the secret scan workflow runs the scanner the pre-commit hook runs, pinned and redacted", () => {
+/** The secret scan job of ci.yml, which the CI result job waits on. */
+const secretScan =
+  /** @type {{ env: Record<string, string>; steps: ReadonlyArray<Step> } | undefined} */ (
+    jobs["secret-scan"]
+  );
+
+void test("the secret scan job runs the scanner the pre-commit hook runs, pinned and redacted", () => {
   assert.match(read("scripts/hooks/pre-commit.mjs"), /checkStagedSecrets/u);
   const hook = read("scripts/hooks/secret-scan.mjs");
   const version = /secretScannerVersion = "([\d.]+)"/u.exec(hook)?.[1] ?? "";
   assert.notEqual(version, "");
-  const workflow =
-    /** @type {{ jobs: Record<string, { env: Record<string, string>; steps: ReadonlyArray<Step> }> }} */ (
-      parse(read(".github/workflows/secret-scan.yml"))
-    );
-  const job = workflow.jobs["secret-scan"];
+  const job = secretScan;
   assert.equal(job?.env.SCANNER_VERSION, version);
   assert.match(job?.env.SCANNER_ARCHIVE_SHA256 ?? "", /^[0-9a-f]{64}$/u);
   const scripts_ = (job?.steps ?? []).map(({ run = "" }) => run);
@@ -156,9 +158,13 @@ void test("the secret scan workflow runs the scanner the pre-commit hook runs, p
  * the scanner prints no finding: it writes its report to a file, and the
  * hook's reader prints a file, a line, a rule and a short commit.
  */
-void test("the secret scan workflow prints no finding of its own: the hook's reader reads the report file", () => {
-  const workflow = read(".github/workflows/secret-scan.yml");
-  const lines = workflow.split("\n").filter((line) => !/^\s*#/u.test(line));
+void test("the secret scan job prints no finding of its own: the hook's reader reads the report file", () => {
+  const lines = (secretScan?.steps ?? []).flatMap(
+    (/** @type {Step & { uses?: string }} */ { run = "", uses = "" }) => [
+      uses,
+      ...run.split("\n"),
+    ],
+  );
   const scans = lines.filter((line) => line.includes('gitleaks" git '));
   assert.equal(scans.length, 3, "a pull request, a push and a merge group");
   const report = '"$RUNNER_TEMP/secret-scan.json"';
@@ -235,6 +241,33 @@ void test("the guardrail map in the development guide names every check of the h
     const label = name.replace(/ \(.*\)$/u, "");
     assert.ok(map.includes(label), `the guardrail map lacks "${label}"`);
   });
+});
+
+void test("the owners file names an owner for each path that gates or ships a change, and each path exists", () => {
+  const owned = read(".github/CODEOWNERS")
+    .split("\n")
+    .filter((line) => line !== "" && !line.startsWith("#"))
+    .map((line) => line.split(" "));
+  owned.forEach(([path = "", ...owners]) => {
+    assert.ok(existsSync(`${root}${path}`), path);
+    assert.ok(
+      owners.length > 0 && owners.every((owner) => /^@\w/u.test(owner)),
+    );
+  });
+  assert.deepEqual(
+    owned.map(([path]) => path),
+    [
+      "/.githooks/",
+      "/.github/",
+      "/.gitleaks.toml",
+      "/scripts/release/",
+      "/scripts/hooks/",
+      "/scripts/quality/",
+      "/pnpm-workspace.yaml",
+      "/SECURITY.md",
+      "/packages/protocol/",
+    ],
+  );
 });
 
 void test("a new dependency version waits 7 days, and only the approved packages skip the wait", () => {
