@@ -939,6 +939,8 @@ export {
   nodeUpdateRollbackPreviewResultSchema,
   type NodeUpdateShowResult,
   nodeUpdateShowResultSchema,
+  type NodeUpdateStatusResult,
+  nodeUpdateStatusResultSchema,
 } from "./node-update/index.js";
 export {
   canonicalOrchestrationRunCreateParametersJson,

@@ -148,6 +148,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "node.update.rollback.confirm",
   "node.update.rollback.preview",
   "node.update.show",
+  "node.update.status",
   "port.lease.acquire",
   "port.lease.list",
   "port.lease.release",

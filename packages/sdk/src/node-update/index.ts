@@ -24,4 +24,5 @@ export {
   nodeUpdateRollbackPreviewParametersSchema,
   type NodeUpdateRollbackPreviewResult,
   type NodeUpdateShowResult,
+  type NodeUpdateStatusResult,
 } from "@maiaos/protocol";

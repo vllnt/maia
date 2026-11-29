@@ -81,6 +81,18 @@ export const runNodeUpdateCheck = (
     return write(context)(yield* checkNodeUpdate());
   });
 
+/** `maia node update status`. */
+export const runNodeUpdateStatus = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    requirePositionals(parseOptions(tokens, new Set()).positionals, 0);
+    const { showNodeUpdateStatus } = context.dependencies;
+    if (showNodeUpdateStatus === undefined) return yield* missingClient();
+    return write(context)(yield* showNodeUpdateStatus());
+  });
+
 /** `maia node update policy show`. */
 export const runNodeUpdatePolicyShow = (
   tokens: readonly string[],

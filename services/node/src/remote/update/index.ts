@@ -17,6 +17,7 @@ export {
   readHostListing,
   readOverview,
   readPolicyWith,
+  readWaiting,
   requestApply,
   requestRollback,
   resumeWith,

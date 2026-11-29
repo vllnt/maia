@@ -141,6 +141,15 @@ describe("the update track on a fixture release", () => {
           const first = yield* tick;
           expect(outcomes(first)).toEqual(["a:current", "b:current"]);
           expect(first.web?.outcome).toBe("current");
+          expect(yield* update(home, "status")).toEqual({
+            blocking: [],
+            blockingTotal: 0,
+            idle: true,
+            last: nil,
+            method: "node.update.status",
+            settings: nil,
+            waiting: nil,
+          });
           const { revision } = decodeRevision(
             yield* update(home, "policy", "show"),
           );

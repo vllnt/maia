@@ -1100,6 +1100,8 @@
     "nodeUpdateRollbackPreviewResultSchema": "value",
     "NodeUpdateShowResult": "type",
     "nodeUpdateShowResultSchema": "value",
+    "NodeUpdateStatusResult": "type",
+    "nodeUpdateStatusResultSchema": "value",
     "operationParametersJsonSchemas": "value",
     "ORCHESTRATION_MESSAGE_SCHEMA_VERSION": "value",
     "ORCHESTRATION_SCHEMA_VERSION": "value",

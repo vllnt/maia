@@ -71,11 +71,18 @@ export type UpdaterRequest = {
   readonly version: string;
 };
 
-/** One record of the updater with the identity its state key carries (a key `stateKey` did not write has none) and the request to install a release now, which the views leave out. */
+/** The release a run deferred because the Node was busy, and when the first such run did (ISO time). */
+export type UpdaterWaiting = {
+  readonly since: string;
+  readonly version: string;
+};
+
+/** One record of the updater with the identity its state key carries (a key `stateKey` did not write has none), and the request to install a release now and the busy deferral, which the views leave out. */
 export type UpdaterNodeEntry = {
   readonly identity?: NodeIdentity;
   readonly requested?: UpdaterRequest;
   readonly view: UpdaterNodeView;
+  readonly waiting?: UpdaterWaiting;
 };
 
 /** The release the updater's last run found on its channel, and when (ISO time). */
@@ -172,6 +179,7 @@ const webOf = ({
 const entryOf = (state: UpdaterState, key: string): UpdaterNodeEntry => {
   const identity = identityOfKey(key);
   const request = state.nodes[key]?.requested;
+  const busy = state.nodes[key]?.busy;
   return {
     ...(identity === undefined ? {} : { identity }),
     ...(request === undefined
@@ -183,6 +191,9 @@ const entryOf = (state: UpdaterState, key: string): UpdaterNodeEntry => {
           },
         }),
     view: viewOf(state, key),
+    ...(busy === undefined
+      ? {}
+      : { waiting: { since: isoOf(busy.since), version: busy.version } }),
   };
 };
 
@@ -273,6 +284,37 @@ const stillHolds = (
     now,
   ) === undefined;
 
+/** This machine's own Node in the updater's records: the one `local` record that carries `profile`, and none when no record or more than one fits. */
+const ownEntry = (
+  nodes: readonly UpdaterNodeEntry[],
+  profile: string,
+): undefined | UpdaterNodeEntry => {
+  const own = nodes.filter(
+    ({ identity }) =>
+      identity?.transport === "local" && identity.profile === profile,
+  );
+  return own.length === 1 ? own[0] : undefined;
+};
+
+/**
+ * The release the updater deferred because this machine's own Node was busy,
+ * and since when: the record of the Node `node.update.check` names. Nothing
+ * when the updater waits for none, has no state file, or no single record
+ * fits the Node. A state file it cannot read fails, as it does for an overview.
+ */
+export const readWaiting = (
+  files: UpdaterFiles,
+  profile: string,
+): Effect.Effect<
+  undefined | UpdaterWaiting,
+  RemoteInstallError,
+  FileSystem.FileSystem
+> =>
+  Effect.map(
+    readListing(files),
+    ({ nodes }) => ownEntry(nodes, profile)?.waiting,
+  );
+
 export const readCheck = (
   files: UpdaterFiles,
   profile: string,
@@ -281,11 +323,7 @@ export const readCheck = (
     const { nodes, ...listing } = yield* readListing(files);
     const policy = yield* readPolicyWith(files);
     const now = yield* Clock.currentTimeMillis;
-    const own = nodes.filter(
-      ({ identity }) =>
-        identity?.transport === "local" && identity.profile === profile,
-    );
-    const entry = own.length === 1 ? own[0] : undefined;
+    const entry = ownEntry(nodes, profile);
     const requested = entry?.requested;
     return {
       ...listing,

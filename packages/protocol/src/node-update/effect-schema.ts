@@ -153,6 +153,78 @@ export const nodeUpdateCheckResultEffectSchema = Schema.Struct({
   ),
 });
 
+/** The most blocking Sessions a status lists; `blockingTotal` counts the rest. */
+const BLOCKING_LIMIT = 32;
+/** A count of Sessions, which no Node exceeds. */
+const sessionCount = Schema.Int.check(
+  Schema.isBetween({ maximum: 1_000_000, minimum: 0 }),
+);
+/** A wait the updater's config sets, in minutes: none to one day. */
+const minutes = Schema.Int.check(
+  Schema.isBetween({ maximum: 1440, minimum: 0 }),
+);
+
+/**
+ * Whether an update can restart this Node now, and what the updater waits for
+ * (D-410). Every key is always present; a value the Node does not have is
+ * `null`.
+ *
+ * `idle` is true when no Session blocks an update, by the rule the updater's
+ * own check applies before it restarts a Node. `blocking` lists the Sessions
+ * that do, oldest first by creation, at most 32 of them, and
+ * `blockingTotal` counts them all. `why` is the Session's state when a restart
+ * would cut off a start, a stop, a recovery or a wait for approval, and `turn`
+ * for a running Session with an active or queued turn.
+ *
+ * `waiting` is the release the updater deferred because this Node was busy and
+ * when the first such run did; `null` when it waits for none, or holds no
+ * record of this Node. `settings` are the waits the updater applies: how long
+ * a busy Node gets to become idle, after how long busy it restarts anyway
+ * (0 never) and how long a release soaks before the next Node takes it. `last`
+ * is how the last update of this Node ended, with one sentence where it has
+ * one. Both are `null` until the updater records them.
+ */
+export const nodeUpdateStatusResultEffectSchema = Schema.Struct({
+  blocking: Schema.Array(
+    Schema.Struct({
+      sessionId: id,
+      why: Schema.Literals([
+        "starting",
+        "stopping",
+        "recovering",
+        "waiting-approval",
+        "turn",
+      ]),
+    }),
+  ).check(Schema.isMaxLength(BLOCKING_LIMIT)),
+  blockingTotal: sessionCount,
+  idle: Schema.Boolean,
+  last: Schema.NullOr(
+    Schema.Struct({
+      at: recordedAtEffectSchema,
+      outcome: Schema.Literals([
+        "updated",
+        "failed",
+        "rolled-back",
+        "restarted-busy",
+      ]),
+      text: Schema.optional(reason),
+      version,
+    }),
+  ),
+  method: Schema.Literal("node.update.status"),
+  settings: Schema.NullOr(
+    Schema.Struct({
+      busyRestartMinutes: minutes,
+      idleWaitMinutes: minutes,
+      soakMinutes: minutes,
+    }),
+  ),
+  waiting: Schema.NullOr(
+    Schema.Struct({ since: recordedAtEffectSchema, version }),
+  ),
+});
+
 export const nodeUpdatePolicyGetResultEffectSchema = Schema.Struct({
   ...policyState,
   method: Schema.Literal("node.update.policy.get"),
@@ -244,6 +316,10 @@ export const nodeUpdateRequestEffectSchema = Schema.Union([
     parameters: nodeUpdateShowParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("node.update.status"),
+    parameters: nodeUpdateShowParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("node.update.policy.get"),
     parameters: nodeUpdateShowParametersEffectSchema,
   }),
@@ -279,6 +355,7 @@ export const nodeUpdateRequestEffectSchema = Schema.Union([
 export const nodeUpdateResultEffectSchema = Schema.Union([
   nodeUpdateShowResultEffectSchema,
   nodeUpdateCheckResultEffectSchema,
+  nodeUpdateStatusResultEffectSchema,
   nodeUpdatePolicyGetResultEffectSchema,
   nodeUpdatePolicySetResultEffectSchema,
   nodeUpdatePauseResultEffectSchema,

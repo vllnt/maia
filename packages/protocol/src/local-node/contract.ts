@@ -278,6 +278,7 @@ import type {
   NodeUpdateRollbackPreviewParameters,
   NodeUpdateRollbackPreviewResult,
   NodeUpdateShowResult,
+  NodeUpdateStatusResult,
 } from "../node-update/index.js";
 import type {
   OrchestrationDispatchSettleTerminalParameters,
@@ -950,6 +951,7 @@ export type LocalNodeRequestPayload =
       NodeUpdateRollbackPreviewParameters
     >
   | LocalNodeRequest<"node.update.show", Readonly<Record<string, never>>>
+  | LocalNodeRequest<"node.update.status", Readonly<Record<string, never>>>
   | LocalNodeRequest<"port.lease.acquire", PortLeaseAcquireParameters>
   | LocalNodeRequest<"port.lease.list", PortLeaseListParameters>
   | LocalNodeRequest<"port.lease.release", PortLeaseReleaseParameters>
@@ -1446,6 +1448,7 @@ export type LocalNodeSuccessResult =
   | NodeUpdateRollbackConfirmResult
   | NodeUpdateRollbackPreviewResult
   | NodeUpdateShowResult
+  | NodeUpdateStatusResult
   | OrchestrationResult
   | PairingConfirmResult
   | PairingPreviewResult

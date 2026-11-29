@@ -1105,6 +1105,7 @@ const makeDefaultCliDependencies = (
         "resumeNodeUpdate",
         "setNodeUpdatePolicy",
         "showNodeUpdate",
+        "showNodeUpdateStatus",
       ],
     },
   ),

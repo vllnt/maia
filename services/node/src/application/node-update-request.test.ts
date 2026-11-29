@@ -9,6 +9,7 @@ import {
   Effect,
   FileSystem,
   Layer,
+  Schema,
   type Scope,
   Semaphore,
 } from "effect";
@@ -16,7 +17,10 @@ import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
 import { makeNodeUpdateDatabaseOperations } from "../node-update/index.js";
-import { assertNotPaused } from "../remote/install/index.js";
+import {
+  assertNotPaused,
+  RemoteInstallError,
+} from "../remote/install/index.js";
 import {
   defaultUpdaterFiles,
   lockPathOf,
@@ -24,7 +28,17 @@ import {
   type UpdateOperations,
   withUpdateLock,
 } from "../remote/update/index.js";
-import { makeSessionTestDatabase } from "../testing/database.js";
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  createSession,
+  listSessions,
+  sessionCreateRequestDigest,
+} from "../session/storage/index.js";
+import { readTurnQueue } from "../session/turn/storage/index.js";
+import {
+  makeSessionTestDatabase,
+  sessionTestRecordedAt,
+} from "../testing/database.js";
 
 import {
   executeNodeUpdateRequest,
@@ -38,6 +52,7 @@ const TARGET = "1.0.0-canary.9";
 const nil: null = JSON.parse("null");
 const SHOW = { method: "node.update.show", parameters: {} } as const;
 const CHECK = { method: "node.update.check", parameters: {} } as const;
+const STATUS = { method: "node.update.status", parameters: {} } as const;
 const POLICY_GET = {
   method: "node.update.policy.get",
   parameters: {},
@@ -67,6 +82,8 @@ const PREVIEW = {
 type Request = Parameters<typeof executeNodeUpdateRequest>[1];
 
 type Node = {
+  /** Makes every later install defer the way a drain does when the Node has a busy Session. */
+  readonly busy: () => void;
   readonly database: DatabaseSync;
   readonly files: Effect.Success<typeof defaultUpdaterFiles>;
   /** The Nodes the updater installed and rolled back, in order. */
@@ -102,10 +119,16 @@ const withNode = async (
             }),
           );
           const files = yield* defaultUpdaterFiles;
-          const stored = makeNodeUpdateDatabaseOperations(
-            database,
-            yield* Semaphore.make(1),
-          );
+          const stored = {
+            ...makeNodeUpdateDatabaseOperations(
+              database,
+              yield* Semaphore.make(1),
+            ),
+            listSessions: (input: Parameters<typeof listSessions>[1]) =>
+              Effect.sync(() => listSessions(database, input)),
+            readTurnQueue: (sessionId: string) =>
+              Effect.sync(() => readTurnQueue(database, sessionId)),
+          };
           const services = {
             database: stored,
             host: Layer.succeed(
@@ -118,10 +141,18 @@ const withNode = async (
           const moved: string[] = [];
           let channel = TARGET;
           let running = OLD;
+          let busy = false;
           const operations: UpdateOperations<FileSystem.FileSystem> = {
             assertNotPaused: assertNotPaused(files.pause),
             crashes: () => Effect.succeed([]),
             install: (node) => {
+              if (busy)
+                return Effect.fail(
+                  new RemoteInstallError({
+                    code: "busy",
+                    message: "1 Sessions are active, so the update waits.",
+                  }),
+                );
               moved.push(`install ${node.name}`);
               running = TARGET;
               return Effect.succeed({ instanceId: "instance-200" });
@@ -140,6 +171,9 @@ const withNode = async (
             stage: () => Effect.succeed("/staged/maia-node.release.json"),
           };
           yield* use({
+            busy: () => {
+              busy = true;
+            },
             database,
             files,
             moved,
@@ -469,6 +503,7 @@ describe("update requests", () => {
         const requests = [
           SHOW,
           CHECK,
+          STATUS,
           POLICY_GET,
           policySet("command_policy", "0", "manual"),
           PAUSE,
@@ -1076,6 +1111,306 @@ describe("update check requests", () => {
           paused: {},
           revision: "3",
         });
+      }),
+    );
+  });
+});
+
+/** A Session in `state`, created after every Session made before it. */
+const sessionIn = (
+  database: DatabaseSync,
+  index: number,
+  state: string,
+): string => {
+  const parameters = {
+    commandId: `command_status_${String(index)}`,
+    expectedRevision: "0",
+    workspaceId: "workspace_01",
+  } as const;
+  const { id } = createSession(
+    database,
+    {
+      actorId: "actor_local_user",
+      parameters,
+      requestDigest: sessionCreateRequestDigest(parameters),
+    },
+    sessionTestRecordedAt,
+  ).session;
+  database
+    .prepare("UPDATE sessions SET state = ? WHERE session_id = ?")
+    .run(state, id);
+  return id;
+};
+
+/** One turn of the Session in `state`, as a send or a finished run leaves it. */
+const turnIn = (
+  database: DatabaseSync,
+  sessionId: string,
+  state: "completed" | "queued" | "running",
+): void => {
+  database.exec("PRAGMA foreign_keys = OFF");
+  database
+    .prepare(
+      `INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text,
+         runtime_turn_id, response_text, revision, session_revision, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'Go.', NULLIF(?, ''), NULLIF(?, ''), 1, 1, ?, ?)`,
+    )
+    .run(
+      `turn_${sessionId}`,
+      sessionId,
+      `command_turn_${sessionId}`,
+      state,
+      state === "queued" ? "" : "runtime_turn",
+      state === "completed" ? "Done." : "",
+      sessionTestRecordedAt,
+      sessionTestRecordedAt,
+    );
+  database.exec("PRAGMA foreign_keys = ON");
+};
+
+const IDLE_STATUS = {
+  blocking: [],
+  blockingTotal: 0,
+  idle: true,
+  last: nil,
+  method: "node.update.status",
+  settings: nil,
+  waiting: nil,
+};
+
+const decodeStateFile = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      nodes: Schema.Record(
+        Schema.String,
+        Schema.Struct({
+          busy: Schema.optionalKey(
+            Schema.Struct({ since: Schema.Number, version: Schema.String }),
+          ),
+          version: Schema.optionalKey(Schema.String),
+        }),
+      ),
+    }),
+  ),
+);
+
+/** The updater's state file as the last run left it. */
+const stateOf = (node: Node) =>
+  Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+    fileSystem.readFileString(node.files.state),
+  ).pipe(Effect.map((text) => decodeStateFile(text)));
+
+/** Replaces the updater's state file with these Node records. */
+const writeNodes = (node: Node, nodes: Record<string, unknown>) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    yield* fileSystem.makeDirectory(dirname(node.files.state), {
+      recursive: true,
+    });
+    yield* fileSystem.writeFileString(
+      node.files.state,
+      JSON.stringify({ nodes }),
+    );
+  });
+
+/** Node a recorded on the release it runs, then deferred once as busy for the next release. */
+const deferredAsBusy = (node: Node) =>
+  Effect.gen(function* () {
+    node.release(OLD);
+    yield* node.tick;
+    node.release(TARGET);
+    node.busy();
+    return yield* node.tick;
+  });
+
+describe("update status requests", () => {
+  it("reports an idle Node whose updater has written no state file: nothing blocks and nothing waits", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        sessionIn(node.database, 0, "idle");
+        expect(yield* fileSystem.exists(node.files.state)).toBe(false);
+        expect(yield* node.request(STATUS)).toEqual(IDLE_STATUS);
+      }),
+    );
+  });
+
+  it("names each blocking Session with its reason, in the order the Sessions were created", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        const { database } = node;
+        const queued = sessionIn(database, 0, "running");
+        turnIn(database, queued, "queued");
+        const stopping = sessionIn(database, 1, "stopping");
+        sessionIn(database, 2, "idle");
+        const approval = sessionIn(database, 3, "waiting-approval");
+        sessionIn(database, 4, "interrupted");
+        const recovering = sessionIn(database, 5, "recovering");
+        sessionIn(database, 6, "stopped");
+        const starting = sessionIn(database, 7, "starting");
+        const active = sessionIn(database, 8, "running");
+        turnIn(database, active, "running");
+        sessionIn(database, 9, "failed");
+        expect(yield* node.request(STATUS)).toEqual({
+          ...IDLE_STATUS,
+          blocking: [
+            { sessionId: queued, why: "turn" },
+            { sessionId: stopping, why: "stopping" },
+            { sessionId: approval, why: "waiting-approval" },
+            { sessionId: recovering, why: "recovering" },
+            { sessionId: starting, why: "starting" },
+            { sessionId: active, why: "turn" },
+          ],
+          blockingTotal: 6,
+          idle: false,
+        });
+      }),
+    );
+  });
+
+  it("does not count a running Session whose turn queue is empty, nor one whose only turn has ended", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        sessionIn(node.database, 0, "running");
+        turnIn(
+          node.database,
+          sessionIn(node.database, 1, "running"),
+          "completed",
+        );
+        expect(yield* node.request(STATUS)).toEqual(IDLE_STATUS);
+      }),
+    );
+  });
+
+  it("lists the first 32 of 40 blocking Sessions and counts all 40", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        const ids = Array.from({ length: 40 }, (_, index) =>
+          sessionIn(node.database, index, "starting"),
+        );
+        expect(yield* node.request(STATUS)).toEqual({
+          ...IDLE_STATUS,
+          blocking: ids
+            .slice(0, 32)
+            .map((sessionId) => ({ sessionId, why: "starting" })),
+          blockingTotal: 40,
+          idle: false,
+        });
+      }),
+    );
+  });
+
+  it("reads past the first page of Sessions: the 102nd running Session alone has a turn, and blocks", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        const ids = Array.from({ length: 102 }, (_, index) =>
+          sessionIn(node.database, index, "running"),
+        );
+        const last = ids.at(-1) ?? "";
+        turnIn(node.database, last, "queued");
+        expect(yield* node.request(STATUS)).toEqual({
+          ...IDLE_STATUS,
+          blocking: [{ sessionId: last, why: "turn" }],
+          blockingTotal: 1,
+          idle: false,
+        });
+      }),
+    );
+  });
+
+  it("reports the release the updater deferred because this Node was busy, and since when", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        const report = yield* deferredAsBusy(node);
+        expect(report.nodes.map(({ outcome }) => outcome)).toEqual(["busy"]);
+        const [record] = Object.values((yield* stateOf(node)).nodes);
+        const since = record?.busy?.since ?? Number.NaN;
+        expect(yield* node.request(STATUS)).toEqual({
+          ...IDLE_STATUS,
+          waiting: { since: new Date(since).toISOString(), version: TARGET },
+        });
+      }),
+    );
+  });
+
+  it("reports no wait from the record of another Node, nor when two records fit this Node", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        yield* deferredAsBusy(node);
+        const { nodes } = yield* stateOf(node);
+        const [own = ""] = Object.keys(nodes);
+        const busy = { since: 1_795_000_000_000, version: TARGET };
+        const [name, transport, root] = own.split("|");
+        const remote = `b|ssh:host-b|${String(root)}|${PROFILE}`;
+        const otherProfile = `c|${String(transport)}|${String(root)}|other`;
+        const twin = `d|${String(transport)}|${String(root)}|${PROFILE}`;
+        expect(name).toBe("a");
+        yield* writeNodes(node, {
+          [otherProfile]: { busy, version: OLD },
+          [own]: { version: OLD },
+          [remote]: { busy, version: OLD },
+        });
+        expect(yield* node.request(STATUS)).toEqual(IDLE_STATUS);
+        yield* writeNodes(node, { [own]: { busy, version: OLD } });
+        expect(yield* node.request(STATUS)).toMatchObject({
+          waiting: { since: "2026-11-18T11:06:40.000Z", version: TARGET },
+        });
+        yield* writeNodes(node, {
+          [own]: { busy, version: OLD },
+          [twin]: { busy, version: OLD },
+        });
+        expect(yield* node.request(STATUS)).toEqual(IDLE_STATUS);
+        expect(yield* node.request(CHECK)).toMatchObject({ node: nil });
+      }),
+    );
+  });
+
+  it("fails like the show when the updater's state file cannot be read, whatever the Sessions do", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        sessionIn(node.database, 0, "starting");
+        yield* writeNodes(node, {});
+        yield* fileSystem.writeFileString(node.files.state, "not a state");
+        const shown = yield* node.request(SHOW).pipe(Effect.flip);
+        const status = yield* node.request(STATUS).pipe(Effect.flip);
+        expect(shown).toMatchObject({
+          code: "storage_conflict",
+          message: expect.stringMatching(/updater state file .* is invalid/u),
+        });
+        expect({ code: status.code, message: status.message }).toEqual({
+          code: shown.code,
+          message: shown.message,
+        });
+      }),
+    );
+  });
+
+  it("fails when the Sessions cannot be listed or a turn queue cannot be read, and never answers idle in their place", async () => {
+    await withNode((node) =>
+      Effect.gen(function* () {
+        const unreadable = makeNodeRuntimeError(
+          "storage_failed",
+          "The store cannot be read.",
+        );
+        const statusWith = (
+          reads: Partial<NodeUpdateRequestServices["database"]>,
+        ) =>
+          executeNodeUpdateRequest(
+            {
+              ...node.services,
+              database: { ...node.services.database, ...reads },
+            },
+            STATUS,
+          ).pipe(Effect.flip);
+        sessionIn(node.database, 0, "running");
+        expect(
+          yield* statusWith({ listSessions: () => Effect.fail(unreadable) }),
+        ).toBe(unreadable);
+        expect(
+          yield* statusWith({ readTurnQueue: () => Effect.fail(unreadable) }),
+        ).toBe(unreadable);
+        expect(yield* node.request(STATUS)).toEqual(IDLE_STATUS);
       }),
     );
   });

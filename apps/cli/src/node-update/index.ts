@@ -11,5 +11,6 @@ export {
   runNodeUpdateResume,
   runNodeUpdateRollback,
   runNodeUpdateShow,
+  runNodeUpdateStatus,
 } from "./commands.js";
 export { pendingPhrases, repairLines } from "./output.js";

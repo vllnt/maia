@@ -22,6 +22,13 @@ export const NODE_UPDATE_TREE = {
       { run: [update, "runNodeUpdateCheck"] },
     ],
     [
+      "node update status",
+      1,
+      "node.update.status",
+      "Show whether an update can restart the Node now and what blocks it.",
+      { run: [update, "runNodeUpdateStatus"] },
+    ],
+    [
       "node update policy show",
       1,
       "node.update.policy.get",

@@ -9,6 +9,7 @@ import type {
   NodeUpdateRollbackConfirmResult,
   NodeUpdateRollbackPreviewResult,
   NodeUpdateShowResult,
+  NodeUpdateStatusResult,
 } from "@maiaos/sdk";
 
 import { cell, fields, formatRows, tab } from "../command-line/emit/index.js";
@@ -23,7 +24,8 @@ export type NodeUpdateResult =
   | NodeUpdateResumeResult
   | NodeUpdateRollbackConfirmResult
   | NodeUpdateRollbackPreviewResult
-  | NodeUpdateShowResult;
+  | NodeUpdateShowResult
+  | NodeUpdateStatusResult;
 
 /** JSON output is the lossless SDK result; text is one labelled line per field. */
 export type CliNodeUpdateResult = {
@@ -175,6 +177,38 @@ const checkText = (result: NodeUpdateCheckResult): string =>
     ["Revision", result.revision],
   ]);
 
+/** Whether an update can restart the Node now on one line: `yes`, or the count of the Sessions that block it and each one listed with its reason. */
+const idleWords = ({
+  blocking,
+  blockingTotal,
+  idle,
+}: NodeUpdateStatusResult): string => {
+  if (idle) return "yes";
+  const count =
+    blockingTotal === 1
+      ? "1 Session blocks an update"
+      : `${String(blockingTotal)} Sessions block an update`;
+  const cut =
+    blocking.length < blockingTotal
+      ? `, the first ${String(blocking.length)}`
+      : "";
+  const listed = blocking
+    .map(({ sessionId, why }) => `${sessionId} (${why})`)
+    .join(", ");
+  return `no, ${count}${cut}: ${listed}`;
+};
+
+const statusText = (result: NodeUpdateStatusResult): string =>
+  fields([
+    ["Idle", idleWords(result)],
+    [
+      "Waiting",
+      result.waiting === null
+        ? undefined
+        : `${result.waiting.version} since ${result.waiting.since}`,
+    ],
+  ]);
+
 const policyText = (result: NodeUpdatePolicyGetResult): string =>
   fields([
     ["Policy", policyWords(result)],
@@ -197,6 +231,8 @@ export const formatNodeUpdateResult = ({
       return showText(result);
     case "node.update.check":
       return checkText(result);
+    case "node.update.status":
+      return statusText(result);
     case "node.update.policy.get":
       return policyText(result);
     case "node.update.policy.set":

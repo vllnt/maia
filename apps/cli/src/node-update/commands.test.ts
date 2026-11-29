@@ -340,6 +340,81 @@ void test("node update check prints the web app on one line, and nothing when th
   });
 });
 
+const idleStatus = {
+  blocking: [],
+  blockingTotal: 0,
+  idle: true,
+  last: nil,
+  method: "node.update.status",
+  settings: nil,
+  waiting: nil,
+} as const;
+
+const busyStatus = {
+  ...idleStatus,
+  blocking: [
+    { sessionId: "session_a", why: "starting" },
+    { sessionId: "session_b", why: "turn" },
+  ],
+  blockingTotal: 2,
+  idle: false,
+  waiting: { since: validUntil, version: "1.0.0-canary.9" },
+} as const;
+
+void test("node update status prints one line for an idle Node and no waiting line", async () => {
+  const output = answering(idleStatus);
+  assert.equal(await output.run(["node", "update", "status"]), 0);
+  assert.deepEqual(output.requests, [
+    { method: "node.update.status", parameters: {} },
+  ]);
+  assert.equal(output.stdout.join(""), "Idle: yes\n");
+  const json = answering(idleStatus);
+  assert.equal(await json.run(["--json", "node", "update", "status"]), 0);
+  assert.deepEqual(JSON.parse(json.stdout.join("")), {
+    ok: true,
+    result: { command: "node.update.status", result: idleStatus },
+  });
+});
+
+void test("node update status prints the count and each blocking Session with its reason, and the release it waits for", async () => {
+  const output = answering(busyStatus);
+  assert.equal(await output.run(["node", "update", "status"]), 0);
+  assert.equal(
+    output.stdout.join(""),
+    [
+      "Idle:    no, 2 Sessions block an update: session_a (starting), session_b (turn)",
+      "Waiting: 1.0.0-canary.9 since 2026-11-19T10:00:30.000Z",
+      "",
+    ].join("\n"),
+  );
+  const one = answering({
+    ...busyStatus,
+    blocking: [{ sessionId: "session_a", why: "waiting-approval" }],
+    blockingTotal: 1,
+    waiting: nil,
+  });
+  assert.equal(await one.run(["node", "update", "status"]), 0);
+  assert.equal(
+    one.stdout.join(""),
+    "Idle: no, 1 Session blocks an update: session_a (waiting-approval)\n",
+  );
+  const json = answering(busyStatus);
+  assert.equal(await json.run(["--json", "node", "update", "status"]), 0);
+  assert.deepEqual(JSON.parse(json.stdout.join("")), {
+    ok: true,
+    result: { command: "node.update.status", result: busyStatus },
+  });
+});
+
+void test("node update status says how many Sessions block when the list is cut", async () => {
+  const output = answering({ ...busyStatus, blockingTotal: 40 });
+  assert.equal(await output.run(["node", "update", "status"]), 0);
+  assert.match(
+    output.stdout.join(""),
+    /^Idle: +no, 40 Sessions block an update, the first 2: session_a \(starting\), session_b \(turn\)\n/u,
+  );
+});
+
 void test("node update policy show prints the word and the revision a change must repeat", async () => {
   const output = answering({
     method: "node.update.policy.get",
@@ -469,6 +544,8 @@ void test("node update policy set refuses a missing revision, an unknown word an
       ["node", "update", "policy", "set", "manual", "--expected-revision", "x"],
       ["node", "update", "policy", "show", "manual"],
       ["node", "update", "check", "node-a"],
+      ["node", "update", "status", "node-a"],
+      ["node", "update", "status", "--now"],
     ].map((argv) => output.run(argv)),
   );
   codes.forEach((code) => {

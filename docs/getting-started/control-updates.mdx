@@ -3,7 +3,7 @@ title: Pause, resume and roll back updates
 description: Check for a release, set the update policy, install it on a Node now, pause and resume the updater, and roll a Node back, with maia or an agent's tools.
 ---
 
-The updater keeps each Node on the newest release. On the machine where it runs, eight commands read and steer it. They are a source candidate: built and tested, but not release-qualified.
+The updater keeps each Node on the newest release. On the machine where it runs, nine commands read and steer it. They are a source candidate: built and tested, but not release-qualified.
 
 ## Read the state
 
@@ -157,6 +157,23 @@ Set the cap in the updater config, in whole minutes from 0 to 1440. The default 
 
 The count starts over when a newer release comes out and ends when the Node reaches the release or rolls back. A pause starts no count and stops every restart, but a count that is already running keeps counting by the clock. An install you run by hand does not restart a busy Node, unless it sends the updater's own contract call (`--contract 1 --restart-busy`).
 
+## See what an update waits for
+
+```sh
+maia node update status
+```
+
+The status is the Node's own answer: it reads its Sessions with the same rule the updater applies before a restart. It makes no network call and changes nothing.
+
+The answer describes the moment of the read: the Node lists its Sessions, then reads the turn queue of each running one, so a Session that starts or ends a turn meanwhile can be missed or still be named. The status is advisory. The updater does not act on it: it reads the Sessions itself before each restart.
+
+- `Idle`: `yes` when no Session is working, so an update could restart the Node now. Otherwise `no`, the count of the Sessions that block an update, and each one with its reason. The reason is the Session's state for `starting`, `stopping`, `recovering` and `waiting-approval`, and `turn` for a running Session with an active or queued turn. A running Session between turns blocks nothing.
+- `Waiting`: the release the updater deferred because this Node was busy, and since when: the first run that deferred it, from which the count toward `busyRestartMinutes` runs. The line is absent when the updater waits for nothing.
+
+`--json` carries `idle`, `blocking`, `blockingTotal`, `waiting`, `settings` and `last`, each in every answer. `blocking` lists at most 32 Sessions as `{ "sessionId": <ID>, "why": <reason> }`, in the order the Sessions were created, oldest first. `blockingTotal` counts them all, so it can be larger than the list. It counts the Sessions in a transitional state plus the running Sessions with a turn, so it can also be larger than the count the updater prints while it drains. `waiting` is `{ "since": <time>, "version": <release> }`, or `null` when nothing waits. `settings` and `last` are reserved for the updater's three waits and for how the last update ended; the updater records neither yet, so both are `null`.
+
+`Waiting` describes this machine's own Node, the one `check` prints as `Node`. When no record of the updater or more than one fits, it is absent. It can stay set after the Node became idle, until the updater's next run plans that Node: an idle Node with a release waiting is normal between runs and under a pause. A state file of the updater that cannot be read fails the command, as it fails `show`.
+
 ## The release installs itself
 
 The updater checks the release it downloaded, then runs that release's own `maia-node remote install` and reads its answer. So the service units on the host are the ones the installed release writes, and a change of the unit layout takes effect with the update that carries it. A release that cannot start, or that does not take the call in install contract 1, fails the update before anything changes, and the Node keeps the release it runs. So does a host that the release's installer refuses: the update's report names each blocker with its code, message and remedy. A release that takes the call and then stops without its answer leaves the attempt open, and the next run checks the Node before it installs again. The updater runs that installer with the Node's `runtime` from the updater config, so that Node.js must run on the machine that runs the updater as well as on the Node's host. An updater from before this change installs with its own code, so its last update writes the units of the older release; the update after it writes the new ones.
@@ -237,4 +254,4 @@ A refusal changes nothing: it does not stop or restart the unit, re-point the re
 
 ## Agent tools
 
-An agent reaches the same updater through `maia mcp`: `node_update_show`, `node_update_pause` and `node_update_resume`. There is no tool for the check, the policy, an install or a rollback. The check and the policy stay on the command line, which keeps the list of tools every agent reads short. An install and a rollback each need a person to confirm them, so they stay there too.
+An agent reaches the same updater through `maia mcp`: `node_update_show`, `node_update_pause` and `node_update_resume`. There is no tool for the check, the status, the policy, an install or a rollback. The check, the status and the policy stay on the command line, which keeps the list of tools every agent reads short. An install and a rollback each need a person to confirm them, so they stay there too.

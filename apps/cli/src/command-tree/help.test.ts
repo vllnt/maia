@@ -142,8 +142,12 @@ const NODE_HELP_BUDGET_BYTES = 4672;
  * The status of every node (HLS-1), which each of the 99 groups now states,
  * on top of main at a5ede46f (ROUTINE-EDIT, #635) reaches 116,702 bytes with
  * a nightly version; this review sets 114 KiB (D-428).
+ * D-410 (2026-11-29, node.update.status): merged with main at cf07f4855
+ * (UXF-3, #647), the `node update status` leaf reaches 116,890 bytes with a
+ * nightly version (+269 over main's 116,621 measured at cf07f4855, which left
+ * 115 under 114 KiB); this review sets 115 KiB.
  */
-const TREE_HELP_BUDGET_BYTES = 114 * 1024;
+const TREE_HELP_BUDGET_BYTES = 115 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

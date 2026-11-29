@@ -6,6 +6,10 @@ import type {
 import { Effect, type FileSystem, type Layer, Option, Schema } from "effect";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
+import {
+  readUpdateBlockers,
+  type UpdateBlockerReads,
+} from "../node-update/idle/index.js";
 import type {
   ApplyConfirmation,
   NodeUpdateDatabaseOperations,
@@ -19,6 +23,7 @@ import {
   readCheck,
   readOverview,
   readPolicyWith,
+  readWaiting,
   requestApply,
   requestRollback,
   resumeWith,
@@ -276,6 +281,35 @@ const checkOf = (
     }),
   );
 
+/** The update store beside the two Session reads the status takes from the Node's own stores. */
+type NodeUpdateStores = NodeUpdateDatabaseOperations &
+  UpdateBlockerReads<NodeRuntimeError>;
+
+/**
+ * Whether an update can restart this Node now (D-410): the Sessions that block
+ * it, read from the Node's own stores with the rule the updater's drain
+ * applies, beside the release the updater deferred for this Node as busy. The
+ * updater records neither its settings nor how the last update ended yet, so
+ * both are null.
+ */
+const statusOf = (
+  database: NodeUpdateStores,
+  onHost: OnHost,
+  profile: string,
+) =>
+  Effect.all([
+    readUpdateBlockers(database),
+    onHost((files) => readWaiting(files, profile)),
+  ]).pipe(
+    Effect.map(([blockers, waiting]) => ({
+      ...blockers,
+      idle: blockers.blockingTotal === 0,
+      last: nil,
+      settings: nil,
+      waiting: orNil(waiting),
+    })),
+  );
+
 /**
  * The updater on this Node's machine: its pause flag, policy and state live in
  * the home state directory, the same files `maia-node remote pause` and the
@@ -283,7 +317,7 @@ const checkOf = (
  * `current` is the version this Node runs and `profile` the one it serves.
  */
 export const makeNodeUpdate = (
-  database: NodeUpdateDatabaseOperations,
+  database: NodeUpdateStores,
   identity: { readonly current: string; readonly profile: string },
   host: Layer.Layer<FileSystem.FileSystem> = NodeFileSystem.layer,
 ) => {
@@ -301,13 +335,14 @@ export const makeNodeUpdate = (
       onHost(readOverview),
       (revision, overview) => ({ ...overview, revision }),
     ),
+    status: statusOf(database, onHost, identity.profile),
   };
 };
 
 type NodeUpdateService = ReturnType<typeof makeNodeUpdate>;
 
 export type NodeUpdateRequestServices = {
-  readonly database: NodeUpdateDatabaseOperations;
+  readonly database: NodeUpdateStores;
   /** The files the updater reads and writes; the Node's own home unless a test supplies one. */
   readonly host?: Layer.Layer<FileSystem.FileSystem>;
   /** The version this Node runs, which `node.update.check` reports as current. */
@@ -373,6 +408,8 @@ const run = (
       return tagged(request.method)(update.show);
     case "node.update.check":
       return tagged(request.method)(update.check);
+    case "node.update.status":
+      return tagged(request.method)(update.status);
     case "node.update.policy.get":
       return tagged(request.method)(update.policy);
     case "node.update.policy.set":

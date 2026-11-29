@@ -19,6 +19,7 @@ import {
   nodeUpdateRollbackPreviewParametersEffectSchema,
   nodeUpdateRollbackPreviewResultEffectSchema,
   nodeUpdateShowResultEffectSchema,
+  nodeUpdateStatusResultEffectSchema,
 } from "./effect-schema.js";
 
 const make = makeEffectRuntimeSchema;
@@ -35,6 +36,13 @@ export const nodeUpdateCheckResultSchema = make(
 );
 export type NodeUpdateCheckResult = InferRuntimeSchema<
   typeof nodeUpdateCheckResultSchema
+>;
+
+export const nodeUpdateStatusResultSchema = make(
+  nodeUpdateStatusResultEffectSchema,
+);
+export type NodeUpdateStatusResult = InferRuntimeSchema<
+  typeof nodeUpdateStatusResultSchema
 >;
 
 export const nodeUpdatePolicyGetResultSchema = make(

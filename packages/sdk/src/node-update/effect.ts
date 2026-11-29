@@ -15,6 +15,7 @@ import {
   type NodeUpdateRollbackPreviewParameters,
   nodeUpdateRollbackPreviewResultSchema,
   nodeUpdateShowResultSchema,
+  nodeUpdateStatusResultSchema,
 } from "@maiaos/protocol";
 
 import {
@@ -222,4 +223,10 @@ export const makeNodeUpdateOperations = <TError>(
   ...pauseOperations(request),
   ...policyOperations(request),
   ...rollbackOperations(request),
+  showNodeUpdateStatus: (options) =>
+    request(
+      { method: "node.update.status", parameters: {} },
+      nodeUpdateStatusResultSchema,
+      options,
+    ),
 });

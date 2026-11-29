@@ -33,5 +33,7 @@ export {
   nodeUpdateRollbackPreviewResultSchema,
   type NodeUpdateShowResult,
   nodeUpdateShowResultSchema,
+  type NodeUpdateStatusResult,
+  nodeUpdateStatusResultSchema,
 } from "./contract.js";
 export { NODE_UPDATE_FEATURE } from "./feature.js";

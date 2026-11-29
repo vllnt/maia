@@ -214,6 +214,42 @@ void test("a check carries the update a person requested", async () => {
   );
 });
 
+const statusResult = {
+  blocking: [
+    { sessionId: "session_01", why: "waiting-approval" },
+    { sessionId: "session_02", why: "turn" },
+  ],
+  blockingTotal: 2,
+  idle: false,
+  last: nil,
+  method: "node.update.status",
+  settings: nil,
+  waiting: { since: "2026-11-21T09:00:00.000Z", version: "0.1.0-c" },
+} as const;
+
+void test("a status asks for node.update.status with no parameter and returns what the Node answered", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(statusResult, seen).showNodeUpdateStatus(options),
+    statusResult,
+  );
+  assert.deepEqual(seen, [{ method: "node.update.status", parameters: {} }]);
+});
+
+void test("a status with a key the contract does not know, or a reason it does not know, is an invalid response", async () => {
+  await assert.rejects(
+    clientFor({ ...statusResult, extra: true }).showNodeUpdateStatus(options),
+    failsWith("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor({
+      ...statusResult,
+      blocking: [{ sessionId: "session_01", why: "running" }],
+    }).showNodeUpdateStatus(options),
+    failsWith("invalid_response"),
+  );
+});
+
 void test("a check carries the web app the updater remembers", async () => {
   const web = {
     failure: {

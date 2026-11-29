@@ -23,6 +23,7 @@ import {
   nodeUpdateRollbackPreviewParametersSchema,
   type NodeUpdateRollbackPreviewResult,
   type NodeUpdateShowResult,
+  type NodeUpdateStatusResult,
 } from "@maiaos/sdk";
 
 import type { CliNodeEffect, CliNodeOperations } from "../local-node/index.js";
@@ -101,7 +102,7 @@ const pauseOperations = (node: CliNodeOperations) => ({
     ),
 });
 
-/** What the updater found and what it may do about it: two reads and one change, which carries its command ID and the policy revision it read. */
+/** What the updater found, whether the Node is idle enough for it and what the updater may do about it: three reads and one change, which carries its command ID and the policy revision it read. */
 const policyOperations = (node: CliNodeOperations) => ({
   checkNodeUpdate: (): CliNodeEffect<NodeUpdateCheckResult> =>
     node.runNodeClientOperation((client, options) =>
@@ -120,6 +121,10 @@ const policyOperations = (node: CliNodeOperations) => ({
       (client, parameters, options) =>
         client.setNodeUpdatePolicy(parameters, options),
       { commandId: input.commandId },
+    ),
+  showNodeUpdateStatus: (): CliNodeEffect<NodeUpdateStatusResult> =>
+    node.runNodeClientOperation((client, options) =>
+      client.showNodeUpdateStatus(options),
     ),
 });
 

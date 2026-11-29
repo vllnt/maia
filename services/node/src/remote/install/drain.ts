@@ -10,6 +10,11 @@ import { Cause, Context, Duration, Effect, Exit, Ref, Schedule } from "effect";
 import { constUndefined } from "effect/Function";
 
 import { UPDATE_HOLD_REASON } from "../../hold/index.js";
+import {
+  hasPendingTurn,
+  RUNNING_SESSION_STATES as RUNNING_STATES,
+  TRANSITIONAL_SESSION_STATES as TRANSITIONAL_STATES,
+} from "../../node-update/idle/index.js";
 import { RemoteCommand } from "../command/index.js";
 import { renderBridgeScript, type ServiceDefinition } from "../host/index.js";
 
@@ -17,18 +22,6 @@ import { RemoteInstallError } from "./error.js";
 import { assertResources } from "./resources.js";
 import { unitIsActive } from "./steps.js";
 
-/**
- * Session states in which a restart cuts off work: a start, a stop, a
- * recovery or a turn waiting for approval. A started `running` Session
- * counts as busy while it has an active or queued turn.
- */
-const TRANSITIONAL_STATES = [
-  "recovering",
-  "starting",
-  "stopping",
-  "waiting-approval",
-] as const;
-const RUNNING_STATES = ["running"] as const;
 const SESSION_READS = 8;
 const PAGE = 100;
 const RETRY_DELAY = Duration.millis(200);
@@ -398,11 +391,7 @@ const withTurns = (client: DrainClient, ids: readonly string[]) =>
           { sessionId },
           { messageId: `update-turns-${sessionId}` },
         ),
-      ).pipe(
-        Effect.map(
-          (turns) => turns.activeTurn !== undefined || turns.queue.length > 0,
-        ),
-      ),
+      ).pipe(Effect.map(hasPendingTurn)),
     { concurrency: SESSION_READS },
   ).pipe(Effect.map((busy) => busy.filter(Boolean).length));
 

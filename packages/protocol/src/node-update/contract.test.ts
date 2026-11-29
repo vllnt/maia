@@ -24,6 +24,7 @@ import {
   nodeUpdateRollbackPreviewParametersSchema,
   nodeUpdateRollbackPreviewResultSchema,
   nodeUpdateShowResultSchema,
+  nodeUpdateStatusResultSchema,
 } from "./index.js";
 
 const confirmation = {
@@ -265,6 +266,174 @@ describe("node update policy and check contract", () => {
         coordinator: false,
         paired: true,
       });
+    });
+  });
+});
+
+const idleStatus = {
+  blocking: [],
+  blockingTotal: 0,
+  idle: true,
+  last: nil,
+  method: "node.update.status",
+  settings: nil,
+  waiting: nil,
+};
+
+const waitingStatus = {
+  ...idleStatus,
+  blocking: [
+    { sessionId: "session_01", why: "starting" },
+    { sessionId: "session_02", why: "stopping" },
+    { sessionId: "session_03", why: "recovering" },
+    { sessionId: "session_04", why: "waiting-approval" },
+    { sessionId: "session_05", why: "turn" },
+  ],
+  blockingTotal: 5,
+  idle: false,
+  last: {
+    at: "2026-11-21T08:00:00.000Z",
+    outcome: "restarted-busy",
+    text: "x".repeat(256),
+    version: "0.1.0-b",
+  },
+  settings: { busyRestartMinutes: 30, idleWaitMinutes: 10, soakMinutes: 60 },
+  waiting: { since: "2026-11-21T09:00:00.000Z", version: "0.1.0-c" },
+};
+
+const blockingOf = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    sessionId: `session_${String(index)}`,
+    why: "turn",
+  }));
+
+describe("node update status contract", () => {
+  it("answers a status with whether the Node is idle, what blocks it and what the updater waits for", () => {
+    expect(nodeUpdateStatusResultSchema.safeParse(idleStatus).success).toBe(
+      true,
+    );
+    expect(nodeUpdateStatusResultSchema.safeParse(waitingStatus).success).toBe(
+      true,
+    );
+    ["updated", "failed", "rolled-back", "restarted-busy"].forEach(
+      (outcome) => {
+        expect(
+          nodeUpdateStatusResultSchema.safeParse({
+            ...idleStatus,
+            last: { at: "2026-11-21T08:00:00.000Z", outcome, version: "1.0.0" },
+          }).success,
+        ).toBe(true);
+      },
+    );
+  });
+
+  it("lists at most 32 blocking Sessions beside a count that may exceed it", () => {
+    expect(
+      nodeUpdateStatusResultSchema.safeParse({
+        ...waitingStatus,
+        blocking: blockingOf(32),
+        blockingTotal: 40,
+      }).success,
+    ).toBe(true);
+    expect(
+      nodeUpdateStatusResultSchema.safeParse({
+        ...waitingStatus,
+        blocking: blockingOf(33),
+        blockingTotal: 40,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("refuses an excess key at every level, an unknown reason and an unknown outcome", () => {
+    const { last, settings, waiting } = waitingStatus;
+    [
+      { extra: true },
+      { revision: "3" },
+      { blocking: [{ extra: true, sessionId: "session_01", why: "turn" }] },
+      { blocking: [{ sessionId: "session_01", why: "running" }] },
+      { blocking: [{ sessionId: "session_01", why: "idle" }] },
+      { blocking: [{ sessionId: "session 01", why: "turn" }] },
+      { blocking: [{ why: "turn" }] },
+      { last: { ...last, outcome: "deferred" } },
+      { last: { ...last, extra: true } },
+      { last: { ...last, text: "x".repeat(257) } },
+      { last: { ...last, at: "yesterday" } },
+      { last: { ...last, version: "../1" } },
+      { settings: { ...settings, extra: true } },
+      { settings: { ...settings, idleWaitMinutes: -1 } },
+      { settings: { ...settings, idleWaitMinutes: 1.5 } },
+      { settings: { ...settings, busyRestartMinutes: 1441 } },
+      { settings: { ...settings, soakMinutes: 1441 } },
+      { settings: { busyRestartMinutes: 30, idleWaitMinutes: 10 } },
+      { waiting: { ...waiting, extra: true } },
+      { waiting: { ...waiting, since: "tomorrow" } },
+      { waiting: { since: waiting.since } },
+      { blockingTotal: -1 },
+      { blockingTotal: 1.5 },
+      { idle: "yes" },
+    ].forEach((patch) => {
+      expect(
+        nodeUpdateStatusResultSchema.safeParse({ ...waitingStatus, ...patch })
+          .success,
+      ).toBe(false);
+    });
+  });
+
+  it("keeps every key present: a value the Node does not have is null, never absent", () => {
+    (
+      [
+        "blocking",
+        "blockingTotal",
+        "idle",
+        "last",
+        "settings",
+        "waiting",
+      ] as const
+    ).forEach((key) => {
+      const { [key]: _dropped, ...rest } = idleStatus;
+      expect(nodeUpdateStatusResultSchema.safeParse(rest).success).toBe(false);
+    });
+  });
+
+  it("joins the local Node request and result unions, with no parameter", () => {
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "node.update.status",
+        parameters: {},
+      }).success,
+    ).toBe(true);
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "node.update.status",
+        parameters: { node: "node-a" },
+      }).success,
+    ).toBe(false);
+    expect(localNodeSuccessResultSchema.safeParse(waitingStatus).success).toBe(
+      true,
+    );
+  });
+
+  it("is a plain read like the show: the CLI and a paired client call it, a coordinator has no tool", () => {
+    const byMethod = new Map(
+      NODE_UPDATE_FEATURE.operations.map((operation) => [
+        operation.method,
+        operation,
+      ]),
+    );
+    const status = byMethod.get("node.update.status");
+    expect(status?.policy).toEqual(byMethod.get("node.update.show")?.policy);
+    expect(status?.primitives).toEqual(["read"]);
+    expect(status?.projections).toMatchObject({
+      agent: { access: "unsupported" },
+      cli: true,
+      coordinator: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    });
+    expect(status?.sdk).toEqual({
+      client: "local-node",
+      operation: "showNodeUpdateStatus",
     });
   });
 });

@@ -16,6 +16,7 @@ import type {
   NodeUpdateRollbackPreviewParameters,
   NodeUpdateRollbackPreviewResult,
   NodeUpdateShowResult,
+  NodeUpdateStatusResult,
 } from "@maiaos/protocol";
 
 import type { LocalNodeRequestOptions } from "../request/index.js";
@@ -58,4 +59,8 @@ export type NodeUpdateClient = {
   readonly showNodeUpdate: (
     options: LocalNodeRequestOptions,
   ) => Promise<NodeUpdateShowResult>;
+  /** Whether an update can restart this Node now, the Sessions that block it and what the updater waits for. */
+  readonly showNodeUpdateStatus: (
+    options: LocalNodeRequestOptions,
+  ) => Promise<NodeUpdateStatusResult>;
 };

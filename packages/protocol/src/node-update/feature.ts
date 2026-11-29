@@ -30,6 +30,12 @@ import {
  * own stream. The check and the policy have no coordinator tool: the tool list
  * every coordinator reads has a size budget, and a person or the command line
  * sets them.
+ *
+ * The status is the one read of whether an update can restart this Node now
+ * (D-410): the Node computes it from its own Sessions with the rule the
+ * updater applies, and adds what the updater waits for. The other results
+ * gain no key for it, because a page loaded before an update decodes them
+ * strictly. It has no coordinator tool for the same size budget.
  */
 export const NODE_UPDATE_FEATURE_OPERATIONS = [
   {
@@ -92,6 +98,34 @@ export const NODE_UPDATE_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "checkNodeUpdate" },
+  },
+  {
+    method: "node.update.status",
+    nodeHandler: "nodeUpdate",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request the update status yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "showNodeUpdateStatus" },
   },
   {
     method: "node.update.policy.get",

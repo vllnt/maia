@@ -479,6 +479,7 @@ export {
   nodeUpdateRollbackPreviewParametersSchema,
   type NodeUpdateRollbackPreviewResult,
   type NodeUpdateShowResult,
+  type NodeUpdateStatusResult,
 } from "./node-update/index.js";
 export {
   type PairingClient,

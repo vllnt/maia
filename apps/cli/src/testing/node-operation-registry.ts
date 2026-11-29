@@ -113,6 +113,7 @@ const inventoryRows = [
   [1, "node.reach.confirm", "confirmReach"],
   [1, "node.update.show", "showNodeUpdate"],
   [1, "node.update.check", "checkNodeUpdate"],
+  [1, "node.update.status", "showNodeUpdateStatus"],
   [1, "node.update.policy.get", "getNodeUpdatePolicy"],
   [1, "node.update.policy.set", "setNodeUpdatePolicy"],
   [1, "node.update.pause", "pauseNodeUpdate"],
