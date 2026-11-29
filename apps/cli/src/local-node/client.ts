@@ -412,14 +412,16 @@ export const revisionOrCurrent = <TShown>(
  * more: when the revision moved, the message gives both revisions and the
  * command to run again, which reads anew. A conflict that leaves the revision
  * unchanged, and every conflict on a named revision, keeps the Node's own
- * message.
+ * message. `retry` is the whole command to run again. A caller whose command
+ * takes an option that `retry` would leave out gives none, and the message
+ * then names no command.
  */
 export const changeAtRevision = <TShown, TValue>(
   named: string | undefined,
   input: {
     readonly change: (revision: string) => CliNodeEffect<TValue>;
     readonly read: () => CliNodeEffect<TShown>;
-    readonly retry: string;
+    readonly retry?: string;
     readonly revisionOf: (shown: TShown) => CliNodeResult<string>;
   },
 ): CliNodeEffect<TValue> =>
@@ -432,7 +434,8 @@ export const changeAtRevision = <TShown, TValue>(
     if (changed.error.code !== "storage_conflict") return changed;
     const now = yield* revisionOrCurrent(undefined, read, revisionOf);
     if (!now.ok || now.value === expected.value) return changed;
-    const message = `The revision changed after this command read it (${expected.value}, now ${now.value}). Run 'maia ${retry}' again.`;
+    const again = retry === undefined ? "the command" : `'maia ${retry}'`;
+    const message = `The revision changed after this command read it (${expected.value}, now ${now.value}). Run ${again} again.`;
     return { ...changed, error: { ...changed.error, message } };
   });
 

@@ -17,7 +17,7 @@ import {
   type ParsedOptions,
   parseOptions,
   parseOptionsWith,
-  readExpectedRevision,
+  readOptionalRevision,
   requirePositionals,
 } from "../command-line/input/index.js";
 import {
@@ -27,7 +27,7 @@ import {
   TWO_PHASE_FLAGS,
 } from "../command-line/two-phase/index.js";
 import type { CliNodeResult } from "../local-node/index.js";
-import { commandIdentifier } from "../local-node/index.js";
+import { changeAtRevision, commandIdentifier } from "../local-node/index.js";
 
 import type { NodeUpdateCliDependencies } from "./client.js";
 import {
@@ -118,7 +118,11 @@ const readPolicyWord = (word: string | undefined) => {
   return policy;
 };
 
-/** `maia node update policy set <automatic|notify|manual> --expected-revision <revision>`. */
+/**
+ * `maia node update policy set <automatic|notify|manual>`: a change to the
+ * policy at the revision the person named, or else at the one a read of the
+ * policy shows now.
+ */
 export const runNodeUpdatePolicySet = (
   tokens: readonly string[],
   context: CommandContext,
@@ -126,14 +130,19 @@ export const runNodeUpdatePolicySet = (
   Effect.gen(function* () {
     const { options, positionals } = parseOptions(tokens, POLICY_SET_OPTIONS);
     requirePositionals(positionals, 1);
-    const { setNodeUpdatePolicy } = context.dependencies;
-    if (setNodeUpdatePolicy === undefined) return yield* missingClient();
+    const { getNodeUpdatePolicy, setNodeUpdatePolicy } = context.dependencies;
+    if (getNodeUpdatePolicy === undefined || setNodeUpdatePolicy === undefined)
+      return yield* missingClient();
     const value = readPolicyWord(positionals[0]);
-    const revision = readExpectedRevision(options.get("--expected-revision"));
+    const named = readOptionalRevision(options);
     const commandId = yield* commandIdentifier(options.get("--command-id"));
-    return write(context)(
-      yield* setNodeUpdatePolicy({ commandId, revision, value }),
-    );
+    const changed = yield* changeAtRevision(named, {
+      change: (revision) => setNodeUpdatePolicy({ commandId, revision, value }),
+      read: getNodeUpdatePolicy,
+      retry: `node update policy set ${value}`,
+      revisionOf: ({ revision }) => ({ ok: true, value: revision }),
+    });
+    return write(context)(changed);
   });
 
 const PAUSE_OPTIONS = new Set(["--command-id", "--reason"]);

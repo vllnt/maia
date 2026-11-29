@@ -42,8 +42,8 @@ const write =
 
 const unavailable = () => Effect.die(new Error("Missing goal client."));
 
-/** The Node's own answer to an update or a clear of a Session without a goal. */
-const NO_GOAL = {
+/** The Node's own answer to an update, a clear or a pause of a Session without a goal. */
+export const NO_GOAL = {
   code: "resource_not_found",
   message: "The Session has no goal.",
   retryable: false,

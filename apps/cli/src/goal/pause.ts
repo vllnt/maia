@@ -16,7 +16,7 @@ import {
   type OptionSpec,
   type ParsedOptions,
   parseOptionsWith,
-  readExpectedRevision,
+  readOptionalRevision,
   requirePositionals,
 } from "../command-line/input/index.js";
 import {
@@ -25,15 +25,29 @@ import {
   runTwoPhase,
   TWO_PHASE_FLAGS,
 } from "../command-line/two-phase/index.js";
-import { type CliNodeCall, commandIdentifier } from "../local-node/index.js";
+import {
+  changeAtRevision,
+  type CliNodeCall,
+  type CliNodeEffect,
+  commandIdentifier,
+} from "../local-node/index.js";
+
+import type { GoalCliDependencies } from "./client.js";
+import { NO_GOAL } from "./commands.js";
 
 type Previewed = LocalNodeCallResult<"session.pause.preview">;
 type Confirmed = LocalNodeCallResult<"session.pause.confirm">;
 
 /** The part of the CLI's context the pause leaf reads: where it writes and the Node it addresses. */
 export type PauseContext = OutputContext & {
-  readonly dependencies: { readonly call?: CliNodeCall };
+  readonly dependencies: {
+    readonly call?: CliNodeCall;
+    readonly showGoal?: ShowGoal;
+  };
 };
+
+type ShowGoal = GoalCliDependencies["showGoal"];
+type PauseNode = { readonly call: CliNodeCall; readonly showGoal: ShowGoal };
 
 const OPTIONS: OptionSpec = {
   allowed: new Set(["--command-id", "--expected-revision"]),
@@ -41,11 +55,11 @@ const OPTIONS: OptionSpec = {
   repeatable: new Set(),
 };
 
-const callOf = (context: PauseContext): CliNodeCall => {
-  const { call } = context.dependencies;
-  if (call === undefined)
+const nodeOf = (context: PauseContext): PauseNode => {
+  const { call, showGoal } = context.dependencies;
+  if (call === undefined || showGoal === undefined)
     throw new CliArgumentError("Session pause is unavailable.");
-  return call;
+  return { call, showGoal };
 };
 
 const turnsText = (turns: Previewed["turns"]): string =>
@@ -89,15 +103,34 @@ const confirmed: NodeResultPresenter<
     ]),
 };
 
-const readPause = (parsed: ParsedOptions) => {
+/**
+ * The preview, at the revision the person named or else the goal's current
+ * one, read before the preview so the person confirms what the Node compared.
+ */
+const previewPause = (
+  { call, showGoal }: PauseNode,
+  parsed: ParsedOptions,
+): CliNodeEffect<Previewed> => {
   requirePositionals(parsed.positionals, 1);
   const [sessionId = ""] = parsed.positionals;
-  const expectedRevision = readExpectedRevision(
-    parsed.options.get("--expected-revision"),
-  );
-  return Effect.map(
+  const named = readOptionalRevision(parsed.options);
+  return Effect.flatMap(
     commandIdentifier(parsed.options.get("--command-id")),
-    (commandId) => ({ commandId, expectedRevision, sessionId }),
+    (commandId) =>
+      changeAtRevision(named, {
+        change: (expectedRevision) =>
+          call("session.pause.preview", {
+            commandId,
+            expectedRevision,
+            sessionId,
+          }),
+        read: () => showGoal({ sessionId }),
+        retry: `session pause ${sessionId}`,
+        revisionOf: ({ goal }) =>
+          goal === null
+            ? { error: NO_GOAL, ok: false }
+            : { ok: true, value: goal.revision },
+      }),
   );
 };
 
@@ -115,10 +148,10 @@ const readMode = (parsed: ParsedOptions, context: PauseContext) => {
 };
 
 /**
- * `maia session pause <session-id> --expected-revision <revision>`: the Node
- * previews the goal and the open turns a pause stops, then a person
- * confirms. Until a person resumes the goal, the Session's agents add no
- * turn and no child.
+ * `maia session pause <session-id>`: the Node previews the goal and the open
+ * turns a pause stops, then a person confirms. Until a person resumes the
+ * goal, the Session's agents add no turn and no child. Without
+ * `--expected-revision` it reads the goal's revision before the preview.
  */
 export const runSessionPause = (
   tokens: readonly string[],
@@ -126,7 +159,7 @@ export const runSessionPause = (
 ): Effect.Effect<number, CliArgumentError, Crypto.Crypto> => {
   const parsed = parseOptionsWith(tokens, OPTIONS);
   const mode = readMode(parsed, context);
-  const call = callOf(context);
+  const node = nodeOf(context);
   return runTwoPhase({
     confirm: (preview) =>
       Effect.flatMap(
@@ -134,14 +167,11 @@ export const runSessionPause = (
           "goal",
           "turns",
         ]),
-        (confirmation) => call("session.pause.confirm", confirmation),
+        (confirmation) => node.call("session.pause.confirm", confirmation),
       ),
     context,
     mode,
-    preview: () =>
-      Effect.flatMap(readPause(parsed), (pause) =>
-        call("session.pause.preview", pause),
-      ),
+    preview: () => previewPause(node, parsed),
     prompt: {
       describe: previewText,
       question: "Pause this goal and its agents?",

@@ -43,10 +43,10 @@ The check makes no network call and starts nothing. It reports what the updater 
 
 ```sh
 maia node update policy show
-maia node update policy set notify --expected-revision 0
+maia node update policy set notify
 ```
 
-`policy show` prints the policy and its revision. `policy set` takes the revision you read as `--expected-revision`, so a policy someone changed after you read it is refused and nothing is written. The updater reads the policy at its next run: an update that is already installing finishes or rolls back first.
+`policy show` prints the policy and its revision. `policy set` reads that revision itself and changes the policy at it. Pass the revision you read as `--expected-revision`, and a policy someone changed after you read it is refused and nothing is written. The updater reads the policy at its next run: an update that is already installing finishes or rolls back first.
 
 - `automatic`: installs the release. This is the default, and it behaves as the updater always has.
 - `notify`: installs nothing. The run records the release and reports the Node as `available`.
@@ -220,7 +220,7 @@ A failure of the web step never rolls a Node back, holds it or marks it, and it 
 
 One release, from the channel to a live web app, on a machine whose updater ran while its Nodes were still on their last release (an update can only name a version the updater has recorded). The config holds two Nodes, `node-a` on this machine and `node-b` elsewhere, and a `web` block. Every command is described above.
 
-1. Hold the install. `maia node update policy show` prints the revision, then `maia node update policy set manual --expected-revision <revision>`.
+1. Hold the install: `maia node update policy set manual`.
 2. After the updater's next run, which reports both Nodes as `available`, `maia node update check` shows the new release as `Available`, the policy as `manual`, no `Requested` line and `Web` live on the release the Node runs.
 3. Ask for one Node. `maia node update apply node-a --dry-run` names the Node, its version and the release, and changes nothing. `maia node update apply node-a --yes` prints a receipt. The updater's state now holds one request for `node-a`, the file `update-requested` exists, and `check` shows `Requested`.
 4. The next run installs the release on `node-a` and drops the request. Then the web step fetches the web archive once, checks it against the digest, unpacks it into `<releases>/<release>` and runs the swap program once. `check` shows no `Requested` and `Web` live on the new release, and `maia node update show` lists `node-a` on it. `node-b` stays `available`, and a run after that one changes nothing.

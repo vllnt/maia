@@ -30,6 +30,7 @@ import {
   type ParsedOptions,
   parseOptions,
   readInputMode,
+  readOptionalRevision,
   readPipedPreview,
   readTwoPhaseMode,
   requirePositionals,
@@ -39,10 +40,11 @@ import {
   writeNodeResult,
 } from "../command-line/index.js";
 import { mergeLists } from "../fleet/index.js";
-import type {
-  CliNodeEffect,
-  CliNodeResult,
-  ParameterSchema,
+import {
+  changeAtRevision,
+  type CliNodeEffect,
+  type CliNodeResult,
+  type ParameterSchema,
 } from "../local-node/index.js";
 
 import { importRoutines } from "./import.js";
@@ -51,7 +53,6 @@ import {
   readRoutineMoveInput,
   readRoutineRuns,
   readRoutineShow,
-  readRoutineTransition,
   readRoutineTransitionInput,
   readRoutineUpdateInput,
   ROUTINE_MOVE_OPTIONS,
@@ -152,31 +153,62 @@ export const runRoutineRuns = (
     ),
   );
 
+/**
+ * Sends `change` at the revision the command line names, or else at the one
+ * `routine show` reads now, which replaces the stand-in of an input that names
+ * none. A caller gives the `verb` when `routine <verb> <routine-id>` is the
+ * whole command: the message after a moved revision then names it.
+ */
+const atRevision =
+  <TInput extends RoutineTransitionParameters, TValue>(
+    change: (input: TInput) => CliNodeEffect<TValue>,
+    { dependencies: { showRoutine } }: CommandContext,
+    { options }: ParsedOptions,
+  ) =>
+  (input: TInput, verb?: string): CliNodeEffect<TValue> =>
+    changeAtRevision(readOptionalRevision(options), {
+      change: (expectedRevision) => change({ ...input, expectedRevision }),
+      read: () => showRoutine?.({ routineId: input.routineId }) ?? missing(),
+      ...(verb === undefined
+        ? {}
+        : { retry: `routine ${verb} ${input.routineId}` }),
+      revisionOf: ({ routine }) => ({ ok: true, value: routine.revision }),
+    });
+
+/** A pause or a resume: one request, at the revision named or read. */
+const transition = (
+  tokens: readonly string[],
+  context: CommandContext,
+  verb: "pause" | "resume",
+): CommandEffect =>
+  Effect.suspend(() => {
+    const parsed = parseOptions(tokens, ROUTINE_TRANSITION_OPTIONS);
+    const operation = context.dependencies[`${verb}Routine`];
+    const change =
+      operation &&
+      atRevision<RoutineTransitionParameters, RoutineResult>(
+        operation,
+        context,
+        parsed,
+      );
+    return run(
+      change && ((input: RoutineTransitionParameters) => change(input, verb)),
+      readRoutineTransitionInput(parsed),
+      context,
+    );
+  });
+
 /** `maia routine pause <routine-id>`. */
 export const runRoutinePause = (
   tokens: readonly string[],
   context: CommandContext,
-): CommandEffect =>
-  Effect.suspend(() =>
-    run(
-      context.dependencies.pauseRoutine,
-      readRoutineTransition(tokens),
-      context,
-    ),
-  );
+): CommandEffect => transition(tokens, context, "pause");
 
 /** `maia routine resume <routine-id>`. */
 export const runRoutineResume = (
   tokens: readonly string[],
   context: CommandContext,
-): CommandEffect =>
-  Effect.suspend(() =>
-    run(
-      context.dependencies.resumeRoutine,
-      readRoutineTransition(tokens),
-      context,
-    ),
-  );
+): CommandEffect => transition(tokens, context, "resume");
 
 /** The options of a previewed change and how this call confirms; a piped preview names the routine, so no ID. */
 const readPreviewed = (
@@ -215,7 +247,7 @@ type PreviewedInput<TInput> = {
 type PreviewedChange<
   TPreview extends Previewed,
   TParameters extends { readonly routineId: string },
-  TInput,
+  TInput extends RoutineTransitionParameters,
 > = PreviewedInput<TInput> & {
   readonly describe: (preview: TPreview) => string;
   readonly phases: (
@@ -240,7 +272,7 @@ const TRANSITION: PreviewedInput<RoutineTransitionParameters> = {
 const confirmPiped = <
   TPreview extends Previewed,
   TParameters extends { readonly routineId: string },
-  TInput,
+  TInput extends RoutineTransitionParameters,
 >(
   context: CommandContext,
   change: PreviewedChange<TPreview, TParameters, TInput>,
@@ -274,7 +306,7 @@ const confirmPiped = <
 const runPreviewed = <
   TPreview extends Previewed,
   TParameters extends { readonly routineId: string },
-  TInput,
+  TInput extends RoutineTransitionParameters,
 >(
   tokens: readonly string[],
   context: CommandContext,
@@ -283,7 +315,7 @@ const runPreviewed = <
   Effect.gen(function* () {
     const { mode, parsed } = readPreviewed(tokens, context, change.options);
     if (mode === "confirm-stdin") return yield* confirmPiped(context, change);
-    const { previewOnly, schema, verb } = change;
+    const { previewOnly, read, schema, verb } = change;
     const { confirm, preview } = change.phases(context);
     if (confirm === undefined || preview === undefined)
       return yield* new CliArgumentError(`Routine ${verb} is unavailable.`);
@@ -292,7 +324,8 @@ const runPreviewed = <
         Effect.flatMap(confirmParameters(schema, value, previewOnly), confirm),
       context,
       mode,
-      preview: () => Effect.flatMap(change.read(parsed), preview),
+      preview: () =>
+        Effect.flatMap(read(parsed), atRevision(preview, context, parsed)),
       prompt: change,
       writeConfirm: (result) => write(result, context),
       writePreview: (result) => write(result, context),

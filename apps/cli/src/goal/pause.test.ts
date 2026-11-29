@@ -5,12 +5,14 @@ import * as Effect from "effect/Effect";
 
 import { type CliIo, makeCli } from "../index.js";
 import {
-  absentNodeConnector,
   exactReference,
   NO_REMOTE_NODES,
   type ScriptedAnswer,
   scriptedCall,
+  scriptedConnection,
+  scriptedConnector,
   scriptedDependencies,
+  scriptedTransport,
 } from "../testing/scripted-node.js";
 
 const at = "2026-11-27T10:00:00.000Z";
@@ -81,11 +83,24 @@ const field = (value: unknown, name: string): unknown =>
     ? Reflect.get(value, name)
     : undefined;
 
-/** The CLI over one scripted Node that resolves each reference as given, answers the rest by method and records each request but the lookups; stdin is `input` as JSON. */
+/**
+ * The CLI over one scripted Node that resolves each reference as given, answers
+ * the rest by method and records each request but the lookups; stdin is `input`
+ * as JSON. A method in `later` answers from there after its first answer.
+ */
 const fixture = (
-  answers: ReadonlyMap<string, ScriptedAnswer>,
+  first: ReadonlyMap<string, ScriptedAnswer>,
   input: unknown = previewed,
+  later: ReadonlyMap<string, ScriptedAnswer> = new Map(),
 ) => {
+  const answered = new Set<string>();
+  const scripted = {
+    get: (method: string): ScriptedAnswer | undefined => {
+      const answer = (answered.has(method) ? later : first).get(method);
+      answered.add(method);
+      return answer ?? first.get(method);
+    },
+  };
   const seen: unknown[] = [];
   const stdout: string[] = [];
   const stderr: string[] = [];
@@ -98,21 +113,21 @@ const fixture = (
       stdout.push(text);
     },
   };
-  const call = scriptedCall(
-    (payload) =>
-      exactReference(payload) ??
-      answers.get(String(field(payload, "method"))) ?? {
-        error: {
-          code: "command_not_implemented",
-          message: "Not scripted.",
-          retryable: false,
-        },
-        ok: false,
+  const answer = (payload: unknown): ScriptedAnswer =>
+    exactReference(payload) ??
+    scripted.get(String(field(payload, "method"))) ?? {
+      error: {
+        code: "command_not_implemented",
+        message: "Not scripted.",
+        retryable: false,
       },
-    seen,
-  );
+      ok: false,
+    };
   const cli = makeCli(
-    scriptedDependencies(absentNodeConnector, { ...NO_REMOTE_NODES, call }),
+    scriptedDependencies(
+      scriptedConnector(scriptedConnection(scriptedTransport(answer, seen))),
+      { ...NO_REMOTE_NODES, call: scriptedCall(answer, seen) },
+    ),
   );
   return {
     requests: () =>
@@ -125,10 +140,86 @@ const fixture = (
   };
 };
 
+/** The Node's answer to a read of the Session's goal; `shownGoal` is the goal or the JSON `null`. */
+const shownAs = (shownGoal: unknown): ScriptedAnswer => ({
+  ok: true,
+  result: {
+    goal: shownGoal,
+    method: "goal.show",
+    revision: field(shownGoal, "revision") ?? NONE,
+    sessionId: "session_1",
+  },
+});
+const shown = (revision: string): ScriptedAnswer =>
+  shownAs({ ...goal, revision });
+
 const answers: ReadonlyMap<string, ScriptedAnswer> = new Map([
+  ["goal.show", shown("3")],
   ["session.pause.confirm", { ok: true, result: confirmed }],
   ["session.pause.preview", { ok: true, result: previewed }],
 ]);
+
+const READ = { method: "goal.show", parameters: { sessionId: "session_1" } };
+const PREVIEW = { method: "session.pause.preview", parameters: change };
+/** A pause that names no revision: the command reads the goal's. */
+const PAUSE_UNNAMED = ["session", "pause", "session_1"] as const;
+
+/** The Node's refusal of a preview: the same code for a goal that moved and for one that cannot pause. */
+const refusedPreview = (message: string): [string, ScriptedAnswer] => [
+  "session.pause.preview",
+  { error: { code: "storage_conflict", message, retryable: true }, ok: false },
+];
+
+void test("session pause without --expected-revision reads the goal's revision before its preview", async () => {
+  const output = fixture(answers);
+  assert.equal(
+    await output.run([...PAUSE_UNNAMED, "--dry-run"]),
+    0,
+    output.stderr(),
+  );
+  const [read, preview] = output.requests();
+  assert.deepEqual(read, READ);
+  assert.equal(field(field(preview, "parameters"), "expectedRevision"), "3");
+  assert.equal(output.requests().length, 2);
+});
+
+void test("session pause whose goal moves between the read and the preview names the command to run again", async () => {
+  const output = fixture(
+    new Map([...answers, refusedPreview("The Session goal changed.")]),
+    previewed,
+    new Map([["goal.show", shown("4")]]),
+  );
+  assert.equal(await output.run([...PAUSE_UNNAMED, "--yes"]), 75);
+  assert.equal(
+    output.stderr(),
+    "maia: The revision changed after this command read it (3, now 4). Run 'maia session pause session_1' again.\n",
+  );
+  assert.deepEqual(
+    output.requests().map((request) => field(request, "method")),
+    ["goal.show", "session.pause.preview", "goal.show"],
+  );
+});
+
+void test("session pause keeps the Node's message for a conflict that left the revision unchanged", async () => {
+  const output = fixture(
+    new Map([...answers, refusedPreview("The goal cannot move to paused.")]),
+  );
+  assert.equal(await output.run([...PAUSE_UNNAMED, "--yes"]), 75);
+  assert.equal(output.stderr(), "maia: The goal cannot move to paused.\n");
+});
+
+void test("session pause of a Session without a goal says so and previews nothing", async () => {
+  const output = fixture(new Map([...answers, ["goal.show", shownAs(NONE)]]));
+  assert.notEqual(await output.run([...PAUSE_UNNAMED, "--yes"]), 0);
+  assert.equal(output.stderr(), "maia: The Session has no goal.\n");
+  assert.deepEqual(output.requests(), [READ]);
+});
+
+void test("session pause at a named revision reads nothing", async () => {
+  const output = fixture(answers);
+  assert.equal(await output.run([...PAUSE, "--dry-run"]), 0, output.stderr());
+  assert.deepEqual(output.requests(), [PREVIEW]);
+});
 
 void test("session pause --dry-run previews the goal and the turns it would stop, and pauses nothing", async () => {
   const output = fixture(answers);
@@ -198,7 +289,7 @@ void test("session pause refuses bad input before any request", async () => {
   const output = fixture(answers);
   const codes = await Promise.all(
     [
-      ["session", "pause", "session_1", "--yes"],
+      ["session", "pause", "session_1", "--command-id", "pause-1", "--yes"],
       ["session", "pause", "--expected-revision", "3", "--yes"],
       [...PAUSE, "extra", "--yes"],
       [...PAUSE, "--confirm-stdin"],

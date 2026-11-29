@@ -28,16 +28,16 @@ A Session lists its executor's commands once it reports a harness version, which
 
 ```sh
 maia session command list --session <session-id>
-maia session command send <session-id> compact --expected-revision 4 --dry-run
-maia session command send <session-id> compact --expected-revision 4 --yes
-maia session command send <session-id> review --arguments "focus on the tests" --expected-revision 4 --yes
+maia session command send <session-id> compact --dry-run
+maia session command send <session-id> compact --yes
+maia session command send <session-id> review --arguments "focus on the tests" --yes
 ```
 
 `send` previews the command, then confirms it: at a terminal it asks you, `--yes` confirms at once, and `--dry-run` stops after the preview. Pipe that preview to `maia session command send --confirm-stdin` to confirm it later, within 30 seconds. Write the command without its slash; arguments go in `--arguments`. The confirmation prints the receipt of the turn that carries the command, which shows as `/compact` in the Session's history.
 
-`--expected-revision` is the Session's revision from `maia session show`. If the Session moved on, the Node refuses with a conflict (exit 75).
+Without `--expected-revision`, `send` reads the Session's revision before the preview, so you confirm the revision the Node compared. To act on the state you read, name it: `--expected-revision` is the Session's revision from `maia session show`. If the Session moved on, the Node refuses with a conflict (exit 75).
 
-`maia session start <session-id>` and `maia session turn send --session <session-id> --prompt-stdin` need no revision: without `--expected-revision` each reads the Session's current revision and sends it, and the Node still refuses with the same conflict if the Session moved on in between. The command then reads the revision once more: if it moved, the message gives both revisions and the command to run again; any other conflict, such as a start of a Session that is not idle, keeps the Node's own message. Name the revision in a script that must act on the state it read. A script that retries passes both `--command-id` and `--expected-revision`: a retry without them sends at the new revision, which for `turn send` is a second message.
+`maia session start <session-id>` and `maia session turn send --session <session-id> --prompt-stdin` need no revision either: without `--expected-revision` each reads the Session's current revision and sends it, and the Node still refuses with the same conflict if the Session moved on in between. The command then reads the revision once more: if it moved, the message gives both revisions and the command to run again; any other conflict, such as a start of a Session that is not idle, keeps the Node's own message. Name the revision in a script that must act on the state it read. A script that retries passes both `--command-id` and `--expected-revision`: a retry without them sends at the new revision, which for `turn send` is a second message. `maia session command send`, `maia session pause`, `maia inbox settle`, `maia inbox snooze` and `maia node update policy set` read the revision the same way.
 
 ## From a coordinator
 

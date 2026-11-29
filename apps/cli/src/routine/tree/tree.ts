@@ -55,66 +55,64 @@ export const ROUTINE_TREE: TreeFragment = {
       },
     ],
     [
-      "routine run <routine-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
+      "routine run <routine-id> [--expected-revision <revision>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       ["routine.run.preview", "routine.run.confirm"],
       "Run a routine now, after a preview.",
       {
-        example:
-          "maia --json routine run <routine-id> --expected-revision 1 --dry-run",
+        example: "maia --json routine run <routine-id> --dry-run",
         kind: "two-phase",
         route: "<routine-id>",
         run: [routine, "runRoutineRun"],
       },
     ],
     [
-      "routine pause <routine-id> --expected-revision <revision> [--command-id <id>]",
+      "routine pause <routine-id> [--expected-revision <revision>] [--command-id <id>]",
       1,
       "routine.pause",
       "Pause a routine; it fires no Session until resumed.",
       { route: "<routine-id>", run: [routine, "runRoutinePause"] },
     ],
     [
-      "routine resume <routine-id> --expected-revision <revision> [--command-id <id>]",
+      "routine resume <routine-id> [--expected-revision <revision>] [--command-id <id>]",
       1,
       "routine.resume",
       "Resume a paused routine from its next slot.",
       { route: "<routine-id>", run: [routine, "runRoutineResume"] },
     ],
     [
-      "routine update <routine-id> --expected-revision <revision> [--prompt <text> | --prompt-file <path>] [--schedule <json>] [--agent <agent-id>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
+      "routine update <routine-id> [--expected-revision <revision>] [--prompt <text> | --prompt-file <path>] [--schedule <json>] [--agent <agent-id>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       ["routine.update.preview", "routine.update.confirm"],
       "Change a routine's prompt, schedule or Agent, after a preview.",
       {
         example:
-          "maia --json routine update <routine-id> --expected-revision 1 --prompt 'List the open reviews.' --dry-run",
+          "maia --json routine update <routine-id> --prompt 'List the open reviews.' --dry-run",
         kind: "two-phase",
         route: "<routine-id>",
         run: [routine, "runRoutineUpdate"],
       },
     ],
     [
-      "routine move (<routine-id> --project <project-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      "routine move (<routine-id> --project <project-id> [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["routine.move.preview", "routine.move.confirm"],
       "Move a routine to another Project of its container, after a preview.",
       {
         example:
-          "maia --json routine move <routine-id> --project <project-id> --expected-revision 1 --dry-run",
+          "maia --json routine move <routine-id> --project <project-id> --dry-run",
         kind: "two-phase",
         route: "<routine-id>",
         run: [routine, "runRoutineMove"],
       },
     ],
     [
-      "routine disable <routine-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
+      "routine disable <routine-id> [--expected-revision <revision>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       ["routine.disable.preview", "routine.disable.confirm"],
       "Disable a routine for good, after a preview.",
       {
-        example:
-          "maia --json routine disable <routine-id> --expected-revision 1 --dry-run",
+        example: "maia --json routine disable <routine-id> --dry-run",
         kind: "two-phase",
         route: "<routine-id>",
         run: [routine, "runRoutineDisable"],

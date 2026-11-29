@@ -7,9 +7,12 @@ import test from "node:test";
 import { MaiaClientError, type MaiaTransport } from "@maiaos/sdk";
 import { Effect } from "effect";
 
+import { parseUsage, treeNodes } from "../command-tree/index.js";
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 import {
   NO_REMOTE_NODES,
+  type ScriptedAnswer,
+  scriptedCall,
   scriptedConnection,
   scriptedConnector,
   scriptedDependencies,
@@ -472,7 +475,10 @@ const invalid = [
     ["update", ...TARGET, "--agent", "agent_01", "--prompt", "Go.", "--yes"],
     /The update is invalid: check '--agent', '--prompt'\./u,
   ],
-  [["update", routineId, "--prompt", "Go.", "--dry-run"], /expected-revision/u],
+  [
+    ["update", routineId, "--command-id", "c_1", "--prompt", "Go.", "--yes"],
+    /'--command-id' needs '--expected-revision'/u,
+  ],
   [
     ["update", routineId, "extra", "--expected-revision", "1", "--dry-run"],
     /positional/u,
@@ -488,8 +494,8 @@ const invalid = [
   ],
   [["move", ...TARGET, "--dry-run"], /Option '--project' is required\./u],
   [
-    ["move", routineId, "--project", "project_02", "--dry-run"],
-    /expected-revision/u,
+    ["move", routineId, "--command-id", "c_1", "--project", "p_02", "--yes"],
+    /'--command-id' needs '--expected-revision'/u,
   ],
   [
     ["move", "--project", "project_02", "--expected-revision", "1", "--yes"],
@@ -523,13 +529,14 @@ invalid.forEach(([action, message]) => {
 const viaNode = (
   transport: (requests: unknown[]) => MaiaTransport,
   input?: unknown,
+  overrides: Partial<CliDependencies> = NO_REMOTE_NODES,
 ) => {
   const requests: unknown[] = [];
   const output = capture(input);
   const cli = makeCli(
     scriptedDependencies(
       scriptedConnector(scriptedConnection(transport(requests))),
-      NO_REMOTE_NODES,
+      overrides,
     ),
   );
   return {
@@ -549,7 +556,39 @@ void test("routine move without --project, in a folder no Project holds, names t
     64,
   );
   assert.deepEqual(node.requests, []);
-  assert.match(node.output.stderr.join(""), /Option '--project' is required/u);
+  assert.match(
+    node.output.stderr.join(""),
+    /Pass --project: No registered Project contains this folder/u,
+  );
+});
+
+void test("routine move without --project, in a folder a Project holds, moves the routine to that Project and says so", async () => {
+  const node = viaNode(
+    (requests) =>
+      scriptedTransport(() => ({ ok: true, result: movePreview }), requests),
+    undefined,
+    {
+      ...NO_REMOTE_NODES,
+      call: scriptedCall(() => ({
+        ok: true,
+        result: {
+          id: moveInput.projectId,
+          kind: "project",
+          match: "path",
+          method: "reference.resolve",
+          outcome: "resolved",
+        },
+      })),
+    },
+  );
+  assert.equal(await node.run(["routine", "move", ...TARGET, "--dry-run"]), 0);
+  assert.deepEqual(node.requests, [
+    { method: "routine.move.preview", parameters: moveInput },
+  ]);
+  assert.equal(
+    node.output.stderr.join(""),
+    "--project: project_02 from the current folder\n",
+  );
 });
 
 EDITS.forEach((edit) => {
@@ -664,5 +703,181 @@ EDITS.forEach((edit) => {
       { commandId: target.commandId },
     );
     assert.equal(stderr.includes(confirmation.proof), false);
+  });
+});
+
+const CONFLICT = "The routine cannot change at that revision.";
+const conflict = (): ScriptedAnswer => ({
+  error: { code: "storage_conflict", message: CONFLICT, retryable: false },
+  ok: false,
+});
+
+type Sent = {
+  readonly method: string;
+  readonly parameters: {
+    readonly commandId: string;
+    readonly expectedRevision?: string;
+  };
+};
+
+/**
+ * A Node whose routine reads at each of `revisions` in turn, the last one from
+ * then on, and that answers every other request with `answer`.
+ */
+const readingNode = (
+  revisions: readonly string[],
+  answer: (request: Sent) => ScriptedAnswer = conflict,
+) => {
+  let reads = 0;
+  return viaNode((requests) =>
+    scriptedTransport((payload) => {
+      const request = payload as Sent;
+      if (request.method !== "routine.show") return answer(request);
+      reads += 1;
+      const revision = revisions[Math.min(reads, revisions.length) - 1] ?? "";
+      return {
+        ok: true,
+        result: {
+          fires: [],
+          method: "routine.show",
+          routine: { ...routine, revision },
+        },
+      };
+    }, requests),
+  );
+};
+
+/** Each request as its method and the revision it names. */
+const sent = (requests: readonly unknown[]) =>
+  requests.map((request) => {
+    const { method, parameters } = request as Sent;
+    return [method, parameters.expectedRevision];
+  });
+
+const messageOf = (node: ReturnType<typeof viaNode>) =>
+  (
+    JSON.parse(node.output.stderr.join("")) as {
+      readonly error: { readonly message: string };
+    }
+  ).error.message;
+
+const SHOW = ["routine.show", undefined];
+const AGAIN = "Run the command again.";
+const READS_ITS_REVISION = [
+  {
+    argv: ["pause", routineId],
+    hint: `Run 'maia routine pause ${routineId}' again.`,
+    method: "routine.pause",
+  },
+  {
+    argv: ["resume", routineId],
+    hint: `Run 'maia routine resume ${routineId}' again.`,
+    method: "routine.resume",
+  },
+  {
+    argv: ["run", routineId, "--dry-run"],
+    hint: AGAIN,
+    method: "routine.run.preview",
+  },
+  {
+    argv: ["disable", routineId, "--yes"],
+    hint: AGAIN,
+    method: "routine.disable.preview",
+  },
+  {
+    argv: ["update", routineId, "--prompt", newPrompt, "--yes"],
+    hint: AGAIN,
+    method: "routine.update.preview",
+  },
+  {
+    argv: ["move", routineId, "--project", "project_02", "--dry-run"],
+    hint: AGAIN,
+    method: "routine.move.preview",
+  },
+] as const;
+
+READS_ITS_REVISION.forEach(({ argv, hint, method }) => {
+  const [verb] = argv;
+  const bare = ["--json", "routine", ...argv];
+
+  void test(`routine ${verb} with no revision named reads the routine, and a revision that moved meanwhile says to run it again`, async () => {
+    const node = readingNode(["3", "4"]);
+    assert.equal(await node.run(bare), 70);
+    assert.deepEqual(sent(node.requests), [SHOW, [method, "3"], SHOW]);
+    assert.equal(
+      messageOf(node),
+      `The revision changed after this command read it (3, now 4). ${hint}`,
+    );
+  });
+
+  void test(`routine ${verb} with no revision named keeps the Node's message when the revision did not move`, async () => {
+    const node = readingNode(["3"]);
+    assert.equal(await node.run(bare), 70);
+    assert.deepEqual(sent(node.requests), [SHOW, [method, "3"], SHOW]);
+    assert.equal(messageOf(node), CONFLICT);
+  });
+
+  void test(`routine ${verb} at a named revision reads nothing and keeps the Node's message`, async () => {
+    const node = readingNode(["2"]);
+    assert.equal(await node.run([...bare, "--expected-revision", "1"]), 70);
+    assert.deepEqual(sent(node.requests), [[method, "1"]]);
+    assert.equal(messageOf(node), CONFLICT);
+  });
+
+  void test(`routine ${verb} with --command-id and no revision is refused before the Node`, async () => {
+    const node = readingNode(["1"]);
+    assert.equal(await node.run([...bare, "--command-id", "command_edit"]), 64);
+    assert.deepEqual(node.requests, []);
+    assert.match(
+      messageOf(node),
+      /'--command-id' needs '--expected-revision'/u,
+    );
+  });
+});
+
+void test("every routine leaf whose revision is optional proves above that it sends the revision it read, never the stand-in", () => {
+  const optional = treeNodes()
+    .filter(
+      ({ forms, path }) =>
+        path[0] === "routine" &&
+        forms.some(({ usage }) =>
+          parseUsage(usage).args.some(
+            ({ name, required }) => name === "--expected-revision" && !required,
+          ),
+        ),
+    )
+    .map(({ path }) => path.slice(1).join(" "));
+  assert.deepEqual(
+    optional.toSorted(),
+    READS_ITS_REVISION.map(({ argv }) => argv[0]).toSorted(),
+  );
+});
+
+EDITS.forEach((edit) => {
+  void test(`routine ${edit.name} with no revision named reads it, previews at it and confirms that preview`, async () => {
+    const { argv, confirmation, confirmed, input, preview } = edit;
+    const node = readingNode(["3"], ({ method, parameters }) => ({
+      ok: true,
+      result:
+        method === preview.method
+          ? { ...preview, ...parameters }
+          : {
+              ...confirmed,
+              receipt: {
+                ...confirmed.receipt,
+                commandId: parameters.commandId,
+              },
+            },
+    }));
+    const bare = [...argv.slice(0, 3), ...argv.slice(TARGET.length + 2)];
+    assert.equal(await node.run(["--json", ...bare, "--yes"]), 0);
+    const [, { parameters }] = node.requests as [unknown, Sent];
+    const read = { commandId: parameters.commandId, expectedRevision: "3" };
+    assert.match(read.commandId, /^command_/u);
+    assert.deepEqual(node.requests, [
+      { method: "routine.show", parameters: { routineId } },
+      { method: preview.method, parameters: { ...input, ...read } },
+      { method: confirmed.method, parameters: { ...confirmation, ...read } },
+    ]);
   });
 });

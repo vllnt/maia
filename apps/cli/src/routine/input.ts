@@ -6,7 +6,7 @@ import {
   decodeJsonText,
   type ParsedOptions,
   parseOptions,
-  readExpectedRevision,
+  readOptionalRevision,
   readPageSize,
   requirePositionals,
 } from "../command-line/index.js";
@@ -66,12 +66,14 @@ export const ROUTINE_TRANSITION_OPTIONS: ReadonlySet<string> = new Set([
   "--expected-revision",
 ]);
 
-/** A change's input with its command ID: the caller's, or a fresh one. */
+/**
+ * A change's input with its command ID: the caller's, or a fresh one. With no
+ * revision named it carries a stand-in, so that an update's own checks run
+ * before any request; the command replaces it with the revision it reads.
+ */
 export const readRoutineTransitionInput = (parsed: ParsedOptions) => {
   requirePositionals(parsed.positionals, 1);
-  const expectedRevision = readExpectedRevision(
-    parsed.options.get("--expected-revision"),
-  );
+  const expectedRevision = readOptionalRevision(parsed.options) ?? "1";
   return Effect.map(
     commandIdentifier(parsed.options.get("--command-id")),
     (commandId) => ({
@@ -173,7 +175,3 @@ export const readRoutineMoveInput = (parsed: ParsedOptions) =>
       ? yield* new CliArgumentError("Option '--project' is required.")
       : { ...target, projectId };
   });
-
-/** The pause or resume input. */
-export const readRoutineTransition = (tokens: readonly string[]) =>
-  readRoutineTransitionInput(parseOptions(tokens, ROUTINE_TRANSITION_OPTIONS));

@@ -17,6 +17,7 @@ import {
   type OptionSpec,
   type ParsedOptions,
   parseOptionsWith,
+  readOptionalRevision,
   requirePositionals,
 } from "../../command-line/input/index.js";
 import {
@@ -26,6 +27,7 @@ import {
   TWO_PHASE_FLAGS,
 } from "../../command-line/two-phase/index.js";
 import {
+  changeAtRevision,
   type CliNodeCall,
   type CliNodeEffect,
   commandIdentifier,
@@ -34,17 +36,26 @@ import { requirePipedAlone } from "../fork/index.js";
 
 /** What `session command` needs of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
 type CommandContext = OutputContext & {
-  readonly dependencies: { readonly call?: CliNodeCall };
+  readonly dependencies: {
+    readonly call?: CliNodeCall;
+    readonly showSession?: ShowSession;
+  };
 };
+
+/** The read of a Session, of which `send` needs the revision alone. */
+type ShowSession = (
+  sessionId: string,
+) => CliNodeEffect<{ readonly session: { readonly revision: string } }>;
 
 type Listed = LocalNodeCallResult<"session.command.list">;
 type Preview = LocalNodeCallResult<"session.command.preview">;
 type Confirmed = LocalNodeCallResult<"session.command.confirm">;
 
+const UNAVAILABLE = "Session commands are unavailable.";
+
 const wired = (context: CommandContext): CliNodeCall => {
   const { call } = context.dependencies;
-  if (call === undefined)
-    throw new CliArgumentError("Session commands are unavailable.");
+  if (call === undefined) throw new CliArgumentError(UNAVAILABLE);
   return call;
 };
 
@@ -123,26 +134,36 @@ export const runSessionCommandList = (
   );
 };
 
-/** The Node's preview of the command the arguments name, without its slash. */
+/**
+ * The Node's preview of the command the arguments name, without its slash, at
+ * the revision the person named or else the Session's current one, read
+ * before the preview so the person confirms what the Node compared.
+ */
 const previewCommand = (
-  call: CliNodeCall,
+  context: CommandContext,
   { options, positionals }: ParsedOptions,
 ): CliNodeEffect<Preview> => {
   requirePositionals(positionals, 2);
   const [sessionId = "", command = ""] = positionals;
-  const expectedRevision = options.get("--expected-revision");
-  if (expectedRevision === undefined)
-    throw new CliArgumentError("Option '--expected-revision' is required.");
+  const named = readOptionalRevision(options);
   const arguments_ = options.get("--arguments");
+  const call = wired(context);
+  const { showSession } = context.dependencies;
+  if (showSession === undefined) throw new CliArgumentError(UNAVAILABLE);
   return Effect.flatMap(
     commandIdentifier(options.get("--command-id")),
     (commandId) =>
-      call("session.command.preview", {
-        ...(arguments_ === undefined ? {} : { arguments: arguments_ }),
-        command: command.replace(/^\//u, ""),
-        commandId,
-        expectedRevision,
-        sessionId,
+      changeAtRevision(named, {
+        change: (expectedRevision) =>
+          call("session.command.preview", {
+            ...(arguments_ === undefined ? {} : { arguments: arguments_ }),
+            command: command.replace(/^\//u, ""),
+            commandId,
+            expectedRevision,
+            sessionId,
+          }),
+        read: () => showSession(sessionId),
+        revisionOf: ({ session }) => ({ ok: true, value: session.revision }),
       }),
   );
 };
@@ -154,10 +175,11 @@ const SEND_OPTIONS: OptionSpec = {
 };
 
 /**
- * `maia session command send <session-id> <command> --expected-revision
- * <revision>`: the Node previews a command the Session's executor declares,
- * then a person confirms and it goes to the executor as the Session's next
- * turn. An undeclared or refused command fails naming it.
+ * `maia session command send <session-id> <command>`: the Node previews a
+ * command the Session's executor declares, then a person confirms and it goes
+ * to the executor as the Session's next turn. An undeclared or refused command
+ * fails naming it. Without `--expected-revision` it reads the Session's
+ * revision before the preview.
  */
 export const runSessionCommandSend = (
   tokens: readonly string[],
@@ -178,7 +200,7 @@ export const runSessionCommandSend = (
       ),
     context,
     mode,
-    preview: () => previewCommand(call, parsed),
+    preview: () => previewCommand(context, parsed),
     prompt: {
       describe: previewText,
       question: "Send this command to the Session's executor?",

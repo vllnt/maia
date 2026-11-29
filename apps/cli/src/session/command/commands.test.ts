@@ -113,10 +113,27 @@ const answer = (method: string, parameters: unknown): ScriptedAnswer => {
   };
 };
 
-const run = async (
-  argv: readonly string[],
-  script: { readonly input?: string; readonly prompt?: string } = {},
-) => {
+/** The Session a read shows: at revision 4, then at `later` on every read after the first. */
+const SESSION = {
+  createdAt: AT,
+  id: "session_1",
+  projectId: "project_1",
+  revision: "4",
+  schemaVersion: 4,
+  state: "running",
+  updatedAt: AT,
+  workspaceId: "workspace_1",
+  workspaceRevision: "1",
+} as const;
+
+type Script = {
+  readonly input?: string;
+  readonly later?: string;
+  readonly preview?: ScriptedAnswer;
+  readonly prompt?: string;
+};
+
+const run = async (argv: readonly string[], script: Script = {}) => {
   const log: (readonly [string, unknown])[] = [];
   const stdout: string[] = [];
   const stderr: string[] = [];
@@ -129,8 +146,20 @@ const run = async (
         const method = String(field(payload, "method"));
         const parameters = field(payload, "parameters");
         log.push([method, parameters]);
-        return answer(method, parameters);
+        return method === "session.command.preview" &&
+          script.preview !== undefined
+          ? script.preview
+          : answer(method, parameters);
       }),
+      showSession: (sessionId) => {
+        const revision =
+          log.length === 0 ? SESSION.revision : (script.later ?? "4");
+        log.push(["session.show", sessionId]);
+        return Effect.succeed({
+          ok: true,
+          value: { method: "session.show", session: { ...SESSION, revision } },
+        });
+      },
     }),
   )(argv, "0.0.0", {
     ...(script.prompt === undefined
@@ -264,13 +293,66 @@ void test("an undeclared or refused command fails naming it with the permission 
   assert.match(refused.stderr, /\/login is refused.*connection\.login\.start/u);
 });
 
-void test("session command send needs the revision it guards and two positionals", async () => {
+const SEND_UNNAMED = ["session", "command", "send", "session_1", "compact"];
+
+/** The Node's refusal of a preview with the conflict code: a Session that moved, or one that cannot take the command. */
+const conflict = (message: string): ScriptedAnswer => ({
+  error: { code: "storage_conflict", message, retryable: true },
+  ok: false,
+});
+
+void test("session command send without --expected-revision reads the Session's revision before its preview", async () => {
+  const { code, log, stderr } = await run([...SEND_UNNAMED, "--dry-run"]);
+  assert.equal(code, 0, stderr);
+  assert.deepEqual(
+    log.map(([method]) => method),
+    ["session.show", "session.command.preview"],
+  );
+  assert.equal(field(log[1]?.[1], "expectedRevision"), "4");
+});
+
+void test("session command send at a named revision reads nothing", async () => {
+  const { code, log } = await run([...SEND, "--dry-run"]);
+  assert.equal(code, 0);
+  assert.deepEqual(
+    log.map(([method]) => method),
+    ["session.command.preview"],
+  );
+});
+
+void test("session command send whose Session moves between the read and the preview says to run the command again, and names no command its options would change", async () => {
+  const moved = await run([...SEND_UNNAMED, "--yes"], {
+    later: "5",
+    preview: conflict("The session revision changed."),
+  });
+  assert.equal(moved.code, 75);
+  assert.equal(
+    moved.stderr,
+    "maia: The revision changed after this command read it (4, now 5). Run the command again.\n",
+  );
+  assert.deepEqual(
+    moved.log.map(([method]) => method),
+    ["session.show", "session.command.preview", "session.show"],
+  );
+});
+
+void test("session command send keeps the Node's message for a conflict that left the revision unchanged", async () => {
+  const idle = await run([...SEND_UNNAMED, "--yes"], {
+    preview: conflict("The session is idle, not running."),
+  });
+  assert.equal(idle.code, 75);
+  assert.equal(idle.stderr, "maia: The session is idle, not running.\n");
+});
+
+void test("session command send needs the revision of a retry's first attempt and two positionals", async () => {
   const noRevision = await run([
     "session",
     "command",
     "send",
     "session_1",
     "compact",
+    "--command-id",
+    "command_1",
     "--yes",
   ]);
   const noCommand = await run([

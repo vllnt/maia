@@ -116,13 +116,12 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session command send (<session-id> <command> --expected-revision <revision> [--arguments <text>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      "session command send (<session-id> <command> [--expected-revision <revision>] [--arguments <text>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["session.command.preview", "session.command.confirm"],
       "Send a declared native command to a Session after a preview.",
       {
-        example:
-          "maia --json session command send session_1 compact --expected-revision 4 --dry-run",
+        example: "maia --json session command send session_1 compact --dry-run",
         kind: "two-phase",
         route: "<session-id>",
         run: [command, "runSessionCommandSend"],
@@ -198,13 +197,12 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session pause (<session-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      "session pause (<session-id> [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["session.pause.preview", "session.pause.confirm"],
       "Pause a Session's goal and its agents after a preview.",
       {
-        example:
-          "maia --json session pause session_1 --expected-revision 3 --dry-run",
+        example: "maia --json session pause session_1 --dry-run",
         kind: "two-phase",
         route: "<session-id>",
         run: [goal, "runSessionPause"],
@@ -584,14 +582,14 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "inbox settle <inbox-id> --expected-revision <revision> [--command-id <id>]",
+      "inbox settle <inbox-id> [--expected-revision <revision>] [--command-id <id>]",
       1,
       "inbox.settle",
       "Settle a result you have read; it leaves the open list.",
       { route: "<inbox-id>", run: [approval, "runInboxSettle"] },
     ],
     [
-      "inbox snooze <inbox-id> --until <timestamp> --expected-revision <revision> [--command-id <id>]",
+      "inbox snooze <inbox-id> --until <timestamp> [--expected-revision <revision>] [--command-id <id>]",
       1,
       "inbox.snooze",
       "Hide an item until a time; it reads open again then.",

@@ -32,7 +32,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:1d7db976035e093c24b916b22bb790b9d8b09d19fc9db4c7e4be97576d97fd38";
+  "sha256:f3e11988d77409ddab58aacacee9c767fdf3629e066097f0572e7ad5346938d1";
 /** Operations that create, revise and disable, or apply and roll back, share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -497,6 +497,36 @@ void test("starts every option after a space, bracket, parenthesis or bar", () =
   assert.deepEqual(
     treeUsages().filter((usage) => /[^\s[(|]--/u.test(usage)),
     [],
+  );
+});
+
+/** Changes that read the revision themselves when the person names none (UXF-1a, UXF-1b). */
+const READS_ITS_REVISION = [
+  "session start",
+  "session turn send",
+  "session pause",
+  "session command send",
+  "inbox settle",
+  "inbox snooze",
+  "node update policy set",
+  "routine run",
+  "routine pause",
+  "routine resume",
+  "routine update",
+  "routine move",
+  "routine disable",
+] as const;
+
+void test("a change that reads its revision takes --expected-revision as an option, never as a required argument", () => {
+  const revisions = READS_ITS_REVISION.map((path) =>
+    findNode(path.split(" "))
+      .node.forms.flatMap(({ usage }) => parseUsage(usage).args)
+      .filter(({ name }) => name === "--expected-revision")
+      .map(({ required }) => required ?? false),
+  );
+  assert.deepEqual(
+    revisions,
+    READS_ITS_REVISION.map(() => [false]),
   );
 });
 

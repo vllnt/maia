@@ -38,11 +38,12 @@ A secret request names the secret and holds no value. You cannot approve, deny o
 
 ## Settle or snooze a result
 
-A finished Session or a failed turn waits until you settle it. Settle and snooze name the revision you read, so a change made since is refused instead of overwritten:
+A finished Session or a failed turn waits until you settle it. Settle and snooze read the item's revision and change the item at it, so a change made in between is refused instead of overwritten. To act on the revision `maia inbox show` printed, pass it as `--expected-revision`:
 
 ```sh
+maia inbox settle inbox_0123456789abcdef0123456789abcdef
+maia inbox snooze inbox_0123456789abcdef0123456789abcdef --until 2026-12-01T09:00:00.000Z
 maia inbox settle inbox_0123456789abcdef0123456789abcdef --expected-revision 1
-maia inbox snooze inbox_0123456789abcdef0123456789abcdef --until 2026-12-01T09:00:00.000Z --expected-revision 1
 ```
 
 A settled item leaves the open list. A snoozed item leaves it until the time you gave, then reads `open` again. A request settles when it is answered, and when it expires or its Session stops: you cannot settle it by hand, but you can snooze it.

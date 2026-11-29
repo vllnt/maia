@@ -408,7 +408,7 @@ const invalidSyntax = [
   ["list", "--state", "all"],
   ["list", "--limit", "101"],
   ["pause"],
-  ["pause", routineId],
+  ["pause", routineId, "--command-id", "command_pause"],
   ["run"],
   ["run", routineId, "extra"],
   ["run", routineId, "--expected-revision", "1"],
@@ -685,7 +685,7 @@ void test("routine disable without a flag or a person previews nothing and names
 const invalidDisable = [
   ["disable", routineId, "extra", "--expected-revision", "1", "--dry-run"],
   ["disable", "--expected-revision", "1", "--dry-run"],
-  ["disable", routineId, "--dry-run"],
+  ["disable", routineId, "--command-id", "command_pause", "--dry-run"],
   ["disable", routineId, "--expected-revision", "x", "--dry-run"],
   ["disable", ...transitionArguments, "--dry-run", "--confirm-stdin"],
   ["disable", routineId, "--confirm-stdin"],
@@ -1171,4 +1171,72 @@ void test("routine create sends a precheck to the Node and confirms the piped pr
     0,
   );
   assert.deepEqual(confirms, [{ ...checkedInput, ...confirmation }]);
+});
+
+type Sent = {
+  readonly method: string;
+  readonly parameters: { readonly commandId: string };
+};
+
+/**
+ * A Node whose routine reads at revision 3 and that answers a change with
+ * `result`, for the command ID and the revision the request names.
+ */
+const bareNode = (result: object) =>
+  viaNode((requests) =>
+    scriptedTransport((payload): ScriptedAnswer => {
+      const { method, parameters } = payload as Sent;
+      if (method === "routine.show")
+        return {
+          ok: true,
+          result: { fires: [], method, routine: { ...routine, revision: "3" } },
+        };
+      const { commandId } = parameters;
+      return {
+        ok: true,
+        result:
+          "receipt" in result
+            ? {
+                ...result,
+                receipt: { ...(result.receipt as object), commandId },
+              }
+            : { ...result, ...parameters },
+      };
+    }, requests),
+  );
+
+const pausedNow = {
+  ...paused,
+  routine: { ...createdPaused, revision: "2" },
+} as const;
+const resumed = {
+  ...paused,
+  method: "routine.resume",
+  receipt: { ...receipt, method: "routine.resume" },
+  routine: { ...routine, revision: "2" },
+} as const;
+
+(
+  [
+    [["pause", routineId], "routine.pause", pausedNow],
+    [["resume", routineId], "routine.resume", resumed],
+    [["run", routineId, "--dry-run"], "routine.run.preview", runPreview],
+    [
+      ["disable", routineId, "--dry-run"],
+      "routine.disable.preview",
+      disablePreview,
+    ],
+  ] as const
+).forEach(([action, method, result]) => {
+  void test(`routine ${action[0]} with no revision named reads the routine and acts at that revision`, async () => {
+    const node = bareNode(result);
+    assert.equal(await node.run(["--json", "routine", ...action]), 0);
+    const [, changed] = node.requests as [unknown, Sent];
+    const { commandId } = changed.parameters;
+    assert.match(commandId, /^command_/u);
+    assert.deepEqual(node.requests, [
+      { method: "routine.show", parameters: { routineId } },
+      { method, parameters: { commandId, expectedRevision: "3", routineId } },
+    ]);
+  });
 });

@@ -91,13 +91,17 @@ A cron, once or interval routine can hold a precheck: a script that runs before 
 ## Change a routine in place
 
 ```text
-maia routine update <routine-id> --expected-revision <revision> [--prompt <text> | --prompt-file <path>] [--schedule <json>] [--agent <agent-id>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
-maia routine move (<routine-id> --project <project-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+maia routine update <routine-id> [--expected-revision <revision>] [--prompt <text> | --prompt-file <path>] [--schedule <json>] [--agent <agent-id>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+maia routine move (<routine-id> --project <project-id> [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 ```
 
 `routine update` changes the prompt, the schedule or the Agent of one routine, and `routine move` moves it to another Project. Neither disables the routine or creates a new one: its ID, name, state, webhook triggers and recorded fires stay. Both are source candidates (`routine.update.preview`, `routine.update.confirm`, `routine.move.preview` and `routine.move.confirm`).
 
 Each command previews first. `--dry-run` prints the preview and changes nothing, `--yes` previews and confirms in one run, and `--confirm-stdin` confirms a `--json --dry-run` preview piped back. At a terminal with no flag, the command shows the preview and asks. A preview lasts 120 seconds and is bound to the person, the command ID, the routine's revision and the exact values, so a confirmation that differs in any of them is refused (`storage_conflict`) and writes nothing. A retry with the same command ID returns the first receipt with `delivery` `duplicate`.
+
+`routine run`, `pause`, `resume`, `update`, `move` and `disable` read the routine's revision before they act and act at it, so a change made in between is refused instead of overwritten. When the revision moved between that read and the change, the message gives both revisions and says to run the command again, which reads anew. To act on the revision `maia routine show` printed, pass it as `--expected-revision`; a retry with `--command-id` must name the revision of its first attempt.
+
+`routine move` without `--project` takes the Project that holds the folder the command runs in, as any command with a required `--project` does, and prints that Project on standard error (`resolved` in `--json`). In a folder no Project holds it stops and says to pass `--project`. The preview names the Project the routine leaves and the one it joins.
 
 An update names at least one field, and a field it does not name stays as it is:
 

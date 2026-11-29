@@ -36,7 +36,7 @@ export const NODE_UPDATE_TREE = {
       { run: [update, "runNodeUpdatePolicyShow"] },
     ],
     [
-      "node update policy set <automatic|notify|manual> --expected-revision <revision> [--command-id <id>]",
+      "node update policy set <automatic|notify|manual> [--expected-revision <revision>] [--command-id <id>]",
       1,
       "node.update.policy.set",
       "Choose what the updater does with a release it finds.",

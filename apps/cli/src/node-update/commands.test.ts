@@ -516,11 +516,80 @@ void test("node update policy set mints a command ID when none is given", async 
   );
 });
 
-void test("node update policy set refuses a missing revision, an unknown word and a stray argument before any request", async () => {
+const POLICY_SET = ["node", "update", "policy", "set", "manual"] as const;
+const POLICY_CHANGED = {
+  method: "node.update.policy.set",
+  receiptId: "receipt_policy",
+  replayed: false,
+  revision: "4",
+  value: "manual",
+} as const;
+
+/** The Node's refusal of a policy change with the conflict code. */
+const policyConflict = (message: string): ScriptedAnswer => ({
+  error: { code: "storage_conflict", message, retryable: true },
+  ok: false,
+});
+
+/** A Node whose policy reads at revision 3, then at `later`, and that answers a change with `set`. */
+const POLICY_SET_DONE: ScriptedAnswer = { ok: true, result: POLICY_CHANGED };
+const policyNode = (set: ScriptedAnswer = POLICY_SET_DONE, later = "3") => {
+  let reads = 0;
+  return fixture((method) => {
+    if (method !== "node.update.policy.get") return set;
+    reads += 1;
+    return {
+      ok: true,
+      result: { method, revision: reads === 1 ? "3" : later, value: "notify" },
+    };
+  });
+};
+
+void test("node update policy set without --expected-revision reads the policy's revision, then changes at it", async () => {
+  const output = policyNode();
+  assert.equal(await output.run(POLICY_SET), 0, output.stderr.join(""));
+  assert.deepEqual(output.methods(), [
+    "node.update.policy.get",
+    "node.update.policy.set",
+  ]);
+  assert.equal(
+    Reflect.get(new Object(output.requests[1]?.parameters), "revision"),
+    "3",
+  );
+});
+
+void test("node update policy set at a named revision reads nothing and keeps the Node's message", async () => {
+  const output = policyNode(policyConflict("The update policy changed."), "4");
+  assert.equal(
+    await output.run([...POLICY_SET, "--expected-revision", "3"]),
+    75,
+  );
+  assert.deepEqual(output.methods(), ["node.update.policy.set"]);
+  assert.equal(output.stderr.join(""), "maia: The update policy changed.\n");
+});
+
+void test("node update policy set whose policy moves between the read and the change names the command to run again", async () => {
+  const moved = policyNode(policyConflict("The update policy changed."), "4");
+  assert.equal(await moved.run(POLICY_SET), 75);
+  assert.equal(
+    moved.stderr.join(""),
+    "maia: The revision changed after this command read it (3, now 4). Run 'maia node update policy set manual' again.\n",
+  );
+  assert.deepEqual(moved.methods(), [
+    "node.update.policy.get",
+    "node.update.policy.set",
+    "node.update.policy.get",
+  ]);
+  const still = policyNode(policyConflict("The updater is busy."));
+  assert.equal(await still.run(POLICY_SET), 75);
+  assert.equal(still.stderr.join(""), "maia: The updater is busy.\n");
+});
+
+void test("node update policy set refuses a command ID without its revision, an unknown word and a stray argument before any request", async () => {
   const output = answering({});
   const codes = await Promise.all(
     [
-      ["node", "update", "policy", "set", "manual"],
+      [...POLICY_SET, "--command-id", "command_policy"],
       [
         "node",
         "update",

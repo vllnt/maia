@@ -116,11 +116,11 @@ A stall or a drift also opens one `goal_drift` item in your inbox, naming the go
 
 ```sh
 maia goal show <session-id>
-maia session pause <session-id> --expected-revision <revision> --dry-run
-maia session pause <session-id> --expected-revision <revision> --yes
+maia session pause <session-id> --dry-run
+maia session pause <session-id> --yes
 ```
 
-A pause stops a Session and every Session under it. `--expected-revision` is the goal's revision from `maia goal show`. The preview names the goal and each open turn (queued, dispatching or running) of the Session and its children, up to 64; with more, the Node refuses the pause. `--yes` confirms the preview it just read, and `--confirm-stdin` confirms one piped from `--dry-run --json`. Only a person confirms, and only that exact preview: if the goal or the open turns changed since, or the preview expired after 30 seconds, the Node refuses, and a changed goal exits 75. Run the preview again.
+A pause stops a Session and every Session under it. Without `--expected-revision` the command reads the goal's revision before the preview; to pause the goal exactly as you read it, pass the revision from `maia goal show` as `--expected-revision`. The preview names the goal and each open turn (queued, dispatching or running) of the Session and its children, up to 64; with more, the Node refuses the pause. `--yes` confirms the preview it just read, and `--confirm-stdin` confirms one piped from `--dry-run --json`. Only a person confirms, and only that exact preview: if the goal or the open turns changed since, or the preview expired after 30 seconds, the Node refuses, and a changed goal exits 75. Run the preview again.
 
 The confirmation moves the goal to `paused`, stops each open turn once and prints one receipt. A retry with the same `--command-id` returns that receipt and stops nothing twice.
 
@@ -128,4 +128,4 @@ While the pause holds, an agent's new turn, steer or child on the Session or und
 
 ## Native goal commands
 
-Claude Code and Codex each have a native `/goal` command. Maia declares it as a mutating native command on both executors: `maia session command send <session-id> goal --expected-revision <revision> --arguments "…"` previews it, a person confirms it, and it reaches the executor as a turn. It never writes the stored goal, so a native goal that disagrees with the store is not Maia's goal (D-235). Typed as plain turn text, `/goal …` is refused, as every declared native command is.
+Claude Code and Codex each have a native `/goal` command. Maia declares it as a mutating native command on both executors: `maia session command send <session-id> goal --arguments "…"` previews it, a person confirms it, and it reaches the executor as a turn. It never writes the stored goal, so a native goal that disagrees with the store is not Maia's goal (D-235). Typed as plain turn text, `/goal …` is refused, as every declared native command is.

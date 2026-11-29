@@ -100,6 +100,12 @@ const refusal = (code: string, message: string) => ({
   ok: false as const,
 });
 
+/** The Node's conflict: retryable, for an item that moved and for one that cannot take the change. */
+const conflict = (message: string) => ({
+  error: { code: "storage_conflict", message, retryable: true },
+  ok: false as const,
+});
+
 const record = (name: string): RemoteNodeRecord => ({
   createdAt: at,
   executors: [],
@@ -129,6 +135,12 @@ const notFound = () =>
 
 type TestNode = {
   readonly ledger: Ledger;
+  /**
+   * Each item moves to revision 2 right after its second read, as when another
+   * client changed it: the first read finds the Node that holds the item, the
+   * second is the command's own.
+   */
+  readonly movesAfterShow?: boolean;
   readonly name: string;
   readonly pending: readonly Approval[];
   readonly seed: readonly InboxItem[];
@@ -138,15 +150,17 @@ type TestNode = {
  * One test Node's inbox of the one principal: a call changes this Node's
  * items and no other Node's, an answer settles the item and writes one
  * receipt here, and an item of another principal or another Node reads as
- * not found.
+ * not found. A settle compares the revision, as the Node does.
  */
 const testNode = ({
   ledger,
+  movesAfterShow = false,
   name,
   pending,
   seed,
 }: TestNode): Partial<CliDependencies> => {
   const items = new Map(seed.map((item) => [item.itemId, item]));
+  let reads = 0;
   const reply = <TValue>(
     operation: string,
     result: () => CliNodeResult<TValue>,
@@ -214,6 +228,10 @@ const testNode = ({
       reply(`inbox.settle ${input.itemId}`, () => {
         const item = held(input.itemId);
         if (item === undefined) return notFound();
+        if (item.state === "settled")
+          return conflict("The inbox item is settled.");
+        if (item.revision !== input.expectedRevision)
+          return conflict("The inbox item changed.");
         const settled = {
           ...item,
           revision: "2",
@@ -243,6 +261,9 @@ const testNode = ({
         const request = pending.find(
           (candidate) => candidate.approvalId === item.approvalId,
         );
+        reads += 1;
+        if (movesAfterShow && reads === 2)
+          items.set(itemId, { ...item, revision: "2" });
         return {
           ok: true,
           value: {
@@ -252,16 +273,50 @@ const testNode = ({
           },
         };
       }),
+    snoozeInboxItem: (input) =>
+      reply(`inbox.snooze ${input.itemId}`, () => {
+        const item = held(input.itemId);
+        if (item === undefined) return notFound();
+        if (item.revision !== input.expectedRevision)
+          return conflict("The inbox item changed.");
+        const snoozed = {
+          ...item,
+          revision: "2",
+          snoozedUntil: input.until,
+          state: "snoozed",
+          updatedAt: later,
+        } as const;
+        items.set(item.itemId, snoozed);
+        return {
+          ok: true,
+          value: {
+            commandId: input.commandId,
+            delivery: "new",
+            item: snoozed,
+            method: "inbox.snooze",
+            receipt: receiptOf("inbox.snooze", input.commandId, {
+              id: item.itemId,
+              type: "inbox_item",
+            }),
+          },
+        };
+      }),
   };
 };
 
 /** Node A is this machine's Node; Node B registers on it. */
-const fleet = () => {
+const fleet = (movesAfterShow = false) => {
   const ledger: Ledger = { answers: [], calls: [], receipts: [] };
   const nodes = new Map<string, Partial<CliDependencies>>([
     [
       "local",
-      testNode({ ledger, name: "node-a", pending: [], seed: [finishedItem] }),
+      testNode({
+        ledger,
+        movesAfterShow,
+        name: "node-a",
+        pending: [],
+        seed: [finishedItem],
+      }),
     ],
     [
       "node-b",
@@ -469,15 +524,101 @@ void test("a request that was already answered is refused with no second receipt
   assert.deepEqual(ledger.receipts, ["node-b approve-1"]);
 });
 
+const SETTLE = ["inbox", "settle", finishedItemId];
+const settleCalls = (ledger: Ledger): readonly string[] =>
+  ledger.calls
+    .filter((call) => !call.endsWith("inbox.list"))
+    .map((call) => call.replace(` ${finishedItemId}`, ""));
+/** What the CLI says first: the Node it found the item on, by one read of the item on each Node. */
+const HELD = `node: local (holds ${finishedItemId})\n`;
+/** Node A's part of one invocation, from the read that found the item there. */
+const onHolder = (ledger: Ledger, from: number): readonly string[] =>
+  settleCalls(ledger)
+    .slice(from)
+    .filter((call) => call.startsWith("node-a "));
+
+void test("settle without --expected-revision reads the item's revision, then settles at it", async () => {
+  const { ledger, resolver } = fleet();
+  const settled = await invoke(resolver, SETTLE);
+  assert.equal(settled.code, 0, settled.stderr);
+  assert.deepEqual(onHolder(ledger, 0), [
+    "node-a inbox.show",
+    "node-a inbox.show",
+    "node-a inbox.settle",
+  ]);
+  assert.equal(ledger.receipts.length, 1);
+});
+
+void test("settle of an item that moves between the read and the settle names the command to run again", async () => {
+  const { ledger, resolver } = fleet(true);
+  const moved = await invoke(resolver, SETTLE);
+  assert.equal(moved.code, 75);
+  assert.equal(
+    moved.stderr,
+    `${HELD}maia: The revision changed after this command read it (1, now 2). Run 'maia inbox settle ${finishedItemId}' again.\n`,
+  );
+  assert.deepEqual(onHolder(ledger, 0), [
+    "node-a inbox.show",
+    "node-a inbox.show",
+    "node-a inbox.settle",
+    "node-a inbox.show",
+  ]);
+  assert.deepEqual(ledger.receipts, []);
+});
+
+void test("settle keeps the Node's message for a conflict that left the revision unchanged, and at a named stale revision", async () => {
+  const { ledger, resolver } = fleet();
+  const stale = await invoke(resolver, [...SETTLE, "--expected-revision", "0"]);
+  assert.equal(stale.code, 75);
+  assert.equal(stale.stderr, `${HELD}maia: The inbox item changed.\n`);
+  assert.deepEqual(onHolder(ledger, 0), [
+    "node-a inbox.show",
+    "node-a inbox.settle",
+  ]);
+  await invoke(resolver, SETTLE);
+  const again = await invoke(resolver, SETTLE);
+  assert.equal(again.code, 75);
+  assert.equal(again.stderr, `${HELD}maia: The inbox item is settled.\n`);
+  assert.equal(ledger.receipts.length, 1);
+});
+
+void test("snooze without --expected-revision reads the item's revision and names itself when the item moved", async () => {
+  const SNOOZE = ["inbox", "snooze", finishedItemId, "--until", later];
+  const still = fleet();
+  const snoozed = await invoke(still.resolver, SNOOZE);
+  assert.equal(snoozed.code, 0, snoozed.stderr);
+  assert.deepEqual(onHolder(still.ledger, 0), [
+    "node-a inbox.show",
+    "node-a inbox.show",
+    "node-a inbox.snooze",
+  ]);
+  const { ledger, resolver } = fleet(true);
+  const moved = await invoke(resolver, SNOOZE);
+  assert.equal(moved.code, 75);
+  assert.equal(
+    moved.stderr,
+    `${HELD}maia: The revision changed after this command read it (1, now 2). Run 'maia inbox snooze ${finishedItemId} --until ${later}' again.\n`,
+  );
+  assert.deepEqual(onHolder(ledger, 0), [
+    "node-a inbox.show",
+    "node-a inbox.show",
+    "node-a inbox.snooze",
+    "node-a inbox.show",
+  ]);
+});
+
 void test("settle names the revision read and runs on the Node that holds the item", async () => {
   const { ledger, resolver } = fleet();
-  const bare = await invoke(resolver, [
+  const retry = await invoke(resolver, [
     "--json",
     "inbox",
     "settle",
     finishedItemId,
+    "--command-id",
+    "settle-1",
   ]);
-  assert.equal(bare.code, 64);
+  assert.equal(retry.code, 64);
+  assert.deepEqual(ledger.receipts, []);
   const settled = await invoke(resolver, [
     "--json",
     "inbox",
