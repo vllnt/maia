@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 import { PROJECTS, replyTo } from "../fixture.ts";
+import { stopSession } from "../node.ts";
 
 import { expectLayoutHolds } from "./layout.ts";
 import {
@@ -8,8 +9,10 @@ import {
   expectQuiet,
   isMobile,
   openIn,
+  ownWords,
   projectUrl,
   showPanel,
+  stackOf,
   watchPage,
 } from "./shell.ts";
 
@@ -25,7 +28,9 @@ const conversation = (page: Page) =>
 
 /**
  * A live mark on screen: an `AsciiSpinner` is an image named for its state,
- * as on the running Session's row in the Sessions panel.
+ * as in the transcript's notice of a turn at work. The Sessions panel's row
+ * hides its mark from the accessibility tree, and below 1100 px the panel is a
+ * drawer over the transcript, so the motion checks leave the panel shut.
  */
 const liveMark = (page: Page) =>
   page
@@ -38,6 +43,9 @@ const motionOf = (page: Page) =>
   liveMark(page).evaluate(
     (element) => getComputedStyle(element, "::before").animationName,
   );
+
+/** The Sessions this file's tests started, which each test stops when it ends. */
+const started: string[] = [];
 
 /** Opens a New Session in the Web Project, sends `words` and waits for the Session's own page. */
 const startSession = async (page: Page, words: string) => {
@@ -52,7 +60,17 @@ const startSession = async (page: Page, words: string) => {
   await message.fill(words);
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page).toHaveURL(/\/s\/(?!new)[^/?]+$/u, { timeout: 30_000 });
+  const sessionId = new URL(page.url()).pathname.split("/").at(-1);
+  if (sessionId !== undefined) started.push(sessionId);
 };
+
+/** Every viewport runs on the one shared Node, so each test hands back the Sessions it started. */
+test.afterEach(async () => {
+  const stack = await stackOf();
+  await Promise.all(
+    started.splice(0).map((id) => stopSession(stack.node.root, id)),
+  );
+});
 
 test.describe(
   "a New Session on the seeded Node",
@@ -60,7 +78,7 @@ test.describe(
   () => {
     test("runs its first turn and shows the reply", async ({ page }) => {
       const watched = watchPage(page);
-      const words = `Count the open pull requests on ${test.info().project.name}`;
+      const words = ownWords("Count the open pull requests");
       await startSession(page, words);
       await expect(
         conversation(page).getByRole("article", { name: "You" }).last(),
@@ -75,7 +93,7 @@ test.describe(
     test("the Sessions panel lists the new Session after its turn", async ({
       page,
     }) => {
-      const words = `List the stale branches on ${test.info().project.name}`;
+      const words = ownWords("List the stale branches");
       await startSession(page, words);
       await expect(conversation(page).getByText(replyTo(words))).toBeVisible({
         timeout: 60_000,
@@ -98,7 +116,6 @@ test.describe(
     test("animates while motion is allowed", async ({ page }) => {
       await page.emulateMedia({ reducedMotion: "no-preference" });
       await startSession(page, "Wait: read the whole tree");
-      await showPanel(page);
       await expect(liveMark(page)).toBeVisible({ timeout: 15_000 });
       // The mark can render again as the page settles, so the check polls.
       await expect.poll(() => motionOf(page)).toMatch(/^ascii-/u);
@@ -107,7 +124,6 @@ test.describe(
     test("keeps still under prefers-reduced-motion", async ({ page }) => {
       await page.emulateMedia({ reducedMotion: "reduce" });
       await startSession(page, "Wait: read the whole tree again");
-      await showPanel(page);
       await expect(liveMark(page)).toBeVisible({ timeout: 15_000 });
       await expect.poll(() => motionOf(page)).toBe("none");
     });

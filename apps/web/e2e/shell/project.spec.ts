@@ -11,6 +11,7 @@ import {
   isMobile,
   openIn,
   openQuestion,
+  ownWords,
   projectUrl,
   rightPanel,
   seededOf,
@@ -27,9 +28,15 @@ import {
 const sessionsOf = (page: Page) =>
   rightPanel(page).getByRole("region", { name: "Sessions" });
 
-/** A Session's row in the Sessions panel, by its title. */
+/**
+ * A Session's row in the Sessions panel, by its whole title: the row's name
+ * adds its status, and a title that holds another (or holds `(`) finds that
+ * row too when matched as a pattern.
+ */
 const rowOf = (page: Page, title: string) =>
-  sessionsOf(page).getByRole("link", { name: new RegExp(title, "u") });
+  sessionsOf(page)
+    .getByRole("link")
+    .filter({ has: page.getByText(title, { exact: true }) });
 
 const titleOf = (key: (typeof FIXTURES)[number]["key"]) =>
   FIXTURES.find((fixture) => fixture.key === key)?.title ?? key;
@@ -211,7 +218,7 @@ test.describe(
       const watched = watchPage(page);
       const { projects } = await seededOf();
       // One Routine per viewport: the run shares one Node.
-      const name = `Weekday check ${test.info().project.name}`;
+      const name = ownWords("Weekday check");
       await openIn(page, await projectUrl("web"));
       await showPanel(page);
       await homeRoutinesOf(page)
@@ -244,7 +251,14 @@ test.describe(
       ).toBeVisible();
       await openIn(page, await projectUrl("web"));
       await showPanel(page);
-      await expect(homeRoutinesOf(page).getByText(name)).toBeVisible();
+      const routines = homeRoutinesOf(page);
+      await expect(
+        routines.getByRole("heading", { name: /^Routines \d+$/u }),
+      ).toBeVisible();
+      // Home shows the first 5; each viewport adds one Routine, so a later run opens the rest.
+      const showAll = routines.getByRole("button", { name: /^Show all \d+$/u });
+      if ((await showAll.count()) > 0) await showAll.click();
+      await expect(routines.getByText(name)).toBeVisible();
       await expectLayoutHolds(page);
       expectQuiet(watched);
     });

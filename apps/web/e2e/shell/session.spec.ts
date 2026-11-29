@@ -9,6 +9,7 @@ import {
   expectQuiet,
   openIn,
   openQuestion,
+  ownWords,
   projectUrl,
   seededOf,
   watchPage,
@@ -138,7 +139,7 @@ test.describe("a Session's page on the seeded Node", () => {
     async ({ page }) => {
       const watched = watchPage(page);
       await openSession(page, "web", "work");
-      const words = `Ship it after the review on ${test.info().project.name}`;
+      const words = ownWords("Ship it after the review");
       const message = composer(page);
       await message.fill(words);
       await page.getByRole("button", { name: "Send message" }).click();

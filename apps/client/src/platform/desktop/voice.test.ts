@@ -21,8 +21,7 @@ import {
   makeDesktopSingleSessionPlatform,
 } from "./voice.ts";
 
-/** The fixed time, in seconds, at which the tests issue and check every setup. */
-/** The fixed time the setups here use: a test that reads the clock must run under `atNow`, whose TestClock starts at it. */
+/** The fixed time, in seconds, at which the tests issue and check every setup: a test that reads the clock must run under `atNow`, whose TestClock starts at it. */
 const NOW_SECONDS = 1_800_000_000;
 
 /** Runs `effect` with the clock set to `NOW_SECONDS`, never the wall clock. */

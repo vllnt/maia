@@ -274,6 +274,28 @@ export const nodeClientOf = async (root: string): Promise<LocalNodeClient> => {
   return client;
 };
 
+/**
+ * Stops a Session a test started, at its current revision. A test Node runs
+ * at most 8 stand-in Sessions at once for its one integration authorization
+ * and the seed holds most of them, so a started Session left running takes
+ * the place of the next one a test starts.
+ */
+export const stopSession = async (root: string, sessionId: string) => {
+  const client = await nodeClientOf(root);
+  const { session } = await client.showSession(
+    { sessionId },
+    { messageId: `request_web_show_${sessionId}` },
+  );
+  await client.stopSession(
+    {
+      commandId: `command_web_stop_${sessionId}`,
+      expectedRevision: session.revision,
+      sessionId,
+    },
+    { messageId: `request_web_stop_${sessionId}` },
+  );
+};
+
 const fieldOf = (value: unknown, name: string): unknown =>
   typeof value === "object" && value !== null
     ? Reflect.get(value, name)

@@ -206,6 +206,12 @@ const sharedLocal = (values: Map<string, string>): SessionStorage => ({
   },
 });
 
+/**
+ * Guards the sign-out's order: the page clears the stored value before the
+ * other tabs hear of it. It reproduces no bug of the current order; the order where
+ * they hear first fails it, since their clear of the shared value leaves the
+ * revocation no session to send.
+ */
 describe("a sign-out of a sign-in this device remembers", () => {
   it("sends the Node the session value, though the other tabs share it and sign out first", async () => {
     const local = new Map([

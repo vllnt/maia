@@ -265,6 +265,15 @@ export const composer = (page: Page) =>
     .getByRole("combobox", { name: "Message" })
     .or(page.getByRole("textbox", { name: "Message" }));
 
+/**
+ * `words` marked as this Playwright project's. The run shares one Node, so a
+ * test finds the text that other projects wrote too. A word follows the
+ * project's name, so no project's mark sits inside another's, as "tablet"
+ * sits inside "tablet-landscape".
+ */
+export const ownWords = (words: string) =>
+  `${words} on ${test.info().project.name} only`;
+
 /** A screenshot named for the page, the project and the theme, under the run's shots folder. */
 export const shotOf = async (page: Page, name: string, theme: Theme) => {
   await shot(page, `shell-${name}-${test.info().project.name}-${theme}`);

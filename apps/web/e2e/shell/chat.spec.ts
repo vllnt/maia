@@ -5,7 +5,7 @@ import { replyTo, type SessionKey } from "../fixture.ts";
 import { idOf } from "../seed.ts";
 
 import { expectLayoutHolds } from "./layout.ts";
-import { composer, openIn, projectUrl, seededOf } from "./shell.ts";
+import { composer, openIn, ownWords, projectUrl, seededOf } from "./shell.ts";
 
 /**
  * The chat on the seeded Node when the Node says no: a send it refuses
@@ -45,7 +45,7 @@ test.describe("the chat when the Node refuses", () => {
       const sent = sentTurns(page);
       await refuseRead(page, "turn.send");
       await openSession(page, "work");
-      const words = `Retry me on ${test.info().project.name}`;
+      const words = ownWords("Retry me");
       const message = composer(page);
       await message.fill(words);
       await page.getByRole("button", { name: "Send message" }).click();

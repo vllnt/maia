@@ -5,6 +5,13 @@ import { webPorts } from "./scripts/ports.ts";
 const { next } = webPorts().e2e;
 
 /**
+ * What the tablet projects skip: the export's specs, as every project does,
+ * and the latency spec, whose reads do not change with the width. Desktop and
+ * the phone width run it, since the mobile shell hosts every flow (D-381).
+ */
+const TABLETS_SKIP = ["export/**", "shell/latency.spec.ts"];
+
+/**
  * The web app runs in a real browser against a test Node. Next serves the
  * production build here (`pnpm build` first); the spec starts the Node and
  * the HTTPS front, because the front needs the Node's port. One worker: the
@@ -28,6 +35,7 @@ export default defineConfig({
     // both ends of it, as a tablet held either way.
     {
       name: "tablet-landscape",
+      testIgnore: TABLETS_SKIP,
       // The older specs cover the `/sessions` pages at desktop and phone widths.
       testMatch: "shell/**/*.spec.ts",
       use: {
@@ -39,6 +47,7 @@ export default defineConfig({
     },
     {
       name: "tablet",
+      testIgnore: TABLETS_SKIP,
       testMatch: "shell/**/*.spec.ts",
       use: {
         ...devices["Desktop Chrome"],

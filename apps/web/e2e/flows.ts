@@ -561,6 +561,8 @@ export const FLOWS: readonly Flow[] = [
     routeKinds: ["workspace", "session", "project"],
     title: "Pages answer within budget and meet no 429",
     userFlow: "F13",
+    // Reads do not change with the width: the tablets skip it (playwright.config.ts).
+    viewports: ["desktop", "mobile"],
   }),
   // States the native shells alone reach (D-381): the shared UI draws them.
   shell({

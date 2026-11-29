@@ -14,6 +14,7 @@ import {
 } from "./dialog.ts";
 import { fakeReads, nameExecutor, operationOf } from "./faked.ts";
 import { PROJECTS } from "./fixture.ts";
+import { stopSession } from "./node.ts";
 import {
   chooseTheme,
   collectErrors,
@@ -126,6 +127,8 @@ test.describe(
       const name = `session-start-${testInfo.project.name}`;
       const first = await startAndLand(page, `${name}-dark`, "Say hello.");
       expect(await sessionCount(stackOf(), project)).toBe(before + 1);
+      // The seed holds most of the Node's 8 stand-in Sessions; the first hands its place to the second.
+      await stopSession(stackOf().node.root, first);
       await page.unrouteAll({ behavior: "ignoreErrors" });
       await fakeReads(page, stackOf().seeded);
       await chooseTheme(page, "Light");
