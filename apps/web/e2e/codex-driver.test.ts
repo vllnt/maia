@@ -7,22 +7,30 @@ import { describe, expect, it } from "vitest";
 
 import { CODEX_DRIVER_SOURCE } from "./codex-driver.ts";
 
-/** The JSON lines the stand-in writes back to the given messages. */
-const exchange = (messages: readonly object[]): string[] => {
+/** Runs the stand-in with `cli` and the given messages on standard input. */
+const runDriver = (
+  messages: readonly object[],
+  cli: readonly string[] = [],
+) => {
   const directory = mkdtempSync(join(tmpdir(), "codex-driver-"));
   try {
     const script = join(directory, "driver.cjs");
     writeFileSync(script, CODEX_DRIVER_SOURCE);
-    const run = spawnSync(process.execPath, [script], {
+    return spawnSync(process.execPath, [script, ...cli], {
       encoding: "utf8",
       input: messages.map((message) => `${JSON.stringify(message)}\n`).join(""),
       timeout: 10_000,
     });
-    expect(run.status).toBe(0);
-    return run.stdout.split("\n").filter((line) => line.trim() !== "");
   } finally {
     rmSync(directory, { force: true, recursive: true });
   }
+};
+
+/** The JSON lines the stand-in writes back to the given messages. */
+const exchange = (messages: readonly object[]): string[] => {
+  const run = runDriver(messages);
+  expect(run.status).toBe(0);
+  return run.stdout.split("\n").filter((line) => line.trim() !== "");
 };
 
 describe("the Codex stand-in", () => {
@@ -42,5 +50,39 @@ describe("the Codex stand-in", () => {
 
   it("does not answer a reply to a request it never sent", () => {
     expect(exchange([{ id: 3, result: {} }])).toEqual([]);
+  });
+
+  it("answers the version and sign-in probes of maia setup", () => {
+    expect(runDriver([], ["--version"])).toMatchObject({
+      status: 0,
+      stdout: "codex-cli 0.153.4\n",
+    });
+    expect(runDriver([], ["login", "status"])).toMatchObject({
+      status: 0,
+      stdout: "Logged in using ChatGPT\n",
+    });
+  });
+
+  it("exits 2 at once on a subcommand it does not have", () => {
+    expect(runDriver([], ["debug", "prompt-input"])).toMatchObject({
+      status: 2,
+      stdout: "",
+    });
+  });
+
+  it("opens a host-authority thread with the posture it was asked for", () => {
+    const [line] = exchange([
+      {
+        id: 4,
+        method: "thread/start",
+        params: { approvalPolicy: "on-request", sandbox: "danger-full-access" },
+      },
+    ]);
+    expect(JSON.parse(line ?? "")).toMatchObject({
+      result: {
+        approvalPolicy: "on-request",
+        sandbox: { type: "dangerFullAccess" },
+      },
+    });
   });
 });

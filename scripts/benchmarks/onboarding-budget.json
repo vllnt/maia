@@ -1,0 +1,11 @@
+{
+  "schema": "maia.onboarding-budget/v1",
+  "flow": "docs/getting-started/quick-start.mdx",
+  "counts": {
+    "commands": 11,
+    "prompts": 2,
+    "copiedValues": 3,
+    "terminals": 2
+  },
+  "firstAnswerSeconds": 30
+}

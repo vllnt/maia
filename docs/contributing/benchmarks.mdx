@@ -523,6 +523,8 @@ pnpm bench:lint     # one line per finding: <file>: <field>: <problem>; exit 1 o
 | `faults`   | Optional: `kill-mid-turn`, `memory-cap`, `network-loss`, `service-restart` or `update-while-running`.                                  |
 | `tags`     | Kebab-case words for grouping.                                                                                                         |
 
+The onboarding budget (ONB-K) measures the `first-run` path today: `scripts/benchmarks/onboarding-budget.json` holds the commands, prompts, copied values and terminals of the [quick start](../getting-started/quick-start.mdx) up to its first message, and the seconds to the first answer; `onboarding-budget.test.mjs` in `pnpm test:tooling` fails, naming the count, when the flow grows or the budget rises, and drives the flow on a fresh home against the built Node and a stand-in Codex where a Linux build exists (`node scripts/benchmarks/onboarding-drive.mjs --runs 5` for p50 and p95).
+
 `bench:lint` fails naming the file and field on a missing or absent verifier,
 a missing budget, a duplicate id and an unknown key. Budgets other than the
 roadmap's first targets are first guesses until AX-1c measures a baseline.

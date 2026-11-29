@@ -15,8 +15,28 @@
  * - `Fail: <words>` ends the turn as failed.
  * - `Wait: <words>` keeps its command running for 20 seconds before it
  *   ends, so a page can show a Session at work.
+ *
+ * Run as a CLI, it answers what `maia setup` asks a Codex it detects:
+ * `--version` and `login status` (signed in with ChatGPT). Any other
+ * subcommand but `app-server` exits 2 at once, so no probe waits on stdin.
+ * A thread asked for `danger-full-access` (a host-authority Session) reports
+ * that posture and its approval policy back; every other thread reports
+ * the `readOnly` sandbox.
  */
 export const CODEX_DRIVER_SOURCE = `
+const cli = process.argv.slice(2);
+if (cli[0] === "--version") {
+  process.stdout.write("codex-cli 0.153.4\\n");
+  process.exit(0);
+}
+if (cli[0] === "login" && cli[1] === "status") {
+  process.stdout.write("Logged in using ChatGPT\\n");
+  process.exit(0);
+}
+if (cli.length > 0 && cli[0] !== "app-server") {
+  process.stderr.write("The stand-in has no command " + cli.join(" ") + "\\n");
+  process.exit(2);
+}
 const { existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
@@ -30,7 +50,9 @@ const nextId = (prefix) => {
   return prefix + "_" + String(next).padStart(4, "0");
 };
 const wordsOf = (params) => (params.input ?? []).map((part) => part.text ?? "").join(" ").trim();
-const open = (threadId) => ({ sandbox: { type: "readOnly" }, thread: { id: threadId } });
+const open = (threadId, params) => params?.sandbox === "danger-full-access"
+  ? { approvalPolicy: params.approvalPolicy, sandbox: { type: "dangerFullAccess" }, thread: { id: threadId } }
+  : { sandbox: { type: "readOnly" }, thread: { id: threadId } };
 const breakdown = (input, output) => ({ cachedInputTokens: Math.floor(input / 4), inputTokens: input, outputTokens: output, reasoningOutputTokens: Math.floor(output / 2), totalTokens: input + output });
 const answers = {
   "account/rateLimits/read": () => ({ rateLimits: { primary: null, secondary: null } }),
@@ -39,8 +61,8 @@ const answers = {
   "mcpServerStatus/list": () => ({ data: [], nextCursor: null }),
   "thread/list": () => ({ data: [], nextCursor: null }),
   "thread/read": ({ includeTurns, threadId }) => ({ thread: { historyMode: "legacy", id: threadId, ...(includeTurns ? { turns: [{ id: "turn_web", items: stateOf(threadId).items }] } : {}) } }),
-  "thread/resume": ({ threadId }) => open(threadId),
-  "thread/start": () => open(nextId("thread")),
+  "thread/resume": (params) => open(params.threadId, params),
+  "thread/start": (params) => open(nextId("thread"), params),
   "turn/interrupt": () => ({}),
 };
 /** Questions waiting on a person, by the request id the stand-in sent. */
