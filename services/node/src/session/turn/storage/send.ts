@@ -48,7 +48,7 @@ import {
 } from "./attachments.js";
 import type { CheckedTurnSendParameters } from "./checked-text.js";
 import { moveTurnToQueueFront, readRunningTurnId } from "./queue-order.js";
-import { readTurnRow } from "./record.js";
+import { nowDeliveryResultJson } from "./steer.js";
 
 type SendTurnInput = {
   readonly actorId: string;
@@ -60,29 +60,13 @@ type SendTurnInput = {
   readonly requestDigest: string;
 };
 
-/**
- * What a send stores beside its turn when the message reached a running turn:
- * the path it took and that turn. A queued send stores the bare turn, as it
- * always did.
- */
-type NowDelivery = {
-  readonly path: "interrupt-restart" | "native";
-  readonly sourceTurnId: string;
-};
-
+/** How a stored send reads back: the bare turn, or the turn beside the path it took. */
 const storedNowDelivery = Schema.Struct({
   path: Schema.optional(Schema.Literals(["interrupt-restart", "native"])),
   sourceTurnId: Schema.optional(Schema.String),
   turn: Schema.optional(Schema.Unknown),
 });
 const decodeStoredNowDelivery = Schema.decodeUnknownSync(storedNowDelivery);
-
-/** The stored result of a send that reached a running turn. */
-export const nowDeliveryResultJson = (
-  turn: Turn,
-  delivery: NowDelivery | undefined,
-): string =>
-  JSON.stringify(delivery === undefined ? turn : { ...delivery, turn });
 
 const noAttachments: TurnAttachmentLimits = { maxBytes: 0, mediaTypes: [] };
 
@@ -384,10 +368,7 @@ const insertQueuedTurn = (context: CommitTurnSendContext): void => {
   insertTurnAttachments(context.database, context.turn, context.files);
   advanceSessionRevision(context.database, context.session, context.turn);
   if (context.input.parameters.delivery === "now")
-    moveTurnToQueueFront(
-      context.database,
-      readTurnRow(context.database, context.turn.id),
-    );
+    moveTurnToQueueFront(context.database, context.turn.id);
 };
 
 /**

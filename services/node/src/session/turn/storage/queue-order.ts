@@ -1,15 +1,26 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import { Schema } from "effect";
-
-import { statementWithBigInts, type TurnRow } from "./record.js";
 
 const decodeSequence = Schema.decodeUnknownSync(
   Schema.Struct({ sequence: Schema.BigInt }),
 );
+const decodePlace = Schema.decodeUnknownSync(
+  Schema.Struct({ sequence: Schema.BigInt, sessionId: Schema.String }),
+);
 const decodeTurnId = Schema.decodeUnknownSync(
   Schema.Struct({ id: Schema.String }),
 );
+
+/** A sequence reads as BigInt, as every other reader of the column takes it. */
+const sequenceStatement = (
+  database: DatabaseSync,
+  sql: string,
+): StatementSync => {
+  const statement = database.prepare(sql);
+  statement.setReadBigInts(true);
+  return statement;
+};
 
 /**
  * Puts one queued turn first in its Session's queue, inside the caller's open
@@ -23,9 +34,16 @@ const decodeTurnId = Schema.decodeUnknownSync(
  */
 export const moveTurnToQueueFront = (
   database: DatabaseSync,
-  row: Pick<TurnRow, "sequence" | "sessionId">,
+  turnId: string,
 ): void => {
-  const ahead = statementWithBigInts(
+  const row = decodePlace(
+    sequenceStatement(
+      database,
+      `SELECT sequence, session_id AS sessionId FROM session_turns
+       WHERE turn_id = ?`,
+    ).get(turnId),
+  );
+  const ahead = sequenceStatement(
     database,
     `SELECT sequence FROM session_turns
      WHERE session_id = ? AND state = 'queued' AND sequence < ?

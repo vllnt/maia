@@ -380,7 +380,7 @@ const placePromotedTurn = (
     });
     return { path: "native", sourceTurnId: input.steeredTurnId };
   }
-  moveTurnToQueueFront(database, row);
+  moveTurnToQueueFront(database, row.id);
   reviseQueuedTurn(database, { recordedAt, row });
   const running =
     input.interruptRunning === true
