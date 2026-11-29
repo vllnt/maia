@@ -184,7 +184,11 @@ const checkGlobalOptions = (
     );
   if (parsed.json && leaf.json === false)
     throw new CliArgumentError(
-      `'maia ${leaf.path.join(" ")}' does not print JSON; omit '--json'.`,
+      `'maia ${leaf.path.join(" ")}' does not take the global '--json'; ${
+        leaf.forms.some((form) => form.usage.includes("--json-events"))
+          ? "use '--json-events' with print mode"
+          : "omit it"
+      }.`,
     );
 };
 

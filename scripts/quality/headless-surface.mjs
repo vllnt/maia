@@ -80,7 +80,7 @@ export const GAPS = "scripts/quality/headless-surface-gaps.json";
 const SCRIPT = "scripts/quality/headless-surface.mjs";
 
 /** The length of the list today. The change that closes a gap lowers it; one that raises it says why. */
-export const GAP_COUNT = 36;
+export const GAP_COUNT = 35;
 
 const DRY_RUN = "--dry-run";
 const YES = "--yes";
@@ -388,8 +388,9 @@ const unlistedOf = (action, leaves) =>
     : [];
 
 /**
- * Pure: one measure per leaf that does an action, and one for an action that
- * no leaf does, in the order of the actions.
+ * Pure: one measure per leaf that does an action, one `gone` measure per leaf
+ * of a group's `matches` that the tree lost, and one for an action that no
+ * leaf does, in the order of the actions.
  * @param {ReadonlyArray<Action>} actions @param {ReadonlyArray<Leaf>} leaves
  * @returns {ReadonlyArray<Measure>}
  */

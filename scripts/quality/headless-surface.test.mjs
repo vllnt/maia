@@ -90,7 +90,9 @@ void test("the check fails when the tree loses any leaf it measures, naming the 
     });
     return !found.some(
       (finding) =>
-        finding.includes(": [leaf] ") && finding.includes(`maia ${name}`),
+        finding.includes(": [leaf] ") &&
+        (finding.includes(`; add maia ${name}, or name the leaf`) ||
+          finding.includes(`: maia ${name} is no longer a leaf`)),
     );
   });
   assert.deepEqual(silent, []);

@@ -34,7 +34,7 @@ export const CONNECTION_TREE: TreeFragment = {
   ],
   leaves: [
     [
-      "setup [--max-sessions <1..64>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
+      "setup [--config <path> | --max-sessions <1..64>] [--non-interactive] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       ["connection.system.preview", "connection.system.confirm"],
       "Use installed vendor CLIs as system-default accounts.",

@@ -1,0 +1,131 @@
+---
+title: Set a host up from a file
+description: Run maia setup with no person at the terminal. Declare the choices in a file, read the plan, apply it by its digest, and see what waits for a person.
+---
+
+`maia setup` uses the coding-agent CLIs already installed on a machine as worker accounts. At a terminal it shows what it found and asks before it changes anything. **Setup from a file** makes the same choices without a person: an agent or a script writes the answers in a file, reads the plan, and applies it. Setup from a file is a source candidate: built and tested, but not release-qualified.
+
+It calls the same two operations as `maia setup`, so the Node decides and checks everything exactly as before.
+
+## The file
+
+The file is one JSON document of at most 8 KiB:
+
+```json
+{ "version": 1, "executors": ["claude-code", "codex-cli"], "maxSessions": 4 }
+```
+
+| Key           | Value                                               | Meaning                                                                  |
+| ------------- | --------------------------------------------------- | ------------------------------------------------------------------------ |
+| `version`     | `1`                                                 | The version of this format. Another version is refused.                  |
+| `executors`   | one or two of `claude-code`, `codex-cli`, each once | The installed CLIs this host must end with in use.                       |
+| `maxSessions` | 1 to 64, optional                                   | The Session slots of an account this setup creates, as `--max-sessions`. |
+
+Any other key is refused and the error names the key. No error repeats a value of the file. The file holds no secret and has no key that takes one: setup uses each CLI's own sign-in. `--config` and `--max-sessions` do not combine, because the file declares the cap.
+
+This is the format as a JSON Schema, generated from the schema the CLI checks the file with:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "executors": {
+      "type": "array",
+      "items": { "type": "string", "enum": ["claude-code", "codex-cli"] },
+      "minItems": 1,
+      "maxItems": 2,
+      "uniqueItems": true
+    },
+    "maxSessions": { "type": "integer", "minimum": 1, "maximum": 64 },
+    "version": { "type": "number", "enum": [1] }
+  },
+  "required": ["executors", "version"],
+  "additionalProperties": false
+}
+```
+
+## Read the plan
+
+```sh
+maia setup --config setup.json --dry-run
+```
+
+`--dry-run` asks the Node what is installed and prints what it found, then the plan. It writes nothing.
+
+```text
+Plan sha256:5d0c...:
+  claude-code: needs a person, signed out; sign in with the CLI itself first; run 'claude auth login'
+  codex-cli: to do, approve the installed build 0.160.0
+  codex-cli: to do, create account codex (system default, 4 Sessions)
+```
+
+Each step has one state:
+
+| State          | Text           | Meaning                                                                                              |
+| -------------- | -------------- | ---------------------------------------------------------------------------------------------------- |
+| `change`       | to do          | The run would do this step.                                                                          |
+| `done`         | done           | Already so; the run leaves it.                                                                       |
+| `needs-person` | needs a person | A CLI the file lists that setup cannot use yet. The line names the command to run, where one exists. |
+| `skipped`      | skipped        | A CLI the file does not list, and that setup cannot use.                                             |
+
+The **digest** is one SHA-256 over the file's choices, the steps and the Node's own digest of what it found. It names one preview: the Node's digest covers the command ID, so the same file, machine state and `--command-id` give the same digest, and a change to any of them gives another one. Without `--command-id` each preview gets its own ID, and so its own digest.
+
+With `--json`, the same plan is data, under `result.result.plan` (under `result.result.preview.plan` once a run applied it or found it done): `digest`, `file`, `steps` (each with `executor`, `step`, `state`, `text` and, where one exists, `command`) and `resume`, the command that runs the remaining steps.
+
+The Node sets up every CLI that is ready, listed or not, as `maia setup` does; the plan shows those steps too. Setup does not change the Session cap of an account that already exists: the plan says so and names `maia connection capacity set`.
+
+## Apply the plan
+
+Apply the plan a person or an agent has read, by its digest:
+
+```sh
+maia --json setup --config setup.json --dry-run > plan.json
+maia setup --config setup.json --confirm-stdin < plan.json
+```
+
+`--confirm-stdin` takes the preview back. Before it sends anything, the CLI refuses a plan whose digest no longer matches its steps, or whose choices differ from the file (exit 64). The Node then checks the machine again and refuses a plan made for another state (exit 70): preview again.
+
+Where the actor's role may confirm on its own, preview and apply in one run:
+
+```sh
+maia setup --non-interactive --config setup.json --yes
+```
+
+`--non-interactive` says no person answers, whatever the terminal is. Setup from a file never asks a question under `--non-interactive`, `--no-input`, `--json`, or when standard input is not a terminal: without `--dry-run`, `--confirm-stdin` or `--yes` it fails (exit 64) and names the three.
+
+## Run it again
+
+Setup is safe to repeat. A second run finds every step `done`, sends no confirmation, changes nothing and exits 0.
+
+The Node does each CLI's steps apart, so a step that fails leaves the others done. The error then names the command that runs the rest:
+
+```text
+Steps already done stay done; run 'maia setup --non-interactive --config <path> --yes' for the rest.
+```
+
+## Steps that need a person
+
+A CLI the file lists must end in use. When setup cannot use it, the run still does every other step, then exits 66 and names the CLI, the reason and the command. With `--json`, standard output holds `"ok": false`, the error with code `resource_not_found`, and the result.
+
+| Reason                                  | What a person does                                                                                    |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `signed-out`                            | Signs in with the CLI itself: `claude auth login` or `codex login`. A vendor sign-in opens a browser. |
+| `auth-unknown`                          | Checks the sign-in: `claude auth status` or `codex login status`.                                     |
+| `missing`                               | Installs the CLI.                                                                                     |
+| `not-on-node-path`                      | Starts the Node from a shell that finds the CLI.                                                      |
+| `settings-endpoint`, `env-key-endpoint` | Runs the command the Node suggests for a custom endpoint, when it names one.                          |
+| `name-taken`                            | Frees a default account name; `maia connection list` shows who holds it.                              |
+| `approval-unavailable`                  | Nothing on this Node: it cannot approve vendor executables.                                           |
+
+Then run the same command again: it does only what is left.
+
+## Exit codes
+
+| Code | When                                                                                                                               |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | The plan was printed, applied, or already done. A dry run exits 0 even when a step needs a person.                                 |
+| 64   | The file or an option is wrong, no person can confirm and no flag says how, or a piped plan does not match its digest or the file. |
+| 66   | A CLI the file lists needs a person, or no installed CLI is usable.                                                                |
+| 69   | The Node is not reachable.                                                                                                         |
+| 70   | The Node refused, for example because the machine changed since the preview.                                                       |
+| 77   | The actor's role may not confirm.                                                                                                  |

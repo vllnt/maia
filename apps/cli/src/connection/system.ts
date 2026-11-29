@@ -21,6 +21,7 @@ import {
   type CommandEffect,
   confirmParameters,
   EXIT_CANCELLED,
+  exitCodeOf,
   jsonLine,
   type ParsedOptions,
   parseOptions,
@@ -30,6 +31,7 @@ import {
   requestedTwoPhaseMode,
   requirePositionals,
   TWO_PHASE_FLAGS,
+  writeSuccess,
 } from "../command-line/index.js";
 import {
   type CliNodeEffect,
@@ -37,19 +39,37 @@ import {
   commandIdentifier,
 } from "../local-node/index.js";
 
+import {
+  personError,
+  pipedPlan,
+  planSetup,
+  planText,
+  readSetupFile,
+  type SetupFile,
+  type SetupPlan as FilePlan,
+} from "./setup-file.js";
+
 class SetupNodeError extends Data.TaggedError("SetupNodeError")<{
   readonly error: ProtocolError;
+  /** The next step the leaf names for this refusal. */
+  readonly hint?: string;
 }> {}
 
 const required = <TValue>(
   effect: CliNodeEffect<TValue> | undefined,
+  hint?: string,
 ): Effect.Effect<TValue, CliArgumentError | SetupNodeError, Crypto.Crypto> =>
   effect === undefined
     ? Effect.fail(new CliArgumentError("Connections are unavailable."))
     : Effect.flatMap(effect, (result: CliNodeResult<TValue>) =>
         result.ok
           ? Effect.succeed(result.value)
-          : Effect.fail(new SetupNodeError({ error: result.error })),
+          : Effect.fail(
+              new SetupNodeError({
+                error: result.error,
+                ...(hint === undefined ? {} : { hint }),
+              }),
+            ),
       );
 
 const write = (
@@ -81,9 +101,13 @@ const markDetected = (detected: ConnectionDetectResult) => ({
   ),
 });
 
-/** The Node's preview and what the CLI adds: notes on a requested cap it cannot apply. */
+/**
+ * The Node's preview and what the CLI adds: notes on a requested cap it
+ * cannot apply, and the plan of a setup from a file (`--config`).
+ */
 type SetupPlan = ConnectionSystemPreviewResult & {
   readonly notes?: readonly string[];
+  readonly plan?: FilePlan;
 };
 
 const markPreview = (preview: SetupPlan) => ({
@@ -247,7 +271,43 @@ const hasWork = (item: SetupItem): boolean =>
   item.connection?.action === "create" || item.executable?.action === "approve";
 
 const previewText = (preview: SetupPlan): string =>
-  `Maia uses the installed CLIs as they are, with your own login and config:\n${preview.items.map(itemText).join("")}${(preview.notes ?? []).map((note) => `  note: ${note}\n`).join("")}`;
+  `Maia uses the installed CLIs as they are, with your own login and config:\n${preview.items.map(itemText).join("")}${(preview.notes ?? []).map((note) => `  note: ${note}\n`).join("")}${preview.plan === undefined ? "" : planText(preview.plan)}`;
+
+/** With a file, the preview carries its plan: each step and one digest. */
+const withFilePlan = (
+  preview: SetupPlan,
+  file: SetupFile | undefined,
+): SetupPlan =>
+  file === undefined
+    ? preview
+    : { ...preview, plan: planSetup(file, preview, skipText) };
+
+/**
+ * Writes the result. When the file lists a CLI that waits for a person, the
+ * result still prints, beside `ok: false` and the failure, and the exit code
+ * is that failure's.
+ */
+const finish = (
+  context: CommandContext,
+  shown: {
+    readonly output: { readonly command: string; readonly result: unknown };
+    readonly text: string;
+  },
+  plan?: FilePlan,
+): number => {
+  const error = plan === undefined ? undefined : personError(plan);
+  if (error === undefined) {
+    write(context, shown.output, shown.text);
+    return 0;
+  }
+  writeSuccess(
+    shown.output,
+    { ...context, error, ok: false },
+    () => shown.text,
+  );
+  if (!context.json) context.io.stderr(`maia: ${error.message}\n`);
+  return exitCodeOf(error);
+};
 
 /**
  * `--max-sessions` sizes an account setup creates. An existing account keeps
@@ -278,7 +338,12 @@ const confirmedText = (result: ConnectionSystemConfirmResult): string =>
     )
     .join("") || "Nothing changed.\n";
 
-const readSetup = (parsed: ParsedOptions) => {
+const readSetup = (tokens: readonly string[]) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--command-id", "--config", "--max-sessions"]),
+    new Set(["--non-interactive", ...TWO_PHASE_FLAGS]),
+  );
   requirePositionals(parsed.positionals, 0);
   const sessions = parsed.options.get("--max-sessions");
   if (
@@ -286,45 +351,61 @@ const readSetup = (parsed: ParsedOptions) => {
     !/^(?:[1-9]|[1-5][0-9]|6[0-4])$/u.test(sessions)
   )
     throw new CliArgumentError("--max-sessions must be 1 to 64.");
+  const config = parsed.options.get("--config");
+  if (config !== undefined && sessions !== undefined)
+    throw new CliArgumentError(
+      "Use one of '--config' or '--max-sessions': the file declares the cap.",
+    );
   return {
     commandId: parsed.options.get("--command-id"),
-    ...(sessions === undefined
-      ? {}
-      : { maxConcurrentSessions: Number(sessions) }),
+    config,
+    maxConcurrentSessions:
+      sessions === undefined ? undefined : Number(sessions),
+    requested: requestedTwoPhaseMode(parsed.flags),
+    /** `--non-interactive`: no person answers, whatever the terminal is. */
+    unattended: parsed.flags.has("--non-interactive"),
   };
 };
 
-/** The confirmation binds the preview's digest and proof, and the cap it previewed. */
-const confirm = (context: CommandContext, preview: object) =>
+/**
+ * The confirmation binds the preview's digest and proof, and the cap it
+ * previewed. With a plan, a refusal names the command that runs the rest.
+ */
+const confirm = (context: CommandContext, preview: object, plan?: FilePlan) =>
   Effect.gen(function* () {
     const parameters = yield* confirmParameters(
       connectionSystemConfirmParametersSchema,
       preview,
-      ["items", "notes"],
+      ["items", "notes", "plan"],
     );
     return yield* required(
       context.dependencies.confirmSystemConnections?.(parameters),
+      plan === undefined
+        ? undefined
+        : `Steps already done stay done; run '${plan.resume}' for the rest.`,
     );
   });
 
+/** The Node's preview, with the cap of the file or of `--max-sessions`. */
 const preview = (
   context: CommandContext,
   input: ReturnType<typeof readSetup>,
-) =>
-  Effect.flatMap(commandIdentifier(input.commandId), (commandId) =>
+  file: SetupFile | undefined,
+) => {
+  const sessions = file?.maxSessions ?? input.maxConcurrentSessions;
+  return Effect.flatMap(commandIdentifier(input.commandId), (commandId) =>
     required(
       context.dependencies.previewSystemConnections?.({
         commandId,
-        ...(input.maxConcurrentSessions === undefined
-          ? {}
-          : { maxConcurrentSessions: input.maxConcurrentSessions }),
+        ...(sessions === undefined ? {} : { maxConcurrentSessions: sessions }),
       }),
     ).pipe(
       Effect.map((plan) =>
-        withCapacityNotes(plan, input.maxConcurrentSessions),
+        withFilePlan(withCapacityNotes(plan, sessions), file),
       ),
     ),
   );
+};
 
 /**
  * A plan with nothing to confirm: done when a CLI is in use, otherwise a
@@ -332,13 +413,20 @@ const preview = (
  * skipped each CLI, so the exit code and `ok` always agree.
  */
 const settled = (context: CommandContext, plan: SetupPlan): number => {
-  if (plan.items.some((item) => item.reason === undefined)) {
-    write(
+  if (
+    plan.plan !== undefined ||
+    plan.items.some((item) => item.reason === undefined)
+  ) {
+    const waits =
+      plan.plan !== undefined && personError(plan.plan) !== undefined;
+    return finish(
       context,
-      { command: "setup", result: { preview: markPreview(plan) } },
-      `${previewText(plan)}Already set up.\n`,
+      {
+        output: { command: "setup", result: { preview: markPreview(plan) } },
+        text: `${previewText(plan)}${waits ? "" : "Already set up.\n"}`,
+      },
+      plan.plan,
     );
-    return 0;
   }
   if (!context.json) context.io.stdout(previewText(plan));
   const reasons = plan.items
@@ -354,66 +442,90 @@ const settled = (context: CommandContext, plan: SetupPlan): number => {
   );
 };
 
+/** `preview`: the one this run made; `carried`: the plan of one piped back. */
 const writeConfirmed = (
   context: CommandContext,
   result: ConnectionSystemConfirmResult,
-  plan?: SetupPlan,
-): number => {
-  write(
+  { carried, preview: plan }: { carried?: FilePlan; preview?: SetupPlan } = {},
+): number =>
+  finish(
     context,
     {
-      command: "setup",
-      result: {
-        ...(plan === undefined ? {} : { preview: markPreview(plan) }),
-        result,
+      output: {
+        command: "setup",
+        result: {
+          ...(plan === undefined ? {} : { preview: markPreview(plan) }),
+          result,
+        },
       },
+      text: confirmedText(result),
     },
-    confirmedText(result),
+    plan?.plan ?? carried,
+  );
+
+const writeDryRun = (context: CommandContext, plan: SetupPlan): number => {
+  const config = plan.plan === undefined ? "" : " --config <path>";
+  write(
+    context,
+    { command: "connection.system.preview", result: markPreview(plan) },
+    `${previewText(plan)}Confirm with: maia --json setup${config} --dry-run | maia setup${config} --confirm-stdin\n`,
   );
   return 0;
 };
 
-const writeDryRun = (context: CommandContext, plan: SetupPlan): number => {
-  write(
-    context,
-    { command: "connection.system.preview", result: markPreview(plan) },
-    `${previewText(plan)}Confirm with: maia --json setup --dry-run | maia setup --confirm-stdin\n`,
-  );
-  return 0;
-};
+/** Confirms a preview piped back, once its plan matches its digest and the file. */
+const confirmPiped = (context: CommandContext, file: SetupFile | undefined) =>
+  Effect.gen(function* () {
+    const piped = yield* readPipedPreview(context);
+    const carried = yield* pipedPlan(piped, file);
+    const result = yield* confirm(context, piped, carried);
+    return writeConfirmed(context, result, { carried });
+  });
+
+/** Confirms a preview this run made: `--yes` did, or a person answers. */
+const confirmFresh = (
+  context: CommandContext,
+  plan: SetupPlan,
+  mode: "prompt" | "yes",
+) =>
+  Effect.gen(function* () {
+    if (!context.json) context.io.stdout(previewText(plan));
+    if (mode === "prompt" && !(yield* askToConfirm(context, "Use them?"))) {
+      context.io.stderr("Cancelled; nothing changed.\n");
+      return EXIT_CANCELLED;
+    }
+    const result = yield* confirm(context, plan, plan.plan);
+    return writeConfirmed(context, result, { preview: plan });
+  });
 
 /**
  * `maia setup`: the Node previews what Maia will use, a person confirms (or
  * `--yes`), then the Node sets it up. `--dry-run` prints the preview and
- * `--confirm-stdin` confirms one piped back.
+ * `--confirm-stdin` confirms one piped back. `--config` takes the choices
+ * from a file and adds a plan of each step; `--non-interactive` never asks.
  */
 export const runSetup = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const parsed = parseOptions(
-      tokens,
-      new Set(["--command-id", "--max-sessions"]),
-      new Set(TWO_PHASE_FLAGS),
-    );
-    const input = readSetup(parsed);
-    const requested = requestedTwoPhaseMode(parsed.flags);
+    const input = readSetup(tokens);
+    const { config, requested, unattended } = input;
+    const file =
+      config === undefined ? undefined : yield* readSetupFile(config);
     if (requested === "confirm-stdin")
-      return writeConfirmed(
-        context,
-        yield* confirm(context, yield* readPipedPreview(context)),
-      );
-    const plan = yield* preview(context, input);
+      return yield* confirmPiped(context, file);
+    const plan = yield* preview(context, input, file);
     if (requested === "dry-run") return writeDryRun(context, plan);
     if (!plan.items.some(hasWork)) return settled(context, plan);
-    const mode = requested ?? promptOrRefuse(context);
-    if (!context.json) context.io.stdout(previewText(plan));
-    if (mode === "prompt" && !(yield* askToConfirm(context, "Use them?"))) {
-      context.io.stderr("Cancelled; nothing changed.\n");
-      return EXIT_CANCELLED;
-    }
-    return writeConfirmed(context, yield* confirm(context, plan), plan);
+    const asks = unattended
+      ? { ...context, io: { ...context.io, interactive: false } }
+      : context;
+    return yield* confirmFresh(
+      context,
+      plan,
+      requested ?? promptOrRefuse(asks),
+    );
   }).pipe(Effect.catch(reportSetupFailure(context)));
 
 const readPolicyChange = (parsed: ParsedOptions) => {
@@ -578,6 +690,8 @@ const reportSetupFailure = (context: CommandContext) => (error: unknown) =>
                 : "The setup command failed.",
             retryable: false,
           },
-      context,
+      error instanceof SetupNodeError && error.hint !== undefined
+        ? { ...context, hint: error.hint }
+        : context,
     ),
   );

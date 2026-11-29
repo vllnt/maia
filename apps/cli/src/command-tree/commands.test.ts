@@ -78,12 +78,17 @@ void test("every leaf the tree marks json: false refuses the global --json", asy
       return [code, failure.error.message, output.stdout];
     }),
   );
-  assert.deepEqual(
-    outcomes,
-    marked.map((node) => [
+  assert.deepEqual(outcomes, [
+    [
       64,
-      `'maia ${node.path.join(" ")}' does not print JSON; omit '--json'.`,
+      "'maia agent' does not take the global '--json'; use '--json-events' with print mode.",
       [],
-    ]),
-  );
+    ],
+    [
+      64,
+      "'maia agent extension digest' does not take the global '--json'; omit it.",
+      [],
+    ],
+    [64, "'maia completion' does not take the global '--json'; omit it.", []],
+  ]);
 });
