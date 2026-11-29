@@ -4,9 +4,16 @@ import { describe, expect, it } from "vitest";
 import { type ChatTools, ChatToolsProvider } from "../chat-tools";
 import { PREVIEW_DATA } from "../testing/workspace";
 
-import { answerOut, Conversation } from "./connect";
+import { answerOut, Conversation, sendOut } from "./connect";
 import { type ConversationRef, subjectOf } from "./lookup";
 import type { SendOptions, SendOutcome } from "./outbox";
+import {
+  choose,
+  decodeChoice,
+  encodeChoice,
+  type PickerChoice,
+  type PickerOffer,
+} from "./picker";
 
 const SYNC: ConversationRef = { kind: "session", sessionId: "pantry-sync" };
 
@@ -78,6 +85,75 @@ describe("a Session's question in the conversation", () => {
     // The bubble learns the text is back in the composer.
     expect(restored).toEqual([true]);
   });
+});
+
+describe("host consent for a new Session", () => {
+  const OFFER: PickerOffer = {
+    executors: [
+      {
+        efforts: [],
+        glyph: "alpha",
+        id: "exec-one",
+        label: "Executor One",
+        models: [],
+        permissions: ["plan"],
+      },
+    ],
+  };
+  const DRAFT: ConversationRef = { kind: "new", projectId: "pantry" };
+
+  /** Starts the draft with `choice` and gives what it sent and the choice the page keeps next. */
+  const start = (choice: PickerChoice, background: boolean) => {
+    const subject = subjectOf(PREVIEW_DATA, DRAFT);
+    if (subject === undefined) throw new Error("The fixture has no pantry.");
+    const sent: SendOptions[] = [];
+    const kept: PickerChoice[] = [];
+    sendOut(
+      {
+        choice,
+        offer: OFFER,
+        onSend: (_text, options) => {
+          if (options !== undefined) sent.push(options);
+        },
+        post: ({ deliver }) => {
+          deliver(IGNORE);
+        },
+        setChoice: (next) => {
+          kept.push(next);
+        },
+        settle: () => true,
+        subject,
+      },
+      "Fix the build",
+      { background, mode: "queue" },
+    );
+    return { kept, starts: sent.flatMap(({ start }) => start?.starts ?? []) };
+  };
+
+  const hostChoice = choose({ executor: "exec-one" }, OFFER, {
+    kind: "permission",
+    value: "plan",
+  });
+
+  it.each([false, true])(
+    "covers draft A alone: a new draft B in the same Project sends no host authority (background %s)",
+    (background) => {
+      const a = start(hostChoice, background);
+      expect(a.starts).toEqual([
+        { executor: "exec-one", hostAuthority: true, permission: "plan" },
+      ]);
+      // Draft B starts from what the page keeps, else from what this browser remembers.
+      const next =
+        a.kept.at(-1) ??
+        decodeChoice(encodeChoice(hostChoice), OFFER) ??
+        hostChoice;
+      const b = start(next, background);
+      expect(b.starts).toEqual([{ executor: "exec-one" }]);
+      expect(
+        decodeChoice(encodeChoice(hostChoice), OFFER)?.permission,
+      ).toBeUndefined();
+    },
+  );
 });
 
 describe("a new chat on a Node with no room", () => {

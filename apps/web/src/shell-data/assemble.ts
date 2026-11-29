@@ -127,12 +127,19 @@ const projectsIn = (live: LiveSnapshot, workspaceId: string) => {
   return live.projects.filter(({ id }) => ids.has(id));
 };
 
+/** What a Session runs on, with the containment and permission mode the Node fixed at its creation. */
 const pickerOf = ({ session }: SessionEntry): Picker => ({
+  ...(session.containment === undefined
+    ? {}
+    : { containment: session.containment }),
   effort: session.executor?.effort ?? "",
   ...(session.executor === undefined
     ? {}
     : { executor: session.executor.kind }),
   model: session.executor?.model ?? "",
+  ...(session.permission === undefined
+    ? {}
+    : { permission: session.permission }),
 });
 
 const allEntries = (live: LiveSnapshot): readonly SessionEntry[] =>

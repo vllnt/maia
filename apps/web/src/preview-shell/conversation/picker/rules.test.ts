@@ -92,10 +92,11 @@ const values = (sections: ReturnType<typeof pickerSections>, id: SectionId) =>
   section(sections, id)?.items.map((item) => item.value);
 
 describe("phaseOf", () => {
-  it("reads a Session without messages as new and any other as started", () => {
-    expect(phaseOf(0)).toBe("new");
-    expect(phaseOf(1)).toBe("started");
-    expect(phaseOf(12)).toBe("started");
+  it("reads a new Session's draft as new and every conversation the Node holds as started, messages or none", () => {
+    expect(phaseOf("new")).toBe("new");
+    expect(phaseOf("session")).toBe("started");
+    expect(phaseOf("project")).toBe("started");
+    expect(phaseOf("agent")).toBe("started");
   });
 });
 
@@ -754,6 +755,42 @@ describe("leaving the Maia sandbox", () => {
         { ...NEW_CHOICE, checkout: "worktree", permission: "default" },
         OFFER,
       ).hostMode,
+    ).toBeUndefined();
+  });
+
+  it("shows a started Session's host authority as the Node gives it, read-only", () => {
+    const host = choiceOf(
+      {
+        containment: "none",
+        effort: "",
+        executor: "exec-one",
+        model: "",
+        permission: "plan",
+      },
+      OFFER,
+    );
+    expect(summaryOf(host, OFFER, "started")).toMatchObject({
+      hostMode: "Plan only",
+    });
+    expect(summaryOf(host, OFFER, "started").sandboxed).toBeUndefined();
+    const vendorDefault = choiceOf(
+      { containment: "none", effort: "", executor: "exec-one", model: "" },
+      OFFER,
+    );
+    expect(summaryOf(vendorDefault, OFFER, "started").hostMode).toBe(
+      "Vendor default",
+    );
+    expect(
+      pickerSections({ choice: host, options: OFFER, phase: "started" }).some(
+        ({ id }) => id === "permission",
+      ),
+    ).toBe(false);
+    // A permission without the Node's containment is no host Session.
+    expect(
+      choiceOf(
+        { effort: "", executor: "exec-one", model: "", permission: "plan" },
+        OFFER,
+      ).permission,
     ).toBeUndefined();
   });
 });

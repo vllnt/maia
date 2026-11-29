@@ -308,9 +308,9 @@ const offerFor = (
   return offer;
 };
 
-/** The Project whose new Sessions remember the picker's last choice: a Session with no message yet. */
+/** The Project whose new Sessions remember the picker's last choice: a new Session's draft. */
 const rememberedProject = (subject: ConversationSubject) =>
-  phaseOf(subject.messages.length) === "new" ? subject.projectId : undefined;
+  phaseOf(subject.kind) === "new" ? subject.projectId : undefined;
 
 /**
  * The picker's selection; a change reaches `onPickerChange` too. A new
@@ -355,7 +355,7 @@ const heldBy = (
   subject: ConversationSubject,
   { choice, offer }: Pick<Picked, "choice" | "offer">,
 ) =>
-  (offer !== undefined && phaseOf(subject.messages.length) === "new"
+  (offer !== undefined && phaseOf(subject.kind) === "new"
     ? startProblemOf(choice, offer)
     : undefined) ??
   (choice.checkout === "worktree" ? worktreeProblem(choice) : undefined);
@@ -370,8 +370,7 @@ const startOf = (
   { choice, offer }: Pick<Picked, "choice" | "offer">,
   background: boolean,
 ): SessionStart | undefined => {
-  if (offer === undefined || phaseOf(subject.messages.length) !== "new")
-    return undefined;
+  if (offer === undefined || phaseOf(subject.kind) !== "new") return undefined;
   const starts = startsOf(choice, offer);
   return background || starts.length > 1
     ? { background: true, starts }
@@ -394,11 +393,12 @@ type Outgoing = Picked & {
 /**
  * Sends the draft. The text stays in the composer until the Node takes it;
  * a message to the conversation shows at once as "Sending…" and reconciles
- * with the transcript. A start in the background shows nothing here and
- * keeps the choices for the next draft, less a typed branch, which one
- * Session alone can take.
+ * with the transcript. Every start drops a host permission mode from the
+ * page's choice: its consent covers that one Session. A start in the
+ * background shows nothing here and keeps the other choices for the next
+ * draft, less a typed branch, which one Session alone can take.
  */
-const sendOut = (
+export const sendOut = (
   out: Outgoing,
   text: string,
   {
@@ -410,12 +410,14 @@ const sendOut = (
   if (heldBy(subject, out) !== undefined || onSend === undefined) return;
   const start = startOf(subject, out, background);
   const after = (outcome: SendOutcome) => settle(text, outcome);
+  const { permission: _consented, ...kept } = choice;
   if (start?.background === true) {
-    const { branch: _taken, ...next } = choice;
+    const { branch: _taken, ...next } = kept;
     setChoice(next);
     onSend(text, { onOutcome: after, start });
     return;
   }
+  if (start !== undefined) setChoice(kept);
   post({
     after,
     deliver: (onOutcome) => {

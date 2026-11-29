@@ -11,7 +11,9 @@ export const rememberKey = (projectId: string) =>
 
 /**
  * The fields a choice keeps for the next new Session. The branch stays out:
- * the Node refuses a branch that exists, so each worktree names its own.
+ * the Node refuses a branch that exists, so each worktree names its own. The
+ * permission mode stays out too: leaving the Maia sandbox is a consent for
+ * one Session, given on the page each time.
  */
 const FIELDS = [
   "baseRef",
@@ -20,7 +22,6 @@ const FIELDS = [
   "executor",
   "machine",
   "model",
-  "permission",
 ] as const;
 
 /** The stored text of a choice: its protocol values, nothing else. */
@@ -35,7 +36,7 @@ export const encodeChoice = (choice: PickerChoice): string =>
 
 const text = Schema.optional(Schema.String);
 
-/** What a stored choice may hold: strings the offer then checks. */
+/** What a stored choice may hold: strings the offer then checks. Any other field, such as an older permission mode, drops. */
 const storedChoiceSchema = Schema.Struct({
   baseRef: text,
   checkout: text,
@@ -43,7 +44,6 @@ const storedChoiceSchema = Schema.Struct({
   executor: text,
   machine: text,
   model: text,
-  permission: text,
 });
 
 type Stored = typeof storedChoiceSchema.Type;
@@ -98,18 +98,12 @@ export const decodeChoice = (
   const effort = keep(raw.effort, executor.efforts);
   const machine = placedOn(raw.machine, offer);
   const model = keep(raw.model, executor.models);
-  const worktree = worktreeFrom(raw, offer);
-  const permission =
-    worktree.checkout === undefined
-      ? keep(raw.permission, executor.permissions ?? [])
-      : undefined;
   return {
-    ...worktree,
+    ...worktreeFrom(raw, offer),
     ...(effort === undefined ? {} : { effort }),
     executor: executor.id,
     ...(machine === undefined ? {} : { machine }),
     ...(model === undefined ? {} : { model }),
-    ...(permission === undefined ? {} : { permission }),
   };
 };
 

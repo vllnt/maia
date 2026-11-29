@@ -186,10 +186,14 @@ export type Picker = {
     readonly effort?: boolean;
     readonly model?: boolean;
   };
+  /** `none` when the Node runs the Session with host authority, outside the Maia sandbox; absent keeps the sandbox. */
+  readonly containment?: "none";
   readonly effort: string;
   /** The executor id; absent shows the first executor of the options. */
   readonly executor?: string;
   readonly model: string;
+  /** The vendor permission mode the Node fixed for a host-authority Session; absent is the vendor default. */
+  readonly permission?: string;
 };
 
 /** One executor the picker offers, named by its protocol id. */

@@ -190,7 +190,7 @@ const stepFieldOn =
         changeable: subject.picker.changeable,
         choice,
         options: pickerOptions,
-        phase: phaseOf(subject.messages.length),
+        phase: phaseOf(subject.kind),
       }),
     );
     if (change === undefined) return;
@@ -274,7 +274,7 @@ const Foot = ({
           onChange={onChoose}
           {...(onSwitch === undefined ? {} : { onSwitch })}
           options={pickerOptions}
-          phase={phaseOf(subject.messages.length)}
+          phase={phaseOf(subject.kind)}
         />
       </div>
     </footer>

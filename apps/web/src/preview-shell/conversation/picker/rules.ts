@@ -11,7 +11,7 @@ import type {
   PickerOptions,
   SwitchTarget,
 } from "../..";
-import type { SessionCreateFields } from "../../frame";
+import type { ConversationRef, SessionCreateFields } from "../../frame";
 
 import {
   type PickerCheckout,
@@ -23,6 +23,8 @@ import {
 export type PickerChoice = WorktreeChoice & {
   /** Absent reads as this checkout. */
   readonly checkout?: PickerCheckout;
+  /** A started Session the Node runs with host authority: read from the Node, never chosen here. */
+  readonly containment?: "none";
   readonly effort?: string;
   readonly executor: string;
   /**
@@ -65,7 +67,7 @@ export type PickerOffer = Omit<PickerOptions, "executors" | "machines"> & {
   readonly worktrees?: boolean;
 };
 
-/** A Session that has no message yet switches all three freely; a started one keeps its executor. */
+/** A new Session's draft switches all three freely; a Session the Node holds keeps its executor. */
 export type PickerPhase = "new" | "started";
 
 /** Which of `model` and `effort` a started Session lets the person change. */
@@ -194,8 +196,12 @@ const CHECKOUT_LABELS: Readonly<Record<PickerCheckout, string>> = {
 /** Sections whose choices add up to more than this get the filter field. */
 export const FILTER_FROM = 8;
 
-export const phaseOf = (messageCount: number): PickerPhase =>
-  messageCount === 0 ? "new" : "started";
+/**
+ * A new Session's draft is new; any conversation the Node already holds is
+ * started, even before its first message, so its fixed choices stay fixed.
+ */
+export const phaseOf = (kind: ConversationRef["kind"]): PickerPhase =>
+  kind === "new" ? "new" : "started";
 
 /** `xhigh` reads "Extra high"; any other level reads in sentence case. */
 export const effortLabel = (level: string): string =>
@@ -217,7 +223,8 @@ const startable = ({ unavailable }: PickerExecutorOffer) =>
 /**
  * The picker's starting selection. An absent executor reads as the first one
  * a new Session can start on (signed in, installed), else the first offered;
- * `machine` is the one a started Session runs on.
+ * `machine` is the one a started Session runs on. A Session the Node runs
+ * with host authority carries that and its permission mode, as the Node says.
  */
 export const choiceOf = (
   picker: Picker,
@@ -226,7 +233,14 @@ export const choiceOf = (
 ): PickerChoice => {
   const effort = nonEmpty(picker.effort);
   const model = nonEmpty(picker.model);
+  const permission = nonEmpty(picker.permission);
   return {
+    ...(picker.containment === "none"
+      ? {
+          containment: "none" as const,
+          ...(permission === undefined ? {} : { permission }),
+        }
+      : {}),
     ...(effort === undefined ? {} : { effort }),
     executor:
       picker.executor ??
@@ -253,11 +267,15 @@ const runInOf = (choice: PickerChoice): string =>
     ? ["worktree", choice.baseRef].filter(Boolean).join(" ← ")
     : "checkout";
 
-/** The choice runs a vendor mode with host authority, outside the Maia sandbox. */
+/** The choice runs with host authority, outside the Maia sandbox: the Node says so, or a new Session picked a vendor mode. */
 const onHost = (choice: PickerChoice): boolean =>
-  choice.checkout !== "worktree" &&
-  choice.permission !== undefined &&
-  choice.permission !== SANDBOX;
+  choice.containment === "none" ||
+  (choice.checkout !== "worktree" &&
+    choice.permission !== undefined &&
+    choice.permission !== SANDBOX);
+
+/** A host Session the Node runs with no permission mode passes none: its vendor's default. */
+const VENDOR_DEFAULT = "Vendor default";
 
 /**
  * The choices a new Session's picker hides behind its trigger: where it
@@ -295,8 +313,13 @@ export const summaryOf = (
       : { effort: effortLabel(choice.effort) }),
     executor: executor?.label ?? choice.executor,
     executorId: choice.executor,
-    ...(host && choice.permission !== undefined
-      ? { hostMode: permissionLabel(choice.permission) }
+    ...(host
+      ? {
+          hostMode:
+            choice.permission === undefined
+              ? VENDOR_DEFAULT
+              : permissionLabel(choice.permission),
+        }
       : {}),
     ...(machine === undefined ? {} : { machine }),
     ...(choice.model === undefined ? {} : { model: choice.model }),

@@ -1,7 +1,12 @@
 export { type SessionStart, startsOf } from "./fan-out";
 export { FIELD_CHORDS, fieldStepOf } from "./field-keys";
 export { SessionPicker, type SessionPickerProps } from "./picker";
-export { decodeChoice, rememberChoice, rememberKey } from "./remember";
+export {
+  decodeChoice,
+  encodeChoice,
+  rememberChoice,
+  rememberKey,
+} from "./remember";
 export {
   type Changeable,
   choiceOf,

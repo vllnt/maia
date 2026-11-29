@@ -1,4 +1,8 @@
+import { createElement } from "react";
+
+import { sessionPermissionModes } from "@maiaos/protocol";
 import { EXECUTOR_IDS } from "@maiaos/sdk";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -7,6 +11,8 @@ import {
   type Route,
 } from "../preview-shell";
 import { withoutSessions } from "../preview-shell/attention";
+import { Conversation } from "../preview-shell/conversation";
+import type { PickerOffer } from "../preview-shell/conversation/picker";
 import { panelOf } from "../preview-shell/frame";
 import { inboxItemsOf } from "../preview-shell/inbox";
 import { notificationsOf, unreadCountOf } from "../preview-shell/topbar";
@@ -256,6 +262,71 @@ describe("shellDataOf", () => {
       }),
     ]);
   });
+
+  it.each([0, 1])(
+    "shows a Session the Node runs with no containment on the host, never in the sandbox (%i messages)",
+    (count) => {
+      const host = entryOf({
+        containment: "none",
+        executor: {
+          connectionId: "connection_one",
+          kind: EXECUTOR_IDS.claudeCode,
+        },
+        id: "session_host",
+        permission: "plan",
+        projectId: "project_web",
+        status: "idle",
+      });
+      // The live shell adds the Node's offer, with the protocol's permission modes, to each Workspace's data.
+      const offer: PickerOffer = {
+        executors: [
+          {
+            efforts: [],
+            glyph: "alpha",
+            id: EXECUTOR_IDS.claudeCode,
+            label: "Claude Code",
+            models: [],
+            permissions: sessionPermissionModes(EXECUTOR_IDS.claudeCode),
+          },
+        ],
+        worktrees: true,
+      };
+      const assembled = shellDataOf(
+        { ...live, byProject: new Map([["project_web", [host]]]) },
+        DEFAULT_WORKSPACE_ID,
+        [
+          {
+            messages: Array.from({ length: count }, (_, index) => ({
+              index,
+              role: "user" as const,
+              text: "Plan",
+              truncated: false,
+            })),
+            running: false,
+            sessionId: "session_host",
+          },
+        ],
+      );
+      const data = { ...assembled, pickerOptions: offer };
+      const html = renderToStaticMarkup(
+        createElement(Conversation, {
+          data,
+          onSend: () => {
+            // The render test sends nothing.
+          },
+          show: { kind: "session", sessionId: "session_host" },
+        }),
+      );
+      // The host mark's own title names the sandbox it leaves; the claim of a sandbox is the chip and the trigger's name.
+      expect(html).not.toMatch(/>sandbox<|· sandbox/u);
+      expect(html).toContain("On the host · Plan only");
+      expect(html).toContain("on the host, Plan only");
+      expect(data.pickers?.session_host).toMatchObject({
+        containment: "none",
+        permission: "plan",
+      });
+    },
+  );
 });
 
 describe("workspacesOf", () => {

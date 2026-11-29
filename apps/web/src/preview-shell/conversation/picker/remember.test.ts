@@ -26,14 +26,21 @@ const OFFER: PickerOffer = {
 };
 
 describe("the remembered choice", () => {
-  it("round-trips the protocol values", () => {
+  it("round-trips the protocol values, but never a host permission mode", () => {
     const choice = {
       effort: "low",
       executor: "exec-one",
       model: "model-a",
-      permission: "plan",
     };
-    expect(decodeChoice(encodeChoice(choice), OFFER)).toEqual(choice);
+    expect(
+      decodeChoice(encodeChoice({ ...choice, permission: "plan" }), OFFER),
+    ).toEqual(choice);
+  });
+
+  it("drops a permission mode stored before host consent covered one Session only", () => {
+    const stored = JSON.stringify({ executor: "exec-one", permission: "plan" });
+    expect(decodeChoice(stored, OFFER)).toEqual({ executor: "exec-one" });
+    expect(decodeChoice(stored, OFFER)?.permission).toBeUndefined();
   });
 
   it("keeps a worktree's base but never its branch, which the Node refuses twice", () => {
