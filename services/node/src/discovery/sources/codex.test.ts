@@ -3,13 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import { Effect, FileSystem } from "effect";
+import { Effect, Fiber, FileSystem, Queue } from "effect";
+import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import { makeSilentHarness } from "../../testing/silent-harness.js";
 import { CODEX_DRIVER_SOURCE, codexThread } from "../testing/fixtures.js";
 
-import { makeCodexThreadStore } from "./codex.js";
+import { type CodexThreadStore, makeCodexThreadStore } from "./codex.js";
 import type { ListingWindow, Position } from "./window.js";
 
 const now = 1_790_000_000;
@@ -323,4 +325,68 @@ describe("Codex threads through app-server", () => {
       threadId: "thread_paged",
     });
   });
+});
+
+/** A store on a harness that answers `initialize` and no other request. */
+const silentStore = Effect.gen(function* () {
+  const harness = yield* makeSilentHarness;
+  const codex = makeCodexThreadStore({
+    environment: {},
+    fileSystem: FileSystem.makeNoop({ makeDirectory: () => Effect.void }),
+    maiaVersion: "0.0.0",
+    manager: harness.manager,
+    resolveExecutable: () =>
+      Effect.succeed({ executable: "codex", prefixArguments: [] }),
+    temporaryDirectory: "/discovery",
+  });
+  return { codex, harness };
+});
+
+type Read = (codex: CodexThreadStore) => Effect.Effect<unknown, unknown>;
+
+/**
+ * The read waits on the request the harness leaves unanswered. It still
+ * waits one millisecond before the deadline; at the deadline it fails, with
+ * its process released and nothing left reading that process's output.
+ */
+const expectDeadline = (read: Read, unanswered: string) =>
+  Effect.gen(function* () {
+    const { codex, harness } = yield* silentStore;
+    const reading = yield* Effect.forkChild(Effect.flip(read(codex)));
+    expect(yield* Queue.take(harness.unanswered)).toBe(unanswered);
+    yield* TestClock.adjust("9999 millis");
+    expect(reading.pollUnsafe()).toBeUndefined();
+    expect(yield* harness.active).toBe(1);
+    expect(yield* harness.readers).toBe(2);
+    yield* TestClock.adjust("1 millis");
+    expect(yield* Fiber.join(reading)).toMatchObject({
+      _tag: "NodeRuntimeError",
+      code: "deadline_exceeded",
+      retryable: true,
+    });
+    expect(yield* harness.active).toBe(0);
+    expect(yield* harness.readers).toBe(0);
+  }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise);
+
+describe("a harness that never answers a discovery read", () => {
+  it.each<{ method: string; name: string; read: Read }>([
+    {
+      method: "thread/list",
+      name: "list",
+      read: (codex) => codex.list(windowOf(0)),
+    },
+    {
+      method: "thread/read",
+      name: "show",
+      read: (codex) => codex.show("thread_user"),
+    },
+    {
+      method: "thread/read",
+      name: "items",
+      read: (codex) => codex.items("thread_user"),
+    },
+  ])(
+    "ends $name at its deadline with a retryable refusal, the process released and no reader left",
+    ({ method, read }) => expectDeadline(read, method),
+  );
 });

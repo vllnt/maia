@@ -102,6 +102,8 @@ These are a source candidate: built and tested, not release-qualified.
 - `maia session history read` reads one bounded page of a native session's past messages.
 - When you run `maia session resume` on an adopted Session, Maia reads the native session's liveness again and refuses when another client runs it or the evidence is unreadable. A launch nobody asks for, such as the recovery at a Node start or a relaunch after a failure, makes that new read for a Session with host authority alone.
 
+A read that waits on a runtime's own process ends after 10 seconds: a scan reports the runtime that did not answer as an unavailable source and still lists the others, and an adoption, a history read or a resume is refused with a retryable `deadline_exceeded`.
+
 Missing today, and planned in COE-1: attaching a live session, the lease with its expiry and handoff, the evidence check before every turn of every attached Session, the live tail, the release of a claim, the back-off during a turn, and the four journal events.
 
 ## Moving to Maia step by step

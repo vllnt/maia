@@ -209,6 +209,33 @@ const prepareDirectory = (dependencies: CodexDiscoveryDependencies) =>
       ),
     );
 
+/**
+ * How long one read may take, from the launch of its app-server to its last
+ * answer. A channel request has no deadline of its own, so a harness that
+ * never answers a method would otherwise hold its request slot until the Node
+ * stops. A client gives these operations 15 s (`HASHING_DEADLINE_MS` in
+ * `packages/sdk/src/node/deadlines.ts`), and a request may first wait 3 s for
+ * a slot (`ORDINARY_TURNS` in `runtime/node-api/request/executor.ts`): 10 s
+ * leaves 2 s for the rest of the handler, so the Node answers before the
+ * client gives up. The Node cannot import the SDK's constant: keep this
+ * below it.
+ */
+const READ_DEADLINE = "10 seconds";
+
+const unanswered = () =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "deadline_exceeded",
+      "The harness did not answer the session read in time; try again.",
+      true,
+    ),
+  );
+
+/**
+ * One read on its own app-server. The deadline interrupts the read and closes
+ * its scope, which ends the process and returns its probe permit, before the
+ * caller sees the retryable refusal.
+ */
 const withChannel = <TValue>(
   dependencies: CodexDiscoveryDependencies,
   use: (
@@ -229,7 +256,7 @@ const withChannel = <TValue>(
       });
       return yield* use(channel);
     }),
-  );
+  ).pipe(Effect.timeoutOrElse({ duration: READ_DEADLINE, orElse: unanswered }));
 
 const schemaFailure = (
   error: NodeRuntimeError | Schema.SchemaError,
