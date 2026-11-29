@@ -29,6 +29,7 @@ import {
   pushesCommits,
   quickChecksArguments,
   scanPush,
+  trailersStep,
   unlocatedEnvironment,
 } from "./pre-push.mjs";
 
@@ -373,6 +374,9 @@ void test("flags the commits a real Git commit makes without signing", (context)
   assert.deepEqual(flagged(root, update(second, initial)), ["second", "first"]);
 });
 
+/** A fix the repository forbids: it rewrites history. */
+const rewritesHistory = /amend|rebase|--force|push -f/iu;
+
 void test("names the unsigned commits and the fix", (context) => {
   const { legacy, root, tip, unsigned } = signedRepository(context);
   const check = (/** @type {string} */ local, /** @type {string} */ remote) =>
@@ -386,8 +390,8 @@ void test("names the unsigned commits and the fix", (context) => {
   assert.equal(outcome.problems.length, 3);
   assert.match(outcome.problems[1] ?? "", /^[0-9a-f]{8} imitation$/u);
   assert.match(outcome.fix ?? "", /git config commit\.gpgsign true/u);
-  assert.match(outcome.fix ?? "", /git commit --amend -S --no-edit/u);
-  assert.match(outcome.fix ?? "", /git rebase --exec/u);
+  assert.match(outcome.fix ?? "", /git switch -c <new-branch> origin\/main/u);
+  assert.doesNotMatch(outcome.fix ?? "", rewritesHistory);
 
   const newest = Array.from({ length: 6 }, (_, index) => index).reduce(
     (parent, index) => unsigned(`unsigned ${String(index)}`, parent),
@@ -578,6 +582,57 @@ void test("scans the files and the new commits, and fails only on a match", asyn
   assert.ok(found.problems.length > 1);
   assert.ok(found.problems.every((line) => !/first/iu.test(line)));
   assert.match(found.fix ?? "", /the log never prints a term/u);
+  assert.match(found.fix ?? "", /add a commit/u);
+  assert.doesNotMatch(found.fix ?? "", rewritesHistory);
+});
+
+void test("notes the description paragraph a change's acceptance trailers need, and never fails", async (context) => {
+  const { initial, root, second } = pushRepository(context);
+  const none = await trailersStep(root, initial);
+  assert.deepEqual(
+    [none.name, none.notes, none.problems],
+    ["Description trailers", [], []],
+  );
+  const growth = "Growth-Accepted: a new slice";
+  const metrics = "Metrics-Accepted: cli.standalone.bytes the hold adds 2 KiB";
+  signedCommit(root, second, { message: `feat: a\n\n${growth}\n${metrics}` });
+  const carried = await trailersStep(root, initial);
+  assert.deepEqual(carried.problems, []);
+  assert.match(
+    carried.notes?.[0] ?? "",
+    /description-trailers\.mjs --print --base [0-9a-f]+ prints it/u,
+  );
+  assert.deepEqual(carried.notes?.slice(1), [growth, metrics]);
+  const unknown = await trailersStep(root, "no-such-commit");
+  assert.deepEqual(unknown.problems, []);
+  assert.match(unknown.notes?.[0] ?? "", /^not checked: /u);
+});
+
+void test("adds the trailer note after the gate when the hook is given it", async (context) => {
+  const { imitation, root, tip } = signedRepository(context);
+  /** @type {Array<string>} */
+  const bases = [];
+  const outcome = await prePushOutcome({
+    base: imitation,
+    gate: () => Promise.resolve({ name: "gate", problems: [], seconds: 0 }),
+    input: update(tip, imitation),
+    remote: "origin",
+    root,
+    trailers: (base) => {
+      bases.push(base);
+      return Promise.resolve({
+        name: "Description trailers",
+        notes: ["a note"],
+        problems: [],
+        seconds: 0,
+      });
+    },
+  });
+  assert.deepEqual(bases, [imitation]);
+  assert.deepEqual(
+    outcome.steps.map(({ name }) => name),
+    ["Commit signatures", "gate", "Description trailers"],
+  );
 });
 
 const start = Date.parse("2026-10-23T10:00:00Z");

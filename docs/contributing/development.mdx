@@ -828,7 +828,12 @@ leaves off. Three things follow:
    when a commit carries one of these trailers that the last paragraph of the
    description lacks (the key ignores case, and the value is compared after
    collapsing whitespace). The job names each missing line; add it to the
-   description and rerun the job. It reads the description from the GitHub API,
+   description and rerun the job. Before that,
+   `node scripts/quality/description-trailers.mjs --print --base origin/main`
+   prints the whole paragraph the check expects, one line per trailer in
+   commit order, through the same parser, and nothing for a change without
+   one; the pre-push hook prints it as a note when the branch carries such a
+   trailer, and never fails on it. It reads the description from the GitHub API,
    so a rerun after an edit sees the new text, and it fails when it cannot read
    the description. A pull request whose commits carry neither trailer makes no
    API call. The queue wraps each line of the description at 72 characters with

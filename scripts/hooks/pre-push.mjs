@@ -6,6 +6,10 @@ import { repositoryRoot } from "../dev/environment.mjs";
 import { gitFixtureLocalEnvironmentVariables } from "../lib/git-fixture-environment.mjs";
 import { runRepositoryGit } from "../lib/process.mjs";
 import { defaultBase } from "../quality/check-changed.mjs";
+import {
+  commitLog,
+  trailerParagraph,
+} from "../quality/description-trailers.mjs";
 import { coveringStamp, treeState } from "../quality/gate-stamp.mjs";
 import { runGenericity } from "../quality/genericity.mjs";
 import {
@@ -33,7 +37,9 @@ import { runHook, timeStep } from "./hook.mjs";
  * commit. A push whose trees this machine already passed the quick checks or
  * the full local gate on (a stamp from `pnpm check:changed`, with or without
  * `--quick`) skips the quick checks and checks the growth budget alone. Every
- * destination and every ref, tags included, gets the checks.
+ * destination and every ref, tags included, gets the checks. Last, a note
+ * names the paragraph the pull request description needs for the change's
+ * acceptance trailers; it never stops a push.
  */
 
 /** @typedef {import("../quality/gate-stamp.mjs").Stamp} Stamp */
@@ -268,6 +274,14 @@ export const scanPush = (updates, context) => {
 };
 
 /**
+ * How a fix replaces commits without rewriting history, which the repository
+ * forbids (no amend, no rebase): the same files, committed again on a new
+ * branch.
+ */
+const carryToNewBranch =
+  "commit the same change again on a new branch from origin/main (git switch -c <new-branch> origin/main, git restore --source <this-branch> --staged --worktree :/, git commit)";
+
+/**
  * The signature step's outcome for a push.
  * @param {ReadonlyArray<RefUpdate>} updates @param {ScanContext} context
  * @returns {Readonly<{ fix?: string; notes: ReadonlyArray<string>; problems: ReadonlyArray<string> }>}
@@ -279,7 +293,7 @@ export const checkSignatures = (updates, context) => {
   );
   if (unsigned.length === 0) return { notes, problems: [] };
   return {
-    fix: "turn signing on once (git config commit.gpgsign true, git config user.signingkey <key>, and for an SSH key git config gpg.format ssh), then sign the commits: git commit --amend -S --no-edit for the last one, or git rebase --exec 'git commit --amend --no-edit -S' <base> for several; push again",
+    fix: `turn signing on once (git config commit.gpgsign true, git config user.signingkey <key>, and for an SSH key git config gpg.format ssh), then ${carryToNewBranch}, signed; push that branch`,
     notes,
     problems: [
       `${String(unsigned.length)} commit(s) in this push have no signature, and the repository refuses them:`,
@@ -432,11 +446,42 @@ export const genericityStep = (root, base, environment) =>
     return Promise.resolve(
       status === "failed"
         ? {
-            fix: "remove the term at each place named above (a commit message needs git commit --amend or a rebase); the log never prints a term, so look it up in your denylist; push again",
+            fix: `remove the term at each place named above: in a file, edit it and add a commit; in a commit message, ${carryToNewBranch} with a message without it; the log never prints a term, so look it up in your denylist; push again`,
             problems: lines,
           }
         : { notes: status === "unverified" ? lines : [], problems: [] },
     );
+  });
+
+/**
+ * A note with the last paragraph the pull request description needs when the
+ * commits since `base` carry an acceptance trailer, read with the parser the
+ * CI check uses. It never fails a push: CI is that check.
+ * @param {string} root @param {string} base
+ */
+export const trailersStep = (root, base) =>
+  timeStep("Description trailers", () => {
+    /** @type {string} */
+    let paragraph;
+    try {
+      paragraph = trailerParagraph(commitLog(root, base));
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      return Promise.resolve({
+        notes: [`not checked: ${reason.trim()}`],
+        problems: [],
+      });
+    }
+    return Promise.resolve({
+      notes:
+        paragraph === ""
+          ? []
+          : [
+              `end the pull request description with this paragraph (node scripts/quality/description-trailers.mjs --print --base ${base} prints it):`,
+              ...paragraph.split("\n"),
+            ],
+      problems: [],
+    });
   });
 
 /**
@@ -447,6 +492,7 @@ export const genericityStep = (root, base, environment) =>
  *   input: string | Error;
  *   remote: string | undefined;
  *   root: string;
+ *   trailers?: (base: string) => Promise<import("./hook.mjs").StepResult>;
  * }>} PushContext
  */
 
@@ -490,7 +536,7 @@ const gatedOutcome = async ({ base, gate, root }, updates, steps) => {
  * @returns {Promise<import("./hook.mjs").HookOutcome>}
  */
 export const prePushOutcome = async (context) => {
-  const { base, genericity, input, remote, root } = context;
+  const { base, genericity, input, remote, root, trailers } = context;
   if (!gateNeeded(input)) {
     return { steps: [], summary: "nothing to check (deletions only)" };
   }
@@ -506,7 +552,10 @@ export const prePushOutcome = async (context) => {
       summary: "deployment-specific identifiers",
     };
   }
-  return gatedOutcome(context, updates, [signatures, ...scans]);
+  const outcome = await gatedOutcome(context, updates, [signatures, ...scans]);
+  return trailers === undefined
+    ? outcome
+    : { ...outcome, steps: [...outcome.steps, await trailers(base)] };
 };
 
 /** Git passes the remote's name (or URL) first. @type {import("./run.mjs").HookRunner} */
@@ -519,5 +568,6 @@ export const runPrePush = ([remote]) =>
       input: readStandardInput(),
       remote,
       root: repositoryRoot,
+      trailers: (base) => trailersStep(repositoryRoot, base),
     }),
   );
