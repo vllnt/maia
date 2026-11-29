@@ -3,7 +3,13 @@ import { basename, dirname, join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
+  type ConnectionGrantListParameters,
+  type ConnectionGrantListResult,
+  type ConnectionGrantSetConfirmParameters,
   connectionGrantSetConfirmParametersSchema,
+  type ConnectionGrantSetConfirmResult,
+  type ConnectionGrantSetPreviewParameters,
+  type ConnectionGrantSetPreviewResult,
   type ConnectionSystemConfirmResult,
   type ProjectRegisterResult,
   type ProtocolError,
@@ -14,15 +20,43 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 
-import {
-  CliArgumentError,
-  type CommandContext,
-  confirmParameters,
-  LOCAL_NODE,
-} from "../command-line/index.js";
-import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
+import { CliArgumentError, LOCAL_NODE } from "../command-line/input/index.js";
+import { confirmParameters } from "../command-line/two-phase/index.js";
+import type {
+  CliNodeCall,
+  CliNodeEffect,
+  CliNodeResult,
+} from "../local-node/index.js";
 
 import type { SetupPlan, SetupProject } from "./setup-file.js";
+
+type Operation<TInput, TResult> = (input: TInput) => CliNodeEffect<TResult>;
+
+/** What the Project steps need of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
+type CommandContext = {
+  readonly dependencies: {
+    readonly call?: CliNodeCall;
+    readonly confirmConnectionGrant?: Operation<
+      ConnectionGrantSetConfirmParameters,
+      ConnectionGrantSetConfirmResult
+    >;
+    readonly listConnectionGrants?: Operation<
+      ConnectionGrantListParameters,
+      ConnectionGrantListResult
+    >;
+    readonly previewConnectionGrant?: Operation<
+      ConnectionGrantSetPreviewParameters,
+      ConnectionGrantSetPreviewResult
+    >;
+    readonly registerProject: (input: {
+      readonly commandId: string;
+      readonly name: string;
+      readonly path: string;
+    }) => CliNodeEffect<ProjectRegisterResult>;
+  };
+  readonly io: { readonly cwd?: string };
+  readonly node?: string;
+};
 
 /** A Node refusal during setup, with the next step the leaf names for it. */
 export class SetupNodeError extends Data.TaggedError("SetupNodeError")<{
