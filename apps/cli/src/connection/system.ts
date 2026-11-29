@@ -175,7 +175,14 @@ const detectedText = (item: DetectedExecutor): string => {
   return [
     `${item.executor} ${version ?? "(version unknown)"} ${path}${onNodePath ? "" : " (not on the Node's PATH)"}`,
     `  ${signIn(item)}; ${account}; executable ${item.executableApproved ? "approved" : "not approved"}`,
-    ...(item.endpoint?.hint === undefined ? [] : [`  ${item.endpoint.hint}`]),
+    ...(item.endpoint?.credential === "helper" && item.connection === undefined
+      ? [
+          "  next: 'maia setup' uses it with the CLI's own config; Maia keeps no key",
+        ]
+      : []),
+    ...(item.endpoint?.hint === undefined
+      ? []
+      : [`  for worker Sessions: ${item.endpoint.hint}`]),
     ...upkeepText(item),
     "",
   ].join("\n");

@@ -107,15 +107,16 @@ Steps already done stay done; run 'maia setup --non-interactive --config <path> 
 
 A CLI the file lists must end in use. When setup cannot use it, the run still does every other step, then exits 66 and names the CLI, the reason and the command. With `--json`, standard output holds `"ok": false`, the error with code `resource_not_found`, and the result.
 
-| Reason                                  | What a person does                                                                                    |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `signed-out`                            | Signs in with the CLI itself: `claude auth login` or `codex login`. A vendor sign-in opens a browser. |
-| `auth-unknown`                          | Checks the sign-in: `claude auth status` or `codex login status`.                                     |
-| `missing`                               | Installs the CLI.                                                                                     |
-| `not-on-node-path`                      | Starts the Node from a shell that finds the CLI.                                                      |
-| `settings-endpoint`, `env-key-endpoint` | Runs the command the Node suggests for a custom endpoint, when it names one.                          |
-| `name-taken`                            | Frees a default account name; `maia connection list` shows who holds it.                              |
-| `approval-unavailable`                  | Nothing on this Node: it cannot approve vendor executables.                                           |
+| Reason                 | What a person does                                                                                    |
+| ---------------------- | ----------------------------------------------------------------------------------------------------- |
+| `signed-out`           | Signs in with the CLI itself: `claude auth login` or `codex login`. A vendor sign-in opens a browser. |
+| `auth-unknown`         | Checks the sign-in: `claude auth status` or `codex login status`.                                     |
+| `missing`              | Installs the CLI.                                                                                     |
+| `not-on-node-path`     | Starts the Node from a shell that finds the CLI.                                                      |
+| `env-key-endpoint`     | Runs the command the Node suggests for a custom endpoint, when it names one.                          |
+| `settings-endpoint`    | Updates the Node: a current Node adopts a Claude Code endpoint with a credential helper instead.      |
+| `name-taken`           | Frees a default account name; `maia connection list` shows who holds it.                              |
+| `approval-unavailable` | Nothing on this Node: it cannot approve vendor executables.                                           |
 
 Then run the same command again: it does only what is left.
 

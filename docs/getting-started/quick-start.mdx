@@ -56,6 +56,8 @@ claude-code: account <name> (<connection-id>), created, executable approved
 
 Keep the account's name for step 5.
 
+If your CLI reaches a custom endpoint through its own config with a credential helper (Claude Code's `apiKeyHelper` beside `env.ANTHROPIC_BASE_URL`, or a Codex `model_provider` with an `auth` command), `maia setup` uses that config as it is and shows `through <host>`. Maia keeps the endpoint's host alone: it never runs the helper and never stores a key. A Claude Code Session on such an account takes `--host-authority` in place of `--base HEAD` in step 6, so it runs with your own settings; a worker Session is refused, because Maia's worker profile loads no user settings, and [a gateway account](../providers/gateway-account.mdx) serves workers.
+
 When `maia setup` skips a CLI, it says why:
 
 - `signed out; sign in with the CLI itself first`: sign in with that CLI, then run `maia setup` again.
