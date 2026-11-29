@@ -762,6 +762,43 @@ void test("attaches to one Session and yields its frames until a terminal resync
   assert.deepEqual(await iterator.next(), { done: true, value: undefined });
 });
 
+void test("keeps an attachment through an item of a kind it does not know, and yields the records it knows", async () => {
+  const socket = new FakeWebSocket();
+  const iterator = attachSession(attachOptions(socket))[Symbol.asyncIterator]();
+  const first = iterator.next();
+  await waitUntil(() => socket.listenersReady());
+  socket.open();
+  await waitUntil(() => socket.sent.length === 1);
+  const known = {
+    epoch: INSTANCE_ID,
+    recordedAt: "2026-11-26T10:00:00.000Z",
+    schemaVersion: "maia.session-stream/v1",
+    sequence: 5,
+    sessionId: "session_sdk",
+    turnId: "turn_sdk",
+    type: "turn.started",
+  } as const;
+  const batch = attachFrame({
+    data: { records: [known] },
+    kind: "records",
+    terminal: false,
+  });
+  const unknown = {
+    ...known,
+    item: { kind: "hologram" },
+    itemId: "item_6",
+    sequence: 6,
+    status: "completed",
+    type: "item.completed",
+  };
+  socket.emitMessage(
+    JSON.stringify({ ...batch, data: { records: [known, unknown] } }),
+  );
+  const read = await first;
+  assert.deepEqual(read.value, batch);
+  await iterator.return?.();
+});
+
 void test("rejects an attach frame of another subscription or operation", async () => {
   const socket = new FakeWebSocket();
   const iterator = attachSession(attachOptions(socket))[Symbol.asyncIterator]();
