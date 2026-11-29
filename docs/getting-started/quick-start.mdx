@@ -46,7 +46,7 @@ If the answer is `The local Maia node is unavailable`, the Node is not running. 
 maia setup
 ```
 
-`maia setup` is the one front door for accounts. It looks for the coding-agent CLIs installed on this machine and shows what it will do for each: create an account that uses the CLI with your own login and configuration (a system-default account), and approve its executable. It changes nothing until you answer its question, `Use them?`.
+`maia setup` is the one front door for accounts. It looks for the coding-agent CLIs installed on this machine and shows what it will do for each: create an account that uses the CLI with your own login and configuration (a system-default account), and approve its executable. It changes nothing until you answer its question, `Use them? [y/N]`.
 
 After you confirm, it prints one line per account, with the account's name and its ID in brackets:
 
@@ -78,7 +78,7 @@ A Project is a registered Git repository. The command prints three IDs, `project
 maia connection grant set <account> --project <project-id>
 ```
 
-`<account>` is the name from step 3. A new account is granted to no Project, and a Session can only run on an account that its Project or Workspace was granted. The command shows the grant and asks `Apply this change?` before it writes it.
+`<account>` is the name from step 3. A new account is granted to no Project, and a Session can only run on an account that its Project or Workspace was granted. The command shows the grant and asks `Apply this change? [y/N]` before it writes it.
 
 Without this step, the next one is refused with a message that starts `No claude-code account is granted to Project`.
 

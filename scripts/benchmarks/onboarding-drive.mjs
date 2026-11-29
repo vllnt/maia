@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -10,7 +10,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
@@ -18,13 +18,17 @@ import { clearTimeout, setTimeout } from "node:timers";
 import { fileURLToPath, URL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 
-import { CODEX_DRIVER_SOURCE } from "../../apps/web/e2e/codex-driver.ts";
+import {
+  CODEX_DRIVER_SOURCE,
+  CODEX_DRIVER_VERSION,
+} from "../../apps/web/e2e/codex-driver.ts";
 import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../lib/process.mjs";
 
 import {
+  BUDGET_FILE,
   COPIED,
   FLOW_DOCUMENT,
   HOLDS_TERMINAL,
@@ -40,32 +44,39 @@ import {
  * start to the first answer on the Session's stream. The Node runs in test
  * mode on a fresh root: HOME, MAIA_HOME, XDG_STATE_HOME, XDG_RUNTIME_DIR and
  * TMPDIR all sit under one temporary folder, and the Codex it finds on its
- * PATH is the stand-in of `apps/web/e2e/codex-driver.ts`.
+ * PATH is the stand-in of `apps/web/e2e/codex-driver.ts`, with the probes
+ * `maia setup` makes and the host-authority posture added here.
  *
- * Each command runs on a pseudo-terminal from util-linux `script(1)`, the
+ * Each line runs on a pseudo-terminal from util-linux `script(1)`, the
  * flavor that passes typed input, so the CLI asks its questions as it asks a
- * person; the drive answers `y` to each and counts them. What the drive
- * changes, listed in `substitutions`:
+ * person; the drive answers `y` to each and counts them. The shell traces
+ * each command it runs (`set -x`), and the drive counts the traces, so its
+ * count of the commands it ran stands apart from the page's parse.
  *
- * - the `pnpm` install lines do not run: the Node and the CLI are this
- *   checkout's build, behind `maia` and `maia-node` programs on the PATH;
- * - `--harness claude-code` becomes `codex-cli`, the stand-in's executor;
- * - on a host that cannot run the Codex sandbox (no bubblewrap, or user
- *   namespaces restricted), `--base HEAD` becomes `--host-authority`, which
- *   runs no sandbox, so the flow still reaches an answer. The Node's
- *   `config.toml` allows host-authority Sessions for that case;
- * - the same `config.toml` turns the Node's CPU headroom check off, as the
- *   web end-to-end Node does, so a busy test host cannot refuse the Session.
+ * What the drive adapts, with the run still the documented path
+ * (`adaptations`): the `pnpm` install lines do not run, because the Node and
+ * the CLI are this checkout's build behind `maia` and `maia-node` programs on
+ * the PATH; `--harness claude-code` runs as `codex-cli`, the stand-in's
+ * executor; the Node's `config.toml` allows a host-authority Session, which
+ * a documented run never asks for.
+ *
+ * What makes a run substituted, never the budget's measure
+ * (`substitutions`): on a host that cannot run the Codex sandbox (no
+ * bubblewrap, or user namespaces restricted), `--base HEAD` runs as
+ * `--host-authority`; with `headroom: false`, the Node's CPU headroom check
+ * is off, so a busy host cannot refuse the Session.
  *
  *   node scripts/benchmarks/onboarding-drive.mjs [--runs <n>]
  *
  * Build first: `pnpm --filter "@maiaos/node..." --filter "@maiaos/cli..." build`.
  *
  * @typedef {import("node:child_process").ChildProcess} ChildProcess
- * @typedef {Readonly<{ firstAnswerSeconds: number; prompts: number; substitutions: ReadonlyArray<string>; terminals: number }>} DriveResult what the drive observed; commands and copied values come from the document alone
+ * @typedef {"documented" | "substituted"} RunKind
+ * @typedef {Readonly<{ adaptations: ReadonlyArray<string>; firstAnswerSeconds: number; kind: RunKind; notRun: number; prompts: number; ran: number; substitutions: ReadonlyArray<string>; terminals: number }>} DriveResult what the drive observed: `ran` commands the shell traced, `notRun` commands of the install lines it skipped
+ * @typedef {Readonly<{ headroom?: boolean; markdown?: string }>} DriveOptions `headroom: false` turns the Node's CPU headroom check off, which makes the run substituted
  * @typedef {Readonly<{ bin: string; environment: NodeJS.ProcessEnv; repository: string; root: string }>} Fixture
  * @typedef {Readonly<{ cwd: string; environment: NodeJS.ProcessEnv }>} Where
- * @typedef {{ held: ChildProcess[]; questions: number; sandbox: boolean; session: string; started?: number; substitutions: string[]; values: Map<string, string> }} Tally
+ * @typedef {{ adaptations: string[]; held: ChildProcess[]; notRun: number; questions: number; ran: number; sandbox: boolean; session: string; started?: number; substitutions: string[]; values: Map<string, string> }} Tally
  */
 
 export const REPOSITORY_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -75,14 +86,84 @@ export const NODE_BIN = join(
 );
 export const CLI_BIN = join(REPOSITORY_ROOT, "apps/cli/dist/bin/maia.mjs");
 
+/** The sources the two builds come from; a newer one makes a build stale. */
+const SOURCE_TREES = [
+  "apps/cli/src",
+  "packages/agent/src",
+  "packages/protocol/src",
+  "packages/sdk/src",
+  "services/node/src",
+];
+
 const READY_LINE = '"maia.node-api.ready"';
 const STEP_TIMEOUT_MS = 60_000;
 const EXIT_TIMEOUT_MS = 15_000;
-const STUB_VERSION = "0.153.4";
 const QUESTION = "[y/N] ";
+/** The shell's trace prefix (PS4), one per command it runs. */
+const TRACE = "+onboarding-ran ";
+const SIGNALS = /** @type {const} */ (["SIGINT", "SIGTERM"]);
+
+/**
+ * The answers to the probes `maia setup` makes of a Codex it detects: its
+ * version, and `login status` as signed in with ChatGPT. Any other
+ * subcommand but `app-server` exits 2 at once, so no probe waits on stdin.
+ */
+const PROBES = `const cli = process.argv.slice(2);
+if (cli[0] === "--version") {
+  process.stdout.write("codex-cli ${CODEX_DRIVER_VERSION}\\n");
+  process.exit(0);
+}
+if (cli[0] === "login" && cli[1] === "status") {
+  process.stdout.write("Logged in using ChatGPT\\n");
+  process.exit(0);
+}
+if (cli.length > 0 && cli[0] !== "app-server") {
+  process.stderr.write("The stand-in has no command " + cli.join(" ") + "\\n");
+  process.exit(2);
+}
+`;
+
+/**
+ * A thread asked for `danger-full-access`, a host-authority Session, reports
+ * that posture and its approval policy back, as the Node requires; every
+ * other thread keeps the stand-in's `readOnly` sandbox.
+ */
+const HOST_POSTURE = [
+  [
+    'const open = (threadId) => ({ sandbox: { type: "readOnly" }, thread: { id: threadId } });',
+    'const open = (threadId, params) => params?.sandbox === "danger-full-access" ? { approvalPolicy: params.approvalPolicy, sandbox: { type: "dangerFullAccess" }, thread: { id: threadId } } : { sandbox: { type: "readOnly" }, thread: { id: threadId } };',
+  ],
+  [
+    '"thread/resume": ({ threadId }) => open(threadId),',
+    '"thread/resume": (params) => open(params.threadId, params),',
+  ],
+  [
+    '"thread/start": () => open(nextId("thread")),',
+    '"thread/start": (params) => open(nextId("thread"), params),',
+  ],
+];
+
+/**
+ * The stand-in Codex the drive runs: the web end-to-end one, with the probes
+ * of `maia setup` and the host-authority posture. A change to the stand-in
+ * that moves a line this patches fails here, naming it.
+ * @returns {string}
+ */
+export const onboardingCodex = () =>
+  PROBES +
+  HOST_POSTURE.reduce((source, [from = "", to = ""]) => {
+    if (!source.includes(from))
+      throw new Error(
+        `apps/web/e2e/codex-driver.ts no longer holds '${from}'; update HOST_POSTURE in scripts/benchmarks/onboarding-drive.mjs`,
+      );
+    return source.replace(from, to);
+  }, CODEX_DRIVER_SOURCE);
 
 /** @param {string} text */
 const plain = (text) => stripVTControlCharacters(text).replaceAll("\r", "");
+
+/** @param {string} text */
+const tracesIn = (text) => text.split(TRACE).length - 1;
 
 /** @param {string} script */
 const shimOf = (script) =>
@@ -103,7 +184,7 @@ const environmentOf = (root, bin, source) => ({
   ["MAIA_NODE_TEST_CODEX_EXECUTABLE_SHA256"]: createHash("sha256")
     .update(source)
     .digest("hex"),
-  ["MAIA_NODE_TEST_CODEX_EXECUTABLE_VERSION"]: STUB_VERSION,
+  ["MAIA_NODE_TEST_CODEX_EXECUTABLE_VERSION"]: CODEX_DRIVER_VERSION,
   ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
   ["MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION"]: "1",
   ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
@@ -116,6 +197,7 @@ const environmentOf = (root, bin, source) => ({
     "/usr/bin",
     "/bin",
   ].join(":"),
+  ["PS4"]: TRACE,
   ["SHELL"]: "/bin/sh",
   ["TERM"]: "xterm-256color",
   ["TMPDIR"]: root,
@@ -129,21 +211,21 @@ const environmentOf = (root, bin, source) => ({
  * executable there and nowhere else, its owner's alone), the `maia` and
  * `maia-node` programs outside it, where a Session cannot write, and a
  * repository with one commit.
- * @param {string} root @param {string} bin
+ * @param {string} root @param {string} bin @param {boolean} headroom
  */
-const writeFixture = async (root, bin) => {
+const writeFixture = async (root, bin, headroom) => {
   await Promise.all(
     ["bin", "maia-home", "repository", "run", "state"].map((name) =>
       mkdir(join(root, name), { mode: 0o700 }),
     ),
   );
-  const source = `#!${process.execPath}\n${CODEX_DRIVER_SOURCE}`;
+  const source = `#!${process.execPath}\n${onboardingCodex()}`;
   await writeFile(join(root, "bin", "codex"), source, { mode: 0o700 });
   await writeFile(join(bin, "maia"), shimOf(CLI_BIN), { mode: 0o700 });
   await writeFile(join(bin, "maia-node"), shimOf(NODE_BIN), { mode: 0o700 });
   await writeFile(
     join(root, "maia-home", "config.toml"),
-    '[node]\nheadroom_enabled = false\nhost_authority = "enabled"\n',
+    `[node]\n${headroom ? "" : "headroom_enabled = false\n"}host_authority = "enabled"\n`,
   );
   initializeFixtureRepository(join(root, "repository"));
   runIsolatedGit({
@@ -159,15 +241,15 @@ const removeFolders = (...folders) =>
     folders.map((path) => rm(path, { force: true, recursive: true })),
   );
 
-/** @returns {Promise<Fixture>} */
-const makeFixture = async () => {
+/** @param {boolean} headroom @returns {Promise<Fixture>} */
+const makeFixture = async (headroom) => {
   const root = await realpath(
     await mkdtemp(join(tmpdir(), "maia-onboarding-")),
   );
   const bin = await realpath(
     await mkdtemp(join(tmpdir(), "maia-onboarding-bin-")),
   );
-  const source = await writeFixture(root, bin).catch(
+  const source = await writeFixture(root, bin, headroom).catch(
     async (/** @type {unknown} */ error) => {
       await removeFolders(root, bin);
       throw error;
@@ -206,45 +288,12 @@ const withinTime = (promise, what, onTimeout) => {
   });
 };
 
-/**
- * Runs one command line on a pseudo-terminal, answers `y` to each question
- * it asks, and gives its output and the number of questions.
- * @param {string} line @param {Where} where
- * @returns {Promise<{ output: string; questions: number }>}
- */
-const onTerminal = (line, { cwd, environment }) => {
-  const child = spawn("script", ["-q", "-e", "-c", line, "/dev/null"], {
-    cwd,
-    env: environment,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-  const seen = { output: "", questions: 0 };
-  child.stdout.on("data", (/** @type {Buffer} */ chunk) => {
-    seen.output += chunk.toString("utf8");
-    const asked = plain(seen.output).split(QUESTION).length - 1;
-    child.stdin.write("y\n".repeat(Math.max(0, asked - seen.questions)));
-    seen.questions = Math.max(asked, seen.questions);
-  });
-  /** @type {Promise<{ output: string; questions: number }>} */
-  const exited = new Promise((resolve, reject) => {
-    child.once("error", reject);
-    child.once("close", (code) => {
-      child.stdin.end();
-      const output = plain(seen.output);
-      if (code === 0) resolve({ output, questions: seen.questions });
-      else
-        reject(new Error(`'${line}' exited with ${String(code)}:\n${output}`));
-    });
-  });
-  return withinTime(exited, `'${line}'`, () => child.kill("SIGKILL"));
-};
-
 /** Whether a child has ended, by an exit code or a signal. @param {ChildProcess} child */
 const ended = (child) => child.exitCode !== null || child.signalCode !== null;
 
 /**
- * Signals a held command's whole process group; a group already gone is
- * nothing to stop.
+ * Signals a child's whole process group; a group already gone is nothing to
+ * stop.
  * @param {ChildProcess} child @param {NodeJS.Signals} signal
  */
 const killGroup = (child, signal) => {
@@ -257,29 +306,68 @@ const killGroup = (child, signal) => {
 };
 
 /**
- * Starts a command that keeps its terminal, the Node, adds it to `held` at
- * once, so every failure path stops it, and resolves once it printed its
- * ready line.
+ * Runs one line on a pseudo-terminal, answers `y` to each question it asks,
+ * and gives its output, the questions and the commands the shell traced.
+ * @param {string} line @param {Where} where
+ * @returns {Promise<{ output: string; questions: number; ran: number }>}
+ */
+const onTerminal = (line, { cwd, environment }) => {
+  const child = spawn("script", ["-q", "-e", "-c", line, "/dev/null"], {
+    cwd,
+    detached: true,
+    env: environment,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  const seen = { output: "", questions: 0 };
+  child.stdout.on("data", (/** @type {Buffer} */ chunk) => {
+    seen.output += chunk.toString("utf8");
+    const asked = plain(seen.output).split(QUESTION).length - 1;
+    child.stdin.write("y\n".repeat(Math.max(0, asked - seen.questions)));
+    seen.questions = Math.max(asked, seen.questions);
+  });
+  /** @type {Promise<{ output: string; questions: number; ran: number }>} */
+  const exited = new Promise((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", (code) => {
+      child.stdin.end();
+      const output = plain(seen.output);
+      if (code === 0)
+        resolve({ output, questions: seen.questions, ran: tracesIn(output) });
+      else
+        reject(new Error(`'${line}' exited with ${String(code)}:\n${output}`));
+    });
+  });
+  return withinTime(exited, `'${line}'`, () => {
+    killGroup(child, "SIGKILL");
+  });
+};
+
+/**
+ * Starts a line that keeps its terminal, the Node, adds it to `held` at
+ * once, so every failure path stops it, and resolves with the commands the
+ * shell traced once it printed its ready line.
  * @param {string} line @param {Where} where @param {ChildProcess[]} held
- * @returns {Promise<ChildProcess>}
+ * @returns {Promise<number>}
  */
 const inForeground = (line, { cwd, environment }, held) => {
-  const child = spawn("/bin/sh", ["-c", `exec ${line}`], {
+  const child = spawn("/bin/sh", ["-c", line], {
     cwd,
     detached: true,
     env: environment,
     stdio: ["ignore", "pipe", "pipe"],
   });
   held.push(child);
-  const seen = { stderr: "", stdout: "" };
+  const seen = { ran: 0, stderr: "", stdout: "" };
   child.stderr.on("data", (/** @type {Buffer} */ chunk) => {
-    seen.stderr = (seen.stderr + chunk.toString("utf8")).slice(-4000);
+    const text = seen.stderr + chunk.toString("utf8");
+    seen.ran += tracesIn(text) - tracesIn(seen.stderr);
+    seen.stderr = text.slice(-4000);
   });
-  /** @type {Promise<ChildProcess>} */
+  /** @type {Promise<number>} */
   const ready = new Promise((resolve, reject) => {
     child.stdout.on("data", (/** @type {Buffer} */ chunk) => {
       seen.stdout = (seen.stdout + chunk.toString("utf8")).slice(-4000);
-      if (seen.stdout.includes(READY_LINE)) resolve(child);
+      if (seen.stdout.includes(READY_LINE)) resolve(seen.ran);
     });
     child.once("exit", (code) => {
       reject(
@@ -398,7 +486,7 @@ const firstAnswer = (session, fixture) => {
  */
 const lineToRun = (line, tally, repository) => {
   if (programOf(line) === "pnpm") {
-    tally.substitutions.push(
+    tally.adaptations.push(
       `'${line}' did not run: the Node and the CLI are this checkout's build`,
     );
     return;
@@ -412,7 +500,7 @@ const lineToRun = (line, tally, repository) => {
   if (!filled.startsWith("maia session create")) return filled;
   const codex = filled.replace("--harness claude-code", "--harness codex-cli");
   if (codex !== filled)
-    tally.substitutions.push(
+    tally.adaptations.push(
       "--harness claude-code ran as --harness codex-cli, the stand-in's executor",
     );
   if (tally.sandbox) return codex;
@@ -423,21 +511,27 @@ const lineToRun = (line, tally, repository) => {
 };
 
 /**
- * Runs one documented line and adds what it showed to the tally: the
- * questions it asked and the values a later line copies.
- * @param {Tally} tally @param {string} line @param {Fixture} fixture
+ * Runs one documented line, traced, and adds what it showed to the tally:
+ * the commands the shell ran, the questions it asked and the values a later
+ * line copies.
+ * @param {Tally} tally @param {import("./onboarding-flow.mjs").FlowLine} line @param {Fixture} fixture
  */
-const runLine = async (tally, line, fixture) => {
-  const run = lineToRun(line, tally, fixture.repository);
-  if (run === undefined || programOf(run) === "cd") return;
+const runLine = async (tally, { commands, typed }, fixture) => {
+  const run = lineToRun(typed, tally, fixture.repository);
+  if (run === undefined) {
+    tally.notRun += commands.length;
+    return;
+  }
+  const traced = `set -x; ${run}`;
   const where = { cwd: fixture.repository, environment: fixture.environment };
   if (HOLDS_TERMINAL.has(programOf(run))) {
     tally.started ??= performance.now();
-    await inForeground(run, where, tally.held);
+    tally.ran += await inForeground(traced, where, tally.held);
     tally.sandbox = await sandboxRuns(fixture);
     return;
   }
-  const { output, questions } = await onTerminal(run, where);
+  const { output, questions, ran } = await onTerminal(traced, where);
+  tally.ran += ran;
   tally.questions += questions;
   Object.entries(COPIED).forEach(([name, pattern]) => {
     const value = pattern.exec(output)?.[1];
@@ -448,9 +542,9 @@ const runLine = async (tally, line, fixture) => {
 
 /**
  * Runs the lines in order, then waits for the first answer.
- * @param {ReadonlyArray<string>} lines @param {Tally} tally @param {Fixture} fixture
+ * @param {import("./onboarding-flow.mjs").Flow} flow @param {Tally} tally @param {Fixture} fixture
  */
-const runFlow = async (lines, tally, fixture) => {
+const runFlow = async ({ lines }, tally, fixture) => {
   await lines.reduce(
     (previous, line) => previous.then(() => runLine(tally, line, fixture)),
     Promise.resolve(),
@@ -460,29 +554,72 @@ const runFlow = async (lines, tally, fixture) => {
   await firstAnswer(tally.session, fixture);
 };
 
-/** @returns {Tally} */
-const newTally = () => ({
+/** @param {boolean} headroom @returns {Tally} */
+const newTally = (headroom) => ({
+  adaptations: [
+    "the Node's config.toml allows a host-authority Session; a documented run asks for none",
+  ],
   held: [],
+  notRun: 0,
   questions: 0,
+  ran: 0,
   sandbox: true,
   session: "",
-  substitutions: [],
+  substitutions: headroom
+    ? []
+    : [
+        "the Node's CPU headroom check was off, so a busy host could not refuse the Session",
+      ],
   values: new Map(),
 });
 
 /**
- * What a finished drive observed: the questions the CLI asked, the
- * terminals still held, and the seconds from the Node's start.
+ * What a finished drive observed.
  * @param {Tally} tally
  * @returns {DriveResult}
  */
 const resultOf = (tally) => ({
+  adaptations: [...new Set(tally.adaptations)],
   firstAnswerSeconds:
     Math.round((performance.now() - (tally.started ?? Number.NaN)) / 10) / 100,
+  kind: tally.substitutions.length === 0 ? "documented" : "substituted",
+  notRun: tally.notRun,
   prompts: tally.questions,
+  ran: tally.ran,
   substitutions: [...new Set(tally.substitutions)],
   terminals: 1 + tally.held.filter((child) => !ended(child)).length,
 });
+
+/**
+ * Until released, an exit, SIGINT or SIGTERM kills every held process group
+ * and removes the drive's folders; the guard raises a signal again when no
+ * other listener takes it.
+ * @param {Tally} tally @param {Fixture} fixture
+ * @returns {() => void} the release
+ */
+const guardExit = (tally, fixture) => {
+  const abandon = () => {
+    tally.held.forEach((child) => {
+      killGroup(child, "SIGKILL");
+    });
+    [fixture.root, fixture.bin].forEach((path) => {
+      rmSync(path, { force: true, recursive: true });
+    });
+  };
+  /** @param {NodeJS.Signals} signal */
+  const onSignal = (signal) => {
+    process.off("exit", abandon);
+    SIGNALS.forEach((name) => process.off(name, onSignal));
+    abandon();
+    if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+  };
+  process.once("exit", abandon);
+  SIGNALS.forEach((name) => process.on(name, onSignal));
+  return () => {
+    process.off("exit", abandon);
+    SIGNALS.forEach((name) => process.off(name, onSignal));
+  };
+};
 
 /** Stops what the drive holds and removes its folders. @param {Tally} tally @param {Fixture} fixture */
 const cleanUp = async (tally, fixture) => {
@@ -495,33 +632,41 @@ const cleanUp = async (tally, fixture) => {
 
 /**
  * One drive of the documented flow on a fresh root.
- * @param {string} [markdown] the quick start; the committed one by default
+ * @param {DriveOptions} [options] the quick start is the committed one by default, and the headroom check on
  * @returns {Promise<DriveResult>}
  */
-export const driveFlow = async (markdown) => {
+export const driveFlow = async ({ headroom = true, markdown } = {}) => {
   const flow = parseFlow(
     markdown ?? (await readFile(join(REPOSITORY_ROOT, FLOW_DOCUMENT), "utf8")),
   );
-  const fixture = await makeFixture();
-  const tally = newTally();
-  const killHeld = () => {
-    tally.held.forEach((child) => {
-      killGroup(child, "SIGKILL");
-    });
-  };
-  process.once("exit", killHeld);
+  const fixture = await makeFixture(headroom);
+  const tally = newTally(headroom);
+  const release = guardExit(tally, fixture);
   try {
-    await runFlow(
-      flow.commands.map(({ line }) => line),
-      tally,
-      fixture,
-    );
+    await runFlow(flow, tally, fixture);
     return resultOf(tally);
   } finally {
-    process.off("exit", killHeld);
+    release();
     await cleanUp(tally, fixture);
   }
 };
+
+/** The newest modification time of a build's sources, tests aside. */
+const newestSource = () =>
+  SOURCE_TREES.flatMap((tree) =>
+    readdirSync(join(REPOSITORY_ROOT, tree), {
+      recursive: true,
+      withFileTypes: true,
+    }),
+  )
+    .filter((entry) => entry.isFile() && !entry.name.includes(".test."))
+    .reduce(
+      (newest, entry) =>
+        Math.max(newest, statSync(join(entry.parentPath, entry.name)).mtimeMs),
+      0,
+    );
+
+const BUILD = 'pnpm --filter "@maiaos/node..." --filter "@maiaos/cli..." build';
 
 /** Why this machine cannot drive the flow, or undefined when it can. */
 export const cannotDrive = () => {
@@ -531,9 +676,14 @@ export const cannotDrive = () => {
   if (!(script.stdout ?? "").includes("util-linux"))
     return "no util-linux script(1) on PATH to run the commands on a terminal";
   const missing = [NODE_BIN, CLI_BIN].filter((path) => !existsSync(path));
-  return missing.length === 0
+  if (missing.length > 0)
+    return `no build at ${missing.join(", ")}; run ${BUILD}`;
+  const stale = [NODE_BIN, CLI_BIN].filter(
+    (path) => statSync(path).mtimeMs < newestSource(),
+  );
+  return stale.length === 0
     ? undefined
-    : `no build at ${missing.join(", ")}; run pnpm --filter "@maiaos/node..." --filter "@maiaos/cli..." build`;
+    : `${stale.join(", ")} is older than its sources, so it would drive an old build; run ${BUILD}`;
 };
 
 /** Nearest-rank percentile. @param {ReadonlyArray<number>} samples @param {number} rank */
@@ -542,7 +692,44 @@ const percentile = (samples, rank) =>
     Math.ceil((rank / 100) * samples.length) - 1
   ] ?? Number.NaN;
 
-/** Drives the flow `--runs` times in a row and prints each result and the p50 and p95. */
+/**
+ * One kind's p50 and p95 and how its p95 compares with the committed
+ * baseline of the same kind. A trend, never a failure: wall time does not
+ * gate (docs/contributing/benchmarks.mdx).
+ * @param {ReadonlyArray<DriveResult>} results @param {RunKind} kind
+ * @param {import("./onboarding-flow.mjs").FirstAnswer} baseline
+ */
+const summaryOf = (results, kind, baseline) => {
+  const samples = results
+    .filter((result) => result.kind === kind)
+    .map(({ firstAnswerSeconds }) => firstAnswerSeconds);
+  if (samples.length === 0) return;
+  const p95 = percentile(samples, 95);
+  const base =
+    kind === "documented"
+      ? baseline.documentedP95Seconds
+      : baseline.substitutedP95Seconds;
+  return {
+    p50: percentile(samples, 50),
+    p95,
+    samples,
+    trend: trendOf(p95, base ?? undefined, baseline),
+  };
+};
+
+/**
+ * @param {number} p95 @param {number | undefined} base
+ * @param {import("./onboarding-flow.mjs").FirstAnswer} baseline
+ */
+const trendOf = (p95, base, { cpus, marginPercent }) => {
+  if (base === undefined) return "no baseline of this kind";
+  if (availableParallelism() !== cpus)
+    return `not compared: the baseline ran on ${String(cpus)} CPUs, this run on ${String(availableParallelism())}`;
+  const within = p95 <= base * (1 + marginPercent / 100);
+  return `${within ? "within" : "over"} ${String(base)} s + ${String(marginPercent)}%`;
+};
+
+/** Drives the flow `--runs` times in a row and prints each result and, per kind, the p50 and p95. */
 const main = async () => {
   const index = process.argv.indexOf("--runs");
   const runs = index === -1 ? 1 : Number(process.argv[index + 1]);
@@ -550,20 +737,22 @@ const main = async () => {
     throw new Error("--runs takes a whole number, 1 or more");
   const reason = cannotDrive();
   if (reason !== undefined) throw new Error(reason);
+  const { firstAnswer: baseline } =
+    /** @type {import("./onboarding-flow.mjs").Budget} */ (
+      JSON.parse(await readFile(join(REPOSITORY_ROOT, BUDGET_FILE), "utf8"))
+    );
   /** @type {DriveResult[]} */
   const results = await Array.from({ length: runs }).reduce(
     (/** @type {Promise<DriveResult[]>} */ previous) =>
       previous.then(async (done) => [...done, await driveFlow()]),
     Promise.resolve([]),
   );
-  const samples = results.map(({ firstAnswerSeconds }) => firstAnswerSeconds);
   const firstAnswerSeconds = {
-    p50: percentile(samples, 50),
-    p95: percentile(samples, 95),
-    samples,
+    documented: summaryOf(results, "documented", baseline),
+    substituted: summaryOf(results, "substituted", baseline),
   };
   process.stdout.write(
-    `${JSON.stringify({ firstAnswerSeconds, results }, undefined, 2)}\n`,
+    `${JSON.stringify({ cpus: availableParallelism(), firstAnswerSeconds, results }, undefined, 2)}\n`,
   );
 };
 

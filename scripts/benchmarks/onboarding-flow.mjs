@@ -3,16 +3,20 @@
  * path from nothing to a Session that answers, counted from the quick start
  * itself, so a later onboarding slice proves itself by lowering a number.
  *
- * The flow is every command in the shell blocks of the quick start's
- * numbered steps (`## 1. `), up to and including the step that runs
- * `maia session create --text`, which sends the first message; the answer
- * then arrives with no further command. A heading without a number ends a
- * step, a `#` comment is not a command and a `\` continuation is one.
+ * The flow is the quick start's numbered steps (`## 1. `), up to and
+ * including the step that runs `maia session create --text`, which sends the
+ * first message; the answer then arrives with no further command. The parse
+ * fails, naming the line, on any change of format that would hide a step
+ * from the count: an unnumbered `## ` heading among the steps, an unlabeled
+ * fence, a fence of another language than `sh` (commands) or `text`
+ * (output), a command in a `text` fence, and a question without its marker.
  *
- * - `commands`: the command lines a person types, `cd` included.
- * - `prompts`: the questions a person answers, as the steps quote them
- *   (a backticked phrase that ends in `?`); the live drive counts the
- *   questions the CLI asks and must find the same number.
+ * - `commands`: every command a person types, `cd` included. A line joined
+ *   by `&&`, `||`, `;` or a `|` pipe holds one command per part, a `\`
+ *   continuation is one line, and a `#` comment is none.
+ * - `prompts`: the questions a person answers. The steps quote each one as
+ *   the terminal shows it, with the CLI's `[y/N]` marker; the live drive
+ *   counts the markers the CLI prints and must find the same number.
  * - `copiedValues`: each placeholder a person fills with a value an earlier
  *   command printed. A placeholder is either copied (`COPIED`) or the
  *   person's own (`OWN`); any other fails the count until a change lists it
@@ -20,10 +24,11 @@
  * - `terminals`: one, plus one for each command that keeps its terminal
  *   (`HOLDS_TERMINAL`), such as the Node in the foreground.
  *
- * @typedef {Readonly<{ line: string; step: number }>} FlowCommand
- * @typedef {Readonly<{ commands: ReadonlyArray<FlowCommand>; prompts: ReadonlyArray<string> }>} Flow
+ * @typedef {Readonly<{ commands: ReadonlyArray<string>; step: number; typed: string }>} FlowLine one typed line and the commands it holds
+ * @typedef {Readonly<{ lines: ReadonlyArray<FlowLine>; prompts: ReadonlyArray<string> }>} Flow
  * @typedef {Readonly<{ commands: number; copiedValues: number; prompts: number; terminals: number }>} Counts
- * @typedef {Readonly<{ counts: Counts; firstAnswerSeconds: number; flow: string; schema: string }>} Budget
+ * @typedef {Readonly<{ ci: "unmeasured"; cpus: number; documentedP95Seconds: number | null; marginPercent: number; substitutedP95Seconds: number | null }>} FirstAnswer
+ * @typedef {Readonly<{ counts: Counts; firstAnswer: FirstAnswer; flow: string; schema: string }>} Budget
  */
 
 export const BUDGET_SCHEMA = "maia.onboarding-budget/v1";
@@ -32,6 +37,9 @@ export const BUDGET_FILE = "scripts/benchmarks/onboarding-budget.json";
 
 /** @type {ReadonlyArray<keyof Counts>} */
 export const COUNT_NAMES = ["commands", "prompts", "copiedValues", "terminals"];
+
+/** The marker the CLI prints after each question it asks a person. */
+export const PROMPT_MARKER = "[y/N]";
 
 /** The command that sends the first message, where the flow ends. */
 const LAST_COMMAND = /^maia session create\b.*\s--text\b/u;
@@ -53,12 +61,30 @@ export const OWN = new Set(["<path-to-your-repository>"]);
 export const HOLDS_TERMINAL = new Set(["maia-node"]);
 
 const STEP_HEADING = /^## (\d+)\. /u;
-const PROMPT = /`([^`]*\?)`/gu;
+const QUOTED = /`([^`]*)`/gu;
 const PLACEHOLDER = /<[a-z][a-z-]*>/gu;
-/** The fence languages whose lines a person types into a shell. */
-const SHELL_LANGUAGES = new Set(["bash", "console", "sh", "shell"]);
-/** A `#` at the start of a word, with balanced quotes after it. */
-const COMMENT = /(?<=^|\s)#(?=(?:[^'"]|'[^']*'|"[^"]*")*$)/u;
+/** Fence languages whose lines a person types into a shell. */
+const SHELL_LANGUAGES = new Set(["bash", "sh", "shell"]);
+/** The fence language of output a person reads. */
+const OUTPUT_LANGUAGE = "text";
+/** Programs whose line in a `text` fence would be a command hidden as output. */
+const COMMAND_PROGRAMS = new Set([
+  "cd",
+  "git",
+  "maia",
+  "maia-node",
+  "npm",
+  "pnpm",
+]);
+/** Balanced quotes from here to the end of the line: the position is outside quotes. */
+const OUTSIDE_QUOTES = String.raw`(?=(?:[^'"]|'[^']*'|"[^"]*")*$)`;
+/** A `#` at the start of a word, outside quotes. */
+const COMMENT = new RegExp(String.raw`(?<=^|\s)#${OUTSIDE_QUOTES}`, "u");
+/** `&&`, `||`, `;` and `|` outside quotes, where one command ends and the next starts. */
+const SEPARATOR = new RegExp(
+  String.raw`\s*(?:&&|\|\||;|\|)\s*${OUTSIDE_QUOTES}`,
+  "u",
+);
 
 /**
  * A shell line without its comment: a `#` that starts a word outside quotes
@@ -70,6 +96,13 @@ export const withoutComment = (line) => {
   return (end === -1 ? line : line.slice(0, end)).trim();
 };
 
+/** The commands one typed line holds. @param {string} line */
+export const commandsOf = (line) =>
+  line
+    .split(SEPARATOR)
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+
 /** @param {string} line */
 export const programOf = (line) => line.split(/\s+/u)[0] ?? "";
 
@@ -77,101 +110,171 @@ export const programOf = (line) => line.split(/\s+/u)[0] ?? "";
 export const placeholdersOf = (line) => line.match(PLACEHOLDER) ?? [];
 
 /**
- * @typedef {{ commands: FlowCommand[]; number: number; prompts: string[] }} Step
- * @typedef {{ current: Step | undefined; fence: string | undefined; pending: string; steps: Step[] }} Reading
+ * @typedef {{ lines: FlowLine[]; number: number; problems: string[]; prompts: string[] }} Step
+ * @typedef {{ current: Step | undefined; fence: string | undefined; pending: string; row: number; steps: Step[]; unnumbered: Array<{ after: number; row: number }> }} Reading
  */
 
 /**
- * One line inside a fence: a shell line joins a `\` continuation and adds
- * the command to the current step.
- * @param {Reading} reading @param {string} line
+ * One shell line: joins a `\` continuation and adds the line's commands.
+ * @param {Step} step @param {Reading} reading @param {string} line
  */
-const readFenced = (reading, line) => {
-  if (
-    reading.current === undefined ||
-    !SHELL_LANGUAGES.has(reading.fence ?? "")
-  )
-    return;
+const readShell = (step, reading, line) => {
   const joined = `${reading.pending}${line.trim()}`;
   if (joined.endsWith("\\")) {
     reading.pending = `${joined.slice(0, -1).trimEnd()} `;
     return;
   }
   reading.pending = "";
-  const command = withoutComment(joined);
-  if (command !== "")
-    reading.current.commands.push({
-      line: command,
-      step: reading.current.number,
+  const typed = withoutComment(joined);
+  if (typed !== "")
+    step.lines.push({ commands: commandsOf(typed), step: step.number, typed });
+};
+
+/**
+ * One line inside a fence of a step: a shell line holds commands, an output
+ * line must not, and any other fence is a problem the fence's start reported.
+ * @param {Reading} reading @param {string} line
+ */
+const readFenced = (reading, line) => {
+  const step = reading.current;
+  if (step === undefined) return;
+  if (SHELL_LANGUAGES.has(reading.fence ?? "")) {
+    readShell(step, reading, line);
+    return;
+  }
+  if (
+    reading.fence === OUTPUT_LANGUAGE &&
+    COMMAND_PROGRAMS.has(programOf(line.trim()))
+  )
+    step.problems.push(
+      `line ${String(reading.row)}: a text fence holds the command '${line.trim()}'; a command goes in an sh fence`,
+    );
+};
+
+/**
+ * A fence that opens inside a step: an unlabeled fence, or one of a language
+ * that is neither shell nor output, adds a problem.
+ * @param {Reading} reading @param {string} language
+ */
+const openFence = (reading, language) => {
+  reading.fence = language;
+  const step = reading.current;
+  if (
+    step === undefined ||
+    SHELL_LANGUAGES.has(language) ||
+    language === OUTPUT_LANGUAGE
+  )
+    return;
+  step.problems.push(
+    language === ""
+      ? `line ${String(reading.row)}: an unlabeled fence; label it sh for commands or text for output`
+      : `line ${String(reading.row)}: a ${language} fence in a step; use sh for commands or text for output`,
+  );
+};
+
+/**
+ * The questions one prose line quotes: each with the CLI's marker; a quoted
+ * question without the marker adds a problem.
+ * @param {Step} step @param {number} row @param {string} line
+ */
+const readQuestions = (step, row, line) => {
+  [...line.matchAll(QUOTED)]
+    .map((match) => match[1] ?? "")
+    .forEach((quoted) => {
+      if (quoted.includes(PROMPT_MARKER)) step.prompts.push(quoted);
+      else if (quoted.trimEnd().endsWith("?"))
+        step.problems.push(
+          `line ${String(row)}: the question '${quoted}' lacks its ${PROMPT_MARKER} marker; quote it as the terminal shows it`,
+        );
     });
 };
 
 /**
  * One line outside a fence: a numbered `## ` heading opens a step, any other
- * `## ` heading closes it, and prose adds the questions it quotes.
+ * `## ` heading closes it, and the reading keeps its row; prose adds its
+ * questions.
  * @param {Reading} reading @param {string} line
  */
 const readProse = (reading, line) => {
   if (line.startsWith("## ")) {
     const heading = STEP_HEADING.exec(line);
+    if (heading === null && reading.steps.length > 0)
+      reading.unnumbered.push({
+        after: reading.steps.length,
+        row: reading.row,
+      });
     reading.current =
       heading === null
         ? undefined
-        : { commands: [], number: Number(heading[1]), prompts: [] };
+        : { lines: [], number: Number(heading[1]), problems: [], prompts: [] };
     if (reading.current !== undefined) reading.steps.push(reading.current);
     return;
   }
-  reading.current?.prompts.push(
-    ...[...line.matchAll(PROMPT)].map((match) => match[1] ?? ""),
-  );
+  if (reading.current !== undefined)
+    readQuestions(reading.current, reading.row, line);
 };
 
 /**
- * Splits the document into its numbered steps: the commands of their shell
- * blocks and the questions their prose quotes.
+ * Reads the document line by line into its numbered steps.
  * @param {string} markdown
+ * @returns {Reading}
  */
-const stepsOf = (markdown) => {
+const read = (markdown) => {
   /** @type {Reading} */
   const reading = {
     current: undefined,
     fence: undefined,
     pending: "",
+    row: 0,
     steps: [],
+    unnumbered: [],
   };
-  markdown.split("\n").forEach((line) => {
+  markdown.split("\n").forEach((line, index) => {
+    reading.row = index + 1;
     if (line.trimStart().startsWith("```")) {
-      reading.fence =
-        reading.fence === undefined
-          ? (line.trim().slice(3).split(/\s+/u)[0] ?? "")
-          : undefined;
+      if (reading.fence === undefined)
+        openFence(reading, line.trim().slice(3).split(/\s+/u)[0] ?? "");
+      else reading.fence = undefined;
       return;
     }
     if (reading.fence === undefined) readProse(reading, line);
     else readFenced(reading, line);
   });
-  return reading.steps;
+  return reading;
 };
 
 /**
  * The documented flow: the steps up to and including the one that sends the
- * first message.
+ * first message. Any problem in those steps fails the parse, naming each.
  * @param {string} markdown
  * @returns {Flow}
  */
 export const parseFlow = (markdown) => {
-  const steps = stepsOf(markdown);
-  const last = steps.findIndex(({ commands }) =>
-    commands.some(({ line }) => LAST_COMMAND.test(line)),
+  const { steps, unnumbered } = read(markdown);
+  const last = steps.findIndex(({ lines }) =>
+    lines.some(({ commands }) =>
+      commands.some((command) => LAST_COMMAND.test(command)),
+    ),
   );
   if (last === -1)
     throw new Error(
       `${FLOW_DOCUMENT}: no step runs 'maia session create' with --text, so the flow has no end`,
     );
   const included = steps.slice(0, last + 1);
+  const problems = [
+    ...unnumbered
+      .filter(({ after }) => after <= last)
+      .map(
+        ({ row }) =>
+          `line ${String(row)}: an unnumbered heading among the steps; number it or move it after step ${String(steps[last]?.number)}`,
+      ),
+    ...included.flatMap((step) => step.problems),
+  ];
+  if (problems.length > 0)
+    throw new Error(`${FLOW_DOCUMENT}: ${problems.join("; ")}`);
   return {
-    commands: included.flatMap(({ commands }) => commands),
-    prompts: included.flatMap(({ prompts }) => prompts),
+    lines: included.flatMap((step) => step.lines),
+    prompts: included.flatMap((step) => step.prompts),
   };
 };
 
@@ -181,8 +284,9 @@ export const parseFlow = (markdown) => {
  * @param {Flow} flow
  * @returns {Counts}
  */
-export const countFlow = ({ commands, prompts }) => {
-  const placeholders = commands.flatMap(({ line }) => placeholdersOf(line));
+export const countFlow = ({ lines, prompts }) => {
+  const commands = lines.flatMap((line) => line.commands);
+  const placeholders = commands.flatMap((command) => placeholdersOf(command));
   const unknown = placeholders.filter(
     (name) => !Object.hasOwn(COPIED, name) && !OWN.has(name),
   );
@@ -197,7 +301,8 @@ export const countFlow = ({ commands, prompts }) => {
     prompts: prompts.length,
     terminals:
       1 +
-      commands.filter(({ line }) => HOLDS_TERMINAL.has(programOf(line))).length,
+      commands.filter((command) => HOLDS_TERMINAL.has(programOf(command)))
+        .length,
   };
 };
 
@@ -232,6 +337,65 @@ const countProblems = (counts) => [
   ).map((name) => `counts.${name}: not a whole number, 0 or more`),
 ];
 
+/** @param {unknown} value */
+const isSecondsOrNull = (value) =>
+  value === null || (typeof value === "number" && value > 0);
+
+const FIRST_ANSWER_KEYS = [
+  "ci",
+  "cpus",
+  "documentedP95Seconds",
+  "marginPercent",
+  "substitutedP95Seconds",
+];
+
+/**
+ * Each check of the time block, with the line it adds when it fails: a p95
+ * of documented runs and one of substituted runs, each in seconds or null
+ * when no run of that kind exists, the CPUs they ran on, the margin a later
+ * p95 on the same CPU count may pass them by, and the CI state,
+ * `unmeasured` until a CI job runs the drive (ONB-K2).
+ * @param {Record<string, unknown>} block
+ * @returns {ReadonlyArray<[boolean, string]>}
+ */
+const timeChecks = (block) => {
+  const { ci, cpus, marginPercent } = block;
+  return [
+    [
+      ci === "unmeasured",
+      "ci: not unmeasured; no CI job runs the drive yet (ONB-K2)",
+    ],
+    [
+      Number.isInteger(cpus) && Number(cpus) > 0,
+      "cpus: not a whole number above 0",
+    ],
+    ...["documentedP95Seconds", "substitutedP95Seconds"].map(
+      (key) =>
+        /** @type {[boolean, string]} */ ([
+          isSecondsOrNull(block[key]),
+          `${key}: not seconds above 0 or null`,
+        ]),
+    ),
+    [
+      Number.isInteger(marginPercent) &&
+        Number(marginPercent) >= 0 &&
+        Number(marginPercent) <= 100,
+      "marginPercent: not a whole number from 0 to 100",
+    ],
+  ];
+};
+
+/** @param {unknown} block */
+const firstAnswerProblems = (block) =>
+  isRecord(block)
+    ? [
+        ...keyProblems(block, FIRST_ANSWER_KEYS, "firstAnswer."),
+        ...timeChecks(block)
+          .filter(([ok]) => !ok)
+          .map(([, line]) => `firstAnswer.${line}`),
+      ]
+    : ["firstAnswer: not an object"];
+
 /**
  * The strict schema of the budget file: every key known, every count a whole
  * number, no comment or note field. Returns one line per problem.
@@ -240,19 +404,13 @@ const countProblems = (counts) => [
  */
 export const budgetProblems = (budget) => {
   if (!isRecord(budget)) return ["the budget is not a JSON object"];
-  const { counts, firstAnswerSeconds, flow, schema } = budget;
+  const { counts, firstAnswer, flow, schema } = budget;
   return [
-    ...keyProblems(
-      budget,
-      ["schema", "flow", "counts", "firstAnswerSeconds"],
-      "",
-    ),
+    ...keyProblems(budget, ["schema", "flow", "counts", "firstAnswer"], ""),
     ...(schema === BUDGET_SCHEMA ? [] : [`schema: not ${BUDGET_SCHEMA}`]),
     ...(flow === FLOW_DOCUMENT ? [] : [`flow: not ${FLOW_DOCUMENT}`]),
     ...(isRecord(counts) ? countProblems(counts) : ["counts: not an object"]),
-    ...(typeof firstAnswerSeconds === "number" && firstAnswerSeconds > 0
-      ? []
-      : ["firstAnswerSeconds: not a number above 0"]),
+    ...firstAnswerProblems(firstAnswer),
   ];
 };
 
@@ -276,19 +434,13 @@ export const overBudget = (measured, budget) =>
   });
 
 /**
- * The budget never grows: every count and the time against the base
- * revision's budget.
+ * The counts never grow against the base revision's budget. The time block
+ * is a measurement, not a count: a reviewed change measures it again.
  * @param {Budget} budget @param {Budget} base
  * @returns {string[]}
  */
-export const grownFrom = (budget, base) => [
-  ...COUNT_NAMES.filter((name) => budget.counts[name] > base.counts[name]).map(
+export const grownFrom = (budget, base) =>
+  COUNT_NAMES.filter((name) => budget.counts[name] > base.counts[name]).map(
     (name) =>
       `counts.${name}: grew from ${String(base.counts[name])} to ${String(budget.counts[name])}; the budget never grows`,
-  ),
-  ...(budget.firstAnswerSeconds > base.firstAnswerSeconds
-    ? [
-        `firstAnswerSeconds: grew from ${String(base.firstAnswerSeconds)} to ${String(budget.firstAnswerSeconds)}; the budget never grows`,
-      ]
-    : []),
-];
+  );

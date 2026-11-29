@@ -7,5 +7,11 @@
     "copiedValues": 3,
     "terminals": 2
   },
-  "firstAnswerSeconds": 30
+  "firstAnswer": {
+    "ci": "unmeasured",
+    "cpus": 4,
+    "documentedP95Seconds": null,
+    "marginPercent": 20,
+    "substitutedP95Seconds": 6.03
+  }
 }
