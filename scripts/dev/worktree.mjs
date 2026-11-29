@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import console from "node:console";
 import {
   chmodSync,
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -56,7 +57,10 @@ const usage = `Usage:
   pnpm dev:worktree create <name> [--base <ref>] [--branch <branch>] [--path <dir>]
   pnpm dev:worktree list
   pnpm dev:worktree remove <name> [--force]
-create starts from origin/main unless --base names another ref.`;
+  pnpm dev:worktree adopt
+create starts from origin/main unless --base names another ref.
+adopt gives the checkout it runs in the shared Turborepo cache, the
+dependencies, and files group and others cannot write.`;
 
 /** @param {string} root @param {ReadonlyArray<string>} arguments_ */
 const git = (root, arguments_) =>
@@ -127,12 +131,24 @@ export const sharedTurboCacheDirectory = (environment) => {
   );
 };
 
-/** @param {string} worktree @param {string} shared */
+/**
+ * Links `.cache/turbo` to the shared cache. A private cache directory, which a
+ * build leaves in a worktree that never had the link, first gives the shared
+ * cache the entries it lacks; an existing link stays.
+ * @param {string} worktree @param {string} shared
+ */
 export const linkTurboCache = (worktree, shared) => {
   mkdirSync(shared, { mode: 0o700, recursive: true });
   mkdirSync(join(worktree, ".cache"), { recursive: true });
   const link = join(worktree, ".cache", "turbo");
-  if (!existsSync(link)) symlinkSync(shared, link, "dir");
+  const existing = lstatSync(link, { throwIfNoEntry: false });
+  if (existing?.isDirectory() === true) {
+    cpSync(link, shared, { force: false, recursive: true });
+    rmSync(link, { recursive: true });
+  }
+  if (existing === undefined || existing.isDirectory()) {
+    symlinkSync(shared, link, "dir");
+  }
   return link;
 };
 
@@ -307,6 +323,30 @@ export const createWorktree = (options) => {
 };
 
 /**
+ * Gives an existing checkout what `create` gives a new one after
+ * `git worktree add`, the isolation aside: the shared Turborepo cache, the
+ * dependencies, and no file that group or others can write. A worktree another
+ * tool made starts with a private, empty cache, and under a umask of 0002 with
+ * files the Node build refuses.
+ * @param {Readonly<{
+ *   environment: Readonly<NodeJS.ProcessEnv>;
+ *   install?: (worktree: string) => void;
+ *   path: string;
+ * }>} options
+ */
+export const adoptWorktree = ({
+  environment,
+  install = installDependencies,
+  path,
+}) => {
+  const cache = sharedTurboCacheDirectory(environment);
+  linkTurboCache(path, cache);
+  install(path);
+  restrictWriteAccess(path);
+  return { cache, path };
+};
+
+/**
  * Deletes a dev profile's Node state, observability and runtime directories
  * and Session temporary folders (a lab Node's runtime directory too), which live outside the worktree until
  * the single-home layout moves them into MAIA_HOME.
@@ -468,6 +508,7 @@ export const removeWorktree = ({
 
 /**
  * @typedef {Readonly<
+ *   | { command: "adopt" }
  *   | { command: "list" }
  *   | { command: "create"; name: string; options: CreateFlags }
  *   | { command: "remove"; force: boolean; name: string }
@@ -494,7 +535,9 @@ const parseCreateOptions = (tokens, parsed) => {
 /** @param {ReadonlyArray<string>} arguments_ @returns {WorktreeCommand} */
 export const parseWorktreeArguments = (arguments_) => {
   const [command, name, ...rest] = arguments_;
-  if (command === "list" && name === undefined) return { command };
+  if ((command === "list" || command === "adopt") && name === undefined) {
+    return { command };
+  }
   if (command === "create" && name !== undefined) {
     return {
       command,
@@ -571,13 +614,31 @@ Next:
   pnpm check:changed       # local gate for this branch, tests included`);
 };
 
+/** @param {string} root */
+const runAdopt = (root) => {
+  assertToolchain(root);
+  const adopted = adoptWorktree({ environment: process.env, path: root });
+  console.info(
+    `Adopted ${adopted.path}: .cache/turbo links to ${adopted.cache}, dependencies are installed, and group and others can write no file.`,
+  );
+};
+
 /** @param {ReadonlyArray<string>} arguments_ @param {string} root */
 const runWorktreeCommand = (arguments_, root) => {
   const parsed = parseWorktreeArguments(arguments_);
-  if (parsed.command === "list") printList(root);
-  else if (parsed.command === "remove") {
-    runRemove(root, parsed.name, parsed.force);
-  } else runCreate(root, parsed.name, parsed.options);
+  switch (parsed.command) {
+    case "adopt":
+      runAdopt(root);
+      break;
+    case "create":
+      runCreate(root, parsed.name, parsed.options);
+      break;
+    case "list":
+      printList(root);
+      break;
+    case "remove":
+      runRemove(root, parsed.name, parsed.force);
+  }
 };
 
 if (isDirectRun(import.meta.url)) {

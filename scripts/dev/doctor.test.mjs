@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import console from "node:console";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -10,7 +16,7 @@ import {
   runIsolatedGit,
 } from "../lib/process.mjs";
 
-import { checkCommitSigning, report } from "./doctor.mjs";
+import { checkCommitSigning, checkSharedCache, report } from "./doctor.mjs";
 
 /**
  * A fixture repository with the given local Git configuration. The checks
@@ -93,6 +99,30 @@ void test("passes when commits are signed with a key Git can find", (context) =>
     true,
     "X.509 picks its default key",
   );
+});
+
+void test("warns for a private Turborepo cache and passes for a link to the shared one", (context) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "maia-doctor-")));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  const cache = join(root, "checkout", ".cache", "turbo");
+  assert.equal(checkSharedCache(join(root, "checkout")).passed, false);
+  assert.equal(
+    checkSharedCache(join(root, "checkout")).detail,
+    "no .cache/turbo yet",
+  );
+  mkdirSync(cache, { recursive: true });
+  const result = checkSharedCache(join(root, "checkout"));
+  assert.deepEqual(
+    [result.passed, result.advisory, result.name, result.detail],
+    [false, true, "shared Turborepo cache", ""],
+  );
+  assert.match(result.fix, /pnpm dev:worktree adopt/u);
+  rmSync(cache, { recursive: true });
+  mkdirSync(join(root, "shared"));
+  symlinkSync(join(root, "shared"), cache, "dir");
+  assert.equal(checkSharedCache(join(root, "checkout")).passed, true);
 });
 
 void test("a warning leaves the doctor passing; a failure does not", (context) => {

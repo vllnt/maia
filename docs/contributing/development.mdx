@@ -785,6 +785,7 @@ pnpm dev:node                                 # build and run this worktree's No
 pnpm maia status                              # in another terminal: reaches that Node
 pnpm dev:worktree list                        # every dev worktree and its Node state
 pnpm dev:worktree remove fix-login            # from outside the worktree
+pnpm dev:worktree adopt                       # in a worktree another tool made
 ```
 
 Each dev worktree has:
@@ -850,8 +851,36 @@ Node data of its profile and its lab Nodes (today in the OS state directory
 under the profile hash; see [one home](https://maia-os.vllnt.com/en/docs/release#one-home-maia)). It keeps
 the branch.
 
-The main checkout keeps its own `.cache/turbo`. To share the cache with your
-dev worktrees, replace that directory with a link to the shared one.
+### A worktree another tool made
+
+A worktree that `git worktree add`, an editor or an agent harness made has
+none of the above. Its Turborepo cache is private and empty, so its first
+build repeats what other worktrees already built, and under a umask of 0002
+the Node build refuses its files. Run this once inside it:
+
+```sh
+pnpm dev:worktree adopt
+```
+
+`adopt` links `.cache/turbo` to the shared cache (a private cache directory
+first gives the shared one the entries it lacks), installs the dependencies as
+`create` does, and removes the group and world write bits. It writes no
+isolation record: the checkout keeps your real `~/.maia` and the port block
+derived from its path, and `pnpm dev:clean` leaves it alone. It also works in
+the main checkout, which otherwise keeps its own `.cache/turbo`.
+`pnpm dev:doctor` warns when `.cache/turbo` is not a link.
+
+Measured on Linux (12 cores, ext4, a second worktree on a commit another
+worktree had built), with `pnpm exec turbo run build --concurrency=2`:
+
+| Worktree made with `git worktree add` | Build tasks from the cache | Build                                          |
+| ------------------------------------- | -------------------------- | ---------------------------------------------- |
+| after `pnpm install` alone            | 0 of 10                    | 75 s, or the Node build fails under umask 0002 |
+| after `pnpm dev:worktree adopt` (4 s) | 9 of 10                    | 29 s (the web app's build never caches)        |
+
+To start new work, reuse a worktree whose work landed instead of making one:
+switch it to a new branch from `origin/main` and run `adopt`. That took 4 s and
+no new disk, against 32 s and 1.7 GB of `node_modules` for a new worktree.
 
 ### Run the web app
 
@@ -905,7 +934,7 @@ touches the main checkout's `node_modules` or the Turborepo cache.
 
 Disk stays small without it: worktree dependencies are clones of the shared
 pnpm store (copy-on-write on APFS and Btrfs), and Turborepo prunes its cache
-past 7 days or 2 GB (`turbo.json`). `pnpm store prune` drops packages that no
+past 7 days or 500 MB (`turbo.json`). `pnpm store prune` drops packages that no
 project on the machine uses.
 
 Agents building the roadmap in parallel follow the unit-of-work, lane and
@@ -1979,6 +2008,10 @@ hardening guide.
 ## Troubleshooting
 
 - **`dev:doctor` fails "repository-local hooks path":** run `pnpm dev:setup`.
+- **`dev:doctor` warns "shared Turborepo cache", or the Node build says a path
+  of the managed Pi worker package is writable by group or others:** run
+  `pnpm dev:worktree adopt` in that checkout
+  ([a worktree another tool made](#a-worktree-another-tool-made)).
 - **A hook says the dependencies are not installed, or a Git client cannot
   find `node`:** run `pnpm dev:setup`; the hooks run `node` from the `PATH`
   that Git sees, so a desktop Git client needs Node on its `PATH`.

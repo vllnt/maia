@@ -1,5 +1,5 @@
 import console from "node:console";
-import { constants, existsSync, statSync } from "node:fs";
+import { constants, existsSync, lstatSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 
@@ -380,6 +380,25 @@ const checkIsolation = (root) => {
   }
 };
 
+/**
+ * A checkout another tool made keeps a private Turborepo cache, so it builds
+ * again what other worktrees already built.
+ * @param {string} root
+ * @returns {CheckResult}
+ */
+export const checkSharedCache = (root) => {
+  const cache = lstatSync(join(root, ".cache", "turbo"), {
+    throwIfNoEntry: false,
+  });
+  return check({
+    advisory: true,
+    detail: cache === undefined ? "no .cache/turbo yet" : "",
+    fix: "Run pnpm dev:worktree adopt in this checkout (docs/contributing/development.mdx#a-worktree-another-tool-made).",
+    name: "shared Turborepo cache",
+    passed: cache?.isSymbolicLink() === true,
+  });
+};
+
 /** @param {Readonly<{ root?: string }>} [options] @returns {ReadonlyArray<CheckResult>} */
 export const diagnoseRepository = ({ root = repositoryRoot } = {}) => [
   checkRepository(root),
@@ -396,6 +415,7 @@ export const diagnoseRepository = ({ root = repositoryRoot } = {}) => [
   checkGeneratedPaths(root),
   checkMaiaCliPath(root),
   checkIsolation(root),
+  checkSharedCache(root),
 ];
 
 /** @param {CheckResult} result */

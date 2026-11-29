@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   readlinkSync,
   realpathSync,
   rmSync,
@@ -26,6 +27,7 @@ import { readIsolation } from "./isolation.mjs";
 import { labDirectories, labLock, planLab, writeLab } from "./lab/record.mjs";
 import { hashedPortSlot, portSlotCount } from "./ports.mjs";
 import {
+  adoptWorktree,
   createWorktree,
   listWorktrees,
   parseWorktreeArguments,
@@ -239,6 +241,74 @@ void test("leaves no group- or world-writable file under a umask of 0002", () =>
     assert.equal(modeOf(join(path, "node_modules/pkg/tool")), 0o755);
     assert.equal(
       modeOf(join(sandbox.environment.MAIA_DEV_TURBO_CACHE, "entry")),
+      0o666,
+      "the shared cache behind the link is not this worktree's to change",
+    );
+    assert.equal(
+      git(path, ["status", "--porcelain", "--untracked-files=normal"]),
+      "",
+    );
+  } finally {
+    process.umask(caller);
+    sandbox.cleanup();
+  }
+});
+
+/**
+ * A worktree as another tool makes one: plain `git worktree add` under a
+ * umask of 0002, then a build that fills a private Turborepo cache.
+ * @param {string} sandbox @param {string} root
+ */
+const addPlainWorktree = (sandbox, root) => {
+  const path = join(sandbox, "plain");
+  git(root, ["worktree", "add", "--quiet", "-b", "plain", path]);
+  const cache = join(path, ".cache", "turbo");
+  mkdirSync(cache, { recursive: true });
+  writeFileSync(join(cache, "private-entry"), "private\n");
+  writeFileSync(join(cache, "both-entry"), "private\n");
+  return { cache, path };
+};
+
+void test("adopt links the shared cache and keeps a private cache's entries", () => {
+  const sandbox = createSandbox();
+  try {
+    const { environment, root, sandbox: directory } = sandbox;
+    const shared = environment.MAIA_DEV_TURBO_CACHE;
+    mkdirSync(shared);
+    writeFileSync(join(shared, "both-entry"), "shared\n");
+    const { cache, path } = addPlainWorktree(directory, root);
+    const adopted = adoptWorktree({ environment, install: () => [], path });
+    assert.deepEqual(adopted, { cache: shared, path });
+    assert.equal(readlinkSync(cache), shared);
+    assert.equal(
+      readFileSync(join(shared, "private-entry"), "utf8"),
+      "private\n",
+    );
+    assert.equal(
+      readFileSync(join(shared, "both-entry"), "utf8"),
+      "shared\n",
+      "an entry the shared cache already holds is not replaced",
+    );
+    adoptWorktree({ environment, install: () => [], path });
+    assert.equal(readlinkSync(cache), shared, "a second adopt changes nothing");
+    assert.equal(readIsolation(path), undefined);
+  } finally {
+    sandbox.cleanup();
+  }
+});
+
+void test("adopt leaves no group- or world-writable file under a umask of 0002", () => {
+  const sandbox = createSandbox();
+  const caller = process.umask(0o002);
+  try {
+    const { environment, root, sandbox: directory } = sandbox;
+    const { path } = addPlainWorktree(directory, root);
+    assert.notDeepEqual(writableByOthers(path), []);
+    adoptWorktree({ environment, install: copyingInstall, path });
+    assert.deepEqual(writableByOthers(path), []);
+    assert.equal(modeOf(join(path, "node_modules/pkg/tool")), 0o755);
+    assert.equal(
+      modeOf(join(environment.MAIA_DEV_TURBO_CACHE, "entry")),
       0o666,
       "the shared cache behind the link is not this worktree's to change",
     );
@@ -645,6 +715,7 @@ void test("a lab record that fails to parse keeps the worktree without --force",
 
 void test("parses the worktree commands", () => {
   assert.deepEqual(parseWorktreeArguments(["list"]), { command: "list" });
+  assert.deepEqual(parseWorktreeArguments(["adopt"]), { command: "adopt" });
   assert.deepEqual(
     parseWorktreeArguments(["create", "alpha", "--base", "main"]),
     { command: "create", name: "alpha", options: { base: "main" } },
@@ -660,6 +731,7 @@ void test("parses the worktree commands", () => {
     ["create", "alpha", "--base"],
     ["remove", "alpha", "--base", "x"],
     ["list", "x"],
+    ["adopt", "x"],
   ].forEach((arguments_) => {
     assert.throws(
       () => parseWorktreeArguments(arguments_),
