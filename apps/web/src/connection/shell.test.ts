@@ -266,6 +266,14 @@ describe("the connection of a page a shell hosts", () => {
     expect(shell.calls[0]?.parameters?.target).toBe("remote:lab");
   });
 
+  it("says a sign-out is unconfirmed, since none reaches the Node, and keeps the page as it was", async () => {
+    const shell = fakeShell();
+    const connection = makeShellConnection(shell.bridge);
+    expect(await Effect.runPromise(connection.signOut)).toBe("unconfirmed");
+    expect(connection.status.current()).toBe("starting");
+    expect(shell.calls).toEqual([]);
+  });
+
   it("holds no sign-in until the boot screen opens the page", () => {
     expect(makeShellConnection(fakeShell().bridge).status.current()).toBe(
       "starting",

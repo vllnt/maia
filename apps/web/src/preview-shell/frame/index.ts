@@ -94,6 +94,7 @@ export {
   useShellNow,
   useShellSource,
   useShellStatus,
+  useShellUnconfirmedSignOut,
 } from "./source";
 export type { Draft, SendResult } from "./state";
 export {

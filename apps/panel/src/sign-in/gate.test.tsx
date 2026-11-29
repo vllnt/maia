@@ -48,6 +48,28 @@ describe("the sign-in gate", () => {
     expect(page).not.toContain("aria-invalid");
   });
 
+  it("says when the Node did not confirm it ended the session that signed out", () => {
+    const status = makeSignInStatus();
+    status.set("signed-out");
+    const page = (unconfirmed: boolean) =>
+      renderToStaticMarkup(
+        <SignInGate
+          onSubmit={vi.fn()}
+          status={status}
+          unconfirmedSignOut={{
+            current: () => unconfirmed,
+            subscribe: () => vi.fn(),
+          }}
+        >
+          <p>The panel</p>
+        </SignInGate>,
+      );
+    expect(page(true)).toMatch(
+      /role="status"[^>]*>[^<]*Revocation unconfirmed/u,
+    );
+    expect(page(false)).not.toContain("Revocation unconfirmed");
+  });
+
   it("never renders a blank page while it signs in, and takes no second link then", () => {
     const page = render("starting");
     expect(page).toContain("Signing in to this Node");

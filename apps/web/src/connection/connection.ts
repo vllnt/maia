@@ -8,6 +8,7 @@ import {
   makeSignInStatus,
   type NodeChangeSource,
   readSession,
+  type Revocation,
   type SignInPlatform,
   type SignInStatus,
   signInWithPaste,
@@ -24,20 +25,29 @@ import {
   watchedRelay,
 } from "./changes";
 import { makeReadGate, type ReadGate } from "./gate";
+import { NO_PEERS, type PeerTabs } from "./peers";
 import { checkSession, type Recheck, recheckSession } from "./recheck";
 
-/** Whether the page checks its session again after a 401, which React reads through `useSyncExternalStore`. */
-export type Reconnecting = {
-  readonly current: () => boolean;
+/** A value of the page that React reads through `useSyncExternalStore`. */
+type Watched<TValue> = {
+  readonly current: () => TValue;
   readonly subscribe: (listener: () => void) => () => void;
 };
 
-const makeFlag = () => {
-  let value = false;
+/** Whether the page checks its session again after a 401. */
+export type Reconnecting = Watched<boolean>;
+
+/** A watched value the page itself changes. */
+type Cell<TValue> = Watched<TValue> & {
+  readonly set: (next: TValue) => void;
+};
+
+const makeCell = <TValue>(initial: TValue): Cell<TValue> => {
+  let value = initial;
   const listeners = new Set<() => void>();
   return {
     current: () => value,
-    set: (next: boolean) => {
+    set: (next: TValue) => {
       if (next === value) return;
       value = next;
       listeners.forEach((listener) => {
@@ -72,10 +82,13 @@ export type ConnectionService = {
   /** True while the page checks a 401 again: it shows "reconnecting" and keeps its sign-in. */
   readonly reconnecting: Reconnecting;
   readonly signInWithPaste: (pasted: string) => Effect.Effect<void>;
-  readonly signOut: Effect.Effect<void>;
+  /** Signs this tab and the origin's other tabs out, and says whether the Node confirmed it ended the session. */
+  readonly signOut: Effect.Effect<Revocation>;
   /** Starts the page's session: removes a `#code=` fragment from the address, then redeems it. */
   readonly start: Effect.Effect<void>;
   readonly status: SignInStatus;
+  /** True when the Node did not confirm it ended the session of this tab's last sign-out: the bar says so. */
+  readonly unconfirmedSignOut: Watched<boolean>;
 };
 
 export class Connection extends Context.Service<
@@ -95,7 +108,7 @@ const refusalsOf = (
   status: SignInStatus,
   recheck: typeof recheckSession,
 ) => {
-  const reconnecting = makeFlag();
+  const reconnecting = makeCell(false);
   const storedSession = () =>
     Option.getOrUndefined(readSession(platform.storage));
   const settle = (checked: string | undefined) => (found: Recheck) =>
@@ -214,6 +227,49 @@ export const changeFeedOf = (
 };
 
 /**
+ * This tab's sign-out: the SDK forgets the stored session value, the origin's
+ * other tabs sign out at once, before the Node answers (a tab that closes
+ * while it waits has told them), then the SDK ends the session at the Node
+ * and says whether the Node confirmed it, and the page keeps an unconfirmed
+ * answer for the bar. So no tab keeps a session value the Node may still
+ * accept. A sign-out in another tab forgets the stored
+ * session value here and signs this tab out; a sign-in forgets the last
+ * sign-out's answer.
+ */
+const signOutPartsOf = (
+  platform: SignInPlatform,
+  status: SignInStatus,
+  peers: PeerTabs,
+) => {
+  const unconfirmedSignOut = makeCell(false);
+  peers.onSignOut(() => {
+    clearSession(platform.storage);
+    status.set("signed-out");
+  });
+  status.subscribe(() => {
+    if (status.current() === "signed-in") unconfirmedSignOut.set(false);
+  });
+  const ended = (answer: Revocation) =>
+    Effect.sync(() => {
+      unconfirmedSignOut.set(answer === "unconfirmed");
+    });
+  return {
+    signOut: signOut(status, platform, peers.announceSignOut).pipe(
+      Effect.tap(ended),
+    ),
+    unconfirmedSignOut,
+  };
+};
+
+/** What a host or a test gives the connection besides its platform. */
+type ConnectionOptions = {
+  /** The change source live reads follow; absent: the browser's. */
+  readonly changeSource?: (link: Link) => NodeChangeSource;
+  /** The origin's other tabs a sign-out signs out; absent: none. */
+  readonly peers?: PeerTabs;
+};
+
+/**
  * The one transport the app reaches its Node through: the SDK's browser
  * transport, which posts every operation to the origin that served the page.
  * A 401 does not prove the session ended: the Node answers 401 while it
@@ -221,13 +277,14 @@ export const changeFeedOf = (
  * makes the page show "reconnecting" and check the session again with
  * backoff (`recheckSession`); refusals that repeat remove the stored session
  * value and move the page to `signed-out`, in this tab and so in every other.
+ * A sign-out here signs out the origin's other tabs (`peers`).
  * Live reads follow the Node's changes over the browser's change source, or
  * over the one a host or a test gives (`changeSource`).
  */
 export const makeConnection = (
   platform: SignInPlatform,
   recheck: typeof recheckSession = recheckSession,
-  changeSource?: (link: Link) => NodeChangeSource,
+  { changeSource, peers = NO_PEERS }: ConnectionOptions = {},
 ): ConnectionService => {
   const status = makeSignInStatus();
   const refusals = refusalsOf(platform, status, recheck);
@@ -249,8 +306,8 @@ export const makeConnection = (
     reads: createLocalNodeClient(gate.transport),
     reconnecting: refusals.reconnecting,
     signInWithPaste: (pasted) => signInWithPaste(status, platform, pasted),
-    signOut: signOut(status, platform),
     start: startOf(platform, status),
     status,
+    ...signOutPartsOf(platform, status, peers),
   };
 };

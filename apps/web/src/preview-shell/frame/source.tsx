@@ -164,6 +164,8 @@ const StatusContext = createContext<ShellStatus>("starting");
 const FailureContext = createContext<ShellFailure | undefined>(undefined);
 const BootContext = createContext<ShellBoot | undefined>(undefined);
 
+const UnconfirmedSignOutContext = createContext(false);
+
 /** Gives the shell its data source and where it stands; no source shows nothing. */
 export const ShellSourceProvider = ({
   boot,
@@ -171,6 +173,7 @@ export const ShellSourceProvider = ({
   failure,
   source,
   status = source === undefined ? "starting" : "ready",
+  unconfirmedSignOut = false,
 }: {
   /** The boot screen, while a shell hosting the page has no Node. */
   readonly boot?: ShellBoot;
@@ -179,11 +182,18 @@ export const ShellSourceProvider = ({
   readonly failure?: ShellFailure;
   readonly source?: ShellSource;
   readonly status?: ShellStatus;
+  /**
+   * True when the Node did not confirm it ended the session of this tab's
+   * last sign-out. It outlives the source, which a sign-out removes.
+   */
+  readonly unconfirmedSignOut?: boolean;
 }) => (
   <StatusContext value={status}>
     <BootContext value={boot}>
       <FailureContext value={failure}>
-        <SourceContext value={source}>{children}</SourceContext>
+        <UnconfirmedSignOutContext value={unconfirmedSignOut}>
+          <SourceContext value={source}>{children}</SourceContext>
+        </UnconfirmedSignOutContext>
       </FailureContext>
     </BootContext>
   </StatusContext>
@@ -191,6 +201,9 @@ export const ShellSourceProvider = ({
 
 /** The boot screen while a shell hosting the page has no Node; none otherwise. */
 export const useShellBoot = () => use(BootContext);
+
+/** True when the Node did not confirm it ended the session of this tab's last sign-out. */
+export const useShellUnconfirmedSignOut = () => use(UnconfirmedSignOutContext);
 
 /** Why the Node's first read failed, and its Retry; none otherwise. */
 export const useShellFailure = () => use(FailureContext);

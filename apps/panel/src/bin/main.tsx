@@ -51,8 +51,46 @@ const platform = {
   ...(storage === undefined ? {} : { storage }),
 };
 
+/**
+ * True when the Node did not confirm it ended the session of this page's
+ * last sign-out, for the sign-in notice. A sign-in forgets it.
+ */
+const watchUnconfirmedSignOut = () => {
+  let unconfirmed = false;
+  const listeners = new Set<() => void>();
+  const set = (next: boolean) => {
+    if (next === unconfirmed) return;
+    unconfirmed = next;
+    listeners.forEach((listener) => {
+      listener();
+    });
+  };
+  status.subscribe(() => {
+    if (status.current() === "signed-in") set(false);
+  });
+  return {
+    current: () => unconfirmed,
+    set,
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+};
+
+const unconfirmedSignOut = watchUnconfirmedSignOut();
+
 /** The shell's Sign out control runs this: the shell takes a Promise, so the program runs here, at the entry. */
-const signOutOfPage = () => Effect.runPromise(signOut(status, platform));
+const signOutOfPage = () =>
+  Effect.runPromise(
+    signOut(status, platform).pipe(
+      Effect.map((answer) => {
+        unconfirmedSignOut.set(answer === "unconfirmed");
+      }),
+    ),
+  );
 
 /** The sign-in form hands the text a person pasted to this, which runs at the entry too. */
 const signInWithPasted = (pasted: string) => {
@@ -60,7 +98,11 @@ const signInWithPasted = (pasted: string) => {
 };
 
 createRoot(container).render(
-  <SignInGate onSubmit={signInWithPasted} status={status}>
+  <SignInGate
+    onSubmit={signInWithPasted}
+    status={status}
+    unconfirmedSignOut={unconfirmedSignOut}
+  >
     <MaiaHost
       identity={{ label: "This Node" }}
       references={REFERENCES}

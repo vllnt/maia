@@ -178,7 +178,25 @@ const SidebarButton = ({ onOpen }: { readonly onOpen: () => void }) => (
   </button>
 );
 
-/** The right end of the bar: the Inbox bell, the usage ring, the Node dot and the avatar menu. */
+/** What "Revocation unconfirmed" means, on hover and focus. */
+const UNCONFIRMED_DETAIL =
+  "This browser is signed out, but the Node did not confirm it ended the session. The Node ends it when it expires.";
+
+/** This tab signed out, but the Node did not confirm it ended the session. */
+const RevocationUnconfirmed = () => (
+  <span
+    className="shrink-0 truncate rounded-sm border border-[oklch(var(--status-needs-you)/0.5)] px-1 text-[length:var(--shell-fs-meta)] text-[oklch(var(--status-needs-you))]"
+    role="status"
+    title={UNCONFIRMED_DETAIL}
+  >
+    Revocation unconfirmed
+  </span>
+);
+
+/**
+ * The right end of the bar: a revocation notice after an unconfirmed
+ * sign-out, the Inbox bell, the usage ring, the Node dot and the avatar menu.
+ */
 const BarEnd = ({
   data,
   inbox,
@@ -193,6 +211,7 @@ const BarEnd = ({
   readonly workspaceName: string;
 }) => (
   <>
+    {data.revocation === "unconfirmed" ? <RevocationUnconfirmed /> : null}
     <NotificationsBell
       inboxHref={inbox}
       key={inbox}

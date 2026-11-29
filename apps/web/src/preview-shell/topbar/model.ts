@@ -59,6 +59,8 @@ export type TopBarData = {
   readonly node: NodeConnection;
   readonly notifications: readonly NotificationItem[];
   readonly recentSessions: readonly RecentSession[];
+  /** This tab signed out, but the Node did not confirm it ended the session: the bar says so. */
+  readonly revocation?: "unconfirmed";
   /** The executors' meters, as the rail's foot has them. */
   readonly usage: readonly UsageMeter[];
   readonly user: TopBarUser;

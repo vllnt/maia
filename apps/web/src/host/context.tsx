@@ -20,9 +20,11 @@ const HostContext = createContext<HostPage | undefined>(undefined);
 
 const isShellWindow = () => hostKindOf(window) === "shell";
 
-/** A browser tab connects at once; a shell's window once its bridge loaded. */
+/** A browser tab connects at once, with its channel to the origin's other tabs; a shell's window once its bridge loaded. */
 const connectWindow = (): HostPage | undefined =>
-  isShellWindow() ? shellPageStore.current() : connectPage(window);
+  isShellWindow()
+    ? shellPageStore.current()
+    : connectPage(window, undefined, window.BroadcastChannel);
 
 const beforeConnect = (): undefined => undefined;
 
@@ -102,6 +104,22 @@ export const useReconnecting = (): boolean => {
     connection.reconnecting.subscribe,
     connection.reconnecting.current,
     notReconnecting,
+  );
+};
+
+const signedOutConfirmed = () => false;
+
+/**
+ * True when the Node did not confirm it ended the session of this tab's last
+ * sign-out: the bar says so. The server render and the hydration pass read
+ * `false`.
+ */
+export const useUnconfirmedSignOut = (): boolean => {
+  const { connection } = useHost();
+  return useSyncExternalStore(
+    connection.unconfirmedSignOut.subscribe,
+    connection.unconfirmedSignOut.current,
+    signedOutConfirmed,
   );
 };
 

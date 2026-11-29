@@ -112,15 +112,24 @@ const redeem = (platform: SessionPlatform, code: string) =>
     return grant.session;
   }).pipe(Effect.scoped, Effect.provide(clientLayer(platform.fetch)));
 
+/**
+ * Whether the Node confirmed it ended the session: `confirmed` on a 2xx
+ * answer to the sign-out, `unconfirmed` on any other answer or none.
+ */
+export type Revocation = "confirmed" | "unconfirmed";
+
 /** Asks the Node to end the session: the cookie rides along, and the session value goes in its header. */
 const revoke = (platform: SessionPlatform, session: Option.Option<string>) =>
   Effect.gen(function* () {
     const client = yield* HttpClient.HttpClient;
-    yield* client.execute(
+    const response = yield* client.execute(
       HttpClientRequest.delete(
         `${platform.location.origin}${NODE_API_PANEL_SESSION_PATH}`,
       ).pipe(HttpClientRequest.setHeaders(sessionHeaders(session))),
     );
+    return response.status >= 200 && response.status < 300
+      ? ("confirmed" as const)
+      : ("unconfirmed" as const);
   }).pipe(
     Effect.scoped,
     withDeadline,
@@ -128,18 +137,26 @@ const revoke = (platform: SessionPlatform, session: Option.Option<string>) =>
   );
 
 /**
- * Ends the page's session: forgets the stored session value first, then asks
- * the Node to end the session with it. It never fails. A reload or a closed
- * tab while the request waits finds no session value. When the request fails
- * (offline, a 5xx, no answer in 30 seconds) the Node's cookie lasts until it
+ * Ends the page's session: forgets the stored session value first, runs
+ * `afterClear` (such as telling the origin's other tabs, which must not
+ * wait on the Node), then asks the Node to end the session with that value,
+ * and says whether the Node confirmed it. It never fails. A reload or a closed tab while the request waits finds
+ * no session value. When the request fails (offline, a 5xx, no answer in 30
+ * seconds) the revocation is `unconfirmed`: the Node's cookie lasts until it
  * expires, but the panel holds no session value, and the Node needs the
- * cookie and that value together, so the page cannot act on it.
+ * cookie and that value together, so this page cannot act on it.
  */
-export const endSession = (platform: SessionPlatform): Effect.Effect<void> =>
+export const endSession = (
+  platform: SessionPlatform,
+  afterClear: Effect.Effect<void> = Effect.void,
+): Effect.Effect<Revocation> =>
   Effect.suspend(() => {
     const session = readSession(platform.storage);
     clearSession(platform.storage);
-    return revoke(platform, session).pipe(Effect.ignore);
+    return afterClear.pipe(
+      Effect.andThen(revoke(platform, session)),
+      Effect.catch(() => Effect.succeed<Revocation>("unconfirmed")),
+    );
   });
 
 /**

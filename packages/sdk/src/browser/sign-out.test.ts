@@ -8,22 +8,36 @@ import { makeSignInStatus } from "./status.js";
 
 const ORIGIN = "http://127.0.0.1:41000";
 
-const ANSWERS: readonly (readonly [string, () => Promise<Response>])[] = [
+const ANSWERS: readonly (readonly [
+  string,
+  () => Promise<Response>,
+  "confirmed" | "unconfirmed",
+])[] = [
   [
     "the Node ends the session",
     () => Promise.resolve(Response.json({ signedOut: true })),
+    "confirmed",
   ],
-  ["the Node is offline", () => Promise.reject(new Error("offline"))],
-  ["the Node fails", () => Promise.resolve(Response.json({}, { status: 503 }))],
+  [
+    "the Node is offline",
+    () => Promise.reject(new Error("offline")),
+    "unconfirmed",
+  ],
+  [
+    "the Node fails",
+    () => Promise.resolve(Response.json({}, { status: 503 })),
+    "unconfirmed",
+  ],
 ];
 
-ANSWERS.forEach(([name, answer]) => {
-  void test(`signing out leaves the page signed out when ${name}`, async () => {
+ANSWERS.forEach(([name, answer, revocation]) => {
+  void test(`signing out leaves the page signed out when ${name}, and says the revocation is ${revocation}`, async () => {
     const status = makeSignInStatus();
     status.set("signed-in");
-    await Effect.runPromise(
+    const outcome = await Effect.runPromise(
       signOut(status, { fetch: answer, location: { origin: ORIGIN } }),
     );
     assert.equal(status.current(), "signed-out");
+    assert.equal(outcome, revocation);
   });
 });

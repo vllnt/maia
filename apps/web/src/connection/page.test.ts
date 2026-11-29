@@ -27,6 +27,69 @@ const settled = ({ connection }: ReturnType<typeof connectPage>) =>
     return Effect.sync(unsubscribe);
   });
 
+/**
+ * The origin's tabs as one in-memory channel: a message one tab posts
+ * reaches every other tab at once, never the sender, as the browser's
+ * `BroadcastChannel` delivers it.
+ */
+const tabsChannel = () => {
+  const tabs: EventTarget[] = [];
+  return class TabDouble extends EventTarget {
+    constructor() {
+      super();
+      tabs.push(this);
+    }
+
+    postMessage(data: unknown) {
+      tabs
+        .filter((tab) => tab !== this)
+        .forEach((tab) => {
+          tab.dispatchEvent(new MessageEvent("message", { data }));
+        });
+    }
+  };
+};
+
+/** A fetch that answers every request but the sign-out, which it never answers; `signOutSent` resolves when the sign-out goes out. */
+const unansweredSignOut = (fetch: typeof globalThis.fetch) => {
+  const { promise: signOutSent, resolve } = Promise.withResolvers<"sent">();
+  const waiting: typeof globalThis.fetch = (input, init) => {
+    if (init?.method !== "DELETE") return fetch(input, init);
+    resolve("sent");
+    return Effect.runPromise(Effect.never);
+  };
+  return { fetch: waiting, signOutSent };
+};
+
+/**
+ * Two signed-in tabs of one origin over one in-memory channel, each with its
+ * own session storage. The Node answers the first tab's sign-out with
+ * `signOut`; the second tab's requests it grants.
+ */
+const twoTabs = async (
+  signOut: "never" | Response = new Response("", { status: 503 }),
+) => {
+  const channel = tabsChannel();
+  const answer = (sent: Sent) =>
+    sent.method === "DELETE" && signOut !== "never" ? signOut : grant(sent);
+  const here = fakePage(answer, "#code=abc");
+  const there = fakePage(grant, "#code=def");
+  const waiting = unansweredSignOut(here.fetch);
+  const tab = connectPage(
+    here.page,
+    signOut === "never" ? waiting.fetch : here.fetch,
+    channel,
+  );
+  const peer = connectPage(there.page, there.fetch, channel);
+  expect(await Effect.runPromise(settled(tab))).toBe("signed-in");
+  expect(await Effect.runPromise(settled(peer))).toBe("signed-in");
+  const close = async () => {
+    await tab.runtime.dispose();
+    await peer.runtime.dispose();
+  };
+  return { close, here, peer, signOutSent: waiting.signOutSent, tab, there };
+};
+
 describe("the connection of a page", () => {
   it("is made once per page, so a component that mounts twice redeems the one-time code once", async () => {
     const page = fakePage(grant, "#code=abc");
@@ -70,5 +133,59 @@ describe("the connection of a page", () => {
     await Effect.runPromise(settled(connected));
     expect(page.events[0]).toBe("address /");
     await connected.runtime.dispose();
+  });
+});
+
+describe("a sign-out the Node does not confirm", () => {
+  it("signs this tab out and says the revocation is unconfirmed when the Node answers the sign-out with a 503", async () => {
+    const { close, here, tab } = await twoTabs();
+    const outcome = await tab.runtime.runPromise(tab.connection.signOut);
+    expect(outcome).toBe("unconfirmed");
+    expect(tab.connection.unconfirmedSignOut.current()).toBe(true);
+    expect(tab.connection.status.current()).toBe("signed-out");
+    expect(here.values.get(PANEL_SESSION_STORAGE_KEY)).toBeUndefined();
+    await close();
+  });
+
+  it("signs the origin's other tabs out too, and they clear their stored session", async () => {
+    const { close, peer, tab, there } = await twoTabs();
+    await tab.runtime.runPromise(tab.connection.signOut);
+    expect(peer.connection.status.current()).toBe("signed-out");
+    expect(there.values.get(PANEL_SESSION_STORAGE_KEY)).toBeUndefined();
+    await close();
+  });
+
+  it("signs the other tabs out before the Node answers, so a tab closed while it waits still reaches them", async () => {
+    const { close, peer, signOutSent, tab, there } = await twoTabs("never");
+    tab.runtime.runFork(tab.connection.signOut);
+    await signOutSent;
+    expect(peer.connection.status.current()).toBe("signed-out");
+    expect(there.values.get(PANEL_SESSION_STORAGE_KEY)).toBeUndefined();
+    await close();
+  });
+
+  it("clears the unconfirmed notice at the tab's next sign-in", async () => {
+    const { close, tab } = await twoTabs();
+    await tab.runtime.runPromise(tab.connection.signOut);
+    expect(tab.connection.unconfirmedSignOut.current()).toBe(true);
+    await tab.runtime.runPromise(tab.connection.signInWithPaste("ghi"));
+    expect(tab.connection.status.current()).toBe("signed-in");
+    expect(tab.connection.unconfirmedSignOut.current()).toBe(false);
+    await close();
+  });
+});
+
+describe("a sign-out the Node confirms", () => {
+  it("signs the origin's other tabs out too, with no notice in this tab", async () => {
+    const { close, peer, tab, there } = await twoTabs(
+      new Response(undefined, { status: 204 }),
+    );
+    expect(await tab.runtime.runPromise(tab.connection.signOut)).toBe(
+      "confirmed",
+    );
+    expect(tab.connection.unconfirmedSignOut.current()).toBe(false);
+    expect(peer.connection.status.current()).toBe("signed-out");
+    expect(there.values.get(PANEL_SESSION_STORAGE_KEY)).toBeUndefined();
+    await close();
   });
 });

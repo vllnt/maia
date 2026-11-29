@@ -7,6 +7,7 @@ export {
   useReconnecting,
   useSessionActions,
   useSignInState,
+  useUnconfirmedSignOut,
 } from "./context";
 export type { LiveSource } from "./live-source";
 export { useLiveSource } from "./live-source";

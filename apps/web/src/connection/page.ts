@@ -9,6 +9,8 @@ import {
   type ConnectionService,
   makeConnection,
 } from "./connection";
+import { type OpenTabChannel, peerTabsOf } from "./peers";
+import { recheckSession } from "./recheck";
 import { rememberingStorage, setRemembered } from "./remember";
 
 /** The parts of the browser window the connection touches. */
@@ -79,14 +81,19 @@ const pages = new WeakMap<BrowserPage, PageConnection>();
  * with it, outside any component: a component that mounts twice (React's
  * strict mode does in development) must not redeem the one-time sign-in code
  * a second time. A page uses the platform's `fetch`; a test passes its own.
+ * A sign-out signs out the origin's other tabs over `openTabChannel`, the
+ * window's `BroadcastChannel`; without it a sign-out stays in this tab.
  */
 export const connectPage = (
   page: BrowserPage,
   fetch?: typeof globalThis.fetch,
+  openTabChannel?: OpenTabChannel,
 ): PageConnection => {
   const held = pages.get(page);
   if (held !== undefined) return held;
-  const connection = makeConnection(platformOf(page, fetch));
+  const connection = makeConnection(platformOf(page, fetch), recheckSession, {
+    peers: peerTabsOf(openTabChannel),
+  });
   const runtime = ManagedRuntime.make(Layer.succeed(Connection, connection));
   const connected = { connection, runtime };
   pages.set(page, connected);

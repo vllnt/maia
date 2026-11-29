@@ -166,7 +166,7 @@ void test("the sign-out asks the Node to end the session with the cookie and the
   const { platform, sent, storage } = signedInPage(() =>
     Promise.resolve(Response.json({ signedOut: true })),
   );
-  await Effect.runPromise(endSession(platform));
+  assert.equal(await Effect.runPromise(endSession(platform)), "confirmed");
   assert.equal(sent.length, 1);
   const [request] = sent;
   assert.equal(request?.method, "DELETE");
@@ -183,9 +183,9 @@ const FAILURES: readonly (readonly [string, () => Promise<Response>])[] = [
 ];
 
 FAILURES.forEach(([name, answer]) => {
-  void test(`the sign-out forgets the value when the Node ${name}, and does not fail`, async () => {
+  void test(`the sign-out forgets the value when the Node ${name}, and does not fail, but reports the revocation unconfirmed`, async () => {
     const { platform, sent, storage } = signedInPage(answer);
-    await Effect.runPromise(endSession(platform));
+    assert.equal(await Effect.runPromise(endSession(platform)), "unconfirmed");
     assert.equal(sent.length, 1);
     assert.deepEqual(readSession(storage), Option.none());
   });
@@ -212,11 +212,29 @@ void test("the sign-out forgets the value at once, then gives the Node 30 second
       // A reload while the Node is slow finds no session value.
       assert.deepEqual(readSession(storage), Option.none());
       yield* TestClock.adjust("2 seconds");
-      yield* Fiber.join(fiber);
+      assert.equal(yield* Fiber.join(fiber), "unconfirmed");
     }).pipe(Effect.provide(TestClock.layer())),
   );
   assert.equal(aborted, true);
   assert.deepEqual(readSession(storage), Option.none());
+});
+
+void test("the sign-out runs its after-clear step once the value is gone, before it asks the Node", async () => {
+  const order: string[] = [];
+  const { platform, storage } = signedInPage(() => {
+    order.push("request");
+    return Promise.resolve(Response.json({ signedOut: true }));
+  });
+  const afterClear = Effect.sync(() => {
+    order.push(
+      Option.isNone(readSession(storage)) ? "after clear" : "before clear",
+    );
+  });
+  assert.equal(
+    await Effect.runPromise(endSession(platform, afterClear)),
+    "confirmed",
+  );
+  assert.deepEqual(order, ["after clear", "request"]);
 });
 
 const READABLE: readonly (readonly [string, string])[] = [

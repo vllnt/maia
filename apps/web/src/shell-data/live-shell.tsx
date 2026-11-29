@@ -27,6 +27,7 @@ import {
   useLiveSource,
   useReconnecting,
   useSignInState,
+  useUnconfirmedSignOut,
 } from "../host";
 import {
   pathOf,
@@ -656,6 +657,19 @@ const LiveReconnecting = ({
   return null;
 };
 
+/** Hands the shell whether the Node left this tab's last sign-out unconfirmed: the bar says so. */
+const LiveUnconfirmedSignOut = ({
+  onUnconfirmed,
+}: {
+  readonly onUnconfirmed: (unconfirmed: boolean) => void;
+}) => {
+  const unconfirmed = useUnconfirmedSignOut();
+  useEffect(() => {
+    onUnconfirmed(unconfirmed);
+  }, [onUnconfirmed, unconfirmed]);
+  return null;
+};
+
 /** Hands the shell the boot screen while a shell hosting the page has no Node; none otherwise. */
 const LiveBoot = ({
   onBoot,
@@ -801,12 +815,14 @@ export const LiveShellProvider = ({
 }) => {
   const [parts, setParts] = useState<LiveParts>(STARTING);
   const [reconnecting, setReconnecting] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [boot, setBoot] = useState<ShellBoot>();
   return (
     <>
       <HostProvider fallback={null}>
         <LiveSource onParts={setParts} />
         <LiveReconnecting onReconnecting={setReconnecting} />
+        <LiveUnconfirmedSignOut onUnconfirmed={setUnconfirmed} />
         <LiveBoot onBoot={setBoot} />
       </HostProvider>
       <ShellSourceProvider
@@ -816,6 +832,7 @@ export const LiveShellProvider = ({
           : { source: withReconnecting(reconnecting, parts.source) })}
         {...(parts.failure === undefined ? {} : { failure: parts.failure })}
         status={parts.status}
+        unconfirmedSignOut={unconfirmed}
       >
         <GoalSourceProvider
           {...(parts.goals === undefined ? {} : { source: parts.goals })}

@@ -10,6 +10,7 @@ import {
   type ShortcutAction,
   useShellSource,
   useShellStatus,
+  useShellUnconfirmedSignOut,
 } from "../frame";
 import { type InboxItem, inboxItemsOf, inboxPath } from "../inbox";
 import { useHistorySteps, useNavigate, useShellPath } from "../navigation";
@@ -190,10 +191,12 @@ export const TopRow = ({
   const pathname = useShellPath();
   const status = useShellStatus();
   const reconnecting = useShellSource()?.reconnecting === true;
+  const unconfirmed = useShellUnconfirmedSignOut();
   return (
     <TopBar
       data={{
         ...barOf(store, status, reconnecting),
+        ...(unconfirmed ? { revocation: "unconfirmed" } : {}),
         notifications: bellRowsOf(
           workspaceIdOf(store.route, store.data),
           inboxItemsOf(store.data, workspaceIdOf(store.route, store.data)),

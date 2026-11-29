@@ -1,0 +1,43 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import type { TopBarData } from "./model";
+import { TopBar } from "./topbar";
+
+const IGNORE = () => {
+  // The render test runs no command.
+};
+
+const DATA: TopBarData = {
+  node: { name: "studio-node", state: "offline" },
+  notifications: [],
+  recentSessions: [],
+  usage: [],
+  user: { handle: "operator", name: "Operator" },
+};
+
+const barWith = (data: TopBarData) =>
+  renderToStaticMarkup(
+    <TopBar
+      data={data}
+      isMac={false}
+      onCommand={IGNORE}
+      onSignOut={IGNORE}
+      screen={{ kind: "other" }}
+      shown={{ bottom: false, panel: false, rail: true }}
+      title=""
+      workspace={{ currentId: "labs", onSelect: IGNORE, workspaces: [] }}
+    />,
+  );
+
+describe("the top bar after a sign-out", () => {
+  it("says the Node did not confirm it ended the session", () => {
+    const bar = barWith({ ...DATA, revocation: "unconfirmed" });
+    expect(bar).toContain("Revocation unconfirmed");
+    expect(bar).toMatch(/role="status"[^>]*>[^<]*Revocation unconfirmed/u);
+  });
+
+  it("says nothing of it when the Node confirmed, or no sign-out ran", () => {
+    expect(barWith(DATA)).not.toContain("Revocation unconfirmed");
+  });
+});

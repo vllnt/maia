@@ -20,6 +20,7 @@ export {
   PANEL_SESSION_STORAGE_KEY,
   readSession,
   redeemCode,
+  type Revocation,
   type SessionPlatform,
   type SessionStorage,
   type SignIn,

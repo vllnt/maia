@@ -7,6 +7,7 @@ import {
 import {
   makeSignInStatus,
   type NodeChangeSource,
+  type Revocation,
 } from "@maiaos/sdk/browser/effect";
 import {
   createShellTransport,
@@ -105,10 +106,18 @@ const stayStill = () => {
   // The shell holds the credential: the page never checks a session again.
 };
 
-const NEVER_RECONNECTING: ConnectionService["reconnecting"] = {
+/** A flag that stays false: the shell never rechecks a session, and its page shows no sign-out notice. */
+const ALWAYS_FALSE: ConnectionService["reconnecting"] = {
   current: () => false,
   subscribe: () => stayStill,
 };
+
+/**
+ * A shell's page holds no session of its own, and no sign-out reaches the
+ * Node from here yet, so the Node never confirms one: the page stays signed
+ * in. A real shell sign-out is its own roadmap row.
+ */
+const NOT_REVOKED: Revocation = "unconfirmed";
 
 /**
  * The connection of a page a shell hosts (D-381): every request goes to the
@@ -138,10 +147,11 @@ export const makeShellConnection = (
     forgetReads: gate.forget,
     forgetReadsOf: gate.forgetOf,
     reads: createLocalNodeClient(gate.transport),
-    reconnecting: NEVER_RECONNECTING,
+    reconnecting: ALWAYS_FALSE,
     signInWithPaste: () => Effect.void,
-    signOut: Effect.void,
+    signOut: Effect.succeed(NOT_REVOKED),
     start: Effect.void,
     status,
+    unconfirmedSignOut: ALWAYS_FALSE,
   };
 };
