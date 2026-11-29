@@ -1,31 +1,21 @@
-use tauri::{Manager, WebviewWindow};
+use tauri::WebviewWindow;
 
 pub(crate) fn is_trusted_renderer_window(window: &WebviewWindow) -> bool {
     let Ok(url) = window.url() else {
         return false;
     };
-    window.label() == "main"
-        && is_trusted_renderer_origin(&url, window.config().build.dev_url.as_ref())
+    window.label() == "main" && is_trusted_renderer_origin(&url)
 }
 
-fn is_trusted_renderer_origin(actual: &tauri::Url, development: Option<&tauri::Url>) -> bool {
-    let trusted_production = (actual.scheme() == "tauri"
+/// Only the app's own origins: development loads the same built export
+/// (`tauri dev --no-dev-server`), so no development origin exists to trust.
+fn is_trusted_renderer_origin(actual: &tauri::Url) -> bool {
+    (actual.scheme() == "tauri"
         && actual.host_str() == Some("localhost")
         && actual.port().is_none())
         || (actual.scheme() == "http"
             && actual.host_str() == Some("tauri.localhost")
-            && actual.port_or_known_default() == Some(80));
-    let trusted_development =
-        cfg!(debug_assertions) && development.is_some_and(|expected| same_origin(actual, expected));
-    trusted_production || trusted_development
-}
-
-fn same_origin(actual: &tauri::Url, expected: &tauri::Url) -> bool {
-    actual.scheme() == expected.scheme()
-        && actual.host_str() == expected.host_str()
-        && actual.port_or_known_default() == expected.port_or_known_default()
-        && actual.username() == expected.username()
-        && actual.password() == expected.password()
+            && actual.port_or_known_default() == Some(80))
 }
 
 #[cfg(test)]
@@ -33,16 +23,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn development_origin_must_match_the_exact_configured_origin() {
-        let configured = tauri::Url::parse("http://localhost:1420").expect("configured URL");
-        let exact_route =
-            tauri::Url::parse("http://localhost:1420/workspace").expect("renderer URL");
-        let arbitrary_port =
-            tauri::Url::parse("http://localhost:1421/workspace").expect("renderer URL");
-        assert!(is_trusted_renderer_origin(&exact_route, Some(&configured)));
-        assert!(!is_trusted_renderer_origin(
-            &arbitrary_port,
-            Some(&configured)
-        ));
+    fn only_the_app_origins_are_trusted_in_every_build() {
+        for trusted in [
+            "tauri://localhost/workspace",
+            "http://tauri.localhost/workspace",
+        ] {
+            let url = tauri::Url::parse(trusted).expect("renderer URL");
+            assert!(is_trusted_renderer_origin(&url), "{trusted}");
+        }
+        for untrusted in [
+            "http://localhost:1420/workspace",
+            "http://127.0.0.1:1430/",
+            "http://tauri.localhost:8080/",
+            "tauri://localhost:1420/",
+            "https://tauri.localhost/",
+            "tauri://example.com/",
+        ] {
+            let url = tauri::Url::parse(untrusted).expect("renderer URL");
+            assert!(!is_trusted_renderer_origin(&url), "{untrusted}");
+        }
     }
 }

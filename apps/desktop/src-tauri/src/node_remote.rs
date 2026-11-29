@@ -1386,6 +1386,25 @@ mod tests {
     }
 
     #[test]
+    fn a_request_cancelled_and_then_closed_before_its_write_is_a_transport_failure() {
+        // The bridge keeps no record of the cancel once the request is
+        // forgotten, so a close after it reads as the close. Either reason
+        // means the frame was never sent.
+        let bridge = ready_bridge();
+        let _receiver = bridge.reserve("message_1").expect("reserve");
+        bridge.abandon("message_1");
+        assert!(
+            !bridge.is_closed(),
+            "a cancel before the write keeps the bridge"
+        );
+        bridge.close("The Node is no longer registered.", false);
+        let refused = bridge
+            .write_before("message_1", &json!({}), soon())
+            .expect_err("nothing is written");
+        assert_eq!(refused.reason, BridgeErrorReason::TransportFailed);
+    }
+
+    #[test]
     fn a_write_that_cannot_register_its_deadline_is_not_written() {
         let bridge = Arc::new(ready_bridge());
         let _receiver = bridge.reserve("message_1").expect("reserve");
@@ -1748,7 +1767,17 @@ mod tests {
         #[test]
         fn writes_a_host_never_reads_settle_at_their_deadline_and_free_every_slot() {
             let host = FakeHost::new(ONE_ANSWER_LAUNCHER);
-            let remotes = host.remotes(SCALE);
+            // As `host.remotes(SCALE)`, but the bridge never closes for being
+            // idle between the first request and the writes.
+            let remotes = RemoteNodes::with(
+                host.directory.join("ssh"),
+                Timing {
+                    hello: SCALE * 4,
+                    idle: Duration::from_secs(60),
+                    retry_after: SCALE * 4,
+                    tick: SCALE / 4,
+                },
+            );
             let context = context();
             // A first request opens the bridge, so the deadlines below cover
             // only the writes, not starting ssh and its greeting.
@@ -1798,14 +1827,15 @@ mod tests {
             let remotes = host.remotes(Duration::from_secs(5));
             let context = Arc::new(context());
             let admission = admit_on(&context, "renderer_msg_1", "remote:vps");
-            let started = Instant::now();
             let canceller = {
                 let (context, remotes) = (Arc::clone(&context), remotes.clone());
                 thread::spawn(move || {
                     // Cancel once the frame is being written: it fills the
                     // host's pipe, so the write blocks.
                     assert!(eventually(|| write_blocked(&remotes)), "writing");
+                    let cancelled = Instant::now();
                     context.cancel("renderer_msg_1").expect("cancel");
+                    cancelled
                 })
             };
             let error = tauri::async_runtime::block_on(remotes.dispatch(
@@ -1815,12 +1845,14 @@ mod tests {
                 Instant::now() + Duration::from_secs(20),
             ))
             .expect_err("cancelled");
-            canceller.join().expect("canceller");
+            let settled = Instant::now();
+            // Measured from the cancel, so starting ssh is not counted.
+            let after_cancel =
+                settled.saturating_duration_since(canceller.join().expect("canceller"));
             assert_eq!(error.reason, BridgeErrorReason::OutcomeUnknown);
             assert!(
-                started.elapsed() < Duration::from_secs(3),
-                "settled after {:?}",
-                started.elapsed()
+                after_cancel < Duration::from_secs(3),
+                "settled {after_cancel:?} after the cancel"
             );
             assert_eq!(active_requests(&context), 0);
             remotes.shutdown();
