@@ -1306,9 +1306,10 @@ node scripts/metrics/dx/dx.mjs check <report> [--require-measured]
 node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepted report>
 ```
 
-PR CI time has a target of its own, judged over the last 10 successful runs
-with their jobs (the `target` command calls no network; these commands build
-its input):
+PR CI time has a target of its own, judged on the job work of the last 10
+successful runs with their jobs, not on the time they waited for a runner
+(D-446; the `target` command calls no network; these commands build its
+input):
 
 ```sh
 gh run list --workflow ci.yml --event pull_request --status success --limit 10 \
@@ -1580,16 +1581,24 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   report that times no step (one collected without a timing file) leaves the
   two counts.
   Two phase reports, and two canary reports, compare key by key.
-- **`target --runs <file|->`** is the Phase 1 exit target for PR CI time: the
-  median of the runs at most 8 minutes, the p90 at most 15 and no required job
-  over 10. A run takes `createdAt` to `updatedAt`, the median and p90 are the
-  ones `collect` records, and a required job is a job that succeeded: skipped
-  jobs and the `Cancel the run if ... fails` watchers do not count. It prints
-  each number against its limit with the slowest required job, then the share
-  of wall time in which no job was running (the run waited for a runner) as
-  information, not a verdict. It exits 1 naming each missed target
-  and the slowest required job with its minutes. Fewer than 10 runs, or a run
-  without job times, exits 1 with `Cannot judge`, never a pass.
+- **`target --runs <file|-> [--workflow <file>]`** is the Phase 1 exit target
+  for PR CI time: the median of the runs at most 8 minutes, the p90 at most 15
+  and no required job over 10. A run takes its job work (D-446): the critical
+  path through the `needs:` graph of the workflow, where each job counts
+  `startedAt` to `completedAt`, never the time it queued for a runner, a matrix
+  job its slowest instance and a job that did not succeed 0. The run data
+  carries no needs, so the graph comes from `--workflow`, by default
+  `.github/workflows/ci.yml` in the checkout, and each job's display name maps
+  to its job (a matrix name once per `include` entry). The median is the
+  middle value (the mean of the two middle runs for an even count) and the p90
+  the nearest-rank one `collect` uses, and a required job is a job that
+  succeeded: skipped jobs and the `Cancel the run if ... fails` watchers do not
+  count. It prints each number against its limit with the slowest required
+  job, then the wall time (`createdAt` to `updatedAt`, median and p90) and the
+  share of it in which no job was running as information, not a verdict. It
+  exits 1 naming each missed target and the slowest required job with its
+  minutes. Fewer than 10 runs, a run without job times, a job the graph cannot
+  place, or a graph with a cycle exits 1 with `Cannot judge`, never a pass.
 - **Exceptions.** A regression passes only when the report lists
   `{ "metric": "<key>", "reference": "<issue comment URL>" }` in
   `acceptedExceptions` for that metric. The gate cannot tell who accepted it;

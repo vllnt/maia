@@ -1,7 +1,8 @@
 import console from "node:console";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
+import { fileURLToPath, URL } from "node:url";
 import { parseArgs } from "node:util";
 
 import { isDirectRun } from "../../dev/environment.mjs";
@@ -16,14 +17,14 @@ import {
   readJson,
   readReport,
 } from "./report.mjs";
-import { targetReport } from "./target.mjs";
+import { needsGraph, targetReport } from "./target.mjs";
 
 const usage = `Usage:
   node scripts/metrics/dx/dx.mjs collect --runs <file|-> --window <from>..<to> --sha <commit> --label <name> [--date YYYY-MM-DD] [--gate-seconds <n> ... --change-set <text>] [--ship-result <file>] [--canary-timing <file>] [--phase-exit]
   node scripts/metrics/dx/dx.mjs check <report> [--require-measured]
   node scripts/metrics/dx/dx.mjs check --folder <folder of canary reports>
   node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepted report>
-  node scripts/metrics/dx/dx.mjs target --runs <file|->`;
+  node scripts/metrics/dx/dx.mjs target --runs <file|-> [--workflow <ci.yml, default the checkout's>]`;
 
 const collectOptions = /** @type {const} */ ({
   ["canary-timing"]: { type: "string" },
@@ -188,15 +189,35 @@ const collect = (argv) => {
   return JSON.stringify(report, undefined, 2);
 };
 
+const checkoutWorkflow = fileURLToPath(
+  new URL("../../../.github/workflows/ci.yml", import.meta.url),
+);
+
+/**
+ * The needs graph to judge the runs by: the given workflow file, or by
+ * default the checkout's `.github/workflows/ci.yml`.
+ * @param {string | undefined} path
+ */
+const readWorkflow = (path) => {
+  const source = path ?? ".github/workflows/ci.yml in the checkout";
+  try {
+    return needsGraph(readFileSync(path ?? checkoutWorkflow, "utf8"), source);
+  } catch (error) {
+    if (error instanceof TypeError) throw error;
+    throw new Error(`Cannot read ${source}: ${String(error)}`, {
+      cause: error,
+    });
+  }
+};
+
 /** @param {ReadonlyArray<string>} argv */
 const target = (argv) => {
   const { values } = parseArgs({
     args: [...argv],
-    options: { runs: { type: "string" } },
+    options: { runs: { type: "string" }, workflow: { type: "string" } },
   });
-  const { failures, table } = targetReport(
-    readJson(required(values.runs, "--runs")),
-  );
+  const runs = readJson(required(values.runs, "--runs"));
+  const { failures, table } = targetReport(runs, readWorkflow(values.workflow));
   if (failures.length === 0) return table;
   throw new Error(`${table}\n\nTarget missed:\n- ${failures.join("\n- ")}`);
 };
