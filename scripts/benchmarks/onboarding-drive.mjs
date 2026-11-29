@@ -683,7 +683,7 @@ export const cannotDrive = () => {
   );
   return stale.length === 0
     ? undefined
-    : `${stale.join(", ")} is older than its sources, so it would drive an old build; run ${BUILD}`;
+    : `the build is older than its sources (${stale.join(", ")}), so the drive would run an old build; run ${BUILD}`;
 };
 
 /** Nearest-rank percentile. @param {ReadonlyArray<number>} samples @param {number} rank */
