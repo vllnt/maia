@@ -1,7 +1,5 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
-
 import {
   crumbLabelsOf,
   isShortcutAction,
@@ -14,6 +12,7 @@ import {
   useShellStatus,
 } from "../frame";
 import { type InboxItem, inboxItemsOf, inboxPath } from "../inbox";
+import { useHistorySteps, useNavigate, useShellPath } from "../navigation";
 import { principalOf, type Roster, rosterOf } from "../people";
 import { newRoutinePathOf } from "../routines";
 import {
@@ -71,9 +70,10 @@ export const titleOf = (labels: ReturnType<typeof crumbLabelsOf>) =>
   labels.session ?? labels.agent ?? labels.routine ?? labels.project ?? "";
 
 type CommandParts = {
+  readonly navigate: (href: string) => void;
   readonly onShortcut: (action: ShortcutAction) => void;
-  readonly router: ReturnType<typeof useRouter>;
   readonly shown: PanesShown;
+  readonly steps: ReturnType<typeof useHistorySteps>;
   readonly store: PreviewStore;
 };
 
@@ -90,14 +90,14 @@ const HOST_COMMANDS: ReadonlyMap<CommandId, Run> = new Map<CommandId, Run>([
   ],
   [
     "go-back",
-    ({ router }) => {
-      router.back();
+    ({ steps }) => {
+      steps.back();
     },
   ],
   [
     "go-forward",
-    ({ router }) => {
-      router.forward();
+    ({ steps }) => {
+      steps.forward();
     },
   ],
   [
@@ -110,13 +110,13 @@ const HOST_COMMANDS: ReadonlyMap<CommandId, Run> = new Map<CommandId, Run>([
 
 /** Runs a menu command: a page, a frame shortcut, or one of the host's own commands. */
 const runCommand = (id: CommandId, parts: CommandParts) => {
-  const { onShortcut, router, store } = parts;
+  const { navigate, onShortcut, store } = parts;
   const path = commandPathOf(
     id,
     store.route,
     workspaceIdOf(store.route, store.data),
   );
-  if (path !== undefined) router.push(path);
+  if (path !== undefined) navigate(path);
   else if (isShortcutAction(id)) onShortcut(id);
   else HOST_COMMANDS.get(id)?.(parts);
 };
@@ -185,8 +185,9 @@ export const TopRow = ({
   readonly shown: PanesShown;
   readonly store: PreviewStore;
 }) => {
-  const router = useRouter();
-  const pathname = usePathname();
+  const navigate = useNavigate();
+  const steps = useHistorySteps();
+  const pathname = useShellPath();
   const status = useShellStatus();
   const reconnecting = useShellSource()?.reconnecting === true;
   return (
@@ -201,10 +202,10 @@ export const TopRow = ({
       }}
       isMac={useIsMac()}
       onCommand={(id) => {
-        runCommand(id, { onShortcut, router, shown, store });
+        runCommand(id, { navigate, onShortcut, shown, steps, store });
       }}
       onSignOut={() => {
-        router.push(settingsHref("account"));
+        navigate(settingsHref("account"));
       }}
       screen={screenOf(pathname)}
       shown={shown}
@@ -212,7 +213,7 @@ export const TopRow = ({
       workspace={{
         currentId: workspaceIdOf(store.route, store.data),
         onSelect: (workspaceId) => {
-          router.push(pathOf({ kind: "workspace", workspaceId }));
+          navigate(pathOf({ kind: "workspace", workspaceId }));
         },
         workspaces: store.data.workspaces ?? [],
       }}

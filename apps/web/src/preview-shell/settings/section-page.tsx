@@ -1,7 +1,8 @@
 import { cn } from "@vllnt/ui";
 import { ChevronLeft } from "lucide-react";
-import Link from "next/link";
 import type { ReactNode } from "react";
+
+import { ShellLink as Link } from "../navigation";
 
 import { type SectionEntry, SETTINGS_HREF } from "./catalog";
 import {

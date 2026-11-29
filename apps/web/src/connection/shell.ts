@@ -1,0 +1,147 @@
+import { nextCompactId } from "@maiaos/client-core/id-generator";
+import {
+  createLocalNodeClient,
+  MaiaClientError,
+  type MaiaTransport,
+} from "@maiaos/sdk";
+import {
+  makeSignInStatus,
+  type NodeChangeSource,
+} from "@maiaos/sdk/browser/effect";
+import {
+  createShellTransport,
+  type ShellChannelOpener,
+  type ShellInvoke,
+  type ShellNodeTarget,
+} from "@maiaos/sdk/shell";
+import { createShellNodeChangeSource } from "@maiaos/sdk/shell/effect";
+import { Effect, Semaphore, Stream } from "effect";
+
+import { changeFeedOf, type ConnectionService } from "./connection";
+import { makeReadGate } from "./gate";
+
+/**
+ * What a shell hands the page: its command call, twice typed, and the
+ * channel its streams send frames on. `request` carries the Node's
+ * requests, whose answers the SDK checks; `command` carries every other
+ * shell command, whose answers the page decodes. One adapter in `src/host`
+ * makes both from the shell's one call; tests pass fakes.
+ */
+export type ShellBridge = {
+  readonly command: (
+    command: string,
+    parameters?: Record<string, unknown>,
+  ) => Promise<unknown>;
+  readonly openChannel: ShellChannelOpener;
+  readonly request: ShellInvoke;
+};
+
+/**
+ * The most requests one page sends a shell's Node at once. The shell's
+ * bridge keeps 4 in flight per Node and refuses the next as `saturated`;
+ * reads, writes and status checks all share it.
+ */
+export const SHELL_REQUESTS_AT_ONCE = 4;
+
+/**
+ * A transport that sends at most `SHELL_REQUESTS_AT_ONCE` requests at once;
+ * the rest wait their turn. A caller that gives up while it waits leaves its
+ * place, and its failure reaches it unchanged.
+ */
+export const boundedTransport = (inner: MaiaTransport): MaiaTransport => {
+  const permits = Semaphore.makeUnsafe(SHELL_REQUESTS_AT_ONCE);
+  return {
+    request: (envelope, options) =>
+      Effect.runPromise(
+        Effect.tryPromise({
+          catch: (cause) => cause,
+          try: (signal) => inner.request(envelope, { signal }),
+        }).pipe(Semaphore.withPermit(permits)),
+        options?.signal === undefined ? undefined : { signal: options.signal },
+      ),
+  };
+};
+
+/** A fresh request ID in the form the shell admits: `renderer_` and 32 hex digits. */
+const newId = (prefix: "renderer") => Effect.runSync(nextCompactId(prefix));
+
+const noStream = () =>
+  Stream.fail(
+    new MaiaClientError(
+      "transport_failure",
+      "A remote Node sends no changes over the shell.",
+    ),
+  );
+
+/**
+ * A remote Node's changes: none, at once. The shell relays the local Node's
+ * changes and no other Node's, so a remote Node's screens read again at their
+ * old interval (any failure falls back to it).
+ */
+const NO_LIVE_CHANGES: NodeChangeSource = {
+  watchNodeChanges: noStream,
+  watchSession: noStream,
+};
+
+/**
+ * The change source of a shell's Node: the shell's relays for the local
+ * Node, none for a remote one. The page sends nothing when it goes away: the
+ * shell releases a page's relays when the next page loads, and a page the
+ * page cache restores opens fresh ones (`makeChangeFeed`).
+ */
+export const shellChangeSourceOf = (
+  bridge: ShellBridge,
+  target: ShellNodeTarget,
+): NodeChangeSource =>
+  target === "local"
+    ? createShellNodeChangeSource(
+        bridge.command,
+        bridge.openChannel,
+        nextCompactId,
+      )
+    : NO_LIVE_CHANGES;
+
+const stayStill = () => {
+  // The shell holds the credential: the page never checks a session again.
+};
+
+const NEVER_RECONNECTING: ConnectionService["reconnecting"] = {
+  current: () => false,
+  subscribe: () => stayStill,
+};
+
+/**
+ * The connection of a page a shell hosts (D-381): every request goes to the
+ * shell's bridge, which adds the credential, so the page holds no session
+ * and offers no sign-in. Its sign-in state reads `starting` until the boot
+ * screen finds the Node ready, which sets it to `signed-in`; the live reads
+ * start then. A remote `target` serves requests but no change stream.
+ */
+export const makeShellConnection = (
+  bridge: ShellBridge,
+  target: ShellNodeTarget = "local",
+): ConnectionService => {
+  const status = makeSignInStatus();
+  const transport = boundedTransport(
+    createShellTransport(bridge.request, {
+      newId,
+      ...(target === "local" ? {} : { target }),
+    }),
+  );
+  const client = createLocalNodeClient(transport);
+  const gate = makeReadGate(transport);
+  return {
+    changes: changeFeedOf({ client, gate, status }, () =>
+      shellChangeSourceOf(bridge, target),
+    ),
+    client,
+    forgetReads: gate.forget,
+    forgetReadsOf: gate.forgetOf,
+    reads: createLocalNodeClient(gate.transport),
+    reconnecting: NEVER_RECONNECTING,
+    signInWithPaste: () => Effect.void,
+    signOut: Effect.void,
+    start: Effect.void,
+    status,
+  };
+};

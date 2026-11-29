@@ -74,10 +74,12 @@ export {
   sidebarContextOf,
 } from "./sidebar";
 export type {
+  BootLine,
   SendOptions,
   SendOutcome,
   SessionCreateFields,
   SessionStart,
+  ShellBoot,
   ShellFailure,
   ShellSource,
   ShellStatus,
@@ -87,6 +89,7 @@ export type {
 export {
   CommandNotice,
   ShellSourceProvider,
+  useShellBoot,
   useShellFailure,
   useShellNow,
   useShellSource,

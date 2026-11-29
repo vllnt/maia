@@ -28,5 +28,7 @@ export type { PageStorages } from "./remember";
 export { REMEMBER_KEY, remembers, setRemembered } from "./remember";
 export type { HostResource, NoRoom } from "./room";
 export { noRoomOf, noRoomOfError, noRoomText } from "./room";
+export type { ShellBridge } from "./shell";
+export { makeShellConnection } from "./shell";
 export type { WriteCall, WriteFailure } from "./write";
 export { failureText, writeNode } from "./write";

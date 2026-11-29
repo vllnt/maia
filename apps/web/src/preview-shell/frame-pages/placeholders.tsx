@@ -1,5 +1,6 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
+
+import { ShellLink as Link } from "../navigation";
 
 /*
  * Stand-ins for the views other builders write (the New Session step, the

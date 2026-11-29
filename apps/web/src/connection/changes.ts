@@ -74,10 +74,39 @@ export type FeedInput = {
   readonly instanceId: Effect.Effect<string, unknown>;
   /** The Node changes' link; its relay may set it too (`watchedRelay`). */
   readonly link: Link;
+  /** Each time the page comes back from the page cache; `pageRestores` when absent. */
+  readonly restored?: Stream.Stream<unknown>;
   /** True while the page holds a sign-in: no stream opens before, or stays open after. */
   readonly signedIn: Stream.Stream<boolean>;
   readonly source: NodeChangeSource;
 };
+
+/**
+ * Each time a page comes back from the page cache (`pageshow` with
+ * `persisted`, after Back or Forward): the page runs on with the state it
+ * had, but the browser or the shell's page release closed the streams it
+ * held while it slept. A first load's `pageshow` is not one.
+ */
+export const restoresOf = (target: EventTarget): Stream.Stream<unknown> =>
+  Stream.fromEventListener<PageTransitionEvent>(target, "pageshow").pipe(
+    Stream.filter((event) => event.persisted),
+  );
+
+/** This window's restores from the page cache; none without a window. */
+export const pageRestores: Stream.Stream<unknown> = Stream.suspend(() =>
+  typeof window === "undefined" ? Stream.empty : restoresOf(window),
+);
+
+/**
+ * `open` at once, and fresh again at each restore from the page cache: the
+ * restore ends what was open, delivering or not, and opens one new
+ * subscription, so a restored page holds one per stream, never none or two.
+ */
+const eachVisit = <TValue>(
+  restored: Stream.Stream<unknown>,
+  open: Stream.Stream<TValue>,
+): Stream.Stream<TValue> =>
+  Stream.concat(Stream.make(true), restored).pipe(Stream.switchMap(() => open));
 
 /** A relay that sets `link` at each event of its socket: up at a frame (the Node's heartbeats too), down at a close. */
 export const watchedRelay =
@@ -189,11 +218,14 @@ const whileSignedIn = <TValue>(
 const sharedChanges = (input: FeedInput): Stream.Stream<NodeChange> => {
   const changes = whileSignedIn(
     input.signedIn,
-    kept(
-      Stream.unwrap(
-        input.instanceId.pipe(Effect.map(input.source.watchNodeChanges)),
+    eachVisit(
+      input.restored ?? pageRestores,
+      kept(
+        Stream.unwrap(
+          input.instanceId.pipe(Effect.map(input.source.watchNodeChanges)),
+        ),
+        input.link,
       ),
-      input.link,
     ),
   );
   return Effect.runSync(
@@ -202,6 +234,20 @@ const sharedChanges = (input: FeedInput): Stream.Stream<NodeChange> => {
     ),
   );
 };
+
+/** One Session's stream, kept open while the page holds a sign-in and opened fresh at each restore. */
+const sessionStreamOf = (
+  input: FeedInput,
+  sessionId: string,
+  link: Link,
+): Stream.Stream<unknown> =>
+  whileSignedIn(
+    input.signedIn,
+    eachVisit(
+      input.restored ?? pageRestores,
+      kept(input.source.watchSession(sessionId), link),
+    ),
+  );
 
 /**
  * One Session's wake: its own stream, which ticks while it or the Node
@@ -218,13 +264,7 @@ const sessionWakeOf = (
 ): ChangeFeed["wakeOfSession"] => {
   // A transcript read goes through the Session's vendor: never more often than `fallback`.
   const watched = (sessionId: string, link: Link, fallback: Duration.Input) =>
-    fresh(
-      whileSignedIn(
-        input.signedIn,
-        kept(input.source.watchSession(sessionId), link),
-      ),
-      fallback,
-    );
+    fresh(sessionStreamOf(input, sessionId, link), fallback);
   return (sessionId, fallback) =>
     Stream.unwrap(
       SubscriptionRef.make(false).pipe(

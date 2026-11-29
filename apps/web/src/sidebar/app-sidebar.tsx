@@ -175,7 +175,8 @@ export const AppSidebar = ({
   /** Opens the New Session dialog from a "+" button. */
   readonly onNewSession: (opening: Opening) => void;
   readonly onSignOut: () => void;
-  readonly projects: readonly ProjectSummary[];
+  /** Absent until the Node's first answer. */
+  readonly projects?: readonly ProjectSummary[];
   readonly sessions: ReadonlyMap<string, readonly SessionEntry[]>;
   /** What the Node row shows of the Updates page it opens. */
   readonly updates?: UpdatesLink;
@@ -206,7 +207,7 @@ export const AppSidebar = ({
             now={now}
             onNavigate={close}
             onNewSession={onNewSession}
-            projects={projects}
+            {...(projects === undefined ? {} : { projects })}
             sessions={sessions}
           />
           <OperationsSection />

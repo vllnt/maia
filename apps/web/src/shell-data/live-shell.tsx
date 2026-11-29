@@ -8,11 +8,6 @@ import {
   BOARD_THREAD_AGGREGATE_TYPE,
 } from "@maiaos/protocol";
 import { Effect, Option, Stream } from "effect";
-import {
-  usePathname,
-  useRouter,
-  useSelectedLayoutSegments,
-} from "next/navigation";
 
 import { runInBrowser } from "../browser-store";
 import {
@@ -26,6 +21,7 @@ import {
   type Command,
   HostProvider,
   type LiveSource as ScreenSource,
+  useBootScreen,
   useCommand,
   useFollowed,
   useLiveSource,
@@ -36,6 +32,7 @@ import {
   pathOf,
   type Route,
   routeOfSegments,
+  type ShellBoot,
   type ShellFailure,
   type ShellSource,
   ShellSourceProvider,
@@ -50,6 +47,11 @@ import {
   GoalSourceProvider,
   mergeGoalBoards,
 } from "../preview-shell/goals";
+import {
+  useReplace,
+  useShellPath,
+  useShellSegments,
+} from "../preview-shell/navigation";
 import { needsOnboarding, readDismissed } from "../preview-shell/onboarding";
 import {
   type RoutineBoard,
@@ -654,6 +656,19 @@ const LiveReconnecting = ({
   return null;
 };
 
+/** Hands the shell the boot screen while a shell hosting the page has no Node; none otherwise. */
+const LiveBoot = ({
+  onBoot,
+}: {
+  readonly onBoot: (boot?: ShellBoot) => void;
+}) => {
+  const boot = useBootScreen();
+  useEffect(() => {
+    onBoot(boot);
+  }, [boot, onBoot]);
+  return null;
+};
+
 /** Where the shell stands: the sign-in first, then whether the Node answered. */
 const statusOf = (
   signIn: ReturnType<typeof useSignInState>,
@@ -678,16 +693,16 @@ const workspaceIn = (route: Route | undefined, live: LiveSnapshot) =>
  * its first Workspace.
  */
 const useOpenFirstPage = (live: LiveSnapshot | undefined) => {
-  const router = useRouter();
+  const replace = useReplace();
   const first = live === undefined ? undefined : workspacesOf(live)[0]?.id;
   const projects = live?.projects.length;
   useEffect(() => {
     if (projects === undefined) return;
     if (needsOnboarding(projects, runInBrowser(readDismissed)))
-      router.replace(SCREENS.onboarding.href);
+      replace(SCREENS.onboarding.href);
     else if (first !== undefined)
-      router.replace(pathOf({ kind: "workspace", workspaceId: first }));
-  }, [first, projects, router]);
+      replace(pathOf({ kind: "workspace", workspaceId: first }));
+  }, [first, projects, replace]);
 };
 
 /**
@@ -702,13 +717,13 @@ const LiveSource = memo(function LiveSource({
 }: {
   readonly onParts: (parts: LiveParts) => void;
 }) {
-  const router = useRouter();
+  const replace = useReplace();
   const signIn = useSignInState();
-  const segments = useSelectedLayoutSegments();
+  const segments = useShellSegments();
   const route = routeOfSegments(segments);
   const reads = useLiveReads(signIn, route);
   const { failure, live, refresh, status, transcripts } = reads;
-  const thread = useGoalThread(live, goalIdOf(usePathname()));
+  const thread = useGoalThread(live, goalIdOf(useShellPath()));
   const reading = useSettingsReads(route?.kind === "settings");
   const offer = usePickerOffer(signIn === "signed-in");
   const command = useCommand<unknown>();
@@ -752,7 +767,7 @@ const LiveSource = memo(function LiveSource({
             command,
             live: ready,
             navigate: (next) => {
-              router.replace(pathOf(next));
+              replace(pathOf(next));
             },
             ...(offer === undefined ? {} : { offer }),
             refresh,
@@ -786,13 +801,16 @@ export const LiveShellProvider = ({
 }) => {
   const [parts, setParts] = useState<LiveParts>(STARTING);
   const [reconnecting, setReconnecting] = useState(false);
+  const [boot, setBoot] = useState<ShellBoot>();
   return (
     <>
       <HostProvider fallback={null}>
         <LiveSource onParts={setParts} />
         <LiveReconnecting onReconnecting={setReconnecting} />
+        <LiveBoot onBoot={setBoot} />
       </HostProvider>
       <ShellSourceProvider
+        {...(boot === undefined ? {} : { boot })}
         {...(parts.source === undefined
           ? {}
           : { source: withReconnecting(reconnecting, parts.source) })}

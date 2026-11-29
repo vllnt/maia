@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ShellLink as Link } from "../navigation";
 
 import type { WaitingSession } from "./lookup";
 import { ExecutorMark } from "./marks";

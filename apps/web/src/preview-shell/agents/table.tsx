@@ -10,9 +10,9 @@ import {
   DropdownMenuTrigger,
 } from "@vllnt/ui";
 import { ChevronDown, Plus } from "lucide-react";
-import Link from "next/link";
 
 import { AgentFace, ageOf, useGoalBoard } from "../goals";
+import { ShellLink as Link } from "../navigation";
 import { FlowDialog, FlowOutcome } from "../node-flow";
 
 import { agentChange } from "./actions";

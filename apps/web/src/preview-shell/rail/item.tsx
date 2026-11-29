@@ -1,6 +1,7 @@
 import { cn } from "@vllnt/ui";
-import Link from "next/link";
 import type { HTMLAttributes, KeyboardEvent, ReactNode } from "react";
+
+import { ShellLink as Link } from "../navigation";
 
 import { handleRailKey } from "./keys";
 import { isActiveTarget, type RailTarget } from "./state";

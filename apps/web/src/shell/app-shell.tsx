@@ -51,7 +51,7 @@ export const AppShell = ({ children }: { readonly children: ReactNode }) => {
           now={now}
           onNewSession={setOpening}
           onSignOut={signOut}
-          projects={listed}
+          {...(projects.status === "loading" ? {} : { projects: listed })}
           sessions={
             sessions.status === "ready" ? sessions.value.byProject : NO_SESSIONS
           }

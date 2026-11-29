@@ -1,5 +1,6 @@
 import { cn } from "@vllnt/ui";
-import Link from "next/link";
+
+import { ShellLink as Link } from "../navigation";
 
 import { canSee } from "./access";
 import type { MentionKind, MentionTarget, Viewer } from "./model";

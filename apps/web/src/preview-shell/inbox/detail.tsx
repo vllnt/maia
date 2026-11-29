@@ -1,10 +1,10 @@
 "use client";
 
 import { cn } from "@vllnt/ui";
-import Link from "next/link";
 
 import { useArchiveSession } from "../attention";
 import { usePreviewStore } from "../frame";
+import { ShellLink as Link } from "../navigation";
 import { CliOnly } from "../node-flow";
 import { type Principal, PrincipalAvatar } from "../people";
 import { RequestPeekCard } from "../requests";

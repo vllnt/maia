@@ -193,6 +193,24 @@ describe("the rows of a project", () => {
     );
     expect(empty).toContain("No Projects");
   });
+
+  it("says it is reading, never No Projects, before the Node's first answer", () => {
+    const reading = renderToStaticMarkup(
+      <SidebarProvider>
+        <TooltipProvider>
+          <AppSidebar
+            node={CONNECTED}
+            now={NOW}
+            onNewSession={ignore}
+            onSignOut={ignore}
+            sessions={new Map()}
+          />
+        </TooltipProvider>
+      </SidebarProvider>,
+    );
+    expect(reading).not.toContain("No Projects");
+    expect(reading).toContain("Reading the Projects…");
+  });
 });
 
 describe("the rest of the sidebar", () => {

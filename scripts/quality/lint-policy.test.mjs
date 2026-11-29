@@ -633,6 +633,7 @@ void test("allows a config file outside the TypeScript project to be ignored", (
   assert.deepEqual(config("vitest.config.mjs"), []);
   assert.deepEqual(config(".next/**"), []);
   assert.deepEqual(config(".next-dev/**"), []);
+  assert.deepEqual(config("out/**"), []);
   assert.deepEqual(config("next-env.d.ts"), []);
   assert.deepEqual(config("vitest.setup.mjs"), [
     `${workspaceConfig}: forbidden ignore pattern: vitest.setup.mjs`,

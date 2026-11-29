@@ -1,5 +1,5 @@
 import { Deferred, Effect, Layer, ManagedRuntime, Stream } from "effect";
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import { type Loaded, LOADING, makeResource, type Resource } from "./resource";
 
@@ -187,5 +187,37 @@ describe("a resource", () => {
     unsubscribe();
     await Effect.runPromise(Deferred.await(left));
     expect(listeners.size).toBe(0);
+  });
+});
+
+describe("a repeating resource on a hidden page", () => {
+  const page = Object.assign(new EventTarget(), { visibilityState: "hidden" });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("reads once at once, then waits until the page shows to read again", async () => {
+    page.visibilityState = "hidden";
+    vi.stubGlobal("document", page);
+    let reads = 0;
+    const resource = makeResource(
+      runtime,
+      Effect.sync(() => {
+        reads += 1;
+        return reads;
+      }),
+      { every: "5 millis", onDefect: "offline" },
+    );
+    const { first, unsubscribe } = watch(resource);
+    await expect(first).resolves.toStrictEqual({ status: "ready", value: 1 });
+    await Effect.runPromise(Effect.sleep("30 millis"));
+    expect(reads).toBe(1);
+    page.visibilityState = "visible";
+    page.dispatchEvent(new Event("visibilitychange"));
+    await vi.waitFor(() => {
+      expect(reads).toBeGreaterThan(1);
+    });
+    unsubscribe();
   });
 });

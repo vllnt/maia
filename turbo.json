@@ -110,6 +110,10 @@
       "dependsOn": ["^build"],
       "env": ["NEXT_TELEMETRY_DISABLED"]
     },
+    "@maiaos/web#build:export": {
+      "dependsOn": ["^build"],
+      "outputs": ["out/**"]
+    },
     "@maiaos/web#test": {
       "dependsOn": ["^build"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/client/src/**"]

@@ -81,8 +81,39 @@ const buildId =
     ? {}
     : { generateBuildId: () => revision };
 
+/**
+ * `MAIA_WEB_OUTPUT=export` (`pnpm build:export`) builds the static export a
+ * host serves as local content: `out/`, one page per route as
+ * `<path>.html`, the shell at `out/index.html` and `out/preview.html`. An
+ * export sends no headers, so the host supplies them (README "Static
+ * export"). Without the variable the build is the standalone server.
+ */
+const exported = process.env.MAIA_WEB_OUTPUT === "export";
+
+/**
+ * The standalone server answers every deep `/preview/*` address with the
+ * one `/preview` page, as the export's host does; after the file routes, so
+ * `/preview/sign-in` keeps its own page. The page reads the address on the
+ * client (`src/screens`).
+ */
+const ONE_PREVIEW_PAGE = {
+  afterFiles: [{ destination: "/preview", source: "/preview/:path+" }],
+  beforeFiles: [],
+  fallback: [],
+};
+
+const output: Pick<NextConfig, "headers" | "output" | "rewrites"> = exported
+  ? { output: "export" }
+  : {
+      headers: () =>
+        Promise.resolve([{ headers: securityHeaders, source: "/:path*" }]),
+      output: "standalone",
+      rewrites: () => Promise.resolve(ONE_PREVIEW_PAGE),
+    };
+
 const config: NextConfig = {
   ...buildId,
+  ...output,
   ...(developmentDistribution === undefined || developmentDistribution === ""
     ? {}
     : { distDir: developmentDistribution }),
@@ -92,9 +123,6 @@ const config: NextConfig = {
   ],
   // The dev badge sits over the shell's bottom-left Settings row; the terminal has the same news.
   devIndicators: false,
-  headers: () =>
-    Promise.resolve([{ headers: securityHeaders, source: "/:path*" }]),
-  output: "standalone",
   // The repository root, so the standalone build traces the workspace packages.
   outputFileTracingRoot: fileURLToPath(new URL("../..", import.meta.url)),
   poweredByHeader: false,

@@ -153,7 +153,7 @@ test.describe(
       async ({ page }) => {
         const errors = collectErrors(page);
         const { front } = stackOf();
-        await page.goto(front.origin);
+        await page.goto(`${front.origin}/sessions`);
         await expect(
           page.getByRole("heading", { name: "Sign in again" }),
         ).toBeVisible();

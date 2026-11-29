@@ -74,6 +74,30 @@ export type ShellFailure = {
   readonly text: string;
 };
 
+/** A command line the boot screen offers to copy, and what it does. */
+export type BootLine = { readonly command: string; readonly does: string };
+
+/**
+ * The boot screen of a page a shell hosts while it has no Node: a heading,
+ * why, the lines that start a Node (a line to read first, the lines to
+ * copy, more folded under them) and Retry.
+ */
+export type ShellBoot = {
+  readonly action?: {
+    readonly fold?: {
+      readonly label: string;
+      readonly steps: readonly BootLine[];
+    };
+    readonly lead?: string;
+    /** A line under the steps, such as which profile to type. */
+    readonly note?: string;
+    readonly steps: readonly BootLine[];
+  };
+  readonly line: string;
+  readonly onRetry: () => void;
+  readonly title: string;
+};
+
 /**
  * The shell's data, from the adapter (`src/shell-data`) of the Node that
  * signed the page in. The shell stays presentational: it never learns how
@@ -138,14 +162,18 @@ export type ShellSource = {
 const SourceContext = createContext<ShellSource | undefined>(undefined);
 const StatusContext = createContext<ShellStatus>("starting");
 const FailureContext = createContext<ShellFailure | undefined>(undefined);
+const BootContext = createContext<ShellBoot | undefined>(undefined);
 
 /** Gives the shell its data source and where it stands; no source shows nothing. */
 export const ShellSourceProvider = ({
+  boot,
   children,
   failure,
   source,
   status = source === undefined ? "starting" : "ready",
 }: {
+  /** The boot screen, while a shell hosting the page has no Node. */
+  readonly boot?: ShellBoot;
   readonly children: ReactNode;
   /** Why the first read failed, while `status` is `failed`. */
   readonly failure?: ShellFailure;
@@ -153,11 +181,16 @@ export const ShellSourceProvider = ({
   readonly status?: ShellStatus;
 }) => (
   <StatusContext value={status}>
-    <FailureContext value={failure}>
-      <SourceContext value={source}>{children}</SourceContext>
-    </FailureContext>
+    <BootContext value={boot}>
+      <FailureContext value={failure}>
+        <SourceContext value={source}>{children}</SourceContext>
+      </FailureContext>
+    </BootContext>
   </StatusContext>
 );
+
+/** The boot screen while a shell hosting the page has no Node; none otherwise. */
+export const useShellBoot = () => use(BootContext);
 
 /** Why the Node's first read failed, and its Retry; none otherwise. */
 export const useShellFailure = () => use(FailureContext);

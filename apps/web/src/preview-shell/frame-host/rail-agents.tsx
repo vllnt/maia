@@ -2,10 +2,9 @@
 
 import { useState } from "react";
 
-import { useRouter } from "next/navigation";
-
 import { agentChange, agentSettingsHrefOf, NewAgentSheet } from "../agents";
 import { pathOf, type PreviewStore } from "../frame";
+import { useNavigate } from "../navigation";
 import { FlowDialog, FlowOutcome } from "../node-flow";
 import type { RailActions } from "../rail";
 
@@ -59,7 +58,7 @@ const Outcome = ({
  * The default Agent has no Delete.
  */
 export const useRailAgents = (store: PreviewStore) => {
-  const router = useRouter();
+  const navigate = useNavigate();
   const change = agentChange.useChange();
   const [creatingFor, setCreatingFor] = useState<Project>();
   const workspaceId = workspaceIdOf(store.route, store.data);
@@ -71,8 +70,7 @@ export const useRailAgents = (store: PreviewStore) => {
       setCreatingFor(store.data.projects.find(({ id }) => id === projectId));
     },
     onAgentMenu: (action, agent) => {
-      if (action === "settings")
-        router.push(settingsHrefOf(workspaceId, agent));
+      if (action === "settings") navigate(settingsHrefOf(workspaceId, agent));
       else if (agent.isDefault !== true)
         change.ask({ agentId: agent.id, kind: "disable" });
     },

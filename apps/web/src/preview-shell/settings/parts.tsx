@@ -9,9 +9,9 @@ import {
   Network,
   Triangle,
 } from "lucide-react";
-import Link from "next/link";
 
 import { executorNameOf } from "../executor-icon";
+import { ShellLink as Link } from "../navigation";
 
 import type { ConnectionRecord, Tone } from "./model";
 

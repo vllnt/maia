@@ -5,6 +5,8 @@
 expo-env.d.ts
 apps/desktop/src-tauri/gen/
 apps/desktop/src-tauri/target/
+# The web app's static export (`pnpm --filter @maiaos/web build:export`).
+apps/web/out/
 coverage/
 dist/
 node_modules/

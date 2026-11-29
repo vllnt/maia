@@ -7,8 +7,6 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import { usePathname } from "next/navigation";
-
 import type { SendOptions } from "../conversation";
 import type { DockApi } from "../dock";
 import {
@@ -30,6 +28,7 @@ import {
   useShellSource,
   viewportWidth,
 } from "../frame";
+import { useShellPath } from "../navigation";
 
 import { FRAME_KEYS } from "./keys";
 
@@ -105,7 +104,7 @@ export type Overlay = "panel-drawer" | "rail-drawer" | "shortcuts" | undefined;
 
 /** Which drawer or sheet is open; a navigation closes the drawers. */
 export const useOverlay = () => {
-  const pathname = usePathname();
+  const pathname = useShellPath();
   const [overlay, setOverlay] = useState<Overlay>();
   const [seenPath, setSeenPath] = useState(pathname);
   if (seenPath !== pathname) {

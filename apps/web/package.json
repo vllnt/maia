@@ -27,6 +27,7 @@
   },
   "scripts": {
     "build": "NEXT_TELEMETRY_DISABLED=1 next build && node scripts/standalone.ts",
+    "build:export": "NEXT_TELEMETRY_DISABLED=1 MAIA_WEB_OUTPUT=export next build",
     "bundle:serve": "node scripts/serve/bundle.ts",
     "dev": "NEXT_TELEMETRY_DISABLED=1 node scripts/development.ts",
     "dev:sample-node": "node e2e/sample-node.ts",
@@ -36,12 +37,14 @@
     "flows:report": "node scripts/flows-report.ts",
     "test": "vitest run --maxWorkers=1 src scripts e2e/flows.test.ts e2e/run-log.test.ts",
     "test:e2e": "pnpm build && NEXT_TELEMETRY_DISABLED=1 playwright test --workers=1",
+    "test:e2e:export": "pnpm build:export && NEXT_TELEMETRY_DISABLED=1 playwright test --config playwright.export.config.ts --workers=1",
     "typecheck": "tsc --project tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo"
   },
   "dependencies": {
     "@maiaos/client-core": "workspace:*",
     "@maiaos/protocol": "workspace:*",
     "@maiaos/sdk": "workspace:*",
+    "@tauri-apps/api": "2.11.1",
     "@vllnt/ui": "0.4.0-canary.sha84d8a21",
     "effect": "catalog:",
     "lucide-react": "0.468.0",

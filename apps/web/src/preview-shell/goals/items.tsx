@@ -2,9 +2,9 @@
 
 import { cn } from "@vllnt/ui";
 import { Link2 } from "lucide-react";
-import Link from "next/link";
 
 import { asciiBar, AsciiSpinner } from "../ascii";
+import { ShellLink as Link } from "../navigation";
 import { type Principal, PrincipalAvatar } from "../people";
 import { agentFaceOf } from "../rail";
 

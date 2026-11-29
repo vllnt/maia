@@ -13,6 +13,7 @@
     "next-env.d.ts",
     "next.config.ts",
     "playwright.config.ts",
+    "playwright.export.config.ts",
     "postcss.config.mjs",
     "scripts/**/*.ts",
     "src/**/*.ts",

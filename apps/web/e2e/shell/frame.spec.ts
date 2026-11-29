@@ -268,6 +268,9 @@ test.describe(
             .getByRole("menuitem", { name: switched })
             .or(bar.getByRole("button", { name: switched })),
         ).toBeVisible();
+        await expect(
+          page.getByRole("region", { name: "Workspace Home" }),
+        ).toBeVisible();
         expectQuiet(watched);
       },
     );

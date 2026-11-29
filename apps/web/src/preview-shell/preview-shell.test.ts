@@ -5,7 +5,6 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 const APP = resolve(import.meta.dirname, "../..");
-const ENTRY = resolve(APP, "app/preview/page.tsx");
 const FORBIDDEN_PACKAGES = ["@maiaos/sdk", "@maiaos/client-core"];
 const FORBIDDEN_SCOPES = ["connection", "host", "sign-in"].map((scope) =>
   resolve(APP, "src", scope),
@@ -62,7 +61,7 @@ const importsOf = (file: string): Imports => {
 };
 
 /** Every file and package `entry` reaches through static imports. */
-const reach = (entry = ENTRY) => {
+const reach = (entry: string) => {
   const files = new Set<string>();
   const packages = new Set<string>();
   const visit = (file: string): void => {
@@ -76,23 +75,30 @@ const reach = (entry = ENTRY) => {
   return { files: [...files], packages: [...packages] };
 };
 
-describe("the preview skeleton page", () => {
-  it("reaches no Node client, connection or sign-in module: its layout brings the connection", () => {
-    const { files, packages } = reach();
-    expect(files.length).toBeGreaterThan(5);
-    expect(
-      packages.filter((name) =>
-        FORBIDDEN_PACKAGES.some(
-          (forbidden) => name === forbidden || name.startsWith(`${forbidden}/`),
+describe("the frame and its pages", () => {
+  it.each([
+    "src/preview-shell/frame-host/index.ts",
+    "src/preview-shell/frame-pages/index.ts",
+  ])(
+    "%s reaches no Node client, connection or sign-in module: the live providers above it bring the connection",
+    (entry) => {
+      const { files, packages } = reach(resolve(APP, entry));
+      expect(files.length).toBeGreaterThan(5);
+      expect(
+        packages.filter((name) =>
+          FORBIDDEN_PACKAGES.some(
+            (forbidden) =>
+              name === forbidden || name.startsWith(`${forbidden}/`),
+          ),
         ),
-      ),
-    ).toEqual([]);
-    expect(
-      files.filter((file) =>
-        FORBIDDEN_SCOPES.some((scope) => file.startsWith(`${scope}/`)),
-      ),
-    ).toEqual([]);
-  });
+      ).toEqual([]);
+      expect(
+        files.filter((file) =>
+          FORBIDDEN_SCOPES.some((scope) => file.startsWith(`${scope}/`)),
+        ),
+      ).toEqual([]);
+    },
+  );
 });
 
 /** The route files Next renders: every page, layout and route state under `app/`. */
@@ -121,7 +127,7 @@ describe("every route file", () => {
   const routes = routeFilesIn(resolve(APP, "app"));
 
   it("is found", () => {
-    expect(routes.length).toBeGreaterThan(20);
+    expect(routes.length).toBeGreaterThan(8);
   });
 
   it("gives each URL path one page, since Next refuses two pages on one path", () => {

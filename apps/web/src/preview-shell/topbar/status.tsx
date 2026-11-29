@@ -1,7 +1,7 @@
 import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@vllnt/ui";
-import Link from "next/link";
 
 import { asciiBar, AsciiSpinner } from "../ascii";
+import { ShellLink as Link } from "../navigation";
 
 import type { NodeConnection, NodeState } from "./model";
 import { settingsHref } from "./route";

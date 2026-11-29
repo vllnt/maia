@@ -2,9 +2,9 @@
 
 import { cn } from "@vllnt/ui";
 import { ChevronRight, Target } from "lucide-react";
-import Link from "next/link";
 
 import { asciiBar } from "../ascii";
+import { ShellLink as Link } from "../navigation";
 
 import { goalCountsOf } from "./board";
 import { META } from "./items";

@@ -25,10 +25,10 @@ import {
   Sun,
   UserRound,
 } from "lucide-react";
-import Link from "next/link";
 import { useTheme } from "next-themes";
 import type { ComponentType, ReactNode } from "react";
 
+import { ShellLink as Link } from "../navigation";
 import { initialsOf } from "../rail";
 
 import { type CommandId, commandOf, formatShortcut } from "./menus";

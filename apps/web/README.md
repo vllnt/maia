@@ -211,6 +211,57 @@ stay same-origin and the Node's session cookie (`Path=/panel/`) reaches them.
   request whose `Host` is not the configured origin, so the app uses no
   rewrites.
 
+## Static export
+
+A shell (the desktop app now, the mobile app later) hosts the same UI as local
+content: a static export of this app (D-378, D-381). The contract the shells
+build against:
+
+| What        | Contract                                                                                                                                                                         |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command     | `pnpm turbo run build:export --filter=@maiaos/web`, which builds the packages it imports first. It sets `MAIA_WEB_OUTPUT=export`; `build` stays the standalone server, unchanged |
+| Output      | `apps/web/out/`. No base path; assets are absolute under `/_next/static/`. No trailing slash: a page is `<path>.html`                                                            |
+| Shell entry | `out/index.html` and `out/preview.html`, the same client route tree. `/` opens `/preview` on the client                                                                          |
+| Other pages | `out/preview/sign-in.html`, `out/sessions.html`, `out/updates.html` and the later pages, each `<path>.html`                                                                      |
+| Host rule   | A path that names a file serves it; then `<path>.html`; then `<path>/index.html`; then `out/index.html`                                                                          |
+| Node        | The page reaches the Node only through the host seam (`src/host`): over HTTP to the page's origin in a browser, through the shell's bridge in a shell                            |
+| Headers     | The export sends none. A shell owns its policy; a browser host sends the ones [Content policy](#content-policy) lists                                                            |
+
+**One client route tree.** Every `/preview` screen renders from one page:
+`app/preview/[[...path]]/page.tsx` renders the frame and `src/screens`, which
+reads the screen from the address (`screenOf`, over the frame's
+`routeOfSegments`). A move inside the tree changes the address with the History
+API (`src/preview-shell/navigation`), and Next keeps `usePathname` and
+`useSearchParams` in step without asking a server for the next page. So the
+export holds the tree in one file, the standalone server answers any deep
+`/preview` path with that same page (a rewrite in `next.config.ts`; the page
+sets `dynamicParams = false`, so the server renders and caches `/preview`
+alone, never one page per address), and the two hosts share every URL: ids
+stay in the path.
+
+- **Hydrating on another path.** A host serves `out/index.html` for a deep
+  path. The page first renders the path it was built for, then the address's
+  own once hydrated (`useShellPath`), so React never meets two different
+  trees. `/` renders nothing until hydrated, then opens `/preview` (a new
+  page when the address holds a fragment, such as a `#code=`, which it
+  keeps with the query) or the screen the address names.
+- **A goal's drawer** over the page that opened it is client state
+  (`src/screens/goal-backdrop.ts`); a goal's address loaded directly shows its
+  full page, as the intercepting route did.
+- **Settings' "There is no such section"**, each screen's document title and
+  each screen's error boundary are client-side too.
+- **A missing chunk** never reads as a route: the tree is chosen from the
+  document's address alone, never from a script's URL, and `/_next/` is never
+  a screen.
+- `scripts/export-shape.test.ts` fails on any route that needs a server at run
+  time (a route handler, an intercepting route or slot, a server read of the
+  request, a server redirect, an on-demand 404, or a dynamic page without its
+  static params), on an export config that keeps headers, and on a form the
+  browser would submit itself (a shell's policy sets `form-action 'none'`).
+- The end-to-end smoke `e2e/export/export.spec.ts` serves `out/` with a small
+  static server that applies the host rule and runs the shell against a test
+  Node.
+
 ## Serve and update without downtime
 
 Two systemd user units of the operator account (lingering on) and one command
@@ -354,7 +405,11 @@ pnpm --filter @maiaos/web start   # node .next/standalone/apps/web/server.js on 
 
 The same as the panel's: the code of `maia panel open` goes to
 `POST /panel/session` once. The app removes a `#code=` fragment from the
-address before its first request. The Node sets the HttpOnly,
+address before its first request. The printed link opens `/`, which loads
+`/preview` as a new page with its query and fragment, and the page there
+redeems the code. A move inside the page would not do: the router writes the
+address it moved to back once the page renders the move, and the code with
+it. The Node sets the HttpOnly,
 `SameSite=Strict` cookie on `/panel/`, and the app keeps the session value in
 the origin's session storage and sends it in a header beside the cookie. A
 401 on any request, a refused code or a page with no session shows "Sign in
@@ -380,35 +435,36 @@ decision for a slice that already renders per request.
 
 ## Layout
 
-| Path                | Responsibility                                                                                          |
-| ------------------- | ------------------------------------------------------------------------------------------------------- |
-| `app/`              | Routes only, plus `theme.css`: the layout, the redirect to Sessions, Sessions, Updates, and later pages |
-| `src/connection`    | The transport, one read boundary and one write boundary: Effect services over `@maiaos/sdk/browser`     |
-| `src/host`          | The host provider, the sign-in state, the polling resource and the command state                        |
-| `src/sign-in`       | The "Sign in again" notice, its field and the gate                                                      |
-| `src/shell`         | The providers, the app shell and the later-slice page                                                   |
-| `src/sidebar`       | The sidebar: the PROJECTS tree, the operations rows and the footer                                      |
-| `src/tree`          | The sidebar's tree as data: Projects, sub-sessions, marks and ages                                      |
-| `src/top-bar`       | The 40 px bar, the breadcrumb and the right-pane toggle                                                 |
-| `src/workbench`     | The centre: the Sessions page that joins the panes, and the right pane's open state                     |
-| `src/stream`        | One Session's transcript and running turn, and the transcript view                                      |
-| `src/composer`      | The composer: its field, the harness line, Send, and the queue, steer and send commands                 |
-| `src/threads`       | The right pane: Threads, Details and the Rename, Stop and Archive commands                              |
-| `src/new-session`   | The New Session dialog: its form, its state and the command that starts a Session with its first turn   |
-| `src/session-state` | Pure Session logic: buckets, marks, the major Session, threads and ages                                 |
-| `src/sessions`      | The Sessions read, shared by the panes, and the Session the address names                               |
-| `src/projects`      | The Projects read and the active Project                                                                |
-| `src/updater`       | The updater: its reads and retries, the display lines, the policy, pause and rollback commands          |
-| `src/updates`       | The Updates page: Version, Available, Policy, State and Actions, and the rollback dialog                |
-| `src/navigation`    | The places, addresses and breadcrumb as data                                                            |
-| `src/node-status`   | The connection status, read from `node.status`                                                          |
-| `src/rows`          | The disabled row and icon button for what a later version builds                                        |
-| `src/overlay`       | The tap target that shuts a sheet on a narrow screen                                                    |
-| `src/testing`       | Fixtures and the fake page for unit tests (never shipped)                                               |
-| `scripts/`          | The dev front, the dev command, the port block and the standalone copy step                             |
-| `scripts/serve/`    | The serving programs: front proxy, `maia-web-swap`, their shared forwarding, state, lock and tests      |
-| `deploy/`           | The systemd user units of the colours and the front proxy                                               |
-| `e2e/`              | The Playwright specs, the seeded fixtures and their test Node (never shipped)                           |
+| Path                | Responsibility                                                                                                              |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `app/`              | Routes only, plus `theme.css`: the layout, `/` (the shell entry), `/preview`'s one page, Sessions, Updates, and later pages |
+| `src/screens`       | The `/preview` app: the frame's providers and the screen each address names, one client route tree                          |
+| `src/connection`    | The transport, one read boundary and one write boundary: Effect services over `@maiaos/sdk/browser`                         |
+| `src/host`          | The host provider, the sign-in state, the polling resource and the command state                                            |
+| `src/sign-in`       | The "Sign in again" notice, its field and the gate                                                                          |
+| `src/shell`         | The providers, the app shell and the later-slice page                                                                       |
+| `src/sidebar`       | The sidebar: the PROJECTS tree, the operations rows and the footer                                                          |
+| `src/tree`          | The sidebar's tree as data: Projects, sub-sessions, marks and ages                                                          |
+| `src/top-bar`       | The 40 px bar, the breadcrumb and the right-pane toggle                                                                     |
+| `src/workbench`     | The centre: the Sessions page that joins the panes, and the right pane's open state                                         |
+| `src/stream`        | One Session's transcript and running turn, and the transcript view                                                          |
+| `src/composer`      | The composer: its field, the harness line, Send, and the queue, steer and send commands                                     |
+| `src/threads`       | The right pane: Threads, Details and the Rename, Stop and Archive commands                                                  |
+| `src/new-session`   | The New Session dialog: its form, its state and the command that starts a Session with its first turn                       |
+| `src/session-state` | Pure Session logic: buckets, marks, the major Session, threads and ages                                                     |
+| `src/sessions`      | The Sessions read, shared by the panes, and the Session the address names                                                   |
+| `src/projects`      | The Projects read and the active Project                                                                                    |
+| `src/updater`       | The updater: its reads and retries, the display lines, the policy, pause and rollback commands                              |
+| `src/updates`       | The Updates page: Version, Available, Policy, State and Actions, and the rollback dialog                                    |
+| `src/navigation`    | The places, addresses and breadcrumb as data                                                                                |
+| `src/node-status`   | The connection status, read from `node.status`                                                                              |
+| `src/rows`          | The disabled row and icon button for what a later version builds                                                            |
+| `src/overlay`       | The tap target that shuts a sheet on a narrow screen                                                                        |
+| `src/testing`       | Fixtures and the fake page for unit tests (never shipped)                                                                   |
+| `scripts/`          | The dev front, the dev command, the port block and the standalone copy step                                                 |
+| `scripts/serve/`    | The serving programs: front proxy, `maia-web-swap`, their shared forwarding, state, lock and tests                          |
+| `deploy/`           | The systemd user units of the colours and the front proxy                                                                   |
+| `e2e/`              | The Playwright specs, the seeded fixtures and their test Node (never shipped)                                               |
 
 ### Theme
 
@@ -445,6 +501,13 @@ pnpm --filter @maiaos/cli build
 pnpm --filter @maiaos/web build
 pnpm --filter @maiaos/web exec playwright install chromium-headless-shell
 pnpm --filter @maiaos/web exec playwright test --workers=1   # or: pnpm --filter @maiaos/web test:e2e
+```
+
+The static export's smoke builds the export and serves `out/` as a shell
+does, with no app server:
+
+```sh
+pnpm --filter @maiaos/web test:e2e:export
 ```
 
 `e2e/stack.ts` starts `services/node/dist/bin/maia-node.mjs` in test mode in a

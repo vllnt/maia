@@ -74,10 +74,15 @@ const freePort = () =>
 /**
  * The HTTPS front's origin is a setting of the Node, so the run picks the
  * front's port first, starts and seeds the Node, then starts the front. A
- * free port lets other stacks run beside the shared one.
+ * free port lets other stacks run beside the shared one. `appPort` is
+ * where the front sends every path but `/panel/`: Next's standalone server
+ * by default, or the static host of the export (`e2e/export`).
  */
-export const startStack = async (options?: NodeOptions): Promise<Stack> => {
-  const { next: nextPort } = webPorts().e2e;
+export const startStack = async (
+  options?: NodeOptions,
+  appPort: number = webPorts().e2e.next,
+): Promise<Stack> => {
+  const nextPort = appPort;
   const port = await freePort();
   const node = await startNode(`https://127.0.0.1:${String(port)}`, options);
   try {
@@ -125,8 +130,8 @@ const SHARED_FILE = fileURLToPath(
  * writes its view for the workers. Returns what stops it: Playwright's
  * global setup runs this and calls the result at the end of the run.
  */
-export const startSharedStack = async () => {
-  const stack = await startStack({ codexDriver: CODEX_DRIVER_SOURCE });
+export const startSharedStack = async (appPort?: number) => {
+  const stack = await startStack({ codexDriver: CODEX_DRIVER_SOURCE }, appPort);
   const view: StackView = {
     front: { origin: stack.front.origin },
     node: {

@@ -2,10 +2,10 @@
 
 import { cn } from "@vllnt/ui";
 import { Pause, Play, Zap } from "lucide-react";
-import Link from "next/link";
 
 import { AsciiSpinner } from "../ascii";
 import { AgentFace, ageOf } from "../goals";
+import { ShellLink as Link } from "../navigation";
 import { FlowDialog, FlowOutcome } from "../node-flow";
 import { ActionButton } from "../settings";
 

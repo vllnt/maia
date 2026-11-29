@@ -71,10 +71,10 @@ export const sizeOf = async (target: Locator) => {
 /** The Menu button exists below the desktop breakpoint, where the sidebar starts shut. */
 export const isNarrow = (page: Page) => menuButton(page).isVisible();
 
-/** Signs in with a printed code and waits for the top bar of the Sessions page. */
+/** Signs in with a printed code on the Sessions page and waits for its top bar. */
 export const signIn = async (page: Page, stack: Stack) => {
   const code = new URL(await freshLink(stack)).hash.replace("#code=", "");
-  await page.goto(`${stack.front.origin}/#code=${code}`);
+  await page.goto(`${stack.front.origin}/sessions#code=${code}`);
   await expect(crumbsOf(page)).toBeVisible();
 };
 

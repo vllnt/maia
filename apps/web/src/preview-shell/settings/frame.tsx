@@ -1,8 +1,9 @@
 "use client";
 
 import { cn, ThemeProvider } from "@vllnt/ui";
-import { useSelectedLayoutSegment } from "next/navigation";
 import type { ReactNode } from "react";
+
+import { useShellSegments } from "../navigation";
 
 import { frameOf } from "./catalog";
 import { SettingsNav } from "./nav";
@@ -24,7 +25,9 @@ export const SettingsFrame = ({
 }: {
   readonly children: ReactNode;
 }) => {
-  const { inSection } = frameOf(useSelectedLayoutSegment() ?? undefined);
+  // The segment under `settings`: a section, `machines`, or none.
+  const [scope, section] = useShellSegments();
+  const { inSection } = frameOf(scope === "settings" ? section : undefined);
   const density = useDensity();
   return (
     <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>

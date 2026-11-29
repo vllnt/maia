@@ -192,7 +192,7 @@ const forgetOnSignInChange = (
 };
 
 /** The page's change feed over its client, its read gate and its sign-in. */
-const changeFeedOf = (
+export const changeFeedOf = (
   page: {
     readonly client: LocalNodeClient;
     readonly gate: ReadGate;

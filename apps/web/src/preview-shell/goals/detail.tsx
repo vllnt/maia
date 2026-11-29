@@ -2,10 +2,10 @@
 
 import { cn } from "@vllnt/ui";
 import { ArrowLeft, MessageSquare } from "lucide-react";
-import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { asciiBar } from "../ascii";
+import { ShellLink as Link } from "../navigation";
 import {
   type Principal,
   PrincipalAvatar,

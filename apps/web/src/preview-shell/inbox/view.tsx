@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 
 import { cn } from "@vllnt/ui";
 import { ChevronLeft } from "lucide-react";
-import { useRouter } from "next/navigation";
 
 import {
   isTextField,
@@ -13,6 +12,7 @@ import {
   useShellNow,
 } from "../frame";
 import { ageOf } from "../goals";
+import { useNavigate } from "../navigation";
 import {
   CAPS,
   type Principal,
@@ -386,12 +386,12 @@ export const InboxView = ({
   readonly initialFilter?: InboxFilter;
   readonly workspaceId: string;
 }) => {
-  const router = useRouter();
+  const navigate = useNavigate();
   const roster = rosterOf(workspaceId);
   const inbox = useInbox(workspaceId, initialFilter);
   const open = (item: InboxItem) => {
     inbox.act(item.id, "open");
-    router.push(targetOf(item.place));
+    navigate(targetOf(item.place));
   };
   useTriageKeys(inbox, open);
   const { choose: handleFilter, filter, items } = inbox;

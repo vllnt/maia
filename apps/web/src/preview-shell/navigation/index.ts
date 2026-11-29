@@ -1,9 +1,18 @@
 export {
+  carryingAddress,
+  isShellHref,
+  isShellPath,
+  RenderedPathProvider,
   ShellLink,
   ShellRedirect,
+  shellSegmentsOf,
   useAddress,
   useAddressChange,
+  useHistorySteps,
+  useHydrated,
   useNavigate,
   useReplace,
   useSearchParameter,
+  useShellPath,
+  useShellSegments,
 } from "./router";

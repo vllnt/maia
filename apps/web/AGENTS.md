@@ -28,8 +28,8 @@ notifications, safe areas); pages, layout and interaction models do not.
   the mobile shell hosts the same export.
 - No desktop-only or mobile-only screen tree, here or in `apps/client`;
   `apps/client` is kept building and gets no new work.
-- Routes stay exportable as a static bundle, so every host can load the same
-  one. The export build itself is planned (D-378) and has no script here yet.
+- Routes stay exportable (`build:export`), so every host can load the same
+  bundle.
 - `scripts/one-ui.test.ts` enforces this: host-named screen folders, host
   checks outside the allow-list, and new UI files in `apps/client` fail it.
 - A pull request that adds a user-facing operation to the registry either

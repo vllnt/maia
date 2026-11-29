@@ -32,6 +32,8 @@ const MARKS: Readonly<
 };
 
 /** A set of ids a person toggles one at a time, such as the folded Projects. */
+const NO_PROJECTS: readonly ProjectSummary[] = [];
+
 const useToggled = () => {
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
   const toggle = useCallback((id: string) => {
@@ -254,6 +256,50 @@ const SectionHeader = ({
   </div>
 );
 
+/** The field that filters the Projects by name, in the page. */
+const FilterField = ({
+  onFilter,
+  value,
+}: {
+  readonly onFilter: (filter: string) => void;
+  readonly value: string;
+}) => (
+  <Input
+    aria-label="Filter projects"
+    className="mb-1 h-7 rounded-md font-mono text-xs"
+    onChange={(event) => {
+      onFilter(event.target.value);
+    }}
+    placeholder="Filter projects"
+    type="search"
+    value={value}
+  />
+);
+
+/** The line under an empty list: reading until the Node's first answer, then none listed or none matching. */
+const ListNote = ({
+  filter,
+  read,
+  shown,
+}: {
+  readonly filter: string;
+  readonly read: boolean;
+  readonly shown: number;
+}) => {
+  if (!read)
+    return (
+      <p aria-busy="true" className="px-1 py-1 text-muted-foreground">
+        Reading the Projects…
+      </p>
+    );
+  if (shown > 0) return null;
+  return (
+    <p className="px-1 py-1 text-muted-foreground">
+      {filter === "" ? "No Projects" : "No Project matches"}
+    </p>
+  );
+};
+
 /**
  * The PROJECTS group: a quiet header with a filter and "+", then each
  * Project with its sub-sessions and, on hover, its own "+" that opens New
@@ -274,14 +320,23 @@ export const ProjectsSection = ({
   readonly now: number;
   readonly onNavigate: () => void;
   readonly onNewSession: OpenNewSession;
-  readonly projects: readonly ProjectSummary[];
+  /** The Node's Projects; absent until its first answer, so the group says "Reading the Projects…" and never "No Projects" before it. */
+  readonly projects?: readonly ProjectSummary[];
   readonly sessions: ReadonlyMap<string, readonly SessionEntry[]>;
 }) => {
   const [filtering, setFiltering] = useState(false);
   const [filter, setFilter] = useState("");
   const [folded, fold] = useToggled();
   const tree = useMemo(
-    () => treeOf({ activeId, filter, focusedId, now, projects, sessions }),
+    () =>
+      treeOf({
+        activeId,
+        filter,
+        focusedId,
+        now,
+        projects: projects ?? NO_PROJECTS,
+        sessions,
+      }),
     [activeId, filter, focusedId, now, projects, sessions],
   );
   const toggleFilter = useCallback(() => {
@@ -295,18 +350,7 @@ export const ProjectsSection = ({
         onFilter={toggleFilter}
         onNewSession={onNewSession}
       />
-      {filtering ? (
-        <Input
-          aria-label="Filter projects"
-          className="mb-1 h-7 rounded-md font-mono text-xs"
-          onChange={(event) => {
-            setFilter(event.target.value);
-          }}
-          placeholder="Filter projects"
-          type="search"
-          value={filter}
-        />
-      ) : null}
+      {filtering ? <FilterField onFilter={setFilter} value={filter} /> : null}
       <ul>
         {tree.map((project) => (
           <ProjectRows
@@ -321,11 +365,11 @@ export const ProjectsSection = ({
           />
         ))}
       </ul>
-      {tree.length === 0 ? (
-        <p className="px-1 py-1 text-muted-foreground">
-          {filter === "" ? "No Projects" : "No Project matches"}
-        </p>
-      ) : null}
+      <ListNote
+        filter={filter}
+        read={projects !== undefined}
+        shown={tree.length}
+      />
     </section>
   );
 };

@@ -3,7 +3,6 @@ import {
   Effect,
   Exit,
   type ManagedRuntime,
-  Schedule,
   Stream,
   SubscriptionRef,
 } from "effect";
@@ -149,12 +148,27 @@ export const stepOf = <TValue, TFault, TContext>(
     }),
   );
 
+/** A read's schedule: the first pass at once, and with `every`, each later pass that long after, once the page shows. */
+const scheduledOf = <TContext>(
+  first: Effect.Effect<void, never, TContext>,
+  shown: Effect.Effect<void, never, TContext>,
+  every: Duration.Input | undefined,
+) =>
+  every === undefined
+    ? first
+    : Effect.andThen(
+        first,
+        Effect.forever(Effect.andThen(Effect.sleep(every), shown)),
+      );
+
 /**
  * The reads of a resource: its schedule, and the events of `wake` that run it
- * again at once. A repeating read and a woken one wait while the page
- * hides, so a tab in the background sends the Node nothing, and read at
- * once when it shows again; a read that runs once runs at once. With
- * `retry`, a pass that answers `false` (it did not settle) reads again
+ * again at once.
+ *
+ * Policy: the first read runs at once, shown or hidden, and every later or
+ * woken read waits while the page hides, so a page opened behind other
+ * windows shows real data when it shows, and sends nothing more until then.
+ * With `retry`, a pass that answers `false` (it did not settle) reads again
  * every `retry` until one settles, through the same consumer as `wake`;
  * meanwhile the retries alone read and `wake` waits, so a Node that answered
  * busy gets one read per `retry`, not one per change too.
@@ -173,10 +187,7 @@ export const readsOf = <TContext>(
       Effect.flatMap((settled) => SubscriptionRef.set(open, settled === false)),
     );
     const shown = Effect.andThen(whenShown, tracked);
-    const scheduled =
-      every === undefined
-        ? tracked
-        : Effect.repeat(shown, Schedule.spaced(every));
+    const scheduled = scheduledOf(tracked, shown, every);
     if (wake === undefined && retry === undefined) return yield* scheduled;
     return yield* Effect.all(
       [

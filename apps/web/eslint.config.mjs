@@ -15,6 +15,7 @@ export default [
       "eslint.config.mjs",
       "next-env.d.ts",
       "node_modules/**",
+      "out/**",
       "playwright-report/**",
       "test-results/**",
       "vitest.config.mjs",

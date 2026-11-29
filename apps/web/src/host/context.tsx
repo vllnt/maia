@@ -4,17 +4,25 @@ import {
   createContext,
   type ReactNode,
   use,
+  useEffect,
   useMemo,
   useSyncExternalStore,
 } from "react";
 
 import type { SignInState } from "@maiaos/sdk/browser/effect";
 
-import { connectPage, type PageConnection } from "../connection";
+import { connectPage } from "../connection";
 
-const HostContext = createContext<PageConnection | undefined>(undefined);
+import { hostKindOf } from "./boot";
+import { type HostPage, shellPageStore } from "./shell-page";
 
-const connectWindow = () => connectPage(window);
+const HostContext = createContext<HostPage | undefined>(undefined);
+
+const isShellWindow = () => hostKindOf(window) === "shell";
+
+/** A browser tab connects at once; a shell's window once its bridge loaded. */
+const connectWindow = (): HostPage | undefined =>
+  isShellWindow() ? shellPageStore.current() : connectPage(window);
 
 const beforeConnect = (): undefined => undefined;
 
@@ -22,7 +30,15 @@ const leave = () => {
   // A page keeps one connection for its whole life: there is nothing to follow.
 };
 
-const stayConnected = () => leave;
+const followWindow = (listener: () => void) =>
+  isShellWindow() ? shellPageStore.subscribe(listener) : leave;
+
+/** Tells the shell, once, that the page mounted; nothing in a browser. */
+const useReportReady = (page: HostPage | undefined) => {
+  useEffect(() => {
+    if (page?.shell !== undefined) page.runtime.runFork(page.shell.reportReady);
+  }, [page]);
+};
 
 /**
  * Gives the app the connection of its page. The server render and the
@@ -37,6 +53,7 @@ export const HostProvider = ({
   readonly fallback: ReactNode;
 }) => {
   const page = useConnectedPage();
+  useReportReady(page);
   return page === undefined ? (
     fallback
   ) : (
@@ -45,8 +62,8 @@ export const HostProvider = ({
 };
 
 /** The page's connection once the page connected; none in the server render and the hydration pass. */
-export const useConnectedPage = (): PageConnection | undefined =>
-  useSyncExternalStore(stayConnected, connectWindow, beforeConnect);
+export const useConnectedPage = (): HostPage | undefined =>
+  useSyncExternalStore(followWindow, connectWindow, beforeConnect);
 
 /**
  * Gives `children` a connection the caller holds, and renders them the same
@@ -59,11 +76,11 @@ export const PageHost = ({
   page,
 }: {
   readonly children: ReactNode;
-  readonly page?: PageConnection;
+  readonly page?: HostPage;
 }) => <HostContext value={page}>{children}</HostContext>;
 
 /** The connection of the page; outside `HostProvider` is a bug. */
-export const useHost = (): PageConnection => {
+export const useHost = (): HostPage => {
   const page = use(HostContext);
   if (page === undefined)
     throw new Error("Render the Maia app inside <HostProvider>.");

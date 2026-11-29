@@ -1,3 +1,4 @@
+export { BootPanel } from "./boot";
 export { ChatView } from "./chat-view";
 export { GoalDrawer } from "./goal-drawer";
 export {

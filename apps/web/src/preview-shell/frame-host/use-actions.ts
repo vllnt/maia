@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 
-import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 
 import { openCustomise } from "../customize";
@@ -21,6 +20,7 @@ import {
   projectPickItemsOf,
   pushRecent,
 } from "../launcher";
+import { useNavigate } from "../navigation";
 
 import { CENTRE_ID, PANEL_ID, RAIL_ID } from "./regions";
 import { newGoalPathOf } from "./top-row";
@@ -298,12 +298,12 @@ const useToggleTheme = () => {
  * Every navigation goes through the router, so the URL stays the truth.
  */
 export const useFrameActions = (parts: FrameParts) => {
-  const router = useRouter();
+  const navigate = useNavigate();
   const toggleTheme = useToggleTheme();
   const { launcher, store } = parts;
   const workspaceId = workspaceIdOf(store.route, store.data);
   const go = (path: string) => {
-    router.push(path);
+    navigate(path);
   };
   const handleShortcut = (action: ShortcutAction) => {
     runShortcut(action, parts, go);

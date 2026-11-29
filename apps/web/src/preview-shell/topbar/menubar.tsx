@@ -17,8 +17,9 @@ import {
   MenubarTrigger,
 } from "@vllnt/ui";
 import { Check, CircleDot } from "lucide-react";
-import Link from "next/link";
 import { useTheme } from "next-themes";
+
+import { ShellLink as Link } from "../navigation";
 
 import {
   type CommandId,

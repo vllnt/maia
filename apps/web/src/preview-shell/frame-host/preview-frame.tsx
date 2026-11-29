@@ -2,8 +2,6 @@
 
 import { type ReactNode, Suspense, useMemo } from "react";
 
-import { useSelectedLayoutSegments } from "next/navigation";
-
 import { useAgentList, withAgentList } from "../agents";
 import {
   AttentionHost,
@@ -32,11 +30,13 @@ import {
   sidebarContextOf,
   useDockSync,
   usePaneGroup,
+  useShellBoot,
   useShellFailure,
   useShellStatus,
   withWorkspaceSuggestions,
 } from "../frame";
 import {
+  BootPanel,
   CentreSkeleton,
   ErrorPanel,
   NotFoundPanel,
@@ -47,7 +47,7 @@ import {
   skeletonShapeOf,
 } from "../frame-pages";
 import { Launcher } from "../launcher";
-import { useAddressChange } from "../navigation";
+import { useAddressChange, useShellSegments } from "../navigation";
 import { newSessionKeysOf } from "../topbar";
 
 import { ProjectPanelSync } from "./project-panel";
@@ -94,6 +94,7 @@ const CentreGate = ({
 }) => {
   const status = useShellStatus();
   const failure = useShellFailure();
+  const boot = useShellBoot();
   const { data, route } = store;
   if (status === "ready")
     return route !== undefined &&
@@ -103,6 +104,8 @@ const CentreGate = ({
     ) : (
       children
     );
+  // A shell's window with no Node says how to start one, never "Waiting" forever.
+  if (boot !== undefined) return <BootPanel boot={boot} />;
   if (status === "signed-out") return <SignInPrompt />;
   // A first read that failed says so: never an empty Workspace, never waiting forever.
   if (status === "failed" && failure !== undefined) {
@@ -255,7 +258,7 @@ const useSheets = (
 
 /** The frame's state: the route, the mode, the panes, the overlays and the store. */
 const useFrame = () => {
-  const segments = useSelectedLayoutSegments();
+  const segments = useShellSegments();
   const route = routeOfSegments(segments);
   useRememberAppPath(segments);
   const mode = useFrameMode();

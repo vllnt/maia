@@ -1,5 +1,6 @@
 import type { MaiaFeatureOperationMethod } from "@maiaos/protocol/feature-registry";
-import Link from "next/link";
+
+import { ShellLink as Link } from "../navigation";
 
 /*
  * The route states every segment shares, one pattern each: the bodies of

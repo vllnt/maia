@@ -9,6 +9,7 @@ export {
 } from "./data";
 export type {
   Route,
+  ShellBoot,
   ShellFailure,
   ShellSource,
   ShellStatus,

@@ -9,10 +9,10 @@ import {
   DropdownMenuTrigger,
 } from "@vllnt/ui";
 import { MoreHorizontal } from "lucide-react";
-import Link from "next/link";
 
 import { STATE_WORDS } from "../../words";
 import { AsciiSpinner } from "../ascii";
+import { ShellLink as Link } from "../navigation";
 
 import type { AgentEntry } from "./model";
 

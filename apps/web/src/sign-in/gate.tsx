@@ -2,9 +2,10 @@
 
 import { type ReactNode, useId } from "react";
 
-import { Card, CardContent, CardHeader, Heading } from "@vllnt/ui";
+import { Card, CardContent, CardHeader, Heading, Skeleton } from "@vllnt/ui";
 
-import { useSessionActions, useSignInState } from "../host";
+import { useSessionActions, useSessionGate } from "../host";
+import { BootPanel } from "../preview-shell/frame-pages";
 
 import { SignInForm } from "./form";
 import { noticeText, type Unsigned } from "./notice";
@@ -43,17 +44,35 @@ export const SignInNotice = ({
   );
 };
 
+/** A shell's page while the shell still looks for its Node or starts it. */
+const BootWaiting = () => (
+  <main
+    aria-busy="true"
+    aria-label="Starting the Maia Node"
+    className="mx-auto w-full max-w-md p-4"
+  >
+    <Skeleton className="h-10 w-full" />
+  </main>
+);
+
 /**
- * Renders the app once signed in, and the sign-in notice otherwise. A page
- * without a session shows the form that takes the sign-in link or its code
- * and hands the text a person pasted to the page's sign-in program.
+ * Renders the app once signed in. A browser page without a session shows
+ * the form that takes the sign-in link or its code and hands the text a
+ * person pasted to the page's sign-in program. A shell's page shows the
+ * boot screen while its Node is not ready, never the sign-in notice: the
+ * shell holds the credential.
  */
 export const SignInGate = ({ children }: { readonly children: ReactNode }) => {
-  const state = useSignInState();
+  const gate = useSessionGate();
   const { signInWithPaste } = useSessionActions();
-  return state === "signed-in" ? (
-    children
-  ) : (
-    <SignInNotice onSubmit={signInWithPaste} state={state} />
-  );
+  switch (gate.kind) {
+    case "app":
+      return children;
+    case "boot":
+      return <BootPanel boot={gate.screen} />;
+    case "sign-in":
+      return <SignInNotice onSubmit={signInWithPaste} state={gate.state} />;
+    case "waiting":
+      return <BootWaiting />;
+  }
 };

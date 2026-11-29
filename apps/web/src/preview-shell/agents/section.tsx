@@ -4,9 +4,9 @@ import { useState } from "react";
 
 import { cn } from "@vllnt/ui";
 import { MessageSquare, Plus } from "lucide-react";
-import Link from "next/link";
 
 import { AgentFace, useGoalBoard } from "../goals";
+import { ShellLink as Link } from "../navigation";
 
 import { NewAgentSheet } from "./form";
 import type { AgentEntry } from "./model";

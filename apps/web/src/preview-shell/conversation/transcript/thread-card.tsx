@@ -1,8 +1,8 @@
 import { ChevronRight } from "lucide-react";
-import Link from "next/link";
 
 import { AsciiSpinner } from "../../ascii";
 import { ExecutorIcon, executorNameOf } from "../../executor-icon";
+import { ShellLink as Link } from "../../navigation";
 import { ExecutorMark } from "../marks";
 
 import { ChildMenu } from "./child-menu";

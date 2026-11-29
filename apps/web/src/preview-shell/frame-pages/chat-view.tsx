@@ -1,8 +1,6 @@
 "use client";
 
 import { ArrowLeft, PanelRight, X } from "lucide-react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 
 import { AwayRecap, useArchiveSession } from "../attention";
 import { ForkDialog, useChatTools, useSessionFiles } from "../chat-tools";
@@ -25,6 +23,7 @@ import {
   usePreviewStore,
   useShellSource,
 } from "../frame";
+import { ShellLink as Link, useNavigate } from "../navigation";
 import { SessionGitChips } from "../review";
 
 import { useChatCommands } from "./chat-commands";
@@ -122,7 +121,7 @@ const ForkHost = ({
   readonly data: PreviewData;
   readonly route: Route;
 }) => {
-  const router = useRouter();
+  const navigate = useNavigate();
   const tools = useChatTools();
   if (tools === undefined) return null;
   const { askAgain, cancelFork, confirmFork, fork } = tools;
@@ -142,7 +141,7 @@ const ForkHost = ({
         : {
             onOpen: () => {
               cancelFork();
-              router.push(href);
+              navigate(href);
             },
           })}
     />
@@ -192,7 +191,7 @@ const projectSwitchOf = (
  * with the Node's words. Nothing for any other conversation.
  */
 const useArchiveOpen = (chat: CentreChat | undefined, route: Route) => {
-  const router = useRouter();
+  const navigate = useNavigate();
   const archive = useArchiveSession();
   const { data } = usePreviewStore();
   if (
@@ -210,7 +209,7 @@ const useArchiveOpen = (chat: CentreChat | undefined, route: Route) => {
   return {
     onArchive: () => {
       archive({ id: sessionId, title });
-      router.push(pathOf(back));
+      navigate(pathOf(back));
     },
   };
 };
@@ -252,7 +251,7 @@ const useNodeActions = (route: Route): NodeActions => {
  * stays closed.
  */
 const ChatBody = ({ route }: { readonly route: Route }) => {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { data, drafts, panelOpen, togglePanel } = usePreviewStore();
   const nodeActions = useNodeActions(route);
   const chat = centreChatOf(data, route);
@@ -261,7 +260,7 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
   );
   const archiveOpen = useArchiveOpen(chat, route);
   const commands = useChatCommands(route, (href) => {
-    router.push(href);
+    navigate(href);
   });
   // The frame renders a page once the Node answered: an id it does not list is not found.
   if (
@@ -299,12 +298,12 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
         }
         onOpenSession={(sessionId) => {
           const href = sessionHref(sessionId);
-          if (href !== undefined) router.push(href);
+          if (href !== undefined) navigate(href);
         }}
         {...nodeActions}
         show={chat.show}
         {...projectSwitchOf(data, route, (href) => {
-          router.push(href);
+          navigate(href);
         })}
       />
     </>
@@ -347,7 +346,7 @@ const StartedLine = ({
  * Session its last background start opened.
  */
 export const ChatView = ({ route: shown }: { readonly route: Route }) => {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { data } = usePreviewStore();
   // A Workspace's New Session drafts in the Project used last while the Node keeps no Session outside one.
   const route = draftRouteOf(data, shown);
@@ -365,7 +364,7 @@ export const ChatView = ({ route: shown }: { readonly route: Route }) => {
       <AwayRecap
         data={data}
         onOpen={(href) => {
-          router.push(href);
+          navigate(href);
         }}
         workspaceId={route.workspaceId}
       />

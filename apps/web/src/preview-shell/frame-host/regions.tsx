@@ -1,7 +1,6 @@
 "use client";
 
 import { cn } from "@vllnt/ui";
-import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { useRailCustom } from "../customize";
@@ -33,6 +32,7 @@ import {
   writeStored,
 } from "../frame";
 import { previewGoalLinksOf, ProjectGoalsLine } from "../goals";
+import { useNavigate } from "../navigation";
 import { ProjectSettings } from "../project-settings";
 import { Rail, RailActionsProvider } from "../rail";
 import { LiveChangesPane, LivePullRequestPane, useReviewBook } from "../review";
@@ -60,7 +60,7 @@ const RAIL_STORAGE = { read: readStored, write: writeStored };
 
 /** The rail, wired to the routes: rows are links, the search field opens the launcher. */
 export const RailRegion = ({ store }: { readonly store: PreviewStore }) => {
-  const router = useRouter();
+  const navigate = useNavigate();
   const isMac = useIsMac();
   const desktop = useIsDesktopApp();
   const { data, route } = store;
@@ -68,7 +68,7 @@ export const RailRegion = ({ store }: { readonly store: PreviewStore }) => {
   const failed = useShellStatus() === "failed";
   const agents = useRailAgents(store);
   const custom = useRailCustom((path) => {
-    router.push(path);
+    navigate(path);
   });
   const workspaceId = workspaceIdOf(route, data);
   const assistantId = data.assistant?.id;
@@ -99,7 +99,7 @@ export const RailRegion = ({ store }: { readonly store: PreviewStore }) => {
             hrefOf={hrefOf}
             isMac={isMac}
             onNavigate={(target) => {
-              router.push(hrefOf(target));
+              navigate(hrefOf(target));
             }}
             onSearch={() => {
               store.openLauncher();
@@ -119,7 +119,7 @@ export const RailRegion = ({ store }: { readonly store: PreviewStore }) => {
 
 /** The Sessions at the top of the right dock's Home: the open Project's, or the open Agent's. */
 const DockSessions = ({ store }: { readonly store: PreviewStore }) => {
-  const router = useRouter();
+  const navigate = useNavigate();
   const panel = panelOf(store.data, store.route);
   const hrefOf = (sessionId: string) => {
     const next = sessionRouteOf(store.data, store.route, sessionId);
@@ -133,7 +133,7 @@ const DockSessions = ({ store }: { readonly store: PreviewStore }) => {
       groups={groupSessions(panel.sessions)}
       onSelectSession={(sessionId) => {
         const href = hrefOf(sessionId);
-        if (href !== undefined) router.push(href);
+        if (href !== undefined) navigate(href);
       }}
       sessionHrefOf={hrefOf}
       {...(panel.selectedSessionId === undefined

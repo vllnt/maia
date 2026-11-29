@@ -14,9 +14,9 @@ import {
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
-import Link from "next/link";
 
 import { BellOffer } from "../attention";
+import { ShellLink as Link } from "../navigation";
 
 import type { NotificationItem, NotificationKind } from "./model";
 import {

@@ -293,6 +293,9 @@ const seededNode = () => {
 type SeededNode = ReturnType<typeof seededNode>;
 
 /** The rounds without a request or an answer that show the page waits on its clock. */
+/** A hidden Session page's one read pass: each of its sources reads once, through the read gate, and then waits until the page shows. */
+const HIDDEN_FIRST_PASS = 33;
+
 const QUIET_ROUNDS = 3;
 
 /** The most rounds one moment may take: a page that keeps sending at one moment fails the run. */
@@ -497,14 +500,14 @@ describe(
       expect(session.byOperation["session.diff"] ?? 0).toBe(0);
     });
 
-    it("sends nothing while the tab is hidden", async () => {
+    it("makes one read pass while the tab is hidden, then nothing until it shows", async () => {
       const hidden = Object.assign(new EventTarget(), {
         visibilityState: "hidden",
       });
       Reflect.set(globalThis, "document", hidden);
       try {
         const minute = await runPage(PAGES.Session());
-        expect(minute.total).toBe(0);
+        expect(minute.total).toBe(HIDDEN_FIRST_PASS);
       } finally {
         Reflect.deleteProperty(globalThis, "document");
       }
