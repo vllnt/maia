@@ -5,7 +5,7 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { Config, Effect, type FileSystem, Layer, Option } from "effect";
 
-import { layoutOf } from "../release/index.js";
+import { homeOf, layoutOf } from "../release/index.js";
 import {
   type NodeRuntimeError,
   toProtocolError,
@@ -27,7 +27,7 @@ import {
 } from "../service/index.js";
 
 import { INVALID_PROFILE_MESSAGE, isProfileName } from "./profile-name.js";
-import { currentActor, homeOf } from "./release-command.js";
+import { currentActor } from "./release-command.js";
 
 const DIGEST_PATTERN = /^[0-9a-f]{64}$/u;
 const EXIT_SOFTWARE = 70;

@@ -101,7 +101,8 @@ const install = {
   keep,
   name: remoteNodeNameEffectSchema,
   nodeRuntime: remoteNodeLocalPathEffectSchema,
-  release: remoteNodeLocalPathEffectSchema,
+  /** The release manifest; absent, the installed release of the version the Node runs. */
+  release: Schema.optional(remoteNodeLocalPathEffectSchema),
 };
 
 /** A running Node to register: its host, its name and where its bridge is. */

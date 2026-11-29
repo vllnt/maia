@@ -32,10 +32,19 @@ A Node serves the panel from files it holds beside its bundle. A build that has 
 - **As a user service.** `maia-node remote install --local` installs the Node as a systemd user service on this machine and places the panel in `panel/` of the release folder, `versions/<release>/panel/` under the install root (`~/.maia` unless `--root` names another folder). The install checks each panel file against its SHA-256 in the release manifest first. Turn lingering on before you run it (step 4).
 
   ```sh
-  maia-node remote install --local --release <maia-node.release.json> --node-runtime <node> --profile <profile>
+  maia-node remote install --local --node-runtime <node> --profile <profile>
   ```
 
-  `<maia-node.release.json>` is the file of that name in `dist/bin/` of the installed `@maiaos/node` package. `<node>` is the path of a Node.js 24.22.1 binary. `--profile` defaults to `default`.
+  `<node>` is the path of a Node.js 24.22.1 binary. `--profile` defaults to `default`.
+
+  The install takes the release of the version `maia-node` runs, from the releases `maia-node release install` put on this machine. It reads those files only and downloads nothing. It stops and says what to type in two cases:
+
+  | What it says                                         | What to type                                                      |
+  | ---------------------------------------------------- | ----------------------------------------------------------------- |
+  | `Release <version> is not installed on this machine` | `maia-node release install <version>`, then the install again     |
+  | `This build (<version>) is not a release`            | the install again with `--release <maia-node.release.json>` added |
+
+  `--release <maia-node.release.json>` names the release yourself and always wins: it is the file of that name in `dist/bin/` of an `@maiaos/node` package. `maia node install <host>`, which adds another machine, has the same default and the same flag.
 
 - **From a source checkout.** The Node depends on the panel package, so one build makes both and copies the panel to `dist/bin/panel/`:
 

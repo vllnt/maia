@@ -30,6 +30,8 @@ import {
   installRemoteNode,
   probeHost,
   readReleaseArtifacts,
+  type ReleaseDefault,
+  releaseManifestOf,
   RemoteInstallError,
   uninstallRemoteNode,
 } from "../install/index.js";
@@ -116,7 +118,25 @@ const requestOf = (parameters: InstallInput) => ({
   profile: parameters.profile,
 });
 
-const probeAndPlan = (input: InstallInput) =>
+/** An install's inputs with its release manifest named. */
+type ReleasedInput = InstallInput & { readonly release: string };
+
+/** Names the release: the one given, else the installed release of the version this Node runs. */
+const withRelease = (
+  fallback: ReleaseDefault,
+  input: InstallInput,
+): Effect.Effect<ReleasedInput, RemoteInstallError, FileSystem.FileSystem> =>
+  releaseManifestOf(input.release, fallback).pipe(
+    Effect.map((release) => ({ ...input, release })),
+  );
+
+const artifactsOf = (input: ReleasedInput) =>
+  readReleaseArtifacts({
+    releaseManifest: input.release,
+    runtime: input.nodeRuntime,
+  });
+
+const probeAndPlan = (input: ReleasedInput) =>
   Effect.gen(function* () {
     const root = yield* rootOf(input.root);
     const facts = yield* probeHost({
@@ -124,10 +144,7 @@ const probeAndPlan = (input: InstallInput) =>
       profile: input.profile,
       root,
     });
-    const artifacts = yield* readReleaseArtifacts({
-      releaseManifest: input.release,
-      runtime: input.nodeRuntime,
-    });
+    const artifacts = yield* artifactsOf(input);
     return {
       facts,
       outcome: planInstall({ artifacts, facts, request: requestOf(input) }),
@@ -173,15 +190,17 @@ const installedOutcome = (
     state: "ready",
   }));
 
-const installJob = (input: {
-  readonly parameters: InstallInput;
-  readonly planDigest: string;
-}): Effect.Effect<JobOutcome, never, RemoteCommand | RemotePlatform> =>
+const installJob = (
+  fallback: ReleaseDefault,
+  input: {
+    readonly parameters: InstallInput;
+    readonly planDigest: string;
+  },
+): Effect.Effect<JobOutcome, never, RemoteCommand | RemotePlatform> =>
   Effect.all({
-    artifacts: readReleaseArtifacts({
-      releaseManifest: input.parameters.release,
-      runtime: input.parameters.nodeRuntime,
-    }),
+    artifacts: withRelease(fallback, input.parameters).pipe(
+      Effect.flatMap(artifactsOf),
+    ),
     root: rootOf(input.parameters.root),
   }).pipe(
     Effect.flatMap(({ artifacts, root }) =>
@@ -237,6 +256,8 @@ const defectOutcome = (state: "install_failed" | "remove_failed"): JobOutcome =>
 type JobsInput = {
   readonly hostLayer: RemoteHostLayer;
   readonly platform: Layer.Layer<RemotePlatform>;
+  /** What names the release of an install that names none. */
+  readonly release: ReleaseDefault;
   readonly store: RemoteNodeStore;
 };
 
@@ -290,7 +311,7 @@ const settlePreview =
 const startPreview = (
   state: JobsState,
   key: string,
-  parameters: InstallInput,
+  parameters: ReleasedInput,
 ) =>
   Effect.gen(function* () {
     if (state.previews.size >= MAXIMUM_PREVIEW_JOBS)
@@ -309,6 +330,7 @@ const startPreview = (
     return entry;
   });
 
+/** A new probe names its release first, so an install without a default stops before the Node reads any host. */
 const preview =
   (state: JobsState): RemoteNodeJobs["preview"] =>
   (parameters, waitMs) =>
@@ -317,7 +339,10 @@ const preview =
       const key = previewKey(parameters);
       const entry =
         state.previews.get(key) ??
-        (yield* startPreview(state, key, parameters));
+        (yield* withRelease(state.release, parameters).pipe(
+          Effect.provide(state.platform),
+          Effect.flatMap((released) => startPreview(state, key, released)),
+        ));
       return yield* Deferred.await(entry.done).pipe(
         Effect.exit,
         Effect.timeoutOption(Duration.millis(waitMs)),
@@ -372,6 +397,16 @@ const awaitJob =
         );
   };
 
+const startInstall =
+  (state: JobsState): RemoteNodeJobs["startInstall"] =>
+  (job) =>
+    runJob(state, {
+      commandId: job.commandId,
+      failed: "install_failed",
+      name: job.parameters.name,
+      work: onHost(state, job.parameters.host, installJob(state.release, job)),
+    });
+
 export const makeRemoteNodeJobs = (
   input: JobsInput,
 ): Effect.Effect<RemoteNodeJobs, never, Scope.Scope> =>
@@ -386,13 +421,7 @@ export const makeRemoteNodeJobs = (
       awaitJob: awaitJob(state),
       greet: (target) => onHost(state, target.host, greetRemoteNode(target)),
       preview: preview(state),
-      startInstall: (job) =>
-        runJob(state, {
-          commandId: job.commandId,
-          failed: "install_failed",
-          name: job.parameters.name,
-          work: onHost(state, job.parameters.host, installJob(job)),
-        }),
+      startInstall: startInstall(state),
       startRemove: (job) =>
         runJob(state, {
           commandId: job.commandId,

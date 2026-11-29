@@ -13,6 +13,7 @@ import {
   removeTestHome,
   type TestHome,
 } from "../testing/host.js";
+import { SOURCE_BUILD } from "../testing/release.js";
 import { readHostListing } from "../update/index.js";
 
 import { executeRemoteNodeRequest } from "./application.js";
@@ -55,6 +56,7 @@ const services = Effect.gen(function* () {
   const jobs = yield* makeRemoteNodeJobs({
     hostLayer: () => localRemoteCommand(home.environment),
     platform: platformLayer,
+    release: SOURCE_BUILD,
     store,
   });
   return { jobs, profile: "dev-test", store };

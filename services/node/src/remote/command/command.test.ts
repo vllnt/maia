@@ -15,6 +15,7 @@ import {
   removeTestHome,
   type TestHome,
 } from "../testing/host.js";
+import { SOURCE_BUILD } from "../testing/release.js";
 
 import {
   LOCAL_HOST,
@@ -154,6 +155,7 @@ describe("the local target", () => {
           stderr: (text) => errors.push(text),
           stdout: (text) => out.push(text),
         },
+        release: SOURCE_BUILD,
         version: "0.0.0",
       }).pipe(
         Effect.provide(remotePlatformLayer),

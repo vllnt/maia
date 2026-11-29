@@ -4,22 +4,13 @@ import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChild
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import * as NodeStdio from "@effect/platform-node-shared/NodeStdio";
-import { resolveMaiaHome } from "@maiaos/agent";
-import {
-  Config,
-  Effect,
-  type FileSystem,
-  Layer,
-  Option,
-  Schema,
-  Stdio,
-  Stream,
-} from "effect";
+import { Effect, type FileSystem, Layer, Schema, Stdio, Stream } from "effect";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import {
   type FreeSpace,
   freeSpaceLayer,
+  homeOf,
   installRelease,
   layoutOf,
   listUpdates,
@@ -394,22 +385,6 @@ export const readPipedConfirmation = (
   }
   return Effect.succeed(command);
 };
-
-/** The Maia home a command works on: the override, `MAIA_HOME`, else `~/.maia`. */
-export const homeOf = (override: string | undefined) =>
-  override === undefined
-    ? Config.option(Config.String("MAIA_HOME")).pipe(
-        Effect.orDie,
-        Effect.map((home) =>
-          resolveMaiaHome(
-            Option.match(home, {
-              onNone: () => ({}),
-              onSome: (configured) => ({ ["MAIA_HOME"]: configured }),
-            }),
-          ),
-        ),
-      )
-    : Effect.succeed(override);
 
 const envelope = <TCommand extends string, TFields extends object>(
   command: TCommand,

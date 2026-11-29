@@ -19,8 +19,11 @@ import { acquireProcessOwnedLock } from "../runtime/index.js";
 import {
   compareVersions,
   decodeSelection,
+  homeOf,
   installableVersion,
+  layoutOf,
   refuse,
+  RELEASE_MANIFEST,
   type ReleaseLayout,
   type Selection,
   versionDirectory,
@@ -459,6 +462,39 @@ export const readInstalled = (layout: ReleaseLayout, version: string) =>
       );
     }
     return record;
+  });
+
+const OVERRIDE = "pass --release <maia-node.release.json>";
+
+/**
+ * The release manifest of the version this program runs, where the release
+ * store installed it: what an install takes when its command names no
+ * manifest. It reads this machine's store alone and downloads nothing. A
+ * build that is not a release, or a version the store does not hold, fails
+ * with what to type.
+ */
+export const installedReleaseManifest = (input: {
+  readonly home?: string;
+  readonly version: string;
+}): Effect.Effect<string, NodeRuntimeError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    const version = yield* installableVersion(input.version).pipe(
+      Effect.mapError(() =>
+        refuse(
+          `This build (${input.version}) is not a release, so no release can be the default: ${OVERRIDE}.`,
+        ),
+      ),
+    );
+    const layout = layoutOf(yield* homeOf(input.home));
+    const record = yield* readInstalled(layout, version);
+    if (record === undefined) {
+      return yield* Effect.fail(
+        refuse(
+          `Release ${version} is not installed on this machine: run 'maia-node release install ${version}', or ${OVERRIDE}.`,
+        ),
+      );
+    }
+    return join(versionDirectory(layout, version), RELEASE_MANIFEST);
   });
 
 export type InstalledVersions = {

@@ -23,6 +23,7 @@ import { unavailableProcessResourceManagerHealth } from "../../runtime/process/r
 import { openPortLeaseDatabase } from "../../testing/port-lease-database.js";
 import { sshRemoteCommand } from "../command/index.js";
 import { platformLayer } from "../testing/host.js";
+import { SOURCE_BUILD } from "../testing/release.js";
 
 import { executeRemoteNodeRequest } from "./application.js";
 import {
@@ -150,6 +151,7 @@ const registry = (
     const jobs = yield* makeRemoteNodeJobs({
       hostLayer: ssh.hostLayer,
       platform: platformLayer,
+      release: SOURCE_BUILD,
       store,
     });
     const run = (request: RemoteNodeRequest) =>

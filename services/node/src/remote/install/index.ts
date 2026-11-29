@@ -36,6 +36,7 @@ export {
   pauseUpdates,
   resumeUpdates,
 } from "./pause.js";
+export { type ReleaseDefault, releaseManifestOf } from "./release-default.js";
 export {
   awaitNodeReady,
   NodeHealth,

@@ -6,6 +6,7 @@ import {
   runDesktopNode,
   type RunDesktopNodeOptions,
 } from "../application/index.js";
+import { installedReleaseManifest } from "../release/index.js";
 import {
   parseRemoteCommandLine,
   REMOTE_USAGE,
@@ -582,6 +583,12 @@ const runRemote = (
   }
   return runRemoteCommandLine(parsed, {
     io: options.io,
+    release: installedReleaseManifest({
+      ...(options.releaseHome === undefined
+        ? {}
+        : { home: options.releaseHome }),
+      version: options.version,
+    }),
     ...(options.runtimeRootOverride === undefined
       ? {}
       : { runtimeRootOverride: options.runtimeRootOverride }),

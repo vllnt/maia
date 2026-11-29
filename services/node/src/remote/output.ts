@@ -22,6 +22,8 @@ import {
   probeHost,
   readReleaseArtifacts,
   type ReadyReport,
+  type ReleaseDefault,
+  releaseManifestOf,
   RemoteInstallError,
   resumeUpdates,
   rollbackRemoteNode,
@@ -222,7 +224,7 @@ export const installResult = (
 type InstallCommand = RemoteTarget & {
   readonly contract?: UpdateDrain;
   readonly keep: number;
-  readonly release: string;
+  readonly release?: string;
   readonly runtime: string;
 };
 
@@ -247,11 +249,15 @@ const installFor = (command: InstallCommand, artifacts: ReleaseArtifacts) => {
     : installForUpdate(input, command.contract);
 };
 
-export const installReply = (command: InstallCommand): ReplyEffect =>
-  readReleaseArtifacts({
-    releaseManifest: command.release,
-    runtime: command.runtime,
-  }).pipe(
+/** `remote install`: the release named, else the installed release of the version this program runs. */
+export const installReply = (
+  command: InstallCommand,
+  fallback: ReleaseDefault,
+): ReplyEffect =>
+  releaseManifestOf(command.release, fallback).pipe(
+    Effect.flatMap((releaseManifest) =>
+      readReleaseArtifacts({ releaseManifest, runtime: command.runtime }),
+    ),
     Effect.flatMap((artifacts) => installFor(command, artifacts)),
     Effect.map(({ busySessions, report }) => ({
       code: EXIT_OK,

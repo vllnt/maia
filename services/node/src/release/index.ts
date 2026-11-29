@@ -6,9 +6,11 @@ export {
   channelOfVersion,
   compareVersions,
   encodeSelection,
+  homeOf,
   launcherScript,
   layoutOf,
   programPath,
+  RELEASE_MANIFEST,
   type ReleaseLayout,
 } from "./layout.js";
 export { sha256Hex } from "./records.js";
@@ -19,6 +21,7 @@ export {
   releaseSourceLayer,
 } from "./source.js";
 export {
+  installedReleaseManifest,
   isSymlink,
   readSelection,
   readStatus,

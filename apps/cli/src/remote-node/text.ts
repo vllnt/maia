@@ -285,7 +285,7 @@ const localRow = ({ name, reading, update }: LocalListing): string =>
     .join("\t");
 
 const NO_REMOTE_NODES =
-  "No remote Nodes. Add one with: maia node install <host> --release <file> [--node-runtime <file>]\n";
+  "No remote Nodes. Add one with: maia node install <host>\n";
 
 /** This machine's row first, then a row for each remote Node; a hint when the registry holds none. */
 export const listText = (

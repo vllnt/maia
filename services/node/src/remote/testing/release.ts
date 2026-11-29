@@ -2,6 +2,14 @@ import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { installedReleaseManifest } from "../../release/index.js";
+import type { ReleaseDefault } from "../install/index.js";
+
+/** A build from source: it runs no release, so an install names one. */
+export const SOURCE_BUILD: ReleaseDefault = installedReleaseManifest({
+  version: "0.0.0",
+});
+
 const sha256 = (text: string) =>
   createHash("sha256").update(text).digest("hex");
 

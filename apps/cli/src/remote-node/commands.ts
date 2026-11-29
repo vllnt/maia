@@ -29,7 +29,6 @@ import {
   confirmParameters,
   jsonLine,
   LOCAL_NODE,
-  missingArgument,
   type ParsedOptions,
   parseOptions,
   promptOrRefuse,
@@ -181,7 +180,6 @@ const readAdd = ({ options, positionals }: ParsedOptions) => {
   requirePositionals(positionals, 1);
   const host = positionals[0] ?? "";
   const release = options.get("--release");
-  if (release === undefined) throw missingArgument();
   const runtime = nodeRuntimeOf(options.get("--node-runtime"), thisNode);
   return {
     commandId: options.get("--command-id"),
@@ -192,7 +190,9 @@ const readAdd = ({ options, positionals }: ParsedOptions) => {
       name: readName(options.get("--name") ?? nameFromHost(host)),
       nodeRuntime: resolve(process.cwd(), runtime),
       profile: options.get("--remote-profile") ?? "default",
-      release: resolve(process.cwd(), release),
+      ...(release === undefined
+        ? {}
+        : { release: resolve(process.cwd(), release) }),
       root: options.get("--root") ?? "~/.maia",
     },
   };

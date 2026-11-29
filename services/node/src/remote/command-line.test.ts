@@ -8,6 +8,7 @@ import { Duration, Effect, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, it, vi } from "vitest";
 
+import { installedReleaseManifest } from "../release/index.js";
 import { unavailableProcessResourceManagerHealth } from "../runtime/process/resource/index.js";
 
 import { LOCAL_HOST } from "./command/index.js";
@@ -26,7 +27,7 @@ import {
 } from "./install/index.js";
 import { supportedFacts } from "./testing/facts.js";
 import { platformLayer } from "./testing/host.js";
-import { writeReleaseStage } from "./testing/release.js";
+import { SOURCE_BUILD, writeReleaseStage } from "./testing/release.js";
 import {
   contractArguments,
   liveOperations,
@@ -283,7 +284,7 @@ describe("remote command line", () => {
     [["remote", "probe", "vps", "--release", "r"], "together"],
     [
       ["remote", "install", "vps", "--release", "r"],
-      "needs --release and --node-runtime",
+      "remote install needs --node-runtime.",
     ],
     [
       [
@@ -390,9 +391,11 @@ describe("the install contract's streams", () => {
     if (typeof parsed === "string") throw new Error(parsed);
 
     const code = await Effect.runPromise(
-      runRemoteCommandLine(parsed, { io, version: "0.0.0" }).pipe(
-        Effect.provide(remotePlatformLayer),
-      ),
+      runRemoteCommandLine(parsed, {
+        io,
+        release: SOURCE_BUILD,
+        version: "0.0.0",
+      }).pipe(Effect.provide(remotePlatformLayer)),
     );
 
     expect(code).toBe(64);
@@ -406,6 +409,47 @@ describe("the install contract's streams", () => {
       { error: { code: "artifacts_invalid" }, ok: false },
     ]);
     expect(out.stderr).not.toContain('"ok"');
+  });
+});
+
+describe("remote install without --release", () => {
+  const BY_DEFAULT = ["remote", "install", "--local", "--node-runtime", "n"];
+  const CANARY = "0.1.0-canary.2";
+
+  it("parses, and leaves the release to the default", () => {
+    const parsed = parseRemoteCommandLine(BY_DEFAULT);
+
+    expect(parsed).toMatchObject({ command: "install", runtime: "n" });
+    expect(parsed).not.toHaveProperty("release");
+  });
+
+  it.each([
+    [
+      "a build that is not a release",
+      "0.0.0",
+      "This build (0.0.0) is not a release, so no release can be the default: pass --release <maia-node.release.json>.",
+    ],
+    [
+      "a release the store does not hold",
+      CANARY,
+      `Release ${CANARY} is not installed on this machine: run 'maia-node release install ${CANARY}', or pass --release <maia-node.release.json>.`,
+    ],
+  ])("refuses %s, with what to type", async (_case, version, message) => {
+    const home = await mkdtemp(join(tmpdir(), "maia-no-release-"));
+    const { io, out } = capture();
+    const parsed = parseRemoteCommandLine(BY_DEFAULT);
+    if (typeof parsed === "string") throw new Error(parsed);
+
+    const code = await Effect.runPromise(
+      runRemoteCommandLine(parsed, {
+        io,
+        release: installedReleaseManifest({ home, version }),
+        version,
+      }).pipe(Effect.provide(remotePlatformLayer)),
+    ).finally(() => rm(home, { force: true, recursive: true }));
+
+    expect(code).toBe(64);
+    expect(out).toEqual({ stderr: `maia-node: ${message}\n`, stdout: "" });
   });
 });
 
@@ -503,7 +547,11 @@ describe("the install contract from the installer's writer to the updater's read
       if (typeof parsed === "string") throw new Error(parsed);
       const { io, out } = capture();
       const code = await Effect.runPromise(
-        runRemoteCommandLine(parsed, { io, version: VERSION }).pipe(
+        runRemoteCommandLine(parsed, {
+          io,
+          release: SOURCE_BUILD,
+          version: VERSION,
+        }).pipe(
           Effect.provideService(
             NodeInstaller,
             succeedsWith(await reportFor(manifest)),

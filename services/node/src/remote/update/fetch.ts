@@ -4,7 +4,7 @@ import { Clock, Effect, type FileSystem, Schema } from "effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
-import { publicBytesFetcher } from "../../release/index.js";
+import { publicBytesFetcher, RELEASE_MANIFEST } from "../../release/index.js";
 import { withTrustAdvice } from "../../settings/index.js";
 import { RemoteInstallError } from "../install/index.js";
 
@@ -191,9 +191,6 @@ const requestRefusal = (request: ReleaseRequest): string | undefined => {
     : "The registry URL is invalid.";
 };
 
-const MANIFEST_PATH =
-  "node_modules/@maiaos/node/dist/bin/maia-node.release.json";
-
 /**
  * Downloads `@maiaos/node`, `@maiaos/cli` and `@maiaos/agent` at one exact
  * version into `directory/node_modules/@maiaos`, each checked against the
@@ -227,5 +224,5 @@ export const fetchVerifiedRelease = (
         version,
       }),
     );
-    return join(directory, MANIFEST_PATH);
+    return join(directory, RELEASE_MANIFEST);
   });

@@ -1,12 +1,13 @@
 import { isAbsolute, join } from "node:path";
 
+import { resolveMaiaHome } from "@maiaos/agent";
 import {
   type InstallableChannel,
   installableChannelOf,
   parseVersion,
 } from "@maiaos/protocol";
 import { shellQuote } from "@maiaos/sdk/node/effect";
-import { Effect } from "effect";
+import { Config, Effect, Option } from "effect";
 
 import { NODE_BUNDLE_FILES } from "../bundle/index.js";
 import {
@@ -34,6 +35,10 @@ export const PROGRAMS = {
 
 export type ReleaseProgram = keyof typeof PROGRAMS;
 
+/** The release manifest of an installed or staged version, beside the Node's bundle. */
+export const RELEASE_MANIFEST =
+  "node_modules/@maiaos/node/dist/bin/maia-node.release.json";
+
 /** Every process-host helper of the package starts with this; the Node refuses to start with a hard-linked copy. */
 export const HELPER_PREFIX = "maia-process-host-";
 
@@ -46,6 +51,22 @@ export type ReleaseLayout = {
   readonly updatesDirectory: string;
   readonly versionsDirectory: string;
 };
+
+/** The Maia home a command works on: the override, `MAIA_HOME`, else `~/.maia`. */
+export const homeOf = (override: string | undefined) =>
+  override === undefined
+    ? Config.option(Config.String("MAIA_HOME")).pipe(
+        Effect.orDie,
+        Effect.map((home) =>
+          resolveMaiaHome(
+            Option.match(home, {
+              onNone: () => ({}),
+              onSome: (configured) => ({ ["MAIA_HOME"]: configured }),
+            }),
+          ),
+        ),
+      )
+    : Effect.succeed(override);
 
 /** Where one Maia home keeps installed versions, the selection and the locks. */
 export const layoutOf = (root: string): ReleaseLayout => ({

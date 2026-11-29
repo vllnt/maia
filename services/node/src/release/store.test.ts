@@ -15,12 +15,14 @@ import {
   NIGHTLY_1,
   NIGHTLY_2,
   platformLayer,
+  seeded,
 } from "../testing/release-fixture.js";
 
 import { encodeSelection, layoutOf, type ReleaseLayout } from "./layout.js";
 import { encodeInstallRecord, makeInstallRecord } from "./records.js";
 import {
   ensureHome,
+  installedReleaseManifest,
   isTemporaryOf,
   listInstalled,
   nonce,
@@ -543,6 +545,61 @@ layer(platformLayer)("the release status", (it) => {
 
       expect(status.selection?.current).toBe(NIGHTLY_1);
       expect(status.installed).toHaveLength(1);
+    }),
+  );
+});
+
+const OVERRIDE = "pass --release <maia-node.release.json>";
+
+layer(platformLayer)("the default release manifest", (it) => {
+  it.effect("is the manifest of the installed version this program runs", () =>
+    Effect.gen(function* () {
+      const { home } = yield* seeded([CANARY_2]);
+
+      const manifest = yield* installedReleaseManifest({
+        home,
+        version: CANARY_2,
+      });
+
+      expect(manifest).toBe(
+        join(
+          home,
+          "versions",
+          CANARY_2,
+          "node_modules/@maiaos/node/dist/bin/maia-node.release.json",
+        ),
+      );
+    }),
+  );
+
+  it.effect(
+    "refuses a version the store does not hold, with what to type",
+    () =>
+      Effect.gen(function* () {
+        const { home } = yield* seeded([CANARY_2]);
+
+        const refusal = yield* Effect.flip(
+          installedReleaseManifest({ home, version: NIGHTLY_1 }),
+        );
+
+        expect(refusal.code).toBe("release_refused");
+        expect(refusal.message).toBe(
+          `Release ${NIGHTLY_1} is not installed on this machine: run 'maia-node release install ${NIGHTLY_1}', or ${OVERRIDE}.`,
+        );
+      }),
+  );
+
+  it.effect("refuses a build that is not a release, with what to type", () =>
+    Effect.gen(function* () {
+      const { home } = yield* seeded([CANARY_2]);
+
+      const refusal = yield* Effect.flip(
+        installedReleaseManifest({ home, version: "0.0.0" }),
+      );
+
+      expect(refusal.message).toBe(
+        `This build (0.0.0) is not a release, so no release can be the default: ${OVERRIDE}.`,
+      );
     }),
   );
 });

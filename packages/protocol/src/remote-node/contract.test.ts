@@ -183,6 +183,10 @@ describe("remote Node operations", () => {
           remoteNodeInstallPreviewParametersSchema.safeParse(bad).success,
       ),
     ).toEqual([]);
+    const { release: _release, ...byDefault } = install;
+    expect(
+      remoteNodeInstallPreviewParametersSchema.safeParse(byDefault).success,
+    ).toBe(true);
     const confirm = { ...install, inputDigest: digest, planDigest: digest };
     expect(
       remoteNodeInstallConfirmParametersSchema.safeParse(confirm).success,
@@ -190,6 +194,14 @@ describe("remote Node operations", () => {
     expect(
       remoteNodeInstallConfirmParametersSchema.safeParse({
         ...confirm,
+        proof: "p".repeat(43),
+      }).success,
+    ).toBe(true);
+    expect(
+      remoteNodeInstallConfirmParametersSchema.safeParse({
+        ...byDefault,
+        inputDigest: digest,
+        planDigest: digest,
         proof: "p".repeat(43),
       }).success,
     ).toBe(true);

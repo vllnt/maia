@@ -25,6 +25,7 @@ import {
   PROFILE_PATTERN,
   SSH_HOST_PATTERN,
 } from "./host/index.js";
+import type { ReleaseDefault } from "./install/index.js";
 import {
   installReply,
   probeReply,
@@ -54,7 +55,8 @@ export type RemoteCommandLine =
       /** Set when an updater hands the install over in the install contract; the updater alone sends these flags. */
       readonly contract?: UpdateDrain;
       readonly keep: number;
-      readonly release: string;
+      /** The release manifest; absent, the installed release of the version this program runs. */
+      readonly release?: string;
       readonly runtime: string;
     })
   | (RemoteTarget & {
@@ -81,7 +83,7 @@ export type RemoteCommandLine =
 export const REMOTE_USAGE = [
   "maia-node bridge [--profile <name>]",
   "maia-node remote probe (<ssh-host> | --local) [--root <dir>] [--profile <name>] [--release <maia-node.release.json> --node-runtime <node>] [--json]",
-  "maia-node remote install (<ssh-host> | --local) --release <maia-node.release.json> --node-runtime <node> [--root <dir>] [--profile <name>] [--keep <n>] [--json]",
+  "maia-node remote install (<ssh-host> | --local) --node-runtime <node> [--release <maia-node.release.json>] [--root <dir>] [--profile <name>] [--keep <n>] [--json]",
   "maia-node remote pause [--reason <text>] [--json]",
   "maia-node remote resume [--json]",
   "maia-node remote update --config <updater.json> [--repaired <node-name>] [--json]",
@@ -271,14 +273,14 @@ const parseInstall = (
   const runtime = text(options, "--node-runtime");
   if (typeof keep === "string") return keep;
   if (typeof contract === "string") return contract;
-  return release === undefined || runtime === undefined
-    ? "remote install needs --release and --node-runtime."
+  return runtime === undefined
+    ? "remote install needs --node-runtime."
     : {
         ...target,
         command: "install",
         ...(contract === undefined ? {} : { contract }),
         keep,
-        release,
+        ...(release === undefined ? {} : { release }),
         runtime,
       };
 };
@@ -413,10 +415,16 @@ type TargetCommand = Exclude<
   { command: "bridge" | "pause" | "resume" | "update" }
 >;
 
-const replyFor = (command: TargetCommand) => {
+/** Where one command writes, and what names the release of an install that names none. */
+type RemoteRun = {
+  readonly io: RemoteCliIo;
+  readonly release: ReleaseDefault;
+};
+
+const replyFor = (command: TargetCommand, fallback: ReleaseDefault) => {
   switch (command.command) {
     case "install":
-      return installReply(command);
+      return installReply(command, fallback);
 
     case "probe":
       return probeReply(command);
@@ -450,7 +458,7 @@ const streamsOf = (command: TargetCommand, io: RemoteCliIo) => {
 
 const runTarget = (
   command: TargetCommand,
-  io: RemoteCliIo,
+  { io, release }: RemoteRun,
 ): Effect.Effect<
   number,
   never,
@@ -458,7 +466,7 @@ const runTarget = (
 > => {
   const { announce, failures, json } = streamsOf(command, io);
   return announce.pipe(
-    Effect.andThen(replyFor(command)),
+    Effect.andThen(replyFor(command, release)),
     Effect.provide(remoteCommandFor(command.host)),
     Effect.map((reply) => writeReply(io, json, reply)),
     Effect.catchTag("RemoteInstallError", (error) =>
@@ -517,20 +525,20 @@ export const logsFor = (json: boolean, io: RemoteCliIo) =>
 
 const runOther = (
   command: Exclude<RemoteCommandLine, { command: "bridge" }>,
-  io: RemoteCliIo,
+  run: RemoteRun,
 ): Effect.Effect<
   number,
   never,
   ChildProcessSpawner | FileSystem.FileSystem
 > => {
-  const logs = logsFor(command.json, io);
+  const logs = logsFor(command.json, run.io);
   if (command.command === "pause" || command.command === "resume") {
-    return runSwitch(command, io).pipe(Effect.provide(logs));
+    return runSwitch(command, run.io).pipe(Effect.provide(logs));
   }
   return (
     command.command === "update"
-      ? runUpdateCommand(command, io)
-      : runTarget(command, io)
+      ? runUpdateCommand(command, run.io)
+      : runTarget(command, run)
   ).pipe(Effect.provide(logs));
 };
 
@@ -539,6 +547,8 @@ export const runRemoteCommandLine = (
   command: RemoteCommandLine,
   options: {
     readonly io: RemoteCliIo;
+    /** Names the release of an install that names none. */
+    readonly release: ReleaseDefault;
     readonly runtimeRootOverride?: string;
     readonly version: string;
   },
@@ -551,4 +561,4 @@ export const runRemoteCommandLine = (
           : { runtimeRootOverride: options.runtimeRootOverride }),
         version: options.version,
       })
-    : runOther(command, options.io);
+    : runOther(command, options);

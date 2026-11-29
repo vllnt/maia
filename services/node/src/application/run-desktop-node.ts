@@ -114,7 +114,10 @@ import {
   type ProviderPoolService,
 } from "../provider/index.js";
 import { makeReach, type ReachService } from "../reach/index.js";
-import { releaseHttpClientLayer } from "../release/index.js";
+import {
+  installedReleaseManifest,
+  releaseHttpClientLayer,
+} from "../release/index.js";
 import { acquireRemoteNodes, remotePlatformLayer } from "../remote/index.js";
 import type { RemoteNodeJobs } from "../remote/registry/index.js";
 import { triggerExecutor } from "../routine/index.js";
@@ -1386,7 +1389,10 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
     gatewayModels: makeGatewayModelsService().pipe(
       Effect.provide(gatewayHttpClientLayer),
     ),
-    remoteNodes: acquireRemoteNodes(base.storage.database.remoteNodes),
+    remoteNodes: acquireRemoteNodes(
+      base.storage.database.remoteNodes,
+      installedReleaseManifest({ version: input.options.version ?? "0.0.0" }),
+    ),
     skillsList: acquireSkillsList(input, base),
     skillsSync: acquireSkillsSync(
       base.storage.database,

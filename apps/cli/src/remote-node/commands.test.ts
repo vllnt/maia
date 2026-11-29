@@ -270,6 +270,60 @@ void test("node add needs a person or --yes, and a blocked host changes nothing"
   assert.match(blocked.stdout, /linger_disabled: Lingering is off/u);
 });
 
+const BY_DEFAULT = ADD.filter(
+  (argument) =>
+    argument !== "--release" && argument !== "/stage/maia-node.release.json",
+);
+
+void test("node add without --release leaves the release to the Node, in the preview and the confirmation", async () => {
+  const node = scriptedNode([
+    ["node.remote.install.confirm", [confirmed("ready")]],
+    ["node.remote.install.preview", [ready]],
+  ]);
+
+  const result = await runCli([...BY_DEFAULT, "--yes"], node);
+
+  assert.equal(result.code, 0);
+  assert.deepEqual(
+    node.calls.map((call) => [
+      call.method,
+      Object.hasOwn(call.parameters as object, "release"),
+    ]),
+    [
+      ["node.remote.install.preview", false],
+      ["node.remote.install.confirm", false],
+    ],
+  );
+});
+
+void test("node add without --release shows why the Node has no default release and what to type", async () => {
+  const message =
+    "Release 0.1.0-canary.2 is not installed on this machine: run 'maia-node release install 0.1.0-canary.2', or pass --release <maia-node.release.json>.";
+  const calls: Call[] = [];
+  const refusing = {
+    calls,
+    connection: scriptedConnection(
+      scriptedTransport((payload) => {
+        calls.push(payload as Call);
+        return {
+          error: { code: "configuration_invalid", message, retryable: false },
+          ok: false,
+        };
+      }),
+    ),
+  };
+
+  const refused = await runCli([...BY_DEFAULT, "--yes"], refusing);
+
+  assert.notEqual(refused.code, 0);
+  assert.equal(refused.stdout, "");
+  assert.ok(refused.stderr.includes(message), refused.stderr);
+  assert.deepEqual(
+    calls.map((call) => call.method),
+    ["node.remote.install.preview"],
+  );
+});
+
 void test("text a host chose cannot start a line, a cell or an escape in human output", async () => {
   const facts = {
     arch: "x86_64",

@@ -13,13 +13,21 @@ import {
 } from "effect";
 import { afterAll, beforeAll, describe, expect, vi } from "vitest";
 
+import { installedReleaseManifest } from "../../release/index.js";
 import { openPortLeaseDatabase } from "../../testing/port-lease-database.js";
+import { CANARY_2, NIGHTLY_1, seeded } from "../../testing/release-fixture.js";
 import { localRemoteCommand, RemoteCommand } from "../command/index.js";
 import {
   parseRemoteCommandLine,
   remotePlatformLayer,
   runRemoteCommandLine,
 } from "../index.js";
+import {
+  NodeDrain,
+  NodeHealth,
+  type ReadyReport,
+  type ReleaseDefault,
+} from "../install/index.js";
 import { VPS_PROBE_OUTPUT } from "../testing/facts.js";
 import {
   makeTestHome,
@@ -27,7 +35,7 @@ import {
   removeTestHome,
   type TestHome,
 } from "../testing/host.js";
-import { writeReleaseStage } from "../testing/release.js";
+import { SOURCE_BUILD, writeReleaseStage } from "../testing/release.js";
 
 import { executeRemoteNodeRequest } from "./application.js";
 import type { RemoteNodeRequest } from "./contract.js";
@@ -120,6 +128,98 @@ const codeOf = (effect: Effect.Effect<unknown, { readonly code: string }>) =>
     Effect.orElseSucceed(() => "succeeded"),
   );
 
+/** The remote services of a Node whose install default is `fallback`; `hostCalls` gains each host a job reads. */
+const servicesWith = (fallback: ReleaseDefault, hostCalls: string[]) =>
+  Effect.gen(function* () {
+    const store = makeRemoteNodeStore({
+      database: openPortLeaseDatabase(),
+      semaphore: yield* Semaphore.make(1),
+    });
+    const jobs = yield* makeRemoteNodeJobs({
+      hostLayer: (host) => {
+        hostCalls.push(host);
+        return linuxHost.pipe(
+          Layer.provide(localRemoteCommand(home.environment)),
+        );
+      },
+      platform: platformLayer,
+      release: fallback,
+      store,
+    });
+    return { jobs, profile: "dev-test", store };
+  });
+
+type Services = Effect.Success<ReturnType<typeof servicesWith>>;
+
+type PreviewParameters = Extract<
+  RemoteNodeRequest,
+  { readonly method: "node.remote.install.preview" }
+>["parameters"];
+
+const previewOf = (services: Services, parameters: PreviewParameters) =>
+  executeRemoteNodeRequest(services, {
+    method: "node.remote.install.preview",
+    parameters,
+  });
+
+/** The preview of `parameters`, which the host and the artifacts leave ready. */
+const readyPreview = (services: Services, parameters: PreviewParameters) =>
+  Effect.gen(function* () {
+    const preview = yield* previewOf(services, parameters);
+    return preview.method === "node.remote.install.preview" &&
+      preview.state === "ready"
+      ? preview
+      : yield* Effect.die(new Error(JSON.stringify(preview)));
+  });
+
+/** The Node's record once the job that a confirmation of `preview` starts has ended. */
+const confirmed = (
+  services: Services,
+  parameters: PreviewParameters,
+  preview: Effect.Success<ReturnType<typeof readyPreview>>,
+) =>
+  executeRemoteNodeRequest(services, {
+    method: "node.remote.install.confirm",
+    parameters: {
+      ...parameters,
+      inputDigest: preview.inputDigest,
+      planDigest: preview.planDigest,
+      proof: preview.proof,
+    },
+  }).pipe(
+    Effect.repeat({
+      schedule: Schedule.spaced(Duration.millis(100)),
+      until: (result) => "node" in result && result.node.state !== "installing",
+    }),
+    Effect.map((settled) => ("node" in settled ? settled.node : undefined)),
+  );
+
+/** A stand-in entry point that answers `--json version` as `name` at CANARY_2, which the install's verify step reads. */
+const versionAnswer = (name: "maia" | "maia-node"): string =>
+  `console.log(${JSON.stringify(
+    JSON.stringify({
+      ok: true,
+      result: { command: "version", name, version: CANARY_2 },
+    }),
+  )});\n`;
+
+/** Stages CANARY_2 in `directory` with both entry points answering their version; `note` changes the bundle and its manifest alone. */
+const stageAnswering = async (directory: string, note = ""): Promise<void> => {
+  await writeReleaseStage(
+    directory,
+    CANARY_2,
+    `${versionAnswer("maia-node")}${note}`,
+  );
+  await writeFile(join(directory, "maia.mjs"), versionAnswer("maia"));
+};
+
+/** A Node that answers ready at once: the stage's launcher is a stand-in that starts no Node. */
+const READY_AT_ONCE = {
+  awaitReady: () => Effect.succeed({} as ReadyReport),
+  awaitSessions: () => Effect.void,
+  listSessions: () => Effect.succeed(new Map<string, "idle">()),
+};
+
 describe("remote install jobs", () => {
   it.live(
     "refuse a plan that changed since its preview, write nothing and run one job per command",
@@ -140,6 +240,7 @@ describe("remote install jobs", () => {
             );
           },
           platform: platformLayer,
+          release: SOURCE_BUILD,
           store,
         });
         const services = { jobs, profile: "dev-test", store };
@@ -228,6 +329,7 @@ describe("remote install jobs", () => {
         if (typeof command === "string") return yield* Effect.die(command);
         const exit = yield* runRemoteCommandLine(command, {
           io: { stderr: vi.fn(), stdout: vi.fn() },
+          release: SOURCE_BUILD,
           version: "0.0.0",
         }).pipe(
           Effect.provide(remotePlatformLayer),
@@ -244,6 +346,7 @@ describe("remote install jobs", () => {
           hostLayer: () =>
             linuxHost.pipe(Layer.provide(localRemoteCommand(home.environment))),
           platform: platformLayer,
+          release: SOURCE_BUILD,
           store,
         }).pipe(Effect.provide(state("profile-state")));
         const services = { jobs, profile: "dev-test", store };
@@ -312,6 +415,7 @@ describe("remote install jobs", () => {
               Layer.provide(localRemoteCommand(home.environment)),
             ),
           platform: platformLayer,
+          release: SOURCE_BUILD,
           store,
         });
         const services = { jobs, profile: "dev-test", store };
@@ -393,6 +497,7 @@ describe("remote install jobs", () => {
               Layer.provide(localRemoteCommand(home.environment)),
             ),
           platform: platformLayer,
+          release: SOURCE_BUILD,
           store,
         });
         const services = { jobs, profile: "dev-test", store };
@@ -480,6 +585,91 @@ describe("remote install jobs", () => {
         expect(shown + stored).not.toContain(LABEL);
         expect(shown).toContain("<not shown>");
       }).pipe(Effect.scoped, Effect.provide(testHomeConfig())),
+    60_000,
+  );
+
+  it.live(
+    "take the installed release of the version the Node runs when an install names none, and refuse a build without one before any host is read",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* seeded([CANARY_2]);
+        const bin = join(
+          world.home,
+          "versions",
+          CANARY_2,
+          "node_modules/@maiaos/node/dist/bin",
+        );
+        yield* Effect.promise(() => mkdir(bin, { recursive: true }));
+        yield* Effect.promise(() => stageAnswering(bin));
+        const hostCalls: string[] = [];
+        const parameters = {
+          commandId: "command_default",
+          host: "local",
+          keep: 3,
+          name: "by-default",
+          nodeRuntime: process.execPath,
+          profile: "dev-test",
+          root: "~/.md",
+          waitMs: 4000,
+        };
+        const refusedBy = (fallback: ReleaseDefault) =>
+          servicesWith(fallback, hostCalls).pipe(
+            Effect.flatMap((services) => previewOf(services, parameters)),
+            Effect.flip,
+          );
+
+        const refusal = yield* refusedBy(SOURCE_BUILD);
+        expect(refusal.code).toBe("configuration_invalid");
+        expect(refusal.message).toBe(
+          "This build (0.0.0) is not a release, so no release can be the default: pass --release <maia-node.release.json>.",
+        );
+        expect(hostCalls).toEqual([]);
+
+        const absent = yield* refusedBy(
+          installedReleaseManifest({ home: world.home, version: NIGHTLY_1 }),
+        );
+        expect(absent.code).toBe("configuration_invalid");
+        expect(absent.message).toBe(
+          `Release ${NIGHTLY_1} is not installed on this machine: run 'maia-node release install ${NIGHTLY_1}', or pass --release <maia-node.release.json>.`,
+        );
+        expect(hostCalls).toEqual([]);
+
+        const services = yield* servicesWith(
+          installedReleaseManifest({ home: world.home, version: CANARY_2 }),
+          hostCalls,
+        );
+        const preview = yield* readyPreview(services, parameters);
+        expect(preview).toMatchObject({ plan: { maiaVersion: CANARY_2 } });
+        expect(hostCalls).toEqual(["local"]);
+        const installed = yield* confirmed(services, parameters, preview).pipe(
+          Effect.provideService(NodeHealth, READY_AT_ONCE),
+          Effect.provideService(NodeDrain, () => Effect.void),
+        );
+        expect(installed).toMatchObject({
+          maiaVersion: CANARY_2,
+          state: "ready",
+        });
+        expect(existsSync(join(home.home, ".md", "install.json"))).toBe(true);
+
+        const changed = {
+          ...parameters,
+          commandId: "command_default_changed",
+          name: "by-default-changed",
+          profile: "dev-changed",
+          root: "~/.mc",
+        };
+        const stale = yield* readyPreview(services, changed);
+        yield* Effect.promise(() => stageAnswering(bin, "// rebuilt\n"));
+        expect(yield* confirmed(services, changed, stale)).toMatchObject({
+          error: { code: "plan_changed" },
+          state: "install_failed",
+        });
+        expect(existsSync(join(home.home, ".mc"))).toBe(false);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(platformLayer),
+        Effect.provide(testHomeConfig()),
+      ),
     60_000,
   );
 });
