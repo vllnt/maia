@@ -40,7 +40,7 @@ const NOTE =
   "m-0 text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-muted))]";
 
 const Source = ({ html }: { readonly html: string }) => (
-  <CodeBlock className="my-0 max-w-full border-0" language="html" wrap>
+  <CodeBlock className="my-0 max-w-full border-0" language="html">
     {html}
   </CodeBlock>
 );
