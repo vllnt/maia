@@ -10,10 +10,11 @@ import { realpathSync } from "node:fs";
  * records a dev worktree's slot (isolation.mjs); other checkouts derive it
  * from their path. Each block holds the fixed dev-server ports and, from
  * `leaseOffset` on, the range the worktree's dev Node leases to Sessions
- * (MAIA_PORT_RANGE).
+ * (MAIA_PORT_RANGE). Nothing takes the block's first port: Desktop
+ * development runs no listener.
  */
 
-/** @typedef {Readonly<{ clientE2e: number; desktopDevelopment: number; first: number; last: number; nodeLeaseRange: string; slot: number; webDevelopment: number; webDevelopmentFront: number; webE2e: number; webE2eFront: number }>} PortBlock */
+/** @typedef {Readonly<{ clientE2e: number; first: number; last: number; nodeLeaseRange: string; slot: number; webDevelopment: number; webDevelopmentFront: number; webE2e: number; webE2eFront: number }>} PortBlock */
 
 export const portBlockBase = 20_000;
 export const portBlockSize = 100;
@@ -42,7 +43,6 @@ export const portBlock = (slot) => {
   const last = first + portBlockSize - 1;
   return {
     clientE2e: first + 1,
-    desktopDevelopment: first,
     first,
     last,
     nodeLeaseRange: `${String(first + leaseOffset)}-${String(last)}`,

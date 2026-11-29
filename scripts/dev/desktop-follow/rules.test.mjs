@@ -140,7 +140,6 @@ const links = (name, field, ...entries) => ({
 
 /** Desktop needs shared, shared needs leaf, and leaf needs Desktop back. */
 const WORKSPACE = new Map([
-  ["apps/client", { name: "@f/client" }],
   [
     "apps/desktop",
     links(
@@ -150,6 +149,7 @@ const WORKSPACE = new Map([
       ["react", "1"],
     ),
   ],
+  ["apps/web", { name: "@f/web" }],
   [
     "packages/leaf",
     links("@f/leaf", "dependencies", ["@f/desktop", "workspace:*"]),
@@ -168,8 +168,8 @@ void test("depends on workspace packages found through workspace: links", () => 
       "package.json",
       "pnpm-lock.yaml",
       "pnpm-workspace.yaml",
-      "apps/client",
       "apps/desktop",
+      "apps/web",
       "packages/leaf",
       "packages/shared",
     ],
@@ -177,13 +177,10 @@ void test("depends on workspace packages found through workspace: links", () => 
 });
 
 void test("names a source tree by a hash of its listing", () => {
-  const first = sourceTreeIdentity("100644 blob a\tapps/client/a.ts\n");
+  const first = sourceTreeIdentity("100644 blob a\tapps/web/a.ts\n");
   assert.match(first, /^[\da-f]{64}$/u);
-  assert.equal(first, sourceTreeIdentity("100644 blob a\tapps/client/a.ts\n"));
-  assert.notEqual(
-    first,
-    sourceTreeIdentity("100644 blob b\tapps/client/a.ts\n"),
-  );
+  assert.equal(first, sourceTreeIdentity("100644 blob a\tapps/web/a.ts\n"));
+  assert.notEqual(first, sourceTreeIdentity("100644 blob b\tapps/web/a.ts\n"));
   assert.equal(shortName("0123456789abcdef0123"), "0123456789ab");
 });
 

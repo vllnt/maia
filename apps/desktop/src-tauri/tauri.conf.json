@@ -5,9 +5,11 @@
   "identifier": "dev.maia.desktop",
   "build": {
     "beforeBuildCommand": "pnpm build:renderer",
-    "beforeDevCommand": "pnpm --filter @maiaos/client exec expo start --web --localhost --port 1420",
-    "devUrl": "http://localhost:1420",
-    "frontendDist": "../../client/dist",
+    "beforeDevCommand": {
+      "script": "pnpm build:renderer",
+      "wait": true
+    },
+    "frontendDist": "../../web/out",
     "removeUnusedCommands": true
   },
   "app": {
@@ -45,7 +47,7 @@
       },
       "devCsp": {
         "default-src": "'self'",
-        "connect-src": "'self' data: ipc: http://ipc.localhost http://localhost:1420 ws://localhost:1420 wss://ai-gateway.vercel.sh",
+        "connect-src": "'self' data: ipc: http://ipc.localhost wss://ai-gateway.vercel.sh",
         "font-src": "'self' data:",
         "img-src": "'self' blob: data:",
         "style-src": "'self' 'unsafe-inline'",

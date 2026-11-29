@@ -22,9 +22,9 @@ export const FAKE_BUILD_COMMAND = `"${process.execPath}" "${join(
  * @type {ReadonlyArray<readonly [path: string, content: string]>}
  */
 const FILES = [
-  ["apps/client/boot-mode.txt", "ok\n"],
-  ["apps/client/package.json", '{ "name": "@fixture/client" }\n'],
-  ["apps/client/screen.txt", "first screen\n"],
+  ["apps/web/boot-mode.txt", "ok\n"],
+  ["apps/web/package.json", '{ "name": "@fixture/web" }\n'],
+  ["apps/web/screen.txt", "first screen\n"],
   [
     "apps/desktop/package.json",
     '{ "name": "@fixture/desktop", "dependencies": { "@fixture/shared": "workspace:*" } }\n',

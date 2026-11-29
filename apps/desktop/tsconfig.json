@@ -6,9 +6,5 @@
     "rootDir": "../..",
     "types": ["node"]
   },
-  "include": [
-    "scripts/**/*.mjs",
-    "../../scripts/dev/isolation.mjs",
-    "../../scripts/dev/ports.mjs"
-  ]
+  "include": ["scripts/**/*.mjs"]
 }

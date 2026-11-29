@@ -1,6 +1,7 @@
 # Maia Desktop (`@maiaos/desktop`)
 
-The Maia OS desktop app: a Tauri v2 shell that hosts the shared Expo client, so
+The Maia OS desktop app: a Tauri v2 shell that hosts the web app's static
+export (`apps/web`), the same UI the browser shows, so
 you can watch and steer your swarm of AI coding agents (Claude Code and Codex
 workers) on the same Maia Node state that the CLI uses.
 
@@ -28,8 +29,9 @@ pnpm dev:doctor
 pnpm dev:desktop
 ```
 
-`pnpm dev:desktop` starts Expo and Tauri on a loopback port derived from the
-worktree path (`-- --port <port>` overrides it). To enable voice, store the
+`pnpm dev:desktop` builds the web export, waits for that build, and runs Tauri
+on it with `--no-dev-server`: no development server or listener runs, and the
+window trusts no development origin. To enable voice, store the
 gateway key in the login store with `maia login` (in a dev worktree,
 `pnpm maia login`, which signs in to that worktree's Maia home). Desktop reads
 the key from `auth.json` in the Maia home and from nowhere else. Without the key,
@@ -39,8 +41,8 @@ text works and microphone startup fails closed.
 
 | Command                                   | What it does                                                        |
 | ----------------------------------------- | ------------------------------------------------------------------- |
-| `pnpm dev:desktop`                        | Expo and Tauri in development                                       |
-| `pnpm test:desktop`                       | Build the Expo export and run the Desktop journey headlessly        |
+| `pnpm dev:desktop`                        | Tauri in development, on the built web export                       |
+| `pnpm test:desktop`                       | Build the web export and run its export journeys headlessly         |
 | `pnpm test:desktop:headed`                | Interactive diagnosis; only with explicit authorization             |
 | `pnpm build:desktop`                      | Unsigned, unbundled native development executable                   |
 | `pnpm --filter @maiaos/desktop build:app` | Unsigned local `Maia.app` for dogfooding (macOS)                    |
@@ -48,8 +50,9 @@ text works and microphone startup fails closed.
 
 ## Key concepts
 
-- **Local content only.** The single window loads the repository-built
-  `apps/client/dist`; no remote document is configured. A strict content
+- **Local content only.** The single window loads the repository-built web
+  export, `apps/web/out` (`pnpm build:renderer`, which builds the workspace
+  packages it reads first); no remote document is configured. A strict content
   security policy allows only local transports and the exact Vercel AI Gateway
   WebSocket.
 - **Narrow native bridge.** Sixteen Tauri commands (`node_request`,
@@ -59,7 +62,12 @@ text works and microphone startup fails closed.
   `session_attach`, `session_detach`, `voice_realtime_token`,
   `microphone_permission`, the three [dictation](#dictation) commands, and
   `desktop_ready`, which only writes a ready record when a self-update
-  follower launched the app) and no plugins.
+  follower launched the app) and no plugins. The web renderer calls ten of
+  them, all named in `packages/sdk/src/shell`: everything but `node_status`,
+  `voice_realtime_token`, `microphone_permission` and dictation, which it does
+  not use yet. The SDK also names `shell_update_status` and `page_busy_set`,
+  which Desktop does not offer yet; the SDK reads the host's refusal of a
+  command Desktop does not list as `invalid_request`.
   `node_request` admits only the 145 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
@@ -132,8 +140,10 @@ text works and microphone startup fails closed.
   hidden. That call's request fails on restore, so Tauri sends the call again,
   and that page's later calls, through its postMessage path. Desktop already
   closed that page's observations when the next page started loading, so none
-  stays open on the Node. The restored page still shows whether the Node is up,
-  but it holds no observation until it loads again.
+  stays open on the Node. On one Mac, a restored page was seen to subscribe
+  again on its own, once, except a page that showed this warning: in the one
+  case observed, it held no observation until it loaded again. This is an
+  observation, not a guarantee.
 - **Remote Nodes.** `node_request` takes an optional `target`: `local`, or
   `remote:<name>` for a Node the local Node registered with `maia node install`
   ([D-088](https://maia-os.vllnt.com/en/docs/decisions#d-088)). Rust reads that Node's host,
@@ -196,10 +206,9 @@ events)`, `dictation_finish` and `dictation_cancel` from the trusted main
 
 ## Node lifecycle
 
-The renderer mounts its pages only after `node_lifecycle_status` reports a
-ready Node: it calls `node_lifecycle_start` once when none runs, reads the
-status again with a pause that grows to two seconds, and stops after 75
-seconds with a "Start Maia" action that runs the sequence again.
+The web renderer's boot screen (`apps/web/src/host/boot`) mounts its pages
+only after `node_lifecycle_status` reports a ready Node, and offers
+`node_lifecycle_start` when none runs.
 
 At launch, and on `node_lifecycle_start`, Desktop uses the profile's ready
 Node if its descriptor and an authenticated `node.status` agree (`owner:
@@ -329,7 +338,7 @@ disappears while a follower build runs.
 
 Each pass:
 
-1. Reads `--ref` and hashes the source tree Desktop builds from: `apps/client`,
+1. Reads `--ref` and hashes the source tree Desktop builds from: `apps/web`,
    `apps/desktop`, the workspace packages they depend on, the root manifests
    and the lockfile. The same tree builds nothing, so docs, `scripts/` and
    unrelated packages never trigger a rebuild.
@@ -411,25 +420,19 @@ pnpm check:desktop
 
 `cargo` must be on `PATH`. A Rust toolchain installed without its shell
 setup keeps `cargo` in its own `bin` folder: add that folder to `PATH` first,
-or the native checks stop at the first `cargo` call. In a fresh worktree,
-build the renderer's workspace packages before the renderer, since
-`pnpm build:renderer` reads their `dist` output:
-
-```sh
-pnpm exec turbo run build --filter='@maiaos/client^...'
-pnpm --filter @maiaos/desktop build:renderer
-```
+or the native checks stop at the first `cargo` call. `pnpm build:renderer`
+builds the web export and the workspace packages it reads, through turbo.
 
 Linux builds need the `webkit2gtk-4.1` and `openssl` development packages.
-Delete `apps/desktop/src-tauri/target` or `apps/client/dist` to recover from a
+Delete `apps/desktop/src-tauri/target` or `apps/web/out` to recover from a
 corrupted local build; both are rebuilt per worktree.
 
 ## Documentation
 
 - [Desktop and mobile client architecture](https://maia-os.vllnt.com/en/docs/clients/architecture)
 - [UI specification](https://maia-os.vllnt.com/en/docs/clients/ui)
-- [Shared Expo client](../client/README.md) and
-  [Desktop platform adapters](../client/src/platform/desktop/README.md)
+- [Web app](../web/README.md), whose `src/host` seam is the one place the page
+  touches the shell
 - [Development guide](../../docs/contributing/development.mdx)
 
 ## License

@@ -7,12 +7,11 @@ import { FAKE_APP } from "./fixture-repo.mjs";
 /**
  * Stands in for the Desktop build in tests and in the acceptance `--fake`
  * mode: run in the build worktree, it writes a small executable that reports
- * ready like the real app, or hangs, as `apps/client/boot-mode.txt` says.
+ * ready like the real app, or hangs, as `apps/web/boot-mode.txt` says.
  */
 
 /** @param {string} name */
-const setting = (name) =>
-  readFileSync(join("apps/client", name), "utf8").trim();
+const setting = (name) => readFileSync(join("apps/web", name), "utf8").trim();
 
 /** @param {string} name */
 const identity = (name) => process.env[name] ?? "unknown";

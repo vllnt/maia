@@ -72,7 +72,7 @@ Exit codes: 0 stopped or settled; 1 error; 2 usage; 3 --once ended with a failed
 export class FollowUsageError extends Error {}
 
 /** Workspace packages the Desktop build compiles in, besides these roots' own files. */
-const BUILD_ROOTS = ["apps/desktop", "apps/client"];
+const BUILD_ROOTS = ["apps/desktop", "apps/web"];
 const ROOT_FILES = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"];
 const WORKSPACE_PARENTS = ["packages", "apps", "services"];
 const CRATE_TARGET = "apps/desktop/src-tauri/target";
@@ -83,16 +83,17 @@ const CRATE_TARGET = "apps/desktop/src-tauri/target";
  * @param {NodeJS.Platform} platform @param {string} targetDirectory
  */
 const defaultBuild = (platform, targetDirectory) => {
+  // The Desktop build exports the web renderer through turbo, which builds
+  // the workspace packages it reads first.
   const install = "pnpm install --frozen-lockfile";
-  const dependencies = 'pnpm --filter "@maiaos/client^..." build';
   return platform === "darwin"
     ? {
         app: join(targetDirectory, "release/bundle/macos/Maia.app"),
-        command: `${install} && ${dependencies} && pnpm --filter @maiaos/desktop build:app`,
+        command: `${install} && pnpm --filter @maiaos/desktop build:app`,
       }
     : {
         app: join(targetDirectory, "release/maia-desktop"),
-        command: `${install} && ${dependencies} && pnpm --filter @maiaos/desktop build:native`,
+        command: `${install} && pnpm --filter @maiaos/desktop build:native`,
       };
 };
 
@@ -242,7 +243,7 @@ const newDependencies = (readManifest, directory, found) => [
 
 /**
  * The paths whose content decides whether the Desktop build changes: the root
- * files, the Desktop and client packages, and every workspace package they
+ * files, the Desktop and web packages, and every workspace package they
  * depend on, found by following `workspace:` dependencies.
  * @param {(directory: string) => unknown} readManifest package.json of a directory, or undefined
  * @returns {ReadonlyArray<string>}

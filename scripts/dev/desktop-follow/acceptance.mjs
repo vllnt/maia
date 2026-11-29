@@ -143,9 +143,9 @@ const cloneCheckout = (repo) => {
 /** @type {Scenario} */
 const FAKE = {
   branch: "main",
-  breakApp: (repo) => commitFile(repo, "apps/client/boot-mode.txt", "hang\n"),
+  breakApp: (repo) => commitFile(repo, "apps/web/boot-mode.txt", "hang\n"),
   changeScreen: (repo) =>
-    commitFile(repo, "apps/client/screen.txt", "second screen\n"),
+    commitFile(repo, "apps/web/screen.txt", "second screen\n"),
   flags: [
     "--build-command",
     FAKE_BUILD_COMMAND,
@@ -165,10 +165,10 @@ const FAKE = {
 const REAL = {
   branch: REAL_BRANCH,
   breakApp: (repo) =>
-    editFile(repo, "apps/client/src/features/boot/gate.tsx", (text) =>
+    editFile(repo, "apps/web/src/host/context.tsx", (text) =>
       text.replace(
-        "const useReadySignal = () => {\n",
-        'const useReadySignal = () => {\n  throw new Error("desktop-follow acceptance: deliberately broken edit");\n',
+        "if (page?.shell !== undefined) page.runtime.runFork(page.shell.reportReady);",
+        'throw new Error("desktop-follow acceptance: deliberately broken edit");',
       ),
     ),
   changeScreen: (repo) =>

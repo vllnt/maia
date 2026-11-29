@@ -795,7 +795,7 @@ derives its block from its path. `pnpm dev:worktree list` and
 
 | Port in the block | Used by                                                                 | Override                    |
 | ----------------- | ----------------------------------------------------------------------- | --------------------------- |
-| first             | Desktop dev server (`pnpm dev:desktop`)                                 | `--port`                    |
+| first             | unused: `pnpm dev:desktop` runs on the built web export, no server      | none                        |
 | first + 1         | client E2E server                                                       | `MAIA_CLIENT_E2E_PORT`      |
 | first + 2         | web app's Next server (`pnpm dev:web`, `pnpm --filter @maiaos/web dev`) | `--port` (`pnpm dev:web`)   |
 | first + 3         | offline gateway of `pnpm dev:lab scenario stress`                       | none                        |

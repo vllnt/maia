@@ -140,7 +140,7 @@ void test("moves the build worktree to a commit and keeps ignored caches", (t) =
   const checkout = join(root, "repo");
   const first = createFixtureRepository(checkout);
   const ignore = commitFile(checkout, ".gitignore", "cache/\n");
-  const second = commitFile(checkout, "apps/client/screen.txt", "second\n");
+  const second = commitFile(checkout, "apps/web/screen.txt", "second\n");
   const build = join(root, "state/build");
   prepareBuildWorktree(checkout, build, first);
   assert.equal(headOf(build), first);
@@ -148,7 +148,7 @@ void test("moves the build worktree to a commit and keeps ignored caches", (t) =
   writeFileSync(join(build, "cache/artifact"), "kept");
   prepareBuildWorktree(checkout, build, ignore);
   writeFileSync(join(build, "stray.txt"), "removed");
-  writeFileSync(join(build, "apps/client/screen.txt"), "dirty");
+  writeFileSync(join(build, "apps/web/screen.txt"), "dirty");
   prepareBuildWorktree(checkout, build, second);
   assert.equal(headOf(build), second);
   assert.equal(existsSync(join(build, "stray.txt")), false);
@@ -202,7 +202,7 @@ void test("names a source tree by what the Desktop build reads", (t) => {
   const first = createFixtureRepository(checkout);
   const unrelated = commitFile(checkout, "packages/unrelated/notes.txt", "n\n");
   const shared = commitFile(checkout, "packages/shared/shared.txt", "s\n");
-  const screen = commitFile(checkout, "apps/client/screen.txt", "s\n");
+  const screen = commitFile(checkout, "apps/web/screen.txt", "s\n");
   const io = ioFor({ checkout });
   assert.equal(io.resolveCommit("main"), screen);
   assert.throws(() => io.resolveCommit("nope"), /git rev-parse failed/u);

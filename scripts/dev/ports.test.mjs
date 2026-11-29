@@ -14,7 +14,6 @@ import {
 void test("keeps every block apart and below the OS ephemeral ports", () => {
   assert.deepEqual(portBlock(0), {
     clientE2e: 20_001,
-    desktopDevelopment: 20_000,
     first: 20_000,
     last: 20_099,
     nodeLeaseRange: "20010-20099",

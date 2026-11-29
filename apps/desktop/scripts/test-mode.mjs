@@ -22,12 +22,13 @@ export const parseDesktopTestArguments = (arguments_) => {
 /** @param {boolean} headed */
 export const desktopRendererTestArguments = (headed) => [
   "--filter",
-  "@maiaos/client",
+  "@maiaos/web",
   "exec",
   "playwright",
   "test",
-  "--project",
-  "desktop-chromium",
+  "--config",
+  "playwright.export.config.ts",
+  "--workers=1",
   ...(headed ? ["--headed"] : []),
 ];
 
@@ -56,7 +57,7 @@ const run = () => {
   console.info(
     `Maia Desktop renderer test mode: ${headed ? "headed" : "headless"}`,
   );
-  const buildStatus = runPnpm(["--filter", "@maiaos/client", "build"]);
+  const buildStatus = runPnpm(["build:renderer"]);
   process.exitCode =
     buildStatus === 0
       ? runPnpm(desktopRendererTestArguments(headed))

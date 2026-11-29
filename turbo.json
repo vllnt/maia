@@ -189,14 +189,11 @@
       "dependsOn": ["build"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/apps/client/app.config.ts",
-        "$TURBO_ROOT$/apps/client/package.json",
-        "$TURBO_ROOT$/apps/client/src/features/terminal/client/port.ts",
-        "$TURBO_ROOT$/apps/client/src/platform/desktop/**",
+        "$TURBO_ROOT$/apps/web/app/**",
+        "$TURBO_ROOT$/apps/web/package.json",
+        "$TURBO_ROOT$/apps/web/src/**",
         "$TURBO_ROOT$/packages/protocol/src/**",
         "$TURBO_ROOT$/packages/sdk/src/**",
-        "$TURBO_ROOT$/scripts/dev/isolation.mjs",
-        "$TURBO_ROOT$/scripts/dev/ports.mjs",
         "$TURBO_ROOT$/scripts/lib/git-fixture-environment.mjs",
         "$TURBO_ROOT$/scripts/lib/test-environment.mjs"
       ]
@@ -228,12 +225,7 @@
       ]
     },
     "@maiaos/desktop#typecheck": {
-      "dependsOn": ["^build", "^typecheck"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/dev/isolation.mjs",
-        "$TURBO_ROOT$/scripts/dev/ports.mjs"
-      ]
+      "dependsOn": ["^build", "^typecheck"]
     }
   }
 }

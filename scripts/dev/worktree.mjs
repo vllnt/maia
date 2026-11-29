@@ -563,7 +563,7 @@ const runCreate = (root, name, options) => {
   console.info(`Created ${created.path} on branch ${created.branch}.
   Maia profile: ${created.isolation.profile}
   MAIA_HOME:    ${created.isolation.maiaHome}
-  Ports:        ${String(ports.first)}-${String(ports.last)} (Desktop dev ${String(ports.desktopDevelopment)}, Node Sessions ${ports.nodeLeaseRange})
+  Ports:        ${String(ports.first)}-${String(ports.last)} (Node Sessions ${ports.nodeLeaseRange})
 Next:
   cd ${created.path}
   pnpm dev:node            # build and run this worktree's Node

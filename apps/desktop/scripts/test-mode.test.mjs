@@ -10,12 +10,13 @@ void test("defaults Desktop renderer tests to headless mode", () => {
   assert.deepEqual(parseDesktopTestArguments([]), { headed: false });
   assert.deepEqual(desktopRendererTestArguments(false), [
     "--filter",
-    "@maiaos/client",
+    "@maiaos/web",
     "exec",
     "playwright",
     "test",
-    "--project",
-    "desktop-chromium",
+    "--config",
+    "playwright.export.config.ts",
+    "--workers=1",
   ]);
 });
 

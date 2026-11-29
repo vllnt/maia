@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -83,14 +83,6 @@ const assertMainCapability = (capability) => {
   assert.equal(Object.hasOwn(capability, "remote"), false);
 };
 
-/** @param {readonly string[]} adapters */
-const assertTauriAdapters = (adapters) => {
-  adapters.forEach((adapter) => {
-    assert.match(adapter, /from "@tauri-apps\/api\/core"/u);
-    assert.match(adapter, /"__TAURI_INTERNALS__" in globalThis/u);
-  });
-};
-
 const DESKTOP_COMMANDS = [
   "node_request",
   "node_cancel",
@@ -136,22 +128,6 @@ const readTauriSource = (relative) =>
 /** @param {string} relative */
 const readRepositorySource = (relative) =>
   readFileSync(resolve(repositoryRoot, relative), "utf8");
-
-const readPlatformAdapters = () => ({
-  desktopReady: readRepositorySource(
-    "apps/client/src/platform/desktop/node-lifecycle.ts",
-  ),
-  nodeStatus: readRepositorySource(
-    "apps/client/src/platform/desktop/node-status.ts",
-  ),
-  observation: readRepositorySource(
-    "apps/client/src/platform/desktop/observation.ts",
-  ),
-  terminal: readRepositorySource(
-    "apps/client/src/platform/desktop/terminal.ts",
-  ),
-  voice: readRepositorySource("apps/client/src/platform/desktop/voice.ts"),
-});
 
 /** The reviewed allowlist; `registry-parity.mjs` checks it against descriptors. */
 const readDesktopNodeMethods = () =>
@@ -237,7 +213,7 @@ const assertReviewedRendererLocalNodeMethods = (rustSources) => {
   );
 };
 
-void test("binds Tauri to the local Expo export with scoped native bridges", () => {
+void test("binds Tauri to the local web export with scoped native bridges", () => {
   const desktopManifest = readJsonObject(resolve(desktopRoot, "package.json"));
   const scripts = objectValue(desktopManifest.scripts);
   const configuration = readJsonObject(resolve(tauriRoot, "tauri.conf.json"));
@@ -250,8 +226,11 @@ void test("binds Tauri to the local Expo export with scoped native bridges", () 
   const frontend = resolve(tauriRoot, stringValue(build.frontendDist));
 
   assert.equal(configuration.identifier, "dev.maia.desktop");
-  assert.equal(frontend, resolve(repositoryRoot, "apps/client/dist"));
-  assert.equal(scripts["build:renderer"], "pnpm --filter @maiaos/client build");
+  assert.equal(frontend, resolve(repositoryRoot, "apps/web/out"));
+  assert.equal(
+    scripts["build:renderer"],
+    "pnpm exec turbo run build:export --filter=@maiaos/web",
+  );
   assert.equal(build.beforeBuildCommand, "pnpm build:renderer");
   assert.equal(build.removeUnusedCommands, true);
   assert.equal(app.withGlobalTauri, false);
@@ -293,7 +272,7 @@ void test("declares microphone and speech purposes for Tauri macOS development a
   );
 });
 
-void test("exports the real Expo renderer before every native check", () => {
+void test("exports the real web renderer before every native check", () => {
   const desktopManifest = readJsonObject(resolve(desktopRoot, "package.json"));
   const scripts = objectValue(desktopManifest.scripts);
   const nativeCheck = stringValue(scripts["check:native"]);
@@ -564,30 +543,75 @@ void test("gates consequential requests behind the native sheet before dispatch"
   assert.match(sheet, /cancel\.keyEquivalent = @"\\033";/u);
 });
 
-void test("keeps Tauri imports at the platform edge of the shared Expo renderer", () => {
-  const clientDependencies = dependenciesFor("apps/client/package.json");
-  assert.equal(clientDependencies["@maiaos/platform-services"], undefined);
-  assert.deepEqual(tauriDependencies(clientDependencies), [
-    ["@tauri-apps/api", "2.11.1"],
-  ]);
-  const adapters = readPlatformAdapters();
-  assertTauriAdapters([
-    adapters.desktopReady,
-    adapters.nodeStatus,
-    adapters.observation,
-    adapters.terminal,
-    adapters.voice,
-  ]);
-  assert.match(adapters.observation, /: unavailableNodeChangesLayer/u);
-  assert.match(adapters.nodeStatus, /service: unavailableNodeStatusClient/u);
-  assert.match(adapters.terminal, /service: unavailableTerminalClient/u);
-  assert.doesNotMatch(
-    readRepositorySource("apps/client/src/features/terminal/client/port.ts"),
-    /@tauri-apps|node:|from "(?:fs|net|path)"/u,
+/** The TypeScript files below a repository directory. @param {string} directory */
+const typeScriptSources = (directory) =>
+  readdirSync(resolve(repositoryRoot, directory), {
+    recursive: true,
+    withFileTypes: true,
+  })
+    .filter((entry) => entry.isFile() && /\.tsx?$/u.test(entry.name))
+    .map((entry) => join(entry.parentPath, entry.name));
+
+/**
+ * The shell commands the SDK declares for the page: the `command` unions of
+ * every source file of its shell module and the host's ready command.
+ */
+const sdkShellCommands = () =>
+  readdirSync(resolve(repositoryRoot, "packages/sdk/src/shell"), {
+    withFileTypes: true,
+  })
+    .filter((entry) => entry.isFile() && /(?<!\.test)\.ts$/u.test(entry.name))
+    .map((entry) =>
+      readRepositorySource(`packages/sdk/src/shell/${entry.name}`),
+    )
+    .flatMap((source) => [
+      ...[...source.matchAll(/command:((?:\s*\|?\s*"[a-z_]+")+)/gu)].flatMap(
+        (match) =>
+          [...(match[1] ?? "").matchAll(/"([a-z_]+)"/gu)].map(
+            (name) => name[1] ?? "",
+          ),
+      ),
+      ...[...source.matchAll(/readyCommand: "([a-z_]+)"/gu)].map(
+        (match) => match[1] ?? "",
+      ),
+    ])
+    .toSorted();
+
+void test("the web renderer touches the shell through one adapter", () => {
+  assert.deepEqual(
+    tauriDependencies(dependenciesFor("apps/web/package.json")),
+    [["@tauri-apps/api", "2.11.1"]],
   );
-  assert.match(
-    readRepositorySource("apps/client/app.config.ts"),
-    /output:\s*"single"/u,
+  const importers = [
+    ...typeScriptSources("apps/web/src"),
+    ...typeScriptSources("apps/web/app"),
+  ]
+    .filter((path) => readFileSync(path, "utf8").includes("@tauri-apps/"))
+    .map((path) => relative(repositoryRoot, path));
+  assert.deepEqual(importers, ["apps/web/src/host/shell-bridge.ts"]);
+});
+
+void test("Desktop registers every shell command the SDK declares for the page, but the two update commands", () => {
+  const called = sdkShellCommands();
+  assert.deepEqual(called, [
+    "desktop_ready",
+    "node_cancel",
+    "node_lifecycle_start",
+    "node_lifecycle_status",
+    "node_request",
+    "observation_cancel",
+    "observation_subscribe",
+    "page_busy_set",
+    "session_attach",
+    "session_detach",
+    "shell_capabilities",
+    "shell_update_status",
+  ]);
+  // The updater slices (D-416) add these two; until then the SDK reads the
+  // host's refusal of an unlisted command as `invalid_request`.
+  assert.deepEqual(
+    called.filter((command) => !DESKTOP_COMMANDS.includes(command)),
+    ["page_busy_set", "shell_update_status"],
   );
 });
 
@@ -615,12 +639,4 @@ void test("dictation recognizes on device, keeps no audio and compiles no file i
     readTauriSource("build.rs"),
     /MAIA_DICTATION_FIXTURE|macos_dictation_fixture/u,
   );
-});
-
-void test("the dictation adapter fails closed outside the Desktop host", () => {
-  const adapter = readRepositorySource(
-    "apps/client/src/platform/desktop/dictation/dictation.ts",
-  );
-  assertTauriAdapters([adapter]);
-  assert.match(adapter, /: unavailableDictationEngine/u);
 });
