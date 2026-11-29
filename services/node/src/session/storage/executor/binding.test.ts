@@ -7,20 +7,19 @@ import {
 } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { NodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   grantTestConnection,
   seedTestConnection,
-} from "../../testing/connection-access.js";
+} from "../../../testing/connection-access.js";
 import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
-} from "../../testing/database.js";
+} from "../../../testing/database.js";
+import { createSession, sessionCreateRequestDigest } from "../index.js";
 
-import { createSession } from "./create.js";
-import { readSessionDefaults } from "./defaults.js";
-import { sessionCreateRequestDigest } from "./record/index.js";
+import { readSessionDefaults } from "./binding.js";
 
 const person = "actor_local_user";
 

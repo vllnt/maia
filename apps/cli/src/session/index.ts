@@ -19,6 +19,7 @@ export {
 export { runSessionArchive, runSessionDiff } from "./coding-commands.js";
 export {
   runSessionCreate,
+  runSessionDefaultsShow,
   runSessionEventsList,
   runSessionInboxAck,
   runSessionInboxCheck,
@@ -34,6 +35,5 @@ export {
   runSessionStop,
   runSessionWait,
 } from "./commands.js";
-export { runSessionDefaultsShow } from "./creation/index.js";
 export { runSessionGitStatus } from "./git-status.js";
 export { runSessionRename } from "./rename.js";

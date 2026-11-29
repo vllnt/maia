@@ -1,6 +1,8 @@
 import {
   MAX_SESSION_CREATION_TASKS,
   MAX_TURN_INPUT_BYTES,
+  type ProtocolError,
+  SESSION_DEFAULT_STALE_ERROR_CODE,
   type SessionCreationInput,
   type SessionCreationOutcome,
   type SessionCreationPlan,
@@ -20,7 +22,6 @@ import type { CreateSessionInput } from "./client.js";
 import {
   batchError,
   type CliSessionTaskItem,
-  defaultsHint,
   reportItem,
   toWorktreeRequest,
   withCommandId,
@@ -124,6 +125,12 @@ const toInput = (
     ...(workspaceId === undefined ? {} : { workspaceId }),
   };
 };
+
+/** The next step for a stale default: name the harness or account this create runs on. */
+export const defaultsHint = (error: ProtocolError): string | undefined =>
+  error.code === SESSION_DEFAULT_STALE_ERROR_CODE
+    ? "Name '--harness' or '--connection' to pick the account."
+    : undefined;
 
 const exitCode = (items: readonly CliSessionTaskItem[]): number => {
   if (items.some((item) => item.stage === "unknown"))

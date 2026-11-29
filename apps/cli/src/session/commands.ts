@@ -76,6 +76,7 @@ import type {
   StartSessionInput,
 } from "./client.js";
 import {
+  defaultsHint,
   runSessionTasks,
   type SessionTaskSource,
   type SessionTasksRequest,
@@ -863,6 +864,66 @@ export const runSessionPlacementShow = (
       }),
   });
 };
+
+/** The one scope the read names; the resolver fills it from the folder when the person names none. */
+const defaultsScope = (
+  projectId: string | undefined,
+  workspaceId: string | undefined,
+):
+  | undefined
+  | { readonly projectId: string }
+  | { readonly workspaceId: string } => {
+  if (projectId !== undefined)
+    return workspaceId === undefined ? { projectId } : undefined;
+  return workspaceId === undefined ? undefined : { workspaceId };
+};
+
+const describeDefaults = ({
+  executor,
+  projectId,
+}: LocalNodeCallResult<"session.defaults.show">): string =>
+  executor === undefined
+    ? `${projectId}: no last-used harness yet; name one with '--harness' or '--connection'.`
+    : [
+        `${projectId}: ${executor.kind} on ${executor.connectionId}`,
+        ...(executor.model === undefined ? [] : [`model ${executor.model}`]),
+        ...(executor.effort === undefined ? [] : [`effort ${executor.effort}`]),
+      ].join(", ");
+
+/**
+ * `maia session defaults show`: the harness, account, model and effort that
+ * `session create --text` takes in this Project when it names none
+ * (UXF-8-r1). The Node keeps them from the person's last Session; it writes
+ * nothing.
+ */
+export const runSessionDefaultsShow = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set(["--project", "--workspace"]));
+    requirePositionals(parsed.positionals, 0);
+    const { call } = context.dependencies;
+    if (call === undefined)
+      return yield* new CliArgumentError("Session defaults are unavailable.");
+    const target = defaultsScope(
+      parsed.options.get("--project"),
+      parsed.options.get("--workspace"),
+    );
+    if (target === undefined)
+      return yield* new CliArgumentError(
+        "Name one Workspace with '--workspace', or a Project with '--project'.",
+      );
+    const result = yield* call("session.defaults.show", target);
+    return writeNodeResult(result, context, {
+      refusalHint: defaultsHint,
+      toResult: (value) => ({
+        command: "session.defaults.show" as const,
+        result: value,
+      }),
+      toText: ({ result: value }) => describeDefaults(value),
+    });
+  });
 
 export const runSessionShow = (
   tokens: readonly string[],
