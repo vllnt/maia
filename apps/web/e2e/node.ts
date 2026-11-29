@@ -21,6 +21,7 @@ import { promisify } from "node:util";
 import type { LocalNodeClient } from "@maiaos/sdk";
 import { connectNodeApi } from "@maiaos/sdk/node";
 
+import { heldAtAdmission, printedRefusal } from "./admission.ts";
 import { appendRunLog, lineSplitter } from "./run-log.ts";
 
 const run = promisify(execFile);
@@ -287,21 +288,6 @@ const fieldOf = (value: unknown, name: string): unknown =>
 const ADMISSION_TRIES = 5;
 const ADMISSION_FIRST_WAIT_MS = 200;
 
-/** The CLI printed the Node's refusal at its request slots, which free within moments (D-398). */
-const heldAtAdmission = (error: unknown): boolean => {
-  const printed = fieldOf(error, "stdout");
-  if (typeof printed !== "string") return false;
-  try {
-    const refusal = fieldOf(JSON.parse(printed), "error");
-    return (
-      fieldOf(refusal, "code") === "saturated" &&
-      fieldOf(refusal, "saturation") === "admission"
-    );
-  } catch {
-    return false;
-  }
-};
-
 const pause = (ms: number) =>
   new Promise((resolve) => {
     setTimeout(resolve, ms);
@@ -323,7 +309,7 @@ const runAdmitted = async (
     if (!heldAtAdmission(error) || attempt + 1 >= ADMISSION_TRIES) throw error;
     appendRunLog(
       "sign-in.log",
-      `admission refusal ${String(attempt + 1)}: ${String(fieldOf(error, "stdout")).trim()}`,
+      `admission refusal ${String(attempt + 1)}: ${JSON.stringify(printedRefusal(error))}`,
     );
     await pause(ADMISSION_FIRST_WAIT_MS * 2 ** attempt);
     return runAdmitted(cliArguments, options, attempt + 1);

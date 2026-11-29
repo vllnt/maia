@@ -21,12 +21,17 @@ export const StatTiles = ({
         className="flex min-w-0 flex-col gap-y-1 bg-[oklch(var(--shell-composer-bg))] px-4 py-3"
         key={label}
       >
-        <dt className={cn(CAPS_TEXT, SECONDARY, "truncate")}>{label}</dt>
+        <dt className={cn(CAPS_TEXT, SECONDARY, "truncate")} title={label}>
+          {label}
+        </dt>
         <dd className={cn("m-0 font-mono text-[22px] leading-7", PRIMARY)}>
           {value}
         </dd>
         {detail === undefined ? null : (
-          <dd className={cn("m-0 truncate font-mono", META_TEXT, MUTED)}>
+          <dd
+            className={cn("m-0 truncate font-mono", META_TEXT, MUTED)}
+            title={detail}
+          >
             {detail}
           </dd>
         )}

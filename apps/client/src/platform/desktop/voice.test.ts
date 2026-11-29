@@ -12,6 +12,7 @@ import {
   type VoiceOrchestratorContextShowResult,
 } from "@maiaos/sdk/voice-orchestrator";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 
 import {
   createDesktopSingleSessionPlatform,
@@ -20,8 +21,20 @@ import {
   makeDesktopSingleSessionPlatform,
 } from "./voice.ts";
 
+/** The fixed time, in seconds, at which the tests issue and check every setup. */
+const NOW_SECONDS = 1_800_000_000;
+
+/** Runs `effect` with the clock set to `NOW_SECONDS`, never the wall clock. */
+const atNow = <TValue, TError>(effect: Effect.Effect<TValue, TError>) =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      yield* TestClock.setTime(NOW_SECONDS * 1000);
+      return yield* effect;
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
 const validSetup = () => ({
-  expiresAt: Math.floor(Date.now() / 1000) + 60,
+  expiresAt: NOW_SECONDS + 60,
   token: "vcst_0123456789abcdefghijklmnop",
   tools: [],
   url: REALTIME_GATEWAY_URL,
@@ -55,7 +68,7 @@ void test("the Desktop voice adapter returns only validated ephemeral setup", as
     return Promise.resolve(validSetup() as T);
   };
   const service = makeDesktopRealtimeTokenService(invokeNative);
-  assert.deepEqual(await Effect.runPromise(service.issue()), validSetup());
+  assert.deepEqual(await atNow(service.issue()), validSetup());
 });
 
 void test("the Desktop voice adapter maps native denial without exposing detail", async () => {

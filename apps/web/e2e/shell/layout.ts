@@ -13,7 +13,14 @@ import { expectNoHorizontalOverflow } from "./shell.ts";
 const REGIONS =
   ":is(header, main, aside, nav, section, [role=dialog], [role=menu], [role=listbox]) *";
 
-/** What may scroll sideways on purpose: a code block, a table and what they hold. */
+/**
+ * What may scroll sideways on purpose: a code block, a table and what they
+ * hold. A table cannot scroll itself, so its scroller passes too: the
+ * element whose direct child is a table and whose `overflow-x` is `auto` or
+ * `scroll` (`scanOverflow`). A box that holds a table without scrolling it,
+ * and spills it, still fails; a scroller wider than its parent fails on the
+ * parent.
+ */
 const SIDEWAYS_OK =
   "pre, pre *, table, table *, [role=table], [role=table] *, [role=grid], [role=grid] *";
 
@@ -35,6 +42,10 @@ const scanOverflow = ([regions, exempt]: readonly [string, string]) =>
     const { overflowX, textOverflow } = getComputedStyle(element);
     if (textOverflow === "ellipsis" || ["clip", "hidden"].includes(overflowX))
       return [];
+    const scrollsTable =
+      ["auto", "scroll"].includes(overflowX) &&
+      element.querySelector(":scope > table") !== null;
+    if (scrollsTable) return [];
     const near = element.closest<HTMLElement>(
       "[data-testid], [aria-label], [role]",
     );

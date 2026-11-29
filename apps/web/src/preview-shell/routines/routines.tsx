@@ -51,7 +51,7 @@ const ProjectFilter = ({
 }: Narrowing & Pick<RoutinesPageProps, "projects">) => (
   <select
     aria-label="Project"
-    className="h-8 rounded-[0.5rem] border border-[oklch(var(--shell-divider))] bg-transparent px-2 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-primary))] outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--status-unread))]"
+    className="h-8 min-w-0 max-w-full rounded-[0.5rem] border border-[oklch(var(--shell-divider))] bg-transparent px-2 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-primary))] outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--status-unread))]"
     onChange={(event) => {
       const picked = event.target.value;
       onProject(picked === ALL_PROJECTS ? undefined : picked);
@@ -154,6 +154,10 @@ const Scheduled = ({
   );
 };
 
+/** What the page lists; a narrow header cuts it off, so it carries its own title. */
+const DESCRIPTION =
+  "Agents that run on a schedule or an event, in every Project";
+
 /** The page's title, what it lists, and New Routine. */
 const Header = ({
   headerStart,
@@ -170,8 +174,11 @@ const Header = ({
     >
       Routines
     </h1>
-    <span className={cn(META, "hidden flex-1 truncate sm:block")}>
-      Agents that run on a schedule or an event, in every Project
+    <span
+      className={cn(META, "hidden flex-1 truncate sm:block")}
+      title={DESCRIPTION}
+    >
+      {DESCRIPTION}
     </span>
     {onNew === undefined ? null : (
       <span className="ml-auto shrink-0">

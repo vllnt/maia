@@ -85,7 +85,7 @@ const Note = ({ children }: { readonly children: string }) => (
  * person's messages, the replies and the tools the agent ran, with Markdown
  * and code. A read the Node refused says why in its place.
  */
-const SessionTranscript = ({
+export const SessionTranscript = ({
   stream,
 }: {
   readonly stream: Loaded<Stream, Fault>;
@@ -96,6 +96,7 @@ const SessionTranscript = ({
         aria-busy="true"
         aria-label="Loading messages"
         className="mx-auto w-full max-w-3xl space-y-3 px-4 py-4"
+        role="status"
       >
         <Skeleton className="h-5 w-2/3" />
         <Skeleton className="h-5 w-1/2" />

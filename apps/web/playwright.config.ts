@@ -63,6 +63,8 @@ export default defineConfig({
     ["json", { outputFile: "../../.artifacts/playwright/web-report.json" }],
   ],
   testDir: "./e2e",
+  // The export's specs need its static host: `playwright.export.config.ts` runs them.
+  testIgnore: "export/**",
   // The specs: `e2e/flows.test.ts` is a vitest check over them, not a spec.
   testMatch: "**/*.spec.ts",
   timeout: 60_000,

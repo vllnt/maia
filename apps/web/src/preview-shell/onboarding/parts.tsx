@@ -16,15 +16,11 @@ import {
 
 import type { Blocked, ReceiptLine, Run } from "./model";
 
-/** A command for the person to run on the Node's machine, with a copy button. */
+/** A command for the person to run on the Node's machine, with a copy button; a long one wraps. */
 export const CommandLine = ({ command }: { readonly command: string }) => (
   <div className="flex min-w-0 items-center gap-x-2 rounded-[var(--shell-rail-row-radius)] border border-[oklch(var(--shell-divider))] bg-[oklch(var(--shell-bubble-bg))] py-1 pl-3 pr-1">
     <code
-      className={cn(
-        "min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono",
-        META_TEXT,
-        PRIMARY,
-      )}
+      className={cn("min-w-0 flex-1 break-words font-mono", META_TEXT, PRIMARY)}
     >
       {command}
     </code>

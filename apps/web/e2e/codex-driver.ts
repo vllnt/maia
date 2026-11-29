@@ -3,7 +3,8 @@
  * JSON lines the Node exchanges with it to start a Session, run a turn and
  * read the thread back. It keeps each thread's items and token total in a
  * file beside itself, because the Node reads a transcript through a new
- * process.
+ * process. A method it does not know gets a JSON-RPC "method not found"
+ * error, never silence, so no Node request waits on it.
  *
  * Each turn reports one model call's token usage and, unless it asks or
  * fails, one command it ran, then a reply that repeats the turn's words
@@ -36,6 +37,7 @@ const answers = {
   "account/read": () => ({ account: { planType: "pro", type: "chatgpt" }, requiresOpenaiAuth: true }),
   initialize: () => ({ codexHome: "/private/codex", platformFamily: "unix", platformOs: "linux", userAgent: "maia_node/0.153.4 (test)" }),
   "mcpServerStatus/list": () => ({ data: [], nextCursor: null }),
+  "thread/list": () => ({ data: [], nextCursor: null }),
   "thread/read": ({ includeTurns, threadId }) => ({ thread: { historyMode: "legacy", id: threadId, ...(includeTurns ? { turns: [{ id: "turn_web", items: stateOf(threadId).items }] } : {}) } }),
   "thread/resume": ({ threadId }) => open(threadId),
   "thread/start": () => open(nextId("thread")),
@@ -98,15 +100,15 @@ const take = (message) => {
     reply(threadId, turnId, "Answered: " + answerOf(message.result));
     return;
   }
-  if (message.id === undefined) return;
+  if (message.id === undefined || message.method === undefined) return;
   if (message.method === "turn/start") {
     const turnId = nextId("turn");
     send({ id: message.id, result: { turn: { id: turnId, status: "inProgress" } } });
     run(turnId, message.params ?? {});
     return;
   }
-  const answer = answers[message.method];
-  if (answer !== undefined) send({ id: message.id, result: answer(message.params ?? {}) });
+  if (Object.hasOwn(answers, message.method)) send({ id: message.id, result: answers[message.method](message.params ?? {}) });
+  else send({ error: { code: -32601, message: "Method not found: " + message.method }, id: message.id });
 };
 let buffer = "";
 process.stdin.setEncoding("utf8");
