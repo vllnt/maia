@@ -25,15 +25,20 @@ import {
   filteredTurboArguments,
   findGreenBase,
   findTestedTree,
+  isDocumentationPath,
+  listWorkspacePackages,
   mainBackstop,
   matchesRootInput,
   mergeGroupBaseVariable,
   parseScopeArguments,
   planForPaths,
   readRootInputs,
+  readScriptReach,
+  repositoryFileGlobs,
   resolveChangeScope,
   runBaseMode,
   runChangeScope,
+  runGit,
   runTestedMode,
   scopeForPaths,
   selectPackages,
@@ -178,6 +183,109 @@ void test("a script whose readers are unknown, and any other outside path, stays
     "plugins/maia/x.json",
   ].forEach((path) => {
     assert.equal(classifyWithReach([path], () => []).kind, "all", path);
+  });
+});
+
+void test("a repository file that no package task reads selects the tooling alone", () => {
+  [
+    ".github/ISSUE_TEMPLATE/config.yml",
+    ".github/workflows/canary-update.yml",
+    ".gitleaks.toml",
+    ".mailmap",
+    ".prettierignore",
+  ].forEach((path) => {
+    assert.equal(classify([path]).kind, "tooling", path);
+  });
+  assert.deepEqual(classify(["apps/cli/src/index.ts", ".prettierignore"]), {
+    kind: "packages",
+    names: ["@maiaos/cli"],
+    reason: "2 changed path(s) touch @maiaos/cli and the tooling",
+    tooling: true,
+  });
+});
+
+void test("a file with a listed name inside a package belongs to that package", () => {
+  [
+    "apps/cli/.github/workflows/canary-update.yml",
+    "apps/cli/.gitleaks.toml",
+    "apps/cli/.mailmap",
+    "apps/cli/.prettierignore",
+  ].forEach((path) => {
+    assert.deepEqual(classify([path]), {
+      kind: "packages",
+      names: ["@maiaos/cli"],
+      reason: "1 changed path(s) touch @maiaos/cli",
+    });
+  });
+});
+
+void test("a repository file outside that list still selects every package", () => {
+  [
+    ".github/actions/install-pnpm/action.yml",
+    ".github/workflows/ci.yml",
+    ".github/workflows/new.yml",
+    // A release test that the reach rule ties to two packages reads it.
+    ".github/workflows/publish.yml",
+    ".gitignore",
+    ".node-version",
+    // Third-party and package licenses share its name, so no test can prove who reads it.
+    "LICENSE",
+    "package.json",
+    "pnpm-workspace.yaml",
+  ].forEach((path) => {
+    assert.equal(classify([".prettierignore", path]).kind, "all", path);
+  });
+});
+
+/**
+ * The package files and scripts that name a repository file. The search takes
+ * the last name of the path, so it also sees a path that a file joins from parts.
+ * @param {string} glob
+ */
+const filesNaming = (glob) => {
+  const name =
+    glob
+      .replace(/\/\*\*$/u, "")
+      .split("/")
+      .at(-1) ?? glob;
+  const found = runGit(repositoryRoot, [
+    "grep",
+    "-lIF",
+    "-e",
+    name,
+    "--",
+    "apps",
+    "packages",
+    "services",
+    "scripts",
+  ]);
+  // Exit 1 is no match.
+  assert.equal(found.status <= 1, true, found.stderr);
+  return found.stdout.split("\n").filter((path) => path.length > 0);
+};
+
+void test("no package file, task input or script that a package task reaches names a repository file that selects the tooling alone", () => {
+  const reach = readScriptReach({
+    packages: listWorkspacePackages(repositoryRoot, []),
+    root: repositoryRoot,
+    rootInputs,
+  });
+  assert.notEqual(reach, undefined);
+  repositoryFileGlobs.forEach((glob) => {
+    // A script that no package task reaches is tooling; this script lists the files.
+    const readers = filesNaming(glob).filter(
+      (path) =>
+        !isDocumentationPath(path) &&
+        !path.startsWith("scripts/quality/change-scope.") &&
+        (!path.startsWith("scripts/") || reach?.(path)?.length !== 0),
+    );
+    assert.deepEqual(readers, [], glob);
+    const sample = glob.replace(/\*\*$/u, "file");
+    assert.deepEqual(
+      rootInputs.filter((input) => matchesRootInput(sample, input.glob)),
+      [],
+      glob,
+    );
   });
 });
 
@@ -974,6 +1082,22 @@ void test("a push of a change to the tooling alone is not tested: only main test
     commitAll(root, "the squash of a change to the tooling alone");
     // The pull request run tested the tooling and no package, so its record
     // of the tree cannot stand in for the push; the lookup is never made.
+    const found = await findOnMain({ parent, root }, unexpectedRequest);
+    assert.equal(found.tested, false);
+    assert.match(found.reason, /a push to main tests every package/u);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("a push of a change to a repository file alone is not tested: main tests every package after it", async () => {
+  const root = createScriptWorkspace();
+  try {
+    const parent = git(root, ["rev-parse", "HEAD"]).trim();
+    writeFileSync(join(root, ".mailmap"), "A Name <a@example.com>\n");
+    commitAll(root, "the squash of a change to a repository file alone");
+    // The pull request run tested no package, so its record of the tree
+    // cannot stand in for the push; the lookup is never made.
     const found = await findOnMain({ parent, root }, unexpectedRequest);
     assert.equal(found.tested, false);
     assert.match(found.reason, /a push to main tests every package/u);

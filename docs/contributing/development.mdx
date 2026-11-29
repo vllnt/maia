@@ -77,8 +77,10 @@ that depend on it, and runs lint, typecheck, build and test for those only.
 Documentation changes run format and policy checks. A change under
 `scripts/` runs the tooling lint, typecheck and tests, plus the packages whose
 tasks reach the script ([CI](#ci)); a script that no package task reaches runs
-no package task. Any other change outside the packages (root configuration,
-workflows, the lockfile) runs everything. The growth budget runs last.
+no package task, and neither does a repository file that no package task reads
+(the canary workflow, the issue forms, `.prettierignore`). Any other
+change outside the packages (root configuration, `ci.yml`, the lockfile) runs
+everything. The growth budget runs last.
 `--base <ref>` picks another base, `--since <ref>` checks only what changed
 after a later commit (the growth budget still measures the whole change), and
 `--dry-run` prints the plan. With `--since`, the format check and the script
@@ -1664,11 +1666,20 @@ or when a reached script loads it through a relative path in a string literal.
 A script that no package task reaches selects no package: the package-test job
 still runs, for the tooling tests, and skips the packages, and the Node and
 client jobs skip. A script a task loads through a path built at run
-time is invisible to this rule; declare it as a `$TURBO_ROOT$` input. When Git
-cannot list the files, for a deleted or renamed script, or for any other path
-outside the packages, every package is selected. A push to main tests every
+time is invisible to this rule; declare it as a `$TURBO_ROOT$` input. A
+repository file that no package task reads selects the tooling alone too: the
+canary and genericity workflows, the issue forms, `.gitleaks.toml`, `.mailmap`
+and `.prettierignore` (`repositoryFileGlobs` in the script). The tooling tests
+read them and format runs at every scope; a tooling test fails when a package
+file, a `turbo.json` input or a script that a package task reaches names one.
+When Git cannot list the files, for a deleted or renamed script, or for any
+other path outside the packages (`ci.yml`, any other workflow, the local
+actions, root configuration, the root `LICENSE`, the lockfile), every package
+is selected. A push to main tests every
 package after a change to the tooling alone, so a reach this rule misses still
-meets the package tests there. A documentation-only change runs only the scope, quality,
+meets the package tests there. A change that touches a package as well gets no
+such run: the run that tested its packages vouches for it, so the tooling test
+above is the guard for the listed files. A documentation-only change runs only the scope, quality,
 growth, secret scan and CI result jobs in CI, and only format, the lint and documentation
 policies, the documentation contract, registry parity and the growth budget
 before a push; those checks run for every change. Such a change builds

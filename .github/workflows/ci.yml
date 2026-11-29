@@ -35,8 +35,9 @@ env:
 # request diffs its merge commit against the base parent. A merge group diffs
 # against its base commit. A push to main diffs against the newest commit whose
 # CI run passed, so a cancelled or failed run's changes stay in scope; without
-# such a commit in the last 100, it runs everything. Root, tooling and
-# workflow changes run every package. Format,
+# such a commit in the last 100, it runs everything. A root or workflow change
+# runs every package, except the files no package task reads, which run the
+# tooling tests alone as a script no task reaches does. Format,
 # lint policy, documentation policy and the documentation contract always run.
 # A skipped job shows as skipped, and the scope job's log says why. The tests
 # start as soon as the scope job ends and build what they need themselves: they

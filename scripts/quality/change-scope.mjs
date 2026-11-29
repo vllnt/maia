@@ -18,9 +18,10 @@ import { isGreenCiRun } from "../release/release-plan.mjs";
  * that path as a `$TURBO_ROOT$` input in turbo.json. A path under `scripts/`
  * selects the tooling and the packages whose tasks reach it (see
  * `readScriptReach`); a script that no package task reaches selects the
- * tooling alone. Any other path except documentation (root configuration,
- * workflows, lockfile) widens the scope to every package, and so does a
- * missing base, a Git failure or a script with no list of readers.
+ * tooling alone, and so does a repository file that no package task reads
+ * (`repositoryFileGlobs`). Any other path except documentation (root
+ * configuration, ci.yml, lockfile) widens the scope to every package, and so
+ * does a missing base, a Git failure or a script with no list of readers.
  *
  * The base depends on the run: a pull request diffs its merge commit against
  * the base parent; a push diffs against the newest commit whose CI run passed
@@ -123,6 +124,23 @@ export const matchesRootInput = (path, glob) => {
     : matchesGlob(path, glob);
 };
 
+/**
+ * Repository files outside the packages that no package task reads: the
+ * canary and genericity workflows, the issue forms, the secret scanner's
+ * rules, and the lists Git and Prettier read. The tooling tests read them,
+ * and format runs at every scope. A file missing here selects every package;
+ * a test fails when a package file, a task input or a script that a package
+ * task reaches names one, by its last name.
+ */
+export const repositoryFileGlobs = [
+  ".github/ISSUE_TEMPLATE/**",
+  ".github/workflows/canary-update.yml",
+  ".github/workflows/genericity.yml",
+  ".gitleaks.toml",
+  ".mailmap",
+  ".prettierignore",
+];
+
 /** @param {string} path @param {ReadonlyArray<WorkspacePackage>} packages */
 const owningPackage = (path, packages) =>
   packages.find((candidate) => path.startsWith(`${candidate.path}/`));
@@ -186,8 +204,11 @@ const attributePath = (path, { packages, rootInputs, scriptReach }) => {
   const shipped = owner !== undefined && path === `${owner.path}/README.md`;
   if (isDocumentationPath(path) && !shipped) return { names: [] };
   if (owner === undefined) {
-    return path.startsWith(scriptsPrefix)
-      ? attributeScript(path, scriptReach)
+    if (path.startsWith(scriptsPrefix)) {
+      return attributeScript(path, scriptReach);
+    }
+    return repositoryFileGlobs.some((glob) => matchesRootInput(path, glob))
+      ? { names: [], tooling: true }
       : { global: `${path} is outside every workspace package` };
   }
   const inputs = rootInputs.filter(({ glob }) => matchesRootInput(path, glob));
@@ -925,6 +946,8 @@ export const commitsCovered = (root, environment) => {
  * script whose reach this model misses still meets every package test on main.
  * A run that covers two commits or more cannot tell whether one of them
  * changed the tooling alone, so it tests every package when any changed it.
+ * One commit that changes a package and the tooling together keeps its scope:
+ * the run that tested its packages vouches for it, and main adds no test.
  * @param {ChangeScope} scope @param {Readonly<NodeJS.ProcessEnv>} environment
  * @param {number} [commits] the count of commits the run covers
  * @returns {ChangeScope}
