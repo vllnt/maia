@@ -142,12 +142,17 @@ const Fenced = ({
   );
 };
 
-/** The live previews of the HTML blocks a text fences, in order; nothing when it fences none. */
+/**
+ * The previews of the HTML blocks a tool's output fences, in order; nothing
+ * when it fences none. Each starts on its source and runs once a person
+ * opens the page: a tool's output can carry a page someone else wrote, so
+ * reading a transcript runs none of it.
+ */
 export const HtmlPreviews = ({ text }: { readonly text: string }) =>
   blocksOf(text).flatMap((block) =>
     block.kind === "code" &&
     previewViewOf(block.language, block.code) !== undefined
-      ? [<Fenced block={block} key={block.at} />]
+      ? [<HtmlPreview html={block.code} key={block.at} view="source" />]
       : [],
   );
 

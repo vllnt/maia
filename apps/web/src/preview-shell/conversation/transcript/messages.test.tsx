@@ -170,7 +170,7 @@ describe("ToolMessage", () => {
     expect(html).not.toContain("<iframe");
   });
 
-  it("previews each HTML block its output fences, in the sandboxed frame", () => {
+  it("offers each HTML block its output fences as a preview that starts on its source, running nothing", () => {
     const html = renderToStaticMarkup(
       <ToolMessage
         message={{
@@ -183,9 +183,9 @@ describe("ToolMessage", () => {
         }}
       />,
     );
-    expect(html.match(/<iframe/gu)).toHaveLength(1);
-    expect(html).toContain('sandbox="allow-scripts"');
-    expect(html).toContain('src="/html-preview/frame.html"');
+    expect(html.match(/aria-label="HTML preview"/gu)).toHaveLength(1);
+    expect(html).not.toContain("<iframe");
     expect(html).not.toContain("<script>");
+    expect(html).toContain("alert");
   });
 });

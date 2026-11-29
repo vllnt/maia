@@ -79,7 +79,8 @@ const DeliveryLine = ({
 
 /**
  * A tool the agent ran, as the UI package's tool call: its name and output,
- * and under it a live preview of each HTML block the output fences.
+ * and under it a preview of each HTML block the output fences, which starts
+ * on its source.
  */
 export const ToolMessage = ({
   message,
