@@ -36,9 +36,11 @@ import {
   readTwoPhaseMode,
   reportError,
   requestedTwoPhaseMode,
+  requireNoArguments,
   requirePositionals,
   TWO_PHASE_FLAGS,
   type TwoPhaseMode,
+  writeSuccess,
 } from "../command-line/index.js";
 import {
   type CliNodeEffect,
@@ -46,6 +48,16 @@ import {
   commandIdentifier,
 } from "../local-node/index.js";
 
+import {
+  type CutSession,
+  ensureRunning,
+  instanceOf,
+  LifecycleError,
+  type LocalLifecycle,
+  previewRestart,
+  restart,
+  type RestartPreview,
+} from "./lifecycle.js";
 import { withReachability } from "./reachability.js";
 import { ACTIVE_SESSIONS_QUERY, readingOf, unknownReading } from "./reading.js";
 import {
@@ -668,7 +680,8 @@ export const runNodeRemove = (
   );
 
 const failure = (error: unknown): ProtocolError => {
-  if (error instanceof NodeCommandError) return error.error;
+  if (error instanceof NodeCommandError || error instanceof LifecycleError)
+    return error.error;
   const usage = error instanceof CliArgumentError;
   return {
     code: usage ? "invalid_argument" : "internal_error",
@@ -687,3 +700,143 @@ const guarded = (
       Effect.sync(() => reportError(failure(error), context)),
     ),
   );
+
+/** This machine's Node as `node start` and `node restart` drive it. */
+const lifecycleOf = (context: CommandContext): LocalLifecycle => {
+  const { listSessions, readStatus, shutdownNode, startLocalNode } =
+    context.dependencies;
+  if (shutdownNode === undefined || startLocalNode === undefined)
+    throw new CliArgumentError("This CLI cannot start or stop a Node.");
+  return {
+    listSessions,
+    ...(context.profile === undefined ? {} : { profile: context.profile }),
+    readStatus,
+    shutdownNode,
+    startLocalNode,
+  };
+};
+
+/**
+ * `maia node start`: a running Node stays unchanged and the command says so;
+ * otherwise it launches `maia-node` in the background and waits until the
+ * Node answers ready.
+ */
+export const runNodeStart = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  guarded(
+    Effect.gen(function* () {
+      requireNoArguments(tokens, "Start");
+      const { launched, status } = yield* ensureRunning(lifecycleOf(context));
+      const result = { ...instanceOf(status), started: launched };
+      writeSuccess({ command: "node.start", result }, context, () =>
+        launched
+          ? `Started the Node of profile ${status.profile} (instance ${status.instanceId}).\n`
+          : `The Node of profile ${status.profile} is already running (instance ${status.instanceId}); nothing changed.\n`,
+      );
+      return 0;
+    }),
+    context,
+  );
+
+const plural = (count: number, noun: string): string =>
+  `${String(count)} ${noun}${count === 1 ? "" : "s"}`;
+
+const restartText = (preview: RestartPreview): string => {
+  const head = `Restart the Node of profile ${preview.profile} (instance ${preview.instanceId}).\n`;
+  if (preview.sessions.length === 0)
+    return `${head}No Session is active; the restart cuts none.\n`;
+  const rows = preview.sessions.map(
+    ({ id, projectId, state }) => `  ${id}  ${state}  ${projectId}\n`,
+  );
+  return `${head}It cuts ${plural(preview.sessions.length, "active Session")}:\n${rows.join("")}`;
+};
+
+const isCutSession = (value: unknown): value is CutSession =>
+  typeof value === "object" &&
+  value !== null &&
+  ["id", "projectId", "state"].every(
+    (key) => typeof Reflect.get(value, key) === "string",
+  );
+
+/** The preview a person or a script piped back to `--confirm-stdin`. */
+const pipedRestart = (piped: object): RestartPreview => {
+  const instanceId: unknown = Reflect.get(piped, "instanceId");
+  const profile: unknown = Reflect.get(piped, "profile");
+  const sessions: unknown = Reflect.get(piped, "sessions");
+  if (
+    typeof instanceId !== "string" ||
+    typeof profile !== "string" ||
+    !Array.isArray(sessions) ||
+    !sessions.every(isCutSession)
+  )
+    throw new CliArgumentError(
+      "The piped preview is invalid; pipe the output of 'maia --json node restart --dry-run'.",
+    );
+  return { instanceId, profile, sessions };
+};
+
+/** Restarts the previewed Node and reports the new instance. */
+const restarted = (context: CommandContext, preview: RestartPreview) =>
+  Effect.map(restart(lifecycleOf(context), preview), (result) => {
+    writeSuccess(
+      { command: "node.restart", result },
+      context,
+      () =>
+        `Restarted the Node of profile ${result.profile} (instance ${result.instanceId}); ${plural(result.sessionsCut, "Session")} cut.\n`,
+    );
+    return 0;
+  });
+
+/**
+ * `maia node restart`: previews the Sessions a restart cuts, then needs a
+ * confirmation: a person at a terminal, `--yes`, or the preview piped back to
+ * `--confirm-stdin`. Without a person or a flag it refuses (exit 64); text
+ * mode shows the preview first.
+ */
+export const runNodeRestart = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  guarded(
+    Effect.gen(function* () {
+      const parsed = parseOptions(tokens, new Set(), new Set(TWO_PHASE_FLAGS));
+      requirePositionals(parsed.positionals, 0);
+      const requested = requestedTwoPhaseMode(parsed.flags);
+      if (requested === "confirm-stdin")
+        return yield* restarted(
+          context,
+          pipedRestart(yield* readPipedPreview(context)),
+        );
+      const preview = yield* previewRestart(lifecycleOf(context));
+      if (!context.json || requested === "dry-run")
+        writeSuccess(
+          { command: "node.restart.preview", result: preview },
+          context,
+          () => restartText(preview),
+        );
+      if (requested === "dry-run") return 0;
+      return yield* confirmedRestart(context, preview, requested);
+    }),
+    context,
+  );
+
+/** A person at a terminal answers; `--yes` confirms; with neither the leaf refuses (exit 64). */
+const confirmedRestart = (
+  context: CommandContext,
+  preview: RestartPreview,
+  requested: TwoPhaseMode | undefined,
+) =>
+  Effect.gen(function* () {
+    const mode = requested ?? promptOrRefuse(context);
+    const question =
+      preview.sessions.length === 0
+        ? "Restart the Node?"
+        : `Restart the Node and cut ${plural(preview.sessions.length, "Session")}?`;
+    if (!(yield* confirmed(context, question, mode))) {
+      context.io.stderr("Cancelled; nothing changed.\n");
+      return 1;
+    }
+    return yield* restarted(context, preview);
+  });
