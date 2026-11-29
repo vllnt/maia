@@ -6,10 +6,11 @@ import process from "node:process";
 import { runRepositoryGit } from "../lib/process.mjs";
 
 /**
- * A stamp says this machine passed the fast gate (`pnpm check:changed`) on a
- * Git tree, so a push of that tree need not run it again. The gate writes one
- * when it passed and the working tree and index stayed clean; the pre-push
- * hook reads it. The latest stamp, a line `time base tree node environment`,
+ * A stamp says this machine passed the quick checks on a Git tree, alone
+ * (`pnpm check:changed --quick`) or within the fast gate (`pnpm
+ * check:changed`), so a push of that tree need not run them again. Either
+ * writes one when it passed and the working tree and index stayed clean; the
+ * pre-push hook reads it. The latest stamp, a line `time base tree node environment`,
  * lives in the worktree's own Git directory and expires after 24 hours.
  *
  * `base` is the commit the gate compared against (the merge base of its base

@@ -461,7 +461,7 @@ directory that predates the hand-over (for example a bare clone's leftover
   commits, and neither a remote's URL (an SSH alias, a mirror, a fork) nor a
   remote-tracking ref such as `origin/main` shows that CI judged the commits.
   The stamp below is the fast path.
-- **Gate stamp:** a full `pnpm check:changed` (not `--quick`) that passes on a clean working tree
+- **Gate stamp:** a `pnpm check:changed`, with or without `--quick`, that passes on a clean working tree
   records the commit's tree, the base it compared against, the Node version
   with the real path of its executable, and the variables `turbo.json` hashes
   in the worktree's Git directory. Each gate replaces the worktree's stamp, so
@@ -470,7 +470,12 @@ directory that predates the hand-over (for example a bare clone's leftover
   old and the working tree is clean. The base must be the one the push would
   compare against, so a stamp from a wider or narrower gate does not count.
   The signature and growth checks still run, so an empty commit or a push right
-  after the gate takes seconds. Like the gate, the stamp covers each tip, not
+  after the gate takes seconds. Commit first, then run
+  `pnpm check:changed --quick`: the first push of the branch then runs the
+  quick checks once, not twice (measured: the hook after a quick pass took
+  17.2 s before the quick checks left a stamp and 0.2 s after). A later push
+  to the same branch compares against the remote's commit, so its stamp comes
+  from `pnpm check:changed --quick --since origin/<branch>`. Like the gate, the stamp covers each tip, not
   the commits below it. A push with a ref or commit range the hook cannot read
   in full runs the quick checks. A variable that changes which tests run or what they
   do goes in `globalEnv` or the `env` of the `turbo.json` task that runs them.

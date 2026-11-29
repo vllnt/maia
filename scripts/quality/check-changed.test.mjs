@@ -28,7 +28,9 @@ import {
   parseGateArguments,
   planChange,
   planGate,
+  runGate,
 } from "./check-changed.mjs";
+import { coveringStamp } from "./gate-stamp.mjs";
 
 const environment = { ["MAIA_HOME"]: "/tmp/maia-check-home" };
 
@@ -438,6 +440,59 @@ void test("without a usable base every listed path stays", () => {
       ownChangedPaths(root, "refs/maia/no-such-base", listed),
       listed,
     );
+  });
+});
+
+/** What a step runs, without its environment. @param {ReadonlyArray<import("./check-changed.mjs").GateStep>} steps */
+const commands = (steps) =>
+  steps.map(({ arguments: arguments_, command, name }) => ({
+    arguments: arguments_,
+    command,
+    name,
+  }));
+
+/**
+ * Runs the quick checks of the fixture's branch with a step runner that
+ * returns `code`, then reads the stamp a first push of HEAD would look for.
+ * @param {string} root @param {number} code
+ */
+const stampAfterQuick = (root, code) => {
+  /** @type {Array<ReadonlyArray<unknown>>} */
+  const planned = [];
+  const exit = runGate({
+    base: "main",
+    dryRun: false,
+    execute: (steps) => {
+      planned.push(commands(steps));
+      return code;
+    },
+    quick: true,
+    root,
+  });
+  const sha = git(root, ["rev-parse", "HEAD"]);
+  return { exit, planned, stamp: coveringStamp({ base: "main", root, sha }) };
+};
+
+void test("a quick pass on a clean tree stamps it and plans the checks it planned without a stamp", () => {
+  withMergedBase(({ root }) => {
+    const { exit, planned, stamp } = stampAfterQuick(root, 0);
+    assert.equal(exit, 0);
+    assert.equal(stamp?.tree, git(root, ["rev-parse", "HEAD^{tree}"]));
+    assert.deepEqual(planned, [
+      commands(
+        planChange({ base: "main", environment, quick: true, root }).steps,
+      ),
+    ]);
+  });
+});
+
+void test("a failing quick run, or one beside uncommitted work, leaves no stamp", () => {
+  withMergedBase(({ root }) => {
+    const failed = stampAfterQuick(root, 1);
+    assert.deepEqual([failed.exit, failed.stamp], [1, undefined]);
+    writeFileSync(join(root, "own/draft.md"), "draft\n");
+    const dirty = stampAfterQuick(root, 0);
+    assert.deepEqual([dirty.exit, dirty.stamp], [0, undefined]);
   });
 });
 

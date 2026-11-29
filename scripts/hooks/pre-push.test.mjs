@@ -636,7 +636,7 @@ void test("names the tree and the time of the stamp it relies on", (context) => 
   const found = stamps(update(second, zero)) ?? [];
   assert.equal(
     describeStamps(found),
-    `fast gate already passed for tree ${found[0]?.tree.slice(0, 8) ?? ""} at 2026-10-23 10:00 UTC`,
+    `quick checks already passed for tree ${found[0]?.tree.slice(0, 8) ?? ""} at 2026-10-23 10:00 UTC`,
   );
 });
 
@@ -772,7 +772,7 @@ void test("skips the gate for an empty signed commit pushed after a gate since t
   );
   assert.match(
     followUp.outcome.summary,
-    /^signatures passed; fast gate already passed for tree [0-9a-f]{8} at /u,
+    /^signatures passed; quick checks already passed for tree [0-9a-f]{8} at /u,
   );
   track(root, "origin/main", second);
   const wider = await decide(root, update(trailer, zero), initial);

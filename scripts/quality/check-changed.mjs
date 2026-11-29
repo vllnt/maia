@@ -34,9 +34,10 @@ import { runStamped } from "./gate-stamp.mjs";
  * `--quick` is what the pre-push hook runs: the checks that build no package
  * and run no test (format of the changed files, the policies, the tooling
  * lint and typecheck when a script changed, the growth budget). It takes no
- * host lock, reads no memory floor and writes no stamp, so pushes never queue
- * behind one another. CI runs every check, the quick ones included, and is
- * the gate a change must pass to merge.
+ * host lock and reads no memory floor, so pushes never queue behind one
+ * another. A pass on a clean tree leaves the same stamp, so the push that
+ * follows does not run the quick checks a second time. CI runs every check,
+ * the quick ones included, and is the gate a change must pass to merge.
  */
 
 /** @typedef {import("./change-scope.mjs").ChangeScope} ChangeScope */
@@ -431,8 +432,13 @@ const planSteps = (change, home, pinned) => {
   return steps;
 };
 
-/** @param {Change & Readonly<{ dryRun: boolean }>} input */
-export const runGate = ({ dryRun, ...change }) => {
+/**
+ * The quick checks plan against the base as a push does, so their plan stays
+ * the one a push without a stamp runs; the gate plans from the pinned commit.
+ * `execute` runs the planned steps and returns the exit code.
+ * @param {Change & Readonly<{ dryRun: boolean; execute?: (steps: ReadonlyArray<GateStep>, root: string) => number }>} input
+ */
+export const runGate = ({ dryRun, execute = runSteps, ...change }) => {
   const home = mkdtempSync(join(tmpdir(), "maia-check-home-"));
   try {
     if (dryRun) {
@@ -441,13 +447,13 @@ export const runGate = ({ dryRun, ...change }) => {
       });
       return 0;
     }
-    if (change.quick === true) {
-      return runSteps(planSteps(change, home), change.root);
-    }
     const { code, stamp } = runStamped({
       from: change.since ?? change.base,
       root: change.root,
-      run: (base) => runSteps(planSteps(change, home, base), change.root),
+      run: (base) => {
+        const pinned = change.quick === true ? undefined : base;
+        return execute(planSteps(change, home, pinned), change.root);
+      },
     });
     if (stamp !== undefined) {
       console.info(

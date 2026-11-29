@@ -30,10 +30,10 @@ import { runHook, timeStep } from "./hook.mjs";
  * build and test, and is the gate a change must pass to merge. A push of
  * branch deletions or of nothing skips both. A push that fast-forwards a
  * branch the remote already has checks what changed since the remote's
- * commit. A push whose trees this machine already passed the full local gate
- * on (a stamp from `pnpm check:changed`) skips the quick checks and checks
- * the growth budget alone. Every destination and every ref, tags included,
- * gets the checks.
+ * commit. A push whose trees this machine already passed the quick checks or
+ * the full local gate on (a stamp from `pnpm check:changed`, with or without
+ * `--quick`) skips the quick checks and checks the growth budget alone. Every
+ * destination and every ref, tags included, gets the checks.
  */
 
 /** @typedef {import("../quality/gate-stamp.mjs").Stamp} Stamp */
@@ -370,7 +370,7 @@ const quickChecksStep = (since) =>
   });
 
 /**
- * The stamps showing that this machine passed the fast gate on the tree of
+ * The stamps showing that this machine passed the quick checks on the tree of
  * every pushed commit, or undefined when a commit lacks one. The gate also
  * checks uncommitted files, which a stamp says nothing about, so a dirty
  * working tree has none. `base` is what the gate would compare against.
@@ -389,7 +389,7 @@ export const passedStamps = (updates, options) => {
 
 /** @param {ReadonlyArray<Stamp>} stamps */
 export const describeStamps = (stamps) =>
-  `fast gate already passed for tree ${stamps
+  `quick checks already passed for tree ${stamps
     .map(
       ({ at, tree }) =>
         `${tree.slice(0, 8)} at ${at.slice(0, 16).replace("T", " ")} UTC`,
