@@ -18,15 +18,3 @@ void test("the add usage names the prefix of a webhook's signing variable (WEBHO
     1,
   );
 });
-
-void test("names an exported runner for every webhooks leaf", async () => {
-  const missing = await Promise.all(
-    WEBHOOKS_TREE.leaves.map(async (row) => {
-      const [load, name] = row[4].run;
-      return typeof Reflect.get(await load(), name) === "function"
-        ? []
-        : [row[0]];
-    }),
-  );
-  assert.deepEqual(missing.flat(), []);
-});

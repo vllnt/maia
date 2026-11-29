@@ -2,9 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
 
 import type { CliDependencies, CliIo } from "../index.js";
 import { makeTestCli } from "../testing/cli.js";
+import {
+  absentNodeConnector,
+  scriptedDependencies,
+} from "../testing/scripted-node.js";
 
 import { CLI_PROTOCOL_VERSION } from "./commands.js";
 import { leafExample } from "./help.js";
@@ -59,6 +64,30 @@ void test("completion prints one shell's script, and refuses others and --json",
     ].map((argv) => cli(argv, "0.0.0", capture().io)),
   );
   assert.deepEqual(results, [64, 64, 64, 64]);
+});
+
+void test("agent extension digest hands the agent its leaf words and every token after them", async () => {
+  const handed: (readonly string[])[] = [];
+  const digestCli = makeTestCli(
+    scriptedDependencies(absentNodeConnector, {
+      runAgent: (arguments_) =>
+        Effect.sync(() => {
+          handed.push(arguments_);
+          return 0;
+        }),
+    }),
+  );
+  assert.equal(
+    await digestCli(
+      ["agent", "extension", "digest", "./extension.ts", "--extra"],
+      "0.0.0",
+      capture().io,
+    ),
+    0,
+  );
+  assert.deepEqual(handed, [
+    ["extension", "digest", "./extension.ts", "--extra"],
+  ]);
 });
 
 void test("every leaf the tree marks json: false refuses the global --json", async () => {

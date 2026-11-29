@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import test from "node:test";
 
 import * as Effect from "effect/Effect";
 
 import { type CliDependencies, type CliIo, makeCli } from "../index.js";
 import { makeTestCli, unexpected } from "../testing/cli.js";
+import {
+  answeringTransport,
+  scriptedConnection,
+  scriptedConnector,
+  scriptedDependencies,
+} from "../testing/scripted-node.js";
 
 const createIo = (stdin?: CliIo["stdin"]) => {
   const stderr: string[] = [];
@@ -1170,4 +1177,192 @@ void test("rejects ambiguous set input before dependency I/O", async () => {
   );
   assert.equal(calls, 0);
   assert.match(capture.stderr.join(""), /Exactly one/u);
+});
+
+const attachedAt = "2026-09-14T12:00:00.000Z";
+const attachment = {
+  checkout: {
+    baseRevision: "a".repeat(40),
+    branch: "main",
+    createdAt: attachedAt,
+    dirty: false,
+    headRevision: "b".repeat(40),
+    id: "checkout_01",
+    locationId: "location_01",
+    mode: "canonical",
+    ownership: { cleanup: "never", kind: "canonical" },
+    repositoryId: "repository_01",
+    revision: "1",
+    role: "attached",
+    schemaVersion: 1,
+    state: "ready",
+    updatedAt: attachedAt,
+    workspaceId: "workspace_01",
+  },
+  delivery: "new",
+  method: "workspace.repository.attach",
+  receipt: {
+    actorId: "actor_local_user",
+    aggregateRevision: "4",
+    commandId: "command_attach_01",
+    createdAt: attachedAt,
+    eventCursor: "9",
+    method: "workspace.repository.attach",
+    receiptId: "receipt_attach_01",
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: "workspace_01", type: "workspace" },
+    updatedAt: attachedAt,
+  },
+  repository: {
+    createdAt: attachedAt,
+    id: "repository_01",
+    locationId: "location_01",
+    name: "alpha",
+    projectId: "project_01",
+    revision: "1",
+    schemaVersion: 1,
+    updatedAt: attachedAt,
+    vcs: "git",
+  },
+  workspace: {
+    createdAt: attachedAt,
+    id: "workspace_01",
+    kind: "local-main",
+    name: "Main",
+    projectId: "project_01",
+    revision: "4",
+    schemaVersion: 1,
+    state: "ready",
+    updatedAt: attachedAt,
+  },
+} as const;
+
+/** The production CLI over a scripted Node that answers every request with `attachment`. */
+const attachCli = (requests: unknown[]) =>
+  makeCli(
+    scriptedDependencies(
+      scriptedConnector(
+        scriptedConnection(answeringTransport(attachment, requests)),
+      ),
+    ),
+  );
+
+void test("workspace repository attach sends one compare-and-set request with an absolute root and its basename", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const requests: unknown[] = [];
+      const capture = createIo();
+      assert.equal(
+        yield* attachCli(requests)(
+          [
+            "--json",
+            "workspace",
+            "repository",
+            "attach",
+            "repos/alpha",
+            "--workspace",
+            "workspace_01",
+            "--expected-revision",
+            "3",
+            "--command-id",
+            "command_attach_01",
+          ],
+          "0.0.0",
+          capture.io,
+        ),
+        0,
+      );
+      assert.deepEqual(requests, [
+        {
+          method: "workspace.repository.attach",
+          parameters: {
+            commandId: "command_attach_01",
+            expectedRevision: "3",
+            name: "alpha",
+            rootPath: resolve("repos/alpha"),
+            workspaceId: "workspace_01",
+          },
+        },
+      ]);
+      assert.deepEqual(capture.stderr, []);
+      assert.deepEqual(JSON.parse(capture.stdout.join("")), {
+        ok: true,
+        result: {
+          command: "workspace.repository.attach",
+          result: {
+            checkoutId: "checkout_01",
+            delivery: "new",
+            receipt: attachment.receipt,
+            repositoryId: "repository_01",
+            workspaceId: "workspace_01",
+            workspaceRevision: "4",
+          },
+        },
+      });
+    }),
+  ));
+
+void test("workspace repository attach keeps a given --name", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const requests: unknown[] = [];
+      assert.equal(
+        yield* attachCli(requests)(
+          [
+            "--json",
+            "workspace",
+            "repository",
+            "attach",
+            ".",
+            "--workspace",
+            "workspace_01",
+            "--expected-revision",
+            "3",
+            "--name",
+            "Alpha",
+          ],
+          "0.0.0",
+          createIo().io,
+        ),
+        0,
+      );
+      assert.equal(requests.length, 1);
+      const [request] = requests;
+      assert.equal(
+        typeof request === "object" && request !== null
+          ? Reflect.get(Reflect.get(request, "parameters"), "name")
+          : undefined,
+        "Alpha",
+      );
+    }),
+  ));
+
+(
+  [
+    ["--workspace", ["--expected-revision", "3"]],
+    ["--expected-revision", ["--workspace", "workspace_01"]],
+  ] as const
+).forEach(([missing, given]) => {
+  void test(`workspace repository attach without ${missing} exits 64 and sends nothing`, () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const requests: unknown[] = [];
+        const capture = createIo();
+        assert.equal(
+          yield* attachCli(requests)(
+            ["--json", "workspace", "repository", "attach", ".", ...given],
+            "0.0.0",
+            capture.io,
+          ),
+          64,
+        );
+        assert.deepEqual(requests, []);
+        assert.deepEqual(capture.stdout, []);
+        assert.equal(
+          JSON.parse(capture.stderr.join("")).error.code,
+          "invalid_argument",
+        );
+      }),
+    ));
 });

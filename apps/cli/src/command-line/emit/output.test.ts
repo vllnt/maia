@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { type CliIo, reportError, writeSuccess } from "./output.js";
+import type { ProtocolError } from "@maiaos/sdk";
+
+import { type CliIo, exitCodeOf, reportError, writeSuccess } from "./output.js";
 
 const createIo = () => {
   const stderr: string[] = [];
@@ -109,6 +111,59 @@ void test("keeps the root pointer when no command is known", () => {
   const capture = createIo();
   assert.equal(reportError(invalid, { io: capture.io, json: false }), 64);
   assert.match(capture.stderr.join(""), /Run 'maia --help' for usage\./u);
+});
+
+/**
+ * Every code `exitCodeOf` names, with `retryable: false`, so a code that
+ * leaves its set falls through to 70 (or 75 for a temporary code) and fails
+ * here; the last two rows are the fallback for a code no set names.
+ */
+const EXIT_CODES: readonly (readonly [ProtocolError["code"], number])[] = [
+  ["command_not_implemented", 64],
+  ["invalid_argument", 64],
+  ["node_ambiguous", 64],
+  ["turn_attachment_refused", 64],
+  ["resource_not_found", 66],
+  ["port_lease_not_found", 66],
+  ["authentication_failed", 77],
+  ["context_override_forbidden", 77],
+  ["role_denied", 77],
+  ["session_command_refused", 77],
+  ["session_spawn_wider", 77],
+  ["terminal_program_not_admitted", 77],
+  ["node_context_unavailable", 69],
+  ["node_unavailable", 69],
+  ["platform_unsupported", 69],
+  ["protocol_incompatible", 69],
+  ["terminal_containment_unsupported", 69],
+  ["deadline_exceeded", 74],
+  ["outcome_unknown", 76],
+  ["guard_leases_per_session_exceeded", 75],
+  ["guard_live_children_exceeded", 75],
+  ["guard_messages_per_minute_exceeded", 75],
+  ["held", 75],
+  ["saturated", 75],
+  ["spawn_concurrency_exceeded", 75],
+  ["guard_depth_exceeded", 70],
+  ["spawn_depth_exceeded", 70],
+  ["spawn_fan_out_exceeded", 70],
+  ["storage_failed", 70],
+];
+
+EXIT_CODES.forEach(([code, exit]) => {
+  void test(`exits ${String(exit)} for ${code} that is not retryable`, () => {
+    assert.equal(
+      exitCodeOf({ code, message: "bounded", retryable: false }),
+      exit,
+    );
+  });
+});
+
+void test("exits 75 for a retryable code that no set names", () => {
+  assert.equal(
+    exitCodeOf({ code: "storage_failed", message: "bounded", retryable: true }),
+    75,
+  );
 });
 
 void test("exits 77 when the Node's Terminal policy does not list a program", () => {

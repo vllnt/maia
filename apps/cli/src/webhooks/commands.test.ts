@@ -293,22 +293,74 @@ void test("--confirm-stdin refuses a preview of another action than its leaf nam
   assert.deepEqual(output.requests, []);
 });
 
+const redeliveryPreview = {
+  actorId: "actor_local_user",
+  change: redelivering,
+  commandId: "command_hook",
+  current: record,
+  expiresAt: "2026-11-03T12:00:30.000Z",
+  inputDigest: digest,
+  issuedAt: at,
+  method: "webhooks.change.preview",
+  proof,
+  webhookId: hookId,
+} as const;
+/** A confirmed redelivery moves its webhook to the next revision, as the SDK checks. */
+const redelivered = {
+  ...removed,
+  deliveryId,
+  kind: "redeliver",
+  webhook: { ...record, revision: "2" },
+};
+const redeliver = [
+  "webhooks",
+  "redeliver",
+  deliveryId,
+  "--expected-revision",
+  "1",
+  "--command-id",
+  "command_hook",
+] as const;
+
 void test("webhooks redeliver sends the delivery and revision to the preview", async () => {
-  const output = answering({});
-  await output.run([
-    "webhooks",
-    "redeliver",
-    deliveryId,
-    "--expected-revision",
-    "1",
-    "--command-id",
-    "command_hook",
-    "--dry-run",
+  const output = answering(redeliveryPreview);
+  assert.equal(await output.run([...redeliver, "--dry-run"]), 0);
+  assert.deepEqual(output.requests, [
+    {
+      method: "webhooks.change.preview",
+      parameters: { change: redelivering, commandId: "command_hook" },
+    },
   ]);
-  assert.deepEqual((output.requests[0] as { parameters: unknown }).parameters, {
-    change: redelivering,
-    commandId: "command_hook",
-  });
+});
+
+void test("webhooks redeliver --yes previews, then confirms the redelivery with the preview's digest", async () => {
+  const output = fixture((payload) => ({
+    ok: true,
+    result:
+      Reflect.get(new Object(payload), "method") === "webhooks.change.preview"
+        ? redeliveryPreview
+        : redelivered,
+  }));
+  assert.equal(
+    await output.run([...redeliver, "--yes"]),
+    0,
+    output.stderr.join(""),
+  );
+  assert.deepEqual(output.requests, [
+    {
+      method: "webhooks.change.preview",
+      parameters: { change: redelivering, commandId: "command_hook" },
+    },
+    {
+      method: "webhooks.change.confirm",
+      parameters: {
+        change: redelivering,
+        commandId: "command_hook",
+        inputDigest: digest,
+        proof,
+      },
+    },
+  ]);
 });
 
 void test("webhooks add refuses an invalid spec before any request", async () => {

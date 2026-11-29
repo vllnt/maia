@@ -138,22 +138,28 @@ type Answers = Readonly<Record<string, unknown>>;
 
 const fixture = (
   answers: Answers,
-  terminal: { readonly answer?: string; readonly interactive?: boolean } = {},
+  terminal: {
+    readonly answer?: string;
+    readonly interactive?: boolean;
+    readonly stdin?: string;
+  } = {},
 ) => {
   const out: string[] = [];
   const error: string[] = [];
   const asked: string[] = [];
   const requests: unknown[] = [];
+  const { answer, interactive = false, stdin } = terminal;
   const io: CliIo = {
-    interactive: terminal.interactive ?? false,
+    interactive,
     prompt: (question) =>
       Effect.sync(() => {
         asked.push(question);
-        return terminal.answer;
+        return answer;
       }),
     stderr: (text) => {
       error.push(text);
     },
+    ...(stdin === undefined ? {} : { stdin: () => Effect.succeed(stdin) }),
     stdout: (text) => {
       out.push(text);
     },
@@ -733,6 +739,46 @@ void test("update-policy set --yes previews, then confirms the exact preview", a
     /codex-cli: update policy notify -> off\. Maia stops proposing updates/u,
   );
   assert.match(shown, /codex-cli: update policy off \(receipt receipt_01\)/u);
+});
+
+void test("update-policy set --confirm-stdin confirms a piped --dry-run preview once, without previewing again", async () => {
+  const dry = fixture({
+    ["connection.upkeep.preview"]: policyPreview("notify", "off"),
+  });
+  assert.equal(await dry.run(["--json", ...setOff, "--dry-run"]), 0);
+  const piping = fixture(
+    {
+      ["connection.upkeep.confirm"]: policySet,
+      ["connection.upkeep.preview"]: policyPreview("notify", "off"),
+    },
+    { stdin: dry.out.join("") },
+  );
+  assert.equal(
+    await piping.run([
+      "--json",
+      "connection",
+      "update-policy",
+      "set",
+      "--confirm-stdin",
+    ]),
+    0,
+  );
+  assert.deepEqual(piping.requests, [
+    {
+      method: "connection.upkeep.confirm",
+      parameters: {
+        commandId: "command_policy",
+        executor: "codex-cli",
+        inputDigest: digest,
+        policy: "off",
+        proof,
+      },
+    },
+  ]);
+  assert.equal(
+    JSON.parse(piping.out.join("")).result.command,
+    "connection.update-policy.set",
+  );
 });
 
 void test("update-policy set asks a person, and a policy already held changes nothing", async () => {

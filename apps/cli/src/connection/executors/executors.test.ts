@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { EXECUTOR_IDS } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
+import { TestClock } from "effect/testing";
 
-import { makeTestCli } from "../../testing/cli.js";
+import { type CliIo, makeCli } from "../../index.js";
+import { makeTestCli, testEnvironment } from "../../testing/cli.js";
 import {
   ACCOUNT_ROOT,
   executorsReport,
@@ -51,20 +54,36 @@ const nodeAnswer =
       : { ok: true, result: { executor, method: "connection.executors.show" } };
   };
 
-/** The Node reports as of `now`, which the CLI's own clock reads a moment later. */
-const run = async (argv: readonly string[], now = Date.now()) => {
+/** The fixed time the Node reports as of and the CLI's test clock reads. */
+const NOW = Date.parse("2026-11-19T10:00:00.000Z");
+
+/** Runs one invocation with the clock at `NOW`: its exit code, requests and output. */
+const run = (argv: readonly string[]) => {
   const requests: unknown[] = [];
   const stdout: string[] = [];
   const stderr: string[] = [];
-  const code = await makeTestCli(
-    scriptedDependencies(absentNodeConnector, {
-      call: scriptedCall(nodeAnswer(executorsReport(now)), requests),
-    }),
-  )(argv, "0.0.0", {
+  const io: CliIo = {
     stderr: (text) => stderr.push(text),
     stdout: (text) => stdout.push(text),
-  });
-  return { code, requests, stderr: stderr.join(""), stdout: stdout.join("") };
+  };
+  const cli = makeCli(
+    scriptedDependencies(absentNodeConnector, {
+      call: scriptedCall(nodeAnswer(executorsReport(NOW)), requests),
+    }),
+  );
+  return Effect.runPromise(
+    TestClock.setTime(NOW).pipe(
+      Effect.andThen(cli(argv, "0.0.0", io)),
+      Effect.provide(testEnvironment([])),
+      Effect.provide(TestClock.layer()),
+      Effect.map((code) => ({
+        code,
+        requests,
+        stderr: stderr.join(""),
+        stdout: stdout.join(""),
+      })),
+    ),
+  );
 };
 
 /** How fresh each of the codex accounts' readings is, in the order the fixture lists them. */
@@ -88,15 +107,14 @@ const readTime = (now: number, agoMs: number) =>
   new Date(now - agoMs).toISOString().slice(0, 16);
 
 void test("executors list reports every account of each executor with its login, usage, the state of its reading and models, and no path", async () => {
-  const now = Date.now();
-  const listed = await run(["--json", "executors", "list"], now);
+  const listed = await run(["--json", "executors", "list"]);
   assert.equal(listed.code, 0);
   assert.deepEqual(listed.requests, [
     { method: "connection.executors.list", parameters: {} },
   ]);
   assert.deepEqual(JSON.parse(listed.stdout).result, {
     command: "connection.executors.list",
-    result: { executors: redacted(now), method: "connection.executors.list" },
+    result: { executors: redacted(NOW), method: "connection.executors.list" },
   });
   assert.equal(listed.stdout.includes(ACCOUNT_ROOT), false);
 });
@@ -139,8 +157,7 @@ void test("an account the adapter never read reports no usage and no number", as
 });
 
 void test("executors list prints one line per account, dates each reading and keeps an executor without an account", async () => {
-  const now = Date.now();
-  const listed = await run(["executors", "list"], now);
+  const listed = await run(["executors", "list"]);
   assert.equal(listed.code, 0);
   assert.match(
     listed.stdout,
@@ -163,7 +180,7 @@ void test("executors list prints one line per account, dates each reading and ke
   assert.match(
     listed.stdout,
     new RegExp(
-      `^${EXECUTOR_IDS.codex} +${STALE_ACCOUNT} +account-c +enabled +signed-in +5h 80% resets 2026-11-19T15:00Z \\(stale, read ${readTime(now, 3_600_000)}Z\\) +-$`,
+      `^${EXECUTOR_IDS.codex} +${STALE_ACCOUNT} +account-c +enabled +signed-in +5h 80% resets 2026-11-19T15:00Z \\(stale, read ${readTime(NOW, 3_600_000)}Z\\) +-$`,
       "mu",
     ),
   );
@@ -182,11 +199,7 @@ void test("executors list prints one line per account, dates each reading and ke
 });
 
 void test("executors show names an executor's capabilities and its accounts", async () => {
-  const now = Date.now();
-  const json = await run(
-    ["--json", "executors", "show", EXECUTOR_IDS.codex],
-    now,
-  );
+  const json = await run(["--json", "executors", "show", EXECUTOR_IDS.codex]);
   assert.equal(json.code, 0);
   assert.deepEqual(json.requests, [
     {
@@ -196,7 +209,7 @@ void test("executors show names an executor's capabilities and its accounts", as
   ]);
   assert.deepEqual(JSON.parse(json.stdout).result, {
     command: "connection.executors.show",
-    result: { executor: redacted(now)[0], method: "connection.executors.show" },
+    result: { executor: redacted(NOW)[0], method: "connection.executors.show" },
   });
   assert.equal(json.stdout.includes(ACCOUNT_ROOT), false);
   const text = await run(["executors", "show", EXECUTOR_IDS.codex]);

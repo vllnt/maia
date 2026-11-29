@@ -836,9 +836,16 @@ const confirmationRun = async (
   };
 };
 
-void test("every two-phase usage in the tree is covered by the confirmation contract", () => {
-  assert.equal(TWO_PHASE_USAGES.length, 55);
-  assert.equal(new Set(TWO_PHASE_USAGES.map(({ usage }) => usage)).size, 55);
+void test("every two-phase leaf in the tree is covered by the confirmation contract", () => {
+  const covered = new Set(TWO_PHASE_USAGES.map(({ usage }) => usage));
+  assert.equal(covered.size, TWO_PHASE_USAGES.length);
+  assert.deepEqual(
+    treeNodes()
+      .filter((node) => node.kind === "two-phase")
+      .flatMap((node) => node.forms.map((form) => form.usage))
+      .filter((usage) => !covered.has(usage)),
+    [],
+  );
 });
 
 TWO_PHASE_USAGES.forEach(({ path, usage }) => {
