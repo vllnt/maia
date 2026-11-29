@@ -23,7 +23,7 @@ export type LaunchedNode = {
  * outlives the command; closing the scope never stops it.
  */
 export type StartLocalNode = (
-  profile: string | undefined,
+  profile?: string,
 ) => Effect.Effect<LaunchedNode, LocalNodeLaunchError, Scope.Scope>;
 
 const NODE_EXECUTABLE = "maia-node";

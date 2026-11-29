@@ -2,7 +2,6 @@ import type { LocalNodeStatusResult, ProtocolError } from "@maiaos/sdk";
 import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 
 import {
@@ -23,6 +22,7 @@ import {
   type TwoPhaseMode,
   writeSuccess,
 } from "../command-line/index.js";
+import { discoveryError, discoveryReason } from "../local-node/index.js";
 
 import { ACTIVE_SESSIONS_QUERY } from "./reading.js";
 
@@ -31,12 +31,14 @@ const START_DEADLINE = Duration.seconds(60);
 const STOP_DEADLINE = Duration.seconds(60);
 const POLL = Schedule.spaced(Duration.millis(250));
 /**
- * Launches per start. The old Node publishes no descriptor while it still
- * holds its profile lock for a moment after a stop, so a launch then exits
- * at once; the next one starts once the lock is free.
+ * The exit code `maia-node` gives for a failure worth a retry, such as a
+ * profile lock that another Node still holds: one that starts and has not
+ * published its descriptor yet, or one that stops and has not released it.
  */
-const LAUNCH_ATTEMPTS = 3;
-const RELAUNCH_DELAY = Duration.seconds(1);
+const EXIT_TEMPORARY_FAILURE = 75;
+/** The wait before a relaunch: 0.5 s, doubled per launch, at most 5 s. */
+const relaunchDelay = (launches: number) =>
+  Duration.millis(Math.min(500 * 2 ** (launches - 1), 5000));
 
 class LifecycleError extends Data.TaggedError("LifecycleError")<{
   readonly error: ProtocolError;
@@ -54,11 +56,37 @@ const nodeStart = (context: CommandContext): string =>
 const readStatus = (context: CommandContext) =>
   Effect.suspend(() => context.dependencies.readStatus());
 
-/** The Node's status, or none when no Node answers. */
-const currentStatus = (context: CommandContext) =>
+/**
+ * What a status read finds: a ready Node, nothing at all, or a Node that is
+ * there but unsettled (starting or stopping, so discovery cannot confirm its
+ * identity yet). A Node that refuses, or a profile this machine cannot
+ * resolve, fails with the discovery's own error: a launch cannot fix it.
+ */
+type Presence =
+  | { readonly status: LocalNodeStatusResult; readonly tag: "ready" }
+  | { readonly tag: "absent" | "unsettled" };
+
+const observe = (context: CommandContext) =>
   readStatus(context).pipe(
-    Effect.map(Option.some),
-    Effect.orElseSucceed(() => Option.none<LocalNodeStatusResult>()),
+    Effect.map((status): Presence => ({ status, tag: "ready" })),
+    Effect.catch((error) => {
+      const reason = discoveryReason(error);
+      const refusal = discoveryError(error);
+      if (reason === "transport_failed")
+        return Effect.succeed<Presence>({ tag: "absent" });
+      if (reason !== "discovery_invalid" && refusal !== undefined)
+        return Effect.fail(new LifecycleError({ error: refusal }));
+      return Effect.succeed<Presence>({ tag: "unsettled" });
+    }),
+  );
+
+/** Polls until the Node answers ready or nothing is there. */
+const settled = (context: CommandContext) =>
+  observe(context).pipe(
+    Effect.repeat({
+      schedule: POLL,
+      until: (presence) => presence.tag !== "unsettled",
+    }),
   );
 
 const notReady = () => fail("node_unavailable", "not ready", true);
@@ -116,47 +144,45 @@ const exitedEarly = (context: CommandContext, code: number) =>
   );
 
 /**
- * Launches until a Node answers ready, relaunching while a launch exits
- * before it. A launch that exits while a Node serves lost the profile lock to
- * another start or to the Node's own service, so that Node counts as running.
+ * Waits while a Node starts or stops, and launches one while nothing is
+ * there. A launch that exits with a temporary failure lost the profile lock
+ * to a Node that starts or stops, so the loop looks again after a backoff; a
+ * Node that then answers counts as running, not as launched. Any other exit
+ * fails at once. `launched` reports whether this command's own launch was the
+ * one that came up ready; when two starts race, both may say so.
  */
-const launchUntilReady = (
+const startUntilReady = (
   context: CommandContext,
-  attempt = 1,
+  launches = 0,
 ): Effect.Effect<Started, CliArgumentError | LifecycleError, CliServices> =>
   Effect.gen(function* () {
+    const presence = yield* settled(context);
+    if (presence.tag === "ready")
+      return { launched: false, status: presence.status };
     const outcome = yield* launchOnce(context);
     if (outcome.tag === "ready")
       return { launched: true, status: outcome.status };
-    const serving = yield* currentStatus(context);
-    if (Option.isSome(serving) && serving.value.lifecycle === "ready")
-      return { launched: false, status: serving.value };
-    if (attempt >= LAUNCH_ATTEMPTS)
+    if (outcome.code !== EXIT_TEMPORARY_FAILURE)
       return yield* exitedEarly(context, outcome.code);
-    yield* Effect.sleep(RELAUNCH_DELAY);
-    return yield* launchUntilReady(context, attempt + 1);
+    yield* Effect.sleep(relaunchDelay(launches + 1));
+    return yield* startUntilReady(context, launches + 1);
   });
 
 /** The running Node unchanged, or one this command starts and waits for. */
 const ensureRunning = (context: CommandContext) =>
-  Effect.gen(function* () {
-    const running = yield* currentStatus(context);
-    if (Option.isSome(running))
-      return { launched: false, status: running.value } satisfies Started;
-    return yield* launchUntilReady(context).pipe(
-      Effect.timeoutOrElse({
-        duration: START_DEADLINE,
-        orElse: () =>
-          Effect.fail(
-            fail(
-              "deadline_exceeded",
-              `The Node did not answer ready within ${String(Duration.toSeconds(START_DEADLINE))} s; '${nodeCommand(context, "node status")}' shows where it stands.`,
-              true,
-            ),
+  startUntilReady(context).pipe(
+    Effect.timeoutOrElse({
+      duration: START_DEADLINE,
+      orElse: () =>
+        Effect.fail(
+          fail(
+            "deadline_exceeded",
+            `The Node did not answer ready within ${String(Duration.toSeconds(START_DEADLINE))} s; '${nodeCommand(context, "node status")}' shows where it stands.`,
+            true,
           ),
-      }),
-    );
-  });
+        ),
+    }),
+  );
 
 const instanceOf = (status: LocalNodeStatusResult) => ({
   instanceId: status.instanceId,
@@ -220,15 +246,15 @@ type RestartPreview = {
 const notRunning = (context: CommandContext) =>
   fail(
     "node_unavailable",
-    `No Node of this profile answers, so nothing restarts. Start it: ${nodeCommand(context, "node start")}`,
+    `No Node of this profile answers ready, so nothing restarts. Start it: ${nodeCommand(context, "node start")}`,
     true,
   );
 
 const previewRestart = (context: CommandContext) =>
   Effect.gen(function* () {
-    const status = yield* readStatus(context).pipe(
-      Effect.mapError(() => notRunning(context)),
-    );
+    const presence = yield* observe(context);
+    if (presence.tag !== "ready") return yield* notRunning(context);
+    const { status } = presence;
     const listed = yield* context.dependencies.listSessions(
       ACTIVE_SESSIONS_QUERY,
     );
