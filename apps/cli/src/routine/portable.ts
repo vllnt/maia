@@ -25,6 +25,7 @@ export type ImportRefusal = {
     | "file_invalid"
     | "host_mismatch"
     | "host_unknown"
+    | "prompt_link"
     | "prompt_missing"
     | "prompt_too_large"
     | "schedule_unsupported"

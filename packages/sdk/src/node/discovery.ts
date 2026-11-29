@@ -184,6 +184,110 @@ const sameFileSnapshot = (left: BigIntStats, right: BigIntStats): boolean =>
   left.ctimeNs === right.ctimeNs &&
   left.mtimeNs === right.mtimeNs;
 
+/**
+ * Where a no-follow read stopped: `unsafe` is a path that is no regular file
+ * within the byte bound, and `changed` a file replaced during the read.
+ */
+export type NoFollowReadStep =
+  "changed" | "close" | "open" | "read" | "stat" | "unsafe";
+
+/** One no-follow read: the path, its byte bound, and the caller's decoder and errors. */
+export type NoFollowReadOptions<TValue, TError> = {
+  /** A further check of the metadata, run each time the read inspects the file. */
+  readonly check?: (metadata: BigIntStats) => Effect.Effect<void, TError>;
+  /** Turns the bytes into the value; the read zeroes the bytes when it ends. */
+  readonly decode: (bytes: Buffer) => Effect.Effect<TValue, TError>;
+  /** The caller's error for the step that stopped the read. */
+  readonly fail: (step: NoFollowReadStep) => TError;
+  readonly maxBytes: number;
+  readonly path: string;
+};
+
+const NO_FOLLOW_FLAGS =
+  constants.O_RDONLY |
+  (process.platform === "win32"
+    ? 0
+    : constants.O_NOFOLLOW | constants.O_NONBLOCK);
+
+const readBounded = Effect.fn("NoFollowRead.readBounded")(function* <TError>(
+  handle: FileHandle,
+  maxBytes: number,
+  fail: (step: NoFollowReadStep) => TError,
+): Effect.fn.Return<Buffer, TError> {
+  const bytes = Buffer.alloc(maxBytes + 1);
+  let offset = 0;
+  let complete = false;
+  yield* Effect.whileLoop({
+    body: () =>
+      Effect.tryPromise({
+        catch: () => fail("read"),
+        try: () =>
+          handle.read(bytes, offset, bytes.byteLength - offset, offset),
+      }),
+    step: (result) => {
+      complete = result.bytesRead === 0;
+      offset += result.bytesRead;
+    },
+    while: () => !complete && offset < bytes.byteLength,
+  });
+  return bytes.subarray(0, offset);
+});
+
+const readNoFollowHandle = Effect.fn("NoFollowRead.readHandle")(function* <
+  TValue,
+  TError,
+>(
+  handle: FileHandle,
+  { check, decode, fail, maxBytes, path }: NoFollowReadOptions<TValue, TError>,
+): Effect.fn.Return<TValue, TError> {
+  const accept = (metadata: BigIntStats) =>
+    metadata.isFile() && metadata.size <= BigInt(maxBytes)
+      ? (check?.(metadata) ?? Effect.void)
+      : Effect.fail(fail("unsafe"));
+  const inspect = Effect.tryPromise({
+    catch: () => fail("stat"),
+    try: () => handle.stat({ bigint: true }),
+  }).pipe(Effect.tap(accept));
+  const before = yield* inspect;
+  const bytes = yield* readBounded(handle, maxBytes, fail);
+  return yield* Effect.gen(function* () {
+    const after = yield* inspect;
+    const current = yield* Effect.tryPromise({
+      catch: () => fail("changed"),
+      try: () => lstat(path, { bigint: true }),
+    }).pipe(Effect.tap(accept));
+    if (!sameFileSnapshot(before, after) || !sameFileSnapshot(after, current))
+      return yield* Effect.fail(fail("changed"));
+    return yield* decode(bytes);
+  }).pipe(Effect.ensuring(Effect.sync(() => bytes.fill(0))));
+});
+
+/**
+ * Reads one regular file of at most `maxBytes` without following a symbolic
+ * link at its path. It opens the path no-follow, reads from the open file,
+ * and decodes the bytes when the open file and the path are the same
+ * unchanged file before and after the read. The caller resolves the folder.
+ */
+export const readFileNoFollow = Effect.fn("NoFollowRead.readFile")(function* <
+  TValue,
+  TError,
+>(
+  options: NoFollowReadOptions<TValue, TError>,
+): Effect.fn.Return<TValue, TError> {
+  return yield* Effect.acquireUseRelease(
+    Effect.tryPromise({
+      catch: () => options.fail("open"),
+      try: () => open(options.path, NO_FOLLOW_FLAGS),
+    }),
+    (handle) => readNoFollowHandle(handle, options),
+    (handle) =>
+      Effect.tryPromise({
+        catch: () => options.fail("close"),
+        try: () => handle.close(),
+      }),
+  );
+});
+
 const validateCredentialMetadata = Effect.fn(
   "LocalNodeTransport.validateCredentialMetadata",
 )(function* (
@@ -214,34 +318,6 @@ const validateCredentialMetadata = Effect.fn(
   }
 });
 
-const readBoundedCredential = Effect.fn(
-  "LocalNodeTransport.readBoundedCredential",
-)(function* (
-  handle: FileHandle,
-): Effect.fn.Return<Buffer, LocalNodeTransportError> {
-  const bytes = Buffer.alloc(MAX_CREDENTIAL_FILE_BYTES + 1);
-  let offset = 0;
-  let complete = false;
-  yield* Effect.whileLoop({
-    body: () =>
-      Effect.tryPromise({
-        catch: () =>
-          makeTransportError(
-            "credential_invalid",
-            "The Maia local credential could not be read.",
-          ),
-        try: () =>
-          handle.read(bytes, offset, bytes.byteLength - offset, offset),
-      }),
-    step: (result) => {
-      complete = result.bytesRead === 0;
-      offset += result.bytesRead;
-    },
-    while: () => !complete && offset < bytes.byteLength,
-  });
-  return bytes.subarray(0, offset);
-});
-
 const decodeCredential = Effect.fn("LocalNodeTransport.decodeCredential")(
   function* (bytes: Buffer): Effect.fn.Return<string, LocalNodeTransportError> {
     return yield* Effect.try({
@@ -266,117 +342,15 @@ const decodeCredential = Effect.fn("LocalNodeTransport.decodeCredential")(
   },
 );
 
-const statCredentialHandle = Effect.fn(
-  "LocalNodeTransport.statCredentialHandle",
-)(function* (
-  handle: FileHandle,
-): Effect.fn.Return<BigIntStats, LocalNodeTransportError> {
-  return yield* Effect.tryPromise({
-    catch: () =>
-      makeTransportError(
-        "credential_invalid",
-        "The Maia local credential metadata is unavailable.",
-      ),
-    try: () => handle.stat({ bigint: true }),
-  });
-});
-
-const statCredentialPath = Effect.fn("LocalNodeTransport.statCredentialPath")(
-  function* (
-    credentialPath: string,
-  ): Effect.fn.Return<BigIntStats, LocalNodeTransportError> {
-    return yield* Effect.tryPromise({
-      catch: () =>
-        makeTransportError(
-          "credential_invalid",
-          "The Maia local credential changed while being read.",
-        ),
-      try: () => lstat(credentialPath, { bigint: true }),
-    });
-  },
-);
-
-type CredentialSnapshotInput = {
-  readonly before: BigIntStats;
-  readonly bytes: Buffer;
-  readonly credentialPath: string;
-  readonly handle: FileHandle;
-};
-
-const validateCredentialSnapshot = Effect.fn(
-  "LocalNodeTransport.validateCredentialSnapshot",
-)(function* (
-  input: CredentialSnapshotInput,
-): Effect.fn.Return<string, LocalNodeTransportError> {
-  const after = yield* statCredentialHandle(input.handle);
-  yield* validateCredentialMetadata(after);
-  const current = yield* statCredentialPath(input.credentialPath);
-  yield* validateCredentialMetadata(current);
-  if (
-    !sameFileSnapshot(input.before, after) ||
-    !sameFileSnapshot(after, current)
-  ) {
-    return yield* Effect.fail(
-      makeTransportError(
-        "credential_invalid",
-        "The Maia local credential changed while being read.",
-      ),
-    );
-  }
-  return yield* decodeCredential(input.bytes);
-});
-
-const readCredentialHandle = Effect.fn(
-  "LocalNodeTransport.readCredentialHandle",
-)(function* (
-  credentialPath: string,
-  handle: FileHandle,
-): Effect.fn.Return<string, LocalNodeTransportError> {
-  const before = yield* statCredentialHandle(handle);
-  yield* validateCredentialMetadata(before);
-  const bytes = yield* readBoundedCredential(handle);
-  return yield* validateCredentialSnapshot({
-    before,
-    bytes,
-    credentialPath,
-    handle,
-  }).pipe(Effect.ensuring(Effect.sync(() => bytes.fill(0))));
-});
-
-const openCredential = Effect.fn("LocalNodeTransport.openCredential")(
-  function* (
-    credentialPath: string,
-  ): Effect.fn.Return<FileHandle, LocalNodeTransportError> {
-    const flags =
-      constants.O_RDONLY |
-      (process.platform === "win32"
-        ? 0
-        : constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    return yield* Effect.tryPromise({
-      catch: () =>
-        makeTransportError(
-          "credential_invalid",
-          "The Maia local credential is unavailable.",
-        ),
-      try: () => open(credentialPath, flags),
-    });
-  },
-);
-
-const closeCredential = Effect.fn("LocalNodeTransport.closeCredential")(
-  function* (
-    handle: FileHandle,
-  ): Effect.fn.Return<void, LocalNodeTransportError> {
-    yield* Effect.tryPromise({
-      catch: () =>
-        makeTransportError(
-          "credential_invalid",
-          "The Maia local credential could not be closed.",
-        ),
-      try: () => handle.close(),
-    });
-  },
-);
+/** What the local credential read reports for each step of its no-follow read. */
+const CREDENTIAL_READ_FAILURES = {
+  changed: "The Maia local credential changed while being read.",
+  close: "The Maia local credential could not be closed.",
+  open: "The Maia local credential is unavailable.",
+  read: "The Maia local credential could not be read.",
+  stat: "The Maia local credential metadata is unavailable.",
+  unsafe: "The Maia local credential is unsafe.",
+} as const satisfies Record<NoFollowReadStep, string>;
 
 const readCredential = Effect.fn("LocalNodeTransport.readCredential")(
   function* (
@@ -390,11 +364,17 @@ const readCredential = Effect.fn("LocalNodeTransport.readCredential")(
         ),
       ),
     );
-    return yield* Effect.acquireUseRelease(
-      openCredential(credentialPath),
-      (handle) => readCredentialHandle(credentialPath, handle),
-      closeCredential,
-    );
+    return yield* readFileNoFollow({
+      check: validateCredentialMetadata,
+      decode: decodeCredential,
+      fail: (step) =>
+        makeTransportError(
+          "credential_invalid",
+          CREDENTIAL_READ_FAILURES[step],
+        ),
+      maxBytes: MAX_CREDENTIAL_FILE_BYTES,
+      path: credentialPath,
+    });
   },
 );
 

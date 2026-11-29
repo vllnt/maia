@@ -185,6 +185,16 @@ const boundaryAdapters = [
       "The suspend-aware clock ends each sample with a read after which no fiber waits. Effect's FileSystem completes through the event loop, where a suspend can fall between the kernel's capture and the reading's use.",
   },
   {
+    adapter: "Agent context file read",
+    allows: [
+      "restricted-imports/fileSystem",
+      "restricted-imports/secureFileSystem",
+    ],
+    files: ["packages/agent/src/resources/agents-files.ts"],
+    reason:
+      "The standalone agent resolves its resource plan with no platform layer: the package depends on no Effect platform package. This file lifts the real-path check and the no-follow, bounded read of each AGENTS.md from one open file into Effect at once.",
+  },
+  {
     adapter: "Node API HTTP server",
     allows: ["restricted-imports/http"],
     files: [

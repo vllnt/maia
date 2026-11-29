@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import * as Crypto from "effect/Crypto";
@@ -8,7 +11,7 @@ import * as Fiber from "effect/Fiber";
 
 import { MaiaClientError } from "../index.js";
 
-import { connectNodeApiEffect } from "./effect.js";
+import { connectNodeApiEffect, readFileNoFollow } from "./effect.js";
 import {
   cleanup,
   createDiscoveryFixture,
@@ -113,4 +116,75 @@ void test("interrupting discovery aborts and closes its HTTP request", async () 
   } finally {
     await cleanup(fixture);
   }
+});
+
+const MAX_READ_BYTES = 8;
+
+/** The text at a path, or `failed:` and the step that stopped the read; `held` is what the decoder received. */
+const readNoFollow = async (path: string) => {
+  const held: Buffer[] = [];
+  const result = await Effect.runPromise(
+    readFileNoFollow({
+      decode: (bytes) =>
+        Effect.sync(() => {
+          held.push(bytes);
+          return bytes.toString("utf8");
+        }),
+      fail: (step) => step,
+      maxBytes: MAX_READ_BYTES,
+      path,
+    }).pipe(
+      Effect.match({
+        onFailure: (step) => `failed:${step}`,
+        onSuccess: (text) => text,
+      }),
+    ),
+  );
+  return { held, result };
+};
+
+const withFolder = async (
+  run: (folder: string) => Promise<void>,
+): Promise<void> => {
+  const folder = await mkdtemp(join(tmpdir(), "maia-no-follow-read-"));
+  try {
+    await run(folder);
+  } finally {
+    await rm(folder, { force: true, recursive: true });
+  }
+};
+
+void test("the no-follow read returns a regular file within its bound and zeroes the bytes after decoding", async () => {
+  await withFolder(async (folder) => {
+    await writeFile(join(folder, "file"), "inside");
+    assert.deepEqual(await readNoFollow(join(folder, "file")), {
+      held: [Buffer.alloc("inside".length)],
+      result: "inside",
+    });
+  });
+});
+
+void test("the no-follow read never follows a symbolic link at its path", async () => {
+  await withFolder(async (folder) => {
+    await writeFile(join(folder, "target"), "outside");
+    await symlink(join(folder, "target"), join(folder, "link"));
+    const { held, result } = await readNoFollow(join(folder, "link"));
+    assert.match(result, /^failed:(?:open|unsafe)$/u);
+    assert.deepEqual(held, []);
+  });
+});
+
+void test("the no-follow read refuses a folder, a file over its bound and a missing path", async () => {
+  await withFolder(async (folder) => {
+    await writeFile(join(folder, "large"), "x".repeat(MAX_READ_BYTES + 1));
+    const reads = await Promise.all(
+      [folder, join(folder, "large"), join(folder, "missing")].map(
+        readNoFollow,
+      ),
+    );
+    assert.deepEqual(
+      reads.map(({ result }) => result),
+      ["failed:unsafe", "failed:unsafe", "failed:open"],
+    );
+  });
 });

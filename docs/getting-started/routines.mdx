@@ -171,7 +171,7 @@ Text output is one line per fire, in padded columns:
 maia routine import <path>... --project <project-id> [--prompts <dir>] [--connection <connection-id>] (--dry-run | --yes)
 ```
 
-`routine import` creates routines from `vllnt.routine/v1` files. A path is a file, or a folder whose `.json` files are read in name order. One import takes at most 50 files, and a file or prompt file may hold at most 64 KiB.
+`routine import` creates routines from `vllnt.routine/v1` files. A path is a file, or a folder whose `.json` files are read in name order. A `.json` file in such a folder that is a symbolic link is a usage error; name the file itself to import it. One import takes at most 50 files, and a file or prompt file may hold at most 64 KiB.
 
 The import always previews first. `--dry-run` prints the plan and changes nothing. `--yes` previews each routine again and creates it. In a terminal with neither flag, the import shows the plan and asks before it creates anything. `--confirm-stdin` is refused with exit code 64: there is no single preview to take back.
 
@@ -228,7 +228,7 @@ Before you answer, run these read-only commands and use their output:
 - disk: df -h
 ```
 
-The prompt may hold at most 16384 bytes, or the file is refused as `prompt_too_large`. The import looks for the prompt file in `--prompts`, then in the `prompts` folder beside the routine file's folder, then next to the routine file. A prompt file in none of them is `prompt_missing`.
+The prompt may hold at most 16384 bytes, or the file is refused as `prompt_too_large`. The import looks for the prompt file in `--prompts`, then in the `prompts` folder beside the routine file's folder, then next to the routine file. A prompt file in none of them is `prompt_missing`. The import follows no link to a prompt: a prompt file or a `prompts` folder that is a symbolic link, and a prompt file with a second hard link, are refused as `prompt_link`.
 
 ### Schedules the import maps
 

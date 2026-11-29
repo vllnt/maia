@@ -4,6 +4,14 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { Effect } from "effect";
 
+import {
+  type AgentsFile,
+  type AgentsFileError,
+  isWithin,
+  MAX_AGENTS_FILE_BYTES,
+  readAgentsFiles,
+} from "./agents-files.js";
+
 const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/u;
 const CONFIG_PATH = join(".maia", "maia.json");
 
@@ -18,12 +26,14 @@ type PinnedResource = {
  * `--extension <path>`.
  */
 export type AgentResourcePlan = {
-  readonly agentsFiles: readonly {
-    readonly content: string;
-    readonly path: string;
-  }[];
+  readonly agentsFiles: readonly AgentsFile[];
   readonly projectRoot?: string;
   readonly skillPaths: readonly string[];
+};
+
+/** The plan before its `AGENTS.md` files, with the root those files stay inside. */
+type PinnedPlan = Omit<AgentResourcePlan, "agentsFiles"> & {
+  readonly contextRoot: string;
 };
 
 export class AgentResourceError extends Error {
@@ -40,11 +50,6 @@ const exists = async (path: string): Promise<boolean> =>
     () => true,
     () => false,
   );
-
-const isWithin = (parent: string, target: string): boolean => {
-  const path = relative(parent, target);
-  return path === "" || (!path.startsWith(`..${sep}`) && path !== "..");
-};
 
 const requireRelativePath = (value: unknown, label: string): string => {
   if (
@@ -192,22 +197,6 @@ const contextDirectories = (
     ? [root]
     : [...contextDirectories(dirname(current), root), current];
 
-const readAgentsFile = async (directory: string) => {
-  const path = join(directory, "AGENTS.md");
-  return (await exists(path))
-    ? { content: await readFile(path, "utf8"), path }
-    : undefined;
-};
-
-const loadAgentsFiles = async (
-  cwd: string,
-  contextRoot: string,
-): Promise<AgentResourcePlan["agentsFiles"]> => {
-  const directories = contextDirectories(resolve(cwd), contextRoot);
-  const files = await Promise.all(directories.map(readAgentsFile));
-  return files.filter((file) => file !== undefined);
-};
-
 const verifyPinnedResource = async (
   root: string,
   resource: PinnedResource,
@@ -251,10 +240,9 @@ const readPinnedSkills = async (
 };
 
 const resolveConfiguredPlan = async (
-  cwd: string,
   projectRoot: string,
-): Promise<AgentResourcePlan> => ({
-  agentsFiles: await loadAgentsFiles(cwd, projectRoot),
+): Promise<PinnedPlan> => ({
+  contextRoot: projectRoot,
   projectRoot,
   skillPaths: await verifyPinnedResources(
     join(projectRoot, ".maia"),
@@ -263,26 +251,51 @@ const resolveConfiguredPlan = async (
   ),
 });
 
-const resolveAgentResourcePlanPromise = async (
-  cwd: string,
-): Promise<AgentResourcePlan> => {
-  const normalizedCwd = resolve(cwd);
+const resolvePinnedPlan = async (
+  normalizedCwd: string,
+): Promise<PinnedPlan> => {
   const projectRoot = await findProjectRoot(normalizedCwd);
-  if (projectRoot !== undefined) {
-    return resolveConfiguredPlan(normalizedCwd, projectRoot);
-  }
-  const contextRoot = await findContextRoot(normalizedCwd, projectRoot);
+  if (projectRoot !== undefined) return resolveConfiguredPlan(projectRoot);
   return {
-    agentsFiles: await loadAgentsFiles(normalizedCwd, contextRoot),
+    contextRoot: await findContextRoot(normalizedCwd, projectRoot),
     skillPaths: [],
   };
 };
 
-export const resolveAgentResourcePlan = (cwd: string) =>
-  Effect.tryPromise({
-    catch: (error) =>
-      error instanceof AgentResourceError
-        ? error
-        : new AgentResourceError("Maia agent resources could not be loaded."),
-    try: () => resolveAgentResourcePlanPromise(cwd),
+const agentsFileError = ({
+  path,
+  reason,
+}: AgentsFileError): AgentResourceError =>
+  new AgentResourceError(
+    reason === "outside"
+      ? `AGENTS.md is reached through a link that leaves the project: ${path}`
+      : `AGENTS.md is no readable regular file of at most ${String(MAX_AGENTS_FILE_BYTES)} bytes: ${path}`,
+  );
+
+/**
+ * The resources one agent run loads: the pinned Skills of the project's
+ * `.maia/maia.json`, and each `AGENTS.md` from the context root down to the
+ * working directory. An `AGENTS.md` that a link takes outside the context
+ * root fails the plan.
+ */
+export const resolveAgentResourcePlan = (
+  cwd: string,
+): Effect.Effect<AgentResourcePlan, AgentResourceError> =>
+  Effect.gen(function* () {
+    const normalizedCwd = resolve(cwd);
+    const { contextRoot, ...pinned } = yield* Effect.tryPromise({
+      catch: (error) =>
+        error instanceof AgentResourceError
+          ? error
+          : new AgentResourceError("Maia agent resources could not be loaded."),
+      try: () => resolvePinnedPlan(normalizedCwd),
+    });
+    const agentsFiles = yield* Effect.mapError(
+      readAgentsFiles(
+        contextDirectories(normalizedCwd, contextRoot),
+        contextRoot,
+      ),
+      agentsFileError,
+    );
+    return { agentsFiles, ...pinned };
   });

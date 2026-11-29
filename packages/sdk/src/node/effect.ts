@@ -54,6 +54,9 @@ export {
   discoveryFailureOf,
   type NodeApiEffectDiscoveryOptions,
   type NodeDiscoveryFailure,
+  type NoFollowReadOptions,
+  type NoFollowReadStep,
+  readFileNoFollow,
   sendAttachedSessionMessageEffect,
   showAttachedCurrentContextEffect,
 } from "./discovery.js";

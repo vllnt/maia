@@ -206,7 +206,7 @@
       "packages/agent/src/login/provider-login.ts": 13,
       "packages/agent/src/managed-worker/main.ts": 1,
       "packages/agent/src/managed-worker/worker.ts": 44,
-      "packages/agent/src/resources/resources.ts": 32,
+      "packages/agent/src/resources/resources.ts": 24,
       "packages/agent/src/runner/runner.ts": 16,
       "services/node/src/admin-monitor/http.ts": 1,
       "services/node/src/configuration/filesystem.ts": 45,

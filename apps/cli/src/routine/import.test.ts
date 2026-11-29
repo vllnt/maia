@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { after, before } from "node:test";
@@ -554,6 +554,105 @@ REFUSALS.forEach(([code, files]) => {
     );
     assert.match(run.stdout, /0 created, 0 unchanged/u);
   });
+});
+
+const SENTINEL = "sentinel-outside-the-import-roots";
+const PROMPT_FILE = `${ROUTINE_NAME}.md`;
+
+/** Puts a link at a path of the import folder that leads to the outside folder or its prompt file. */
+type PlaceLink = (outside: string, at: string) => Promise<void>;
+const linkedFile: PlaceLink = (outside, at) =>
+  symlink(join(outside, PROMPT_FILE), at);
+const linkedFolder: PlaceLink = (outside, at) => symlink(outside, at);
+const hardLinkedFile: PlaceLink = (outside, at) =>
+  link(join(outside, PROMPT_FILE), at);
+
+/** What is a link, where it sits in the import folder, and how the case places it. */
+const LINKS: readonly (readonly [string, string, PlaceLink])[] = [
+  ["prompt file in the prompts folder", `prompts/${PROMPT_FILE}`, linkedFile],
+  ["prompts folder", "prompts", linkedFolder],
+  [
+    "prompt file beside the routine file",
+    `routines/${PROMPT_FILE}`,
+    linkedFile,
+  ],
+  ["prompt file in --prompts", `named/${PROMPT_FILE}`, linkedFile],
+  [
+    "prompt file with a second hard link",
+    `prompts/${PROMPT_FILE}`,
+    hardLinkedFile,
+  ],
+];
+LINKS.forEach(([what, path, place]) => {
+  void test(`a ${what} that is a link to an outside file is refused before any preview`, async () => {
+    const calls: Call[] = [];
+    const directory = await folder(standard().slice(0, 1));
+    const outside = await folder([[PROMPT_FILE, SENTINEL]]);
+    await mkdir(dirname(join(directory, path)), { recursive: true });
+    await place(outside, join(directory, path));
+    const run = await invoke(
+      fakeNode("local", calls) as CliDependencies,
+      importArguments(directory, [
+        "--dry-run",
+        "--prompts",
+        join(directory, "named"),
+      ]),
+    );
+    assert.equal(run.code, 1);
+    assert.deepEqual(callsOf(calls, "preview"), []);
+    assert.match(
+      JSON.stringify(printed(run)),
+      new RegExp(`"code":"prompt_link","message":"[^"]*${PROMPT_FILE}`, "u"),
+    );
+    assert.equal(JSON.stringify([run, calls]).includes(SENTINEL), false);
+  });
+});
+
+void test("an import folder the operator reaches through a link still imports its prompt", async () => {
+  const calls: Call[] = [];
+  const directory = await folder(standard());
+  const alias = join(await folder([]), "alias");
+  await symlink(directory, alias);
+  const run = await invoke(
+    fakeNode("local", calls) as CliDependencies,
+    importArguments(alias, ["--dry-run"]),
+  );
+  assert.equal(run.code, 0);
+  assert.deepEqual(
+    callsOf(calls, "preview").map(({ input }) =>
+      JSON.stringify(input).includes(JSON.stringify(ROUTINE_PROMPT)),
+    ),
+    [true],
+  );
+});
+
+void test("a linked routine file in a named folder is a usage error, and the same link named itself imports", async () => {
+  const directory = await folder(standard());
+  const linked = join(directory, "listed", FILE);
+  await mkdir(dirname(linked));
+  await symlink(join(directory, "routines", FILE), linked);
+  const runs = await Promise.all(
+    [dirname(linked), linked].map(async (path) => {
+      const calls: Call[] = [];
+      const run = await invoke(fakeNode("local", calls) as CliDependencies, [
+        "routine",
+        "import",
+        path,
+        "--project",
+        PROJECT,
+        "--dry-run",
+      ]);
+      return [run.code, callsOf(calls, "preview").length, run.stderr];
+    }),
+  );
+  assert.deepEqual(
+    runs.map(([code, previews]) => [code, previews]),
+    [
+      [64, 0],
+      [0, 1],
+    ],
+  );
+  assert.match(String(runs[0]?.[2]), /is a symbolic link/u);
 });
 
 void test("routine import never reads, sends or prints the credentials of a file", async () => {
