@@ -563,6 +563,7 @@ const loadSkillsSync = () => import("../skills-sync/index.js");
 const loadPanel = () => import("../panel/index.js");
 const loadReach = () => import("../reach/index.js");
 const loadLocalNode = () => import("../local-node/index.js");
+const loadLaunch = () => import("../local-node/launch/index.js");
 const loadBootstrap = () => import("../team-workspace/index.js");
 
 const lazyDependencies = <
@@ -1191,8 +1192,15 @@ const makeDefaultCliDependencies = (
   ...lazyDependencies(
     loadStatus,
     (module, node) => module.makeStatusClient(node),
-    { ...binding, names: ["createMonitorBootstrap", "readStatus"] },
+    {
+      ...binding,
+      names: ["createMonitorBootstrap", "readStatus", "shutdownNode"],
+    },
   ),
+  startLocalNode: (profile) =>
+    Effect.flatMap(Effect.promise(loadLaunch), (module) =>
+      module.startLocalNode(profile),
+    ),
 });
 
 /**

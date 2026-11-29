@@ -29,6 +29,7 @@ import type {
   LiveTerminalResizeResult,
   LiveTerminalSignalResult,
   LiveTerminalWriteResult,
+  LocalNodeShutdownResult,
   LocalNodeStatusResult,
   MonitorBootstrapCreateResult,
   OrchestrationDispatchSettleTerminalResult,
@@ -109,6 +110,7 @@ import type { DiscoveryCliDependencies } from "../import/index.js";
 import type { InboxCliDependencies } from "../inbox/index.js";
 import type { IntegrationCliDependencies } from "../integration/index.js";
 import type { CliNodeCall, CliNodeEffect } from "../local-node/index.js";
+import type { StartLocalNode } from "../local-node/launch/index.js";
 import type { AgentProviderAccess } from "../login/index.js";
 import type { McpCliDependencies } from "../mcp/index.js";
 import type { NodeUpdateCliDependencies } from "../node-update/index.js";
@@ -469,11 +471,15 @@ export type CliDependencies = Partial<
   readonly showWorkspaceExecution?: (
     workspaceId: string,
   ) => CliNodeEffect<WorkspaceExecutionShowResult>;
+  /** Asks this machine's Node to stop (`node.shutdown`); `node restart` sends it after a confirmation. */
+  readonly shutdownNode?: () => CliNodeEffect<LocalNodeShutdownResult>;
   readonly signalTerminal: (
     input: Parameters<TerminalClient["signalTerminal"]>[0],
   ) => CliNodeEffect<LiveTerminalSignalResult>;
   /** What starts `ssh` for `node list`; defaults to the real process spawner. */
   readonly sshLayer?: SshLayer;
+  /** Launches this machine's Node in the background for `node start` and `node restart`. */
+  readonly startLocalNode?: StartLocalNode;
   readonly startSession: (
     input: StartSessionInput,
   ) => CliNodeEffect<SessionStartResult>;

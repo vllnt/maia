@@ -34,6 +34,30 @@ export const NODE_TREE: TreeFragment = {
       { example: "maia --json node status", run: nodeStatus },
     ],
     [
+      "node start",
+      0,
+      "node.status",
+      "Start this machine's Node in the background, unless one runs.",
+      {
+        example: "maia node start",
+        kind: "composite",
+        remote: false,
+        run: [remote, "runNodeStart"],
+      },
+    ],
+    [
+      "node restart [--dry-run | --confirm-stdin | --yes]",
+      0,
+      ["node.status", "session.list", "node.shutdown"],
+      "Restart this machine's Node after a preview of the Sessions it cuts.",
+      {
+        example: "maia --json node restart --dry-run",
+        kind: "composite",
+        remote: false,
+        run: [remote, "runNodeRestart"],
+      },
+    ],
+    [
       "node monitor",
       0,
       "monitor.bootstrap.create",

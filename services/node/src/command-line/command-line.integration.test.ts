@@ -106,6 +106,26 @@ const captureStream = (
     };
   });
 
+/** How every built Node of these tests runs: a temporary home and nothing ambient. */
+const builtNodeOptions = (root: string) =>
+  ({
+    cwd: root,
+    detached: true,
+    env: Object.fromEntries([
+      ["HOME", root],
+      ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`)),
+      ["MAIA_TEST_MODE", "1"],
+      ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
+      ["PATH", `${dirname(EXACT_NODE)}:/usr/bin:/bin`],
+      ["TMPDIR", root],
+      ["USERPROFILE", root],
+    ]),
+    extendEnv: false,
+    forceKillAfter: "1 second",
+    killSignal: "SIGTERM",
+    stdin: "ignore",
+  }) as const;
+
 const startProfile = (root: string, profile: ProfileName) =>
   Effect.gen(function* () {
     const filesystem = yield* FileSystem.FileSystem;
@@ -119,22 +139,8 @@ const startProfile = (root: string, profile: ProfileName) =>
       EXACT_NODE,
       [BUILT_NODE, "--desktop", "--profile", profile, "--json"],
       {
-        cwd: root,
-        detached: true,
-        env: Object.fromEntries([
-          ["HOME", root],
-          ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`)),
-          ["MAIA_TEST_MODE", "1"],
-          ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
-          ["PATH", `${dirname(EXACT_NODE)}:/usr/bin:/bin`],
-          ["TMPDIR", root],
-          ["USERPROFILE", root],
-        ]),
-        extendEnv: false,
-        forceKillAfter: "1 second",
-        killSignal: "SIGTERM",
+        ...builtNodeOptions(root),
         stderr: "pipe",
-        stdin: "ignore",
         stdout: "pipe",
       },
     );
@@ -510,6 +516,79 @@ describeBuilt("ordinary built Node profile isolation", () => {
               false,
             );
           });
+        }),
+      ).pipe(Effect.provide(platformLayer)),
+    BUILT_PROFILES_TEST_TIMEOUT_MS,
+  );
+
+  /**
+   * What `maia node start` and `maia node restart` rely on (UXF-11-r1): a
+   * second start of a running profile exits and leaves the running Node
+   * serving, and a start after a shutdown serves the same data again.
+   */
+  effectIt.live(
+    "refuses a second Node for a running profile and starts again after a shutdown",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const filesystem = yield* FileSystem.FileSystem;
+          const root = yield* filesystem.makeTempDirectoryScoped({
+            prefix: "m-sr-",
+          });
+          const profile = PROFILES[0];
+          const first = yield* startProfile(root, profile);
+
+          const second = yield* ChildProcess.make(
+            EXACT_NODE,
+            [BUILT_NODE, "--desktop", "--profile", profile],
+            { ...builtNodeOptions(root), stderr: "ignore", stdout: "ignore" },
+          );
+          const secondExit = yield* second.exitCode.pipe(
+            Effect.timeout("8 seconds"),
+          );
+          expect(Number(secondExit)).not.toBe(0);
+          expect(
+            yield* call((signal) =>
+              first.connection.client.status({
+                messageId: "built_restart_status_after_second_start",
+                signal,
+              }),
+            ),
+          ).toMatchObject({
+            instanceId: first.ready.instanceId,
+            lifecycle: "ready",
+          });
+
+          expect(
+            yield* call((signal) =>
+              first.connection.client.shutdown({
+                messageId: "built_restart_shutdown",
+                signal,
+              }),
+            ),
+          ).toEqual({ accepted: true, method: "node.shutdown" });
+          yield* awaitExit(first);
+          const databasePath = join(
+            first.location.runtimeDirectory,
+            "maia.sqlite",
+          );
+          yield* verifyDatabase(databasePath);
+
+          const restarted = yield* startProfile(root, profile);
+          expect(restarted.ready.instanceId).not.toBe(first.ready.instanceId);
+          expect(restarted.connection.status).toMatchObject({
+            instanceId: restarted.ready.instanceId,
+            lifecycle: "ready",
+            profile,
+          });
+          yield* verifyDatabase(databasePath);
+          yield* call((signal) =>
+            restarted.connection.client.shutdown({
+              messageId: "built_restart_final_shutdown",
+              signal,
+            }),
+          );
+          yield* awaitExit(restarted);
         }),
       ).pipe(Effect.provide(platformLayer)),
     BUILT_PROFILES_TEST_TIMEOUT_MS,

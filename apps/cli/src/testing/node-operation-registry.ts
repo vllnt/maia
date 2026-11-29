@@ -230,7 +230,7 @@ const inventoryRows = [
   [1, "node.remote.register.confirm", "confirmRemoteNodeRegister"],
   [1, "node.remote.remove.preview", "previewRemoteNodeRemove"],
   [1, "node.remote.remove.confirm", "confirmRemoteNodeRemove"],
-  [2, "node.shutdown", "shutdown"],
+  [0, "node.shutdown", "shutdown"],
   [0, "project.register", "registerProject"],
   [1, "project.create.preview", "previewProjectCreate"],
   [1, "project.create.confirm", "confirmProjectCreate"],

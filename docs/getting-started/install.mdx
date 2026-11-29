@@ -40,6 +40,14 @@ maia-node --profile node-a
 
 The Node runs in the foreground and prints its log, so leave this terminal open. Each profile has its own directory for Node state, and `--profile` defaults to `default`.
 
+To keep your terminal, start the Node in the background instead (source candidate):
+
+```sh
+maia --profile node-a node start
+```
+
+`maia node start` launches `maia-node` and waits until the Node answers ready. On a Node that already runs it changes nothing and says so, and a second start never makes a second Node. `maia node restart` stops the Node and starts it again. It first lists the Sessions the restart would cut, then asks you to confirm. In a script, confirm with `--yes`, or pipe the output of `maia --json node restart --dry-run` to `maia node restart --confirm-stdin`; that confirmation refuses when the Node or its active Sessions changed after the preview. With no person at the terminal and no confirmation flag, `maia node restart` shows the list and exits with code 64.
+
 ## 4. Check that it is ready
 
 In a second terminal, pass the same profile to `maia`:

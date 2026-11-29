@@ -767,11 +767,12 @@ const TWO_PHASE_USAGES = treeNodes()
 const REFUSAL = /No person can confirm|Preview with/u;
 const ONE_OF = /Use one of '--confirm-stdin', '--dry-run', '--yes'\./u;
 const UNKNOWN_OPTION = /unknown option/iu;
-/** These preview before they refuse, because no change or an unreachable host needs no confirmation; their own tests hold the refusal. */
+/** These preview before they refuse, because no change or an unreachable host needs no confirmation, or the refusal shows the Sessions a restart cuts; their own tests hold the refusal. */
 const PREVIEWS_FIRST = new Set([
   "connection update-policy set",
   "node install",
   "node remove",
+  "node restart",
   "setup",
 ]);
 /** The reads a leaf makes to name its target before it reads its confirmation mode. */
