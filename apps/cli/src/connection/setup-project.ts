@@ -4,7 +4,6 @@ import { basename, dirname, join } from "node:path";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
   connectionGrantSetConfirmParametersSchema,
-  type ConnectionGrantSetConfirmResult,
   type ConnectionSystemConfirmResult,
   type ProjectRegisterResult,
   type ProtocolError,
@@ -19,6 +18,7 @@ import {
   CliArgumentError,
   type CommandContext,
   confirmParameters,
+  LOCAL_NODE,
 } from "../command-line/index.js";
 import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
 
@@ -52,6 +52,8 @@ export const required = <TValue>(
 export const NO_PROJECT = {
   optedOut: "'--no-project' asked for none",
   outside: "the working directory is not inside a Git repository",
+  remote:
+    "'--node' names a Node on another machine, which cannot see this working directory",
 } as const;
 
 /** The nearest folder holding `.git`, from `folder` up: the repository root the Node registers. */
@@ -122,6 +124,8 @@ export const readProject = (
 > =>
   Effect.gen(function* () {
     if (noProject) return { skipped: NO_PROJECT.optedOut };
+    if (context.node !== undefined && context.node !== LOCAL_NODE)
+      return { skipped: NO_PROJECT.remote };
     const root = yield* repositoryRoot(context.io.cwd);
     if (Option.isNone(root)) return { skipped: NO_PROJECT.outside };
     const path = root.value;
@@ -144,14 +148,17 @@ const subCommand = (commandId: string, executor: string, step: string) =>
     .digest("hex")
     .slice(0, 40)}`;
 
-/** What the Project steps did: the registration, when it ran, and each grant. */
+type Receipted = Pick<ProjectRegisterResult, "delivery" | "receipt">;
+
+/** What the Project steps did, as `--json` prints it: the registration, when it ran, and each grant; never a path. */
 export type ProjectApplied = {
-  readonly grants: readonly {
+  readonly grants: readonly (Receipted & {
+    readonly connectionId: string;
     readonly executor: string;
-    readonly result: ConnectionGrantSetConfirmResult;
-  }[];
+    readonly grantId: string;
+  })[];
   readonly projectId: string;
-  readonly registered?: ProjectRegisterResult;
+  readonly registered?: Receipted;
 };
 
 const stale = () =>
@@ -165,8 +172,6 @@ type Run = {
   readonly context: CommandContext;
   readonly hint: string;
 };
-
-type Failure = CliArgumentError | SetupNodeError;
 
 /** Registers the repository root, under a command ID a retry repeats. */
 const register = (
@@ -202,11 +207,12 @@ const grantTo = (run: Run, projectId: string, executor: string) =>
       preview,
       ["current"],
     );
-    const result = yield* required(
+    const { delivery, grant, receipt } = yield* required(
       context.dependencies.confirmConnectionGrant?.(parameters),
       hint,
     );
-    return { executor, result };
+    const { connectionId, grantId } = grant;
+    return { connectionId, delivery, executor, grantId, receipt };
   });
 
 /**
@@ -218,7 +224,11 @@ const grantTo = (run: Run, projectId: string, executor: string) =>
 export const applyProject = (
   run: Run,
   plan: SetupPlan,
-): Effect.Effect<ProjectApplied | undefined, Failure, Crypto.Crypto> =>
+): Effect.Effect<
+  ProjectApplied | undefined,
+  CliArgumentError | SetupNodeError,
+  Crypto.Crypto
+> =>
   Effect.gen(function* () {
     const { project, steps } = plan;
     if (project === undefined) return;
@@ -232,32 +242,10 @@ export const applyProject = (
       changes.filter((step) => step.step === "grant"),
       (step) => grantTo(run, projectId, step.executor ?? ""),
     );
-    return {
-      grants,
-      projectId,
-      ...(registered === undefined ? {} : { registered }),
-    };
+    if (registered === undefined) return { grants, projectId };
+    const { delivery, receipt } = registered;
+    return { grants, projectId, registered: { delivery, receipt } };
   });
-
-/** The receipts of the Project steps, in `--json`: never a path. */
-export const projectAppliedOutput = (applied: ProjectApplied) => ({
-  grants: applied.grants.map(({ executor, result }) => ({
-    connectionId: result.grant.connectionId,
-    delivery: result.delivery,
-    executor,
-    grantId: result.grant.grantId,
-    receipt: result.receipt,
-  })),
-  projectId: applied.projectId,
-  ...(applied.registered === undefined
-    ? {}
-    : {
-        registered: {
-          delivery: applied.registered.delivery,
-          receipt: applied.registered.receipt,
-        },
-      }),
-});
 
 /** The Project steps as a person reads them, each with its receipt. */
 export const projectAppliedText = (
@@ -271,8 +259,8 @@ export const projectAppliedText = (
       : `project: Project ${name} (${applied.projectId}) registered, receipt ${applied.registered.receipt.receiptId}\n`
   }${applied.grants
     .map(
-      ({ executor, result }) =>
-        `${executor}: account ${result.grant.connectionId} granted to Project ${name}, receipt ${result.receipt.receiptId}\n`,
+      ({ connectionId, executor, receipt }) =>
+        `${executor}: account ${connectionId} granted to Project ${name}, receipt ${receipt.receiptId}\n`,
     )
     .join("")}`;
 };

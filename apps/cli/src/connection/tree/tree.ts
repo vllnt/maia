@@ -37,7 +37,7 @@ export const CONNECTION_TREE: TreeFragment = {
       "setup [--config <path> | --max-sessions <1..64>] [--no-project] [--non-interactive] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       ["connection.system.preview", "connection.system.confirm"],
-      "Use installed vendor CLIs as system-default accounts, and grant them the repository's Project.",
+      "Use installed vendor CLIs as accounts; grant them this repository.",
       {
         example: "maia setup --max-sessions 4",
         kind: "two-phase",

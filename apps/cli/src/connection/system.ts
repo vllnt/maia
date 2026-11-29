@@ -45,7 +45,6 @@ import {
 import {
   applyProject,
   type ProjectApplied,
-  projectAppliedOutput,
   projectAppliedText,
   readProject,
   required,
@@ -453,10 +452,7 @@ const writeConfirmed = (
         command: "setup",
         result: {
           ...(plan === undefined ? {} : { preview: markPreview(plan) }),
-          ...(applied.project === undefined
-            ? {}
-            : { project: projectAppliedOutput(applied.project) }),
-          result: applied.result,
+          ...applied,
         },
       },
       text: confirmedText(applied, steps),

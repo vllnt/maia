@@ -71,7 +71,7 @@ Each step has one kind:
 | `project`    | Registers the Git repository's root as a Project, or uses the Project it already is.    |
 | `grant`      | Grants one account to that Project. Each grant names this Project, never every Project. |
 
-The `project` and `grant` steps appear when the working directory is a Git repository or a folder inside one; setup registers the repository's root. Outside one, the plan has no Project step and says why, as its last line, `project: none, the working directory is not inside a Git repository`. `--no-project` leaves them out inside one too.
+The `project` and `grant` steps appear when the working directory is a Git repository or a folder inside one; setup registers the repository's root. Outside one, the plan has no Project step and says why, as its last line, `project: none, the working directory is not inside a Git repository`. `--no-project` leaves them out inside one too, and so does `--node` with a Node on another machine, which cannot see this working directory.
 
 Each step has one state:
 
