@@ -125,10 +125,11 @@ text works and microphone startup fails closed.
 - **Live state.** `observation_subscribe` relays the Node's `observe.events`
   WebSocket, which drives the live Session list; `session_attach` relays one
   Session's `session.attach` item stream (at most four at once, view-only)
-  to the Session detail. Each relay checks its bound before it opens the
-  Node socket and again before it subscribes, so a request over the bound
-  sends no subscription. When a page starts loading or the window closes,
-  Desktop ends every relay the page before it held. Each ended relay sends the
+  to the Session detail. Each relay takes its slot before it opens the Node
+  socket, which must open within 10 seconds, so a request over the bound
+  opens no socket. A cancel ends a socket still opening, and it sends no
+  subscription. When a page starts loading or the window closes, Desktop
+  ends every relay and every opening socket the page before it held. Each ended relay sends the
   page an end notice; after a navigation that notice reaches the new page,
   which never opened the relay, so the console can show Tauri's warning
   `Couldn't find callback id <id>`, at most once per relay the old page held.
@@ -153,7 +154,10 @@ text works and microphone startup fails closed.
   bridge command as `maia --node`, and speaks the protocol's bridge frames.
   The bridge to a Node opens on its first request, must greet as the
   registered profile within 30 seconds, closes after 5 idle minutes, is not
-  reopened within 5 seconds of a failure and stops when Desktop quits. A
+  reopened within 5 seconds of a failure and stops when Desktop quits. It
+  also closes, ssh first, when a request frame is still unwritten at the
+  request's deadline or a request is cancelled while its frame is written; a
+  request whose frame may have been sent then reads as `outcome_unknown`. A
   consequential request to a remote Node gets the same sheet, which names the
   Node; after approval the registration must be unchanged. Desktop stores no
   remote credential: `maia-node bridge` on the host adds that Node's bearer.

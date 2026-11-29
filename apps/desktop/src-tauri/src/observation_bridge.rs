@@ -8,11 +8,17 @@
 
 use std::{
     collections::HashMap,
-    future::Future,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex, MutexGuard,
+    },
+    time::Duration,
 };
 
-use futures_util::{Sink, SinkExt, Stream, StreamExt};
+use futures_util::{
+    future::{abortable, AbortHandle, Aborted},
+    Sink, SinkExt, Stream, StreamExt,
+};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::{async_runtime::JoinHandle, ipc::Channel, State, WebviewWindow};
@@ -46,24 +52,62 @@ pub enum RelayEvent {
     Frame { text: String },
 }
 
-/// Live relays by subscription id, bounded so a noisy renderer cannot pile up sockets.
-#[derive(Default)]
+/// How long the loopback observation socket may take to open.
+const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(10);
+
+/// One subscription's place in the registry: a socket still opening, or the
+/// relay that runs once it opened.
+enum Slot {
+    Opening { abort: AbortHandle, opening: u64 },
+    Relay(JoinHandle<()>),
+}
+
+impl Slot {
+    fn ended(&self) -> bool {
+        matches!(self, Self::Relay(task) if task.inner().is_finished())
+    }
+
+    /// Stops it: an opening socket is dropped, a relay is aborted.
+    fn stop(self) {
+        match self {
+            Self::Opening { abort, .. } => abort.abort(),
+            Self::Relay(task) => task.abort(),
+        }
+    }
+}
+
+/// Relays by subscription id, bounded so a noisy renderer cannot pile up
+/// sockets. A socket counts from before it opens, so the bound, cancel and
+/// a new page's cancel-all reach it while its handshake is pending.
 pub struct ObservationRegistry {
-    tasks: Arc<Mutex<HashMap<String, JoinHandle<()>>>>,
+    handshake: Duration,
+    openings: AtomicU64,
+    slots: Arc<Mutex<HashMap<String, Slot>>>,
+}
+
+impl Default for ObservationRegistry {
+    fn default() -> Self {
+        Self::with_handshake(HANDSHAKE_DEADLINE)
+    }
 }
 
 impl ObservationRegistry {
+    fn with_handshake(handshake: Duration) -> Self {
+        Self {
+            handshake,
+            openings: AtomicU64::new(0),
+            slots: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
     /// Refuses a duplicate identifier or a full registry, after dropping
     /// relays that already ended.
-    fn admit(
-        tasks: &mut HashMap<String, JoinHandle<()>>,
-        subscription_id: &str,
-    ) -> Result<(), BridgeError> {
-        tasks.retain(|_, task| !task.inner().is_finished());
-        if tasks.contains_key(subscription_id) {
+    fn admit(slots: &mut HashMap<String, Slot>, subscription_id: &str) -> Result<(), BridgeError> {
+        slots.retain(|_, slot| !slot.ended());
+        if slots.contains_key(subscription_id) {
             return Err(denied("The observation identifier is already in use."));
         }
-        if tasks.len() >= MAX_ACTIVE_OBSERVATIONS {
+        if slots.len() >= MAX_ACTIVE_OBSERVATIONS {
             return Err(BridgeError::new(
                 BridgeErrorReason::Saturated,
                 "The observation bridge reached its subscription bound.",
@@ -72,8 +116,8 @@ impl ObservationRegistry {
         Ok(())
     }
 
-    fn tasks(&self) -> Result<MutexGuard<'_, HashMap<String, JoinHandle<()>>>, BridgeError> {
-        self.tasks.lock().map_err(|_| {
+    fn slots(&self) -> Result<MutexGuard<'_, HashMap<String, Slot>>, BridgeError> {
+        self.slots.lock().map_err(|_| {
             BridgeError::new(
                 BridgeErrorReason::TransportFailed,
                 "The observation bridge state is unavailable.",
@@ -81,19 +125,27 @@ impl ObservationRegistry {
         })
     }
 
+    /// Places a running relay in a slot, as an opened socket would: tests
+    /// stand in for the socket with it.
+    #[cfg(test)]
     pub(crate) fn start<F>(&self, subscription_id: String, relay: F) -> Result<(), BridgeError>
     where
-        F: Future<Output = ()> + Send + 'static,
+        F: std::future::Future<Output = ()> + Send + 'static,
     {
-        let mut tasks = self.tasks()?;
-        Self::admit(&mut tasks, &subscription_id)?;
-        tasks.insert(subscription_id, tauri::async_runtime::spawn(relay));
+        let mut slots = self.slots()?;
+        Self::admit(&mut slots, &subscription_id)?;
+        slots.insert(
+            subscription_id,
+            Slot::Relay(tauri::async_runtime::spawn(relay)),
+        );
         Ok(())
     }
 
-    /// Checks the bound before opening the loopback socket, so a saturated
-    /// or duplicate request never reaches the Node; `start` checks again for
-    /// a request that raced this one while the socket opened.
+    /// Reserves the identifier and a slot, then opens the loopback socket
+    /// within the handshake deadline, so a saturated or duplicate request
+    /// never reaches the Node. The subscription is sent only when this very
+    /// opening still holds the slot: a cancel, or a new page's cancel-all,
+    /// while it opened drops the socket instead.
     pub(crate) async fn open(
         &self,
         subscription_id: String,
@@ -102,27 +154,57 @@ impl ObservationRegistry {
         message: String,
         emit: impl FnMut(RelayEvent) -> bool + Send + 'static,
     ) -> Result<(), BridgeError> {
-        Self::admit(&mut *self.tasks()?, &subscription_id)?;
-        let socket = connect(port, path).await?;
-        self.start(subscription_id, async move {
-            relay(socket, message, emit).await;
-        })
-    }
-
-    pub(crate) fn cancel(&self, subscription_id: &str) {
-        if let Ok(mut tasks) = self.tasks.lock() {
-            if let Some(task) = tasks.remove(subscription_id) {
-                task.abort();
+        let (connecting, abort) =
+            abortable(tokio::time::timeout(self.handshake, connect(port, path)));
+        let opening = self.openings.fetch_add(1, Ordering::Relaxed);
+        {
+            let mut slots = self.slots()?;
+            Self::admit(&mut slots, &subscription_id)?;
+            slots.insert(subscription_id.clone(), Slot::Opening { abort, opening });
+        }
+        let opened = match connecting.await {
+            Ok(Ok(opened)) => opened,
+            Ok(Err(_)) => Err(transport_failed()),
+            Err(Aborted) => Err(cancelled_while_opening()),
+        };
+        let mut slots = self.slots()?;
+        let holds = matches!(
+            slots.get(&subscription_id),
+            Some(Slot::Opening { opening: held, .. }) if *held == opening
+        );
+        if !holds {
+            return Err(cancelled_while_opening());
+        }
+        match opened {
+            Ok(socket) => {
+                let relay = tauri::async_runtime::spawn(async move {
+                    relay(socket, message, emit).await;
+                });
+                slots.insert(subscription_id, Slot::Relay(relay));
+                Ok(())
+            }
+            Err(error) => {
+                slots.remove(&subscription_id);
+                Err(error)
             }
         }
     }
 
-    /// Ends every relay. A page that loads anew cannot cancel the relays of
-    /// the page before it, and a relay to an idle Node never ends by itself.
+    pub(crate) fn cancel(&self, subscription_id: &str) {
+        if let Ok(mut slots) = self.slots.lock() {
+            if let Some(slot) = slots.remove(subscription_id) {
+                slot.stop();
+            }
+        }
+    }
+
+    /// Ends every relay and every socket still opening. A page that loads
+    /// anew cannot cancel what the page before it opened, and a relay to an
+    /// idle Node never ends by itself.
     pub(crate) fn cancel_all(&self) {
-        if let Ok(mut tasks) = self.tasks.lock() {
-            for (_, task) in tasks.drain() {
-                task.abort();
+        if let Ok(mut slots) = self.slots.lock() {
+            for (_, slot) in slots.drain() {
+                slot.stop();
             }
         }
     }
@@ -130,6 +212,13 @@ impl ObservationRegistry {
 
 pub(crate) fn denied(message: &'static str) -> BridgeError {
     BridgeError::new(BridgeErrorReason::RequestDenied, message)
+}
+
+fn cancelled_while_opening() -> BridgeError {
+    BridgeError::new(
+        BridgeErrorReason::CancelledBeforeDispatch,
+        "The observation was cancelled before its subscription was sent.",
+    )
 }
 
 fn transport_failed() -> BridgeError {
@@ -276,6 +365,7 @@ pub fn observation_cancel(
 pub(crate) mod tests {
     use super::*;
     use crate::node_bridge::observation_target_for_test;
+    use std::future::Future;
     use tokio_tungstenite::tungstenite::handshake::server::{
         Callback, ErrorResponse, Request, Response,
     };
@@ -391,6 +481,260 @@ pub(crate) mod tests {
             assert!(registry
                 .start("observation_new".to_string(), std::future::pending())
                 .is_ok());
+        });
+    }
+
+    /// A loopback server that accepts sockets and never answers their upgrade.
+    /// It counts what it accepted and what the client side has closed since.
+    struct StalledUpgrades {
+        port: u16,
+        accepted: Arc<std::sync::atomic::AtomicUsize>,
+        closed: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    impl StalledUpgrades {
+        async fn start() -> Self {
+            use std::sync::atomic::{AtomicUsize, Ordering};
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let (accepted, closed) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+            let (counted, ended) = (accepted.clone(), closed.clone());
+            tauri::async_runtime::spawn(async move {
+                while let Ok((stream, _)) = listener.accept().await {
+                    counted.fetch_add(1, Ordering::AcqRel);
+                    let ended = ended.clone();
+                    tauri::async_runtime::spawn(async move {
+                        // Read the upgrade request and anything after it, never
+                        // answer, and note when the client side closes.
+                        let mut buffer = [0_u8; 1024];
+                        loop {
+                            if stream.readable().await.is_err() {
+                                break;
+                            }
+                            match stream.try_read(&mut buffer) {
+                                Ok(0) => break,
+                                Ok(_) => {}
+                                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                                Err(_) => break,
+                            }
+                        }
+                        ended.fetch_add(1, Ordering::AcqRel);
+                    });
+                }
+            });
+            Self {
+                port,
+                accepted,
+                closed,
+            }
+        }
+
+        fn accepted(&self) -> usize {
+            self.accepted.load(std::sync::atomic::Ordering::Acquire)
+        }
+
+        fn closed(&self) -> usize {
+            self.closed.load(std::sync::atomic::Ordering::Acquire)
+        }
+    }
+
+    /// Waits up to 5 seconds for `condition`.
+    async fn soon(condition: impl Fn() -> bool) -> bool {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while !condition() {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .is_ok()
+    }
+
+    /// The result of an open, which must settle within 5 seconds.
+    async fn settled(
+        open: tauri::async_runtime::JoinHandle<Result<(), BridgeError>>,
+    ) -> Result<(), BridgeError> {
+        tokio::time::timeout(std::time::Duration::from_secs(5), open)
+            .await
+            .expect("the open did not settle")
+            .unwrap()
+    }
+
+    fn opening(
+        registry: &Arc<ObservationRegistry>,
+        server: &StalledUpgrades,
+        subscription_id: &str,
+    ) -> tauri::async_runtime::JoinHandle<Result<(), BridgeError>> {
+        let (registry, port, subscription_id) = (
+            Arc::clone(registry),
+            server.port,
+            subscription_id.to_owned(),
+        );
+        tauri::async_runtime::spawn(async move {
+            registry
+                .open(
+                    subscription_id,
+                    port,
+                    "/api/v1/observations",
+                    "{}".to_string(),
+                    |_| true,
+                )
+                .await
+        })
+    }
+
+    #[test]
+    fn opens_still_handshaking_hold_their_slot_and_cancelling_closes_their_socket() {
+        tauri::async_runtime::block_on(async {
+            let server = StalledUpgrades::start().await;
+            let registry = Arc::new(ObservationRegistry::default());
+            let opens: Vec<_> = (0..MAX_ACTIVE_OBSERVATIONS)
+                .map(|index| opening(&registry, &server, &format!("observation_{index}")))
+                .collect();
+            assert!(soon(|| server.accepted() == MAX_ACTIVE_OBSERVATIONS).await);
+            // A fifth open and a duplicate of a pending one are refused, and
+            // neither reaches the server.
+            for (subscription_id, reason) in [
+                ("observation_new", BridgeErrorReason::Saturated),
+                ("observation_0", BridgeErrorReason::RequestDenied),
+            ] {
+                let refused = settled(opening(&registry, &server, subscription_id))
+                    .await
+                    .unwrap_err();
+                assert_eq!(refused.reason, reason, "{subscription_id}");
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            assert_eq!(server.accepted(), MAX_ACTIVE_OBSERVATIONS);
+            // Cancel one pending open, then the rest as a new page does.
+            let mut opens = opens.into_iter();
+            let first = opens.next().unwrap();
+            registry.cancel("observation_0");
+            assert!(settled(first).await.is_err());
+            assert!(
+                soon(|| server.closed() == 1).await,
+                "the cancelled open kept its socket"
+            );
+            registry.cancel_all();
+            for open in opens {
+                assert!(settled(open).await.is_err());
+            }
+            assert!(
+                soon(|| server.closed() == MAX_ACTIVE_OBSERVATIONS).await,
+                "a pending open of the page before kept its socket"
+            );
+            // No relay of the page before holds a slot.
+            for index in 0..MAX_ACTIVE_OBSERVATIONS {
+                registry
+                    .start(format!("observation_next{index}"), std::future::pending())
+                    .unwrap_or_else(|error| panic!("slot {index} still held: {:?}", error.reason));
+            }
+        });
+    }
+
+    #[test]
+    fn an_upgrade_never_answered_fails_at_the_handshake_deadline_and_frees_its_slot() {
+        tauri::async_runtime::block_on(async {
+            let server = StalledUpgrades::start().await;
+            let registry = Arc::new(ObservationRegistry::with_handshake(
+                std::time::Duration::from_millis(300),
+            ));
+            let started = std::time::Instant::now();
+            let failed = settled(opening(&registry, &server, "observation_slow"))
+                .await
+                .unwrap_err();
+            assert_eq!(failed.reason, BridgeErrorReason::TransportFailed);
+            assert!(started.elapsed() < std::time::Duration::from_secs(2));
+            assert!(
+                soon(|| server.closed() == 1).await,
+                "the expired open kept its socket"
+            );
+            for index in 0..MAX_ACTIVE_OBSERVATIONS {
+                registry
+                    .start(format!("observation_next{index}"), std::future::pending())
+                    .unwrap_or_else(|error| panic!("slot {index} still held: {:?}", error.reason));
+            }
+        });
+    }
+
+    #[test]
+    fn an_open_whose_slot_changed_during_its_handshake_sends_nothing() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        tauri::async_runtime::block_on(async {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let requested = Arc::new(AtomicBool::new(false));
+            let release = Arc::new(AtomicBool::new(false));
+            let frames = Arc::new(AtomicUsize::new(0));
+            let closed = Arc::new(AtomicBool::new(false));
+            let server = {
+                let (requested, release, frames, closed) = (
+                    requested.clone(),
+                    release.clone(),
+                    frames.clone(),
+                    closed.clone(),
+                );
+                tauri::async_runtime::spawn(async move {
+                    let (stream, _) = listener.accept().await.unwrap();
+                    // Hold the upgrade request, unanswered, until released.
+                    let mut peeked = [0_u8; 1];
+                    stream.peek(&mut peeked).await.unwrap();
+                    requested.store(true, Ordering::Release);
+                    while !release.load(Ordering::Acquire) {
+                        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                    }
+                    let seen = Arc::new(Mutex::new(false));
+                    let mut socket =
+                        tokio_tungstenite::accept_hdr_async(stream, NodeHeaders { port, seen })
+                            .await
+                            .unwrap();
+                    while let Some(Ok(message)) = socket.next().await {
+                        if message.is_text() || message.is_binary() {
+                            frames.fetch_add(1, Ordering::AcqRel);
+                        }
+                    }
+                    closed.store(true, Ordering::Release);
+                })
+            };
+            let registry = Arc::new(ObservationRegistry::default());
+            let open = {
+                let registry = Arc::clone(&registry);
+                tauri::async_runtime::spawn(async move {
+                    registry
+                        .open(
+                            "observation_0".to_owned(),
+                            port,
+                            "/api/v1/observations",
+                            "{}".to_string(),
+                            |_| true,
+                        )
+                        .await
+                })
+            };
+            assert!(soon(|| requested.load(Ordering::Acquire)).await);
+            // The page changed while the upgrade was pending: another
+            // opening now holds the identifier.
+            registry.slots.lock().unwrap().insert(
+                "observation_0".to_owned(),
+                Slot::Opening {
+                    abort: AbortHandle::new_pair().0,
+                    opening: u64::MAX,
+                },
+            );
+            release.store(true, Ordering::Release);
+            let refused = settled(open).await.unwrap_err();
+            assert_eq!(refused.reason, BridgeErrorReason::CancelledBeforeDispatch);
+            assert!(
+                soon(|| closed.load(Ordering::Acquire)).await,
+                "the superseded open kept its socket"
+            );
+            server.await.unwrap();
+            assert_eq!(frames.load(Ordering::Acquire), 0, "a subscription was sent");
+            assert!(matches!(
+                registry.slots.lock().unwrap().get("observation_0"),
+                Some(Slot::Opening {
+                    opening: u64::MAX,
+                    ..
+                })
+            ));
         });
     }
 

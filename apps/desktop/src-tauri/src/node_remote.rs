@@ -363,6 +363,10 @@ struct Bridge {
     stderr_tail: Mutex<String>,
     stdin: Mutex<Option<ChildStdin>>,
     target: RemoteTarget,
+    /// Dispatched requests waiting to write their frame, or writing it, with
+    /// their deadline. A write cannot be interrupted part-way without breaking
+    /// the framing, so supervision closes the whole bridge instead.
+    writing: Mutex<HashMap<String, Instant>>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>, BridgeError> {
@@ -381,6 +385,60 @@ impl Bridge {
             stderr_tail: Mutex::new(String::new()),
             stdin: Mutex::new(None),
             target,
+            writing: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Writes one request frame, registered with its deadline while it waits
+    /// for the input and while it writes, so supervision or a cancel can end a
+    /// write the host never reads. Registering and `abandon` share the
+    /// `writing` lock, so a cancel either sees this write and closes the
+    /// bridge, or comes first and the frame is never written. A write that
+    /// cannot register is not written.
+    fn write_before(
+        &self,
+        message_id: &str,
+        envelope: &Value,
+        deadline: Instant,
+    ) -> Result<(), BridgeError> {
+        {
+            let mut writing = locked(&self.writing)?;
+            if !locked(&self.pending)?.contains_key(message_id) {
+                if self.is_closed() {
+                    return Err(BridgeError::new(
+                        BridgeErrorReason::TransportFailed,
+                        "The remote node bridge closed before the request was sent.",
+                    ));
+                }
+                return Err(BridgeError::new(
+                    BridgeErrorReason::CancelledBeforeDispatch,
+                    "The node bridge request was cancelled before it was written.",
+                ));
+            }
+            writing.insert(message_id.to_owned(), deadline);
+        }
+        let written = self.write_frame(envelope);
+        if let Ok(mut writing) = self.writing.lock() {
+            writing.remove(message_id);
+        }
+        written
+    }
+
+    fn write_overdue(&self) -> bool {
+        let now = Instant::now();
+        self.writing
+            .lock()
+            .is_ok_and(|writing| writing.values().any(|deadline| *deadline <= now))
+    }
+
+    /// A cancelled request stops waiting for its answer. One still waiting to
+    /// write or writing closes the bridge, which ends the blocked write; so
+    /// does a cancel that cannot tell.
+    fn abandon(&self, message_id: &str) {
+        let writing = self.writing.lock();
+        self.forget(message_id);
+        if writing.map_or(true, |writing| writing.contains_key(message_id)) {
+            self.close("A cancelled request was still being written.", false);
         }
     }
 
@@ -669,10 +727,15 @@ fn keep_stderr_tail(bridge: Arc<Bridge>, mut stderr: ChildStderr) -> mpsc::Recei
     finished
 }
 
-/// Closes a bridge that never greeted, or one idle with nothing in flight.
+/// Closes a bridge that never greeted, one with a request frame still unwritten
+/// at its deadline, or one idle with nothing in flight.
 fn supervise(bridge: &Bridge, timing: Timing) {
     loop {
         thread::sleep(timing.tick);
+        if bridge.write_overdue() {
+            bridge.close("A request could not be written before its deadline.", true);
+            return;
+        }
         let idle = bridge
             .pending
             .lock()
@@ -786,7 +849,7 @@ impl Supervisor {
         let receiver = bridge.reserve(message_id)?;
         let dispatched = remaining(deadline, false)
             .and_then(|_| request.begin_dispatch())
-            .and_then(|()| bridge.write_frame(envelope));
+            .and_then(|()| bridge.write_before(message_id, envelope, deadline));
         if let Err(error) = dispatched {
             bridge.forget(message_id);
             return Err(error);
@@ -883,7 +946,7 @@ impl RemoteNodes {
         active.register_abort(Arc::new(move || {
             if let Ok(sent) = cancelled.lock() {
                 if let Some(bridge) = sent.as_ref() {
-                    bridge.forget(&message_id);
+                    bridge.abandon(&message_id);
                 }
             }
         }))?;
@@ -1299,6 +1362,68 @@ mod tests {
     }
 
     #[test]
+    fn a_request_cancelled_before_its_write_is_never_written_and_keeps_the_bridge() {
+        let bridge = ready_bridge();
+        let _receiver = bridge.reserve("message_1").expect("reserve");
+        bridge.abandon("message_1");
+        let refused = bridge
+            .write_before("message_1", &json!({}), soon())
+            .expect_err("a cancelled request is not written");
+        assert_eq!(refused.reason, BridgeErrorReason::CancelledBeforeDispatch);
+        assert!(!bridge.write_overdue());
+        assert!(!bridge.is_closed());
+    }
+
+    #[test]
+    fn a_request_whose_bridge_closed_before_its_write_is_a_transport_failure() {
+        let bridge = ready_bridge();
+        let _receiver = bridge.reserve("message_1").expect("reserve");
+        bridge.close("The Node is no longer registered.", false);
+        let refused = bridge
+            .write_before("message_1", &json!({}), soon())
+            .expect_err("a closed bridge writes nothing");
+        assert_eq!(refused.reason, BridgeErrorReason::TransportFailed);
+    }
+
+    #[test]
+    fn a_write_that_cannot_register_its_deadline_is_not_written() {
+        let bridge = Arc::new(ready_bridge());
+        let _receiver = bridge.reserve("message_1").expect("reserve");
+        let poisoner = Arc::clone(&bridge);
+        thread::spawn(move || {
+            let _writing = poisoner.writing.lock().expect("writing");
+            panic!("poison the writing lock");
+        })
+        .join()
+        .expect_err("poisoned");
+        let refused = bridge
+            .write_before("message_1", &json!({}), soon())
+            .expect_err("an unregistered write is refused");
+        assert_eq!(refused.reason, BridgeErrorReason::TransportFailed);
+        // A cancel that cannot tell whether the request is being written
+        // closes the bridge.
+        bridge.abandon("message_1");
+        assert!(bridge.is_closed());
+    }
+
+    fn ready_bridge() -> Bridge {
+        let bridge = Bridge::new(RemoteTarget {
+            host: "vps-1".to_owned(),
+            launcher_path: "/opt/maia/bin/maia".to_owned(),
+            name: "vps-1".to_owned(),
+            profile: "default".to_owned(),
+            revision: "3".to_owned(),
+            root: "/home/deploy/.maia".to_owned(),
+        });
+        *bridge.phase.lock().expect("phase") = Phase::Ready;
+        bridge
+    }
+
+    fn soon() -> Instant {
+        Instant::now() + Duration::from_secs(5)
+    }
+
+    #[test]
     fn reasons_shown_to_the_renderer_are_plain_and_bounded() {
         assert_eq!(
             plain_reason("ssh: \u{1b}[31mdenied\u{7}\n"),
@@ -1311,7 +1436,7 @@ mod tests {
     mod supervision {
         use super::super::testing::{answering_launcher, replying_launcher, FakeHost};
         use super::*;
-        use crate::node_bridge::testing::admitted;
+        use crate::node_bridge::testing::{active_requests, admit_on, admitted, context};
 
         /// Hello and idle deadlines are four times this, retries too.
         const SCALE: Duration = Duration::from_millis(500);
@@ -1583,6 +1708,121 @@ mod tests {
             canceller.join().expect("canceller");
             assert_eq!(error.reason, BridgeErrorReason::OutcomeUnknown);
             assert!(started.elapsed() < Duration::from_secs(15));
+            remotes.shutdown();
+        }
+
+        /// Greets, then keeps its standard input open without reading it.
+        const UNREAD_LAUNCHER: &str = "#!/bin/sh\nprintf '%s\\n' '{\"protocol\":\"maia.node.stdio/v1\",\"status\":{\"instanceId\":\"instance_remote\",\"lifecycle\":\"ready\",\"method\":\"node.status\",\"profile\":\"default\"},\"type\":\"ready\",\"version\":\"0.1.0\"}'\nexec sleep 30\n";
+
+        /// Greets, answers one request, then keeps its standard input open
+        /// without reading it.
+        const ONE_ANSWER_LAUNCHER: &str = "#!/bin/sh\nprintf '%s\\n' '{\"protocol\":\"maia.node.stdio/v1\",\"status\":{\"instanceId\":\"instance_remote\",\"lifecycle\":\"ready\",\"method\":\"node.status\",\"profile\":\"default\"},\"type\":\"ready\",\"version\":\"0.1.0\"}'\nIFS= read -r line\nid=$(printf '%s' \"$line\" | sed -n 's/.*\"messageId\":\"\\([^\"]*\\)\".*/\\1/p')\nprintf '{\"envelope\":{\"correlationId\":\"%s\",\"kind\":\"response\",\"messageId\":\"response_%s\",\"payload\":{\"ok\":true,\"result\":{\"remote\":true}},\"protocolVersion\":\"maia.protocol/v1alpha1\"},\"type\":\"response\"}\\n' \"$id\" \"$id\"\nexec sleep 30\n";
+
+        /// Whether a bridge has a registered frame and a writer holding its
+        /// input: with a frame larger than the pipe, that write blocks.
+        fn write_blocked(remotes: &RemoteNodes) -> bool {
+            remotes.inner.bridges.lock().is_ok_and(|bridges| {
+                bridges.values().any(|bridge| {
+                    bridge
+                        .writing
+                        .lock()
+                        .is_ok_and(|writing| writing.len() == 1)
+                        && matches!(
+                            bridge.stdin.try_lock(),
+                            Err(std::sync::TryLockError::WouldBlock)
+                        )
+                })
+            })
+        }
+
+        /// A request whose frame is larger than any pipe buffer, so writing it
+        /// to a host that stops reading blocks.
+        fn large_request(id: &str) -> Value {
+            json!({
+                "kind": "request", "messageId": id,
+                "payload": { "method": "session.list", "parameters": { "padding": "x".repeat(1 << 20) } },
+                "protocolVersion": "maia.protocol/v1alpha1"
+            })
+        }
+
+        #[test]
+        fn writes_a_host_never_reads_settle_at_their_deadline_and_free_every_slot() {
+            let host = FakeHost::new(ONE_ANSWER_LAUNCHER);
+            let remotes = host.remotes(SCALE);
+            let context = context();
+            // A first request opens the bridge, so the deadlines below cover
+            // only the writes, not starting ssh and its greeting.
+            let warm = send(&remotes, &host.target(), "msg_warm").expect("bridged");
+            assert_eq!(warm["correlationId"], "msg_warm");
+            let started = Instant::now();
+            // As many requests as one Node admits at once.
+            let senders: Vec<_> = (1..=4)
+                .map(|n| {
+                    let admission = admit_on(&context, &format!("renderer_msg_{n}"), "remote:vps");
+                    let (remotes, target) = (remotes.clone(), host.target());
+                    thread::spawn(move || {
+                        tauri::async_runtime::block_on(remotes.dispatch(
+                            target,
+                            large_request(&format!("msg_{n}")),
+                            admission,
+                            Instant::now() + Duration::from_secs(1),
+                        ))
+                    })
+                })
+                .collect();
+            let reasons: Vec<_> = senders
+                .into_iter()
+                .map(|sender| sender.join().expect("sender").expect_err("stalled").reason)
+                .collect();
+            assert!(
+                started.elapsed() < Duration::from_secs(4),
+                "settled after {:?}",
+                started.elapsed()
+            );
+            // The frame being written may have reached the host; the frames
+            // still waiting to be written were never sent.
+            assert!(reasons.contains(&BridgeErrorReason::OutcomeUnknown));
+            assert!(reasons.iter().all(|reason| matches!(
+                reason,
+                BridgeErrorReason::OutcomeUnknown
+                    | BridgeErrorReason::TransportFailed
+                    | BridgeErrorReason::NodeUnreachable
+            )));
+            assert_eq!(active_requests(&context), 0);
+            remotes.shutdown();
+        }
+
+        #[test]
+        fn cancelling_a_write_the_host_never_reads_settles_at_once() {
+            let host = FakeHost::new(UNREAD_LAUNCHER);
+            let remotes = host.remotes(Duration::from_secs(5));
+            let context = Arc::new(context());
+            let admission = admit_on(&context, "renderer_msg_1", "remote:vps");
+            let started = Instant::now();
+            let canceller = {
+                let (context, remotes) = (Arc::clone(&context), remotes.clone());
+                thread::spawn(move || {
+                    // Cancel once the frame is being written: it fills the
+                    // host's pipe, so the write blocks.
+                    assert!(eventually(|| write_blocked(&remotes)), "writing");
+                    context.cancel("renderer_msg_1").expect("cancel");
+                })
+            };
+            let error = tauri::async_runtime::block_on(remotes.dispatch(
+                host.target(),
+                large_request("msg_1"),
+                admission,
+                Instant::now() + Duration::from_secs(20),
+            ))
+            .expect_err("cancelled");
+            canceller.join().expect("canceller");
+            assert_eq!(error.reason, BridgeErrorReason::OutcomeUnknown);
+            assert!(
+                started.elapsed() < Duration::from_secs(3),
+                "settled after {:?}",
+                started.elapsed()
+            );
+            assert_eq!(active_requests(&context), 0);
             remotes.shutdown();
         }
     }

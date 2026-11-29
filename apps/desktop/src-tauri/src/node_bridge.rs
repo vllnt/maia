@@ -1930,13 +1930,35 @@ fn same_metadata(left: &Metadata, right: &Metadata) -> bool {
 pub(crate) mod testing {
     use super::*;
 
-    /// One admitted request on a fresh registry, which can cancel it.
-    pub(crate) fn admitted(request_id: &str, node: &str) -> (AdmittedRequest, DesktopNodeContext) {
-        let context = DesktopNodeContext {
+    /// A context with a fresh request registry and no Node descriptor.
+    pub(crate) fn context() -> DesktopNodeContext {
+        DesktopNodeContext {
             descriptor_path: None,
             requests: Arc::new(Mutex::new(RequestRegistry::default())),
-        };
-        let admission = context.admit_for(request_id, node).expect("admission");
+        }
+    }
+
+    /// One request admitted on `context`.
+    pub(crate) fn admit_on(
+        context: &DesktopNodeContext,
+        request_id: &str,
+        node: &str,
+    ) -> AdmittedRequest {
+        context.admit_for(request_id, node).expect("admission")
+    }
+
+    /// How many requests hold an active slot on `context`.
+    pub(crate) fn active_requests(context: &DesktopNodeContext) -> usize {
+        context
+            .requests
+            .lock()
+            .map_or(usize::MAX, |registry| registry.active.len())
+    }
+
+    /// One admitted request on a fresh registry, which can cancel it.
+    pub(crate) fn admitted(request_id: &str, node: &str) -> (AdmittedRequest, DesktopNodeContext) {
+        let context = context();
+        let admission = admit_on(&context, request_id, node);
         (admission, context)
     }
 }
