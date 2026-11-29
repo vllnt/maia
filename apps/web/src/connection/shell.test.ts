@@ -8,7 +8,7 @@ import { type Duration, Effect, Fiber, Layer, PubSub, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { makeChangeFeed, makeLink } from "./changes";
+import { INSTANCE_READ_DEADLINE, makeChangeFeed, makeLink } from "./changes";
 import { Connection } from "./connection";
 import {
   boundedTransport,
@@ -102,6 +102,13 @@ const idle = TestClock.withLive(Effect.sleep("10 millis"));
 const pass = (duration: Duration.Input) =>
   idle.pipe(Effect.andThen(TestClock.adjust(duration)), Effect.andThen(idle));
 
+/** Waits, up to two seconds, until the shell has seen `count` calls, so the clock moves after the page subscribed. */
+const callsReach = (calls: readonly Call[], count: number) =>
+  Effect.andThen(
+    idle,
+    Effect.sync(() => calls.length),
+  ).pipe(Effect.repeat({ times: 200, until: (seen) => seen >= count }));
+
 describe("the change source of a shell's Node", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -121,6 +128,7 @@ describe("the change source of a shell's Node", () => {
         const fiber = yield* Effect.forkChild(
           Stream.runCollect(Stream.take(feed.wakeOf({}, "10 seconds"), 1)),
         );
+        yield* callsReach(shell.calls, 1);
         yield* pass("1 second");
         return yield* Fiber.join(fiber);
       }).pipe(Effect.provide(TestClock.layer())),
@@ -177,6 +185,60 @@ describe("the change source of a shell's Node", () => {
     );
     expect(error).toBeInstanceOf(MaiaClientError);
     expect(shell.calls).toEqual([]);
+  });
+});
+
+/** A shell that records each call and never answers a Node request, as when a page cache restore lost the answer. */
+const silentShell = () => {
+  const calls: Call[] = [];
+  const bridge: ShellBridge = {
+    command: (command, parameters = {}) => {
+      calls.push({ command, parameters });
+      return Promise.resolve();
+    },
+    openChannel: () => ({ channel: 1 }),
+    request: (command, parameters) => {
+      calls.push({ command, parameters });
+      return Effect.runPromise(Effect.never);
+    },
+  };
+  return { bridge, calls };
+};
+
+describe("the Node's instance read over a shell", () => {
+  it("cancels a read that outlives its deadline and gives its request place back", async () => {
+    const shell = silentShell();
+    const connection = makeShellConnection(shell.bridge);
+    const sent = (command: string) =>
+      shell.calls.filter((call) => call.command === command).length;
+    const counts = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* Effect.sync(() => {
+          connection.status.set("signed-in");
+        });
+        yield* Effect.forkChild(
+          Stream.runDrain(connection.changes.wakeOf({}, "10 seconds")),
+        );
+        yield* callsReach(shell.calls, 1);
+        yield* pass(INSTANCE_READ_DEADLINE);
+        const cancels = sent("node_cancel");
+        yield* Effect.forEach(
+          ["panel_a", "panel_b", "panel_c", "panel_d"],
+          (messageId) =>
+            Effect.forkChild(
+              Effect.tryPromise(() => connection.client.status({ messageId })),
+            ),
+          { discard: true },
+        );
+        yield* idle;
+        return { cancels, requests: sent("node_request") };
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    // The lost read, then all four new ones: none waits behind it.
+    expect(counts).toEqual({
+      cancels: 1,
+      requests: 1 + SHELL_REQUESTS_AT_ONCE,
+    });
   });
 });
 

@@ -142,11 +142,14 @@ const browserSourceOf =
       nextCompactId,
     );
 
-/** The instance the Node runs now, from `node.status`. */
+/**
+ * The instance the Node runs now, from `node.status`. A read the caller gives
+ * up on aborts its request, so the transport cancels it and frees its place.
+ */
 const instanceIdOf = (client: LocalNodeClient) =>
   nextCompactId("panel").pipe(
     Effect.flatMap((messageId) =>
-      Effect.tryPromise(() => client.status({ messageId })),
+      Effect.tryPromise((signal) => client.status({ messageId, signal })),
     ),
     Effect.map(({ instanceId }) => instanceId),
   );

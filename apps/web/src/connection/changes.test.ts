@@ -26,10 +26,12 @@ import { readsOf, stepOf } from "../host";
 
 import {
   CHANGE_SETTLE,
+  INSTANCE_READ_DEADLINE,
   type Interest,
   makeChangeFeed,
   makeLink,
   restoresOf,
+  RETRY_FIRST,
   SAFETY_EVERY,
 } from "./changes";
 import { makeReadGate, READS_AT_ONCE } from "./gate";
@@ -433,61 +435,107 @@ const plus = (key: keyof Counts, by: number) => (counts: Counts) => ({
  * the `pageshow` a page cache restore fires. `liveAt` and `openedAt` wait,
  * up to two seconds, for the counts to reach a goal and give what they hold.
  */
-const cachedPage = Effect.gen(function* () {
-  const live = yield* Ref.make(ZERO);
-  const opened = yield* Ref.make(ZERO);
-  const ended = yield* Ref.make(yield* Deferred.make<"released">());
-  const restores = yield* PubSub.unbounded<"restored">();
-  const subscription = (key: keyof Counts) =>
-    Stream.unwrap(
-      Effect.gen(function* () {
-        yield* Ref.update(live, plus(key, 1));
-        yield* Ref.update(opened, plus(key, 1));
-        const release = yield* Ref.get(ended);
-        return Stream.never.pipe(
-          Stream.interruptWhen(Deferred.await(release)),
-          Stream.ensuring(Ref.update(live, plus(key, -1))),
-        );
-      }),
+const cachedPageWith = (
+  instanceId: Effect.Effect<string, unknown> = Effect.succeed("instance_one"),
+) =>
+  Effect.gen(function* () {
+    const live = yield* Ref.make(ZERO);
+    const opened = yield* Ref.make(ZERO);
+    const ended = yield* Ref.make(yield* Deferred.make<"released">());
+    const restores = yield* PubSub.unbounded<"restored">();
+    const subscription = (key: keyof Counts) =>
+      Stream.unwrap(
+        Effect.gen(function* () {
+          yield* Ref.update(live, plus(key, 1));
+          yield* Ref.update(opened, plus(key, 1));
+          const release = yield* Ref.get(ended);
+          return Stream.never.pipe(
+            Stream.interruptWhen(Deferred.await(release)),
+            Stream.ensuring(Ref.update(live, plus(key, -1))),
+          );
+        }),
+      );
+    const feed = makeChangeFeed({
+      forget: Effect.void,
+      instanceId,
+      link: makeLink(),
+      restored: Stream.fromPubSub(restores),
+      signedIn: Stream.concat(Stream.make(true), Stream.never),
+      source: {
+        watchNodeChanges: () => subscription("changes"),
+        watchSession: () => subscription("session"),
+      },
+    });
+    const reads = Stream.merge(
+      feed.wakeOf({}, FALLBACK),
+      feed.wakeOfSession("session_one", FALLBACK),
     );
-  const feed = makeChangeFeed({
-    forget: Effect.void,
-    instanceId: Effect.succeed("instance_one"),
-    link: makeLink(),
-    restored: Stream.fromPubSub(restores),
-    signedIn: Stream.concat(Stream.make(true), Stream.never),
-    source: {
-      watchNodeChanges: () => subscription("changes"),
-      watchSession: () => subscription("session"),
-    },
+    const reached = (counts: Ref.Ref<Counts>) => (goal: Counts) =>
+      Effect.andThen(idle, Ref.get(counts)).pipe(
+        Effect.repeat({
+          times: 200,
+          until: (now) =>
+            now.changes === goal.changes && now.session === goal.session,
+        }),
+      );
+    return {
+      live: Effect.andThen(idle, Ref.get(live)),
+      liveAt: reached(live),
+      opened: Ref.get(opened),
+      openedAt: reached(opened),
+      reads,
+      release: Effect.gen(function* () {
+        yield* Deferred.succeed(yield* Ref.get(ended), "released");
+        yield* Ref.set(ended, yield* Deferred.make<"released">());
+      }),
+      restore: PubSub.publish(restores, "restored"),
+    };
   });
-  const reads = Stream.merge(
-    feed.wakeOf({}, FALLBACK),
-    feed.wakeOfSession("session_one", FALLBACK),
-  );
-  const reached = (counts: Ref.Ref<Counts>) => (goal: Counts) =>
-    Effect.andThen(idle, Ref.get(counts)).pipe(
-      Effect.repeat({
-        times: 200,
-        until: (now) =>
-          now.changes === goal.changes && now.session === goal.session,
-      }),
-    );
-  return {
-    live: Effect.andThen(idle, Ref.get(live)),
-    liveAt: reached(live),
-    opened: Ref.get(opened),
-    openedAt: reached(opened),
-    reads,
-    release: Effect.gen(function* () {
-      yield* Deferred.succeed(yield* Ref.get(ended), "released");
-      yield* Ref.set(ended, yield* Deferred.make<"released">());
-    }),
-    restore: PubSub.publish(restores, "restored"),
-  };
-});
+
+const cachedPage = cachedPageWith();
+
+/** An instance read that answers, except the `lost`-th time, which never answers, as a shell call lost while its page slept. */
+const instanceReadLosing = (lost: number) =>
+  Effect.gen(function* () {
+    const calls = yield* Ref.make(0);
+    return {
+      /** Waits, up to two seconds, until the page has started `count` reads, so the clock moves after the read began. */
+      reached: (count: number) =>
+        Effect.andThen(idle, Ref.get(calls)).pipe(
+          Effect.repeat({ times: 200, until: (seen) => seen >= count }),
+        ),
+      read: Ref.updateAndGet(calls, (count) => count + 1).pipe(
+        Effect.flatMap((call) =>
+          call === lost ? Effect.never : Effect.succeed("instance_one"),
+        ),
+      ),
+    };
+  });
 
 describe("a page the page cache restores", () => {
+  it("opens the Node's changes again when the instance read a restore waits on never answers", async () => {
+    await onTestClock(
+      Effect.gen(function* () {
+        const instance = yield* instanceReadLosing(2);
+        const page = yield* cachedPageWith(instance.read);
+        const fiber = yield* Effect.forkChild(Stream.runDrain(page.reads));
+        yield* page.openedAt({ changes: 1, session: 1 });
+        yield* page.release;
+        yield* page.restore;
+        yield* page.openedAt({ changes: 1, session: 2 });
+        yield* instance.reached(2);
+        yield* pass(INSTANCE_READ_DEADLINE);
+        yield* pass(RETRY_FIRST);
+        expect(yield* page.openedAt({ changes: 2, session: 2 })).toEqual({
+          changes: 2,
+          session: 2,
+        });
+        expect(yield* page.live).toEqual({ changes: 1, session: 1 });
+        yield* Fiber.interrupt(fiber);
+      }),
+    );
+  });
+
   it("counts a pageshow the page cache fires, not a first load's", async () => {
     const target = new EventTarget();
     const shown = (persisted: boolean) =>

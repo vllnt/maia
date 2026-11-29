@@ -29,6 +29,13 @@ export const RETRY_FIRST = "1 second";
 /** The longest wait between two tries of a stream that keeps failing. */
 export const RETRY_MOST = "30 seconds";
 
+/**
+ * How long the Node changes' stream waits for the Node's instance before it
+ * tries again: a shell call that a page cache restore lost never answers,
+ * and the stream must not wait on it for good.
+ */
+export const INSTANCE_READ_DEADLINE = "10 seconds";
+
 const RETRY = Schedule.min([
   Schedule.exponential(RETRY_FIRST),
   Schedule.spaced(RETRY_MOST),
@@ -222,7 +229,10 @@ const sharedChanges = (input: FeedInput): Stream.Stream<NodeChange> => {
       input.restored ?? pageRestores,
       kept(
         Stream.unwrap(
-          input.instanceId.pipe(Effect.map(input.source.watchNodeChanges)),
+          input.instanceId.pipe(
+            Effect.timeout(INSTANCE_READ_DEADLINE),
+            Effect.map(input.source.watchNodeChanges),
+          ),
         ),
         input.link,
       ),
