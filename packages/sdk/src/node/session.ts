@@ -10,7 +10,9 @@ import {
 } from "@maiaos/protocol";
 import type * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 
 import type { LocalNodeEffectClient } from "../client/effect.js";
 import { MaiaClientError } from "../request/index.js";
@@ -154,32 +156,59 @@ const requireWellFormedCode = (code: string) =>
     invalidRequest("The pairing code is not valid."),
   );
 
-/** Creates the empty file with the owner's access alone: the path must be new, in a directory no other user can write. */
+/** Whether this user owns the entry; a platform without user IDs has no other owner to tell apart. */
+const ownedByThisUser = (info: FileSystem.File.Info) =>
+  typeof process.getuid !== "function" ||
+  Option.getOrUndefined(info.uid) === process.getuid();
+
+/**
+ * Creates the empty file with the owner's access alone and keeps it open: the
+ * path must be new, in a directory this user owns and no other user can write.
+ */
 const reserveCredentialFile = (path: string) =>
   Effect.gen(function* () {
     const files = yield* FileSystem.FileSystem;
     const directory = yield* files.stat(dirname(path));
     if (
       directory.type !== "Directory" ||
-      (directory.mode & GROUP_OR_OTHER_WRITE) !== 0
+      (directory.mode & GROUP_OR_OTHER_WRITE) !== 0 ||
+      !ownedByThisUser(directory)
     )
       return yield* Effect.fail("unsafe directory");
-    yield* files.writeFileString(path, "", {
-      flag: "wx",
-      mode: PRIVATE_FILE_MODE,
-    });
+    return yield* files.open(path, { flag: "wx", mode: PRIVATE_FILE_MODE });
   }).pipe(
     Effect.mapError(() =>
       invalidRequest(
-        "The credential file cannot be created: its directory must exist, close to other users and not hold the path already.",
+        "The credential file cannot be created: its directory must exist, belong to you, be closed to other users and not hold the path already.",
       ),
     ),
   );
 
-const discardCredentialFile = (path: string) =>
+/**
+ * Whether the path still names the file this run created: no link, and the
+ * device and inode of the open handle. A path this check cannot read is not
+ * it, and neither is a file whose inode the platform reports as absent or 0.
+ */
+const namesReservedFile = (path: string, file: FileSystem.File) =>
   Effect.gen(function* () {
     const files = yield* FileSystem.FileSystem;
-    yield* files.remove(path, { force: true });
+    yield* Effect.flip(files.readLink(path));
+    const reserved = yield* file.stat;
+    const named = yield* files.stat(path);
+    const inode = Option.getOrUndefined(reserved.ino);
+    return (
+      inode !== undefined &&
+      inode > 0 &&
+      inode === Option.getOrUndefined(named.ino) &&
+      reserved.dev === named.dev
+    );
+  }).pipe(Effect.orElseSucceed(() => false));
+
+/** Removes the path while it still names the file this run created, and leaves anything else there. */
+const discardReservedFile = (path: string, file: FileSystem.File) =>
+  Effect.gen(function* () {
+    const files = yield* FileSystem.FileSystem;
+    if (yield* namesReservedFile(path, file)) yield* files.remove(path);
   }).pipe(Effect.ignore);
 
 const redeemCredential = (options: PairingRedeemEffectOptions) =>
@@ -201,35 +230,51 @@ const redeemCredential = (options: PairingRedeemEffectOptions) =>
 const lostCredential = (message: string) =>
   new MaiaClientError("outcome_unknown", message);
 
-const saveCredential = (
+/**
+ * Writes the credential through the handle of the reserved file, never by its
+ * path, flushes it to disk and tells whether the path names that file
+ * afterwards.
+ */
+const writeCredential = (
   path: string,
-  saved: PairingRedeemSaved,
-  credential: string | undefined,
+  file: FileSystem.File,
+  credential: string,
+) =>
+  file.writeAll(new TextEncoder().encode(`${credential}\n`)).pipe(
+    Effect.andThen(file.sync),
+    Effect.andThen(namesReservedFile(path, file)),
+    Effect.orElseSucceed(() => false),
+  );
+
+const redeemIntoReservedFile = (
+  options: PairingRedeemEffectOptions,
+  file: FileSystem.File,
 ) =>
   Effect.gen(function* () {
-    const files = yield* FileSystem.FileSystem;
+    const { credential, ...saved } = yield* redeemCredential(options);
     if (credential === undefined)
       return yield* Effect.fail(
         lostCredential(
           `The Node returned no credential for ${saved.pairingId}.`,
         ),
       );
-    yield* files
-      .writeFileString(path, `${credential}\n`)
-      .pipe(
-        Effect.mapError(() =>
-          lostCredential(
-            `The credential could not be saved: ask for pairing ${saved.pairingId} to be revoked and pair again.`,
-          ),
+    if (!(yield* writeCredential(options.credentialPath, file, credential)))
+      return yield* Effect.fail(
+        lostCredential(
+          `The credential could not be saved: ask for pairing ${saved.pairingId} to be revoked and pair again.`,
         ),
       );
+    return saved;
   });
 
 /**
  * Redeems a one-time code and writes the credential to a new file the owner
  * alone can read. The credential goes into that file and nowhere else: the
  * caller gets the result without it. The file exists before the request, so a
- * bad path never uses up the code, and it goes again when the redemption fails.
+ * bad path never uses up the code. The run keeps the file open from its
+ * creation to the last write. A run that fails, dies or stops midway removes
+ * the path while it still names that file; a run that created no file, or
+ * whose file another one replaced, removes nothing.
  */
 export const redeemPairingToFileEffect = (
   options: PairingRedeemEffectOptions,
@@ -241,8 +286,12 @@ export const redeemPairingToFileEffect = (
   Effect.gen(function* () {
     const { code, credentialPath } = options;
     yield* requireWellFormedCode(code);
-    yield* reserveCredentialFile(credentialPath);
-    const { credential, ...saved } = yield* redeemCredential(options);
-    yield* saveCredential(credentialPath, saved, credential);
-    return saved;
-  }).pipe(Effect.tapError(() => discardCredentialFile(options.credentialPath)));
+    return yield* Effect.acquireUseRelease(
+      reserveCredentialFile(credentialPath),
+      (file) => redeemIntoReservedFile(options, file),
+      (file, exit) =>
+        Exit.isSuccess(exit)
+          ? Effect.void
+          : discardReservedFile(credentialPath, file),
+    );
+  }).pipe(Effect.scoped);
