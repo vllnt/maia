@@ -83,6 +83,15 @@ export const HOST_AUTHORITY_DISABLED_ERROR_CODE =
 export const MANAGER_EXISTS_ERROR_CODE = "manager_exists" as const;
 
 /**
+ * `session.defaults.show` refuses a stale default (UXF-8-r1): the person's
+ * last-used account in the Project no longer exists or no longer takes
+ * Sessions. The refusal names the account; the Node never picks another one
+ * in its place.
+ */
+export const SESSION_DEFAULT_STALE_ERROR_CODE =
+  "session_default_stale" as const;
+
+/**
  * The permission modes a host-authority Session passes through to its vendor
  * CLI unchanged: Claude Code's `--permission-mode` and Codex's approval
  * policy. Maia never maps one kind's value to another's. Codex 0.163's

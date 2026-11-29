@@ -20,6 +20,7 @@ import type { CreateSessionInput } from "./client.js";
 import {
   batchError,
   type CliSessionTaskItem,
+  defaultsHint,
   reportItem,
   toWorktreeRequest,
   withCommandId,
@@ -39,6 +40,8 @@ export type SessionTaskSource =
 export type SessionTasksRequest = {
   /** Names the one Session: its create, start and send reuse it on retry. */
   readonly commandId?: string;
+  /** Takes the Node's default selection when the request names none (UXF-8-r1). */
+  readonly defaults?: true;
   readonly projectId?: string;
   readonly selection: Omit<CreateSessionInput, "workspaceId">;
   readonly source: SessionTaskSource;
@@ -111,8 +114,9 @@ const toInput = (
   request: SessionTasksRequest,
   text: string,
 ): SessionCreationInput => {
-  const { projectId, selection, source, workspaceId } = request;
+  const { defaults, projectId, selection, source, workspaceId } = request;
   return {
+    ...(defaults === undefined ? {} : { defaults }),
     ...(projectId === undefined ? {} : { projectId }),
     session: toTemplate(selection),
     split: source.kind === "file" ? "lines" : "whole",
@@ -168,7 +172,13 @@ export const runSessionTasks = (
     if (text.trim() === "")
       return yield* new CliArgumentError("The task text is empty.");
     const planned = yield* planSessions(toInput(request, text));
-    if (!planned.ok) return reportError(planned.error, context);
+    if (!planned.ok) {
+      const hint = defaultsHint(planned.error);
+      return reportError(planned.error, {
+        ...context,
+        ...(hint === undefined ? {} : { hint }),
+      });
+    }
     const plan = withCommandId(planned.value, request.commandId);
     const [refusal] = plan.refusals;
     if (refusal !== undefined)

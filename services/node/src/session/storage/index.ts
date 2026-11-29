@@ -30,6 +30,7 @@ export {
   sessionCreateResultFromCommand,
   type SessionDelegation,
 } from "./create.js";
+export { readSessionDefaults } from "./defaults.js";
 export { listSessionEvents } from "./events.js";
 export {
   resumeSession,

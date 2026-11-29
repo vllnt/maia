@@ -124,6 +124,7 @@ void test("--text creates one Session in the named Workspace and sends the text 
   assert.equal(result.code, 0);
   assert.deepEqual(result.planned, [
     {
+      defaults: true,
       session: { executor: "codex-cli" },
       split: "whole",
       text: "Fix the flaky test.",
@@ -165,6 +166,7 @@ void test("--executor and --message still read as the deprecated spellings of --
   assert.equal(result.code, 0, result.err);
   assert.deepEqual(result.planned, [
     {
+      defaults: true,
       session: { executor: "codex-cli" },
       split: "whole",
       text: "Fix the flaky test.",
@@ -311,14 +313,16 @@ void test("the session create help example runs", async () => {
     .map(([, quoted, word]) => quoted ?? word ?? "")
     .slice(1);
   const result = await runTasks([...argv, "--workspace", "workspace_01"]);
-  assert.deepEqual(argv.slice(0, 4), [
+  assert.deepEqual(argv, [
     "--json",
     "session",
     "create",
-    "--harness",
+    "--text",
+    "Fix the build",
   ]);
   assert.equal(result.code, 0);
   assert.equal(result.planned[0]?.text, "Fix the build");
+  assert.equal(result.planned[0]?.defaults, true);
 });
 
 void test("--from-file makes one Session per line in the Project's default Workspace, one compact line each", async () => {
@@ -341,6 +345,7 @@ void test("--from-file makes one Session per line in the Project's default Works
   assert.equal(result.code, 0);
   assert.deepEqual(result.planned, [
     {
+      defaults: true,
       projectId: "project_01",
       session: {
         connectionId: "connection_01",

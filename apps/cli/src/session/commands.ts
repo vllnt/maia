@@ -186,8 +186,14 @@ const readSessionCreateOptions = (
   return { ...input, ...definition };
 };
 
-/** A gateway connection takes `--harness`; otherwise one selection. */
-const requireOneSelection = (input: CreateSessionInput): void => {
+/**
+ * A gateway connection takes `--harness`; otherwise one selection. With `defaulted`, the Node's default may supply the account a
+ * lone `--model` or `--effort` applies to (UXF-8-r1).
+ */
+const requireOneSelection = (
+  input: CreateSessionInput,
+  defaulted = false,
+): void => {
   if (
     input.definitionRef !== undefined &&
     (input.connectionId !== undefined || input.executor !== undefined)
@@ -195,22 +201,22 @@ const requireOneSelection = (input: CreateSessionInput): void => {
     throw new CliArgumentError(
       "Use one of '--connection', '--harness' or '--agent-definition'.",
     );
-  requireModelSelection(input);
-  requireSupportedEffort(input);
+  requireModelSelection(input, defaulted);
+  requireSupportedEffort(input, defaulted);
 };
 
 /** The Node checks an account's kind; this checks a named executor kind. The executor decides which models it serves. */
-const requireModelSelection = ({
-  connectionId,
-  executor,
-  model,
-}: CreateSessionInput): void => {
+const requireModelSelection = (
+  { connectionId, executor, model }: CreateSessionInput,
+  defaulted: boolean,
+): void => {
   if (model === undefined) return;
   if (!connectionModelIdSchema.safeParse(model).success)
     throw new CliArgumentError(
       "Option '--model' must be a model id of up to 256 letters, digits and '._:/@-', starting with a letter or digit.",
     );
   if (connectionId !== undefined) return;
+  if (executor === undefined && defaulted) return;
   if (executor === undefined)
     throw new CliArgumentError(
       "Option '--model' needs '--connection' or '--harness'.",
@@ -220,13 +226,12 @@ const requireModelSelection = ({
 };
 
 /** The Node checks an account's kind; this checks a named executor kind. */
-const requireSupportedEffort = ({
-  connectionId,
-  effort,
-  executor,
-}: CreateSessionInput): void => {
+const requireSupportedEffort = (
+  { connectionId, effort, executor }: CreateSessionInput,
+  defaulted: boolean,
+): void => {
   if (effort === undefined) return;
-  if (connectionId === undefined && executor === undefined)
+  if (connectionId === undefined && executor === undefined && !defaulted)
     throw new CliArgumentError(
       "Option '--effort' needs '--connection' or '--harness'.",
     );
@@ -502,8 +507,10 @@ const taskSource = (parsed: ParsedOptions): SessionTaskSource | undefined => {
 };
 
 /**
- * The Workspace a task batch names, if any, or a Project. A command ID names
- * one Session, so it needs one task: `--text` or `--prompt-stdin`.
+ * The Workspace a task batch names, if any, or a Project. Without either,
+ * the CLI's reference resolution has filled in the working directory's
+ * Workspace or Project before this reads. A command ID names one Session, so
+ * it needs one task: `--text` or `--prompt-stdin`.
  */
 const readTaskWorkspace = (
   parsed: ParsedOptions,
@@ -528,7 +535,10 @@ const readTaskWorkspace = (
 
 /**
  * `--text`, `--prompt-stdin` and `--from-file` create, start and send a
- * first turn to each Session, in the named Workspace or the Project's default.
+ * first turn to each Session, in the named Workspace or the Project's
+ * default. A create that names no harness, account, Agent or definition
+ * takes the person's last-used one in the Project, which the Node keeps
+ * (UXF-8-r1); a lone `--model` or `--effort` changes that field of it.
  */
 const readSessionTasks = (
   parsed: ParsedOptions,
@@ -541,9 +551,10 @@ const readSessionTasks = (
     parsed,
     workspaceId ?? "workspace_default",
   );
-  requireOneSelection({ ...selection, workspaceId: _placeholder });
+  requireOneSelection({ ...selection, workspaceId: _placeholder }, true);
   return {
     ...(commandId === undefined ? {} : { commandId }),
+    defaults: true,
     ...(projectId === undefined ? {} : { projectId }),
     selection,
     source,

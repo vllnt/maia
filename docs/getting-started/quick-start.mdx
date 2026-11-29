@@ -92,6 +92,14 @@ maia session create --project <project-id> --base HEAD --harness claude-code --t
 - `--base` gives the Session its own Git worktree, started from that branch, tag or commit, so the agent never edits your checkout. See [Session worktrees](./session-worktrees.mdx).
 - `--text` is the first message. With it, one command creates the Session, starts it and sends the message.
 
+Inside the repository, `--project` is optional: the CLI finds the Project from the folder you run it in. The Node also remembers the harness, account, model and effort of your last Session in the Project, so the next Session there needs only its message:
+
+```sh
+maia session create --base HEAD --text 'Add a test for the parser.'
+```
+
+An option you name still wins over the remembered one. If the remembered account was disabled since, the command is refused and names it; name `--harness` or `--connection` to pick another.
+
 If `maia session create --help` lists `--executor` and `--message`, the installed build is older than this page. Those are the earlier names of `--harness` and `--text`, and the same line works with them.
 
 The command prints the `stage` it reached, the `session` ID and the `turn` ID. The stage `sent` means the Session was created and started, and the first message was sent.
