@@ -2,7 +2,6 @@ export {
   makeSessionStreamDatabaseOperations,
   type SessionStreamDatabaseOperations,
 } from "./database-operations.js";
-export { followHtmlPages } from "./html.js";
 export {
   makeSessionStreamHub,
   SessionAttachOverflow,

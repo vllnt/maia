@@ -6,9 +6,6 @@ import {
 } from "@maiaos/protocol";
 import { Effect, Option, Queue, type Scope, Semaphore } from "effect";
 
-import { type InsideFile, readFileInside } from "../worktree/index.js";
-
-import type { SessionStreamIngest } from "./hub.js";
 import type { SessionItemSink } from "./state.js";
 
 /** Pages the reader has not reached yet; a write past it waits for the page's next write. */
@@ -17,12 +14,35 @@ const MAX_PENDING_PAGES = 32;
 const MAX_FOLLOWED_PAGES = 256;
 const PAGE_NAME = /\.html?$/iu;
 
-type Follower = {
+type PageFile = { readonly bytes: Uint8Array; readonly path: string };
+
+/**
+ * Reads a regular file of at most `maximumBytes` below `root`, by a path a
+ * harness named, and answers the bytes with the path below `root`. It answers
+ * none for a path that leaves the folder or crosses a link, and for a file
+ * that is missing or larger.
+ */
+export type SessionFileReader = (
+  root: string,
+  path: string,
+  maximumBytes: number,
+) => Effect.Effect<Option.Option<PageFile>>;
+
+/** Where a Session's pages live and how the Node reads one: the stream opens no file by itself. */
+export type HtmlPageSource = {
+  readonly readFile: SessionFileReader;
+  /** The Session's working directory. */
+  readonly worktree: string;
+};
+
+/** The part of a Session's writer the pages go through. */
+type ItemIngest = { readonly items: SessionItemSink };
+
+type Follower = HtmlPageSource & {
   readonly digests: Map<string, string>;
-  readonly ingest: SessionStreamIngest;
+  readonly ingest: ItemIngest;
   readonly pending: Set<string>;
   reported: number;
-  readonly worktree: string;
 };
 
 /**
@@ -45,7 +65,7 @@ const remember = (follower: Follower, path: string, digest: string): void => {
 };
 
 /** One part a page version: a rewrite with the same bytes reports nothing. */
-const reportPage = (follower: Follower, file: InsideFile): void => {
+const reportPage = (follower: Follower, file: PageFile): void => {
   const digest = `sha256:${createHash("sha256").update(file.bytes).digest("hex")}`;
   if (follower.digests.get(file.path) === digest) return;
   remember(follower, file.path, digest);
@@ -68,17 +88,15 @@ const readPending = (follower: Follower): Effect.Effect<void> =>
     return Effect.forEach(
       paths,
       (path) =>
-        readFileInside(
-          follower.worktree,
-          path,
-          MAX_SESSION_HTML_FILE_BYTES,
-        ).pipe(
-          Effect.map(
-            Option.map((file) => {
-              reportPage(follower, file);
-            }),
+        follower
+          .readFile(follower.worktree, path, MAX_SESSION_HTML_FILE_BYTES)
+          .pipe(
+            Effect.map(
+              Option.map((file) => {
+                reportPage(follower, file);
+              }),
+            ),
           ),
-        ),
       { discard: true },
     );
   });
@@ -104,6 +122,14 @@ const notePages = (follower: Follower, input: Completed): boolean => {
   return pages.length > 0;
 };
 
+const newFollower = (ingest: ItemIngest, source: HtmlPageSource): Follower => ({
+  ...source,
+  digests: new Map(),
+  ingest,
+  pending: new Set(),
+  reported: 0,
+});
+
 /**
  * Follows the HTML pages an agent writes in its Session's working directory.
  * After each completed file change that adds or updates an `.html` or `.htm`
@@ -117,18 +143,16 @@ const notePages = (follower: Follower, input: Completed): boolean => {
  * folder under another name is not matched. `settled` ends once every page
  * noted so far is in the stream.
  */
-export const followHtmlPages = (
-  ingest: SessionStreamIngest,
-  worktree: string,
-): Effect.Effect<SessionStreamIngest, never, Scope.Scope> =>
+export const followHtmlPages = <TIngest extends ItemIngest>(
+  ingest: TIngest,
+  source: HtmlPageSource,
+): Effect.Effect<
+  TIngest & { readonly settled: Effect.Effect<void> },
+  never,
+  Scope.Scope
+> =>
   Effect.gen(function* () {
-    const follower: Follower = {
-      digests: new Map(),
-      ingest,
-      pending: new Set(),
-      reported: 0,
-      worktree,
-    };
+    const follower = newFollower(ingest, source);
     const wake = yield* Queue.dropping<true>(1);
     const reader = yield* Semaphore.make(1);
     const settled = reader.withPermits(1)(readPending(follower));

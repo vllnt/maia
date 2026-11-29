@@ -21,6 +21,8 @@ import {
 import { Effect, Queue } from "effect";
 import { describe, expect } from "vitest";
 
+import { readFileInside } from "../worktree/index.js";
+
 import { followHtmlPages } from "./html.js";
 import type { SessionStreamIngest } from "./hub.js";
 import { SessionStreamState } from "./state.js";
@@ -101,7 +103,10 @@ const completedItems = (records: readonly SessionStreamRecord[]) =>
 const session = Effect.gen(function* () {
   const paths = yield* folders;
   const stream = yield* streamed;
-  const ingest = yield* followHtmlPages(stream.ingest, paths.work);
+  const ingest = yield* followHtmlPages(stream.ingest, {
+    readFile: readFileInside,
+    worktree: paths.work,
+  });
   ingest.turnStarted("turn_01");
   return { ...paths, ...stream, ingest };
 });
@@ -170,7 +175,10 @@ describe("HTML pages in a Session stream", () => {
         const { root, work } = yield* folders;
         const { ingest: plain, state } = yield* streamed;
         yield* link(work, join(root, "alias"));
-        const ingest = yield* followHtmlPages(plain, join(root, "alias"));
+        const ingest = yield* followHtmlPages(plain, {
+          readFile: readFileInside,
+          worktree: join(root, "alias"),
+        });
         ingest.turnStarted("turn_01");
         yield* write(join(work, "resolved.html"), "<p>a</p>");
         yield* write(join(work, "named.html"), "<p>b</p>");

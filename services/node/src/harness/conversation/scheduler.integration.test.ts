@@ -23,6 +23,7 @@ import {
   makeSessionStreamHub,
   type SessionStreamHub,
 } from "../../session/stream/index.js";
+import { readFileInside } from "../../session/worktree/index.js";
 import { makeSessionTestDatabase } from "../../testing/database.js";
 import type { TurnContextSource } from "../turn-context/index.js";
 
@@ -1082,6 +1083,7 @@ describe("HTML pages of a turn", () => {
           const state = yield* harness;
           const hub = yield* makeSessionStreamHub({
             epoch: "instance_scheduler",
+            readFile: readFileInside,
             store: makeSessionStreamDatabaseOperations(
               makeSessionTestDatabase(),
               yield* Semaphore.make(1),

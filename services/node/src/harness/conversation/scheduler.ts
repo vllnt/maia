@@ -33,11 +33,10 @@ import {
   type SessionRuntimeAdmission,
   waitForCapacity,
 } from "../../session/runtime/index.js";
-import {
-  followHtmlPages,
-  type SessionItemSink,
-  type SessionStreamHub,
-  type SessionStreamIngest,
+import type {
+  SessionItemSink,
+  SessionStreamHub,
+  SessionStreamIngest,
 } from "../../session/stream/index.js";
 import type {
   PiManagedRuntimeService,
@@ -789,8 +788,7 @@ const openStreamIngest = (
 > =>
   state.streams === undefined
     ? Effect.succeed({})
-    : state.streams.openIngest(sessionId).pipe(
-        Effect.flatMap((ingest) => followHtmlPages(ingest, workingDirectory)),
+    : state.streams.openIngest(sessionId, workingDirectory).pipe(
         Effect.map((ingest) => ({ ingest })),
         Effect.catch((error) =>
           Effect.logWarning(
