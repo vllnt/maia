@@ -202,7 +202,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: "reviewed-renderer-local-node",
+      desktop: false,
       mobile: false,
       paired: true,
       voice: false,
