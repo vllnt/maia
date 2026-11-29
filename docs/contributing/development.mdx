@@ -932,6 +932,21 @@ committed to), or with work not in `origin/main`, and says why;
 `pnpm dev:worktree remove <name>` removes such a worktree by hand. It never
 touches the main checkout's `node_modules` or the Turborepo cache.
 
+A worktree another tool made (`git worktree add`, an editor, an agent harness)
+has no isolation record, and that tool owns its checkout and its branch, so
+`dev:clean` never removes it. Once its work landed by the same test, and under
+the same reasons to keep it, `dev:clean` strips it instead: it deletes every
+`node_modules` and the ignored build outputs, which
+`pnpm install --frozen-lockfile` and a build restore, and leaves the checkout,
+the branch and `.cache`. Right before it deletes, it checks the approval again
+and that no `pnpm dev:web` or lab Node of the worktree started since the plan.
+A strip that fails says why and exits 1; the other worktrees, the prune and
+`--builds` still go. It keeps a worktree on a detached HEAD, which names no
+branch to judge. On a
+filesystem that cannot clone (ext4), each worktree holds a full copy of its
+dependencies, about 1.7 GB today, so a landed worktree gives that back and the
+install that restores it takes 14 to 32 s from the shared store.
+
 Disk stays small without it: worktree dependencies are clones of the shared
 pnpm store (copy-on-write on APFS and Btrfs), and Turborepo prunes its cache
 past 7 days or 500 MB (`turbo.json`). `pnpm store prune` drops packages that no

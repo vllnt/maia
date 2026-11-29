@@ -22,9 +22,12 @@ import {
   deleteBranchAt,
   mergedPullRequests,
   parseCleanArguments,
+  planStrips,
   planWorktrees,
   removeFinished,
   runClean,
+  stripFinished,
+  stripLanded,
 } from "./clean.mjs";
 import { labDirectories, planLab, writeLab } from "./lab/record.mjs";
 import { createWorktree, removeWorktree } from "./worktree.mjs";
@@ -1033,5 +1036,209 @@ void test("lists ignored build outputs but never dependencies, caches or secrets
       "apps/desktop/src-tauri/target",
       "dist",
     ],
+  );
+});
+
+/**
+ * A worktree another tool made, with one commit on its branch, an install and
+ * a build: no isolation record, so `pnpm dev:worktree` never knew it.
+ * @param {Sandbox} sandbox @param {string} name
+ */
+const addToolWorktree = ({ root, sandbox }, name) => {
+  const path = join(sandbox, name);
+  git(root, ["worktree", "add", "--quiet", "-b", `tool/${name}`, path]);
+  commitFile(path, `${name}.txt`);
+  [
+    "node_modules/pkg",
+    "apps/web/node_modules",
+    "apps/web/.next",
+    ".cache/turbo",
+  ].forEach((directory) => {
+    mkdirSync(join(path, directory), { recursive: true });
+    writeFileSync(join(path, directory, "file"), "x\n");
+  });
+  return path;
+};
+
+/** @param {string} path @param {ReadonlyArray<string>} names */
+const present = (path, names) =>
+  names.filter((name) => existsSync(join(path, name)));
+
+const restorable = ["node_modules", "apps/web/node_modules", "apps/web/.next"];
+
+/**
+ * Three tool-made worktrees: one merged into main, one whose squash GitHub
+ * merged, one still open.
+ * @param {Sandbox} sandbox
+ */
+const stageToolWorktrees = (sandbox) => {
+  const { root } = sandbox;
+  const landed = addToolWorktree(sandbox, "landed");
+  const squashed = addToolWorktree(sandbox, "squashed");
+  const open = addToolWorktree(sandbox, "open");
+  git(root, ["merge", "--quiet", "--ff-only", "tool/landed"]);
+  const heads = { ["tool/squashed"]: rev(root, "tool/squashed") };
+  return { landed, lookup: merged(heads), open, squashed };
+};
+
+void test("plans to strip the tool-made worktrees whose work landed", (context) => {
+  const sandbox = createSandbox();
+  context.after(() => {
+    rmSync(sandbox.sandbox, { force: true, recursive: true });
+  });
+  const { root } = sandbox;
+  const { landed, lookup, squashed } = stageToolWorktrees(sandbox);
+  const pullRequests = lookup;
+  const strips = planStrips({ base: "main", cwd: root, pullRequests, root });
+  /** @param {string} path */
+  const stripped = (path) =>
+    restorable.map((name) => join(path, name)).toSorted();
+  assert.deepEqual(
+    strips.map(({ entry, paths, reason }) => [entry.path, paths, reason]),
+    [
+      [landed, stripped(landed), "tool/landed is in main"],
+      [
+        squashed,
+        stripped(squashed),
+        "tool/squashed heads a merged pull request",
+      ],
+    ],
+  );
+  assert.deepEqual(present(landed, restorable), restorable, "a plan keeps all");
+});
+
+void test("strips a landed worktree another tool made and keeps its checkout", (context) => {
+  const sandbox = createSandbox();
+  context.after(() => {
+    rmSync(sandbox.sandbox, { force: true, recursive: true });
+  });
+  const { root } = sandbox;
+  const { landed, lookup, open } = stageToolWorktrees(sandbox);
+  silenceInfo(context);
+  runClean({ apply: true, base: "main", builds: false }, root, lookup);
+  assert.deepEqual(present(landed, restorable), []);
+  assert.deepEqual(
+    present(landed, ["landed.txt", ".cache/turbo/file", ".git"]),
+    ["landed.txt", ".cache/turbo/file", ".git"],
+    "the checkout and its cache stay",
+  );
+  assert.equal(rev(root, "tool/landed"), rev(landed, "HEAD"));
+  assert.deepEqual(present(open, restorable), restorable);
+  assert.deepEqual(present(root, [".git"]), [".git"]);
+});
+
+void test("keeps the dependencies of a tool-made worktree that holds work or runs", (context) => {
+  const sandbox = createSandbox();
+  context.after(() => {
+    rmSync(sandbox.sandbox, { force: true, recursive: true });
+  });
+  const { root } = sandbox;
+  const names = ["dirty", "secret", "serving", "detached", "inside"];
+  const paths = Object.fromEntries(
+    names.map((name) => [name, addToolWorktree(sandbox, name)]),
+  );
+  names.forEach((name) => {
+    git(root, ["merge", "--quiet", "--no-edit", `tool/${name}`]);
+  });
+  writeFileSync(join(String(paths.dirty), "draft.txt"), "draft\n");
+  writeFileSync(join(String(paths.secret), ".env"), "TOKEN=1\n");
+  git(String(paths.detached), ["switch", "--quiet", "--detach"]);
+  mkdirSync(join(root, "node_modules"));
+  const strips = planStrips({
+    base: "main",
+    cwd: String(paths.inside),
+    pullRequests: merged({}),
+    root,
+    webRunning: (path) => path === paths.serving,
+  });
+  assert.deepEqual(strips, []);
+});
+
+void test("keeps a tool-made worktree that gained work after the plan", (context) => {
+  const sandbox = createSandbox();
+  context.after(() => {
+    rmSync(sandbox.sandbox, { force: true, recursive: true });
+  });
+  const { root } = sandbox;
+  const landed = addToolWorktree(sandbox, "landed");
+  git(root, ["merge", "--quiet", "--ff-only", "tool/landed"]);
+  const [verdict] = planStrips({
+    base: "main",
+    cwd: root,
+    pullRequests: merged({}),
+    root,
+  });
+  assert.ok(verdict);
+  writeFileSync(join(landed, "draft.txt"), "draft\n");
+  const info = silenceInfo(context);
+  stripFinished(root, verdict);
+  assert.deepEqual(present(landed, restorable), restorable);
+  assert.match(
+    String(info.mock.calls.at(-1)?.arguments[0]),
+    /kept .*landed: uncommitted changes/u,
+  );
+});
+
+void test("keeps a tool-made worktree whose dev web app started after the plan", (context) => {
+  const sandbox = createSandbox();
+  context.after(() => {
+    rmSync(sandbox.sandbox, { force: true, recursive: true });
+  });
+  const { root } = sandbox;
+  const landed = addToolWorktree(sandbox, "landed");
+  git(root, ["merge", "--quiet", "--ff-only", "tool/landed"]);
+  const [verdict] = planStrips({
+    base: "main",
+    cwd: root,
+    pullRequests: merged({}),
+    root,
+  });
+  assert.ok(verdict);
+  const info = silenceInfo(context);
+  stripFinished(root, verdict, { webRunning: (path) => path === landed });
+  assert.deepEqual(present(landed, restorable), restorable);
+  assert.match(
+    String(info.mock.calls.at(-1)?.arguments[0]),
+    /kept .*landed: dev web app running/u,
+  );
+});
+
+/**
+ * Deletes a path as the strip does, but throws for any path under `failing`.
+ * @param {string} failing
+ */
+const removeFailingUnder = (failing) => (/** @type {string} */ path) => {
+  if (path.startsWith(failing)) throw new Error("planted removal failure");
+  rmSync(path, { force: true, recursive: true });
+};
+
+void test("a strip that fails is a failure of that worktree, and the others still go", (context) => {
+  const sandbox = createSandbox();
+  context.after(() => {
+    rmSync(sandbox.sandbox, { force: true, recursive: true });
+  });
+  const { root } = sandbox;
+  const { landed, lookup, squashed } = stageToolWorktrees(sandbox);
+  const strips = planStrips({
+    base: "main",
+    cwd: root,
+    pullRequests: lookup,
+    root,
+  });
+  silenceInfo(context);
+  const errors = context.mock.method(console, "error", () => {
+    /* Read below. */
+  });
+  const remove = removeFailingUnder(landed);
+  assert.equal(stripLanded(root, strips, { remove }), false);
+  assert.deepEqual(present(landed, restorable), restorable);
+  assert.deepEqual(
+    present(squashed, restorable),
+    [],
+    "the next strip still ran",
+  );
+  assert.match(
+    String(errors.mock.calls[0]?.arguments[0]),
+    /kept .*landed: planted removal failure/u,
   );
 });

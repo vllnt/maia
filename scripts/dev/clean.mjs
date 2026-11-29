@@ -30,6 +30,11 @@ import { listWorktrees, RemovalVetoed, removeWorktree } from "./worktree.mjs";
  * branch at that tip and no other. It keeps a worktree that holds uncommitted
  * work, ignored files no build restores (such as `.env`), a running dev Node,
  * or a dogfood lab Node that has not stopped.
+ * A worktree another tool made (`git worktree add`, an editor, an agent
+ * harness) has no isolation record, and that tool owns its checkout and
+ * branch. When its work landed by the same test, `dev:clean` deletes what an
+ * install and a build restore, every `node_modules` and the ignored build
+ * outputs, and leaves the rest.
  * It never touches the Turborepo cache, which prunes itself (turbo.json
  * `cacheMaxAge`, `cacheMaxSize`).
  */
@@ -306,6 +311,20 @@ export const buildOutputs = (root) => {
     .map((path) => join(root, path));
 };
 
+/**
+ * What an install and a build restore in a checkout: every `node_modules` and
+ * the ignored build outputs, never `.cache`.
+ * @param {string} root
+ */
+const restorablePaths = (root) =>
+  (checkoutStatus(root)?.ignored ?? [])
+    .filter(
+      (path) =>
+        basename(path) === "node_modules" ||
+        (!isDependencyOrCache(path) && isBuildOutput(path)),
+    )
+    .map((path) => join(root, path));
+
 /** Why a worktree holds work a removal would lose, if it does. @param {string} path */
 const localWorkReason = (path) => {
   const status = checkoutStatus(path);
@@ -347,22 +366,27 @@ const landing = ({ base, baseTip, branch, pullRequests, root }) => {
   return stays(`${branch} is not in ${base} (${problem})`);
 };
 
+/** The runtime directory of a dev worktree's profile. @param {string} profile */
+const runtimeOf = (profile) => profileDirectories(profile, process.env).runtime;
+
 /**
- * Why a dev worktree stays while something of it runs: its dev Node, its web
- * app or a lab Node; undefined when nothing does.
- * @param {Readonly<{ locate: (profile: string) => string; path: string; profile: string; webRunning: (path: string) => boolean }>} input
+ * Why a worktree stays while something of it runs: its dev Node, which a dev
+ * worktree's profile names and no other worktree has, its web app or a lab
+ * Node; undefined when nothing does.
+ * @param {Readonly<{ locate?: (profile: string) => string; path: string; profile?: string; webRunning: (path: string) => boolean }>} input
  */
-const runningReason = ({ locate, path, profile, webRunning }) => {
-  const node = nodeState(locate(profile));
-  if (node.state !== "stopped") return `dev Node ${node.state}`;
+const runningReason = ({ locate = runtimeOf, path, profile, webRunning }) => {
+  const node =
+    profile === undefined ? "stopped" : nodeState(locate(profile)).state;
+  if (node !== "stopped") return `dev Node ${node}`;
   if (webRunning(path)) return "dev web app running";
   const lab = busyLabNode(path);
   return lab === undefined ? undefined : `lab Node ${lab.name} ${lab.state}`;
 };
 
 /**
- * Whether a dev worktree stays and why, or goes and why.
- * @param {Readonly<{ base: string; baseTip: string; cwd: string; entry: WorktreeEntry; locate: (profile: string) => string; pullRequests: PullRequestLookup; root: string; webRunning: (path: string) => boolean }>} input
+ * Whether a worktree stays and why, or its work landed and why.
+ * @param {Readonly<{ base: string; baseTip: string; cwd: string; entry: WorktreeEntry; locate?: (profile: string) => string; pullRequests: PullRequestLookup; root: string; webRunning: (path: string) => boolean }>} input
  * @returns {Judgment}
  */
 const judge = ({
@@ -375,7 +399,6 @@ const judge = ({
   ...running
 }) => {
   const { branch, isolation, path } = entry;
-  if (isolation === undefined) return stays("not a dev worktree");
   if (isInside(cwd, path)) return stays("you are in it");
   if (branch === undefined) return stays("detached HEAD");
   if (branch === base.replace(/^origin\//u, "")) {
@@ -383,7 +406,7 @@ const judge = ({
   }
   const localWork = localWorkReason(path);
   if (localWork !== undefined) return stays(localWork);
-  const busy = runningReason({ ...running, path, profile: isolation.profile });
+  const busy = runningReason({ ...running, path, profile: isolation?.profile });
   if (busy !== undefined) return stays(busy);
   return landing({ base, baseTip, branch, pullRequests, root });
 };
@@ -415,7 +438,7 @@ const baseCommit = (root, base) => {
 export const planWorktrees = ({
   base,
   cwd,
-  locate = (profile) => profileDirectories(profile, process.env).runtime,
+  locate = runtimeOf,
   pullRequests = (branch) => mergedPullRequests({ base, branch, root }),
   root,
   webRunning = (path) => isWebRunning(path),
@@ -440,6 +463,44 @@ export const planWorktrees = ({
     keep: verdicts.filter(({ keeps }) => keeps),
     remove: verdicts.filter(({ keeps }) => !keeps),
   };
+};
+
+/** @typedef {Readonly<{ entry: WorktreeEntry; paths: ReadonlyArray<string>; reason: string; tip: string }>} StripVerdict */
+
+/**
+ * The worktrees another tool made, so with no isolation record, whose work
+ * landed as `planWorktrees` judges it, each with what an install and a build
+ * restore. The checkout and its branch stay, since that tool owns them; the
+ * main checkout is never one of them.
+ * @param {Readonly<{ base: string; cwd: string; pullRequests: PullRequestLookup; root: string; webRunning?: (path: string) => boolean }>} input
+ * @returns {ReadonlyArray<StripVerdict>}
+ */
+export const planStrips = ({
+  base,
+  cwd,
+  pullRequests,
+  root,
+  webRunning = (path) => isWebRunning(path),
+}) => {
+  const baseTip = baseCommit(root, base);
+  return listWorktrees(root)
+    .slice(1)
+    .filter(({ isolation }) => isolation === undefined)
+    .flatMap((entry) => {
+      const { reason, tip } = judge({
+        base,
+        baseTip,
+        cwd,
+        entry,
+        pullRequests,
+        root,
+        webRunning,
+      });
+      const paths = tip === undefined ? [] : restorablePaths(entry.path);
+      return tip === undefined || paths.length === 0
+        ? []
+        : [{ entry, paths, reason, tip }];
+    });
 };
 
 /** Kibibytes on disk, as `du` counts them. @param {ReadonlyArray<string>} paths */
@@ -592,23 +653,85 @@ export const removeFinished = ({ remove = removeWorktree, root, verdict }) => {
   );
 };
 
-/** @typedef {Readonly<{ builds: ReadonlyArray<string>; stale: ReadonlyArray<string>; worktrees: WorktreePlan }>} CleanPlan */
+/** @param {string} path */
+const removeTree = (path) => {
+  rmSync(path, { force: true, recursive: true });
+};
+
+/** @typedef {Readonly<{ remove?: (path: string) => void; webRunning?: (path: string) => boolean }>} StripOptions */
+
+/**
+ * Deletes what an install and a build restore in a landed worktree another
+ * tool made, when the approval still holds and nothing of it runs (its web
+ * app or a lab Node); otherwise it keeps them and says why. `remove` deletes
+ * one path.
+ * @param {string} root @param {StripVerdict} verdict @param {StripOptions} [options]
+ */
+export const stripFinished = (
+  root,
+  { entry: { branch, path }, paths, tip },
+  { remove = removeTree, webRunning = (path) => isWebRunning(path) } = {},
+) => {
+  const reason =
+    branch === undefined
+      ? "detached HEAD"
+      : (approvalCheck(root, { branch, path, tip })(path) ??
+        runningReason({ path, webRunning }));
+  if (reason !== undefined) {
+    console.info(`  kept ${path}: ${reason}`);
+    return;
+  }
+  paths.forEach((restorable) => {
+    remove(restorable);
+  });
+  console.info(
+    `  stripped ${path}; pnpm install --frozen-lockfile restores its dependencies`,
+  );
+};
+
+/**
+ * Strips each landed worktree another tool made. One that fails keeps what
+ * it still holds and says why, and the others go on. Returns whether every
+ * strip went through.
+ * @param {string} root @param {ReadonlyArray<StripVerdict>} strips @param {StripOptions} [options]
+ */
+export const stripLanded = (root, strips, options = {}) =>
+  !strips
+    .map((verdict) => {
+      try {
+        stripFinished(root, verdict, options);
+        return true;
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        console.error(`  kept ${verdict.entry.path}: ${detail}`);
+        return false;
+      }
+    })
+    .includes(false);
+
+/** @typedef {Readonly<{ builds: ReadonlyArray<string>; stale: ReadonlyArray<string>; strips: ReadonlyArray<StripVerdict>; worktrees: WorktreePlan }>} CleanPlan */
+
+/** What the plan removes, one line each. @param {CleanPlan} plan */
+const planLines = ({ builds, stale, strips, worktrees }) => [
+  ...worktrees.remove.map(({ entry, reason }) => `${entry.path} (${reason})`),
+  ...strips.map(
+    ({ entry, reason }) =>
+      `dependencies and build outputs of ${entry.path}, which stays (${reason})`,
+  ),
+  ...stale.map((record) => `Git's record ${record.replace(/^Removing /u, "")}`),
+  ...(builds.length > 0 ? [`${String(builds.length)} build output(s)`] : []),
+];
 
 /**
  * Prints the plan; false when it removes nothing.
  * @param {CleanPlan} plan @param {boolean} apply
  */
-const printPlan = ({ builds, stale, worktrees }, apply) => {
+const printPlan = (plan, apply) => {
+  const { builds, strips, worktrees } = plan;
   worktrees.keep.forEach(({ entry, reason }) => {
     console.info(`Keeping ${entry.isolation?.name ?? entry.path}: ${reason}.`);
   });
-  const lines = [
-    ...worktrees.remove.map(({ entry, reason }) => `${entry.path} (${reason})`),
-    ...stale.map(
-      (record) => `Git's record ${record.replace(/^Removing /u, "")}`,
-    ),
-    ...(builds.length > 0 ? [`${String(builds.length)} build output(s)`] : []),
-  ];
+  const lines = planLines(plan);
   if (lines.length === 0) {
     console.info("Nothing to remove.");
     return false;
@@ -617,7 +740,11 @@ const printPlan = ({ builds, stale, worktrees }, apply) => {
   lines.forEach((line) => {
     console.info(`  ${line}`);
   });
-  const paths = [...worktrees.remove.map(({ entry }) => entry.path), ...builds];
+  const paths = [
+    ...worktrees.remove.map(({ entry }) => entry.path),
+    ...strips.flatMap((strip) => strip.paths),
+    ...builds,
+  ];
   console.info(
     `About ${String(Math.round(diskKibibytes(paths) / 1024))} MB as du counts it; pnpm clones share blocks with its store.`,
   );
@@ -625,10 +752,11 @@ const printPlan = ({ builds, stale, worktrees }, apply) => {
 };
 
 /**
- * Removes each finished worktree; one that fails stays, and the others go on.
+ * Removes each finished worktree and strips each landed tool-made one; one
+ * that fails stays, and the others, the prune and the build outputs go on.
  * @param {CleanPlan} plan @param {string} root
  */
-const applyPlan = ({ builds, stale, worktrees }, root) => {
+const applyPlan = ({ builds, stale, strips, worktrees }, root) => {
   worktrees.remove.forEach((verdict) => {
     try {
       removeFinished({ root, verdict });
@@ -638,24 +766,26 @@ const applyPlan = ({ builds, stale, worktrees }, root) => {
       process.exitCode = 1;
     }
   });
+  if (!stripLanded(root, strips)) process.exitCode = 1;
   if (stale.length > 0) git(root, ["worktree", "prune"]);
   builds.forEach((path) => {
-    rmSync(path, { force: true, recursive: true });
+    removeTree(path);
   });
 };
 
 /** @param {CleanOptions} options @param {string} root @param {PullRequestLookup} [pullRequests] */
-export const runClean = ({ apply, base, builds }, root, pullRequests) => {
+export const runClean = (
+  { apply, base, builds },
+  root,
+  pullRequests = (branch) => mergedPullRequests({ base, branch, root }),
+) => {
   refreshBase(root, base);
+  const judged = { base, cwd: process.cwd(), pullRequests, root };
   const plan = {
     builds: builds ? buildOutputs(root) : [],
     stale: staleWorktreeRecords(root),
-    worktrees: planWorktrees({
-      base,
-      cwd: process.cwd(),
-      pullRequests,
-      root,
-    }),
+    strips: planStrips(judged),
+    worktrees: planWorktrees(judged),
   };
   if (!printPlan(plan, apply)) return;
   if (apply) applyPlan(plan, root);
