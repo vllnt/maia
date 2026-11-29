@@ -19,6 +19,8 @@ The answer says whether updates are paused and why, then lists each Node the upd
 - `rollback requested`: a confirmed rollback waits for the next update run.
 - `repair open`: an update or rollback failed and needs a person. An open repair holds every update, and its text prints under the table.
 
+The updater keeps this state in one file, `update-state.json`, which it writes for its owner alone. A run carries out the requests the file holds, so every run, and every command that reads the file, first checks that it is a real file (not a link) that you own and that the group and others cannot write. If it is not, the command or the run stops and says so, and nothing installs or rolls back until you repair or remove the file.
+
 ## Check for a release
 
 ```sh

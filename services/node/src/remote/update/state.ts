@@ -6,6 +6,7 @@ import { DEFAULT_INSTALL_ROOT } from "../host/index.js";
 import { defaultPauseFile, RemoteInstallError } from "../install/index.js";
 
 import { nodeProfile, type UpdaterNode } from "./config.js";
+import { requireTrustedPath } from "./lock.js";
 
 const MAX_STATE_BYTES = 64 * 1024;
 const STATE_MODE = 0o600;
@@ -125,9 +126,28 @@ const unusable = (reason: string) =>
   });
 
 /**
+ * Fails unless the state file is a real file of this user that no one else can
+ * write: a run carries out the requests the file holds. The failure names no
+ * path, as every failure of the state file does.
+ */
+const requireOwnFile = (file: string) =>
+  requireTrustedPath({
+    label: "The updater state file",
+    path: file,
+    type: "File",
+  }).pipe(
+    Effect.catchTag("RemoteInstallError", () =>
+      Effect.fail(
+        unusable("must be a real file that you own and no one else can write"),
+      ),
+    ),
+  );
+
+/**
  * The saved state, or empty when no file exists. A file that is unreadable,
  * oversized or invalid fails the run: reading it as empty would forget which
- * releases rolled back and which installs were under way.
+ * releases rolled back and which installs were under way. So does a file that
+ * is a link, belongs to another user or that the group or others can write.
  */
 export const readState = (
   file: string,
@@ -135,6 +155,7 @@ export const readState = (
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     if (!(yield* fileSystem.exists(file))) return EMPTY_STATE;
+    yield* requireOwnFile(file);
     const info = yield* fileSystem.stat(file);
     if (info.type !== "File" || Number(info.size) > MAX_STATE_BYTES) {
       return yield* Effect.fail(

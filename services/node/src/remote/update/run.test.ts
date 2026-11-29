@@ -1,4 +1,12 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -1401,6 +1409,30 @@ describe("updater soak identity", () => {
   );
 });
 
+/** A person's request to install the target on Node a, made at test time 0. */
+const INSTALL_REQUEST = {
+  nodes: { [KEY_A]: { requested: { at: 0, version: TARGET } } },
+};
+
+/** A person's request to take Node a back from the target. */
+const ROLLBACK_REQUEST = {
+  nodes: { [KEY_A]: { rollback: { from: TARGET }, version: TARGET } },
+};
+
+/** The modes that let the group, the others or both write the file. */
+const WRITABLE_BY_OTHERS = [
+  { label: "0666", mode: 0o666 },
+  { label: "0620", mode: 0o620 },
+  { label: "0602", mode: 0o602 },
+];
+
+/** A state file that holds `state` and has `mode`, whatever the umask. */
+const seedWithMode = (state: unknown, mode: number) =>
+  Effect.promise(async () => {
+    await writeFile(scratchPath("state.json"), JSON.stringify(state));
+    await chmod(scratchPath("state.json"), mode);
+  });
+
 describe("updater state file", () => {
   it.effect.each([
     ["corrupt", "{not json"],
@@ -1437,6 +1469,79 @@ describe("updater state file", () => {
       expect(error.message).not.toContain(scratch.directory);
       expect(calls.some((call) => call.startsWith("install"))).toBe(false);
     }),
+  );
+
+  it.effect.each(WRITABLE_BY_OTHERS)(
+    "refuses a mode $label file that asks for an install, before any install (SEC-18)",
+    ({ mode }) =>
+      Effect.gen(function* () {
+        yield* setPolicy("manual");
+        yield* seedWithMode(INSTALL_REQUEST, mode);
+        const { calls, installed, operations } = fake({ a: OLD });
+        const error = yield* tick(operations, ["a"]).pipe(Effect.flip);
+        expect(error).toMatchObject({ code: "blocked" });
+        expect(error.message).toContain("state file");
+        expect(error.message).not.toContain(scratch.directory);
+        expect(calls).toEqual([]);
+        expect(installed.get("a")).toBe(OLD);
+        expect(savedState()).toBe(JSON.stringify(INSTALL_REQUEST));
+      }),
+  );
+
+  it.effect.each(WRITABLE_BY_OTHERS)(
+    "refuses a mode $label file that asks for a rollback, before any rollback (SEC-18)",
+    ({ mode }) =>
+      Effect.gen(function* () {
+        yield* seedWithMode(ROLLBACK_REQUEST, mode);
+        const { calls, installed, operations } = fake({ a: TARGET });
+        const error = yield* tick(operations, ["a"]).pipe(Effect.flip);
+        expect(error).toMatchObject({ code: "blocked" });
+        expect(calls).toEqual([]);
+        expect(installed.get("a")).toBe(TARGET);
+        expect(savedState()).toBe(JSON.stringify(ROLLBACK_REQUEST));
+      }),
+  );
+
+  it.effect(
+    "refuses a symbolic link to a file of the owner alone (SEC-18)",
+    () =>
+      Effect.gen(function* () {
+        yield* setPolicy("manual");
+        yield* Effect.promise(async () => {
+          await writeFile(
+            scratchPath("elsewhere.json"),
+            JSON.stringify(INSTALL_REQUEST),
+            { mode: 0o600 },
+          );
+          await symlink(
+            scratchPath("elsewhere.json"),
+            scratchPath("state.json"),
+          );
+        });
+        const { calls, operations } = fake({ a: OLD });
+        const error = yield* tick(operations, ["a"]).pipe(Effect.flip);
+        expect(error).toMatchObject({ code: "blocked" });
+        expect(calls).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "carries out the requests of a mode 0600 file as before (SEC-18)",
+    () =>
+      Effect.gen(function* () {
+        yield* setPolicy("manual");
+        yield* seedWithMode(INSTALL_REQUEST, 0o600);
+        const asked = fake({ a: OLD });
+        const installing = yield* tick(asked.operations, ["a"]);
+        expect(outcomes(installing)).toEqual(["a:updated"]);
+        expect(asked.installed.get("a")).toBe(TARGET);
+        yield* seedWithMode(ROLLBACK_REQUEST, 0o600);
+        const back = fake({ a: TARGET });
+        const rolling = yield* tick(back.operations, ["a"]);
+        expect(outcomes(rolling)).toEqual(["a:held"]);
+        expect(back.calls).toEqual(["probe a", "rollback a"]);
+        expect(back.installed.get("a")).toBe(OLD);
+      }),
   );
 
   it.effect(
