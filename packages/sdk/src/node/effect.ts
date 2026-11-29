@@ -51,8 +51,9 @@ export {
   checkAttachedSessionInboxEffect,
   connectNodeApiEffect,
   type DiscoveredNodeApiEffectConnection,
+  discoveryFailureOf,
   type NodeApiEffectDiscoveryOptions,
-  type NodeDiscoveryFailureReason,
+  type NodeDiscoveryFailure,
   sendAttachedSessionMessageEffect,
   showAttachedCurrentContextEffect,
 } from "./discovery.js";

@@ -58,24 +58,38 @@ type LocalNodeTransportErrorReason =
   | "deadline_exceeded"
   | "discovery_invalid"
   | "endpoint_invalid"
+  | "node_refused"
   | "outcome_unknown"
+  | "profile_invalid"
   | "saturated"
   | "transport_failed";
 
+/** The reasons that keep their own code on the public error. */
+type ClassifiedReason = "deadline_exceeded" | "outcome_unknown" | "saturated";
+
+const isClassifiedReason = (
+  reason: LocalNodeTransportErrorReason,
+): reason is ClassifiedReason =>
+  reason === "deadline_exceeded" ||
+  reason === "outcome_unknown" ||
+  reason === "saturated";
+
 /**
- * Why a discovery failed. The public error keeps it as `reason` on its cause,
- * beside one sentence in `message` that names no path and no credential.
+ * Why a discovery failed, and one sentence that names no path and no
+ * credential. `discoveryFailureOf` reads it from the public error.
  */
-export type NodeDiscoveryFailureReason = Exclude<
-  LocalNodeTransportErrorReason,
-  "deadline_exceeded" | "outcome_unknown" | "saturated"
->;
+export type NodeDiscoveryFailure = {
+  readonly message: string;
+  readonly reason: Exclude<LocalNodeTransportErrorReason, ClassifiedReason>;
+};
 
 class LocalNodeTransportError extends Data.TaggedError(
   "LocalNodeTransportError",
 )<{
   readonly cause?: unknown;
   readonly message: string;
+  /** No Node started for the profile: nothing it writes on start is there. */
+  readonly nodeAbsent?: true;
   readonly reason: LocalNodeTransportErrorReason;
 }> {}
 
@@ -101,10 +115,11 @@ const isMissing = (error: unknown): boolean =>
 
 /** A Node creates its folder and its descriptor on start: without one, none runs. */
 const nodeAbsent = (): LocalNodeTransportError =>
-  makeTransportError(
-    "transport_failed",
-    "No Maia Node is running for this profile.",
-  );
+  new LocalNodeTransportError({
+    message: "No Maia Node is running for this profile.",
+    nodeAbsent: true,
+    reason: "transport_failed",
+  });
 
 const ownedByCurrentUser = (metadata: BigIntStats): boolean =>
   typeof process.getuid !== "function" ||
@@ -636,7 +651,7 @@ const resolveDiscoveryLocation = Effect.fn(
   return yield* Effect.try({
     catch: () =>
       makeTransportError(
-        "discovery_invalid",
+        "profile_invalid",
         "The Maia local profile could not be resolved.",
       ),
     try: () =>
@@ -656,21 +671,40 @@ const isAdmissionSaturation = (error: MaiaClientError): boolean =>
     error.remoteError?.code === "saturated" &&
     error.remoteError.saturation === "admission");
 
-const transportErrorFromStatusFailure = (
-  error: unknown,
-): LocalNodeTransportError => {
-  if (error instanceof MaiaClientError && isAdmissionSaturation(error))
-    return makeTransportError("saturated", error.message, error);
-  if (
-    error instanceof MaiaClientError &&
-    (error.code === "deadline_exceeded" || error.code === "outcome_unknown")
-  ) {
-    return makeTransportError(error.code, error.message);
-  }
-  return makeTransportError(
+/**
+ * A Node that answered the status request with an error. One that rejects the
+ * credential proved no identity, so the sentence names no profile's Node.
+ */
+const refusalFromStatusFailure = (
+  error: MaiaClientError,
+): LocalNodeTransportError | undefined => {
+  if (error.remoteError === undefined) return undefined;
+  return error.remoteError.code === "authentication_failed"
+    ? makeTransportError(
+        "credential_invalid",
+        "The Maia Node rejected this profile's local credential.",
+      )
+    : makeTransportError(
+        "node_refused",
+        "The Maia Node for this profile refused the status request.",
+      );
+};
+
+const unavailableNode = (): LocalNodeTransportError =>
+  makeTransportError(
     "transport_failed",
     "The discovered Maia local node is unavailable.",
   );
+
+const transportErrorFromStatusFailure = (
+  error: unknown,
+): LocalNodeTransportError => {
+  if (!(error instanceof MaiaClientError)) return unavailableNode();
+  if (isAdmissionSaturation(error))
+    return makeTransportError("saturated", error.message, error);
+  if (error.code === "deadline_exceeded" || error.code === "outcome_unknown")
+    return makeTransportError(error.code, error.message);
+  return refusalFromStatusFailure(error) ?? unavailableNode();
 };
 
 const validateDiscoveredIdentity = Effect.fn(
@@ -713,10 +747,7 @@ const withDiscoveryDeadline = <TConnection, TServices>(
   );
 
 const classifiedDiscoveryError = (error: unknown) =>
-  error instanceof LocalNodeTransportError &&
-  (error.reason === "deadline_exceeded" ||
-    error.reason === "outcome_unknown" ||
-    error.reason === "saturated")
+  error instanceof LocalNodeTransportError && isClassifiedReason(error.reason)
     ? new MaiaClientError(error.reason, error.message, { cause: error })
     : undefined;
 
@@ -783,7 +814,7 @@ const readNodeApiDescriptor = Effect.fn("NodeApiDiscovery.readDescriptor")(
   ): Effect.fn.Return<NodeApiConnectionDescriptor, LocalNodeTransportError> {
     yield* validatePrivateDirectory(dirname(path)).pipe(
       Effect.mapError((error) =>
-        error.reason === "transport_failed"
+        error.nodeAbsent === true
           ? error
           : makeTransportError(
               "discovery_invalid",
@@ -905,6 +936,20 @@ export const discoveryFailure = (error: unknown): MaiaClientError =>
     "The Maia Node API could not be discovered.",
     { cause: error },
   );
+
+/** The reason and the sentence of a failed discovery; `undefined` for any other error. */
+export const discoveryFailureOf = (
+  error: unknown,
+): NodeDiscoveryFailure | undefined => {
+  const cause =
+    error instanceof MaiaClientError && error.code === "transport_failure"
+      ? error.cause
+      : undefined;
+  return cause instanceof LocalNodeTransportError &&
+    !isClassifiedReason(cause.reason)
+    ? { message: cause.message, reason: cause.reason }
+    : undefined;
+};
 
 /** A discovered Node API connection whose client operations are Effect values. */
 export type DiscoveredNodeApiEffectConnection = {

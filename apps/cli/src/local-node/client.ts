@@ -9,7 +9,7 @@ import type {
   LocalNodeEffectClient,
   NodeApiEffectDiscoveryOptions,
   NodeBridge,
-  NodeDiscoveryFailureReason,
+  NodeDiscoveryFailure,
   SessionNodeApiEffectOptions,
 } from "@maiaos/sdk/node/effect";
 import * as Cause from "effect/Cause";
@@ -249,72 +249,58 @@ const startNode = (profile: string | undefined): string =>
  * The one command a person types after a discovery failure, per SDK reason.
  * A Node writes its folder, credential and descriptor again on every start,
  * so a restart repairs an unsafe or invalid one, or names why it cannot.
+ * A Node that refused the check is running, so the command restarts it.
  */
 const nextCommand = (
-  reason: NodeDiscoveryFailureReason,
+  reason: NodeDiscoveryFailure["reason"],
   profile: string | undefined,
 ): string => {
   switch (reason) {
     case "credential_invalid":
     case "discovery_invalid":
+    case "node_refused":
       return `Restart the Node: ${startNode(profile)}`;
     case "endpoint_invalid":
+    case "profile_invalid":
       return `Check this machine: maia${profileOption(profile)} doctor`;
     case "transport_failed":
       return `Start the Node: ${startNode(profile)}`;
   }
 };
 
-const DISCOVERY_REASONS: readonly string[] = [
-  "credential_invalid",
-  "discovery_invalid",
-  "endpoint_invalid",
-  "transport_failed",
-] satisfies readonly NodeDiscoveryFailureReason[];
-
-const isDiscoveryReason = (
-  reason: unknown,
-): reason is NodeDiscoveryFailureReason =>
-  Predicate.isString(reason) && DISCOVERY_REASONS.includes(reason);
-
-const MAX_DISCOVERY_SENTENCE_LENGTH = 160;
-
 /**
- * The error of a failed discovery: the SDK's reason and one command to type.
- * The SDK keeps the reason and its sentence, which names no path and no
- * credential, on the cause of its public error. Any other failure, or a
- * sentence beyond the bound, gives nothing.
+ * The error of a failed discovery: the SDK's sentence, which names no path
+ * and no credential, and one command to type.
  */
-const discoveryUnavailable = (
-  error: unknown,
+export const discoveryUnavailable = (
+  failure: NodeDiscoveryFailure,
   profile: string | undefined,
-): CliLocalNodeError | undefined => {
-  if (maiaClientErrorCode(error) !== "transport_failure") return undefined;
-  const cause = Predicate.hasProperty(error, "cause") ? error.cause : undefined;
-  if (
-    !Predicate.hasProperty(cause, "reason") ||
-    !isDiscoveryReason(cause.reason) ||
-    !Predicate.hasProperty(cause, "message") ||
-    !Predicate.isString(cause.message) ||
-    cause.message.length > MAX_DISCOVERY_SENTENCE_LENGTH
-  )
-    return undefined;
-  return new CliLocalNodeError({
-    error: {
-      code: "node_unavailable",
-      message: `The local Maia node is unavailable: ${cause.message} ${nextCommand(cause.reason, profile)}`,
-      retryable: true,
+): ProtocolError => ({
+  code: "node_unavailable",
+  message: `The local Maia node is unavailable: ${failure.message} ${nextCommand(failure.reason, profile)}`,
+  retryable: true,
+});
+
+/** `error`, or what to report in its place when the SDK names it a failed discovery. */
+const explained = (error: unknown, profile: string | undefined) =>
+  Effect.map(
+    Effect.promise(() => import("@maiaos/sdk/node/effect")),
+    (sdk) => {
+      const failure = sdk.discoveryFailureOf(error);
+      return failure === undefined
+        ? error
+        : new CliLocalNodeError({
+            error: discoveryUnavailable(failure, profile),
+          });
     },
-  });
-};
+  );
 
 /** A failed local discovery reports why and what to type; any other failure passes unchanged. */
 const explainingDiscovery =
   (connector: CliNodeConnector): CliNodeConnector =>
   (options) =>
-    Effect.mapError(
-      connector(options),
-      (error) => discoveryUnavailable(error, options.profile) ?? error,
+    Effect.catch(connector(options), (error) =>
+      Effect.flatMap(explained(error, options.profile), Effect.fail),
     );
 
 /** The `node_unavailable` error a failed local discovery carries, if `error` is one. */

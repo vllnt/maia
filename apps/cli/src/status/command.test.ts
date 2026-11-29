@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
-import { MaiaClientError } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import type { CliDependencies, CliIo } from "../command-line/index.js";
@@ -465,40 +467,32 @@ void test("returns a stable unavailable result", async () => {
 
 void test("status reports why a local discovery failed and the one command to type", async () => {
   const capture = createIo();
+  const root = await mkdtemp(join(tmpdir(), "maia-cli-status-"));
   const { readStatus } = makeStatusClient(
     makeCliNodeOperations({
-      connector: () =>
-        Effect.fail(
-          new MaiaClientError(
-            "transport_failure",
-            "The Maia Node API could not be discovered.",
-            {
-              cause: {
-                message: "The Maia local credential is not private.",
-                reason: "credential_invalid",
-              },
-            },
-          ),
-        ),
-      discoveryOptions: { profile: "node-a" },
+      discoveryOptions: { profile: "node-a", runtimeRootOverride: root },
     }),
   );
 
-  assert.equal(
-    await runWithCliServices(
-      runNodeStatus([], {
-        dependencies: makeDependencies(readStatus),
-        io: capture.io,
-        json: false,
-        version: "0.0.0",
-      }),
-    ),
-    69,
-  );
+  try {
+    assert.equal(
+      await runWithCliServices(
+        runNodeStatus([], {
+          dependencies: makeDependencies(readStatus),
+          io: capture.io,
+          json: false,
+          version: "0.0.0",
+        }),
+      ),
+      69,
+    );
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
   assert.deepEqual(capture.stdout, []);
   assert.match(
     capture.stderr.join(""),
-    /The local Maia node is unavailable: The Maia local credential is not private\. Restart the Node: maia-node --profile node-a\n/u,
+    /The local Maia node is unavailable: No Maia Node is running for this profile\. Start the Node: maia-node --profile node-a\n/u,
   );
 });
 

@@ -13,6 +13,7 @@ import {
   NODE_API_OBSERVATION_PATH,
   NODE_API_OPERATION_PATH,
   NODE_API_SCHEMA_VERSION,
+  PROTOCOL_INCOMPATIBLE_ERROR_CODE,
   type ProtocolRequestEnvelope,
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
@@ -26,7 +27,14 @@ export const STARTED_AT = "2026-08-09T00:00:00.000Z";
 export const SOCKET_CLOSE_PROOF_MS = 2000;
 
 export type Behavior =
-  "drop" | "hold" | "malformed" | "oversized" | "respond" | "saturated";
+  | "drop"
+  | "hold"
+  | "incompatible"
+  | "malformed"
+  | "oversized"
+  | "respond"
+  | "saturated"
+  | "unauthenticated";
 
 export type CapturedRequest = {
   readonly authorization?: string;
@@ -166,14 +174,57 @@ const saturatedRefusal = JSON.stringify({
   protocolVersion: MAIA_PROTOCOL_VERSION,
 });
 
+/** The Node's uncorrelated HTTP refusal of a credential it does not hold. */
+const unauthenticatedRefusal = JSON.stringify({
+  kind: "response",
+  messageId: "fixture_node_api_refusal",
+  payload: {
+    error: {
+      code: "authentication_failed",
+      message: "Node API bearer authentication failed.",
+      retryable: false,
+    },
+    ok: false,
+  },
+  protocolVersion: MAIA_PROTOCOL_VERSION,
+});
+
 export const responseForBody = (body: string): string => {
   const request = JSON.parse(body) as ProtocolRequestEnvelope<unknown>;
   return JSON.stringify(statusResponse(request.messageId));
 };
 
+/** The Node's correlated refusal of a request whose protocol version it does not serve. */
+const incompatibleRefusal = (body: string): string => {
+  const request = JSON.parse(body) as ProtocolRequestEnvelope<unknown>;
+  return JSON.stringify({
+    correlationId: request.messageId,
+    kind: "response",
+    messageId: "fixture_node_api_refusal",
+    payload: {
+      error: {
+        code: PROTOCOL_INCOMPATIBLE_ERROR_CODE,
+        message: "This client speaks a protocol this Node does not serve.",
+        retryable: false,
+      },
+      ok: false,
+    },
+    protocolVersion: MAIA_PROTOCOL_VERSION,
+  });
+};
+
 const bodyFor = (behavior: Behavior, requestBody: string): string => {
   if (behavior === "saturated") return saturatedRefusal;
+  if (behavior === "unauthenticated") return unauthenticatedRefusal;
+  if (behavior === "incompatible") return incompatibleRefusal(requestBody);
   return behavior === "malformed" ? "{" : responseForBody(requestBody);
+};
+
+/** The HTTP status of each refusal, as the Node sends it. */
+const REFUSAL_STATUS: Partial<Record<Behavior, number>> = {
+  incompatible: 426,
+  saturated: 429,
+  unauthenticated: 401,
 };
 
 export const respondToRequest = (
@@ -187,9 +238,8 @@ export const respondToRequest = (
     body += chunk;
   });
   request.once("end", () => {
-    const refused = behavior === "saturated";
     const encoded = bodyFor(behavior, body);
-    response.writeHead(refused ? 429 : 200, [
+    response.writeHead(REFUSAL_STATUS[behavior] ?? 200, [
       ["cache-control", "no-store"],
       [
         "content-length",

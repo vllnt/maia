@@ -33,6 +33,7 @@ import {
 
 import { MaiaClientError } from "../index.js";
 
+import { discoveryFailureOf } from "./effect.js";
 import {
   attachSession,
   connectNodeApi,
@@ -42,6 +43,7 @@ import {
   subscribeNodeApiObservations,
 } from "./index.js";
 import {
+  type Behavior,
   cleanup,
   createDiscoveryFixture,
   descriptor,
@@ -211,10 +213,16 @@ type DiscoveryFailureCase = {
     fixture: DiscoveryFixture,
     location: LocalNodeProfileLocation,
   ) => Promise<void>;
+  /** How the fixture's Node answers the status request; it answers with its status by default. */
+  readonly behavior?: Behavior;
   readonly name: string;
+  /** The profile the discovery names; the fixture's own by default. */
+  readonly profile?: string;
   readonly reason: string;
   readonly sentence: string;
 };
+
+const unchanged = (): Promise<void> => Promise.resolve();
 
 const rewriteDescriptor = async (
   location: LocalNodeProfileLocation,
@@ -273,14 +281,37 @@ const DISCOVERY_FAILURE_CASES: readonly DiscoveryFailureCase[] = [
     reason: "credential_invalid",
     sentence: "The Maia local credential is not private.",
   },
+  {
+    arrange: unchanged,
+    behavior: "incompatible",
+    name: "a running Node that refuses the status request",
+    reason: "node_refused",
+    sentence: "The Maia Node for this profile refused the status request.",
+  },
+  {
+    arrange: unchanged,
+    behavior: "unauthenticated",
+    name: "a Node that rejects the profile's credential",
+    reason: "credential_invalid",
+    sentence: "The Maia Node rejected this profile's local credential.",
+  },
+  {
+    arrange: unchanged,
+    name: "a profile that has no location",
+    profile: "Not A Profile",
+    reason: "profile_invalid",
+    sentence: "The Maia local profile could not be resolved.",
+  },
 ];
 
 DISCOVERY_FAILURE_CASES.forEach((failure) => {
   void test(
-    `keeps the reason and its sentence on the cause of a failed discovery: ${failure.name}`,
+    `a failed discovery gives its reason and its sentence: ${failure.name}`,
     { skip: process.platform === "win32" },
     async () => {
-      const fixture = await createDiscoveryFixture("respond");
+      const fixture = await createDiscoveryFixture(
+        failure.behavior ?? "respond",
+      );
       try {
         await failure.arrange(
           fixture,
@@ -290,17 +321,19 @@ DISCOVERY_FAILURE_CASES.forEach((failure) => {
           }),
         );
         await assert.rejects(
-          connectNodeApi({ runtimeRootOverride: fixture.root }),
+          connectNodeApi({
+            ...(failure.profile === undefined
+              ? {}
+              : { profile: failure.profile }),
+            runtimeRootOverride: fixture.root,
+          }),
           (error: unknown) => {
             assert.ok(error instanceof MaiaClientError);
             assert.equal(error.code, "transport_failure");
-            assert.deepEqual(
-              {
-                reason: Reflect.get(error.cause as object, "reason"),
-                sentence: Reflect.get(error.cause as object, "message"),
-              },
-              { reason: failure.reason, sentence: failure.sentence },
-            );
+            assert.deepEqual(discoveryFailureOf(error), {
+              message: failure.sentence,
+              reason: failure.reason,
+            });
             return true;
           },
         );
@@ -309,6 +342,23 @@ DISCOVERY_FAILURE_CASES.forEach((failure) => {
       }
     },
   );
+});
+
+void test("an error that no failed discovery made has no discovery failure", () => {
+  [
+    new Error("connect refused"),
+    new MaiaClientError(
+      "deadline_exceeded",
+      "The Maia local discovery deadline expired.",
+    ),
+    new MaiaClientError(
+      "transport_failure",
+      "The Maia Node API could not be discovered.",
+      { cause: { message: "A sentence.", reason: "transport_failed" } },
+    ),
+  ].forEach((error) => {
+    assert.equal(discoveryFailureOf(error), undefined);
+  });
 });
 
 void test("cancels Node API discovery and closes its HTTP request", async () => {
