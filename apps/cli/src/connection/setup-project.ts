@@ -50,6 +50,7 @@ export const required = <TValue>(
 
 /** Why a plan has no Project step. */
 export const NO_PROJECT = {
+  noAccount: "setup uses no installed CLI, so no account would reach it",
   optedOut: "'--no-project' asked for none",
   outside: "the working directory is not inside a Git repository",
   remote:
@@ -79,6 +80,9 @@ const repositoryRoot = (cwd: string | undefined) =>
     Effect.provide(NodeFileSystem.layer),
   );
 
+/** What a refused Project read names: the run that leaves the Project out. */
+const READ_HINT = "Run it with '--no-project' to set up the accounts alone.";
+
 /** The Project the Node registered at `path`; a match by that folder counts, a selected Workspace does not. */
 const registeredAt = (context: CommandContext, path: string) =>
   Effect.gen(function* () {
@@ -89,7 +93,7 @@ const registeredAt = (context: CommandContext, path: string) =>
     if (!answer.ok)
       return answer.error.code === "resource_not_found"
         ? Option.none()
-        : yield* new SetupNodeError({ error: answer.error });
+        : yield* new SetupNodeError({ error: answer.error, hint: READ_HINT });
     const found = answer.value;
     return found.outcome === "resolved" && found.match === "path"
       ? Option.some(found)
@@ -105,6 +109,7 @@ const grantedTo = (context: CommandContext, projectId: string) =>
         scope: { id: projectId, kind: "project" },
         state: "active",
       }),
+      READ_HINT,
     ),
     (grants) => grants.items.map((grant) => grant.connectionId),
   );
@@ -112,11 +117,15 @@ const grantedTo = (context: CommandContext, projectId: string) =>
 /**
  * What setup finds of the working directory, by reads alone: the Git
  * repository root it registers, with the accounts its Project grants once
- * the Node knows that Project, or why it registers none.
+ * the Node knows that Project, or why it registers none. `usable`: setup
+ * uses an installed CLI, so an account would reach the Project.
  */
 export const readProject = (
   context: CommandContext,
-  noProject: boolean,
+  {
+    noProject,
+    usable,
+  }: { readonly noProject: boolean; readonly usable: boolean },
 ): Effect.Effect<
   SetupProject,
   CliArgumentError | SetupNodeError,
@@ -126,6 +135,7 @@ export const readProject = (
     if (noProject) return { skipped: NO_PROJECT.optedOut };
     if (context.node !== undefined && context.node !== LOCAL_NODE)
       return { skipped: NO_PROJECT.remote };
+    if (!usable) return { skipped: NO_PROJECT.noAccount };
     const root = yield* repositoryRoot(context.io.cwd);
     if (Option.isNone(root)) return { skipped: NO_PROJECT.outside };
     const path = root.value;
@@ -166,6 +176,16 @@ const stale = () =>
     "The plan no longer matches the Node; preview again with '--dry-run'.",
   );
 
+/** Before anything changes: the Project the plan read is still the one the Node knows at its root. */
+export const recheckProject = (context: CommandContext, plan?: SetupPlan) =>
+  plan?.project === undefined
+    ? Effect.void
+    : Effect.flatMap(registeredAt(context, plan.project.path), (found) =>
+        Option.getOrUndefined(found)?.id === plan.project?.projectId
+          ? Effect.void
+          : Effect.fail(stale()),
+      );
+
 /** What the Project steps run with: the confirmed accounts, and the command a refusal names. */
 type Run = {
   readonly confirmed: ConnectionSystemConfirmResult;
@@ -184,7 +204,7 @@ const register = (
       name: project.name,
       path: project.path,
     }),
-    hint,
+    `${hint} When the repository is a Project under another folder already, a linked worktree for example, add '--no-project'.`,
   );
 
 /** Grants one account to the Project alone, through the grant's own preview and confirmation. */
@@ -260,7 +280,7 @@ export const projectAppliedText = (
   }${applied.grants
     .map(
       ({ connectionId, executor, receipt }) =>
-        `${executor}: account ${connectionId} granted to Project ${name}, receipt ${receipt.receiptId}\n`,
+        `${executor}: account ${connectionId} granted to Project ${name} (${applied.projectId}), receipt ${receipt.receiptId}\n`,
     )
     .join("")}`;
 };

@@ -47,6 +47,7 @@ import {
   type ProjectApplied,
   projectAppliedText,
   readProject,
+  recheckProject,
   required,
   SetupNodeError,
 } from "./setup-project.js";
@@ -363,6 +364,7 @@ const confirm = (context: CommandContext, preview: object, plan?: FilePlan) =>
       plan === undefined
         ? undefined
         : `Steps already done stay done; run '${plan.resume}' for the rest.`;
+    yield* recheckProject(context, plan);
     const result = yield* required(
       context.dependencies.confirmSystemConnections?.(parameters),
       hint,
@@ -392,7 +394,10 @@ const preview = (
         ...(sessions === undefined ? {} : { maxConcurrentSessions: sessions }),
       }),
     );
-    const project: SetupProject = yield* readProject(context, input.noProject);
+    const project: SetupProject = yield* readProject(context, {
+      noProject: input.noProject,
+      usable: plan.items.some((item) => item.connection !== undefined),
+    });
     return {
       ...withCapacityNotes(plan, sessions),
       plan: planSetup(
