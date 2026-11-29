@@ -12,8 +12,12 @@ import {
   turnInputEffectSchema,
   turnInterruptParametersEffectSchema,
   turnInterruptResultEffectSchema,
+  turnQueueEditParametersEffectSchema,
+  turnQueueEditResultEffectSchema,
   turnQueueListParametersEffectSchema,
   turnQueueListResultEffectSchema,
+  turnQueuePromoteParametersEffectSchema,
+  turnQueuePromoteResultEffectSchema,
   turnSendParametersEffectSchema,
   turnSendResultEffectSchema,
   turnShowParametersEffectSchema,
@@ -27,10 +31,13 @@ import {
 import type { TurnWaitResult } from "./wait-contract.js";
 
 /**
- * Typed refusals a client branches on: attachments break the Node's size cap
- * or type allow-list, a cancel of a turn that already ended failed (a cancel
- * that lost to a dispatch is the `already_dispatched` outcome, not a
- * refusal), and the Session holds its limit of pending turns.
+ * Typed refusals a client branches on. `turn_attachment_refused`: attachments
+ * break the Node's size cap or type allow-list. `turn_not_queued`: the turn
+ * is no longer in the queue, so the request changed nothing. An edit gets it
+ * for any turn that left the queue; a cancel or a promote gets it for a turn
+ * that ended failed, and reports one that dispatched first as the
+ * `already_dispatched` outcome instead. `turn_queue_full`: the Session holds
+ * its limit of pending turns.
  */
 export const TURN_ERROR_CODES = [
   "turn_attachment_refused",
@@ -77,6 +84,34 @@ export const turnCancelResultSchema = makeEffectRuntimeSchema(
 );
 export type TurnCancelResult = InferRuntimeSchema<
   typeof turnCancelResultSchema
+>;
+
+export const turnQueueEditParametersSchema = makeEffectRuntimeSchema(
+  turnQueueEditParametersEffectSchema,
+);
+export type TurnQueueEditParameters = InferRuntimeSchema<
+  typeof turnQueueEditParametersSchema
+>;
+
+export const turnQueueEditResultSchema = makeEffectRuntimeSchema(
+  turnQueueEditResultEffectSchema,
+);
+export type TurnQueueEditResult = InferRuntimeSchema<
+  typeof turnQueueEditResultSchema
+>;
+
+export const turnQueuePromoteParametersSchema = makeEffectRuntimeSchema(
+  turnQueuePromoteParametersEffectSchema,
+);
+export type TurnQueuePromoteParameters = InferRuntimeSchema<
+  typeof turnQueuePromoteParametersSchema
+>;
+
+export const turnQueuePromoteResultSchema = makeEffectRuntimeSchema(
+  turnQueuePromoteResultEffectSchema,
+);
+export type TurnQueuePromoteResult = InferRuntimeSchema<
+  typeof turnQueuePromoteResultSchema
 >;
 
 export const turnQueueListParametersSchema = makeEffectRuntimeSchema(
@@ -174,7 +209,9 @@ export type TurnResult =
   | TurnAttachmentPolicyResult
   | TurnCancelResult
   | TurnInterruptResult
+  | TurnQueueEditResult
   | TurnQueueListResult
+  | TurnQueuePromoteResult
   | TurnSendResult
   | TurnShowResult
   | TurnSteerConfirmResult

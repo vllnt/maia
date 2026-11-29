@@ -41,7 +41,7 @@ const GATED_LEAVES = {
   file: 1,
   input: 15,
   person: 6,
-  stdin: 11,
+  stdin: 12,
 };
 const NODE_NAME = "probe-node";
 const HEX = "0123456789abcdef0123456789abcdef";

@@ -83,7 +83,9 @@ const REVIEWED_COORDINATOR_TOOLS = [
   ["session.stop", false, true],
   ["turn.cancel", false, true],
   ["turn.interrupt", false, true],
+  ["turn.queue.edit", false, true],
   ["turn.queue.list", true, false],
+  ["turn.queue.promote", false, true],
   ["turn.send", false, false],
   ["turn.show", true, false],
   ["turn.wait", true, false],
@@ -135,13 +137,13 @@ describe("coordinator tool registry", () => {
     );
   });
 
-  it("exposes the coordinator loop and, among human-only methods, only turn.send and the grant-gated approval.respond", () => {
+  it("exposes the coordinator loop and, among human-only methods, only turn.send, the edit of a queued turn and the grant-gated approval.respond", () => {
     expect(COORDINATOR_TOOL_OPERATIONS).toContain("turn.wait");
     expect(
       COORDINATOR_TOOL_OPERATIONS.filter(
         (operation) => exposure(operation) === "human-only",
       ),
-    ).toEqual(["turn.send", "approval.respond"]);
+    ).toEqual(["turn.send", "turn.queue.edit", "approval.respond"]);
     expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("connection.create");
     expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("interaction.respond");
   });

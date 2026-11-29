@@ -407,10 +407,10 @@ export const SESSION_TREE: TreeFragment = {
       { run: [session, "runSessionInboxAck"] },
     ],
     [
-      "session turn send --session <session-id> --prompt-stdin [--expected-revision <revision>] [--attach <path>...] [--wait] [--command-id <id>]",
+      "session turn send --session <session-id> --prompt-stdin [--now | --queue] [--expected-revision <revision>] [--attach <path>...] [--wait] [--command-id <id>]",
       1,
       "turn.send",
-      "Send a turn from stdin; it queues. --attach adds images. --wait waits.",
+      "Send a turn from stdin; it queues unless --now. --attach adds images.",
       {
         example:
           "printf %s 'Explain this chart' | maia --json session turn send --session session_1 --prompt-stdin --attach chart.png",
@@ -438,6 +438,52 @@ export const SESSION_TREE: TreeFragment = {
         example: "maia --json session turn queue session_1",
         route: "<session-id>",
         run: [turn, "runTurnQueue"],
+      },
+    ],
+    [
+      "session turn queue list --session <session-id>",
+      1,
+      "turn.queue.list",
+      "List the running turn and the queued turns of a Session.",
+      {
+        kind: "shortcut",
+        route: "--session",
+        run: [turn, "runTurnQueueList"],
+      },
+    ],
+    [
+      "session turn queue promote <turn-id> --expected-turn-revision <revision> [--command-id <id>]",
+      1,
+      "turn.queue.promote",
+      "Send a queued turn now, ahead of the rest of the queue.",
+      {
+        example:
+          "maia --json session turn queue promote turn_2 --expected-turn-revision 1 --command-id promote-turn-2",
+        route: "<turn-id>",
+        run: [turn, "runTurnQueuePromote"],
+      },
+    ],
+    [
+      "session turn queue edit <turn-id> --expected-turn-revision <revision> --prompt-stdin [--command-id <id>]",
+      1,
+      "turn.queue.edit",
+      "Replace the text of a queued turn with the stdin prompt.",
+      {
+        example:
+          "printf %s 'Use the other API' | maia --json session turn queue edit turn_2 --expected-turn-revision 1 --prompt-stdin",
+        route: "<turn-id>",
+        run: [turn, "runTurnQueueEdit"],
+      },
+    ],
+    [
+      "session turn queue cancel <turn-id> --expected-turn-revision <revision> [--command-id <id>]",
+      1,
+      "turn.cancel",
+      "Cancel a queued turn; the same as session turn cancel.",
+      {
+        kind: "shortcut",
+        route: "<turn-id>",
+        run: [turn, "runTurnCancel"],
       },
     ],
     [

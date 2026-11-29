@@ -14,8 +14,12 @@ import {
   turnCancelResultSchema,
   turnInterruptParametersSchema,
   turnInterruptResultSchema,
+  turnQueueEditParametersSchema,
+  turnQueueEditResultSchema,
   turnQueueListParametersSchema,
   turnQueueListResultSchema,
+  turnQueuePromoteParametersSchema,
+  turnQueuePromoteResultSchema,
   turnSchema,
   turnSendParametersSchema,
   turnSendResultSchema,
@@ -606,6 +610,198 @@ describe("turn.send", () => {
       turnSendResultSchema.safeParse({ ...result, mode: "steer" }).success,
     ).toBe(false);
   });
+
+  it("takes a delivery mode; without one the message queues", () => {
+    expect(
+      ["queue", "now"].map(
+        (delivery) =>
+          turnSendParametersSchema.safeParse({ ...send, delivery }).success,
+      ),
+    ).toEqual([true, true]);
+    expect(
+      ["steer", "NOW", "", true].map(
+        (delivery) =>
+          turnSendParametersSchema.safeParse({ ...send, delivery }).success,
+      ),
+    ).toEqual([false, false, false, false]);
+  });
+
+  it("keeps room in a send-now command ID for the interrupt the Node derives from it", () => {
+    const longest = "c".repeat(118);
+    expect(
+      [longest, `${longest}c`].map(
+        (commandId) =>
+          turnSendParametersSchema.safeParse({
+            ...send,
+            commandId,
+            delivery: "now",
+          }).success,
+      ),
+    ).toEqual([true, false]);
+    expect(
+      turnSendParametersSchema.safeParse({
+        ...send,
+        commandId: `${longest}c`,
+        delivery: "queue",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("names the path a send-now took and the running turn it reached", () => {
+    const result = {
+      delivery: "new",
+      method: "turn.send",
+      receipt,
+      turn,
+    } as const;
+    expect(
+      ["native", "interrupt-restart"].map(
+        (path) =>
+          turnSendResultSchema.safeParse({
+            ...result,
+            path,
+            sourceTurnId: "turn_00",
+          }).success,
+      ),
+    ).toEqual([true, true]);
+    expect(
+      turnSendResultSchema.safeParse({
+        ...result,
+        path: "fork",
+        sourceTurnId: "turn_00",
+      }).success,
+    ).toBe(false);
+    expect(
+      turnSendResultSchema.safeParse({ ...result, sourceTurnId: "" }).success,
+    ).toBe(false);
+  });
+});
+
+describe("turn.queue.promote", () => {
+  const parameters = {
+    commandId: "command_promote_01",
+    expectedRevision: "1",
+    turnId: "turn_02",
+  } as const;
+  const promoted = {
+    delivery: "new",
+    method: "turn.queue.promote",
+    outcome: "promoted",
+    receipt: { ...receipt, method: "turn.queue.promote" },
+    turn: { ...turn, id: "turn_02", revision: "2" },
+  } as const;
+
+  it("promotes one queued turn at its own revision", () => {
+    expect(turnQueuePromoteParametersSchema.safeParse(parameters).success).toBe(
+      true,
+    );
+    expect(
+      [
+        { ...parameters, all: true },
+        { ...parameters, sessionId: "session_01" },
+        { ...parameters, expectedRevision: "01" },
+        { ...parameters, turnId: "" },
+        { ...parameters, commandId: "c".repeat(119) },
+      ].map(
+        (input) => turnQueuePromoteParametersSchema.safeParse(input).success,
+      ),
+    ).toEqual([false, false, false, false, false]);
+    expect(
+      turnQueuePromoteParametersSchema.safeParse({
+        ...parameters,
+        commandId: "c".repeat(118),
+      }).success,
+    ).toBe(true);
+  });
+
+  it("names whether the turn was promoted or had already left the queue, and the path it took", () => {
+    expect(turnQueuePromoteResultSchema.safeParse(promoted).success).toBe(true);
+    expect(
+      turnQueuePromoteResultSchema.safeParse({
+        ...promoted,
+        path: "interrupt-restart",
+        sourceTurnId: "turn_01",
+      }).success,
+    ).toBe(true);
+    expect(
+      turnQueuePromoteResultSchema.safeParse({
+        ...promoted,
+        outcome: "already_dispatched",
+        turn: { ...turn, id: "turn_02", state: "running" },
+      }).success,
+    ).toBe(true);
+    const { outcome: _outcome, ...withoutOutcome } = promoted;
+    expect(turnQueuePromoteResultSchema.safeParse(withoutOutcome).success).toBe(
+      false,
+    );
+    expect(
+      ["cancelled", "PROMOTED", "", undefined].map(
+        (outcome) =>
+          turnQueuePromoteResultSchema.safeParse({ ...promoted, outcome })
+            .success,
+      ),
+    ).toEqual([false, false, false, false]);
+    expect(
+      turnQueuePromoteResultSchema.safeParse({
+        ...promoted,
+        method: "turn.send",
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("turn.queue.edit", () => {
+  const parameters = {
+    commandId: "command_edit_01",
+    expectedRevision: "1",
+    input: { text: "Run the fast tests.", type: "text" },
+    turnId: "turn_02",
+  } as const;
+
+  it("replaces the text of one queued turn at its own revision", () => {
+    expect(turnQueueEditParametersSchema.safeParse(parameters).success).toBe(
+      true,
+    );
+    expect(
+      turnQueueEditResultSchema.safeParse({
+        delivery: "new",
+        method: "turn.queue.edit",
+        receipt: { ...receipt, method: "turn.queue.edit" },
+        turn: {
+          ...turn,
+          id: "turn_02",
+          input: parameters.input,
+          revision: "2",
+        },
+      }).success,
+    ).toBe(true);
+  });
+
+  it("rejects a missing or oversized text, attachments, a position and excess keys", () => {
+    const { input: _input, ...withoutInput } = parameters;
+    expect(
+      [
+        withoutInput,
+        { ...parameters, input: { text: "", type: "text" } },
+        {
+          ...parameters,
+          input: { text: "x".repeat(MAX_TURN_INPUT_BYTES + 1), type: "text" },
+        },
+        { ...parameters, attachments: [] },
+        { ...parameters, position: 1 },
+        { ...parameters, sessionId: "session_01" },
+      ].map((input) => turnQueueEditParametersSchema.safeParse(input).success),
+    ).toEqual([false, false, false, false, false, false]);
+    expect(
+      turnQueueEditResultSchema.safeParse({
+        delivery: "new",
+        method: "turn.queue.edit",
+        outcome: "edited",
+        receipt: { ...receipt, method: "turn.queue.edit" },
+        turn,
+      }).success,
+    ).toBe(false);
+  });
 });
 
 describe("turn.queue.list", () => {
@@ -762,6 +958,48 @@ describe("turn queue operations on the Node API", () => {
         sessionId: "session_01",
       }).success,
     ).toBe(true);
+  });
+
+  it("carry promote, edit and a send-now as request and result members", () => {
+    const target = {
+      commandId: "command_queue_01",
+      expectedRevision: "1",
+      turnId: "turn_02",
+    } as const;
+    expect(
+      [
+        { method: "turn.queue.promote", parameters: target },
+        {
+          method: "turn.queue.edit",
+          parameters: { ...target, input: send.input },
+        },
+        { method: "turn.send", parameters: { ...send, delivery: "now" } },
+        {
+          method: "turn.queue.promote",
+          parameters: { ...target, input: send.input },
+        },
+        { method: "turn.queue.edit", parameters: target },
+      ].map(
+        (payload) => localNodeRequestPayloadSchema.safeParse(payload).success,
+      ),
+    ).toEqual([true, true, true, false, false]);
+    expect(
+      [
+        {
+          delivery: "new",
+          method: "turn.queue.promote",
+          outcome: "already_dispatched",
+          receipt: { ...receipt, method: "turn.queue.promote" },
+          turn: { ...turn, state: "running" },
+        },
+        {
+          delivery: "duplicate",
+          method: "turn.queue.edit",
+          receipt: { ...receipt, method: "turn.queue.edit" },
+          turn,
+        },
+      ].map((result) => localNodeSuccessResultSchema.safeParse(result).success),
+    ).toEqual([true, true]);
   });
 });
 

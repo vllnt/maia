@@ -1,4 +1,8 @@
+import type { Turn } from "@maiaos/protocol";
+
 import type { PersistedCommand } from "../../../storage/journal/index.js";
+
+import { nowDeliveryResultJson } from "./send.js";
 
 /**
  * The receipt of a native steer, which the Node commits after the running turn
@@ -33,3 +37,20 @@ export const nativeSteerCommand = (input: {
     targetType: "turn",
   };
 };
+
+/**
+ * The receipt of a `turn.send` with `delivery: "now"` that the running turn
+ * took natively: a native steer's receipt under the send's method. It stores
+ * the running turn as the send's turn, since the send made none.
+ */
+export const nativeSendCommand = (
+  input: Parameters<typeof nativeSteerCommand>[0],
+  turn: Turn,
+): PersistedCommand => ({
+  ...nativeSteerCommand(input),
+  method: "turn.send",
+  resultJson: nowDeliveryResultJson(turn, {
+    path: "native",
+    sourceTurnId: turn.id,
+  }),
+});

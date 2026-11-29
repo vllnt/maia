@@ -100,10 +100,12 @@ const makeNode = (
       cancelTurn: unexpected,
       claimPreparedTurnInterrupt: unexpected,
       commit: unexpected,
+      editTurn: unexpected,
       fenceTurnInterruptUnknown: unexpected,
       findCommand: () => Effect.succeed(Option.getOrUndefined(Option.none())),
       prepareTurnInterrupt: unexpected,
       previewProofs: makePreviewProofs(),
+      promoteTurn: unexpected,
       readSessionHarnessVersion: () => Effect.succeed(version),
       // An executor Session reads as the non-Pi identity; its executor decides.
       readSessionIdentity: () =>

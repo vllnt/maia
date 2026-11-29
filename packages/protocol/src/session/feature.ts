@@ -590,7 +590,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "Send one text prompt to a running Session at its current revision (session_show, or the sessionRevision of its newest turn); the turn queues behind any running turn. A stale revision fails with a message naming the current one.",
+          "Send one text prompt to a running Session at its current revision (session_show, or the sessionRevision of its newest turn). delivery queue (the default) waits behind the running turn and the queue. delivery now reaches the running turn: its executor takes the text into that turn (path native) or, where it cannot, the Node interrupts that turn and runs the prompt next (path interrupt-restart). A stale revision fails with a message naming the current one.",
         destructive: false,
         readOnly: false,
         target: "sessionId",
@@ -779,7 +779,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "List a Session's turns waiting to dispatch, in send order, each with its revision (the turn_cancel guard), and the dispatching or running turn (activeTurn).",
+          "List a Session's turns waiting to dispatch, in dispatch order, each with its revision (the guard of turn_cancel, turn_queue_edit and turn_queue_promote), and the dispatching or running turn (activeTurn).",
         destructive: false,
         readOnly: true,
       },
@@ -851,6 +851,75 @@ export const SESSION_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "cancelTurn" },
+  },
+  {
+    method: "turn.queue.promote",
+    nodeHandler: "turn",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-reconcilable",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["message", "receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request turn changes yet.",
+      },
+      cli: true,
+      coordinator: {
+        description:
+          "Deliver one queued turn now, at its own revision (turn_queue_list), as turn_send with delivery now does: the running turn takes its text (path native, and the queued turn ends), or the Node interrupts the running turn and runs this one next (path interrupt-restart); with no turn running it starts first. A turn that left the queue first is reported as outcome already_dispatched and nothing changes.",
+        destructive: true,
+        readOnly: false,
+        target: "turnId",
+      },
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "promoteQueuedTurn" },
+  },
+  {
+    method: "turn.queue.edit",
+    nodeHandler: "turn",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "message", "receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "Only a person changes a turn's text, behind a trusted client confirmation.",
+      },
+      cli: true,
+      coordinator: {
+        description:
+          "Replace the text of one queued turn at its own revision (turn_queue_list); its place in the queue and its files stay. A turn that left the queue is refused as turn_not_queued and nothing changes.",
+        destructive: true,
+        readOnly: false,
+        target: "turnId",
+      },
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "editQueuedTurn" },
   },
   {
     method: "session.agent-permission.preview",

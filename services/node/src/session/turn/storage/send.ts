@@ -47,14 +47,42 @@ import {
   prepareTurnAttachments,
 } from "./attachments.js";
 import type { CheckedTurnSendParameters } from "./checked-text.js";
+import { moveTurnToQueueFront, readRunningTurnId } from "./queue-order.js";
+import { readTurnRow } from "./record.js";
 
 type SendTurnInput = {
   readonly actorId: string;
   /** What the Node takes as attachments; a path that passes none takes no file. */
   readonly attachmentLimits?: TurnAttachmentLimits;
+  /** With `delivery: "now"`: interrupt the turn found running, where its executor cannot take the text. */
+  readonly interruptRunning?: boolean;
   readonly parameters: TurnSendParameters;
   readonly requestDigest: string;
 };
+
+/**
+ * What a send stores beside its turn when the message reached a running turn:
+ * the path it took and that turn. A queued send stores the bare turn, as it
+ * always did.
+ */
+type NowDelivery = {
+  readonly path: "interrupt-restart" | "native";
+  readonly sourceTurnId: string;
+};
+
+const storedNowDelivery = Schema.Struct({
+  path: Schema.optional(Schema.Literals(["interrupt-restart", "native"])),
+  sourceTurnId: Schema.optional(Schema.String),
+  turn: Schema.optional(Schema.Unknown),
+});
+const decodeStoredNowDelivery = Schema.decodeUnknownSync(storedNowDelivery);
+
+/** The stored result of a send that reached a running turn. */
+export const nowDeliveryResultJson = (
+  turn: Turn,
+  delivery: NowDelivery | undefined,
+): string =>
+  JSON.stringify(delivery === undefined ? turn : { ...delivery, turn });
 
 const noAttachments: TurnAttachmentLimits = { maxBytes: 0, mediaTypes: [] };
 
@@ -195,6 +223,7 @@ const inputDigest = (turn: Turn): string =>
 
 const makeSendCommand = (input: {
   readonly command: SendTurnInput;
+  readonly interrupts?: string;
   readonly session: StoredSession;
   readonly turn: Turn;
 }): PersistedCommand => ({
@@ -211,7 +240,12 @@ const makeSendCommand = (input: {
   expectedRevision: BigInt(input.command.parameters.expectedRevision),
   method: "turn.send",
   requestDigest: input.command.requestDigest,
-  resultJson: JSON.stringify(input.turn),
+  resultJson: nowDeliveryResultJson(
+    input.turn,
+    input.interrupts === undefined
+      ? undefined
+      : { path: "interrupt-restart", sourceTurnId: input.interrupts },
+  ),
   targetId: input.turn.id,
   targetType: "turn",
 });
@@ -288,11 +322,15 @@ const decodePersistedTurnSend = (
   result: PersistedCommandResult,
 ): TurnSendResult => {
   try {
+    const stored: unknown = JSON.parse(result.resultJson);
+    const { path, sourceTurnId, turn } = decodeStoredNowDelivery(stored);
     return turnSendResultSchema.parse({
       delivery: result.duplicate ? "duplicate" : "new",
       method: "turn.send",
+      ...(path === undefined ? {} : { path }),
       receipt: commandReceiptFromPersisted(commandId, result),
-      turn: turnSchema.parse(JSON.parse(result.resultJson)),
+      ...(sourceTurnId === undefined ? {} : { sourceTurnId }),
+      turn: turnSchema.parse(turn ?? stored),
     });
   } catch (error) {
     if (error instanceof NodeRuntimeError) throw error;
@@ -328,7 +366,10 @@ type CommitTurnSendContext = {
   readonly turn: Turn;
 };
 
-/** Rechecks every precondition inside the transaction that inserts the turn. */
+/**
+ * Rechecks every precondition inside the transaction that inserts the turn.
+ * A turn sent with `delivery: "now"` then goes first in the queue.
+ */
 const insertQueuedTurn = (context: CommitTurnSendContext): void => {
   requireReadySession(
     context.database,
@@ -342,13 +383,32 @@ const insertQueuedTurn = (context: CommitTurnSendContext): void => {
   });
   insertTurnAttachments(context.database, context.turn, context.files);
   advanceSessionRevision(context.database, context.session, context.turn);
+  if (context.input.parameters.delivery === "now")
+    moveTurnToQueueFront(
+      context.database,
+      readTurnRow(context.database, context.turn.id),
+    );
 };
+
+/**
+ * The running turn a `delivery: "now"` send interrupts, read under the write
+ * permit that also commits the send, so no turn starts or ends between the two.
+ */
+const interruptedTurnId = (
+  database: DatabaseSync,
+  input: SendTurnInput,
+): string | undefined =>
+  input.parameters.delivery === "now" && input.interruptRunning === true
+    ? readRunningTurnId(database, input.parameters.sessionId)
+    : undefined;
 
 const commitTurnSend = (
   context: CommitTurnSendContext,
 ): PersistedCommandResult => {
+  const interrupts = interruptedTurnId(context.database, context.input);
   const command = makeSendCommand({
     command: context.input,
+    ...(interrupts === undefined ? {} : { interrupts }),
     session: context.session,
     turn: context.turn,
   });
