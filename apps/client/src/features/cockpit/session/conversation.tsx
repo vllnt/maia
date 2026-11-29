@@ -254,6 +254,7 @@ const Item = memo(function Item({
           </Text>
         </Entry>
       );
+    case "html":
     case "usage":
       return null;
   }

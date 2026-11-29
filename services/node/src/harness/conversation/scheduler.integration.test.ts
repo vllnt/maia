@@ -1,6 +1,11 @@
+import { createHash } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { it as effectIt } from "@effect/vitest";
-import type { Turn } from "@maiaos/protocol";
-import { Deferred, Effect, Fiber, Option, Ref } from "effect";
+import type { SessionStreamRecord, Turn } from "@maiaos/protocol";
+import { Deferred, Effect, Fiber, Option, Ref, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { goalDeliveryFor, type GoalRecord } from "../../goal/index.js";
@@ -13,6 +18,12 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import {
+  makeSessionStreamDatabaseOperations,
+  makeSessionStreamHub,
+  type SessionStreamHub,
+} from "../../session/stream/index.js";
+import { makeSessionTestDatabase } from "../../testing/database.js";
 import type { TurnContextSource } from "../turn-context/index.js";
 
 import type { ExecutorSessionActivationInput } from "./executor.js";
@@ -1016,5 +1027,102 @@ describe("native turn steer", () => {
     expect(result.retried).toEqual({ delivery: "new" });
     expect(result.repeated).toEqual({ delivery: "duplicate" });
     expect(delivered).toEqual([steerMessage]);
+  });
+});
+
+/** A folder that holds one page, removed with the scope. */
+const pageFolder = (html: string) =>
+  Effect.acquireRelease(
+    Effect.promise(async () => {
+      const folder = await mkdtemp(join(tmpdir(), "maia-page-"));
+      await writeFile(join(folder, "index.html"), html);
+      return folder;
+    }),
+    (folder) =>
+      Effect.promise(() => rm(folder, { force: true, recursive: true })),
+  );
+
+const pageChange = {
+  changes: [{ change: "add", path: "index.html" }],
+  kind: "file_change",
+} as const;
+
+/** A runtime whose turn writes the page as its last act, then answers. */
+const pageWritingRuntime = (hub: SessionStreamHub) =>
+  makeConversationRuntimeService<ExecutorSessionActivationInput>(
+    {
+      executableVersion: "0.153.4",
+      openConversation: ({ items }) =>
+        Effect.succeed(
+          conversation((input) =>
+            Effect.sync(() => {
+              items?.itemCompleted({
+                item: pageChange,
+                key: "write",
+                status: "completed",
+              });
+              return {
+                requestId: input.requestId,
+                settled: Effect.succeed({ responseText: "done" }),
+              };
+            }),
+          ),
+        ),
+      runtimeName: "test_executor",
+    },
+    { requestIdFor: (turnId) => `executor.${turnId}`, streams: hub },
+  );
+
+describe("HTML pages of a turn", () => {
+  it("streams the page a turn's last file change wrote before it completes the turn", async () => {
+    const html = "<p>page</p>";
+    const records = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const hub = yield* makeSessionStreamHub({
+            epoch: "instance_scheduler",
+            store: makeSessionStreamDatabaseOperations(
+              makeSessionTestDatabase(),
+              yield* Semaphore.make(1),
+            ),
+          });
+          const viewer = yield* hub.attach("session_executor");
+          const runtime = yield* pageWritingRuntime(hub);
+          yield* runtime.activateSession({
+            ...activation(state, "turn.completed"),
+            workingDirectory: yield* pageFolder(html),
+          });
+          const taken: SessionStreamRecord[] = [];
+          yield* viewer.take.pipe(
+            Effect.tap((batch) => Effect.sync(() => taken.push(...batch))),
+            Effect.repeat({
+              until: () =>
+                taken.some((record) => record.type === "turn.completed"),
+            }),
+            Effect.timeout("2 seconds"),
+          );
+          return taken;
+        }),
+      ),
+    );
+    expect(
+      records.map((record) =>
+        record.type === "item.completed" ? record.item : record.type,
+      ),
+    ).toEqual([
+      "turn.started",
+      pageChange,
+      {
+        file: {
+          byteLength: 11,
+          digest: `sha256:${createHash("sha256").update(html).digest("hex")}`,
+          path: "index.html",
+        },
+        html,
+        kind: "html",
+      },
+      "turn.completed",
+    ]);
   });
 });

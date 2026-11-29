@@ -40,6 +40,11 @@ import {
 /** One active Session's writer: the scheduler reports turns, the adapter items. */
 export type SessionStreamIngest = {
   readonly items: SessionItemSink;
+  /**
+   * Ends once every item this ingest still derives from a reported one is in
+   * the stream; a turn's owner waits for it before it completes the turn.
+   */
+  readonly settled?: Effect.Effect<void>;
   readonly turnCompleted: (
     status: SessionTurnStatus,
     failure?: FailureDetail,

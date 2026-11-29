@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { constants, type Stats } from "node:fs";
 import { access, type FileHandle, lstat, open } from "node:fs/promises";
-import { isAbsolute, relative } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { Effect, Option } from "effect";
 
@@ -161,4 +161,53 @@ export const digestRegularFile = (
 export const isInside = (parent: string, child: string): boolean => {
   const path = relative(parent, child);
   return !isAbsolute(path) && path !== ".." && !path.startsWith("../");
+};
+
+/** A file read from inside a folder, named by its path below that folder. */
+export type InsideFile = {
+  readonly bytes: Uint8Array;
+  readonly path: string;
+};
+
+/** Below `root`, real folders lead to a regular file: no link stands on the way. */
+const isPlainFile = (root: string, below: string): Effect.Effect<boolean> => {
+  const segments = below.split(sep);
+  return Effect.forEach(segments, (_, index) =>
+    pathKind(join(root, ...segments.slice(0, index + 1))),
+  ).pipe(
+    Effect.map((kinds) =>
+      kinds.every(
+        (kind, index) =>
+          kind === (index === kinds.length - 1 ? "file" : "directory"),
+      ),
+    ),
+  );
+};
+
+/**
+ * Reads a regular file of at most `maximumBytes` inside `root`, named by an
+ * absolute path below `root` or by a path relative to it. The read follows no
+ * link below `root`, and checks for one before and after it. The answer is
+ * none for a link, a file outside `root`, a missing file or one over the bound.
+ */
+export const readFileInside = (
+  root: string,
+  path: string,
+  maximumBytes: number,
+): Effect.Effect<Option.Option<InsideFile>> => {
+  const target = resolve(root, path);
+  const below = relative(root, target);
+  const unread = Effect.succeed(Option.none<InsideFile>());
+  if (below === "" || !isInside(root, target)) return unread;
+  const plain = isPlainFile(root, below);
+  const read = readRegularFile(target, maximumBytes).pipe(
+    Effect.catch(() => Effect.succeed(Option.none<Uint8Array>())),
+    Effect.zip(plain),
+    Effect.map(([bytes, unchanged]) =>
+      unchanged
+        ? Option.map(bytes, (content) => ({ bytes: content, path: below }))
+        : Option.none(),
+    ),
+  );
+  return plain.pipe(Effect.flatMap((found) => (found ? read : unread)));
 };

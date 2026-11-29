@@ -8,6 +8,7 @@ import {
   MAX_SESSION_ITEM_TEXT_BYTES,
   type SessionItem,
   type SessionItemExtension,
+  sessionItemSchema,
 } from "@maiaos/protocol";
 
 const character = (code: number): string => String.fromCodePoint(code);
@@ -236,12 +237,29 @@ const boundTextual = (
 };
 
 /**
+ * A page is whole or absent: Maia cuts and cleans no HTML, since a changed
+ * page is not the page its digest names. One outside the vocabulary's
+ * bounds leaves an error in its place.
+ */
+const boundHtml = (
+  item: Extract<SessionItem, { readonly kind: "html" }>,
+): SessionItem =>
+  sessionItemSchema.safeParse(item).success
+    ? item
+    : {
+        kind: "error",
+        message: "An HTML part outside its bounds was dropped.",
+      };
+
+/**
  * Applies every vocabulary bound to an adapter's item, so a record always
  * decodes and fits one attach frame.
  */
 export const boundSessionItem = (item: SessionItem): SessionItem => {
   const truncation: Truncation = { truncated: false };
   switch (item.kind) {
+    case "html":
+      return boundHtml(item);
     case "command":
       return boundCommand(item, truncation);
     case "tool_call":
@@ -281,6 +299,7 @@ export const streamedText = (item: SessionItem): string => {
     case "error":
       return item.message;
     case "file_change":
+    case "html":
     case "usage":
       return "";
   }

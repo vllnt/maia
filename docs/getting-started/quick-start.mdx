@@ -103,6 +103,8 @@ maia session attach <session-id>   # follows the Session's live items
 maia session show <session-id>     # shows the Session as it is now
 ```
 
+When the agent writes an `.html` or `.htm` file in its working directory, the stream carries an `html` item for that version of the page: the file's path, size and SHA-256 digest, and the page's text when it is 32,768 bytes or less. A rewrite sends a new item with a new digest. The terminal names the page on one line and never prints its markup; `maia --json session attach <session-id>` prints the whole item.
+
 ## If something fails
 
 ```sh

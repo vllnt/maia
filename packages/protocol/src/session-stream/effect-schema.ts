@@ -12,10 +12,12 @@ import { NODE_API_SCHEMA_VERSION } from "../local-node/index.js";
 
 import {
   MAX_SESSION_ATTACH_BATCH_RECORDS,
+  MAX_SESSION_HTML_FILE_BYTES,
   MAX_SESSION_ITEM_DIFF_BYTES,
   MAX_SESSION_ITEM_EXTENSION_BYTES,
   MAX_SESSION_ITEM_FIELD_BYTES,
   MAX_SESSION_ITEM_FILE_CHANGES,
+  MAX_SESSION_ITEM_HTML_BYTES,
   MAX_SESSION_ITEM_OUTPUT_BYTES,
   MAX_SESSION_ITEM_PATH_BYTES,
   MAX_SESSION_ITEM_TEXT_BYTES,
@@ -118,6 +120,44 @@ const usageItem = Schema.Struct({
   totalTokens: tokenCount,
 });
 
+/** A path below the Session's worktree: `/`-separated, no empty, `.` or `..` segment. */
+const worktreeRelativePath = (value: string): boolean =>
+  !value.includes("\\") &&
+  !value.includes("\0") &&
+  value
+    .split("/")
+    .every((segment) => segment !== "" && segment !== "." && segment !== "..");
+
+/** The file of the Session's worktree that holds a page, as the Node read it. */
+const htmlFile = Schema.Struct({
+  byteLength: Schema.Int.check(
+    Schema.isGreaterThanOrEqualTo(0),
+    Schema.isLessThanOrEqualTo(MAX_SESSION_HTML_FILE_BYTES),
+  ),
+  /** Over the file's bytes: a new digest at the same path is a rewritten page. */
+  digest: Schema.String.check(Schema.isPattern(/^sha256:[0-9a-f]{64}$/u)),
+  path: boundedText(MAX_SESSION_ITEM_PATH_BYTES, 1).check(
+    Schema.makeFilter(worktreeRelativePath, {
+      expected: "a relative path inside the Session's worktree",
+    }),
+  ),
+});
+/**
+ * HTML an agent wrote: its text, the file that holds it, or both. The text
+ * is the whole page, never a cut one, so a page over the text bound is a file
+ * reference alone.
+ */
+const htmlItem = Schema.Struct({
+  file: Schema.optional(htmlFile),
+  html: Schema.optional(boundedText(MAX_SESSION_ITEM_HTML_BYTES)),
+  kind: Schema.Literal("html"),
+}).check(
+  Schema.makeFilter(
+    (item) => item.file !== undefined || item.html !== undefined,
+    { expected: "HTML text, a file reference, or both" },
+  ),
+);
+
 export const sessionItemEffectSchema = Schema.Union([
   messageItem,
   reasoningItem,
@@ -127,6 +167,7 @@ export const sessionItemEffectSchema = Schema.Union([
   approvalRequestItem,
   errorItem,
   usageItem,
+  htmlItem,
 ]);
 
 /** Harness-specific detail under one namespace; readers may ignore it. */

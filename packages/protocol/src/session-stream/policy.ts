@@ -10,6 +10,7 @@ export const SESSION_ITEM_KINDS = [
   "approval_request",
   "error",
   "usage",
+  "html",
 ] as const;
 
 /** A message or reasoning summary, and one coalesced delta. */
@@ -22,6 +23,14 @@ export const MAX_SESSION_ITEM_PATH_BYTES = 512;
 export const MAX_SESSION_ITEM_FILE_CHANGES = 32;
 /** All diffs of one file-change item together. */
 export const MAX_SESSION_ITEM_DIFF_BYTES = 32_768;
+/**
+ * The HTML text an `html` item carries. Like a message or a diff, it fits one
+ * attach frame at JSON's worst escaping; a larger page is a file reference
+ * alone.
+ */
+export const MAX_SESSION_ITEM_HTML_BYTES = 32_768;
+/** The largest HTML file an `html` item refers to; the Node digests no larger one. */
+export const MAX_SESSION_HTML_FILE_BYTES = 8 * 1024 * 1024;
 /** A namespaced harness extension, as encoded JSON. */
 export const MAX_SESSION_ITEM_EXTENSION_BYTES = 4096;
 /** Items one Session may hold open; the ingest closes the oldest first. */

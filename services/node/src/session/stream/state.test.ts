@@ -1,4 +1,5 @@
 import {
+  MAX_SESSION_ITEM_HTML_BYTES,
   MAX_SESSION_ITEM_TEXT_BYTES,
   MAX_SESSION_OPEN_ITEMS,
   type SessionStreamRecord,
@@ -23,6 +24,9 @@ const shape = (records: readonly SessionStreamRecord[]) =>
 
 const message = (text: string) =>
   ({ kind: "message", role: "assistant", text }) as const;
+
+/** Markup with what a text item loses: a terminal sequence, a zero-width space and a carriage return. */
+const CONTROL_MARKUP = `<p>${String.fromCodePoint(27)}[2J${String.fromCodePoint(8203)}kept</p>\r\n`;
 
 describe("Session stream state", () => {
   it("keeps the approval an approval_request item names, open and decided", () => {
@@ -77,6 +81,45 @@ describe("Session stream state", () => {
       "8:item.completed",
       "9:turn.completed",
     ]);
+  });
+
+  it("keeps an html item's markup byte for byte, and records an error for one outside its bounds", () => {
+    const state = makeState();
+    state.turnStarted("turn_01");
+    const html = CONTROL_MARKUP;
+    const file = {
+      byteLength: 9,
+      digest: `sha256:${"a".repeat(64)}`,
+      path: "index.html",
+    };
+    state.itemCompleted({
+      item: { file, html, kind: "html" },
+      key: "page",
+      status: "completed",
+    });
+    state.itemCompleted({
+      item: { file: { ...file, path: "../index.html" }, kind: "html" },
+      key: "outside",
+      status: "completed",
+    });
+    state.itemCompleted({
+      item: { html: "x".repeat(MAX_SESSION_ITEM_HTML_BYTES + 1), kind: "html" },
+      key: "large",
+      status: "completed",
+    });
+    const records = state.drain().slice(1);
+    const dropped = {
+      kind: "error",
+      message: "An HTML part outside its bounds was dropped.",
+    };
+    expect(records).toMatchObject([
+      { item: { file, html, kind: "html" } },
+      { item: dropped },
+      { item: dropped },
+    ]);
+    expect(
+      records.map((record) => sessionStreamRecordSchema.parse(record)),
+    ).toEqual(records);
   });
 
   it("flushes pending deltas before any later record so their order holds", () => {
