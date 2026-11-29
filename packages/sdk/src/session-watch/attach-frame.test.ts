@@ -30,7 +30,7 @@ const record = (sequence: number, body: Record<string, unknown>) => ({
 
 const message = { kind: "message", role: "assistant", text: "known" };
 /** An item of a kind a newer Node could add, with fields this SDK has no schema for. */
-const hologram = { depth: 3, kind: "hologram", mesh: "…" };
+const hologram = { depth: 3, kind: "hologram", shape: "…" };
 
 const completed = (sequence: number, item: Record<string, unknown>) =>
   record(sequence, {
