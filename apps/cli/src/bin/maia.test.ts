@@ -97,19 +97,12 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // D-279: the person inbox (IN1) needs 587 KiB (600,198 bytes measured with the Session parent filter).
 // PRJ-1a: the Project instructions leaves need 590 KiB (604,102 bytes measured with IN1).
 // BRD-1b: the board task leaves need 589 KiB (601,658 bytes measured with D-295, plus 500 for the CI run; +8,640 over main's recorded 593,018).
-// BRD-1b: with the placement leaf of main the board task leaves need 591 KiB (604,467 bytes measured, plus 500 for the CI run).
-// BRD-1b: with the registry's descriptors of main (P1-24 B2) the board task leaves need 593 KiB (605,935 bytes measured, plus 500 for the CI run; +9,384 over main's recorded 596,551).
 // BRD-1b: with the inbox and Project instructions leaves of main the board task leaves need 601 KiB (614,182 bytes measured, plus 500 for the CI run; +10,080 over main's recorded 604,102).
 // BRD-1m: the board post, reply, read and show leaves need 593 KiB (606,017 bytes measured with BRD-1b, plus 500 for the CI run; +4,359 over BRD-1b's recorded 601,658).
-// BRD-1m: with the placement leaf of main the board message leaves need 595 KiB (608,528 bytes measured, plus 500 for the CI run).
 // BRD-1c: the board plan leaf and task needs need 597 KiB (610,774 bytes measured with BRD-1m's tip, together with BRD-1n; plus 500 for the CI run; +4,757 over BRD-1m's recorded 606,017).
 // BRD-1n: the board assign and needs leaves and the thread promote share that measurement and ceiling.
 // BRD-1c: the board plan and needs help examples need 598 KiB (610,954 bytes measured, plus 500 for the CI run; +180 over the 610,774 above).
-// BRD-1c: merged with BRD-1m's tip and the placement leaf of main, the board plan, assign and needs leaves and the thread promote need 599 KiB (612,535 bytes measured, plus 500 for the CI run).
 // BRD-1h: the held-task views of session list and show and the board tasks list scopes need 594 KiB (607,697 bytes measured with BRD-1m, plus 500 for the CI run; +1,680 over BRD-1m's recorded 606,017).
-// BRD-1h: merged with BRD-1m's tip and the placement leaf of main, the held-task views and the board tasks list scopes need 596 KiB (609,670 bytes measured, plus 500 for the CI run).
-// BRD-1m: with the registry's descriptors of main (P1-24 B2) the board message leaves need 597 KiB (610,016 bytes measured, plus 500 for the CI run; +4,081 over BRD-1b's recorded 605,935).
-// BRD-1h: merged with BRD-1m at 9c52c157 (BRD-1b and main bd08e4a2 with B2, #369), the held-task views and the board tasks list scopes need 598 KiB (611,145 bytes measured, plus 500 for the CI run; +1,129 over BRD-1m's recorded 610,016).
 // BRD-1m: with the inbox and Project instructions leaves of main the board message leaves need 604 KiB (617,046 bytes measured, plus 500 for the CI run; +2,864 over BRD-1b's recorded 614,182).
 // BRD-1c: merged with BRD-1m at 05653135 (BRD-1b and main 23d8aca8 with the inbox and Project instructions leaves), the board plan, assign and needs leaves and the thread promote need 608 KiB (621,405 bytes measured, plus 500 for the CI run; +4,359 over the 617,046 above).
 // BRD-1h: merged with BRD-1m at 05653135 (BRD-1b squashed as #438, with the inbox and Project instructions leaves of main), the held-task views and the board tasks list scopes need 605 KiB (618,071 bytes measured, plus 500 for the CI run; +1,025 over BRD-1m's recorded 617,046).
@@ -140,7 +133,8 @@ const MAX_GUIDANCE_BYTES = 256 * 1024;
 // UXF-3 (2026-11-28): merged with main at 6ef01e7ac (UXF-5, #651), the reason and the one command that each local discovery failure prints need 668 KiB (683,327 bytes measured; +996 over the 682,331 this build host measured at 6ef01e7ac, which left 677 under 667 KiB; 705 bytes stay under 668 KiB. On fbbd0e5c6 (#644) the same change measured 683,115, +728. #656 lands beside this one without editing the ceiling; this figure does not subtract its measure).
 // SEC-12 (2026-11-29): merged with main at 8699e1a46 (D-410, #655), the open handle, the owner check and the cleanup rule of the pairing redemption the CLI bundles need 669 KiB (684,246 bytes measured; +237 over main's 684,009 measured at 8699e1a46, which left 23 under 668 KiB; 810 bytes stay under 669 KiB).
 // D-424 (2026-11-29, HLS-2): merged with main at 68f764706 (SEC-12, #679), setup from a file (`maia setup --config`: the file's schema, reader, plan and digest) and the hint of the shared `--json` refusal need 672 KiB (687,815 bytes measured; +3,569 over the 684,246 this build host measured at 68f764706, which left 810 under 669 KiB; 313 bytes stay under 672 KiB).
-const PACKED_CEILING_BYTES = 672 * 1024;
+// D-441 (2026-11-29, one batch raise): on main at 42b974f0a (#697), which the merge-group Metrics job of #697 measured at 687,897 bytes (run 46264991946), the queued #659 (+1,715), COE-1b (+2,262), #707 (+459), #660 (+730), #654 (+14,026) and #704 (+477) need 691 KiB (707,566 bytes in all; 18 bytes stay under 691 KiB). Those pull requests carry no ceiling change.
+const PACKED_CEILING_BYTES = 691 * 1024;
 // D-208: E12 outbound webhooks CLI leaves (+~41 KB dist); next raise needs its own decision.
 // D-252: the executors and Session switch leaves (P1-6 H6-CLI) need 1603 KiB (1,640,556 bytes measured).
 // D-253: the deprecated option spellings (CLI-1a) need 1604 KiB (1,641,743 bytes measured).
@@ -219,7 +213,8 @@ const PACKED_CEILING_BYTES = 672 * 1024;
 // D-410 (2026-11-29, node.update.status): merged with main at cf07f4855 (UXF-3, #647), the new read and its command need 2124 KiB (2,174,946 bytes measured; +2,442 over main's 2,172,504 measured at cf07f4855, which left 424 under 2122 KiB; 30 bytes stay under 2124 KiB. Packed measures 684,009, +682, and fits 668 KiB by 23 bytes; standalone counts 378,409, +354, and fits 370 KiB by 471 bytes).
 // SEC-12 (2026-11-29): merged with main at 869655902 (#703), the open handle, the owner check and the cleanup rule of the pairing redemption the CLI bundles need 2125 KiB (2,175,238 bytes measured; +292 over main's 2,174,946 measured at 869655902, which left 30 under 2124 KiB; 762 bytes stay under 2125 KiB. Packed measures 684,246, +237, and fits 669 KiB by 810 bytes; standalone counts 378,627, +218, and fits 370 KiB by 253 bytes).
 // D-424 (2026-11-29, HLS-2): merged with main at 68f764706 (SEC-12, #679), setup from a file (`maia setup --config`: the file's schema, reader, plan and digest) and the hint of the shared `--json` refusal need 2136 KiB (2,186,793 bytes measured; +11,555 over the 2,175,238 this build host measured at 68f764706, which left 762 under 2125 KiB; 471 bytes stay under 2136 KiB).
-const UNPACKED_CEILING_BYTES = 2136 * 1024;
+// D-441 (2026-11-29, one batch raise): on main at 42b974f0a (#697), which the merge-group Metrics job of #697 measured at 2,186,685 bytes (run 46264991946), the queued #659 (+8,432), COE-1b (+6,924), #707 (+1,600), #660 (+2,829), #654 (+35,459) and #704 (+815) need 2191 KiB (2,242,744 bytes in all; 840 bytes stay under 2191 KiB). Those pull requests carry no ceiling change.
+const UNPACKED_CEILING_BYTES = 2191 * 1024;
 // Hard ceiling on the standalone executable, in bytes of the brotli payload
 // plus the loader, the unit `cli.standalone.bytes` measures. A change to it
 // names its decision in the decision log, which keeps the measured history.
@@ -282,7 +277,8 @@ const UNPACKED_CEILING_BYTES = 2136 * 1024;
 // D-413 (2026-11-28, ROUTINE-EDIT): merged with main at a8485839c (#634, after #632), the routine update and move leaves and the schemas the CLI bundles need 369 KiB (376,995 bytes counted; +1,303 over main's 375,692 measured at a8485839c, which left 116 under 367 KiB).
 // UXF-3 (2026-11-28): merged with main at 6ef01e7ac (UXF-5, #651), the reason and the one command that each local discovery failure prints need 370 KiB (378,055 bytes counted; +541 over the 377,514 this build host counted at 6ef01e7ac, which left 342 under 369 KiB; 825 bytes stay under 370 KiB. On fbbd0e5c6 (#644) the same change counted 377,807, +296, and fit 369 KiB by 49 bytes. #656 lands beside this one without editing the ceiling; this figure does not subtract its count).
 // D-424 (2026-11-29, HLS-2): merged with main at 68f764706 (SEC-12, #679), setup from a file (`maia setup --config`: the file's schema, reader, plan and digest) and the hint of the shared `--json` refusal need 372 KiB (380,051 bytes counted; +1,424 over the 378,627 this build host counted at 68f764706, which left 253 under 370 KiB; 877 bytes stay under 372 KiB).
-const STANDALONE_CEILING_BYTES = 372 * 1024;
+// D-441 (2026-11-29, one batch raise): on main at 42b974f0a (#697), which the merge-group Metrics job of #697 counted at 380,155 bytes (run 46264991946), the queued #659 (+556), COE-1b (+1,108), #707 (+236), #660 (+192), #654 (+4,624) and #704 (+426) need 379 KiB (387,297 bytes in all; 799 bytes stay under 379 KiB). Those pull requests carry no ceiling change.
+const STANDALONE_CEILING_BYTES = 379 * 1024;
 // EF2: Effect Schema, Stream and Node's Stdio load on first use; on the
 // startup path they would cost every invocation about 10 ms.
 const DEFERRED_EFFECT_MODULES =

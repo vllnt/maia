@@ -35,10 +35,14 @@ import { findNode, treeNodes } from "./tree.js";
  * takes it to 4,041 bytes; this review sets 4,096 (4 KiB) (D-366,
  * 2026-11-27). The status of every node (HLS-1), which each of the page's
  * child groups now states, on top of main at 3df63719 takes it to 4,665
- * bytes; this review sets 4,672 (4.5625 KiB) (D-428).
+ * bytes; this review sets 4,672 (4.5625 KiB) (D-428). D-441 (2026-11-29,
+ * one batch raise): on main at 42b974f0a (#697), where the page is still
+ * 4,665 bytes, the queued #659 (+200) and COE-1b (+161) take it to 5,026;
+ * #707, #660, #654 and #704 leave it unchanged. This review sets 5,056
+ * (4.9375 KiB), and those pull requests carry no budget change.
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 4672;
+const NODE_HELP_BUDGET_BYTES = 5056;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -146,8 +150,12 @@ const NODE_HELP_BUDGET_BYTES = 4672;
  * (UXF-3, #647), the `node update status` leaf reaches 116,890 bytes with a
  * nightly version (+269 over main's 116,621 measured at cf07f4855, which left
  * 115 under 114 KiB); this review sets 115 KiB.
+ * D-441 (2026-11-29, one batch raise): main at 42b974f0a (#697) reaches
+ * 116,928 bytes with a nightly version; the queued #659 (+755), COE-1b
+ * (+440) and #654 (+500) take it to 118,623 (#707, #660 and #704 add none);
+ * this review sets 116 KiB, and those pull requests carry no budget change.
  */
-const TREE_HELP_BUDGET_BYTES = 115 * 1024;
+const TREE_HELP_BUDGET_BYTES = 116 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";
