@@ -1754,10 +1754,35 @@ and the merge group runs them before the change lands. The other jobs still
 run the pull request's own code on the Linux pool, so what that code can reach
 there is the pool's to bound, not this workflow's. Publishing builds on the Linux pool's small lane and
 ships the darwin-arm64 process host only when the same variable names a
-macOS runner; the publish job runs on the self-hosted pool with a token that
-only the `npm-publish` environment holds, and publishes without provenance;
-only the job that moves `latest` runs on a GitHub-hosted runner, through
-trusted publishing with no stored token. The metrics job runs for every
+macOS runner. The two jobs that write to npm, the one that publishes and the
+one that moves `latest`, run on a GitHub-hosted runner in the `npm-publish`
+environment, through trusted publishing (OIDC) with no stored token: npm
+offers it to hosted runners alone. They install nothing but the pinned npm,
+publish the tarballs the self-hosted build packed and tested, without
+provenance, and a release test fails when either gains an install step, a
+secret or a permission beyond `contents: read` and `id-token: write`. The wait
+for npm to serve the release needs no credential, so it runs in a job of its
+own on the self-hosted pool and the hosted job lasts about a minute. The build
+job reports the digest of the tarballs' digest list as a job output, and the
+publish and the wait check the list they download against it, so no job in
+between can replace the tarballs.
+
+A canary reaches npm once the owner has set these up, outside the repository:
+
+- On npmjs.com, a trusted publisher for each of the six packages
+  (`@maiaos/protocol`, `@maiaos/sdk`, `@maiaos/agent`, `@maiaos/node`,
+  `@maiaos/client-core` and `@maiaos/cli`): package settings, Trusted
+  publishing, GitHub Actions, with organization or user `vllnt`, repository
+  `maia`, workflow filename `publish.yml` and environment name `npm-publish`,
+  and with `npm publish` and dist-tag changes allowed.
+- On GitHub, the `npm-publish` environment deploys from `main` alone, with
+  "Allow administrators to bypass configured protection rules" off.
+- Hosted runners can start for this repository: a canary uses about 1 to 2
+  hosted minutes, and a run whose hosted job is refused publishes nothing.
+- After the first run, `gh run list --workflow publish.yml` shows it green and
+  `npm view @maiaos/cli dist-tags` shows the new canary.
+
+The metrics job runs for every
 pull request, merge group and push that selects a package or the tooling, and
 fails on an exact metric past its policy unless a `Metrics-Accepted` trailer
 accepts it, so a pull request fails before the merge instead of main after it.

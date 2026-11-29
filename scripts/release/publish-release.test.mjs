@@ -13,6 +13,8 @@ import {
   publishCommandMilliseconds,
   publishRelease,
   registryReadMilliseconds,
+  servedBudgetMilliseconds,
+  servedRelease,
 } from "./publish-npm.mjs";
 
 /**
@@ -183,25 +185,31 @@ const worldOf = (scripts, publishMilliseconds, readMilliseconds) => ({
 /**
  * A registry and an npm that lag like the real ones, on a virtual clock.
  * Publishing takes `publishMilliseconds` and each registry read
- * `readMilliseconds` of that clock.
+ * `readMilliseconds` of that clock. `run` is the publish job and `wait` the
+ * job after it, each with its own budget.
  * @param {Readonly<Record<string, Script>>} scripts
  */
 const simulate = (scripts, publishMilliseconds = 0, readMilliseconds = 0) => {
   const world = worldOf(scripts, publishMilliseconds, readMilliseconds);
-  const release = {
+  const served = {
     clock: clockOf(world.state),
-    deadline: publishBudgetMilliseconds,
+    deadline: servedBudgetMilliseconds,
     lookups: lookupsOf(world),
-    publish: npmOf(world),
     report: (/** @type {string} */ line) => {
       world.seen.lines.push(line);
     },
     version,
   };
+  const release = {
+    ...served,
+    deadline: publishBudgetMilliseconds,
+    publish: npmOf(world),
+  };
   return {
     run: () => finish(world.state, publishRelease(release, steps)),
     seen: world.seen,
     state: world.state,
+    wait: () => finish(world.state, servedRelease(served, steps)),
   };
 };
 
@@ -221,16 +229,16 @@ void test("publishes the unpublished, skips the served and checks a held one bef
     `0 s ${node.id}`,
     `300 s ${cli.id}`,
   ]);
-  assert.deepEqual(world.seen.lines.toSorted(), [
-    `${cli.id}@${version}: on canary, served after 60 s`,
-    `${node.id}@${version}: on canary, served after 300 s, npm already held it`,
+  assert.deepEqual(world.seen.lines, [
     `${protocol.id}@${version}: already published`,
-    `${sdk.id}@${version}: on canary, served after 400 s`,
+    `${sdk.id}@${version}: published`,
+    `${node.id}@${version}: npm already held it`,
+    `${cli.id}@${version}: published`,
   ]);
-  assert.equal(world.state.time, 400_000);
+  assert.equal(world.state.time, 300_000);
 });
 
-void test("with nothing held, publishes every tarball first and waits once for the slowest", async () => {
+void test("with nothing held, publishes every tarball without waiting; the wait then follows the slowest", async () => {
   const world = simulate(
     {
       [cli.id]: { lag: 150_000 },
@@ -245,13 +253,44 @@ void test("with nothing held, publishes every tarball first and waits once for t
     world.seen.publishes.map(secondsAt),
     steps.map(({ id }, index) => `${String(index * 5)} s ${id}`),
   );
-  assert.deepEqual(world.seen.lines.toSorted(), [
+  assert.deepEqual(
+    world.seen.lines,
+    steps.map(({ id }) => `${id}@${version}: published`),
+  );
+  assert.equal(world.state.time, 20_000);
+  await world.wait();
+  assert.deepEqual(world.seen.lines.slice(steps.length).toSorted(), [
     `${cli.id}@${version}: on canary, served after 150 s`,
-    `${node.id}@${version}: on canary, served after 55 s`,
-    `${protocol.id}@${version}: on canary, served after 105 s`,
-    `${sdk.id}@${version}: on canary, served after 200 s`,
+    `${node.id}@${version}: on canary, served after 50 s`,
+    `${protocol.id}@${version}: on canary, served after 90 s`,
+    `${sdk.id}@${version}: on canary, served after 190 s`,
   ]);
   assert.equal(world.state.time, 210_000);
+});
+
+void test("the wait alone takes a release npm serves already, and publishes nothing", async () => {
+  const world = simulate(
+    Object.fromEntries(
+      steps.map(({ id }) => [id, { already: { visibleAt: 0 } }]),
+    ),
+  );
+  await world.wait();
+  assert.deepEqual(
+    world.seen.lines,
+    steps.map(({ id }) => `${id}@${version}: on canary, served after 0 s`),
+  );
+  assert.deepEqual(world.seen.publishes, []);
+});
+
+void test("the wait fails on other bytes at once, and at its budget when nothing was published", async () => {
+  const other = simulate({
+    [protocol.id]: { already: { other: true, visibleAt: 0 } },
+  });
+  await assert.rejects(other.wait(), /@maiaos\/protocol@.* with other bytes/u);
+  assert.equal(other.state.time, 0);
+  const nothing = simulate({});
+  await assert.rejects(nothing.wait(), /npm never served @maiaos\//u);
+  assert.equal(nothing.state.time, servedBudgetMilliseconds);
 });
 
 void test("publishes nothing after a held package turns out to hold other bytes", async () => {
@@ -347,8 +386,8 @@ void test("fails at once on any other npm publish error, publishing nothing afte
 });
 
 void test("bounds each npm publish by the time the budget has left", async () => {
-  const world = simulate({}, 700_000);
-  await assert.rejects(world.run(), /npm never served/u);
+  const world = simulate({}, publishBudgetMilliseconds / 4);
+  await world.run();
   const left = world.seen.publishes.map(
     ({ at }) => publishBudgetMilliseconds - at,
   );
@@ -361,7 +400,7 @@ void test("bounds each npm publish by the time the budget has left", async () =>
 });
 
 void test("starts no registry read once the budget is spent", async () => {
-  const world = simulate({}, 800_000);
+  const world = simulate({}, Math.ceil(publishBudgetMilliseconds / 3));
   await assert.rejects(
     world.run(),
     /budget ran out before reading @maiaos\/cli\./u,
@@ -373,7 +412,10 @@ void test("starts no registry read once the budget is spent", async () => {
 });
 
 void test("starts no npm publish once a slow read has spent the budget", async () => {
-  const world = simulate({}, 400_000, 150_000);
+  // Three packages, each two reads and a publish, then the two reads of the
+  // fourth take the budget's last millisecond.
+  const read = 30_000;
+  const world = simulate({}, (publishBudgetMilliseconds - 8 * read) / 3, read);
   await assert.rejects(
     world.run(),
     /budget ran out before publishing @maiaos\/cli\./u,
@@ -386,15 +428,16 @@ void test("starts no npm publish once a slow read has spent the budget", async (
 
 void test("bounds every registry read by the time the budget has left", async () => {
   const world = simulate({
-    [sdk.id]: { lag: 100 * publishBudgetMilliseconds },
+    [sdk.id]: { lag: 100 * servedBudgetMilliseconds },
   });
-  await assert.rejects(world.run(), /npm never served @maiaos\/sdk@/u);
+  await world.run();
+  await assert.rejects(world.wait(), /npm never served @maiaos\/sdk@/u);
   const { reads } = world.seen;
   assert.ok(
     reads.every(
       ({ at, timeoutMilliseconds }) =>
         timeoutMilliseconds <= registryReadMilliseconds &&
-        at + timeoutMilliseconds <= publishBudgetMilliseconds,
+        at + timeoutMilliseconds <= servedBudgetMilliseconds,
     ),
   );
   assert.ok(

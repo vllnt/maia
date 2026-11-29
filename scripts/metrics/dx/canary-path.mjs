@@ -164,6 +164,8 @@ export const leftOut = Object.freeze({
   ["build: Pack the web app into a release file"]: web,
   ["build: Put the web archive's digest in the Node package"]: web,
   ["build: Record the digests of the web archive"]: web,
+  ["build: Report the digest of the digest list as a job output"]:
+    "a job output for the publish job, and nothing is published",
   ["build: Say that the Node package carries the Linux process host only"]:
     "a notice for the workflow's summary",
   ["build: Write the machine-readable references"]: references,
@@ -181,6 +183,7 @@ export const leftOutJobs = Object.freeze({
   plan: "it plans a release's version and channel; a local canary's two versions are fixed",
   publish: unpublished,
   release: "a local canary gets no tag, changelog entry or pre-release",
+  served: unpublished,
   verify: unpublished,
 });
 

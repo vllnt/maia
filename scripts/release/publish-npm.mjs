@@ -20,13 +20,14 @@ import { channelOf, parseVersion, publishedChannelOf } from "./version.mjs";
 
 /**
  * Publishes the verified tarballs of one release to npm, without provenance,
- * with the token in the config file `NPM_CONFIG_USERCONFIG` names, from the
- * self-hosted pool; moving `latest` still goes through trusted publishing
- * (OIDC, no stored token) on a GitHub-hosted runner (D-276). It publishes
- * dependencies first, on the channel's dist-tag, then waits once, for all
- * packages at the same time, until the registry serves the same bytes with the
- * channel tag on them: npm can take up to twenty minutes to serve a version it
- * accepted. One budget from the script's start bounds every publish, registry
+ * through trusted publishing (OIDC, no stored token), which npm accepts from a
+ * GitHub-hosted runner alone (D-276). `publish` writes: dependencies first, on
+ * the channel's dist-tag, and it does not wait for npm to serve them. `served`
+ * waits, for all packages at the same time, until the registry serves the same
+ * bytes with the channel tag on them: npm can take up to twenty minutes to
+ * serve a version it accepted. It needs no credential and no npm, so it runs on
+ * the self-hosted pool and the hosted job lasts as long as the writes. Each
+ * command has one budget from its start, which bounds every publish, registry
  * read and wait. `publish` never moves `latest`; the separate `latest`
  * command does, once the release has installed from npm and has its tag
  * (D-202). A stable, next or nightly
@@ -40,17 +41,19 @@ import { channelOf, parseVersion, publishedChannelOf } from "./version.mjs";
  * @typedef {Readonly<{ now: () => number; sleep: (milliseconds: number) => Promise<void> }>} Clock
  * @typedef {Readonly<{ integrity: (id: string, version: string) => Promise<string>; tagged: (id: string, tag: string) => Promise<string> }>} Reads
  * @typedef {Readonly<{ integrity: (id: string, version: string, timeoutMilliseconds: number) => Promise<string>; tagged: (id: string, tag: string, timeoutMilliseconds: number) => Promise<string> }>} Lookups
- * @typedef {Readonly<{ expected: string; publishedAt: number; servedAt?: number; status: "held" | "published" | "served"; step: PublishStep }>} Pending
- * @typedef {Pending & Readonly<{ servedAt: number }>} Served
+ * @typedef {Readonly<{ expected: string; step: PublishStep }>} Packed
+ * @typedef {Packed & Readonly<{ status: "held" | "published" | "served" }>} Pending
  * @typedef {Readonly<{ clock: Clock; deadline: number; reads: Reads; version: string }>} Wait
  * @typedef {Readonly<{ clock: Clock; lookups: Lookups; report: (line: string) => void; tagLatest: (spec: string) => Readonly<{ status: number; stderr: string }>; version: string }>} Latest
- * @typedef {Readonly<{ clock: Clock; deadline: number; lookups: Lookups; publish: (step: PublishStep, timeoutMilliseconds: number) => Readonly<{ status: number; stderr: string }>; report: (line: string) => void; version: string }>} Release
+ * @typedef {Readonly<{ clock: Clock; deadline: number; lookups: Lookups; report: (line: string) => void; version: string }>} Served
+ * @typedef {Served & Readonly<{ publish: (step: PublishStep, timeoutMilliseconds: number) => Readonly<{ status: number; stderr: string }> }>} Release
  */
 
 export const minimumNpm = [11, 21, 0];
 const registry = "https://registry.npmjs.org/";
 export const pollMilliseconds = 10_000;
-export const publishBudgetMilliseconds = 2_280_000;
+export const publishBudgetMilliseconds = 540_000;
+export const servedBudgetMilliseconds = 2_280_000;
 export const publishCommandMilliseconds = 300_000;
 export const registryReadMilliseconds = 15_000;
 const latestWaitMilliseconds = 180_000;
@@ -273,14 +276,14 @@ export const awaitServed = async (wait) => {
 export const timeAllowed = ({ clock, deadline }, cap, what) => {
   const remaining = Math.floor(deadline - clock.now());
   if (remaining < 1) {
-    throw new Error(`The publish budget ran out before ${what}.`);
+    throw new Error(`The budget ran out before ${what}.`);
   }
   return Math.min(cap, remaining);
 };
 
 /**
  * Registry reads that each fit the time left.
- * @param {Release} release
+ * @param {Served} release
  * @returns {Reads}
  */
 const boundReads = (release) => {
@@ -389,27 +392,35 @@ const publishOnce = (release, step) =>
     ),
   );
 
+const outcomeWords = {
+  held: "npm already held it",
+  published: "published",
+  served: "already published",
+};
+
 /**
- * Publishes one tarball unless npm serves it already.
+ * Publishes one tarball unless npm serves it already, and reports which.
  * @param {Release} release @param {Reads} reads @param {PublishStep} step
  * @returns {Promise<Pending>}
  */
 const publishStep = async (release, reads, step) => {
-  const { clock, version } = release;
+  const { report, version } = release;
+  const spec = `${step.id}@${version}`;
   const expected = integrityOf(step.tarball);
   const served = packedOrEmpty(
     await reads.integrity(step.id, version),
     expected,
-    `${step.id}@${version}`,
+    spec,
   );
   await assertTags(reads, step, { held: served !== "", version });
   const status = served === "" ? publishOnce(release, step) : "served";
-  return { expected, publishedAt: clock.now(), status, step };
+  report(`${spec}: ${outcomeWords[status]}`);
+  return { expected, status, step };
 };
 
-/** @param {Wait} wait @param {Pending} pending */
-const awaitIntegrity = ({ clock, deadline, reads, version }, pending) => {
-  const { expected, step } = pending;
+/** @param {Wait} wait @param {Packed} packed */
+const awaitIntegrity = ({ clock, deadline, reads, version }, packed) => {
+  const { expected, step } = packed;
   const spec = `${step.id}@${version}`;
   return awaitServed({
     accept: (integrity) => integrity === expected,
@@ -422,91 +433,75 @@ const awaitIntegrity = ({ clock, deadline, reads, version }, pending) => {
 };
 
 /**
- * Whether a channel tag has reached the version: it names the version after a
- * publish, or it names the version or a newer release when npm already held it.
- * @param {Pending} pending @param {string} version
- * @returns {(tagged: string) => boolean}
+ * Waits until npm serves one version of the release with the packed integrity
+ * and a channel tag that names it or a newer release, and returns its report
+ * line. Other bytes fail at once.
+ * @param {Wait} wait @param {Packed} packed
  */
-const tagReached =
-  ({ status, step }, version) =>
-  (tagged) =>
-    status === "held"
-      ? rerunTagProblem({ channel: step.tag, tagged, version }) === ""
-      : tagged === version;
-
-/** @param {Wait} wait @param {Pending} pending */
-const awaitTag = ({ clock, deadline, reads, version }, pending) =>
-  awaitServed({
-    accept: tagReached(pending, version),
+export const servedStep = async (wait, packed) => {
+  const { clock, deadline, reads, version } = wait;
+  const { step } = packed;
+  const start = clock.now();
+  await awaitIntegrity(wait, packed);
+  await awaitServed({
+    accept: (tagged) =>
+      rerunTagProblem({ channel: step.tag, tagged, version }) === "",
     clock,
     deadline,
-    read: () => reads.tagged(pending.step.id, pending.step.tag),
-    what: `${pending.step.id} ${pending.step.tag} on ${version}`,
+    read: () => reads.tagged(step.id, step.tag),
+    what: `${step.id} ${step.tag} on ${version}`,
   });
-
-/**
- * Waits until npm serves the packed integrity of a published version, and
- * notes when it did.
- * @param {Wait} wait @param {Pending} pending
- * @returns {Promise<Served>}
- */
-const awaitBytes = async (wait, pending) => {
-  const { servedAt } = pending;
-  if (servedAt !== undefined) return { ...pending, servedAt };
-  await awaitIntegrity(wait, pending);
-  return { ...pending, servedAt: wait.clock.now() };
+  const seconds = Math.round((clock.now() - start) / 1000);
+  return `${step.id}@${version}: on ${step.tag}, served after ${String(seconds)} s`;
 };
 
 /**
- * Waits until npm serves one published version with the packed integrity and
- * its channel tag, and returns its report line.
- * @param {Wait} wait @param {Pending} pending
+ * Waits for every package of a published release at once, so the wait follows
+ * the slowest package instead of their sum.
+ * @param {Served} served @param {ReadonlyArray<PublishStep>} steps
  */
-export const settleStep = async (wait, pending) => {
-  const { status, step } = pending;
-  const spec = `${step.id}@${wait.version}`;
-  if (status === "served") return `${spec}: already published`;
-  const { publishedAt, servedAt } = await awaitBytes(wait, pending);
-  await awaitTag(wait, pending);
-  const seconds = Math.round((servedAt - publishedAt) / 1000);
-  const held = status === "held" ? ", npm already held it" : "";
-  return `${spec}: on ${step.tag}, served after ${String(seconds)} s${held}`;
+export const servedRelease = async (served, steps) => {
+  const { clock, deadline, report, version } = served;
+  const wait = { clock, deadline, reads: boundReads(served), version };
+  await Promise.all(
+    steps.map(async (step) => {
+      const packed = { expected: integrityOf(step.tarball), step };
+      report(await servedStep(wait, packed));
+    }),
+  );
 };
 
 /**
  * Checks the bytes npm serves for every held package, so a later package that
  * may depend on one is never published against bytes that are not ours.
  * @param {Wait} wait @param {ReadonlyArray<Pending>} published
+ * @returns {Promise<ReadonlyArray<Pending>>}
  */
 const verifyHeld = (wait, published) =>
   Promise.all(
-    published.map(async (pending) =>
-      pending.status === "held" ? awaitBytes(wait, pending) : pending,
-    ),
+    published.map(async (pending) => {
+      if (pending.status !== "held") return pending;
+      await awaitIntegrity(wait, pending);
+      return { ...pending, status: "served" };
+    }),
   );
 
 /**
- * Publishes every step in order, then waits for every package at once, so the
- * wait follows the slowest package instead of their sum. Before a step
- * publishes, it checks the bytes of every held package. One deadline covers
- * the whole run.
+ * Publishes every step in order and waits for none of them: `servedRelease`
+ * does, in the job after. Before a step publishes, it checks the bytes of
+ * every held package. One deadline covers the whole run.
  * @param {Release} release @param {ReadonlyArray<PublishStep>} steps
  */
 export const publishRelease = async (release, steps) => {
-  const { clock, deadline, report, version } = release;
+  const { clock, deadline, version } = release;
   const reads = boundReads(release);
   const wait = { clock, deadline, reads, version };
-  const published = await steps.reduce(
+  await steps.reduce(
     async (previous, step) => [
       ...(await verifyHeld(wait, await previous)),
       await publishStep(release, reads, step),
     ],
     Promise.resolve(/** @type {ReadonlyArray<Pending>} */ ([])),
-  );
-  await Promise.all(
-    published.map(async (pending) => {
-      report(await settleStep(wait, pending));
-    }),
   );
 };
 
@@ -554,47 +549,12 @@ export const latestRelease = async (latest) => {
   }, Promise.resolve());
 };
 
-const callerConfigVariable = "NPM_CONFIG_USERCONFIG";
-const registryTokenPrefix = "//registry.npmjs.org/:_authToken=";
-
 /**
- * The registry token line of a caller's npm config, the one line the private
- * config takes from it: the caller's file cannot change the registry or turn
- * provenance on. Lines split where npm's own parser splits them (any run of
- * CR and LF), so no other line rides along after a bare CR. A config without
- * a token is an error, so a publish never starts without the credential its
- * caller meant to give; a token outside the registry token alphabet is one
- * too, and neither error repeats the value.
- * @param {string} callerConfig
+ * The private user config npm runs with: the registry and no provenance, which
+ * npm does not make for a private repository. It holds no credential: npm
+ * trusted publishing (OIDC) is the one way in (D-276).
  */
-export const registryTokenLine = (callerConfig) => {
-  const line = callerConfig
-    .split(/[\r\n]+/u)
-    .find(
-      (candidate) =>
-        candidate.startsWith(registryTokenPrefix) &&
-        candidate.length > registryTokenPrefix.length,
-    );
-  if (line === undefined) {
-    throw new Error("The npm config in NPM_CONFIG_USERCONFIG holds no token.");
-  }
-  if (!/^[A-Za-z0-9_-]+$/u.test(line.slice(registryTokenPrefix.length))) {
-    throw new Error(
-      "The npm token in NPM_CONFIG_USERCONFIG has characters a registry token never has.",
-    );
-  }
-  return `${line}\n`;
-};
-
-/**
- * The private user config for one publish: the registry and no provenance.
- * With no `tokenLine`, it holds no credential and npm trusted publishing
- * (OIDC) is the way in (D-276); the publish job passes the token line of the
- * file that holds its environment-scoped token.
- * @param {string} [tokenLine]
- */
-export const publishUserConfig = (tokenLine = "") =>
-  `registry=${registry}\nprovenance=false\n${tokenLine}`;
+export const publishUserConfig = `registry=${registry}\nprovenance=false\n`;
 
 /** Refuses an npm credential in this process's environment. */
 const refuseAmbientCredentials = () => {
@@ -608,18 +568,11 @@ const refuseAmbientCredentials = () => {
 
 /**
  * npm configured from a private directory, so no stray `.npmrc` around the
- * working directory applies. The token reaches npm as a line of the file
- * `NPM_CONFIG_USERCONFIG` names, never through the environment; without that
- * file the config holds no credential and OIDC is the way in.
+ * working directory and no config file the caller names applies.
  * @returns {NpmContext}
  */
 const publishContext = () => {
   refuseAmbientCredentials();
-  const callerConfig = process.env[callerConfigVariable];
-  const tokenLine =
-    callerConfig === undefined
-      ? ""
-      : registryTokenLine(readFileSync(callerConfig, "utf8"));
   const cwd = mkdtempSync(join(tmpdir(), "maia-publish-"));
   // The private config goes when the script exits.
   process.once("exit", () => {
@@ -627,7 +580,7 @@ const publishContext = () => {
   });
   const userConfig = join(cwd, "user.npmrc");
   const globalConfig = join(cwd, "global.npmrc");
-  writeFileSync(userConfig, publishUserConfig(tokenLine), { mode: 0o600 });
+  writeFileSync(userConfig, publishUserConfig, { mode: 0o600 });
   writeFileSync(globalConfig, "", { mode: 0o600 });
   const context = {
     cwd,
@@ -645,6 +598,11 @@ const publishContext = () => {
   return context;
 };
 
+/** @param {string} line */
+const report = (line) => {
+  process.stdout.write(`${line}\n`);
+};
+
 /** @param {string} version */
 const latestCommand = async (version) => {
   latestPackages(version); // refuses a version that is not a canary before npm runs
@@ -653,9 +611,7 @@ const latestCommand = async (version) => {
     latestRelease({
       clock,
       lookups: npmLookups,
-      report: (line) => {
-        process.stdout.write(`${line}\n`);
-      },
+      report,
       tagLatest: (spec) => npm(context, ["dist-tag", "add", spec, "latest"]),
       version,
     }),
@@ -663,29 +619,42 @@ const latestCommand = async (version) => {
 };
 
 /** @param {string} directory @param {string} version */
-const publishCommand = async (directory, version) => {
-  const steps = publishSteps({
+const verifiedSteps = (directory, version) =>
+  publishSteps({
     directory,
     packages: verifyNpmTarballs({ directory, version }),
     version,
   });
-  const context = publishContext();
+
+/** @param {string} directory @param {string} version */
+const publishCommand = async (directory, version) => {
+  const steps = verifiedSteps(directory, version);
+  const publish = npmPublish(publishContext());
+  const deadline = publishBudgetMilliseconds;
   await withSystemClock((clock) =>
     publishRelease(
-      {
-        clock,
-        deadline: publishBudgetMilliseconds,
-        lookups: npmLookups,
-        publish: npmPublish(context),
-        report: (line) => {
-          process.stdout.write(`${line}\n`);
-        },
-        version,
-      },
+      { clock, deadline, lookups: npmLookups, publish, report, version },
       steps,
     ),
   );
 };
+
+/** @param {string} directory @param {string} version */
+const servedCommand = async (directory, version) => {
+  const steps = verifiedSteps(directory, version);
+  const deadline = servedBudgetMilliseconds;
+  await withSystemClock((clock) =>
+    servedRelease(
+      { clock, deadline, lookups: npmLookups, report, version },
+      steps,
+    ),
+  );
+};
+
+const directoryCommands = new Map([
+  ["publish", publishCommand],
+  ["served", servedCommand],
+]);
 
 /**
  * @param {string | undefined} command
@@ -694,12 +663,13 @@ const publishCommand = async (directory, version) => {
 const runCommandLine = async (command, { directory, version }) => {
   if (version === undefined) throw new Error("Expected --version.");
   if (command === "latest") return latestCommand(version);
-  if (command !== "publish" || directory === undefined) {
+  const run = directoryCommands.get(command ?? "");
+  if (run === undefined || directory === undefined) {
     throw new Error(
-      "Usage: publish-npm.mjs publish --directory D --version V | latest --version V",
+      "Usage: publish-npm.mjs publish --directory D --version V | served --directory D --version V | latest --version V",
     );
   }
-  return publishCommand(directory, version);
+  return run(directory, version);
 };
 
 if (isDirectRun(import.meta.url)) {

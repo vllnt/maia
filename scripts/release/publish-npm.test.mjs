@@ -29,9 +29,9 @@ import {
   publishTagProblem,
   publishUserConfig,
   registryReadMilliseconds,
-  registryTokenLine,
   rerunTagProblem,
-  settleStep,
+  servedBudgetMilliseconds,
+  servedStep,
   timeAllowed,
   versionAlreadyHeld,
   withSystemClock,
@@ -39,7 +39,6 @@ import {
 
 /**
  * @typedef {import("./publish-npm.mjs").Clock} Clock
- * @typedef {import("./publish-npm.mjs").Pending} Pending
  */
 
 const packages = [
@@ -102,72 +101,10 @@ void test("moves latest forward from nothing, another channel or an older canary
 
 void test("writes no credential into the private config", () => {
   assert.equal(
-    publishUserConfig(),
+    publishUserConfig,
     "registry=https://registry.npmjs.org/\nprovenance=false\n",
   );
-  assert.doesNotMatch(publishUserConfig(), /_authToken|_auth\b|token/u);
-});
-
-const token = "//registry.npmjs.org/:_authToken=not-a-real-token";
-
-void test("takes the registry token line of a caller's config and nothing else", () => {
-  const callerConfig = `registry=https://other.example/\nprovenance=true\n${token}\n`;
-  assert.equal(registryTokenLine(callerConfig), `${token}\n`);
-  assert.equal(registryTokenLine(`${token}\r\n`), `${token}\n`);
-  assert.equal(
-    publishUserConfig(registryTokenLine(callerConfig)),
-    `registry=https://registry.npmjs.org/\nprovenance=false\n${token}\n`,
-  );
-});
-
-void test("refuses a caller's config without a registry token, and never repeats a secret", () => {
-  [
-    "",
-    "registry=https://registry.npmjs.org/\n",
-    "//registry.npmjs.org/:_authToken=\n",
-  ].forEach((config) => {
-    assert.throws(() => registryTokenLine(config), /holds no token/u, config);
-  });
-  assert.throws(
-    () => registryTokenLine("//other.example/:_authToken=leaky-secret\n"),
-    (error) => error instanceof Error && !error.message.includes("leaky"),
-  );
-});
-
-const tokenPrefix = token.slice(0, token.indexOf("=") + 1);
-
-void test("splits a caller's config where npm does, so a bare CR lets no other line through", () => {
-  // npm's ini parser splits on any run of CR and LF.
-  [
-    `${token}\rhttps-proxy=http://proxy.example/\r`,
-    `registry=https://other.example/\r${token}\rhttps-proxy=http://proxy.example/`,
-    `provenance=true\r\r\n${token}\n\rregistry=https://other.example/\n`,
-  ].forEach((config) => {
-    assert.equal(
-      registryTokenLine(config),
-      `${token}\n`,
-      JSON.stringify(config),
-    );
-  });
-});
-
-void test("refuses a token outside the registry token alphabet, and never repeats it", () => {
-  [
-    `${tokenPrefix}leaky token`,
-    `${tokenPrefix}leaky=value`,
-    `${tokenPrefix}leaky;value`,
-    `${tokenPrefix}leaky\${NPM_TOKEN}`,
-    `${tokenPrefix}leaky.value`,
-  ].forEach((config) => {
-    assert.throws(
-      () => registryTokenLine(config),
-      (error) =>
-        error instanceof Error &&
-        error.message.includes("characters a registry token never has") &&
-        !error.message.includes("leaky"),
-      config.length.toString(),
-    );
-  });
+  assert.doesNotMatch(publishUserConfig, /_authToken|_auth\b|token/u);
 });
 
 const scriptPath = fileURLToPath(new URL("publish-npm.mjs", import.meta.url));
@@ -210,24 +147,32 @@ const scriptEnvironment = (directory, bin, callerConfig) => {
 };
 
 /**
- * Runs `publish-npm.mjs latest` with the fake npm.
- * @param {Readonly<{ callerConfig?: string }>} options
+ * Runs `publish-npm.mjs` with the fake npm.
+ * @param {Readonly<{ arguments?: ReadonlyArray<string>; callerConfig?: string; environment?: Readonly<Record<string, string>> }>} options
  */
-const runWithFakeNpm = ({ callerConfig }) => {
+const runWithFakeNpm = ({
+  arguments: scriptArguments = ["latest", "--version", "0.1.0-canary.4"],
+  callerConfig,
+  environment = {},
+}) => {
   const directory = mkdtempSync(join(tmpdir(), "maia-publish-test-"));
   try {
     const record = join(directory, "recorded.npmrc");
     const bin = writeFakeNpm(directory, record);
     const result = spawnSync(
       process.execPath,
-      [scriptPath, "latest", "--version", "0.1.0-canary.4"],
+      [scriptPath, ...scriptArguments],
       {
         encoding: "utf8",
-        env: scriptEnvironment(directory, bin, callerConfig),
+        env: {
+          ...scriptEnvironment(directory, bin, callerConfig),
+          ...environment,
+        },
       },
     );
     return {
       recorded: existsSync(record) ? readFileSync(record, "utf8") : undefined,
+      status: result.status,
       stderr: result.stderr,
     };
   } finally {
@@ -235,34 +180,43 @@ const runWithFakeNpm = ({ callerConfig }) => {
   }
 };
 
-void test("gives npm a private config with the caller's token line, and none without a caller's config", () => {
-  const withToken = runWithFakeNpm({
-    callerConfig: `registry=https://other.example/\n${token}\n`,
+void test("gives npm a private config with no credential, whatever config the caller names", () => {
+  // OIDC is the one way in (D-276): no line of a caller's npm config reaches
+  // npm, so none can change the registry, turn provenance on or add a token.
+  assert.equal(runWithFakeNpm({}).recorded, publishUserConfig);
+  const caller = runWithFakeNpm({
+    callerConfig:
+      "registry=https://other.example/\nprovenance=true\n_auth=caller\n",
   });
-  assert.equal(withToken.recorded, publishUserConfig(`${token}\n`));
-  assert.equal(runWithFakeNpm({}).recorded, publishUserConfig());
+  assert.equal(caller.recorded, publishUserConfig);
 });
 
-void test("gives npm no line of a CR-separated caller's config but the token", () => {
-  const result = runWithFakeNpm({
-    callerConfig: `${token}\rhttps-proxy=http://proxy.example/\rregistry=https://other.example/\r`,
+void test("stops before npm runs when the environment holds an npm credential", () => {
+  ["NPM_TOKEN", "NODE_AUTH_TOKEN", "npm_config__authToken"].forEach((name) => {
+    const result = runWithFakeNpm({ environment: { [name]: "leaky" } });
+    assert.equal(result.recorded, undefined, name);
+    assert.match(
+      result.stderr,
+      /npm credentials in the environment are forbidden/u,
+    );
+    assert.doesNotMatch(result.stderr, /leaky/u);
   });
-  assert.equal(result.recorded, publishUserConfig(`${token}\n`));
 });
 
-void test("stops before npm runs when the caller's token has characters a registry token never has", () => {
-  const result = runWithFakeNpm({
-    callerConfig: `${tokenPrefix}leaky token\n`,
+void test("names its three commands when one is missing its options", () => {
+  [
+    ["served", "--version", "0.1.0-canary.4"],
+    ["publish", "--version", "0.1.0-canary.4"],
+    ["promote", "--version", "0.1.0-canary.4"],
+  ].forEach((scriptArguments) => {
+    const result = runWithFakeNpm({ arguments: scriptArguments });
+    assert.equal(result.status, 1, scriptArguments[0]);
+    assert.match(
+      result.stderr,
+      /Usage: publish-npm\.mjs publish --directory D --version V \| served --directory D --version V \| latest --version V/u,
+    );
+    assert.equal(result.recorded, undefined);
   });
-  assert.equal(result.recorded, undefined);
-  assert.match(result.stderr, /characters a registry token never has/u);
-  assert.doesNotMatch(result.stderr, /leaky/u);
-});
-
-void test("stops before npm runs when the caller's config holds no token", () => {
-  const result = runWithFakeNpm({ callerConfig: "provenance=true\n" });
-  assert.equal(result.recorded, undefined);
-  assert.match(result.stderr, /holds no token/u);
 });
 
 void test("needs npm 11.21.0 or later to move dist-tags over OIDC", () => {
@@ -314,6 +268,7 @@ const version = "0.1.0-canary.7";
 const newer = "0.1.0-canary.9";
 const packed = "sha512-packed";
 const cli = { id: "@maiaos/cli", tag: "canary", tarball: "cli.tgz" };
+const packedCli = { expected: packed, step: cli };
 
 /** @param {number} start */
 const fakeClock = (start = 0) => {
@@ -340,20 +295,12 @@ const answering = (answers) => {
   return { read, state };
 };
 
-/** @param {Pending["status"]} status @param {Pending["step"]} step */
-const pendingOf = (status, step = cli) => ({
-  expected: packed,
-  publishedAt: 0,
-  status,
-  step,
-});
-
 /**
  * @param {ReadonlyArray<string>} integrity
  * @param {Readonly<Record<string, string>>} tags
  * @param {number} deadline
  */
-const waitOf = (integrity, tags, deadline = publishBudgetMilliseconds) => {
+const waitOf = (integrity, tags, deadline = servedBudgetMilliseconds) => {
   const { clock, state } = fakeClock();
   const served = answering(integrity);
   const reads = {
@@ -429,7 +376,7 @@ void test("polls at a fixed interval until npm serves, then stops", async () => 
   await awaitServed({
     accept: (value) => value === "served",
     clock,
-    deadline: publishBudgetMilliseconds,
+    deadline: servedBudgetMilliseconds,
     read: answers.read,
     what: "the thing",
   });
@@ -468,10 +415,21 @@ void test("starts no read at or past the deadline, even one that would succeed",
   assert.equal(answers.state.reads, 0);
 });
 
-void test("polls about every 10 seconds within a budget of about 38 minutes", () => {
+void test("polls about every 10 seconds within a wait of about 38 minutes", () => {
   assert.ok(pollMilliseconds >= 5000 && pollMilliseconds <= 15_000);
-  assert.ok(publishBudgetMilliseconds >= 35 * 60_000);
-  assert.ok(publishBudgetMilliseconds <= 40 * 60_000);
+  assert.ok(servedBudgetMilliseconds >= 35 * 60_000);
+  assert.ok(servedBudgetMilliseconds <= 40 * 60_000);
+});
+
+void test("gives the writes minutes, not the wait's budget: the publish job runs on hosted minutes", () => {
+  // Room for every package's npm publish at a normal pace, and for one that
+  // runs to its cap; never the twenty minutes npm may take to serve a version.
+  assert.ok(
+    publishBudgetMilliseconds >=
+      publishCommandMilliseconds + RELEASE_PACKAGES.length * 30_000,
+  );
+  assert.ok(publishBudgetMilliseconds <= 10 * 60_000);
+  assert.ok(publishBudgetMilliseconds < servedBudgetMilliseconds / 3);
 });
 
 void test("caps one npm publish at minutes and one registry read at seconds", () => {
@@ -516,42 +474,35 @@ void test("notes how npm's CDN answers a path it does not serve, once per change
   );
 });
 
-void test("reports how long npm took to serve a published version", async () => {
+void test("reports how long the wait for a published version took", async () => {
   const { state, wait } = waitOf(["", "", packed], { canary: version });
   assert.equal(
-    await settleStep(wait, pendingOf("published")),
+    await servedStep(wait, packedCli),
     `${cli.id}@${version}: on canary, served after ${String((2 * pollMilliseconds) / 1000)} s`,
   );
   assert.deepEqual(state.sleeps, [pollMilliseconds, pollMilliseconds]);
 });
 
-void test("leaves a version npm serves already alone", async () => {
-  const { wait } = waitOf([], {});
-  const reads = {
-    ...wait.reads,
-    integrity: () => Promise.reject(new Error("must not read")),
-  };
-  assert.equal(
-    await settleStep({ ...wait, reads }, pendingOf("served")),
-    `${cli.id}@${version}: already published`,
+void test("takes a version npm serves already, under a tag that names it or a newer release", async () => {
+  await Promise.all(
+    [version, newer].map(async (tagged) => {
+      const { state, wait } = waitOf([packed], { canary: tagged });
+      assert.equal(
+        await servedStep(wait, packedCli),
+        `${cli.id}@${version}: on canary, served after 0 s`,
+        tagged,
+      );
+      assert.deepEqual(state.sleeps, []);
+    }),
   );
 });
 
-void test("waits out a version npm holds but does not serve yet", async () => {
-  const { state, wait } = waitOf(["", packed], { canary: newer });
-  assert.equal(
-    await settleStep(wait, pendingOf("held")),
-    `${cli.id}@${version}: on canary, served after ${String(pollMilliseconds / 1000)} s, npm already held it`,
-  );
-  assert.deepEqual(state.sleeps, [pollMilliseconds]);
-});
-
-void test("keeps waiting while a held version's tag names an older release or another channel", async () => {
+void test("keeps waiting while the channel tag names an older release, another channel or nothing", async () => {
   await Promise.all(
     ["0.1.0-canary.2", "0.1.0-nightly.20270101.1", ""].map(async (tagged) => {
       const { wait } = waitOf([packed], { canary: tagged }, pollMilliseconds);
       await assert.rejects(
-        settleStep(wait, pendingOf("held")),
+        servedStep(wait, packedCli),
         new RegExp(`npm never served ${cli.id} canary on ${version}\\.`, "u"),
         tagged,
       );
@@ -559,44 +510,24 @@ void test("keeps waiting while a held version's tag names an older release or an
   );
 });
 
-void test("still wants the tag on the version itself after a fresh publish", async () => {
-  const { wait } = waitOf([packed], { canary: newer }, pollMilliseconds);
+void test("gives up when npm never serves the version, naming it", async () => {
+  const { wait } = waitOf([""], { canary: version }, 3 * pollMilliseconds);
   await assert.rejects(
-    settleStep(wait, pendingOf("published")),
-    new RegExp(`npm never served ${cli.id} canary on ${version}\\.`, "u"),
+    servedStep(wait, packedCli),
+    new RegExp(
+      `npm never served ${cli.id}@${version} with the packed integrity\\.`,
+      "u",
+    ),
   );
 });
 
 void test("fails at once when npm serves other bytes than were packed", async () => {
-  await Promise.all(
-    /** @type {ReadonlyArray<Pending["status"]>} */ (["held", "published"]).map(
-      async (status) => {
-        const { state, wait } = waitOf(["", "sha512-other"], {
-          canary: version,
-        });
-        await assert.rejects(
-          settleStep(wait, pendingOf(status)),
-          /already holds @maiaos\/cli@0\.1\.0-canary\.7 with other bytes/u,
-        );
-        assert.deepEqual(state.sleeps, [pollMilliseconds], status);
-      },
-    ),
+  const { state, wait } = waitOf(["", "sha512-other"], { canary: version });
+  await assert.rejects(
+    servedStep(wait, packedCli),
+    /already holds @maiaos\/cli@0\.1\.0-canary\.7 with other bytes/u,
   );
-});
-
-void test("reports a held version from when its bytes were verified, without reading again", async () => {
-  const { wait } = waitOf([], { canary: version });
-  const reads = {
-    ...wait.reads,
-    integrity: () => Promise.reject(new Error("must not read")),
-  };
-  assert.equal(
-    await settleStep(
-      { ...wait, reads },
-      { ...pendingOf("held"), publishedAt: 5000, servedAt: 305_000 },
-    ),
-    `${cli.id}@${version}: on canary, served after 300 s, npm already held it`,
-  );
+  assert.deepEqual(state.sleeps, [pollMilliseconds]);
 });
 
 void test("stops pending sleeps when the wait ends, so a failure never holds the process", async () => {

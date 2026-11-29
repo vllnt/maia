@@ -1,10 +1,11 @@
-# This filename is the npm trusted-publisher identity of every @maiaos
-# package: the latest job authenticates through trusted publishing (OIDC) with
-# no stored token, on a GitHub-hosted runner, since npm offers OIDC to hosted
-# runners alone (D-276). The publish job runs on the self-hosted pool instead,
-# with a token that only the npm-publish environment holds, and publishes
-# without provenance, which needs OIDC. Every other job runs on a self-hosted
-# runner. It publishes canary builds only (D-202):
+# This filename and the npm-publish environment are the npm trusted-publisher
+# identity of every @maiaos package: the publish and latest jobs authenticate
+# through trusted publishing (OIDC) with no stored token, on a GitHub-hosted
+# runner, since npm offers OIDC to hosted runners alone (D-276). The workflow
+# holds no npm token. Those two jobs only write to npm; the wait for npm to
+# serve the release, and every other job, runs on a self-hosted runner. It
+# publishes without provenance, which npm does not make for a private
+# repository. It publishes canary builds only (D-202):
 # the release scripts refuse every other version. A canary becomes latest in
 # the last job only while the repository variable MAIA_MOVE_LATEST is "true",
 # once it has installed from npm and has its tag and release.
@@ -196,6 +197,11 @@ jobs:
     # the darwin-arm64 one when the macOS job ran.
     runs-on: linux-2vcpu
     timeout-minutes: 30
+    # The SHA-256 of the tarballs' digest list. The publish and the wait check
+    # the list they download against it, so the bytes npm gets are the bytes
+    # this job tested, whatever a later job did to the artifact.
+    outputs:
+      digests: ${{ steps.digests.outputs.sha256 }}
     env:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
       VERSION: ${{ needs.plan.outputs.version }}
@@ -311,6 +317,14 @@ jobs:
             "$(command -v node)" scripts/release/installed-lifecycle.mjs --version "$VERSION" --directory "$ARTIFACTS" --lifecycle
       - name: Record the digests of the tarballs and the install lockfile
         run: (cd "$ARTIFACTS" && sha256sum -- *.tgz maia-install.json > SHA256SUMS)
+      # A job output reaches the later jobs through GitHub, not through the
+      # artifact store, where a job that runs the packages' third-party code
+      # (test-linux) could replace the upload.
+      - id: digests
+        name: Report the digest of the digest list as a job output
+        run: |
+          sum="$(sha256sum < "$ARTIFACTS/SHA256SUMS")"
+          echo "sha256=${sum%% *}" >> "$GITHUB_OUTPUT"
       # A second list, so the jobs that download the npm tarballs alone keep
       # checking theirs with --strict, which fails on a listed file that is
       # not there.
@@ -428,29 +442,80 @@ jobs:
     # of main) rather than trust the jobs before it; the plan says the same
     # (mayPublish).
     if: "!cancelled() && needs.build.result == 'success' && needs.test-linux.result == 'success' && inputs.dry-run != true && github.ref == 'refs/heads/main' && needs.plan.outputs.release == 'true'"
-    # npm trusted publishing (OIDC) does not work on a self-hosted runner, so
-    # this job publishes with a token that only the npm-publish environment
-    # holds (main alone may deploy to it), and without provenance. It runs no
-    # third-party code: no install but the pinned npm, no package scripts; it
-    # publishes the tarballs the self-hosted build packed and tested, with the
-    # release scripts, which use Node built-ins. The token goes into a private
-    # npm config file for the publish step alone, and a step that always runs
-    # deletes the file. The runner is ephemeral and keeps nothing between jobs.
-    runs-on: linux-2vcpu
+    # npm trusted publishing (OIDC) works on a GitHub-hosted runner only, so
+    # this one job leaves the self-hosted pool. It holds no stored credential:
+    # npm trusts this workflow file in the npm-publish environment, which main
+    # alone may deploy to. It runs no third-party code: no install but the
+    # pinned npm, no package scripts; it publishes the tarballs the
+    # self-hosted build packed and tested, with the release scripts, which use
+    # Node built-ins. Their digest list must be the one the build job reported
+    # as an output, so no job in between can replace them. It does not wait for
+    # npm to serve them (the next job does), so it uses about a minute of the
+    # plan's hosted minutes, and every step has a limit. A release guard test
+    # fails when this job gains an install, an action, a container, a secret
+    # or a wider permission.
+    runs-on: ubuntu-latest
     environment: npm-publish
-    timeout-minutes: 60
+    timeout-minutes: 20
     permissions:
       contents: read
+      id-token: write
     env:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
+      DIGESTS: ${{ needs.build.outputs.digests }}
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
-      - name: Stop when the npm token is missing
+      - name: Check out the release scripts
+        timeout-minutes: 2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.RELEASE_SHA }}
+          set-safe-directory: false
+      - name: Install Node.js
+        timeout-minutes: 2
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install npm with OIDC dist-tag support
+        timeout-minutes: 2
+        run: npm install --global --ignore-scripts npm@11.21.0
+      - name: Download the tarballs
+        timeout-minutes: 2
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: npm-${{ needs.plan.outputs.version }}
+          path: .artifacts/npm
+      # An empty value fails the check too: a build that reported nothing
+      # proves nothing.
+      - name: Check the digest list against the one the build reported
         timeout-minutes: 1
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -z "$NPM_TOKEN" ]; then echo "::error::NPM_TOKEN missing"; exit 1; fi
+        working-directory: .artifacts/npm
+        run: printf '%s  SHA256SUMS\n' "$DIGESTS" | sha256sum --check --strict
+      - name: Check the tarballs against the build's digests
+        timeout-minutes: 1
+        working-directory: .artifacts/npm
+        run: sha256sum --check --strict SHA256SUMS
+      - name: Publish on the channel tag
+        timeout-minutes: 10
+        run: node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"
+
+  served:
+    name: Wait until npm serves the release
+    needs: [plan, build, publish]
+    if: "!cancelled() && needs.build.result == 'success' && needs.publish.result == 'success'"
+    # npm can take twenty minutes to serve a version it accepted. Reading the
+    # registry needs no credential and no npm, so the wait runs here, on the
+    # self-hosted pool, and not on the publish job's hosted minutes. It
+    # compares npm with the bytes the build reported, as the publish does.
+    runs-on: linux-2vcpu
+    timeout-minutes: 55
+    env:
+      ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
+      DIGESTS: ${{ needs.build.outputs.digests }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
       - name: Check out the release scripts
         timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -464,51 +529,28 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - name: Install npm with OIDC dist-tag support
-        timeout-minutes: 3
-        run: npm install --global npm@11.21.0
       - name: Download the tarballs
         timeout-minutes: 3
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: npm-${{ needs.plan.outputs.version }}
           path: .artifacts/npm
+      - name: Check the digest list against the one the build reported
+        timeout-minutes: 1
+        working-directory: .artifacts/npm
+        run: printf '%s  SHA256SUMS\n' "$DIGESTS" | sha256sum --check --strict
       - name: Check the tarballs against the build's digests
         timeout-minutes: 1
         working-directory: .artifacts/npm
         run: sha256sum --check --strict SHA256SUMS
-      # The file holds the token and is readable by this user alone. The token
-      # is never echoed, and the publish script refuses it in an environment
-      # variable, so it reaches npm through this file only.
-      - name: Write the npm token to a private config file
-        timeout-minutes: 1
-        env:
-          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/publish.npmrc
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          umask 077
-          printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$NPM_CONFIG_USERCONFIG"
-      # The script copies the token line into a private directory under the
-      # temp directory (os.tmpdir() follows TMPDIR) and removes it when it
-      # exits. A kill skips that, so TMPDIR points into the runner's temp
-      # directory and the cleanup below removes whatever a kill left there.
-      - name: Publish on the channel tag
+      - name: Wait for the packed bytes and the channel tag
         timeout-minutes: 40
-        env:
-          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/publish.npmrc
-          TMPDIR: ${{ runner.temp }}
-        run: node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"
-      - name: Delete every npm token copy
-        if: always()
-        timeout-minutes: 1
-        env:
-          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/publish.npmrc
-        run: rm -rf "$NPM_CONFIG_USERCONFIG" "$RUNNER_TEMP"/maia-publish-*
+        run: node scripts/release/publish-npm.mjs served --directory "$ARTIFACTS" --version "$VERSION"
 
   verify:
     name: Install the release from npm
-    needs: [plan, publish]
-    if: "!cancelled() && needs.publish.result == 'success'"
+    needs: [plan, served]
+    if: "!cancelled() && needs.served.result == 'success'"
     # No id-token here: the install runs the packages' third-party code.
     runs-on: linux-4vcpu
     timeout-minutes: 15
@@ -671,9 +713,11 @@ jobs:
     # repository variable MAIA_MOVE_LATEST is "true"; otherwise latest stays
     # where it is and the canary tag alone names the new release. Moving a
     # dist-tag goes through OIDC too, so this job runs on a GitHub-hosted
-    # runner and runs no third-party code (D-276).
+    # runner, in the environment npm trusts, and runs no third-party code
+    # (D-276).
     if: "!cancelled() && needs.release.result == 'success' && inputs.dry-run != true && github.ref == 'refs/heads/main' && vars.MAIA_MOVE_LATEST == 'true'"
     runs-on: ubuntu-latest
+    environment: npm-publish
     timeout-minutes: 30
     permissions:
       contents: read
@@ -693,6 +737,6 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - name: Install npm with OIDC dist-tag support
-        run: npm install --global npm@11.21.0
+        run: npm install --global --ignore-scripts npm@11.21.0
       - name: Move latest
         run: node scripts/release/publish-npm.mjs latest --version "$VERSION"

@@ -24,7 +24,11 @@ import {
 } from "../lib/process.mjs";
 
 import { checkChangelog, renderChangelog } from "./changelog.mjs";
-import { minimumNpm, publishBudgetMilliseconds } from "./publish-npm.mjs";
+import {
+  minimumNpm,
+  publishBudgetMilliseconds,
+  servedBudgetMilliseconds,
+} from "./publish-npm.mjs";
 import {
   buildReferenceAssets,
   CHANGELOG_NAME,
@@ -47,6 +51,13 @@ const requireRecord = (value) => {
 
 // The release job reads pull requests to fill the changelog and pushes the tag.
 const releasePermissions = { contents: "write", ["pull-requests"]: "read" };
+// The one install a job that writes to npm may run: npm itself, pinned, with
+// no lifecycle script of the package or of what it carries.
+const PINNED_NPM = `npm install --global --ignore-scripts npm@${minimumNpm.join(".")}`;
+// The digest list a job downloaded must be the one the build job reported.
+const LIST_CHECK =
+  "printf '%s  SHA256SUMS\\n' \"$DIGESTS\" | sha256sum --check --strict";
+const FILE_CHECK = "sha256sum --check --strict SHA256SUMS";
 const workflow = requireRecord(/** @type {unknown} */ (parse(source)));
 
 /** @param {string} name */
@@ -134,18 +145,21 @@ const stepUsing = (job, action) => {
 /** @param {string} job @param {Record<string, unknown>} step */
 const stepPosition = (job, step) => stepsOf(job).indexOf(step);
 
+const JOB_ORDER = [
+  "plan",
+  "linux-host",
+  "darwin-host",
+  "build",
+  "test-linux",
+  "publish",
+  "served",
+  "verify",
+  "release",
+  "latest",
+];
+
 void test("builds once, tests the tarballs, then publishes those bytes", () => {
-  assert.deepEqual(Object.keys(requireRecord(workflow.jobs)), [
-    "plan",
-    "linux-host",
-    "darwin-host",
-    "build",
-    "test-linux",
-    "publish",
-    "verify",
-    "release",
-    "latest",
-  ]);
+  assert.deepEqual(Object.keys(requireRecord(workflow.jobs)), JOB_ORDER);
   assert.ok(
     stepIndex("build", /pnpm --filter @maiaos\/node\.\.\./u) <
       stepIndex("build", /npm-packages\.mjs prepare --version/u),
@@ -440,7 +454,7 @@ void test("keeps the web archive out of the npm tarball directory and covers it 
     stepIndex("build", WEB_PACK) < stepIndex("build", WEB_SUMS),
     "the second list covers the packed archive",
   );
-  ["test-linux", "publish"].forEach((job) => {
+  ["test-linux", "publish", "served"].forEach((job) => {
     assert.match(
       commandsOf(job).join("\n"),
       /sha256sum --check --strict SHA256SUMS/u,
@@ -449,25 +463,32 @@ void test("keeps the web archive out of the npm tarball directory and covers it 
   });
 });
 
-void test("bounds every publish step so its setup and the script's budget fit the job", () => {
-  const minutes = stepsOf("publish").map((step) =>
-    Number(step["timeout-minutes"]),
-  );
-  assert.ok(
-    minutes.every((value) => value > 0),
-    "every step has a timeout",
-  );
-  const total = minutes.reduce((sum, value) => sum + value, 0);
-  assert.ok(total <= Number(workflowJob("publish")["timeout-minutes"]));
-  const script = Number(
-    stepRunning("publish", /publish-npm\.mjs publish/u)["timeout-minutes"],
-  );
-  assert.ok(script * 60_000 >= publishBudgetMilliseconds + 60_000);
+void test("bounds every step of the publish and the wait so the setup and the script's budget fit the job", () => {
+  /** @type {ReadonlyArray<readonly [string, RegExp, number]>} */
+  const budgets = [
+    ["publish", /publish-npm\.mjs publish/u, publishBudgetMilliseconds],
+    ["served", /publish-npm\.mjs served/u, servedBudgetMilliseconds],
+  ];
+  budgets.forEach(([job, command, budget]) => {
+    const minutes = stepsOf(job).map((step) => Number(step["timeout-minutes"]));
+    assert.ok(
+      minutes.every((value) => value > 0),
+      `every step of ${job} has a timeout`,
+    );
+    const total = minutes.reduce((sum, value) => sum + value, 0);
+    assert.ok(total <= Number(workflowJob(job)["timeout-minutes"]), job);
+    const script = Number(stepRunning(job, command)["timeout-minutes"]);
+    assert.ok(script * 60_000 >= budget + 60_000, job);
+  });
+  // The hosted job is the one that uses the plan's included minutes: it stays
+  // short even when every step runs to its limit.
+  assert.ok(Number(workflowJob("publish")["timeout-minutes"]) <= 20);
 });
 
-void test("installs the published release before tagging it, and tags it", () => {
+void test("waits until npm serves the release, installs it, then tags it", () => {
   [
-    ["verify", ["plan", "publish"]],
+    ["served", ["plan", "build", "publish"]],
+    ["verify", ["plan", "served"]],
     ["release", ["plan", "verify"]],
   ].forEach(([name, needs]) => {
     assert.deepEqual(workflowJob(String(name)).needs, needs);
@@ -603,7 +624,7 @@ const skippedDarwin = {
 void test("runs every job after the build when the macOS host job is skipped", () => {
   // Without a status function, a skipped job upstream skips its dependents;
   // the 21 November run built the tarballs and then skipped everything after.
-  ["test-linux", "publish", "verify", "release"].forEach((name) => {
+  ["test-linux", "publish", "served", "verify", "release"].forEach((name) => {
     const condition = String(workflowJob(name).if);
     assert.ok(condition.startsWith("!cancelled() && needs."), name);
     assert.ok(holds(condition, skippedDarwin), name);
@@ -611,42 +632,39 @@ void test("runs every job after the build when the macOS host job is skipped", (
 });
 
 void test("runs no job after one it needs failed", () => {
-  ["test-linux", "publish", "verify", "release", "latest"].forEach((name) => {
-    const needs = [workflowJob(name).needs]
-      .flat()
-      .filter((job) => job !== "plan");
-    needs.forEach((job) => {
-      assert.ok(
-        String(workflowJob(name).if).includes(
-          `needs.${String(job)}.result == 'success'`,
-        ),
-        `${name} requires ${String(job)} to succeed`,
-      );
-      assert.equal(
-        holds(workflowJob(name).if, {
-          ...skippedDarwin,
-          [`needs.${String(job)}.result`]: "failure",
-          ["vars.MAIA_MOVE_LATEST"]: "true",
-        }),
-        false,
-        `${name} after a failed ${String(job)}`,
-      );
-    });
-  });
+  ["test-linux", "publish", "served", "verify", "release", "latest"].forEach(
+    (name) => {
+      const needs = [workflowJob(name).needs]
+        .flat()
+        .filter((job) => job !== "plan");
+      needs.forEach((job) => {
+        assert.ok(
+          String(workflowJob(name).if).includes(
+            `needs.${String(job)}.result == 'success'`,
+          ),
+          `${name} requires ${String(job)} to succeed`,
+        );
+        assert.equal(
+          holds(workflowJob(name).if, {
+            ...skippedDarwin,
+            [`needs.${String(job)}.result`]: "failure",
+            ["vars.MAIA_MOVE_LATEST"]: "true",
+          }),
+          false,
+          `${name} after a failed ${String(job)}`,
+        );
+      });
+    },
+  );
 });
 
 void test("moves latest to a canary only after the release is recorded", () => {
   const job = workflowJob("latest");
   assert.deepEqual(job.needs, ["plan", "release"]);
   assert.deepEqual(workflowJob("release").needs, ["plan", "verify"]);
-  assert.deepEqual(workflowJob("verify").needs, ["plan", "publish"]);
-  assert.equal(job["runs-on"], "ubuntu-latest");
-  assert.deepEqual(job.permissions, {
-    contents: "read",
-    ["id-token"]: "write",
-  });
+  assert.deepEqual(workflowJob("verify").needs, ["plan", "served"]);
   assert.deepEqual(commandsOf("latest"), [
-    `npm install --global npm@${minimumNpm.join(".")}`,
+    PINNED_NPM,
     'node scripts/release/publish-npm.mjs latest --version "$VERSION"',
   ]);
   assert.equal(
@@ -655,10 +673,10 @@ void test("moves latest to a canary only after the release is recorded", () => {
   );
 });
 
-void test("runs on a hosted runner only the job that moves latest over OIDC", () => {
-  // npm trusted publishing needs a GitHub-hosted runner (D-276); the Linux
-  // pool runs every other job, and the macOS host job runs on the self-hosted
-  // macOS runner MAIA_MACOS_RUNNER names, when it names one.
+void test("runs on a hosted runner only the two jobs that write to npm over OIDC", () => {
+  // npm offers trusted publishing to GitHub-hosted runners alone (D-276); the
+  // Linux pool runs every other job, and the macOS host job runs on the
+  // self-hosted macOS runner MAIA_MACOS_RUNNER names, when it names one.
   assert.deepEqual(
     Object.keys(requireRecord(workflow.jobs))
       .filter(
@@ -667,14 +685,35 @@ void test("runs on a hosted runner only the job that moves latest over OIDC", ()
       .map((name) => [name, workflowJob(name)["runs-on"]]),
     [
       ["darwin-host", "${{ vars.MAIA_MACOS_RUNNER }}"],
+      ["publish", "ubuntu-latest"],
       ["latest", "ubuntu-latest"],
     ],
   );
   assert.equal(workflowJob("release")["runs-on"], "linux-2vcpu");
 });
 
-void test("publishes from the self-hosted pool, on the small lane", () => {
-  assert.equal(workflowJob("publish")["runs-on"], "linux-2vcpu");
+void test("waits for npm on the self-hosted pool, so the hosted publish job only writes", () => {
+  // npm takes up to twenty minutes to serve a version it accepted. That wait
+  // reads the public registry and needs no credential, so it uses no hosted
+  // minutes and holds no token.
+  const served = workflowJob("served");
+  assert.equal(served["runs-on"], "linux-2vcpu");
+  assert.equal(served.environment, undefined);
+  assert.equal(served.permissions, undefined);
+  assert.equal(
+    served.if,
+    "!cancelled() && needs.build.result == 'success' && needs.publish.result == 'success'",
+  );
+  assert.deepEqual(commandsOf("served"), [
+    LIST_CHECK,
+    FILE_CHECK,
+    'node scripts/release/publish-npm.mjs served --directory "$ARTIFACTS" --version "$VERSION"',
+  ]);
+  assert.doesNotMatch(commandsOf("publish").join("\n"), /served/u);
+  stepsOf("served").forEach((step) => {
+    assert.equal(step.if, undefined);
+    assert.equal(step["continue-on-error"], undefined);
+  });
 });
 
 void test("the jobs that run before a publish stay off the 4-vCPU lane", () => {
@@ -685,13 +724,6 @@ void test("the jobs that run before a publish stay off the 4-vCPU lane", () => {
   });
 });
 
-void test("scopes the publish job to the npm-publish environment and gives it no OIDC token", () => {
-  const publish = workflowJob("publish");
-  assert.equal(publish.environment, "npm-publish");
-  assert.deepEqual(publish.permissions, { contents: "read" });
-  assert.doesNotMatch(JSON.stringify(publish), /id-token/u);
-});
-
 void test("tags canary versions only", () => {
   const command = commandsOf("release").join("\n");
   assert.match(command, /\*-canary\.\*\) ;;/u);
@@ -699,164 +731,242 @@ void test("tags canary versions only", () => {
   assert.match(command, /--prerelease/u);
 });
 
-const TOKEN = "${{ secrets.NPM_TOKEN }}";
-const TOKEN_FILE = "${{ runner.temp }}/publish.npmrc";
-const MISSING_TOKEN_CHECK =
-  'if [ -z "$NPM_TOKEN" ]; then echo "::error::NPM_TOKEN missing"; exit 1; fi\n';
-const WRITE_TOKEN_FILE =
-  'umask 077\nprintf \'//registry.npmjs.org/:_authToken=%s\\n\' "$NPM_TOKEN" > "$NPM_CONFIG_USERCONFIG"\n';
-
-/** @param {string} name */
-const stepNamed = (name) => {
-  const step = stepsOf("publish").find((candidate) => candidate.name === name);
-  assert.ok(step, name);
-  return step;
-};
-
-void test("keeps every stored credential out of the workflow except the publish job's npm token", () => {
+void test("stores no npm credential: the workflow reads one secret, the denylist", () => {
   // The denylist secret (GEN) holds terms to refuse, no authority to publish.
+  // npm takes the two OIDC jobs' identity instead of a token (D-276), and
+  // provenance stays off: npm makes none for a private repository.
   assert.doesNotMatch(
     source,
-    /secrets\.(?!MAIA_GEN_DENYLIST\b|NPM_TOKEN\b)|NPM_PUBLISH_TOKEN|NODE_AUTH_TOKEN|registry-url|--provenance(?!=false)/u,
+    /\bsecrets\b(?!\.MAIA_GEN_DENYLIST\b)|NPM_TOKEN|NODE_AUTH_TOKEN|_authToken|NPM_CONFIG_USERCONFIG|registry-url|--provenance(?!=false)/u,
   );
-  // The token is in no job but publish, and in that job in steps, never in the job env.
-  Object.keys(requireRecord(workflow.jobs))
-    .filter((name) => name !== "publish")
-    .forEach((name) => {
-      assert.doesNotMatch(
-        JSON.stringify(workflowJob(name)),
-        /NPM_TOKEN/u,
-        name,
-      );
-    });
-  assert.doesNotMatch(JSON.stringify(workflow.env), /NPM_TOKEN/u);
+});
+
+const OIDC_JOBS = new Set(["publish", "latest"]);
+const OIDC_PERMISSIONS = { contents: "read", ["id-token"]: "write" };
+const OIDC_ACTIONS = [
+  "actions/checkout",
+  "actions/setup-node",
+  "actions/download-artifact",
+];
+const INSTALLS =
+  /\b(?:pnpm|yarn|bun|npx)\b|\bnpm (?:ci|install|i|add|exec|x|run)\b|run_install|cache-dependency-path/u;
+/** The actions a job uses, without their pins. @param {ReadonlyArray<Record<string, unknown>>} steps */
+const actionsOf = (steps) =>
+  steps.flatMap(({ uses }) =>
+    uses === undefined ? [] : [String(uses).replace(/@.*$/u, "")],
+  );
+
+/**
+ * Why a job may not hold the npm OIDC token, or nothing when it may. The token
+ * publishes every package, so the job holds no other authority, installs
+ * nothing but the pinned npm, runs first-party actions alone, on the runner
+ * itself and not in a container image, and reads no secret, in whatever
+ * spelling (`secrets.X`, `secrets['X']`, `toJSON(secrets)`); main alone may
+ * deploy to its environment.
+ * @param {Record<string, unknown>} job
+ */
+const oidcJobProblems = (job) => {
+  assert.ok(Array.isArray(job.steps));
+  const steps = job.steps.map(requireRecord);
+  const text = JSON.stringify(steps.filter(({ run }) => run !== PINNED_NPM));
+  const actions = actionsOf(steps);
+  /** @type {ReadonlyArray<readonly [string, boolean]>} */
+  const checks = [
+    [
+      "permissions",
+      JSON.stringify(job.permissions) === JSON.stringify(OIDC_PERMISSIONS),
+    ],
+    ["runner", job["runs-on"] === "ubuntu-latest"],
+    ["environment", job.environment === "npm-publish"],
+    ["install", !INSTALLS.test(text)],
+    ["action", actions.every((action) => OIDC_ACTIONS.includes(action))],
+    ["secret", !/\bsecrets\b/u.test(JSON.stringify(job))],
+    ["container", job.container === undefined && job.services === undefined],
+  ];
+  return checks.filter(([, safe]) => !safe).map(([name]) => name);
+};
+
+void test("gives the OIDC jobs the token and read access alone, and lets them install nothing but the pinned npm", () => {
+  OIDC_JOBS.forEach((name) => {
+    assert.deepEqual(oidcJobProblems(workflowJob(name)), [], name);
+  });
+  // The first-party actions alone, and no dependency cache to restore.
+  assert.deepEqual(actionsOf(stepsOf("publish")), OIDC_ACTIONS);
+  OIDC_JOBS.forEach((name) => {
+    assert.equal(
+      requireRecord(stepUsing(name, "setup-node").with)[
+        "package-manager-cache"
+      ],
+      false,
+      name,
+    );
+  });
+});
+
+const publishJob = workflowJob("publish");
+/** The publish job with one more step. @param {Record<string, unknown>} step */
+const withStep = (step) => ({
+  ...publishJob,
+  steps: [...stepsOf("publish"), step],
+});
+/**
+ * Changed copies of the publish job, each with the check that must refuse it.
+ * @type {ReadonlyArray<readonly [string, Record<string, unknown>, string]>}
+ */
+const OIDC_MISTAKES = [
+  [
+    "pnpm install",
+    withStep({ run: "pnpm install --frozen-lockfile" }),
+    "install",
+  ],
+  ["npm ci", withStep({ run: "npm ci" }), "install"],
+  ["npm install", withStep({ run: "npm install left-pad" }), "install"],
+  [
+    "another global package",
+    withStep({ run: `${PINNED_NPM} left-pad` }),
+    "install",
+  ],
+  ["a package script", withStep({ run: "npm run build" }), "install"],
+  ["npx", withStep({ run: "npx --yes semantic-release" }), "install"],
+  [
+    "a dependency cache",
+    withStep({
+      uses: "actions/setup-node@v7",
+      with: { ["cache-dependency-path"]: "pnpm-lock.yaml" },
+    }),
+    "install",
+  ],
+  [
+    "the pnpm action",
+    withStep({ uses: "pnpm/action-setup@v6", with: { version: "11.20.0" } }),
+    "install",
+  ],
+  [
+    "a third-party action",
+    withStep({ uses: "JS-DevTools/npm-publish@v4" }),
+    "action",
+  ],
+  [
+    "contents: write",
+    { ...publishJob, permissions: { ...OIDC_PERMISSIONS, contents: "write" } },
+    "permissions",
+  ],
+  [
+    "packages: write",
+    { ...publishJob, permissions: { ...OIDC_PERMISSIONS, packages: "write" } },
+    "permissions",
+  ],
+  ["write-all", { ...publishJob, permissions: "write-all" }, "permissions"],
+  [
+    "the workflow's default permissions",
+    { ...publishJob, permissions: undefined },
+    "permissions",
+  ],
+  [
+    "a stored token",
+    withStep({ env: { ["TOKEN"]: "${{ secrets.NPM_TOKEN }}" }, run: "true" }),
+    "secret",
+  ],
+  [
+    "a stored token in brackets",
+    withStep({
+      env: { ["TOKEN"]: "${{ secrets['NPM_TOKEN'] }}" },
+      run: "true",
+    }),
+    "secret",
+  ],
+  [
+    "every secret at once",
+    withStep({ env: { ["ALL"]: "${{ toJSON(secrets) }}" }, run: "true" }),
+    "secret",
+  ],
+  ["a job container", { ...publishJob, container: "node:24" }, "container"],
+  [
+    "a service container",
+    { ...publishJob, services: { registry: { image: "verdaccio/verdaccio" } } },
+    "container",
+  ],
+  [
+    "npm installed with its scripts",
+    withStep({ run: PINNED_NPM.replace(" --ignore-scripts", "") }),
+    "install",
+  ],
+  ["no environment", { ...publishJob, environment: undefined }, "environment"],
+  [
+    "a self-hosted runner",
+    { ...publishJob, ["runs-on"]: "linux-2vcpu" },
+    "runner",
+  ],
+];
+
+void test("the OIDC job check fails on an install step, a wider permission, another action, a secret, a container or a missing environment", () => {
+  OIDC_MISTAKES.forEach(([name, job, problem]) => {
+    assert.ok(oidcJobProblems(job).includes(problem), name);
+  });
+});
+
+void test("runs the publish steps in order: npm, digests, publish", () => {
+  assert.deepEqual(commandsOf("publish"), [
+    PINNED_NPM,
+    LIST_CHECK,
+    FILE_CHECK,
+    'node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"',
+  ]);
+  // Nothing follows the publish, and a failed step stops the job.
+  assert.equal(
+    stepRunning("publish", /publish-npm\.mjs publish/u),
+    stepsOf("publish").at(-1),
+  );
+  stepsOf("publish").forEach((step) => {
+    assert.equal(step.if, undefined);
+    assert.equal(step["continue-on-error"], undefined);
+    assert.equal(step.env, undefined);
+  });
   assert.deepEqual(Object.keys(requireRecord(workflowJob("publish").env)), [
     "ARTIFACTS",
+    "DIGESTS",
     "VERSION",
   ]);
 });
 
-void test("stops first, and plainly, when the npm token is missing", () => {
-  const [first] = stepsOf("publish");
-  assert.equal(first?.run, MISSING_TOKEN_CHECK);
-  assert.deepEqual(first?.env, { ["NPM_TOKEN"]: TOKEN });
-  assert.equal(
-    stepPosition("publish", stepUsing("publish", "checkout")),
-    1,
-    "nothing runs before the check but the check",
-  );
-});
-
-void test("gives the npm token to two steps through env alone, never the publish script", () => {
-  assert.deepEqual(
-    stepsOf("publish")
-      .filter((step) => requireRecord(step.env ?? {}).NPM_TOKEN !== undefined)
-      .map((step) => [step.name, requireRecord(step.env).NPM_TOKEN]),
-    [
-      ["Stop when the npm token is missing", TOKEN],
-      ["Write the npm token to a private config file", TOKEN],
-    ],
-  );
-  // The script refuses a token in its environment. No run body expands an
-  // expression, turns tracing on or echoes the token.
-  assert.doesNotMatch(
-    commandsOf("publish").join("\n"),
-    /\$\{\{|set -x|\becho\b[^\n]*\$\{?NPM_TOKEN/u,
-  );
-});
-
-const CLEANUP = 'rm -rf "$NPM_CONFIG_USERCONFIG" "$RUNNER_TEMP"/maia-publish-*';
-
-void test("writes the npm token to a private file for the publish step, then always deletes every copy", () => {
-  const write = stepNamed("Write the npm token to a private config file");
-  const publish = stepRunning("publish", /publish-npm\.mjs publish/u);
-  const cleanup = stepNamed("Delete every npm token copy");
-  assert.equal(write.run, WRITE_TOKEN_FILE);
-  assert.equal(cleanup.if, "always()");
-  assert.equal(cleanup.run, CLEANUP);
-  [write, publish, cleanup].forEach((step) => {
-    assert.equal(
-      requireRecord(step.env).NPM_CONFIG_USERCONFIG,
-      TOKEN_FILE,
-      String(step.name),
-    );
+void test("hands the digest of the digest list from the build to the publish and the wait as a job output", () => {
+  // A job output travels through GitHub, not through the artifact store, so a
+  // job that runs between the build and the publish cannot change it.
+  assert.deepEqual(workflowJob("build").outputs, {
+    digests: "${{ steps.digests.outputs.sha256 }}",
   });
-  // The file lives from the write to the publish alone, and the cleanup is last.
-  const steps = stepsOf("publish");
-  assert.equal(steps.indexOf(publish), steps.indexOf(write) + 1);
-  assert.equal(steps.at(-1), cleanup);
-});
-
-void test("installs nothing and runs no package scripts where an npm credential is held", () => {
-  // No pnpm, and npm installs nothing but npm itself.
-  ["publish", "latest"].forEach((name) => {
-    assert.doesNotMatch(
-      JSON.stringify(stepsOf(name)),
-      /pnpm|npm (?:ci|install|i)\b(?! --global npm@)|run_install|cache-dependency-path/u,
-      name,
-    );
-    // The latest job names no environment: the npm trusted publisher names
-    // none, so adding one breaks the match. The actions are the first-party
-    // ones alone.
-    assert.equal(
-      workflowJob(name).environment,
-      name === "publish" ? "npm-publish" : undefined,
-      name,
-    );
-    assert.deepEqual(
-      stepsOf(name).flatMap((step) =>
-        typeof step.uses === "string" ? [step.uses.split("@")[0]] : [],
+  const record = stepsOf("build").findIndex(({ id }) => id === "digests");
+  assert.ok(
+    record >
+      stepPosition(
+        "build",
+        stepRunning("build", /maia-install\.json > SHA256SUMS/u),
       ),
-      [
-        "actions/checkout",
-        "actions/setup-node",
-        ...(name === "publish" ? ["actions/download-artifact"] : []),
-      ],
-      name,
-    );
-  });
-});
-
-void test("runs the publish steps in order: check, npm, digests, token file, publish, cleanup", () => {
-  assert.deepEqual(commandsOf("publish"), [
-    MISSING_TOKEN_CHECK,
-    `npm install --global npm@${minimumNpm.join(".")}`,
-    "sha256sum --check --strict SHA256SUMS",
-    WRITE_TOKEN_FILE,
-    'node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"',
-    CLEANUP,
-  ]);
-});
-
-void test("puts the publish script's private config directory in the runner temp directory, where the cleanup reaches it", () => {
-  // os.tmpdir() follows TMPDIR. A killed script leaves its directory behind, and
-  // the cleanup reaches nothing outside the runner temp directory.
-  const publish = stepRunning("publish", /publish-npm\.mjs publish/u);
-  assert.equal(requireRecord(publish.env).TMPDIR, "${{ runner.temp }}");
-  // The cleanup glob names the prefix the script gives its directory.
-  assert.match(
-    readFileSync(`${repositoryRoot}/scripts/release/publish-npm.mjs`, "utf8"),
-    /mkdtempSync\(join\(tmpdir\(\), "maia-publish-"\)\)/u,
   );
+  ["publish", "served"].forEach((name) => {
+    const job = workflowJob(name);
+    assert.ok(Array.isArray(job.needs) && job.needs.includes("build"), name);
+    assert.equal(
+      requireRecord(job.env).DIGESTS,
+      "${{ needs.build.outputs.digests }}",
+    );
+    const list = stepRunning(name, /"\$DIGESTS"/u);
+    assert.equal(list["working-directory"], ".artifacts/npm", name);
+    assert.equal(list.run, LIST_CHECK, name);
+  });
 });
 
-void test("holds the OIDC token in the latest move alone", () => {
-  [
-    "plan",
-    "linux-host",
-    "darwin-host",
-    "build",
-    "test-linux",
-    "publish",
-    "verify",
-    "release",
-  ].forEach((name) => {
-    assert.doesNotMatch(
-      JSON.stringify(workflowJob(name).permissions ?? {}),
-      /id-token/u,
-      name,
-    );
-  });
+void test("holds the OIDC token in the two jobs that write to npm alone", () => {
+  Object.keys(requireRecord(workflow.jobs))
+    .filter((name) => !OIDC_JOBS.has(name))
+    .forEach((name) => {
+      assert.doesNotMatch(
+        JSON.stringify(workflowJob(name).permissions ?? {}),
+        /id-token/u,
+        name,
+      );
+      assert.equal(workflowJob(name).environment, undefined, name);
+    });
   assert.deepEqual(workflowJob("release").permissions, releasePermissions);
   assert.deepEqual(workflow.permissions, { contents: "read" });
 });
@@ -864,12 +974,13 @@ void test("holds the OIDC token in the latest move alone", () => {
 void test("uses pnpm everywhere but the npm registry writes", () => {
   const npmCommand = /(?<![\w-])np[mx](?![\w-])/u;
   Object.keys(requireRecord(workflow.jobs)).forEach((name) => {
-    const writes = name === "publish" || name === "latest";
+    const writes = OIDC_JOBS.has(name);
     const commands = commandsOf(name);
-    assert.equal(commands.join("\n").includes("publish-npm.mjs"), writes, name);
+    const script = commands.join("\n").includes("publish-npm.mjs");
+    assert.equal(script, writes || name === "served", name);
     assert.deepEqual(
       commands.filter((run) => npmCommand.test(run)),
-      writes ? [`npm install --global npm@${minimumNpm.join(".")}`] : [],
+      writes ? [PINNED_NPM] : [],
       name,
     );
   });
@@ -897,6 +1008,7 @@ void test("checks out the planned commit in every job that runs code", () => {
     "build",
     "test-linux",
     "publish",
+    "served",
     "verify",
     "latest",
   ].forEach((name) => {
@@ -1311,7 +1423,7 @@ void test("notifies nobody and holds no extra authority for the references", () 
   const uncommented = source.replaceAll(/^\s*#.*$/gmu, "");
   assert.doesNotMatch(
     uncommented,
-    /repository_dispatch|DISPATCH|secrets\.(?!MAIA_GEN_DENYLIST\b|NPM_TOKEN\b)/u,
+    /repository_dispatch|DISPATCH|secrets\.(?!MAIA_GEN_DENYLIST\b)/u,
   );
   assert.equal(workflowJob("build").permissions, undefined);
   assert.deepEqual(workflowJob("release").permissions, releasePermissions);
@@ -1452,6 +1564,36 @@ const withWork = (body) => {
     rmSync(work, { force: true, recursive: true });
   }
 };
+
+/**
+ * Runs a step's script as written, in `work`.
+ * @param {string} work @param {unknown} run @param {NodeJS.ProcessEnv} environment
+ */
+const runIn = (work, run, environment) =>
+  spawnSync("sh", ["-e", "-c", String(run)], {
+    cwd: work,
+    env: { ["PATH"]: process.env.PATH ?? "/usr/bin:/bin", ...environment },
+  }).status;
+
+void test("refuses a digest list that is not the one the build reported", () => {
+  withWork((work) => {
+    const list = join(work, "SHA256SUMS");
+    const output = join(work, "output");
+    writeFileSync(list, "0a  maiaos-node-0.1.0-canary.9.tgz\n");
+    const record = stepsOf("build").find(({ id }) => id === "digests");
+    const written = { ["ARTIFACTS"]: work, ["GITHUB_OUTPUT"]: output };
+    assert.equal(runIn(work, record?.run, written), 0);
+    const reported = /^sha256=([0-9a-f]{64})\n$/u.exec(
+      readFileSync(output, "utf8"),
+    )?.[1];
+    assert.ok(reported, "the build reports a SHA-256 digest");
+    assert.equal(runIn(work, LIST_CHECK, { ["DIGESTS"]: reported }), 0);
+    // A build that reported nothing proves nothing.
+    assert.notEqual(runIn(work, LIST_CHECK, { ["DIGESTS"]: "" }), 0);
+    writeFileSync(list, "0b  maiaos-node-0.1.0-canary.9.tgz\n");
+    assert.notEqual(runIn(work, LIST_CHECK, { ["DIGESTS"]: reported }), 0);
+  });
+});
 
 const FIRST_PULL = { number: 10, title: "feat(node): add a" };
 const SECOND_PULL = { number: 11, title: "fix(sdk): fix b" };
