@@ -428,6 +428,23 @@ Connection limits, from the browser suite's finding of 28 November:
 
 Held, not a row: signing and notarization of the Mac app wait for the owner (a paid developer account and its secrets, Q5).
 
+## HTML: live HTML in Session views
+
+Bar: HTML an agent writes shows live in the Session's transcript, in the browser and in the desktop app, and the page it runs reaches nothing of Maia (owner, 28 November 2026).
+
+Rules for every row:
+
+- Untrusted HTML runs only in a frame sandboxed to `allow-scripts`, so it has an opaque origin: no app storage, no cookie, no Node bearer, no parent document.
+- The app's content policy is never loosened for it. The frame loads one static document from the app's own origin that carries its own policy (no network, no remote script), and takes the HTML by message.
+- A preview never opens a `blob:` or `data:` address the app page made; a tab of its own hosts the same sandboxed frame.
+- The client reads no file by itself. A file an agent wrote previews only from what the Node sends.
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| HTML-1 | Main lane (protocol, SDK, Node, CLI). An `html` content part in the Session protocol: inline HTML text, or a reference to a file in the Session's worktree (path, digest, size), each with a bounded size; SDK parity, Node emission and `--json` export in the CLI. When the agent rewrites the file the Node sends the part again with the new digest, and the preview reloads. Today a transcript message carries text of at most 4000 characters, and a file an agent wrote appears only as a path in a tool call | New contract cases in `pnpm --filter @maiaos/protocol test` and `pnpm --filter @maiaos/sdk test`, emission cases in `pnpm --filter @maiaos/node test` and export cases in `pnpm --filter @maiaos/cli test`: both forms round-trip, a part over the bound is refused, and a rewritten file gives a part with a new digest | 2 of 2 forms carried by 4 of 4 surfaces; 0 parts over the bound accepted; 1 new part per rewrite | a path outside the Session's worktree is refused; a file that changed after its digest was taken is sent again, never served under the old digest | — | none | runtime | Planned |
+| HTML-2 | Main lane (web). A fenced `html` block in a message or in tool output renders live in a sandboxed frame, with a rendered and source toggle, copy, a tab of its own, full screen, and a height that follows the page up to a cap and can be dragged. The desktop shell does not offer it yet: its policy frames nothing (`frame-src 'none'`), and the frame's isolation from the shell bridge is not proven, so the block shows as source there | `apps/web/e2e/shell/html-preview.spec.ts` in `pnpm --filter @maiaos/web test:e2e` at desktop, tablet and phone widths: the escape suite (parent and top document, top navigation, cookie, storage, a request to the Node, a window to a `blob:` address, a dialog, a spoofed message), a script-heavy page, a page of several megabytes, the toggle, copy and the tab; and the unit tests of `apps/web/src/html-preview` and `apps/web/scripts/next-config.test.ts` in `pnpm --filter @maiaos/web test` | html blocks render live in a sandboxed frame with 0 escape paths in the escape suite; 0 requests from the frame other than its own document; height capped at 480 px | a host that loads no frame shows the source and says so; a block with another label or none shows source first; a message that is not from the frame, or of another shape, is ignored | — | none | clients | Review (#682) |
+
 ## HLS: headless setup, configuration and migration
 
 Bar: Maia setup, configuration and migration are fully doable through the CLI, headless and drivable by an agent, so that an external assistant agent runs the whole setup and the migration from a person's current stack with no person at a graphical screen (owner, 28 November 2026, D-424).

@@ -422,9 +422,11 @@ panel; this app adds no `fetch` or `WebSocket` of its own.
 
 `next.config.ts` sets a strict policy on every response: `default-src 'self'`;
 `connect-src 'self'` (the Node API is on the page's own origin);
-`object-src 'none'`; `base-uri 'self'`; `form-action 'self'`;
-`frame-ancestors 'none'`; plus `Referrer-Policy: no-referrer`, HSTS, COOP,
-`X-Content-Type-Options`, `X-Frame-Options` and `Permissions-Policy`.
+`frame-src 'self'`; `object-src 'none'`; `base-uri 'self'`;
+`form-action 'self'`; `frame-ancestors 'none'`; plus
+`Referrer-Policy: no-referrer`, HSTS, COOP, `X-Content-Type-Options`,
+`X-Frame-Options` and `Permissions-Policy`. One path gets a policy of its own:
+the preview frame's document, below.
 
 `script-src` and `style-src` carry `'unsafe-inline'`, and no `'unsafe-eval'`
 in production (development adds it for hot reload). A Next page needs inline
@@ -432,6 +434,62 @@ scripts for its streamed payload and for the theme script. The alternative, a
 nonce, needs a per-request proxy and dynamic rendering of every page, which
 gives up the prerendered pages this app serves. Moving to nonces is a
 decision for a slice that already renders per request.
+
+### HTML an agent writes
+
+A fenced `html` block in a message or in a tool's output shows as the page it
+makes (`src/html-preview`), with a toggle to its source, Copy, a tab of its
+own and full screen. A block that only looks like HTML (`htm`, `xhtml`, or no
+language over a whole document) offers the same preview with the source
+showing first, so nothing runs before a person asks. Agent output outside a
+fence is still text: the app's own pages never take agent HTML into their
+document.
+
+The page runs in one place, a frame the app controls:
+
+- **Opaque origin.** The frame is `<iframe sandbox="allow-scripts">`, without
+  `allow-same-origin`. Its document cannot read the app's cookies, storage,
+  tokens or DOM, and it gets no `allow-top-navigation`, `allow-popups`,
+  `allow-forms` or `allow-modals`.
+- **A static document, not `srcdoc`.** The frame loads
+  `/html-preview/frame.html`, the same bytes for every preview, and the page
+  sends it the HTML by `postMessage`. A `srcdoc` or `blob:` frame would
+  inherit the page's policy: under this app's policy its scripts could send
+  requests to the Node's origin, and under a policy of `script-src 'self'`
+  they would not run at all.
+- **Its own policy.** `next.config.ts` sends that one path
+  `default-src 'none'`, `connect-src 'none'`, inline scripts and styles only,
+  images, media and fonts as `data:` or `blob:` only, `frame-src 'none'`,
+  `form-action 'none'`, `frame-ancestors 'self'` and `sandbox allow-scripts`.
+  No `fetch`, socket, beacon, remote script or remote image leaves the frame.
+  The document repeats the content rules in a `<meta>`, and its script starts
+  only with an opaque origin, so a host that serves it without the headers
+  shows nothing instead of running it unsandboxed.
+- **Messages.** The page accepts two message shapes, and only from the
+  frame's own window: that the frame is ready, and its height, which is kept
+  between 64 and 480 pixels (HTML without a doctype gets one, so a fragment
+  lays out in standards mode and is as tall as its content, not as tall as
+  the frame). The frame is sent a request to say it is ready
+  and then the HTML, once, and nothing else. Its origin is opaque, so those
+  messages name no target origin.
+- **A tab of its own** is the app's page `/html-preview` holding the same
+  sandboxed frame. It asks the page that opened it for the HTML, and both
+  sides check the window and the app's origin. No `blob:` or `data:` address
+  is ever opened: such an address would run on the app's origin.
+
+What the frame can still do: spend the tab's processor (a page that loops
+forever stops the tab in a browser that runs the frame in the page's own
+process), and send itself to an address of the app's origin. That request is
+a cross-site `GET` without the session cookie (`SameSite=Strict`), its answer
+stays in the sandbox, and the app's own pages refuse to be framed.
+`e2e/shell/html-preview.spec.ts` is the escape suite: each of these claims is
+a check there, at every width.
+
+A written `.html` file is not previewed yet: the transcript carries the
+file's path and not its content, and the client reads no file on its own.
+A host whose policy lets no frame load (the desktop shell today,
+`frame-src 'none'`) shows the source and says the live preview is not
+offered there.
 
 ## Layout
 
@@ -448,6 +506,7 @@ decision for a slice that already renders per request.
 | `src/top-bar`       | The 40 px bar, the breadcrumb and the right-pane toggle                                                                     |
 | `src/workbench`     | The centre: the Sessions page that joins the panes, and the right pane's open state                                         |
 | `src/stream`        | One Session's transcript and running turn, and the transcript view                                                          |
+| `src/html-preview`  | HTML an agent wrote, live: the sandboxed frame, its static document and policy, and the preview's tab                       |
 | `src/composer`      | The composer: its field, the harness line, Send, and the queue, steer and send commands                                     |
 | `src/threads`       | The right pane: Threads, Details and the Rename, Stop and Archive commands                                                  |
 | `src/new-session`   | The New Session dialog: its form, its state and the command that starts a Session with its first turn                       |

@@ -252,6 +252,40 @@ export const nameExecutor = async (page: Page, executor: string) => {
 
 const OPERATIONS = "**/panel/api/operations";
 
+/** One message of a transcript a spec writes itself. */
+export type SpokenMessage = {
+  readonly role: "assistant" | "tool" | "user";
+  readonly text: string;
+  readonly toolName?: string;
+};
+
+/**
+ * Answers every `session.history.read` with this transcript, so a spec
+ * shows the page exact words an agent might write. Every other request
+ * reaches the Node unchanged.
+ */
+export const speak = (page: Page, messages: readonly SpokenMessage[]) =>
+  page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (operation?.method !== "session.history.read") {
+      await route.fallback();
+      return;
+    }
+    await answer(route, operation.messageId, {
+      executor: "claude-code",
+      method: "session.history.read",
+      nativeId: "native_spoken",
+      ...pageOf(
+        messages.map((message, index) => ({
+          ...message,
+          index,
+          truncated: false,
+        })),
+        operation.parameters,
+      ),
+    });
+  });
+
 /** What `fakeUsage` reports: the count of answers it laid windows over. */
 export type UsageFake = { readonly answers: () => number };
 

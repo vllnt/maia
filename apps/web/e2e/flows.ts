@@ -216,6 +216,14 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-html-preview",
+    operations: ["session.history.read"],
+    routeKinds: ["session"],
+    title:
+      "HTML an agent writes runs live in a sandboxed frame that reaches nothing of the app",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-send",
     operations: ["turn.cancel", "turn.queue.list", "turn.send"],
     routeKinds: ["session"],

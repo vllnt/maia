@@ -2,7 +2,9 @@
 
 import { CodeBlock } from "@vllnt/ui";
 
-import { blocksOf } from "./blocks";
+import { HtmlPreview, previewViewOf } from "../../../html-preview";
+
+import { type Block as MessageBlock, blocksOf } from "./blocks";
 import { type LinkContext, LinkedText } from "./linked-text";
 import {
   inlineOf,
@@ -118,10 +120,41 @@ const Block = ({
 };
 
 /**
+ * A fenced block: HTML as a live preview in its sandboxed frame, anything
+ * else in the UI package's code block (highlighting, language, copy).
+ */
+const Fenced = ({
+  block,
+}: {
+  readonly block: Extract<MessageBlock, { kind: "code" }>;
+}) => {
+  const view = previewViewOf(block.language, block.code);
+  return view === undefined ? (
+    <CodeBlock
+      className="my-0 max-w-full"
+      language={block.language ?? "text"}
+      showLanguage
+    >
+      {block.code}
+    </CodeBlock>
+  ) : (
+    <HtmlPreview html={block.code} view={view} />
+  );
+};
+
+/** The live previews of the HTML blocks a text fences, in order; nothing when it fences none. */
+export const HtmlPreviews = ({ text }: { readonly text: string }) =>
+  blocksOf(text).flatMap((block) =>
+    block.kind === "code" &&
+    previewViewOf(block.language, block.code) !== undefined
+      ? [<Fenced block={block} key={block.at} />]
+      : [],
+  );
+
+/**
  * A message's text as Markdown: headings, lists, quotes and paragraphs with
- * inline code, bold and links, and each fenced block in the UI package's code
- * block (highlighting, language, copy). Raw HTML stays text. `className` adds
- * the bubble or the width.
+ * inline code, bold and links, and each fenced block as `Fenced` shows it.
+ * HTML outside a fence stays text. `className` adds the bubble or the width.
  */
 export const MessageBody = ({
   className = "",
@@ -135,16 +168,7 @@ export const MessageBody = ({
   <div className={`${TEXT} flex flex-col gap-y-2 ${className}`}>
     {blocksOf(text).flatMap((block) =>
       block.kind === "code"
-        ? [
-            <CodeBlock
-              className="my-0 max-w-full"
-              key={block.at}
-              language={block.language ?? "text"}
-              showLanguage
-            >
-              {block.code}
-            </CodeBlock>,
-          ]
+        ? [<Fenced block={block} key={block.at} />]
         : markdownOf(block.text).map((part, index) => (
             <Block
               block={part}

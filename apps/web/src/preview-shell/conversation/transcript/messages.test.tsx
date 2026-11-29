@@ -167,5 +167,25 @@ describe("ToolMessage", () => {
     );
     expect(html).toContain("read_file");
     expect(html).toContain("The Node cut this message short.");
+    expect(html).not.toContain("<iframe");
+  });
+
+  it("previews each HTML block its output fences, in the sandboxed frame", () => {
+    const html = renderToStaticMarkup(
+      <ToolMessage
+        message={{
+          id: "t",
+          kind: "tool",
+          name: "write_file",
+          output:
+            "wrote page.html\n```html\n<p>one</p><script>alert(1)</script>\n```\n```ts\nconst a = 1;\n```",
+          truncated: false,
+        }}
+      />,
+    );
+    expect(html.match(/<iframe/gu)).toHaveLength(1);
+    expect(html).toContain('sandbox="allow-scripts"');
+    expect(html).toContain('src="/html-preview/frame.html"');
+    expect(html).not.toContain("<script>");
   });
 });

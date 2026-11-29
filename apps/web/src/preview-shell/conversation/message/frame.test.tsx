@@ -68,6 +68,26 @@ describe("MessageBody", () => {
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
   });
 
+  it("runs an html block in the sandboxed frame, and never puts its markup in the page", () => {
+    const html = body(
+      "Here:\n```html\n<script>alert(1)</script><p>hi</p>\n```",
+    );
+    expect(html).toContain('aria-label="HTML preview"');
+    expect(html).toMatch(/<iframe[^>]* sandbox="allow-scripts"/u);
+    expect(html).toMatch(/<iframe[^>]* src="\/html-preview\/frame\.html"/u);
+    expect(html).not.toContain("srcdoc");
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("alert(1)");
+  });
+
+  it("offers a block that only looks like HTML with its source first, running nothing", () => {
+    const html = body("```\n<!doctype html>\n<script>alert(1)</script>\n```");
+    expect(html).toContain('aria-label="HTML preview"');
+    expect(html).not.toContain("<iframe");
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("alert");
+  });
+
   it("links a URL to a new tab", () => {
     const html = body("See https://example.com.");
     expect(html).toContain('href="https://example.com"');
