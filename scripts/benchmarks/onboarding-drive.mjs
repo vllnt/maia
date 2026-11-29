@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
@@ -62,11 +62,10 @@ import {
  * Build first: `pnpm --filter "@maiaos/node..." --filter "@maiaos/cli..." build`.
  *
  * @typedef {import("node:child_process").ChildProcess} ChildProcess
- * @typedef {import("./onboarding-flow.mjs").Counts} Counts
- * @typedef {Readonly<{ counts: Counts; firstAnswerSeconds: number; substitutions: ReadonlyArray<string> }>} DriveResult
+ * @typedef {Readonly<{ firstAnswerSeconds: number; prompts: number; substitutions: ReadonlyArray<string>; terminals: number }>} DriveResult what the drive observed; commands and copied values come from the document alone
  * @typedef {Readonly<{ bin: string; environment: NodeJS.ProcessEnv; repository: string; root: string }>} Fixture
  * @typedef {Readonly<{ cwd: string; environment: NodeJS.ProcessEnv }>} Where
- * @typedef {{ copied: number; held: ChildProcess[]; questions: number; sandbox: boolean; session: string; substitutions: string[]; values: Map<string, string> }} Tally
+ * @typedef {{ held: ChildProcess[]; questions: number; sandbox: boolean; session: string; started?: number; substitutions: string[]; values: Map<string, string> }} Tally
  */
 
 export const REPOSITORY_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -154,6 +153,12 @@ const writeFixture = async (root, bin) => {
   return source;
 };
 
+/** @param {ReadonlyArray<string>} folders */
+const removeFolders = (...folders) =>
+  Promise.all(
+    folders.map((path) => rm(path, { force: true, recursive: true })),
+  );
+
 /** @returns {Promise<Fixture>} */
 const makeFixture = async () => {
   const root = await realpath(
@@ -162,7 +167,12 @@ const makeFixture = async () => {
   const bin = await realpath(
     await mkdtemp(join(tmpdir(), "maia-onboarding-bin-")),
   );
-  const source = await writeFixture(root, bin);
+  const source = await writeFixture(root, bin).catch(
+    async (/** @type {unknown} */ error) => {
+      await removeFolders(root, bin);
+      throw error;
+    },
+  );
   return {
     bin,
     environment: environmentOf(root, bin, source),
@@ -218,7 +228,7 @@ const onTerminal = (line, { cwd, environment }) => {
   /** @type {Promise<{ output: string; questions: number }>} */
   const exited = new Promise((resolve, reject) => {
     child.once("error", reject);
-    child.once("exit", (code) => {
+    child.once("close", (code) => {
       child.stdin.end();
       const output = plain(seen.output);
       if (code === 0) resolve({ output, questions: seen.questions });
@@ -229,19 +239,38 @@ const onTerminal = (line, { cwd, environment }) => {
   return withinTime(exited, `'${line}'`, () => child.kill("SIGKILL"));
 };
 
+/** Whether a child has ended, by an exit code or a signal. @param {ChildProcess} child */
+const ended = (child) => child.exitCode !== null || child.signalCode !== null;
+
 /**
- * Starts a command that keeps its terminal, the Node, and resolves once it
- * printed its ready line.
- * @param {string} line @param {Where} where
+ * Signals a held command's whole process group; a group already gone is
+ * nothing to stop.
+ * @param {ChildProcess} child @param {NodeJS.Signals} signal
+ */
+const killGroup = (child, signal) => {
+  if (child.pid === undefined) return;
+  try {
+    process.kill(-child.pid, signal);
+  } catch (error) {
+    if (at(error, ["code"]) !== "ESRCH") throw error;
+  }
+};
+
+/**
+ * Starts a command that keeps its terminal, the Node, adds it to `held` at
+ * once, so every failure path stops it, and resolves once it printed its
+ * ready line.
+ * @param {string} line @param {Where} where @param {ChildProcess[]} held
  * @returns {Promise<ChildProcess>}
  */
-const inForeground = (line, { cwd, environment }) => {
+const inForeground = (line, { cwd, environment }, held) => {
   const child = spawn("/bin/sh", ["-c", `exec ${line}`], {
     cwd,
     detached: true,
     env: environment,
     stdio: ["ignore", "pipe", "pipe"],
   });
+  held.push(child);
   const seen = { stderr: "", stdout: "" };
   child.stderr.on("data", (/** @type {Buffer} */ chunk) => {
     seen.stderr = (seen.stderr + chunk.toString("utf8")).slice(-4000);
@@ -258,19 +287,18 @@ const inForeground = (line, { cwd, environment }) => {
       );
     });
   });
-  return withinTime(ready, `'${line}' to be ready`, () =>
-    child.kill("SIGKILL"),
-  );
+  return withinTime(ready, `'${line}' to be ready`, () => {
+    killGroup(child, "SIGKILL");
+  });
 };
 
 /** Stops a held command and its process group. @param {ChildProcess} child */
 const stop = async (child) => {
-  if (child.exitCode !== null || child.pid === undefined) return;
-  const { pid } = child;
+  if (ended(child)) return;
   const exited = new Promise((resolve) => child.once("exit", resolve));
-  process.kill(-pid, "SIGTERM");
+  killGroup(child, "SIGTERM");
   const timer = setTimeout(() => {
-    process.kill(-pid, "SIGKILL");
+    killGroup(child, "SIGKILL");
   }, EXIT_TIMEOUT_MS);
   await exited;
   clearTimeout(timer);
@@ -304,7 +332,9 @@ const at = (value, path) =>
  */
 const sandboxRuns = async (fixture) => {
   const child = cliJson(["status"], fixture);
-  const chunks = await child.stdout.toArray();
+  const chunks = await withinTime(child.stdout.toArray(), "maia status", () =>
+    child.kill("SIGKILL"),
+  );
   const status = JSON.parse(Buffer.concat(chunks).toString("utf8"));
   const host = at(status, ["result", "executorHost"]);
   return !(
@@ -337,12 +367,16 @@ const firstAnswer = (session, fixture) => {
     child.stdout.on("data", (/** @type {Buffer} */ chunk) => {
       const lines = (buffer.text + chunk.toString("utf8")).split("\n");
       buffer.text = lines.pop() ?? "";
-      const records = lines
-        .filter((line) => line.trim() !== "")
-        .flatMap(recordsOf);
-      if (records.some(isAnswer)) resolve(true);
+      try {
+        const records = lines
+          .filter((line) => line.trim() !== "")
+          .flatMap(recordsOf);
+        if (records.some(isAnswer)) resolve(true);
+      } catch (error) {
+        reject(error instanceof Error ? error : new Error(String(error)));
+      }
     });
-    child.once("exit", (code) => {
+    child.once("close", (code) => {
       reject(
         new Error(
           `the Session's stream ended (${String(code)}) before an answer`,
@@ -395,13 +429,11 @@ const lineToRun = (line, tally, repository) => {
  */
 const runLine = async (tally, line, fixture) => {
   const run = lineToRun(line, tally, fixture.repository);
-  tally.copied += placeholdersOf(line).filter((name) =>
-    Object.hasOwn(COPIED, name),
-  ).length;
   if (run === undefined || programOf(run) === "cd") return;
   const where = { cwd: fixture.repository, environment: fixture.environment };
   if (HOLDS_TERMINAL.has(programOf(run))) {
-    tally.held.push(await inForeground(run, where));
+    tally.started ??= performance.now();
+    await inForeground(run, where, tally.held);
     tally.sandbox = await sandboxRuns(fixture);
     return;
   }
@@ -430,7 +462,6 @@ const runFlow = async (lines, tally, fixture) => {
 
 /** @returns {Tally} */
 const newTally = () => ({
-  copied: 0,
   held: [],
   questions: 0,
   sandbox: true,
@@ -440,29 +471,26 @@ const newTally = () => ({
 });
 
 /**
- * The counts and the time a finished drive measured.
- * @param {import("./onboarding-flow.mjs").Flow} flow @param {Tally} tally @param {number} started
+ * What a finished drive observed: the questions the CLI asked, the
+ * terminals still held, and the seconds from the Node's start.
+ * @param {Tally} tally
  * @returns {DriveResult}
  */
-const resultOf = (flow, tally, started) => ({
-  counts: {
-    commands: flow.commands.length,
-    copiedValues: tally.copied,
-    prompts: tally.questions,
-    terminals: 1 + tally.held.filter((child) => child.exitCode === null).length,
-  },
-  firstAnswerSeconds: Math.round((performance.now() - started) / 10) / 100,
+const resultOf = (tally) => ({
+  firstAnswerSeconds:
+    Math.round((performance.now() - (tally.started ?? Number.NaN)) / 10) / 100,
+  prompts: tally.questions,
   substitutions: [...new Set(tally.substitutions)],
+  terminals: 1 + tally.held.filter((child) => !ended(child)).length,
 });
 
 /** Stops what the drive holds and removes its folders. @param {Tally} tally @param {Fixture} fixture */
 const cleanUp = async (tally, fixture) => {
-  await Promise.all(tally.held.map(stop));
-  await Promise.all(
-    [fixture.root, fixture.bin].map((path) =>
-      rm(path, { force: true, recursive: true }),
-    ),
-  );
+  try {
+    await Promise.all(tally.held.map(stop));
+  } finally {
+    await removeFolders(fixture.root, fixture.bin);
+  }
 };
 
 /**
@@ -476,15 +504,21 @@ export const driveFlow = async (markdown) => {
   );
   const fixture = await makeFixture();
   const tally = newTally();
-  const started = performance.now();
+  const killHeld = () => {
+    tally.held.forEach((child) => {
+      killGroup(child, "SIGKILL");
+    });
+  };
+  process.once("exit", killHeld);
   try {
     await runFlow(
       flow.commands.map(({ line }) => line),
       tally,
       fixture,
     );
-    return resultOf(flow, tally, started);
+    return resultOf(tally);
   } finally {
+    process.off("exit", killHeld);
     await cleanUp(tally, fixture);
   }
 };
@@ -493,6 +527,9 @@ export const driveFlow = async (markdown) => {
 export const cannotDrive = () => {
   if (process.platform !== "linux")
     return "the drive types answers through util-linux script(1), which Linux has and macOS lacks";
+  const script = spawnSync("script", ["--version"], { encoding: "utf8" });
+  if (!(script.stdout ?? "").includes("util-linux"))
+    return "no util-linux script(1) on PATH to run the commands on a terminal";
   const missing = [NODE_BIN, CLI_BIN].filter((path) => !existsSync(path));
   return missing.length === 0
     ? undefined
@@ -509,6 +546,8 @@ const percentile = (samples, rank) =>
 const main = async () => {
   const index = process.argv.indexOf("--runs");
   const runs = index === -1 ? 1 : Number(process.argv[index + 1]);
+  if (!Number.isInteger(runs) || runs < 1)
+    throw new Error("--runs takes a whole number, 1 or more");
   const reason = cannotDrive();
   if (reason !== undefined) throw new Error(reason);
   /** @type {DriveResult[]} */

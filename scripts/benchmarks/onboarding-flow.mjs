@@ -3,9 +3,11 @@
  * path from nothing to a Session that answers, counted from the quick start
  * itself, so a later onboarding slice proves itself by lowering a number.
  *
- * The flow is every command in the `sh` blocks of the quick start's numbered
- * steps, up to and including the step that runs `maia session create`, which
- * sends the first message; the answer then arrives with no further command.
+ * The flow is every command in the shell blocks of the quick start's
+ * numbered steps (`## 1. `), up to and including the step that runs
+ * `maia session create --text`, which sends the first message; the answer
+ * then arrives with no further command. A heading without a number ends a
+ * step, a `#` comment is not a command and a `\` continuation is one.
  *
  * - `commands`: the command lines a person types, `cd` included.
  * - `prompts`: the questions a person answers, as the steps quote them
@@ -32,7 +34,7 @@ export const BUDGET_FILE = "scripts/benchmarks/onboarding-budget.json";
 export const COUNT_NAMES = ["commands", "prompts", "copiedValues", "terminals"];
 
 /** The command that sends the first message, where the flow ends. */
-const LAST_COMMAND = /^maia session create\b/u;
+const LAST_COMMAND = /^maia session create\b.*\s--text\b/u;
 
 /**
  * Placeholders a person fills from an earlier command's output, with the
@@ -53,9 +55,20 @@ export const HOLDS_TERMINAL = new Set(["maia-node"]);
 const STEP_HEADING = /^## (\d+)\. /u;
 const PROMPT = /`([^`]*\?)`/gu;
 const PLACEHOLDER = /<[a-z][a-z-]*>/gu;
+/** The fence languages whose lines a person types into a shell. */
+const SHELL_LANGUAGES = new Set(["bash", "console", "sh", "shell"]);
+/** A `#` at the start of a word, with balanced quotes after it. */
+const COMMENT = /(?<=^|\s)#(?=(?:[^'"]|'[^']*'|"[^"]*")*$)/u;
 
-/** @param {string} line */
-const withoutComment = (line) => line.replace(/\s+#.*$/u, "").trim();
+/**
+ * A shell line without its comment: a `#` that starts a word outside quotes
+ * starts the comment, so `'Fix #1'` keeps its `#`.
+ * @param {string} line
+ */
+export const withoutComment = (line) => {
+  const end = line.search(COMMENT);
+  return (end === -1 ? line : line.slice(0, end)).trim();
+};
 
 /** @param {string} line */
 export const programOf = (line) => line.split(/\s+/u)[0] ?? "";
@@ -64,40 +77,80 @@ export const programOf = (line) => line.split(/\s+/u)[0] ?? "";
 export const placeholdersOf = (line) => line.match(PLACEHOLDER) ?? [];
 
 /**
- * Splits the document into its numbered steps: the commands of their `sh`
+ * @typedef {{ commands: FlowCommand[]; number: number; prompts: string[] }} Step
+ * @typedef {{ current: Step | undefined; fence: string | undefined; pending: string; steps: Step[] }} Reading
+ */
+
+/**
+ * One line inside a fence: a shell line joins a `\` continuation and adds
+ * the command to the current step.
+ * @param {Reading} reading @param {string} line
+ */
+const readFenced = (reading, line) => {
+  if (
+    reading.current === undefined ||
+    !SHELL_LANGUAGES.has(reading.fence ?? "")
+  )
+    return;
+  const joined = `${reading.pending}${line.trim()}`;
+  if (joined.endsWith("\\")) {
+    reading.pending = `${joined.slice(0, -1).trimEnd()} `;
+    return;
+  }
+  reading.pending = "";
+  const command = withoutComment(joined);
+  if (command !== "")
+    reading.current.commands.push({
+      line: command,
+      step: reading.current.number,
+    });
+};
+
+/**
+ * One line outside a fence: a numbered `## ` heading opens a step, any other
+ * `## ` heading closes it, and prose adds the questions it quotes.
+ * @param {Reading} reading @param {string} line
+ */
+const readProse = (reading, line) => {
+  if (line.startsWith("## ")) {
+    const heading = STEP_HEADING.exec(line);
+    reading.current =
+      heading === null
+        ? undefined
+        : { commands: [], number: Number(heading[1]), prompts: [] };
+    if (reading.current !== undefined) reading.steps.push(reading.current);
+    return;
+  }
+  reading.current?.prompts.push(
+    ...[...line.matchAll(PROMPT)].map((match) => match[1] ?? ""),
+  );
+};
+
+/**
+ * Splits the document into its numbered steps: the commands of their shell
  * blocks and the questions their prose quotes.
  * @param {string} markdown
  */
 const stepsOf = (markdown) => {
-  /** @type {Array<{ commands: FlowCommand[]; number: number; prompts: string[] }>} */
-  const steps = [];
-  const fence = { language: "", open: false };
+  /** @type {Reading} */
+  const reading = {
+    current: undefined,
+    fence: undefined,
+    pending: "",
+    steps: [],
+  };
   markdown.split("\n").forEach((line) => {
-    if (line.startsWith("```")) {
-      Object.assign(fence, {
-        language: line.slice(3).trim(),
-        open: !fence.open,
-      });
+    if (line.trimStart().startsWith("```")) {
+      reading.fence =
+        reading.fence === undefined
+          ? (line.trim().slice(3).split(/\s+/u)[0] ?? "")
+          : undefined;
       return;
     }
-    const heading = STEP_HEADING.exec(line);
-    if (!fence.open && heading !== null) {
-      steps.push({ commands: [], number: Number(heading[1]), prompts: [] });
-      return;
-    }
-    const step = steps.at(-1);
-    if (step === undefined || line.startsWith("## ")) return;
-    if (!fence.open) {
-      step.prompts.push(
-        ...[...line.matchAll(PROMPT)].map((match) => match[1] ?? ""),
-      );
-      return;
-    }
-    const command = withoutComment(line);
-    if (fence.language === "sh" && command !== "")
-      step.commands.push({ line: command, step: step.number });
+    if (reading.fence === undefined) readProse(reading, line);
+    else readFenced(reading, line);
   });
-  return steps;
+  return reading.steps;
 };
 
 /**
@@ -113,7 +166,7 @@ export const parseFlow = (markdown) => {
   );
   if (last === -1)
     throw new Error(
-      `${FLOW_DOCUMENT}: no step runs 'maia session create', so the flow has no end`,
+      `${FLOW_DOCUMENT}: no step runs 'maia session create' with --text, so the flow has no end`,
     );
   const included = steps.slice(0, last + 1);
   return {
