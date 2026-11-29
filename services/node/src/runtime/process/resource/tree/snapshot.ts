@@ -301,6 +301,7 @@ const hardResourceViolation = (
   ) {
     return "cpu_time_limit";
   }
+  return undefined;
 };
 
 export const policyViolation = (

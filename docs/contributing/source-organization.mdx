@@ -277,8 +277,8 @@ Each exemption covers only the rules named, never neighboring helpers:
 - **Outside the source roots:** `e2e/` journeys, package `scripts/`, native code
   and build output.
 
-`scripts/quality/lint-policy.mjs` requires each of the three configs to import
-the canonical `sourceOrganization` export and compose it in its default array.
+`scripts/quality/lint-policy.mjs` requires every ESLint config to import the
+canonical `sourceOrganization` export and compose it in its default array.
 It also forbids inline ESLint comments, local rule overrides and oversized
 sources. Do not disable the rules inline, downgrade them or ignore source trees.
 

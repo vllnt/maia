@@ -7,7 +7,7 @@ type FeatureSdkClient<TClient> = TClient extends "local-node"
   ? LocalNodeClient
   : TClient extends "voice-orchestrator"
     ? VoiceOrchestratorClient
-    : Record<never, never>;
+    : unknown;
 
 /** The registered operations that name an SDK operation; a method with `sdk: false` has none. */
 type SdkBoundFeatureOperation = Extract<

@@ -1171,6 +1171,7 @@ const managedOrdinaryProcess = (input: {
       terminate: terminateEntry(state, entry, "manual"),
     };
   }
+  return undefined;
 };
 
 const managedProcess = (

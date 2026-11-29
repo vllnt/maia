@@ -11,7 +11,7 @@ strictPeerDependencies: true
 # Convex preset. Maia's ESLint configurations import neither, so Convex itself
 # is never needed.
 packageExtensions:
-  "@convex-dev/eslint-plugin@4.0.0":
+  "@convex-dev/eslint-plugin@5.0.1":
     peerDependenciesMeta:
       convex:
         optional: true
@@ -26,6 +26,10 @@ overrides:
   # deepmerge-ts ^7.1.5; GHSA-ggr8-5vv4-36mx is fixed only in 8.0.0, whose
   # breaking changes touch Map merging, which the plugin never uses.
   "eslint-plugin-functional>deepmerge-ts": 8.0.0
+  # @convex-dev/eslint-plugin 5.0.1 (via @vllnt/eslint-config) depends on
+  # typescript ^5.9.2. Nothing here loads the plugin (see packageExtensions),
+  # so keep a third TypeScript out of the install (D-063).
+  "@convex-dev/eslint-plugin>typescript": "-"
   # Pi pins undici 8.10.2 exactly (still in Pi 1.4.0); 8.12.2, the same major,
   # fixes GHSA-xjj6-f33q-929c, GHSA-4qv8-2p9j-2685 and GHSA-f72v-6w45-q472.
   # Remove once Pi pins 8.12.2 or later.
@@ -36,6 +40,12 @@ peerDependencyRules:
   # Maia runs Claude with no MCP servers at all.
   ignoreMissing:
     - "@modelcontextprotocol/sdk"
+  # typescript-estree 8.73.0 (via @vllnt/eslint-config) loads its optional
+  # @typescript/native peer only for the experimental tsgo backend, which
+  # needs TypeScript 7.1 and which no ESLint configuration here turns on. The
+  # compiler stays 7.0.2 (D-063). Remove once the compiler moves to 7.1.
+  allowedVersions:
+    "@typescript-eslint/typescript-estree>@typescript/native": 7.0.2
 
 packages:
   - apps/*
@@ -65,8 +75,8 @@ catalog:
   # only from @typescript/native; `typescript` re-exports the TypeScript 6 API
   # for ESLint, Expo and repository scripts, and its bin is `tsc6`.
   "@typescript/native": npm:typescript@7.0.2
-  "@vllnt/eslint-config": 2.0.0-canary.86cefa5
-  "@vllnt/typescript": 2.0.0-canary.a1749e0
+  "@vllnt/eslint-config": 2.2.0
+  "@vllnt/typescript": 3.0.1
   eslint: 9.39.5
   effect: 4.0.0
   prettier: 3.9.6

@@ -606,6 +606,7 @@ const removalIdentityFailure = (
 ): ExecutionWorktreeFailure | undefined => {
   if (!exactStoredIdentity(stored, inspected)) return "identity_changed";
   if (inspected.dirty) return "worktree_dirty";
+  return undefined;
 };
 
 const removalInspectionPreflight = (

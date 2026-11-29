@@ -154,7 +154,7 @@ describe("isCollapsed", () => {
 describe("encodeLayout and decodeLayout", () => {
   it("writes panes in name order with rounded sizes", () => {
     expect(
-      encodeLayout({ centre: 40, panel: 39.876_544, rail: 20.123_456 }),
+      encodeLayout({ centre: 40, panel: 39.876544, rail: 20.123456 }),
     ).toBe("centre=40;panel=39.877;rail=20.123");
   });
 

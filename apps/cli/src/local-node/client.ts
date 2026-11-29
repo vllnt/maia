@@ -327,6 +327,7 @@ const localOperationError = (code: string): ProtocolError | undefined => {
   if (code === "deadline_exceeded") return LOCAL_DEADLINE_ERROR;
   if (code === "outcome_unknown") return LOCAL_OUTCOME_UNKNOWN_ERROR;
   if (code === "saturated") return LOCAL_SATURATED_ERROR;
+  return undefined;
 };
 
 const operationError = (error: unknown): ProtocolError => {

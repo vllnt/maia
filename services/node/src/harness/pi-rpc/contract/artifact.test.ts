@@ -164,7 +164,7 @@ describe("Pi RPC artifact resolver", () => {
 
   it("shares raw canonical ordering for punctuation, case, and non-ASCII paths", () => {
     const fixture = makeFixture();
-    const hostilePaths = [
+    const hostilePaths = new Set([
       "!punctuation.txt",
       "0-number.txt",
       "A-upper.txt",
@@ -173,7 +173,7 @@ describe("Pi RPC artifact resolver", () => {
       "a-lower.txt",
       "é-latin.txt",
       "Ω-greek.txt",
-    ];
+    ]);
     hostilePaths.forEach((relativePath) => {
       writeFileSync(join(fixture.packageRoot, relativePath), relativePath);
     });
@@ -183,7 +183,7 @@ describe("Pi RPC artifact resolver", () => {
     const expected = [...paths].sort(comparePiRpcManifestRelativePaths);
 
     expect(paths).toEqual(expected);
-    expect(paths.filter((path) => hostilePaths.includes(path))).toEqual(
+    expect(paths.filter((path) => hostilePaths.has(path))).toEqual(
       [...hostilePaths].sort(comparePiRpcManifestRelativePaths),
     );
     expect(() =>

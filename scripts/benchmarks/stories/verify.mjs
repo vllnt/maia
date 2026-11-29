@@ -204,13 +204,12 @@ export const verify = (url, checks) => {
   const { faults = [] } = /** @type {{ faults?: ReadonlyArray<string> }} */ (
     parse(readFileSync(join(dirname(file), "..", `${id}.yaml`), "utf8"))
   );
-  const fired = (environment("MAIA_BENCH_FAULTS") ?? "").split(",");
+  const fired = new Set((environment("MAIA_BENCH_FAULTS") ?? "").split(","));
   /** @type {{ reason?: string; result: "fail" | "pass" | "unsupported" }} */
   let outcome = { result: "pass" };
   try {
     faults.forEach((fault) => {
-      if (!fired.includes(fault))
-        unsupported(`the ${fault} fault did not fire`);
+      if (!fired.has(fault)) unsupported(`the ${fault} fault did not fire`);
     });
     checks();
   } catch (error) {

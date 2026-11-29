@@ -63,7 +63,7 @@ describe("the worker stand-in as a process", () => {
     });
     expect(served.status).toBe(0);
     expect(
-      JSON.parse(`[${served.stdout.trim().split("\n").join(",")}]`),
+      JSON.parse(`[${served.stdout.trim().replaceAll("\n", ",")}]`),
     ).toEqual([
       { id: 1, jsonrpc: "2.0", result: {} },
       { id: 2, jsonrpc: "2.0", result: { tools: [] } },

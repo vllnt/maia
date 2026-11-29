@@ -3,6 +3,7 @@ import { Buffer } from "node:buffer";
 import { spawn, spawnSync } from "node:child_process";
 import console from "node:console";
 import { once } from "node:events";
+import fs from "node:fs";
 import {
   chmodSync,
   chownSync,
@@ -19,7 +20,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";

@@ -4,6 +4,7 @@
     "allowImportingTsExtensions": true,
     "allowJs": true,
     "checkJs": true,
+    "exactOptionalPropertyTypes": false,
     "rootDir": "../../..",
     "types": ["node"]
   },

@@ -2,6 +2,7 @@ import { nodejs } from "@vllnt/eslint-config/nodejs";
 import { turbo } from "@vllnt/eslint-config/turbo";
 
 import { effectBoundaries } from "./scripts/eslint/effect-boundaries/index.mjs";
+import { projectServiceOnly } from "./scripts/eslint/project-service/index.mjs";
 import { sourceOrganization } from "./scripts/eslint/source-organization/index.mjs";
 import { testQuality } from "./scripts/eslint/test-quality/index.mjs";
 
@@ -21,6 +22,7 @@ export default [
   sourceOrganization,
   effectBoundaries,
   testQuality,
+  projectServiceOnly,
   {
     files: ["services/node/src/storage/migrations/v009-v019/v014.ts"],
     rules: {

@@ -1,6 +1,7 @@
 {
   "extends": "@vllnt/typescript/node-library.json",
   "compilerOptions": {
+    "exactOptionalPropertyTypes": false,
     "rootDir": "src",
     "types": ["node"]
   },

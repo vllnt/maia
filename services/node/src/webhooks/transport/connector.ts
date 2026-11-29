@@ -30,7 +30,7 @@ export const DEFAULT_DEADLINE_MILLISECONDS = 10_000;
 const resolveAll: Resolve = (host) =>
   Effect.tryPromise({
     catch: () => new ConnectorError({ code: "unresolvable" }),
-    try: () => lookup(host, { all: true, verbatim: true }),
+    try: () => lookup(host, { all: true, order: "verbatim" }),
   }).pipe(Effect.map((entries) => entries.map((entry) => entry.address)));
 
 const fail = (code: ConnectorErrorCode) =>

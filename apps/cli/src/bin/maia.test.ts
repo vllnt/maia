@@ -354,7 +354,7 @@ const listRelativeFiles = (root: string): string[] => {
       const absolute = `${directory}/${entry.name}`;
       return entry.isDirectory()
         ? visit(absolute)
-        : [relative(root, absolute).split("\\").join("/")];
+        : [relative(root, absolute).replaceAll("\\", "/")];
     });
   return visit(root).toSorted();
 };

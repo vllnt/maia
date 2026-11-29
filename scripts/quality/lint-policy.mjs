@@ -34,6 +34,9 @@ import { inspectTestGit } from "./test-git-policy.mjs";
 const configPattern = /(?:^|\/)eslint\.config\.(?:[cm]?[jt]s)$/u;
 const sourcePattern = /\.(?:[cm]?[jt]sx?)$/u;
 const manifestPattern = /^(?:apps|packages|services)\/[^/]+\/package\.json$/u;
+const projectConfigPattern = /(?:^|\/)tsconfig(?:\.[a-z]+)?\.json$/u;
+const disabledTypeCheckPattern =
+  /"(exactOptionalPropertyTypes|noFallthroughCasesInSwitch|noImplicitOverride|noImplicitReturns)"\s*:\s*false/gu;
 const workflowPattern = /^\.github\/workflows\/[^/]+\.ya?ml$/u;
 const actionManifestPattern = /(?:^|\/)action\.ya?ml$/u;
 const genericSourceRootPattern =
@@ -367,8 +370,8 @@ const unsupportedIgnores = (content) =>
 
 /**
  * The repository's own ESLint configs, which every ESLint config composes:
- * source organization (D-061) and the R0b Effect-boundary and test-quality
- * rules.
+ * source organization (D-061), the R0b Effect-boundary and test-quality
+ * rules, and the parser setting that keeps a lint run to one program.
  */
 const architectureConfigs = [
   {
@@ -380,6 +383,10 @@ const architectureConfigs = [
     name: "effectBoundaries",
   },
   { module: "scripts/eslint/test-quality/index.mjs", name: "testQuality" },
+  {
+    module: "scripts/eslint/project-service/index.mjs",
+    name: "projectServiceOnly",
+  },
 ];
 
 /** @param {ts.Statement} statement @param {string} expected @param {string} exported */
@@ -462,6 +469,22 @@ const inspectConfig = ({ content, path }) => {
       : []),
   ];
 };
+
+/**
+ * A project that turns off a type check the shared TypeScript preset turns on.
+ * The baseline names the projects that predate a flag and never grows
+ * (roadmap DX-STRICT), so a new project keeps every flag.
+ * @param {PolicyEntry} entry @returns {ReadonlyArray<string>}
+ */
+const inspectProjectTypeChecks = ({ content, path }) =>
+  projectConfigPattern.test(path)
+    ? Array.from(content.matchAll(disabledTypeCheckPattern), ([, flag]) =>
+        finding(
+          path,
+          `turns off ${String(flag)}, which the shared TypeScript preset turns on`,
+        ),
+      )
+    : [];
 
 /** @param {unknown} value @returns {value is Readonly<Record<string, string>>} */
 const isStringRecord = (value) => {
@@ -971,6 +994,7 @@ export const inspectLintPolicy = (entries) =>
     ...inspectSource(entry),
     ...inspectEnglishOnly(entry),
     ...inspectConfig(entry),
+    ...inspectProjectTypeChecks(entry),
     ...inspectManifest(entry),
     ...inspectWorkspaceCatalog(entry),
     ...inspectActionPolicy(entry),

@@ -21,7 +21,7 @@ describe("startup budget verdict", () => {
 
   it("retains a fail verdict when authenticated readiness exceeds its ceiling", () => {
     const verdict = startupBudgetVerdict({
-      authenticatedReadiness: samples(219.303_875),
+      authenticatedReadiness: samples(219.303875),
       bootstrap: samples(80),
       cliStatus: samples(60),
       cliStatusOutputBytes: Array.from({ length: 30 }, () => 128),
@@ -30,7 +30,7 @@ describe("startup budget verdict", () => {
     });
     expect(verdict.authenticatedReadiness).toBe("fail");
     expect(verdict.overall).toBe("fail");
-    expect(219.303_875).toBeGreaterThan(AUTHENTICATED_READINESS_P95_BUDGET_MS);
+    expect(219.303875).toBeGreaterThan(AUTHENTICATED_READINESS_P95_BUDGET_MS);
   });
 
   it("does not treat a later passing distribution as erasure of the fail policy", () => {

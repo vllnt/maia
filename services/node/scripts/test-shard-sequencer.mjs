@@ -22,7 +22,7 @@ const weights = JSON.parse(
 );
 
 export class WeightedShardSequencer extends BaseSequencer {
-  /** @param {Array<Specification>} files */
+  /** @override @param {Array<Specification>} files */
   async shard(files) {
     const { root, shard } = this.ctx.config;
     if (shard === undefined) return super.shard(files);

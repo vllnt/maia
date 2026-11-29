@@ -3,6 +3,7 @@
   "compilerOptions": {
     "allowImportingTsExtensions": true,
     "allowJs": true,
+    "exactOptionalPropertyTypes": false,
     "jsx": "react-jsx",
     "plugins": [{ "name": "next" }],
     "types": ["node"]

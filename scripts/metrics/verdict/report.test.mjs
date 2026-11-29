@@ -17,7 +17,7 @@ const rows = [
     head: 290_000,
     key: "cli.standalone.bytes",
     metric: "cli.standalone.bytes",
-    relative: 0.116_93,
+    relative: 0.11693,
     verdict: "fail",
   },
   {

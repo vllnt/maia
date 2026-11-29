@@ -44,7 +44,7 @@ void test("matches Student's t table values", () => {
   near(criticalT(0.95, 1000), 1.9623, 1e-4);
   // With one degree of freedom t is Cauchy: P(|T| > 1) = 0.5.
   near(twoSidedPValue(1, 1), 0.5, 1e-12);
-  near(twoSidedPValue(2.228_138_85, 10), 0.05, 1e-8);
+  near(twoSidedPValue(2.22813885, 10), 0.05, 1e-8);
   assert.equal(twoSidedPValue(0, 5), 1);
   assert.equal(twoSidedPValue(Number.POSITIVE_INFINITY, 5), 0);
 });
@@ -55,9 +55,9 @@ void test("Welch's t-test gives the hand-computed statistic, p-value and interva
   const result = compareMeans([1, 2, 3, 4, 5], [6, 7, 8, 9, 10]);
   assert.equal(result.difference, 5);
   near(result.degreesOfFreedom, 8, 1e-12);
-  near(result.pValue, 0.001_052_826, 1e-8);
-  near(result.lower, 5 - 2.306_004, 1e-5);
-  near(result.upper, 5 + 2.306_004, 1e-5);
+  near(result.pValue, 0.001052826, 1e-8);
+  near(result.lower, 5 - 2.306004, 1e-5);
+  near(result.upper, 5 + 2.306004, 1e-5);
   assert.equal(stars(result.pValue), "**");
 });
 

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { constVoid } from "effect/Function";
+
 import type { ManagedPiWorkerEvent } from "./protocol.js";
 import { type ManagedPiSession, ManagedPiWorker } from "./worker.js";
 
@@ -18,7 +20,7 @@ void test("initializes, runs one prompt, and replays duplicate terminal output",
   const events: ManagedPiWorkerEvent[] = [];
   const session: ManagedPiSession = {
     abort: () => Promise.resolve(),
-    dispose: () => void events.length,
+    dispose: constVoid,
     messages: [
       { content: [{ text: "Finished", type: "text" }], role: "assistant" },
     ],
@@ -72,7 +74,7 @@ void test("passes one credential to the session factory without emitting it", as
       received = input.providerCredential;
       return Promise.resolve({
         abort: () => Promise.resolve(),
-        dispose: () => void events.length,
+        dispose: constVoid,
         messages: [],
         prompt: () => Promise.resolve(),
         sessionId: "worker-session-credential",
@@ -111,7 +113,7 @@ void test("reserves initialization before awaiting the session factory", async (
   assert.ok(finish);
   finish({
     abort: () => Promise.resolve(),
-    dispose: () => void events.length,
+    dispose: constVoid,
     messages: [],
     prompt: () => Promise.resolve(),
     sessionId: "worker-session-reserved",
@@ -163,7 +165,7 @@ void test("acknowledges interruption only after abort settles", async () => {
   let finishPrompt: (() => void) | undefined;
   const session: ManagedPiSession = {
     abort: () => new Promise<void>((resolve) => (finishAbort = resolve)),
-    dispose: () => void events.length,
+    dispose: constVoid,
     messages: [],
     prompt: () => new Promise<void>((resolve) => (finishPrompt = resolve)),
     sessionId: "worker-session-1",
@@ -251,7 +253,7 @@ void test("preserves the prompt outcome when abort fails", async () => {
   let finishPrompt: (() => void) | undefined;
   const session: ManagedPiSession = {
     abort: () => Promise.reject(new Error("abort failed")),
-    dispose: () => void events.length,
+    dispose: constVoid,
     messages: [
       {
         content: [{ text: "Completed anyway", type: "text" }],
@@ -300,7 +302,7 @@ void test("rejects conflicting request reuse without running a second prompt", a
     () =>
       Promise.resolve({
         abort: () => Promise.resolve(),
-        dispose: () => void events.length,
+        dispose: constVoid,
         messages: [
           { content: [{ text: "Done", type: "text" }], role: "assistant" },
         ],

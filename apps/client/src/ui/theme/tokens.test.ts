@@ -15,7 +15,7 @@ const luminance = (hex: string) => {
   assert.ok(match, `${hex} is an opaque hex color`);
   const [red, green, blue] = match.slice(1).map((channel) => {
     const value = Number.parseInt(channel, 16) / 255;
-    return value <= 0.039_28 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * (red ?? 0) + 0.7152 * (green ?? 0) + 0.0722 * (blue ?? 0);
 };

@@ -69,11 +69,12 @@ const commandRefusal = (payload: {
       "session_command_refused",
       `The test executor declares no /${command} command at harness version 1.0.0.`,
     );
-  if (command === "login")
-    return makeNodeRuntimeError(
-      "session_command_refused",
-      "/login is refused: it changes login, which Maia owns; use connection.login.start.",
-    );
+  return command === "login"
+    ? makeNodeRuntimeError(
+        "session_command_refused",
+        "/login is refused: it changes login, which Maia owns; use connection.login.start.",
+      )
+    : undefined;
 };
 
 type Role = "operator" | "reader";

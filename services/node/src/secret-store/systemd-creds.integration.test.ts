@@ -63,12 +63,14 @@ const inDelegatedCgroup = (): boolean => {
     const lines = readFileSync("/proc/self/cgroup", "utf8").trimEnd();
     if (!lines.startsWith("0::/") || lines.includes("\n")) return false;
     const parent = dirname(join("/sys/fs/cgroup", lines.slice(3)));
-    const controllers = readFileSync(join(parent, "cgroup.controllers"), "utf8")
-      .trim()
-      .split(" ");
+    const controllers = new Set(
+      readFileSync(join(parent, "cgroup.controllers"), "utf8")
+        .trim()
+        .split(" "),
+    );
     return (
       statSync(parent).uid === process.getuid?.() &&
-      TREE_CONTROLLERS.every((controller) => controllers.includes(controller))
+      TREE_CONTROLLERS.every((controller) => controllers.has(controller))
     );
   } catch {
     return false;

@@ -23,9 +23,7 @@ import {
 const MAX_QUEUED_FRAMES = 64;
 
 /** The client left more replies unread than the bridge keeps: no reader, so the bridge ends. */
-export class BridgeOverloaded extends Data.TaggedError("BridgeOverloaded")<
-  Record<never, never>
-> {}
+export class BridgeOverloaded extends Data.TaggedError("BridgeOverloaded") {}
 
 export type SubscribeFrame = Extract<
   BridgeClientFrame,

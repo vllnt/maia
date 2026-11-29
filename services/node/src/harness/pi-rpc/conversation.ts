@@ -698,6 +698,7 @@ const responseValidationFailure = (
       "Pi RPC acknowledged session materialization before its identity event.",
     );
   }
+  return undefined;
 };
 
 const acceptResponse = Effect.fn("PiRpcConversation.acceptResponse")(function* (
@@ -811,6 +812,7 @@ const rejectMessageEnd = (
       "Pi RPC emitted a message_end role outside the conversation-only order.",
     );
   }
+  return undefined;
 };
 
 const recordMessageEnd = Effect.fn("PiRpcConversation.recordMessageEnd")(

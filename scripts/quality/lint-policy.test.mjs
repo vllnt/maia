@@ -503,6 +503,7 @@ const architectureConfigNames = [
   "sourceOrganization",
   "effectBoundaries",
   "testQuality",
+  "projectServiceOnly",
 ];
 
 /** One finding per canonical architecture config the file does not compose. @param {string} path */
@@ -517,6 +518,7 @@ const architectureImports = (prefix) =>
     ["sourceOrganization", "source-organization"],
     ["effectBoundaries", "effect-boundaries"],
     ["testQuality", "test-quality"],
+    ["projectServiceOnly", "project-service"],
   ]
     .map(
       ([name, folder]) =>
@@ -564,8 +566,8 @@ void test("workspace configs require a used canonical architecture import", () =
   [
     `${profile} export default [...nodejs];`,
     `${profile} ${canonical} export default [...nodejs];`,
-    `${profile} import { sourceOrganization, effectBoundaries, testQuality } from "./relaxed.mjs"; export default [...nodejs, ${architectureElements}];`,
-    `${profile} ${canonical} export default [...nodejs, "sourceOrganization", "effectBoundaries", "testQuality"];`,
+    `${profile} import { ${architectureElements} } from "./relaxed.mjs"; export default [...nodejs, ${architectureElements}];`,
+    `${profile} ${canonical} export default [...nodejs, ${architectureConfigNames.map((name) => `"${name}"`).join(", ")}];`,
   ].forEach((content) => {
     assert.deepEqual(
       inspectLintPolicy([{ content, path }]),
@@ -581,7 +583,7 @@ void test("workspace configs compose every canonical architecture config", () =>
   assert.deepEqual(
     inspectLintPolicy([
       {
-        content: `${profile} ${canonical} export default [...nodejs, sourceOrganization, testQuality];`,
+        content: `${profile} ${canonical} export default [...nodejs, sourceOrganization, testQuality, projectServiceOnly];`,
         path,
       },
     ]),
@@ -650,6 +652,42 @@ void test("requires zero-warning workspace lint scripts", () => {
   assert.deepEqual(findings, [
     "packages/example/package.json: lint must enforce --max-warnings 0",
   ]);
+});
+
+/** The policy findings of one JSON file with these compiler options. @param {string} path @param {Record<string, boolean>} compilerOptions */
+const compilerOptionFindings = (path, compilerOptions) =>
+  inspectLintPolicy([
+    { content: JSON.stringify({ compilerOptions }, undefined, 2), path },
+  ]);
+
+void test("rejects a project that turns off a type check the shared preset turns on", () => {
+  const path = "packages/example/tsconfig.build.json";
+  const turnsOff = (/** @type {string} */ flag) =>
+    `${path}: turns off ${flag}, which the shared TypeScript preset turns on`;
+  assert.deepEqual(
+    compilerOptionFindings(path, {
+      exactOptionalPropertyTypes: false,
+      noImplicitReturns: false,
+    }),
+    [turnsOff("exactOptionalPropertyTypes"), turnsOff("noImplicitReturns")],
+  );
+  assert.deepEqual(
+    compilerOptionFindings(path, { noImplicitOverride: false }),
+    [turnsOff("noImplicitOverride")],
+  );
+  assert.deepEqual(
+    compilerOptionFindings(path, {
+      exactOptionalPropertyTypes: true,
+      noEmit: false,
+    }),
+    [],
+  );
+  assert.deepEqual(
+    compilerOptionFindings("packages/example/settings.json", {
+      exactOptionalPropertyTypes: false,
+    }),
+    [],
+  );
 });
 
 void test("requires immutable full-SHA pins for external workflow actions", () => {

@@ -207,7 +207,8 @@ export const Transcript = ({
   const scroller = useRef<HTMLDivElement>(null);
   const [away, setAway] = useState(false);
   useEffect(() => {
-    if (scroller.current !== null) return keepScrollTabStop(scroller.current);
+    const element = scroller.current;
+    return element === null ? undefined : keepScrollTabStop(element);
   }, []);
   const links = {
     ...(files === undefined ? {} : { files }),

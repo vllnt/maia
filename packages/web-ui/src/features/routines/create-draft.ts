@@ -124,7 +124,7 @@ const eventKindError = (kind: string): string | undefined => {
 
 /** One run of spaces between the fields, as the protocol spells an expression. */
 const singleSpaced = (expression: string): string =>
-  expression.trim().split(/\s+/u).join(" ");
+  expression.trim().replaceAll(/\s+/gu, " ");
 
 /** The form with its text trimmed, so each check and the draft read one value. */
 const tidy = (form: RoutineForm): RoutineForm => ({

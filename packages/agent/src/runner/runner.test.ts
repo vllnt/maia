@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { InteractiveMode } from "@earendil-works/pi-coding-agent";
+import { constVoid } from "effect/Function";
 
 import { withSelfApprovingProject } from "../testing/self-approving-project.js";
 
@@ -114,9 +115,7 @@ void test("rejects login without an interactive terminal", async () => {
       stderr: (text) => {
         stderr.push(text);
       },
-      stdout: (text) => {
-        void text;
-      },
+      stdout: constVoid,
     },
     stdinIsTty: false,
     stdoutIsTty: false,
@@ -132,9 +131,7 @@ void test("rejects login extra arguments", async () => {
       stderr: (text) => {
         stderr.push(text);
       },
-      stdout: (text) => {
-        void text;
-      },
+      stdout: constVoid,
     },
     stdinIsTty: true,
     stdoutIsTty: true,

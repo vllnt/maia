@@ -1172,8 +1172,10 @@ const requireStartableRuntime = Effect.fn("Session.requireStartableRuntime")(
         ),
       );
     }
-    if (session.executor !== undefined) return session.executor;
-    yield* requireCurrentSessionIdentity(database, sessionId);
+    if (session.executor === undefined) {
+      yield* requireCurrentSessionIdentity(database, sessionId);
+    }
+    return session.executor;
   },
 );
 

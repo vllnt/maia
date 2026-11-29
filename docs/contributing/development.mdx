@@ -128,6 +128,14 @@ The gate and the root scripts keep memory low on a shared host:
   `--max-old-space-size` (4096 MiB at most). A task that sets nothing runs
   under Node's default heap until a measured out-of-memory failure adds the
   cap.
+- Every ESLint config composes `projectServiceOnly`
+  (`scripts/eslint/project-service/index.mjs`), which keeps the parser from
+  holding a project in two programs. `pnpm lint:policy` requires it.
+
+A `tsconfig` file does not turn off a type check the shared TypeScript preset
+turns on. The projects that predate a check are listed in
+`scripts/quality/lint-policy-baseline.json`, and that list only shrinks
+(roadmap DX-STRICT); `pnpm lint:policy` fails on a new one.
 
 ### Lean-development check
 

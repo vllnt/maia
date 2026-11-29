@@ -1,6 +1,7 @@
 {
   "extends": "@vllnt/typescript/node-library.json",
   "compilerOptions": {
+    "exactOptionalPropertyTypes": false,
     "jsx": "react-jsx",
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "rootDir": "src",

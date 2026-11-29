@@ -60,9 +60,9 @@ export const summarize = (samples) => {
 };
 
 const lanczos = [
-  676.520_368_121_885_1, -1259.139_216_722_402_8, 771.323_428_777_653_1,
-  -176.615_029_162_140_6, 12.507_343_278_686_905, -0.138_571_095_265_720_12,
-  9.984_369_578_019_572e-6, 1.505_632_735_149_311_6e-7,
+  676.5203681218851, -1259.1392167224028, 771.3234287776531, -176.6150291621406,
+  12.507343278686905, -0.13857109526572012, 9.984369578019572e-6,
+  1.5056327351493116e-7,
 ];
 
 /** The natural logarithm of the gamma function (Lanczos, g = 7). @param {number} value @returns {number} */
@@ -76,7 +76,7 @@ const logGamma = (value) => {
   const shifted = value - 1;
   const series = lanczos.reduce(
     (total, coefficient, index) => total + coefficient / (shifted + index + 1),
-    0.999_999_999_999_809_9,
+    0.9999999999998099,
   );
   const base = shifted + lanczos.length - 0.5;
   return (

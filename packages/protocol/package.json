@@ -87,7 +87,7 @@
   },
   "scripts": {
     "build": "node -e \"require('node:fs').rmSync('dist',{force:true,recursive:true})\" && tsc --project tsconfig.build.json && node ../../scripts/quality/verify-protocol-public-declarations.mjs --package packages/protocol",
-    "lint": "eslint src --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
+    "lint": "NODE_OPTIONS=--max-old-space-size=4096 eslint src --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
     "test": "vitest run --maxWorkers=2 src",
     "typecheck": "tsc --project tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo"
   },

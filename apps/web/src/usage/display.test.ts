@@ -105,7 +105,7 @@ describe("the figure", () => {
     [99.95, "100%"],
     [100, "100%"],
     [12.34, "12.3%"],
-    [0.000_000_1, "0%"],
+    [0.0000001, "0%"],
   ])("shows %s as %s", (usedPercent, figure) => {
     expect(
       rowsOf(show(["connection-a", snapshotOf([windowOf({ usedPercent })])]))[0]
