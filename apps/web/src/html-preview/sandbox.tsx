@@ -14,6 +14,8 @@ type FrameProps = {
   /** Fills the box around it instead of following the document's height. */
   readonly fill?: boolean;
   readonly html: string;
+  /** What takes the frame's place once its page left the preview. */
+  readonly left: ReactNode;
   /** What a host that runs no frame shows in its place. */
   readonly unavailable: ReactNode;
 };
@@ -29,8 +31,11 @@ const BOX =
 /** A page's canvas is white until the page says otherwise, in either theme. */
 const FRAME = "block w-full border-0 bg-white";
 
-/** One load of the frame: its state lasts as long as its HTML does. */
-const LoadedFrame = ({ fill = false, html, unavailable }: FrameProps) => {
+/**
+ * One load of the frame: its state lasts as long as its HTML does. A frame
+ * whose page left goes out of the page, and with it whatever took its place.
+ */
+const LoadedFrame = ({ fill = false, html, left, unavailable }: FrameProps) => {
   const frame = useRef<HTMLIFrameElement>(null);
   const [state, dispatch] = useReducer(frameReducer, LOADING);
   useEffect(() => {
@@ -45,6 +50,7 @@ const LoadedFrame = ({ fill = false, html, unavailable }: FrameProps) => {
       Effect.runFork(Fiber.interrupt(fiber));
     };
   }, [html]);
+  if (state.kind === "left") return left;
   const off = state.kind === "unavailable";
   const height =
     state.kind === "live" ? (state.height ?? HEIGHT.initial) : HEIGHT.initial;
@@ -54,6 +60,9 @@ const LoadedFrame = ({ fill = false, html, unavailable }: FrameProps) => {
       <div className={fill ? "h-full" : BOX} hidden={off}>
         <iframe
           className={`${FRAME} ${fill ? "h-full" : "max-h-full min-h-full"}`}
+          onLoad={() => {
+            dispatch({ kind: "loaded" });
+          }}
           ref={frame}
           referrerPolicy="no-referrer"
           sandbox={FRAME_SANDBOX}
@@ -70,8 +79,11 @@ const LoadedFrame = ({ fill = false, html, unavailable }: FrameProps) => {
  * Untrusted HTML, running: the app's static frame document in a frame that
  * may run scripts and nothing else, given the HTML by message. The frame
  * never has the app's origin, so it reads no cookie, no storage, no token
- * and nothing of this page; its policy lets no request leave it. New HTML
- * loads the frame again, since a frame takes its HTML once.
+ * and nothing of this page. The frame document keeps the page in a frame of
+ * its own, under a policy that lets the page load nothing remote and lets
+ * its frame go to no address; a page that tries has `left`, and the frame
+ * gives way to `left`. New HTML loads the frame again, since a frame takes
+ * its HTML once.
  */
 export const SandboxedFrame = (props: FrameProps) => {
   const [shown, setShown] = useState({ html: props.html, load: 0 });

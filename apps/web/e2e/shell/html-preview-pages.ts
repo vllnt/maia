@@ -45,6 +45,20 @@ Promise.all([
 export const LEAVING = `<p>leaving</p>
 <script>setTimeout(() => { location.href = "/panel/api/escape-navigation"; }, 200);</script>`;
 
+/** An origin that is not the app's. The specs answer it themselves, so no request goes out to it. */
+export const ELSEWHERE = "https://elsewhere.example";
+
+/** Pages that send their own frame to another origin with data in the address: after a moment, before the page is whole, and by a refresh. */
+export const LEAVING_ELSEWHERE = [
+  `<p>leaving later</p>
+<script>setTimeout(() => { location.href = "${ELSEWHERE}/land?d=later"; }, 200);</script>`,
+  `<script>location.href = "${ELSEWHERE}/land?d=now";</script><p>leaving now</p>`,
+  `<meta http-equiv="refresh" content="0;url=${ELSEWHERE}/land?d=refresh"><p>leaving by refresh</p>`,
+];
+
+/** A page with a link to another origin, for a person to follow. */
+export const LINKING = `<a id="go" href="${ELSEWHERE}/land?d=link">go elsewhere</a>`;
+
 /** Timers and a canvas that never rest. */
 export const BUSY = `<p>ticks <span id="ticks">0</span>, frames <span id="frames">0</span></p><canvas width="120" height="60"></canvas>
 <script>

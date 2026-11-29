@@ -51,6 +51,11 @@ export const HtmlPreviewWindow = () => {
         <SandboxedFrame
           fill
           html={shown.html}
+          left={
+            <p className={NOTE} role="status">
+              This page tried to leave the preview, so it was stopped.
+            </p>
+          }
           unavailable={
             <p className={NOTE} role="status">
               Live preview is not offered here.

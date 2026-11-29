@@ -56,6 +56,16 @@ const FRAME_PATH = "/html-preview/frame.html";
 const REACHING = `<p id="out">static</p>
 <script>fetch("/panel/api/escape-export").then(() => "sent", () => "refused").then((how) => { document.getElementById("out").textContent = self.origin + " " + how; });</script>`;
 
+/** An origin that is not the app's. The spec answers it itself, so no request goes out to it. */
+const ELSEWHERE = "https://elsewhere.example";
+
+/** Pages that send their own frame away: to the Node, and to another origin at once and after a moment. */
+const LEAVING = [
+  `<script>location.href = "/panel/api/escape-navigation";</script><p>to the Node</p>`,
+  `<script>location.href = "${ELSEWHERE}/land?d=now";</script><p>elsewhere now</p>`,
+  `<p>elsewhere later</p><script>setTimeout(() => { location.href = "${ELSEWHERE}/land?d=later"; }, 200);</script>`,
+];
+
 /** Every request to an \`escape-\` address of the Node that left the browser, by its path. */
 const watchEscapes = async (page: Page) => {
   const reached: string[] = [];
@@ -143,9 +153,13 @@ test.describe("the static export, served as a shell serves it", () => {
         .locator('iframe[title="HTML preview"]');
       await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
       await expect(frame).toHaveAttribute("src", FRAME_PATH);
-      await expect(frame.contentFrame().locator("#out")).toHaveText(
-        "null refused",
-      );
+      await expect(
+        frame
+          .contentFrame()
+          .locator('iframe[title="Page"]')
+          .contentFrame()
+          .locator("#out"),
+      ).toHaveText("null refused");
       const answer = await frameAnswer;
       expect(answer.headers()["content-security-policy"]).toBeUndefined();
       // The browser reports the refused request as a console error, so this
@@ -153,6 +167,58 @@ test.describe("the static export, served as a shell serves it", () => {
       await page.evaluate(() => fetch("/panel/api/escape-control"));
       expect(sent).toEqual(["/panel/api/escape-control"]);
       await expectLayoutHolds(page);
+    },
+  );
+
+  test(
+    "a page that sends its frame away sends nothing, with no header of this host to stop it",
+    {
+      tag: "@flow:session-html-preview",
+    },
+    async ({ page }) => {
+      const sent = await watchEscapes(page);
+      const elsewhere: string[] = [];
+      await page.context().route(`${ELSEWHERE}/**`, async (route) => {
+        elsewhere.push(new URL(route.request().url()).pathname);
+        await route.fulfill({
+          body: "<p>elsewhere</p>",
+          contentType: "text/html",
+        });
+      });
+      const hostAnswer = page.waitForResponse(
+        (response) =>
+          response.request().isNavigationRequest() &&
+          response.request().frame() === page.mainFrame(),
+      );
+      await speak(page, [
+        { role: "user", text: "Show me the pages." },
+        ...LEAVING.map((html) => ({
+          role: "assistant" as const,
+          text: `\`\`\`html\n${html}\n\`\`\``,
+        })),
+      ]);
+      await openIn(
+        page,
+        await projectUrl("web", `/s/${idOf(await seededOf(), "main")}`),
+      );
+      const host = await hostAnswer;
+      expect(host.headers()["content-security-policy"]).toBeUndefined();
+      const conversation = page.getByRole("log", { name: "Conversation" });
+      await expect(
+        conversation.getByText(
+          "This page tried to leave the preview, so it was stopped. This is its source.",
+        ),
+      ).toHaveCount(LEAVING.length);
+      await expect(conversation.locator("iframe")).toHaveCount(0);
+
+      // Of the two origins the pages aimed at, the page's own control and a
+      // tab the person opens alone arrived.
+      await page.evaluate(() => fetch("/panel/api/escape-control"));
+      const tab = await page.context().newPage();
+      await tab.goto(`${ELSEWHERE}/control`);
+      await tab.close();
+      expect(sent).toEqual(["/panel/api/escape-control"]);
+      expect(elsewhere).toEqual(["/control"]);
     },
   );
 

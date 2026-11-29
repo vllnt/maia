@@ -138,6 +138,27 @@ describe("followFrame", () => {
     ]);
   });
 
+  it("reports a frame whose page tried to leave", async () => {
+    const frame = windowOf();
+    const events: FrameEvent[] = [];
+    await run(
+      followFrame({ contentWindow: frame.target }, "<p>page</p>", (event) =>
+        events.push(event),
+      ),
+      pageOf({
+        events: heard(
+          { data: ready, origin: "null", source: frame.target },
+          {
+            data: { type: MESSAGE.left },
+            origin: "null",
+            source: frame.target,
+          },
+        ),
+      }),
+    );
+    expect(events).toEqual([{ kind: "ready" }, { kind: "left" }]);
+  });
+
   it("hears no other window and no other shape", async () => {
     const frame = windowOf();
     const stranger = windowOf();
@@ -150,6 +171,11 @@ describe("followFrame", () => {
         events: heard(
           { data: ready, origin: APP, source: stranger.target },
           { data: ready, origin: "null", source: undefined },
+          {
+            data: { type: MESSAGE.left },
+            origin: "null",
+            source: stranger.target,
+          },
           {
             data: { html: "<p>other</p>", type: MESSAGE.render },
             origin: "null",

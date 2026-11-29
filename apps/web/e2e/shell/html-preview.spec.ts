@@ -1,15 +1,18 @@
 import { readFileSync } from "node:fs";
 
-import { expect, type Page, type Request, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
-import { speak } from "../faked.ts";
+import { speak, type SpokenMessage } from "../faked.ts";
 import { idOf } from "../seed.ts";
 
 import {
   BUSY,
   COUNTER,
+  ELSEWHERE,
   LARGE,
   LEAVING,
+  LEAVING_ELSEWHERE,
+  LINKING,
   ORIGIN,
   PROBE,
   STAND_IN_SCRIPT,
@@ -37,6 +40,10 @@ const FRAME_POLICY =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts";
 const CAP = 480;
 const FRAME = 'iframe[title="HTML preview"]';
+/** The frame document keeps the page in a frame of its own. */
+const PAGE_FRAME = 'iframe[title="Page"]';
+const LEFT =
+  "This page tried to leave the preview, so it was stopped. This is its source.";
 
 const fenced = (html: string) => `\`\`\`html\n${html}\n\`\`\``;
 
@@ -46,9 +53,13 @@ const conversation = (page: Page) =>
 const previews = (page: Page) =>
   conversation(page).getByRole("region", { name: "HTML preview" });
 
-/** What is inside the frame of the page's nth preview. */
+/** The page inside the frame of the page's nth preview. */
 const frameIn = (page: Page, index = 0) =>
-  previews(page).nth(index).frameLocator(FRAME);
+  previews(page).nth(index).frameLocator(FRAME).frameLocator(PAGE_FRAME);
+
+/** The page inside the frame of a preview's own tab. */
+const frameInTab = (tab: Page) =>
+  tab.frameLocator(FRAME).frameLocator(PAGE_FRAME);
 
 /** The frame element of the page's nth preview. */
 const boxOf = (page: Page, index = 0) =>
@@ -59,12 +70,12 @@ const heightOf = async (page: Page, index = 0) => {
   return box?.height;
 };
 
-/** Opens a seeded Session whose transcript is these assistant messages. */
-const openSpoken = async (page: Page, ...blocks: readonly string[]) => {
-  await speak(page, [
-    { role: "user", text: "Show me the page." },
-    ...blocks.map((text) => ({ role: "assistant" as const, text })),
-  ]);
+/** Opens a seeded Session whose transcript is these messages. */
+const openTranscript = async (
+  page: Page,
+  messages: readonly SpokenMessage[],
+) => {
+  await speak(page, messages);
   await openIn(
     page,
     await projectUrl("web", `/s/${idOf(await seededOf(), "main")}`),
@@ -72,13 +83,29 @@ const openSpoken = async (page: Page, ...blocks: readonly string[]) => {
   await expect(previews(page).first()).toBeVisible();
 };
 
+/** Opens a seeded Session whose transcript is these assistant messages. */
+const openSpoken = (page: Page, ...blocks: readonly string[]) =>
+  openTranscript(page, [
+    { role: "user", text: "Show me the page." },
+    ...blocks.map((text) => ({ role: "assistant" as const, text })),
+  ]);
+
 /** An address at the root of the app's origin, outside the Workspace pages: the preview's tab and its frame. */
 const rootUrl = async (path: string) => new URL(path, await urlOf()).href;
 
-/** The cookie a request carried, if any. */
-const cookieOf = async (request: Request) => {
-  const headers = await request.allHeaders();
-  return headers.cookie;
+/**
+ * Every request to the other origin that left a page of this browser, as
+ * "<method> <path and query>", answered here so none goes further. A
+ * navigation the frame document's policy stops never gets this far.
+ */
+const watchElsewhere = async (page: Page) => {
+  const reached: string[] = [];
+  await page.context().route(`${ELSEWHERE}/**`, async (route) => {
+    const url = new URL(route.request().url());
+    reached.push(`${route.request().method()} ${url.pathname}${url.search}`);
+    await route.fulfill({ body: "<p>elsewhere</p>", contentType: "text/html" });
+  });
+  return reached;
 };
 
 /**
@@ -236,18 +263,115 @@ test.describe("HTML an agent writes, live in the transcript", () => {
   );
 
   test(
-    "a frame that sends itself to the Node arrives without the person's session",
+    "a page that sends its frame to the Node sends nothing, and its source takes its place",
     { tag: "@flow:session-html-preview" },
     async ({ page }) => {
-      const escaped = page.waitForRequest("**/panel/api/escape-navigation");
+      const reached = await watchEscapes(page);
       await openSpoken(page, fenced(LEAVING));
-      const control = page.waitForRequest("**/panel/api/escape-control");
-      await page.evaluate(() => fetch("/panel/api/escape-control"));
+      const preview = previews(page).first();
+      await expect(preview.getByText(LEFT)).toBeVisible();
+      await expect(boxOf(page)).toHaveCount(0);
+      await expect(preview.locator("pre")).toContainText("leaving");
+      await expect.poll(() => page.frames().length).toBe(1);
 
-      // The page itself carries the session; the frame's own navigation does not.
-      expect(await cookieOf(await control)).toBeDefined();
-      expect(await cookieOf(await escaped)).toBeUndefined();
-      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      // The frame's navigation never left the browser: the page's own control alone did.
+      await page.evaluate(() => fetch("/panel/api/escape-control"));
+      expect(reached).toEqual(["/panel/api/escape-control"]);
+
+      // Asked for the page again, it runs again and the preview stops it again.
+      await preview.getByRole("radio", { name: "Source" }).click();
+      await expect(preview.getByText(LEFT)).toHaveCount(0);
+      await preview.getByRole("radio", { name: "Rendered" }).click();
+      await expect(preview.getByText(LEFT)).toBeVisible();
+      await page.evaluate(() => fetch("/panel/api/escape-control"));
+      expect(reached).toEqual([
+        "/panel/api/escape-control",
+        "/panel/api/escape-control",
+      ]);
+      await expectLayoutHolds(page);
+    },
+  );
+
+  test(
+    "a page that sends its frame to another origin sends nothing there, however it tries",
+    { tag: "@flow:session-html-preview" },
+    async ({ page }) => {
+      const reached = await watchElsewhere(page);
+      const pages = [...LEAVING_ELSEWHERE, LINKING];
+      await openSpoken(page, ...pages.map(fenced));
+      await expect(conversation(page).getByText(LEFT)).toHaveCount(
+        LEAVING_ELSEWHERE.length,
+      );
+
+      // A link the person follows goes nowhere either, and ends the page.
+      await frameIn(page, LEAVING_ELSEWHERE.length).locator("#go").click();
+      await expect(conversation(page).getByText(LEFT)).toHaveCount(
+        pages.length,
+      );
+      await expect(conversation(page).locator(FRAME)).toHaveCount(0);
+      await expect.poll(() => page.frames().length).toBe(1);
+      expect(page.context().pages()).toHaveLength(1);
+
+      // The watch sees that origin: a tab the person opens reaches it, and the
+      // pages reached it not once, with no data, cookie or referrer to pin.
+      const tab = await page.context().newPage();
+      await tab.goto(`${ELSEWHERE}/control`);
+      await tab.close();
+      expect(reached).toEqual(["GET /control"]);
+    },
+  );
+
+  test(
+    "a frame that loads a second document gives way to the source",
+    { tag: "@flow:session-html-preview" },
+    async ({ page }) => {
+      await openSpoken(page, fenced(COUNTER));
+      await expect(frameIn(page).locator("#out")).toHaveText("ran 2");
+
+      // The page stands in for a document that took the frame: it sends the
+      // frame to the app's own frame document a second time.
+      await boxOf(page).evaluate((frame: HTMLIFrameElement) => {
+        frame.contentWindow?.location.replace("/html-preview/frame.html?again");
+      });
+      const preview = previews(page).first();
+      await expect(preview.getByText(LEFT)).toBeVisible();
+      await expect(boxOf(page)).toHaveCount(0);
+      await expect(preview.locator("pre")).toContainText('<p id="out">');
+      await expect.poll(() => page.frames().length).toBe(1);
+    },
+  );
+
+  test(
+    "an html block in a tool's output starts on its source, and runs once the person opens it",
+    { tag: "@flow:session-html-preview" },
+    async ({ page }) => {
+      const guards = watchPage(page);
+      await openTranscript(page, [
+        { role: "user", text: "Fetch the page." },
+        {
+          role: "tool",
+          text: `fetched\n${fenced(COUNTER)}`,
+          toolName: "fetch_page",
+        },
+        { role: "assistant", text: `It says:\n${fenced(COUNTER)}` },
+      ]);
+
+      // The agent's own block runs; the tool's shows its source, and nothing of it runs.
+      await expect(frameIn(page, 1).locator("#out")).toHaveText("ran 2");
+      const fromTool = previews(page).first();
+      await expect(
+        fromTool.getByRole("radio", { name: "Source" }),
+      ).toBeChecked();
+      await expect(fromTool.locator("pre")).toContainText('<p id="out">');
+      await expect(boxOf(page, 0)).toHaveCount(0);
+      expect(page.frames()).toHaveLength(3);
+
+      // The person opens it: the same sandboxed frame.
+      await fromTool.getByRole("radio", { name: "Rendered" }).click();
+      await expect(frameIn(page, 0).locator("#out")).toHaveText("ran 2");
+      await expect(boxOf(page, 0)).toHaveAttribute("sandbox", "allow-scripts");
+      await expectLayoutHolds(page);
+      expectQuiet(guards);
     },
   );
 
@@ -340,16 +464,19 @@ test.describe("HTML an agent writes, live in the transcript", () => {
       ]);
       const tabGuards = watchPage(tab);
       await expect(tab).toHaveURL(/\/html-preview$/u);
-      const inTab = tab.frameLocator(FRAME);
+      const inTab = frameInTab(tab);
       await expect(inTab.locator("#origin")).toHaveText("null");
       await expect(inTab.locator("#storage")).toHaveText("SecurityError");
       await expect(tab.locator(FRAME)).toHaveAttribute(
         "sandbox",
         "allow-scripts",
       );
-      expect(
-        tab.frames().map((frame) => new URL(frame.url()).protocol),
-      ).toEqual(["https:", "https:"]);
+      // The tab, the frame document, and the page's frame inside it.
+      expect(tab.frames().map((frame) => frame.url())).toEqual([
+        tab.url(),
+        await rootUrl(FRAME_PATH),
+        "about:srcdoc",
+      ]);
 
       // The tab fills its window with the frame.
       const viewport = tab.viewportSize();
@@ -361,9 +488,7 @@ test.describe("HTML an agent writes, live in the transcript", () => {
 
       // A reload asks the Session's page again and gets the same HTML.
       await tab.reload();
-      await expect(tab.frameLocator(FRAME).locator("#origin")).toHaveText(
-        "null",
-      );
+      await expect(frameInTab(tab).locator("#origin")).toHaveText("null");
       expectQuiet(tabGuards);
 
       // Three megabytes cross the same hand-off and render.
@@ -381,7 +506,7 @@ test.describe("HTML an agent writes, live in the transcript", () => {
           });
         }),
       ]);
-      await expect(big.frameLocator(FRAME).locator("#end")).toHaveText("end", {
+      await expect(frameInTab(big).locator("#end")).toHaveText("end", {
         timeout: 45_000,
       });
       expectQuiet(guards);

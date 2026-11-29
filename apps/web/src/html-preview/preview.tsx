@@ -45,13 +45,30 @@ const Source = ({ html }: { readonly html: string }) => (
   </CodeBlock>
 );
 
+/** The source in the frame's place, under a line that says why. */
+const SourceWithNote = ({
+  html,
+  note,
+}: {
+  readonly html: string;
+  readonly note: string;
+}) => (
+  <div className="flex flex-col gap-2 p-2">
+    <p className={NOTE} role="status">
+      {note}
+    </p>
+    <Source html={html} />
+  </div>
+);
+
 /**
  * Opens the preview in tabs of its own. Each tab keeps asking this page for
- * the HTML (once per load) until the preview leaves the page.
+ * the HTML (once per load) until the preview leaves the page. A hand-off
+ * that ends on its own (the host opened no tab) drops out of the list.
  */
 const useOpenWindow = (html: string) => {
   const [refused, setRefused] = useState(false);
-  const fibers = useRef<Fiber.Fiber<void>[]>([]);
+  const fibers = useRef(new Set<Fiber.Fiber<void>>());
   useEffect(() => {
     const running = fibers.current;
     return () => {
@@ -60,13 +77,16 @@ const useOpenWindow = (html: string) => {
   }, []);
   const open = () => {
     setRefused(false);
-    fibers.current.push(
-      Effect.runFork(
-        openInWindow(html, () => {
-          setRefused(true);
-        }).pipe(Effect.provide(browserPreviewPage)),
-      ),
+    const running = fibers.current;
+    const fiber = Effect.runFork(
+      openInWindow(html, () => {
+        setRefused(true);
+      }).pipe(Effect.provide(browserPreviewPage)),
     );
+    running.add(fiber);
+    fiber.addObserver(() => {
+      running.delete(fiber);
+    });
   };
   return { open, refused };
 };
@@ -126,7 +146,8 @@ const Toolbar = ({
  * A block of HTML an agent wrote, shown as the page it makes. The page runs
  * in a sandboxed frame (`SandboxedFrame`); the toggle swaps it for its
  * source, and leaving the rendered face stops the page. `view` is the face
- * it starts on. A host that runs no frame shows the source and says so.
+ * it starts on. A host that runs no frame shows the source and says so, and
+ * so does a page that tried to leave the preview.
  */
 export const HtmlPreview = ({
   html,
@@ -150,14 +171,17 @@ export const HtmlPreview = ({
         {view === "rendered" ? (
           <SandboxedFrame
             html={html}
+            left={
+              <SourceWithNote
+                html={html}
+                note="This page tried to leave the preview, so it was stopped. This is its source."
+              />
+            }
             unavailable={
-              <div className="flex flex-col gap-2 p-2">
-                <p className={NOTE} role="status">
-                  Live preview is not offered here. This is the source of the
-                  page.
-                </p>
-                <Source html={html} />
-              </div>
+              <SourceWithNote
+                html={html}
+                note="Live preview is not offered here. This is the source of the page."
+              />
             }
           />
         ) : (

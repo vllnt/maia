@@ -23,9 +23,12 @@ const posted = (data: unknown, source: unknown = frame, origin = "null") => ({
 });
 
 describe("frameMessageOf", () => {
-  it("reads the two messages a frame may send", () => {
+  it("reads the three messages a frame may send", () => {
     expect(frameMessageOf(posted({ type: MESSAGE.ready }), frame)).toEqual(
       Option.some({ type: MESSAGE.ready }),
+    );
+    expect(frameMessageOf(posted({ type: MESSAGE.left }), frame)).toEqual(
+      Option.some({ type: MESSAGE.left }),
     );
     expect(
       frameMessageOf(posted({ height: 240.5, type: MESSAGE.height }), frame),
@@ -60,6 +63,7 @@ describe("frameMessageOf", () => {
       { type: "ready" },
       { type: MESSAGE.render },
       { html: "<p>x</p>", type: MESSAGE.ready },
+      { to: "https://elsewhere.example/", type: MESSAGE.left },
       { type: MESSAGE.height },
       { height: "240", type: MESSAGE.height },
       { height: Number.NaN, type: MESSAGE.height },

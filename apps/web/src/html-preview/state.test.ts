@@ -54,4 +54,53 @@ describe("frameReducer", () => {
       kind: "live",
     });
   });
+
+  it("has left once the frame says its page tried to leave", () => {
+    expect(play([{ kind: "ready" }, { kind: "left" }])).toEqual({
+      kind: "left",
+    });
+    expect(play([{ kind: "left" }])).toEqual({ kind: "left" });
+  });
+
+  it("stays live through the frame document's one load, in either order with its answer", () => {
+    expect(play([{ kind: "loaded" }, { kind: "ready" }]).kind).toBe("live");
+    expect(play([{ kind: "ready" }, { kind: "loaded" }]).kind).toBe("live");
+    expect(
+      play([
+        { kind: "loaded" },
+        { kind: "ready" },
+        { height: 300, kind: "height" },
+      ]),
+    ).toMatchObject({ height: 300, kind: "live" });
+  });
+
+  it("has left on a second load of the frame: another document took it", () => {
+    expect(
+      play([{ kind: "ready" }, { kind: "loaded" }, { kind: "loaded" }]),
+    ).toEqual({ kind: "left" });
+    expect(
+      play([
+        { kind: "loaded" },
+        { kind: "ready" },
+        { height: 300, kind: "height" },
+        { kind: "loaded" },
+      ]),
+    ).toEqual({ kind: "left" });
+    expect(
+      play([{ kind: "loaded" }, { kind: "expired" }, { kind: "loaded" }]),
+    ).toEqual({ kind: "left" });
+  });
+
+  it("never comes back after it left, whatever the frame says next", () => {
+    const left = play([{ kind: "ready" }, { kind: "left" }]);
+    const later: readonly FrameEvent[] = [
+      { kind: "ready" },
+      { height: 300, kind: "height" },
+      { kind: "loaded" },
+      { kind: "expired" },
+    ];
+    later.forEach((event) => {
+      expect(frameReducer(left, event)).toBe(left);
+    });
+  });
 });

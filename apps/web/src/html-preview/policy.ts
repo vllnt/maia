@@ -20,10 +20,14 @@ export const WINDOW_PATH = "/html-preview";
 export const FRAME_SANDBOX = "allow-scripts";
 
 /**
- * What the previewed document may load: its own inline scripts and styles,
- * and images, media and fonts it carries as data. No request leaves the
- * frame: `connect-src 'none'` stops `fetch`, sockets and beacons, and
- * `default-src 'none'` stops every remote script, style, image and frame.
+ * What the frame document and the page inside it may load: inline scripts
+ * and styles, and images, media and fonts carried as data. The page runs in
+ * a `srcdoc` frame of the frame document and inherits these rules, so
+ * `connect-src 'none'` stops its `fetch`, sockets and beacons, and
+ * `default-src 'none'` stops every remote script, style and image.
+ * `frame-src 'none'` is the frame document's rule over the page's frame: the
+ * page cannot send that frame to any address, so its own navigation makes no
+ * request either (`e2e/shell/html-preview.spec.ts` pins this in a browser).
  */
 const CONTENT_RULES = [
   "default-src 'none'",

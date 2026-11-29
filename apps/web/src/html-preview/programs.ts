@@ -27,9 +27,15 @@ const tell = (frame: FrameElement, message: object) =>
     frame.contentWindow?.postMessage(message, "*");
   });
 
+const report = (on: Report, event: FrameEvent) =>
+  Effect.sync(() => {
+    on(event);
+  });
+
 /**
- * Answers one message of the frame: a height goes to the preview, and the
- * first announcement gets the HTML, once, whatever the page inside repeats.
+ * Answers one message of the frame: a height, or word that its page tried
+ * to leave, goes to the preview, and the first announcement gets the HTML,
+ * once, whatever the frame repeats.
  */
 const answer =
   (
@@ -37,31 +43,32 @@ const answer =
     html: string,
     { on, sent }: { readonly on: Report; readonly sent: Ref.Ref<boolean> },
   ) =>
-  (message: FrameMessage) =>
-    message.type === MESSAGE.height
-      ? Effect.sync(() => {
-          on({ height: message.height, kind: "height" });
-        })
-      : Ref.getAndSet(sent, true).pipe(
+  (message: FrameMessage) => {
+    switch (message.type) {
+      case MESSAGE.height:
+        return report(on, { height: message.height, kind: "height" });
+      case MESSAGE.left:
+        return report(on, { kind: "left" });
+      case MESSAGE.ready:
+        return Ref.getAndSet(sent, true).pipe(
           Effect.flatMap((already) =>
             already
               ? Effect.void
               : tell(frame, { html, type: MESSAGE.render }).pipe(
-                  Effect.andThen(
-                    Effect.sync(() => {
-                      on({ kind: "ready" });
-                    }),
-                  ),
+                  Effect.andThen(report(on, { kind: "ready" })),
                 ),
           ),
         );
+    }
+  };
 
 /**
  * Runs one frame until stopped. It first asks a frame that loaded before
  * this started to announce itself again. When the frame's script announces
  * itself, the HTML goes to it, once, and the message carries the HTML and
- * nothing else. Every later message of the frame is a height. A frame that
- * says nothing by the deadline counts once as expired.
+ * nothing else. Every later message of the frame is a height, or word that
+ * its page tried to leave. A frame that says nothing by the deadline counts
+ * once as expired.
  */
 export const followFrame = (frame: FrameElement, html: string, on: Report) =>
   Effect.gen(function* () {

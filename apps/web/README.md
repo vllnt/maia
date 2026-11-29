@@ -437,13 +437,14 @@ decision for a slice that already renders per request.
 
 ### HTML an agent writes
 
-A fenced `html` block in a message or in a tool's output shows as the page it
-makes (`src/html-preview`), with a toggle to its source, Copy, a tab of its
-own and full screen. A block that only looks like HTML (`htm`, `xhtml`, or no
-language over a whole document) offers the same preview with the source
-showing first, so nothing runs before a person asks. Agent output outside a
-fence is still text: the app's own pages never take agent HTML into their
-document.
+A fenced `html` block in a message shows as the page it makes
+(`src/html-preview`), with a toggle to its source, Copy, a tab of its own and
+full screen. Two kinds of block offer the same preview with the source showing
+first, so nothing runs before a person asks: a block in a tool's output, since
+a tool can return a page a third party wrote (D-442), and a block that only
+looks like HTML (`htm`, `xhtml`, or no language over a whole document). Agent
+output outside a fence is still text: the app's own pages never take agent
+HTML into their document.
 
 The page runs in one place, a frame the app controls:
 
@@ -451,39 +452,68 @@ The page runs in one place, a frame the app controls:
   `allow-same-origin`. Its document cannot read the app's cookies, storage,
   tokens or DOM, and it gets no `allow-top-navigation`, `allow-popups`,
   `allow-forms` or `allow-modals`.
-- **A static document, not `srcdoc`.** The frame loads
+- **A static document, not `srcdoc`, in the app's page.** The frame loads
   `/html-preview/frame.html`, the same bytes for every preview, and the page
-  sends it the HTML by `postMessage`. A `srcdoc` or `blob:` frame would
-  inherit the page's policy: under this app's policy its scripts could send
-  requests to the Node's origin, and under a policy of `script-src 'self'`
-  they would not run at all.
+  sends it the HTML by `postMessage`. A `srcdoc` or `blob:` frame made by the
+  app's page would inherit that page's policy: under this app's policy its
+  scripts could send requests to the Node's origin, and under a policy of
+  `script-src 'self'` they would not run at all.
 - **Its own policy.** `next.config.ts` sends that one path
   `default-src 'none'`, `connect-src 'none'`, inline scripts and styles only,
   images, media and fonts as `data:` or `blob:` only, `frame-src 'none'`,
   `form-action 'none'`, `frame-ancestors 'self'` and `sandbox allow-scripts`.
-  No `fetch`, socket, beacon, remote script or remote image leaves the frame.
   The document repeats the content rules in a `<meta>`, and its script starts
   only with an opaque origin, so a host that serves it without the headers
   shows nothing instead of running it unsandboxed.
-- **Messages.** The page accepts two message shapes, and only from the
-  frame's own window: that the frame is ready, and its height, which is kept
-  between 64 and 480 pixels (HTML without a doctype gets one, so a fragment
-  lays out in standards mode and is as tall as its content, not as tall as
-  the frame). The frame is sent a request to say it is ready
-  and then the HTML, once, and nothing else. Its origin is opaque, so those
-  messages name no target origin.
+- **The page in a frame of its own.** The frame document does not write the
+  HTML over itself. It puts the HTML in a second sandboxed frame
+  (`srcdoc`, `sandbox="allow-scripts"`), which inherits the frame document's
+  policy, not the app's. So no `fetch`, socket, beacon, remote script or
+  remote image leaves the page, and the frame document's `frame-src 'none'`
+  governs where the page's frame may go: nowhere. A page that sends its frame
+  to an address (`location.href = "https://…/?d=…"`, a refresh, a link) makes
+  no request to that address, on this app's origin or any other, whether or
+  not the host sends this app's headers.
+- **A page that leaves gives way to its source.** The frame document tells
+  the page when the policy stops a move of the page's frame, and when that
+  frame loads a second document. The page also counts the loads of its own
+  frame element: the frame document loads once, so a second load means
+  another document took the frame. In each case the frame goes out of the
+  page and the source shows with a note. A page that reloads itself, or
+  writes itself anew with `document.open()` after it loaded, counts as
+  leaving too.
+- **Messages.** The page accepts three message shapes, and only from the
+  frame document's own window: that the frame is ready, that its page left,
+  and the page's height, which is kept between 64 and 480 pixels (every page
+  starts with a doctype, so a fragment lays out in standards mode and is as
+  tall as its content, not as tall as the frame). The frame document is sent
+  a request to say it is ready and then the HTML, once, and nothing else. Its
+  origin is opaque, so those messages name no target origin. The previewed
+  page cannot speak to the app as the frame document: its window is another
+  one.
 - **A tab of its own** is the app's page `/html-preview` holding the same
   sandboxed frame. It asks the page that opened it for the HTML, and both
   sides check the window and the app's origin. No `blob:` or `data:` address
   is ever opened: such an address would run on the app's origin.
 
-What the frame can still do: spend the tab's processor (a page that loops
+What the frame can still do: spend the tab's processor. A page that loops
 forever stops the tab in a browser that runs the frame in the page's own
-process), and send itself to an address of the app's origin. That request is
-a cross-site `GET` without the session cookie (`SameSite=Strict`), its answer
-stays in the sandbox, and the app's own pages refuse to be framed.
-`e2e/shell/html-preview.spec.ts` is the escape suite: each of these claims is
-a check there, at every width.
+process. A mobile shell's web view runs the frame in the app's process, so
+the same limit applies there when a shell offers the preview.
+
+What was measured, and where: `e2e/shell/html-preview.spec.ts` is the escape
+suite, in Chromium at four widths against the standalone server, and
+`e2e/export/export.spec.ts` repeats the navigation cases on the static export,
+whose host sends no header. Each claim above is a check there: pages that
+send their frame to the Node and to another origin (at once, after a moment
+and by a refresh) reach neither. No other browser engine ran these checks.
+If one let a sandboxed page move the frame around it, this app's own
+`frame-src 'self'` would still hold that frame to the app's origin, where the
+request is a cross-site `GET` without the session cookie
+(`SameSite=Strict`), and the count of loads would take the frame out of the
+page. CI does not run either suite yet (it runs the `@maiaos/client` browser
+suite); run them with `pnpm --filter @maiaos/web test:e2e` and
+`test:e2e:export`.
 
 A written `.html` file is not previewed yet: the transcript carries the
 file's path and not its content, and the client reads no file on its own.

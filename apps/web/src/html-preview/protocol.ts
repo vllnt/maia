@@ -1,14 +1,16 @@
 import { Option, Schema } from "effect";
 
 /**
- * The messages of a preview. The frame speaks two (`ready`, `height`) and
- * hears two (`hello`, which asks it to say `ready` again, and `render`); a
- * preview opened in a new tab asks its opener for the HTML (`windowReady`)
- * and hears it once (`windowHtml`).
+ * The messages of a preview. The frame speaks three (`ready`, `height`, and
+ * `left` when its page tried to go elsewhere) and hears two (`hello`, which
+ * asks it to say `ready` again, and `render`); a preview opened in a new tab
+ * asks its opener for the HTML (`windowReady`) and hears it once
+ * (`windowHtml`).
  */
 export const MESSAGE = {
   height: "maia.html-preview.height",
   hello: "maia.html-preview.hello",
+  left: "maia.html-preview.left",
   ready: "maia.html-preview.ready",
   render: "maia.html-preview.render",
   windowHtml: "maia.html-preview.window-html",
@@ -19,13 +21,15 @@ export const MESSAGE = {
 export const FRAME_NAMES = {
   height: MESSAGE.height,
   hello: MESSAGE.hello,
+  left: MESSAGE.left,
   ready: MESSAGE.ready,
   render: MESSAGE.render,
 } as const;
 
-/** What a frame may tell the page: that its script runs, or how tall its document is. */
+/** What a frame may tell the page: that its script runs, how tall its page is, or that its page tried to leave. */
 export type FrameMessage =
   | { readonly height: number; readonly type: typeof MESSAGE.height }
+  | { readonly type: typeof MESSAGE.left }
   | { readonly type: typeof MESSAGE.ready };
 
 const STRICT = { onExcessProperty: "error" } as const;
@@ -33,6 +37,7 @@ const STRICT = { onExcessProperty: "error" } as const;
 const decodeFrameMessage = Schema.decodeUnknownOption(
   Schema.Union([
     Schema.Struct({ type: Schema.Literal(MESSAGE.ready) }),
+    Schema.Struct({ type: Schema.Literal(MESSAGE.left) }),
     Schema.Struct({
       height: Schema.Finite,
       type: Schema.Literal(MESSAGE.height),
@@ -60,7 +65,7 @@ export type Posted = {
 
 /**
  * The frame's message in an event, or nothing: the event must come from the
- * frame's own window and carry one of the two shapes, with no other field. The frame's
+ * frame's own window and carry one of the three shapes, with no other field. The frame's
  * origin is opaque, so its window is the one thing that names it.
  */
 export const frameMessageOf = (
