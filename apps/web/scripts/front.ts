@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { generateKeyPairSync } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -38,38 +39,42 @@ export type Front = {
   readonly origin: string;
 };
 
-/** The `openssl req` arguments for a one-day self-signed certificate of the loopback address. */
+/** The `openssl req` arguments that sign a one-day certificate of the loopback address with the key in `key`. */
 const certificateArguments = (key: string, certificate: string) => [
   "req",
   "-x509",
-  "-newkey",
-  "ec",
-  "-nodes",
+  "-new",
+  "-key",
+  key,
   "-days",
   "1",
-  "-pkeyopt",
-  "ec_paramgen_curve:prime256v1",
   "-subj",
   `/CN=${LOOPBACK}`,
   "-addext",
   `subjectAltName=IP:${LOOPBACK}`,
-  "-keyout",
-  key,
   "-out",
   certificate,
 ];
 
 /**
- * A throwaway self-signed certificate for the loopback address, made by the
- * `openssl` program in a temporary folder that no longer exists when this
- * returns: the key lives in memory for the length of the run and never
- * reaches the repository.
+ * A throwaway self-signed certificate for the loopback address. Node makes
+ * the P-256 key, since not every `openssl` program on a developer's machine
+ * honors a curve option, and a browser refuses a key on another curve; the
+ * `openssl` program signs the certificate with it. Both live in a temporary
+ * folder that no longer exists when this returns: the key lives in memory
+ * for the length of the run and never reaches the repository.
  */
 const throwawayCertificate = () => {
   const directory = mkdtempSync(join(tmpdir(), "maia-web-front-"));
   try {
     const key = join(directory, "key.pem");
     const certificate = join(directory, "cert.pem");
+    const { privateKey } = generateKeyPairSync("ec", {
+      namedCurve: "prime256v1",
+    });
+    writeFileSync(key, privateKey.export({ format: "pem", type: "pkcs8" }), {
+      mode: 0o600,
+    });
     execFileSync("openssl", certificateArguments(key, certificate), {
       stdio: "ignore",
     });

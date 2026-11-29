@@ -1,4 +1,6 @@
+import type { X509Certificate } from "node:crypto";
 import { request } from "node:https";
+import { connect } from "node:tls";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -41,6 +43,20 @@ const upgrade = (front: Front, path: string, text: string) =>
       .end();
   });
 
+/** The certificate the front presents in its TLS handshake. */
+const certificateOf = (front: Front) =>
+  new Promise<undefined | X509Certificate>((resolve, reject) => {
+    const { hostname, port } = new URL(front.origin);
+    const socket = connect(
+      { host: hostname, port: Number(port), rejectUnauthorized: false },
+      () => {
+        resolve(socket.getPeerX509Certificate());
+        socket.destroy();
+      },
+    );
+    socket.on("error", reject);
+  });
+
 describe("the development front", () => {
   let next: Upstream;
   let node: Upstream;
@@ -60,6 +76,14 @@ describe("the development front", () => {
     await front.close();
     await next.close();
     await node.close();
+  });
+
+  it("presents a P-256 certificate of the loopback address, which a browser accepts", async () => {
+    const certificate = await certificateOf(front);
+    expect(certificate?.publicKey.asymmetricKeyDetails?.namedCurve).toBe(
+      "prime256v1",
+    );
+    expect(certificate?.subjectAltName).toBe("IP Address:127.0.0.1");
   });
 
   it("sends /panel/ to the Node and every other path to Next", async () => {
