@@ -409,7 +409,9 @@ const persistSettlement = (
 
 /**
  * Reports a turn's start or end once the items the ingest still derives are
- * in. An interrupt waits for both, so it never leaves a turn unreported.
+ * in. An interrupt ends the wait for those items at once and the report
+ * still follows, so a stop never waits on a file and never leaves a turn
+ * unreported.
  */
 const streamTurn = (
   holder: { readonly ingest?: SessionStreamIngest },
@@ -418,7 +420,8 @@ const streamTurn = (
   const ingest = holder.ingest;
   return ingest === undefined
     ? Effect.void
-    : (ingest.settled ?? Effect.void).pipe(
+    : Effect.interruptible(ingest.settled ?? Effect.void).pipe(
+        Effect.exit,
         Effect.andThen(
           Effect.sync(() => {
             report(ingest);

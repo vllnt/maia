@@ -18,12 +18,13 @@ import {
   type SessionStreamRecord,
   sessionStreamRecordSchema,
 } from "@maiaos/protocol";
-import { Effect, Queue } from "effect";
+import { Duration, Effect, Exit, Fiber, Queue } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import { readFileInside } from "../worktree/index.js";
 
-import { followHtmlPages } from "./html.js";
+import { followHtmlPages, HTML_PAGE_WAIT } from "./html.js";
 import type { SessionStreamIngest } from "./hub.js";
 import { SessionStreamState } from "./state.js";
 
@@ -294,6 +295,66 @@ describe("HTML pages in a Session stream", () => {
           "file_change",
           "file_change",
         ]);
+      }).pipe(Effect.scoped),
+  );
+});
+
+/** A followed Session in an open turn whose read of `stuck.html` is `stuck`. */
+const sessionWith = (stuck: Effect.Effect<never>) =>
+  Effect.gen(function* () {
+    const paths = yield* folders;
+    const stream = yield* streamed;
+    const ingest = yield* followHtmlPages(stream.ingest, {
+      readFile: (root, path, maximumBytes) =>
+        path === "stuck.html"
+          ? stuck
+          : readFileInside(root, path, maximumBytes),
+      worktree: paths.work,
+    });
+    ingest.turnStarted("turn_01");
+    return { ...paths, ...stream, ingest };
+  });
+
+const htmlPaths = (records: readonly SessionStreamRecord[]) =>
+  completedItems(records).flatMap((item) =>
+    item.kind === "html" ? [item.file?.path] : [],
+  );
+
+describe("the wait for the HTML pages of a turn", () => {
+  it.effect(
+    "ends after its bound when a read never answers and cannot be interrupted, and the next page is still reported",
+    () =>
+      Effect.gen(function* () {
+        const { ingest, state, work } = yield* sessionWith(
+          Effect.uninterruptible(Effect.never),
+        );
+        changed(ingest, [{ change: "add", path: "stuck.html" }]);
+        const waiting = yield* Effect.forkChild(settle(ingest));
+        yield* TestClock.adjust(
+          Duration.subtract(HTML_PAGE_WAIT, Duration.millis(1)),
+        );
+        expect(waiting.pollUnsafe()).toBeUndefined();
+        yield* TestClock.adjust("1 millis");
+        yield* Fiber.join(waiting);
+        yield* write(join(work, "next.html"), "<p>next</p>");
+        changed(ingest, [{ change: "add", path: "next.html" }]);
+        yield* settle(ingest);
+        expect(htmlPaths(state.drain())).toEqual(["next.html"]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "ends at once when its caller is interrupted, whatever the read is doing",
+    () =>
+      Effect.gen(function* () {
+        const { ingest } = yield* sessionWith(
+          Effect.uninterruptible(Effect.never),
+        );
+        changed(ingest, [{ change: "add", path: "stuck.html" }]);
+        const waiting = yield* Effect.forkChild(settle(ingest));
+        yield* Effect.yieldNow;
+        yield* Fiber.interrupt(waiting);
+        expect(Exit.hasInterrupts(yield* Fiber.await(waiting))).toBe(true);
       }).pipe(Effect.scoped),
   );
 });

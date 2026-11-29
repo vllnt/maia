@@ -1127,4 +1127,53 @@ describe("HTML pages of a turn", () => {
       "turn.completed",
     ]);
   });
+
+  it("a stop ends the wait for a page whose read never answers, and the turn is still reported", async () => {
+    const result = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const state = yield* harness;
+          const hub = yield* makeSessionStreamHub({
+            epoch: "instance_scheduler",
+            readFile: () => Effect.uninterruptible(Effect.never),
+            store: makeSessionStreamDatabaseOperations(
+              makeSessionTestDatabase(),
+              yield* Semaphore.make(1),
+            ),
+          });
+          const viewer = yield* hub.attach("session_executor");
+          const runtime = yield* pageWritingRuntime(hub);
+          yield* runtime.activateSession({
+            ...activation(state, "turn.completed"),
+            workingDirectory: yield* pageFolder("<p>page</p>"),
+          });
+          const taken: SessionStreamRecord[] = [];
+          const take = viewer.take.pipe(
+            Effect.tap((batch) => Effect.sync(() => taken.push(...batch))),
+          );
+          yield* take.pipe(
+            Effect.repeat({ until: () => taken.length >= 2 }),
+            Effect.timeout("2 seconds"),
+          );
+          const ended = yield* runtime
+            .stopSession("session_executor")
+            .pipe(Effect.timeout("1 second"));
+          yield* take.pipe(
+            Effect.repeat({
+              until: () =>
+                taken.some((record) => record.type === "turn.completed"),
+            }),
+            Effect.timeout("2 seconds"),
+          );
+          return { ended, taken };
+        }),
+      ),
+    );
+    expect(result.ended).toBe(true);
+    expect(
+      result.taken.map((record) =>
+        record.type === "item.completed" ? record.item : record.type,
+      ),
+    ).toEqual(["turn.started", pageChange, "turn.completed"]);
+  });
 });

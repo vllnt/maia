@@ -4,12 +4,27 @@ import {
   MAX_SESSION_HTML_FILE_BYTES,
   MAX_SESSION_ITEM_HTML_BYTES,
 } from "@maiaos/protocol";
-import { Effect, Option, Queue, type Scope, Semaphore } from "effect";
+import {
+  Duration,
+  Effect,
+  Fiber,
+  Option,
+  Queue,
+  type Scope,
+  Semaphore,
+} from "effect";
 
 import type { SessionItemSink } from "./state.js";
 
 /** Pages the reader has not reached yet; a write past it waits for the page's next write. */
 const MAX_PENDING_PAGES = 32;
+/**
+ * How long a turn's owner waits for the pages noted so far. Reading every
+ * pending page at its largest takes well under a second on a local disk; a
+ * longer wait means a file call the kernel holds, and the turn goes on
+ * without those pages.
+ */
+export const HTML_PAGE_WAIT = Duration.seconds(10);
 /** Pages whose last digest the Session remembers, so an unchanged page stays quiet. */
 const MAX_FOLLOWED_PAGES = 256;
 const PAGE_NAME = /\.html?$/iu;
@@ -81,6 +96,44 @@ const reportPage = (follower: Follower, file: PageFile): void => {
   });
 };
 
+/** Asks a fiber to stop, and leaves it to end in its own time. */
+const abandon = (running: Fiber.Fiber<unknown>): Effect.Effect<void> =>
+  Effect.sync(() => {
+    running.interruptUnsafe();
+  });
+
+const waitExceeded = Effect.logWarning(
+  "maia.node.session_html_pages_wait_exceeded",
+  new Map<string, unknown>([
+    ["waitMilliseconds", Duration.toMillis(HTML_PAGE_WAIT)],
+  ]),
+);
+
+/**
+ * Runs `effect` beside its caller and waits for its answer, for
+ * `HTML_PAGE_WAIT` at most; none past the wait. An interrupt of the caller
+ * ends the wait at once, whatever `effect` is doing: a file call the kernel
+ * holds cannot hold the caller. `abandon` stops an effect the caller no
+ * longer waits for.
+ */
+const within = <TValue>(
+  effect: Effect.Effect<TValue>,
+): Effect.Effect<Option.Option<TValue>> =>
+  Effect.uninterruptibleMask((restore) =>
+    Effect.forkDetach(effect).pipe(
+      Effect.flatMap((running) =>
+        restore(Effect.timeoutOption(Fiber.join(running), HTML_PAGE_WAIT)).pipe(
+          Effect.tap((answer) =>
+            Option.isSome(answer)
+              ? Effect.void
+              : Effect.andThen(abandon(running), waitExceeded),
+          ),
+          Effect.onInterrupt(() => abandon(running)),
+        ),
+      ),
+    ),
+  );
+
 const readPending = (follower: Follower): Effect.Effect<void> =>
   Effect.suspend(() => {
     const paths = [...follower.pending];
@@ -88,15 +141,20 @@ const readPending = (follower: Follower): Effect.Effect<void> =>
     return Effect.forEach(
       paths,
       (path) =>
-        follower
-          .readFile(follower.worktree, path, MAX_SESSION_HTML_FILE_BYTES)
-          .pipe(
-            Effect.map(
-              Option.map((file) => {
-                reportPage(follower, file);
-              }),
-            ),
+        within(
+          follower.readFile(
+            follower.worktree,
+            path,
+            MAX_SESSION_HTML_FILE_BYTES,
           ),
+        ).pipe(
+          Effect.map(Option.flatten),
+          Effect.map(
+            Option.map((file) => {
+              reportPage(follower, file);
+            }),
+          ),
+        ),
       { discard: true },
     );
   });
@@ -130,6 +188,18 @@ const newFollower = (ingest: ItemIngest, source: HtmlPageSource): Follower => ({
   reported: 0,
 });
 
+/** Reads after each noted page until the scope closes, and the close waits for no read. */
+const readOnWake = (
+  wake: Queue.Dequeue<true>,
+  read: Effect.Effect<void>,
+): Effect.Effect<void, never, Scope.Scope> =>
+  Effect.acquireRelease(
+    Effect.forkDetach(
+      Effect.forever(Queue.take(wake).pipe(Effect.andThen(read))),
+    ),
+    abandon,
+  );
+
 /**
  * Follows the HTML pages an agent writes in its Session's working directory.
  * After each completed file change that adds or updates an `.html` or `.htm`
@@ -141,7 +211,9 @@ const newFollower = (ingest: ItemIngest, source: HtmlPageSource): Follower => ({
  * folder, so the stream misses a page a shell command writes. The change
  * names the page below the working directory as the Node knows it; the same
  * folder under another name is not matched. `settled` ends once every page
- * noted so far is in the stream.
+ * noted so far is in the stream, or after `HTML_PAGE_WAIT`, or at once on an
+ * interrupt of its caller. The stream misses a page whose read outlasts the
+ * wait, until that page's next write.
  */
 export const followHtmlPages = <TIngest extends ItemIngest>(
   ingest: TIngest,
@@ -155,10 +227,9 @@ export const followHtmlPages = <TIngest extends ItemIngest>(
     const follower = newFollower(ingest, source);
     const wake = yield* Queue.dropping<true>(1);
     const reader = yield* Semaphore.make(1);
-    const settled = reader.withPermits(1)(readPending(follower));
-    yield* Effect.forkScoped(
-      Effect.forever(Queue.take(wake).pipe(Effect.andThen(settled))),
-    );
+    const read = reader.withPermits(1)(readPending(follower));
+    const settled = Effect.asVoid(within(read));
+    yield* readOnWake(wake, read);
     return {
       ...ingest,
       items: {

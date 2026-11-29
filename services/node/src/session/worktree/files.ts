@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { constants, type Stats } from "node:fs";
+import { type BigIntStats, constants, type Stats } from "node:fs";
 import { access, type FileHandle, lstat, open } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -57,20 +57,44 @@ const withHandle = <TValue>(
       }).pipe(Effect.ignore),
   );
 
+/** What names one file on its filesystem, whatever path leads to it. */
+type FileIdentity = { readonly dev: bigint; readonly ino: bigint };
+
+const isSameFile = (metadata: BigIntStats, expected: FileIdentity): boolean =>
+  metadata.dev === expected.dev && metadata.ino === expected.ino;
+
+/** An open file with the metadata its handle reports. */
+type Opened = { readonly handle: FileHandle; readonly metadata: BigIntStats };
+
+/** Whether an open file is the one its caller means to read. */
+type Accepts = (opened: Opened) => Effect.Effect<boolean>;
+
+const anyRegularFile: Accepts = () => Effect.succeed(true);
+
+/**
+ * Reads what the handle holds, judged by the handle and never by its path
+ * again: a regular file within the bound that the caller accepts.
+ */
 const readBoundedHandle = (
   handle: FileHandle,
   maximumBytes: number,
+  accepts: Accepts,
 ): Effect.Effect<Option.Option<Uint8Array>, NodeRuntimeError> =>
   Effect.tryPromise({
     catch: () => pathInvalid("The file cannot be read safely."),
-    try: () => handle.stat(),
+    try: () => handle.stat({ bigint: true }),
   }).pipe(
     Effect.filterOrFail(
-      (metadata) => metadata.isFile() && metadata.size <= maximumBytes,
+      (metadata) => metadata.isFile() && metadata.size <= BigInt(maximumBytes),
       () =>
         pathInvalid(
           `The file is not a regular file of up to ${String(maximumBytes)} bytes.`,
         ),
+    ),
+    Effect.flatMap((metadata) => accepts({ handle, metadata })),
+    Effect.filterOrFail(
+      (accepted) => accepted,
+      () => pathInvalid("The file changed between its check and its read."),
     ),
     Effect.andThen(
       Effect.tryPromise({
@@ -82,26 +106,42 @@ const readBoundedHandle = (
   );
 
 /**
- * Reads a regular file of at most `maximumBytes`, never through a symlink;
- * none when nothing is there.
+ * A read that follows no final link and never waits to open: without
+ * `O_NONBLOCK` the open of a FIFO waits for a writer that may never come,
+ * and holds a thread of the small pool every file call shares. With it a
+ * FIFO opens at once and the handle's metadata refuses it.
  */
-export const readRegularFile = (
+const READ_FLAGS =
+  constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+
+const readOpened = (
   path: string,
   maximumBytes: number,
+  accepts: Accepts,
 ): Effect.Effect<Option.Option<Uint8Array>, NodeRuntimeError> =>
   withHandle(
-    () => open(path, constants.O_RDONLY | constants.O_NOFOLLOW),
+    () => open(path, READ_FLAGS),
     (code) =>
       code === "ENOENT"
         ? makeNodeRuntimeError("resource_not_found", "The file is missing.")
         : pathInvalid("The file is a link or cannot be opened safely."),
-    (handle) => readBoundedHandle(handle, maximumBytes),
+    (handle) => readBoundedHandle(handle, maximumBytes, accepts),
   ).pipe(
     Effect.catchIf(
       (error) => error.code === "resource_not_found",
       () => Effect.succeed(Option.none()),
     ),
   );
+
+/**
+ * Reads a regular file of at most `maximumBytes`, never through a symlink
+ * and never waiting on a FIFO; none when nothing is there.
+ */
+export const readRegularFile = (
+  path: string,
+  maximumBytes: number,
+): Effect.Effect<Option.Option<Uint8Array>, NodeRuntimeError> =>
+  readOpened(path, maximumBytes, anyRegularFile);
 
 /**
  * Creates a new file with `bytes`; fails when anything, a symlink included,
@@ -169,45 +209,168 @@ export type InsideFile = {
   readonly path: string;
 };
 
-/** Below `root`, real folders lead to a regular file: no link stands on the way. */
-const isPlainFile = (root: string, below: string): Effect.Effect<boolean> => {
-  const segments = below.split(sep);
-  return Effect.forEach(segments, (_, index) =>
-    pathKind(join(root, ...segments.slice(0, index + 1))),
+/** Where a caller expects a file: at `below`, under `root`. */
+type Place = { readonly below: string; readonly root: string };
+
+/** The bytes of the regular file at a place; none when nothing is there. */
+type PlaceReader = (
+  place: Place,
+  maximumBytes: number,
+) => Effect.Effect<Option.Option<Uint8Array>, NodeRuntimeError>;
+
+/**
+ * The longest path below a folder that a read follows, in names. Reading
+ * through open folders holds one descriptor per name, so the bound caps what
+ * one read can hold.
+ */
+export const INSIDE_FILE_MAXIMUM_DEPTH = 32;
+
+const FOLDER_FLAGS =
+  constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+
+const notAFolder = (): NodeRuntimeError =>
+  pathInvalid("A folder on the way to the file is a link or cannot be opened.");
+
+/**
+ * The name of `child` inside an open folder. The kernel resolves it from the
+ * folder the descriptor holds, whatever the folder's own path names by now.
+ */
+const childOf = (folder: FileHandle, child: string): string =>
+  `/proc/self/fd/${String(folder.fd)}/${child}`;
+
+/** Opens each name from the folder that holds it, and reads the last one. */
+const readThrough = (
+  folder: FileHandle,
+  names: readonly string[],
+  maximumBytes: number,
+): Effect.Effect<Option.Option<Uint8Array>, NodeRuntimeError> => {
+  const [name, ...rest] = names;
+  if (name === undefined) return Effect.succeed(Option.none());
+  return rest.length === 0
+    ? readOpened(childOf(folder, name), maximumBytes, anyRegularFile)
+    : withHandle(
+        () => open(childOf(folder, name), FOLDER_FLAGS),
+        notAFolder,
+        (next) => readThrough(next, rest, maximumBytes),
+      );
+};
+
+/**
+ * Reads through open folders: `root` opens once, then each name opens from
+ * the folder before it and follows no link. No path below `root` resolves a
+ * second time, so a name that changes during the read cannot lead elsewhere.
+ * A host without `/proc/self/fd` answers none.
+ */
+const readThroughFolders: PlaceReader = ({ below, root }, maximumBytes) =>
+  withHandle(
+    () => open(root, constants.O_RDONLY | constants.O_DIRECTORY),
+    notAFolder,
+    (folder) => readThrough(folder, below.split(sep), maximumBytes),
+  );
+
+/** What a path names without following a final link; none when nothing answers. */
+const linkMetadata = (
+  path: string,
+): Effect.Effect<Option.Option<BigIntStats>> =>
+  Effect.option(
+    Effect.tryPromise({
+      catch: errorCode,
+      try: () => lstat(path, { bigint: true }),
+    }),
+  );
+
+/**
+ * The regular file at a place that real folders lead to, with no link on the
+ * way; none for anything else.
+ */
+const plainFileAt = ({
+  below,
+  root,
+}: Place): Effect.Effect<Option.Option<FileIdentity>> => {
+  const names = below.split(sep);
+  return Effect.forEach(names, (_, index) =>
+    linkMetadata(join(root, ...names.slice(0, index + 1))),
   ).pipe(
-    Effect.map((kinds) =>
-      kinds.every(
-        (kind, index) =>
-          kind === (index === kinds.length - 1 ? "file" : "directory"),
-      ),
+    Effect.map((found) =>
+      found.slice(0, -1).every(Option.exists((folder) => folder.isDirectory()))
+        ? Option.filter(found.at(-1) ?? Option.none(), (file) => file.isFile())
+        : Option.none(),
     ),
   );
 };
 
+/** Whether the open file is `expected`, and still stands at its place. */
+const standsAt =
+  (place: Place, expected: FileIdentity): Accepts =>
+  ({ metadata }) =>
+    isSameFile(metadata, expected)
+      ? plainFileAt(place).pipe(
+          Effect.map(Option.exists((file) => isSameFile(metadata, file))),
+        )
+      : Effect.succeed(false);
+
 /**
- * Reads a regular file of at most `maximumBytes` inside `root`, named by an
- * absolute path below `root` or by a path relative to it. The read follows no
- * link below `root`, and checks for one before and after it. The answer is
- * none for a link, a file outside `root`, a missing file or one over the bound.
+ * Reads by a walk before the open and a walk after it: the file the handle
+ * holds must have the device and inode both walks found at the place. Each
+ * walk resolves the path afresh, so a folder swapped for a link and back at
+ * the instants of both walks would still pass; `readThroughFolders` has no
+ * such instant.
  */
-export const readFileInside = (
-  root: string,
-  path: string,
-  maximumBytes: number,
-): Effect.Effect<Option.Option<InsideFile>> => {
-  const target = resolve(root, path);
-  const below = relative(root, target);
-  const unread = Effect.succeed(Option.none<InsideFile>());
-  if (below === "" || !isInside(root, target)) return unread;
-  const plain = isPlainFile(root, below);
-  const read = readRegularFile(target, maximumBytes).pipe(
-    Effect.catch(() => Effect.succeed(Option.none<Uint8Array>())),
-    Effect.zip(plain),
-    Effect.map(([bytes, unchanged]) =>
-      unchanged
-        ? Option.map(bytes, (content) => ({ bytes: content, path: below }))
-        : Option.none(),
+const readWalked: PlaceReader = (place, maximumBytes) =>
+  plainFileAt(place).pipe(
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.succeed(Option.none()),
+        onSome: (file) =>
+          readOpened(
+            join(place.root, place.below),
+            maximumBytes,
+            standsAt(place, file),
+          ),
+      }),
     ),
   );
-  return plain.pipe(Effect.flatMap((found) => (found ? read : unread)));
+
+/** How a host reads a file inside a folder. */
+export type InsideReadStrategy = "open-folders" | "two-walks";
+
+const READERS: Readonly<Record<InsideReadStrategy, PlaceReader>> = {
+  ["open-folders"]: readThroughFolders,
+  ["two-walks"]: readWalked,
 };
+
+/**
+ * A reader of regular files of at most `maximumBytes` inside `root`, named
+ * by an absolute path below `root` or by a path relative to it. Real folders
+ * must lead to the file, with no link below `root`. A path that changes
+ * during the read, to a link, another file, a FIFO or a device, answers none
+ * and never waits. The answer is also none for a file outside `root`, a
+ * missing file, one over the bound and one more than
+ * `INSIDE_FILE_MAXIMUM_DEPTH` names below `root`.
+ */
+export const makeInsideFileReader =
+  (strategy: InsideReadStrategy) =>
+  (
+    root: string,
+    path: string,
+    maximumBytes: number,
+  ): Effect.Effect<Option.Option<InsideFile>> => {
+    const target = resolve(root, path);
+    const below = relative(root, target);
+    const unread = Effect.succeed(Option.none<InsideFile>());
+    const tooDeep = below.split(sep).length > INSIDE_FILE_MAXIMUM_DEPTH;
+    if (below === "" || tooDeep || !isInside(root, target)) return unread;
+    return READERS[strategy]({ below, root }, maximumBytes).pipe(
+      Effect.map(Option.map((bytes) => ({ bytes, path: below }))),
+      Effect.catch(() => unread),
+    );
+  };
+
+/**
+ * Reads a file inside a folder (`makeInsideFileReader`). Linux reads through
+ * open folders; a host without `/proc/self/fd` walks the path before and
+ * after the open.
+ */
+export const readFileInside = makeInsideFileReader(
+  process.platform === "linux" ? "open-folders" : "two-walks",
+);
