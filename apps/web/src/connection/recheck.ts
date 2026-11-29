@@ -21,13 +21,16 @@ export const FIRST_RECHECK = "2 seconds";
 /** Checks that find the Node unreachable before the page stops checking and keeps its sign-in. */
 const MAX_CHECKS = 8;
 
-/** One read of `node.status`, as what it says about the session. */
+/**
+ * One read of `node.status`, as what it says about the session. A check the
+ * caller gives up on aborts its request, so the transport frees it.
+ */
 export const checkSession = (client: LocalNodeClient): Effect.Effect<Check> =>
   nextCompactId("panel").pipe(
     Effect.flatMap((messageId) =>
       Effect.tryPromise({
         catch: (error) => error,
-        try: () => client.status({ messageId }),
+        try: (signal) => client.status({ messageId, signal }),
       }),
     ),
     Effect.match({

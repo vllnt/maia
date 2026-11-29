@@ -41,3 +41,23 @@ ANSWERS.forEach(([name, answer, revocation]) => {
     assert.equal(outcome, revocation);
   });
 });
+
+void test("signing out still ends the session and leaves the page signed out when the after-clear step dies", async () => {
+  const status = makeSignInStatus();
+  status.set("signed-in");
+  let requests = 0;
+  const fetch = () => {
+    requests += 1;
+    return Promise.resolve(Response.json({ signedOut: true }));
+  };
+  const outcome = await Effect.runPromise(
+    signOut(
+      status,
+      { fetch, location: { origin: ORIGIN } },
+      Effect.die(new Error("the other tabs' channel broke")),
+    ),
+  );
+  assert.equal(status.current(), "signed-out");
+  assert.equal(outcome, "confirmed");
+  assert.equal(requests, 1);
+});

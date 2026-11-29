@@ -1,10 +1,15 @@
-import { PANEL_SESSION_STORAGE_KEY } from "@maiaos/sdk/browser/effect";
-import { Effect } from "effect";
+import { NODE_API_PANEL_SESSION_HEADER } from "@maiaos/protocol";
+import {
+  PANEL_SESSION_STORAGE_KEY,
+  type SessionStorage,
+} from "@maiaos/sdk/browser/effect";
+import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { fakePage, type Sent } from "../testing/fake-page";
 
 import { connectPage } from "./page";
+import { REMEMBER_KEY } from "./remember";
 
 const grant = (sent: Sent) =>
   sent.path.endsWith("/session") && sent.method === "POST"
@@ -29,8 +34,8 @@ const settled = ({ connection }: ReturnType<typeof connectPage>) =>
 
 /**
  * The origin's tabs as one in-memory channel: a message one tab posts
- * reaches every other tab at once, never the sender, as the browser's
- * `BroadcastChannel` delivers it.
+ * reaches every other tab synchronously, inside the post, never the
+ * sender. The browser's `BroadcastChannel` delivers later, on a task.
  */
 const tabsChannel = () => {
   const tabs: EventTarget[] = [];
@@ -187,5 +192,51 @@ describe("a sign-out the Node confirms", () => {
     expect(peer.connection.status.current()).toBe("signed-out");
     expect(there.values.get(PANEL_SESSION_STORAGE_KEY)).toBeUndefined();
     await close();
+  });
+});
+
+/** The origin's local storage, one map every tab of the origin shares. */
+const sharedLocal = (values: Map<string, string>): SessionStorage => ({
+  getItem: (key) => Option.getOrNull(Option.fromNullishOr(values.get(key))),
+  removeItem: (key) => {
+    values.delete(key);
+  },
+  setItem: (key, value) => {
+    values.set(key, value);
+  },
+});
+
+describe("a sign-out of a sign-in this device remembers", () => {
+  it("sends the Node the session value, though the other tabs share it and sign out first", async () => {
+    const local = new Map([
+      [PANEL_SESSION_STORAGE_KEY, "remembered"],
+      [REMEMBER_KEY, "true"],
+    ]);
+    const channel = tabsChannel();
+    const here = fakePage(() => new Response(undefined, { status: 204 }));
+    const there = fakePage(grant);
+    const tab = connectPage(
+      { ...here.page, localStorage: sharedLocal(local) },
+      here.fetch,
+      channel,
+    );
+    const peer = connectPage(
+      { ...there.page, localStorage: sharedLocal(local) },
+      there.fetch,
+      channel,
+    );
+    expect(await Effect.runPromise(settled(tab))).toBe("signed-in");
+    expect(await Effect.runPromise(settled(peer))).toBe("signed-in");
+    expect(await tab.runtime.runPromise(tab.connection.signOut)).toBe(
+      "confirmed",
+    );
+    const revoke = here.sent.find(({ method }) => method === "DELETE");
+    expect(revoke?.headers.get(NODE_API_PANEL_SESSION_HEADER)).toBe(
+      "remembered",
+    );
+    expect(peer.connection.status.current()).toBe("signed-out");
+    expect(local.has(PANEL_SESSION_STORAGE_KEY)).toBe(false);
+    await tab.runtime.dispose();
+    await peer.runtime.dispose();
   });
 });

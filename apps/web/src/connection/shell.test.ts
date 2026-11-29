@@ -209,8 +209,14 @@ describe("the Node's instance read over a shell", () => {
   it("cancels a read that outlives its deadline and gives its request place back", async () => {
     const shell = silentShell();
     const connection = makeShellConnection(shell.bridge);
-    const sent = (command: string) =>
-      shell.calls.filter((call) => call.command === command).length;
+    /** Waits, up to two seconds, until the shell has seen `count` calls of `command`, and gives the number it saw. */
+    const sentReach = (command: string, count: number) =>
+      Effect.andThen(
+        idle,
+        Effect.sync(
+          () => shell.calls.filter((call) => call.command === command).length,
+        ),
+      ).pipe(Effect.repeat({ times: 200, until: (seen) => seen >= count }));
     const counts = await Effect.runPromise(
       Effect.gen(function* () {
         yield* Effect.sync(() => {
@@ -221,7 +227,7 @@ describe("the Node's instance read over a shell", () => {
         );
         yield* callsReach(shell.calls, 1);
         yield* pass(INSTANCE_READ_DEADLINE);
-        const cancels = sent("node_cancel");
+        const cancels = yield* sentReach("node_cancel", 1);
         yield* Effect.forEach(
           ["panel_a", "panel_b", "panel_c", "panel_d"],
           (messageId) =>
@@ -230,8 +236,11 @@ describe("the Node's instance read over a shell", () => {
             ),
           { discard: true },
         );
-        yield* idle;
-        return { cancels, requests: sent("node_request") };
+        const requests = yield* sentReach(
+          "node_request",
+          1 + SHELL_REQUESTS_AT_ONCE,
+        );
+        return { cancels, requests };
       }).pipe(Effect.provide(TestClock.layer())),
     );
     // The lost read, then all four new ones: none waits behind it.

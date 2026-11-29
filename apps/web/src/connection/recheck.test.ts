@@ -1,7 +1,13 @@
-import { Effect } from "effect";
+import { createLocalNodeClient, type MaiaTransport } from "@maiaos/sdk";
+import { Effect, Fiber } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { type Check, recheckSession, REFUSALS_TO_SIGN_OUT } from "./recheck";
+import {
+  type Check,
+  checkSession,
+  recheckSession,
+  REFUSALS_TO_SIGN_OUT,
+} from "./recheck";
 
 /** A check that finds each answer of `found` in turn, then the last one again. */
 const checksOf = (found: readonly Check[]) => {
@@ -43,5 +49,30 @@ describe("a check of the session after a 401", () => {
       "refused",
     ]);
     expect(await recheck(checks.check)).toBe("ended");
+  });
+});
+
+describe("one check of the session", () => {
+  it("aborts its status request when the check is interrupted", async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    const silent: MaiaTransport = {
+      request: (_envelope, options) => {
+        signals.push(options?.signal);
+        return Effect.runPromise(Effect.never);
+      },
+    };
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          checkSession(createLocalNodeClient(silent)),
+        );
+        yield* Effect.andThen(
+          Effect.yieldNow,
+          Effect.sync(() => signals.length),
+        ).pipe(Effect.repeat({ times: 1000, until: (sent) => sent > 0 }));
+        yield* Fiber.interrupt(fiber);
+      }),
+    );
+    expect(signals.map((signal) => signal?.aborted)).toEqual([true]);
   });
 });

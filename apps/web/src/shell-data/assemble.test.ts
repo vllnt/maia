@@ -327,6 +327,48 @@ describe("shellDataOf", () => {
       });
     },
   );
+
+  it("claims no sandbox for a Session the Node holds with no containment and no messages", () => {
+    const held = entryOf({
+      executor: {
+        connectionId: "connection_one",
+        kind: EXECUTOR_IDS.claudeCode,
+      },
+      id: "session_held",
+      projectId: "project_web",
+      status: "idle",
+    });
+    const offer: PickerOffer = {
+      executors: [
+        {
+          efforts: [],
+          glyph: "alpha",
+          id: EXECUTOR_IDS.claudeCode,
+          label: "Claude Code",
+          models: [],
+          permissions: sessionPermissionModes(EXECUTOR_IDS.claudeCode),
+        },
+      ],
+      worktrees: true,
+    };
+    const assembled = shellDataOf(
+      { ...live, byProject: new Map([["project_web", [held]]]) },
+      DEFAULT_WORKSPACE_ID,
+      [{ messages: [], running: false, sessionId: "session_held" }],
+    );
+    const html = renderToStaticMarkup(
+      createElement(Conversation, {
+        data: { ...assembled, pickerOptions: offer },
+        onSend: () => {
+          // The render test sends nothing.
+        },
+        show: { kind: "session", sessionId: "session_held" },
+      }),
+    );
+    expect(html).not.toMatch(/>sandbox<|· sandbox/u);
+    expect(html).not.toContain("On the host");
+    expect(assembled.pickers?.session_held).not.toHaveProperty("containment");
+  });
 });
 
 describe("workspacesOf", () => {

@@ -140,7 +140,8 @@ const revoke = (platform: SessionPlatform, session: Option.Option<string>) =>
  * Ends the page's session: forgets the stored session value first, runs
  * `afterClear` (such as telling the origin's other tabs, which must not
  * wait on the Node), then asks the Node to end the session with that value,
- * and says whether the Node confirmed it. It never fails. A reload or a closed tab while the request waits finds
+ * and says whether the Node confirmed it. It never fails, even when
+ * `afterClear` does. A reload or a closed tab while the request waits finds
  * no session value. When the request fails (offline, a 5xx, no answer in 30
  * seconds) the revocation is `unconfirmed`: the Node's cookie lasts until it
  * expires, but the panel holds no session value, and the Node needs the
@@ -153,7 +154,8 @@ export const endSession = (
   Effect.suspend(() => {
     const session = readSession(platform.storage);
     clearSession(platform.storage);
-    return afterClear.pipe(
+    // A defect in the after-clear step must not stop the revocation or the sign-out.
+    return Effect.ignoreCause(afterClear).pipe(
       Effect.andThen(revoke(platform, session)),
       Effect.catch(() => Effect.succeed<Revocation>("unconfirmed")),
     );
