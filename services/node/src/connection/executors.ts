@@ -3,6 +3,7 @@ import {
   type ConnectionExecutorsListResult,
   EXECUTOR_CAPABILITIES,
   MAX_EXECUTOR_CONNECTIONS,
+  MAX_EXECUTOR_UNAVAILABLE_REASON_LENGTH,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
@@ -67,7 +68,29 @@ const requireRegistry = (services: ExecutorsReportServices) =>
 type Registration = {
   readonly capabilities: Readonly<Record<string, boolean>>;
   readonly id: string;
+  readonly unavailable?: () => Effect.Effect<string | undefined>;
 };
+
+/** Why the executor cannot run a Session now, capped to the protocol's bound; nothing while it can. */
+const unavailableOf = (
+  registration: Registration,
+): Effect.Effect<{ readonly unavailable?: { readonly reason: string } }> =>
+  registration.unavailable === undefined
+    ? Effect.succeed({})
+    : registration.unavailable().pipe(
+        Effect.map((reason) =>
+          reason === undefined || reason.length === 0
+            ? {}
+            : {
+                unavailable: {
+                  reason: reason.slice(
+                    0,
+                    MAX_EXECUTOR_UNAVAILABLE_REASON_LENGTH,
+                  ),
+                },
+              },
+        ),
+      );
 
 /** The oldest `MAX_EXECUTOR_CONNECTIONS` accounts an executor runs on. */
 const accountsOf = (services: ExecutorsReportServices, { id }: Registration) =>
@@ -104,13 +127,18 @@ const refreshAccounts = (
   );
 };
 
-/** One registered executor with its declared capabilities and the accounts it runs on; a vendor account lists no model, as the vendor picks it. */
+/**
+ * One registered executor with its declared capabilities, the accounts it
+ * runs on and, when it cannot run a Session now, why; a vendor account lists
+ * no model, as the vendor picks it.
+ */
 const entryOf = Effect.fn("Connection.executorEntry")(function* (
   services: ExecutorsReportServices,
   registration: Registration,
 ) {
   const accounts = yield* accountsOf(services, registration);
   return {
+    ...(yield* unavailableOf(registration)),
     capabilities: EXECUTOR_CAPABILITIES.filter(
       (name) => registration.capabilities[name],
     ),

@@ -20,6 +20,7 @@ import {
   makeConversationRuntimeService,
   type SessionConversation,
 } from "../harness/conversation/index.js";
+import { declareCapabilities } from "../harness/registry/index.js";
 import type { SessionRuntimeAdmission } from "../session/runtime/index.js";
 
 import {
@@ -201,6 +202,17 @@ const fakeRuntime = ({
   );
 
 /**
+ * The Pi RPC executors, declared without a runtime: a test Node launches no
+ * Pi process, so `runtime(id)` refuses a Session on one.
+ */
+const PI_RPC_DECLARATIONS = [EXECUTOR_IDS.maiaAgent, EXECUTOR_IDS.pi].map(
+  (id) => ({
+    capabilities: declareCapabilities({ interrupt: true, turnStart: true }),
+    id,
+  }),
+);
+
+/**
  * Codex CLI and Claude Code executors that stand in for the vendor processes:
  * the Node's own scheduler, admission and turn ledger run unchanged, while
  * each conversation answers at once, holds a marked prompt until an
@@ -233,6 +245,7 @@ export const fakeExecutorRuntimes =
           ...(streams === undefined ? {} : { streams }),
         }),
         yield* quietEchoRegistration(admission),
+        ...PI_RPC_DECLARATIONS,
       ];
     });
 

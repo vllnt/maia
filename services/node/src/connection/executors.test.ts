@@ -3,6 +3,7 @@ import {
   type Connection,
   type ConnectionUsage,
   EXECUTOR_IDS,
+  MAX_EXECUTOR_UNAVAILABLE_REASON_LENGTH,
 } from "@maiaos/protocol";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -275,6 +276,48 @@ describe("executors show refresh", () => {
         ["connection_b", fresh],
       ]);
     }),
+  );
+
+  it.effect(
+    "reports why an executor cannot run a Session, capped to the protocol's bound, and nothing for one that can",
+    () =>
+      Effect.gen(function* () {
+        const { services } = node([]);
+        const reasons: Readonly<Record<string, string>> = {
+          [EXECUTOR_IDS.codex]: "x".repeat(600),
+          [EXECUTOR_IDS.pi]: "No executable pi was found on the Node's PATH.",
+        };
+        const report = {
+          ...services,
+          executors: {
+            registrations: [...registrations, { id: EXECUTOR_IDS.pi }].map(
+              ({ id }) => ({
+                capabilities: declareCapabilities({ turnStart: true }),
+                id,
+                unavailable: () => Effect.succeed(reasons[id]),
+              }),
+            ),
+          },
+        };
+        const shown = yield* showExecutor(report, {
+          executor: EXECUTOR_IDS.pi,
+        });
+        expect(shown.executor.unavailable).toEqual({
+          reason: reasons[EXECUTOR_IDS.pi],
+        });
+        const listed = yield* listExecutors(report, {});
+        expect(
+          listed.executors.map(({ executor, unavailable }) => [
+            executor,
+            unavailable?.reason.length,
+          ]),
+        ).toEqual([
+          [EXECUTOR_IDS.claudeCode, undefined],
+          [EXECUTOR_IDS.codex, MAX_EXECUTOR_UNAVAILABLE_REASON_LENGTH],
+          [EXECUTOR_IDS.pi, reasons[EXECUTOR_IDS.pi]?.length],
+        ]);
+        expect(listed.executors[0]).not.toHaveProperty("unavailable");
+      }),
   );
 
   it.effect("reads nothing for an executor the registry does not hold", () =>

@@ -20,7 +20,9 @@ The model comes from the Session's gateway Connection, so the Session is created
 
 The executor declares a native `steer`. It declares no native `fork`: the registry's declared fallback starts the fork from a handoff of the source Session's turns.
 
-Until the old Pi path is removed (H5's last slice), a child Session that `session.spawn` starts with this harness still runs on the Pi runtime.
+A child Session that `session.spawn` starts with this harness runs on this executor, as one `maia session create --harness pi` starts does.
+
+When the Node cannot run a `pi` Session, `maia executors show pi` and `maia executors list --json` say why in `unavailable.reason`: no `pi` on the Node's `PATH`, then no approved executable, or one fenced after a cleanup Maia could not prove.
 
 ## Approval
 
@@ -39,6 +41,6 @@ Each launch runs under the `pi-session` process owner and carries a permit that 
 
 - Adapter: [`services/node/src/harness/pi-executor`](https://github.com/vllnt/maia/tree/main/services/node/src/harness/pi-executor).
 - Maia's extension: [`packages/agent/src/extensions/question/rpc-extension.ts`](https://github.com/vllnt/maia/blob/main/packages/agent/src/extensions/question/rpc-extension.ts).
-- Registry: `EXECUTOR_IDS` in [`packages/protocol/src/executor/policy.ts`](https://github.com/vllnt/maia/blob/main/packages/protocol/src/executor/policy.ts) and `SESSION_SPAWN_HARNESSES` in [`packages/protocol/src/session/policy.ts`](https://github.com/vllnt/maia/blob/main/packages/protocol/src/session/policy.ts).
+- Registry: `EXECUTOR_IDS` in [`packages/protocol/src/executor/policy.ts`](https://github.com/vllnt/maia/blob/main/packages/protocol/src/executor/policy.ts), registered by the adapter.
 - Replay fixtures: [`services/node/src/harness/replay/fixtures/pi`](https://github.com/vllnt/maia/tree/main/services/node/src/harness/replay/fixtures/pi), 9 of 9 scenarios.
 - Guide to the four registration points: [Add a harness](../contributing/add-a-harness.mdx).

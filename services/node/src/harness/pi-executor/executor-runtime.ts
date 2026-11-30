@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
-import { Effect, type Scope } from "effect";
+import { Effect, Option, type Scope } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -61,6 +61,25 @@ export const authorizedPiExecutable = (
       prefixArguments: [],
     };
   });
+
+/**
+ * Why a Pi RPC executor cannot run a Session now: no executable of its name
+ * on the Node's PATH, then none a person approved or one fenced; undefined
+ * while it can. `executors show` and `executors list` report it.
+ */
+export const piExecutorUnavailable =
+  (
+    findOnPath: () => Effect.Effect<unknown, NodeRuntimeError>,
+    resolveExecutable: () => Effect.Effect<unknown, NodeRuntimeError>,
+  ) =>
+  (): Effect.Effect<string | undefined> =>
+    findOnPath().pipe(
+      Effect.andThen(resolveExecutable),
+      Effect.flip,
+      Effect.map(({ message }) => message),
+      Effect.option,
+      Effect.map(Option.getOrUndefined),
+    );
 
 /** Launches the `maia` executable a person approved, and no other. */
 export const authorizedMaiaAgentExecutable = (
@@ -126,20 +145,31 @@ export const makeMaiaAgentExecutorRuntime = (
   options: RuntimeOptions = {},
 ) => makePiExecutorRuntime("maia-agent", dependencies, options);
 
+/**
+ * The extension file this Node's `@maiaos/agent` ships, or nothing when the
+ * package cannot resolve it; a pi launch without one fails closed.
+ */
+const shippedPiExtension = Effect.try(() =>
+  fileURLToPath(import.meta.resolve("@maiaos/agent/pi-rpc-extension")),
+).pipe(Effect.option);
+
 /** The pi executor: the official `pi --mode rpc` with Maia's extension, the one this Node's `@maiaos/agent` ships. */
 export const makePiRpcExecutorRuntime = (
   dependencies: Omit<PiExecutorDependencies, "piExtension">,
   options: RuntimeOptions = {},
 ) =>
-  makePiExecutorRuntime(
-    "pi",
-    {
-      ...dependencies,
-      piExtension: fileURLToPath(
-        import.meta.resolve("@maiaos/agent/pi-rpc-extension"),
-      ),
-    },
-    options,
+  Effect.flatMap(shippedPiExtension, (piExtension) =>
+    makePiExecutorRuntime(
+      "pi",
+      {
+        ...dependencies,
+        ...Option.match(piExtension, {
+          onNone: () => ({}),
+          onSome: (path) => ({ piExtension: path }),
+        }),
+      },
+      options,
+    ),
   );
 
 /**

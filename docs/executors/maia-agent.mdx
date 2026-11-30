@@ -20,7 +20,9 @@ The model comes from the Session's gateway Connection, so the Session is created
 
 The executor declares a native `steer`. It declares no native `fork`: the registry's declared fallback starts the fork from a handoff of the source Session's turns.
 
-Until the old Pi path is removed (H5's last slice), a child Session that `session.spawn` starts with this harness still runs on the Pi runtime.
+A child Session that `session.spawn` starts with this harness runs on this executor, as one `maia session create --harness maia-agent` starts does.
+
+When the Node cannot run a `maia-agent` Session, `maia executors show maia-agent` and `maia executors list --json` say why in `unavailable.reason`: no `maia` on the Node's `PATH`, then no approved executable, or one fenced after a cleanup Maia could not prove.
 
 ## Approval
 

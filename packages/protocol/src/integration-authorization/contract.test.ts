@@ -625,6 +625,8 @@ type Decoded<TSchema extends Schema.ConstraintDecoder<unknown>> =
  * contract.ts names the maia-agent and pi result types from Claude Code's;
  * each runtime schema's annotation checks that its schema decodes into the
  * name, and these check that the name is no wider than the schema.
+ * The checks are types: a drift fails `tsc` (the package's typecheck), never
+ * vitest, which strips types and runs the list below as eight `true`s.
  */
 const NAMED_AS_DECODED = [
   true satisfies Same<

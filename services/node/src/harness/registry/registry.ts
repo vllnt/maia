@@ -78,7 +78,8 @@ export type ExecutorCommands = {
 
 /**
  * One registered executor id. `runtime` is the adapter the Node opens Sessions
- * on; a Pi harness that launches through another path has none.
+ * on; a registration without one declares capabilities, and `runtime(id)`
+ * refuses it.
  * The adapter type stays open so the registry depends on no harness code.
  */
 export type ExecutorRegistration<TRuntime> = {
@@ -87,6 +88,12 @@ export type ExecutorRegistration<TRuntime> = {
   readonly commands?: ExecutorCommands;
   readonly id: string;
   readonly runtime?: TRuntime;
+  /**
+   * Why the executor cannot run a Session on this Node now, such as a missing
+   * binary or one no person approved; undefined while it can. Absent when
+   * nothing on the host decides it.
+   */
+  readonly unavailable?: () => Effect.Effect<string | undefined>;
 };
 
 const VERSION_CORE = /^(\d+)\.(\d+)\.(\d+)/u;

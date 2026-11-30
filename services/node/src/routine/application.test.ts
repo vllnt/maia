@@ -93,7 +93,7 @@ it.effect(
         },
         {
           capabilities: declareCapabilities({ turnStart: true }),
-          id: "test-spawn-only",
+          id: "test-declared",
         },
       ]);
       const preview = (executor: string) =>
@@ -109,9 +109,9 @@ it.effect(
             },
           },
         );
-      expect(yield* Effect.flip(preview("test-spawn-only"))).toMatchObject({
+      expect(yield* Effect.flip(preview("test-declared"))).toMatchObject({
         code: "command_not_implemented",
-        message: "The test-spawn-only executor has no runtime on this node.",
+        message: "The test-declared executor has no runtime on this node.",
       });
       expect(yield* Effect.flip(preview("test-unknown"))).toMatchObject({
         code: "command_not_implemented",

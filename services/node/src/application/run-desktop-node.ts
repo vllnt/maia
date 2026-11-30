@@ -91,6 +91,7 @@ import {
   authorizedPiExecutable,
   makeMaiaAgentExecutorRegistration,
   makePiExecutorRegistration,
+  piExecutorUnavailable,
 } from "../harness/pi-executor/index.js";
 import {
   makePiManagedRuntimeService,
@@ -102,7 +103,11 @@ import {
   makeAuthorizedPiRpcSessionOpener,
   makePiRpcRuntimeService,
 } from "../harness/pi-rpc/index.js";
-import { makeNodeExecutorRegistry } from "../harness/registry/index.js";
+import { makeExecutorRegistry } from "../harness/registry/index.js";
+import {
+  type PiRpcIntegration,
+  resolvePiRpcExecutable,
+} from "../integration-authorization/index.js";
 import {
   describeNodeLifecycle,
   type NodeLifecycleEvent,
@@ -1235,22 +1240,48 @@ const claudeDependencies = Effect.fn("DesktopNode.claudeDependencies")(
   },
 );
 
+/**
+ * A Pi RPC executor's registration with why it cannot run a Session now: its
+ * command missing from the Node's PATH, read at each report as the
+ * integration plan reads it, or no approved executable.
+ */
+const withPiAvailability =
+  (
+    integration: PiRpcIntegration,
+    resolveExecutable: () => Effect.Effect<unknown, NodeRuntimeError>,
+    environment: NodeJS.ProcessEnv,
+  ) =>
+  <TRegistration extends object>(registration: TRegistration) => ({
+    ...registration,
+    unavailable: piExecutorUnavailable(
+      () => resolvePiRpcExecutable(integration, environment.PATH ?? ""),
+      resolveExecutable,
+    ),
+  });
+
 /** The Maia agent executor, launching the `maia` a person approved (D-447). */
 const acquireMaiaAgentExecutor = (
   input: RuntimeInput,
   base: LocalPrerequisites,
   fileSystem: FileSystem.FileSystem,
-) =>
-  makeMaiaAgentExecutorRegistration(
-    {
-      ...executorBase(input, base),
-      fileSystem,
-      resolveExecutable: authorizedMaiaAgentExecutable(() =>
-        base.storage.database.showMaiaAgentIntegrationAuthorization(),
-      ),
-    },
-    { admission: base.sessionAdmission, streams: base.sessionStreams },
+) => {
+  const resolveExecutable = authorizedMaiaAgentExecutable(() =>
+    base.storage.database.showMaiaAgentIntegrationAuthorization(),
   );
+  const shared = executorBase(input, base);
+  return makeMaiaAgentExecutorRegistration(
+    { ...shared, fileSystem, resolveExecutable },
+    { admission: base.sessionAdmission, streams: base.sessionStreams },
+  ).pipe(
+    Effect.map(
+      withPiAvailability(
+        EXECUTOR_IDS.maiaAgent,
+        resolveExecutable,
+        shared.environment,
+      ),
+    ),
+  );
+};
 
 /**
  * The pi executor, launching the `pi` a person approved with the extension
@@ -1260,17 +1291,24 @@ const acquirePiExecutor = (
   input: RuntimeInput,
   base: LocalPrerequisites,
   fileSystem: FileSystem.FileSystem,
-) =>
-  makePiExecutorRegistration(
-    {
-      ...executorBase(input, base),
-      fileSystem,
-      resolveExecutable: authorizedPiExecutable(EXECUTOR_IDS.pi, () =>
-        base.storage.database.showPiIntegrationAuthorization(),
-      ),
-    },
-    { admission: base.sessionAdmission, streams: base.sessionStreams },
+) => {
+  const resolveExecutable = authorizedPiExecutable(EXECUTOR_IDS.pi, () =>
+    base.storage.database.showPiIntegrationAuthorization(),
   );
+  const shared = executorBase(input, base);
+  return makePiExecutorRegistration(
+    { ...shared, fileSystem, resolveExecutable },
+    { admission: base.sessionAdmission, streams: base.sessionStreams },
+  ).pipe(
+    Effect.map(
+      withPiAvailability(
+        EXECUTOR_IDS.pi,
+        resolveExecutable,
+        shared.environment,
+      ),
+    ),
+  );
+};
 
 /**
  * One registration per vendor, each launching the binary a person approved
@@ -1314,7 +1352,7 @@ const acquireExecutors = (input: RuntimeInput, base: LocalPrerequisites) =>
         sessionCredential: base.sessionCredentials.launchEnvironment,
         streams: base.sessionStreams,
       })
-  ).pipe(Effect.flatMap(makeNodeExecutorRegistry));
+  ).pipe(Effect.flatMap(makeExecutorRegistry));
 
 /** Account probes and sign-ins run the same approved `codex` as Codex workers. */
 const acquireConnectionUsage = Effect.fn("DesktopNode.acquireConnectionUsage")(

@@ -25,6 +25,7 @@ import {
   connectionExecutorsShowParametersEffectSchema,
   connectionExecutorsShowResultEffectSchema,
   MAX_EXECUTOR_CONNECTIONS as maximumExecutorConnections,
+  MAX_EXECUTOR_UNAVAILABLE_REASON_LENGTH as maximumUnavailableReasonLength,
 } from "./executors-effect-schema.js";
 import {
   connectionModelDisplayNameEffectSchema,
@@ -414,4 +415,6 @@ export const MAX_CONNECTION_SESSIONS: number = maximumSessions;
 export const MAX_CONNECTION_USAGE_WINDOWS: number = maximumUsageWindows;
 export const MAX_CONNECTION_MODELS: number = maximumModels;
 export const MAX_EXECUTOR_CONNECTIONS: number = maximumExecutorConnections;
+export const MAX_EXECUTOR_UNAVAILABLE_REASON_LENGTH: number =
+  maximumUnavailableReasonLength;
 export const MAX_GATEWAY_BASE_URL_LENGTH: number = maximumBaseUrlLength;

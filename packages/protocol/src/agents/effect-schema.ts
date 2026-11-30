@@ -9,12 +9,11 @@ import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
-import { VENDOR_EXECUTOR_IDS } from "../executor/index.js";
+import { EXECUTOR_IDS, VENDOR_EXECUTOR_IDS } from "../executor/index.js";
 import {
   sessionEffortEffectSchema,
   supportsEffort,
 } from "../session/effect-schema.js";
-import { SESSION_SPAWN_HARNESSES } from "../session/index.js";
 
 export const AGENT_SCHEMA_VERSION = "maia.agent/v1";
 export const AGENT_AGGREGATE_TYPE = "agent";
@@ -27,10 +26,11 @@ const revision = aggregateRevisionEffectSchema.check(
 const proof = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u));
 const digest = Schema.String.check(Schema.isPattern(/^sha256:[a-f0-9]{64}$/u));
 
-/** Maia agent and Pi run in Maia's own runtime; the others are vendor executors. */
+/** Every registered executor: the vendor CLIs and the two Pi RPC executors. */
 export const agentHarnessEffectSchema = Schema.Literals([
   ...VENDOR_EXECUTOR_IDS,
-  ...SESSION_SPAWN_HARNESSES,
+  EXECUTOR_IDS.maiaAgent,
+  EXECUTOR_IDS.pi,
 ]);
 
 const instruction = Schema.String.check(

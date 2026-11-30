@@ -40,6 +40,8 @@ const clean = JSON.stringify({
 const planted = [
   ["home", '{"cwd":"/home/someone/project"}'],
   ["home", '{"cwd":"/Users/someone/project"}'],
+  ["home", '{"url":"file:///home/someone/project"}'],
+  ["path", '{"cwd":"/var/home/someone/project"}'],
   ["path", '{"file":"/tmp/run-1/out.txt"}'],
   ["hostname", '{"host":"build-box.local"}'],
   ["hostname", '{"host":"10.20.30.40"}'],
@@ -73,6 +75,12 @@ afterAll(() => {
 describe("harness fixture scan findings", () => {
   it("accepts a redacted line", () => {
     expect(scanFixtureText("clean.jsonl", clean)).toEqual([]);
+  });
+
+  it("reads a Session's own home folder under a placeholder as Maia's, not a host home", () => {
+    const own =
+      '{"PI_CODING_AGENT_DIR":"<private>/harness/pi/session_a/home/agent"}';
+    expect(scanFixtureText("own.jsonl", own)).toEqual([]);
   });
 
   it.each(planted)(

@@ -14,26 +14,29 @@ import { checkAddHarness, GAPS } from "./add-harness.mjs";
 /** @typedef {ReadonlyArray<readonly [string, string | undefined]>} Changes */
 
 const policy = "packages/protocol/src/executor/policy.ts";
-const spawnPolicy = "packages/protocol/src/session/policy.ts";
 const scenarios = "services/node/src/harness/replay/testing/scenarios.ts";
 const testExecutor = "services/node/src/testing/echo-executor.ts";
 const adapter = "services/node/src/harness/alpha/executor.ts";
 const fixtures = "services/node/src/harness/replay/fixtures";
 const roadmap = "ROADMAP.md";
 
-/** The one gap of the passing tree: a spawn harness has no adapter folder. */
-const spawnGap = {
+/** The one gap of the passing tree: the second executor has no docs page yet. */
+const betaGap = {
   closedBy: "H5",
   executor: "beta-agent",
-  point: "adapter",
-  reason: "it runs through session.spawn, so no adapter folder registers it",
+  point: "docs",
+  reason: "its page lands with its next slice",
 };
 
 /** @param {...unknown} gaps */
 const gapsFile = (...gaps) => JSON.stringify({ gaps });
 
+/** An adapter folder's registration that spells `id`. @param {string} id */
+const registration = (id) =>
+  `export const registration = {\n  capabilities: declareCapabilities({ turnStart: true }),\n  id: "${id}",\n};\n`;
+
 /**
- * The passing tree: a native executor with all four points, a spawn harness
+ * The passing tree: a native executor with all four points, a second one
  * with its one listed gap, and the test executor with its fixtures.
  * @type {Changes}
  */
@@ -42,14 +45,8 @@ const validTree = [
     policy,
     'export const EXECUTOR_IDS = {\n  alpha: "alpha-cli",\n  beta: "beta-agent",\n} as const;\n',
   ],
-  [
-    spawnPolicy,
-    "export const SESSION_SPAWN_HARNESSES = [\n  EXECUTOR_IDS.beta,\n] as const;\n",
-  ],
-  [
-    adapter,
-    'export const registration = {\n  capabilities: declareCapabilities({ turnStart: true }),\n  id: "alpha-cli",\n};\n',
-  ],
+  [adapter, registration("alpha-cli")],
+  ["services/node/src/harness/beta/executor.ts", registration("beta-agent")],
   [
     scenarios,
     'export const SCENARIOS = [\n  {\n    name: "simple",\n    needs: [],\n  },\n  {\n    name: "steer",\n    needs: [],\n  },\n];\n',
@@ -62,9 +59,8 @@ const validTree = [
     ),
   ),
   ["docs/executors/alpha-cli.mdx", "A page.\n"],
-  ["docs/executors/beta-agent.mdx", "A page.\n"],
   [roadmap, "| ID | Slice |\n|---|---|\n| H3 | Replay |\n| H5 | Pi |\n"],
-  [GAPS, gapsFile(spawnGap)],
+  [GAPS, gapsFile(betaGap)],
 ];
 
 /** @param {Changes} changes @param {(root: string) => unknown} run */
@@ -103,7 +99,7 @@ void test("a tree that holds every point has no finding", () => {
   assert.equal(executors, 3);
   assert.equal(points, 9);
   assert.deepEqual(notices, [
-    `Known gap: beta-agent adapter, closed by H5: ${spawnGap.reason}.`,
+    `Known gap: beta-agent docs, closed by H5: ${betaGap.reason}.`,
   ]);
 });
 
@@ -132,16 +128,6 @@ const missingPoints = [
       ],
     ],
     ["registry alpha-cli"],
-  ],
-  [
-    "a registry entry in SESSION_SPAWN_HARNESSES",
-    [
-      [
-        spawnPolicy,
-        "export const SESSION_SPAWN_HARNESSES = [\n  EXECUTOR_IDS.alpha,\n] as const;\n",
-      ],
-    ],
-    ["registry beta-agent"],
   ],
   [
     "one replay fixture",
@@ -199,7 +185,7 @@ void test("a missing docs page names the page to add", () => {
 });
 
 void test("a source the check cannot parse fails instead of passing on nothing", () => {
-  [policy, spawnPolicy, scenarios, testExecutor, roadmap].forEach((path) => {
+  [policy, scenarios, testExecutor, roadmap].forEach((path) => {
     const unreadable = check([
       [path, "nothing to read here\n"],
     ]).findings.filter((finding) => finding.includes("[unreadable]"));
@@ -215,7 +201,7 @@ void test("a known gap excuses its point and prints, and no other point", () => 
     ...without("docs/executors/alpha-cli.mdx"),
     [
       GAPS,
-      gapsFile(spawnGap, {
+      gapsFile(betaGap, {
         closedBy: "H3",
         executor: "alpha-cli",
         point: "fixtures",
@@ -226,28 +212,23 @@ void test("a known gap excuses its point and prints, and no other point", () => 
   const { findings, notices } = check(/** @type {Changes} */ (changes));
   assert.deepEqual(named(findings), ["docs alpha-cli"]);
   assert.deepEqual(notices, [
-    `Known gap: beta-agent adapter, closed by H5: ${spawnGap.reason}.`,
+    `Known gap: beta-agent docs, closed by H5: ${betaGap.reason}.`,
     "Known gap: alpha-cli fixtures, closed by H3: its recording lands later.",
   ]);
 });
 
 void test("an entry whose point now exists fails, so the list only shrinks", () => {
   assert.deepEqual(
-    check([
-      [
-        "services/node/src/harness/beta/executor.ts",
-        'export const registration = {\n  capabilities: declareCapabilities({ turnStart: true }),\n  id: "beta-agent",\n};\n',
-      ],
-    ]).findings,
+    check([["docs/executors/beta-agent.mdx", "A page.\n"]]).findings,
     [
-      `${GAPS}: [gaps] beta-agent adapter: the point exists, so remove this entry; the list only shrinks`,
+      `${GAPS}: [gaps] beta-agent docs: the point exists, so remove this entry; the list only shrinks`,
     ],
   );
   assert.deepEqual(
     check([
       [
         GAPS,
-        gapsFile(spawnGap, {
+        gapsFile(betaGap, {
           closedBy: "H3",
           executor: "alpha-cli",
           point: "fixtures",
@@ -272,7 +253,7 @@ const narrowed = (scenarioNames) => ({
 
 void test("a gap that names its scenarios excuses those and no other fixture", () => {
   const data = /** @type {Changes} */ ([
-    [GAPS, gapsFile(spawnGap, narrowed(["steer"]))],
+    [GAPS, gapsFile(betaGap, narrowed(["steer"]))],
   ]);
   const { findings, notices } = check([
     ...without(`${fixtures}/alpha-cli/steer.jsonl`),
@@ -319,7 +300,7 @@ badScenarios.forEach(([title, scenarioNames, why]) => {
   void test(`a gap whose scenarios hold ${title} fails`, () => {
     const { findings } = check([
       ...without(`${fixtures}/alpha-cli/steer.jsonl`),
-      [GAPS, gapsFile(spawnGap, narrowed(scenarioNames))],
+      [GAPS, gapsFile(betaGap, narrowed(scenarioNames))],
     ]);
     assert.equal(findings[0], `${GAPS}: [gaps] alpha-cli fixtures: ${why}`);
     assert.deepEqual(named(findings.slice(1)), ["fixtures alpha-cli"]);
@@ -330,7 +311,7 @@ void test("a gap that misspells its scenarios key fails, and excuses no fixture"
   const { scenarios, ...rest } = narrowed(["steer"]);
   const { findings } = check([
     ...without(`${fixtures}/alpha-cli/steer.jsonl`),
-    [GAPS, gapsFile(spawnGap, { ...rest, scenario: scenarios })],
+    [GAPS, gapsFile(betaGap, { ...rest, scenario: scenarios })],
   ]);
   assert.equal(
     findings[0],
@@ -341,9 +322,8 @@ void test("a gap that misspells its scenarios key fails, and excuses no fixture"
 
 void test("a gap of another point that names scenarios fails", () => {
   assert.deepEqual(
-    check([[GAPS, gapsFile({ ...spawnGap, scenarios: ["steer"] })]])
-      .findings[0],
-    `${GAPS}: [gaps] beta-agent adapter: only a fixtures entry names scenarios`,
+    check([[GAPS, gapsFile({ ...betaGap, scenarios: ["steer"] })]]).findings[0],
+    `${GAPS}: [gaps] beta-agent docs: only a fixtures entry names scenarios`,
   );
 });
 
@@ -351,37 +331,37 @@ void test("a gap of another point that names scenarios fails", () => {
 const badGaps = [
   [
     "an executor that has no registration",
-    gapsFile(spawnGap, { ...spawnGap, executor: "gamma-cli" }),
-    `${GAPS}: [gaps] gamma-cli adapter: it is not a registered executor`,
+    gapsFile(betaGap, { ...betaGap, executor: "gamma-cli" }),
+    `${GAPS}: [gaps] gamma-cli docs: it is not a registered executor`,
   ],
   [
     "a point the check does not hold for the executor",
-    gapsFile(spawnGap, { ...spawnGap, executor: "test-echo", point: "docs" }),
+    gapsFile(betaGap, { ...betaGap, executor: "test-echo", point: "docs" }),
     `${GAPS}: [gaps] test-echo docs: the check holds no docs point for it`,
   ],
   [
     "an unknown point",
-    gapsFile(spawnGap, { ...spawnGap, point: "speed" }),
+    gapsFile(betaGap, { ...betaGap, point: "speed" }),
     `${GAPS}: [gaps] beta-agent speed: the check holds no speed point for it`,
   ],
   [
     "a repeated entry",
-    gapsFile(spawnGap, spawnGap),
-    `${GAPS}: [gaps] beta-agent adapter: it repeats an earlier entry`,
+    gapsFile(betaGap, betaGap),
+    `${GAPS}: [gaps] beta-agent docs: it repeats an earlier entry`,
   ],
   [
     "a row that has no place in the roadmap",
-    gapsFile({ ...spawnGap, closedBy: "H99" }),
-    `${GAPS}: [gaps] beta-agent adapter: row H99 has no place in ROADMAP.md`,
+    gapsFile({ ...betaGap, closedBy: "H99" }),
+    `${GAPS}: [gaps] beta-agent docs: row H99 has no place in ROADMAP.md`,
   ],
   [
     "an entry with no reason",
-    gapsFile(spawnGap, { ...spawnGap, reason: "  " }),
+    gapsFile(betaGap, { ...betaGap, reason: "  " }),
     `${GAPS}: [gaps] entry 2: it needs executor, point, closedBy, reason, each with text`,
   ],
   [
     "an entry that is not an object",
-    gapsFile(spawnGap, "beta-agent"),
+    gapsFile(betaGap, "beta-agent"),
     `${GAPS}: [gaps] entry 2: it needs executor, point, closedBy, reason, each with text`,
   ],
   ["data that is not JSON", "{", `${GAPS}: [gaps] it holds invalid JSON`],
@@ -400,7 +380,7 @@ badGaps.forEach(([title, data, finding]) => {
 void test("a missing known-gaps file fails and leaves the missing point unexcused", () => {
   assert.deepEqual(check(without(GAPS)).findings, [
     `${GAPS}: [gaps] the file is missing`,
-    "services/node/src/harness: [adapter] beta-agent: no folder under services/node/src/harness registers it; add the adapter folder, whose registration spells the id (an ACP entry joins this point with H4)",
+    "docs/executors/beta-agent.mdx: [docs] beta-agent: it has no docs page; add docs/executors/beta-agent.mdx and list it in docs/nav.json",
   ]);
 });
 
@@ -420,7 +400,7 @@ void test("the command exits 0 on a passing tree and prints its gaps and totals"
   assert.equal(result.status, 0, result.stderr);
   assert.equal(
     result.stdout,
-    `Known gap: beta-agent adapter, closed by H5: ${spawnGap.reason}.\nAdd-a-harness check: 3 executors, 9 points, 0 missing, known gaps: 1.\n`,
+    `Known gap: beta-agent docs, closed by H5: ${betaGap.reason}.\nAdd-a-harness check: 3 executors, 9 points, 0 missing, known gaps: 1.\n`,
   );
 });
 

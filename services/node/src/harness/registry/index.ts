@@ -1,8 +1,4 @@
 export {
-  makeNodeExecutorRegistry,
-  spawnHarnessRegistrations,
-} from "./node-registry.js";
-export {
   commandsAt,
   declareCapabilities,
   declaredCommands,

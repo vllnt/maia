@@ -98,7 +98,7 @@ const accountTable = (entries: readonly RedactedEntry[]) =>
     ],
   });
 
-/** What an executor declares it can do, then its accounts with their sign-in, usage and models. */
+/** What an executor declares it can do, why it cannot run a Session when it cannot, then its accounts with their sign-in, usage and models. */
 const showText = (entry: RedactedEntry) =>
   `${fields([
     ["Executor", entry.executor],
@@ -106,6 +106,9 @@ const showText = (entry: RedactedEntry) =>
       "Capabilities",
       entry.capabilities.length === 0 ? "none" : entry.capabilities.join(", "),
     ],
+    ...(entry.unavailable === undefined
+      ? []
+      : [["Unavailable", cell(entry.unavailable.reason)] as const]),
   ])}\n${accountTable([entry])}`;
 
 const presenterAt = (

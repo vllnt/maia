@@ -17,7 +17,7 @@ import type {
   ExecutorRuntimeService,
   ExecutorSessionActivationInput,
 } from "../../conversation/index.js";
-import { makeNodeExecutorRegistry } from "../../registry/index.js";
+import { makeExecutorRegistry } from "../../registry/index.js";
 
 import { makeRig, type Rig } from "./rig.js";
 import { FIRST_SESSION, type Scenario, type Step } from "./scenarios.js";
@@ -464,7 +464,7 @@ export const makeRegistry = (
       admission,
       { approvals: rig.approvals, sessionCredential: () => Effect.succeed({}) },
     );
-    return yield* makeNodeExecutorRegistry([
+    return yield* makeExecutorRegistry([
       ...registrations.filter(
         ({ id }) => !replaced.some((each) => each.id === id),
       ),

@@ -290,3 +290,130 @@ const runMemoryRefused = async (argv: readonly string[]) => {
     });
   });
 });
+
+type ScriptedRequest = {
+  readonly method: string;
+  readonly parameters: Readonly<Record<string, unknown>>;
+};
+
+const piSession = {
+  createdAt,
+  executor: { connectionId: "connection_pi", kind: "pi" },
+  id: "session_pi",
+  projectId: "project_01",
+  revision: "1",
+  schemaVersion: 4,
+  state: "idle",
+  updatedAt: createdAt,
+  workspaceId: "workspace_01",
+  workspaceRevision: "2",
+} as const;
+
+const piReceipt = (
+  { method, parameters }: ScriptedRequest,
+  target: { readonly id: string; readonly type: string },
+) => ({ ...receipt, commandId: parameters.commandId, method, target });
+
+/** A Node whose `pi` executor takes a new Session, starts it and queues its first turn. */
+const piNode = (request: ScriptedRequest): ScriptedAnswer => {
+  const started = { ...piSession, revision: "2", state: "starting" } as const;
+  const running = { ...started, state: "running" } as const;
+  const turn = { id: "turn_pi", type: "turn" };
+  const answers: Readonly<Record<string, unknown>> = {
+    "session.create": {
+      delivery: "new",
+      method: request.method,
+      receipt: piReceipt(request, { id: piSession.id, type: "session" }),
+      session: piSession,
+    },
+    "session.show": { method: request.method, session: running },
+    "session.start": {
+      delivery: "new",
+      method: request.method,
+      receipt: piReceipt(request, { id: piSession.id, type: "session" }),
+      session: started,
+    },
+    "turn.send": {
+      delivery: "new",
+      method: request.method,
+      receipt: piReceipt(request, turn),
+      turn: {
+        createdAt,
+        id: turn.id,
+        input: request.parameters.input,
+        revision: "1",
+        schemaVersion: 1,
+        sessionId: piSession.id,
+        sessionRevision: "3",
+        state: "queued",
+        updatedAt: createdAt,
+      },
+    },
+  };
+  const result = answers[request.method];
+  return result === undefined
+    ? {
+        error: {
+          code: "command_not_implemented",
+          message: request.method,
+          retryable: false,
+        },
+        ok: false,
+      }
+    : { ok: true, result };
+};
+
+void test("session create --harness pi creates a pi Session and runs its first turn", async () => {
+  const requests: ScriptedRequest[] = [];
+  const cli = makeTestCli(
+    scriptedDependencies(
+      scriptedConnector(
+        scriptedConnection(
+          scriptedTransport(
+            (payload) => piNode(payload as ScriptedRequest),
+            requests,
+          ),
+        ),
+      ),
+      NO_REMOTE_NODES,
+    ),
+  );
+  const { io, stderr, stdout } = makeIo();
+  const code = await cli(
+    [
+      "--json",
+      "session",
+      "create",
+      "--workspace",
+      "workspace_01",
+      "--harness",
+      "pi",
+      "--text",
+      "Summarize the README.",
+    ],
+    "0.0.0",
+    io,
+  );
+  assert.equal(code, 0, stderr.join(""));
+  assert.deepEqual(
+    requests.map(({ method }) => method),
+    ["session.create", "session.start", "session.show", "turn.send"],
+  );
+  assert.equal(requests[0]?.parameters.executor, "pi");
+  assert.deepEqual(requests[3]?.parameters.input, {
+    text: "Summarize the README.",
+    type: "text",
+  });
+  const [item] = (
+    JSON.parse(stdout.join("")) as {
+      readonly result: {
+        readonly result: {
+          readonly items: readonly Readonly<Record<string, unknown>>[];
+        };
+      };
+    }
+  ).result.result.items;
+  assert.equal(item?.sessionId, piSession.id);
+  assert.equal(item?.stage, "sent");
+  assert.equal(item?.turnId, "turn_pi");
+});

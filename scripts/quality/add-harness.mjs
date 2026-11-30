@@ -19,8 +19,8 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
  * - `adapter`: a folder under services/node/src/harness/ registers the id
  *   (`declareCapabilities` and an `id: "<id>"` literal). An ACP entry joins
  *   this point with H4, once an ACP registry exists to read.
- * - `registry`: the id sits in `EXECUTOR_IDS` and the Node registers it,
- *   through an adapter folder or the `SESSION_SPAWN_HARNESSES` list.
+ * - `registry`: the id sits in `EXECUTOR_IDS` and the Node registers it
+ *   through an adapter folder.
  * - `fixtures`: one replay fixture for each scenario in
  *   services/node/src/harness/replay/testing/scenarios.ts (H3).
  * - `docs`: the executor's page, docs/executors/<id>.mdx.
@@ -48,7 +48,6 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
  *   adapters: ReadonlySet<string>;
  *   ids: ReadonlySet<string>;
  *   scenarios: ReadonlyArray<string>;
- *   spawn: ReadonlySet<string>;
  *   testExecutor: string | undefined;
  * }>} Facts
  * @typedef {Readonly<{ closedBy: string; executor: string; point: string; reason: string; scenarios?: unknown }>} Gap
@@ -69,7 +68,6 @@ const POINTS = /** @type {const} */ ([
 ]);
 
 const POLICY = "packages/protocol/src/executor/policy.ts";
-const SPAWN_POLICY = "packages/protocol/src/session/policy.ts";
 const HARNESS = "services/node/src/harness";
 const FIXTURES = `${HARNESS}/replay/fixtures`;
 const SCENARIOS = `${HARNESS}/replay/testing/scenarios.ts`;
@@ -93,16 +91,6 @@ const executorIdsOf = (source) => {
     ),
   );
 };
-
-/** The ids `SESSION_SPAWN_HARNESSES` lists, which the Node registers without a runtime. @param {string} source @param {ReadonlyMap<string, string>} idsByKey */
-const spawnIdsOf = (source, idsByKey) =>
-  new Set(
-    [
-      ...(
-        /SESSION_SPAWN_HARNESSES = \[([^\]]*)\]/u.exec(source)?.[1] ?? ""
-      ).matchAll(/EXECUTOR_IDS\.(\w+)/gu),
-    ].flatMap((match) => idsByKey.get(match[1] ?? "") ?? []),
-  );
 
 /** The non-test source files of a folder, outside test support and replay. @param {string} root @param {string} folder */
 const adapterSources = (root, folder) =>
@@ -132,16 +120,14 @@ const adaptersOf = (root) =>
 
 /** @param {string} root @returns {Facts} */
 const readFacts = (root) => {
-  const idsByKey = executorIdsOf(readText(root, POLICY) ?? "");
   return {
     adapters: adaptersOf(root),
-    ids: new Set(idsByKey.values()),
+    ids: new Set(executorIdsOf(readText(root, POLICY) ?? "").values()),
     scenarios: [
       ...(readText(root, SCENARIOS) ?? "").matchAll(
         /^ {4}name: "([a-z][a-z0-9-]*)",$/gmu,
       ),
     ].map((match) => match[1] ?? ""),
-    spawn: spawnIdsOf(readText(root, SPAWN_POLICY) ?? "", idsByKey),
     testExecutor: /export const ECHO_EXECUTOR_ID = "([^"]+)"/u.exec(
       readText(root, TEST_EXECUTOR) ?? "",
     )?.[1],
@@ -163,12 +149,6 @@ const roadmapRows = (root) =>
 const unreadable = (facts, rows) =>
   /** @type {ReadonlyArray<readonly [string, boolean, string]>} */ ([
     [POLICY, facts.ids.size === 0, "the ids of EXECUTOR_IDS"],
-    // The spawn ids resolve through EXECUTOR_IDS, so a missing EXECUTOR_IDS reports once.
-    [
-      SPAWN_POLICY,
-      facts.ids.size > 0 && facts.spawn.size === 0,
-      "SESSION_SPAWN_HARNESSES",
-    ],
     [SCENARIOS, facts.scenarios.length === 0, "the scenario names"],
     [TEST_EXECUTOR, facts.testExecutor === undefined, "ECHO_EXECUTOR_ID"],
     [ROADMAP, rows.size === 0, "the roadmap rows"],
@@ -211,18 +191,18 @@ const ABSENT = {
     );
     return lacking.length === 0 ? undefined : lackingFixtures(id, lacking);
   },
-  registry: (id, { adapters, ids, spawn }) => {
+  registry: (id, { adapters, ids }) => {
     if (!ids.has(id))
       return {
         message: "its id is not in EXECUTOR_IDS; add it there",
         where: POLICY,
       };
-    return adapters.has(id) || spawn.has(id)
+    return adapters.has(id)
       ? undefined
       : {
           message:
-            "the Node registers it nowhere; an adapter folder registers it, or SESSION_SPAWN_HARNESSES lists it",
-          where: SPAWN_POLICY,
+            "the Node registers it nowhere; add the adapter folder whose registration spells the id",
+          where: HARNESS,
         };
   },
 };

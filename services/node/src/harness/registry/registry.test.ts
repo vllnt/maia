@@ -28,8 +28,6 @@ import {
   declareCapabilities,
   declaredCommands,
   makeExecutorRegistry,
-  makeNodeExecutorRegistry,
-  spawnHarnessRegistrations,
 } from "./index.js";
 
 const runtime: ExecutorRuntimeService = {
@@ -79,31 +77,15 @@ it.effect("an unregistered id fails closed and names the id", () =>
 
 it.effect("a registered id without a runtime fails naming the id", () =>
   Effect.gen(function* () {
-    const registry = yield* makeExecutorRegistry(spawnHarnessRegistrations);
-    expect(registry.registrations.map(({ id }) => id)).toEqual([
-      "maia-agent",
-      "pi",
+    const registry = yield* makeExecutorRegistry([
+      { capabilities: declareCapabilities({}), id: "test-declared" },
     ]);
-    expect(yield* Effect.flip(registry.runtime("pi"))).toMatchObject({
-      code: "command_not_implemented",
-      message: "The pi executor has no runtime on this node.",
-    });
-  }),
-);
-
-it.effect("an adapter for a Pi harness replaces its spawn-only entry", () =>
-  Effect.gen(function* () {
-    const registry = yield* makeNodeExecutorRegistry([
-      maiaAgentRegistration(runtime),
-    ]);
-    expect(registry.registrations.map(({ id }) => id)).toEqual([
-      "maia-agent",
-      "pi",
-    ]);
-    expect(yield* registry.runtime("maia-agent")).toBe(runtime);
-    expect(yield* Effect.flip(registry.runtime("pi"))).toMatchObject({
-      code: "command_not_implemented",
-    });
+    expect(yield* Effect.flip(registry.runtime("test-declared"))).toMatchObject(
+      {
+        code: "command_not_implemented",
+        message: "The test-declared executor has no runtime on this node.",
+      },
+    );
   }),
 );
 
@@ -114,7 +96,6 @@ it.effect("every registration declares all thirteen capabilities", () =>
       codexCliRegistration(runtime),
       maiaAgentRegistration(runtime),
       piRegistration(runtime),
-      ...spawnHarnessRegistrations,
       ...(yield* testNodeRegistrations),
     ];
     registrations.forEach(({ capabilities, id }) => {
@@ -151,7 +132,7 @@ it("a capability is false unless a registration names it, and only the thirteen 
 });
 
 it.effect(
-  "the test Node runs the vendors on their production declarations and adds two executors with no steer and no fork",
+  "the test Node runs the vendors on their production declarations, declares the Pi RPC executors without a runtime and adds two executors with no steer and no fork",
   () =>
     Effect.gen(function* () {
       const registrations = yield* testNodeRegistrations;
@@ -161,9 +142,16 @@ it.effect(
       expect(registrations.map(({ id }) => id).toSorted()).toEqual([
         "claude-code",
         "codex-cli",
+        "maia-agent",
+        "pi",
         "test-echo",
         "test-echo-quiet",
       ]);
+      expect(
+        registrations
+          .filter(({ id }) => id === "maia-agent" || id === "pi")
+          .map((registration) => "runtime" in registration),
+      ).toEqual([false, false]);
       expect(declared("claude-code")).toEqual(
         claudeCodeRegistration(runtime).capabilities,
       );
@@ -326,10 +314,8 @@ it.effect(
   "every registration that offers permission modes declares policy enforcement and its adapter passes each mode through",
   () =>
     Effect.gen(function* () {
-      const registrations: readonly ExecutorRegistration[] = [
-        ...spawnHarnessRegistrations,
-        ...(yield* testNodeRegistrations),
-      ];
+      const registrations: readonly ExecutorRegistration[] =
+        yield* testNodeRegistrations;
       yield* makeExecutorRegistry(registrations);
       expect(
         registrationsOffering(registrations)

@@ -4,12 +4,6 @@ import {
   type SessionRole,
 } from "../session-guard/index.js";
 
-/** The harnesses `session.spawn` runs through the Pi runtime, not an executor adapter. */
-export const SESSION_SPAWN_HARNESSES = [
-  EXECUTOR_IDS.maiaAgent,
-  EXECUTOR_IDS.pi,
-] as const;
-
 export const MAX_SESSION_MAILBOX_DELIVERIES = 256;
 export const MAX_SESSION_MESSAGE_BODY_BYTES = 4096;
 export const MAX_SESSION_MESSAGE_SUBJECT_BYTES = 128;

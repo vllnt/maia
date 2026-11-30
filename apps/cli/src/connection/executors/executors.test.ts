@@ -29,8 +29,11 @@ const field = (value: unknown, name: string): unknown =>
   Reflect.get(new Object(value), name);
 
 /** A Node that lists the fixture's executors and refuses an executor it does not register. */
+/** The executors a scripted Node reports. */
+type Report = readonly { readonly executor: string }[];
+
 const nodeAnswer =
-  (report: ReturnType<typeof executorsReport>) =>
+  (report: Report) =>
   (payload: unknown): ScriptedAnswer => {
     if (field(payload, "method") === "connection.executors.list")
       return {
@@ -57,8 +60,11 @@ const nodeAnswer =
 /** The fixed time the Node reports as of and the CLI's test clock reads. */
 const NOW = Date.parse("2026-11-19T10:00:00.000Z");
 
-/** Runs one invocation with the clock at `NOW`: its exit code, requests and output. */
-const run = (argv: readonly string[]) => {
+/** Runs one invocation with the clock at `NOW` against a Node that reports `report`: its exit code, requests and output. */
+const run = (
+  argv: readonly string[],
+  report: Report = executorsReport(NOW),
+) => {
   const requests: unknown[] = [];
   const stdout: string[] = [];
   const stderr: string[] = [];
@@ -68,7 +74,7 @@ const run = (argv: readonly string[]) => {
   };
   const cli = makeCli(
     scriptedDependencies(absentNodeConnector, {
-      call: scriptedCall(nodeAnswer(executorsReport(NOW)), requests),
+      call: scriptedCall(nodeAnswer(report), requests),
     }),
   );
   return Effect.runPromise(
@@ -263,6 +269,39 @@ void test("--refresh asks the Node to read each vendor now, on list and on show,
   assert.deepEqual(plain.requests, [
     { method: "connection.executors.list", parameters: {} },
   ]);
+});
+
+void test("executors show says why an executor cannot run a Session, and prints nothing for one that can", async () => {
+  const reason =
+    "No executable pi was found on the Node's PATH for the pi integration.";
+  const report = [
+    ...executorsReport(NOW),
+    {
+      capabilities: ["turnStart" as const],
+      connections: [],
+      executor: EXECUTOR_IDS.pi,
+      unavailable: { reason },
+    },
+  ];
+  const json = await run(
+    ["--json", "executors", "show", EXECUTOR_IDS.pi],
+    report,
+  );
+  assert.equal(json.code, 0, json.stderr);
+  assert.deepEqual(
+    field(
+      field(field(JSON.parse(json.stdout), "result"), "result"),
+      "executor",
+    ),
+    report.at(-1),
+  );
+  const text = await run(["executors", "show", EXECUTOR_IDS.pi], report);
+  assert.match(text.stdout, new RegExp(`^Unavailable: +${reason}$`, "mu"));
+  const available = await run(
+    ["executors", "show", EXECUTOR_IDS.codex],
+    report,
+  );
+  assert.doesNotMatch(available.stdout, /Unavailable/u);
 });
 
 void test("executors show reports an executor the Node does not register", async () => {

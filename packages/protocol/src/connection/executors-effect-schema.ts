@@ -39,8 +39,15 @@ const executorConnectionEffectSchema = Schema.Struct({
 
 const MAX_EXECUTOR_ENTRIES = 64;
 export const MAX_EXECUTOR_CONNECTIONS = 256;
+/** The longest reason an unavailable executor reports, in UTF-16 code units. */
+export const MAX_EXECUTOR_UNAVAILABLE_REASON_LENGTH = 512;
 
-/** One registered executor: what it declares it can do and the oldest `MAX_EXECUTOR_CONNECTIONS` vendor accounts it runs on. */
+/**
+ * One registered executor: what it declares it can do and the oldest
+ * `MAX_EXECUTOR_CONNECTIONS` vendor accounts it runs on. `unavailable` says
+ * why it cannot run a Session on this Node now, such as a missing binary or
+ * one no person approved; an executor that can run one carries none.
+ */
 const executorEntryEffectSchema = Schema.Struct({
   capabilities: Schema.Array(Schema.Literals(EXECUTOR_CAPABILITIES)).check(
     Schema.isMaxLength(EXECUTOR_CAPABILITIES.length),
@@ -49,6 +56,13 @@ const executorEntryEffectSchema = Schema.Struct({
     Schema.isMaxLength(MAX_EXECUTOR_CONNECTIONS),
   ),
   executor: executorIdEffectSchema,
+  unavailable: Schema.optional(
+    Schema.Struct({
+      reason: Schema.String.check(
+        Schema.isBetweenLength(1, MAX_EXECUTOR_UNAVAILABLE_REASON_LENGTH),
+      ),
+    }),
+  ),
 });
 
 /**

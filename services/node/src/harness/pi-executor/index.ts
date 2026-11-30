@@ -10,6 +10,7 @@ export {
   makeMaiaAgentExecutorRuntime,
   makePiExecutorRegistration,
   makePiRpcExecutorRuntime,
+  piExecutorUnavailable,
   piRegistration,
 } from "./executor-runtime.js";
 export {

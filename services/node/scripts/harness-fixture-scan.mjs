@@ -35,7 +35,10 @@ const privateAddress = String.raw`10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|17
 
 /**
  * Applied in this order: a prompt first, so nothing inside it survives; a home
- * directory before the paths under it.
+ * directory before the paths under it. A `/home/` or `/Users/` that follows a
+ * name, such as a Session's own `<private>/…/session_a/home`, is a folder
+ * inside another path, never a host's home: the path pattern takes a whole
+ * path that starts at a filesystem root, and a placeholder's path is Maia's.
  * @type {ReadonlyArray<FixturePattern>}
  */
 export const FIXTURE_PATTERNS = [
@@ -47,7 +50,7 @@ export const FIXTURE_PATTERNS = [
   {
     kind: "home",
     pattern: new RegExp(
-      String.raw`(?:/(?:home|Users)/[^/\s"\\]+|/root\b|~/|[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s"]+)`,
+      String.raw`(?:(?<![\w.-])/(?:home|Users)/[^/\s"\\]+|/root\b|~/|[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s"]+)`,
       "gu",
     ),
     placeholder: "<home>",
