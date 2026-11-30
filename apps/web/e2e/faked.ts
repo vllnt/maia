@@ -1,5 +1,5 @@
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
-import { expect, type Page, type Route } from "@playwright/test";
+import { expect, type Page, type Request, type Route } from "@playwright/test";
 
 import { type Fixture, FIXTURES } from "./fixture.ts";
 import type { Seeded } from "./seed.ts";
@@ -17,8 +17,7 @@ const fieldOf = (value: unknown, name: string): unknown =>
   isRecord(value) ? value[name] : undefined;
 
 /** The operation a request calls and its parameters, or nothing for any other request. */
-export const operationOf = (route: Route) => {
-  const request = route.request();
+export const requestedOperation = (request: Request) => {
   if (request.method() !== "POST") return;
   const text = request.postData();
   if (text === null) return;
@@ -37,6 +36,10 @@ export const operationOf = (route: Route) => {
     return;
   }
 };
+
+/** The operation a routed request calls and its parameters (`requestedOperation`). */
+export const operationOf = (route: Route) =>
+  requestedOperation(route.request());
 
 /** The Node's answer envelope to a request, with `result` as its result. */
 const answer = (route: Route, messageId: unknown, result: Json) =>

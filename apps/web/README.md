@@ -503,6 +503,14 @@ pnpm --filter @maiaos/web exec playwright install chromium-headless-shell
 pnpm --filter @maiaos/web exec playwright test --workers=1   # or: pnpm --filter @maiaos/web test:e2e
 ```
 
+The latency spec counts the reads a page left open asks of the Node on every
+run. Its wall-clock budgets (the first data within 2 s, the reads' p95) hold
+on a quiet host alone, so they run only on request:
+
+```sh
+pnpm --filter @maiaos/web test:e2e:timing
+```
+
 The static export's smoke builds the export and serves `out/` as a shell
 does, with no app server:
 

@@ -40,9 +40,6 @@ const stackOf = (): Stack => {
 
 const HOUR = 3_600_000;
 
-/** Past the 2 s an answer serves every same read (`ANSWER_LIFE` in src/connection/gate.ts). */
-const ANSWER_AGED_MS = 2500;
-
 /** A session window and a weekly window, as the Node writes them. */
 const windowsOf = (sessionPercent: number) => [
   {
@@ -251,11 +248,19 @@ test.describe(
       expect(fake.answers()).toBe(1);
       percent = 55;
       // One answer serves every same read for `ANSWER_LIFE` (2 s,
-      // src/connection/gate.ts), so the focus comes once that answer aged.
-      await page.waitForTimeout(ANSWER_AGED_MS);
-      await page.evaluate(() => {
-        window.dispatchEvent(new Event("focus"));
-      });
+      // src/connection/gate.ts), so the page regains focus until a focus
+      // comes after that answer aged and the Node answers again.
+      await expect
+        .poll(
+          async () => {
+            await page.evaluate(() => {
+              window.dispatchEvent(new Event("focus"));
+            });
+            return fake.answers();
+          },
+          { intervals: [500], timeout: 10_000 },
+        )
+        .toBe(2);
       await expect(session).toHaveAttribute("aria-valuenow", "55");
       expect(fake.answers()).toBe(2);
       expect(errors, "console errors").toEqual([]);

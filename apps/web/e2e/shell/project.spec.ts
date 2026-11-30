@@ -255,10 +255,14 @@ test.describe(
       await expect(
         routines.getByRole("heading", { name: /^Routines \d+$/u }),
       ).toBeVisible();
-      // Home shows the first 5; each viewport adds one Routine, so a later run opens the rest.
+      // Home shows the first 5; each viewport adds one Routine, so a later run
+      // opens the rest. The list may read again after the first look, so open
+      // it whenever it folds, until the new Routine shows.
       const showAll = routines.getByRole("button", { name: /^Show all \d+$/u });
-      if ((await showAll.count()) > 0) await showAll.click();
-      await expect(routines.getByText(name)).toBeVisible();
+      await expect(async () => {
+        if ((await showAll.count()) > 0) await showAll.click();
+        await expect(routines.getByText(name)).toBeVisible({ timeout: 2000 });
+      }).toPass({ timeout: 15_000 });
       await expectLayoutHolds(page);
       expectQuiet(watched);
     });

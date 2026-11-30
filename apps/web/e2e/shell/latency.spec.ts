@@ -2,14 +2,15 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { idOf } from "../seed.ts";
 
-import { openIn, projectUrl, seededOf, urlOf } from "./shell.ts";
+import { openIn, projectUrl, seededOf, signIn, urlOf } from "./shell.ts";
 
 /**
  * Load on the seeded Node: the count of reads a page that stays open asks of
  * the Node, and that it never meets a 429. The page's own clock runs the time
  * the page stays open (`page.clock`), so the spec counts reads, not wall time.
  * The timing budgets (the first data within 2 s, the reads' p95) hold on a
- * quiet host alone, so they run under `E2E_TIMING=1`.
+ * quiet host alone, so they run under `E2E_TIMING=1`
+ * (`pnpm --filter @maiaos/web test:e2e:timing`).
  */
 
 /** Whether the run checks wall-clock budgets: a quiet host's run alone sets it. */
@@ -90,13 +91,16 @@ const expectWithinBudgets = async (
   firstData: (page: Page) => ReturnType<Page["locator"]>,
 ) => {
   const { count, reads } = watchReads(page);
+  // The installed clock's `performance.now()` counts from its install, not
+  // from the document, so it goes in after the sign-in, right before the page.
+  await signIn(page);
   await page.clock.install();
-  await openIn(page, url);
+  await openIn(page, url, { signedIn: false });
   await expect(firstData(page)).toBeVisible(
     TIMED ? { timeout: FIRST_DATA_MS } : {},
   );
   if (TIMED) {
-    // From the address opening (the document's own clock), not from the sign-in before it.
+    // From the clock's install, right before the address opens.
     const shown = await page.evaluate(() => performance.now());
     expect(shown, "first data (ms)").toBeLessThanOrEqual(FIRST_DATA_MS);
   }

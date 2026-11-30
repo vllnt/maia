@@ -23,6 +23,7 @@ import { connectNodeApi } from "@maiaos/sdk/node";
 
 import { heldAtAdmission, printedRefusal } from "./admission.ts";
 import { appendRunLog, lineSplitter } from "./run-log.ts";
+import { stopUnlessEnded } from "./stop.ts";
 
 const run = promisify(execFile);
 
@@ -275,25 +276,32 @@ export const nodeClientOf = async (root: string): Promise<LocalNodeClient> => {
 };
 
 /**
- * Stops a Session a test started, at its current revision. A test Node runs
- * at most 8 stand-in Sessions at once for its one integration authorization
- * and the seed holds most of them, so a started Session left running takes
- * the place of the next one a test starts.
+ * Stops a Session a test started, at its current revision; a Session
+ * already over stays as the Node left it (`stopUnlessEnded`). A test Node runs at most 8 stand-in Sessions at
+ * once for its one integration authorization and the seed holds most of
+ * them, so a started Session left running takes the place of the next one
+ * a test starts. A retry keeps the command id, as the Node asks.
  */
 export const stopSession = async (root: string, sessionId: string) => {
   const client = await nodeClientOf(root);
-  const { session } = await client.showSession(
-    { sessionId },
-    { messageId: `request_web_show_${sessionId}` },
-  );
-  await client.stopSession(
-    {
-      commandId: `command_web_stop_${sessionId}`,
-      expectedRevision: session.revision,
-      sessionId,
+  await stopUnlessEnded({
+    show: async (attempt) => {
+      const { session } = await client.showSession(
+        { sessionId },
+        { messageId: `request_web_show_${sessionId}_${String(attempt)}` },
+      );
+      return session;
     },
-    { messageId: `request_web_stop_${sessionId}` },
-  );
+    stop: async (revision, attempt) =>
+      client.stopSession(
+        {
+          commandId: `command_web_stop_${sessionId}`,
+          expectedRevision: revision,
+          sessionId,
+        },
+        { messageId: `request_web_stop_${sessionId}_${String(attempt)}` },
+      ),
+  });
 };
 
 const fieldOf = (value: unknown, name: string): unknown =>

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
+import { requestedOperation } from "../faked.ts";
 import { PROJECTS, replyTo } from "../fixture.ts";
 import { stopSession } from "../node.ts";
 
@@ -60,9 +61,23 @@ const startSession = async (page: Page, words: string) => {
   await message.fill(words);
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page).toHaveURL(/\/s\/(?!new)[^/?]+$/u, { timeout: 30_000 });
-  const sessionId = new URL(page.url()).pathname.split("/").at(-1);
-  if (sessionId !== undefined) started.push(sessionId);
 };
+
+/**
+ * Records each Session the page starts as its `session.start` goes out, so a
+ * test that fails before the Session's page opens still stops it.
+ */
+test.beforeEach(({ page }) => {
+  page.on("request", (request) => {
+    const operation = requestedOperation(request);
+    if (operation?.method !== "session.start") return;
+    const sessionId: unknown =
+      typeof operation.parameters === "object" && operation.parameters !== null
+        ? Reflect.get(operation.parameters, "sessionId")
+        : undefined;
+    if (typeof sessionId === "string") started.push(sessionId);
+  });
+});
 
 /** Every viewport runs on the one shared Node, so each test hands back the Sessions it started. */
 test.afterEach(async () => {

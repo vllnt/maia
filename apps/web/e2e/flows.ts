@@ -559,7 +559,8 @@ export const FLOWS: readonly Flow[] = [
     id: "latency",
     operations: [],
     routeKinds: ["workspace", "session", "project"],
-    title: "Pages answer within budget and meet no 429",
+    title:
+      "A page left open asks the Node a bounded number of reads and meets no 429",
     userFlow: "F13",
     // Reads do not change with the width: the tablets skip it (playwright.config.ts).
     viewports: ["desktop", "mobile"],
