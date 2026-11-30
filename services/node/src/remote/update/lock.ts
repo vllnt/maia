@@ -124,13 +124,15 @@ const untrusted = ({ label, path, type }: TrustedPath) =>
 
 /**
  * Fails `blocked` unless `path` is no link, has its `type`, belongs to this
- * user and the group and others cannot write it. A path the check cannot read
- * fails with the platform error, for the caller to name.
+ * user and the group and others cannot write it, and gives what it found. A
+ * link fails before anything follows it, so a dangling link fails too.
+ * A path the check cannot read fails with the platform error, for the caller
+ * to name.
  */
 export const requireTrustedPath = (
   trusted: TrustedPath,
 ): Effect.Effect<
-  void,
+  FileSystem.File.Info,
   PlatformError.PlatformError | RemoteInstallError,
   FileSystem.FileSystem
 > =>
@@ -141,17 +143,14 @@ export const requireTrustedPath = (
       Effect.as(true),
       Effect.orElseSucceed(() => false),
     );
+    if (linked) return yield* Effect.fail(untrusted(trusted));
     const info = yield* fileSystem.stat(path);
     const owner = Option.getOrUndefined(info.uid);
     const mine = process.getuid === undefined || owner === process.getuid();
-    if (
-      linked ||
-      info.type !== type ||
-      !mine ||
-      (info.mode & GROUP_OTHER_WRITE) !== 0
-    ) {
+    if (info.type !== type || !mine || (info.mode & GROUP_OTHER_WRITE) !== 0) {
       return yield* Effect.fail(untrusted(trusted));
     }
+    return info;
   });
 
 const requireSafeDirectory = (directory: string) =>

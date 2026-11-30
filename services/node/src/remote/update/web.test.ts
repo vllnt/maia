@@ -40,6 +40,7 @@ import {
   scratch,
   scratchPath,
   seedRepair,
+  seedState,
   setPolicy,
   TARGET,
 } from "./testing/fake-updater.js";
@@ -640,14 +641,9 @@ describe("web step", () => {
       Effect.gen(function* () {
         const host = fake({ a: OLD });
         const { fetched, source } = yield* world([OLD, TARGET], "");
-        yield* Effect.promise(() =>
-          writeFile(
-            scratchPath("state.json"),
-            JSON.stringify({
-              nodes: { [KEY_A]: { reachedAt: 0, version: OLD } },
-            }),
-          ),
-        );
+        yield* seedState({
+          nodes: { [KEY_A]: { reachedAt: 0, version: OLD } },
+        });
         yield* setPolicy("manual");
         const report = yield* tickWeb(host, source);
         expect(outcomes(report)).toEqual(["a:available"]);

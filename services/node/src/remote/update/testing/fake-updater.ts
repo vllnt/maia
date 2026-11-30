@@ -216,13 +216,20 @@ export const tickOn = (
     operations,
     stateFile: scratchPath("state.json"),
   }).pipe(Effect.provide(platformLayer));
-export const seedRepair = (node: UpdaterNode) =>
+/**
+ * Writes the state file for its owner alone, as the updater does, so no
+ * suite depends on the umask of the host: a run refuses a file that others
+ * can write.
+ */
+export const seedState = (state: unknown) =>
   Effect.promise(() =>
-    writeFile(
-      scratchPath("state.json"),
-      JSON.stringify({ nodes: { [stateKey(node)]: repair("fix it") } }),
-    ),
+    writeFile(scratchPath("state.json"), JSON.stringify(state), {
+      mode: 0o600,
+    }),
   );
+
+export const seedRepair = (node: UpdaterNode) =>
+  seedState({ nodes: { [stateKey(node)]: repair("fix it") } });
 
 export const setPolicy = (text: string) =>
   Effect.promise(() => writeFile(scratchPath("update-policy"), text));

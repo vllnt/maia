@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,6 +23,7 @@ import {
   savedState,
   scratch,
   scratchPath,
+  seedState,
   setPolicy,
   TARGET,
   tick,
@@ -40,19 +41,14 @@ const DAY = 24 * 60 * MINUTE;
 
 /** The state file of a person's request, made at test time 0, to install `version` on each named Node. */
 const seedAsk = (names: readonly string[], version = TARGET) =>
-  Effect.promise(() =>
-    writeFile(
-      scratchPath("state.json"),
-      JSON.stringify({
-        nodes: Object.fromEntries(
-          names.map((name) => [
-            stateKey(node(name)),
-            { requested: { at: 0, version } },
-          ]),
-        ),
-      }),
+  seedState({
+    nodes: Object.fromEntries(
+      names.map((name) => [
+        stateKey(node(name)),
+        { requested: { at: 0, version } },
+      ]),
     ),
-  );
+  });
 
 describe("requested update", () => {
   it.effect(
@@ -275,20 +271,15 @@ describe("requested update", () => {
     "ends the request when a person's rollback of the Node is carried out",
     () =>
       Effect.gen(function* () {
-        yield* Effect.promise(() =>
-          writeFile(
-            scratchPath("state.json"),
-            JSON.stringify({
-              nodes: {
-                [KEY_A]: {
-                  requested: { at: 0, version: TARGET },
-                  rollback: { from: TARGET },
-                  version: TARGET,
-                },
-              },
-            }),
-          ),
-        );
+        yield* seedState({
+          nodes: {
+            [KEY_A]: {
+              requested: { at: 0, version: TARGET },
+              rollback: { from: TARGET },
+              version: TARGET,
+            },
+          },
+        });
         const { installed, operations } = fake({ a: TARGET });
         expect(outcomes(yield* tick(operations, ["a"]))).toEqual(["a:held"]);
         expect(installed.get("a")).toBe(OLD);

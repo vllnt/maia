@@ -57,9 +57,10 @@ afterEach(async () => {
   await rm(directory, { force: true, recursive: true });
 });
 
+/** Seeds the state file and its folder for their owner alone, as the updater writes them, whatever the umask. */
 const seed = async (state: unknown) => {
-  await mkdir(join(directory, "state"), { recursive: true });
-  await writeFile(files.state, JSON.stringify(state));
+  await mkdir(join(directory, "state"), { mode: 0o700, recursive: true });
+  await writeFile(files.state, JSON.stringify(state), { mode: 0o600 });
 };
 
 const savedState = async () => readFile(files.state, "utf8");
@@ -629,10 +630,11 @@ describe("updater listing", () => {
 
   it("reads this machine's default files under HOME", async () => {
     const state = join(directory, ".local", "state", "maia");
-    await mkdir(state, { recursive: true });
+    await mkdir(state, { mode: 0o700, recursive: true });
     await writeFile(
       join(state, "update-state.json"),
       JSON.stringify({ nodes: { [KEY_A]: { version: VERSION } } }),
+      { mode: 0o600 },
     );
     await writeFile(join(state, "update-paused"), "release freeze");
     const listing = await run(

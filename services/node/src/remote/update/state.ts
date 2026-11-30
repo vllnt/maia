@@ -1,6 +1,6 @@
 import { dirname, join } from "node:path";
 
-import { Effect, FileSystem, type PlatformError, Schema } from "effect";
+import { Effect, FileSystem, Option, type PlatformError, Schema } from "effect";
 
 import { DEFAULT_INSTALL_ROOT } from "../host/index.js";
 import { defaultPauseFile, RemoteInstallError } from "../install/index.js";
@@ -119,16 +119,19 @@ const encodeState = Schema.encodeSync(
   Schema.fromJsonString(updaterStateSchema),
 );
 
-const unusable = (reason: string) =>
+const unusable = (reason: string, repair = "repair or remove it") =>
   new RemoteInstallError({
     code: "blocked",
-    message: `The updater state file (update-state.json in the Maia state directory) ${reason}; repair or remove it.`,
+    message: `The updater state file (update-state.json in the Maia state directory) ${reason}; ${repair}.`,
   });
 
 /**
  * Fails unless the state file is a real file of this user that no one else can
  * write: a run carries out the requests the file holds. The failure names no
- * path, as every failure of the state file does.
+ * path, as every failure of the state file does, and puts `chmod 600` before
+ * removal, which loses the rollback and repair records. Gives none when
+ * nothing is at the path; a link, dangling or not, fails, so no read goes
+ * through a link.
  */
 const requireOwnFile = (file: string) =>
   requireTrustedPath({
@@ -136,10 +139,19 @@ const requireOwnFile = (file: string) =>
     path: file,
     type: "File",
   }).pipe(
+    Effect.map(Option.some),
     Effect.catchTag("RemoteInstallError", () =>
       Effect.fail(
-        unusable("must be a real file that you own and no one else can write"),
+        unusable(
+          "must be a real file that you own and no one else can write",
+          "if it is a link, put the file itself in its place; if you own it, run 'chmod 600' on it; remove it only if that fails, because removing it loses the rollback and repair records",
+        ),
       ),
+    ),
+    Effect.catchTag("PlatformError", (error) =>
+      error.reason._tag === "NotFound"
+        ? Effect.succeedNone
+        : Effect.fail(error),
     ),
   );
 
@@ -147,20 +159,18 @@ const requireOwnFile = (file: string) =>
  * The saved state, or empty when no file exists. A file that is unreadable,
  * oversized or invalid fails the run: reading it as empty would forget which
  * releases rolled back and which installs were under way. So does a file that
- * is a link, belongs to another user or that the group or others can write.
+ * is a link, dangling or not, belongs to another user or that the group or
+ * others can write.
  */
 export const readState = (
   file: string,
 ): Effect.Effect<UpdaterState, RemoteInstallError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    if (!(yield* fileSystem.exists(file))) return EMPTY_STATE;
-    yield* requireOwnFile(file);
-    const info = yield* fileSystem.stat(file);
-    if (info.type !== "File" || Number(info.size) > MAX_STATE_BYTES) {
-      return yield* Effect.fail(
-        unusable("is not a regular file of bounded size"),
-      );
+    const found = yield* requireOwnFile(file);
+    if (Option.isNone(found)) return EMPTY_STATE;
+    if (Number(found.value.size) > MAX_STATE_BYTES) {
+      return yield* Effect.fail(unusable("is larger than 64 KiB"));
     }
     return yield* fileSystem.readFileString(file).pipe(
       Effect.flatMap(decodeState),
@@ -174,7 +184,11 @@ export const readState = (
 
 /**
  * Writes a text through a temporary file and a rename, so a crash never leaves
- * half a file. The file belongs to its owner alone whatever the umask.
+ * half a file. The file belongs to its owner alone whatever the umask. The
+ * write creates its temporary file new: when anything is already at that
+ * path, a link included, the write fails and leaves the file untouched. When
+ * a later step fails, the call deletes the temporary file it created, so a
+ * long-running process can write again once the cause clears.
  */
 export const writePrivateFile = (
   file: string,
@@ -184,9 +198,18 @@ export const writePrivateFile = (
     const fileSystem = yield* FileSystem.FileSystem;
     yield* fileSystem.makeDirectory(dirname(file), { recursive: true });
     const temporary = `${file}.${String(process.pid)}.tmp`;
-    yield* fileSystem.writeFileString(temporary, text, { mode: STATE_MODE });
-    yield* fileSystem.chmod(temporary, STATE_MODE);
-    yield* fileSystem.rename(temporary, file);
+    const removeOwnTemporary = (error: PlatformError.PlatformError) =>
+      error.reason._tag === "AlreadyExists"
+        ? Effect.void
+        : fileSystem.remove(temporary).pipe(Effect.ignore);
+    yield* Effect.gen(function* () {
+      yield* fileSystem.writeFileString(temporary, text, {
+        flag: "wx",
+        mode: STATE_MODE,
+      });
+      yield* fileSystem.chmod(temporary, STATE_MODE);
+      yield* fileSystem.rename(temporary, file);
+    }).pipe(Effect.tapError(removeOwnTemporary));
   });
 
 /** Replaces the updater's state file whole, as `writePrivateFile` writes. */

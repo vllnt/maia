@@ -100,6 +100,30 @@ describe("update policy file", () => {
     ),
   );
 
+  it.effect(
+    "removes its temporary file after a failed write, so the next write succeeds (SEC-18b)",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() => mkdir(file()));
+        const failed = yield* writePolicy(file(), "notify").pipe(
+          Effect.provide(platformLayer),
+          Effect.flip,
+        );
+        expect(failed.message).toContain("could not be written");
+        expect(yield* Effect.promise(() => readdir(directory))).toEqual([
+          "update-policy",
+        ]);
+        yield* Effect.promise(() => rm(file(), { recursive: true }));
+        yield* writePolicy(file(), "notify").pipe(
+          Effect.provide(platformLayer),
+        );
+        expect(yield* read()).toEqual({ policy: "notify" });
+        expect(yield* Effect.promise(() => readdir(directory))).toEqual([
+          "update-policy",
+        ]);
+      }),
+  );
+
   it.effect("replaces a policy that is already there", () =>
     Effect.gen(function* () {
       yield* write("manual");

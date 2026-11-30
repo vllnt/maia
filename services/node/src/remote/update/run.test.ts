@@ -35,6 +35,7 @@ import {
   scratch,
   scratchPath,
   seedRepair,
+  seedState,
   setPolicy,
   TARGET,
   tick,
@@ -240,15 +241,10 @@ describe("updater run", () => {
     "refuses a state file that keeps a Node under its bare name, without a probe or install",
     () =>
       Effect.gen(function* () {
-        yield* Effect.promise(() =>
-          writeFile(
-            scratchPath("state.json"),
-            JSON.stringify({
-              attempts: { b: TARGET },
-              nodes: { a: { failed: TARGET } },
-            }),
-          ),
-        );
+        yield* seedState({
+          attempts: { b: TARGET },
+          nodes: { a: { failed: TARGET } },
+        });
         const { calls, operations } = fake({ a: OLD });
         const report = yield* tick(operations, ["a"]);
         expect(outcomes(report)).toEqual(["a:failed", "b:failed"]);
@@ -306,15 +302,7 @@ describe("updater run", () => {
     () =>
       Effect.gen(function* () {
         const was: UpdaterNode = { host: "worker.example", name: "a" };
-        yield* Effect.promise(() =>
-          writeFile(
-            scratchPath("state.json"),
-            JSON.stringify({
-              attempts: { [stateKey(was)]: TARGET },
-              nodes: {},
-            }),
-          ),
-        );
+        yield* seedState({ attempts: { [stateKey(was)]: TARGET }, nodes: {} });
         const respelled = fake({ a: OLD });
         const report = yield* tickOn(
           [{ host: "worker.example.", name: "a" }],
@@ -333,17 +321,12 @@ describe("updater run", () => {
       const stateFile = scratchPath("state.json");
       const upper: UpdaterNode = { host: "CaseUser@worker.example", name: "a" };
       const lower: UpdaterNode = { host: "caseuser@worker.example", name: "a" };
-      yield* Effect.promise(() =>
-        writeFile(
-          stateFile,
-          JSON.stringify({
-            nodes: {
-              [stateKey(lower)]: repair("fix lower"),
-              [stateKey(upper)]: repair("fix upper"),
-            },
-          }),
-        ),
-      );
+      yield* seedState({
+        nodes: {
+          [stateKey(lower)]: repair("fix lower"),
+          [stateKey(upper)]: repair("fix upper"),
+        },
+      });
       const closed = yield* clearRepair(stateFile, upper).pipe(
         Effect.provide(platformLayer),
       );
@@ -374,17 +357,12 @@ describe("updater run", () => {
   it.effect("closes the repair of one Node only, on an explicit request", () =>
     Effect.gen(function* () {
       const stateFile = scratchPath("state.json");
-      yield* Effect.promise(() =>
-        writeFile(
-          stateFile,
-          JSON.stringify({
-            nodes: {
-              [KEY_A]: repair("fix a"),
-              [stateKey(node("b"))]: repair("fix b"),
-            },
-          }),
-        ),
-      );
+      yield* seedState({
+        nodes: {
+          [KEY_A]: repair("fix a"),
+          [stateKey(node("b"))]: repair("fix b"),
+        },
+      });
       const closed = yield* clearRepair(stateFile, node("a")).pipe(
         Effect.provide(platformLayer),
       );
@@ -467,12 +445,7 @@ describe("updater run", () => {
     "holds the release after a crash left an attempt on a Node that is not on it",
     () =>
       Effect.gen(function* () {
-        yield* Effect.promise(() =>
-          writeFile(
-            scratchPath("state.json"),
-            JSON.stringify({ attempts: { [KEY_A]: TARGET }, nodes: {} }),
-          ),
-        );
+        yield* seedState({ attempts: { [KEY_A]: TARGET }, nodes: {} });
         const { calls, operations } = fake({ a: OLD });
         const report = yield* tick(operations, ["a"]);
         expect(outcomes(report)).toEqual(["a:held"]);
@@ -484,21 +457,16 @@ describe("updater run", () => {
     "starts the soak over for a Node a crashed attempt left on the release",
     () =>
       Effect.gen(function* () {
-        yield* Effect.promise(() =>
-          writeFile(
-            scratchPath("state.json"),
-            JSON.stringify({
-              attempts: { [KEY_A]: TARGET },
-              nodes: {
-                [KEY_A]: {
-                  instanceId: "instance-100",
-                  reachedAt: 0,
-                  version: TARGET,
-                },
-              },
-            }),
-          ),
-        );
+        yield* seedState({
+          attempts: { [KEY_A]: TARGET },
+          nodes: {
+            [KEY_A]: {
+              instanceId: "instance-100",
+              reachedAt: 0,
+              version: TARGET,
+            },
+          },
+        });
         yield* TestClock.adjust(61 * MINUTE);
         const { operations } = fake({ a: TARGET, b: OLD });
         const report = yield* tick(operations, ["a", "b"]);
@@ -745,20 +713,15 @@ describe("crash loop", () => {
     "does not watch a Node the updater did not put on the release",
     () =>
       Effect.gen(function* () {
-        yield* Effect.promise(() =>
-          writeFile(
-            scratchPath("state.json"),
-            JSON.stringify({
-              nodes: {
-                [KEY_A]: {
-                  instanceId: "instance-100",
-                  reachedAt: 0,
-                  version: TARGET,
-                },
-              },
-            }),
-          ),
-        );
+        yield* seedState({
+          nodes: {
+            [KEY_A]: {
+              instanceId: "instance-100",
+              reachedAt: 0,
+              version: TARGET,
+            },
+          },
+        });
         const { calls, crashes, operations } = fake({ a: TARGET });
         crashes.push(0, 1, 2);
         yield* tick(operations, ["a"]);
@@ -771,12 +734,7 @@ describe("crash loop", () => {
     "watches a Node a crashed attempt left on the release, because the update may have been the cause",
     () =>
       Effect.gen(function* () {
-        yield* Effect.promise(() =>
-          writeFile(
-            scratchPath("state.json"),
-            JSON.stringify({ attempts: { [KEY_A]: TARGET }, nodes: {} }),
-          ),
-        );
+        yield* seedState({ attempts: { [KEY_A]: TARGET }, nodes: {} });
         const { crashes, installed, operations } = fake({ a: TARGET });
         crashes.push(0, 1, 2);
         const report = yield* tick(operations, ["a"]);
@@ -849,14 +807,7 @@ describe("crash loop", () => {
 
 /** A confirmed rollback request for Node a, as a person's confirmation leaves it in the state file. */
 const seedRequest = (from = TARGET) =>
-  Effect.promise(() =>
-    writeFile(
-      scratchPath("state.json"),
-      JSON.stringify({
-        nodes: { [KEY_A]: { rollback: { from }, version: TARGET } },
-      }),
-    ),
-  );
+  seedState({ nodes: { [KEY_A]: { rollback: { from }, version: TARGET } } });
 
 describe("requested rollback", () => {
   it.effect(
@@ -1351,16 +1302,9 @@ describe("a Node that stays busy", () => {
 
   it.effect("counts a clock that went backwards as no time passed", () =>
     Effect.gen(function* () {
-      yield* Effect.promise(() =>
-        writeFile(
-          scratchPath("state.json"),
-          JSON.stringify({
-            nodes: {
-              [KEY_A]: { busy: { since: 60 * MINUTE, version: TARGET } },
-            },
-          }),
-        ),
-      );
+      yield* seedState({
+        nodes: { [KEY_A]: { busy: { since: 60 * MINUTE, version: TARGET } } },
+      });
       const subject = fake({ a: OLD }, { busy: 1 });
       expect(yield* ticksAfter(subject.operations, [0, 89, 1])).toEqual([
         "a:busy",
@@ -1373,14 +1317,7 @@ describe("a Node that stays busy", () => {
 
   it.effect("reads a state file written before the busy record existed", () =>
     Effect.gen(function* () {
-      yield* Effect.promise(() =>
-        writeFile(
-          scratchPath("state.json"),
-          JSON.stringify({
-            nodes: { [KEY_A]: { reachedAt: 0, version: OLD } },
-          }),
-        ),
-      );
+      yield* seedState({ nodes: { [KEY_A]: { reachedAt: 0, version: OLD } } });
       const subject = fake({ a: OLD }, { busy: 1 });
       expect(outcomes(yield* busyTick(subject.operations))).toEqual(["a:busy"]);
       expect(savedState()).toContain(busyRecord(0));
@@ -1392,14 +1329,9 @@ describe("a Node that stays busy", () => {
 describe("updater soak identity", () => {
   it.effect("starts the soak over when no instance was recorded", () =>
     Effect.gen(function* () {
-      yield* Effect.promise(() =>
-        writeFile(
-          scratchPath("state.json"),
-          JSON.stringify({
-            nodes: { [KEY_A]: { reachedAt: 0, version: TARGET } },
-          }),
-        ),
-      );
+      yield* seedState({
+        nodes: { [KEY_A]: { reachedAt: 0, version: TARGET } },
+      });
       yield* TestClock.adjust(61 * MINUTE);
       const { operations } = fake({ a: TARGET, b: OLD });
       const report = yield* tick(operations, ["a", "b"]);
@@ -1461,7 +1393,7 @@ describe("updater state file", () => {
   ])("stops the run when the file is %s", ([, text]) =>
     Effect.gen(function* () {
       yield* Effect.promise(() =>
-        writeFile(scratchPath("state.json"), text ?? ""),
+        writeFile(scratchPath("state.json"), text ?? "", { mode: 0o600 }),
       );
       const { calls, operations } = fake({ a: OLD });
       const error = yield* tick(operations, ["a"]).pipe(Effect.flip);
@@ -1482,6 +1414,11 @@ describe("updater state file", () => {
         expect(error).toMatchObject({ code: "blocked" });
         expect(error.message).toContain("state file");
         expect(error.message).not.toContain(scratch.directory);
+        expect(error.message.indexOf("'chmod 600'")).toBeGreaterThan(-1);
+        expect(error.message.indexOf("'chmod 600'")).toBeLessThan(
+          error.message.indexOf("remove it"),
+        );
+        expect(error.message).toContain("rollback and repair records");
         expect(calls).toEqual([]);
         expect(installed.get("a")).toBe(OLD);
         expect(savedState()).toBe(JSON.stringify(INSTALL_REQUEST));
@@ -1522,6 +1459,52 @@ describe("updater state file", () => {
         const error = yield* tick(operations, ["a"]).pipe(Effect.flip);
         expect(error).toMatchObject({ code: "blocked" });
         expect(calls).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "refuses a dangling link at the state path instead of reading it as empty (SEC-18b)",
+    () =>
+      Effect.gen(function* () {
+        yield* Effect.promise(() =>
+          symlink(scratchPath("gone.json"), scratchPath("state.json")),
+        );
+        const { calls, operations } = fake({ a: OLD });
+        const error = yield* tick(operations, ["a"]).pipe(Effect.flip);
+        expect(error).toMatchObject({ code: "blocked" });
+        expect(error.message).toContain("'chmod 600'");
+        expect(calls).toEqual([]);
+        const gone = yield* Effect.promise(() =>
+          stat(scratchPath("gone.json")).then(
+            () => false,
+            () => true,
+          ),
+        );
+        expect(gone).toBe(true);
+      }),
+  );
+
+  it.effect(
+    "fails the write when its temporary path is taken and leaves the file as it was (SEC-18b)",
+    () =>
+      Effect.gen(function* () {
+        const stateFile = scratchPath("state.json");
+        const temporary = `${stateFile}.${String(process.pid)}.tmp`;
+        yield* seedRepair(node("a"));
+        const before = savedState();
+        yield* Effect.promise(() =>
+          writeFile(temporary, "someone else's", { mode: 0o600 }),
+        );
+        const error = yield* clearRepair(stateFile, node("a")).pipe(
+          Effect.provide(platformLayer),
+          Effect.flip,
+        );
+        expect(error).toMatchObject({ code: "blocked" });
+        expect(error.message).toContain("cannot be written");
+        expect(savedState()).toBe(before);
+        expect(yield* Effect.promise(() => readFile(temporary, "utf8"))).toBe(
+          "someone else's",
+        );
       }),
   );
 
