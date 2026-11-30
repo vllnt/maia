@@ -21,6 +21,7 @@ import { applyMigrations, LATEST_SCHEMA_VERSION } from "../schema/index.js";
 
 import {
   appendFollowUpEventWithMutation,
+  commitCommand,
   commitCommandWithMutation,
   commitCommandWithReceiptMutation,
 } from "./journal.js";
@@ -70,6 +71,55 @@ const expectNoCommandWrites = (
       .get(commandId),
   ).toBeUndefined();
 };
+
+describe("journal command identifier reuse", () => {
+  const first = {
+    ...saturatedCommand("command_reused"),
+    aggregateId: "terminal_reused",
+    expectedRevision: 0n,
+    targetId: "terminal_reused",
+  };
+  const commandRows = (database: DatabaseSync) => ({
+    events: database
+      .prepare(
+        "SELECT COUNT(*) AS count FROM domain_events WHERE command_id = ?",
+      )
+      .get(first.commandId),
+    receipts: database
+      .prepare(
+        "SELECT actor_id AS actorId, method FROM command_receipts WHERE command_id = ?",
+      )
+      .all(first.commandId),
+  });
+
+  it.each([
+    ["another actor", { actorId: "actor_other" }],
+    ["another method", { method: "terminal.other" }],
+  ])(
+    "refuses the same command ID and digest from %s and writes nothing",
+    (_case, change) => {
+      const database = makeMigratedTestDatabase("2026-08-12T00:00:00.000Z");
+      commitCommand(database, first, "2026-08-12T00:00:00.000Z");
+      let mutated = false;
+      expect(() =>
+        commitCommandWithMutation({
+          database,
+          input: { ...first, ...change, expectedRevision: 1n },
+          mutate: () => {
+            mutated = true;
+          },
+          recordedAt: "2026-08-12T00:00:01.000Z",
+        }),
+      ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+      expect(mutated).toBe(false);
+      expect(commandRows(database)).toEqual({
+        events: { count: 1 },
+        receipts: [{ actorId: first.actorId, method: first.method }],
+      });
+      database.close();
+    },
+  );
+});
 
 describe("journal signed SQLite revision admission", () => {
   it("rolls back receipt mutation when the aggregate revision is exhausted", () => {

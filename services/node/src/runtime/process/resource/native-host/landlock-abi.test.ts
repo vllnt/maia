@@ -1,4 +1,4 @@
-import { lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -103,10 +103,21 @@ describe("probeHelperLandlockAbi failure modes", () => {
     expect(await stateOf(script)).toBe("landlock_scoped_unavailable");
   });
 
-  it("kills a stopped helper at the deadline, inside the client's 5 s", async () => {
-    const started = Date.now();
-    expect(await stateOf("kill -STOP $$")).toBe("landlock_scoped_unavailable");
-    expect(Date.now() - started).toBeLessThan(4000);
+  it("kills and reaps a stopped helper at the deadline, inside the client's 5 s", async () => {
+    const root = await mkdtemp(join(tmpdir(), "maia-abi-stopped-"));
+    try {
+      const pidFile = join(root, "pid");
+      expect(await stateOf(`echo $$ > '${pidFile}'; kill -STOP $$`)).toBe(
+        "landlock_scoped_unavailable",
+      );
+      const pid = Number(await readFile(pidFile, "utf8"));
+      expect(Number.isSafeInteger(pid) && pid > 1).toBe(true);
+      expect(() => process.kill(pid, 0)).toThrow(
+        expect.objectContaining({ code: "ESRCH" }),
+      );
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
   });
 
   it("reports unavailable on a timeout", async () => {

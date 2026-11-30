@@ -158,6 +158,42 @@ describe("webhooks store", () => {
     );
   });
 
+  it.each([
+    ["another actor", "actor_other", undefined],
+    ["a time before its preview was issued", actorId, -1000],
+  ] as const)(
+    "refuses a confirmation from %s and adds nothing",
+    (_case, confirmingActor, offsetMs) => {
+      const shown = preview(database, { kind: "add", spec });
+      const now =
+        offsetMs === undefined
+          ? tick()
+          : new Date(Date.parse(shown.issuedAt) + offsetMs).toISOString();
+      expect(() =>
+        executeWebhooksStoreRequest(
+          {
+            actorId: confirmingActor,
+            database,
+            proofKey,
+            randomBytes: sequentialBytes,
+            sampleNow: () => now,
+          },
+          {
+            method: "webhooks.change.confirm",
+            parameters: {
+              change: shown.change,
+              commandId: shown.commandId,
+              inputDigest: shown.inputDigest,
+              proof: shown.proof,
+            },
+          },
+        ),
+      ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+      expect(count(database, "webhooks")).toBe(0);
+      expect(confirmOf(database, shown).delivery).toBe("new");
+    },
+  );
+
   it("refuses a different change under a used command ID", () => {
     const shown = preview(database, { kind: "add", spec });
     expect(

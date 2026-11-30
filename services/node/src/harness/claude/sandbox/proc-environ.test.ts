@@ -1,3 +1,5 @@
+import { matchesGlob } from "node:path";
+
 import { Effect, FileSystem, Option } from "effect";
 import { PlatformError, SystemError } from "effect/PlatformError";
 import { describe, expect, it } from "vitest";
@@ -89,7 +91,16 @@ const decide = (
 
 describe("proc environment mitigation", () => {
   it("names the per-process files and skips self and thread-self", () => {
-    expect(PROC_ENVIRON_ALLOW).toBe("/proc/[0-9]*/environ");
+    expect(
+      [
+        "/proc/1/environ",
+        "/proc/4242/environ",
+        "/proc/self/environ",
+        "/proc/thread-self/environ",
+        "/proc/4242/task/4243/environ",
+        "/proc/4242/cmdline",
+      ].map((path) => matchesGlob(path, PROC_ENVIRON_ALLOW)),
+    ).toEqual([true, true, false, false, false, false]);
   });
 
   it("applies on Linux to a gateway Connection, an approved version and no administrator policy", async () => {

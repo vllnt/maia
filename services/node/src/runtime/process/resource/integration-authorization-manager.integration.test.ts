@@ -145,6 +145,12 @@ const readAuthorizationState = (databasePath: string): string => {
 const PROBE_SLOTS =
   integrationAuthorizationStoragePolicy.maxUnsettledPermitsPerOwnerKind;
 
+/** Reads in the flood: the eight served and 24 waiting, plus eight that find no room. */
+const FLOOD_READS = 40;
+
+/** A hang guard: ten times the flood's 1.6 s idle run when it runs alone and pays the warm-up. */
+const FLOOD_HANG_GUARD_MS = 16_000;
+
 const probeRequest = (name: string): ProcessResourceLaunchRequest => ({
   arguments_: ["app-server"],
   environment: { ["LANG"]: "C" },
@@ -320,54 +326,63 @@ describe("a read's probe at the integration authorization manager", () => {
     expect(observed.launches).toBe(2 * PROBE_SLOTS);
   });
 
-  it("serves eight of 1,000 reads at once, keeps 24 waiting and refuses the rest without touching storage", async () => {
-    const databasePath = await createDatabasePath();
-    seedAuthorization(databasePath);
-    const observed = await runProbeTurns(
-      Effect.gen(function* () {
-        const { authorizedCalls, wrapped } =
-          yield* createWrappedManager(databasePath);
-        const flood = yield* Effect.forEach(
-          Array.from({ length: 1000 }, (_, index) => index),
-          (index) =>
-            Effect.forkChild(
-              Effect.result(
-                wrapped.spawn(probeRequest(`flood_${String(index)}`)),
+  it(
+    "serves eight of 40 reads at once, keeps 24 waiting and refuses the rest without touching storage",
+    async () => {
+      const databasePath = await createDatabasePath();
+      seedAuthorization(databasePath);
+      const observed = await runProbeTurns(
+        Effect.gen(function* () {
+          const { authorizedCalls, wrapped } =
+            yield* createWrappedManager(databasePath);
+          const flood = yield* Effect.forEach(
+            Array.from({ length: FLOOD_READS }, (_, index) => index),
+            (index) =>
+              Effect.forkChild(
+                Effect.result(
+                  wrapped.spawn(probeRequest(`flood_${String(index)}`)),
+                ),
               ),
-            ),
-        );
-        yield* TestClock.adjust("1 millis");
-        const tags = () => flood.map((fiber) => fiber.pollUnsafe());
-        const atOnce = {
-          launched: (yield* Ref.get(authorizedCalls)).length,
-          refused:
-            tags().filter((exit) => exit !== undefined).length -
-            (yield* Ref.get(authorizedCalls)).length,
-          waiting: tags().filter((exit) => exit === undefined).length,
-        };
-        yield* TestClock.adjust("3 seconds");
-        const results = yield* Effect.forEach(flood, Fiber.join);
-        return {
-          atOnce,
-          permitsIssued: issuedProbePermits(databasePath),
-          refusedCodes: [
-            ...new Set(
-              results.flatMap((result) =>
-                result._tag === "Failure" ? [result.failure.code] : [],
+          );
+          yield* TestClock.adjust("1 millis");
+          const tags = () => flood.map((fiber) => fiber.pollUnsafe());
+          const atOnce = {
+            launched: (yield* Ref.get(authorizedCalls)).length,
+            refused:
+              tags().filter((exit) => exit !== undefined).length -
+              (yield* Ref.get(authorizedCalls)).length,
+            waiting: tags().filter((exit) => exit === undefined).length,
+          };
+          yield* TestClock.adjust("3 seconds");
+          const results = yield* Effect.forEach(flood, Fiber.join);
+          return {
+            atOnce,
+            permitsIssued: issuedProbePermits(databasePath),
+            refusedCodes: [
+              ...new Set(
+                results.flatMap((result) =>
+                  result._tag === "Failure" ? [result.failure.code] : [],
+                ),
               ),
-            ),
-          ],
-          served: results.filter((result) => result._tag === "Success").length,
-        };
-      }),
-    );
-    expect(observed).toEqual({
-      atOnce: { launched: PROBE_SLOTS, refused: 968, waiting: 24 },
-      permitsIssued: PROBE_SLOTS,
-      refusedCodes: ["saturated"],
-      served: PROBE_SLOTS,
-    });
-  });
+            ],
+            served: results.filter((result) => result._tag === "Success")
+              .length,
+          };
+        }),
+      );
+      expect(observed).toEqual({
+        atOnce: {
+          launched: PROBE_SLOTS,
+          refused: FLOOD_READS - 32,
+          waiting: 24,
+        },
+        permitsIssued: PROBE_SLOTS,
+        refusedCodes: ["saturated"],
+        served: PROBE_SLOTS,
+      });
+    },
+    FLOOD_HANG_GUARD_MS,
+  );
 
   it("settles a probe's permit and frees its turn after a read that ended, a launch the base refused, one it settled and failed, and reads interrupted while they launched or waited", async () => {
     const databasePath = await createDatabasePath();

@@ -53,6 +53,9 @@ const tick = (): string =>
   new Date(
     Date.parse("2026-08-10T09:00:00.000Z") + ++clock * 1000,
   ).toISOString();
+/** The second before `instant`. */
+const earlier = (instant: string): string =>
+  new Date(Date.parse(instant) - 1000).toISOString();
 
 const context = (database: DatabaseSync, now = tick()): HoldStoreContext => ({
   actorId,
@@ -481,6 +484,92 @@ describe("emergency hold store", () => {
       expect.objectContaining({ code: "storage_conflict" }),
     );
   });
+
+  it.each([
+    ["another actor", { actorId: "actor_other" }],
+    ["a time before its preview was issued", undefined],
+  ] as const)(
+    "refuses a place confirmation from %s and places nothing",
+    (_case, override) => {
+      const previewed = preview(database, {
+        commandId: "command_hold_bound",
+        running: "keep",
+        targets: [project],
+      });
+      const request = {
+        method: "hold.place.confirm",
+        parameters: {
+          commandId: previewed.commandId,
+          inputDigest: previewed.inputDigest,
+          proof: previewed.proof,
+          reason: previewed.reason,
+          running: previewed.running,
+          targets: previewed.targets,
+        },
+      } as const;
+      const refused = {
+        ...context(database, earlier(previewed.issuedAt)),
+        ...override,
+        ...(override === undefined ? {} : { now: tick() }),
+      };
+      expect(() => executeHoldStoreRequest(refused, request)).toThrow(
+        expect.objectContaining({ code: "storage_conflict" }),
+      );
+      expect(
+        findActiveHold(database, { projectId: project.id }),
+      ).toBeUndefined();
+      expect(confirm(database, previewed).delivery).toBe("new");
+    },
+  );
+
+  it.each([
+    ["another actor", { actorId: "actor_other" }],
+    ["a time before its preview was issued", undefined],
+  ] as const)(
+    "refuses a release confirmation from %s and keeps the hold",
+    (_case, override) => {
+      const placed = place(database, {
+        commandId: "command_hold_release_bound",
+        running: "keep",
+        targets: [project],
+      });
+      const previewed = run(database, {
+        method: "hold.release.preview",
+        parameters: {
+          commandId: "command_release_bound",
+          expectedRevision: "1",
+          holdId: placed.hold.id,
+        },
+      });
+      if (previewed.method !== "hold.release.preview")
+        throw new Error("preview");
+      const request = {
+        method: "hold.release.confirm",
+        parameters: {
+          commandId: "command_release_bound",
+          expectedRevision: "1",
+          holdId: placed.hold.id,
+          inputDigest: previewed.inputDigest,
+          proof: previewed.proof,
+        },
+      } as const;
+      const refused = {
+        ...context(database, earlier(previewed.issuedAt)),
+        ...override,
+        ...(override === undefined ? {} : { now: tick() }),
+      };
+      expect(() => executeHoldStoreRequest(refused, request)).toThrow(
+        expect.objectContaining({ code: "storage_conflict" }),
+      );
+      expect(findActiveHold(database, { projectId: project.id })?.holdId).toBe(
+        placed.hold.id,
+      );
+      expect(run(database, request).method).toBe("hold.release.confirm");
+      expect(
+        findActiveHold(database, { projectId: project.id }),
+      ).toBeUndefined();
+    },
+  );
 
   it("fails closed on unknown targets and on a stale or repeated release", () => {
     expect(() =>

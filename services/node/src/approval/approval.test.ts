@@ -546,6 +546,31 @@ describe("a request kept across a Node restart", () => {
     }),
   );
 
+  it.effect(
+    "refuses an answer at exactly its expiry before any sweep closes it",
+    () =>
+      Effect.gen(function* () {
+        const { database, kept, restarted } = yield* keptAcrossStop();
+        yield* TestClock.adjust(
+          Date.parse(kept.expiresAt) - Date.parse(kept.createdAt),
+        );
+        expect(
+          yield* failureCode(
+            restarted.respond(OPERATOR, {
+              approvalId: kept.approvalId,
+              commandId: "command_at_expiry",
+              decision: "approve",
+              requestDigest: kept.requestDigest,
+            }),
+          ),
+        ).toBe("approval_expired");
+        expect((yield* restarted.show(kept.approvalId)).approval).toEqual(kept);
+        expect(methodsOf(database, kept.approvalId)).toEqual([
+          "approval.request",
+        ]);
+      }),
+  );
+
   it.effect("leaves a claimed request to the wait that claimed it", () =>
     Effect.gen(function* () {
       const { database, kept, restarted } = yield* keptAcrossStop();

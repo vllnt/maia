@@ -570,6 +570,239 @@ describe("live Terminal command storage", () => {
     },
   );
 
+  const requestController = (terminalId: string) => {
+    const parameters = {
+      commandId: "command_fence_request",
+      requestedLeaseDurationMs: 5000,
+      terminalGeneration: 1,
+      terminalId,
+    };
+    const requested = requestLiveTerminalController(database, {
+      parameters,
+      recordedAt: later(4),
+      requestDigest: liveTerminalCommandRequestDigest(
+        "terminal.controller.request",
+        parameters,
+      ),
+    });
+    if (requested.outcome !== "acknowledged") throw new Error("not requested");
+    return requested.controllerRequest;
+  };
+
+  const acquireParameters = (
+    terminal: ReturnType<typeof createRunning>,
+    controllerRequestId: string,
+  ) => ({
+    commandId: "command_fence_acquire",
+    controllerRequestId,
+    expectedTerminalRevision: terminal.revision,
+    terminalGeneration: 1,
+    terminalId: terminal.id,
+  });
+
+  const acquireController = (terminal: ReturnType<typeof createRunning>) => {
+    const request = requestController(terminal.id);
+    const parameters = acquireParameters(terminal, request.id);
+    const acquired = acquireLiveTerminalController(database, {
+      parameters,
+      recordedAt: later(5),
+      requestDigest: liveTerminalCommandRequestDigest(
+        "terminal.controller.acquire",
+        parameters,
+      ),
+    });
+    if (acquired.outcome !== "acknowledged") throw new Error("not acquired");
+    const { epoch, expiresAt, id, revision } = acquired.lease;
+    return {
+      controller: {
+        epoch,
+        expiresAt,
+        id,
+        revision,
+        terminalGeneration: 1,
+        terminalId: terminal.id,
+      },
+      terminalRevision: acquired.receipt.terminalRevision,
+    };
+  };
+
+  const writeInput = (input: {
+    readonly controller: ReturnType<typeof acquireController>["controller"];
+    readonly expectedTerminalRevision: string;
+    readonly recordedAt: string;
+  }) => {
+    const bytes = Buffer.from("x", "utf8");
+    const parameters = {
+      bytesBase64: bytes.toString("base64"),
+      commandId: "command_fenced_write",
+      controller: input.controller,
+      expectedTerminalRevision: input.expectedTerminalRevision,
+      inputId: "input_fenced",
+      inputSequence: 1,
+      terminalId: input.controller.terminalId,
+    };
+    return prepareLiveTerminalNativeMutation(database, {
+      method: "terminal.input.write",
+      parameters,
+      recordedAt: input.recordedAt,
+      requestDigest: liveTerminalCommandRequestDigest("terminal.input.write", {
+        ...parameters,
+        bytesBase64: undefined,
+      }),
+      write: {
+        byteLength: bytes.byteLength,
+        inputDigest: sha256(bytes),
+        inputId: parameters.inputId,
+        inputSequence: parameters.inputSequence,
+      },
+    });
+  };
+
+  const headsAndMutations = (terminalId: string, method: string) =>
+    database
+      .prepare(
+        `SELECT CAST(mutation_head AS TEXT) AS mutationHead,
+          CAST(native_operation_head AS TEXT) AS nativeOperationHead,
+          revision,
+          (SELECT COUNT(*) FROM terminal_live_mutations
+            WHERE terminal_id = ? AND method = ?) AS mutations
+         FROM terminal_live_sessions WHERE terminal_id = ?`,
+      )
+      .get(terminalId, method, terminalId);
+
+  const releaseController = (input: {
+    readonly acquired: ReturnType<typeof acquireController>;
+    readonly expectedTerminalRevision: string;
+  }) =>
+    releaseLiveTerminalController(database, {
+      parameters: {
+        commandId: "command_fence_release",
+        controller: input.acquired.controller,
+        expectedTerminalRevision: input.expectedTerminalRevision,
+        terminalId: input.acquired.controller.terminalId,
+      },
+      recordedAt: later(6),
+      requestDigest: liveTerminalCommandRequestDigest(
+        "terminal.controller.release",
+        input.acquired.controller.id,
+      ),
+    });
+
+  it("fences a native input sent at its controller lease expiry", () => {
+    const terminal = createRunning();
+    const acquired = acquireController(terminal);
+    const before = headsAndMutations(terminal.id, "terminal.input.write");
+    expect(() =>
+      writeInput({
+        controller: acquired.controller,
+        expectedTerminalRevision: acquired.terminalRevision,
+        recordedAt: acquired.controller.expiresAt,
+      }),
+    ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+    expect(headsAndMutations(terminal.id, "terminal.input.write")).toEqual(
+      before,
+    );
+    expect(before).toMatchObject({ mutations: 0 });
+  });
+
+  it("fences a native input that names a later controller epoch", () => {
+    const terminal = createRunning();
+    const acquired = acquireController(terminal);
+    const before = headsAndMutations(terminal.id, "terminal.input.write");
+    expect(() =>
+      writeInput({
+        controller: {
+          ...acquired.controller,
+          epoch: String(BigInt(acquired.controller.epoch) + 1n),
+        },
+        expectedTerminalRevision: acquired.terminalRevision,
+        recordedAt: later(6),
+      }),
+    ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+    expect(headsAndMutations(terminal.id, "terminal.input.write")).toEqual(
+      before,
+    );
+  });
+
+  it("fences a native input after its controller lease was released", () => {
+    const terminal = createRunning();
+    const acquired = acquireController(terminal);
+    const released = releaseController({
+      acquired,
+      expectedTerminalRevision: acquired.terminalRevision,
+    });
+    if (released.outcome !== "acknowledged") throw new Error("not released");
+    const before = headsAndMutations(terminal.id, "terminal.input.write");
+    expect(() =>
+      writeInput({
+        controller: {
+          ...acquired.controller,
+          revision: released.lease.revision,
+        },
+        expectedTerminalRevision: released.receipt.terminalRevision,
+        recordedAt: later(7),
+      }),
+    ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+    expect(headsAndMutations(terminal.id, "terminal.input.write")).toEqual(
+      before,
+    );
+  });
+
+  it("refuses to acquire a ready controller request at its deadline", () => {
+    const terminal = createRunning();
+    const request = requestController(terminal.id);
+    const parameters = acquireParameters(terminal, request.id);
+    const before = headsAndMutations(
+      terminal.id,
+      "terminal.controller.acquire",
+    );
+    expect(() =>
+      acquireLiveTerminalController(database, {
+        parameters,
+        recordedAt: request.expiresAt,
+        requestDigest: liveTerminalCommandRequestDigest(
+          "terminal.controller.acquire",
+          parameters,
+        ),
+      }),
+    ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+    expect(
+      headsAndMutations(terminal.id, "terminal.controller.acquire"),
+    ).toEqual(before);
+    expect(
+      database
+        .prepare(
+          "SELECT COUNT(*) AS count FROM terminal_live_controller_leases WHERE terminal_id = ?",
+        )
+        .get(terminal.id),
+    ).toEqual({ count: 0 });
+  });
+
+  it("refuses a controller release that names a stale Terminal revision", () => {
+    const terminal = createRunning();
+    const acquired = acquireController(terminal);
+    const before = headsAndMutations(
+      terminal.id,
+      "terminal.controller.release",
+    );
+    expect(() =>
+      releaseController({
+        acquired,
+        expectedTerminalRevision: terminal.revision,
+      }),
+    ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+    expect(
+      headsAndMutations(terminal.id, "terminal.controller.release"),
+    ).toEqual(before);
+    expect(
+      database
+        .prepare(
+          "SELECT state, CAST(revision AS TEXT) AS revision FROM terminal_live_controller_leases WHERE lease_id = ?",
+        )
+        .get(acquired.controller.id),
+    ).toEqual({ revision: "1", state: "active" });
+  });
+
   it("durably settles a spontaneous clean process exit without a mutation receipt", () => {
     const terminal = createRunning();
     const settled = recordLiveTerminalProcessSettlement(database, {

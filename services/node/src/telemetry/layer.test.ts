@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
-import { Effect, Metric, Tracer } from "effect";
+import { Effect, Exit, Fiber, Metric, Tracer } from "effect";
+import { TestClock } from "effect/testing";
 import { expect, it as vitestIt } from "vitest";
 
 import {
@@ -447,8 +448,6 @@ it.effect(
           batches.push(lines);
         }),
     });
-    const startedAt = performance.now();
-
     return Effect.logInfo(
       "maia.telemetry.nested_bomb",
       new Map<string, unknown>([["nestedBomb", nestedBomb]]),
@@ -462,7 +461,11 @@ it.effect(
             .find((entry) => entry.includes("maia.telemetry.nested_bomb"));
           expect(line).toContain("[TRUNCATED]");
           expect(Buffer.byteLength(line ?? "")).toBeLessThanOrEqual(64 * 1024);
-          expect(performance.now() - startedAt).toBeLessThan(500);
+          // One record reads 512 values, each written as a key; once they are
+          // spent, the encoder marks the siblings in at most 7 open maps.
+          const keys = (line ?? "").match(/"depth_\d_field_\d+":/gu)?.length;
+          expect(keys).toBeGreaterThanOrEqual(500);
+          expect(keys).toBeLessThanOrEqual(512 + 7 * 64);
         }),
       ),
     );
@@ -887,21 +890,23 @@ it.effect("flushes resource-finalizer logs before telemetry closes", () => {
   );
 });
 
-vitestIt("bounds a sink that never completes", async () => {
-  const layer = makeTelemetryLayer({
-    component: "hung-sink-test",
-    flushWindow: "1 hour",
-    sinkTimeout: "10 millis",
-    write: () => Effect.never,
-  });
-  const startedAt = performance.now();
-
-  await Effect.runPromise(
-    Effect.logInfo("maia.product.completed").pipe(
-      Effect.provide(layer),
-      Effect.scoped,
-    ),
-  );
-
-  expect(performance.now() - startedAt).toBeLessThan(500);
-});
+it.effect("bounds a sink that never completes", () =>
+  Effect.gen(function* () {
+    const layer = makeTelemetryLayer({
+      component: "hung-sink-test",
+      flushWindow: "1 hour",
+      sinkTimeout: "10 millis",
+      write: () => Effect.never,
+    });
+    const program = yield* Effect.forkChild(
+      Effect.logInfo("maia.product.completed").pipe(
+        Effect.provide(layer),
+        Effect.scoped,
+      ),
+    );
+    yield* TestClock.adjust("9 millis");
+    expect(program.pollUnsafe()).toBeUndefined();
+    yield* TestClock.adjust("1 millis");
+    expect(Exit.isSuccess(yield* Fiber.await(program))).toBe(true);
+  }),
+);

@@ -35,6 +35,17 @@ const exchange = async (
   return { response, sessionToken: body.token };
 };
 
+const postBootstrap = async (
+  origin: string,
+  token: string,
+): Promise<{ readonly body: unknown; readonly status: number }> => {
+  const response = await fetch(`${origin}/api/v1/bootstrap`, {
+    headers: { authorization: `Bearer ${token}`, origin },
+    method: "POST",
+  });
+  return { body: await response.json(), status: response.status };
+};
+
 const statusWithHost = (origin: string, host: string): Promise<number> =>
   new Promise((resolve, reject) => {
     const outgoing = request(origin, { headers: { host } }, (response) => {
@@ -358,6 +369,111 @@ describe("admin monitor loopback service", () => {
           expect(
             (yield* Effect.promise(() => fetch(`${replacement}/`))).status,
           ).toBe(200);
+        }),
+      ),
+    );
+  });
+
+  it("refuses a sign-in code past its expiry", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const service = yield* makeAdminMonitorService({
+            instanceId: "instance_expired_code",
+            readSnapshot: () => Effect.succeed({}),
+            testOnlyPolicy: {
+              bootstrapTtlMs: 1,
+              housekeepingIntervalMs: 3_600_000,
+              idleCloseMs: 3_600_000,
+            },
+          });
+          const bootstrap = yield* service.createBootstrap;
+          const { origin, token } = bootstrapParts(bootstrap.url);
+          const expiresAt = Date.parse(bootstrap.expiresAt);
+          yield* Effect.suspend(() =>
+            Date.now() > expiresAt ? Effect.void : Effect.fail("unexpired"),
+          ).pipe(Effect.eventually);
+          const expired = yield* Effect.promise(() =>
+            postBootstrap(origin, token),
+          );
+          expect(expired).toEqual({
+            body: { error: "authentication_failed" },
+            status: 401,
+          });
+        }),
+      ),
+    );
+  });
+
+  it("refuses a sign-in code presented to the listener it replaced", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const idleReleaseStarted = yield* Deferred.make<boolean>();
+          const continueIdleRelease = yield* Deferred.make<boolean>();
+          let idleReleaseCount = 0;
+          const service = yield* makeAdminMonitorService({
+            instanceId: "instance_replaced_listener",
+            readSnapshot: () => Effect.succeed({}),
+            testOnlyHooks: {
+              beforeListenerRelease: (reason) => {
+                if (reason !== "idle" || idleReleaseCount > 0) {
+                  return Effect.void;
+                }
+                idleReleaseCount += 1;
+                return Deferred.succeed(idleReleaseStarted, true).pipe(
+                  Effect.andThen(Deferred.await(continueIdleRelease)),
+                );
+              },
+            },
+            testOnlyPolicy: {
+              bootstrapTtlMs: 10,
+              housekeepingIntervalMs: 5,
+              idleCloseMs: 15,
+            },
+          });
+          const first = bootstrapParts(
+            (yield* service.createBootstrap).url,
+          ).origin;
+          yield* Deferred.await(idleReleaseStarted);
+          const replacement = bootstrapParts(
+            (yield* service.createBootstrap).url,
+          );
+          const presented = yield* Effect.promise(() =>
+            postBootstrap(first, replacement.token),
+          );
+          yield* Deferred.succeed(continueIdleRelease, true);
+          expect(presented).toEqual({
+            body: { error: "saturated" },
+            status: 429,
+          });
+        }),
+      ),
+    );
+  });
+
+  it("refuses a sign-in past the browser session cap", async () => {
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const service = yield* makeAdminMonitorService({
+            instanceId: "instance_session_cap",
+            readSnapshot: () => Effect.succeed({}),
+            testOnlyPolicy: { maximumSessions: 1 },
+          });
+          const first = bootstrapParts((yield* service.createBootstrap).url);
+          const signedIn = yield* Effect.promise(() =>
+            postBootstrap(first.origin, first.token),
+          );
+          expect(signedIn.status).toBe(200);
+          const second = bootstrapParts((yield* service.createBootstrap).url);
+          const refused = yield* Effect.promise(() =>
+            postBootstrap(second.origin, second.token),
+          );
+          expect(refused).toEqual({
+            body: { error: "saturated" },
+            status: 429,
+          });
         }),
       ),
     );

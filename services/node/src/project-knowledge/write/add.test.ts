@@ -19,7 +19,6 @@ import {
   listRequest,
   makeKnowledgeTestStore,
   openAdd,
-  OPERATOR,
   OTHER_ACTOR,
   OTHER_PROJECT,
   previewAdd,
@@ -807,7 +806,6 @@ describe("the commit", () => {
         totalBytes: 4,
       });
       expect(JSON.stringify(listed)).not.toContain('abcd"');
-      expect(OPERATOR).toBe("actor_local_user");
     }),
   );
 });

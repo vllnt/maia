@@ -49,6 +49,8 @@ const settings = {
 };
 
 const wakeCommits = 20;
+/** A hang guard over ten times the 1,000-commit run (about 5 s at load 8). */
+const DEFAULT_EXACTLY_ONCE_HANG_GUARD_MS = 60_000;
 const HANG_GUARD = Duration.seconds(30);
 
 // Seeded gaps keep runs comparable before and after a change (mulberry32).
@@ -472,6 +474,58 @@ const readResumed = (
         );
       });
 
+/**
+ * Commits `total` events while a reader resubscribes every 1-12 frames, and
+ * checks it received each once, in order, over more than
+ * `minimumSubscriptions` subscriptions.
+ */
+const deliversExactlyOnce = (
+  total: number,
+  minimumSubscriptions: number,
+  report: boolean,
+): Promise<void> =>
+  runLive((live) =>
+    Effect.gen(function* () {
+      const closed = yield* Deferred.make<true>();
+      const snapshot = yield* observe(
+        { messageId: "observation_live_origin", origin: live.origin },
+        closed,
+      ).pipe(Stream.take(1), Stream.runCollect);
+      yield* Deferred.await(closed);
+      const origin = snapshot[0];
+      if (origin?.kind !== "snapshot") throw new Error("Expected a snapshot.");
+      expect(origin.checkpoint.eventCursor).toBe("0");
+      const writer = yield* commitStream(live, total).pipe(Effect.forkScoped);
+      const { received, subscriptions } = yield* readResumed(
+        {
+          last: String(total),
+          live,
+          random: seededRandom(settings.seed + 2),
+        },
+        {
+          cursor: origin.checkpoint.cursor,
+          received: [],
+          subscriptions: 0,
+        },
+      );
+      yield* Fiber.join(writer);
+      if (report) {
+        yield* writeBenchmarkReport("observation-live-exactly-once.json", {
+          exactlyOnce: {
+            distinct: new Set(received).size,
+            received: received.length,
+            subscriptions,
+            total,
+          },
+          settings,
+        });
+      }
+      expect(new Set(received).size).toBe(received.length);
+      expect(received).toEqual(range(total).map(String));
+      expect(subscriptions).toBeGreaterThan(minimumSubscriptions);
+    }),
+  );
+
 describe("Node API live observation lane", () => {
   it(
     "wakes an idle subscriber at each commit while the frozen clock holds back the heartbeat",
@@ -519,55 +573,17 @@ describe("Node API live observation lane", () => {
     5 * 60_000,
   );
 
+  // Resubscribing every 1-12 frames forces a resume per hundred commits or
+  // more; a frame can batch commits, so the floor keeps that ratio.
   it(
+    "delivers 1,000 commits exactly once across forced reconnects",
+    () => deliversExactlyOnce(1000, 10, false),
+    DEFAULT_EXACTLY_ONCE_HANG_GUARD_MS,
+  );
+
+  it.runIf(benchmark)(
     "delivers 10,000 commits exactly once across forced reconnects",
-    () =>
-      runLive((live) =>
-        Effect.gen(function* () {
-          const total = 10_000;
-          const closed = yield* Deferred.make<true>();
-          const snapshot = yield* observe(
-            { messageId: "observation_live_origin", origin: live.origin },
-            closed,
-          ).pipe(Stream.take(1), Stream.runCollect);
-          yield* Deferred.await(closed);
-          const origin = snapshot[0];
-          if (origin?.kind !== "snapshot")
-            throw new Error("Expected a snapshot.");
-          expect(origin.checkpoint.eventCursor).toBe("0");
-          const writer = yield* commitStream(live, total).pipe(
-            Effect.forkScoped,
-          );
-          const { received, subscriptions } = yield* readResumed(
-            {
-              last: String(total),
-              live,
-              random: seededRandom(settings.seed + 2),
-            },
-            {
-              cursor: origin.checkpoint.cursor,
-              received: [],
-              subscriptions: 0,
-            },
-          );
-          yield* Fiber.join(writer);
-          if (benchmark) {
-            yield* writeBenchmarkReport("observation-live-exactly-once.json", {
-              exactlyOnce: {
-                distinct: new Set(received).size,
-                received: received.length,
-                subscriptions,
-                total,
-              },
-              settings,
-            });
-          }
-          expect(new Set(received).size).toBe(received.length);
-          expect(received).toEqual(range(total).map(String));
-          // Resubscribing every 1-12 frames forces hundreds of resumes.
-          expect(subscriptions).toBeGreaterThan(100);
-        }),
-      ),
+    () => deliversExactlyOnce(10_000, 100, true),
     180_000,
   );
 });

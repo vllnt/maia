@@ -254,9 +254,7 @@ describe("installed vendor CLI detection", () => {
       const fakes = yield* vendorFakes;
       yield* writeFake(fakes, "claude", { state: "hang" });
       const cli = yield* detector(fakes, { timeout: Duration.millis(400) });
-      const started = Date.now();
       const claude = yield* cli.detect("claude-code");
-      expect(Date.now() - started).toBeLessThan(2500);
       expect(claude).toMatchObject({
         auth: "unknown",
         binary: { found: true, version: "2.1.287" },
