@@ -12,9 +12,21 @@ import type { SessionCreateFields } from "../preview-shell/conversation/picker";
 import { GOAL_LABEL, type GoalStart } from "./goals";
 import { OWNER_LABEL, WEB_OWNER } from "./project";
 
+/** The Session's revision now: `turn.interrupt` takes it, not the turn's own. */
+const sessionRevisionOf = (sessionId: string) =>
+  readNode((client, options) =>
+    client.showSession({ sessionId }, options),
+  ).pipe(
+    Effect.map(({ session }) => session.revision),
+    Effect.mapError((): WriteFailure => ({
+      text: "The Node did not say where the Session stands.",
+    })),
+  );
+
 /**
  * Stops the running turn of a Session, not the Session (`turn.interrupt` on
- * the active turn `turn.queue.list` names). No running turn: nothing to do.
+ * the active turn `turn.queue.list` names, at the Session's revision). No
+ * running turn: nothing to do.
  */
 export const stopTurn = (
   sessionId: string,
@@ -28,16 +40,21 @@ export const stopTurn = (
     Effect.flatMap(({ activeTurn }) =>
       activeTurn === undefined
         ? Effect.void
-        : writeNode((client, { commandId, options }) =>
-            client.interruptTurn(
-              {
-                commandId,
-                expectedRevision: activeTurn.revision,
-                turnId: activeTurn.id,
-              },
-              options,
+        : sessionRevisionOf(sessionId).pipe(
+            Effect.flatMap((revision) =>
+              writeNode((client, { commandId, options }) =>
+                client.interruptTurn(
+                  {
+                    commandId,
+                    expectedRevision: revision,
+                    turnId: activeTurn.id,
+                  },
+                  options,
+                ),
+              ),
             ),
-          ).pipe(Effect.asVoid),
+            Effect.asVoid,
+          ),
     ),
   );
 

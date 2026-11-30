@@ -127,6 +127,7 @@
     "session.rename": ["threads/session-commands.ts"],
     "session.show": [
       "new-session/commands.ts",
+      "shell-data/commands.ts",
       "shell-data/opened/opened.ts",
       "shell-data/review/programs.ts",
       "shell-data/send/outbox.ts",

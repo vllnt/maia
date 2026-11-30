@@ -129,3 +129,20 @@ test.describe(
     });
   },
 );
+
+test.describe(
+  "Stop on a Session at work",
+  { tag: "@flow:session-interrupt" },
+  () => {
+    test("Stop ends the running turn at once", async ({ page }) => {
+      // A `Wait:` turn runs 20 s; the Stop lands well before it would end.
+      await startSession(page, ownWords("Wait: count the files"));
+      const stop = page.getByRole("button", { name: "Stop" });
+      await expect(stop).toBeVisible({ timeout: 15_000 });
+      await stop.click();
+      // A refused Stop leaves the button up until the turn ends on its own, 20 s on.
+      await expect(stop).toHaveCount(0, { timeout: 8000 });
+      await expect(liveMark(page)).toHaveCount(0);
+    });
+  },
+);

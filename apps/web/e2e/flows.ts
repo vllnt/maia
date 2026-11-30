@@ -672,7 +672,6 @@ export const UNCOVERED: Readonly<Record<string, string>> = {
     "session.spec shows a question and its answers but answers none.",
   ["session-fork-switch"]:
     "No spec forks a Session or switches its executor or model yet.",
-  ["session-interrupt"]: "No spec interrupts a running turn yet.",
   ["session-picker"]: "No shell spec opens the New Session picker's chips yet.",
   ["skills-sync"]: "No spec syncs Skills yet.",
   ["terminal-input"]:
