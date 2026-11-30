@@ -27,9 +27,6 @@
   },
   "scripts": {
     "bench:lint": "node scripts/benchmarks/stories/lint.mjs",
-    "benchmark:cli": "pnpm --filter @maiaos/cli build && node scripts/benchmarks/cli-comparison.mjs",
-    "benchmark:equivalent-token": "node scripts/benchmarks/equivalent-token-performance.mjs",
-    "benchmark:orchestration-readiness": "node scripts/benchmarks/orchestration-readiness.mjs --json",
     "build": "turbo run build",
     "build:desktop": "pnpm --filter @maiaos/desktop build:native",
     "check": "pnpm check:quality && pnpm test",

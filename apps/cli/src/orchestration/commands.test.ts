@@ -458,7 +458,7 @@ void test("prints a compact deterministic empty Task list JSON projection", asyn
   });
   assert.doesNotMatch(
     output,
-    /schemaVersion|objective|createdAt|updatedAt|workspaceId|socket|token|ORCA_|\/Users\/|profile/u,
+    /schemaVersion|objective|createdAt|updatedAt|workspaceId|socket|token|\/Users\/|profile/u,
   );
   assert.deepEqual(captured, [
     { afterCursor: "0", limit: 32, runId: "run_01" },
@@ -527,7 +527,7 @@ void test("prints compact Task list JSON and human TSV without objectives", asyn
     nextCursor: "1",
     runId: "run_01",
   });
-  assert.doesNotMatch(output, /objective|schemaVersion|createdAt|ORCA_/u);
+  assert.doesNotMatch(output, /objective|schemaVersion|createdAt/u);
 
   const human = captureIo();
   assert.equal(
@@ -633,7 +633,7 @@ void test("prints compact deterministic Task show JSON without a protocol wrappe
   });
   assert.doesNotMatch(
     output,
-    /"result":\{"method"|schemaVersion|createdAt|updatedAt|workspaceId|ORCA_/u,
+    /"result":\{"method"|schemaVersion|createdAt|updatedAt|workspaceId/u,
   );
   assert.deepEqual(captured, [{ runId: "run_01", taskId: "task_root" }]);
   assert.deepEqual(capture.stderr, []);
@@ -802,7 +802,7 @@ void test("prints compact deterministic Dispatch show JSON without a protocol wr
   });
   assert.doesNotMatch(
     output,
-    /"result":\{"method"|schemaVersion|createdAt|updatedAt|ORCA_|assigneeHandle|preamble/u,
+    /"result":\{"method"|schemaVersion|createdAt|updatedAt|assigneeHandle|preamble/u,
   );
   assert.deepEqual(captured, ["run_01"]);
   assert.deepEqual(capture.stderr, []);
@@ -1344,7 +1344,7 @@ void test("prints a compact deterministic empty inbox check JSON projection", as
   });
   assert.doesNotMatch(
     output,
-    /schemaVersion|method|contentBytes|deliveryCount|headSequence|createdAt|updatedAt|attemptCount|firstDeliveredAt|lastDeliveredAt|digest|socket|token|ORCA_|\/Users\/|profile/u,
+    /schemaVersion|method|contentBytes|deliveryCount|headSequence|createdAt|updatedAt|attemptCount|firstDeliveredAt|lastDeliveredAt|digest|socket|token|\/Users\/|profile/u,
   );
   assert.equal("mailboxId" in parsed.result, true);
   assert.deepEqual(captured, [

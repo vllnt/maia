@@ -14,7 +14,7 @@ references, cleanup, and outcome.
 ## Ownership
 
 This directory owns the read-only T0 collector. It does not own product
-protocol, CLI, node, CI registration, or equivalent-token measurement.
+protocol, CLI, node, CI registration, or benchmark measurement.
 
 ## Public surface
 
