@@ -128,9 +128,22 @@ export type MaiaAgentIntegrationDatabaseOperations = {
   readonly showMaiaAgentIntegrationAuthorization: MaiaAgentOperations["show"];
 };
 
+type PiOperations = VendorIntegrationOperations<typeof EXECUTOR_IDS.pi>;
+
+/** The same operations for the pi integration (D-447). */
+export type PiIntegrationDatabaseOperations = {
+  readonly applyPiIntegrationAuthorization: PiOperations["apply"];
+  readonly beginPiIntegrationRevocation: PiOperations["beginRevocation"];
+  readonly createPiIntegrationPlan: PiOperations["createPlan"];
+  readonly readPiIntegrationPlan: PiOperations["readPlan"];
+  readonly settlePiIntegrationRevocation: PiOperations["settleRevocation"];
+  readonly showPiIntegrationAuthorization: PiOperations["show"];
+};
+
 type IntegrationAuthorizationOperations =
   ClaudeCodeIntegrationDatabaseOperations &
     MaiaAgentIntegrationDatabaseOperations &
+    PiIntegrationDatabaseOperations &
     Pick<
       NodeDatabaseResource,
       | "applyCodexIntegrationAuthorization"
@@ -428,6 +441,26 @@ const vendorOperations =
   <TIntegration extends VendorIntegration>(integration: TIntegration) =>
     makeVendorIntegrationOperations({ database, integration, semaphore });
 
+/** The two Pi RPC integrations' operations (D-447). */
+const piRpcOperations = (operationsOf: ReturnType<typeof vendorOperations>) => {
+  const maiaAgent = operationsOf(EXECUTOR_IDS.maiaAgent);
+  const pi = operationsOf(EXECUTOR_IDS.pi);
+  return {
+    applyMaiaAgentIntegrationAuthorization: maiaAgent.apply,
+    applyPiIntegrationAuthorization: pi.apply,
+    beginMaiaAgentIntegrationRevocation: maiaAgent.beginRevocation,
+    beginPiIntegrationRevocation: pi.beginRevocation,
+    createMaiaAgentIntegrationPlan: maiaAgent.createPlan,
+    createPiIntegrationPlan: pi.createPlan,
+    readMaiaAgentIntegrationPlan: maiaAgent.readPlan,
+    readPiIntegrationPlan: pi.readPlan,
+    settleMaiaAgentIntegrationRevocation: maiaAgent.settleRevocation,
+    settlePiIntegrationRevocation: pi.settleRevocation,
+    showMaiaAgentIntegrationAuthorization: maiaAgent.show,
+    showPiIntegrationAuthorization: pi.show,
+  };
+};
+
 export const makeIntegrationAuthorizationOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
@@ -435,25 +468,19 @@ export const makeIntegrationAuthorizationOperations = (
   const operationsOf = vendorOperations(database, semaphore);
   const codex = operationsOf("codex");
   const claudeCode = operationsOf(EXECUTOR_IDS.claudeCode);
-  const maiaAgent = operationsOf(EXECUTOR_IDS.maiaAgent);
   return {
+    ...piRpcOperations(operationsOf),
     applyClaudeCodeIntegrationAuthorization: claudeCode.apply,
     applyCodexIntegrationAuthorization: codex.apply,
-    applyMaiaAgentIntegrationAuthorization: maiaAgent.apply,
     beginClaudeCodeIntegrationRevocation: claudeCode.beginRevocation,
     beginCodexIntegrationRevocation: codex.beginRevocation,
-    beginMaiaAgentIntegrationRevocation: maiaAgent.beginRevocation,
     createClaudeCodeIntegrationPlan: claudeCode.createPlan,
     createCodexIntegrationPlan: codex.createPlan,
-    createMaiaAgentIntegrationPlan: maiaAgent.createPlan,
     readClaudeCodeIntegrationPlan: claudeCode.readPlan,
     readCodexIntegrationPlan: codex.readPlan,
-    readMaiaAgentIntegrationPlan: maiaAgent.readPlan,
     settleClaudeCodeIntegrationRevocation: claudeCode.settleRevocation,
     settleCodexIntegrationRevocation: codex.settleRevocation,
-    settleMaiaAgentIntegrationRevocation: maiaAgent.settleRevocation,
     showClaudeCodeIntegrationAuthorization: claudeCode.show,
     showCodexIntegrationAuthorization: codex.show,
-    showMaiaAgentIntegrationAuthorization: maiaAgent.show,
   };
 };

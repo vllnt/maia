@@ -21,7 +21,7 @@ import type {
   ExecutorRegistration,
   ExecutorRuntimeService,
 } from "../conversation/index.js";
-import { maiaAgentRegistration } from "../pi-executor/index.js";
+import { maiaAgentRegistration, piRegistration } from "../pi-executor/index.js";
 
 import {
   commandsAt,
@@ -113,6 +113,7 @@ it.effect("every registration declares all thirteen capabilities", () =>
       claudeCodeRegistration(runtime),
       codexCliRegistration(runtime),
       maiaAgentRegistration(runtime),
+      piRegistration(runtime),
       ...spawnHarnessRegistrations,
       ...(yield* testNodeRegistrations),
     ];

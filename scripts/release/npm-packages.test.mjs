@@ -172,6 +172,7 @@ const packageSubpathExports = (id) => {
   }
   if (id === "@maiaos/agent") {
     entries.push(
+      ["./pi-rpc-extension", "./dist/extensions/question/rpc-extension.js"],
       ["./config", importEntry("config/index")],
       ["./managed-worker", "./dist/managed-worker/main.js"],
       [
@@ -307,6 +308,13 @@ const writeAgentFixtureFiles = (distributionDirectory) => {
     "utf8",
   );
   chmodSync(worker, 0o755);
+  const questionDirectory = join(distributionDirectory, "extensions/question");
+  mkdirSync(questionDirectory, { recursive: true });
+  writeFileSync(
+    join(questionDirectory, "rpc-extension.js"),
+    "export {};\n",
+    "utf8",
+  );
 };
 
 /** @param {string} packageDirectory @param {string} distributionDirectory */

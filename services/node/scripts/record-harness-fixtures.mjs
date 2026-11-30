@@ -45,26 +45,47 @@ export const VENDOR_COMMANDS =
     ["claude-code"]: "claude",
     ["codex-cli"]: "codex",
     ["maia-agent"]: "maia",
+    ["pi"]: "pi",
   });
+
+/** The official `pi` this checkout pins, through the agent package that depends on it. */
+const piEntry = fileURLToPath(
+  new URL(
+    "../../../packages/agent/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js",
+    import.meta.url,
+  ),
+);
 
 /** What runs `maia agent` for a recording: see the script. */
 const maiaAgentEntry = fileURLToPath(
   new URL("harness-maia-agent.mjs", import.meta.url),
 );
 
+/** What each staged command runs: this checkout's `maia agent` and its pinned `pi`. */
+const STAGED_ENTRIES = /** @type {Readonly<Record<string, string>>} */ ({
+  ["maia-agent"]: maiaAgentEntry,
+  ["pi"]: piEntry,
+});
+
 /**
- * A folder holding the `maia` a `maia-agent` recording launches, first on the
- * recording's `PATH`, so no CLI installed on this host runs in its place.
+ * A folder holding the `maia` a `maia-agent` recording launches and the `pi`
+ * a `pi` recording launches, first on the recording's `PATH`, so no CLI
+ * installed on this host runs in their place.
  * @param {string} home
+ * @param {ReadonlyArray<string>} executors
  */
-const stageMaiaAgent = (home) => {
+const stageCommands = (home, executors) => {
   const commands = join(home, "commands");
   mkdirSync(commands, { mode: 0o755 });
-  writeFileSync(
-    join(commands, "maia"),
-    `#!/bin/sh\nexec "${process.execPath}" "${maiaAgentEntry}" "$@"\n`,
-    { mode: 0o755 },
-  );
+  executors.forEach((id) => {
+    const entry = STAGED_ENTRIES[id];
+    if (entry === undefined) return;
+    writeFileSync(
+      join(commands, VENDOR_COMMANDS[id] ?? id),
+      `#!/bin/sh\nexec "${process.execPath}" "${entry}" "$@"\n`,
+      { mode: 0o755 },
+    );
+  });
   return commands;
 };
 
@@ -160,14 +181,16 @@ export const vendorClis = (
   );
 
 /**
- * The PATH a recording runs on: the staged `maia` first when the Maia agent
- * records, so the Node launches this checkout's agent.
+ * The PATH a recording runs on: the staged commands first when the Maia
+ * agent or pi records, so the Node launches this checkout's agent and `pi`.
  * @param {string} home
  * @param {ReadonlyArray<string>} executors
  */
 const recordingPath = (home, executors) =>
   [
-    ...(executors.includes("maia-agent") ? [stageMaiaAgent(home)] : []),
+    ...(executors.some((id) => STAGED_ENTRIES[id] !== undefined)
+      ? [stageCommands(home, executors)]
+      : []),
     process.env.PATH ?? "",
   ].join(delimiter);
 

@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 
-import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import {
@@ -41,20 +40,12 @@ export type KnownGap = {
   readonly recorded: readonly string[];
 };
 
-const SPAWN_GAP: KnownGap = {
-  reason:
-    "it runs through session.spawn and the Pi runtime, which no Session runtime port drives",
-  recorded: [],
-};
-
 /**
  * The executors the suite lists as a known gap, each with the reason and the
  * scenarios it replays all the same. An executor registered in neither list
- * fails the suite.
+ * fails the suite. Every executor replays today (H5).
  */
-export const KNOWN_GAPS: Readonly<Record<string, KnownGap>> = {
-  [EXECUTOR_IDS.pi]: SPAWN_GAP,
-};
+export const KNOWN_GAPS: Readonly<Record<string, KnownGap>> = {};
 
 /** The scenarios an executor has a fixture for: each one for a replayed executor, else what its gap records. */
 export const recordedScenarios = (executorId: string): readonly Scenario[] =>

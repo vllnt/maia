@@ -19,6 +19,7 @@ export type ProcessOwnerKind =
   | "pi-managed-session"
   | "pi-rpc-probe"
   | "pi-rpc-session"
+  | "pi-session"
   | "secret-store"
   | "skills-listing";
 
@@ -312,7 +313,8 @@ export type ProcessVouchTargetExpectation = {
     | "git"
     | "terminal"
     | typeof EXECUTOR_IDS.claudeCode
-    | typeof EXECUTOR_IDS.maiaAgent;
+    | typeof EXECUTOR_IDS.maiaAgent
+    | typeof EXECUTOR_IDS.pi;
   readonly adapterVersion: string;
   readonly executablePath: string;
   readonly ownerKinds: readonly ProcessOwnerKind[];
@@ -458,6 +460,7 @@ export type ProcessLaunchAuthorization = {
   readonly invocationAttachment?: InvocationAttachmentLaunchAuthorization;
   readonly maiaAgent?: VendorLaunchAuthorization;
   readonly managedPi?: ManagedPiLaunchAuthorization;
+  readonly pi?: VendorLaunchAuthorization;
   readonly piRpc?: PiRpcLaunchAuthorization;
   readonly skills?: SkillsLaunchAuthorization;
 };

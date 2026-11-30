@@ -279,6 +279,7 @@ const cooperativeTierFor = (
     case "codex-probe":
     case "codex-session":
     case "maia-agent-session":
+    case "pi-session":
       return "cooperative_multi_pgid";
     case "pi-managed-session":
       return "hard_containment";
@@ -359,6 +360,7 @@ type SelectedAuthorizationInput = Pick<
   | "managedPi"
   | "piRpc"
   | "skills"
+  | typeof EXECUTOR_IDS.pi
 >;
 
 /** The authorizations a launch carries; its one caller names every key. */
@@ -373,6 +375,7 @@ const selectedAuthorization = (
     invocationAttachment,
     maiaAgent,
     managedPi,
+    pi,
     piRpc,
     skills,
   } = input;
@@ -382,6 +385,7 @@ const selectedAuthorization = (
     ...(invocationAttachment === undefined ? {} : { invocationAttachment }),
     ...(maiaAgent === undefined ? {} : { maiaAgent }),
     ...(managedPi === undefined ? {} : { managedPi }),
+    ...(pi === undefined ? {} : { pi }),
     ...(piRpc === undefined ? {} : { piRpc }),
     ...(skills === undefined ? {} : { skills }),
   });
@@ -430,6 +434,7 @@ type LifecycleAuthorizationSelection = {
   readonly launchAuthorization?: ProcessLaunchAuthorization;
   readonly maiaAgent: ReturnType<typeof vendorAuthorizationForRequest>;
   readonly managedPi: ReturnType<typeof managedPiAuthorizationForRequest>;
+  readonly pi: ReturnType<typeof vendorAuthorizationForRequest>;
   readonly piRpc: ReturnType<typeof piRpcAuthorizationForRequest>;
   readonly request: ProcessResourceLaunchRequest;
   readonly skills: ReturnType<typeof skillsAuthorizationForRequest>;
@@ -438,13 +443,14 @@ type LifecycleAuthorizationSelection = {
 const rejectedSupplied = (supplied: unknown, selected: unknown): boolean =>
   supplied !== undefined && selected === undefined;
 
-/** Claude Code and maia-agent have no public spawn path: each launches under its authorization. */
+/** Claude Code, maia-agent and pi have no public spawn path: each launches under its authorization. */
 const requiredAuthorizationMissing = (
   input: LifecycleAuthorizationSelection,
 ): boolean => {
   const kind = input.request.owner.kind;
   if (kind === "claude-code-session") return input.claudeCode === undefined;
   if (kind === "maia-agent-session") return input.maiaAgent === undefined;
+  if (kind === "pi-session") return input.pi === undefined;
   if (kind === "pi-managed-session") return input.managedPi === undefined;
   if (kind === "skills-listing") return input.skills === undefined;
   if (kind === "pi-rpc-probe" || kind === "pi-rpc-session") {
@@ -462,6 +468,7 @@ const invalidLifecycleAuthorization = (
     launch?.codex,
     launch?.maiaAgent,
     launch?.managedPi,
+    launch?.pi,
     launch?.piRpc,
     launch?.skills,
   ].filter((value) => value !== undefined).length;
@@ -471,6 +478,7 @@ const invalidLifecycleAuthorization = (
     rejectedSupplied(launch?.codex, input.codex) ||
     rejectedSupplied(launch?.maiaAgent, input.maiaAgent) ||
     rejectedSupplied(launch?.managedPi, input.managedPi) ||
+    rejectedSupplied(launch?.pi, input.pi) ||
     rejectedSupplied(launch?.piRpc, input.piRpc) ||
     rejectedSupplied(launch?.skills, input.skills) ||
     requiredAuthorizationMissing(input)
@@ -494,6 +502,11 @@ const lifecycleSelection = (
     launchAuthorization,
   ),
   managedPi: managedPiAuthorizationForRequest(request, launchAuthorization),
+  pi: vendorAuthorizationForRequest(
+    EXECUTOR_IDS.pi,
+    request,
+    launchAuthorization,
+  ),
   piRpc: piRpcAuthorizationForRequest(request, launchAuthorization),
   request,
   skills: skillsAuthorizationForRequest(request, launchAuthorization),
@@ -518,6 +531,7 @@ const selectAuthorization = (
     invocationAttachment: attachment.authorization?.invocationAttachment,
     maiaAgent: lifecycle.maiaAgent,
     managedPi: lifecycle.managedPi,
+    pi: lifecycle.pi,
     piRpc: lifecycle.piRpc,
     skills: lifecycle.skills,
   });

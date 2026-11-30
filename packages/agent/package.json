@@ -30,6 +30,7 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./pi-rpc-extension": "./dist/extensions/question/rpc-extension.js",
     "./config": {
       "types": "./dist/config/index.d.ts",
       "import": "./dist/config/index.js"

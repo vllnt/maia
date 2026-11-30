@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { query as claudeQuery } from "@anthropic-ai/claude-agent-sdk";
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import { MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES } from "@maiaos/protocol";
+import {
+  EXECUTOR_IDS,
+  MAX_NODE_API_CONNECTION_DESCRIPTOR_BYTES,
+} from "@maiaos/protocol";
 import {
   Clock,
   DateTime,
@@ -85,7 +88,9 @@ import type {
 import { InstalledHarnessScanner } from "../harness/installed/index.js";
 import {
   authorizedMaiaAgentExecutable,
+  authorizedPiExecutable,
   makeMaiaAgentExecutorRegistration,
+  makePiExecutorRegistration,
 } from "../harness/pi-executor/index.js";
 import {
   makePiManagedRuntimeService,
@@ -1248,6 +1253,26 @@ const acquireMaiaAgentExecutor = (
   );
 
 /**
+ * The pi executor, launching the `pi` a person approved with the extension
+ * this Node's `@maiaos/agent` ships (D-447).
+ */
+const acquirePiExecutor = (
+  input: RuntimeInput,
+  base: LocalPrerequisites,
+  fileSystem: FileSystem.FileSystem,
+) =>
+  makePiExecutorRegistration(
+    {
+      ...executorBase(input, base),
+      fileSystem,
+      resolveExecutable: authorizedPiExecutable(EXECUTOR_IDS.pi, () =>
+        base.storage.database.showPiIntegrationAuthorization(),
+      ),
+    },
+    { admission: base.sessionAdmission, streams: base.sessionStreams },
+  );
+
+/**
  * One registration per vendor, each launching the binary a person approved
  * with `maia integration apply <vendor>` and no other.
  */
@@ -1276,7 +1301,8 @@ const acquireVendorExecutors = Effect.fn("DesktopNode.acquireVendorExecutors")(
       options,
     );
     const maiaAgent = yield* acquireMaiaAgentExecutor(input, base, fileSystem);
-    return [claude, codex, maiaAgent];
+    const pi = yield* acquirePiExecutor(input, base, fileSystem);
+    return [claude, codex, maiaAgent, pi];
   },
 );
 

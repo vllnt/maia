@@ -40,6 +40,16 @@
       "leaf": "integration apply maia-agent"
     },
     {
+      "action": "integration apply",
+      "lacks": "--dry-run",
+      "leaf": "integration apply pi"
+    },
+    {
+      "action": "integration apply",
+      "lacks": "--yes",
+      "leaf": "integration apply pi"
+    },
+    {
       "action": "integration remove",
       "lacks": "--confirm-stdin",
       "leaf": "integration remove codex"
@@ -83,6 +93,21 @@
       "action": "integration remove",
       "lacks": "--yes",
       "leaf": "integration remove maia-agent"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--confirm-stdin",
+      "leaf": "integration remove pi"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--dry-run",
+      "leaf": "integration remove pi"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--yes",
+      "leaf": "integration remove pi"
     },
     {
       "action": "project add or register",

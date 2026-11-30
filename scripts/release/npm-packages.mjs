@@ -808,6 +808,7 @@ const agentEntryPoints = Object.freeze(
         types: "./dist/index.d.ts",
       },
     ],
+    ["./pi-rpc-extension", "./dist/extensions/question/rpc-extension.js"],
     [
       "./config",
       {

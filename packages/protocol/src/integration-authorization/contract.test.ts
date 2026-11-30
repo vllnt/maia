@@ -1,3 +1,4 @@
+import type * as Schema from "effect/Schema";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -8,20 +9,44 @@ import {
 import {
   integrationApplyCodexParametersSchema,
   integrationApplyCodexResultSchema,
+  type IntegrationApplyMaiaAgentResult,
   integrationApplyMaiaAgentResultSchema,
+  type IntegrationApplyPiResult,
+  integrationApplyPiResultSchema,
   integrationAuthorizationSchema,
   integrationPlanCodexParametersSchema,
   integrationPlanCodexResultSchema,
   integrationPlanMaiaAgentParametersSchema,
+  type IntegrationPlanMaiaAgentResult,
   integrationPlanMaiaAgentResultSchema,
+  integrationPlanPiParametersSchema,
+  type IntegrationPlanPiResult,
+  integrationPlanPiResultSchema,
   integrationRemoveCodexParametersSchema,
   integrationRemoveCodexResultSchema,
   integrationRemoveMaiaAgentParametersSchema,
+  type IntegrationRemoveMaiaAgentResult,
   integrationRemoveMaiaAgentResultSchema,
+  integrationRemovePiParametersSchema,
+  type IntegrationRemovePiResult,
+  integrationRemovePiResultSchema,
   integrationStatusCodexParametersSchema,
   integrationStatusCodexResultSchema,
+  type IntegrationStatusMaiaAgentResult,
   integrationStatusMaiaAgentResultSchema,
+  type IntegrationStatusPiResult,
+  integrationStatusPiResultSchema,
 } from "./contract.js";
+import type {
+  integrationApplyMaiaAgentResultEffectSchema,
+  integrationApplyPiResultEffectSchema,
+  integrationPlanMaiaAgentResultEffectSchema,
+  integrationPlanPiResultEffectSchema,
+  integrationRemoveMaiaAgentResultEffectSchema,
+  integrationRemovePiResultEffectSchema,
+  integrationStatusMaiaAgentResultEffectSchema,
+  integrationStatusPiResultEffectSchema,
+} from "./effect-schema.js";
 import {
   MAX_INTEGRATION_AUTHORIZATION_PLAN_BYTES,
   MAX_INTEGRATION_AUTHORIZATION_STATUS_RESULT_BYTES,
@@ -405,145 +430,237 @@ describe("Codex integration authorization contract", () => {
   });
 });
 
-const maiaReceipt = (method: string) => ({
+type Parse = { readonly safeParse: (value: unknown) => { success: boolean } };
+
+/** The executors that run official Pi RPC, each with one Session owner kind (D-447). */
+const PI_RPC_EXECUTORS: readonly {
+  readonly id: "maia-agent" | "pi";
+  readonly other: string;
+  readonly path: string;
+  readonly schemas: {
+    readonly apply: Parse;
+    readonly plan: Parse;
+    readonly planParameters: Parse;
+    readonly remove: Parse;
+    readonly removeParameters: Parse;
+    readonly status: Parse;
+  };
+}[] = [
+  {
+    id: "maia-agent",
+    other: "pi-session",
+    path: "/opt/maia/bin/maia.mjs",
+    schemas: {
+      apply: integrationApplyMaiaAgentResultSchema,
+      plan: integrationPlanMaiaAgentResultSchema,
+      planParameters: integrationPlanMaiaAgentParametersSchema,
+      remove: integrationRemoveMaiaAgentResultSchema,
+      removeParameters: integrationRemoveMaiaAgentParametersSchema,
+      status: integrationStatusMaiaAgentResultSchema,
+    },
+  },
+  {
+    id: "pi",
+    other: "maia-agent-session",
+    path: "/opt/pi/dist/cli.js",
+    schemas: {
+      apply: integrationApplyPiResultSchema,
+      plan: integrationPlanPiResultSchema,
+      planParameters: integrationPlanPiParametersSchema,
+      remove: integrationRemovePiResultSchema,
+      removeParameters: integrationRemovePiParametersSchema,
+      status: integrationStatusPiResultSchema,
+    },
+  },
+];
+
+const receiptFor = (id: string, method: string) => ({
   actorId: "actor_local_user",
   aggregateRevision: "1",
-  commandId: "command_maia_agent_01",
+  commandId: "command_pi_rpc_01",
   createdAt: "2026-11-29T12:00:00.000Z",
   eventCursor: "1",
   method,
-  receiptId: "receipt_maia_agent_01",
+  receiptId: "receipt_pi_rpc_01",
   schemaVersion: 1,
   state: "succeeded",
-  target: { id: "maia-agent", type: "integration-authorization" },
+  target: { id, type: "integration-authorization" },
   updatedAt: "2026-11-29T12:00:00.000Z",
 });
 
-describe("maia-agent integration authorization contract (D-447)", () => {
-  const maiaIdentity = {
-    adapterVersion: "maia-agent-rpc-v1",
-    executableSha256: "e".repeat(64),
-    ownerKinds: ["maia-agent-session"],
-    planDigest: "f".repeat(64),
-    planId: "plan_maia_agent_01",
-    revision: "1",
-    sandboxPolicyRevision: "d447-maia-agent-read-v1",
-    vouchPolicyRevision: "d447-maia-agent-vouch-v1",
-  } as const;
-  const maiaResult = {
-    integration: "maia-agent",
-    releaseQualified: false,
-    schemaVersion: INTEGRATION_AUTHORIZATION_SCHEMA_VERSION,
-  } as const;
-  const maiaPlan = {
-    ...maiaResult,
-    method: "integration.plan.maia-agent",
-    plan: {
-      createdAt: "2026-11-29T12:00:00.000Z",
-      expiresAt: "2026-11-29T12:05:00.000Z",
-      integration: "maia-agent",
-      planBytes: 540,
-      planDigest: maiaIdentity.planDigest,
-      planId: "plan_maia_agent_01",
-      target: {
-        adapter: "maia-agent",
-        adapterVersion: "maia-agent-rpc-v1",
-        executableIdentity: {
-          device: "16777234",
-          inode: "42",
-          sizeBytes: "4096",
-        },
-        executablePath: "/opt/maia/bin/maia.mjs",
-        executableSha256: maiaIdentity.executableSha256,
-        ownerKinds: ["maia-agent-session"],
-        sandboxPolicyRevision: "d447-maia-agent-read-v1",
-        vouchPolicyRevision: "d447-maia-agent-vouch-v1",
-      },
-    },
-  } as const;
-
-  it("accepts the four operations with a session-only owner", () => {
-    expect(
-      integrationPlanMaiaAgentParametersSchema.safeParse({
-        integration: "maia-agent",
-      }).success,
-    ).toBe(true);
-    expect(
-      integrationPlanMaiaAgentResultSchema.safeParse(maiaPlan).success,
-    ).toBe(true);
-    expect(
-      integrationApplyMaiaAgentResultSchema.safeParse({
-        ...maiaResult,
-        authorization: { ...maiaIdentity, state: "active" },
-        delivery: "new",
-        method: "integration.apply.maia-agent",
-        outcome: "applied",
-        receipt: maiaReceipt("integration.apply.maia-agent"),
-      }).success,
-    ).toBe(true);
-    expect(
-      integrationStatusMaiaAgentResultSchema.safeParse({
-        ...maiaResult,
-        items: [
-          {
-            authorizationAvailable: false,
-            nextAction: "plan_and_apply",
-            reason: "no_authorization",
+describe.each(PI_RPC_EXECUTORS)(
+  "$id integration authorization contract (D-447)",
+  ({ id, other, path, schemas }) => {
+    const ownerKind = `${id}-session`;
+    const identity = {
+      adapterVersion: `${id}-rpc-v1`,
+      executableSha256: "e".repeat(64),
+      ownerKinds: [ownerKind],
+      planDigest: "f".repeat(64),
+      planId: "plan_pi_rpc_01",
+      revision: "1",
+      sandboxPolicyRevision: `d447-${id}-read-v1`,
+      vouchPolicyRevision: `d447-${id}-vouch-v1`,
+    };
+    const result = {
+      integration: id,
+      releaseQualified: false,
+      schemaVersion: INTEGRATION_AUTHORIZATION_SCHEMA_VERSION,
+    };
+    const plan = {
+      ...result,
+      method: `integration.plan.${id}`,
+      plan: {
+        createdAt: "2026-11-29T12:00:00.000Z",
+        expiresAt: "2026-11-29T12:05:00.000Z",
+        integration: id,
+        planBytes: 540,
+        planDigest: identity.planDigest,
+        planId: identity.planId,
+        target: {
+          adapter: id,
+          adapterVersion: identity.adapterVersion,
+          executableIdentity: {
+            device: "16777234",
+            inode: "42",
+            sizeBytes: "4096",
           },
-        ],
-        method: "integration.status.maia-agent",
-      }).success,
-    ).toBe(true);
-    expect(
-      integrationRemoveMaiaAgentResultSchema.safeParse({
-        ...maiaResult,
-        authorization: { ...maiaIdentity, state: "revoked" },
-        delivery: "new",
-        invalidatedIssuedPermits: 0,
-        method: "integration.remove.maia-agent",
-        outcome: "revoked",
-        receipt: maiaReceipt("integration.remove.maia-agent"),
-        remainingUnsettledPermits: 0,
-      }).success,
-    ).toBe(true);
-  });
+          executablePath: path,
+          executableSha256: identity.executableSha256,
+          ownerKinds: [ownerKind],
+          sandboxPolicyRevision: identity.sandboxPolicyRevision,
+          vouchPolicyRevision: identity.vouchPolicyRevision,
+        },
+      },
+    };
 
-  it("rejects another executor's owner kinds, the old Pi kinds, another adapter and a mislabelled integration", () => {
-    const withTarget = (patch: Record<string, unknown>) => ({
-      ...maiaPlan,
-      plan: { ...maiaPlan.plan, target: { ...maiaPlan.plan.target, ...patch } },
+    it("accepts the four operations with a session-only owner", () => {
+      const parsed = [
+        schemas.planParameters.safeParse({ integration: id }),
+        schemas.plan.safeParse(plan),
+        schemas.apply.safeParse({
+          ...result,
+          authorization: { ...identity, state: "active" },
+          delivery: "new",
+          method: `integration.apply.${id}`,
+          outcome: "applied",
+          receipt: receiptFor(id, `integration.apply.${id}`),
+        }),
+        schemas.status.safeParse({
+          ...result,
+          items: [
+            {
+              authorizationAvailable: false,
+              nextAction: "plan_and_apply",
+              reason: "no_authorization",
+            },
+          ],
+          method: `integration.status.${id}`,
+        }),
+        schemas.remove.safeParse({
+          ...result,
+          authorization: { ...identity, state: "revoked" },
+          delivery: "new",
+          invalidatedIssuedPermits: 0,
+          method: `integration.remove.${id}`,
+          outcome: "revoked",
+          receipt: receiptFor(id, `integration.remove.${id}`),
+          remainingUnsettledPermits: 0,
+        }),
+      ];
+      expect(parsed.map(({ success }) => success)).toEqual(
+        parsed.map(() => true),
+      );
     });
-    const invalid = [
-      withTarget({ ownerKinds: ["codex-session"] }),
-      withTarget({ ownerKinds: ["pi-session"] }),
-      withTarget({ ownerKinds: ["pi-rpc-session"] }),
-      withTarget({ ownerKinds: ["maia-agent-worker"] }),
-      withTarget({ ownerKinds: ["maia-agent-session", "codex-probe"] }),
-      withTarget({ adapter: "claude-code" }),
-      { ...maiaPlan, integration: "claude-code" },
-      { ...maiaPlan, method: "integration.plan.codex" },
-    ];
-    expect(
-      invalid.map(
-        (value) =>
-          integrationPlanMaiaAgentResultSchema.safeParse(value).success,
-      ),
-    ).toEqual(invalid.map(() => false));
-    expect(
-      integrationRemoveMaiaAgentParametersSchema.safeParse({
-        commandId: "command_1",
-        integration: "pi-rpc",
-      }).success,
-    ).toBe(false);
-  });
 
-  it("routes through the local Node request and result unions", () => {
-    expect(
-      localNodeRequestPayloadSchema.safeParse({
-        method: "integration.status.maia-agent",
-        parameters: { integration: "maia-agent" },
-      }).success,
-    ).toBe(true);
-    expect(localNodeSuccessResultSchema.safeParse(maiaPlan).success).toBe(true);
-  });
+    it("rejects another executor's owner kinds, the old Pi kinds, another adapter and a mislabelled integration", () => {
+      const withTarget = (patch: Record<string, unknown>) => ({
+        ...plan,
+        plan: { ...plan.plan, target: { ...plan.plan.target, ...patch } },
+      });
+      const invalid = [
+        withTarget({ ownerKinds: ["codex-session"] }),
+        withTarget({ ownerKinds: [other] }),
+        withTarget({ ownerKinds: ["pi-rpc-session"] }),
+        withTarget({ ownerKinds: [`${id}-worker`] }),
+        withTarget({ ownerKinds: [ownerKind, "codex-probe"] }),
+        withTarget({ adapter: "claude-code" }),
+        { ...plan, integration: "claude-code" },
+        { ...plan, method: "integration.plan.codex" },
+      ];
+      expect(
+        invalid.map((value) => schemas.plan.safeParse(value).success),
+      ).toEqual(invalid.map(() => false));
+      expect(
+        schemas.removeParameters.safeParse({
+          commandId: "command_1",
+          integration: "pi-rpc",
+        }).success,
+      ).toBe(false);
+    });
+
+    it("routes through the local Node request and result unions", () => {
+      expect(
+        localNodeRequestPayloadSchema.safeParse({
+          method: `integration.status.${id}`,
+          parameters: { integration: id },
+        }).success,
+      ).toBe(true);
+      expect(localNodeSuccessResultSchema.safeParse(plan).success).toBe(true);
+    });
+  },
+);
+
+/** True when each type is assignable to the other. */
+type Same<TLeft, TRight> = [TLeft] extends [TRight]
+  ? [TRight] extends [TLeft]
+    ? true
+    : false
+  : false;
+
+type Decoded<TSchema extends Schema.ConstraintDecoder<unknown>> =
+  TSchema["Type"];
+
+/*
+ * contract.ts names the maia-agent and pi result types from Claude Code's;
+ * each runtime schema's annotation checks that its schema decodes into the
+ * name, and these check that the name is no wider than the schema.
+ */
+const NAMED_AS_DECODED = [
+  true satisfies Same<
+    IntegrationPlanMaiaAgentResult,
+    Decoded<typeof integrationPlanMaiaAgentResultEffectSchema>
+  >,
+  true satisfies Same<
+    IntegrationApplyMaiaAgentResult,
+    Decoded<typeof integrationApplyMaiaAgentResultEffectSchema>
+  >,
+  true satisfies Same<
+    IntegrationStatusMaiaAgentResult,
+    Decoded<typeof integrationStatusMaiaAgentResultEffectSchema>
+  >,
+  true satisfies Same<
+    IntegrationRemoveMaiaAgentResult,
+    Decoded<typeof integrationRemoveMaiaAgentResultEffectSchema>
+  >,
+  true satisfies Same<
+    IntegrationPlanPiResult,
+    Decoded<typeof integrationPlanPiResultEffectSchema>
+  >,
+  true satisfies Same<
+    IntegrationApplyPiResult,
+    Decoded<typeof integrationApplyPiResultEffectSchema>
+  >,
+  true satisfies Same<
+    IntegrationStatusPiResult,
+    Decoded<typeof integrationStatusPiResultEffectSchema>
+  >,
+  true satisfies Same<
+    IntegrationRemovePiResult,
+    Decoded<typeof integrationRemovePiResultEffectSchema>
+  >,
+] as const;
+
+it("names each maia-agent and pi result type exactly as its schema decodes", () => {
+  expect(NAMED_AS_DECODED).toEqual(Array.from({ length: 8 }, () => true));
 });

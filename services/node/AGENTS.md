@@ -74,10 +74,11 @@ Read before changing: the [Node README](./README.md), the
   resource ownership and positive cleanup evidence. Scanner and configuration
   state stay non-authoritative.
 - macOS compatibility exceptions are limited to `cooperative_multi_pgid` for the
-  exact official Codex and Claude Code adapters and the Maia agent executor
-  (each launches only the binary its integration authorization vouches; Claude
-  Code launches a Maia-owned snapshot of the approved `claude`; the Maia agent
-  launches the approved `maia` as `maia agent --rpc`, D-447) and
+  exact official Codex and Claude Code adapters and the Maia agent and pi
+  executors (each launches only the binary its integration authorization
+  vouches; Claude Code launches a Maia-owned snapshot of the approved
+  `claude`; the Maia agent launches the approved `maia` as `maia agent --rpc`
+  and pi the approved `pi` as `pi --mode rpc`, D-447) and
   `vouched_runtime` for the exact Git
   adapter and, for the `secret-store` owner alone, the exact
   `/usr/bin/security` ([D-139](https://maia-os.vllnt.com/en/docs/decisions#d-139); admitted only

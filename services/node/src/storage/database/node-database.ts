@@ -427,6 +427,7 @@ import {
   type ClaudeCodeIntegrationDatabaseOperations,
   type MaiaAgentIntegrationDatabaseOperations,
   makeIntegrationAuthorizationOperations,
+  type PiIntegrationDatabaseOperations,
 } from "./integration-authorization-operations.js";
 import {
   makePiRpcAuthorizationDatabaseOperations,
@@ -470,6 +471,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   WebhooksDatabaseOperations &
   ClaudeCodeIntegrationDatabaseOperations &
   MaiaAgentIntegrationDatabaseOperations &
+  PiIntegrationDatabaseOperations &
   ConnectionDatabaseOperations &
   DiscoveryDatabaseOperations &
   SessionLifecycleDatabaseOperations &

@@ -1,5 +1,8 @@
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
-import type { InferRuntimeSchema } from "../runtime-schema/index.js";
+import type {
+  InferRuntimeSchema,
+  RuntimeSchema,
+} from "../runtime-schema/index.js";
 
 import type {
   IntegrationApplyClaudeCodeResult,
@@ -12,20 +15,28 @@ import {
   integrationApplyCodexResultEffectSchema,
   integrationApplyMaiaAgentParametersEffectSchema,
   integrationApplyMaiaAgentResultEffectSchema,
+  integrationApplyPiParametersEffectSchema,
+  integrationApplyPiResultEffectSchema,
   integrationAuthorizationEffectSchema,
   integrationAuthorizationStatusItemEffectSchema,
   integrationPlanCodexParametersEffectSchema,
   integrationPlanCodexResultEffectSchema,
   integrationPlanMaiaAgentParametersEffectSchema,
   integrationPlanMaiaAgentResultEffectSchema,
+  integrationPlanPiParametersEffectSchema,
+  integrationPlanPiResultEffectSchema,
   integrationRemoveCodexParametersEffectSchema,
   integrationRemoveCodexResultEffectSchema,
   integrationRemoveMaiaAgentParametersEffectSchema,
   integrationRemoveMaiaAgentResultEffectSchema,
+  integrationRemovePiParametersEffectSchema,
+  integrationRemovePiResultEffectSchema,
   integrationStatusCodexParametersEffectSchema,
   integrationStatusCodexResultEffectSchema,
   integrationStatusMaiaAgentParametersEffectSchema,
   integrationStatusMaiaAgentResultEffectSchema,
+  integrationStatusPiParametersEffectSchema,
+  integrationStatusPiResultEffectSchema,
 } from "./effect-schema.js";
 import type {
   IntegrationApplyPiRpcResult,
@@ -134,52 +145,145 @@ export type IntegrationRemoveMaiaAgentParameters = InferRuntimeSchema<
   typeof integrationRemoveMaiaAgentParametersSchema
 >;
 
-export const integrationPlanMaiaAgentResultSchema = makeEffectRuntimeSchema(
-  integrationPlanMaiaAgentResultEffectSchema,
-);
+/* The ids come from this file's own types, so the declarations reach no other file. */
+type ClaudeCodeId = IntegrationPlanClaudeCodeResult["integration"];
+type MaiaAgentId = IntegrationPlanMaiaAgentParameters["integration"];
+type PiId = IntegrationPlanPiParameters["integration"];
 
-export type IntegrationPlanMaiaAgentResult = InferRuntimeSchema<
-  typeof integrationPlanMaiaAgentResultSchema
+/**
+ * A Claude Code result type with another single-owner integration's
+ * literals: the integration and adapter id, the `<id>-session` owner kind
+ * and the `integration.<verb>.<id>` method. The maia-agent and pi results
+ * have Claude Code's shape, so naming them this way keeps the public
+ * declarations from spelling each one out again (the declaration budget).
+ * The compiler checks that each schema below decodes into its annotation,
+ * and the contract test checks the reverse.
+ */
+type AsIntegration<TValue, TTo extends string> = TValue extends ClaudeCodeId
+  ? TTo
+  : TValue extends `${ClaudeCodeId}-session`
+    ? `${TTo}-session`
+    : TValue extends `integration.${infer TVerb}.${ClaudeCodeId}`
+      ? `integration.${TVerb}.${TTo}`
+      : TValue extends object
+        ? { readonly [TKey in keyof TValue]: AsIntegration<TValue[TKey], TTo> }
+        : TValue;
+
+export type IntegrationPlanMaiaAgentResult = AsIntegration<
+  IntegrationPlanClaudeCodeResult,
+  MaiaAgentId
 >;
 
-export const integrationApplyMaiaAgentResultSchema = makeEffectRuntimeSchema(
-  integrationApplyMaiaAgentResultEffectSchema,
-);
+export const integrationPlanMaiaAgentResultSchema: RuntimeSchema<IntegrationPlanMaiaAgentResult> =
+  makeEffectRuntimeSchema(integrationPlanMaiaAgentResultEffectSchema);
 
-export type IntegrationApplyMaiaAgentResult = InferRuntimeSchema<
-  typeof integrationApplyMaiaAgentResultSchema
+export type IntegrationApplyMaiaAgentResult = AsIntegration<
+  IntegrationApplyClaudeCodeResult,
+  MaiaAgentId
 >;
 
-export const integrationStatusMaiaAgentResultSchema = makeEffectRuntimeSchema(
-  integrationStatusMaiaAgentResultEffectSchema,
-);
+export const integrationApplyMaiaAgentResultSchema: RuntimeSchema<IntegrationApplyMaiaAgentResult> =
+  makeEffectRuntimeSchema(integrationApplyMaiaAgentResultEffectSchema);
 
-export type IntegrationStatusMaiaAgentResult = InferRuntimeSchema<
-  typeof integrationStatusMaiaAgentResultSchema
+export type IntegrationStatusMaiaAgentResult = AsIntegration<
+  IntegrationStatusClaudeCodeResult,
+  MaiaAgentId
 >;
 
-export const integrationRemoveMaiaAgentResultSchema = makeEffectRuntimeSchema(
-  integrationRemoveMaiaAgentResultEffectSchema,
+export const integrationStatusMaiaAgentResultSchema: RuntimeSchema<IntegrationStatusMaiaAgentResult> =
+  makeEffectRuntimeSchema(integrationStatusMaiaAgentResultEffectSchema);
+
+export type IntegrationRemoveMaiaAgentResult = AsIntegration<
+  IntegrationRemoveClaudeCodeResult,
+  MaiaAgentId
+>;
+
+export const integrationRemoveMaiaAgentResultSchema: RuntimeSchema<IntegrationRemoveMaiaAgentResult> =
+  makeEffectRuntimeSchema(integrationRemoveMaiaAgentResultEffectSchema);
+
+/** pi shares the vendor CLI shape with one Session owner kind (D-447). */
+export const integrationPlanPiParametersSchema = makeEffectRuntimeSchema(
+  integrationPlanPiParametersEffectSchema,
 );
 
-export type IntegrationRemoveMaiaAgentResult = InferRuntimeSchema<
-  typeof integrationRemoveMaiaAgentResultSchema
+export type IntegrationPlanPiParameters = InferRuntimeSchema<
+  typeof integrationPlanPiParametersSchema
 >;
+
+export const integrationApplyPiParametersSchema = makeEffectRuntimeSchema(
+  integrationApplyPiParametersEffectSchema,
+);
+
+export type IntegrationApplyPiParameters = InferRuntimeSchema<
+  typeof integrationApplyPiParametersSchema
+>;
+
+export const integrationStatusPiParametersSchema = makeEffectRuntimeSchema(
+  integrationStatusPiParametersEffectSchema,
+);
+
+export type IntegrationStatusPiParameters = InferRuntimeSchema<
+  typeof integrationStatusPiParametersSchema
+>;
+
+export const integrationRemovePiParametersSchema = makeEffectRuntimeSchema(
+  integrationRemovePiParametersEffectSchema,
+);
+
+export type IntegrationRemovePiParameters = InferRuntimeSchema<
+  typeof integrationRemovePiParametersSchema
+>;
+
+export type IntegrationPlanPiResult = AsIntegration<
+  IntegrationPlanClaudeCodeResult,
+  PiId
+>;
+
+export const integrationPlanPiResultSchema: RuntimeSchema<IntegrationPlanPiResult> =
+  makeEffectRuntimeSchema(integrationPlanPiResultEffectSchema);
+
+export type IntegrationApplyPiResult = AsIntegration<
+  IntegrationApplyClaudeCodeResult,
+  PiId
+>;
+
+export const integrationApplyPiResultSchema: RuntimeSchema<IntegrationApplyPiResult> =
+  makeEffectRuntimeSchema(integrationApplyPiResultEffectSchema);
+
+export type IntegrationStatusPiResult = AsIntegration<
+  IntegrationStatusClaudeCodeResult,
+  PiId
+>;
+
+export const integrationStatusPiResultSchema: RuntimeSchema<IntegrationStatusPiResult> =
+  makeEffectRuntimeSchema(integrationStatusPiResultEffectSchema);
+
+export type IntegrationRemovePiResult = AsIntegration<
+  IntegrationRemoveClaudeCodeResult,
+  PiId
+>;
+
+export const integrationRemovePiResultSchema: RuntimeSchema<IntegrationRemovePiResult> =
+  makeEffectRuntimeSchema(integrationRemovePiResultEffectSchema);
 
 export type IntegrationAuthorizationResult =
   | IntegrationApplyClaudeCodeResult
   | IntegrationApplyCodexResult
   | IntegrationApplyMaiaAgentResult
+  | IntegrationApplyPiResult
   | IntegrationApplyPiRpcResult
   | IntegrationPlanClaudeCodeResult
   | IntegrationPlanCodexResult
   | IntegrationPlanMaiaAgentResult
+  | IntegrationPlanPiResult
   | IntegrationPlanPiRpcResult
   | IntegrationRemoveClaudeCodeResult
   | IntegrationRemoveCodexResult
   | IntegrationRemoveMaiaAgentResult
+  | IntegrationRemovePiResult
   | IntegrationRemovePiRpcResult
   | IntegrationStatusClaudeCodeResult
   | IntegrationStatusCodexResult
   | IntegrationStatusMaiaAgentResult
+  | IntegrationStatusPiResult
   | IntegrationStatusPiRpcResult;

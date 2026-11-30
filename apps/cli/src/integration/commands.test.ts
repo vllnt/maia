@@ -28,15 +28,19 @@ const fixture = () =>
       applyClaudeCodeIntegration: record("claude.apply"),
       applyCodexIntegration: record("apply"),
       applyMaiaAgentIntegration: record("agent.apply"),
+      applyPiIntegration: record("pi.apply"),
       planClaudeCodeIntegration: record("claude.plan"),
       planCodexIntegration: record("plan"),
       planMaiaAgentIntegration: record("agent.plan"),
+      planPiIntegration: record("pi.plan"),
       removeClaudeCodeIntegration: record("claude.remove"),
       removeCodexIntegration: record("remove"),
       removeMaiaAgentIntegration: record("agent.remove"),
+      removePiIntegration: record("pi.remove"),
       statusClaudeCodeIntegration: record("claude.status"),
       statusCodexIntegration: record("status"),
       statusMaiaAgentIntegration: record("agent.status"),
+      statusPiIntegration: record("pi.status"),
     });
     const io: CliIo = {
       stderr: (text) => {
@@ -131,44 +135,51 @@ void test("integration claude-code commands map to their own four operations", (
     }),
   ));
 
-void test("integration maia-agent commands map to their own four operations (D-447)", () =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const output = yield* fixture();
-      yield* output.run(["--json", "integration", "plan", "maia-agent"]);
-      yield* output.run(["--json", "integration", "status", "maia-agent"]);
-      yield* output.run([
-        "--json",
-        "integration",
-        "apply",
-        "maia-agent",
-        "--plan",
-        "plan_maia_agent_01",
-        "--command-id",
-        "command_apply",
-      ]);
-      yield* output.run([
-        "--json",
-        "integration",
-        "remove",
-        "maia-agent",
-        "--command-id",
-        "command_remove",
-      ]);
-      assert.deepEqual(yield* Ref.get(output.calls), [
-        { input: { integration: "maia-agent" }, name: "agent.plan" },
-        { input: { integration: "maia-agent" }, name: "agent.status" },
-        {
-          input: { commandId: "command_apply", planId: "plan_maia_agent_01" },
-          name: "agent.apply",
-        },
-        {
-          input: { commandId: "command_remove", integration: "maia-agent" },
-          name: "agent.remove",
-        },
-      ]);
-    }),
-  ));
+/** The Pi RPC executors, each with the record prefix its operations log under (D-447). */
+const PI_RPC_EXECUTORS = [
+  ["maia-agent", "agent"],
+  ["pi", "pi"],
+] as const;
+PI_RPC_EXECUTORS.forEach(([executor, prefix]) => {
+  void test(`integration ${executor} commands map to their own four operations (D-447)`, () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const output = yield* fixture();
+        yield* output.run(["--json", "integration", "plan", executor]);
+        yield* output.run(["--json", "integration", "status", executor]);
+        yield* output.run([
+          "--json",
+          "integration",
+          "apply",
+          executor,
+          "--plan",
+          "plan_pi_rpc_01",
+          "--command-id",
+          "command_apply",
+        ]);
+        yield* output.run([
+          "--json",
+          "integration",
+          "remove",
+          executor,
+          "--command-id",
+          "command_remove",
+        ]);
+        assert.deepEqual(yield* Ref.get(output.calls), [
+          { input: { integration: executor }, name: `${prefix}.plan` },
+          { input: { integration: executor }, name: `${prefix}.status` },
+          {
+            input: { commandId: "command_apply", planId: "plan_pi_rpc_01" },
+            name: `${prefix}.apply`,
+          },
+          {
+            input: { commandId: "command_remove", integration: executor },
+            name: `${prefix}.remove`,
+          },
+        ]);
+      }),
+    ));
+});
 
 const invalid = [
   ["integration"],
@@ -181,6 +192,8 @@ const invalid = [
   ["integration", "apply", "claude-code"],
   ["integration", "apply", "maia-agent"],
   ["integration", "plan", "maia-agent", "extra"],
+  ["integration", "apply", "pi"],
+  ["integration", "plan", "pi", "extra"],
 ] as const;
 invalid.forEach((argv, index) => {
   void test(`integration rejects malformed input case ${String(index)} before any request`, () =>

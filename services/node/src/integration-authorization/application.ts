@@ -25,7 +25,9 @@ import {
   type IntegrationPlanRecord,
   type IntegrationPlanTarget,
   MAIA_AGENT_OWNER_KINDS,
+  PI_OWNER_KINDS,
   type VendorIntegration,
+  vendorIntegrationDescriptor,
   type VendorOwnerKind,
 } from "../runtime/process/resource/integration-authorization/index.js";
 import {
@@ -42,7 +44,10 @@ import {
   type ClaudeCodeExecutableSource,
   snapshotClaudeCodeExecutable,
 } from "./claude-code-executable.js";
-import { resolveMaiaAgentExecutable } from "./maia-agent-executable.js";
+import {
+  type PiRpcIntegration,
+  resolvePiRpcExecutable,
+} from "./pi-rpc-executable.js";
 
 const maximumPlanAndStatusRequestsPerActor = 4;
 const planAndStatusAdmissions = new WeakMap<
@@ -72,14 +77,22 @@ export const maiaAgentIntegrationRuntimePolicy = Object.freeze({
   vouchPolicyRevision: "d-447-maia-agent-vouch-v1",
 });
 
+/** pi launches the approved `pi` as `pi --mode rpc` with Maia's extension for reading Sessions (D-447). */
+export const piIntegrationRuntimePolicy = Object.freeze({
+  adapterVersion: "pi-rpc-v1",
+  ownerKinds: PI_OWNER_KINDS,
+  sandboxPolicyRevision: "d-447-pi-read-v1",
+  vouchPolicyRevision: "d-447-pi-vouch-v1",
+});
+
 export type IntegrationAuthorizationApplication = {
   /** Where Claude Code planning finds and snapshots `claude`; absent disables it. */
   readonly claudeCode?: ClaudeCodeExecutableSource;
   readonly database: NodeDatabaseResource;
   readonly installedHarnesses: InstalledHarnessScannerService;
-  /** The PATH maia-agent planning searches for `maia`; absent disables it. */
-  readonly maiaAgentPath?: string;
   readonly manager: ProcessResourceManagerService;
+  /** The PATH maia-agent and pi planning search for `maia` and `pi`; absent disables them. */
+  readonly piRpcPath?: string;
 };
 
 type VendorRuntimePolicy = {
@@ -300,18 +313,50 @@ export const claudeCodeIntegrationApplication: VendorIntegrationApplication<
       : revocationUnavailable(),
 });
 
-/** The human name of the maia-agent integration in its messages. */
-const MAIA_AGENT_LABEL = "Maia agent";
+/** The human name of a Pi RPC integration in its messages. */
+const piRpcLabel = (integration: PiRpcIntegration): string =>
+  vendorIntegrationDescriptor(integration).label;
 
-const inspectMaiaAgentExecutable = Effect.fn(
-  "IntegrationAuthorization.inspectMaiaAgentExecutable",
-)(function* (application: IntegrationAuthorizationApplication) {
-  if (application.maiaAgentPath === undefined)
-    return yield* Effect.fail(integrationUnavailable(MAIA_AGENT_LABEL));
-  return yield* inspectDarwinVouchedTarget(
-    yield* resolveMaiaAgentExecutable(application.maiaAgentPath),
-    EXECUTOR_IDS.maiaAgent,
-  );
+/** The executable a Pi RPC integration plans against, inspected for its vouch. */
+const inspectPiRpcExecutable = (integration: PiRpcIntegration) =>
+  Effect.fn("IntegrationAuthorization.inspectPiRpcExecutable")(function* (
+    application: IntegrationAuthorizationApplication,
+  ) {
+    if (application.piRpcPath === undefined)
+      return yield* Effect.fail(
+        integrationUnavailable(piRpcLabel(integration)),
+      );
+    return yield* inspectDarwinVouchedTarget(
+      yield* resolvePiRpcExecutable(integration, application.piRpcPath),
+      integration,
+    );
+  });
+
+export const piIntegrationApplication: VendorIntegrationApplication<
+  typeof EXECUTOR_IDS.pi
+> = Object.freeze({
+  database: (database: NodeDatabaseResource) => ({
+    apply: database.applyPiIntegrationAuthorization,
+    beginRevocation: database.beginPiIntegrationRevocation,
+    createPlan: database.createPiIntegrationPlan,
+    readPlan: database.readPiIntegrationPlan,
+    settleRevocation: database.settlePiIntegrationRevocation,
+    show: database.showPiIntegrationAuthorization,
+  }),
+  integration: EXECUTOR_IDS.pi,
+  label: piRpcLabel(EXECUTOR_IDS.pi),
+  policy: piIntegrationRuntimePolicy,
+  resolveTarget: inspectPiRpcExecutable(EXECUTOR_IDS.pi),
+  revokeTrees: (
+    manager: ProcessResourceManagerService,
+    authorizationRevision: string,
+  ) =>
+    hasIntegrationAuthorizationRevocation(manager)
+      ? manager[processResourceManagerRevokeIntegrationAuthorization]({
+          authorizationRevision,
+          integration: EXECUTOR_IDS.pi,
+        })
+      : revocationUnavailable(),
 });
 
 export const maiaAgentIntegrationApplication: VendorIntegrationApplication<
@@ -326,9 +371,9 @@ export const maiaAgentIntegrationApplication: VendorIntegrationApplication<
     show: database.showMaiaAgentIntegrationAuthorization,
   }),
   integration: EXECUTOR_IDS.maiaAgent,
-  label: MAIA_AGENT_LABEL,
+  label: piRpcLabel(EXECUTOR_IDS.maiaAgent),
   policy: maiaAgentIntegrationRuntimePolicy,
-  resolveTarget: inspectMaiaAgentExecutable,
+  resolveTarget: inspectPiRpcExecutable(EXECUTOR_IDS.maiaAgent),
   revokeTrees: (
     manager: ProcessResourceManagerService,
     authorizationRevision: string,

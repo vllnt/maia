@@ -574,35 +574,79 @@ const maiaAgentRequest = (
   ...overrides,
 });
 
-/** Adds an active maia-agent authorization, beside the Codex one when the database holds it. */
-const seedMaiaAgentAuthorization = (databasePath: string): void => {
+const piExecutable = "/opt/pi/bin/pi";
+
+const piPolicy = {
+  adapterVersion: "pi-rpc-v1",
+  sandboxPolicyRevision: "d-447-pi-read-v1",
+  vouchPolicyRevision: "d-447-pi-vouch-v1",
+} as const;
+
+const piRequest = (): ProcessResourceLaunchRequest => ({
+  ...probeRequest("pi"),
+  arguments_: ["--mode", "rpc"],
+  executable: piExecutable,
+  owner: {
+    commandId: "command_pi_session",
+    kind: "pi-session",
+    sessionId: "session_pi",
+    workspaceId: "workspace_pi",
+  },
+});
+
+const PI_RPC_SEEDS = {
+  "maia-agent": {
+    executablePath: maiaExecutable,
+    ownerKinds: ["maia-agent-session"],
+    policy: maiaAgentPolicy,
+    seed: "maia_agent",
+  },
+  pi: {
+    executablePath: piExecutable,
+    ownerKinds: ["pi-session"],
+    policy: piPolicy,
+    seed: "pi",
+  },
+} as const;
+
+/** Adds an active authorization of a Pi RPC executor, beside the Codex one when the database holds it. */
+const seedPiRpcAuthorization = (
+  databasePath: string,
+  integration: keyof typeof PI_RPC_SEEDS,
+): void => {
+  const { executablePath, ownerKinds, policy, seed } =
+    PI_RPC_SEEDS[integration];
   const database = existsSync(databasePath)
     ? new DatabaseSync(databasePath)
     : makeMigratedTestDatabaseFile(databasePath, "2024-08-16T10:00:00.000Z");
   configureDatabase(database);
   createIntegrationPlan(database, {
-    commandId: "command_plan_maia_agent_seed",
-    integration: "maia-agent",
-    planId: "plan_maia_agent_seed",
+    commandId: `command_plan_${seed}_seed`,
+    integration,
+    planId: `plan_${seed}_seed`,
     recordedAt: "2024-08-16T10:00:04.000Z",
-    requestDigest: "digest_plan_maia_agent_seed",
+    requestDigest: `digest_plan_${seed}_seed`,
     target: {
-      ...maiaAgentPolicy,
+      ...policy,
       executableIdentity: { device: "1", inode: "2", sizeBytes: "3" },
-      executablePath: maiaExecutable,
+      executablePath,
       executableSha256: "d".repeat(64),
-      ownerKinds: ["maia-agent-session"],
+      ownerKinds,
     },
   });
   applyIntegrationAuthorization(database, {
-    commandId: "command_apply_maia_agent_seed",
-    integration: "maia-agent",
-    planId: "plan_maia_agent_seed",
-    policy: maiaAgentPolicy,
+    commandId: `command_apply_${seed}_seed`,
+    integration,
+    planId: `plan_${seed}_seed`,
+    policy,
     recordedAt: "2024-08-16T10:00:05.000Z",
-    requestDigest: "digest_apply_maia_agent_seed",
+    requestDigest: `digest_apply_${seed}_seed`,
   });
   database.close();
+};
+
+const seedMaiaAgentAuthorization = (databasePath: string): void => {
+  seedPiRpcAuthorization(databasePath, "maia-agent");
 };
 
 /** Each launch's outcome through the wrapped manager, and the launches it authorized. */
@@ -724,5 +768,28 @@ describe("maia-agent integration authorization manager (D-447)", () => {
       failure: { code: "deadline_exceeded", retryable: true },
     });
     expect(observed.permit).toBe("dispatching");
+  });
+});
+
+describe("pi integration authorization manager (D-447)", () => {
+  it("launches a pi Session under its own authorization alone, never under the maia-agent one", async () => {
+    const databasePath = await createDatabasePath();
+    seedPiRpcAuthorization(databasePath, "pi");
+    const maiaOnly = await createDatabasePath();
+    seedMaiaAgentAuthorization(maiaOnly);
+    const observed = await maiaAgentLaunches(databasePath, [piRequest()]);
+    const refused = await maiaAgentLaunches(maiaOnly, [piRequest()]);
+
+    expect(observed.outcomes).toEqual(["Success"]);
+    expect(observed.authorized[0]?.authorization?.maiaAgent).toBeUndefined();
+    expect(observed.authorized[0]?.authorization?.pi).toMatchObject({
+      policy: piPolicy,
+      vouchTarget: {
+        adapter: "pi",
+        executablePath: piExecutable,
+        ownerKinds: ["pi-session"],
+      },
+    });
+    expect(refused).toEqual({ authorized: [], outcomes: ["Failure"] });
   });
 });

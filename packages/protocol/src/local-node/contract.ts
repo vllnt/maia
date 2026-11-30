@@ -237,19 +237,23 @@ import type {
   IntegrationApplyClaudeCodeParameters,
   IntegrationApplyCodexParameters,
   IntegrationApplyMaiaAgentParameters,
+  IntegrationApplyPiParameters,
   IntegrationApplyPiRpcParameters,
   IntegrationAuthorizationResult,
   IntegrationPlanClaudeCodeParameters,
   IntegrationPlanCodexParameters,
   IntegrationPlanMaiaAgentParameters,
+  IntegrationPlanPiParameters,
   IntegrationPlanPiRpcParameters,
   IntegrationRemoveClaudeCodeParameters,
   IntegrationRemoveCodexParameters,
   IntegrationRemoveMaiaAgentParameters,
+  IntegrationRemovePiParameters,
   IntegrationRemovePiRpcParameters,
   IntegrationStatusClaudeCodeParameters,
   IntegrationStatusCodexParameters,
   IntegrationStatusMaiaAgentParameters,
+  IntegrationStatusPiParameters,
   IntegrationStatusPiRpcParameters,
 } from "../integration-authorization/index.js";
 import type {
@@ -861,6 +865,7 @@ export type LocalNodeRequestPayload =
       "integration.apply.maia-agent",
       IntegrationApplyMaiaAgentParameters
     >
+  | LocalNodeRequest<"integration.apply.pi", IntegrationApplyPiParameters>
   | LocalNodeRequest<
       "integration.apply.pi-rpc",
       IntegrationApplyPiRpcParameters
@@ -874,6 +879,7 @@ export type LocalNodeRequestPayload =
       "integration.plan.maia-agent",
       IntegrationPlanMaiaAgentParameters
     >
+  | LocalNodeRequest<"integration.plan.pi", IntegrationPlanPiParameters>
   | LocalNodeRequest<"integration.plan.pi-rpc", IntegrationPlanPiRpcParameters>
   | LocalNodeRequest<
       "integration.remove.claude-code",
@@ -887,6 +893,7 @@ export type LocalNodeRequestPayload =
       "integration.remove.maia-agent",
       IntegrationRemoveMaiaAgentParameters
     >
+  | LocalNodeRequest<"integration.remove.pi", IntegrationRemovePiParameters>
   | LocalNodeRequest<
       "integration.remove.pi-rpc",
       IntegrationRemovePiRpcParameters
@@ -903,6 +910,7 @@ export type LocalNodeRequestPayload =
       "integration.status.maia-agent",
       IntegrationStatusMaiaAgentParameters
     >
+  | LocalNodeRequest<"integration.status.pi", IntegrationStatusPiParameters>
   | LocalNodeRequest<
       "integration.status.pi-rpc",
       IntegrationStatusPiRpcParameters

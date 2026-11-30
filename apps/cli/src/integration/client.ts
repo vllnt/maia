@@ -5,24 +5,32 @@ import {
   integrationApplyCodexParametersSchema,
   type IntegrationApplyMaiaAgentParameters,
   integrationApplyMaiaAgentParametersSchema,
+  type IntegrationApplyPiParameters,
+  integrationApplyPiParametersSchema,
   type IntegrationPlanClaudeCodeParameters,
   integrationPlanClaudeCodeParametersSchema,
   type IntegrationPlanCodexParameters,
   integrationPlanCodexParametersSchema,
   type IntegrationPlanMaiaAgentParameters,
   integrationPlanMaiaAgentParametersSchema,
+  type IntegrationPlanPiParameters,
+  integrationPlanPiParametersSchema,
   type IntegrationRemoveClaudeCodeParameters,
   integrationRemoveClaudeCodeParametersSchema,
   type IntegrationRemoveCodexParameters,
   integrationRemoveCodexParametersSchema,
   type IntegrationRemoveMaiaAgentParameters,
   integrationRemoveMaiaAgentParametersSchema,
+  type IntegrationRemovePiParameters,
+  integrationRemovePiParametersSchema,
   type IntegrationStatusClaudeCodeParameters,
   integrationStatusClaudeCodeParametersSchema,
   type IntegrationStatusCodexParameters,
   integrationStatusCodexParametersSchema,
   type IntegrationStatusMaiaAgentParameters,
   integrationStatusMaiaAgentParametersSchema,
+  type IntegrationStatusPiParameters,
+  integrationStatusPiParametersSchema,
 } from "@maiaos/sdk";
 
 import type { CliNodeOperations } from "../local-node/index.js";
@@ -132,6 +140,42 @@ const maiaAgentMutationClient = (node: CliNodeOperations) => ({
     ),
 });
 
+const piReadClient = (node: CliNodeOperations) => ({
+  planPiIntegration: (input: IntegrationPlanPiParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationPlanPiParametersSchema,
+      (client, parameters, options) =>
+        client.planPiIntegration(parameters, options),
+    ),
+  statusPiIntegration: (input: IntegrationStatusPiParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationStatusPiParametersSchema,
+      (client, parameters, options) =>
+        client.statusPiIntegration(parameters, options),
+    ),
+});
+
+const piMutationClient = (node: CliNodeOperations) => ({
+  applyPiIntegration: (input: IntegrationApplyPiParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationApplyPiParametersSchema,
+      (client, parameters, options) =>
+        client.applyPiIntegration(parameters, options),
+      { commandId: input.commandId },
+    ),
+  removePiIntegration: (input: IntegrationRemovePiParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationRemovePiParametersSchema,
+      (client, parameters, options) =>
+        client.removePiIntegration(parameters, options),
+      { commandId: input.commandId },
+    ),
+});
+
 // A person approves the exact vendor binary that executor Sessions launch.
 export const makeIntegrationClient = (node: CliNodeOperations) => ({
   ...readClient(node),
@@ -140,6 +184,8 @@ export const makeIntegrationClient = (node: CliNodeOperations) => ({
   ...claudeCodeMutationClient(node),
   ...maiaAgentReadClient(node),
   ...maiaAgentMutationClient(node),
+  ...piReadClient(node),
+  ...piMutationClient(node),
 });
 export type IntegrationCliDependencies = ReturnType<
   typeof makeIntegrationClient

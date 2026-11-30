@@ -83,10 +83,10 @@ it.live(
       });
       expect(written).toHaveLength(SCENARIOS.length);
       const refusal = yield* Effect.flip(
-        writeFixtures(directory, [EXECUTOR_IDS.pi]),
+        writeFixtures(directory, ["unregistered"]),
       );
       expect(refusal.message).toBe(
-        "The pi executor has no scenario to record on this node.",
+        "The unregistered executor has no scenario to record on this node.",
       );
     }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
 );

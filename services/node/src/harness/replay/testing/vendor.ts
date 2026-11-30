@@ -30,8 +30,8 @@ import {
   makeCodexExecutorRuntime,
 } from "../../codex/index.js";
 import {
-  maiaAgentRegistration,
-  makeMaiaAgentExecutorRuntime,
+  makeMaiaAgentExecutorRegistration,
+  makePiExecutorRegistration,
 } from "../../pi-executor/index.js";
 
 import {
@@ -60,14 +60,21 @@ import { recordingManager } from "./wire-record.js";
 import { makeWirePlayer, type WirePlayer } from "./wire-replay.js";
 
 /**
- * The executors that run a CLI as a process: the vendor CLIs and `maia agent
- * --rpc`. A recording taps that process's boundary and a replay puts the
- * recording in its place.
+ * The executors that run a CLI as a process: the vendor CLIs, `maia agent
+ * --rpc` and `pi --mode rpc`. A recording taps that process's boundary and a
+ * replay puts the recording in its place.
  */
 export const VENDOR_EXECUTORS: readonly string[] = [
   ...VENDOR_EXECUTOR_IDS,
   EXECUTOR_IDS.maiaAgent,
+  EXECUTOR_IDS.pi,
 ];
+
+/** The reading executors that ask a person through Maia's question tool. */
+const QUESTION_EXECUTORS: ReadonlySet<string> = new Set([
+  EXECUTOR_IDS.maiaAgent,
+  EXECUTOR_IDS.pi,
+]);
 
 /** The CLI a recording ran: where the recording host keeps it, and its version. */
 export type VendorCli = {
@@ -417,25 +424,22 @@ const adapterRegistration = (
   options: RuntimeOptions,
 ) => {
   const { executable, fileSystem } = adapter.stage;
-  const resolveExecutable = () =>
-    Effect.succeed({ executable, prefixArguments: [] });
+  const dependencies = {
+    ...shared,
+    fileSystem,
+    resolveExecutable: () =>
+      Effect.succeed({ executable, prefixArguments: [] }),
+  };
   switch (adapter.executorId) {
     case EXECUTOR_IDS.claudeCode:
       return claudeAdapter(executable, shared, options);
     case EXECUTOR_IDS.maiaAgent:
-      return Effect.map(
-        makeMaiaAgentExecutorRuntime(
-          { ...shared, fileSystem, resolveExecutable },
-          options,
-        ),
-        maiaAgentRegistration,
-      );
+      return makeMaiaAgentExecutorRegistration(dependencies, options);
+    case EXECUTOR_IDS.pi:
+      return makePiExecutorRegistration(dependencies, options);
     default:
       return Effect.map(
-        makeCodexExecutorRuntime(
-          { ...shared, fileSystem, resolveExecutable },
-          options,
-        ),
+        makeCodexExecutorRuntime(dependencies, options),
         codexCliRegistration,
       );
   }
@@ -465,12 +469,11 @@ const worldOf = (
   ...parts,
   /*
    * A vendor adapter holds a request for a person when the Session may write,
-   * and never otherwise. The Maia agent runs reading Sessions alone and asks
-   * through its question tool.
+   * and never otherwise. The Maia agent and pi run reading Sessions alone
+   * and ask through Maia's question tool.
    */
   access:
-    scenario.needs.includes("approvals") &&
-    executorId !== EXECUTOR_IDS.maiaAgent
+    scenario.needs.includes("approvals") && !QUESTION_EXECUTORS.has(executorId)
       ? "write"
       : "read",
   folders: stage.folders,

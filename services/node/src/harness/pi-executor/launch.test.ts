@@ -103,6 +103,58 @@ describe("a Maia agent launch", () => {
   });
 });
 
+const piLaunch = (kind: "resume" | "start") => {
+  const input = activation(kind);
+  return piExecutorLaunchRequest({
+    activation: input,
+    base: { ["HOME"]: "/home/person", ["PATH"]: "/usr/bin" },
+    executable: { executable: "/opt/pi/bin/pi", prefixArguments: [] },
+    executorId: "pi",
+    folders: piExecutorFolders("pi", input),
+    gateway,
+    model: "model-a",
+    piExtension: "/opt/maia/agent/rpc-extension.js",
+  });
+};
+
+describe("a pi launch", () => {
+  it("runs official Pi RPC with the reading tools and Maia's extension alone", () => {
+    const request = piLaunch("start");
+    expect(request.executable).toBe("/opt/pi/bin/pi");
+    expect(request.arguments_).toEqual([
+      "--mode",
+      "rpc",
+      "--no-extensions",
+      "--no-skills",
+      "--no-prompt-templates",
+      "--no-themes",
+      "--tools",
+      "find,grep,ls,question,read",
+      "--extension",
+      "/opt/maia/agent/rpc-extension.js",
+      "--model",
+      "maia-gateway/model-a",
+    ]);
+    expect(request.owner.kind).toBe("pi-session");
+    expect(piLaunch("resume").arguments_.at(-1)).toBe("--continue");
+  });
+
+  it("keeps Pi's models and sessions in the Session's own agent folder", () => {
+    const home = "/state/private/harness/pi/session_pi/home";
+    expect(piLaunch("start").environment).toEqual({
+      ["HOME"]: home,
+      ["LANG"]: "C.UTF-8",
+      ["MAIA_GATEWAY_API_KEY"]: KEY,
+      ["MAIA_HOME"]: home,
+      ["PATH"]: "/usr/bin",
+      ["PI_CODING_AGENT_DIR"]: `${home}/agent`,
+      ["PI_OFFLINE"]: "1",
+      ["PI_SKIP_VERSION_CHECK"]: "1",
+      ["TMPDIR"]: "/state/private/harness/pi/session_pi/tmp",
+    });
+  });
+});
+
 describe("a Maia agent's home", () => {
   it.effect(
     "is owner-private and its model file names the key's variable, never the key",

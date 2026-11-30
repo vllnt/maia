@@ -116,6 +116,7 @@ const validOwner = (owner: ProcessResourceOwner): boolean => {
     case "claude-code-session":
     case "codex-session":
     case "maia-agent-session":
+    case "pi-session":
       return owner.sessionId !== undefined && owner.workspaceId !== undefined;
     case "codex-probe":
       return owner.commandId !== undefined && owner.sessionId === undefined;
@@ -130,11 +131,10 @@ const validOwner = (owner: ProcessResourceOwner): boolean => {
         owner.sessionId === undefined
       );
     case "pi-managed-session":
+    case "pi-rpc-session":
       return validPiOwner(owner, true);
     case "pi-rpc-probe":
       return validPiOwner(owner, false);
-    case "pi-rpc-session":
-      return validPiOwner(owner, true);
     case "secret-store":
     case "skills-listing":
       return validSecretStoreOwner(owner);
@@ -639,6 +639,7 @@ const isProcessOwnerKind = (
   value === "pi-managed-session" ||
   value === "pi-rpc-probe" ||
   value === "pi-rpc-session" ||
+  value === "pi-session" ||
   value === "secret-store" ||
   value === "skills-listing";
 
@@ -747,8 +748,8 @@ const snapshotReadDenials = (value: unknown): readonly string[] | undefined => {
 };
 
 /**
- * A reading Claude Code Session's tree, a Maia agent Session's tree (which
- * always reads) and the Skills listing's get Landlock read denials. A
+ * A reading Claude Code Session's tree, a Maia agent or pi Session's tree
+ * (which always reads) and the Skills listing's get Landlock read denials. A
  * Codex tree and a coding Claude Code tree run their vendor's own filesystem
  * sandbox, which Landlock filesystem rules would break, so the Node writes
  * the same denials into the vendor's settings instead.
@@ -756,6 +757,7 @@ const snapshotReadDenials = (value: unknown): readonly string[] | undefined => {
 const READ_DENIAL_OWNERS: ReadonlySet<string> = new Set([
   "claude-code-session",
   "maia-agent-session",
+  "pi-session",
   "skills-listing",
 ]);
 

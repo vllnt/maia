@@ -196,6 +196,7 @@ const spawnCodex = (
 const VENDOR_SESSIONS = {
   claudeCode: ["claude-code", "/state/integrations/claude-code/abc/claude"],
   maiaAgent: ["maia-agent", "/state/integrations/maia-agent/abc/maia"],
+  pi: ["pi", "/state/integrations/pi/abc/pi"],
 } as const;
 type Vendor = keyof typeof VENDOR_SESSIONS;
 
@@ -773,8 +774,8 @@ describe("native ProcessResourceManager integration", () => {
     ]);
   });
 
-  /* With no vendor wrapper, line 447's guard alone refuses a maia-agent launch (D-447). */
-  it.each(["claudeCode", "maiaAgent"] as const)(
+  /* With no vendor wrapper, `requiredAuthorizationMissing` alone refuses a maia-agent or pi launch (D-447). */
+  it.each(["claudeCode", "maiaAgent", "pi"] as const)(
     "launches %s only under its own exact authorization",
     async (vendor) => {
       const result = await Effect.runPromise(

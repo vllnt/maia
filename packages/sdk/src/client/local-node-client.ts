@@ -9,6 +9,8 @@ import type {
   IntegrationApplyCodexResult,
   IntegrationApplyMaiaAgentParameters,
   IntegrationApplyMaiaAgentResult,
+  IntegrationApplyPiParameters,
+  IntegrationApplyPiResult,
   IntegrationApplyPiRpcParameters,
   IntegrationApplyPiRpcResult,
   IntegrationPlanClaudeCodeParameters,
@@ -17,6 +19,8 @@ import type {
   IntegrationPlanCodexResult,
   IntegrationPlanMaiaAgentParameters,
   IntegrationPlanMaiaAgentResult,
+  IntegrationPlanPiParameters,
+  IntegrationPlanPiResult,
   IntegrationPlanPiRpcParameters,
   IntegrationPlanPiRpcResult,
   IntegrationRemoveClaudeCodeParameters,
@@ -25,6 +29,8 @@ import type {
   IntegrationRemoveCodexResult,
   IntegrationRemoveMaiaAgentParameters,
   IntegrationRemoveMaiaAgentResult,
+  IntegrationRemovePiParameters,
+  IntegrationRemovePiResult,
   IntegrationRemovePiRpcParameters,
   IntegrationRemovePiRpcResult,
   IntegrationStatusClaudeCodeParameters,
@@ -33,6 +39,8 @@ import type {
   IntegrationStatusCodexResult,
   IntegrationStatusMaiaAgentParameters,
   IntegrationStatusMaiaAgentResult,
+  IntegrationStatusPiParameters,
+  IntegrationStatusPiResult,
   IntegrationStatusPiRpcParameters,
   IntegrationStatusPiRpcResult,
   InvocationContextShowParameters,
@@ -262,6 +270,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: IntegrationApplyMaiaAgentParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<IntegrationApplyMaiaAgentResult>;
+    readonly applyPiIntegration: (
+      parameters: IntegrationApplyPiParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<IntegrationApplyPiResult>;
     readonly applyPiRpcIntegration: (
       parameters: IntegrationApplyPiRpcParameters,
       options: LocalNodeRequestOptions,
@@ -397,6 +409,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: IntegrationPlanMaiaAgentParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<IntegrationPlanMaiaAgentResult>;
+    readonly planPiIntegration: (
+      parameters: IntegrationPlanPiParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<IntegrationPlanPiResult>;
     readonly planPiRpcIntegration: (
       parameters: IntegrationPlanPiRpcParameters,
       options: LocalNodeRequestOptions,
@@ -441,6 +457,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: IntegrationRemoveMaiaAgentParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<IntegrationRemoveMaiaAgentResult>;
+    readonly removePiIntegration: (
+      parameters: IntegrationRemovePiParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<IntegrationRemovePiResult>;
     readonly removePiRpcIntegration: (
       parameters: IntegrationRemovePiRpcParameters,
       options: LocalNodeRequestOptions,
@@ -553,6 +573,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: IntegrationStatusMaiaAgentParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<IntegrationStatusMaiaAgentResult>;
+    readonly statusPiIntegration: (
+      parameters: IntegrationStatusPiParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<IntegrationStatusPiResult>;
     readonly statusPiRpcIntegration: (
       parameters: IntegrationStatusPiRpcParameters,
       options: LocalNodeRequestOptions,

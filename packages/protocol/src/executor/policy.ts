@@ -20,10 +20,11 @@ export const VENDOR_EXECUTOR_IDS = [
 
 export type VendorExecutorId = (typeof VENDOR_EXECUTOR_IDS)[number];
 
-/** The executors whose workers raise requests for a person: the vendor CLIs and the Maia agent's questions. */
+/** The executors whose workers raise requests for a person: the vendor CLIs and the Pi RPC executors' questions. */
 export const APPROVAL_EXECUTOR_IDS = [
   ...VENDOR_EXECUTOR_IDS,
   EXECUTOR_IDS.maiaAgent,
+  EXECUTOR_IDS.pi,
 ] as const;
 
 /**

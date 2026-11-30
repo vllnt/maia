@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
 
-import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect, type Scope } from "effect";
 
 import {
@@ -21,7 +21,7 @@ import {
   openPiExecutorConversation,
   type PiExecutorDependencies,
 } from "./conversation.js";
-import type { PiExecutable } from "./launch.js";
+import type { PiExecutable, PiExecutorId } from "./launch.js";
 
 const turnRequestId = (turnId: string): string =>
   `pi.turn.${createHash("sha256").update(turnId).digest("hex").slice(0, 48)}`;
@@ -35,24 +35,25 @@ type ShownAuthorization =
       };
     };
 
-/** Launches the `maia` executable a person approved through integration apply, and no other. */
-export const authorizedMaiaAgentExecutable = (
+/** Launches the executable a person approved through integration apply, and no other. */
+export const authorizedPiExecutable = (
+  executorId: PiExecutorId,
   show: () => Effect.Effect<ShownAuthorization, NodeRuntimeError>,
 ): (() => Effect.Effect<PiExecutable, NodeRuntimeError>) =>
-  Effect.fn("MaiaAgentExecutor.resolveExecutable")(function* () {
+  Effect.fn("PiExecutor.resolveExecutable")(function* () {
     const shown = yield* show();
     if (shown?.authorization.state === "cleanup_unknown")
       return yield* Effect.fail(
         makeNodeRuntimeError(
           "command_not_implemented",
-          "The maia-agent approval on this node is fenced after a cleanup Maia could not prove. End any agent process left from before a crash, then run 'maia integration remove maia-agent', 'plan' and 'apply'.",
+          `The ${executorId} approval on this node is fenced after a cleanup Maia could not prove. End any agent process left from before a crash, then run 'maia integration remove ${executorId}', 'plan' and 'apply'.`,
         ),
       );
     if (shown?.authorization.state !== "active")
       return yield* Effect.fail(
         makeNodeRuntimeError(
           "command_not_implemented",
-          "maia-agent is not authorized on this node. Run 'maia integration plan maia-agent' and 'apply'.",
+          `${executorId} is not authorized on this node. Run 'maia integration plan ${executorId}' and 'apply'.`,
         ),
       );
     return {
@@ -61,71 +62,115 @@ export const authorizedMaiaAgentExecutable = (
     };
   });
 
+/** Launches the `maia` executable a person approved, and no other. */
+export const authorizedMaiaAgentExecutable = (
+  show: () => Effect.Effect<ShownAuthorization, NodeRuntimeError>,
+) => authorizedPiExecutable("maia-agent", show);
+
 /**
  * The executor runs reading Sessions, once a person approves its executable;
  * any other access fails with the reason before Maia reads the approval.
  */
 export const requireReadingSession =
-  (resolveExecutable: PiExecutorDependencies["resolveExecutable"]) =>
+  (
+    executorId: PiExecutorId,
+    resolveExecutable: PiExecutorDependencies["resolveExecutable"],
+  ) =>
   (access: string): Effect.Effect<void, NodeRuntimeError> =>
     access === "read"
       ? resolveExecutable().pipe(Effect.asVoid)
       : Effect.fail(
           makeNodeRuntimeError(
             "command_not_implemented",
-            "The maia-agent executor runs reading Sessions only; start a coding or host Session on claude-code or codex-cli.",
+            `The ${executorId} executor runs reading Sessions only; start a coding or host Session on claude-code or codex-cli.`,
           ),
         );
 
+type RuntimeOptions = {
+  readonly admission?: SessionRuntimeAdmission;
+  readonly streams?: Pick<SessionStreamHub, "openIngest">;
+};
+
 /**
- * The Maia agent executor: `maia agent --rpc`, official Pi RPC over Maia's
- * kernel, one Pi session per durable Session. It runs reading Sessions: the
- * agent keeps Pi's read tools inside its worktree and asks a person through
- * its question tool.
+ * A Pi RPC executor: official Pi RPC, one Pi session per durable Session. It
+ * runs reading Sessions: Pi's read tools stay inside the worktree, and the
+ * agent asks a person through Maia's question tool.
  */
-export const makeMaiaAgentExecutorRuntime = (
+export const makePiExecutorRuntime = (
+  executorId: PiExecutorId,
   dependencies: PiExecutorDependencies,
-  options: {
-    readonly admission?: SessionRuntimeAdmission;
-    readonly streams?: Pick<SessionStreamHub, "openIngest">;
-  } = {},
+  options: RuntimeOptions = {},
 ): Effect.Effect<ExecutorRuntimeService, never, Scope.Scope> =>
   makeConversationRuntimeService<ExecutorSessionActivationInput>(
     {
-      executableVersion: "maia-agent-rpc",
+      executableVersion: `${executorId}-rpc`,
       openConversation: ({ activation, items }) =>
         openPiExecutorConversation({
           activation,
           dependencies,
-          executorId: EXECUTOR_IDS.maiaAgent,
+          executorId,
           ...(items === undefined ? {} : { items }),
         }),
-      requireUsable: requireReadingSession(dependencies.resolveExecutable),
-      runtimeName: "maia_agent_session",
+      requireUsable: requireReadingSession(
+        executorId,
+        dependencies.resolveExecutable,
+      ),
+      runtimeName: `${executorId.replaceAll("-", "_")}_session`,
     },
+    { ...options, requestIdFor: turnRequestId },
+  );
+
+/** The Maia agent executor: `maia agent --rpc`, official Pi RPC over Maia's kernel. */
+export const makeMaiaAgentExecutorRuntime = (
+  dependencies: PiExecutorDependencies,
+  options: RuntimeOptions = {},
+) => makePiExecutorRuntime("maia-agent", dependencies, options);
+
+/** The pi executor: the official `pi --mode rpc` with Maia's extension, the one this Node's `@maiaos/agent` ships. */
+export const makePiRpcExecutorRuntime = (
+  dependencies: Omit<PiExecutorDependencies, "piExtension">,
+  options: RuntimeOptions = {},
+) =>
+  makePiExecutorRuntime(
+    "pi",
     {
-      ...options,
-      requestIdFor: turnRequestId,
+      ...dependencies,
+      piExtension: fileURLToPath(
+        import.meta.resolve("@maiaos/agent/pi-rpc-extension"),
+      ),
     },
+    options,
   );
 
 /**
- * What the Maia agent adapter implements. `steer` is native: Pi's `steer`
- * command takes the input into the running turn, which settles once.
+ * What a Pi RPC adapter implements. `steer` is native: Pi's `steer` command
+ * takes the input into the running turn, which settles once.
  */
+const PI_CAPABILITIES = declareCapabilities({
+  approvals: true,
+  interrupt: true,
+  queue: true,
+  resume: true,
+  steer: true,
+  streaming: true,
+  turnStart: true,
+});
+
+/** The Maia agent's registration. */
 export const maiaAgentRegistration = (
   runtime: ExecutorRuntimeService,
 ): ExecutorRegistration => ({
-  capabilities: declareCapabilities({
-    approvals: true,
-    interrupt: true,
-    queue: true,
-    resume: true,
-    steer: true,
-    streaming: true,
-    turnStart: true,
-  }),
+  capabilities: PI_CAPABILITIES,
   id: "maia-agent",
+  runtime,
+});
+
+/** The pi executor's registration. */
+export const piRegistration = (
+  runtime: ExecutorRuntimeService,
+): ExecutorRegistration => ({
+  capabilities: PI_CAPABILITIES,
+  id: "pi",
   runtime,
 });
 
@@ -137,3 +182,8 @@ export const makeMaiaAgentExecutorRegistration = (
     makeMaiaAgentExecutorRuntime(...parameters),
     maiaAgentRegistration,
   );
+
+/** The pi runtime with the registration the Node adds to its registry. */
+export const makePiExecutorRegistration = (
+  ...parameters: Parameters<typeof makePiRpcExecutorRuntime>
+) => Effect.map(makePiRpcExecutorRuntime(...parameters), piRegistration);

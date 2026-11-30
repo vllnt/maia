@@ -1,16 +1,3 @@
 {
-  "gaps": [
-    {
-      "closedBy": "H5",
-      "executor": "pi",
-      "point": "adapter",
-      "reason": "it runs through session.spawn and the Pi runtime, so no adapter folder registers it; H5 registers Pi as an executor"
-    },
-    {
-      "closedBy": "H5",
-      "executor": "pi",
-      "point": "fixtures",
-      "reason": "no Session runtime port drives it, so a replay has nothing to run; H5 registers Pi as an executor and runs the 9 H3 scenarios"
-    }
-  ]
+  "gaps": []
 }

@@ -17,7 +17,11 @@ import {
 /** The executors that run official Pi RPC, by the process owner kind each launches as (D-447). */
 export const PI_EXECUTOR_OWNER_KINDS = {
   ["maia-agent"]: "maia-agent-session",
+  ["pi"]: "pi-session",
 } as const;
+
+/** The tools a reading Session keeps: Pi's readers and Maia's question. */
+const READING_TOOLS = "find,grep,ls,question,read";
 
 export type PiExecutorId = keyof typeof PI_EXECUTOR_OWNER_KINDS;
 export type PiExecutorOwnerKind =
@@ -106,17 +110,20 @@ export const preparePiExecutorHome = Effect.fn("PiExecutor.prepareHome")(
   },
 );
 
-/** The variables a Pi executor launch carries: a fixed list, the Node's `PATH` and the gateway key. */
-const launchEnvironment = (input: {
-  readonly base: Readonly<NodeJS.ProcessEnv>;
-  readonly folders: ReturnType<typeof piExecutorFolders>;
-  readonly gateway: GatewayLaunch;
-}): NodeJS.ProcessEnv => ({
+/**
+ * The variables a Pi executor launch carries: a fixed list, the Node's `PATH`
+ * and the gateway key. `pi` keeps its models and sessions in the Session's
+ * own agent folder, where `maia agent` keeps them under `MAIA_HOME`.
+ */
+const launchEnvironment = (input: LaunchInput): NodeJS.ProcessEnv => ({
   ["HOME"]: input.folders.home,
   ["LANG"]: "C.UTF-8",
   ["MAIA_HOME"]: input.folders.home,
   ...(input.base.PATH === undefined ? {} : { ["PATH"]: input.base.PATH }),
   [GATEWAY_API_KEY_VARIABLE]: Redacted.value(input.gateway.key),
+  ...(input.executorId === "pi"
+    ? { ["PI_CODING_AGENT_DIR"]: join(input.folders.home, "agent") }
+    : {}),
   ["PI_OFFLINE"]: "1",
   ["PI_SKIP_VERSION_CHECK"]: "1",
   ["TMPDIR"]: input.folders.temporary,
@@ -130,21 +137,44 @@ type LaunchInput = {
   readonly folders: ReturnType<typeof piExecutorFolders>;
   readonly gateway: GatewayLaunch;
   readonly model: string;
+  /** The Pi extension file `pi` loads: Maia's question tool and worktree guard. */
+  readonly piExtension?: string;
   readonly readDenials?: readonly string[];
 };
 
+/**
+ * What `pi` adds to RPC mode: no extension, skill, prompt or theme it would
+ * discover, the reading tools alone, and Maia's extension.
+ */
+const piArguments = (piExtension: string | undefined): readonly string[] => [
+  "--mode",
+  "rpc",
+  "--no-extensions",
+  "--no-skills",
+  "--no-prompt-templates",
+  "--no-themes",
+  "--tools",
+  READING_TOOLS,
+  ...(piExtension === undefined ? [] : ["--extension", piExtension]),
+];
+
+const modeArguments = (input: LaunchInput): readonly string[] =>
+  input.executorId === "pi"
+    ? piArguments(input.piExtension)
+    : ["agent", "--rpc"];
+
 const launchArguments = (input: LaunchInput): readonly string[] => [
   ...input.executable.prefixArguments,
-  "agent",
-  "--rpc",
+  ...modeArguments(input),
   "--model",
   `${GATEWAY_PROVIDER_ID}/${input.model}`,
   ...(input.activation.request.kind === "resume" ? ["--continue"] : []),
 ];
 
 /**
- * `<maia> agent --rpc` on the gateway's model: Pi's official RPC mode over
- * Maia's kernel, continuing the Session's own Pi session on a resume.
+ * Pi's official RPC mode on the gateway's model, continuing the Session's own
+ * Pi session on a resume: `<maia> agent --rpc` over Maia's kernel, or the
+ * official `pi --mode rpc` with Maia's extension.
  */
 export const piExecutorLaunchRequest = (
   input: LaunchInput,

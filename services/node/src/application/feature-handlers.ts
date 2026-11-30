@@ -359,8 +359,8 @@ const integrationAuthorizationApplication = (
             }),
         database: services.database,
         installedHarnesses: services.installedHarnesses,
-        maiaAgentPath: pathValue,
         manager: services.manager,
+        piRpcPath: pathValue,
       });
 
 type IntegrationControlRequest = Extract<

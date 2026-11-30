@@ -15,12 +15,13 @@ import {
 } from "./policy.js";
 import { INTEGRATION_AUTHORIZATION_SCHEMA_VERSION } from "./version.js";
 
-/** What an authorization covers; Claude Code and maia-agent share their ids with their executors. */
+/** What an authorization covers; Claude Code, maia-agent and pi share their ids with their executors. */
 type IntegrationId =
   | "codex"
   | "pi-rpc"
   | typeof EXECUTOR_IDS.claudeCode
-  | typeof EXECUTOR_IDS.maiaAgent;
+  | typeof EXECUTOR_IDS.maiaAgent
+  | typeof EXECUTOR_IDS.pi;
 
 const utf8 = new TextEncoder();
 
@@ -124,6 +125,9 @@ const maiaAgentOwnerKindsEffectSchema = Schema.Tuple([
   Schema.Literal("maia-agent-session"),
 ]);
 
+/** pi runs for Sessions alone, as its own owner kind (D-447). */
+const piOwnerKindsEffectSchema = Schema.Tuple([Schema.Literal("pi-session")]);
+
 const piRpcOwnerKindsEffectSchema = Schema.Union([
   Schema.Tuple([Schema.Literal("pi-rpc-probe")]),
   Schema.Tuple([
@@ -173,6 +177,7 @@ const claudeCodeResultIdentityFields = resultIdentityFieldsFor(
 const maiaAgentResultIdentityFields = resultIdentityFieldsFor(
   EXECUTOR_IDS.maiaAgent,
 );
+const piResultIdentityFields = resultIdentityFieldsFor(EXECUTOR_IDS.pi);
 
 const authorizationIdentityFields = {
   adapterVersion: revisionEffectSchema,
@@ -193,6 +198,11 @@ const claudeCodeAuthorizationIdentityFields = {
 const maiaAgentAuthorizationIdentityFields = {
   ...authorizationIdentityFields,
   ownerKinds: maiaAgentOwnerKindsEffectSchema,
+} as const;
+
+const piAuthorizationIdentityFields = {
+  ...authorizationIdentityFields,
+  ownerKinds: piOwnerKindsEffectSchema,
 } as const;
 
 const piRpcAuthorizationIdentityFields = {
@@ -444,6 +454,18 @@ export const integrationStatusMaiaAgentParametersEffectSchema =
 export const integrationRemoveMaiaAgentParametersEffectSchema =
   integrationRemoveParametersEffectSchemaFor(EXECUTOR_IDS.maiaAgent);
 
+export const integrationPlanPiParametersEffectSchema =
+  integrationSelectionParametersEffectSchemaFor(EXECUTOR_IDS.pi);
+
+export const integrationApplyPiParametersEffectSchema =
+  integrationApplyParametersEffectSchema;
+
+export const integrationStatusPiParametersEffectSchema =
+  integrationSelectionParametersEffectSchemaFor(EXECUTOR_IDS.pi);
+
+export const integrationRemovePiParametersEffectSchema =
+  integrationRemoveParametersEffectSchemaFor(EXECUTOR_IDS.pi);
+
 const integrationPlanBytesEffectSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(1),
   Schema.isLessThanOrEqualTo(MAX_INTEGRATION_AUTHORIZATION_PLAN_BYTES),
@@ -455,6 +477,7 @@ const integrationPlanResultEffectSchemaFor = <
     | "integration.plan.claude-code"
     | "integration.plan.codex"
     | "integration.plan.maia-agent"
+    | "integration.plan.pi"
     | "integration.plan.pi-rpc",
   const TIntegration extends IntegrationId,
   const TTarget extends Schema.Constraint,
@@ -533,6 +556,23 @@ export const integrationPlanMaiaAgentResultEffectSchema =
     },
   );
 
+/** The approved `pi` executable, which Sessions launch as `pi --mode rpc`. */
+const integrationPlanPiTargetEffectSchema = Schema.Struct({
+  ...integrationPlanCodexTargetEffectSchema.fields,
+  adapter: Schema.Literal(EXECUTOR_IDS.pi),
+  ownerKinds: piOwnerKindsEffectSchema,
+});
+
+export const integrationPlanPiResultEffectSchema =
+  integrationPlanResultEffectSchemaFor(
+    piResultIdentityFields,
+    "integration.plan.pi",
+    {
+      integration: EXECUTOR_IDS.pi,
+      target: integrationPlanPiTargetEffectSchema,
+    },
+  );
+
 const piRpcFilesystemTargetEffectSchema = Schema.Struct({
   identity: piRpcFileIdentityEffectSchema,
   path: piRpcAbsolutePathEffectSchema,
@@ -582,6 +622,7 @@ const integrationApplyResultEffectSchemaFor = <
     | "integration.apply.claude-code"
     | "integration.apply.codex"
     | "integration.apply.maia-agent"
+    | "integration.apply.pi"
     | "integration.apply.pi-rpc",
 >(
   resultIdentity: TResultIdentity,
@@ -629,6 +670,16 @@ export const integrationApplyMaiaAgentResultEffectSchema =
       "active",
     ),
     "integration.apply.maia-agent",
+  );
+
+export const integrationApplyPiResultEffectSchema =
+  integrationApplyResultEffectSchemaFor(
+    piResultIdentityFields,
+    authorizationEffectSchemaForStateFrom(
+      piAuthorizationIdentityFields,
+      "active",
+    ),
+    "integration.apply.pi",
   );
 
 const unavailableStatusItemEffectSchema = Schema.Struct({
@@ -703,6 +754,11 @@ const maiaAgentIntegrationAuthorizationStatusItemEffectSchema =
     maiaAgentAuthorizationIdentityFields,
   );
 
+const piIntegrationAuthorizationStatusItemEffectSchema =
+  integrationAuthorizationStatusItemEffectSchemaFor(
+    piAuthorizationIdentityFields,
+  );
+
 const integrationStatusResultEffectSchemaFor = <
   const TResultIdentity extends Schema.Struct.Fields,
   const TStatusItem extends Schema.Constraint,
@@ -710,6 +766,7 @@ const integrationStatusResultEffectSchemaFor = <
     | "integration.status.claude-code"
     | "integration.status.codex"
     | "integration.status.maia-agent"
+    | "integration.status.pi"
     | "integration.status.pi-rpc",
 >(
   resultIdentity: TResultIdentity,
@@ -773,10 +830,22 @@ export const integrationStatusMaiaAgentResultEffectSchema =
     },
   );
 
+export const integrationStatusPiResultEffectSchema =
+  integrationStatusResultEffectSchemaFor(
+    piResultIdentityFields,
+    piIntegrationAuthorizationStatusItemEffectSchema,
+    {
+      expected:
+        "a pi integration authorization status result of at most 2048 UTF-8 bytes",
+      method: "integration.status.pi",
+    },
+  );
+
 type IntegrationRemoveMethod =
   | "integration.remove.claude-code"
   | "integration.remove.codex"
   | "integration.remove.maia-agent"
+  | "integration.remove.pi"
   | "integration.remove.pi-rpc";
 
 const integrationRemoveResultStructEffectSchemaFor = <
@@ -856,6 +925,13 @@ export const integrationRemoveMaiaAgentResultEffectSchema =
     "integration.remove.maia-agent",
   );
 
+export const integrationRemovePiResultEffectSchema =
+  integrationRemoveResultEffectSchemaFor(
+    piResultIdentityFields,
+    piAuthorizationIdentityFields,
+    "integration.remove.pi",
+  );
+
 const integrationAuthorizationRequestEffectSchemaFor = <
   const TMethod extends string,
   const TParameters extends Schema.Constraint,
@@ -929,6 +1005,22 @@ export const integrationAuthorizationRequestPayloadEffectSchema = Schema.Union([
     "integration.remove.maia-agent",
     integrationRemoveMaiaAgentParametersEffectSchema,
   ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.plan.pi",
+    integrationPlanPiParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.apply.pi",
+    integrationApplyPiParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.status.pi",
+    integrationStatusPiParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.remove.pi",
+    integrationRemovePiParametersEffectSchema,
+  ),
 ]);
 
 export const integrationAuthorizationSuccessResultEffectSchema = Schema.Union([
@@ -948,4 +1040,8 @@ export const integrationAuthorizationSuccessResultEffectSchema = Schema.Union([
   integrationApplyMaiaAgentResultEffectSchema,
   integrationStatusMaiaAgentResultEffectSchema,
   integrationRemoveMaiaAgentResultEffectSchema,
+  integrationPlanPiResultEffectSchema,
+  integrationApplyPiResultEffectSchema,
+  integrationStatusPiResultEffectSchema,
+  integrationRemovePiResultEffectSchema,
 ]);

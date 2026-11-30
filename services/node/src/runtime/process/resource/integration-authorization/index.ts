@@ -31,6 +31,7 @@ export {
   CODEX_INTEGRATION,
   CODEX_OWNER_KINDS,
   MAIA_AGENT_OWNER_KINDS,
+  PI_OWNER_KINDS,
   VENDOR_INTEGRATIONS,
   vendorIntegrationDescriptor,
 } from "./contract.js";

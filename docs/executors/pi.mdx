@@ -1,20 +1,44 @@
 ---
 title: Pi executor
-description: The pi executor id, how a spawned child Session runs on the Pi runtime, and the files that register it.
+description: The pi executor id, how a Session runs the official `pi --mode rpc` with Maia's extension, its approval, its capabilities and the files that register it.
 ---
 
 Executor id: `pi`. Status: Source candidate.
 
-`pi` is one of the two harness values `session.spawn` accepts, beside `maia-agent`. A child Session spawned with it runs on the Pi runtime, not on a Session runtime adapter, so the Node registers the id without a runtime and `runtime(id)` refuses it by design. `session.spawn` refuses a `pi` child when Pi is not installed on the Node.
+Maia runs a `pi` Session by launching the official `pi --mode rpc` from the `pi` executable a person approved, in the Session's worktree, out of process. The Node sends each turn as a Pi `prompt`, takes a steer into the running turn with Pi's `steer`, sends `abort` on an interrupt and settles the turn when Pi reports it settled. A restart continues the Session's own Pi session. It is the same adapter as [`maia-agent`](./maia-agent.mdx); only the command differs.
 
-| Fact                  | Value                    |
-| --------------------- | ------------------------ |
-| Declared capabilities | `interrupt`, `turnStart` |
-| Permission modes      | none                     |
+| Fact                  | Value                                                                          |
+| --------------------- | ------------------------------------------------------------------------------ |
+| Command               | `pi --mode rpc` with Maia's extension                                          |
+| Declared capabilities | `approvals`, `interrupt`, `queue`, `resume`, `steer`, `streaming`, `turnStart` |
+| Permission modes      | none                                                                           |
+| Session access        | read                                                                           |
 
-The two capabilities are what both Pi runtimes share: starting a turn and interrupting it.
+The executor runs reading Sessions only. Pi starts with `--tools find,grep,ls,question,read` and loads one extension, the one `@maiaos/agent` ships as `@maiaos/agent/pi-rpc-extension`: Maia's `question` tool and the guard that keeps Pi's file tools inside the worktree, the same two `maia agent --rpc` loads. Pi discovers no other extension, skill, prompt template or theme. A question waits for a person in the Session's approvals, and the answer goes back to Pi as the tool's result. A coding or host Session is refused with the reason; it runs on `claude-code` or `codex-cli`.
+
+The model comes from the Session's gateway Connection, so the Session is created with `--connection <gateway-id> --model <id>`. The Node points `PI_CODING_AGENT_DIR` at a Maia-owned home folder of the Session under the Node's private state, never `~/.pi`, and writes Pi's `models.json` there. The file names the key's variable alone; the key reaches the process in its environment.
+
+The executor declares a native `steer`. It declares no native `fork`: the registry's declared fallback starts the fork from a handoff of the source Session's turns.
+
+Until the old Pi path is removed (H5's last slice), a child Session that `session.spawn` starts with this harness still runs on the Pi runtime.
+
+## Approval
+
+The launch needs the same short-lived integration permit as a vendor executor (D-447). A person approves the `pi` executable found first on the Node's `PATH`:
+
+```bash
+maia integration plan pi
+maia integration apply pi --plan <plan-id>
+maia integration status pi
+maia integration remove pi
+```
+
+Each launch runs under the `pi-session` process owner and carries a permit that expires at most 15 seconds after it was issued. The process manager selects the containment tier as it does for the vendor executors. The approval vouches for the entry file's bytes; it does not vouch for the interpreter that runs it or for the extension file, which ships with the Node's own `@maiaos/agent`. The tier states the same cooperative, non-malicious assumption as the vendor executors and gives no survivor guarantee.
 
 ## Where it is registered
 
+- Adapter: [`services/node/src/harness/pi-executor`](https://github.com/vllnt/maia/tree/main/services/node/src/harness/pi-executor).
+- Maia's extension: [`packages/agent/src/extensions/question/rpc-extension.ts`](https://github.com/vllnt/maia/blob/main/packages/agent/src/extensions/question/rpc-extension.ts).
 - Registry: `EXECUTOR_IDS` in [`packages/protocol/src/executor/policy.ts`](https://github.com/vllnt/maia/blob/main/packages/protocol/src/executor/policy.ts) and `SESSION_SPAWN_HARNESSES` in [`packages/protocol/src/session/policy.ts`](https://github.com/vllnt/maia/blob/main/packages/protocol/src/session/policy.ts).
+- Replay fixtures: [`services/node/src/harness/replay/fixtures/pi`](https://github.com/vllnt/maia/tree/main/services/node/src/harness/replay/fixtures/pi), 9 of 9 scenarios.
 - Guide to the four registration points: [Add a harness](../contributing/add-a-harness.mdx).

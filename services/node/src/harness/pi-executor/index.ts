@@ -4,9 +4,13 @@ export {
 } from "./conversation.js";
 export {
   authorizedMaiaAgentExecutable,
+  authorizedPiExecutable,
   maiaAgentRegistration,
   makeMaiaAgentExecutorRegistration,
   makeMaiaAgentExecutorRuntime,
+  makePiExecutorRegistration,
+  makePiRpcExecutorRuntime,
+  piRegistration,
 } from "./executor-runtime.js";
 export {
   PI_EXECUTOR_OWNER_KINDS,

@@ -113,7 +113,7 @@ void test("the repository holds every point of every registered executor", () =>
   });
   assert.deepEqual(findings, []);
   assert.ok(executors >= 5, `${String(executors)} executors read`);
-  assert.ok(notices.length > 0, "the known gaps print");
+  assert.deepEqual(notices, [], "no known gap is left to print");
 });
 
 /** A case name, the changes, and the points they break as `<point> <executor>`. @type {ReadonlyArray<readonly [string, Changes, ReadonlyArray<string>]>} */

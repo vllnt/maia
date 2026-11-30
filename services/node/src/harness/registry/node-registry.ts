@@ -20,8 +20,8 @@ export const spawnHarnessRegistrations: readonly ExecutorRegistration<never>[] =
 
 /**
  * The Node's registry: the given adapters beside the Pi harnesses no adapter
- * runs yet. An adapter for one of them, such as the `maia-agent` executor
- * (H5), takes the place of its entry without a runtime.
+ * runs yet. An adapter for one of them, such as the `maia-agent` or `pi`
+ * executor (H5), takes the place of its entry without a runtime.
  */
 export const makeNodeExecutorRegistry = <TRuntime>(
   adapters: readonly ExecutorRegistration<TRuntime>[],

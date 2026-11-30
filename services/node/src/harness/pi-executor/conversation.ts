@@ -55,6 +55,8 @@ export type PiExecutorDependencies = {
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   readonly fileSystem: FileSystem.FileSystem;
   readonly manager: ProcessResourceManagerService;
+  /** The Pi extension file `pi` loads; a `pi` launch without it fails closed. */
+  readonly piExtension?: string;
   readonly readConnection: (
     connectionId: string,
   ) => Effect.Effect<Connection, NodeRuntimeError>;
@@ -400,9 +402,23 @@ const gatewayOf = Effect.fn("PiExecutor.gateway")(function* ({
   return { gateway, model };
 });
 
+/** A launch's optional inputs; the pi executor fails closed without Maia's extension. */
+const launchOptions = ({ dependencies, executorId }: OpenInput) => {
+  const { piExtension, readDenials } = dependencies;
+  return executorId === "pi" && piExtension === undefined
+    ? Effect.fail(
+        transportFault("The pi executor has no Maia extension to load."),
+      )
+    : Effect.succeed({
+        ...(piExtension === undefined ? {} : { piExtension }),
+        ...(readDenials === undefined ? {} : { readDenials }),
+      });
+};
+
 /** Prepares the Session's private home and launches the approved executable. */
 const launch = Effect.fn("PiExecutor.launch")(function* (input: OpenInput) {
   const { activation, dependencies, executorId } = input;
+  const options = yield* launchOptions(input);
   const executable = yield* dependencies.resolveExecutable();
   const { gateway, model } = yield* gatewayOf(input);
   const folders = piExecutorFolders(executorId, activation);
@@ -420,9 +436,7 @@ const launch = Effect.fn("PiExecutor.launch")(function* (input: OpenInput) {
       folders,
       gateway,
       model,
-      ...(dependencies.readDenials === undefined
-        ? {}
-        : { readDenials: dependencies.readDenials }),
+      ...options,
     }),
   );
   if (spawned.control !== "process" || spawned.standardInput === undefined)

@@ -5,15 +5,19 @@ import {
   integrationApplyClaudeCodeResultSchema,
   integrationApplyCodexResultSchema,
   integrationApplyMaiaAgentResultSchema,
+  integrationApplyPiResultSchema,
   integrationPlanClaudeCodeResultSchema,
   integrationPlanCodexResultSchema,
   integrationPlanMaiaAgentResultSchema,
+  integrationPlanPiResultSchema,
   integrationRemoveClaudeCodeResultSchema,
   integrationRemoveCodexResultSchema,
   integrationRemoveMaiaAgentResultSchema,
+  integrationRemovePiResultSchema,
   integrationStatusClaudeCodeResultSchema,
   integrationStatusCodexResultSchema,
   integrationStatusMaiaAgentResultSchema,
+  integrationStatusPiResultSchema,
   type LocalNodeRequestPayload,
   type LocalNodeSuccessResult,
 } from "@maiaos/protocol";
@@ -35,6 +39,7 @@ import {
   codexIntegrationApplication,
   type IntegrationAuthorizationApplication,
   maiaAgentIntegrationApplication,
+  piIntegrationApplication,
   planVendorIntegration,
   removeVendorIntegration,
   requirePlatformIntegrationAuthorization,
@@ -107,6 +112,17 @@ const maiaAgentRequests: VendorRequests = {
     plan: integrationPlanMaiaAgentResultSchema,
     remove: integrationRemoveMaiaAgentResultSchema,
     status: integrationStatusMaiaAgentResultSchema,
+  },
+};
+
+const piRequests: VendorRequests = {
+  application: piIntegrationApplication,
+  publicOwnerKinds: () => ["pi-session"],
+  results: {
+    apply: integrationApplyPiResultSchema,
+    plan: integrationPlanPiResultSchema,
+    remove: integrationRemovePiResultSchema,
+    status: integrationStatusPiResultSchema,
   },
 };
 
@@ -319,6 +335,7 @@ const isRemoveRequest = (request: VendorRequest): request is RemoveRequest =>
 
 const vendorRequestsFor = (request: VendorRequest): VendorRequests => {
   if (request.method.endsWith(".claude-code")) return claudeCodeRequests;
+  if (request.method.endsWith(".pi")) return piRequests;
   return request.method.endsWith(".maia-agent")
     ? maiaAgentRequests
     : codexRequests;

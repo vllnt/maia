@@ -26,7 +26,8 @@ import {
 
 const CLAUDE_CODE = EXECUTOR_IDS.claudeCode;
 const MAIA_AGENT = EXECUTOR_IDS.maiaAgent;
-type Vendor = "codex" | typeof CLAUDE_CODE | typeof MAIA_AGENT;
+const PI = EXECUTOR_IDS.pi;
+type Vendor = "codex" | typeof CLAUDE_CODE | typeof MAIA_AGENT | typeof PI;
 type Dependencies = CommandContext["dependencies"];
 
 const withInput = <TInput, TResult>(
@@ -81,6 +82,16 @@ const maiaAgentOperations = (
   }),
 });
 
+const piOperations = (dependencies: Dependencies, commandId: string) => ({
+  apply: dependencies.applyPiIntegration,
+  plan: withInput(dependencies.planPiIntegration, { integration: PI }),
+  remove: withInput(dependencies.removePiIntegration, {
+    commandId,
+    integration: PI,
+  }),
+  status: withInput(dependencies.statusPiIntegration, { integration: PI }),
+});
+
 /** Each vendor's four operations, so adding a vendor is one entry here. */
 const vendorOperations = (
   dependencies: Dependencies,
@@ -94,6 +105,8 @@ const vendorOperations = (
       return claudeCodeOperations(dependencies, commandId);
     case MAIA_AGENT:
       return maiaAgentOperations(dependencies, commandId);
+    case PI:
+      return piOperations(dependencies, commandId);
   }
 };
 
@@ -230,3 +243,7 @@ export const runPlanMaiaAgent = integrationLeaf("plan", MAIA_AGENT);
 export const runStatusMaiaAgent = integrationLeaf("status", MAIA_AGENT);
 export const runApplyMaiaAgent = integrationLeaf("apply", MAIA_AGENT);
 export const runRemoveMaiaAgent = integrationLeaf("remove", MAIA_AGENT);
+export const runPlanPi = integrationLeaf("plan", PI);
+export const runStatusPi = integrationLeaf("status", PI);
+export const runApplyPi = integrationLeaf("apply", PI);
+export const runRemovePi = integrationLeaf("remove", PI);

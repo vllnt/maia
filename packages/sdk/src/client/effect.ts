@@ -4,18 +4,22 @@ import {
   integrationApplyClaudeCodeResultSchema,
   integrationApplyCodexResultSchema,
   integrationApplyMaiaAgentResultSchema,
+  integrationApplyPiResultSchema,
   integrationApplyPiRpcResultSchema,
   integrationPlanClaudeCodeResultSchema,
   integrationPlanCodexResultSchema,
   integrationPlanMaiaAgentResultSchema,
+  integrationPlanPiResultSchema,
   integrationPlanPiRpcResultSchema,
   integrationRemoveClaudeCodeResultSchema,
   integrationRemoveCodexResultSchema,
   integrationRemoveMaiaAgentResultSchema,
+  integrationRemovePiResultSchema,
   integrationRemovePiRpcResultSchema,
   integrationStatusClaudeCodeResultSchema,
   integrationStatusCodexResultSchema,
   integrationStatusMaiaAgentResultSchema,
+  integrationStatusPiResultSchema,
   integrationStatusPiRpcResultSchema,
   invocationContextShowResultSchema,
   liveTerminalCloseResultSchema,
@@ -674,6 +678,46 @@ const makeMaiaAgentIntegrationReads = (
     ),
 });
 
+const makePiIntegrationMutations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "applyPiIntegration" | "removePiIntegration"
+> => ({
+  applyPiIntegration: (parameters, options) =>
+    request(
+      { method: "integration.apply.pi", parameters },
+      integrationApplyPiResultSchema,
+      options,
+    ),
+  removePiIntegration: (parameters, options) =>
+    request(
+      { method: "integration.remove.pi", parameters },
+      integrationRemovePiResultSchema,
+      options,
+    ),
+});
+
+const makePiIntegrationReads = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "planPiIntegration" | "statusPiIntegration"
+> => ({
+  planPiIntegration: (parameters, options) =>
+    request(
+      { method: "integration.plan.pi", parameters },
+      integrationPlanPiResultSchema,
+      options,
+    ),
+  statusPiIntegration: (parameters, options) =>
+    request(
+      { method: "integration.status.pi", parameters },
+      integrationStatusPiResultSchema,
+      options,
+    ),
+});
+
 const makeIntegrationAuthorizationOperations = (
   request: LocalNodeEffectRequester,
 ) => ({
@@ -683,6 +727,8 @@ const makeIntegrationAuthorizationOperations = (
   ...makeIntegrationAuthorizationStatusOperations(request),
   ...makeMaiaAgentIntegrationMutations(request),
   ...makeMaiaAgentIntegrationReads(request),
+  ...makePiIntegrationMutations(request),
+  ...makePiIntegrationReads(request),
 });
 
 const makeRuntimeOperations = (
