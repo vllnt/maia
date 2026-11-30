@@ -680,8 +680,9 @@ rewritten in place so that it holds no private or product names, with the real
 dates kept (D-457). `pnpm public:check` (PUB-1) says whether it may go public:
 it exits 0 only when every check below passes, and exits 1 with one line per
 finding that names the check, the commit, blob, tree, ref, file or setting, and
-the fix. `--json` prints the same report as JSON, and `--list` prints the
-rewrite's work list instead. It reads; it writes nothing and makes no write API
+the fix. `--json` prints the same report as JSON, `--list` prints the
+rewrite's work list instead, and `--pre-flip` defers the public-only
+settings while the repository is private (below). It reads; it writes nothing and makes no write API
 call.
 
 | Check           | Passes when                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -722,6 +723,14 @@ MAIA_GEN_DENYLIST_FILE=<term list> nice -n 10 pnpm public:check \
   the API refuses to show for a private repository (fork pull request
   approval, for one) reports "unverifiable while private" and fails: the check
   never guesses it.
+- **Before the flip**, `--pre-flip` lets the run pass while the repository is
+  private. Secret scanning, push protection and fork pull request approval,
+  which GitHub offers only on a public repository, then print as "after the
+  flip" with the fix to apply right after it, and do not fail. Every other
+  check is unchanged. The mode applies only when the API reports the
+  repository as private: a public repository, or one whose visibility the API
+  does not show, gets the normal run, so the run after the flip still needs
+  every setting on.
 - **The fork rule** evaluates each job's `if` for a fork's event: values a
   fork fixes are known (the repository is then public), the rest unknown,
   and a job counts unless its condition is false for certain. Guard a job

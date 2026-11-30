@@ -404,15 +404,20 @@ void test("a dependency bot sign-off is allowed; another trailer is not", async 
   assert.deepEqual(failedIds(await run(context, other)), ["identity"]);
 });
 
+/** A private repository: scanning off, push protection and fork approval not shown. */
+const privateSettings = {
+  ...publicSettings,
+  private: true,
+  ["security_and_analysis"]: { ["secret_scanning"]: { status: "disabled" } },
+};
+const refusedApproval = {
+  body: { message: "Validation Failed" },
+  status: 422,
+};
+
 void test("hosted settings the API refuses while private are unverifiable, which fails", async (context) => {
-  const settings = {
-    ...publicSettings,
-    private: true,
-    ["security_and_analysis"]: { ["secret_scanning"]: { status: "disabled" } },
-  };
-  const approval = { body: { message: "Validation Failed" }, status: 422 };
   const report = await run(context, fixture(context), {
-    api: stubApi({ approval, settings }),
+    api: stubApi({ approval: refusedApproval, settings: privateSettings }),
   });
   assert.deepEqual(failedIds(report), ["hosted"]);
   assert.deepEqual(
@@ -423,6 +428,64 @@ void test("hosted settings the API refuses while private are unverifiable, which
       "fork pull request approval: unverifiable while private",
     ],
   );
+});
+
+void test("pre-flip on a private repository lists the public-only settings as after the flip and passes", async (context) => {
+  const report = await run(context, fixture(context), {
+    api: stubApi({ approval: refusedApproval, settings: privateSettings }),
+    preFlip: true,
+  });
+  assert.deepEqual(failedIds(report), []);
+  assert.equal(report.ok, true);
+  const lines = formatReport(report);
+  assert.deepEqual(
+    lines.filter((line) => line.includes("after the flip")),
+    [
+      "  hosted: after the flip: repository fixture/repo: secret scanning is disabled. Then: the owner turns on secret scanning in the repository's security settings",
+      "  hosted: after the flip: repository fixture/repo: push protection: unverifiable while private. Then: the owner turns on push protection in the repository's security settings",
+      "  hosted: after the flip: repository fixture/repo: fork pull request approval: unverifiable while private. Then: the owner sets Actions approval for fork pull requests to every outside contributor",
+    ],
+  );
+  assert.ok(
+    lines.includes(
+      "PUB-1 hosted: pass (forkJobs 0, workflows 1, afterFlip 3, findings 0)",
+    ),
+  );
+  assert.deepEqual(lines.slice(-2), [
+    "PUB-1 pre-flip: 3 public-only settings wait for the flip; turn them on right after it",
+    "PUB-1 ok: every check passed; the repository may go public",
+  ]);
+});
+
+void test("a public-only setting off fails on a public repository, or one of unknown visibility, even with pre-flip", async (context) => {
+  const root = fixture(context);
+  const off = {
+    ...publicSettings,
+    ["security_and_analysis"]: {
+      ["secret_scanning"]: { status: "enabled" },
+      ["secret_scanning_push_protection"]: { status: "disabled" },
+    },
+  };
+  const reports = [
+    await run(context, root, { api: stubApi({ settings: off }) }),
+    await run(context, root, {
+      api: stubApi({ settings: off }),
+      preFlip: true,
+    }),
+    await run(context, root, {
+      api: stubApi({ settings: { ...off, private: undefined } }),
+      preFlip: true,
+    }),
+  ];
+  reports.forEach((report) => {
+    const hosted = result(report, "hosted");
+    assert.deepEqual(failedIds(report), ["hosted"]);
+    assert.deepEqual(hosted.afterFlip, []);
+    assert.deepEqual(
+      hosted.findings.map(({ problem }) => problem),
+      ["push protection is disabled"],
+    );
+  });
 });
 
 void test("a term in the description or a topic, a weak approval and a fork job on our runner fail", async (context) => {
@@ -576,6 +639,13 @@ void test("the command exits 0 on a clean repository", (context) => {
   const clean = runCommandLine(context, fixture(context), []);
   assert.equal(clean.status, 0, clean.stderr);
   assert.match(clean.stdout, /PUB-1 ok: every check passed/u);
+});
+
+void test("the command takes --pre-flip, and a public repository then gets the normal run", (context) => {
+  const preFlip = runCommandLine(context, fixture(context), ["--pre-flip"]);
+  assert.equal(preFlip.status, 0, preFlip.stderr);
+  assert.match(preFlip.stdout, /PUB-1 ok: every check passed/u);
+  assert.doesNotMatch(preFlip.stdout, /after the flip|PUB-1 pre-flip/u);
 });
 
 void test("the command exits 1 with a JSON report on a seeded repository", (context) => {

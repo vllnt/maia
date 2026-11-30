@@ -15,6 +15,7 @@ import { gitText, maskAddress } from "./history.mjs";
 /** @typedef {import("./history.mjs").History} History */
 /**
  * @typedef {Readonly<{
+ *   afterFlip: ReadonlyArray<Finding>;
  *   counts: Readonly<Record<string, number>>;
  *   findings: ReadonlyArray<Finding>;
  *   id: string;
@@ -37,11 +38,13 @@ export const guide =
   'see "Public readiness" in docs/contributing/development.mdx';
 
 /**
+ * `afterFlip` holds what pre-flip mode defers: listed, never failing.
  * @param {string} id @param {ReadonlyArray<Finding>} findings
  * @param {Readonly<Record<string, number>>} [counts]
  * @returns {CheckResult}
  */
 export const check = (id, findings, counts = {}) => ({
+  afterFlip: [],
   counts: { ...counts, findings: findings.length },
   findings,
   id,

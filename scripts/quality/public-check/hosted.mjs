@@ -9,12 +9,19 @@ import { forkJobs } from "./workflow-forks.mjs";
  * `gh api --method GET` alone: this module never writes. A setting the API
  * will not show for a private repository is "unverifiable while private",
  * which fails: the check never guesses a setting.
+ *
+ * Pre-flip mode (`--pre-flip`) is for the run before the flip. It lists
+ * the settings GitHub offers to public repositories alone (secret
+ * scanning, push protection, fork pull request approval) as "after the
+ * flip" instead of failing them, and it needs the API to report the
+ * repository as private. A public repository, or one whose visibility the
+ * API does not show, gets the normal run.
  */
 
 /** @typedef {Readonly<{ body: unknown; status: number }>} ApiAnswer */
 /** @typedef {(path: string) => ApiAnswer} ReadApi */
 /** @typedef {Readonly<{ fix: string; problem: string; where: string }>} Finding */
-/** @typedef {Readonly<{ isPrivate: boolean; where: string }>} Target */
+/** @typedef {Readonly<{ isPrivate: boolean; path: string; where: string }>} Target */
 
 /** @param {string} text @returns {unknown} */
 const parseBody = (text) => {
@@ -173,41 +180,61 @@ const settingsFindings = (settings, target, matchesTerm) => {
       }),
     ];
   }
-  return [
-    ...scanningFindings(settings.body, target),
-    ...textFindings(settings.body, target, matchesTerm),
-  ];
+  return textFindings(settings.body, target, matchesTerm);
 };
+
+/**
+ * The findings on settings GitHub offers to public repositories alone.
+ * @param {ReadApi} api @param {ApiAnswer} settings @param {Target} target
+ * @returns {ReadonlyArray<Finding>}
+ */
+const publicOnlyFindings = (api, settings, target) => [
+  ...(settings.status === 200 ? scanningFindings(settings.body, target) : []),
+  ...approvalFindings(
+    api(`${target.path}/actions/permissions/fork-pr-contributor-approval`),
+    target,
+  ),
+];
 
 /**
  * @param {Readonly<{
  *   api: ReadApi;
  *   matchesTerm: (text: string) => boolean;
+ *   preFlip?: boolean | undefined;
  *   repository: string;
  *   workflows: ReadonlyArray<Readonly<{ path: string; source: string }>>;
  * }>} input
- * @returns {Readonly<{ counts: Readonly<Record<string, number>>; findings: ReadonlyArray<Finding> }>}
+ * @returns {Readonly<{
+ *   afterFlip: ReadonlyArray<Finding>;
+ *   counts: Readonly<Record<string, number>>;
+ *   findings: ReadonlyArray<Finding>;
+ * }>}
  */
-export const checkHosted = ({ api, matchesTerm, repository, workflows }) => {
+export const checkHosted = (input) => {
+  const { api, matchesTerm, preFlip = false, repository, workflows } = input;
   const settings = api(`repos/${repository}`);
+  const visibility = at(settings.body, ["private"]);
   /** @type {Target} */
   const target = {
-    isPrivate: at(settings.body, ["private"]) !== false,
+    isPrivate: visibility !== false,
+    path: `repos/${repository}`,
     where: `repository ${repository}`,
   };
+  const publicOnly = publicOnlyFindings(api, settings, target);
+  const lenient = preFlip && settings.status === 200 && visibility === true;
+  const afterFlip = lenient ? publicOnly : [];
   const forks = workflowFindings(workflows);
-  const findings = [
-    ...settingsFindings(settings, target, matchesTerm),
-    ...approvalFindings(
-      api(
-        `repos/${repository}/actions/permissions/fork-pr-contributor-approval`,
-      ),
-      target,
-    ),
-    ...forks,
-  ];
   return {
-    counts: { forkJobs: forks.length, workflows: workflows.length },
-    findings,
+    afterFlip,
+    counts: {
+      forkJobs: forks.length,
+      workflows: workflows.length,
+      ...(lenient ? { afterFlip: afterFlip.length } : {}),
+    },
+    findings: [
+      ...settingsFindings(settings, target, matchesTerm),
+      ...(lenient ? [] : publicOnly),
+      ...forks,
+    ],
   };
 };

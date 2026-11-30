@@ -41,6 +41,11 @@ import { secretCheck } from "./secrets.mjs";
  * genericity check reads it) and the owner's confirmations
  * (`--confirmations <file>`). A finding prints an address masked and a term
  * never.
+ *
+ * `--pre-flip` is for the run before the flip. On a repository the API
+ * reports as private, it lists the settings GitHub offers to public
+ * repositories alone as "after the flip", and they do not fail the run. A
+ * public repository always gets the normal run (see hosted.mjs).
  */
 
 /** @typedef {import("./checks.mjs").CheckResult} CheckResult */
@@ -52,6 +57,7 @@ import { secretCheck } from "./secrets.mjs";
  *   confirmations?: string | undefined;
  *   environment: Readonly<NodeJS.ProcessEnv>;
  *   gitDirectory: string;
+ *   preFlip?: boolean | undefined;
  *   repository?: string | undefined;
  *   scanner?: string | undefined;
  * }>} Options
@@ -209,12 +215,35 @@ const buildReport = ({ history, repository, safePath, terms }, checks) => {
 };
 
 /**
+ * The hosted check, with what pre-flip mode defers.
+ * @param {Options} options
+ * @param {Readonly<{ matchesTerm: (text: string) => boolean; repository: string; tree: ReadonlyArray<TreeEntry> }>} scope
+ * @returns {CheckResult}
+ */
+const hostedCheck = (
+  { api, gitDirectory, preFlip },
+  { matchesTerm, repository, tree },
+) => {
+  const hosted = checkHosted({
+    api: api ?? githubApi("gh"),
+    matchesTerm,
+    preFlip,
+    repository,
+    workflows: workflowFiles(gitDirectory, tree),
+  });
+  return {
+    ...check("hosted", hosted.findings, hosted.counts),
+    afterFlip: hosted.afterFlip,
+  };
+};
+
+/**
  * Runs every check.
  * @param {Options} options
  * @returns {Promise<Report>}
  */
 export const runPublicCheck = async (options) => {
-  const { api, confirmations, environment, gitDirectory, scanner } = options;
+  const { confirmations, environment, gitDirectory, scanner } = options;
   const tree = headTree(gitDirectory);
   const terms = termTools(environment, headScopes(gitDirectory, tree));
   const history = await scanHistory({
@@ -224,18 +253,12 @@ export const runPublicCheck = async (options) => {
   });
   const { namer, safePath } = namers(gitDirectory, terms);
   const repository = repositoryName(options);
-  const hosted = checkHosted({
-    api: api ?? githubApi("gh"),
-    matchesTerm: terms.matchesTerm,
-    repository,
-    workflows: workflowFiles(gitDirectory, tree),
-  });
   return buildReport({ history, repository, safePath, terms }, [
     identityCheck(history, mailmapAddresses(gitDirectory, tree), namer),
     addressCheck(history, namer, safePath),
     secretCheck({ gitDirectory, safePath, scanner }),
     termCheck({ history, namer, safePath, terms, tree }),
-    check("hosted", hosted.findings, hosted.counts),
+    hostedCheck(options, { matchesTerm: terms.matchesTerm, repository, tree }),
     licenceCheck(gitDirectory, tree),
     confirmationCheck(confirmations, [repositoryRoot, gitDirectory]),
   ]);
@@ -268,15 +291,25 @@ const listCounts = (counts) =>
  */
 export const formatReport = ({ checks, ok, repository, scanned }) => {
   const failed = checks.filter((result) => !result.ok);
+  const deferred = checks.flatMap(({ afterFlip }) => afterFlip).length;
   return [
     `PUB-1 ${repository}: ${listCounts(scanned)}`,
-    ...checks.flatMap(({ counts, findings, id, ok: passed }) => [
+    ...checks.flatMap(({ afterFlip, counts, findings, id, ok: passed }) => [
       `PUB-1 ${id}: ${passed ? "pass" : "FAIL"} (${listCounts(counts)})`,
       ...findings.map(
         ({ fix, problem, where }) =>
           `  ${id}: ${where}: ${problem}. Fix: ${fix}`,
       ),
+      ...afterFlip.map(
+        ({ fix, problem, where }) =>
+          `  ${id}: after the flip: ${where}: ${problem}. Then: ${fix}`,
+      ),
     ]),
+    ...(deferred > 0
+      ? [
+          `PUB-1 pre-flip: ${String(deferred)} public-only settings wait for the flip; turn them on right after it`,
+        ]
+      : []),
     ok
       ? "PUB-1 ok: every check passed; the repository may go public"
       : `PUB-1 failed: ${String(failed.length)} of ${String(checks.length)} checks (${failed.map(({ id }) => id).join(", ")}); the repository stays private`,
@@ -290,6 +323,7 @@ const main = async () => {
       ["git-dir"]: { type: "string" },
       json: { type: "boolean" },
       list: { type: "boolean" },
+      ["pre-flip"]: { type: "boolean" },
       repository: { type: "string" },
     },
   });
@@ -297,6 +331,7 @@ const main = async () => {
     confirmations: values.confirmations,
     environment: process.env,
     gitDirectory: resolve(values["git-dir"] ?? repositoryRoot),
+    preFlip: values["pre-flip"] === true,
     repository: values.repository,
   });
   const list = values.list === true;
