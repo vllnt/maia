@@ -1,12 +1,14 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { PROJECTS } from "../fixture.ts";
+import { refuseRead } from "../faked.ts";
+import { PROJECTS, ROUTINES } from "../fixture.ts";
 
 import { expectLayoutHolds } from "./layout.ts";
 import {
   inProject,
   isMobile,
   projectUrl,
+  seededOf,
   signIn,
   whenHydrated,
 } from "./shell.ts";
@@ -156,6 +158,36 @@ test.describe(
       await page.unrouteAll({ behavior: "ignoreErrors" });
       await expectNodeState(page, `Connected to ${PROJECTS.web.name}`, 15_000);
       await expect(heading).toBeVisible();
+    });
+  },
+);
+
+test.describe(
+  "when the Node refuses a read after it answered",
+  { tag: "@flow:loading-and-errors" },
+  () => {
+    test("a Routine's page drops what it showed once the Node refuses to read it, and says why", async ({
+      page,
+    }) => {
+      // The Routine reads again on a Node change or at the 30 s safety read.
+      test.setTimeout(90_000);
+      const { routines } = await seededOf();
+      await signIn(page);
+      await page.goto(await inProject("web", `/routines/${routines.triage}`));
+      await whenHydrated(page);
+      const heading = page.getByRole("heading", {
+        level: 1,
+        name: ROUTINES.triage.name,
+      });
+      await expect(heading).toBeVisible();
+      // The session's role no longer lets it read the Routine.
+      await refuseRead(page, "routine.show");
+      await expect(
+        page.getByRole("alert").filter({
+          hasText: "The Node does not let this session read this.",
+        }),
+      ).toBeVisible({ timeout: 45_000 });
+      await expect(heading).toHaveCount(0);
     });
   },
 );

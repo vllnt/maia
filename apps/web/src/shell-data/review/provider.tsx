@@ -27,6 +27,7 @@ import {
   type SessionReview,
 } from "../../preview-shell/review";
 
+import { keptAfter, shownOf } from "./kept";
 import {
   linkPullRequest,
   makeReadingSessions,
@@ -80,15 +81,14 @@ const useCounted = () => {
   return { ids, watch };
 };
 
-/** A followed read that keeps its last answer while a new set of ids reads, so the panes never blank. */
+/** A followed read that keeps its last answer while a new set of ids reads, so the panes never blank, and forgets it once a read fails (`keptAfter`, `shownOf`). */
 const useKept = <TValue,>(source: LiveSource<TValue, Fault>) => {
   const followed = useLiveSource(source);
   const [kept, setKept] = useState<TValue>();
-  const ready =
-    followed.state.status === "ready" ? followed.state.value : undefined;
-  // A new answer replaces the kept one as the page renders, not after it.
-  if (ready !== undefined && ready !== kept) setKept(ready);
-  return { refresh: followed.refresh, value: ready ?? kept };
+  const next = keptAfter(followed.state, kept);
+  // A new state replaces the kept value as the page renders, not after it.
+  if (next !== kept) setKept(next);
+  return { refresh: followed.refresh, value: shownOf(followed.state, next) };
 };
 
 const useReads = (

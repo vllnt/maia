@@ -45,7 +45,7 @@ const useSource = (): UsageSourceService => {
 /**
  * Follows a usage program as the page's live source: polling sets `every`,
  * push sets `wake` (the source's changes), and the last figures stay on
- * screen while it reads again.
+ * screen while it reads again, until the Node refuses the read.
  */
 const useFollowedUsage = <TValue,>(
   source: UsageSourceService,
@@ -60,7 +60,7 @@ const useFollowedUsage = <TValue,>(
     }),
     [read, source],
   );
-  return useLiveSource<TValue, Fault>(live);
+  return useLiveSource<TValue>(live);
 };
 
 /**

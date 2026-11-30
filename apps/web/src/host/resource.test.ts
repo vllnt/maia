@@ -23,6 +23,38 @@ const watch = <TValue, TFault>(resource: Resource<TValue, TFault>) => {
   return { first: Effect.runPromise(Deferred.await(first)), unsubscribe };
 };
 
+/** Reads again after a Node that did not answer, and after nothing else. */
+const offlineRetried = (fault: string) => fault === "offline";
+
+/**
+ * The state after a read that answers 1, then fails with `fault` on its
+ * refresh, with `retried` naming the failures worth reading again.
+ */
+const afterOneRefresh = async (
+  fault: string,
+  retried: (fault: string) => boolean,
+) => {
+  let reads = 0;
+  const program = Effect.suspend(() => {
+    reads += 1;
+    return reads === 1 ? Effect.succeed(reads) : Effect.fail(fault);
+  });
+  const resource = makeResource(runtime, program, {
+    onDefect: "offline",
+    retried,
+  });
+  const after = Deferred.makeUnsafe<Loaded<number, string>>();
+  const unsubscribe = resource.subscribe(() => {
+    const now = resource.current();
+    if (now.status === "ready" && now.refreshFault === undefined)
+      resource.refresh();
+    else Deferred.doneUnsafe(after, Effect.succeed(now));
+  });
+  const state = await Effect.runPromise(Deferred.await(after));
+  unsubscribe();
+  return state;
+};
+
 describe("a resource", () => {
   it("is loading until its program answers, then ready with the value", async () => {
     const resource = makeResource(runtime, Effect.succeed("answer"), {
@@ -107,6 +139,18 @@ describe("a resource", () => {
     const stopped = reads;
     await Effect.runPromise(Effect.sleep("30 millis"));
     expect(reads).toBe(stopped);
+  });
+
+  it("drops the value when a refresh fails for a fault `retried` does not name, and keeps it for one it names", async () => {
+    expect(await afterOneRefresh("denied", offlineRetried)).toStrictEqual({
+      fault: "denied",
+      status: "failed",
+    });
+    expect(await afterOneRefresh("offline", offlineRetried)).toStrictEqual({
+      refreshFault: "offline",
+      status: "ready",
+      value: 1,
+    });
   });
 
   it("reads again at once when asked, and does nothing while nobody follows", async () => {

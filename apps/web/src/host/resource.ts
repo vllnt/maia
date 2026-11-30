@@ -32,7 +32,7 @@ export type Settings<TFault, TContext = never, TValue = unknown> = {
    * Node or one that did not answer; absent, every failure is. A refusal
    * that holds until a person acts (a machine or an account with no room,
    * a role that may not read) settles the read: it waits for `every` or a
-   * `wake` instead (D-398).
+   * `wake` instead (D-398), and a value the read held goes.
    */
   readonly retried?: (fault: TFault) => boolean;
   /**
@@ -74,16 +74,21 @@ const answerOf = <TValue, TFault, TContext>(
   });
 
 /**
- * The state after a new answer. A refresh that fails keeps the value the page
- * already shows, so one missed read does not blank a screen, and records its
- * fault, so the page can say the Node stopped answering; the next answer
- * clears it. Before the first value, a failure shows.
+ * The state after a new answer. A refresh that fails for a moment (a fault
+ * `retried` names, or any fault without it) keeps the value the page already
+ * shows, so one missed read does not blank a screen, and records its fault,
+ * so the page can say the Node stopped answering; the next answer clears it.
+ * A refusal `retried` does not name (a role that may no longer read) drops
+ * the value: the page never shows what the Node now refuses. Before the
+ * first value, a failure shows.
  */
 const afterAnswer = <TValue, TFault>(
   held: Loaded<TValue, TFault>,
   answer: Loaded<TValue, TFault>,
+  retried: ((fault: TFault) => boolean) | undefined,
 ): Loaded<TValue, TFault> => {
   if (held.status !== "ready" || answer.status !== "failed") return answer;
+  if (retried?.(answer.fault) === false) return answer;
   return held.refreshFault === answer.fault
     ? held
     : { ...held, refreshFault: answer.fault };
@@ -153,7 +158,7 @@ export const stepOf = <TValue, TFault, TContext>(
 ): Effect.Effect<boolean, never, TContext> =>
   answerOf(program).pipe(
     Effect.map((answer) => {
-      put((held) => afterAnswer(held, answer));
+      put((held) => afterAnswer(held, answer, unsettled.retried));
       return settles(answer, unsettled);
     }),
   );
@@ -235,7 +240,8 @@ const wokenOf = <TContext>(
  * with the program's own fault; a defect (a bug, not a failure of the Node)
  * becomes `failed` with `onDefect`, so a page never waits on a read that died.
  * With `every`, the program runs again that long after each answer, until the
- * last listener leaves; a refresh that fails keeps the last value. With
+ * last listener leaves; a refresh that fails for a moment keeps the last
+ * value, and one `retried` does not name drops it. With
  * `wake`, it also runs again at each event of that stream.
  */
 export const makeResource = <TValue, TFault, TContext>(

@@ -257,7 +257,7 @@ const useLiveReads = (
  */
 const useSettingsReads = (open: boolean) => {
   const source = useMemo(
-    (): ScreenSource<Option.Option<SettingsReading>, "offline"> => ({
+    (): ScreenSource<Option.Option<SettingsReading>, Fault> => ({
       every: SETTINGS_EVERY,
       onDefect: "offline",
       read: open ? readSettings.pipe(Effect.map(Option.some)) : NOTHING,
