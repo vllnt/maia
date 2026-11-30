@@ -45,6 +45,10 @@ export const isPlaceholderAddress = (address) => {
     ) ||
     /(?:^|\.)example\.[a-z]+$/u.test(domain) ||
     domain === "users.noreply.github.com" ||
+    // GitHub's own service addresses, which the identity check allows.
+    ["noreply@github.com", "support@github.com"].includes(
+      `${local}@${domain}`,
+    ) ||
     /^no-?reply$/u.test(local)
   );
 };

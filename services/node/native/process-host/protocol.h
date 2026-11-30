@@ -296,7 +296,7 @@ int maia_queue_frame(maia_outbound_queue *queue, uint16_t type,
 const uint8_t *maia_queue_head(const maia_outbound_queue *queue,
                                size_t *length);
 int maia_queue_advance(maia_outbound_queue *queue, size_t length);
-/* Provider8 the head frame whole: its partial write went to a connection now gone. */
+/* Send the head frame again, whole: its partial write went to a connection now gone. */
 void maia_queue_restart_head(maia_outbound_queue *queue);
 /*
  * Index of the first data frame a Node attaching now is sent: the oldest kept

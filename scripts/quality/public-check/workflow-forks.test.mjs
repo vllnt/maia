@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { fileURLToPath, URL } from "node:url";
 
 import { evaluateCondition, forkJobs } from "./workflow-forks.mjs";
 
@@ -134,6 +136,42 @@ void test("an unreadable condition, a runner expression and a called workflow co
   assert.deepEqual(jobNames(source), ["called", "expression", "unreadable"]);
 });
 
+void test("a runner chosen by visibility keeps a fork, which only a public repository has, off our runners", () => {
+  const isPrivate = "github.event.repository.private";
+  const source = workflow({
+    macos: {
+      ["runs-on"]: `\${{ ${isPrivate} && vars.MACOS_RUNNER || 'macos-latest' }}`,
+    },
+    routed: {
+      ["runs-on"]: `\${{ ${isPrivate} && 'linux-2vcpu' || 'ubuntu-latest' }}`,
+    },
+    scoped: {
+      ["runs-on"]: `\${{ ${isPrivate} && (needs.scope.outputs.packages == 'false' && 'linux-2vcpu' || 'linux-4vcpu') || 'ubuntu-latest' }}`,
+    },
+    unknownFirst: {
+      ["runs-on"]: `\${{ vars.LANE || ${isPrivate} && 'linux-2vcpu' || 'ubuntu-latest' }}`,
+    },
+    wrongWay: {
+      ["runs-on"]: `\${{ ${isPrivate} && 'ubuntu-latest' || 'linux-2vcpu' }}`,
+    },
+  });
+  assert.deepEqual(jobNames(source), ["unknownFirst", "wrongWay"]);
+});
+
+void test("no workflow of this repository lets a fork's pull request start a job on our runners", () => {
+  const directory = fileURLToPath(
+    new URL("../../../.github/workflows/", import.meta.url),
+  );
+  const files = readdirSync(directory).filter((file) => /\.ya?ml$/u.test(file));
+  assert.ok(files.includes("ci.yml"));
+  assert.deepEqual(
+    files.flatMap((file) =>
+      forkJobs(file, readFileSync(`${directory}${file}`, "utf8")),
+    ),
+    [],
+  );
+});
+
 void test("conditions evaluate with three values", () => {
   const context = {
     ["github.event_name"]: "pull_request",
@@ -159,6 +197,16 @@ void test("conditions evaluate with three values", () => {
     evaluateCondition("contains(github.event_name, 'pull') && false", context),
     false,
   );
+});
+
+void test("`&&` and `||` yield an operand, as GitHub's expressions do", () => {
+  const context = { ["github.event_name"]: "pull_request" };
+  assert.equal(
+    evaluateCondition("github.event_name == 'push' && 'a' || 'b'", context),
+    "b",
+  );
+  assert.equal(evaluateCondition("'' || 0 || 'c'", context), "c");
+  assert.equal(evaluateCondition("vars.X || 'c'", context), true);
 });
 
 void test("a workflow no fork event starts has no fork job", () => {

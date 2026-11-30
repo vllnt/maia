@@ -19,6 +19,7 @@ import {
   runIsolatedGit,
 } from "../../lib/process.mjs";
 
+import { dependencyBotSignOff } from "./checks.mjs";
 import { isPlaceholderAddress, maskAddress } from "./history.mjs";
 import {
   formatReport,
@@ -26,10 +27,16 @@ import {
   runPublicCheck,
 } from "./public-check.mjs";
 
-/** Made-up values: no term, address or token belongs to anyone. */
+/**
+ * Made-up values: no term, address or token belongs to anyone. This file
+ * builds each address outside placeholder domains from its parts, so it
+ * holds none.
+ */
 const term = "node-zeta-private";
 const owner = "1+owner@users.noreply.github.com";
-const personal = ["jane.doe", "corp-mail.com"].join("@");
+/** @param {string} local */
+const madeUp = (local) => [local, "corp-mail.com"].join("@");
+const personal = madeUp("jane.doe");
 const token = `token = ${"a1B2".repeat(8)}`;
 
 const script = fileURLToPath(new URL("public-check.mjs", import.meta.url));
@@ -243,9 +250,9 @@ void test("an address passes or fails by domain kind and path class", async (con
   const root = fixture(context, {
     extra: ["--author", `Jane <${personal}>`],
     files: {
-      ["docs/contact.md"]: `Mail ${["sales", "corp-mail.com"].join("@")}\n`,
+      ["docs/contact.md"]: `Mail ${madeUp("sales")}\n`,
       ["docs/hosts.md"]: "Point it at x@db.internal.\n",
-      ["src/mail.test.mjs"]: `const from = "a@evil.com";\nconst author = "${personal}";\n`,
+      ["src/mail.test.mjs"]: `const from = "${madeUp("a")}";\nconst author = "${personal}";\n`,
     },
   });
   const report = await run(context, root);
@@ -388,8 +395,7 @@ void test("an unlisted author fails, masked, with the commit that carries it", a
 
 void test("a dependency bot sign-off is allowed; another trailer is not", async (context) => {
   const allowed = fixture(context, {
-    message:
-      "chore: bump\n\nSigned-off-by: dependabot[bot] <support@github.com>",
+    message: `chore: bump\n\nSigned-off-by: dependabot[bot] <${dependencyBotSignOff}>`,
   });
   assert.deepEqual(failedIds(await run(context, allowed)), []);
   const other = fixture(context, {
@@ -487,6 +493,23 @@ void test("confirmations fail when missing, incomplete or inside a repository", 
   );
 });
 
+void test("GitHub's own service addresses may stay in any file; another mailbox at its domain may not", async (context) => {
+  assert.equal(isPlaceholderAddress(dependencyBotSignOff), true);
+  assert.equal(isPlaceholderAddress("NoReply@GitHub.com"), true);
+  const other = ["sales", "github.com"].join("@");
+  assert.equal(isPlaceholderAddress(other), false);
+  const root = fixture(context, {
+    files: {
+      ["docs/bots.md"]: `Sign-off <${dependencyBotSignOff}>, merges <noreply@github.com>.\n`,
+    },
+  });
+  assert.deepEqual(failedIds(await run(context, root)), []);
+  const failing = fixture(context, {
+    files: { ["docs/bots.md"]: `Write to ${other}.\n` },
+  });
+  assert.deepEqual(failedIds(await run(context, failing)), ["addresses"]);
+});
+
 void test("placeholder and noreply addresses may stay; masking keeps one letter of each side", () => {
   [
     "a@example.com",
@@ -496,7 +519,7 @@ void test("placeholder and noreply addresses may stay; masking keeps one letter 
     "e@localhost.localhost",
     "1+f@users.noreply.github.com",
     "noreply@github.com",
-    "no-reply@service.io",
+    madeUp("no-reply"),
     "dev@vendor.example",
     "git@github.com",
     "user@1000.service",

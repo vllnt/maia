@@ -40,7 +40,7 @@ jobs:
   genericity:
     name: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'Deployment-specific identifiers' || 'Identifier scan, run by the fork workflow' }}
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: linux-2vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       - name: Check out source

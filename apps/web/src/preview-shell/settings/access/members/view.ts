@@ -129,13 +129,13 @@ export const detailText = (
 };
 
 export type RowAction = {
-  readonly kind: "reinstate" | "reinvite" | "provider8" | "revoke" | "suspend";
+  readonly kind: "reinstate" | "reinvite" | "remind" | "revoke" | "suspend";
   readonly label: string;
 };
 
 const SUSPEND: RowAction = { kind: "suspend", label: "Suspend" };
 const REINSTATE: RowAction = { kind: "reinstate", label: "Reinstate" };
-const PROVIDER8: RowAction = { kind: "provider8", label: "Provider8" };
+const REMIND: RowAction = { kind: "remind", label: "Remind" };
 const REVOKE: RowAction = { kind: "revoke", label: "Revoke" };
 const REINVITE: RowAction = { kind: "reinvite", label: "Invite again" };
 
@@ -144,7 +144,7 @@ export const rowActionsOf = (
   member: Member,
   members: readonly Member[],
 ): readonly RowAction[] => {
-  if (member.state === "invited") return [PROVIDER8, REVOKE];
+  if (member.state === "invited") return [REMIND, REVOKE];
   if (member.state === "revoked") return [REINVITE];
   if (member.state === "suspended") return [REINSTATE];
   return member.principal.id === soleOwnerId(members) ? [] : [SUSPEND];
@@ -160,7 +160,7 @@ export type MemberAction =
   | {
       readonly at: string;
       readonly id: string;
-      readonly kind: "reinvite" | "provider8";
+      readonly kind: "reinvite" | "remind";
     }
   | {
       readonly id: string;
@@ -194,13 +194,13 @@ const inviteOf = (
 
 const NEXT_STATE: Readonly<
   Record<
-    "reinstate" | "reinvite" | "provider8" | "revoke" | "suspend",
+    "reinstate" | "reinvite" | "remind" | "revoke" | "suspend",
     Member["state"]
   >
 > = {
   reinstate: "active",
   reinvite: "invited",
-  provider8: "invited",
+  remind: "invited",
   revoke: "revoked",
   suspend: "suspended",
 };
@@ -239,7 +239,7 @@ export const actionOf = (
   id: string,
   at: string,
 ): MemberAction =>
-  kind === "provider8" || kind === "reinvite" ? { at, id, kind } : { id, kind };
+  kind === "remind" || kind === "reinvite" ? { at, id, kind } : { id, kind };
 
 /** An action that asks first, since access stops or changes. */
 export type ConfirmedAction =
@@ -292,7 +292,7 @@ export const noticeText = (
     invite: "Invited",
     reinstate: "Reinstated",
     reinvite: "Invited again",
-    provider8: "Sent the invite again to",
+    remind: "Sent the invite again to",
     revoke: "Revoked the invite of",
     role: "Changed the role of",
     suspend: "Suspended",

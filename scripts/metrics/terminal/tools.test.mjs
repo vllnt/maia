@@ -19,6 +19,8 @@ import {
   fill,
   findExecutable,
   loadTool,
+  programName,
+  referenceVariable,
 } from "./tools.mjs";
 
 const adapter = {
@@ -54,14 +56,21 @@ void test("describes the reference terminal multiplexer and GNU screen in the sa
   });
 });
 
-void test("names the reference terminal multiplexer's program once, in its executables", () => {
+void test("takes the reference terminal multiplexer's program from its variable, and names none itself", () => {
   const path = fileURLToPath(
     new URL("reference-terminal-multiplexer.json", import.meta.url),
   );
-  const text = readFileSync(path, "utf8");
-  const [program = "", ...others] = decodeAdapter(JSON.parse(text)).executables;
-  assert.deepEqual(others, []);
-  assert.equal(text.toLowerCase().split(program).length - 1, 1);
+  const { executables } = decodeAdapter(JSON.parse(readFileSync(path, "utf8")));
+  assert.deepEqual(executables, ["{reference}"]);
+  assert.equal(
+    programName("{reference}", { [referenceVariable]: "/opt/reference" }),
+    "/opt/reference",
+  );
+  assert.equal(programName("screen", {}), "screen");
+  assert.throws(
+    () => programName("{reference}", {}),
+    /MAIA_TERMINAL_REFERENCE names no program/u,
+  );
 });
 
 void test("finds an executable by path or on PATH, and names a missing one", () => {

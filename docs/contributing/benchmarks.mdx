@@ -21,7 +21,7 @@ pnpm metrics                                # size, health, startup -> .artifact
 pnpm metrics --suite node,observation       # the existing Node benchmarks (minutes)
 pnpm coverage                               # line and branch coverage per package (minutes)
 pnpm metrics --suite all --build            # every suite but terminal, after building
-pnpm metrics --suite terminal [--quick]     # the reference terminal multiplexer and GNU screen, Linux (10 minutes; --quick under one)
+pnpm metrics --suite terminal [--quick]     # the reference terminal multiplexer (MAIA_TERMINAL_REFERENCE) and GNU screen, Linux (10 minutes; --quick under one)
 pnpm metrics:compare                        # HEAD against its merge base with origin/main, same machine
 pnpm metrics:compare --base origin/main~3 --runs 20
 pnpm metrics:compare --snapshot <file>      # against a stored snapshot, as CI does
@@ -385,9 +385,10 @@ How it runs:
   window starts when the runner opens it, not when a slower tool gets to it.
 - **Tools:** each multiplexer is a JSON file of command templates that one
   driver runs: `scripts/metrics/terminal/reference-terminal-multiplexer.json`
-  and `screen.json` are complete examples. The reference's file names its
-  program once, in `executables`, the one place the runner needs the name to
-  find and start it. Its keys:
+  and `screen.json` are complete examples. The reference's file names no
+  program: its `executables` holds `{reference}`, which
+  `MAIA_TERMINAL_REFERENCE` fills with the program's name or path, and a run
+  fails while that variable is unset. Its keys:
   - `name`, and `executables`: paths or names on the tool's `PATH`, whose
     processes count;
   - `environment` and `files`: variables, and files written into the state

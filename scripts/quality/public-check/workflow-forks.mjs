@@ -31,10 +31,15 @@ const unknown = Symbol("unknown");
 const base = "base-owner/base-name";
 const fork = "fork-owner/base-name";
 
-/** @param {string} event @returns {Readonly<Record<string, Value>>} */
+/**
+ * What a fork's event fixes. A fork's pull request runs against a public
+ * repository, so the repository counts as public.
+ * @param {string} event @returns {Readonly<Record<string, Value>>}
+ */
 const forkContext = (event) => ({
   ["github.event.pull_request.head.repo.fork"]: true,
   ["github.event.pull_request.head.repo.full_name"]: fork,
+  ["github.event.repository.private"]: false,
   ["github.event.workflow_run.head_repository.fork"]: true,
   ["github.event.workflow_run.head_repository.full_name"]: fork,
   ["github.event_name"]: event,
@@ -63,14 +68,19 @@ const truth = (value) => {
 };
 
 /**
- * `true` for `||`, `false` for `&&`: one decisive operand decides, any
- * unknown one leaves the rest unknown.
+ * `true` for `||`, `false` for `&&`. As in GitHub's expressions, the result
+ * is the first decisive operand, or else the last one; so `a && 'x' || 'y'`
+ * yields a label. An unknown operand before the decisive one leaves its
+ * truth known but not its value, and an unknown one with no decisive one
+ * leaves both unknown.
  * @param {ReadonlyArray<Value>} values @param {boolean} decisive
  */
 const combine = (values, decisive) => {
-  const truths = new Set(values.map((value) => truth(value)));
-  if (truths.has(decisive)) return decisive;
-  return truths.has(unknown) ? unknown : !decisive;
+  const truths = values.map((value) => truth(value));
+  const at = truths.indexOf(decisive);
+  const before = at === -1 ? truths : truths.slice(0, at);
+  if (before.includes(unknown)) return at === -1 ? unknown : decisive;
+  return values[at === -1 ? values.length - 1 : at] ?? unknown;
 };
 
 /** @param {Value} left @param {Value} right */
@@ -223,13 +233,19 @@ const eventsOf = (on) => {
   return Array.isArray(on) ? on.map(String) : Object.keys(record(on));
 };
 
-/** @param {unknown} runsOn */
-const isHosted = (runsOn) => {
+/**
+ * Whether a job runs on a runner GitHub hosts for a fork's event: one hosted
+ * label, written out or the value of an expression for that event.
+ * @param {unknown} runsOn @param {Readonly<Record<string, Value>>} context
+ */
+const isHosted = (runsOn, context) => {
   const labels = Array.isArray(runsOn) ? runsOn : [runsOn];
   const [label] = labels;
-  return (
-    labels.length === 1 && typeof label === "string" && hostedLabel.test(label)
-  );
+  if (labels.length !== 1 || typeof label !== "string") return false;
+  const value = /^\s*\$\{\{[\s\S]*\}\}\s*$/u.test(label)
+    ? evaluateCondition(label, context)
+    : label;
+  return typeof value === "string" && hostedLabel.test(value);
 };
 
 /** A condition that reads a status function decides on its own whether skipped needs stop it. */
@@ -306,10 +322,12 @@ export const forkJobs = (workflow, source) => {
     .filter((event) => forkEvents.has(event))
     .flatMap((event) => {
       const mayRun = startable(jobs, event);
+      const context = forkContext(event);
       return Object.keys(jobs)
         .filter((name) => {
           const job = record(jobs[name]);
-          const ours = job.uses !== undefined || !isHosted(job["runs-on"]);
+          const ours =
+            job.uses !== undefined || !isHosted(job["runs-on"], context);
           return ours && mayRun(name, new Set());
         })
         .map((name) => ({

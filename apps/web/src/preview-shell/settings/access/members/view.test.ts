@@ -142,7 +142,7 @@ describe("a row", () => {
     ).toEqual(["reinstate"]);
     expect(
       rowActionsOf(member("invite-dana"), MEMBERS).map(({ kind }) => kind),
-    ).toEqual(["provider8", "revoke"]);
+    ).toEqual(["remind", "revoke"]);
   });
 });
 
@@ -226,7 +226,7 @@ describe("which actions ask first", () => {
       needsConfirm({ id: "person-lea", kind: "role", role: "viewer" }),
     ).toBe(true);
     expect(needsConfirm({ id: "person-ines", kind: "reinstate" })).toBe(false);
-    expect(needsConfirm({ at: AT, id: "invite-dana", kind: "provider8" })).toBe(
+    expect(needsConfirm({ at: AT, id: "invite-dana", kind: "remind" })).toBe(
       false,
     );
   });
@@ -236,8 +236,8 @@ describe("which actions ask first", () => {
       actionOf({ kind: "suspend", label: "Suspend" }, "person-sam", AT),
     ).toEqual({ id: "person-sam", kind: "suspend" });
     expect(
-      actionOf({ kind: "provider8", label: "Provider8" }, "invite-dana", AT),
-    ).toEqual({ at: AT, id: "invite-dana", kind: "provider8" });
+      actionOf({ kind: "remind", label: "Remind" }, "invite-dana", AT),
+    ).toEqual({ at: AT, id: "invite-dana", kind: "remind" });
   });
 });
 

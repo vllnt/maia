@@ -302,7 +302,7 @@ describeFixedPiLegacyBoundaryBuiltSession(
               "--expected-revision",
               "0",
               "--command-id",
-              "command_fixed_pi_legacy_provider8",
+              "command_fixed_pi_legacy_send_again",
               "--json",
             ],
             "Do not dispatch.",

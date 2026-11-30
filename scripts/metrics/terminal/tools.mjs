@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { basename, delimiter, dirname, join, relative } from "node:path";
 import { performance } from "node:perf_hooks";
+import process from "node:process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, URL } from "node:url";
 import { promisify } from "node:util";
@@ -20,7 +21,8 @@ import * as Schema from "effect/Schema";
  * reference-terminal-multiplexer.json and screen.json here, and a person's
  * adapter kept outside the repository. docs/contributing/benchmarks.mdx
  * describes the format. A file names its program once, in `executables`;
- * its templates start it through `{executable}`.
+ * its templates start it through `{executable}`. The reference's file names
+ * none: its `{reference}` comes from `MAIA_TERMINAL_REFERENCE`.
  */
 
 /**
@@ -149,6 +151,26 @@ export const findExecutable = (name, path) => {
   });
   if (found === undefined) throw new Error(`${name} is not installed.`);
   return realpathSync(found);
+};
+
+/** The variable that names the reference multiplexer's program, which the repository never names. */
+export const referenceVariable = "MAIA_TERMINAL_REFERENCE";
+
+/**
+ * An `executables` entry with `{reference}` filled from `referenceVariable`.
+ * @param {string} name @param {Readonly<Record<string, string | undefined>>} environment
+ */
+export const programName = (name, environment) => {
+  const program = fill(
+    name,
+    new Map([["reference", environment[referenceVariable] ?? ""]]),
+  );
+  if (program === "") {
+    throw new Error(
+      `${referenceVariable} names no program: set it to the reference terminal multiplexer's name or path.`,
+    );
+  }
+  return program;
 };
 
 /** Checks a tool description. @param {unknown} input @returns {Adapter} */
@@ -298,7 +320,7 @@ const startServer = async (adapter, known, where) => {
 const openAdapter = async (adapter, setup) => {
   const { environment, known } = prepareState(adapter, setup);
   const executables = adapter.executables.map((name) =>
-    findExecutable(name, environment.PATH ?? ""),
+    findExecutable(programName(name, process.env), environment.PATH ?? ""),
   );
   known.set("executable", executables[0] ?? "");
   const where = { cwd: setup.state, environment };

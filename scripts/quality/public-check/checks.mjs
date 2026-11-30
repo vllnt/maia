@@ -77,6 +77,12 @@ export const insideRepository = (file, roots) => {
 export const blobText = (gitDirectory, object) =>
   gitText(gitDirectory, ["cat-file", "blob", object]);
 
+/**
+ * The address the dependency bot signs off with, built from its parts so the
+ * tree holds no address outside placeholder domains.
+ */
+export const dependencyBotSignOff = ["support", "github.com"].join("@");
+
 /** @param {string} role @param {string} address @param {ReadonlySet<string>} mailmap */
 const identityClass = (role, address, mailmap) => {
   const lower = address.toLowerCase();
@@ -89,7 +95,7 @@ const identityClass = (role, address, mailmap) => {
   if (lower === "noreply@github.com" && role === "committer") {
     return "web merge";
   }
-  if (lower === "support@github.com" && role === "signed-off-by") {
+  if (lower === dependencyBotSignOff && role === "signed-off-by") {
     return "dependency bot sign-off";
   }
   return "";

@@ -15,7 +15,7 @@ describe("a failed row's Retry", () => {
   it("knows session.resume restarts a runtime and is not a retry", () => {
     expect(RETRY_METHOD.test("session.resume")).toBe(false);
     expect(RETRY_METHOD.test("turn.retry")).toBe(true);
-    expect(RETRY_METHOD.test("turn.provider8")).toBe(true);
+    expect(RETRY_METHOD.test("turn.resubmit")).toBe(true);
   });
 
   it("opens the Session with a retry message naming the error, never a sent turn", () => {

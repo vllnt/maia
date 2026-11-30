@@ -27,9 +27,9 @@ describe("the Members section", () => {
     expect(html).toContain("A Workspace needs one owner.");
   });
 
-  it("offers suspend instead of delete, and provider8 or revoke on an invite", () => {
+  it("offers suspend instead of delete, and remind or revoke on an invite", () => {
     expect(html).toContain('aria-label="Suspend Sam Okafor"');
-    expect(html).toContain('aria-label="Provider8 dana.kim@example.test"');
+    expect(html).toContain('aria-label="Remind dana.kim@example.test"');
     expect(html).toContain('aria-label="Revoke dana.kim@example.test"');
     expect(html).not.toContain("Delete");
   });

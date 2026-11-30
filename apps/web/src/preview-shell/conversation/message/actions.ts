@@ -91,7 +91,7 @@ export const actionsOf = (
       : { id: "fork", label: "Fork from here", missing: MISSING.fork },
     reply
       ? { id: "retry", label: "Retry", missing: MISSING.retry }
-      : { id: "edit", label: "Edit and provider8", missing: MISSING.edit },
+      : { id: "edit", label: "Edit and send again", missing: MISSING.edit },
   ];
 };
 

@@ -3,7 +3,8 @@
 # through trusted publishing (OIDC) with no stored token, on a GitHub-hosted
 # runner, since npm offers OIDC to hosted runners alone (D-276). The workflow
 # holds no npm token. Those two jobs only write to npm; the wait for npm to
-# serve the release, and every other job, runs on a self-hosted runner. It
+# serve the release, and every other job, runs on a self-hosted runner while
+# the repository is private and on a GitHub-hosted one once public (D-465). It
 # publishes without provenance, which npm does not make for a private
 # repository. It publishes canary builds only (D-202):
 # the release scripts refuse every other version. A canary becomes latest in
@@ -64,7 +65,7 @@ jobs:
     # This job and the three after it follow every green push to main and take
     # about a minute each, so they run on the small lane: the 4-vCPU lane is
     # the one the CI tests wait for.
-    runs-on: linux-2vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       actions: read
@@ -116,7 +117,7 @@ jobs:
     if: needs.plan.outputs.publish == 'true'
     # The Node package also carries a linux-x64 process host, compiled here
     # from the release commit and embedded by the build below.
-    runs-on: linux-2vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - name: Check out the release commit
@@ -149,12 +150,13 @@ jobs:
   darwin-host:
     name: Build the macOS process host
     needs: plan
-    # The darwin-arm64 process host needs a real Apple silicon machine. The
-    # repository variable MAIA_MACOS_RUNNER names the label of a self-hosted
-    # one; while it is empty this job is skipped and the Node package carries
-    # the linux-x64 process host only.
-    if: needs.plan.outputs.publish == 'true' && vars.MAIA_MACOS_RUNNER != ''
-    runs-on: ${{ vars.MAIA_MACOS_RUNNER }}
+    # The darwin-arm64 process host needs a real Apple silicon machine:
+    # GitHub's hosted macOS runner once the repository is public. While it is
+    # private, the repository variable MAIA_MACOS_RUNNER names the label of a
+    # self-hosted one; while that is empty this job is skipped and the Node
+    # package carries the linux-x64 process host only.
+    if: needs.plan.outputs.publish == 'true' && (github.event.repository.private == false || vars.MAIA_MACOS_RUNNER != '')
+    runs-on: ${{ github.event.repository.private && vars.MAIA_MACOS_RUNNER || 'macos-latest' }}
     timeout-minutes: 15
     steps:
       - name: Check out the release commit
@@ -195,7 +197,7 @@ jobs:
       (needs.darwin-host.result == 'success' || needs.darwin-host.result == 'skipped')
     # The Node package carries the linux-x64 process host built above, and
     # the darwin-arm64 one when the macOS job ran.
-    runs-on: linux-2vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 30
     # The SHA-256 of the tarballs' digest list. The publish and the wait check
     # the list they download against it, so the bytes npm gets are the bytes
@@ -378,7 +380,7 @@ jobs:
     # The same bytes the build tested must run again on a fresh runner, from
     # the uploaded artifact, where the Node reports hard containment. No
     # id-token here: the install runs the packages' third-party code.
-    runs-on: linux-2vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
@@ -509,7 +511,7 @@ jobs:
     # registry needs no credential and no npm, so the wait runs here, on the
     # self-hosted pool, and not on the publish job's hosted minutes. It
     # compares npm with the bytes the build reported, as the publish does.
-    runs-on: linux-2vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 55
     env:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
@@ -552,7 +554,7 @@ jobs:
     needs: [plan, served]
     if: "!cancelled() && needs.served.result == 'success'"
     # No id-token here: the install runs the packages' third-party code.
-    runs-on: linux-4vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-4vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 15
     env:
       VERSION: ${{ needs.plan.outputs.version }}
@@ -580,7 +582,7 @@ jobs:
     name: Tag and record the release
     needs: [plan, verify]
     if: "!cancelled() && needs.verify.result == 'success' && inputs.dry-run != true && github.ref == 'refs/heads/main'"
-    runs-on: linux-2vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 10
     # Reading the pull requests of the release commits fills the changelog.
     permissions:

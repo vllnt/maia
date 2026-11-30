@@ -577,7 +577,8 @@ exit 2 into a warning with exit 0, and only pre-push uses it.
 A pull request from a fork gets no secret on the `pull_request` event, so
 `genericity-fork.yml` scans it on `pull_request_target`, which runs the base
 branch's copy of the workflow and of the script with the secret. That run
-checks out the base branch, fetches the pull request's commits as Git objects
+runs on a GitHub-hosted runner once the repository is public, like every job
+(D-465), checks out the base branch, fetches the pull request's commits as Git objects
 and scans them with `--changes <base>...<head>`: the files the pull request
 adds or changes are read from Git and never checked out, so no file of the
 fork runs. One of the two workflows scans a pull request and reports the
@@ -683,15 +684,15 @@ the fix. `--json` prints the same report as JSON, and `--list` prints the
 rewrite's work list instead. It reads; it writes nothing and makes no write API
 call.
 
-| Check           | Passes when                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `identity`      | every author, committer, tagger, `Co-authored-by` and `Signed-off-by` address on every ref is a GitHub noreply address listed in `.mailmap`, a bot noreply address, GitHub's web merge committer or the dependency bot's sign-off                                                                                                                                                                                                                                                                                                                |
-| `addresses`     | no blob and no commit or tag message on any ref holds an address, except placeholder domains (`example.*`, `.example`, `.invalid`, `.test`, `localhost`, and the special-use `.internal`, `.local`, `.lan` and `home.arpa`), noreply forms and text that names no mailbox (a `git@host` remote, a systemd unit, an image name); in a test or fixture file (`*.test.*`, `*.spec.*`, `fixtures/`, `__fixtures__/`, `test/`) an address fails when an author, committer or trailer of the history carries it; a hit prints masked (`j***@e***.com`) |
-| `secrets`       | gitleaks 8.30.1, the release the secret scan pins, finds nothing on any ref with the `.gitleaks.toml` of HEAD                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `terms`         | no private term at HEAD, and none in any commit message, tag message, file name, blob or ref name that a branch or tag reaches                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `hosted`        | secret scanning and push protection are on, fork pull requests need approval for every outside contributor, no workflow job a fork's pull request can start runs on a runner GitHub does not host, and the description and topics hold no private term                                                                                                                                                                                                                                                                                           |
-| `licence`       | `LICENSE` is the MIT licence and every `package.json` says `"license": "MIT"`                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `confirmations` | the file `--confirmations` names, outside the repository, holds `R1`, `R2`, `O1` and `O2`, each with `by`, `date` (`YYYY-MM-DD`) and `note`                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Check           | Passes when                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `identity`      | every author, committer, tagger, `Co-authored-by` and `Signed-off-by` address on every ref is a GitHub noreply address listed in `.mailmap`, a bot noreply address, GitHub's web merge committer or the dependency bot's sign-off                                                                                                                                                                                                                                                                                                                                                                                         |
+| `addresses`     | no blob and no commit or tag message on any ref holds an address, except placeholder domains (`example.*`, `.example`, `.invalid`, `.test`, `localhost`, and the special-use `.internal`, `.local`, `.lan` and `home.arpa`), noreply forms, GitHub's own `noreply` and `support` service addresses at `github.com`, and text that names no mailbox (a `git@host` remote, a systemd unit, an image name); in a test or fixture file (`*.test.*`, `*.spec.*`, `fixtures/`, `__fixtures__/`, `test/`) an address fails when an author, committer or trailer of the history carries it; a hit prints masked (`j***@e***.com`) |
+| `secrets`       | gitleaks 8.30.1, the release the secret scan pins, finds nothing on any ref with the `.gitleaks.toml` of HEAD                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `terms`         | no private term at HEAD, and none in any commit message, tag message, file name, blob or ref name that a branch or tag reaches                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `hosted`        | secret scanning and push protection are on, fork pull requests need approval for every outside contributor, no workflow job a fork's pull request can start runs on a runner GitHub does not host, and the description and topics hold no private term                                                                                                                                                                                                                                                                                                                                                                    |
+| `licence`       | `LICENSE` is the MIT licence and every `package.json` says `"license": "MIT"`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `confirmations` | the file `--confirmations` names, outside the repository, holds `R1`, `R2`, `O1` and `O2`, each with `by`, `date` (`YYYY-MM-DD`) and `note`                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 One pass reads every object every ref reaches (`git cat-file
 --batch-all-objects`), so the full history costs one read. Run it on a mirror
@@ -722,10 +723,12 @@ MAIA_GEN_DENYLIST_FILE=<term list> nice -n 10 pnpm public:check \
   approval, for one) reports "unverifiable while private" and fails: the check
   never guesses it.
 - **The fork rule** evaluates each job's `if` for a fork's event: values a
-  fork fixes are known, the rest unknown, and a job counts unless its
-  condition is false for certain. Guard a job with
-  `github.event.pull_request.head.repo.full_name == github.repository`, or run
-  it on a GitHub-hosted runner (`ubuntu-*`, `windows-*`, `macos-*`).
+  fork fixes are known (the repository is then public), the rest unknown,
+  and a job counts unless its condition is false for certain. Guard a job
+  with `github.event.pull_request.head.repo.full_name == github.repository`,
+  or run it on a GitHub-hosted runner (`ubuntu-*`, `windows-*`, `macos-*`). A
+  `runs-on` expression counts as hosted when its value for a fork's event is
+  such a label, as each workflow picks its runner by visibility (D-465).
 - **In CI** it needs inputs no workflow holds today: the confirmations,
   beside the `MAIA_GEN_DENYLIST` secret, and a token that reads the security
   settings. So no workflow runs it yet.
@@ -1826,19 +1829,30 @@ job of its own on the same lane (`test-web`), which a change that cannot affect
 the web app skips. Its command sets `VITEST_MAX_WORKERS=2`, which Vitest takes
 over the one worker the package script names: on two cores of a development
 host the suite ran 161 seconds with two workers and 274 with one. Its limit is
-20 minutes, which leaves room for a suite of 2,720 tests with two workers. Every job runs on a self-hosted runner. The macOS job runs
-on the self-hosted macOS runner whose label the repository variable
-`MAIA_MACOS_RUNNER` names, and installs only the Node's dependencies; while
-the variable is empty, the macOS job is skipped, never passed, and the scope
-job warns that macOS did not run. A pull request from a fork never runs on
-the macOS runner, which outlives its jobs, and the workflow calls `sudo` in no
-step of its run: the macOS job and the two Linux process host steps that can
-start a system unit through `sudo` are skipped for it, the scope job warns so,
-and the merge group runs them before the change lands. The other jobs still
-run the pull request's own code on the Linux pool, so what that code can reach
-there is the pool's to bound, not this workflow's. Publishing builds on the Linux pool's small lane and
-ships the darwin-arm64 process host only when the same variable names a
-macOS runner. The two jobs that write to npm, the one that publishes and the
+20 minutes, which leaves room for a suite of 2,720 tests with two workers.
+
+Every job of every workflow picks its runner by the repository's visibility
+(D-465): `runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}`.
+While the repository is private, where hosted jobs are refused, it runs on
+the self-hosted lane named there; once it is public, where no self-hosted
+runner is used, it runs on GitHub's `ubuntu-latest` (or `macos-latest`), so
+the switch happens by itself at the flip and a fork's code never reaches our
+machines. The hosted Ubuntu image ran Linux 7.0 on 22 November 2026, above
+the 6.12 the Linux process host job requires. The cancel watchers do not
+start for a fork, whose read-only token cannot cancel a run.
+
+While private, the macOS job runs on the self-hosted macOS runner whose label
+the repository variable `MAIA_MACOS_RUNNER` names, and installs only the
+Node's dependencies; while the variable is empty, the macOS job is skipped,
+never passed, and the scope job warns that macOS did not run. A pull request
+from a fork never runs on that runner, which outlives its jobs. Once public,
+the macOS job runs on the hosted macOS runner for every event. The workflow
+calls `sudo` in no step of a fork's run: the two Linux process host steps
+that can start a system unit through `sudo` are skipped for it, the scope
+job warns so, and the merge group runs them before the change lands.
+Publishing builds on the Linux pool's small lane while private and ships the
+darwin-arm64 process host when the same variable names a macOS runner, or
+always once public. The two jobs that write to npm, the one that publishes and the
 one that moves `latest`, run on a GitHub-hosted runner in the `npm-publish`
 environment, through trusted publishing (OIDC) with no stored token: npm
 offers it to hosted runners alone. They install nothing but the pinned npm,

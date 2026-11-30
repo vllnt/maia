@@ -1,6 +1,6 @@
 {
   "name": "reference-terminal-multiplexer",
-  "executables": ["othertool1"],
+  "executables": ["{reference}"],
   "files": {
     "multiplexer.conf": "set -g default-shell {shell}\nset -g default-command \"exec {shell}\"\nset -g history-limit {scrollback}\nset -g status off\n"
   },

@@ -29,6 +29,7 @@ import {
   mergeGroupBaseVariable,
   planForPaths,
 } from "./change-scope.mjs";
+import { evaluateCondition as evaluateExpression } from "./public-check/workflow-forks.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 const workflow = /** @type {Record<string, unknown>} */ (
@@ -45,9 +46,19 @@ const saveCacheAction =
 const exactCacheKey =
   "turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}";
 const scopeScript = "node scripts/quality/change-scope.mjs";
+/**
+ * A job's runner by visibility (D-465): the self-hosted lane that `lanes`
+ * picks while the repository is private, GitHub-hosted once public.
+ * @param {string} lanes
+ */
+const byVisibility = (lanes) =>
+  `\${{ github.event.repository.private && ${lanes} || 'ubuntu-latest' }}`;
+/** One self-hosted lane while private. @param {string} label */
+const lane = (label) => byVisibility(`'${label}'`);
 /** The quality job's lane: the small one when the change reaches no package. */
-const qualityLane =
-  "${{ needs.scope.outputs.packages == 'false' && 'linux-2vcpu' || 'linux-4vcpu' }}";
+const qualityLane = byVisibility(
+  "(needs.scope.outputs.packages == 'false' && 'linux-2vcpu' || 'linux-4vcpu')",
+);
 const cancelOlderPullRequestRun = "${{ github.event_name == 'pull_request' }}";
 const pushBase = "${{ needs.scope.outputs.base }}";
 
@@ -114,7 +125,7 @@ const gatedCondition = (
 ) => {
   const macos =
     name === "native-host-macos"
-      ? `${macosRunner} != '' && (${sameRepository}) && `
+      ? `(github.event.repository.private == false || ${macosRunner} != '' && (${sameRepository})) && `
       : "";
   return `\${{ !cancelled() && ${macos}(needs.scope.result != 'success' || (needs.scope.outputs.${output} != 'false' && needs.scope.outputs.tested != 'true')) }}`;
 };
@@ -203,13 +214,16 @@ const reduceBooleans = (text) => {
 
 /**
  * Evaluates `key == 'literal'`, `key != 'literal'` or the same against
- * another key of the context.
+ * `true`, `false` (a context value of "true" or "false") or another key of
+ * the context.
  * @param {Readonly<Record<string, string>>} context
  * @param {string} comparison
  */
 const compare = (context, comparison) => {
   const [key = "", operator, other = ""] = comparison.split(" ");
-  const value = other.startsWith("'") ? other.slice(1, -1) : context[other];
+  const literal = other.startsWith("'") ? other.slice(1, -1) : undefined;
+  const value =
+    literal ?? (["false", "true"].includes(other) ? other : context[other]);
   return String((context[key] === value) === (operator === "=="));
 };
 
@@ -288,14 +302,18 @@ void test("keeps the job order, display names and runner lanes", () => {
       return [name, job.name, job["runs-on"]];
     }),
     [
-      ["scope", "Decide which jobs run", "linux-2vcpu"],
+      ["scope", "Decide which jobs run", lane("linux-2vcpu")],
       ["quality", "Format, lint, typecheck, build", qualityLane],
-      ["growth", "Growth, secrets, file size and subject", "linux-2vcpu"],
-      ["secret-scan", "Secrets in the commits of the change", "linux-2vcpu"],
-      ["test", "Package tests (${{ matrix.shard }})", "linux-2vcpu"],
-      ["test-node", "Package tests (${{ matrix.shard }})", "linux-2vcpu"],
-      ["test-web", "Package tests (${{ matrix.shard }})", "linux-2vcpu"],
-      ["client-e2e", "Client renderer E2E", "linux-4vcpu"],
+      ["growth", "Growth, secrets, file size and subject", lane("linux-2vcpu")],
+      [
+        "secret-scan",
+        "Secrets in the commits of the change",
+        lane("linux-2vcpu"),
+      ],
+      ["test", "Package tests (${{ matrix.shard }})", lane("linux-2vcpu")],
+      ["test-node", "Package tests (${{ matrix.shard }})", lane("linux-2vcpu")],
+      ["test-web", "Package tests (${{ matrix.shard }})", lane("linux-2vcpu")],
+      ["client-e2e", "Client renderer E2E", lane("linux-4vcpu")],
     ],
   );
 });
@@ -393,7 +411,9 @@ void test("a change that reaches no package uses no 4-vCPU runner", () => {
   // A false scope output skips every other 4-vCPU job, and a change that
   // reaches no package sets them all to false.
   const large = jobNames.filter((name) =>
-    String(workflowJob(name)["runs-on"]).startsWith("linux-4vcpu"),
+    [lane("linux-4vcpu"), lane("linux-4vcpu-hwe")].includes(
+      String(workflowJob(name)["runs-on"]),
+    ),
   );
   assert.deepEqual(large, ["client-e2e", "native-host-linux", "metrics"]);
   large.forEach((name) => {
@@ -485,30 +505,91 @@ void test("a pull request run cancels at its first failed gate and a push never 
     const job = workflowJob(name);
     // It waits for its own gate alone, so it starts when that gate ends.
     assert.equal(job.needs, gate, name);
-    // It runs on a failed gate of a pull request and on no other event.
+    // It runs on a failed gate of a pull request of this repository, never
+    // on another event: a fork's token cannot cancel the run.
     assert.equal(
       job.if,
-      "${{ failure() && github.event_name == 'pull_request' }}",
+      `\${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}`,
       name,
     );
-    // Every watcher runs on the small pool lane. With no macOS runner named,
-    // GitHub skips the macOS gate rather than fail it, so its watcher never
-    // starts.
-    assert.equal(job["runs-on"], "linux-2vcpu", name);
+    // While private, every watcher runs on the small pool lane. With no
+    // macOS runner named, GitHub skips the macOS gate rather than fail it, so
+    // its watcher never starts.
+    assert.equal(job["runs-on"], lane("linux-2vcpu"), name);
   });
 });
 
-void test("runs every job on a self-hosted runner", () => {
-  assert.deepEqual(
-    jobNames.filter(
-      (name) => !/(?:^|')linux-/u.test(String(workflowJob(name)["runs-on"])),
-    ),
-    ["native-host-macos"],
-  );
+/** A label of a runner GitHub hosts. */
+const hostedRunner = /^(?:macos|ubuntu|windows)-/u;
+/** The Publish jobs that write to npm run hosted whatever the visibility (D-276). */
+const alwaysHosted = new Set(["publish.yml: latest", "publish.yml: publish"]);
+
+/**
+ * The runner a `runs-on` picks for a private or a public repository, with a
+ * scope that reached a package and a named self-hosted macOS runner.
+ * @param {unknown} runsOn @param {boolean} isPrivate
+ */
+const runnerFor = (runsOn, isPrivate) => {
+  const label = String(runsOn);
+  return label.startsWith("${{")
+    ? String(
+        evaluateExpression(label, {
+          ["github.event.repository.private"]: isPrivate,
+          [macosRunner]: "apple-silicon-pool",
+          ["needs.scope.outputs.packages"]: "true",
+          // The private repository sets this variable; the public one does not.
+          ["vars.MAIA_PRIVATE_RUNNERS"]: isPrivate ? "true" : "",
+        }),
+      )
+    : label;
+};
+
+// D-465: a public repository uses no self-hosted runner, and a private one
+// gets no hosted runner, so the switch happens at the flip by itself.
+void test("every job of every workflow runs self-hosted while private and GitHub-hosted once public", () => {
+  workflowFiles().forEach(({ file, parsed }) => {
+    Object.entries(requireRecord(parsed.jobs)).forEach(([name, job]) => {
+      const where = `${file}: ${name}`;
+      const runsOn = requireRecord(job)["runs-on"];
+      assert.match(runnerFor(runsOn, false), hostedRunner, where);
+      assert.equal(
+        hostedRunner.test(runnerFor(runsOn, true)),
+        alwaysHosted.has(where),
+        where,
+      );
+    });
+  });
   assert.equal(
     workflowJob("native-host-macos")["runs-on"],
-    `\${{ ${macosRunner} }}`,
+    `\${{ github.event.repository.private && ${macosRunner} || 'macos-latest' }}`,
   );
+});
+
+// A scheduled run's event has no repository, so `private` is empty there: a
+// scheduled job must also read the MAIA_PRIVATE_RUNNERS variable, or the
+// private repository's daily run asks for a hosted runner it may not use.
+void test("a scheduled job stays self-hosted while private with no repository in its event", () => {
+  const scheduled = workflowFiles().filter(({ parsed }) =>
+    Object.keys(requireRecord(parsed.on)).includes("schedule"),
+  );
+  assert.ok(scheduled.length > 0);
+  scheduled.forEach(({ file, parsed }) => {
+    Object.entries(requireRecord(parsed.jobs)).forEach(([name, job]) => {
+      const label = String(requireRecord(job)["runs-on"]);
+      /** @param {string} variable */
+      const pick = (variable) =>
+        String(
+          evaluateExpression(label, {
+            // GitHub reads the missing repository field as empty.
+            ["github.event.repository.private"]: "",
+            [macosRunner]: "apple-silicon-pool",
+            ["vars.MAIA_PRIVATE_RUNNERS"]: variable,
+          }),
+        );
+      assert.doesNotMatch(pick("true"), hostedRunner, `${file}: ${name}`);
+      assert.match(pick(""), hostedRunner, `${file}: ${name}`);
+    });
+  });
 });
 
 void test("a watcher runs one command that a fork's read-only token cannot fail", () => {
@@ -1012,7 +1093,7 @@ void test("the CI result job runs whatever the other jobs did, holds no permissi
   const job = workflowJob("result");
   assert.equal(job.name, "CI result");
   assert.equal(job.if, "${{ always() }}");
-  assert.equal(job["runs-on"], "linux-2vcpu");
+  assert.equal(job["runs-on"], lane("linux-2vcpu"));
   assert.equal(job["timeout-minutes"], 2);
   assert.deepEqual(job.permissions, {});
   const steps = workflowSteps(job);
@@ -1225,7 +1306,7 @@ void test("the Node tests run in four shards on the small lane, so the slowest j
   // ran 5.9 to 6.8 minutes on 29 November. The suite uses two workers, so a
   // 2-vCPU runner fits it, and a fourth shard keeps each job near 7 minutes.
   assert.equal(matrixEntries("test-node").length, 4);
-  assert.equal(workflowJob("test-node")["runs-on"], "linux-2vcpu");
+  assert.equal(workflowJob("test-node")["runs-on"], lane("linux-2vcpu"));
   assert.equal(workflowJob("test-node")["timeout-minutes"], 10);
 });
 
@@ -1389,7 +1470,7 @@ void test("skips only the macOS job while no macOS runner is named, and says so"
   );
   assert.equal(
     notice.if,
-    `\${{ always() && ${macosRunner} == '' && steps.scope.outputs.node != 'false' }}`,
+    `\${{ always() && github.event.repository.private && ${macosRunner} == '' && steps.scope.outputs.node != 'false' }}`,
   );
   const run = String(notice.run);
   assert.ok(
@@ -1408,10 +1489,23 @@ void test("skips only the macOS job while no macOS runner is named, and says so"
   });
 });
 
-void test("a pull request from a fork never runs on the macOS runner; every other event does", () => {
+void test("a pull request from a fork never runs on the self-hosted macOS runner; on public, every event runs the hosted one", () => {
   const state = { result: "success", value: "true" };
   assert.equal(gateRuns("native-host-macos", { ...state, fork: true }), false);
   assert.equal(gateRuns("native-host-macos", { ...state, fork: false }), true);
+  const publicRepository = evaluateCondition(
+    workflowJob("native-host-macos").if,
+    {
+      ...pullRequestFrom(true),
+      ["github.event.repository.private"]: "false",
+      [macosRunner]: "",
+      ["needs.scope.outputs.node"]: "true",
+      ["needs.scope.outputs.tested"]: "false",
+      ["needs.scope.result"]: "success",
+    },
+    false,
+  );
+  assert.equal(publicRepository, true);
   ["merge_group", "push"].forEach((event) => {
     assert.equal(
       gateRuns("native-host-macos", { ...state, event }),
@@ -1492,8 +1586,11 @@ void test("the scope job says what a pull request from a fork does not run", () 
 void test("checks both native process hosts on their own operating systems", () => {
   const linux = workflowJob("native-host-linux");
   const macos = workflowJob("native-host-macos");
-  assert.equal(linux["runs-on"], "linux-4vcpu-hwe");
-  assert.equal(macos["runs-on"], `\${{ ${macosRunner} }}`);
+  assert.equal(linux["runs-on"], lane("linux-4vcpu-hwe"));
+  assert.equal(
+    macos["runs-on"],
+    `\${{ github.event.repository.private && ${macosRunner} || 'macos-latest' }}`,
+  );
   assert.match(
     /** @type {string} */ (
       workflowStep(
@@ -1560,7 +1657,7 @@ void test("measures every pull request, merge group and push that changes a pack
 
 void test("the metrics job runs on a 4-vCPU lane with the full history, in a fixed step order", () => {
   const metrics = workflowJob("metrics");
-  assert.equal(metrics["runs-on"], "linux-4vcpu");
+  assert.equal(metrics["runs-on"], lane("linux-4vcpu"));
   const checkout = requireRecord(
     workflowStep(metrics, "Check out source").with,
   );

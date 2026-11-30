@@ -47,6 +47,13 @@ env:
 # means the change cannot affect it. A push to main whose commits passing pull
 # request or merge group runs already tested also skips the test jobs (the
 # tested output).
+#
+# Each job picks its runner by the repository's visibility (D-465): a
+# self-hosted lane while the repository is private, where hosted jobs are
+# refused, and a GitHub-hosted runner once it is public, where no job uses a
+# self-hosted runner. The switch happens by itself at the flip, and a fork,
+# which only a public repository has, runs on hosted runners alone. The cancel
+# watchers do not start for a fork: its read-only token cannot cancel a run.
 jobs:
   scope:
     name: Decide which jobs run
@@ -54,7 +61,7 @@ jobs:
     # except the independent growth job waits for it. The lanes share one
     # capacity budget and none is reserved, so it can queue behind busy 4-vCPU
     # jobs.
-    runs-on: linux-2vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 5
     # actions: read finds a pull request or merge group run and its artifact;
     # pull-requests: read finds the pull request a pushed commit came from.
@@ -116,15 +123,15 @@ jobs:
           node scripts/quality/change-scope.mjs --include @maiaos/web --github-output web plan
           node scripts/quality/change-scope.mjs --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan
       - name: Say that macOS does not run without a macOS runner
-        if: ${{ always() && vars.MAIA_MACOS_RUNNER == '' && steps.scope.outputs.node != 'false' }}
+        if: ${{ always() && github.event.repository.private && vars.MAIA_MACOS_RUNNER == '' && steps.scope.outputs.node != 'false' }}
         run: |
           echo "::warning title=macOS process host::macOS not run: the repository variable MAIA_MACOS_RUNNER names no self-hosted macOS runner"
           echo "**macOS not run: no self-hosted macOS runner (MAIA_MACOS_RUNNER is empty).** The macOS process host job is skipped, not passed." >> "$GITHUB_STEP_SUMMARY"
       - name: Say what a pull request from a fork does not run
         if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
-          echo "::warning title=Pull request from a fork::not run: the macOS process host job and the Linux process host steps that can use sudo; the merge group runs them"
-          echo "**Not run for a pull request from a fork: the macOS process host job and the Linux process host steps that can use sudo.** They are skipped, not passed; the merge group runs them." >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning title=Pull request from a fork::not run: the Linux process host steps that can use sudo; the merge group runs them"
+          echo "**Not run for a pull request from a fork: the Linux process host steps that can use sudo.** They are skipped, not passed; the merge group runs them." >> "$GITHUB_STEP_SUMMARY"
 
   quality:
     name: Format, lint, typecheck, build
@@ -134,7 +141,7 @@ jobs:
     # nothing here, so its checks take about a minute and fit the small lane,
     # which is free sooner. Such a change then uses no 4-vCPU runner at all.
     # A failed scope job leaves no output, and the job fails on either lane.
-    runs-on: ${{ needs.scope.outputs.packages == 'false' && 'linux-2vcpu' || 'linux-4vcpu' }}
+    runs-on: ${{ github.event.repository.private && (needs.scope.outputs.packages == 'false' && 'linux-2vcpu' || 'linux-4vcpu') || 'ubuntu-latest' }}
     # A cold Turborepo cache takes about 10 minutes on a hosted runner.
     timeout-minutes: 20
     steps:
@@ -233,7 +240,7 @@ jobs:
     # request far behind main from reading old commits' acceptances across a
     # shallow boundary. Only the CI result job waits on it. It runs on the
     # small lane; the lanes share one capacity budget.
-    runs-on: linux-2vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 5
     # pull-requests: read reads the description of the pull request.
     permissions:
@@ -308,7 +315,7 @@ jobs:
   # matched text, an author or an email, and no step uploads the report.
   secret-scan:
     name: Secrets in the commits of the change
-    runs-on: linux-2vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 5
     env:
       SCANNER_ARCHIVE_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
@@ -386,7 +393,7 @@ jobs:
     name: Package tests (${{ matrix.shard }})
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.packages != 'false' && needs.scope.outputs.tested != 'true')) }}
-    runs-on: linux-2vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 10
     env:
       MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
@@ -430,7 +437,7 @@ jobs:
     if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.node != 'false' && needs.scope.outputs.tested != 'true')) }}
     # The suite runs two Vitest workers, so a 2-vCPU runner fits it and is free
     # sooner than a 4-vCPU one; four shards keep each job under its limit.
-    runs-on: linux-2vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 10
     env:
       MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
@@ -483,7 +490,7 @@ jobs:
     name: Package tests (${{ matrix.shard }})
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.web != 'false' && needs.scope.outputs.tested != 'true')) }}
-    runs-on: linux-2vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 20
     env:
       MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
@@ -525,7 +532,7 @@ jobs:
     name: Client renderer E2E
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.client != 'false' && needs.scope.outputs.tested != 'true')) }}
-    runs-on: linux-4vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-4vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - name: Require the scope job
@@ -570,9 +577,11 @@ jobs:
     # the upgrade suite checks across a Node stop and start, and this file.
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.native != 'false' && needs.scope.outputs.tested != 'true')) }}
-    # The pool lane whose kernel has Landlock ABI 6 or later (Linux 6.12), so
-    # every lifecycle scenario runs, not only the helper's refusal.
-    runs-on: linux-4vcpu-hwe
+    # A runner whose kernel has Landlock ABI 6 or later (Linux 6.12), so
+    # every lifecycle scenario runs, not only the helper's refusal: the pool
+    # lane while private, and on public the hosted Ubuntu image, whose kernel
+    # was 7.0 on 22 November 2026.
+    runs-on: ${{ github.event.repository.private && 'linux-4vcpu-hwe' || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
       - name: Require the scope job
@@ -647,14 +656,13 @@ jobs:
     name: macOS process host
     # It runs when the Node or one of its dependencies changed.
     needs: scope
-    # Every job runs on a self-hosted runner. The repository variable
-    # MAIA_MACOS_RUNNER names the label of a self-hosted macOS (Apple silicon)
-    # runner; while it is empty the job is skipped (never passed) and the
-    # scope job says so. That runner outlives its jobs, so a pull request from
-    # a fork never runs on it: the job is skipped, the scope job says so, and
-    # the merge group runs it.
-    if: ${{ !cancelled() && vars.MAIA_MACOS_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.scope.result != 'success' || (needs.scope.outputs.node != 'false' && needs.scope.outputs.tested != 'true')) }}
-    runs-on: ${{ vars.MAIA_MACOS_RUNNER }}
+    # Once public it runs on GitHub's hosted macOS runner. While private, the
+    # repository variable MAIA_MACOS_RUNNER names the label of a self-hosted
+    # macOS (Apple silicon) runner; while it is empty the job is skipped (never
+    # passed) and the scope job says so. That runner outlives its jobs, so a
+    # pull request from a fork never runs on it.
+    if: ${{ !cancelled() && (github.event.repository.private == false || vars.MAIA_MACOS_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (needs.scope.result != 'success' || (needs.scope.outputs.node != 'false' && needs.scope.outputs.tested != 'true')) }}
+    runs-on: ${{ github.event.repository.private && vars.MAIA_MACOS_RUNNER || 'macos-latest' }}
     timeout-minutes: 20
     steps:
       - name: Require the scope job
@@ -703,7 +711,7 @@ jobs:
     # run that measures the base builds twice.
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.packages != 'false') }}
-    runs-on: linux-4vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-4vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
       actions: read
@@ -835,7 +843,7 @@ jobs:
       - native-host-macos
       - metrics
     if: ${{ always() }}
-    runs-on: linux-2vcpu
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 2
     permissions: {}
     steps:
@@ -863,9 +871,9 @@ jobs:
   # self-hosted pool; a push to main never does and runs every job to the end.
   # Each gate has its own watcher: it starts as soon as that gate ends, so the
   # gate still reports failure, and the rest of the run reports cancelled. A
-  # fork's read-only token cannot cancel, so the run then continues. The growth
-  # budget by design never stops the tests, so it has no watcher. A watcher
-  # runs on the small pool lane: it shares the pool's capacity budget, so it
+  # fork's read-only token cannot cancel, so no watcher starts for it. The growth
+  # budget by design never stops the tests, so it has no watcher. While
+  # private, a watcher runs on the small pool lane: it shares the pool's capacity budget, so it
   # can wait behind busy jobs before it cancels the run. The macOS watcher
   # stays on a hosted runner with the macOS gate it watches: while hosted
   # runners are blocked, that gate fails without starting, and a pool watcher
@@ -874,8 +882,8 @@ jobs:
   cancel-after-quality:
     name: Cancel the run if Format, lint, typecheck, build fails
     needs: quality
-    if: ${{ failure() && github.event_name == 'pull_request' }}
-    runs-on: linux-2vcpu
+    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 2
     permissions:
       actions: write
@@ -889,8 +897,8 @@ jobs:
   cancel-after-test:
     name: Cancel the run if Package tests fails
     needs: test
-    if: ${{ failure() && github.event_name == 'pull_request' }}
-    runs-on: linux-2vcpu
+    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 2
     permissions:
       actions: write
@@ -904,8 +912,8 @@ jobs:
   cancel-after-test-node:
     name: Cancel the run if Node package tests fails
     needs: test-node
-    if: ${{ failure() && github.event_name == 'pull_request' }}
-    runs-on: linux-2vcpu
+    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 2
     permissions:
       actions: write
@@ -919,8 +927,8 @@ jobs:
   cancel-after-test-web:
     name: Cancel the run if Web package tests fails
     needs: test-web
-    if: ${{ failure() && github.event_name == 'pull_request' }}
-    runs-on: linux-2vcpu
+    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 2
     permissions:
       actions: write
@@ -934,8 +942,8 @@ jobs:
   cancel-after-client-e2e:
     name: Cancel the run if Client renderer E2E fails
     needs: client-e2e
-    if: ${{ failure() && github.event_name == 'pull_request' }}
-    runs-on: linux-2vcpu
+    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 2
     permissions:
       actions: write
@@ -949,8 +957,8 @@ jobs:
   cancel-after-native-host-linux:
     name: Cancel the run if Linux process host fails
     needs: native-host-linux
-    if: ${{ failure() && github.event_name == 'pull_request' }}
-    runs-on: linux-2vcpu
+    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 2
     permissions:
       actions: write
@@ -964,8 +972,8 @@ jobs:
   cancel-after-native-host-macos:
     name: Cancel the run if macOS process host fails
     needs: native-host-macos
-    if: ${{ failure() && github.event_name == 'pull_request' }}
-    runs-on: linux-2vcpu
+    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
     timeout-minutes: 2
     permissions:
       actions: write
