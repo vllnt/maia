@@ -663,9 +663,12 @@ export const UNCOVERED: Readonly<Record<string, string>> = {
     "overflow.spec renders the onboarding page; no spec walks its steps.",
   ["project-settings-change"]:
     "No spec changes a Project's instructions or removes its knowledge.",
-  ["review-changes"]: "shell/review.spec.ts: the tests are test.fixme.",
-  ["review-comments"]: "shell/review.spec.ts: the tests are test.fixme.",
-  ["review-pull-request"]: "shell/review.spec.ts: the tests are test.fixme.",
+  ["review-changes"]:
+    "No spec yet: it needs a seeded Session with a worktree and a diff.",
+  ["review-comments"]:
+    "No spec yet: it needs a seeded Session with a worktree and a diff.",
+  ["review-pull-request"]:
+    "No spec yet: it needs a seeded Session with a linked pull request.",
   ["routine-control"]:
     "No spec pauses, resumes, runs or disables a Routine yet.",
   ["session-answer"]:

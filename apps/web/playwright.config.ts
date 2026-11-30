@@ -5,11 +5,30 @@ import { webPorts } from "./scripts/ports.ts";
 const { next } = webPorts().e2e;
 
 /**
- * What the tablet projects skip: the export's specs, as every project does,
- * and the latency spec, whose reads do not change with the width. Desktop and
- * the phone width run it, since the mobile shell hosts every flow (D-381).
+ * What the phone width skips besides the export's specs: the specs that
+ * check no layout, so desktop alone runs them. The Node's change stream
+ * (`changes.spec.ts`, which also adds a Session to the shared Node each
+ * run) and the printed link's address handling (`printed-link.spec.ts`;
+ * `signed-out.spec.ts` signs in at every width) read the same at any width.
  */
-const TABLETS_SKIP = ["export/**", "shell/latency.spec.ts"];
+const MOBILE_SKIP = [
+  "export/**",
+  "shell/changes.spec.ts",
+  "shell/printed-link.spec.ts",
+];
+
+/**
+ * What the tablet projects skip: what the phone width skips, the latency
+ * spec, whose reads do not change with the width, and the launcher, which
+ * takes the desktop path at tablet widths. Desktop and the phone width run
+ * the latency spec and the launcher, since the mobile shell hosts every
+ * flow (D-381).
+ */
+const TABLETS_SKIP = [
+  ...MOBILE_SKIP,
+  "shell/latency.spec.ts",
+  "shell/launcher.spec.ts",
+];
 
 /**
  * The web app runs in a real browser against a test Node. Next serves the
@@ -58,6 +77,7 @@ export default defineConfig({
     },
     {
       name: "mobile",
+      testIgnore: MOBILE_SKIP,
       use: {
         ...devices["Desktop Chrome"],
         hasTouch: true,
