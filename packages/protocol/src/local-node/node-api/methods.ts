@@ -239,6 +239,8 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "session.command.preview",
   "session.command.send",
   "session.create",
+  "session.detach.confirm",
+  "session.detach.preview",
   "session.diff",
   "session.events.list",
   "session.fork.confirm",

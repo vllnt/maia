@@ -53,6 +53,8 @@ export const LOCAL_NODE_CALL_ENTRIES = [
   ["workspace.code-host.show", "none"],
   ["connection.executors.list", "none"],
   ["connection.executors.show", "none"],
+  ["session.detach.preview", "none"],
+  ["session.detach.confirm", "command-id"],
   ["reference.resolve", "none"],
   ["events.read", "none"],
   ["session.pause.preview", "none"],

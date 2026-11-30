@@ -27,7 +27,10 @@ const ownedSchema = Schema.Struct({
   nativeId: Schema.String,
 });
 
-/** Native IDs of the executor Sessions Maia runs, adopted ones included. */
+/**
+ * Native IDs of the executor Sessions Maia runs, adopted ones included. A
+ * detached Session gave its native session up, so it holds none.
+ */
 const readOwned = (database: DatabaseSync) =>
   decodeRows(
     ownedSchema,
@@ -38,7 +41,11 @@ const readOwned = (database: DatabaseSync) =>
          FROM session_runtime_activations AS activation
          JOIN session_executor_bindings AS binding
            ON binding.session_id = activation.session_id
-         WHERE activation.runtime_thread_id IS NOT NULL`,
+         WHERE activation.runtime_thread_id IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM session_detachments
+             WHERE session_detachments.session_id = activation.session_id
+           )`,
       )
       .all(),
   );
@@ -123,6 +130,30 @@ export const readTarget = (
     ? undefined
     : Schema.decodeUnknownSync(targetSchema)(row);
 };
+
+/**
+ * The ready Workspaces whose primary checkout is this directory, at most two:
+ * an attach that names no Workspace needs one and no second.
+ */
+export const readWorkspacesAt = (
+  database: DatabaseSync,
+  checkoutPath: string,
+): readonly string[] =>
+  decodeRows(
+    Schema.Struct({ workspaceId: Schema.String }),
+    database
+      .prepare(
+        `SELECT workspaces.workspace_id AS workspaceId
+         FROM workspaces
+         JOIN workspace_checkouts
+           ON workspace_checkouts.workspace_id = workspaces.workspace_id
+           AND workspace_checkouts.role = 'primary'
+           AND workspace_checkouts.state = 'ready'
+         WHERE workspace_checkouts.path = ? AND workspaces.state = 'ready'
+         ORDER BY workspaces.workspace_id LIMIT 2`,
+      )
+      .all(checkoutPath),
+  ).map(({ workspaceId }) => workspaceId);
 
 export const readConnection = (
   database: DatabaseSync,

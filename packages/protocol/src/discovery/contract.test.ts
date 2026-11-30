@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
+import { findEventKind } from "../event/index.js";
 import { agentExposureOf } from "../feature/index.js";
 import { receiptListParametersSchema } from "../local-node/index.js";
 import {
@@ -12,13 +13,21 @@ import {
   ALREADY_ADOPTED_ERROR_CODE,
   discoverySessionsListParametersSchema,
   discoverySessionsListResultSchema,
+  SESSION_DETACHED_ERROR_CODE,
+  SESSION_READ_ONLY_ERROR_CODE,
   sessionAdoptAlreadyAdoptedSchema,
   sessionAdoptConfirmParametersSchema,
   sessionAdoptConfirmResultSchema,
   sessionAdoptPreviewParametersSchema,
   sessionAdoptPreviewResultSchema,
+  sessionAttachmentChangedSchema,
+  sessionDetachConfirmParametersSchema,
+  sessionDetachConfirmResultSchema,
+  sessionDetachPreviewParametersSchema,
+  sessionDetachPreviewResultSchema,
   sessionHistoryReadParametersSchema,
   sessionHistoryReadResultSchema,
+  sessionWriterSchema,
 } from "./contract.js";
 
 const at = "2026-10-02T00:00:00.000Z";
@@ -373,20 +382,164 @@ describe("discovery contracts", () => {
     ).toThrow();
   });
 
+  it("attaches by runtime and native id alone, and states who writes", () => {
+    const attach = {
+      attach: true,
+      commandId: "command_01",
+      cwd: "/work/app",
+      executor: "claude-code",
+      nativeId,
+    };
+    expect(sessionAdoptPreviewParametersSchema.parse(attach)).toEqual(attach);
+    [
+      { ...attach, attach: false },
+      { ...attach, cwd: "work/app" },
+      { ...attach, cwd: "" },
+    ].forEach((invalid) => {
+      expect(() =>
+        sessionAdoptPreviewParametersSchema.parse(invalid),
+      ).toThrow();
+    });
+    expect(
+      sessionAdoptPreviewResultSchema.parse({
+        ...adoptPreview,
+        liveness: "live",
+        livenessEvidence: "pid-record",
+        writer: "external",
+      }).writer,
+    ).toBe("external");
+    expect(sessionAdoptPreviewResultSchema.parse(adoptPreview).writer).toBe(
+      undefined,
+    );
+    expect(() =>
+      sessionAdoptPreviewResultSchema.parse({
+        ...adoptPreview,
+        writer: "both",
+      }),
+    ).toThrow();
+    expect(sessionWriterSchema.safeParse("maia").success).toBe(true);
+    expect(SESSION_READ_ONLY_ERROR_CODE).toBe("session_read_only");
+    expect(SESSION_DETACHED_ERROR_CODE).toBe("session_detached");
+  });
+
+  it("releases a claim by one sealed preview, with a receipt on the Session", () => {
+    const change = { commandId: "command_01", sessionId: "session_01" };
+    const sealed = {
+      inputDigest: "a".repeat(64),
+      proof: "p".repeat(43),
+      validUntil: later,
+    };
+    const attachment = {
+      executor: "claude-code",
+      nativeId,
+      writer: "external",
+    } as const;
+    expect(sessionDetachPreviewParametersSchema.parse(change)).toEqual(change);
+    expect(() =>
+      sessionDetachPreviewParametersSchema.parse({ ...change, force: true }),
+    ).toThrow();
+    const previewed = {
+      ...change,
+      ...sealed,
+      attachment,
+      method: "session.detach.preview",
+    } as const;
+    expect(sessionDetachPreviewResultSchema.parse(previewed)).toEqual(
+      previewed,
+    );
+    expect(
+      sessionDetachConfirmParametersSchema.parse({ ...change, ...sealed }),
+    ).toEqual({ ...change, ...sealed });
+    [
+      change,
+      { ...change, ...sealed, proof: "short" },
+      { ...change, ...sealed, inputDigest: digest },
+    ].forEach((invalid) => {
+      expect(() =>
+        sessionDetachConfirmParametersSchema.parse(invalid),
+      ).toThrow();
+    });
+    const confirmed = {
+      attachment,
+      commandId: "command_01",
+      delivery: "new",
+      method: "session.detach.confirm",
+      receipt: receipt("session.detach.confirm", "session", "session_01"),
+      sessionId: "session_01",
+    } as const;
+    expect(sessionDetachConfirmResultSchema.parse(confirmed)).toEqual(
+      confirmed,
+    );
+    [
+      { ...confirmed, sessionId: "session_02" },
+      {
+        ...confirmed,
+        receipt: receipt("session.adopt.confirm", "session", "session_01"),
+      },
+      { ...confirmed, attachment: { ...attachment, writer: "nobody" } },
+    ].forEach((invalid) => {
+      expect(() => sessionDetachConfirmResultSchema.parse(invalid)).toThrow();
+    });
+    expect(
+      localNodeRequestPayloadSchema.parse({
+        method: "session.detach.preview",
+        parameters: change,
+      }).method,
+    ).toBe("session.detach.preview");
+    expect(localNodeSuccessResultSchema.parse(confirmed).method).toBe(
+      "session.detach.confirm",
+    );
+  });
+
+  it("journals an attach and a detach as ids and codes, with no text", () => {
+    const changed = {
+      holder: "external",
+      nativeId,
+      reason: "attach",
+      runtime: "claude-code",
+      sessionId: "session_01",
+    };
+    expect(sessionAttachmentChangedSchema.parse(changed)).toEqual(changed);
+    [
+      { ...changed, reason: "handoff" },
+      { ...changed, holder: "another" },
+      { ...changed, prompt: "hello" },
+    ].forEach((invalid) => {
+      expect(() => sessionAttachmentChangedSchema.parse(invalid)).toThrow();
+    });
+    (["session.attached", "session.detached"] as const).forEach((kind) => {
+      const registered = findEventKind(kind);
+      expect(registered).toMatchObject({
+        exposure: "internal",
+        source: "session",
+      });
+      expect(registered?.payloadSchema?.safeParse(changed).success).toBe(true);
+      expect(
+        registered?.payloadSchema?.safeParse({ ...changed, text: "hi" })
+          .success,
+      ).toBe(false);
+    });
+  });
+
   it("keeps mutations human-only and exposes metadata reads to coordinators", () => {
     expect(agentExposureOf("discovery.sessions.list").access).toBe(
       "unsupported",
     );
     expect(agentExposureOf("session.history.read").access).toBe("unsupported");
-    (["session.adopt.confirm", "session.adopt.preview"] as const).forEach(
-      (method) => {
-        expect(agentExposureOf(method).access).toBe("human-only");
-        expect(COORDINATOR_TOOL_OPERATIONS).not.toContain(method);
-        expect(
-          receiptListParametersSchema.safeParse({ limit: 1, method }).success,
-        ).toBe(method.endsWith(".confirm"));
-      },
-    );
+    (
+      [
+        "session.adopt.confirm",
+        "session.adopt.preview",
+        "session.detach.confirm",
+        "session.detach.preview",
+      ] as const
+    ).forEach((method) => {
+      expect(agentExposureOf(method).access).toBe("human-only");
+      expect(COORDINATOR_TOOL_OPERATIONS).not.toContain(method);
+      expect(
+        receiptListParametersSchema.safeParse({ limit: 1, method }).success,
+      ).toBe(method.endsWith(".confirm"));
+    });
     expect(COORDINATOR_TOOL_OPERATIONS).toContain("discovery.sessions.list");
     expect(COORDINATOR_TOOL_OPERATIONS).toContain("session.history.read");
   });

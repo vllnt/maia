@@ -7,6 +7,11 @@ import {
 } from "../runtime/errors/index.js";
 
 import { confirmAdoption, previewAdoption } from "./adoption/index.js";
+import {
+  confirmDetach,
+  type DetachServices,
+  previewDetach,
+} from "./claim/index.js";
 import type { DiscoveryRequest, DiscoveryResult } from "./contract.js";
 import {
   type DiscoveryServices,
@@ -14,9 +19,10 @@ import {
   readSessionHistory,
 } from "./sessions/index.js";
 
-export type DiscoveryRequestServices = DiscoveryServices & {
-  readonly profile: string;
-};
+export type DiscoveryRequestServices = DetachServices &
+  DiscoveryServices & {
+    readonly profile: string;
+  };
 
 const operatorRequired = () =>
   makeNodeRuntimeError(
@@ -49,13 +55,17 @@ const dispatch = (
       return confirmAdoption(services, actorId, request.parameters);
     case "session.adopt.preview":
       return previewAdoption(services, actorId, request.parameters);
+    case "session.detach.confirm":
+      return confirmDetach(services, actorId, request.parameters);
+    case "session.detach.preview":
+      return previewDetach(services, actorId, request.parameters);
     case "session.history.read":
       return readSessionHistory(services, request.parameters);
   }
 };
 
 /**
- * Native session discovery, history and adoption serve the Node's operator:
+ * Native session discovery, history, adoption and detach serve the Node's operator:
  * a person through the CLI or Desktop, or their coordinator over MCP. Read access to history grants no disclosure, so workers get none.
  */
 export const executeDiscoveryRequest = (

@@ -4,6 +4,7 @@ import type { Effect } from "effect";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { AdoptSessionInput } from "../../session/index.js";
 import type { PersistedCommandResult } from "../../storage/journal/index.js";
+import type { ClaimDatabaseOperations } from "../claim/index.js";
 
 /** What Maia itself knows: its own native IDs, adoptions and Projects. */
 export type MaiaKnowledge = {
@@ -66,7 +67,7 @@ export type SystemDefaultConnection = {
   readonly enabled: boolean;
 };
 
-export type DiscoveryDatabaseOperations = {
+export type DiscoveryDatabaseOperations = ClaimDatabaseOperations & {
   readonly confirmAdoption: (
     input: Omit<AdoptSessionInput, "consume"> & { readonly previewId: string },
   ) => Effect.Effect<PersistedCommandResult, NodeRuntimeError>;
@@ -79,6 +80,9 @@ export type DiscoveryDatabaseOperations = {
   readonly readAdoptionTarget: (
     workspaceId: string,
   ) => Effect.Effect<AdoptionTarget | undefined, NodeRuntimeError>;
+  readonly readAdoptionWorkspacesAt: (
+    checkoutPath: string,
+  ) => Effect.Effect<readonly string[], NodeRuntimeError>;
   readonly readDiscoveryKnowledge: Effect.Effect<
     MaiaKnowledge,
     NodeRuntimeError

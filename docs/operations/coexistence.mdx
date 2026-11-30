@@ -3,7 +3,7 @@ title: Run Maia beside another session manager
 description: The planned design for driving the same harness sessions from Maia and from another session manager, one writer at a time, with its limits and commands.
 ---
 
-This page states a design that is **Planned**. Nothing on it is built except what the section "What works today" lists. The rows are COE-1a to COE-1w in the [roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md), and the command grammar below can still change until its operations land.
+This page states a design that is **Planned**, with its first slice built: attach and detach (COE-1a) are a **source candidate**. Nothing else on it is built except what the section "What works today" lists. The rows are COE-1a to COE-1w in the [roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md), and the planned command grammar below can still change until its operations land.
 
 ## The goal
 
@@ -69,42 +69,66 @@ Other limits:
 
 ## Commands
 
-Planned grammar. Each mutating command is a preview and a confirmation, and follows the headless rule: `--json`, stable exit codes, `--dry-run` with a preview, apply by the preview's digest, and `--yes` only where your role may confirm.
+Each mutating command is a preview and a confirmation, and follows the headless rule: `--json`, stable exit codes, `--dry-run` with a preview, apply by the preview's digest, and `--yes` only where your role may confirm.
+
+### Attach and detach (source candidate)
 
 ```sh
-maia session attach --runtime <executor> --external-id <id> [--cwd <dir>]
-maia session detach <session>
-maia session handoff <session> --to <maia|external>
+maia session attach --runtime <executor-id> --external-id <id> [--cwd <dir>] [--workspace <workspace-id>] [--dry-run | --yes]
+maia session detach <session-id> [--dry-run | --yes]
 ```
 
-- `session attach --runtime` attaches a native session in place. A session that is live elsewhere attaches read-only. `--cwd` names the directory the session ran in; Maia refuses when the runtime's own record names another.
-- `session detach` releases Maia's claim and its lease. The native session is left untouched, and the other driver keeps it.
-- `session handoff --to maia` takes the lease when the evidence shows no other writer. `--to external` releases the lease and marks the Session read-only.
+- `session attach --runtime` attaches a native session in place: one claim, no copy, no fork. `--runtime` takes `claude-code` or `codex-cli`, and `--external-id` the runtime's own id for the session.
+- **Who writes.** A session that ended attaches with Maia as the writer, and `maia session resume` continues it. A session that is running, was active in the last two minutes, or has no evidence Maia can read attaches **read-only**: the preview says `read-only (another driver holds it)`, and Maia sends it no turn. `--attest-ended` is your statement that nothing else runs a session that keeps no evidence; it never overrides a live reading.
+- **`--cwd`** names the directory the session ran in. It is a check, not a move: Maia refuses when the runtime's own record names another directory.
+- **`--workspace`** is optional. Without it, Maia takes the one ready Workspace whose primary checkout is the session's directory, and refuses when it finds none or more than one.
+- A second attach of the same native session answers with the Session that already holds the claim.
+- `session detach` releases Maia's claim. Maia reads and writes nothing in the runtime's files, and the other driver keeps the session. Stop the Session first when Maia runs it. The Maia Session stays as a record and never resumes that native session; attach the native session again to get a new Session.
 
-`maia session attach` with a Session id and no `--runtime` already exists and keeps its meaning: it follows the live items of a Session. On a read-only Session that stream carries the tail.
+`maia session attach` with a Session id and no `--runtime` keeps its meaning: it follows the live items of a Session.
 
 ```sh
 maia --json session attach --runtime claude-code --external-id <id> --dry-run
-maia session attach <session>
-maia session handoff <session> --to maia
-maia session handoff <session> --to external
-maia session detach <session>
+maia session attach --runtime claude-code --external-id <id> --yes
+maia --json session detach <session-id> --dry-run
+maia session detach <session-id> --yes
 ```
 
-Four journal events record every change: `session.attached`, `session.detached`, `session.lease.acquired` and `session.lease.released`. Each names the Session, the runtime, the native id, the holder and a reason. None carries prompt or transcript text.
+To apply the exact preview you reviewed, pass the preview's JSON back on standard input with `--confirm-stdin`.
+
+Two refusals have their own error code. `session_read_only`: another driver holds the native session, so Maia launches nothing on it. `session_detached`: a detach released the claim, so Maia no longer resumes the Session.
+
+Until the handoff lands, a read-only Session becomes writable in one way: once the session has ended in the other driver, detach it and attach it again. Maia refuses a read-only Session where it would launch the runtime, so a turn you send to it is accepted and then fails with `session_read_only`; the refusal at the moment you send comes with COE-1b and COE-1c.
+
+### Handoff (planned)
+
+```sh
+maia session handoff <session-id> --to <maia|external>
+```
+
+- `session handoff --to maia` takes the lease when the evidence shows no other writer. `--to external` releases the lease and marks the Session read-only.
+- On a read-only Session, `maia session attach <session-id>` will carry the tail.
+
+### Events
+
+Four journal events record every change: `session.attached`, `session.detached`, `session.lease.acquired` and `session.lease.released`. Each names the Session, the runtime, the native id, the holder and a reason. None carries prompt or transcript text. The first two are written today; the lease pair comes with COE-1b.
 
 ## What works today
 
 These are a source candidate: built and tested, not release-qualified.
 
 - `maia import scan` lists native sessions on the machine that Maia did not start.
-- `maia session adopt` attaches an **ended** native session in place after a preview and a confirmation. It refuses a session that is live elsewhere.
+- `maia session attach --runtime` attaches a native session in place after a preview and a confirmation: an ended one with Maia as the writer, any other one read-only.
+- `maia session adopt` is the ended-session case of the same operation and the same claim. It still refuses a session that is live elsewhere.
+- `maia session detach` releases a claim and leaves the native session untouched.
+- Before any launch, Maia refuses a Session whose claim another driver writes and one that was detached.
 - `maia session history read` reads one bounded page of a native session's past messages.
-- When you run `maia session resume` on an adopted Session, Maia reads the native session's liveness again and refuses when another client runs it or the evidence is unreadable. A launch nobody asks for, such as the recovery at a Node start or a relaunch after a failure, makes that new read for a Session with host authority alone.
+- When you run `maia session resume` on an attached Session that Maia writes, Maia reads the native session's liveness again and refuses when another client runs it or the evidence is unreadable. A launch nobody asks for, such as the recovery at a Node start or a relaunch after a failure, makes that new read for a Session with host authority alone.
+- The events `session.attached` and `session.detached`.
 
 A read that waits on a runtime's own process ends after 10 seconds: a scan reports the runtime that did not answer as an unavailable source and still lists the others, and an adoption, a history read or a resume is refused with a retryable `deadline_exceeded`.
 
-Missing today, and planned in COE-1: attaching a live session, the lease with its expiry and handoff, the evidence check before every turn of every attached Session, the live tail, the release of a claim, the back-off during a turn, and the four journal events.
+Missing today, and planned in COE-1: the lease with its expiry and handoff, the evidence check before every turn of every attached Session, the live tail, the back-off during a turn, and the two lease events. Until they land, nothing in Maia notices another driver that sends a turn to a session Maia writes, outside the two reads above.
 
 ## Moving to Maia step by step
 

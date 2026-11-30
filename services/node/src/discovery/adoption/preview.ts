@@ -4,9 +4,10 @@ import {
   type SessionAdoptPreviewParameters,
   type SessionAdoptPreviewResult,
   sessionAdoptPreviewResultSchema,
+  type SessionWriter,
 } from "@maiaos/protocol";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { VENDOR_FACTS } from "../../harness/registry/index.js";
 import {
@@ -60,6 +61,7 @@ type Binding = HostAdoption &
     | "workingDirectory"
     | "workingDirectoryOrigin"
     | "workspaceId"
+    | "writer"
   >;
 
 const requireConnection = Effect.fn("Discovery.requireAdoptionConnection")(
@@ -129,17 +131,76 @@ const requireTarget = Effect.fn("Discovery.requireAdoptionTarget")(function* (
 });
 
 /**
+ * A request that names no Workspace takes the one ready Workspace whose
+ * primary checkout is the session's own directory; none, or more than one,
+ * refuses and asks for the Workspace by name.
+ */
+const workspaceAt = Effect.fn("Discovery.adoptionWorkspaceAt")(function* (
+  services: DiscoveryServices,
+  directory: string | undefined,
+) {
+  if (directory === undefined)
+    return yield* Effect.fail(
+      refused("The session's directory no longer exists."),
+    );
+  const [workspaceId, other] =
+    yield* services.database.readAdoptionWorkspacesAt(directory);
+  if (workspaceId === undefined || other !== undefined)
+    return yield* Effect.fail(
+      refused(
+        `Maia found ${workspaceId === undefined ? "no" : "more than one"} ready Workspace whose primary checkout is ${directory}; name the Workspace (CLI: --workspace).`,
+      ),
+    );
+  return workspaceId;
+});
+
+/** A `cwd` the caller names has to be the directory the runtime recorded, or its real path. */
+const requireRecordedCwd = (
+  given: string | undefined,
+  recorded: string,
+  directory: string | undefined,
+): Effect.Effect<void, NodeRuntimeError> =>
+  given === undefined || given === recorded || given === directory
+    ? Effect.void
+    : Effect.fail(
+        refused(
+          `The runtime recorded this session in ${recorded}, not in ${given}.`,
+        ),
+      );
+
+/** Whether the session ran in the Workspace checkout; Claude Code resumes from no other directory. */
+const originOf = (
+  executor: SessionAdoptPreviewParameters["executor"],
+  place: { readonly checkoutPath: string; readonly directory?: string },
+): Effect.Effect<"original" | "relocated", NodeRuntimeError> => {
+  if (place.directory === place.checkoutPath) return Effect.succeed("original");
+  return executor === EXECUTOR_IDS.claudeCode
+    ? Effect.fail(
+        refused(
+          `Claude Code resumes a session from its own directory, and this one ran outside the Workspace checkout ${place.checkoutPath}.`,
+        ),
+      )
+    : Effect.succeed("relocated");
+};
+
+/**
  * The adopted Session runs in the Workspace's primary checkout, the one
  * directory whose identity Maia revalidates before every launch. Claude
- * Code resumes a session from its own directory and nowhere else.
+ * Code resumes a session from its own directory and nowhere else. A `cwd`
+ * the caller names has to be the directory the runtime recorded.
  */
 const placement = Effect.fn("Discovery.adoptionPlacement")(function* (
   services: DiscoveryServices,
   parameters: SessionAdoptPreviewParameters,
   cwd: string,
 ) {
-  const target = yield* requireTarget(services, parameters.workspaceId);
   const location = yield* locateSession(services.fileSystem, cwd);
+  yield* requireRecordedCwd(parameters.cwd, cwd, location.directory);
+  const target = yield* requireTarget(
+    services,
+    parameters.workspaceId ??
+      (yield* workspaceAt(services, location.directory)),
+  );
   if (location.repository?.gitCommonDirectory !== target.gitCommonDirectory)
     return yield* Effect.fail(
       refused(
@@ -148,14 +209,10 @@ const placement = Effect.fn("Discovery.adoptionPlacement")(function* (
           : "The session ran in another repository than this Workspace; pick a Workspace of that repository.",
       ),
     );
-  const origin =
-    location.directory === target.checkoutPath ? "original" : "relocated";
-  if (origin === "relocated" && parameters.executor === EXECUTOR_IDS.claudeCode)
-    return yield* Effect.fail(
-      refused(
-        `Claude Code resumes a session from its own directory, and this one ran outside the Workspace checkout ${target.checkoutPath}.`,
-      ),
-    );
+  const origin = yield* originOf(parameters.executor, {
+    checkoutPath: target.checkoutPath,
+    directory: location.directory,
+  });
   return { origin, target } as const;
 });
 
@@ -177,9 +234,10 @@ const bindingOf = Effect.fn("Discovery.adoptionBinding")(function* (
     readonly actorId: string;
     readonly native: NativeSession;
     readonly parameters: SessionAdoptPreviewParameters;
+    readonly writer: SessionWriter;
   },
 ) {
-  const { actorId, native, parameters } = input;
+  const { actorId, native, parameters, writer } = input;
   const connectionId = yield* requireConnection(services, parameters.executor);
   const { origin, target } = yield* placement(services, parameters, native.cwd);
   return {
@@ -197,10 +255,40 @@ const bindingOf = Effect.fn("Discovery.adoptionBinding")(function* (
     workingDirectory: target.checkoutPath,
     workingDirectoryOrigin: origin,
     workspaceId: target.workspaceId,
+    writer,
   } satisfies Binding;
 });
 
-/** The request a stored preview answers; a replay needs every field equal. */
+/**
+ * Who would send the session's turns. Maia does once the session has ended.
+ * While another driver may hold it, an attach claims it for that driver to
+ * write (D-426): running, active inside the guard window, or with no evidence
+ * and no attestation. Any other request refuses, as before.
+ */
+const writerOf = (
+  native: NativeSession,
+  parameters: SessionAdoptPreviewParameters,
+): Effect.Effect<SessionWriter, NodeRuntimeError> => {
+  const ended = requireEnded(native, parameters.attestEnded === true).pipe(
+    Effect.as<SessionWriter>("maia"),
+  );
+  return parameters.attach === true
+    ? ended.pipe(Effect.catch(() => Effect.succeed<SessionWriter>("external")))
+    : ended;
+};
+
+const requestedCwd = (requestIdentity: unknown): string | undefined =>
+  Option.getOrUndefined(
+    Schema.decodeUnknownOption(
+      Schema.Struct({ cwd: Schema.optional(Schema.String) }),
+    )(requestIdentity),
+  )?.cwd;
+
+/**
+ * The request a stored preview answers; a replay needs every field equal. A
+ * request that names no Workspace matches the one the Node resolved, and a
+ * claim another driver writes replays for an attach alone.
+ */
 const sameRequest =
   (parameters: SessionAdoptPreviewParameters) =>
   (stored: SessionAdoptPreviewResult, requestIdentity: unknown): boolean =>
@@ -213,7 +301,10 @@ const sameRequest =
       parameters,
     ) &&
     stored.nativeId === parameters.nativeId &&
-    stored.workspaceId === parameters.workspaceId;
+    (parameters.workspaceId === undefined ||
+      stored.workspaceId === parameters.workspaceId) &&
+    (stored.writer !== "external" || parameters.attach === true) &&
+    requestedCwd(requestIdentity) === parameters.cwd;
 
 type PreviewRequest = {
   readonly actorId: string;
@@ -241,17 +332,19 @@ const alreadyAdopted = (
     nativeId,
   }) satisfies SessionAdoptPreviewOutcome;
 
-const freshPreview = Effect.fn("Discovery.freshAdoptionPreview")(function* (
-  services: DiscoveryServices,
-  { actorId, issued, parameters }: PreviewRequest,
-) {
-  yield* requireUnclaimed(services, parameters);
-  const native = yield* requireNative(
-    yield* readNativeSession(services, { ...parameters, now: issued.now }),
-  );
-  yield* requireEnded(native, parameters.attestEnded === true);
-  const binding = yield* bindingOf(services, { actorId, native, parameters });
-  const preview = sessionAdoptPreviewResultSchema.parse({
+/** What a replay compares beside the stored preview: the manager fields and the `cwd` the caller named. */
+const requestIdentityOf = (parameters: SessionAdoptPreviewParameters) => ({
+  ...managerAdoptionOf(parameters),
+  ...(parameters.cwd === undefined ? {} : { cwd: parameters.cwd }),
+});
+
+/** The preview a person confirms: the binding, its digest, its lifetime and the liveness the Node read. */
+const previewOf = (
+  binding: Binding,
+  issued: PreviewRequest["issued"],
+  native: NativeSession,
+) =>
+  sessionAdoptPreviewResultSchema.parse({
     ...binding,
     expiresAt: issued.expiresAt,
     inputDigest: inputDigest({ ...binding, method: "session.adopt.confirm" }),
@@ -262,19 +355,37 @@ const freshPreview = Effect.fn("Discovery.freshAdoptionPreview")(function* (
     method: "session.adopt.preview",
     previewId: issued.previewId,
   });
+
+const freshPreview = Effect.fn("Discovery.freshAdoptionPreview")(function* (
+  services: DiscoveryServices,
+  { actorId, issued, parameters }: PreviewRequest,
+) {
+  yield* requireUnclaimed(services, parameters);
+  const native = yield* requireNative(
+    yield* readNativeSession(services, { ...parameters, now: issued.now }),
+  );
+  const writer = yield* writerOf(native, parameters);
+  const binding = yield* bindingOf(services, {
+    actorId,
+    native,
+    parameters,
+    writer,
+  });
+  const preview = previewOf(binding, issued, native);
   yield* storePreview(services, {
     actorId,
     kind: "adopt",
     preview,
-    requestIdentity: managerAdoptionOf(parameters),
+    requestIdentity: requestIdentityOf(parameters),
   });
   return preview;
 });
 
 /**
  * Checks everything adoption needs and stores the exact adoption a person
- * confirms: an ended native session, a system-default account, no earlier
- * claim, and a Workspace of the same repository. The Node skips a session an
+ * confirms: an ended native session, or for an attach one another driver
+ * still holds, claimed for that driver to write; a system-default account,
+ * no earlier claim, and a Workspace of the same repository. The Node skips a session an
  * earlier adoption holds before host admission, once the command ID's earlier
  * preview, if any, matches the request. A retried command ID replays
  * its stored preview once the host mode passes admission again; confirmation

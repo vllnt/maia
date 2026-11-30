@@ -3,16 +3,20 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   ALREADY_ADOPTED_ERROR_CODE,
   type Session,
+  type SessionAttachmentChanged,
   type SessionCreateParameters,
+  type SessionWriter,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
+  appendDerivedEvent,
   commitCommandWithMutation,
   type PersistedCommand,
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
+import { sessionAttachmentAggregate } from "../attachment/index.js";
 
 import {
   makeSession,
@@ -20,7 +24,6 @@ import {
   readWorkspaceSnapshot,
   withManagerTitle,
 } from "./create.js";
-import type { SessionExecutor } from "./executor/index.js";
 import {
   projectStoredSession,
   type StoredSession,
@@ -32,7 +35,7 @@ import {
 
 /** Native session identities Maia never adopts twice. */
 export type NativeSessionClaim = {
-  readonly executor: SessionExecutor["kind"];
+  readonly executor: SessionAttachmentChanged["runtime"];
   readonly nativeId: string;
 };
 
@@ -57,6 +60,8 @@ export type AdoptSessionInput = {
   readonly workingDirectory: string;
   readonly workingDirectoryOrigin: "original" | "relocated";
   readonly workspaceId: string;
+  /** Who sends the native session's turns; absent means Maia, the ended case. */
+  readonly writer?: SessionWriter;
 };
 
 const claimRowSchema = Schema.Struct({ sessionId: Schema.String });
@@ -178,8 +183,8 @@ const insertClaim = ({
     .prepare(
       `INSERT INTO session_adoptions(
         executor, native_id, session_id, working_directory_origin,
-        command_id, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?)`,
+        command_id, created_at, writer
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       input.claim.executor,
@@ -188,7 +193,33 @@ const insertClaim = ({
       input.workingDirectoryOrigin,
       input.commandId,
       recordedAt,
+      input.writer ?? "maia",
     );
+};
+
+/**
+ * `session.attached` opens the claim's own history, as ids and codes alone.
+ * It names no command: the command's one event is `session.created`, and its
+ * receipt does not exist yet when the Node writes the claim.
+ */
+const appendAttached = ({
+  database,
+  input,
+  recordedAt,
+  session,
+}: AdoptionWrite): void => {
+  appendDerivedEvent(database, {
+    ...sessionAttachmentAggregate(session.id),
+    kind: "session.attached",
+    payloadJson: JSON.stringify({
+      holder: input.writer ?? "maia",
+      nativeId: input.claim.nativeId,
+      reason: "attach",
+      runtime: input.claim.executor,
+      sessionId: session.id,
+    } satisfies SessionAttachmentChanged),
+    recordedAt,
+  });
 };
 
 /** What `session.created` adds for a host-authority adoption: who authorized it, the mode, where it launches and its permission mode. */
@@ -272,6 +303,7 @@ export const adoptSession = (
       });
       insertStoppedActivation(write);
       insertClaim(write);
+      appendAttached(write);
       input.consume();
     },
     recordedAt,

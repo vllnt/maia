@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 import {
   type DiscoverySessionsListParameters,
   EXECUTOR_IDS,
@@ -155,12 +157,10 @@ export const readHistory = (
   };
 };
 
-/** An adoption's target and options; `--dry-run` and `--confirm-stdin` choose how it confirms. */
-export const readAdopt = (parsed: ParsedOptions) => {
-  requirePositionals(parsed.positionals, 1);
-  const workspaceId = parsed.options.get("--workspace");
-  if (workspaceId === undefined)
-    throw new CliArgumentError("Option '--workspace' is required.");
+type NativeTarget = ReturnType<typeof readNativeTarget>;
+
+/** The options an adoption and an attach share, for the native session they name. */
+const readClaimOptions = (parsed: ParsedOptions, target: NativeTarget) => {
   const commandId = parsed.options.get("--command-id");
   const permission = parsed.options.get("--permission");
   const hostAuthority = parsed.flags.has("--host-authority");
@@ -168,8 +168,8 @@ export const readAdopt = (parsed: ParsedOptions) => {
     throw new CliArgumentError(
       "Option '--permission' needs '--host-authority'.",
     );
-  const target = readNativeTarget(parsed.positionals[0] ?? "");
   const title = readSessionTitle(parsed.options);
+  const workspaceId = parsed.options.get("--workspace");
   return {
     ...(parsed.flags.has("--attest-ended")
       ? { attestEnded: true as const }
@@ -183,6 +183,45 @@ export const readAdopt = (parsed: ParsedOptions) => {
     ...readSessionRole(parsed.options.get("--role")),
     ...(title === undefined ? {} : { title }),
     ...target,
-    workspaceId,
+    ...(workspaceId === undefined ? {} : { workspaceId }),
+  };
+};
+
+/** An adoption's target and options; `--dry-run` and `--confirm-stdin` choose how it confirms. */
+export const readAdopt = (parsed: ParsedOptions) => {
+  requirePositionals(parsed.positionals, 1);
+  if (parsed.options.get("--workspace") === undefined)
+    throw new CliArgumentError("Option '--workspace' is required.");
+  return readClaimOptions(
+    parsed,
+    readNativeTarget(parsed.positionals[0] ?? ""),
+  );
+};
+
+const requiredOption = (parsed: ParsedOptions, name: string): string => {
+  const value = parsed.options.get(name);
+  if (value === undefined)
+    throw new CliArgumentError(`Option '${name}' is required.`);
+  return value;
+};
+
+/**
+ * An attach names a native session by its runtime and the runtime's own id.
+ * `--cwd` is the directory it ran in, made absolute here; the Workspace is
+ * optional, as the Node finds the one whose checkout is that directory.
+ */
+export const readAttach = (parsed: ParsedOptions, cwd: string) => {
+  requirePositionals(parsed.positionals, 0);
+  const executor = requiredOption(parsed, "--runtime");
+  const nativeId = requiredOption(parsed, "--external-id");
+  if (executor !== EXECUTOR_IDS.claudeCode && executor !== EXECUTOR_IDS.codex)
+    throw new CliArgumentError(
+      `Option '--runtime' takes ${EXECUTOR_IDS.claudeCode} or ${EXECUTOR_IDS.codex}.`,
+    );
+  const directory = parsed.options.get("--cwd");
+  return {
+    ...readClaimOptions(parsed, { executor, nativeId }),
+    attach: true as const,
+    ...(directory === undefined ? {} : { cwd: resolve(cwd, directory) }),
   };
 };

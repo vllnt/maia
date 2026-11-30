@@ -11,6 +11,7 @@ import {
   type CommandContext,
   type CommandEffect,
   LABEL_OPTION,
+  type ParsedOptions,
   parseOptions,
   parseOptionsWith,
   readTwoPhaseMode,
@@ -33,8 +34,9 @@ import {
   readImportPlan,
   readManifestFile,
 } from "./batch/index.js";
-import { readAdopt, readHistory, readScan } from "./input.js";
+import { readAdopt, readAttach, readHistory, readScan } from "./input.js";
 import {
+  type ClaimLeaf,
   formatAdoptConfirm,
   formatAdoptPreview,
   formatHistory,
@@ -120,7 +122,10 @@ export const runHistoryRead = (
   }).pipe(Effect.catch(failed(context)));
 
 /** The handle of a piped preview and the digest the Node must find behind it. */
-const confirmationOf = (preview: object): SessionAdoptConfirmParameters => {
+const confirmationOf = (
+  leaf: ClaimLeaf,
+  preview: object,
+): SessionAdoptConfirmParameters => {
   const previewId: unknown = Reflect.get(preview, "previewId");
   const inputDigest: unknown = Reflect.get(preview, "inputDigest");
   if (
@@ -129,13 +134,34 @@ const confirmationOf = (preview: object): SessionAdoptConfirmParameters => {
     typeof inputDigest !== "string"
   )
     throw new CliArgumentError(
-      "The piped preview is invalid; pipe the output of 'maia --json session adopt … --dry-run'.",
+      `The piped preview is invalid; pipe the output of 'maia --json session ${leaf} … --dry-run'.`,
     );
   return { inputDigest, previewId };
 };
 
-/** The adopt leaf's options and how it confirms; a piped confirmation takes no session. */
-const readAdoptMode = (tokens: readonly string[], context: CommandContext) => {
+/**
+ * One leaf over the adopt operations: `session adopt` names an ended vendor
+ * session and its Workspace; `session attach` names a native session by its
+ * runtime and id and claims it in place, without writing while another
+ * driver holds it.
+ */
+type ClaimVariant = {
+  readonly leaf: ClaimLeaf;
+  /** The value options the leaf takes beside the ones both share. */
+  readonly options: readonly string[];
+  readonly question: string;
+  readonly read: (
+    parsed: ParsedOptions,
+    context: CommandContext,
+  ) => Parameters<NonNullable<Dependencies["previewSessionAdopt"]>>[0];
+};
+
+/** The leaf's options and how it confirms; a piped confirmation takes no session. */
+const readClaimMode = (
+  tokens: readonly string[],
+  context: CommandContext,
+  options: readonly string[],
+) => {
   requireOneLabelPerOption(tokens);
   const parsed = parseOptionsWith(tokens, {
     allowed: new Set([
@@ -146,6 +172,7 @@ const readAdoptMode = (tokens: readonly string[], context: CommandContext) => {
       "--role",
       "--title",
       "--workspace",
+      ...options,
     ]),
     allowedFlags: new Set([
       "--attest-ended",
@@ -159,40 +186,53 @@ const readAdoptMode = (tokens: readonly string[], context: CommandContext) => {
   return { mode, parsed };
 };
 
-/**
- * `maia session adopt`: the Node previews the adoption, then a person
- * confirms at the terminal, or `--confirm-stdin` confirms a piped preview.
- */
-export const runAdopt = (
-  tokens: readonly string[],
-  context: CommandContext,
-): CommandEffect =>
-  Effect.gen(function* () {
-    const { mode, parsed } = readAdoptMode(tokens, context);
-    const previewSessionAdopt = yield* required(context, "previewSessionAdopt");
-    const confirmSessionAdopt = yield* required(context, "confirmSessionAdopt");
-    return yield* runTwoPhase({
-      confirm: (preview) =>
-        Effect.suspend(() => confirmSessionAdopt(confirmationOf(preview))),
-      context,
-      mode,
-      preview: () =>
-        Effect.suspend(() => previewSessionAdopt(readAdopt(parsed))).pipe(
-          Effect.map(refuseAlreadyAdopted),
-        ),
-      prompt: { describe: formatAdoptPreview, question: "Adopt this session?" },
-      writeConfirm: (result) =>
-        write(result, context, {
-          command: "session.adopt.confirm",
-          format: formatAdoptConfirm,
-        }),
-      writePreview: (result) =>
-        write(result, context, {
-          command: "session.adopt.preview",
-          format: formatAdoptPreview,
-        }),
-    });
-  }).pipe(Effect.catch(failed(context)));
+/** The Node previews the claim, then a person confirms at the terminal, or `--confirm-stdin` confirms a piped preview. */
+const runClaim =
+  ({ leaf, options, question, read }: ClaimVariant) =>
+  (tokens: readonly string[], context: CommandContext): CommandEffect =>
+    Effect.gen(function* () {
+      const { mode, parsed } = readClaimMode(tokens, context, options);
+      const preview = yield* required(context, "previewSessionAdopt");
+      const confirm = yield* required(context, "confirmSessionAdopt");
+      return yield* runTwoPhase({
+        confirm: (previewed) =>
+          Effect.suspend(() => confirm(confirmationOf(leaf, previewed))),
+        context,
+        mode,
+        preview: () =>
+          Effect.suspend(() => preview(read(parsed, context))).pipe(
+            Effect.map(refuseAlreadyAdopted),
+          ),
+        prompt: { describe: formatAdoptPreview(leaf), question },
+        writeConfirm: (result) =>
+          write(result, context, {
+            command: "session.adopt.confirm",
+            format: formatAdoptConfirm(leaf),
+          }),
+        writePreview: (result) =>
+          write(result, context, {
+            command: "session.adopt.preview",
+            format: formatAdoptPreview(leaf),
+          }),
+      });
+    }).pipe(Effect.catch(failed(context)));
+
+/** `maia session adopt <claude|codex>:<native-id> --workspace <workspace-id>`. */
+export const runAdopt = runClaim({
+  leaf: "adopt",
+  options: [],
+  question: "Adopt this session?",
+  read: readAdopt,
+});
+
+/** `maia session attach --runtime <executor-id> --external-id <id> [--cwd <dir>]`. */
+export const runAttachNative = runClaim({
+  leaf: "attach",
+  options: ["--cwd", "--external-id", "--runtime"],
+  question: "Attach this session in place?",
+  read: (parsed, context) =>
+    readAttach(parsed, context.io.cwd ?? process.cwd()),
+});
 
 /** The refusal `maia session adopt` has always printed for a native session a Maia Session holds. */
 const refuseAlreadyAdopted = <TValue extends object>(

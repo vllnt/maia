@@ -1,3 +1,4 @@
+import { sessionAttachmentChangedSchema } from "../discovery/index.js";
 import { goalChangedSchema, goalDriftChangedSchema } from "../goal/index.js";
 import {
   projectInstructionsChangedSchema,
@@ -234,6 +235,9 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "child.reconciled",
       "activity.changed",
       "status.changed",
+      // A Session's claim on a native session (D-426), with strict payloads.
+      "attached",
+      "detached",
     ],
   ],
   ["skills", ["sync.changed"]],
@@ -304,6 +308,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
 ];
 
 const ACTIVITY_PAYLOAD_BYTES = 256;
+const ATTACHMENT_PAYLOAD_BYTES = 512;
 const GOAL_PAYLOAD_BYTES = 512;
 const INSTRUCTIONS_PAYLOAD_BYTES = 512;
 const UPDATE_PAYLOAD_BYTES = 512;
@@ -428,6 +433,20 @@ const OWN_PAYLOADS: ReadonlyMap<
     {
       maxPayloadBytes: ACTIVITY_PAYLOAD_BYTES,
       payloadSchema: sessionActivityChangedSchema,
+    },
+  ],
+  [
+    "session.attached",
+    {
+      maxPayloadBytes: ATTACHMENT_PAYLOAD_BYTES,
+      payloadSchema: sessionAttachmentChangedSchema,
+    },
+  ],
+  [
+    "session.detached",
+    {
+      maxPayloadBytes: ATTACHMENT_PAYLOAD_BYTES,
+      payloadSchema: sessionAttachmentChangedSchema,
     },
   ],
   [

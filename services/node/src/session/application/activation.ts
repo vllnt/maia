@@ -763,10 +763,27 @@ const heldFailure: FailureDetail = {
     "The Session's Project or account is on hold; resume it after the hold is released.",
 };
 
+/** A Session whose native session another driver writes, or whose claim a detach released, launches nothing (COE-1a, D-426). */
+const failRefusedClaim = Effect.fn("Session.failRefusedClaim")(function* (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+) {
+  const refusal = yield* services.database.findSessionClaimRefusal(
+    activation.sessionId,
+  );
+  if (refusal === undefined) return false;
+  yield* failRuntimeRecovery(services, activation, {
+    failure: failureDetailOf(refusal),
+    reason: "activation_failed",
+  });
+  return true;
+});
+
 /**
- * Blocked work never launches or resumes: the activation of a Session on a
- * held Project or account, or on an account no grant offers its Project any
- * more, fails closed. A person resumes it after restoring the hold or grant.
+ * Blocked work never launches or resumes: the activation of a Session whose
+ * claim on its native session forbids it, of one on a held Project or
+ * account, or on an account no grant offers its Project any more, fails
+ * closed. A person resumes it after restoring the hold or grant.
  * A revoked grant rejects queued turns; a hold fails them as a runtime failure.
  */
 const failBlockedActivation = Effect.fn("Session.failBlockedActivation")(
@@ -776,6 +793,7 @@ const failBlockedActivation = Effect.fn("Session.failBlockedActivation")(
   ) {
     const { database } = services;
     const { sessionId } = activation;
+    if (yield* failRefusedClaim(services, activation)) return true;
     if (yield* failRefusedHostAuthority(services, activation)) return true;
     if (yield* failRefusedAdoption(services, activation)) return true;
     if ((yield* database.findSessionHold(sessionId)) !== undefined) {

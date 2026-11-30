@@ -157,6 +157,8 @@ export const SURFACE_BASELINE: Partial<
   ["session.command.confirm"]: "SP-R16",
   ["session.command.list"]: "SP-R16",
   ["session.command.preview"]: "SP-R16",
+  ["session.detach.confirm"]: "SP-R38",
+  ["session.detach.preview"]: "SP-R38",
   ["session.git.status"]: "SP-W38",
   ["session.message.send"]: "SP-R38",
   ["session.observe"]: "SP-W15",

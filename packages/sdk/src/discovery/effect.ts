@@ -8,6 +8,7 @@ import {
   sessionAdoptConfirmResultSchema,
   type SessionAdoptPreviewOutcome,
   type SessionAdoptPreviewParameters,
+  type SessionAdoptPreviewResult,
   sessionAdoptPreviewResultSchema,
   type SessionHistoryReadParameters,
   type SessionHistoryReadResult,
@@ -91,7 +92,26 @@ const sameLabels = (
   JSON.stringify(Object.entries(left ?? {}).toSorted()) ===
   JSON.stringify(Object.entries(right ?? {}).toSorted());
 
-/** A request that names no title accepts the default title the Node resolved. */
+/**
+ * A request that names no title accepts the default title the Node resolved,
+ * and one that names no Workspace the one the Node resolved. A claim another
+ * driver writes answers a request that asked to attach, and no other.
+ */
+const answersRequest = (
+  result: SessionAdoptPreviewResult,
+  parameters: SessionAdoptPreviewParameters,
+): boolean =>
+  result.commandId === parameters.commandId &&
+  result.executor === parameters.executor &&
+  result.nativeId === parameters.nativeId &&
+  (parameters.workspaceId === undefined ||
+    result.workspaceId === parameters.workspaceId) &&
+  (result.writer !== "external" || parameters.attach === true) &&
+  result.attestEnded === (parameters.attestEnded === true) &&
+  result.role === parameters.role &&
+  (parameters.title === undefined || result.title === parameters.title) &&
+  sameLabels(result.labels, parameters.labels);
+
 const parseAdoptPreview = (
   value: unknown,
   parameters: SessionAdoptPreviewParameters,
@@ -109,16 +129,7 @@ const parseAdoptPreview = (
     return adopted;
   }
   const result = sessionAdoptPreviewResultSchema.parse(value);
-  requireMatch(
-    result.commandId === parameters.commandId &&
-      result.executor === parameters.executor &&
-      result.nativeId === parameters.nativeId &&
-      result.workspaceId === parameters.workspaceId &&
-      result.attestEnded === (parameters.attestEnded === true) &&
-      result.role === parameters.role &&
-      (parameters.title === undefined || result.title === parameters.title) &&
-      sameLabels(result.labels, parameters.labels),
-  );
+  requireMatch(answersRequest(result, parameters));
   return result;
 };
 

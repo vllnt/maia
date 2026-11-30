@@ -8,6 +8,7 @@ import {
   wrapStoreRead,
   wrapStoreWrite,
 } from "../../storage/journal/index.js";
+import { makeClaimDatabaseOperations } from "../claim/index.js";
 
 import type { AdoptionTarget, DiscoveryDatabaseOperations } from "./model.js";
 import {
@@ -23,6 +24,7 @@ import {
   readKnowledge,
   readNativeIdentity,
   readTarget,
+  readWorkspacesAt,
 } from "./reads.js";
 
 const confirmAdoption =
@@ -93,7 +95,10 @@ export const makeDiscoveryDatabaseOperations = (
   semaphore: Semaphore.Semaphore,
 ): DiscoveryDatabaseOperations => ({
   ...makeReads(database),
+  ...makeClaimDatabaseOperations(database, semaphore),
   confirmAdoption: confirmAdoption(database, semaphore),
+  readAdoptionWorkspacesAt: (checkoutPath) =>
+    wrapStoreRead(() => readWorkspacesAt(database, checkoutPath)),
   reissueDiscoveryPreview: (input) =>
     wrapStoreWrite(semaphore, Effect.void, (now) => {
       reissuePreview(database, input, now);

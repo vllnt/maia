@@ -15,14 +15,22 @@ import {
   MAX_DISCOVERY_WINDOW_DAYS as maxdiscoverywindowdaysValue,
   MAX_HISTORY_PAGE_SIZE as maxhistorypagesizeValue,
   MAX_HISTORY_TEXT_CHARACTERS as maxhistorytextcharactersValue,
+  SESSION_DETACHED_ERROR_CODE as sessiondetachederrorcodeValue,
+  SESSION_READ_ONLY_ERROR_CODE as sessionreadonlyerrorcodeValue,
   sessionAdoptAlreadyAdoptedEffectSchema,
   sessionAdoptConfirmParametersEffectSchema,
   sessionAdoptConfirmResultEffectSchema,
   sessionAdoptPreviewParametersEffectSchema,
   sessionAdoptPreviewResultEffectSchema,
+  sessionAttachmentChangedEffectSchema,
+  sessionDetachConfirmParametersEffectSchema,
+  sessionDetachConfirmResultEffectSchema,
+  sessionDetachPreviewParametersEffectSchema,
+  sessionDetachPreviewResultEffectSchema,
   sessionHistoryMessageEffectSchema,
   sessionHistoryReadParametersEffectSchema,
   sessionHistoryReadResultEffectSchema,
+  sessionWriterEffectSchema,
 } from "./effect-schema.js";
 
 export const discoverySessionsListParametersSchema = makeEffectRuntimeSchema(
@@ -98,6 +106,44 @@ export const sessionAdoptConfirmResultSchema = makeEffectRuntimeSchema(
 export type SessionAdoptConfirmResult = InferRuntimeSchema<
   typeof sessionAdoptConfirmResultSchema
 >;
+export const sessionWriterSchema = makeEffectRuntimeSchema(
+  sessionWriterEffectSchema,
+);
+export type SessionWriter = InferRuntimeSchema<typeof sessionWriterSchema>;
+export const sessionDetachPreviewParametersSchema = makeEffectRuntimeSchema(
+  sessionDetachPreviewParametersEffectSchema,
+);
+export type SessionDetachPreviewParameters = InferRuntimeSchema<
+  typeof sessionDetachPreviewParametersSchema
+>;
+export const sessionDetachPreviewResultSchema = makeEffectRuntimeSchema(
+  sessionDetachPreviewResultEffectSchema,
+);
+export type SessionDetachPreviewResult = InferRuntimeSchema<
+  typeof sessionDetachPreviewResultSchema
+>;
+export const sessionDetachConfirmParametersSchema = makeEffectRuntimeSchema(
+  sessionDetachConfirmParametersEffectSchema,
+);
+export type SessionDetachConfirmParameters = InferRuntimeSchema<
+  typeof sessionDetachConfirmParametersSchema
+>;
+export const sessionDetachConfirmResultSchema = makeEffectRuntimeSchema(
+  sessionDetachConfirmResultEffectSchema,
+);
+export type SessionDetachConfirmResult = InferRuntimeSchema<
+  typeof sessionDetachConfirmResultSchema
+>;
+export const sessionAttachmentChangedSchema = makeEffectRuntimeSchema(
+  sessionAttachmentChangedEffectSchema,
+);
+export type SessionAttachmentChanged = InferRuntimeSchema<
+  typeof sessionAttachmentChangedSchema
+>;
+export const SESSION_READ_ONLY_ERROR_CODE: "session_read_only" =
+  sessionreadonlyerrorcodeValue;
+export const SESSION_DETACHED_ERROR_CODE: "session_detached" =
+  sessiondetachederrorcodeValue;
 export const ADOPTION_REFUSED_ERROR_CODE: "adoption_refused" =
   adoptionrefusederrorcodeValue;
 export const ALREADY_ADOPTED_ERROR_CODE: "already_adopted" =

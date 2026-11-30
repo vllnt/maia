@@ -58,7 +58,11 @@ const requireSameBinding = Effect.fn("Discovery.requireSameBinding")(function* (
     );
 });
 
-/** Liveness, the claim and the binding again, now: the preview may be minutes old. */
+/**
+ * Liveness, the claim and the binding again, now: the preview may be minutes
+ * old. A claim another driver writes needs a session that still exists, not
+ * an ended one: Maia sends it no turn.
+ */
 const recheck = Effect.fn("Discovery.recheckAdoption")(function* (
   services: DiscoveryServices,
   preview: SessionAdoptPreviewResult,
@@ -72,8 +76,13 @@ const recheck = Effect.fn("Discovery.recheckAdoption")(function* (
     return yield* Effect.fail(
       refused("The native session disappeared after the preview."),
     );
-  yield* requireEnded(native, preview.attestEnded);
+  if (preview.writer !== "external")
+    yield* requireEnded(native, preview.attestEnded);
 });
+
+/** The writer a preview bound; one stored before previews named a writer has none, which reads as Maia. */
+const writerOf = ({ writer }: SessionAdoptPreviewResult) =>
+  writer === undefined ? {} : { writer };
 
 /** The result kept with the receipt; a replay answers with it. */
 const resultOf = (preview: SessionAdoptPreviewResult, session: Session) => ({
@@ -84,6 +93,7 @@ const resultOf = (preview: SessionAdoptPreviewResult, session: Session) => ({
     nativeId: preview.nativeId,
     workingDirectory: preview.workingDirectory,
     workingDirectoryOrigin: preview.workingDirectoryOrigin,
+    ...writerOf(preview),
   },
   commandId: preview.commandId,
   inputDigest: preview.inputDigest,
@@ -108,6 +118,7 @@ const commit = (
       workingDirectory: preview.workingDirectory,
       workingDirectoryOrigin: preview.workingDirectoryOrigin,
       workspaceId: preview.workspaceId,
+      ...writerOf(preview),
     })
     .pipe(
       Effect.flatMap((persisted) =>

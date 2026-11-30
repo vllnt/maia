@@ -34,7 +34,7 @@ import {
 const REMOTE_LEAVES = treeNodes().filter(
   (node) => isNodeBacked(node) && node.remote !== false,
 );
-const REMOTE_LEAF_COUNT = 266;
+const REMOTE_LEAF_COUNT = 267;
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, a file to read, or a cross-field rule. */
 const GATED_LEAVES = {
   confirmation: 20,
@@ -133,7 +133,7 @@ const NO_NODE_CONNECTOR = scriptedConnector(
   ),
 );
 const BODY_FROM_STDIN = () => Effect.succeed("body");
-const REACHING_LEAF_COUNT = 206;
+const REACHING_LEAF_COUNT = 207;
 
 const VERSION = "0.1.0-nightly.20261023.1";
 
@@ -789,6 +789,10 @@ const CONFIRM_EXAMPLES = new Map([
   [
     "session adopt",
     "session adopt claude:00000000-0000-4000-8000-000000000001 --workspace workspace_1",
+  ],
+  [
+    "session attach",
+    "session attach --runtime claude-code --external-id 00000000-0000-4000-8000-000000000001",
   ],
   [
     "session spawn",

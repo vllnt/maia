@@ -307,6 +307,35 @@ void test("discovery SDK rejects answers that widen the request", () =>
     }),
   ));
 
+void test("an attach accepts the Workspace the Node resolved, and only an attach a read-only claim", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const { workspaceId: _workspaceId, ...unplaced } = adoptParameters;
+      const readOnly = { ...adoptPreview, writer: "external" };
+      const attached = yield* Effect.promise(() =>
+        clientFor(readOnly).previewSessionAdopt(
+          { ...unplaced, attach: true },
+          options,
+        ),
+      );
+      assert.ok(!("alreadyAdopted" in attached));
+      assert.equal(attached.writer, "external");
+      assert.equal(attached.workspaceId, "workspace_01");
+      yield* rejected(
+        () => clientFor(readOnly).previewSessionAdopt(adoptParameters, options),
+        "invalid_response",
+      );
+      yield* rejected(
+        () =>
+          clientFor(adoptPreview).previewSessionAdopt(
+            { ...adoptParameters, workspaceId: "workspace_02" },
+            options,
+          ),
+        "invalid_response",
+      );
+    }),
+  ));
+
 void test("a preview that answers other manager fields than the request is invalid", () =>
   Effect.runPromise(
     Effect.gen(function* () {

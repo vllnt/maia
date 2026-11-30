@@ -10,6 +10,13 @@ const turn = () => import("../turn/index.js");
 const approval = () => import("../approval/index.js");
 const interaction = () => import("../interaction/index.js");
 const discovery = () => import("../../import/index.js");
+/** `session attach` with the discovery commands' runner for its native form, loaded when that form runs. */
+const attach = () =>
+  session().then(({ sessionAttachRunner }) => ({
+    runSessionAttach: sessionAttachRunner(() =>
+      discovery().then(({ runAttachNative }) => runAttachNative),
+    ),
+  }));
 const command = () => import("../command/index.js");
 const goal = () => import("../../goal/index.js");
 
@@ -308,14 +315,27 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session attach <session-id> [--after <epoch>:<sequence>] [--no-follow]",
+      "session attach (<session-id> [--after <epoch>:<sequence>] [--no-follow] | --runtime <executor-id> --external-id <id> [--cwd <dir>] [--workspace <workspace-id>] [--attest-ended] [--host-authority [--permission <mode>]] [--role <worker|orchestrator>] [--label <key=value>...] [--title <title>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
-      "session.attach",
-      "Follow its live items.",
+      ["session.attach", "session.adopt.preview", "session.adopt.confirm"],
+      "Follow a Session's items, or attach a native session in place.",
       {
         example: "maia session attach session_1",
+        kind: "composite",
         route: "<session-id>",
-        run: [session, "runSessionAttach"],
+        run: [attach, "runSessionAttach"],
+      },
+    ],
+    [
+      "session detach (<session-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      ["session.detach.preview", "session.detach.confirm"],
+      "Release a Session's claim on its native session after a preview.",
+      {
+        example: "maia --json session detach session_1 --dry-run",
+        kind: "two-phase",
+        route: "<session-id>",
+        run: [discovery, "runSessionDetach"],
       },
     ],
     [

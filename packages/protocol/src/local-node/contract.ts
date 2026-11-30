@@ -133,6 +133,10 @@ import type {
   SessionAdoptConfirmResult,
   SessionAdoptPreviewParameters,
   SessionAdoptPreviewResult,
+  SessionDetachConfirmParameters,
+  SessionDetachConfirmResult,
+  SessionDetachPreviewParameters,
+  SessionDetachPreviewResult,
   SessionHistoryReadParameters,
   SessionHistoryReadResult,
 } from "../discovery/index.js";
@@ -1102,6 +1106,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.command.preview", SessionCommandPreviewParameters>
   | LocalNodeRequest<"session.command.send", SessionCommandSendParameters>
   | LocalNodeRequest<"session.create", SessionCreateParameters>
+  | LocalNodeRequest<"session.detach.confirm", SessionDetachConfirmParameters>
+  | LocalNodeRequest<"session.detach.preview", SessionDetachPreviewParameters>
   | LocalNodeRequest<"session.diff", SessionDiffParameters>
   | LocalNodeRequest<"session.events.list", SessionEventsListParameters>
   | LocalNodeRequest<"session.fork.confirm", SessionForkConfirmParameters>
@@ -1522,6 +1528,8 @@ export type LocalNodeSuccessResult =
   | SessionCommandListResult
   | SessionCommandPreviewResult
   | SessionCommandSendResult
+  | SessionDetachConfirmResult
+  | SessionDetachPreviewResult
   | SessionHistoryReadResult
   | SessionPauseConfirmResult
   | SessionPausePreviewResult

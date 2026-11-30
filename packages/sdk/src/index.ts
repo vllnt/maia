@@ -295,6 +295,8 @@ export {
   makeDiscoveryClient,
   MAX_DISCOVERY_PAGE_SIZE,
   MAX_DISCOVERY_WINDOW_DAYS,
+  SESSION_DETACHED_ERROR_CODE,
+  SESSION_READ_ONLY_ERROR_CODE,
   type SessionAdoptAlreadyAdopted,
   type SessionAdoptConfirmParameters,
   sessionAdoptConfirmParametersSchema,
@@ -303,10 +305,12 @@ export {
   type SessionAdoptPreviewParameters,
   sessionAdoptPreviewParametersSchema,
   type SessionAdoptPreviewResult,
+  sessionDetachConfirmParametersSchema,
   type SessionHistoryMessage,
   type SessionHistoryReadParameters,
   sessionHistoryReadParametersSchema,
   type SessionHistoryReadResult,
+  type SessionWriter,
 } from "./discovery/index.js";
 export {
   FLEET_ASK_DEADLINE_MS,

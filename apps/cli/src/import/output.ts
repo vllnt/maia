@@ -101,40 +101,54 @@ const managerParts = ({
   ...(title === undefined ? [] : [`title ${title}`]),
 ];
 
-export const formatAdoptPreview = (preview: SessionAdoptPreviewResult) =>
-  [
-    line(
-      `adopt ${nativeName(preview)}`,
-      `workspace ${preview.workspaceId}`,
-      `${preview.workingDirectory} (${preview.workingDirectoryOrigin})`,
-      `account ${preview.connectionId}`,
-      `${preview.liveness}/${preview.livenessEvidence}`,
-      ...(preview.hostAuthority === true
-        ? ["containment none (host authority)"]
-        : []),
-      ...managerParts(preview),
-    ),
-    line(
-      "confirm",
-      `printf '{"previewId":"${preview.previewId}"}' | maia session adopt --confirm-stdin`,
-      `expires ${preview.expiresAt}`,
-    ),
-  ].join("");
+/** The leaf that claims a native session: `session adopt` or `session attach`. */
+export type ClaimLeaf = "adopt" | "attach";
 
-export const formatAdoptConfirm = (result: SessionAdoptConfirmResult) =>
-  [
-    line(
-      "adopted",
-      result.session.id,
-      result.session.state,
-      nativeName(result.adoption),
-      result.delivery,
-    ),
-    line(
-      "resume",
-      `maia session resume ${result.session.id} --expected-revision ${result.session.revision}`,
-    ),
-  ].join("");
+const READ_ONLY = "read-only (another driver holds it)";
+
+export const formatAdoptPreview =
+  (leaf: ClaimLeaf) => (preview: SessionAdoptPreviewResult) =>
+    [
+      line(
+        `${leaf} ${nativeName(preview)}`,
+        `workspace ${preview.workspaceId}`,
+        `${preview.workingDirectory} (${preview.workingDirectoryOrigin})`,
+        `account ${preview.connectionId}`,
+        `${preview.liveness}/${preview.livenessEvidence}`,
+        ...(preview.writer === "external" ? [READ_ONLY] : []),
+        ...(preview.hostAuthority === true
+          ? ["containment none (host authority)"]
+          : []),
+        ...managerParts(preview),
+      ),
+      line(
+        "confirm",
+        `printf '{"previewId":"${preview.previewId}"}' | maia session ${leaf} --confirm-stdin`,
+        `expires ${preview.expiresAt}`,
+      ),
+    ].join("");
+
+/** A Session Maia writes resumes; one another driver holds takes no turn from Maia: detach, then attach again. */
+const nextStep = ({ adoption, session }: SessionAdoptConfirmResult) =>
+  adoption.writer === "external"
+    ? line(READ_ONLY, `maia session detach ${session.id}`)
+    : line(
+        "resume",
+        `maia session resume ${session.id} --expected-revision ${session.revision}`,
+      );
+
+export const formatAdoptConfirm =
+  (leaf: ClaimLeaf) => (result: SessionAdoptConfirmResult) =>
+    [
+      line(
+        leaf === "adopt" ? "adopted" : "attached",
+        result.session.id,
+        result.session.state,
+        nativeName(result.adoption),
+        result.delivery,
+      ),
+      nextStep(result),
+    ].join("");
 
 export const formatHistory = (result: SessionHistoryReadResult): string =>
   [

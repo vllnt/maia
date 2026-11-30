@@ -461,6 +461,61 @@ void test("the typed call previews and confirms a pause, and refuses a receipt f
   );
 });
 
+void test("the typed call returns a detach preview and verifies the receipt of the release", async () => {
+  const change = { commandId: "command_detach", sessionId: "session_01" };
+  const attachment = {
+    executor: "claude-code",
+    nativeId: "0e1c9f7a-1b2c-4d5e-8f90-1234567890ab",
+    writer: "external",
+  } as const;
+  const previewed = {
+    ...change,
+    attachment,
+    inputDigest: "a".repeat(64),
+    method: "session.detach.preview",
+    proof: "B".repeat(43),
+    validUntil: at,
+  } as const;
+  assert.deepEqual(
+    await clientFor(previewed).call("session.detach.preview", change, options),
+    previewed,
+  );
+  const {
+    attachment: _attachment,
+    method: _method,
+    ...confirmation
+  } = previewed;
+  const confirmed = {
+    attachment,
+    commandId: change.commandId,
+    delivery: "new",
+    method: "session.detach.confirm",
+    receipt: {
+      ...renamed.receipt,
+      commandId: change.commandId,
+      method: "session.detach.confirm",
+      target: { id: "session_01", type: "session" },
+    },
+    sessionId: "session_01",
+  } as const;
+  assert.deepEqual(
+    await clientFor(confirmed).call(
+      "session.detach.confirm",
+      confirmation,
+      options,
+    ),
+    confirmed,
+  );
+  await assert.rejects(
+    clientFor(confirmed).call(
+      "session.detach.confirm",
+      { ...confirmation, sessionId: "session_other" },
+      options,
+    ),
+    hasCode("outcome_unknown"),
+  );
+});
+
 void test("the typed call returns a setup preview and verifies the receipt of the approval", async () => {
   const previewed = {
     approved: false,
@@ -745,6 +800,8 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "workspace.code-host.show",
     "connection.executors.list",
     "connection.executors.show",
+    "session.detach.preview",
+    "session.detach.confirm",
     "reference.resolve",
     "events.read",
     "session.pause.preview",

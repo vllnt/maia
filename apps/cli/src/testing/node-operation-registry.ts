@@ -358,6 +358,8 @@ const inventoryRows = [
   [1, "discovery.sessions.list", "listDiscoveredSessions"],
   [1, "session.adopt.preview", "previewSessionAdopt"],
   [1, "session.adopt.confirm", "confirmSessionAdopt"],
+  [1, "session.detach.preview", "call"],
+  [1, "session.detach.confirm", "call"],
   [1, "session.history.read", "readSessionHistory"],
   [1, "reference.resolve", "call"],
   [1, "session.fork.preview", "call"],

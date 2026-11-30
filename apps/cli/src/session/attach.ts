@@ -19,6 +19,7 @@ import {
   parseOptions,
   reportError,
   requirePositionals,
+  TWO_PHASE_FLAGS,
 } from "../command-line/index.js";
 
 import type {
@@ -189,12 +190,41 @@ const follow = (
     return yield* follow(attachment, nextIdle);
   });
 
+/** The options that name a native session to claim, not a Maia Session to follow. */
+const NATIVE_FORM = ["--runtime", "--external-id", ...TWO_PHASE_FLAGS];
+
+const namesNativeSession = (tokens: readonly string[]): boolean =>
+  tokens.some((token) =>
+    NATIVE_FORM.some(
+      (option) => token === option || token.startsWith(`${option}=`),
+    ),
+  );
+
+/**
+ * `maia session attach` has two forms. With a Session ID it follows that
+ * Session's items; with `--runtime` and `--external-id` it claims a native
+ * session in place, which the discovery commands own: the command tree hands
+ * their runner in as `loadNative`, loaded when that form runs.
+ */
+export const sessionAttachRunner =
+  (
+    loadNative: () => Promise<
+      (tokens: readonly string[], context: CommandContext) => CommandEffect
+    >,
+  ) =>
+  (tokens: readonly string[], context: CommandContext): CommandEffect =>
+    namesNativeSession(tokens)
+      ? Effect.promise(loadNative).pipe(
+          Effect.flatMap((runNative) => runNative(tokens, context)),
+        )
+      : followSession(tokens, context);
+
 /**
  * Attaches to one Session's item stream: the replay or snapshot, then live
  * items as they stream. `--no-follow` stops at the `synchronized` frame;
  * `--json` writes each frame as one NDJSON line.
  */
-export const runSessionAttach = (
+const followSession = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>

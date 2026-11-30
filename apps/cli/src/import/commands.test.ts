@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
 
 import { Effect } from "effect";
@@ -498,6 +498,95 @@ void test("session adopt keeps its refusal for a session a Maia Session holds", 
     error.message,
     "Maia Session session_held already adopted this session.",
   );
+});
+
+const ATTACH = [
+  "session",
+  "attach",
+  "--runtime",
+  "claude-code",
+  "--external-id",
+  nativeId,
+] as const;
+const readOnlyPreview = {
+  ...adoptPreview,
+  liveness: "live",
+  livenessEvidence: "pid-record",
+  writer: "external",
+};
+const readOnlyAttached = {
+  ...adopted,
+  adoption: { ...adopted.adoption, writer: "external" },
+};
+
+void test("session attach names a native session by runtime and id and needs no Workspace", async () => {
+  const attach = await run([...ATTACH, "--cwd", "/work/app", "--dry-run"]);
+  assert.equal(attach.code, 0, attach.output.stderr.join(""));
+  assert.deepEqual(attach.calls.previewSessionAdopt, [
+    { attach: true, cwd: "/work/app", executor: "claude-code", nativeId },
+  ]);
+  assert.equal(attach.calls.confirmSessionAdopt, undefined);
+  const relative = await run([...ATTACH, "--cwd", "app", "--dry-run"]);
+  assert.deepEqual(relative.calls.previewSessionAdopt, [
+    {
+      attach: true,
+      cwd: resolve(process.cwd(), "app"),
+      executor: "claude-code",
+      nativeId,
+    },
+  ]);
+});
+
+void test("session attach shows a session another driver holds as read-only before and after it confirms", async () => {
+  const preview = await run([...ATTACH, "--dry-run"], undefined, {
+    preview: readOnlyPreview,
+  });
+  const previewText = preview.output.stdout.join("");
+  assert.match(previewText, /^attach claude:/u);
+  assert.match(previewText, /read-only \(another driver holds it\)/u);
+  assert.match(previewText, /maia session attach --confirm-stdin/u);
+  const confirm = await run(
+    ["session", "attach", "--confirm-stdin"],
+    JSON.stringify({
+      ok: true,
+      result: { command: "session.adopt.preview", result: readOnlyPreview },
+    }),
+    { confirm: readOnlyAttached },
+  );
+  assert.deepEqual(confirm.calls.confirmSessionAdopt, [
+    { inputDigest: digest, previewId: adoptPreviewId },
+  ]);
+  const confirmText = confirm.output.stdout.join("");
+  assert.match(confirmText, /^attached\tsession_01\t/u);
+  assert.match(confirmText, /maia session detach session_01/u);
+  assert.equal(confirmText.includes("session resume"), false);
+});
+
+void test("session attach of an ended session names the resume", async () => {
+  const { calls, output } = await run([...ATTACH, "--yes"]);
+  assert.equal(calls.previewSessionAdopt?.length, 1);
+  assert.deepEqual(calls.confirmSessionAdopt, [
+    { inputDigest: digest, previewId: adoptPreviewId },
+  ]);
+  assert.match(
+    output.stdout.join(""),
+    /maia session resume session_01 --expected-revision 1/u,
+  );
+});
+
+[
+  ["session", "attach", "--runtime", "claude-code", "--dry-run"],
+  ["session", "attach", "--external-id", nativeId, "--dry-run"],
+  ["session", "attach", "--runtime", "other", "--external-id", nativeId],
+  [...ATTACH, "--permission", "acceptEdits", "--dry-run"],
+  [...ATTACH, "--after", "epoch:1", "--dry-run"],
+  [...ATTACH, "--dry-run", "--yes"],
+].forEach((arguments_) => {
+  void test(`rejects '${arguments_.join(" ")}' before transport`, async () => {
+    const { calls, code } = await run(["--json", ...arguments_]);
+    assert.equal(code, 64);
+    assert.deepEqual(calls, {});
+  });
 });
 
 const manifestFile = async (entries: readonly object[]) => {

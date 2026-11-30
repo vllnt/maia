@@ -308,22 +308,43 @@ const adoptionPermissionAllowed = (value: {
   (value.hostAuthority === true &&
     supportsPermission(value.executor, value.permission));
 
+/**
+ * Who sends turns to an attached native session (D-426): Maia, or another
+ * driver while Maia sends it none and shows the Session as read alone.
+ */
+export const SESSION_WRITERS = ["maia", "external"] as const;
+export const sessionWriterEffectSchema = Schema.Literals(SESSION_WRITERS);
+/** A Session whose native session another driver writes: Maia sends it no turn. */
+export const SESSION_READ_ONLY_ERROR_CODE = "session_read_only";
+/** A Session whose claim a detach released: its native session is no longer Maia's to run. */
+export const SESSION_DETACHED_ERROR_CODE = "session_detached";
+
 export const sessionAdoptPreviewParametersEffectSchema = Schema.Struct({
+  /**
+   * Attach in place (D-426): the Node claims a session that another client
+   * runs, or whose liveness Maia cannot read, for that driver to write, where
+   * an adoption refuses it. The preview states the outcome as `writer`, which
+   * its digest binds.
+   */
+  attach: Schema.optional(Schema.Literal(true)),
   /**
    * Codex keeps no liveness evidence Maia can read; a person may attest that
    * no other client has the thread open. Bound into the preview digest.
    */
   attestEnded: Schema.optional(Schema.Literal(true)),
   commandId: id,
+  /** The directory the caller says the session ran in; the Node refuses when the runtime's own record names another. */
+  cwd: Schema.optional(absolutePath),
   executor: nativeExecutorEffectSchema,
   ...hostAdoption,
   ...managerAdoption,
   nativeId: nativeSessionIdEffectSchema,
   /**
    * The Session runs in this Workspace's primary checkout, which must share
-   * the native session's Git common directory.
+   * the native session's Git common directory. Absent, the Node takes the one
+   * ready Workspace whose primary checkout is the session's directory.
    */
-  workspaceId: id,
+  workspaceId: Schema.optional(id),
 }).check(
   Schema.makeFilter(adoptionPermissionAllowed, {
     expected:
@@ -340,6 +361,8 @@ const adoption = {
   nativeId: nativeSessionIdEffectSchema,
   workingDirectory: absolutePath,
   workingDirectoryOrigin: Schema.Literals(["original", "relocated"]),
+  /** Absent on a preview or a receipt stored before attach existed, where Maia is the writer. */
+  writer: Schema.optional(sessionWriterEffectSchema),
 };
 
 export const sessionAdoptPreviewResultEffectSchema = Schema.Struct({
@@ -405,6 +428,66 @@ export const sessionAdoptConfirmResultEffectSchema = Schema.Struct({
   ),
 );
 
+/** The claim a detach releases: the native session and who writes it now. */
+export const sessionAttachmentEffectSchema = Schema.Struct({
+  executor: nativeExecutorEffectSchema,
+  nativeId: nativeSessionIdEffectSchema,
+  writer: sessionWriterEffectSchema,
+});
+const detachChange = { commandId: id, sessionId: id };
+/** What a detach preview seals and its confirmation repeats. */
+const detachConfirmation = {
+  inputDigest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
+  proof: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
+  validUntil: recordedAtEffectSchema,
+};
+
+/** A person previews the release of a Session's claim, then confirms that exact preview. */
+export const sessionDetachPreviewParametersEffectSchema =
+  Schema.Struct(detachChange);
+export const sessionDetachConfirmParametersEffectSchema = Schema.Struct({
+  ...detachChange,
+  ...detachConfirmation,
+});
+/** The claim a confirmation would release, sealed for it. Nothing in the native session changes. */
+export const sessionDetachPreviewResultEffectSchema = Schema.Struct({
+  ...detachChange,
+  ...detachConfirmation,
+  attachment: sessionAttachmentEffectSchema,
+  method: Schema.Literal("session.detach.preview"),
+});
+export const sessionDetachConfirmResultEffectSchema = Schema.Struct({
+  attachment: sessionAttachmentEffectSchema,
+  commandId: id,
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.detach.confirm"),
+  receipt: commandReceiptEffectSchema,
+  sessionId: id,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.receipt.commandId === value.commandId &&
+      value.receipt.method === value.method &&
+      value.receipt.target.type === "session" &&
+      value.receipt.target.id === value.sessionId,
+  ),
+);
+
+/** What changed a Session's claim on its native session. */
+export const SESSION_ATTACHMENT_REASONS = ["attach", "detach"] as const;
+/**
+ * The payload of `session.attached` and `session.detached`: ids and codes
+ * alone, never prompt or transcript text. `holder` is the writer the change
+ * left, or the one a detach released.
+ */
+export const sessionAttachmentChangedEffectSchema = Schema.Struct({
+  holder: sessionWriterEffectSchema,
+  nativeId: nativeSessionIdEffectSchema,
+  reason: Schema.Literals(SESSION_ATTACHMENT_REASONS),
+  runtime: nativeExecutorEffectSchema,
+  sessionId: id,
+});
+
 export const discoveryRequestEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("discovery.sessions.list"),
@@ -422,6 +505,14 @@ export const discoveryRequestEffectSchema = Schema.Union([
     method: Schema.Literal("session.adopt.confirm"),
     parameters: sessionAdoptConfirmParametersEffectSchema,
   }),
+  Schema.Struct({
+    method: Schema.Literal("session.detach.preview"),
+    parameters: sessionDetachPreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("session.detach.confirm"),
+    parameters: sessionDetachConfirmParametersEffectSchema,
+  }),
 ]);
 
 export const discoveryResultEffectSchema = Schema.Union([
@@ -430,4 +521,6 @@ export const discoveryResultEffectSchema = Schema.Union([
   sessionAdoptPreviewResultEffectSchema,
   sessionAdoptAlreadyAdoptedEffectSchema,
   sessionAdoptConfirmResultEffectSchema,
+  sessionDetachPreviewResultEffectSchema,
+  sessionDetachConfirmResultEffectSchema,
 ]);

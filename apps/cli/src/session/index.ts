@@ -1,5 +1,5 @@
 export { runAgentPermissionSet } from "./agent-permission.js";
-export { runSessionAttach } from "./attach.js";
+export { sessionAttachRunner } from "./attach.js";
 export {
   type AttachSessionInput,
   makeAttachClient,

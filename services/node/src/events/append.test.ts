@@ -91,6 +91,14 @@ const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
     `{"itemId":"inbox_${"a".repeat(32)}","name":"deploy_key","sessionId":"session_1"}`,
   ],
   ["secret.set", '{"actorId":"person_1","name":"deploy_key"}'],
+  [
+    "session.attached",
+    '{"holder":"external","nativeId":"native_1","reason":"attach","runtime":"claude-code","sessionId":"session_1"}',
+  ],
+  [
+    "session.detached",
+    '{"holder":"maia","nativeId":"native_1","reason":"detach","runtime":"codex-cli","sessionId":"session_1"}',
+  ],
   ["session.status.changed", '{"from":null,"to":"idle"}'],
   ["update.done", '{"to":"1.2.0","updateId":"update_1"}'],
   [
