@@ -39,12 +39,12 @@ the [CLI README](./README.md) and the
   skips the Node's checks. `src/command-tree/tree.test.ts` and
   `src/testing/testing.test.ts` fail a new two-phase usage that lacks a flag or
   ignores one.
-- The release entry is a standalone tree-shaken executable under the hard
-  ceiling `STANDALONE_CEILING_BYTES` in `src/bin/maia.test.ts`, with an
-  external map, metafile, notices, and digest-bound SBOM. Each raise names its
-  decision in the [decision log](https://maia-os.vllnt.com/en/docs/decisions) (the latest: D-181,
-  D-161, D-160, D-148, D-147, D-142). Preserve its copied-artifact proof and measure both executable and
-  package/install growth. The executable keeps the `@maiaos/agent` entry (the
+- The release entry is a standalone tree-shaken executable with an external
+  map, metafile, notices, and digest-bound SBOM. Its size and the pack's have
+  one gate, the CI Metrics job (D-458): a change that grows
+  `cli.standalone.bytes` or `package.pack.*[@maiaos/cli]` past the per-change
+  budget carries a `Metrics-Accepted` trailer with its reason; the tests keep
+  no byte ceiling. Preserve its copied-artifact proof. The executable keeps the `@maiaos/agent` entry (the
   interactive agent and the login providers) and `@earendil-works/pi-tui`
   external and bundles `@maiaos/agent/config`: a managed install places the
   executable beside the agent package without its dependencies, and every

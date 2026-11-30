@@ -76,7 +76,7 @@ const isRecord = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
- * `npm pack --dry-run --json` output, as the CLI size lock reads it.
+ * `npm pack --dry-run --json` output, the first record of the array.
  * @param {string} output
  * @returns {Readonly<{ entryCount: number; size: number; unpackedSize: number }>}
  */

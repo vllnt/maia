@@ -713,11 +713,11 @@ A new field or meaning needs `maia.metrics/v2`.
 
 ## Regression policy
 
-| Where                  | Fails (blocks)                                                                                                                                                            | Warns                                                                 | Trends only             |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ----------------------- |
-| pre-commit, pre-push   | nothing new: hooks stay fast; the existing absolute budgets keep running where they already run (CLI size locks in its tests, protocol declaration ceilings in its build) |                                                                       |                         |
-| CI, every event        | an exact metric past `fail`: a new dependency, a larger lint or source-organization baseline, an artifact past its fail size, 20 more lockfile packages                   | an exact metric past `warn` (a GitHub annotation and the job summary) | wall time (CLI startup) |
-| `pnpm metrics:compare` | the same as CI and the Node's idle base more than 10% above its accepted value, and the command exits 1                                                                   | the same, plus significant wall-time regressions on this machine      |                         |
+| Where                  | Fails (blocks)                                                                                                                                                       | Warns                                                                 | Trends only             |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ----------------------- |
+| pre-commit, pre-push   | nothing new: hooks stay fast; the protocol declaration ceilings keep running in its build. The CLI's size has no lock in its tests: this job is its one gate (D-458) |                                                                       |                         |
+| CI, every event        | an exact metric past `fail`: a new dependency, a larger lint or source-organization baseline, an artifact past its fail size, 20 more lockfile packages              | an exact metric past `warn` (a GitHub annotation and the job summary) | wall time (CLI startup) |
+| `pnpm metrics:compare` | the same as CI and the Node's idle base more than 10% above its accepted value, and the command exits 1                                                              | the same, plus significant wall-time regressions on this machine      |                         |
 
 **Triage.** A failing `metrics` job fails the pull request, a merge group or
 a push to main (which turns main red) with an annotation per metric. The

@@ -538,6 +538,12 @@ that holds nothing but `Key: value` lines, so the squash message GitHub writes
 from the branch's commits keeps it
 ([D-130](https://maia-os.vllnt.com/en/docs/decisions#d-130), [D-131](https://maia-os.vllnt.com/en/docs/decisions#d-131)).
 
+Bytes have one gate of their own: the CI Metrics job budgets the growth of
+the CLI executable and of each package's pack per change, and a
+`Metrics-Accepted` trailer accepts a larger one
+([benchmarks](./benchmarks.mdx)). No test holds a fixed byte ceiling for the
+CLI, so a size raise never edits a test (D-458).
+
 ## Genericity check
 
 Maia code stays free of identifiers that belong to one deployment: private
