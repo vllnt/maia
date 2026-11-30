@@ -29,6 +29,8 @@ import {
   planChange,
   planGate,
   runGate,
+  toolingTestConcurrency,
+  toolingTestStep,
 } from "./check-changed.mjs";
 import { coveringStamp } from "./gate-stamp.mjs";
 
@@ -264,6 +266,81 @@ void test("MAIA_GATE_CONCURRENCY caps the Turborepo tasks", () => {
   });
   const turbo = steps.at(-2)?.arguments ?? [];
   assert.ok(turbo.includes("--concurrency=2"));
+});
+
+void test("the tooling tests take concurrency 4 only under the host lock at a load under 8 (D-454)", () => {
+  assert.equal(toolingTestConcurrency({ load: 3.5, locked: true }), 4);
+  assert.equal(toolingTestConcurrency({ load: 7.99, locked: true }), 4);
+  assert.equal(toolingTestConcurrency({ load: 3.5, locked: false }), 2);
+  assert.equal(toolingTestConcurrency({ load: 8, locked: true }), 2);
+  assert.equal(toolingTestConcurrency({ load: 21, locked: true }), 2);
+});
+
+/** The tooling tests step a gate plans and the one it runs as it starts. @param {Readonly<{ load: number; locked: boolean }>} host */
+const toolingTestsAtStart = (host) => {
+  /** @type {Array<Readonly<{ load: number; locked: boolean }>>} */
+  const readings = [];
+  const planned = planGate({
+    base: "origin/main",
+    changedPaths: ["scripts/quality/growth.mjs"],
+    environment,
+    root: repositoryRoot,
+    scope: { kind: "tooling", reason: "scripts" },
+    toolingTestConcurrency: () => {
+      readings.push(host);
+      return toolingTestConcurrency(host);
+    },
+  }).find((step) => step.name === "tooling tests");
+  assert.ok(planned);
+  assert.deepEqual(readings, [], "the host is read as the step starts");
+  return { planned, started: planned.atStart?.() };
+};
+
+void test("under the lock at a low load the tooling tests run the test:tooling script at concurrency 4", () => {
+  const { planned, started } = toolingTestsAtStart({ load: 1, locked: true });
+  assert.deepEqual(planned.arguments, ["test:tooling"]);
+  assert.deepEqual(started, {
+    arguments: [
+      "exec",
+      "node",
+      "--import",
+      "./scripts/lib/test-environment.mjs",
+      "--test",
+      "--test-concurrency=4",
+      "scripts/**/*.test.mjs",
+    ],
+    command: "pnpm",
+    name: "tooling tests (concurrency 4)",
+  });
+});
+
+void test("without the lock, or at load 8, the tooling tests run pnpm test:tooling as CI does", () => {
+  [
+    { load: 1, locked: false },
+    { load: 8, locked: true },
+  ].forEach((host) => {
+    assert.deepEqual(toolingTestsAtStart(host).started, {
+      arguments: ["test:tooling"],
+      command: "pnpm",
+      name: "tooling tests",
+    });
+  });
+});
+
+void test("the tooling tests step refuses a test:tooling script without the concurrency flag", () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-tooling-script-"));
+  try {
+    writeFileSync(
+      join(root, "package.json"),
+      JSON.stringify({ scripts: { ["test:tooling"]: "node --test scripts" } }),
+    );
+    assert.throws(
+      () => toolingTestStep(root, 4),
+      /test:tooling no longer passes --test-concurrency=2/u,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });
 
 void test("root changes run every check without package filters", () => {

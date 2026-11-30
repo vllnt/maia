@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import console from "node:console";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 
@@ -46,6 +46,8 @@ import { runStamped } from "./gate-stamp.mjs";
  * The inputs of a plan. `quick` plans the checks that build no package
  * and run no test. `ownPaths` are the changed paths that differ from the
  * base; the checks that read one file at a time use them when given.
+ * `toolingTestConcurrency` reads the tooling tests' concurrency as they
+ * start; without it they run at the `test:tooling` script's own.
  * @typedef {Readonly<{
  *   base: string;
  *   changedPaths: ReadonlyArray<string>;
@@ -54,12 +56,16 @@ import { runStamped } from "./gate-stamp.mjs";
  *   quick?: boolean;
  *   root: string;
  *   scope: ChangeScope;
+ *   toolingTestConcurrency?: () => number;
  * }>} GateInput
  */
 
 /**
+ * `atStart`, when present, gives the step to run in this one's place as it
+ * starts, for a step that reads the host's state then.
  * @typedef {Readonly<{
  *   arguments: ReadonlyArray<string>;
+ *   atStart?: () => GateStep;
  *   command: string;
  *   environment?: Readonly<NodeJS.ProcessEnv>;
  *   name: string;
@@ -292,33 +298,101 @@ const touchesTooling = (scope) =>
   scope.kind === "tooling" ||
   (scope.kind === "packages" && scope.tooling === true);
 
+/** The `test:tooling` script's concurrency, the one CI and `pnpm test` run. */
+const toolingConcurrency = 2;
+/** The concurrency the gate's tooling tests take when it may (D-454). */
+const lockedToolingConcurrency = 4;
+/** From this 1-minute load the host is busy: at most two workers (27 Nov). */
+const busyLoad = 8;
+
+/**
+ * The tooling tests' concurrency for the gate (D-454): 4 when the gate holds
+ * the host lock and the 1-minute load is under 8 as the step starts, so no
+ * other gate competes for the host and the host has spare cores; 2 otherwise.
+ * @param {Readonly<{ load: number; locked: boolean }>} host
+ */
+export const toolingTestConcurrency = ({ load, locked }) =>
+  locked && load < busyLoad ? lockedToolingConcurrency : toolingConcurrency;
+
+/**
+ * The host this gate runs on: the rerun under the host lock sets
+ * MAIA_GATE_LOCKED, and so does a caller that holds it.
+ */
+const hostToolingConcurrency = () =>
+  toolingTestConcurrency({
+    load: loadavg()[0] ?? Number.POSITIVE_INFINITY,
+    locked: process.env.MAIA_GATE_LOCKED === "1",
+  });
+
+/**
+ * `pnpm test:tooling` at its own concurrency. Another concurrency runs the
+ * same script's words with that flag replaced: `pnpm test:tooling` would add
+ * the flag after the file pattern, where node --test ignores it.
+ * @param {string} root @param {number} concurrency
+ * @returns {GateStep}
+ */
+export const toolingTestStep = (root, concurrency) => {
+  const name = "tooling tests";
+  if (concurrency === toolingConcurrency) {
+    return { arguments: ["test:tooling"], command: "pnpm", name };
+  }
+  const manifest = /** @type {{ scripts: Record<string, string> }} */ (
+    JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
+  );
+  const script = manifest.scripts["test:tooling"] ?? "";
+  const flag = `--test-concurrency=${String(toolingConcurrency)}`;
+  if (!script.split(" ").includes(flag)) {
+    throw new Error(`package.json test:tooling no longer passes ${flag}`);
+  }
+  return {
+    arguments: [
+      "exec",
+      ...script
+        .replaceAll('"', "")
+        .split(" ")
+        .map((word) =>
+          word === flag ? `--test-concurrency=${String(concurrency)}` : word,
+        ),
+    ],
+    command: "pnpm",
+    name: `${name} (concurrency ${String(concurrency)})`,
+  };
+};
+
 /**
  * The steps that run tests or build a package; the quick checks have none.
- * @param {string} root @param {ChangeScope} scope @param {Readonly<NodeJS.ProcessEnv>} environment
+ * The tooling tests read their concurrency as they start (`atStart`).
+ * @param {GateInput} input
  * @returns {ReadonlyArray<GateStep>}
  */
-const testSteps = (root, scope, environment) => [
-  { arguments: ["test:tooling"], command: "pnpm", name: "tooling tests" },
+const testSteps = ({ environment, root, scope, toolingTestConcurrency }) => [
+  {
+    ...toolingTestStep(root, toolingConcurrency),
+    ...(toolingTestConcurrency === undefined
+      ? {}
+      : { atStart: () => toolingTestStep(root, toolingTestConcurrency()) }),
+  },
   ...(scope.kind === "tooling" ? [] : [packageStep(root, scope, environment)]),
 ];
 
 /** @param {GateInput} input @returns {ReadonlyArray<GateStep>} */
 export const planGate = (input) => {
-  const { base, environment, quick = false, root, scope } = input;
+  const { base, quick = false, root, scope } = input;
   return [
     ...policySteps(input),
     ...(scope.kind === "none"
       ? []
       : [
           ...(touchesTooling(scope) ? toolingSteps(input) : []),
-          ...(quick ? [] : testSteps(root, scope, environment)),
+          ...(quick ? [] : testSteps(input)),
         ]),
     growthStep(root, base),
   ];
 };
 
-/** @param {GateStep} step @param {string} root */
-const runStep = (step, root) => {
+/** @param {GateStep} planned @param {string} root */
+const runStep = (planned, root) => {
+  const step = planned.atStart?.() ?? planned;
   const started = Date.now();
   const result = spawnSync(step.command, step.arguments, {
     cwd: root,
@@ -396,9 +470,16 @@ export const ownChangedPaths = (root, base, paths) => {
  * the growth budget measures the whole change from the base either way. The
  * scope keeps every path changed since `since`, so a merge of the base still
  * runs the checks that read the whole repository.
- * @param {Change & Readonly<{ environment: Readonly<NodeJS.ProcessEnv> }>} input
+ * @param {Change & Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; toolingTestConcurrency?: () => number }>} input
  */
-export const planChange = ({ base, environment, quick, root, since }) => {
+export const planChange = ({
+  base,
+  environment,
+  quick,
+  root,
+  since,
+  toolingTestConcurrency: concurrency,
+}) => {
   const from = since ?? base;
   const { paths, scope } = changesSince(root, from);
   const steps = planGate({
@@ -411,6 +492,9 @@ export const planChange = ({ base, environment, quick, root, since }) => {
     ...(quick === undefined ? {} : { quick }),
     root,
     scope,
+    ...(concurrency === undefined
+      ? {}
+      : { toolingTestConcurrency: concurrency }),
   });
   return { from, scope, steps };
 };
@@ -425,6 +509,7 @@ const planSteps = (change, home, pinned) => {
     ...change,
     environment: packageEnvironment(home),
     ...(since === undefined ? {} : { since }),
+    toolingTestConcurrency: hostToolingConcurrency,
   });
   console.info(
     `${change.quick === true ? "Quick checks" : "Gate"} against ${change.since ?? change.base}: ${describeScope(scope)}`,

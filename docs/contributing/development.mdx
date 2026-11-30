@@ -111,6 +111,11 @@ The gate and the root scripts keep memory low on a shared host:
 - Where `flock` exists (Linux), one gate runs at a time on a host: a second
   waits on a lock file in the temporary directory for at most 15 minutes, then
   stops and says so. The quick checks take no lock.
+- A gate that holds that lock runs its tooling tests four test files at a time
+  when the 1-minute load average is under 8 as the step starts (D-454); its
+  log names the step `tooling tests (concurrency 4)`. Without the lock, or at
+  a load of 8 or more, they run two at a time, as `pnpm test:tooling`,
+  `pnpm test` and CI always do.
 - The gate refuses to start when the host has less than 8 GB of available
   memory (1 GB = 2^30 bytes) and prints the reading and the floor:
   `7.0 GB available, the gate needs 8 GB; set MAIA_GATE_MIN_AVAILABLE_GB=0 to override.`
