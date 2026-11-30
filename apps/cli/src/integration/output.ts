@@ -1,15 +1,19 @@
 import type {
   IntegrationApplyClaudeCodeResult,
   IntegrationApplyCodexResult,
+  IntegrationApplyMaiaAgentResult,
   IntegrationApplyPiRpcResult,
   IntegrationPlanClaudeCodeResult,
   IntegrationPlanCodexResult,
+  IntegrationPlanMaiaAgentResult,
   IntegrationPlanPiRpcResult,
   IntegrationRemoveClaudeCodeResult,
   IntegrationRemoveCodexResult,
+  IntegrationRemoveMaiaAgentResult,
   IntegrationRemovePiRpcResult,
   IntegrationStatusClaudeCodeResult,
   IntegrationStatusCodexResult,
+  IntegrationStatusMaiaAgentResult,
   IntegrationStatusPiRpcResult,
 } from "@maiaos/sdk";
 
@@ -18,6 +22,7 @@ export type CliIntegrationPlan = {
   readonly result:
     | IntegrationPlanClaudeCodeResult
     | IntegrationPlanCodexResult
+    | IntegrationPlanMaiaAgentResult
     | IntegrationPlanPiRpcResult;
 };
 export type CliIntegrationApply = {
@@ -25,6 +30,7 @@ export type CliIntegrationApply = {
   readonly result:
     | IntegrationApplyClaudeCodeResult
     | IntegrationApplyCodexResult
+    | IntegrationApplyMaiaAgentResult
     | IntegrationApplyPiRpcResult;
 };
 export type CliIntegrationRemove = {
@@ -32,6 +38,7 @@ export type CliIntegrationRemove = {
   readonly result:
     | IntegrationRemoveClaudeCodeResult
     | IntegrationRemoveCodexResult
+    | IntegrationRemoveMaiaAgentResult
     | IntegrationRemovePiRpcResult;
 };
 export type CliIntegrationStatus = {
@@ -39,6 +46,7 @@ export type CliIntegrationStatus = {
   readonly result:
     | IntegrationStatusClaudeCodeResult
     | IntegrationStatusCodexResult
+    | IntegrationStatusMaiaAgentResult
     | IntegrationStatusPiRpcResult;
 };
 

@@ -45,11 +45,13 @@ export type DarwinVouchedAdapter =
   | "skills"
   | "systemd-creds"
   | "terminal"
-  | typeof EXECUTOR_IDS.claudeCode;
+  | typeof EXECUTOR_IDS.claudeCode
+  | typeof EXECUTOR_IDS.maiaAgent;
 
 /** The policy vouches a harness CLI at whatever size its vendor ships (D-145). */
 const harnessAdapters: ReadonlySet<DarwinVouchedAdapter> = new Set([
   EXECUTOR_IDS.claudeCode,
+  EXECUTOR_IDS.maiaAgent,
   "codex",
 ]);
 
@@ -66,6 +68,8 @@ const authorizationOwnerKinds = (
   switch (adapter) {
     case EXECUTOR_IDS.claudeCode:
       return ["claude-code-session"];
+    case EXECUTOR_IDS.maiaAgent:
+      return ["maia-agent-session"];
     case "codex":
       return ["codex-probe", "codex-session"];
     case "pi-rpc":
@@ -252,6 +256,7 @@ const ownerMatchesExpectation = (
     case "terminal":
       return ownerKind === "interactive-terminal";
     case EXECUTOR_IDS.claudeCode:
+    case EXECUTOR_IDS.maiaAgent:
     case "codex":
     case "pi-rpc":
     case "skills":
@@ -277,6 +282,7 @@ const tierMatchesExpectation = (
     case "terminal":
       return request.selectedTier === "local_user_interactive_terminal";
     case EXECUTOR_IDS.claudeCode:
+    case EXECUTOR_IDS.maiaAgent:
     case "codex":
       // Hard containment (Linux cgroup v2) is strictly stronger than the
       // macOS cooperative tier that vouches these vendor adapters.

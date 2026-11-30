@@ -85,10 +85,18 @@ const boundaryAdapters = [
     allows: asyncAwait,
     files: [
       "packages/agent/src/extensions/process/extension.ts",
+      "packages/agent/src/extensions/question/extension.ts",
       "packages/agent/src/runtime/runtime.ts",
     ],
     reason:
       "Pi's session factories, tool execute callbacks and event handlers take or return Promises; these files hold nothing else. The managed worker and the agent runner mix Pi calls with Maia-owned lifecycle and dispatch, so they stay in the baseline.",
+  },
+  {
+    adapter: "Pi adapters",
+    allows: ["restricted-imports/fileSystem"],
+    files: ["packages/agent/src/extensions/question/worktree-guard.ts"],
+    reason:
+      "Pi's tool_call handler must answer before Pi runs the tool, and a path stays inside the worktree only once its links resolve; the agent package has no Effect platform layer for FileSystem, so this guard reads real paths with node:fs and does nothing else.",
   },
   {
     adapter: "Tauri bridge",

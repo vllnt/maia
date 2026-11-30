@@ -236,16 +236,20 @@ import type {
 import type {
   IntegrationApplyClaudeCodeParameters,
   IntegrationApplyCodexParameters,
+  IntegrationApplyMaiaAgentParameters,
   IntegrationApplyPiRpcParameters,
   IntegrationAuthorizationResult,
   IntegrationPlanClaudeCodeParameters,
   IntegrationPlanCodexParameters,
+  IntegrationPlanMaiaAgentParameters,
   IntegrationPlanPiRpcParameters,
   IntegrationRemoveClaudeCodeParameters,
   IntegrationRemoveCodexParameters,
+  IntegrationRemoveMaiaAgentParameters,
   IntegrationRemovePiRpcParameters,
   IntegrationStatusClaudeCodeParameters,
   IntegrationStatusCodexParameters,
+  IntegrationStatusMaiaAgentParameters,
   IntegrationStatusPiRpcParameters,
 } from "../integration-authorization/index.js";
 import type {
@@ -854,6 +858,10 @@ export type LocalNodeRequestPayload =
     >
   | LocalNodeRequest<"integration.apply.codex", IntegrationApplyCodexParameters>
   | LocalNodeRequest<
+      "integration.apply.maia-agent",
+      IntegrationApplyMaiaAgentParameters
+    >
+  | LocalNodeRequest<
       "integration.apply.pi-rpc",
       IntegrationApplyPiRpcParameters
     >
@@ -862,6 +870,10 @@ export type LocalNodeRequestPayload =
       IntegrationPlanClaudeCodeParameters
     >
   | LocalNodeRequest<"integration.plan.codex", IntegrationPlanCodexParameters>
+  | LocalNodeRequest<
+      "integration.plan.maia-agent",
+      IntegrationPlanMaiaAgentParameters
+    >
   | LocalNodeRequest<"integration.plan.pi-rpc", IntegrationPlanPiRpcParameters>
   | LocalNodeRequest<
       "integration.remove.claude-code",
@@ -870,6 +882,10 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<
       "integration.remove.codex",
       IntegrationRemoveCodexParameters
+    >
+  | LocalNodeRequest<
+      "integration.remove.maia-agent",
+      IntegrationRemoveMaiaAgentParameters
     >
   | LocalNodeRequest<
       "integration.remove.pi-rpc",
@@ -882,6 +898,10 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<
       "integration.status.codex",
       IntegrationStatusCodexParameters
+    >
+  | LocalNodeRequest<
+      "integration.status.maia-agent",
+      IntegrationStatusMaiaAgentParameters
     >
   | LocalNodeRequest<
       "integration.status.pi-rpc",

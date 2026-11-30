@@ -278,6 +278,7 @@ const cooperativeTierFor = (
     case "claude-code-session":
     case "codex-probe":
     case "codex-session":
+    case "maia-agent-session":
       return "cooperative_multi_pgid";
     case "pi-managed-session":
       return "hard_containment";
@@ -354,30 +355,32 @@ type SelectedAuthorizationInput = Pick<
   | "claudeCode"
   | "codex"
   | "invocationAttachment"
+  | "maiaAgent"
   | "managedPi"
   | "piRpc"
   | "skills"
 >;
 
-const selectedAuthorization = ({
-  claudeCode,
-  codex,
-  invocationAttachment,
-  managedPi,
-  piRpc,
-  skills,
-}: SelectedAuthorizationInput): ProcessLaunchAuthorization | undefined => {
-  if (
-    [claudeCode, codex, managedPi, piRpc, skills, invocationAttachment].every(
-      (value) => value === undefined,
-    )
-  ) {
+/** The authorizations a launch carries; its one caller names every key. */
+const selectedAuthorization = (
+  input: SelectedAuthorizationInput,
+): ProcessLaunchAuthorization | undefined => {
+  if (Object.values(input).every((value) => value === undefined))
     return undefined;
-  }
+  const {
+    claudeCode,
+    codex,
+    invocationAttachment,
+    maiaAgent,
+    managedPi,
+    piRpc,
+    skills,
+  } = input;
   return Object.freeze({
     ...(claudeCode === undefined ? {} : { claudeCode }),
     ...(codex === undefined ? {} : { codex }),
     ...(invocationAttachment === undefined ? {} : { invocationAttachment }),
+    ...(maiaAgent === undefined ? {} : { maiaAgent }),
     ...(managedPi === undefined ? {} : { managedPi }),
     ...(piRpc === undefined ? {} : { piRpc }),
     ...(skills === undefined ? {} : { skills }),
@@ -425,6 +428,7 @@ type LifecycleAuthorizationSelection = {
   readonly claudeCode: ReturnType<typeof vendorAuthorizationForRequest>;
   readonly codex: ReturnType<typeof vendorAuthorizationForRequest>;
   readonly launchAuthorization?: ProcessLaunchAuthorization;
+  readonly maiaAgent: ReturnType<typeof vendorAuthorizationForRequest>;
   readonly managedPi: ReturnType<typeof managedPiAuthorizationForRequest>;
   readonly piRpc: ReturnType<typeof piRpcAuthorizationForRequest>;
   readonly request: ProcessResourceLaunchRequest;
@@ -434,12 +438,13 @@ type LifecycleAuthorizationSelection = {
 const rejectedSupplied = (supplied: unknown, selected: unknown): boolean =>
   supplied !== undefined && selected === undefined;
 
-/** Claude Code has no public spawn path: it launches under its authorization. */
+/** Claude Code and maia-agent have no public spawn path: each launches under its authorization. */
 const requiredAuthorizationMissing = (
   input: LifecycleAuthorizationSelection,
 ): boolean => {
   const kind = input.request.owner.kind;
   if (kind === "claude-code-session") return input.claudeCode === undefined;
+  if (kind === "maia-agent-session") return input.maiaAgent === undefined;
   if (kind === "pi-managed-session") return input.managedPi === undefined;
   if (kind === "skills-listing") return input.skills === undefined;
   if (kind === "pi-rpc-probe" || kind === "pi-rpc-session") {
@@ -455,6 +460,7 @@ const invalidLifecycleAuthorization = (
   const supplied = [
     launch?.claudeCode,
     launch?.codex,
+    launch?.maiaAgent,
     launch?.managedPi,
     launch?.piRpc,
     launch?.skills,
@@ -463,6 +469,7 @@ const invalidLifecycleAuthorization = (
     supplied > 1 ||
     rejectedSupplied(launch?.claudeCode, input.claudeCode) ||
     rejectedSupplied(launch?.codex, input.codex) ||
+    rejectedSupplied(launch?.maiaAgent, input.maiaAgent) ||
     rejectedSupplied(launch?.managedPi, input.managedPi) ||
     rejectedSupplied(launch?.piRpc, input.piRpc) ||
     rejectedSupplied(launch?.skills, input.skills) ||
@@ -481,6 +488,11 @@ const lifecycleSelection = (
   ),
   codex: vendorAuthorizationForRequest("codex", request, launchAuthorization),
   ...(launchAuthorization === undefined ? {} : { launchAuthorization }),
+  maiaAgent: vendorAuthorizationForRequest(
+    EXECUTOR_IDS.maiaAgent,
+    request,
+    launchAuthorization,
+  ),
   managedPi: managedPiAuthorizationForRequest(request, launchAuthorization),
   piRpc: piRpcAuthorizationForRequest(request, launchAuthorization),
   request,
@@ -504,6 +516,7 @@ const selectAuthorization = (
     claudeCode: lifecycle.claudeCode,
     codex: lifecycle.codex,
     invocationAttachment: attachment.authorization?.invocationAttachment,
+    maiaAgent: lifecycle.maiaAgent,
     managedPi: lifecycle.managedPi,
     piRpc: lifecycle.piRpc,
     skills: lifecycle.skills,

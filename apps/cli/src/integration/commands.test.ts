@@ -27,12 +27,16 @@ const fixture = () =>
     const dependencies = scriptedDependencies(absentNodeConnector, {
       applyClaudeCodeIntegration: record("claude.apply"),
       applyCodexIntegration: record("apply"),
+      applyMaiaAgentIntegration: record("agent.apply"),
       planClaudeCodeIntegration: record("claude.plan"),
       planCodexIntegration: record("plan"),
+      planMaiaAgentIntegration: record("agent.plan"),
       removeClaudeCodeIntegration: record("claude.remove"),
       removeCodexIntegration: record("remove"),
+      removeMaiaAgentIntegration: record("agent.remove"),
       statusClaudeCodeIntegration: record("claude.status"),
       statusCodexIntegration: record("status"),
+      statusMaiaAgentIntegration: record("agent.status"),
     });
     const io: CliIo = {
       stderr: (text) => {
@@ -127,6 +131,45 @@ void test("integration claude-code commands map to their own four operations", (
     }),
   ));
 
+void test("integration maia-agent commands map to their own four operations (D-447)", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture();
+      yield* output.run(["--json", "integration", "plan", "maia-agent"]);
+      yield* output.run(["--json", "integration", "status", "maia-agent"]);
+      yield* output.run([
+        "--json",
+        "integration",
+        "apply",
+        "maia-agent",
+        "--plan",
+        "plan_maia_agent_01",
+        "--command-id",
+        "command_apply",
+      ]);
+      yield* output.run([
+        "--json",
+        "integration",
+        "remove",
+        "maia-agent",
+        "--command-id",
+        "command_remove",
+      ]);
+      assert.deepEqual(yield* Ref.get(output.calls), [
+        { input: { integration: "maia-agent" }, name: "agent.plan" },
+        { input: { integration: "maia-agent" }, name: "agent.status" },
+        {
+          input: { commandId: "command_apply", planId: "plan_maia_agent_01" },
+          name: "agent.apply",
+        },
+        {
+          input: { commandId: "command_remove", integration: "maia-agent" },
+          name: "agent.remove",
+        },
+      ]);
+    }),
+  ));
+
 const invalid = [
   ["integration"],
   ["integration", "pi-rpc", "plan"],
@@ -136,6 +179,8 @@ const invalid = [
   ["integration", "grant", "codex"],
   ["integration", "claude", "plan"],
   ["integration", "apply", "claude-code"],
+  ["integration", "apply", "maia-agent"],
+  ["integration", "plan", "maia-agent", "extra"],
 ] as const;
 invalid.forEach((argv, index) => {
   void test(`integration rejects malformed input case ${String(index)} before any request`, () =>

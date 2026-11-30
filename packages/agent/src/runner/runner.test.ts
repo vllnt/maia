@@ -43,6 +43,7 @@ void test("keeps no-extension text after the separator in the prompt", () => {
     noSession: false,
     print: false,
     prompt: "--no-extensions",
+    rpc: false,
     verbose: false,
     version: false,
   });
@@ -61,9 +62,26 @@ void test("combines no-extension mode with print sessions", () => {
       noSession: true,
       print: true,
       prompt: "inspect",
+      rpc: false,
       verbose: false,
       version: false,
     },
+  );
+});
+
+void test("reads --rpc as Pi's RPC mode, which takes its prompts on stdin", () => {
+  const rpc = parseAgentOptions(["--rpc", "--continue", "--model", "p/m"]);
+  assert.equal(rpc.rpc, true);
+  assert.equal(rpc.continueSession, true);
+  assert.equal(rpc.model, "p/m");
+  assert.equal(parseAgentOptions([]).rpc, false);
+  assert.throws(
+    () => parseAgentOptions(["--rpc", "inspect"]),
+    /takes its prompts on stdin/u,
+  );
+  assert.throws(
+    () => parseAgentOptions(["--rpc", "--print"]),
+    /takes its prompts on stdin/u,
   );
 });
 
@@ -102,6 +120,7 @@ void test("parses explicit extensions and their registered flag values", () => {
       noSession: false,
       print: false,
       prompt: "inspect",
+      rpc: false,
       verbose: false,
       version: false,
     },

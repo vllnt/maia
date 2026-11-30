@@ -43,6 +43,24 @@ export {
   type IntegrationStatusCodexResult,
   integrationStatusCodexResultSchema,
 } from "./contract.js";
+export {
+  type IntegrationApplyMaiaAgentParameters,
+  integrationApplyMaiaAgentParametersSchema,
+  type IntegrationApplyMaiaAgentResult,
+  integrationApplyMaiaAgentResultSchema,
+  type IntegrationPlanMaiaAgentParameters,
+  integrationPlanMaiaAgentParametersSchema,
+  type IntegrationPlanMaiaAgentResult,
+  integrationPlanMaiaAgentResultSchema,
+  type IntegrationRemoveMaiaAgentParameters,
+  integrationRemoveMaiaAgentParametersSchema,
+  type IntegrationRemoveMaiaAgentResult,
+  integrationRemoveMaiaAgentResultSchema,
+  type IntegrationStatusMaiaAgentParameters,
+  integrationStatusMaiaAgentParametersSchema,
+  type IntegrationStatusMaiaAgentResult,
+  integrationStatusMaiaAgentResultSchema,
+} from "./contract.js";
 export { INTEGRATION_AUTHORIZATION_FEATURE } from "./feature.js";
 export {
   type IntegrationApplyPiRpcParameters,

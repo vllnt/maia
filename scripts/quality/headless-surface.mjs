@@ -80,7 +80,7 @@ export const GAPS = "scripts/quality/headless-surface-gaps.json";
 const SCRIPT = "scripts/quality/headless-surface.mjs";
 
 /** The length of the list today. The change that closes a gap lowers it; one that raises it says why. */
-export const GAP_COUNT = 34;
+export const GAP_COUNT = 39;
 
 const DRY_RUN = "--dry-run";
 const YES = "--yes";
@@ -121,20 +121,32 @@ export const ACTIONS = [
   {
     action: "integration plan",
     leaf: "integration plan *",
-    matches: ["integration plan codex", "integration plan claude-code"],
+    matches: [
+      "integration plan codex",
+      "integration plan claude-code",
+      "integration plan maia-agent",
+    ],
     mutates: false,
   },
   {
     action: "integration apply",
     confirmation: "--plan",
     leaf: "integration apply *",
-    matches: ["integration apply codex", "integration apply claude-code"],
+    matches: [
+      "integration apply codex",
+      "integration apply claude-code",
+      "integration apply maia-agent",
+    ],
     mutates: true,
   },
   {
     action: "integration remove",
     leaf: "integration remove *",
-    matches: ["integration remove codex", "integration remove claude-code"],
+    matches: [
+      "integration remove codex",
+      "integration remove claude-code",
+      "integration remove maia-agent",
+    ],
     mutates: true,
   },
   {

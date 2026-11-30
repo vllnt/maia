@@ -342,6 +342,7 @@ export const executeRemoteNodeControlRequest = (
 
 const integrationAuthorizationApplication = (
   services: ControlServices,
+  pathValue: string = process.env.PATH ?? "",
 ): Effect.Effect<IntegrationAuthorizationApplication, NodeRuntimeError> =>
   services.manager === undefined
     ? unavailable(
@@ -352,12 +353,13 @@ const integrationAuthorizationApplication = (
           ? {}
           : {
               claudeCode: {
-                pathValue: process.env.PATH ?? "",
+                pathValue,
                 stateDirectory: services.stateDirectory,
               },
             }),
         database: services.database,
         installedHarnesses: services.installedHarnesses,
+        maiaAgentPath: pathValue,
         manager: services.manager,
       });
 

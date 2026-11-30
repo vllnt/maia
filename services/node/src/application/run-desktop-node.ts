@@ -84,6 +84,10 @@ import type {
 } from "../harness/conversation/index.js";
 import { InstalledHarnessScanner } from "../harness/installed/index.js";
 import {
+  authorizedMaiaAgentExecutable,
+  makeMaiaAgentExecutorRegistration,
+} from "../harness/pi-executor/index.js";
+import {
   makePiManagedRuntimeService,
   type PiManagedRuntimeService,
   resolveManagedPiWorkerArtifact,
@@ -1226,6 +1230,23 @@ const claudeDependencies = Effect.fn("DesktopNode.claudeDependencies")(
   },
 );
 
+/** The Maia agent executor, launching the `maia` a person approved (D-447). */
+const acquireMaiaAgentExecutor = (
+  input: RuntimeInput,
+  base: LocalPrerequisites,
+  fileSystem: FileSystem.FileSystem,
+) =>
+  makeMaiaAgentExecutorRegistration(
+    {
+      ...executorBase(input, base),
+      fileSystem,
+      resolveExecutable: authorizedMaiaAgentExecutable(() =>
+        base.storage.database.showMaiaAgentIntegrationAuthorization(),
+      ),
+    },
+    { admission: base.sessionAdmission, streams: base.sessionStreams },
+  );
+
 /**
  * One registration per vendor, each launching the binary a person approved
  * with `maia integration apply <vendor>` and no other.
@@ -1233,7 +1254,10 @@ const claudeDependencies = Effect.fn("DesktopNode.claudeDependencies")(
 const acquireVendorExecutors = Effect.fn("DesktopNode.acquireVendorExecutors")(
   function* (input: RuntimeInput, base: LocalPrerequisites) {
     const database = base.storage.database;
-    const options = { admission: base.sessionAdmission };
+    const options = {
+      admission: base.sessionAdmission,
+      streams: base.sessionStreams,
+    };
     const fileSystem = yield* FileSystem.FileSystem.pipe(
       Effect.provide(NodeFileSystem.layer),
     );
@@ -1245,13 +1269,14 @@ const acquireVendorExecutors = Effect.fn("DesktopNode.acquireVendorExecutors")(
           database.showCodexIntegrationAuthorization(),
         ),
       },
-      { ...options, streams: base.sessionStreams },
+      options,
     );
     const claude = yield* makeClaudeExecutorRegistration(
       yield* claudeDependencies(input, base, fileSystem),
-      { ...options, streams: base.sessionStreams },
+      options,
     );
-    return [claude, codex];
+    const maiaAgent = yield* acquireMaiaAgentExecutor(input, base, fileSystem);
+    return [claude, codex, maiaAgent];
   },
 );
 

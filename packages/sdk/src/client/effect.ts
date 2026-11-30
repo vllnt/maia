@@ -3,15 +3,19 @@ import {
   installedHarnessListResultSchema,
   integrationApplyClaudeCodeResultSchema,
   integrationApplyCodexResultSchema,
+  integrationApplyMaiaAgentResultSchema,
   integrationApplyPiRpcResultSchema,
   integrationPlanClaudeCodeResultSchema,
   integrationPlanCodexResultSchema,
+  integrationPlanMaiaAgentResultSchema,
   integrationPlanPiRpcResultSchema,
   integrationRemoveClaudeCodeResultSchema,
   integrationRemoveCodexResultSchema,
+  integrationRemoveMaiaAgentResultSchema,
   integrationRemovePiRpcResultSchema,
   integrationStatusClaudeCodeResultSchema,
   integrationStatusCodexResultSchema,
+  integrationStatusMaiaAgentResultSchema,
   integrationStatusPiRpcResultSchema,
   invocationContextShowResultSchema,
   liveTerminalCloseResultSchema,
@@ -630,6 +634,46 @@ const makeIntegrationAuthorizationStatusOperations = (
     ),
 });
 
+const makeMaiaAgentIntegrationMutations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "applyMaiaAgentIntegration" | "removeMaiaAgentIntegration"
+> => ({
+  applyMaiaAgentIntegration: (parameters, options) =>
+    request(
+      { method: "integration.apply.maia-agent", parameters },
+      integrationApplyMaiaAgentResultSchema,
+      options,
+    ),
+  removeMaiaAgentIntegration: (parameters, options) =>
+    request(
+      { method: "integration.remove.maia-agent", parameters },
+      integrationRemoveMaiaAgentResultSchema,
+      options,
+    ),
+});
+
+const makeMaiaAgentIntegrationReads = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "planMaiaAgentIntegration" | "statusMaiaAgentIntegration"
+> => ({
+  planMaiaAgentIntegration: (parameters, options) =>
+    request(
+      { method: "integration.plan.maia-agent", parameters },
+      integrationPlanMaiaAgentResultSchema,
+      options,
+    ),
+  statusMaiaAgentIntegration: (parameters, options) =>
+    request(
+      { method: "integration.status.maia-agent", parameters },
+      integrationStatusMaiaAgentResultSchema,
+      options,
+    ),
+});
+
 const makeIntegrationAuthorizationOperations = (
   request: LocalNodeEffectRequester,
 ) => ({
@@ -637,6 +681,8 @@ const makeIntegrationAuthorizationOperations = (
   ...makeIntegrationAuthorizationPlanOperations(request),
   ...makeIntegrationAuthorizationRemoveOperations(request),
   ...makeIntegrationAuthorizationStatusOperations(request),
+  ...makeMaiaAgentIntegrationMutations(request),
+  ...makeMaiaAgentIntegrationReads(request),
 });
 
 const makeRuntimeOperations = (

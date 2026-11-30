@@ -154,8 +154,10 @@ const NODE_HELP_BUDGET_BYTES = 5056;
  * 116,928 bytes with a nightly version; the queued #659 (+755), COE-1b
  * (+440) and #654 (+500) take it to 118,623 (#707, #660 and #704 add none);
  * this review sets 116 KiB, and those pull requests carry no budget change.
+ * 30 Nov: +1 KiB for H5's four maia-agent leaves (+1,182 B); main was at
+ * 117,953 B after #659.
  */
-const TREE_HELP_BUDGET_BYTES = 116 * 1024;
+const TREE_HELP_BUDGET_BYTES = 117 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

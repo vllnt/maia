@@ -15,6 +15,7 @@ import {
   createMemoryCredentials,
   type MaiaAgentProviderCredential,
 } from "../auth/index.js";
+import { RPC_READING_TOOLS } from "../extensions/question/index.js";
 import { resolveAgentResourcePlan } from "../resources/index.js";
 
 import { kernelExtensionFactories } from "./kernel.js";
@@ -39,6 +40,8 @@ export type CreateMaiaAgentSessionInput = {
   readonly model?: string;
   readonly persistAuth?: boolean;
   readonly providerCredential?: MaiaAgentProviderCredential;
+  /** `maia agent --rpc`, which Maia Node drives: it adds the question tool. */
+  readonly rpc?: boolean;
   readonly sessionManager: SessionManager;
   readonly sessionStartEvent?: SessionStartEvent;
   /** The standalone `maia agent`; the managed worker leaves it unset. */
@@ -79,7 +82,7 @@ const withoutDiscoveredResources = {
 const resourceLoaderOptions = async (
   input: Pick<
     CreateMaiaAgentSessionInput,
-    "cwd" | "durableSessionId" | "extensionPaths" | "standalone"
+    "cwd" | "durableSessionId" | "extensionPaths" | "rpc" | "standalone"
   >,
   stateRoot: string,
 ) => {
@@ -152,6 +155,7 @@ export const createMaiaAgentSession = async (
       : { model: resolveModel(services.modelRuntime, input.model) }),
     services,
     sessionManager: input.sessionManager,
+    ...(input.rpc === true ? { tools: [...RPC_READING_TOOLS] } : {}),
     ...(input.sessionStartEvent === undefined
       ? {}
       : { sessionStartEvent: input.sessionStartEvent }),

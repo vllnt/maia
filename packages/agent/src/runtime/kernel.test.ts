@@ -22,6 +22,7 @@ type KernelFixture = {
 const withKernel = async (
   options: {
     readonly durableSessionId?: string;
+    readonly rpc?: boolean;
     readonly standalone?: boolean;
   },
   run: (fixture: KernelFixture) => Promise<void>,
@@ -222,6 +223,89 @@ void test("blocks protected-root deletion from tools and user bash", async () =>
       type: "user_bash",
     });
     assert.equal(userBash?.result?.exitCode, 126);
+  });
+});
+
+void test("the RPC kernel keeps Pi's readers and the question tool alone", async () => {
+  await withKernel({ rpc: true }, ({ session }) => {
+    assert.deepEqual(session.getActiveToolNames().toSorted(), [
+      "find",
+      "grep",
+      "ls",
+      "question",
+      "read",
+    ]);
+    return Promise.resolve();
+  });
+  await withKernel({ standalone: true }, ({ session }) => {
+    assert.equal(session.getToolDefinition("question"), undefined);
+    return Promise.resolve();
+  });
+});
+
+void test("the question tool asks the person through the session's UI", async () => {
+  await withKernel({ rpc: true }, async ({ root, session }) => {
+    const tool = session.getToolDefinition("question");
+    if (tool === undefined) throw new Error("question is not registered.");
+    const asked: string[] = [];
+    const answer = (value?: string) =>
+      tool.execute(
+        "call",
+        { question: "Which database?" },
+        undefined,
+        undefined,
+        {
+          cwd: root,
+          ui: {
+            input: (title: string) => {
+              asked.push(title);
+              return Promise.resolve(value);
+            },
+          },
+        } as unknown as ExtensionToolContext,
+      );
+    const answered = await answer("Second");
+    assert.deepEqual(answered.content, [{ text: "Second", type: "text" }]);
+    const unanswered = await answer();
+    assert.deepEqual(unanswered.content, [
+      { text: "The person gave no answer.", type: "text" },
+    ]);
+    assert.deepEqual(asked, ["Which database?", "Which database?"]);
+  });
+});
+
+void test("the RPC kernel keeps file tools inside the worktree", async () => {
+  await withKernel({ rpc: true }, async (fixture) => {
+    assert.equal(
+      await toolCall(fixture, "read", {
+        path: join(fixture.root, "README.md"),
+      }),
+      undefined,
+    );
+    assert.equal(await toolCall(fixture, "ls", { path: "." }), undefined);
+    assert.equal(
+      await toolCall(fixture, "find", { pattern: "*.md" }),
+      undefined,
+    );
+    const outside = {
+      block: true,
+      reason: "This worker reads inside its worktree only.",
+    };
+    assert.deepEqual(
+      await toolCall(fixture, "read", { path: "/etc/hosts" }),
+      outside,
+    );
+    assert.deepEqual(
+      await toolCall(fixture, "grep", { path: "../", pattern: "x" }),
+      outside,
+    );
+    assert.deepEqual(await toolCall(fixture, "read", { path: 7 }), outside);
+  });
+  await withKernel({}, async (fixture) => {
+    assert.equal(
+      await toolCall(fixture, "read", { path: "/etc/hosts" }),
+      undefined,
+    );
   });
 });
 

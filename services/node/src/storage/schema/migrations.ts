@@ -144,6 +144,7 @@ import {
   migrationOneHundredElevenSql,
   migrationOneHundredFifteenSql,
   migrationOneHundredFourteenSql,
+  migrationOneHundredSeventeenSql,
   migrationOneHundredSixteenSql,
   migrationOneHundredTenSql,
   migrationOneHundredThirteenSql,
@@ -1499,6 +1500,12 @@ const migrations: readonly Migration[] = [
     name: "session-claim-writer-and-detachment",
     sql: migrationOneHundredSixteenSql,
     version: 116,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredSeventeenSql),
+    name: "integration-pi-executors",
+    sql: migrationOneHundredSeventeenSql,
+    version: 117,
   },
 ];
 

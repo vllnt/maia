@@ -1,4 +1,7 @@
-export { parseHarnessSearchPath } from "./resolver.js";
+export {
+  parseHarnessSearchPath,
+  resolveHarnessExecutable,
+} from "./resolver.js";
 export {
   type InstalledHarnessInventoryObservation,
   InstalledHarnessScanner,

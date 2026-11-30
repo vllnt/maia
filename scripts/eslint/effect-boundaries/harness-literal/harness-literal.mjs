@@ -24,7 +24,7 @@ const executorIds = new Set(["claude-code", "codex-cli", "maia-agent", "pi"]);
  * runtime it runs on (`.maia/maia.json` `agent.runtime`). Add an adapter's folder here when it lands.
  */
 const executorHome =
-  /^(?:services\/node\/src\/harness\/(?:claude|codex|pi-managed|pi-rpc|registry)\/|packages\/protocol\/src\/executor\/policy\.ts$|packages\/agent\/src\/resources\/resources\.ts$)/u;
+  /^(?:services\/node\/src\/harness\/(?:claude|codex|pi-executor|pi-managed|pi-rpc|registry)\/|packages\/protocol\/src\/executor\/policy\.ts$|packages\/agent\/src\/resources\/resources\.ts$)/u;
 
 /** @param {ts.Node} node */
 const isExecutorLiteral = (node) =>

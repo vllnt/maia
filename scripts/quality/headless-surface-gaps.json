@@ -30,6 +30,16 @@
       "leaf": "integration apply claude-code"
     },
     {
+      "action": "integration apply",
+      "lacks": "--dry-run",
+      "leaf": "integration apply maia-agent"
+    },
+    {
+      "action": "integration apply",
+      "lacks": "--yes",
+      "leaf": "integration apply maia-agent"
+    },
+    {
       "action": "integration remove",
       "lacks": "--confirm-stdin",
       "leaf": "integration remove codex"
@@ -58,6 +68,21 @@
       "action": "integration remove",
       "lacks": "--yes",
       "leaf": "integration remove claude-code"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--confirm-stdin",
+      "leaf": "integration remove maia-agent"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--dry-run",
+      "leaf": "integration remove maia-agent"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--yes",
+      "leaf": "integration remove maia-agent"
     },
     {
       "action": "project add or register",

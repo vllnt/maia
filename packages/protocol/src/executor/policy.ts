@@ -20,6 +20,12 @@ export const VENDOR_EXECUTOR_IDS = [
 
 export type VendorExecutorId = (typeof VENDOR_EXECUTOR_IDS)[number];
 
+/** The executors whose workers raise requests for a person: the vendor CLIs and the Maia agent's questions. */
+export const APPROVAL_EXECUTOR_IDS = [
+  ...VENDOR_EXECUTOR_IDS,
+  EXECUTOR_IDS.maiaAgent,
+] as const;
+
 /**
  * What an executor can declare: the Node's registry holds one boolean per name
  * (services/node/src/harness/registry), and a refused request names the one

@@ -268,7 +268,7 @@ const RECORDED_TIME = "2026-01-01T00:00:00.000Z";
  * A measured duration, a moment a clock gave or a process id: a number that
  * differs between two runs of one scenario.
  */
-const MEASURED = /(?:_ms|Ms|[a-z]Milliseconds|[a-z]At)$|^pid$/u;
+const MEASURED = /(?:_ms|Ms|[a-z]Milliseconds|[a-z]At)$|^(?:pid|timestamp)$/u;
 
 /** A process id that a CLI writes as text. */
 const PROCESS_ID = /^processId$/u;

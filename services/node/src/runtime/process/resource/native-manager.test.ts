@@ -192,10 +192,19 @@ const spawnCodex = (
     }
   )[processResourceManagerAuthorizedSpawn](request, { codex: authorization });
 
-const claudeCodeAuthorizationHooks = (
+/** The two vendors whose sessions need their own authorization to launch. */
+const VENDOR_SESSIONS = {
+  claudeCode: ["claude-code", "/state/integrations/claude-code/abc/claude"],
+  maiaAgent: ["maia-agent", "/state/integrations/maia-agent/abc/maia"],
+} as const;
+type Vendor = keyof typeof VENDOR_SESSIONS;
+
+const vendorAuthorizationHooks = (
+  vendor: Vendor,
   overrides: Partial<CodexLaunchAuthorization> = {},
 ): CodexLaunchAuthorization => {
   const codex = codexAuthorizationHooks();
+  const [adapter, executablePath] = VENDOR_SESSIONS[vendor];
   return {
     ...codex,
     authorizationRevision: "7",
@@ -206,10 +215,10 @@ const claudeCodeAuthorizationHooks = (
     },
     vouchTarget: {
       ...codex.vouchTarget,
-      adapter: "claude-code",
+      adapter,
       adapterVersion: "claude-agent-sdk-v1",
-      executablePath: "/state/integrations/claude-code/abc/claude",
-      ownerKinds: ["claude-code-session"],
+      executablePath,
+      ownerKinds: [`${adapter}-session`],
       sandboxPolicyRevision: "adr-009-claude-read-v1",
       vouchPolicyRevision: "adr-009-claude-vouch-v1",
     },
@@ -217,12 +226,12 @@ const claudeCodeAuthorizationHooks = (
   };
 };
 
-const claudeCodeRequest = (): ProcessResourceLaunchRequest => ({
+const vendorRequest = (vendor: Vendor): ProcessResourceLaunchRequest => ({
   ...request(),
-  executable: "/state/integrations/claude-code/abc/claude",
+  executable: VENDOR_SESSIONS[vendor][1],
   owner: {
     commandId: "command_native_claude",
-    kind: "claude-code-session",
+    kind: `${VENDOR_SESSIONS[vendor][0]}-session`,
     sessionId: "session_native_claude",
     workspaceId: "workspace_native_claude",
   },
@@ -603,14 +612,8 @@ const launchSkills = (
       const outcome = yield* withManager(
         harness,
         (manager) => {
-          const authorized = manager as ProcessResourceManagerService & {
-            readonly [processResourceManagerAuthorizedSpawn]: ProcessResourceManagerAuthorizedSpawn;
-          };
           return Effect.result(
-            authorized[processResourceManagerAuthorizedSpawn](
-              launchRequest,
-              authorization,
-            ),
+            spawnAuthorized(manager, launchRequest, authorization),
           );
         },
         options,
@@ -703,8 +706,8 @@ describe("native ProcessResourceManager integration", () => {
             yield* terminateManaged(codex);
             const claudeCode = yield* spawnAuthorized(
               manager,
-              claudeCodeRequest(),
-              { claudeCode: claudeCodeAuthorizationHooks() },
+              vendorRequest("claudeCode"),
+              { claudeCode: vendorAuthorizationHooks("claudeCode") },
             );
             yield* terminateManaged(claudeCode);
             return harness.selectedTiers;
@@ -749,8 +752,8 @@ describe("native ProcessResourceManager integration", () => {
               yield* terminateManaged(codex);
               const claudeCode = yield* spawnAuthorized(
                 manager,
-                claudeCodeRequest(),
-                { claudeCode: claudeCodeAuthorizationHooks() },
+                vendorRequest("claudeCode"),
+                { claudeCode: vendorAuthorizationHooks("claudeCode") },
               );
               yield* terminateManaged(claudeCode);
               return harness.selectedTiers;
@@ -770,57 +773,55 @@ describe("native ProcessResourceManager integration", () => {
     ]);
   });
 
-  it("launches Claude Code only under its own exact authorization", async () => {
-    const result = await Effect.runPromise(
-      Effect.gen(function* () {
-        const harness = yield* makeFakeHarness();
-        return yield* withManager(harness, (manager) =>
-          Effect.gen(function* () {
-            const claude = claudeCodeAuthorizationHooks();
-            const attempts = [
-              manager.spawn(claudeCodeRequest()),
-              spawnAuthorized(manager, claudeCodeRequest(), {
-                codex: codexAuthorizationHooks(),
-              }),
-              spawnAuthorized(manager, claudeCodeRequest(), {
-                claudeCode: claude,
-                codex: codexAuthorizationHooks(),
-              }),
-              spawnAuthorized(
-                manager,
-                { ...claudeCodeRequest(), executable: "/tmp/other/claude" },
-                { claudeCode: claude },
-              ),
-              spawnAuthorized(manager, codexRequest(), { claudeCode: claude }),
-              spawnAuthorized(manager, claudeCodeRequest(), {
-                claudeCode: claudeCodeAuthorizationHooks({
-                  vouchTarget: { ...claude.vouchTarget, adapter: "codex" },
+  /* With no vendor wrapper, line 447's guard alone refuses a maia-agent launch (D-447). */
+  it.each(["claudeCode", "maiaAgent"] as const)(
+    "launches %s only under its own exact authorization",
+    async (vendor) => {
+      const result = await Effect.runPromise(
+        Effect.gen(function* () {
+          const harness = yield* makeFakeHarness();
+          return yield* withManager(harness, (manager) =>
+            Effect.gen(function* () {
+              const own = vendorAuthorizationHooks(vendor);
+              const session = vendorRequest(vendor);
+              const attempts = [
+                manager.spawn(session),
+                spawnAuthorized(manager, session, {
+                  codex: codexAuthorizationHooks(),
                 }),
-              }),
-            ];
-            return {
-              denied: yield* Effect.forEach(attempts, (attempt) =>
-                Effect.result(attempt).pipe(
-                  Effect.map((outcome) => outcome._tag),
+                spawnAuthorized(manager, session, {
+                  codex: codexAuthorizationHooks(),
+                  [vendor]: own,
+                }),
+                spawnAuthorized(
+                  manager,
+                  { ...session, executable: "/tmp/other/claude" },
+                  { [vendor]: own },
                 ),
-              ),
-              events: harness.events,
-            };
-          }),
-        );
-      }),
-    );
+                spawnAuthorized(manager, codexRequest(), { [vendor]: own }),
+                spawnAuthorized(manager, session, {
+                  [vendor]: vendorAuthorizationHooks(vendor, {
+                    vouchTarget: { ...own.vouchTarget, adapter: "codex" },
+                  }),
+                }),
+              ];
+              return {
+                denied: yield* Effect.forEach(attempts, (attempt) =>
+                  Effect.result(attempt).pipe(
+                    Effect.map((outcome) => outcome._tag),
+                  ),
+                ),
+                events: harness.events,
+              };
+            }),
+          );
+        }),
+      );
 
-    expect(result.denied).toEqual([
-      "Failure",
-      "Failure",
-      "Failure",
-      "Failure",
-      "Failure",
-      "Failure",
-    ]);
-    expect(result.events).toEqual([]);
-  });
+      expect(result.denied).toEqual(Array.from({ length: 6 }, () => "Failure"));
+      expect(result.events).toEqual([]);
+    },
+  );
 
   it("revokes Claude Code trees by integration without touching Codex trees", async () => {
     const result = await Effect.runPromise(
@@ -839,8 +840,8 @@ describe("native ProcessResourceManager integration", () => {
                 onTreeSettled: record("codex"),
               }),
             );
-            yield* spawnAuthorized(manager, claudeCodeRequest(), {
-              claudeCode: claudeCodeAuthorizationHooks({
+            yield* spawnAuthorized(manager, vendorRequest("claudeCode"), {
+              claudeCode: vendorAuthorizationHooks("claudeCode", {
                 onTreeSettled: record("claude-code"),
               }),
             });
@@ -913,11 +914,8 @@ describe("native ProcessResourceManager integration", () => {
       Effect.gen(function* () {
         const harness = yield* makeFakeHarness();
         const outcome = yield* withManager(harness, (manager) => {
-          const authorized = manager as ProcessResourceManagerService & {
-            readonly [processResourceManagerAuthorizedSpawn]: ProcessResourceManagerAuthorizedSpawn;
-          };
           return Effect.result(
-            authorized[processResourceManagerAuthorizedSpawn](launchRequest, {
+            spawnAuthorized(manager, launchRequest, {
               managedPi: { artifact, launchRequest },
             }),
           );
@@ -955,11 +953,8 @@ describe("native ProcessResourceManager integration", () => {
         const outcome = yield* withManager(
           harness,
           (manager) => {
-            const authorized = manager as ProcessResourceManagerService & {
-              readonly [processResourceManagerAuthorizedSpawn]: ProcessResourceManagerAuthorizedSpawn;
-            };
             return Effect.result(
-              authorized[processResourceManagerAuthorizedSpawn](launchRequest, {
+              spawnAuthorized(manager, launchRequest, {
                 managedPi: { artifact, launchRequest },
               }),
             );
@@ -1256,11 +1251,8 @@ describe("native ProcessResourceManager integration", () => {
         Effect.gen(function* () {
           const harness = yield* makeFakeHarness();
           const outcome = yield* withManager(harness, (manager) => {
-            const authorized = manager as ProcessResourceManagerService & {
-              readonly [processResourceManagerAuthorizedSpawn]: ProcessResourceManagerAuthorizedSpawn;
-            };
             return Effect.result(
-              authorized[processResourceManagerAuthorizedSpawn](launchRequest, {
+              spawnAuthorized(manager, launchRequest, {
                 managedPi: { artifact, launchRequest },
               }),
             );

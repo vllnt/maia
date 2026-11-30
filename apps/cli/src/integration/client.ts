@@ -3,18 +3,26 @@ import {
   integrationApplyClaudeCodeParametersSchema,
   type IntegrationApplyCodexParameters,
   integrationApplyCodexParametersSchema,
+  type IntegrationApplyMaiaAgentParameters,
+  integrationApplyMaiaAgentParametersSchema,
   type IntegrationPlanClaudeCodeParameters,
   integrationPlanClaudeCodeParametersSchema,
   type IntegrationPlanCodexParameters,
   integrationPlanCodexParametersSchema,
+  type IntegrationPlanMaiaAgentParameters,
+  integrationPlanMaiaAgentParametersSchema,
   type IntegrationRemoveClaudeCodeParameters,
   integrationRemoveClaudeCodeParametersSchema,
   type IntegrationRemoveCodexParameters,
   integrationRemoveCodexParametersSchema,
+  type IntegrationRemoveMaiaAgentParameters,
+  integrationRemoveMaiaAgentParametersSchema,
   type IntegrationStatusClaudeCodeParameters,
   integrationStatusClaudeCodeParametersSchema,
   type IntegrationStatusCodexParameters,
   integrationStatusCodexParametersSchema,
+  type IntegrationStatusMaiaAgentParameters,
+  integrationStatusMaiaAgentParametersSchema,
 } from "@maiaos/sdk";
 
 import type { CliNodeOperations } from "../local-node/index.js";
@@ -89,12 +97,49 @@ const claudeCodeMutationClient = (node: CliNodeOperations) => ({
     ),
 });
 
+const maiaAgentReadClient = (node: CliNodeOperations) => ({
+  planMaiaAgentIntegration: (input: IntegrationPlanMaiaAgentParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationPlanMaiaAgentParametersSchema,
+      (client, parameters, options) =>
+        client.planMaiaAgentIntegration(parameters, options),
+    ),
+  statusMaiaAgentIntegration: (input: IntegrationStatusMaiaAgentParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationStatusMaiaAgentParametersSchema,
+      (client, parameters, options) =>
+        client.statusMaiaAgentIntegration(parameters, options),
+    ),
+});
+const maiaAgentMutationClient = (node: CliNodeOperations) => ({
+  applyMaiaAgentIntegration: (input: IntegrationApplyMaiaAgentParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationApplyMaiaAgentParametersSchema,
+      (client, parameters, options) =>
+        client.applyMaiaAgentIntegration(parameters, options),
+      { commandId: input.commandId },
+    ),
+  removeMaiaAgentIntegration: (input: IntegrationRemoveMaiaAgentParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationRemoveMaiaAgentParametersSchema,
+      (client, parameters, options) =>
+        client.removeMaiaAgentIntegration(parameters, options),
+      { commandId: input.commandId },
+    ),
+});
+
 // A person approves the exact vendor binary that executor Sessions launch.
 export const makeIntegrationClient = (node: CliNodeOperations) => ({
   ...readClient(node),
   ...mutationClient(node),
   ...claudeCodeReadClient(node),
   ...claudeCodeMutationClient(node),
+  ...maiaAgentReadClient(node),
+  ...maiaAgentMutationClient(node),
 });
 export type IntegrationCliDependencies = ReturnType<
   typeof makeIntegrationClient

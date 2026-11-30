@@ -21,12 +21,14 @@ import type {
   ExecutorRegistration,
   ExecutorRuntimeService,
 } from "../conversation/index.js";
+import { maiaAgentRegistration } from "../pi-executor/index.js";
 
 import {
   commandsAt,
   declareCapabilities,
   declaredCommands,
   makeExecutorRegistry,
+  makeNodeExecutorRegistry,
   spawnHarnessRegistrations,
 } from "./index.js";
 
@@ -89,11 +91,28 @@ it.effect("a registered id without a runtime fails naming the id", () =>
   }),
 );
 
+it.effect("an adapter for a Pi harness replaces its spawn-only entry", () =>
+  Effect.gen(function* () {
+    const registry = yield* makeNodeExecutorRegistry([
+      maiaAgentRegistration(runtime),
+    ]);
+    expect(registry.registrations.map(({ id }) => id)).toEqual([
+      "maia-agent",
+      "pi",
+    ]);
+    expect(yield* registry.runtime("maia-agent")).toBe(runtime);
+    expect(yield* Effect.flip(registry.runtime("pi"))).toMatchObject({
+      code: "command_not_implemented",
+    });
+  }),
+);
+
 it.effect("every registration declares all thirteen capabilities", () =>
   Effect.gen(function* () {
     const registrations: readonly ExecutorRegistration[] = [
       claudeCodeRegistration(runtime),
       codexCliRegistration(runtime),
+      maiaAgentRegistration(runtime),
       ...spawnHarnessRegistrations,
       ...(yield* testNodeRegistrations),
     ];

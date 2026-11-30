@@ -15,6 +15,7 @@ export type ProcessOwnerKind =
   | "execution-command"
   | "git-inspection"
   | "interactive-terminal"
+  | "maia-agent-session"
   | "pi-managed-session"
   | "pi-rpc-probe"
   | "pi-rpc-session"
@@ -307,7 +308,11 @@ export type ProcessStreamLimits = {
 
 export type ProcessVouchTargetExpectation = {
   readonly adapter:
-    "codex" | "git" | "terminal" | typeof EXECUTOR_IDS.claudeCode;
+    | "codex"
+    | "git"
+    | "terminal"
+    | typeof EXECUTOR_IDS.claudeCode
+    | typeof EXECUTOR_IDS.maiaAgent;
   readonly adapterVersion: string;
   readonly executablePath: string;
   readonly ownerKinds: readonly ProcessOwnerKind[];
@@ -451,6 +456,7 @@ export type ProcessLaunchAuthorization = {
   readonly claudeCode?: VendorLaunchAuthorization;
   readonly codex?: CodexLaunchAuthorization;
   readonly invocationAttachment?: InvocationAttachmentLaunchAuthorization;
+  readonly maiaAgent?: VendorLaunchAuthorization;
   readonly managedPi?: ManagedPiLaunchAuthorization;
   readonly piRpc?: PiRpcLaunchAuthorization;
   readonly skills?: SkillsLaunchAuthorization;

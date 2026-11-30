@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { homedir, hostname, tmpdir, userInfo } from "node:os";
 import { delimiter, join } from "node:path";
@@ -38,12 +39,34 @@ const serviceRoot = fileURLToPath(new URL("..", import.meta.url));
 const recorder = "src/harness/replay/testing/record.test.ts";
 const vitest = join(serviceRoot, "node_modules/vitest/vitest.mjs");
 
-/** The command each vendor executor's adapter launches. */
+/** The command each process executor's adapter launches. */
 export const VENDOR_COMMANDS =
   /** @type {Readonly<Record<string, string>>} */ ({
     ["claude-code"]: "claude",
     ["codex-cli"]: "codex",
+    ["maia-agent"]: "maia",
   });
+
+/** What runs `maia agent` for a recording: see the script. */
+const maiaAgentEntry = fileURLToPath(
+  new URL("harness-maia-agent.mjs", import.meta.url),
+);
+
+/**
+ * A folder holding the `maia` a `maia-agent` recording launches, first on the
+ * recording's `PATH`, so no CLI installed on this host runs in its place.
+ * @param {string} home
+ */
+const stageMaiaAgent = (home) => {
+  const commands = join(home, "commands");
+  mkdirSync(commands, { mode: 0o755 });
+  writeFileSync(
+    join(commands, "maia"),
+    `#!/bin/sh\nexec "${process.execPath}" "${maiaAgentEntry}" "$@"\n`,
+    { mode: 0o755 },
+  );
+  return commands;
+};
 
 /**
  * @typedef {Readonly<{ executable: string; version: string }>} VendorCli
@@ -136,24 +159,41 @@ export const vendorClis = (
     }),
   );
 
+/**
+ * The PATH a recording runs on: the staged `maia` first when the Maia agent
+ * records, so the Node launches this checkout's agent.
+ * @param {string} home
+ * @param {ReadonlyArray<string>} executors
+ */
+const recordingPath = (home, executors) =>
+  [
+    ...(executors.includes("maia-agent") ? [stageMaiaAgent(home)] : []),
+    process.env.PATH ?? "",
+  ].join(delimiter);
+
 /** @param {ReadonlyArray<string>} executors */
 const record = (executors) => {
   const home = mkdtempSync(join(tmpdir(), "maia-record-"));
   try {
+    const path = recordingPath(home, executors);
     const bare = cleanEnvironment(home, executors);
     Object.values(bare)
       .filter((value) => value.startsWith(home))
       .forEach((directory) => {
         mkdirSync(directory, { mode: 0o700, recursive: true });
       });
+    const environment = {
+      ...cleanEnvironment(
+        home,
+        executors,
+        vendorClis(executors, { ...bare, ["PATH"]: path }),
+      ),
+      ["PATH"]: path,
+    };
     const result = spawnSync(
       process.execPath,
       [vitest, "run", "--maxWorkers=1", recorder],
-      {
-        cwd: serviceRoot,
-        env: cleanEnvironment(home, executors, vendorClis(executors, bare)),
-        stdio: "inherit",
-      },
+      { cwd: serviceRoot, env: environment, stdio: "inherit" },
     );
     return result.status ?? 1;
   } finally {

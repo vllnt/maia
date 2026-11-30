@@ -2,18 +2,6 @@
   "gaps": [
     {
       "closedBy": "H5",
-      "executor": "maia-agent",
-      "point": "adapter",
-      "reason": "it runs through session.spawn and the Pi runtime, so no adapter folder registers it; H5 replaces that path"
-    },
-    {
-      "closedBy": "H5",
-      "executor": "maia-agent",
-      "point": "fixtures",
-      "reason": "no Session runtime port drives it, so a replay has nothing to run; H5 replaces the session.spawn path"
-    },
-    {
-      "closedBy": "H5",
       "executor": "pi",
       "point": "adapter",
       "reason": "it runs through session.spawn and the Pi runtime, so no adapter folder registers it; H5 registers Pi as an executor"

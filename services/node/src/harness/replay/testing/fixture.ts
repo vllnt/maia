@@ -53,7 +53,6 @@ const SPAWN_GAP: KnownGap = {
  * fails the suite.
  */
 export const KNOWN_GAPS: Readonly<Record<string, KnownGap>> = {
-  [EXECUTOR_IDS.maiaAgent]: SPAWN_GAP,
   [EXECUTOR_IDS.pi]: SPAWN_GAP,
 };
 

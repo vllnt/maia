@@ -115,6 +115,7 @@ const validOwner = (owner: ProcessResourceOwner): boolean => {
   switch (owner.kind) {
     case "claude-code-session":
     case "codex-session":
+    case "maia-agent-session":
       return owner.sessionId !== undefined && owner.workspaceId !== undefined;
     case "codex-probe":
       return owner.commandId !== undefined && owner.sessionId === undefined;
@@ -634,6 +635,7 @@ const isProcessOwnerKind = (
   value === "execution-command" ||
   value === "git-inspection" ||
   value === "interactive-terminal" ||
+  value === "maia-agent-session" ||
   value === "pi-managed-session" ||
   value === "pi-rpc-probe" ||
   value === "pi-rpc-session" ||
@@ -745,13 +747,15 @@ const snapshotReadDenials = (value: unknown): readonly string[] | undefined => {
 };
 
 /**
- * A reading Claude Code Session's tree and the Skills listing's get Landlock read denials. A
+ * A reading Claude Code Session's tree, a Maia agent Session's tree (which
+ * always reads) and the Skills listing's get Landlock read denials. A
  * Codex tree and a coding Claude Code tree run their vendor's own filesystem
  * sandbox, which Landlock filesystem rules would break, so the Node writes
  * the same denials into the vendor's settings instead.
  */
 const READ_DENIAL_OWNERS: ReadonlySet<string> = new Set([
   "claude-code-session",
+  "maia-agent-session",
   "skills-listing",
 ]);
 

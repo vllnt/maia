@@ -41,6 +41,8 @@ export const vendorLaunchAuthorization = (
       return authorization?.claudeCode;
     case "codex":
       return authorization?.codex;
+    case EXECUTOR_IDS.maiaAgent:
+      return authorization?.maiaAgent;
   }
 };
 
@@ -54,6 +56,8 @@ export const vendorLaunchAuthorizationGrant = (
       return Object.freeze({ claudeCode: frozen });
     case "codex":
       return Object.freeze({ codex: frozen });
+    case EXECUTOR_IDS.maiaAgent:
+      return Object.freeze({ maiaAgent: frozen });
   }
 };
 

@@ -114,8 +114,23 @@ export type ClaudeCodeIntegrationDatabaseOperations = {
   readonly showClaudeCodeIntegrationAuthorization: ClaudeCodeOperations["show"];
 };
 
+type MaiaAgentOperations = VendorIntegrationOperations<
+  typeof EXECUTOR_IDS.maiaAgent
+>;
+
+/** The same operations for the maia-agent integration (D-447). */
+export type MaiaAgentIntegrationDatabaseOperations = {
+  readonly applyMaiaAgentIntegrationAuthorization: MaiaAgentOperations["apply"];
+  readonly beginMaiaAgentIntegrationRevocation: MaiaAgentOperations["beginRevocation"];
+  readonly createMaiaAgentIntegrationPlan: MaiaAgentOperations["createPlan"];
+  readonly readMaiaAgentIntegrationPlan: MaiaAgentOperations["readPlan"];
+  readonly settleMaiaAgentIntegrationRevocation: MaiaAgentOperations["settleRevocation"];
+  readonly showMaiaAgentIntegrationAuthorization: MaiaAgentOperations["show"];
+};
+
 type IntegrationAuthorizationOperations =
   ClaudeCodeIntegrationDatabaseOperations &
+    MaiaAgentIntegrationDatabaseOperations &
     Pick<
       NodeDatabaseResource,
       | "applyCodexIntegrationAuthorization"
@@ -408,32 +423,37 @@ const makeVendorIntegrationOperations = <
   createPlan: makePlanCreation(context),
 });
 
+const vendorOperations =
+  (database: DatabaseSync, semaphore: Semaphore.Semaphore) =>
+  <TIntegration extends VendorIntegration>(integration: TIntegration) =>
+    makeVendorIntegrationOperations({ database, integration, semaphore });
+
 export const makeIntegrationAuthorizationOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
 ): IntegrationAuthorizationOperations => {
-  const codex = makeVendorIntegrationOperations({
-    database,
-    integration: "codex",
-    semaphore,
-  });
-  const claudeCode = makeVendorIntegrationOperations({
-    database,
-    integration: EXECUTOR_IDS.claudeCode,
-    semaphore,
-  });
+  const operationsOf = vendorOperations(database, semaphore);
+  const codex = operationsOf("codex");
+  const claudeCode = operationsOf(EXECUTOR_IDS.claudeCode);
+  const maiaAgent = operationsOf(EXECUTOR_IDS.maiaAgent);
   return {
     applyClaudeCodeIntegrationAuthorization: claudeCode.apply,
     applyCodexIntegrationAuthorization: codex.apply,
+    applyMaiaAgentIntegrationAuthorization: maiaAgent.apply,
     beginClaudeCodeIntegrationRevocation: claudeCode.beginRevocation,
     beginCodexIntegrationRevocation: codex.beginRevocation,
+    beginMaiaAgentIntegrationRevocation: maiaAgent.beginRevocation,
     createClaudeCodeIntegrationPlan: claudeCode.createPlan,
     createCodexIntegrationPlan: codex.createPlan,
+    createMaiaAgentIntegrationPlan: maiaAgent.createPlan,
     readClaudeCodeIntegrationPlan: claudeCode.readPlan,
     readCodexIntegrationPlan: codex.readPlan,
+    readMaiaAgentIntegrationPlan: maiaAgent.readPlan,
     settleClaudeCodeIntegrationRevocation: claudeCode.settleRevocation,
     settleCodexIntegrationRevocation: codex.settleRevocation,
+    settleMaiaAgentIntegrationRevocation: maiaAgent.settleRevocation,
     showClaudeCodeIntegrationAuthorization: claudeCode.show,
     showCodexIntegrationAuthorization: codex.show,
+    showMaiaAgentIntegrationAuthorization: maiaAgent.show,
   };
 };

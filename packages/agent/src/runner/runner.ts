@@ -6,6 +6,7 @@ import {
   createAgentSessionRuntime,
   InteractiveMode,
   runPrintMode,
+  runRpcMode,
   SessionManager,
 } from "@earendil-works/pi-coding-agent";
 
@@ -44,6 +45,8 @@ export type AgentOptions = {
   readonly noSession: boolean;
   readonly print: boolean;
   readonly prompt?: string;
+  /** `--rpc`: Pi's official RPC mode on stdin and stdout, which Maia Node drives. */
+  readonly rpc: boolean;
   readonly thinkingLevel?: MaiaAgentThinkingLevel;
   readonly verbose: boolean;
   readonly version: boolean;
@@ -68,7 +71,7 @@ const defaultIo: AgentIo = {
 };
 
 const usage =
-  "Usage: maia agent [--continue] [-e|--extension <path>] [--no-extensions] [--model <provider/model>] [--effort <level>] [--print|--json-events] [--no-session] [--verbose] [extension flags] [--] [prompt]\n       maia agent login";
+  "Usage: maia agent [--continue] [-e|--extension <path>] [--no-extensions] [--model <provider/model>] [--effort <level>] [--print|--json-events|--rpc] [--no-session] [--verbose] [extension flags] [--] [prompt]\n       maia agent login";
 const LOGIN_USAGE = "Usage: maia agent login";
 
 const readOptionValue = (
@@ -99,6 +102,7 @@ const initialParseState: AgentParseState = {
   optionsEnded: false,
   print: false,
   promptTokens: [],
+  rpc: false,
   verbose: false,
   version: false,
 };
@@ -122,6 +126,7 @@ const flagUpdate = (argument: string): Partial<AgentParseState> => {
   }
   if (argument === "--no-session") return { noSession: true };
   if (argument === "--print" || argument === "-p") return { print: true };
+  if (argument === "--rpc") return { rpc: true };
   if (argument === "--verbose") return { verbose: true };
   throw new Error(`Unknown maia agent option: ${argument}`);
 };
@@ -164,6 +169,7 @@ const KNOWN_LONG_FLAGS = new Set([
   "--no-extensions",
   "--no-session",
   "--print",
+  "--rpc",
   "--verbose",
   "--version",
 ]);
@@ -224,6 +230,11 @@ export const parseAgentOptions = (
   arguments_: readonly string[],
 ): AgentOptions => {
   const state = parseAgentTokens(arguments_);
+  if (state.rpc && (state.print || state.promptTokens.length > 0)) {
+    throw new Error(
+      "Option '--rpc' takes its prompts on stdin: it cannot be combined with '--print', '--json-events' or a prompt.",
+    );
+  }
   if (state.continueSession && state.noSession) {
     throw new Error(
       "Options '--continue' and '--no-session' cannot be combined.",
@@ -381,11 +392,13 @@ const runRuntime = async (
       io.stdout(formatAgentHelp(runtime));
       return 0;
     }
-    if (options.print) {
-      return await runPrintMode(runtime, {
-        initialMessage: options.prompt,
-        mode: options.jsonEvents ? "json" : "text",
-      });
+    if (options.rpc || options.print) {
+      return await (options.rpc
+        ? runRpcMode(runtime)
+        : runPrintMode(runtime, {
+            initialMessage: options.prompt,
+            mode: options.jsonEvents ? "json" : "text",
+          }));
     }
     await new InteractiveMode(runtime, {
       initialMessage: options.prompt,
@@ -444,7 +457,8 @@ const runtimeFactoryInput = (
     extensionPaths: parsed.extensionPaths.map((path) => resolve(cwd, path)),
     ...(model === undefined ? {} : { model }),
     persistAuth: true,
-    standalone: true,
+    rpc: parsed.rpc,
+    standalone: !parsed.rpc,
     ...(parsed.thinkingLevel === undefined
       ? {}
       : { thinkingLevel: parsed.thinkingLevel }),

@@ -24,6 +24,7 @@ import {
   CODEX_OWNER_KINDS,
   type IntegrationPlanRecord,
   type IntegrationPlanTarget,
+  MAIA_AGENT_OWNER_KINDS,
   type VendorIntegration,
   type VendorOwnerKind,
 } from "../runtime/process/resource/integration-authorization/index.js";
@@ -41,6 +42,7 @@ import {
   type ClaudeCodeExecutableSource,
   snapshotClaudeCodeExecutable,
 } from "./claude-code-executable.js";
+import { resolveMaiaAgentExecutable } from "./maia-agent-executable.js";
 
 const maximumPlanAndStatusRequestsPerActor = 4;
 const planAndStatusAdmissions = new WeakMap<
@@ -62,11 +64,21 @@ export const claudeCodeIntegrationRuntimePolicy = Object.freeze({
   vouchPolicyRevision: "adr-009-claude-vouch-v1",
 });
 
+/** maia-agent launches the approved `maia` as `maia agent --rpc` for reading Sessions (D-447). */
+export const maiaAgentIntegrationRuntimePolicy = Object.freeze({
+  adapterVersion: "maia-agent-rpc-v1",
+  ownerKinds: MAIA_AGENT_OWNER_KINDS,
+  sandboxPolicyRevision: "d-447-maia-agent-read-v1",
+  vouchPolicyRevision: "d-447-maia-agent-vouch-v1",
+});
+
 export type IntegrationAuthorizationApplication = {
   /** Where Claude Code planning finds and snapshots `claude`; absent disables it. */
   readonly claudeCode?: ClaudeCodeExecutableSource;
   readonly database: NodeDatabaseResource;
   readonly installedHarnesses: InstalledHarnessScannerService;
+  /** The PATH maia-agent planning searches for `maia`; absent disables it. */
+  readonly maiaAgentPath?: string;
   readonly manager: ProcessResourceManagerService;
 };
 
@@ -284,6 +296,47 @@ export const claudeCodeIntegrationApplication: VendorIntegrationApplication<
       ? manager[processResourceManagerRevokeIntegrationAuthorization]({
           authorizationRevision,
           integration: EXECUTOR_IDS.claudeCode,
+        })
+      : revocationUnavailable(),
+});
+
+/** The human name of the maia-agent integration in its messages. */
+const MAIA_AGENT_LABEL = "Maia agent";
+
+const inspectMaiaAgentExecutable = Effect.fn(
+  "IntegrationAuthorization.inspectMaiaAgentExecutable",
+)(function* (application: IntegrationAuthorizationApplication) {
+  if (application.maiaAgentPath === undefined)
+    return yield* Effect.fail(integrationUnavailable(MAIA_AGENT_LABEL));
+  return yield* inspectDarwinVouchedTarget(
+    yield* resolveMaiaAgentExecutable(application.maiaAgentPath),
+    EXECUTOR_IDS.maiaAgent,
+  );
+});
+
+export const maiaAgentIntegrationApplication: VendorIntegrationApplication<
+  typeof EXECUTOR_IDS.maiaAgent
+> = Object.freeze({
+  database: (database: NodeDatabaseResource) => ({
+    apply: database.applyMaiaAgentIntegrationAuthorization,
+    beginRevocation: database.beginMaiaAgentIntegrationRevocation,
+    createPlan: database.createMaiaAgentIntegrationPlan,
+    readPlan: database.readMaiaAgentIntegrationPlan,
+    settleRevocation: database.settleMaiaAgentIntegrationRevocation,
+    show: database.showMaiaAgentIntegrationAuthorization,
+  }),
+  integration: EXECUTOR_IDS.maiaAgent,
+  label: MAIA_AGENT_LABEL,
+  policy: maiaAgentIntegrationRuntimePolicy,
+  resolveTarget: inspectMaiaAgentExecutable,
+  revokeTrees: (
+    manager: ProcessResourceManagerService,
+    authorizationRevision: string,
+  ) =>
+    hasIntegrationAuthorizationRevocation(manager)
+      ? manager[processResourceManagerRevokeIntegrationAuthorization]({
+          authorizationRevision,
+          integration: EXECUTOR_IDS.maiaAgent,
         })
       : revocationUnavailable(),
 });

@@ -4,12 +4,16 @@ import {
   INTEGRATION_AUTHORIZATION_SCHEMA_VERSION,
   integrationApplyClaudeCodeResultSchema,
   integrationApplyCodexResultSchema,
+  integrationApplyMaiaAgentResultSchema,
   integrationPlanClaudeCodeResultSchema,
   integrationPlanCodexResultSchema,
+  integrationPlanMaiaAgentResultSchema,
   integrationRemoveClaudeCodeResultSchema,
   integrationRemoveCodexResultSchema,
+  integrationRemoveMaiaAgentResultSchema,
   integrationStatusClaudeCodeResultSchema,
   integrationStatusCodexResultSchema,
+  integrationStatusMaiaAgentResultSchema,
   type LocalNodeRequestPayload,
   type LocalNodeSuccessResult,
 } from "@maiaos/protocol";
@@ -30,6 +34,7 @@ import {
   claudeCodeIntegrationApplication,
   codexIntegrationApplication,
   type IntegrationAuthorizationApplication,
+  maiaAgentIntegrationApplication,
   planVendorIntegration,
   removeVendorIntegration,
   requirePlatformIntegrationAuthorization,
@@ -91,6 +96,17 @@ const claudeCodeRequests: VendorRequests = {
     plan: integrationPlanClaudeCodeResultSchema,
     remove: integrationRemoveClaudeCodeResultSchema,
     status: integrationStatusClaudeCodeResultSchema,
+  },
+};
+
+const maiaAgentRequests: VendorRequests = {
+  application: maiaAgentIntegrationApplication,
+  publicOwnerKinds: () => ["maia-agent-session"],
+  results: {
+    apply: integrationApplyMaiaAgentResultSchema,
+    plan: integrationPlanMaiaAgentResultSchema,
+    remove: integrationRemoveMaiaAgentResultSchema,
+    status: integrationStatusMaiaAgentResultSchema,
   },
 };
 
@@ -301,8 +317,12 @@ const isApplyRequest = (request: VendorRequest): request is ApplyRequest =>
 const isRemoveRequest = (request: VendorRequest): request is RemoveRequest =>
   request.method.startsWith("integration.remove.");
 
-const vendorRequestsFor = (request: VendorRequest): VendorRequests =>
-  request.method.endsWith(".claude-code") ? claudeCodeRequests : codexRequests;
+const vendorRequestsFor = (request: VendorRequest): VendorRequests => {
+  if (request.method.endsWith(".claude-code")) return claudeCodeRequests;
+  return request.method.endsWith(".maia-agent")
+    ? maiaAgentRequests
+    : codexRequests;
+};
 
 const executeVendorRequest = Effect.fn(
   "IntegrationAuthorization.executeVendorRequest",
@@ -333,6 +353,12 @@ const executeVendorRequest = Effect.fn(
     : yield* executeStatusRequest(application, vendor);
 });
 
+/** The managed Pi RPC worker keeps its own requests until its removal (H5). */
+const isPiRpcRequest = (
+  request: IntegrationAuthorizationRequest,
+): request is Exclude<IntegrationAuthorizationRequest, VendorRequest> =>
+  request.method.endsWith(".pi-rpc");
+
 export const executeIntegrationAuthorizationRequest = Effect.fn(
   "IntegrationAuthorization.executeRequest",
 )(function* (
@@ -340,28 +366,11 @@ export const executeIntegrationAuthorizationRequest = Effect.fn(
   request: IntegrationAuthorizationRequest,
   envelopeCommandId: string,
 ): Effect.fn.Return<LocalNodeSuccessResult, NodeRuntimeError> {
-  switch (request.method) {
-    case "integration.apply.pi-rpc":
-    case "integration.plan.pi-rpc":
-    case "integration.remove.pi-rpc":
-    case "integration.status.pi-rpc":
-      return yield* executePiRpcIntegrationAuthorizationRequest(
+  return isPiRpcRequest(request)
+    ? yield* executePiRpcIntegrationAuthorizationRequest(
         application,
         request,
         envelopeCommandId,
-      );
-    case "integration.apply.claude-code":
-    case "integration.apply.codex":
-    case "integration.plan.claude-code":
-    case "integration.plan.codex":
-    case "integration.remove.claude-code":
-    case "integration.remove.codex":
-    case "integration.status.claude-code":
-    case "integration.status.codex":
-      return yield* executeVendorRequest(
-        application,
-        request,
-        envelopeCommandId,
-      );
-  }
+      )
+    : yield* executeVendorRequest(application, request, envelopeCommandId);
 });

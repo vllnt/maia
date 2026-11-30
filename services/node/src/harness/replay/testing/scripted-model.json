@@ -161,6 +161,96 @@
       ]
     }
   },
+  "pi": {
+    "question": {
+      "head": [
+        {
+          "type": "message_start",
+          "message": {
+            "content": [],
+            "id": "msg_{call}",
+            "model": "scripted",
+            "role": "assistant",
+            "stop_reason": null,
+            "stop_sequence": null,
+            "type": "message",
+            "usage": { "input_tokens": 10, "output_tokens": 1 }
+          }
+        },
+        {
+          "type": "content_block_start",
+          "index": 0,
+          "content_block": {
+            "id": "toolu_{call}",
+            "input": {},
+            "name": "question",
+            "type": "tool_use"
+          }
+        },
+        {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "partial_json": "{\"question\":\"Which database?\"}",
+            "type": "input_json_delta"
+          }
+        }
+      ],
+      "tail": [
+        { "type": "content_block_stop", "index": 0 },
+        {
+          "type": "message_delta",
+          "delta": { "stop_reason": "tool_use", "stop_sequence": null },
+          "usage": { "output_tokens": 5 }
+        },
+        { "type": "message_stop" }
+      ]
+    },
+    "tool": {
+      "head": [
+        {
+          "type": "message_start",
+          "message": {
+            "content": [],
+            "id": "msg_{call}",
+            "model": "scripted",
+            "role": "assistant",
+            "stop_reason": null,
+            "stop_sequence": null,
+            "type": "message",
+            "usage": { "input_tokens": 10, "output_tokens": 1 }
+          }
+        },
+        {
+          "type": "content_block_start",
+          "index": 0,
+          "content_block": {
+            "id": "toolu_{call}",
+            "input": {},
+            "name": "read",
+            "type": "tool_use"
+          }
+        },
+        {
+          "type": "content_block_delta",
+          "index": 0,
+          "delta": {
+            "partial_json": "{\"path\":\"{worktree}/README.md\"}",
+            "type": "input_json_delta"
+          }
+        }
+      ],
+      "tail": [
+        { "type": "content_block_stop", "index": 0 },
+        {
+          "type": "message_delta",
+          "delta": { "stop_reason": "tool_use", "stop_sequence": null },
+          "usage": { "output_tokens": 5 }
+        },
+        { "type": "message_stop" }
+      ]
+    }
+  },
   "responses": {
     "hold": {
       "head": [

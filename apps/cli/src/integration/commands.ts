@@ -25,7 +25,8 @@ import {
 } from "./output.js";
 
 const CLAUDE_CODE = EXECUTOR_IDS.claudeCode;
-type Vendor = "codex" | typeof CLAUDE_CODE;
+const MAIA_AGENT = EXECUTOR_IDS.maiaAgent;
+type Vendor = "codex" | typeof CLAUDE_CODE | typeof MAIA_AGENT;
 type Dependencies = CommandContext["dependencies"];
 
 const withInput = <TInput, TResult>(
@@ -63,15 +64,38 @@ const claudeCodeOperations = (
   }),
 });
 
+const maiaAgentOperations = (
+  dependencies: Dependencies,
+  commandId: string,
+) => ({
+  apply: dependencies.applyMaiaAgentIntegration,
+  plan: withInput(dependencies.planMaiaAgentIntegration, {
+    integration: MAIA_AGENT,
+  }),
+  remove: withInput(dependencies.removeMaiaAgentIntegration, {
+    commandId,
+    integration: MAIA_AGENT,
+  }),
+  status: withInput(dependencies.statusMaiaAgentIntegration, {
+    integration: MAIA_AGENT,
+  }),
+});
+
 /** Each vendor's four operations, so adding a vendor is one entry here. */
 const vendorOperations = (
   dependencies: Dependencies,
   vendor: Vendor,
   commandId: string,
-) =>
-  vendor === "codex"
-    ? codexOperations(dependencies, commandId)
-    : claudeCodeOperations(dependencies, commandId);
+) => {
+  switch (vendor) {
+    case "codex":
+      return codexOperations(dependencies, commandId);
+    case CLAUDE_CODE:
+      return claudeCodeOperations(dependencies, commandId);
+    case MAIA_AGENT:
+      return maiaAgentOperations(dependencies, commandId);
+  }
+};
 
 const missingClient = (context: CommandContext): number =>
   reportError(
@@ -202,3 +226,7 @@ export const runPlanClaudeCode = integrationLeaf("plan", CLAUDE_CODE);
 export const runStatusClaudeCode = integrationLeaf("status", CLAUDE_CODE);
 export const runApplyClaudeCode = integrationLeaf("apply", CLAUDE_CODE);
 export const runRemoveClaudeCode = integrationLeaf("remove", CLAUDE_CODE);
+export const runPlanMaiaAgent = integrationLeaf("plan", MAIA_AGENT);
+export const runStatusMaiaAgent = integrationLeaf("status", MAIA_AGENT);
+export const runApplyMaiaAgent = integrationLeaf("apply", MAIA_AGENT);
+export const runRemoveMaiaAgent = integrationLeaf("remove", MAIA_AGENT);

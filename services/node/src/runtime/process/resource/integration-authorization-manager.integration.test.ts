@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +24,9 @@ import {
 } from "./contract/index.js";
 import {
   applyCodexIntegrationAuthorization,
+  applyIntegrationAuthorization,
   createCodexIntegrationPlan,
+  createIntegrationPlan,
   integrationAuthorizationStoragePolicy,
 } from "./integration-authorization/index.js";
 import { withCodexIntegrationAuthorization } from "./integration-authorization-manager.js";
@@ -543,5 +546,183 @@ describe("a read's probe at the integration authorization manager", () => {
       ninth: "saturated",
       states: [{ count: PROBE_SLOTS, state: "started" }],
     });
+  });
+});
+
+const maiaExecutable = "/opt/maia/bin/maia";
+
+const maiaAgentPolicy = {
+  adapterVersion: "maia-agent-rpc-v1",
+  sandboxPolicyRevision: "d-447-maia-agent-read-v1",
+  vouchPolicyRevision: "d-447-maia-agent-vouch-v1",
+} as const;
+
+const maiaAgentOwner = {
+  commandId: "command_maia_agent_session",
+  kind: "maia-agent-session",
+  sessionId: "session_maia_agent",
+  workspaceId: "workspace_maia_agent",
+} as const;
+
+const maiaAgentRequest = (
+  overrides: Partial<ProcessResourceLaunchRequest> = {},
+): ProcessResourceLaunchRequest => ({
+  ...probeRequest("maia_agent"),
+  arguments_: ["agent", "--rpc"],
+  executable: maiaExecutable,
+  owner: maiaAgentOwner,
+  ...overrides,
+});
+
+/** Adds an active maia-agent authorization, beside the Codex one when the database holds it. */
+const seedMaiaAgentAuthorization = (databasePath: string): void => {
+  const database = existsSync(databasePath)
+    ? new DatabaseSync(databasePath)
+    : makeMigratedTestDatabaseFile(databasePath, "2024-08-16T10:00:00.000Z");
+  configureDatabase(database);
+  createIntegrationPlan(database, {
+    commandId: "command_plan_maia_agent_seed",
+    integration: "maia-agent",
+    planId: "plan_maia_agent_seed",
+    recordedAt: "2024-08-16T10:00:04.000Z",
+    requestDigest: "digest_plan_maia_agent_seed",
+    target: {
+      ...maiaAgentPolicy,
+      executableIdentity: { device: "1", inode: "2", sizeBytes: "3" },
+      executablePath: maiaExecutable,
+      executableSha256: "d".repeat(64),
+      ownerKinds: ["maia-agent-session"],
+    },
+  });
+  applyIntegrationAuthorization(database, {
+    commandId: "command_apply_maia_agent_seed",
+    integration: "maia-agent",
+    planId: "plan_maia_agent_seed",
+    policy: maiaAgentPolicy,
+    recordedAt: "2024-08-16T10:00:05.000Z",
+    requestDigest: "digest_apply_maia_agent_seed",
+  });
+  database.close();
+};
+
+/** Each launch's outcome through the wrapped manager, and the launches it authorized. */
+const maiaAgentLaunches = (
+  databasePath: string,
+  requests: readonly ProcessResourceLaunchRequest[],
+) =>
+  Effect.runPromise(
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { authorizedCalls, wrapped } =
+          yield* createWrappedManager(databasePath);
+        const outcomes = yield* Effect.forEach(requests, (request) =>
+          Effect.result(wrapped.spawn(request)).pipe(
+            Effect.map((outcome) => outcome._tag),
+          ),
+        );
+        return { authorized: yield* Ref.get(authorizedCalls), outcomes };
+      }),
+    ),
+  );
+
+const permitState = (databasePath: string, permitId: string): string => {
+  const database = new DatabaseSync(databasePath);
+  configureDatabase(database);
+  const row = database
+    .prepare(
+      "SELECT state AS state FROM integration_authorization_permits WHERE permit_id = ?",
+    )
+    .get(permitId) as undefined | { readonly state: string };
+  database.close();
+  return row?.state ?? "missing";
+};
+
+describe("maia-agent integration authorization manager (D-447)", () => {
+  it("launches a maia-agent Session under its own active authorization and permit", async () => {
+    const databasePath = await createDatabasePath();
+    seedAuthorization(databasePath);
+    seedMaiaAgentAuthorization(databasePath);
+    const observed = await maiaAgentLaunches(databasePath, [
+      maiaAgentRequest(),
+    ]);
+    const authorization = observed.authorized[0]?.authorization;
+
+    expect(observed.outcomes).toEqual(["Success"]);
+    expect(authorization?.codex).toBeUndefined();
+    expect(authorization?.claudeCode).toBeUndefined();
+    expect(authorization?.maiaAgent).toMatchObject({
+      policy: maiaAgentPolicy,
+      vouchTarget: {
+        adapter: "maia-agent",
+        executablePath: maiaExecutable,
+        ownerKinds: ["maia-agent-session"],
+        sha256: "d".repeat(64),
+      },
+    });
+  });
+
+  it("refuses a wrong owner kind, another integration's authorization and another executable", async () => {
+    const codexOnly = await createDatabasePath();
+    seedAuthorization(codexOnly);
+    const databasePath = await createDatabasePath();
+    seedMaiaAgentAuthorization(databasePath);
+    const withoutOwn = await maiaAgentLaunches(codexOnly, [maiaAgentRequest()]);
+    const mismatched = await maiaAgentLaunches(databasePath, [
+      maiaAgentRequest({
+        owner: { ...maiaAgentOwner, kind: "claude-code-session" },
+      }),
+      maiaAgentRequest({ owner: { ...maiaAgentOwner, kind: "codex-session" } }),
+      maiaAgentRequest({ executable: executablePath }),
+    ]);
+
+    expect(withoutOwn.outcomes).toEqual(["Failure"]);
+    expect(mismatched.outcomes).toEqual(["Failure", "Failure", "Failure"]);
+    expect(withoutOwn.authorized.length + mismatched.authorized.length).toBe(0);
+  });
+
+  it("refuses START once the maia-agent permit has expired", async () => {
+    const databasePath = await createDatabasePath();
+    seedMaiaAgentAuthorization(databasePath);
+    const observed = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { authorizedCalls, wrapped } =
+            yield* createWrappedManager(databasePath);
+          yield* wrapped.spawn(maiaAgentRequest());
+          const [call] = yield* Ref.get(authorizedCalls);
+          const authorization = call?.authorization?.maiaAgent;
+          if (authorization === undefined)
+            throw new Error("expected maia-agent authorization");
+          const database = new DatabaseSync(databasePath);
+          configureDatabase(database);
+          database
+            .prepare(
+              `UPDATE integration_authorization_permits
+               SET issued_at = '2024-08-16T09:59:58.000Z',
+                   issued_at_ms = 1723802398000,
+                   dispatching_at = '2024-08-16T09:59:59.000Z',
+                   dispatching_at_ms = 1723802399000,
+                   expires_at = '2024-08-16T10:00:00.000Z',
+                   expires_at_ms = 1723802400000
+               WHERE permit_id = ?`,
+            )
+            .run(authorization.permitId);
+          database.close();
+          const denied = yield* Effect.result(
+            authorization.onPreparedToStart("process_prestart_expired"),
+          );
+          return {
+            denied,
+            permit: permitState(databasePath, authorization.permitId),
+          };
+        }),
+      ),
+    );
+
+    expect(observed.denied).toMatchObject({
+      _tag: "Failure",
+      failure: { code: "deadline_exceeded", retryable: true },
+    });
+    expect(observed.permit).toBe("dispatching");
   });
 });

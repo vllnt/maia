@@ -8,6 +8,9 @@ export const CODEX_OWNER_KINDS = ["codex-probe", "codex-session"] as const;
 /** Claude Code has no probe: its Sessions are the one launch Maia makes. */
 export const CLAUDE_CODE_OWNER_KINDS = ["claude-code-session"] as const;
 
+/** maia-agent runs official Pi RPC for Sessions alone (D-447). */
+export const MAIA_AGENT_OWNER_KINDS = ["maia-agent-session"] as const;
+
 export type CodexOwnerKind = (typeof CODEX_OWNER_KINDS)[number];
 
 export type ClaudeCodeOwnerKind = (typeof CLAUDE_CODE_OWNER_KINDS)[number];
@@ -27,6 +30,11 @@ export const VENDOR_INTEGRATIONS = Object.freeze([
     integration: CODEX_INTEGRATION,
     label: "Codex",
     ownerKinds: CODEX_OWNER_KINDS,
+  }),
+  Object.freeze({
+    integration: EXECUTOR_IDS.maiaAgent,
+    label: "Maia agent",
+    ownerKinds: MAIA_AGENT_OWNER_KINDS,
   }),
 ] as const);
 

@@ -1,4 +1,4 @@
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
@@ -29,6 +29,10 @@ import {
   codexCliRegistration,
   makeCodexExecutorRuntime,
 } from "../../codex/index.js";
+import {
+  maiaAgentRegistration,
+  makeMaiaAgentExecutorRuntime,
+} from "../../pi-executor/index.js";
 
 import {
   makeRegistry,
@@ -56,10 +60,14 @@ import { recordingManager } from "./wire-record.js";
 import { makeWirePlayer, type WirePlayer } from "./wire-replay.js";
 
 /**
- * The vendor executors: each runs a vendor CLI as a process, so a recording
- * taps that process's boundary and a replay puts the recording in its place.
+ * The executors that run a CLI as a process: the vendor CLIs and `maia agent
+ * --rpc`. A recording taps that process's boundary and a replay puts the
+ * recording in its place.
  */
-export const VENDOR_EXECUTORS: readonly string[] = VENDOR_EXECUTOR_IDS;
+export const VENDOR_EXECUTORS: readonly string[] = [
+  ...VENDOR_EXECUTOR_IDS,
+  EXECUTOR_IDS.maiaAgent,
+];
 
 /** The CLI a recording ran: where the recording host keeps it, and its version. */
 export type VendorCli = {
@@ -203,6 +211,16 @@ const packagesOf = (
       ];
 };
 
+/**
+ * The checkout the recording runs from. Pi's system prompt names where its
+ * package keeps its documentation, which sits under the checkout's packages,
+ * so a fixture names the checkout by a placeholder.
+ */
+const REPOSITORY = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../../../..",
+);
+
 /** The owner alone writes the folders and the file the worker server launches from. */
 const OWNER_WRITES = { mode: 0o755 };
 
@@ -312,6 +330,7 @@ const placesOf = (
   { live: stage.executable, placeholder: "<cli>" },
   { live: stage.root, placeholder: "<root>" },
   { live: dirname(stage.root), placeholder: "<stage>" },
+  { live: REPOSITORY, placeholder: "<repository>" },
   { live: stage.baseUrl, placeholder: "<model>" },
   /* A CLI names a folder of its own after the worktree's path, each separator a dash. */
   {
@@ -367,46 +386,93 @@ const launcherOf = (stage: Stage): Launcher => ({
   inherited: stage.environment,
 });
 
+type RuntimeOptions = {
+  readonly admission: SessionRuntimeAdmission;
+  readonly streams: Rig["streams"];
+};
+
+type Shared = Effect.Success<ReturnType<typeof dependenciesOf>>;
+
+const claudeAdapter = (
+  executable: string,
+  shared: Shared,
+  options: RuntimeOptions,
+) =>
+  Effect.map(
+    makeClaudeExecutorRuntime(
+      {
+        ...shared,
+        query: (request) => query(request),
+        resolveExecutable: () => Effect.succeed({ executable }),
+      },
+      options,
+    ),
+    claudeCodeRegistration,
+  );
+
+/** The real adapter of one vendor executor over the run's dependencies. */
+const adapterRegistration = (
+  adapter: Adapter,
+  shared: Shared,
+  options: RuntimeOptions,
+) => {
+  const { executable, fileSystem } = adapter.stage;
+  const resolveExecutable = () =>
+    Effect.succeed({ executable, prefixArguments: [] });
+  switch (adapter.executorId) {
+    case EXECUTOR_IDS.claudeCode:
+      return claudeAdapter(executable, shared, options);
+    case EXECUTOR_IDS.maiaAgent:
+      return Effect.map(
+        makeMaiaAgentExecutorRuntime(
+          { ...shared, fileSystem, resolveExecutable },
+          options,
+        ),
+        maiaAgentRegistration,
+      );
+    default:
+      return Effect.map(
+        makeCodexExecutorRuntime(
+          { ...shared, fileSystem, resolveExecutable },
+          options,
+        ),
+        codexCliRegistration,
+      );
+  }
+};
+
 /** The real adapter of a vendor executor, launching through the adapter's manager. */
 const registrationOf =
   (adapter: Adapter) => (admission: SessionRuntimeAdmission) =>
     Effect.gen(function* () {
       const shared = yield* dependenciesOf(adapter);
       const options = { admission, streams: adapter.rig.streams };
-      const { executable, fileSystem } = adapter.stage;
-      if (adapter.executorId === EXECUTOR_IDS.claudeCode)
-        return [
-          claudeCodeRegistration(
-            yield* makeClaudeExecutorRuntime(
-              {
-                ...shared,
-                query: (request) => query(request),
-                resolveExecutable: () => Effect.succeed({ executable }),
-              },
-              options,
-            ),
-          ),
-        ];
-      const resolveExecutable = () =>
-        Effect.succeed({ executable, prefixArguments: [] });
-      return [
-        codexCliRegistration(
-          yield* makeCodexExecutorRuntime(
-            { ...shared, fileSystem, resolveExecutable },
-            options,
-          ),
-        ),
-      ];
+      return [yield* adapterRegistration(adapter, shared, options)];
     });
 
 const worldOf = (
-  scenario: Scenario,
-  stage: Stage,
+  {
+    executorId,
+    scenario,
+    stage,
+  }: {
+    readonly executorId: string;
+    readonly scenario: Scenario;
+    readonly stage: Stage;
+  },
   parts: WorldParts,
 ): World => ({
   ...parts,
-  /* A vendor adapter holds a request for a person when the Session may write, and never otherwise. */
-  access: scenario.needs.includes("approvals") ? "write" : "read",
+  /*
+   * A vendor adapter holds a request for a person when the Session may write,
+   * and never otherwise. The Maia agent runs reading Sessions alone and asks
+   * through its question tool.
+   */
+  access:
+    scenario.needs.includes("approvals") &&
+    executorId !== EXECUTOR_IDS.maiaAgent
+      ? "write"
+      : "read",
   folders: stage.folders,
   model: SCRIPTED_MODEL,
 });
@@ -589,7 +655,7 @@ export const recordVendorScenario = Effect.fn("HarnessReplay.recordVendor")(
     const events = yield* runScenario(
       executorId,
       scenario,
-      worldOf(scenario, stage, parts),
+      worldOf({ executorId, scenario, stage }, parts),
     ).pipe(Effect.mapError((error) => withTapeEnd(error, tap, redact)));
     if (tap.worded)
       return yield* Effect.fail(hostWorded(`${executorId} ${scenario.name}`));
@@ -722,7 +788,7 @@ export const replayVendorScenario = Effect.fn("HarnessReplay.replayVendor")(
       recorded,
       stage,
     };
-    const world = worldOf(scenario, stage, replayParts(replay));
+    const world = worldOf({ executorId, scenario, stage }, replayParts(replay));
     /* The adapter leaving the recording ends the run at once, with the line it left at. */
     const left: Effect.Effect<never, NodeRuntimeError> = Effect.flatMap(
       Deferred.await(replay.player),

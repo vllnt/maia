@@ -6,6 +6,7 @@ export {
   type ResolvedPiRpcArtifact,
   resolvePiRpcArtifact,
 } from "./contract/index.js";
+export { StrictLfJsonlDecoder } from "./jsonl.js";
 export { probeAuthorizedPiRpcNoModel } from "./probe.js";
 export {
   makePiRpcRuntimeProbeService,

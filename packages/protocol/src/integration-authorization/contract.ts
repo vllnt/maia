@@ -10,14 +10,22 @@ import type {
 import {
   integrationApplyCodexParametersEffectSchema,
   integrationApplyCodexResultEffectSchema,
+  integrationApplyMaiaAgentParametersEffectSchema,
+  integrationApplyMaiaAgentResultEffectSchema,
   integrationAuthorizationEffectSchema,
   integrationAuthorizationStatusItemEffectSchema,
   integrationPlanCodexParametersEffectSchema,
   integrationPlanCodexResultEffectSchema,
+  integrationPlanMaiaAgentParametersEffectSchema,
+  integrationPlanMaiaAgentResultEffectSchema,
   integrationRemoveCodexParametersEffectSchema,
   integrationRemoveCodexResultEffectSchema,
+  integrationRemoveMaiaAgentParametersEffectSchema,
+  integrationRemoveMaiaAgentResultEffectSchema,
   integrationStatusCodexParametersEffectSchema,
   integrationStatusCodexResultEffectSchema,
+  integrationStatusMaiaAgentParametersEffectSchema,
+  integrationStatusMaiaAgentResultEffectSchema,
 } from "./effect-schema.js";
 import type {
   IntegrationApplyPiRpcResult,
@@ -96,16 +104,82 @@ export type IntegrationRemoveCodexResult = InferRuntimeSchema<
   typeof integrationRemoveCodexResultSchema
 >;
 
+/** maia-agent shares the vendor CLI shape with one Session owner kind (D-447). */
+export const integrationPlanMaiaAgentParametersSchema = makeEffectRuntimeSchema(
+  integrationPlanMaiaAgentParametersEffectSchema,
+);
+
+export type IntegrationPlanMaiaAgentParameters = InferRuntimeSchema<
+  typeof integrationPlanMaiaAgentParametersSchema
+>;
+
+export const integrationApplyMaiaAgentParametersSchema =
+  makeEffectRuntimeSchema(integrationApplyMaiaAgentParametersEffectSchema);
+
+export type IntegrationApplyMaiaAgentParameters = InferRuntimeSchema<
+  typeof integrationApplyMaiaAgentParametersSchema
+>;
+
+export const integrationStatusMaiaAgentParametersSchema =
+  makeEffectRuntimeSchema(integrationStatusMaiaAgentParametersEffectSchema);
+
+export type IntegrationStatusMaiaAgentParameters = InferRuntimeSchema<
+  typeof integrationStatusMaiaAgentParametersSchema
+>;
+
+export const integrationRemoveMaiaAgentParametersSchema =
+  makeEffectRuntimeSchema(integrationRemoveMaiaAgentParametersEffectSchema);
+
+export type IntegrationRemoveMaiaAgentParameters = InferRuntimeSchema<
+  typeof integrationRemoveMaiaAgentParametersSchema
+>;
+
+export const integrationPlanMaiaAgentResultSchema = makeEffectRuntimeSchema(
+  integrationPlanMaiaAgentResultEffectSchema,
+);
+
+export type IntegrationPlanMaiaAgentResult = InferRuntimeSchema<
+  typeof integrationPlanMaiaAgentResultSchema
+>;
+
+export const integrationApplyMaiaAgentResultSchema = makeEffectRuntimeSchema(
+  integrationApplyMaiaAgentResultEffectSchema,
+);
+
+export type IntegrationApplyMaiaAgentResult = InferRuntimeSchema<
+  typeof integrationApplyMaiaAgentResultSchema
+>;
+
+export const integrationStatusMaiaAgentResultSchema = makeEffectRuntimeSchema(
+  integrationStatusMaiaAgentResultEffectSchema,
+);
+
+export type IntegrationStatusMaiaAgentResult = InferRuntimeSchema<
+  typeof integrationStatusMaiaAgentResultSchema
+>;
+
+export const integrationRemoveMaiaAgentResultSchema = makeEffectRuntimeSchema(
+  integrationRemoveMaiaAgentResultEffectSchema,
+);
+
+export type IntegrationRemoveMaiaAgentResult = InferRuntimeSchema<
+  typeof integrationRemoveMaiaAgentResultSchema
+>;
+
 export type IntegrationAuthorizationResult =
   | IntegrationApplyClaudeCodeResult
   | IntegrationApplyCodexResult
+  | IntegrationApplyMaiaAgentResult
   | IntegrationApplyPiRpcResult
   | IntegrationPlanClaudeCodeResult
   | IntegrationPlanCodexResult
+  | IntegrationPlanMaiaAgentResult
   | IntegrationPlanPiRpcResult
   | IntegrationRemoveClaudeCodeResult
   | IntegrationRemoveCodexResult
+  | IntegrationRemoveMaiaAgentResult
   | IntegrationRemovePiRpcResult
   | IntegrationStatusClaudeCodeResult
   | IntegrationStatusCodexResult
+  | IntegrationStatusMaiaAgentResult
   | IntegrationStatusPiRpcResult;

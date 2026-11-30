@@ -172,7 +172,7 @@ const runNativeFilesystemOperationDirect: HarnessNativeFilesystemOperation = <
 export const resolveHarnessExecutable = Effect.fn(
   "InstalledHarnessResolver.resolveExecutable",
 )(function* (
-  entry: InstalledHarnessCatalogEntry,
+  entry: Pick<InstalledHarnessCatalogEntry, "executableNames">,
   pathValue: string,
   runNativeFilesystemOperation: HarnessNativeFilesystemOperation = runNativeFilesystemOperationDirect,
 ): Effect.fn.Return<HarnessExecutableResolution> {

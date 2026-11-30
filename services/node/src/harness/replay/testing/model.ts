@@ -49,9 +49,16 @@ const movesSchema = Schema.Struct({
   tool: replySchema,
 });
 
+/** The replies that differ for Pi's tools on the messages protocol: its question and its `read`. */
+const piSchema = Schema.Struct({ question: replySchema, tool: replySchema });
+
 const decodeScript = Schema.decodeUnknownSync(
   Schema.fromJsonString(
-    Schema.Struct({ messages: movesSchema, responses: movesSchema }),
+    Schema.Struct({
+      messages: movesSchema,
+      pi: piSchema,
+      responses: movesSchema,
+    }),
   ),
 );
 
@@ -120,6 +127,10 @@ const moveFor = (body: Readonly<Record<string, unknown>>): Move => {
   return moveOf(latest === -1 ? text : text.slice(latest), answersTool);
 };
 
+/** Whether the CLI offers Pi's tools: the Maia agent calls its question tool `question`. */
+const offersPiQuestion = (body: Readonly<Record<string, unknown>>) =>
+  listOf(body.tools).some((tool) => isRecord(tool) && tool.name === "question");
+
 const sse = (events: readonly Readonly<Record<string, unknown>>[]) =>
   events
     .map(
@@ -187,7 +198,11 @@ const answer = async (
       state.worktree,
     ),
   );
-  stream(state, response, { ...script[protocol][move], held: move === "hold" });
+  const moves =
+    protocol === "messages" && offersPiQuestion(body)
+      ? { ...script.messages, ...script.pi }
+      : script[protocol];
+  stream(state, response, { ...moves[move], held: move === "hold" });
 };
 
 const start = async (worktree: string) => {

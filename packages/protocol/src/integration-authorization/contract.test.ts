@@ -8,13 +8,19 @@ import {
 import {
   integrationApplyCodexParametersSchema,
   integrationApplyCodexResultSchema,
+  integrationApplyMaiaAgentResultSchema,
   integrationAuthorizationSchema,
   integrationPlanCodexParametersSchema,
   integrationPlanCodexResultSchema,
+  integrationPlanMaiaAgentParametersSchema,
+  integrationPlanMaiaAgentResultSchema,
   integrationRemoveCodexParametersSchema,
   integrationRemoveCodexResultSchema,
+  integrationRemoveMaiaAgentParametersSchema,
+  integrationRemoveMaiaAgentResultSchema,
   integrationStatusCodexParametersSchema,
   integrationStatusCodexResultSchema,
+  integrationStatusMaiaAgentResultSchema,
 } from "./contract.js";
 import {
   MAX_INTEGRATION_AUTHORIZATION_PLAN_BYTES,
@@ -396,5 +402,148 @@ describe("Codex integration authorization contract", () => {
       }).success,
     ).toBe(false);
     expect(INTEGRATION_AUTHORIZATION_SCHEMA_VERSION).toBe(1);
+  });
+});
+
+const maiaReceipt = (method: string) => ({
+  actorId: "actor_local_user",
+  aggregateRevision: "1",
+  commandId: "command_maia_agent_01",
+  createdAt: "2026-11-29T12:00:00.000Z",
+  eventCursor: "1",
+  method,
+  receiptId: "receipt_maia_agent_01",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: "maia-agent", type: "integration-authorization" },
+  updatedAt: "2026-11-29T12:00:00.000Z",
+});
+
+describe("maia-agent integration authorization contract (D-447)", () => {
+  const maiaIdentity = {
+    adapterVersion: "maia-agent-rpc-v1",
+    executableSha256: "e".repeat(64),
+    ownerKinds: ["maia-agent-session"],
+    planDigest: "f".repeat(64),
+    planId: "plan_maia_agent_01",
+    revision: "1",
+    sandboxPolicyRevision: "d447-maia-agent-read-v1",
+    vouchPolicyRevision: "d447-maia-agent-vouch-v1",
+  } as const;
+  const maiaResult = {
+    integration: "maia-agent",
+    releaseQualified: false,
+    schemaVersion: INTEGRATION_AUTHORIZATION_SCHEMA_VERSION,
+  } as const;
+  const maiaPlan = {
+    ...maiaResult,
+    method: "integration.plan.maia-agent",
+    plan: {
+      createdAt: "2026-11-29T12:00:00.000Z",
+      expiresAt: "2026-11-29T12:05:00.000Z",
+      integration: "maia-agent",
+      planBytes: 540,
+      planDigest: maiaIdentity.planDigest,
+      planId: "plan_maia_agent_01",
+      target: {
+        adapter: "maia-agent",
+        adapterVersion: "maia-agent-rpc-v1",
+        executableIdentity: {
+          device: "16777234",
+          inode: "42",
+          sizeBytes: "4096",
+        },
+        executablePath: "/opt/maia/bin/maia.mjs",
+        executableSha256: maiaIdentity.executableSha256,
+        ownerKinds: ["maia-agent-session"],
+        sandboxPolicyRevision: "d447-maia-agent-read-v1",
+        vouchPolicyRevision: "d447-maia-agent-vouch-v1",
+      },
+    },
+  } as const;
+
+  it("accepts the four operations with a session-only owner", () => {
+    expect(
+      integrationPlanMaiaAgentParametersSchema.safeParse({
+        integration: "maia-agent",
+      }).success,
+    ).toBe(true);
+    expect(
+      integrationPlanMaiaAgentResultSchema.safeParse(maiaPlan).success,
+    ).toBe(true);
+    expect(
+      integrationApplyMaiaAgentResultSchema.safeParse({
+        ...maiaResult,
+        authorization: { ...maiaIdentity, state: "active" },
+        delivery: "new",
+        method: "integration.apply.maia-agent",
+        outcome: "applied",
+        receipt: maiaReceipt("integration.apply.maia-agent"),
+      }).success,
+    ).toBe(true);
+    expect(
+      integrationStatusMaiaAgentResultSchema.safeParse({
+        ...maiaResult,
+        items: [
+          {
+            authorizationAvailable: false,
+            nextAction: "plan_and_apply",
+            reason: "no_authorization",
+          },
+        ],
+        method: "integration.status.maia-agent",
+      }).success,
+    ).toBe(true);
+    expect(
+      integrationRemoveMaiaAgentResultSchema.safeParse({
+        ...maiaResult,
+        authorization: { ...maiaIdentity, state: "revoked" },
+        delivery: "new",
+        invalidatedIssuedPermits: 0,
+        method: "integration.remove.maia-agent",
+        outcome: "revoked",
+        receipt: maiaReceipt("integration.remove.maia-agent"),
+        remainingUnsettledPermits: 0,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("rejects another executor's owner kinds, the old Pi kinds, another adapter and a mislabelled integration", () => {
+    const withTarget = (patch: Record<string, unknown>) => ({
+      ...maiaPlan,
+      plan: { ...maiaPlan.plan, target: { ...maiaPlan.plan.target, ...patch } },
+    });
+    const invalid = [
+      withTarget({ ownerKinds: ["codex-session"] }),
+      withTarget({ ownerKinds: ["pi-session"] }),
+      withTarget({ ownerKinds: ["pi-rpc-session"] }),
+      withTarget({ ownerKinds: ["maia-agent-worker"] }),
+      withTarget({ ownerKinds: ["maia-agent-session", "codex-probe"] }),
+      withTarget({ adapter: "claude-code" }),
+      { ...maiaPlan, integration: "claude-code" },
+      { ...maiaPlan, method: "integration.plan.codex" },
+    ];
+    expect(
+      invalid.map(
+        (value) =>
+          integrationPlanMaiaAgentResultSchema.safeParse(value).success,
+      ),
+    ).toEqual(invalid.map(() => false));
+    expect(
+      integrationRemoveMaiaAgentParametersSchema.safeParse({
+        commandId: "command_1",
+        integration: "pi-rpc",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("routes through the local Node request and result unions", () => {
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "integration.status.maia-agent",
+        parameters: { integration: "maia-agent" },
+      }).success,
+    ).toBe(true);
+    expect(localNodeSuccessResultSchema.safeParse(maiaPlan).success).toBe(true);
   });
 });

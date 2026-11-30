@@ -1,4 +1,4 @@
-import { type Approval, EXECUTOR_IDS } from "@maiaos/protocol";
+import { EXECUTOR_IDS, type VendorExecutorId } from "@maiaos/protocol";
 import { Duration, Effect } from "effect";
 
 import type {
@@ -56,7 +56,7 @@ export const fakeExecutorAnswer = (
 ): string => `${kind} answered: ${prompt}`;
 
 /** The vendors that raise approvals. */
-type FakeVendor = Approval["executor"];
+type FakeVendor = VendorExecutorId;
 
 /** Each fake vendor reports the oldest version its commands hold for, so a Session lists them. */
 const FAKE_VERSIONS: Readonly<Record<FakeVendor, string>> = {
