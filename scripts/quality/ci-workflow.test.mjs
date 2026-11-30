@@ -353,6 +353,41 @@ void test("every workflow a pull request starts cancels that pull request's olde
   });
 });
 
+/** The events a workflow's pull request trigger names, or its defaults. */
+const pullRequestTypes = (/** @type {Record<string, unknown>} */ parsed) =>
+  Object.entries(requireRecord(parsed.on))
+    .filter(([event]) => event.startsWith("pull_request"))
+    .flatMap(([, trigger]) => {
+      const types = trigger === null ? undefined : requireRecord(trigger).types;
+      return Array.isArray(types)
+        ? types.map(String)
+        : ["opened", "synchronize", "reopened"];
+    });
+
+// CICD-3: an edit of the title or description runs again on the same commit.
+// Sharing the pull request's group, it cancelled the run already on that
+// commit, and the merge queue counts that cancelled copy of a required check
+// as failing. An edit's run takes a group of its own, its run ID.
+void test("a run started by an edit of a pull request shares no group with another run, so it never cancels a run on the same commit", () => {
+  const edited = pullRequestWorkflows().filter(({ parsed }) =>
+    pullRequestTypes(parsed).includes("edited"),
+  );
+  assert.deepEqual(
+    edited.map(({ file }) => file),
+    ["genericity-fork.yml", "genericity.yml"],
+  );
+  edited.forEach(({ file, parsed }) => {
+    const group = String(requireRecord(parsed.concurrency).group);
+    assert.match(
+      group,
+      /\$\{\{ github\.event\.action == 'edited' && github\.run_id \|\| github\.event\.pull_request\.number \|\| github\.sha \}\}$/u,
+      `${file}: an edited run must take github.run_id before the pull request number`,
+    );
+  });
+  // ci.yml starts on the default events, which do not include an edit.
+  assert.ok(!pullRequestTypes(workflow).includes("edited"));
+});
+
 void test("a change that reaches no package uses no 4-vCPU runner", () => {
   assert.equal(workflowJob("quality")["runs-on"], qualityLane);
   // A false scope output skips every other 4-vCPU job, and a change that

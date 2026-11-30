@@ -13,10 +13,13 @@ on:
     types: [checks_requested]
 
 # A new push to a pull request cancels that pull request's older run. A push
-# to main and a merge group each get a group of their own, as in ci.yml.
+# to main and a merge group each get a group of their own, as in ci.yml. An
+# edit runs again on the same commit, so its run takes a group of its own (its
+# run ID): in the pull request's group it would cancel the run already on that
+# commit, and the merge queue counts that cancelled required check as failing.
 concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-  group: genericity-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: genericity-${{ github.workflow }}-${{ github.event.action == 'edited' && github.run_id || github.event.pull_request.number || github.sha }}
 
 permissions:
   contents: read

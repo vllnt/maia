@@ -1718,7 +1718,11 @@ cannot affect it. The change is the diff from a base:
 
 A new push to a pull request cancels that pull request's older run, in this
 workflow and in the genericity workflow; a tooling test fails when a workflow
-that a pull request starts lacks that rule. Pushes to main share one
+that a pull request starts lacks that rule. An edit of a pull request's title
+or description runs the genericity workflows again on the same commit; that
+run takes a group of its own, so it never cancels the run already on that
+commit, whose cancelled required check the merge queue would count as
+failing. Pushes to main share one
 concurrency group: the running run always finishes, and a newer push replaces
 the run that still waits, so a burst of merges costs two runs of main, not one
 per merge. The run that replaced it answers for the replaced commits. Its

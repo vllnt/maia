@@ -9,10 +9,12 @@ on:
   pull_request_target:
     types: [opened, edited, reopened, synchronize]
 
-# A new push to a pull request cancels that pull request's older run.
+# A new push to a pull request cancels that pull request's older run. An edit
+# runs again on the same commit, so its run takes a group of its own (its run
+# ID) and never cancels the required check already running on that commit.
 concurrency:
   cancel-in-progress: true
-  group: genericity-fork-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: genericity-fork-${{ github.workflow }}-${{ github.event.action == 'edited' && github.run_id || github.event.pull_request.number || github.sha }}
 
 permissions:
   contents: read
