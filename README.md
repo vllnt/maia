@@ -57,6 +57,9 @@ Code or Codex, see the
 
 ## Repository map
 
+[`ARCHITECTURE.md`](./ARCHITECTURE.md) explains how these pieces fit
+together and who owns state.
+
 | Path                                                       | What it is                                                              |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------- |
 | [`apps/cli`](./apps/cli/README.md)                         | `@maiaos/cli`: the `maia` command and MCP server                        |
@@ -99,6 +102,7 @@ operating-system user: a worktree is not a sandbox.
 
 ## Contributing
 
+For questions and bug reports, see [`SUPPORT.md`](./SUPPORT.md).
 Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) and [`AGENTS.md`](./AGENTS.md) first.
 To run Maia from a source checkout, follow
 [Run Maia from a source checkout](./docs/contributing/development.mdx#run-maia-from-a-source-checkout)

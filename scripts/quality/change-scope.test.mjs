@@ -189,6 +189,7 @@ void test("a script whose readers are unknown, and any other outside path, stays
 void test("a repository file that no package task reads selects the tooling alone", () => {
   [
     ".github/ISSUE_TEMPLATE/config.yml",
+    ".github/dependabot.yml",
     ".github/workflows/canary-update.yml",
     ".gitleaks.toml",
     ".mailmap",

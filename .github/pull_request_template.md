@@ -1,9 +1,12 @@
 <!--
 Title: a Conventional Commit, as the squash commit will read.
-Start with one short paragraph: what changes and why.
+This description becomes the squash commit message:
+- Hard-wrap prose at 72 columns.
+- Use lists, not tables.
+- Start with one short paragraph: what changes and why.
+- If a check asks for a Growth-Accepted or Metrics-Accepted line, copy
+  it as a whole line into the last paragraph, with nothing after it.
 Delete this comment and every section that does not apply.
-If a check asks for a Growth-Accepted or Metrics-Accepted line, copy it as a
-whole line into the last paragraph of this description, with nothing after it.
 -->
 
 ### What changes
@@ -12,7 +15,15 @@ whole line into the last paragraph of this description, with nothing after it.
 
 ### Verification
 
+- `pnpm check:changed`: the result you saw.
 - `command`: the result you saw.
+
+### Checklist
+
+- [ ] Conventional Commits, one atomic change, no secrets.
+- [ ] Tests at the lowest useful boundary.
+- [ ] Pages in `docs/` updated when user-facing text changes.
+- [ ] `ROADMAP.md` updated when a slice's status changes.
 
 ### Not observed
 
@@ -20,5 +31,5 @@ whole line into the last paragraph of this description, with nothing after it.
 
 ### Decision
 
-D-NEW: a decision that outlives this task. A maintainer assigns the number at
-merge. Delete this section when there is none.
+D-NEW: a decision that outlives this task. A maintainer assigns the
+number at merge. Delete this section when there is none.

@@ -126,14 +126,16 @@ export const matchesRootInput = (path, glob) => {
 
 /**
  * Repository files outside the packages that no package task reads: the
- * canary and genericity workflows, the issue forms, the secret scanner's
- * rules, and the lists Git and Prettier read. The tooling tests read them,
+ * canary and genericity workflows, the issue forms, the dependency update
+ * configuration, the secret scanner's rules, and the lists Git and Prettier
+ * read. The tooling tests read them,
  * and format runs at every scope. A file missing here selects every package;
  * a test fails when a package file, a task input or a script that a package
  * task reaches names one, by its last name.
  */
 export const repositoryFileGlobs = [
   ".github/ISSUE_TEMPLATE/**",
+  ".github/dependabot.yml",
   ".github/workflows/canary-update.yml",
   ".github/workflows/genericity.yml",
   ".gitleaks.toml",

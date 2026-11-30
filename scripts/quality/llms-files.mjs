@@ -43,6 +43,11 @@ export const repositoryLinks = [
     "AGENTS.md",
     "the rules of every change, with the documentation and component maps",
   ],
+  [
+    "Architecture",
+    "ARCHITECTURE.md",
+    "a one-page map of the pieces, state ownership and folders",
+  ],
   ["Roadmap", "ROADMAP.md", "what is planned, in which order"],
   ["Contributing", "CONTRIBUTING.md", "set up, checks and pull requests"],
   [
@@ -50,6 +55,7 @@ export const repositoryLinks = [
     "CODE_OF_CONDUCT.md",
     "expected behaviour and how to report",
   ],
+  ["Support", "SUPPORT.md", "where to ask a question or report a bug"],
   ["Security", "SECURITY.md", "reporting and security guarantees"],
   ["Changelog", "CHANGELOG.md", "notable changes, by canary release"],
   ["License", "LICENSE", "the MIT License"],
