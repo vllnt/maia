@@ -11,7 +11,7 @@ import {
   type GithubStoreContext,
   isGithubRequest,
 } from "./contract.js";
-import { mutateGithub } from "./mutations.js";
+import { mutateGithub, replayGithubMutation } from "./mutations.js";
 import { showConnections, showStatus } from "./reads.js";
 
 const decodeRequest = (request: GithubRequest): GithubRequest => {
@@ -25,6 +25,25 @@ const decodeRequest = (request: GithubRequest): GithubRequest => {
     );
   }
   throw makeNodeRuntimeError("frame_invalid", "The GitHub method is invalid.");
+};
+
+/** A change's first result when an earlier request carried its command id; a read or a new command gives none. */
+export const replayGithubStoreRequest = (
+  context: Pick<GithubStoreContext, "actorId" | "database">,
+  input: GithubRequest,
+): GithubResult | undefined => {
+  const request = decodeRequest(input);
+  if (request.method === "connection.github.show") return undefined;
+  if (request.method === "pr.status") return undefined;
+  try {
+    return replayGithubMutation(context, request);
+  } catch (error) {
+    throw asNodeRuntimeError(
+      error,
+      "storage_failed",
+      "The GitHub request could not be completed.",
+    );
+  }
 };
 
 /** One request against the store; the private key never reaches it past validation. */

@@ -9,6 +9,7 @@ import { makeMemorySecretStore } from "../testing/memory-secret-store.js";
 
 import { makeGithubClient } from "./client.js";
 import type { GithubRequest } from "./contract.js";
+import { makeGithubHostClient } from "./host/index.js";
 import { encodeAppKey } from "./key.js";
 import {
   checkRunPayload,
@@ -17,7 +18,9 @@ import {
   NEXT_HEAD_SHA,
   PULL_WEB_URL,
   pullPayload,
+  reviewPayload,
 } from "./testing/api-fixtures.js";
+import { makeFakeGh } from "./testing/fake-gh.js";
 import { makeFakeGithub } from "./testing/fake-host.js";
 import {
   createConnectionRequest,
@@ -32,46 +35,64 @@ import { makePrWatcher, type PrWake } from "./watcher.js";
 type WakeCall = Parameters<PrWake>[0];
 type WakeAnswer = "delivered" | "fail" | "not_running";
 
-/** One Node with a GitHub App Connection, its key in custody, a fake GitHub and a recording wake. */
-const setup = Effect.gen(function* () {
-  yield* TestClock.setTime(Date.parse(LINKED_AT));
-  const store = yield* makeGithubTestStore;
-  const host = makeFakeGithub(TEST_APP_PUBLIC_KEY);
-  const client = yield* makeGithubClient().pipe(Effect.provide(host.layer));
-  const secrets = makeMemorySecretStore();
-  const wakes: WakeCall[] = [];
-  const answer: { next: WakeAnswer } = { next: "delivered" };
-  const wake: PrWake = (input) =>
-    Effect.suspend(() => {
-      wakes.push(input);
-      return answer.next === "fail"
-        ? Effect.fail(
-            makeNodeRuntimeError(
-              "storage_failed",
-              "The turn could not be queued.",
-            ),
-          )
-        : Effect.succeed(answer.next);
-    });
-  const run = (request: GithubRequest) =>
-    store.operations.executeGithubRequest(OPERATOR, request);
-  const created = yield* run(createConnectionRequest());
-  if (created.method !== "connection.github.create")
-    return yield* Effect.die("The Connection was not created.");
-  yield* secrets.put(
-    githubKeyRef(created.connection.connectionId),
-    yield* encodeAppKey(TEST_APP_KEY_PEM),
-  );
-  return {
-    ...store,
-    answer,
-    connection: created.connection,
-    host,
-    run,
-    wakes,
-    watcher: makePrWatcher({ client, secrets, store: store.operations, wake }),
-  };
-});
+/**
+ * One Node with a GitHub App Connection, its key in custody, a fake GitHub, a
+ * fake signed-in `gh` under host authority and a recording wake.
+ */
+const setupWith = (hostAuthority: "disabled" | "enabled") =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse(LINKED_AT));
+    const store = yield* makeGithubTestStore;
+    const host = makeFakeGithub(TEST_APP_PUBLIC_KEY);
+    const client = yield* makeGithubClient().pipe(Effect.provide(host.layer));
+    const gh = makeFakeGh();
+    const hostReader = yield* makeGithubHostClient({
+      environment: { ["HOME"]: "/home/operator", ["PATH"]: "/usr/bin" },
+      hostAuthority,
+    }).pipe(Effect.provide(gh.layer));
+    const secrets = makeMemorySecretStore();
+    const wakes: WakeCall[] = [];
+    const answer: { next: WakeAnswer } = { next: "delivered" };
+    const wake: PrWake = (input) =>
+      Effect.suspend(() => {
+        wakes.push(input);
+        return answer.next === "fail"
+          ? Effect.fail(
+              makeNodeRuntimeError(
+                "storage_failed",
+                "The turn could not be queued.",
+              ),
+            )
+          : Effect.succeed(answer.next);
+      });
+    const run = (request: GithubRequest) =>
+      store.operations.executeGithubRequest(OPERATOR, request);
+    const created = yield* run(createConnectionRequest());
+    if (created.method !== "connection.github.create")
+      return yield* Effect.die("The Connection was not created.");
+    yield* secrets.put(
+      githubKeyRef(created.connection.connectionId),
+      yield* encodeAppKey(TEST_APP_KEY_PEM),
+    );
+    return {
+      ...store,
+      answer,
+      appReader: { client, secrets },
+      connection: created.connection,
+      gh,
+      host,
+      run,
+      wakes,
+      watcher: yield* makePrWatcher({
+        app: { client, secrets },
+        host: hostReader,
+        store: store.operations,
+        wake,
+      }),
+    };
+  });
+
+const setup = setupWith("enabled");
 
 type Fixture = Effect.Success<typeof setup>;
 
@@ -285,16 +306,20 @@ describe("a conflict", () => {
     }),
   );
 
-  it.effect("is not raised for a closed pull request", () =>
-    Effect.gen(function* () {
-      const fixture = yield* setup;
-      const { host, wakes, watcher } = fixture;
-      yield* watchPull(fixture);
-      host.state.pull = pullPayload({ mergeable: false, state: "closed" });
-      yield* watcher.tick;
-      expect(wakes).toEqual([]);
-      expect((yield* statusOf(fixture))?.observation?.state).toBe("closed");
-    }),
+  it.effect(
+    "is not raised for a closed pull request, whose close wakes alone",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const { host, wakes, watcher } = fixture;
+        yield* watchPull(fixture);
+        host.state.pull = pullPayload({ mergeable: false, state: "closed" });
+        yield* watcher.tick;
+        expect(wakes.map(({ eventKeys }) => eventKeys)).toEqual([
+          [`closed:${pullPayload().head.sha}`],
+        ]);
+        expect((yield* statusOf(fixture))?.observation?.state).toBe("closed");
+      }),
   );
 });
 
@@ -498,6 +523,285 @@ describe("what a poll polls", () => {
   );
 });
 
+/** Links a pull request with no Connection, so the Node reads it through the host's `gh`, and watches it. */
+const watchHostPull = (
+  fixture: Fixture,
+  input: {
+    readonly allowedAuthors?: readonly string[];
+    readonly sessionId?: string;
+  } = {},
+) =>
+  Effect.gen(function* () {
+    const sessionId = input.sessionId ?? "session_01";
+    const linked = yield* fixture.run({
+      method: "pr.link",
+      parameters: {
+        commandId: `command_host_link_${sessionId}`,
+        number: 7,
+        repository: "example-org/example-repo",
+        sessionId,
+      },
+    });
+    if (linked.method !== "pr.link") return yield* Effect.die("No link.");
+    expect(linked.link).not.toHaveProperty("connectionId");
+    yield* fixture.run({
+      method: "pr.watch",
+      parameters: {
+        allowedAuthors: input.allowedAuthors ?? ["alice"],
+        commandId: `command_host_watch_${sessionId}`,
+        expectedRevision: "1",
+        linkId: linked.link.linkId,
+        watching: true,
+      },
+    });
+    return linked.link;
+  });
+
+const keysOf = (wakes: readonly WakeCall[]) =>
+  wakes.map(({ eventKeys }) => eventKeys);
+
+/** `gh api` refused at GitHub's rate limit, as `gh` reports it. */
+const RATE_LIMITED = {
+  exitCode: 1,
+  stderr: "gh: API rate limit exceeded for user ID 1. (HTTP 403)\n",
+};
+
+describe("a pull request read through the host's gh, with no GitHub App", () => {
+  it.effect(
+    "wakes the Session once when every check passes, and again for a new head",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const { gh, host, wakes, watcher } = fixture;
+        yield* watchHostPull(fixture);
+        gh.state.host.checkRuns = [
+          checkRunPayload({ conclusion: "success", id: 11, name: "build" }),
+          checkRunPayload({ id: 12, name: "lint", status: "in_progress" }),
+        ];
+        yield* watcher.tick;
+        expect(wakes).toEqual([]);
+        gh.state.host.checkRuns = [
+          checkRunPayload({ conclusion: "success", id: 11, name: "build" }),
+          checkRunPayload({ conclusion: "skipped", id: 12, name: "lint" }),
+        ];
+        yield* watcher.tick;
+        yield* watcher.tick;
+        gh.state.host.pull = pullPayload({ headSha: NEXT_HEAD_SHA });
+        yield* watcher.tick;
+        expect(keysOf(wakes)).toEqual([
+          [`checks_passed:${pullPayload().head.sha}`],
+          [`checks_passed:${NEXT_HEAD_SHA}`],
+        ]);
+        expect(wakes[0]?.text).toContain(
+          "Every check passed at the head commit.",
+        );
+        expect(host.seen).toEqual([]);
+        expect(
+          gh.runs.every(
+            ({ args, command }) => command === "gh" && args[0] === "api",
+          ),
+        ).toBe(true);
+        expect((yield* statusOf(fixture))?.observation).toMatchObject({
+          checks: { failed: 0, passed: 2, pending: 0 },
+          state: "open",
+        });
+      }),
+  );
+
+  it.effect("wakes the Session once when the pull request is merged", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup;
+      const { gh, wakes, watcher } = fixture;
+      yield* watchHostPull(fixture);
+      gh.state.host.pull = pullPayload({ merged: true, state: "closed" });
+      yield* watcher.tick;
+      yield* watcher.tick;
+      expect(keysOf(wakes)).toEqual([[`merged:${pullPayload().head.sha}`]]);
+      expect(wakes[0]?.text).toContain("The pull request was merged.");
+      expect((yield* statusOf(fixture))?.observation?.state).toBe("merged");
+    }),
+  );
+
+  it.effect(
+    "wakes the Session once when it is closed without a merge, and not for its failed checks",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const { gh, wakes, watcher } = fixture;
+        yield* watchHostPull(fixture);
+        gh.state.host.checkRuns = [
+          checkRunPayload({ conclusion: "failure", id: 11, name: "build" }),
+        ];
+        gh.state.host.pull = pullPayload({ state: "closed" });
+        yield* watcher.tick;
+        yield* watcher.tick;
+        expect(keysOf(wakes)).toEqual([[`closed:${pullPayload().head.sha}`]]);
+        expect(wakes[0]?.text).toContain(
+          "The pull request was closed without a merge.",
+        );
+      }),
+  );
+
+  it.effect(
+    "wakes on an allow-listed approval and request for changes, carrying the review text as data",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const { gh, wakes, watcher } = fixture;
+        yield* watchHostPull(fixture, { allowedAuthors: ["alice", "bob"] });
+        gh.state.host.reviews = [
+          reviewPayload({ author: "Alice", id: 41, state: "APPROVED" }),
+          reviewPayload({ author: "bob", id: 42, state: "CHANGES_REQUESTED" }),
+          reviewPayload({ author: "mallory", id: 43, state: "APPROVED" }),
+          reviewPayload({
+            author: "alice",
+            id: 40,
+            state: "APPROVED",
+            submittedAt: "2026-11-20T09:00:00.000Z",
+          }),
+        ];
+        yield* watcher.tick;
+        yield* watcher.tick;
+        expect(keysOf(wakes)).toEqual([["review:41", "review:42"]]);
+        const text = wakes[0]?.text ?? "";
+        expect(text).toContain('"Alice" approved the pull request (review 41)');
+        expect(text).toContain('"bob" requested changes (review 42)');
+        expect(text).toContain('{"untrustedCommentText":"Review 42."}');
+        expect((yield* statusOf(fixture))?.wakes).toEqual({
+          delivered: 2,
+          skipped: 1,
+        });
+      }),
+  );
+
+  it.effect(
+    "rests the gh reader twice as long after each rate-limited read while App links poll on",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const { database, gh, host, watcher } = fixture;
+        insertSession(database, "session_02");
+        yield* watchPull(fixture);
+        yield* watchHostPull(fixture, { sessionId: "session_02" });
+        gh.state.apiFailure = RATE_LIMITED;
+        const ghReads: number[] = [];
+        const appReads: number[] = [];
+        const minute = () =>
+          Effect.gen(function* () {
+            yield* watcher.tick;
+            ghReads.push(gh.runs.length);
+            appReads.push(host.seen.length);
+            yield* TestClock.adjust("1 minute");
+          });
+        const minutes = (count: number) =>
+          Effect.forEach(Array.from({ length: count }), minute, {
+            discard: true,
+          });
+        yield* minutes(8);
+        expect(ghReads).toEqual([1, 1, 2, 2, 2, 2, 3, 3]);
+        expect(new Set(appReads).size).toBe(8);
+        expect((yield* statusOf(fixture, "session_02"))?.pollError).toBe(
+          "rate_limited",
+        );
+        gh.state.apiFailure = undefined;
+        yield* minutes(8);
+        const status = yield* statusOf(fixture, "session_02");
+        expect(status).not.toHaveProperty("pollError");
+        expect(status?.observation?.state).toBe("open");
+        const afterReset = ghReads.at(-1) ?? 0;
+        yield* minute();
+        expect(ghReads.at(-1)).toBe(afterReset + 5);
+      }),
+  );
+
+  it.effect(
+    "starts a second rate-limited spell at the shortest rest once a reading ended the first",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const { gh, watcher } = fixture;
+        yield* watchHostPull(fixture);
+        const perMinute = (count: number) =>
+          Effect.forEach(Array.from({ length: count }), () =>
+            Effect.gen(function* () {
+              const before = gh.runs.length;
+              yield* watcher.tick;
+              yield* TestClock.adjust("1 minute");
+              return gh.runs.length - before;
+            }),
+          );
+        gh.state.apiFailure = RATE_LIMITED;
+        expect(yield* perMinute(8)).toEqual([1, 0, 1, 0, 0, 0, 1, 0]);
+        gh.state.apiFailure = undefined;
+        expect(
+          (yield* perMinute(8)).filter((reads) => reads === 5),
+        ).not.toEqual([]);
+        gh.state.apiFailure = RATE_LIMITED;
+        expect(yield* perMinute(6)).toEqual([1, 0, 1, 0, 0, 0]);
+      }),
+  );
+
+  it.effect(
+    "polls App links on a Node that composes no gh reader, and marks a host link unauthorized",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const { appReader, database, gh, host, operations } = fixture;
+        insertSession(database, "session_02");
+        yield* watchPull(fixture);
+        yield* watchHostPull(fixture, { sessionId: "session_02" });
+        const appOnly = yield* makePrWatcher({
+          app: appReader,
+          store: operations,
+          wake: () => Effect.succeed("delivered"),
+        });
+        yield* appOnly.tick;
+        expect(host.seen.length).toBeGreaterThan(0);
+        expect(gh.runs).toEqual([]);
+        expect((yield* statusOf(fixture, "session_02"))?.pollError).toBe(
+          "unauthorized",
+        );
+      }),
+  );
+
+  it.effect(
+    "fails closed when gh is signed out or missing, naming it in `pr status`",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const { gh, wakes, watcher } = fixture;
+        yield* watchHostPull(fixture);
+        gh.state.apiFailure = {
+          exitCode: 4,
+          stderr:
+            "To get started with GitHub CLI, please run:  gh auth login\n",
+        };
+        yield* watcher.tick;
+        expect((yield* statusOf(fixture))?.pollError).toBe("unauthorized");
+        gh.state.apiFailure = undefined;
+        gh.state.missing = true;
+        yield* watcher.tick;
+        expect((yield* statusOf(fixture))?.pollError).toBe("unavailable");
+        expect(wakes).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "never runs gh while host authority is off, and shows the link refused",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setupWith("disabled");
+        const { gh, wakes, watcher } = fixture;
+        yield* watchHostPull(fixture);
+        gh.state.host.pull = pullPayload({ merged: true, state: "closed" });
+        yield* watcher.tick;
+        expect(gh.runs).toEqual([]);
+        expect(wakes).toEqual([]);
+        expect((yield* statusOf(fixture))?.pollError).toBe("unauthorized");
+      }),
+  );
+});
+
 describe("the poll schedule", () => {
   it.effect("polls at once and then every minute by the clock", () =>
     Effect.gen(function* () {
@@ -507,7 +811,7 @@ describe("the poll schedule", () => {
       const poller = yield* Effect.forkChild(watcher.run);
       yield* TestClock.adjust("1 second");
       const afterFirst = host.seen.length;
-      expect(afterFirst).toBe(5);
+      expect(afterFirst).toBe(6);
       yield* TestClock.adjust("58 seconds");
       expect(host.seen).toHaveLength(afterFirst);
       yield* TestClock.adjust("2 seconds");

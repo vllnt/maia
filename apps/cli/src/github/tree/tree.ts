@@ -1,11 +1,11 @@
 const github = () => import("../index.js");
 
-/** A Session's pull request: linked, read and watched through a GitHub App Connection. */
+/** A Session's pull request: linked, read and watched through the host's signed-in `gh` CLI, or a GitHub App Connection (D-461). */
 export const PR_TREE = {
   groups: [["pr", "Pull requests a Session works on."]],
   leaves: [
     [
-      "pr link <session-id> --connection <github-id> --repository <owner/name> --number <1..1000000000> [--command-id <id>]",
+      "pr link <session-id> [--connection <github-id>] --repository <owner/name> --number <1..1000000000> [--command-id <id>]",
       1,
       "pr.link",
       "Link a Session to a pull request the Node reads.",

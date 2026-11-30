@@ -15,6 +15,7 @@ import {
   PULL_WEB_URL,
   pullPayload,
   REPOSITORY,
+  reviewPayload,
 } from "./testing/api-fixtures.js";
 import { makeFakeGithub } from "./testing/fake-host.js";
 import {
@@ -26,13 +27,15 @@ import {
 const setup = Effect.gen(function* () {
   yield* TestClock.setTime(Date.parse(LINKED_AT));
   const host = makeFakeGithub(TEST_APP_PUBLIC_KEY);
-  const client = yield* makeGithubClient().pipe(Effect.provide(host.layer));
+  const app = yield* makeGithubClient().pipe(Effect.provide(host.layer));
   const key = yield* loadAppKey(yield* encodeAppKey(TEST_APP_KEY_PEM));
-  const input = {
+  const client = app.forInstallation({
     appId: APP_ID,
     connectionId: "githubconn_0001",
     installationId: INSTALLATION_ID,
     key,
+  });
+  const input = {
     number: PULL_NUMBER,
     repository: REPOSITORY,
     since: LINKED_AT,
@@ -116,11 +119,44 @@ describe("reading a pull request as the App's installation", () => {
           `GET /repos/${REPOSITORY}/commits/${pullPayload().head.sha}/check-runs`,
           `GET /repos/${REPOSITORY}/issues/${String(PULL_NUMBER)}/comments`,
           `GET /repos/${REPOSITORY}/pulls/${String(PULL_NUMBER)}/comments`,
+          `GET /repos/${REPOSITORY}/pulls/${String(PULL_NUMBER)}/reviews`,
         ]);
         const issue = host.seen[3];
         expect(issue?.query).toContain(
           `since=${encodeURIComponent(LINKED_AT)}`,
         );
+      }),
+  );
+
+  it.effect(
+    "reads submitted approvals and requests for changes, and no other review",
+    () =>
+      Effect.gen(function* () {
+        const { client, host, input } = yield* setup;
+        host.state.reviews = [
+          reviewPayload({ author: "alice", id: 41, state: "APPROVED" }),
+          reviewPayload({ author: "bob", id: 42, state: "CHANGES_REQUESTED" }),
+          reviewPayload({ author: "carol", id: 43, state: "COMMENTED" }),
+          reviewPayload({ author: "dave", id: 44, state: "DISMISSED" }),
+          reviewPayload({ author: "erin", id: 45, state: "PENDING" }),
+        ];
+        const reading = yield* client.readPullRequest(input);
+        expect(reading.reviews).toEqual([
+          {
+            author: "alice",
+            body: "Review 41.",
+            id: 41,
+            state: "approved",
+            submittedAt: "2026-11-20T10:07:00.000Z",
+          },
+          {
+            author: "bob",
+            body: "Review 42.",
+            id: 42,
+            state: "changes_requested",
+            submittedAt: "2026-11-20T10:07:00.000Z",
+          },
+        ]);
       }),
   );
 

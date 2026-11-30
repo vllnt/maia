@@ -12,6 +12,8 @@ import { Schema } from "effect";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { appendDerivedEvent } from "../storage/journal/index.js";
 
+import type { PrEvent } from "./events.js";
+
 const connectionRowSchema = Schema.Struct({
   appId: Schema.Number,
   connectionId: Schema.String,
@@ -24,7 +26,8 @@ const connectionRowSchema = Schema.Struct({
 });
 const linkRowSchema = Schema.Struct({
   allowedAuthorsJson: Schema.String,
-  connectionId: Schema.String,
+  /** Null when the Node reads the pull request through the host's `gh` CLI. */
+  connectionId: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
   linkId: Schema.String,
   number: Schema.Number,
@@ -77,7 +80,7 @@ export const observationFromJson = Schema.decodeUnknownSync(
 const storedLinkOf = (row: typeof linkRowSchema.Type): StoredLink => ({
   link: prLinkSchema.parse({
     allowedAuthors: allowedAuthorsFromJson(row.allowedAuthorsJson),
-    connectionId: row.connectionId,
+    ...(row.connectionId === null ? {} : { connectionId: row.connectionId }),
     createdAt: row.createdAt,
     linkId: row.linkId,
     number: row.number,
@@ -137,23 +140,29 @@ export const requireSession = (
     );
 };
 
-/** A watched link with what the Node needs to read it: its installation, never a key. */
+/**
+ * A watched link with what the Node needs to read it: its App installation,
+ * never a key, or none when it reads through the host's `gh` CLI.
+ */
 export type WatchedLink = {
-  readonly appId: number;
-  readonly installationId: number;
+  readonly app?: {
+    readonly appId: number;
+    readonly connectionId: string;
+    readonly installationId: number;
+  };
   readonly link: PrLink;
 };
 
 const watchedRowSchema = Schema.Struct({
   ...linkRowSchema.fields,
-  appId: Schema.Number,
-  installationId: Schema.Number,
+  appId: Schema.NullOr(Schema.Number),
+  installationId: Schema.NullOr(Schema.Number),
 });
 const decodeWatchedRow = Schema.decodeUnknownSync(watchedRowSchema, {
   onExcessProperty: "error",
 });
 
-/** The links a poll reads: watching, on an active Connection, oldest first. */
+/** The links a poll reads: watching, through the host or an active Connection, oldest first. */
 export const listWatchedLinks = (
   database: DatabaseSync,
   limit: number,
@@ -166,20 +175,33 @@ export const listWatchedLinks = (
          (SELECT installation_id FROM github_connections AS owner
            WHERE owner.connection_id = pr_links.connection_id) AS installationId
        FROM pr_links
-       WHERE watching = 1 AND connection_id IN (
+       WHERE watching = 1 AND (connection_id IS NULL OR connection_id IN (
          SELECT connection_id FROM github_connections WHERE state = 'active'
-       )
+       ))
        ORDER BY created_at, link_id LIMIT ?`,
     )
     .all(limit)
     .map((stored) => {
       const row = decodeWatchedRow(stored);
+      const { appId, connectionId, installationId } = row;
       return {
-        appId: row.appId,
-        installationId: row.installationId,
+        ...(connectionId === null || appId === null || installationId === null
+          ? {}
+          : { app: { appId, connectionId, installationId } }),
         link: storedLinkOf(row).link,
       };
     });
+
+/** The links in order, with no host link past the first `cap`; a link watched before the cap existed waits. */
+export const withinHostCap = (
+  links: readonly WatchedLink[],
+  cap: number,
+): readonly WatchedLink[] => {
+  const beyond = new Set(
+    links.filter(({ app }) => app === undefined).slice(cap),
+  );
+  return links.filter((link) => !beyond.has(link));
+};
 
 export const listEventKeys = (
   database: DatabaseSync,
@@ -194,7 +216,7 @@ export const listEventKeys = (
 
 export type RecordedEvent = {
   readonly key: string;
-  readonly kind: "check_failed" | "comment" | "conflict";
+  readonly kind: PrEvent["kind"];
   readonly wake: "delivered" | "skipped";
 };
 

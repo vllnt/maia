@@ -78,10 +78,14 @@ export const githubConnectionEffectSchema = Schema.Struct({
   updatedAt: at,
 });
 
-/** A Session's pull request. `watching` is the grant to wake the Session. */
+/**
+ * A Session's pull request. `watching` is the grant to wake the Session.
+ * Without `connectionId` the Node reads it through the host's signed-in `gh`
+ * CLI under host authority (D-461); with one, as that App installation.
+ */
 export const prLinkEffectSchema = Schema.Struct({
   allowedAuthors,
-  connectionId: id,
+  connectionId: Schema.optional(id),
   createdAt: at,
   linkId: id,
   number: pullNumber,
@@ -155,7 +159,8 @@ export const connectionGithubRevokeParametersEffectSchema = Schema.Struct({
 });
 export const prLinkParametersEffectSchema = Schema.Struct({
   commandId: id,
-  connectionId: id,
+  /** Omit to read through the host's signed-in `gh` CLI (D-461). */
+  connectionId: Schema.optional(id),
   number: pullNumber,
   repository,
   sessionId: id,

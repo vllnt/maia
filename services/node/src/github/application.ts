@@ -20,11 +20,58 @@ import { encodeAppKey } from "./key.js";
 export type GithubRequestServices = {
   /** Node-private parent of every Connection's root; a GitHub key sits in its own root there. */
   readonly accountsDirectory: string;
-  readonly database: Pick<GithubDatabaseOperations, "executeGithubRequest">;
+  readonly database: Pick<
+    GithubDatabaseOperations,
+    "executeGithubRequest" | "replayGithubRequest"
+  >;
+  /**
+   * Whether the host's `gh` reader may read: it fails naming what is
+   * missing. Absent where the Node composes no reader.
+   */
+  readonly host?: { readonly ready: Effect.Effect<void, NodeRuntimeError> };
   readonly profile: string;
   /** App key custody; absent where the Node has no secret store. */
   readonly secrets?: SecretStoreService;
 };
+
+const readsThroughHost = (request: GithubRequest): boolean =>
+  request.method === "pr.link" && request.parameters.connectionId === undefined;
+
+/**
+ * A link without a Connection reads through the host's `gh`, so it needs host
+ * authority and a signed-in `gh` first; the refusal names which is missing.
+ */
+const requireHostReader = (
+  services: GithubRequestServices,
+): Effect.Effect<void, NodeRuntimeError> =>
+  services.host === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "This Node reads no pull request without a GitHub App Connection; link it with --connection.",
+        ),
+      )
+    : services.host.ready;
+
+/**
+ * A change through the host's `gh`: a retried command id returns its first
+ * receipt before the readiness check runs again, so a `gh` that signed out
+ * since cannot hide a link the Node already made.
+ */
+const linkThroughHost = (
+  services: GithubRequestServices,
+  actorId: string,
+  request: GithubRequest,
+) =>
+  Effect.gen(function* () {
+    const replayed = yield* services.database.replayGithubRequest(
+      actorId,
+      request,
+    );
+    if (replayed !== undefined) return replayed;
+    yield* requireHostReader(services);
+    return yield* services.database.executeGithubRequest(actorId, request);
+  });
 
 type CreateRequest = Extract<
   GithubRequest,
@@ -116,6 +163,8 @@ export const executeGithubRequest = Effect.fn("Github.executeRequest")(
     const client = yield* showAuthenticatedClientContext(services.profile);
     if (client.attachmentUsed || client.principal.kind !== "client")
       return yield* Effect.fail(operatorRequired());
+    if (readsThroughHost(request))
+      return yield* linkThroughHost(services, client.actorId, request);
     return request.method === "connection.github.create"
       ? yield* createConnection(services, client.actorId, request)
       : yield* services.database.executeGithubRequest(client.actorId, request);

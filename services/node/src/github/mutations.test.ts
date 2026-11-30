@@ -5,6 +5,7 @@ import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
 import type { GithubRequest, GithubResult } from "./contract.js";
+import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
 import { PULL_NUMBER, REPOSITORY } from "./testing/api-fixtures.js";
 import {
   createConnectionRequest,
@@ -30,7 +31,8 @@ const revokeRequest = (input: {
 
 const linkRequest = (input: {
   readonly commandId?: string;
-  readonly connectionId: string;
+  /** Absent: the link reads through the host's `gh`. */
+  readonly connectionId?: string;
   readonly number?: number;
   readonly repository?: string;
   readonly sessionId?: string;
@@ -39,7 +41,9 @@ const linkRequest = (input: {
     method: "pr.link",
     parameters: {
       commandId: input.commandId ?? "command_link",
-      connectionId: input.connectionId,
+      ...(input.connectionId === undefined
+        ? {}
+        : { connectionId: input.connectionId }),
       number: input.number ?? PULL_NUMBER,
       repository: input.repository ?? REPOSITORY,
       sessionId: input.sessionId ?? "session_01",
@@ -400,11 +404,11 @@ describe("pr.watch", () => {
       }),
   );
 
-  it.effect("watches at most twenty pull requests across the Node", () =>
+  it.effect("watches at most sixteen pull requests across the Node", () =>
     Effect.gen(function* () {
       const { connection, database, run } = yield* withConnection;
       const sessions = Array.from(
-        { length: 21 },
+        { length: MAX_WATCHED_LINKS + 1 },
         (_, index) => `session_w${String(index)}`,
       );
       sessions.forEach((sessionId) => {
@@ -419,7 +423,7 @@ describe("pr.watch", () => {
           }),
         ).pipe(Effect.map(linkOf)),
       );
-      yield* Effect.forEach(links.slice(0, 20), (link) =>
+      yield* Effect.forEach(links.slice(0, MAX_WATCHED_LINKS), (link) =>
         run(
           watchRequest({
             commandId: `command_watch_${link.linkId}`,
@@ -428,7 +432,7 @@ describe("pr.watch", () => {
           }),
         ),
       );
-      const lastLink = links[20];
+      const lastLink = links[MAX_WATCHED_LINKS];
       const error = yield* Effect.flip(
         run(
           watchRequest({
@@ -440,8 +444,58 @@ describe("pr.watch", () => {
       );
       expect(error).toMatchObject({
         code: "storage_conflict",
-        message: expect.stringContaining("at most 20"),
+        message: expect.stringContaining("at most 16"),
       });
     }),
+  );
+
+  it.effect(
+    "watches at most four pull requests through the host's gh, and App links on beside them",
+    () =>
+      Effect.gen(function* () {
+        const { connection, database, run } = yield* withConnection;
+        const sessions = Array.from(
+          { length: MAX_HOST_WATCHED_LINKS + 2 },
+          (_, index) => `session_h${String(index)}`,
+        );
+        sessions.forEach((sessionId) => {
+          insertSession(database, sessionId);
+        });
+        const links = yield* Effect.forEach(sessions, (sessionId, index) =>
+          run(
+            linkRequest({
+              commandId: `command_link_${sessionId}`,
+              ...(index > MAX_HOST_WATCHED_LINKS
+                ? { connectionId: connection.connectionId }
+                : {}),
+              sessionId,
+            }),
+          ).pipe(Effect.map(linkOf)),
+        );
+        const watch = (linkId: string) =>
+          run(
+            watchRequest({
+              commandId: `command_watch_${linkId}`,
+              linkId,
+              watching: true,
+            }),
+          );
+        yield* Effect.forEach(
+          links.slice(0, MAX_HOST_WATCHED_LINKS),
+          ({ linkId }) => watch(linkId),
+        );
+        const refused = yield* Effect.flip(
+          watch(links[MAX_HOST_WATCHED_LINKS]?.linkId ?? ""),
+        );
+        expect(refused).toMatchObject({
+          code: "storage_conflict",
+          message: expect.stringContaining(
+            "at most 4 pull requests through the host's gh",
+          ),
+        });
+        const appLink = links[MAX_HOST_WATCHED_LINKS + 1];
+        expect(appLink?.connectionId).toBe(connection.connectionId);
+        yield* watch(appLink?.linkId ?? "");
+      }),
   );
 });

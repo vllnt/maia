@@ -59,22 +59,30 @@ export const makePrWake =
     });
 
 /**
- * Polls watched pull requests for the life of the caller's scope. A Node with
- * no secret store has no App key to poll with and starts no watcher.
+ * Polls watched pull requests for the life of the caller's scope: a link
+ * without a Connection through the host's `gh` (D-461), a link with one as
+ * its App installation. A Node with no secret store reads no App link, one
+ * that composes no `gh` reader reads no host link, and one with neither
+ * starts no watcher.
  */
 export const startGithubWatcher = (services: ControlServices) => {
-  const { database, secrets } = services;
-  return secrets === undefined
-    ? Effect.void
-    : makeGithubClient().pipe(
-        Effect.provide(gatewayHttpClientLayer),
-        Effect.flatMap((client) =>
-          startPrWatcher({
-            client,
+  const { database, githubHost, secrets } = services;
+  if (githubHost === undefined && secrets === undefined) return Effect.void;
+  return Effect.gen(function* () {
+    const app =
+      secrets === undefined
+        ? undefined
+        : {
+            client: yield* makeGithubClient().pipe(
+              Effect.provide(gatewayHttpClientLayer),
+            ),
             secrets,
-            store: database,
-            wake: makePrWake(turnRequestServices(services)),
-          }),
-        ),
-      );
+          };
+    yield* startPrWatcher({
+      ...(app === undefined ? {} : { app }),
+      ...(githubHost === undefined ? {} : { host: githubHost }),
+      store: database,
+      wake: makePrWake(turnRequestServices(services)),
+    });
+  });
 };

@@ -139,7 +139,7 @@ export const runGithubConnectionRevoke = (
     );
   });
 
-/** `maia pr link <session-id> --connection <id> --repository <owner/name> --number <n>`. */
+/** `maia pr link <session-id> [--connection <id>] --repository <owner/name> --number <n>`; without a Connection the Node reads through the host's `gh`. */
 export const runPrLink = (
   tokens: readonly string[],
   context: CommandContext,

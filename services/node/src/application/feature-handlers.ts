@@ -640,6 +640,9 @@ const executeGithubControlRequest = (
             services.stateDirectory,
           ),
           database: services.database,
+          ...(services.githubHost === undefined
+            ? {}
+            : { host: services.githubHost }),
           profile: services.profile,
           ...(services.secrets === undefined
             ? {}

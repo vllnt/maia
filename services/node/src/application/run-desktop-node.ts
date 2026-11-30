@@ -69,6 +69,10 @@ import {
   withExecutionCommandSourceCandidateTestAuthority,
 } from "../execution/index.js";
 import {
+  GithubHostClient,
+  githubHostClientLayer,
+} from "../github/host/index.js";
+import {
   authorizedClaudeExecutable,
   makeClaudeExecutorRegistration,
   makeExecutableVersionReader,
@@ -1453,6 +1457,27 @@ const acquireVendorCli = (input: RuntimeInput, base: LocalPrerequisites) =>
     environment: executorBase(input, base).environment,
   }).pipe(Effect.provide(remotePlatformLayer));
 
+/**
+ * Reads pull requests through the host's own signed-in `gh` (D-461), with
+ * the Node's PATH and home, outside the process resource manager like the
+ * vendor CLI reads, each command bounded by a short deadline. It refuses to
+ * read while the Node's owner keeps host authority off.
+ */
+const acquireGithubHost = (input: RuntimeInput, base: LocalPrerequisites) =>
+  Effect.gen(function* () {
+    return yield* GithubHostClient;
+  }).pipe(
+    Effect.provide(
+      githubHostClientLayer({
+        environment: executorBase(input, base).environment,
+        ...(input.options.hostAuthority === undefined
+          ? {}
+          : { hostAuthority: input.options.hostAuthority }),
+      }),
+    ),
+    Effect.provide(remotePlatformLayer),
+  );
+
 /** The bundled `skills` CLI's listing for `agents.detect`: a registered `skills-listing` launch from the real home, under the worker read denials. */
 const acquireSkillsList = (input: RuntimeInput, base: LocalPrerequisites) =>
   Effect.gen(function* () {
@@ -1478,6 +1503,7 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
     gatewayModels: makeGatewayModelsService().pipe(
       Effect.provide(gatewayHttpClientLayer),
     ),
+    githubHost: acquireGithubHost(input, base),
     remoteNodes: acquireRemoteNodes(
       base.storage.database.remoteNodes,
       installedReleaseManifest({ version: input.options.version ?? "0.0.0" }),

@@ -141,6 +141,7 @@ import {
   migrationOneHundredTwoSql,
 } from "../migrations/v100-v109/index.js";
 import {
+  migrationOneHundredEighteenSql,
   migrationOneHundredElevenSql,
   migrationOneHundredFifteenSql,
   migrationOneHundredFourteenSql,
@@ -1506,6 +1507,12 @@ const migrations: readonly Migration[] = [
     name: "integration-pi-executors",
     sql: migrationOneHundredSeventeenSql,
     version: 117,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredEighteenSql),
+    name: "pr-links-through-the-host",
+    sql: migrationOneHundredEighteenSql,
+    version: 118,
   },
 ];
 

@@ -1,0 +1,110 @@
+import { Effect, Layer, PlatformError, Sink, Stream } from "effect";
+import * as Spawner from "effect/process/ChildProcessSpawner";
+
+import {
+  answerRead,
+  type FakeHostState,
+  initialHostState,
+  routeOf,
+} from "./fake-host.js";
+
+/** One `gh` the Node ran: its program, its arguments and the environment it got. */
+export type GhRun = {
+  readonly args: readonly string[];
+  readonly command: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  /** What the Node asked for each stream. */
+  readonly stdout: unknown;
+};
+
+/** What the fake `gh` does; a test changes it between polls. */
+export type FakeGhState = {
+  /** Answers every `gh api` run with this exit and standard error instead of the host. */
+  apiFailure?: { readonly exitCode: number; readonly stderr: string };
+  /** The pull request, checks, comments and reviews `gh api` reads. */
+  readonly host: FakeHostState;
+  /** No `gh` on the PATH: every spawn fails as a missing file does. */
+  missing: boolean;
+  /** Whether `gh auth status` succeeds. */
+  signedIn: boolean;
+};
+
+const bytes = (text: string) => Stream.make(new TextEncoder().encode(text));
+
+const finished = (exitCode: number, stdout: string, stderr: string) =>
+  Spawner.makeHandle({
+    all: Stream.empty,
+    exitCode: Effect.succeed(Spawner.ExitCode(exitCode)),
+    getInputFd: () => Sink.drain,
+    getOutputFd: () => Stream.empty,
+    isRunning: Effect.succeed(false),
+    kill: () => Effect.void,
+    pid: Spawner.ProcessId(1),
+    stderr: bytes(stderr),
+    stdin: Sink.drain,
+    stdout: bytes(stdout),
+    unref: Effect.succeed(Effect.void),
+  });
+
+/** How `gh api` reports a refused request: the body on stdout, the status on stderr. */
+const apiRun = (state: FakeGhState, path: string) => {
+  if (state.apiFailure !== undefined)
+    return finished(state.apiFailure.exitCode, "", state.apiFailure.stderr);
+  const url = new URL(`https://api.github.com${path}`);
+  const route = routeOf("GET", url.pathname);
+  const answer =
+    route === undefined || route === "token"
+      ? { body: { message: "Not Found" }, status: 404 }
+      : answerRead(state.host, route, url);
+  const body = JSON.stringify(answer.body);
+  return answer.status < 300
+    ? finished(0, body, "")
+    : finished(1, body, `gh: Not Found (HTTP ${String(answer.status)})\n`);
+};
+
+const missingGh = () =>
+  PlatformError.systemError({
+    _tag: "NotFound",
+    method: "spawn",
+    module: "ChildProcess",
+  });
+
+/** Records the run, then answers it from the state. */
+const spawnerOver = (state: FakeGhState, runs: GhRun[]) =>
+  Spawner.make((command) =>
+    Effect.suspend(() => {
+      if (command._tag !== "StandardCommand")
+        return Effect.die("The Node runs gh as one command, never a pipeline.");
+      runs.push({
+        args: command.args,
+        command: command.command,
+        env: command.options.env ?? {},
+        stdout: command.options.stdout,
+      });
+      if (state.missing) return Effect.fail(missingGh());
+      return Effect.succeed(
+        command.args[0] === "auth"
+          ? finished(state.signedIn ? 0 : 1, "", "")
+          : apiRun(state, command.args.at(-1) ?? ""),
+      );
+    }),
+  );
+
+/**
+ * A `gh` CLI over the fake host's state. `gh auth status` answers by
+ * `signedIn`; `gh api <path>` answers the host's read for the path. It records
+ * every run with the environment the Node passed.
+ */
+export const makeFakeGh = () => {
+  const runs: GhRun[] = [];
+  const state: FakeGhState = {
+    host: initialHostState(),
+    missing: false,
+    signedIn: true,
+  };
+  return {
+    layer: Layer.succeed(Spawner.ChildProcessSpawner, spawnerOver(state, runs)),
+    runs,
+    state,
+  };
+};

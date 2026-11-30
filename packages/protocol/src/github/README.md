@@ -1,7 +1,9 @@
 # GitHub protocol
 
-Source candidate for GitHub App Connections and the pull requests a Session
-watches (`P1-33 PR1`). Maia reads GitHub; it never writes to it. The harness
+Source candidate for the pull requests a Session watches (`P1-33 PR1`) and
+the optional GitHub App Connections that can read them. By default the Node
+reads through the host's own signed-in `gh` CLI under host authority, with
+no GitHub App (D-461). Maia reads GitHub; it never writes to it. The harness
 and the Node's existing git login commit, push and open pull requests.
 
 ## Operations
@@ -32,12 +34,20 @@ without an Invocation attachment may call these operations.
 
 ## Link and watch
 
-- `pr.link` binds one Session to one pull request (`owner/name` and a number)
-  through one Connection. A Session links at most 5 pull requests. A new link
-  is not watching and names no author.
+- `pr.link` binds one Session to one pull request (`owner/name` and a number).
+  Without `connectionId` the Node reads it through the host's `gh`; it refuses
+  the link, recording nothing, while host authority is off
+  (`host_authority_disabled`) or `gh` is missing or signed out
+  (`configuration_invalid`, naming which). With `connectionId` it reads
+  through that App Connection. A Session links at most 5 pull requests. A new
+  link is not watching and names no author.
 - `pr.watch` turns watching on or off at an exact revision and replaces the
-  allow-list of comment authors (at most 20 logins, case-insensitive). The Node
-  polls at most 20 watched links.
+  allow-list of comment and review authors (at most 20 logins,
+  case-insensitive). The Node polls at most 16 watched links, and at most 4
+  of them through the host's `gh`, whose sign-in shares one hourly rate limit
+  with everything else the person runs; each poll makes five reads.
+  `pr.watch` refuses a link past either cap with `storage_conflict`, naming
+  it.
 - `pr.status` shows, per link, what the Node last read, why the last poll
   failed (`not_found`, `rate_limited`, `unauthorized`, `unavailable`) and how
   many events woke the Session (`delivered`) or did not (`skipped`).
@@ -64,14 +74,19 @@ without an Invocation attachment may call these operations.
 ## Waking a Session
 
 - The Node polls every 60 seconds by its own clock. There is no inbound
-  webhook and no public listener.
-- A failed check run, a conflict at the head commit, and a comment from an
-  allow-listed author wake the Session with one turn sent as the watcher.
-  A comment from any other author is recorded `skipped` and never wakes.
+  webhook and no public listener. A reader GitHub rate-limits (the host's
+  `gh`, or one App installation) skips 1, 3, 7 and then at most 15 polls;
+  its next reading ends the rest, so a later limit starts again at 1.
+- A failed check run, every check passing at the head commit, a conflict at
+  the head commit, a merge, a close, and an approval, a request for changes
+  or a comment from an allow-listed author wake the Session with one turn
+  sent as the watcher. Checks and conflicts count once per head commit. A
+  review or comment from any other author is recorded `skipped` and never
+  wakes.
 - Once means once per event: the Node records each event by key and marks it
   delivered only after the turn was accepted. A crash between the two can send
   an event twice, never zero times.
-- Comment text is untrusted data. The turn carries it as one escaped JSON
+- Comment and review text is untrusted data. The turn carries it as one escaped JSON
   string under a notice that it is not an instruction, cut to 2000
   characters and 2048 bytes.
 - A Session that is not running hears nothing; its events wait for a later

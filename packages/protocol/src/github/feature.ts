@@ -5,15 +5,17 @@ import {
 } from "../feature/descriptor/index.js";
 
 /**
- * GitHub pull requests through a GitHub App Connection (PR1, D-121, D-233):
- * a person creates the Connection once with the App's ID, its installation and
- * its private key, which the Node keeps in its secret store and never returns.
- * `pr link` records a Session's pull request; `pr watch` is the grant that lets
- * the Node poll it and queue a turn on that Session for a failed check, a merge
- * conflict or a comment by an allow-listed author. The Node polls and
- * opens no inbound webhook. The Connection reads pull requests, checks and
- * comments; it never opens, pushes or merges one: the harness and the Node's
- * git login do that.
+ * GitHub pull requests (PR1, D-233, D-461). By default the Node reads them
+ * through the host's own signed-in `gh` CLI under host authority; a person
+ * may instead create a GitHub App Connection with the App's ID, its
+ * installation and its private key, which the Node keeps in its secret store
+ * and never returns. `pr link` records a Session's pull request; `pr watch` is
+ * the grant that lets the Node poll it and queue a turn on that Session for a
+ * failed check, passing checks, a merge conflict, a merge or close, or a
+ * review or comment by an allow-listed author. The Node polls and opens no
+ * inbound webhook. It reads pull requests, checks, reviews and comments; it
+ * never opens, pushes or merges one: the harness and the Node's git login do
+ * that.
  *
  * Each change is reversible (`connection github revoke`, `pr watch` off), so
  * it takes one step with a command ID and a receipt, not a confirmation.

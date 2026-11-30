@@ -259,6 +259,30 @@ describe("github contract", () => {
     ).toBe(false);
   });
 
+  it("links without a Connection, read through the host's gh CLI (D-461)", () => {
+    const { connectionId: _app, ...hostParameters } = {
+      commandId: "command_1",
+      connectionId: "connection_gh1",
+      number: 12,
+      repository: "example-org/example-repo",
+      sessionId: "session_1",
+    };
+    expect(linkParameters.safeParse(hostParameters).success).toBe(true);
+    expect(
+      linkParameters.safeParse({ ...hostParameters, connectionId: "" }).success,
+    ).toBe(false);
+    const { connectionId: _linkApp, ...hostLink } = link;
+    expect(
+      linkResult.safeParse({
+        commandId: "command_1",
+        delivery: "new",
+        link: hostLink,
+        method: "pr.link",
+        receipt: receiptOf("pr.link", { id: "prlink_1", type: "pr-link" }, "1"),
+      }).success,
+    ).toBe(true);
+  });
+
   it("watches with an exact allow-list of distinct logins and nothing wider", () => {
     const parameters = {
       allowedAuthors: ["alice", "review-bot[bot]"],

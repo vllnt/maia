@@ -37,32 +37,56 @@ export type PrComment = {
   readonly id: number;
   readonly kind: "issue" | "review";
 };
-/** What one poll read: the pull request, its check runs and its comments since a time. */
+/** A submitted review that decides: an approval or a request for changes. */
+export type PrReview = {
+  readonly author: string;
+  readonly body: string;
+  readonly id: number;
+  readonly state: "approved" | "changes_requested";
+  readonly submittedAt: string;
+};
+/** What one poll read: the pull request, its check runs, its deciding reviews and its comments since a time. */
 export type PrReading = {
   readonly checkRuns: readonly CheckRun[];
   readonly comments: readonly PrComment[];
   readonly headSha: string;
   readonly mergeable?: boolean;
+  readonly reviews: readonly PrReview[];
   readonly state: "closed" | "merged" | "open";
   /** The pull request's address as GitHub gave it; absent when it gave none a client may open. */
   readonly webUrl?: string;
 };
 
-export type PrReadInput = {
-  readonly appId: number;
-  readonly connectionId: string;
-  readonly installationId: number;
-  readonly key: KeyObject;
+/** The pull request a poll reads, and the time from which its comments count. */
+export type PrTarget = {
   readonly number: number;
   readonly repository: string;
   readonly since: string;
 };
 
-/** Reads one pull request as the App's installation; it never writes to it. */
+/** Reads one pull request and never writes to it; an App installation and the host's `gh` CLI each provide one. */
 export type GithubClient = {
   readonly readPullRequest: (
-    input: PrReadInput,
+    target: PrTarget,
   ) => Effect.Effect<PrReading, GithubReadFailure>;
+};
+
+/** One GET of the REST API by path and query, answering the body's text. */
+export type GithubGetText = (
+  path: string,
+) => Effect.Effect<string, GithubReadFailure>;
+
+/** One App installation the Node reads as. */
+export type AppInstallation = {
+  readonly appId: number;
+  readonly connectionId: string;
+  readonly installationId: number;
+  readonly key: KeyObject;
+};
+
+/** Reads as one App installation at a time, sharing one token cache. */
+export type GithubAppClient = {
+  readonly forInstallation: (installation: AppInstallation) => GithubClient;
 };
 
 const pullSchema = Schema.Struct({
@@ -85,14 +109,24 @@ const checkRunsSchema = Schema.Struct({
     }),
   ),
 });
+const author = Schema.optional(
+  Schema.NullOr(Schema.Struct({ login: Schema.String })),
+);
 const commentsSchema = Schema.Array(
   Schema.Struct({
     body: Schema.optional(Schema.NullOr(Schema.String)),
     ["created_at"]: Schema.String,
     id: Schema.Number,
-    user: Schema.optional(
-      Schema.NullOr(Schema.Struct({ login: Schema.String })),
-    ),
+    user: author,
+  }),
+);
+const reviewsSchema = Schema.Array(
+  Schema.Struct({
+    body: Schema.optional(Schema.NullOr(Schema.String)),
+    id: Schema.Number,
+    state: Schema.String,
+    ["submitted_at"]: Schema.optional(Schema.NullOr(Schema.String)),
+    user: author,
   }),
 );
 const tokenSchema = Schema.Struct({
@@ -182,13 +216,21 @@ const refusedInstallation = (failure: GithubReadFailure) =>
       : failure,
   );
 
-const mintToken = (send: Send, tokens: TokenCache, input: PrReadInput) =>
+const mintToken = (
+  send: Send,
+  tokens: TokenCache,
+  installation: AppInstallation,
+) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    const jwt = appJwt(input.key, input.appId, Math.floor(now / 1000));
+    const jwt = appJwt(
+      installation.key,
+      installation.appId,
+      Math.floor(now / 1000),
+    );
     const body = yield* send(
       HttpClientRequest.post(
-        `${GITHUB_API_BASE}/app/installations/${String(input.installationId)}/access_tokens`,
+        `${GITHUB_API_BASE}/app/installations/${String(installation.installationId)}/access_tokens`,
         { acceptJson: true, headers: headersFor(jwt) },
       ),
     ).pipe(
@@ -200,19 +242,23 @@ const mintToken = (send: Send, tokens: TokenCache, input: PrReadInput) =>
       value: Redacted.make(body.token),
     };
     yield* Ref.update(tokens, (known) =>
-      new Map(known).set(input.connectionId, token),
+      new Map(known).set(installation.connectionId, token),
     );
     return token;
   });
 
-const tokenFor = (send: Send, tokens: TokenCache, input: PrReadInput) =>
+const tokenFor = (
+  send: Send,
+  tokens: TokenCache,
+  installation: AppInstallation,
+) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    const cached = (yield* Ref.get(tokens)).get(input.connectionId);
+    const cached = (yield* Ref.get(tokens)).get(installation.connectionId);
     return cached !== undefined &&
       cached.expiresAtMilliseconds - now > TOKEN_REFRESH_MARGIN_SECONDS * 1000
       ? cached
-      : yield* mintToken(send, tokens, input);
+      : yield* mintToken(send, tokens, installation);
   });
 
 /** A refused token leaves the cache, so the next poll mints a new one. */
@@ -222,16 +268,6 @@ const forgetToken = (tokens: TokenCache, connectionId: string) =>
     next.delete(connectionId);
     return next;
   });
-
-const getJson =
-  (send: Send, token: Token) =>
-  <TType>(schema: Schema.Codec<TType, unknown>, path: string) =>
-    send(
-      HttpClientRequest.get(`${GITHUB_API_BASE}${path}`, {
-        acceptJson: true,
-        headers: headersFor(Redacted.value(token.value)),
-      }),
-    ).pipe(Effect.flatMap(decodeJson(schema)));
 
 const commentsOf = (
   kind: PrComment["kind"],
@@ -251,20 +287,29 @@ const commentsOf = (
         ],
   );
 
-const readComments = (get: ReturnType<typeof getJson>, input: PrReadInput) =>
-  Effect.gen(function* () {
-    const base = `/repos/${input.repository}`;
-    const number = String(input.number);
-    const query = `per_page=${String(READ_PAGE_SIZE)}&since=${encodeURIComponent(input.since)}`;
-    const issue = yield* get(
-      commentsSchema,
-      `${base}/issues/${number}/comments?${query}`,
-    );
-    const review = yield* get(
-      commentsSchema,
-      `${base}/pulls/${number}/comments?${query}`,
-    );
-    return [...commentsOf("issue", issue), ...commentsOf("review", review)];
+const DECIDING: Readonly<Record<string, PrReview["state"]>> = {
+  ["APPROVED"]: "approved",
+  ["CHANGES_REQUESTED"]: "changes_requested",
+};
+
+/** Submitted approvals and requests for changes; a pending, dismissed or plain comment review decides nothing. */
+const reviewsOf = (list: typeof reviewsSchema.Type): readonly PrReview[] =>
+  list.flatMap((entry) => {
+    const state = DECIDING[entry.state];
+    return state === undefined ||
+      entry.user === null ||
+      entry.user === undefined ||
+      typeof entry.submitted_at !== "string"
+      ? []
+      : [
+          {
+            author: entry.user.login,
+            body: entry.body ?? "",
+            id: entry.id,
+            state,
+            submittedAt: entry.submitted_at,
+          },
+        ];
   });
 
 /**
@@ -277,44 +322,102 @@ const webUrlOf = (given: unknown): Pick<PrReading, "webUrl"> => {
   return address.success ? { webUrl: address.data } : {};
 };
 
-const readWith = (send: Send, input: PrReadInput, token: Token) =>
+const getJson =
+  (getText: GithubGetText) =>
+  <TType>(schema: Schema.Codec<TType, unknown>, path: string) =>
+    getText(path).pipe(Effect.flatMap(decodeJson(schema)));
+
+type Written = {
+  readonly issue: typeof commentsSchema.Type;
+  readonly review: typeof commentsSchema.Type;
+  readonly reviews: typeof reviewsSchema.Type;
+};
+
+/** Both comment lists since the link, and the first page of reviews (GitHub filters reviews by no time). */
+const readWritten = (
+  getText: GithubGetText,
+  target: PrTarget,
+): Effect.Effect<Written, GithubReadFailure> => {
+  const get = getJson(getText);
+  const pulls = `/repos/${target.repository}/pulls/${String(target.number)}`;
+  const issues = `/repos/${target.repository}/issues/${String(target.number)}`;
+  const page = `per_page=${String(READ_PAGE_SIZE)}`;
+  const since = `${page}&since=${encodeURIComponent(target.since)}`;
+  return Effect.all({
+    issue: get(commentsSchema, `${issues}/comments?${since}`),
+    review: get(commentsSchema, `${pulls}/comments?${since}`),
+    reviews: get(reviewsSchema, `${pulls}/reviews?${page}`),
+  });
+};
+
+const readingOf = (
+  pull: typeof pullSchema.Type,
+  runs: typeof checkRunsSchema.Type,
+  written: Written,
+): PrReading => ({
+  checkRuns: runs.check_runs.map(({ conclusion, ...run }) => ({
+    ...run,
+    ...(typeof conclusion === "string" ? { conclusion } : {}),
+  })),
+  comments: [
+    ...commentsOf("issue", written.issue),
+    ...commentsOf("review", written.review),
+  ],
+  headSha: pull.head.sha,
+  ...(typeof pull.mergeable === "boolean" ? { mergeable: pull.mergeable } : {}),
+  reviews: reviewsOf(written.reviews),
+  state: pull.merged === true ? "merged" : pull.state,
+  ...webUrlOf(pull.html_url),
+});
+
+/**
+ * The five REST reads of one poll, decoded alike whichever way they travel:
+ * the pull request, its head's check runs, both comment lists and its reviews.
+ */
+export const readPullRequestWith = (
+  getText: GithubGetText,
+  target: PrTarget,
+): Effect.Effect<PrReading, GithubReadFailure> =>
   Effect.gen(function* () {
-    const get = getJson(send, token);
-    const base = `/repos/${input.repository}`;
+    const get = getJson(getText);
+    const base = `/repos/${target.repository}`;
     const pull = yield* get(
       pullSchema,
-      `${base}/pulls/${String(input.number)}`,
+      `${base}/pulls/${String(target.number)}`,
     );
     const runs = yield* get(
       checkRunsSchema,
       `${base}/commits/${pull.head.sha}/check-runs?per_page=${String(READ_PAGE_SIZE)}`,
     );
-    return {
-      checkRuns: runs.check_runs.map(({ conclusion, ...run }) => ({
-        ...run,
-        ...(typeof conclusion === "string" ? { conclusion } : {}),
-      })),
-      comments: yield* readComments(get, input),
-      headSha: pull.head.sha,
-      ...(typeof pull.mergeable === "boolean"
-        ? { mergeable: pull.mergeable }
-        : {}),
-      state: pull.merged === true ? "merged" : pull.state,
-      ...webUrlOf(pull.html_url),
-    } satisfies PrReading;
+    return readingOf(pull, runs, yield* readWritten(getText, target));
   });
 
+const getWith =
+  (send: Send, token: Token): GithubGetText =>
+  (path) =>
+    send(
+      HttpClientRequest.get(`${GITHUB_API_BASE}${path}`, {
+        acceptJson: true,
+        headers: headersFor(Redacted.value(token.value)),
+      }),
+    );
+
+/** Reads as a GitHub App installation, with a token it mints from the App's key. */
 export const makeGithubClient = Effect.fn("Github.makeClient")(function* () {
   const send = makeSend(yield* HttpClient.HttpClient);
   const tokens = yield* Ref.make<ReadonlyMap<string, Token>>(new Map());
-  const readPullRequest = (input: PrReadInput) =>
-    tokenFor(send, tokens, input).pipe(
-      Effect.flatMap((token) => readWith(send, input, token)),
-      Effect.tapError((failure) =>
-        failure.reason === "unauthorized"
-          ? forgetToken(tokens, input.connectionId)
-          : Effect.void,
+  const forInstallation = (installation: AppInstallation): GithubClient => ({
+    readPullRequest: (target) =>
+      tokenFor(send, tokens, installation).pipe(
+        Effect.flatMap((token) =>
+          readPullRequestWith(getWith(send, token), target),
+        ),
+        Effect.tapError((failure) =>
+          failure.reason === "unauthorized"
+            ? forgetToken(tokens, installation.connectionId)
+            : Effect.void,
+        ),
       ),
-    );
-  return { readPullRequest } satisfies GithubClient;
+  });
+  return { forInstallation } satisfies GithubAppClient;
 });

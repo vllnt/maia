@@ -80,6 +80,25 @@ export const commentPayload = (input: {
   user: user(input.author),
 });
 
+/** A submitted review; GitHub gives a pending one no submission time. */
+export const reviewPayload = (input: {
+  readonly author: string;
+  readonly id: number;
+  readonly state: string;
+  readonly submittedAt?: string;
+}) => ({
+  ["author_association"]: "MEMBER",
+  body: `Review ${String(input.id)}.`,
+  ["commit_id"]: HEAD_SHA,
+  id: input.id,
+  state: input.state,
+  ["submitted_at"]:
+    input.state === "PENDING"
+      ? undefined
+      : (input.submittedAt ?? "2026-11-20T10:07:00.000Z"),
+  user: user(input.author),
+});
+
 export const tokenPayload = (token: string, expiresAt: string) => ({
   ["expires_at"]: expiresAt,
   permissions: { checks: "read", ["pull_requests"]: "read" },

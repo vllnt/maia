@@ -249,6 +249,107 @@ describe("connection.github.create", () => {
   );
 });
 
+describe("a link without a GitHub App Connection (D-461)", () => {
+  const hostParameters = {
+    commandId: "command_host_link",
+    number: 7,
+    repository: "example-org/example-repo",
+    sessionId: "session_01",
+  };
+  const hostLink: GithubRequest = {
+    method: "pr.link",
+    parameters: hostParameters,
+  };
+
+  it.effect("links once the host's gh is ready, and names no Connection", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup;
+      const result = yield* executeGithubRequest(
+        { ...fixture.services, host: { ready: Effect.void } },
+        hostLink,
+      );
+      expect(result).toMatchObject({ delivery: "new", method: "pr.link" });
+      if (result.method === "pr.link")
+        expect(result.link).not.toHaveProperty("connectionId");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "fails closed with the reason the gh reader names, and records nothing",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const reason = makeNodeRuntimeError(
+          "host_authority_disabled",
+          "Host authority is disabled on this Node.",
+        );
+        const refused = yield* Effect.flip(
+          executeGithubRequest(
+            { ...fixture.services, host: { ready: Effect.fail(reason) } },
+            hostLink,
+          ),
+        );
+        expect(refused).toBe(reason);
+        const missing = yield* Effect.flip(
+          executeGithubRequest(fixture.services, hostLink),
+        );
+        expect(missing.code).toBe("command_not_implemented");
+        expect(missing.message).toContain("--connection");
+        expect(fixture.rows()).toBe("");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "returns a retried link's first receipt before it checks gh again",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const first = yield* executeGithubRequest(
+          { ...fixture.services, host: { ready: Effect.void } },
+          hostLink,
+        );
+        const retried = yield* executeGithubRequest(
+          {
+            ...fixture.services,
+            host: {
+              ready: Effect.die("A retry checked gh before its receipt."),
+            },
+          },
+          hostLink,
+        );
+        expect(retried).toMatchObject({ delivery: "duplicate" });
+        if (first.method === "pr.link" && retried.method === "pr.link") {
+          expect(retried.receipt).toEqual(first.receipt);
+          expect(retried.link).toEqual(first.link);
+        }
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("never asks the gh reader for a link through a Connection", () =>
+    Effect.gen(function* () {
+      const fixture = yield* setup;
+      const createdResult = yield* created(fixture);
+      if (createdResult.method !== "connection.github.create") return;
+      const result = yield* executeGithubRequest(
+        {
+          ...fixture.services,
+          host: {
+            ready: Effect.die("The gh reader was asked for an App link."),
+          },
+        },
+        {
+          method: "pr.link",
+          parameters: {
+            ...hostParameters,
+            connectionId: createdResult.connection.connectionId,
+          },
+        },
+      );
+      expect(result.method).toBe("pr.link");
+    }).pipe(Effect.scoped),
+  );
+});
+
 describe("who may manage GitHub Connections and links", () => {
   it.effect(
     "refuses a caller that carries an Invocation credential, for every operation",

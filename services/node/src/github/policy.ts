@@ -5,13 +5,27 @@ export const GITHUB_API_BASE = "https://api.github.com";
 export const POLL_INTERVAL_SECONDS = 60;
 
 /**
- * Pull requests the Node polls at once. A poll makes four requests, so
- * twenty pull requests every minute spend 4,800 requests an hour, inside the
- * 5,000 an installation may make.
+ * After GitHub limits a reader's rate, its next read waits 2, then 4, then 8
+ * intervals, and 16 at most, so it skips 1, 3, 7 and then 15 polls; the next
+ * reading resets it.
  */
-export const MAX_WATCHED_LINKS = 20;
+export const MAX_BACKOFF_INTERVALS = 16;
 
-/** One poll reads a pull request, its check runs and two comment lists, each up to this size. */
+/**
+ * Pull requests the Node polls at once. A poll makes five requests, so
+ * sixteen pull requests every minute spend 4,800 requests an hour, inside the
+ * 5,000 an App installation may make.
+ */
+export const MAX_WATCHED_LINKS = 16;
+
+/**
+ * Of those, the pull requests the Node polls through the host's `gh`. The
+ * person's sign-in shares its 5,000 requests an hour with everything else they
+ * and their agents run, so four pull requests spend about 1,200 of them.
+ */
+export const MAX_HOST_WATCHED_LINKS = 4;
+
+/** One poll reads a pull request, its check runs, two comment lists and its reviews, each up to this size. */
 export const READ_PAGE_SIZE = 100;
 
 /** The Node cuts a comment it hands to a Session to this length in characters, and to this length in bytes once escaped. */

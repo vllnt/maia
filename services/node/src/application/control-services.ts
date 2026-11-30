@@ -21,6 +21,7 @@ import type {
   ExecutionSelection,
   ExecutionWorktreeGitAdapter,
 } from "../execution/index.js";
+import type { GithubHostReader } from "../github/host/index.js";
 import type { CodexRuntimeProbeService } from "../harness/codex/index.js";
 import type { ExecutorRegistry } from "../harness/conversation/index.js";
 import type { InstalledHarnessScannerService } from "../harness/installed/index.js";
@@ -80,6 +81,8 @@ export type ControlServices = {
   readonly executionWorktree?: ExecutionWorktreeGitAdapter["Service"];
   readonly executors?: ExecutorRegistry;
   readonly gatewayModels?: GatewayModelsService;
+  /** Reads pull requests through the host's own signed-in `gh` (D-461); absent in Nodes built without vendors. */
+  readonly githubHost?: GithubHostReader;
   readonly headroom?: Effect.Effect<void, NodeRuntimeError>;
   /** The Node's kill switch for host-authority Sessions; absent means disabled. */
   readonly hostAuthority?: HostAuthoritySetting;

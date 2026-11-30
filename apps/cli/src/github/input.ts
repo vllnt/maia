@@ -117,8 +117,9 @@ export const readPrLink = (tokens: readonly string[]) => {
     GITHUB_OPTIONS.link,
   );
   requirePositionals(positionals, 1);
+  const connectionId = options.get("--connection");
   const input = {
-    connectionId: required(options, "--connection"),
+    ...(connectionId === undefined ? {} : { connectionId }),
     number: readPositiveInteger(options, "--number"),
     repository: required(options, "--repository"),
     sessionId: positionals[0] ?? "",

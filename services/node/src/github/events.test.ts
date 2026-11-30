@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { CheckRun, PrComment, PrReading } from "./client.js";
+import type { CheckRun, PrComment, PrReading, PrReview } from "./client.js";
 import {
   eventsOf,
   mayWake,
@@ -40,9 +40,20 @@ const reading = (overrides: Partial<PrReading> = {}): PrReading => ({
   comments: [],
   headSha: HEAD,
   mergeable: true,
+  reviews: [],
   state: "open",
   ...overrides,
 });
+const review = (
+  fields: Pick<PrReview, "author" | "id" | "state"> &
+    Partial<Pick<PrReview, "submittedAt">>,
+): PrReview => ({
+  body: "review text",
+  submittedAt: "2026-11-20T10:06:00.000Z",
+  ...fields,
+});
+const checkKeys = (checkRuns: readonly CheckRun[]) =>
+  eventsOf(reading({ checkRuns }), link).map(({ key }) => key);
 
 describe("events of a reading", () => {
   it("names a failed or timed-out check run, never a cancelled, stale or pending one", () => {
@@ -92,17 +103,66 @@ describe("events of a reading", () => {
     ]);
   });
 
-  it("raises no event for a closed or merged pull request", () => {
+  it("raises the close or the merge alone for a pull request no longer open", () => {
     const failing = {
       checkRuns: [run(1, "failure")],
+      comments: [comment(1, "alice", "2026-11-20T10:05:00.000Z")],
       mergeable: false as const,
     };
-    expect(eventsOf(reading({ ...failing, state: "closed" }), link)).toEqual(
+    expect(eventsOf(reading({ ...failing, state: "closed" }), link)).toEqual([
+      { key: `closed:${HEAD}`, kind: "closed" },
+    ]);
+    expect(eventsOf(reading({ ...failing, state: "merged" }), link)).toEqual([
+      { key: `merged:${HEAD}`, kind: "merged" },
+    ]);
+  });
+
+  it("raises passing checks by the head commit once every run finished and passed", () => {
+    expect(
+      checkKeys([run(1, "success"), run(2, "skipped"), run(3, "neutral")]),
+    ).toEqual([`checks_passed:${HEAD}`]);
+    expect(checkKeys([])).toEqual([]);
+    expect(checkKeys([run(1, "success"), run(2, undefined, "queued")])).toEqual(
       [],
     );
-    expect(eventsOf(reading({ ...failing, state: "merged" }), link)).toEqual(
-      [],
+    expect(checkKeys([run(1, "success"), run(2, "cancelled")])).toEqual([]);
+    expect(checkKeys([run(1, "success"), run(2, "failure")])).toEqual([
+      "check:2",
+    ]);
+  });
+
+  it("raises approvals and requests for changes since the link, in time order with comments", () => {
+    const events = eventsOf(
+      reading({
+        comments: [comment(5, "alice", "2026-11-20T10:05:00.000Z")],
+        reviews: [
+          review({
+            author: "bob",
+            id: 42,
+            state: "changes_requested",
+            submittedAt: "2026-11-20T10:07:00.000Z",
+          }),
+          review({
+            author: "alice",
+            id: 41,
+            state: "approved",
+            submittedAt: "2026-11-20T10:04:00.000Z",
+          }),
+          review({
+            author: "alice",
+            id: 40,
+            state: "approved",
+            submittedAt: "2026-11-20T09:00:00.000Z",
+          }),
+        ],
+      }),
+      link,
     );
+    expect(events.map(({ key, kind }) => [key, kind])).toEqual([
+      ["review:41", "review_approved"],
+      ["comment:issue:5", "comment"],
+      ["review:42", "review_changes_requested"],
+    ]);
   });
 
   it("sums what the poll saw for `pr status`", () => {
@@ -160,6 +220,19 @@ describe("who may wake a Session", () => {
     )
       .filter((event) => mayWake(event, allowed))
       .map(({ kind }) => kind);
+
+  it("lets a review wake it only from an allow-listed author, and a merge or a close always", () => {
+    const decided = eventsOf(
+      reading({
+        reviews: [review({ author: "Bob", id: 41, state: "approved" })],
+      }),
+      link,
+    );
+    expect(decided.filter((event) => mayWake(event, ["bob"]))).toHaveLength(1);
+    expect(decided.filter((event) => mayWake(event, ["alice"]))).toEqual([]);
+    const ended = eventsOf(reading({ state: "merged" }), link);
+    expect(ended.filter((event) => mayWake(event, []))).toHaveLength(1);
+  });
 
   it("lets a comment wake it only on the whole login, never on a near miss of one", () => {
     expect(commentWakes("ALICE", ["alice"])).toEqual(["comment"]);

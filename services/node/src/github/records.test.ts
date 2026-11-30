@@ -9,6 +9,7 @@ import {
 } from "../events/index.js";
 
 import { PR_LINK_AGGREGATE } from "./contract.js";
+import { type WatchedLink, withinHostCap } from "./records.js";
 import { PULL_NUMBER, REPOSITORY } from "./testing/api-fixtures.js";
 import {
   createConnectionRequest,
@@ -50,6 +51,45 @@ const reading = (passed: number, minute: number) => ({
     observedAt: `2026-10-02T12:0${String(minute)}:00.000Z`,
     state: "open",
   },
+});
+
+const watched = (
+  linkId: string,
+  app?: { readonly connectionId: string },
+): WatchedLink => ({
+  ...(app === undefined
+    ? {}
+    : { app: { ...app, appId: 1, installationId: 2 } }),
+  link: {
+    allowedAuthors: [],
+    createdAt: "2026-11-30T10:00:00.000Z",
+    linkId,
+    number: PULL_NUMBER,
+    repository: REPOSITORY,
+    revision: "1",
+    sessionId: SESSION,
+    updatedAt: "2026-11-30T10:00:00.000Z",
+    watching: true,
+    ...(app === undefined ? {} : { connectionId: app.connectionId }),
+  },
+});
+
+describe("the links a poll reads", () => {
+  it("keeps the first host links up to the cap, in order, and every App link", () => {
+    const links = [
+      watched("h1"),
+      watched("a1", { connectionId: "githubconn_a" }),
+      watched("h2"),
+      watched("h3"),
+      watched("a2", { connectionId: "githubconn_a" }),
+    ];
+    expect(withinHostCap(links, 2).map(({ link }) => link.linkId)).toEqual([
+      "h1",
+      "a1",
+      "h2",
+      "a2",
+    ]);
+  });
 });
 
 describe("pull request change records (OBS-1)", () => {

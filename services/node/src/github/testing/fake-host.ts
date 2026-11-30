@@ -11,11 +11,17 @@ import {
   type commentPayload,
   INSTALLATION_ID,
   pullPayload,
+  type reviewPayload,
   tokenPayload,
 } from "./api-fixtures.js";
 
 export type Route =
-  "check-runs" | "issue-comments" | "pull" | "review-comments" | "token";
+  | "check-runs"
+  | "issue-comments"
+  | "pull"
+  | "review-comments"
+  | "reviews"
+  | "token";
 
 export type SeenRequest = {
   /** The Authorization header; empty when the request sent none. */
@@ -37,6 +43,7 @@ export type FakeHostState = {
   override: Partial<Record<Route, () => Response>>;
   pull: ReturnType<typeof pullPayload>;
   reviewComments: readonly CommentFixture[];
+  reviews: readonly ReturnType<typeof reviewPayload>[];
   tokenLifetimeSeconds: number;
 };
 
@@ -62,7 +69,14 @@ const ROUTES: readonly (readonly [Route, string, RegExp])[] = [
   ],
   ["issue-comments", "GET", /^\/repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/u],
   ["review-comments", "GET", /^\/repos\/[^/]+\/[^/]+\/pulls\/\d+\/comments$/u],
+  ["reviews", "GET", /^\/repos\/[^/]+\/[^/]+\/pulls\/\d+\/reviews$/u],
 ];
+
+/** The route a request names, or none. */
+export const routeOf = (method: string, path: string): Route | undefined =>
+  ROUTES.find(
+    ([, verb, pattern]) => verb === method && pattern.test(path),
+  )?.[0];
 
 const decodeClaims = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -101,7 +115,10 @@ export const isValidAppJwt = (
   );
 };
 
-const json = (body: unknown, status = 200) =>
+/** An answer before it travels: an HTTP response, or a `gh api` run. */
+export type Answer = { readonly body: unknown; readonly status: number };
+
+const json = ({ body, status }: Answer) =>
   new Response(JSON.stringify(body), {
     headers: { ["content-type"]: "application/json" },
     status,
@@ -111,16 +128,43 @@ const issueToken = (host: Host, nowMilliseconds: number) => {
   const token = `ghs_redacted_${String(host.issued.size + 1)}`;
   const expires = nowMilliseconds + host.state.tokenLifetimeSeconds * 1000;
   host.issued.set(token, expires);
-  return json(tokenPayload(token, new Date(expires).toISOString()), 201);
+  return json({
+    body: tokenPayload(token, new Date(expires).toISOString()),
+    status: 201,
+  });
 };
 
 /** GitHub filters comments by their update time against `since`. */
-const commentsSince = (list: readonly CommentFixture[], url: URL) =>
-  json(
-    list.filter(
-      (entry) => entry.updated_at >= (url.searchParams.get("since") ?? ""),
-    ),
-  );
+const commentsSince = (list: readonly CommentFixture[], url: URL): Answer => ({
+  body: list.filter(
+    (entry) => entry.updated_at >= (url.searchParams.get("since") ?? ""),
+  ),
+  status: 200,
+});
+
+const NOT_FOUND: Answer = { body: { message: "Not Found" }, status: 404 };
+
+/** What the host answers a read with, from its state alone. */
+export const answerRead = (
+  state: FakeHostState,
+  route: Exclude<Route, "token">,
+  url: URL,
+): Answer => {
+  switch (route) {
+    case "pull":
+      return { body: state.pull, status: 200 };
+    case "check-runs":
+      return url.pathname.includes(`/commits/${state.pull.head.sha}/`)
+        ? { body: { ["check_runs"]: state.checkRuns }, status: 200 }
+        : NOT_FOUND;
+    case "issue-comments":
+      return commentsSince(state.issueComments, url);
+    case "review-comments":
+      return commentsSince(state.reviewComments, url);
+    case "reviews":
+      return { body: state.reviews, status: 200 };
+  }
+};
 
 type Call = {
   readonly credential: string;
@@ -130,23 +174,11 @@ type Call = {
 };
 
 const answer = (host: Host, { now, route, url }: Call) => {
-  const { state } = host;
-  const forced = state.override[route];
+  const forced = host.state.override[route];
   if (forced !== undefined) return forced();
-  switch (route) {
-    case "token":
-      return issueToken(host, now);
-    case "pull":
-      return json(state.pull);
-    case "check-runs":
-      return url.pathname.includes(`/commits/${state.pull.head.sha}/`)
-        ? json({ ["check_runs"]: state.checkRuns })
-        : json({ message: "Not Found" }, 404);
-    case "issue-comments":
-      return commentsSince(state.issueComments, url);
-    case "review-comments":
-      return commentsSince(state.reviewComments, url);
-  }
+  return route === "token"
+    ? issueToken(host, now)
+    : json(answerRead(host.state, route, url));
 };
 
 const authorized = (host: Host, { credential, now, route }: Call): boolean => {
@@ -169,30 +201,31 @@ const respond = (
     path: url.pathname,
     query: url.search.slice(1),
   });
-  const route = ROUTES.find(
-    ([, method, pattern]) =>
-      method === request.method && pattern.test(url.pathname),
-  )?.[0];
-  if (route === undefined) return json({ message: "Not Found" }, 404);
+  const route = routeOf(request.method, url.pathname);
+  if (route === undefined) return json(NOT_FOUND);
   const call = { credential, now, route, url };
   return authorized(host, call)
     ? answer(host, call)
-    : json({ message: "Bad credentials" }, 401);
+    : json({ body: { message: "Bad credentials" }, status: 401 });
 };
+
+/** The state a fresh host answers with: an open, mergeable pull request and nothing else. */
+export const initialHostState = (): FakeHostState => ({
+  checkRuns: [],
+  issueComments: [],
+  offline: false,
+  override: {},
+  pull: pullPayload(),
+  reviewComments: [],
+  reviews: [],
+  tokenLifetimeSeconds: 3600,
+});
 
 const makeHost = (publicKey: KeyObject): Host => ({
   issued: new Map(),
   publicKey,
   seen: [],
-  state: {
-    checkRuns: [],
-    issueComments: [],
-    offline: false,
-    override: {},
-    pull: pullPayload(),
-    reviewComments: [],
-    tokenLifetimeSeconds: 3600,
-  },
+  state: initialHostState(),
 });
 
 /**

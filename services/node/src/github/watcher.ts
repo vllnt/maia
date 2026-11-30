@@ -1,5 +1,5 @@
 import type { PrLink } from "@maiaos/protocol";
-import { Clock, DateTime, Duration, Effect, Schedule } from "effect";
+import { Clock, DateTime, Duration, Effect, Ref, Schedule } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import {
@@ -7,7 +7,11 @@ import {
   type SecretStoreService,
 } from "../secret-store/index.js";
 
-import type { GithubClient } from "./client.js";
+import {
+  type GithubAppClient,
+  type GithubClient,
+  GithubReadFailure,
+} from "./client.js";
 import type { GithubDatabaseOperations } from "./database-operations.js";
 import {
   eventsOf,
@@ -17,7 +21,7 @@ import {
   wakeTurn,
 } from "./events.js";
 import { loadAppKey } from "./key.js";
-import { POLL_INTERVAL_SECONDS } from "./policy.js";
+import { MAX_BACKOFF_INTERVALS, POLL_INTERVAL_SECONDS } from "./policy.js";
 import type { WatchedLink } from "./records.js";
 
 /** The turn that wakes a Session; the Node's composition sends it as the watcher. */
@@ -30,8 +34,13 @@ export type PrWake = (input: {
 }) => Effect.Effect<"delivered" | "not_running", NodeRuntimeError>;
 
 export type PrWatcherInput = {
-  readonly client: GithubClient;
-  readonly secrets: SecretStoreService;
+  /** Reads a link through a GitHub App Connection; absent where the Node has no secret store for App keys. */
+  readonly app?: {
+    readonly client: GithubAppClient;
+    readonly secrets: SecretStoreService;
+  };
+  /** Reads a link without a Connection, through the host's `gh` CLI (D-461); absent where the Node composes none. */
+  readonly host?: GithubClient;
   readonly store: Pick<
     GithubDatabaseOperations,
     | "knownPrEvents"
@@ -63,10 +72,11 @@ const rows = (events: readonly PrEvent[], wake: "delivered" | "skipped") =>
   events.map(({ key, kind }) => ({ key, kind, wake }));
 
 /**
- * What a reading adds. Comments by authors off the allow-list get the mark
- * skipped. The rest wake the Session in one turn, and a delivered turn alone
- * marks them done, so a Session that does not run hears them on a later poll.
- * A crash between the send and the mark can wake twice, never zero times.
+ * What a reading adds. Comments and reviews by authors off the allow-list get
+ * the mark skipped. The rest wake the Session in one turn, and a delivered
+ * turn alone marks them done, so a Session that does not run hears them on a
+ * later poll. A crash between the send and the mark can wake twice, never
+ * zero times.
  */
 const actOnEvents = (
   input: PrWatcherInput,
@@ -91,29 +101,60 @@ const actOnEvents = (
       yield* input.store.recordPrEvents(linkId, rows(events, "delivered"));
   });
 
+/** The reader of a link: its App installation, or the host's `gh` when it names no Connection. */
+const readerOf = (
+  input: PrWatcherInput,
+  { app }: WatchedLink,
+): Effect.Effect<GithubClient, GithubReadFailure | NodeRuntimeError> => {
+  const refused = Effect.fail(
+    new GithubReadFailure({ reason: "unauthorized" }),
+  );
+  if (app === undefined)
+    return input.host === undefined ? refused : Effect.succeed(input.host);
+  if (input.app === undefined) return refused;
+  const { client, secrets } = input.app;
+  return secrets.get(githubKeyRef(app.connectionId)).pipe(
+    Effect.flatMap(loadAppKey),
+    Effect.map((key) => client.forInstallation({ ...app, key })),
+  );
+};
+
 const readLink = (input: PrWatcherInput, watched: WatchedLink) =>
   Effect.gen(function* () {
-    const { appId, installationId, link } = watched;
-    const { connectionId, createdAt, number, repository } = link;
-    const stored = yield* input.secrets.get(githubKeyRef(connectionId));
-    const key = yield* loadAppKey(stored);
-    return yield* input.client.readPullRequest({
-      appId,
-      connectionId,
-      installationId,
-      key,
+    const { createdAt, number, repository } = watched.link;
+    const reader = yield* readerOf(input, watched);
+    return yield* reader.readPullRequest({
       number,
       repository,
       since: createdAt,
     });
   });
 
+type PollOutcome = "failed" | "rate_limited" | "read";
+
+/** A read GitHub refused becomes the link's state, which `pr status` shows. */
+const recordRefusal = (
+  input: PrWatcherInput,
+  link: PrLink,
+  { reason }: GithubReadFailure,
+): Effect.Effect<PollOutcome> =>
+  input.store
+    .recordPrObservation(link.linkId, { pollError: reason })
+    .pipe(
+      Effect.catch(logged("github_poll_record_failed")),
+      Effect.as<PollOutcome>(
+        reason === "rate_limited" ? "rate_limited" : "failed",
+      ),
+    );
+
 /**
- * A read that GitHub refused becomes the link's state, which `pr status`
- * shows; a custody or storage failure goes to the log. Either way the other
- * links poll on.
+ * One link's poll. A refused read becomes the link's state; a custody or
+ * storage failure goes to the log. Either way the other links poll on.
  */
-const pollLink = (input: PrWatcherInput, watched: WatchedLink) => {
+const pollLink = (
+  input: PrWatcherInput,
+  watched: WatchedLink,
+): Effect.Effect<PollOutcome> => {
   const { link } = watched;
   return Effect.gen(function* () {
     const reading = yield* readLink(input, watched);
@@ -122,35 +163,90 @@ const pollLink = (input: PrWatcherInput, watched: WatchedLink) => {
     const known = yield* input.store.knownPrEvents(link.linkId);
     const fresh = eventsOf(reading, link).filter(({ key }) => !known.has(key));
     yield* actOnEvents(input, link, fresh);
+    return "read" as const;
   }).pipe(
-    Effect.catchTag("GithubReadFailure", ({ reason }) =>
-      input.store
-        .recordPrObservation(link.linkId, { pollError: reason })
-        .pipe(Effect.catch(logged("github_poll_record_failed"))),
+    Effect.catchTag("GithubReadFailure", (failure) =>
+      recordRefusal(input, link, failure),
     ),
-    Effect.catch(logged("github_poll_failed")),
-    Effect.catchDefect(() => Effect.logWarning("maia.node.github_poll_defect")),
+    Effect.catch((error) =>
+      Effect.as(logged("github_poll_failed")(error), "failed" as const),
+    ),
+    Effect.catchDefect(() =>
+      Effect.as(
+        Effect.logWarning("maia.node.github_poll_defect"),
+        "failed" as const,
+      ),
+    ),
   );
 };
 
-export const makePrWatcher = (input: PrWatcherInput): PrWatcher => {
-  const tick = input.store.listWatchedPrLinks.pipe(
-    Effect.flatMap((links) =>
-      Effect.forEach(links, (watched) => pollLink(input, watched), {
-        discard: true,
-      }),
-    ),
-    Effect.catch(logged("github_poll_list_failed")),
-  );
-  return {
-    run: tick.pipe(
-      Effect.repeat(Schedule.spaced(Duration.seconds(POLL_INTERVAL_SECONDS))),
-      Effect.andThen(Effect.never),
-    ),
-    tick,
-  };
-};
+/** How long a limited reader rests: its strikes, and the time it may read again. */
+type Backoff = { readonly strikes: number; readonly untilMilliseconds: number };
+type Backoffs = Ref.Ref<ReadonlyMap<string, Backoff>>;
+
+/** Each App installation and the host's `gh` keep their own rate limit. */
+const readerKey = ({ app }: WatchedLink): string =>
+  app === undefined ? "host" : `app:${app.connectionId}`;
+
+const restIntervals = (strikes: number): number =>
+  Math.min(2 ** strikes, MAX_BACKOFF_INTERVALS);
+
+/**
+ * Skips the link while its reader rests. A limited read doubles the rest, up
+ * to the bound; a reading ends it.
+ */
+const pollUnlessResting = (
+  input: PrWatcherInput,
+  backoffs: Backoffs,
+  watched: WatchedLink,
+) =>
+  Effect.gen(function* () {
+    const key = readerKey(watched);
+    const now = yield* Clock.currentTimeMillis;
+    const resting = (yield* Ref.get(backoffs)).get(key);
+    if (resting !== undefined && now < resting.untilMilliseconds) return;
+    const outcome = yield* pollLink(input, watched);
+    if (outcome === "failed") return;
+    yield* Ref.update(backoffs, (known) => {
+      const next = new Map(known);
+      if (outcome === "read") next.delete(key);
+      else {
+        const strikes = (known.get(key)?.strikes ?? 0) + 1;
+        next.set(key, {
+          strikes,
+          untilMilliseconds:
+            now + restIntervals(strikes) * POLL_INTERVAL_SECONDS * 1000,
+        });
+      }
+      return next;
+    });
+  });
+
+export const makePrWatcher = (
+  input: PrWatcherInput,
+): Effect.Effect<PrWatcher> =>
+  Effect.map(Ref.make<ReadonlyMap<string, Backoff>>(new Map()), (backoffs) => {
+    const tick = input.store.listWatchedPrLinks.pipe(
+      Effect.flatMap((links) =>
+        Effect.forEach(
+          links,
+          (watched) => pollUnlessResting(input, backoffs, watched),
+          { discard: true },
+        ),
+      ),
+      Effect.catch(logged("github_poll_list_failed")),
+    );
+    return {
+      run: tick.pipe(
+        Effect.repeat(Schedule.spaced(Duration.seconds(POLL_INTERVAL_SECONDS))),
+        Effect.andThen(Effect.never),
+      ),
+      tick,
+    };
+  });
 
 /** Runs the watcher for the life of the caller's scope. */
 export const startPrWatcher = (input: PrWatcherInput) =>
-  Effect.forkScoped(makePrWatcher(input).run);
+  makePrWatcher(input).pipe(
+    Effect.flatMap((watcher) => Effect.forkScoped(watcher.run)),
+  );

@@ -309,6 +309,26 @@ void test("pr link binds a Session to one pull request through a Connection", as
   );
 });
 
+void test("pr link without --connection sends no Connection, so the Node reads through the host's gh", async () => {
+  const { connectionId: _named, ...hostLink } = linked.link;
+  const output = answering({ ...linked, link: hostLink });
+  const flags = linkFlags.filter(
+    (flag) => flag !== "--connection" && flag !== connectionId,
+  );
+  assert.equal(await output.run(flags), 0);
+  assert.deepEqual(output.requests, [
+    {
+      method: "pr.link",
+      parameters: {
+        commandId: "command_gh1",
+        number: 7,
+        repository: "example-org/example-repo",
+        sessionId,
+      },
+    },
+  ]);
+});
+
 void test("pr link refuses a pull number that is not a positive integer", async () => {
   const output = answering(linked);
   const flags = linkFlags.map((flag) => (flag === "7" ? "0" : flag));

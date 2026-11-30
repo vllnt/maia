@@ -29,7 +29,7 @@ import {
   type GithubStoreContext,
   PR_LINK_AGGREGATE,
 } from "./contract.js";
-import { MAX_WATCHED_LINKS } from "./policy.js";
+import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
 import {
   type PrStatusChange,
   requireConnection,
@@ -259,8 +259,18 @@ const prepareRevocation = (
   });
 };
 
-/** A link needs a Connection that can still read, so a refusal names it. */
-const requireActive = (connection: GithubConnection, action: string): void => {
+/**
+ * A link through a Connection needs one that can still read, so a refusal
+ * names it. A link without one reads through the host's `gh` CLI, which the
+ * application checks before the store.
+ */
+const requireActive = (
+  database: DatabaseSync,
+  connectionId: string | undefined,
+  action: string,
+): void => {
+  if (connectionId === undefined) return;
+  const connection = requireConnection(database, connectionId);
   if (connection.state !== "active")
     throw makeNodeRuntimeError(
       "configuration_invalid",
@@ -319,11 +329,11 @@ const insertLink = (database: DatabaseSync, link: PrLink): void => {
       `INSERT INTO pr_links(
          link_id, connection_id, session_id, repository, number,
          allowed_authors_json, watching, revision, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, '[]', 0, 1, ?, ?)`,
+       ) VALUES (?, NULLIF(?, ''), ?, ?, ?, '[]', 0, 1, ?, ?)`,
     )
     .run(
       link.linkId,
-      link.connectionId,
+      link.connectionId ?? "",
       link.sessionId,
       link.repository,
       link.number,
@@ -335,7 +345,9 @@ const insertLink = (database: DatabaseSync, link: PrLink): void => {
 const newLink = (context: GithubStoreContext, input: Input<"pr.link">) =>
   prLinkSchema.parse({
     allowedAuthors: [],
-    connectionId: input.connectionId,
+    ...(input.connectionId === undefined
+      ? {}
+      : { connectionId: input.connectionId }),
     createdAt: context.now,
     linkId: context.newId("prlink"),
     number: input.number,
@@ -350,8 +362,7 @@ const prepareLink = (
   context: GithubStoreContext,
   input: Input<"pr.link">,
 ): Prepared => {
-  const connection = requireConnection(context.database, input.connectionId);
-  requireActive(connection, "link a pull request");
+  requireActive(context.database, input.connectionId, "link a pull request");
   requireSession(context.database, input.sessionId);
   requireRoomForLink(context, input);
   const link = newLink(context, input);
@@ -372,19 +383,37 @@ const prepareLink = (
   });
 };
 
+/** The host's `gh` shares the person's rate limit, so it watches fewer pull requests than an App. */
+const requireHostRoom = (context: GithubStoreContext) => {
+  const watched = countOf(
+    context,
+    "SELECT count(*) AS n FROM pr_links WHERE watching = 1 AND connection_id IS NULL",
+  );
+  if (watched >= MAX_HOST_WATCHED_LINKS)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      `The Node watches at most ${String(MAX_HOST_WATCHED_LINKS)} pull requests through the host's gh, whose sign-in shares one hourly rate limit; stop watching one first, or link through a GitHub App Connection.`,
+    );
+};
+
 /** Watching needs a Connection that can read and a free place among the Node's watched links. */
 const requireWatchable = (context: GithubStoreContext, current: PrLink) => {
-  const connection = requireConnection(context.database, current.connectionId);
-  requireActive(connection, "watch this pull request");
+  requireActive(
+    context.database,
+    current.connectionId,
+    "watch this pull request",
+  );
   const watched = countOf(
     context,
     "SELECT count(*) AS n FROM pr_links WHERE watching = 1",
   );
-  if (!current.watching && watched >= MAX_WATCHED_LINKS)
+  if (current.watching) return;
+  if (watched >= MAX_WATCHED_LINKS)
     throw makeNodeRuntimeError(
       "storage_conflict",
       `The Node watches at most ${String(MAX_WATCHED_LINKS)} pull requests; stop watching one first.`,
     );
+  if (current.connectionId === undefined) requireHostRoom(context);
 };
 
 const updateWatch = (
@@ -521,6 +550,18 @@ const resultFromCommand = (
         expectedRevision: request.parameters.expectedRevision,
       });
   }
+};
+
+/** The first result of a command id already used, or none; it checks and changes nothing else. */
+export const replayGithubMutation = (
+  context: Pick<GithubStoreContext, "actorId" | "database">,
+  request: GithubMutationRequest,
+) => {
+  const identity = githubCommandIdentity(context.actorId, request);
+  const existing = findPersistedCommand(context.database, identity);
+  return existing === undefined
+    ? undefined
+    : resultFromCommand(request, existing);
 };
 
 /** Journals one change with its receipt and event; a command id already used returns its first result. */

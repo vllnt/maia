@@ -12,16 +12,20 @@ import type {
   GithubResult,
   GithubStoreContext,
 } from "./contract.js";
-import { MAX_WATCHED_LINKS } from "./policy.js";
+import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
 import {
   insertEvents,
   listEventKeys,
   listWatchedLinks,
   type RecordedEvent,
   type WatchedLink,
+  withinHostCap,
   writeObservation,
 } from "./records.js";
-import { executeGithubStoreRequest } from "./store.js";
+import {
+  executeGithubStoreRequest,
+  replayGithubStoreRequest,
+} from "./store.js";
 
 export type GithubDatabaseOperations = {
   /** Operator requests; each runs at the Node's single writer lock. */
@@ -45,6 +49,11 @@ export type GithubDatabaseOperations = {
     linkId: string,
     outcome: Parameters<typeof writeObservation>[2],
   ) => Effect.Effect<void, NodeRuntimeError>;
+  /** A retried change's first result, before any precondition runs again; none for a new command. */
+  readonly replayGithubRequest: (
+    actorId: string,
+    request: GithubRequest,
+  ) => Effect.Effect<GithubResult | undefined, NodeRuntimeError>;
 };
 
 export type GithubDatabaseInput = {
@@ -79,6 +88,37 @@ const watcherWrite = (
     });
   });
 
+/** What the watcher reads and writes: the links it polls, and its readings and event marks. */
+const watcherOperations = ({
+  database,
+  semaphore,
+}: Omit<GithubDatabaseInput, "makeId">): Pick<
+  GithubDatabaseOperations,
+  | "knownPrEvents"
+  | "listWatchedPrLinks"
+  | "recordPrEvents"
+  | "recordPrObservation"
+> => ({
+  knownPrEvents: (linkId) =>
+    wrapStoreWrite(semaphore, Effect.void, () =>
+      listEventKeys(database, linkId),
+    ),
+  listWatchedPrLinks: wrapStoreWrite(semaphore, Effect.void, () =>
+    withinHostCap(
+      listWatchedLinks(database, MAX_WATCHED_LINKS),
+      MAX_HOST_WATCHED_LINKS,
+    ),
+  ),
+  recordPrEvents: (linkId, events) =>
+    watcherWrite({ database, semaphore }, (now) => {
+      insertEvents(database, { events, linkId, now });
+    }),
+  recordPrObservation: (linkId, outcome) =>
+    watcherWrite({ database, semaphore }, (recordedAt) => {
+      writeObservation(database, { linkId, recordedAt }, outcome);
+    }),
+});
+
 /**
  * GitHub storage over the Node's one connection. Operator changes journal a
  * receipt; the watcher's readings and event marks are the Node's own state
@@ -90,6 +130,7 @@ export const makeGithubDatabaseOperations = ({
   makeId = newIdSuffix,
   semaphore,
 }: GithubDatabaseInput): GithubDatabaseOperations => ({
+  ...watcherOperations({ database, semaphore }),
   executeGithubRequest: (actorId, request) =>
     Effect.flatMap(makeId, (suffix) =>
       writeRequest(
@@ -98,19 +139,8 @@ export const makeGithubDatabaseOperations = ({
         request,
       ),
     ),
-  knownPrEvents: (linkId) =>
+  replayGithubRequest: (actorId, request) =>
     wrapStoreWrite(semaphore, Effect.void, () =>
-      listEventKeys(database, linkId),
+      replayGithubStoreRequest({ actorId, database }, request),
     ),
-  listWatchedPrLinks: wrapStoreWrite(semaphore, Effect.void, () =>
-    listWatchedLinks(database, MAX_WATCHED_LINKS),
-  ),
-  recordPrEvents: (linkId, events) =>
-    watcherWrite({ database, semaphore }, (now) => {
-      insertEvents(database, { events, linkId, now });
-    }),
-  recordPrObservation: (linkId, outcome) =>
-    watcherWrite({ database, semaphore }, (recordedAt) => {
-      writeObservation(database, { linkId, recordedAt }, outcome);
-    }),
 });

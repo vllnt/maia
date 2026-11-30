@@ -33,6 +33,7 @@ import type {
   ExecutionSelection,
   ExecutionWorktreeGitAdapter,
 } from "../execution/index.js";
+import type { GithubHostReader } from "../github/host/index.js";
 import type { CodexRuntimeProbeService } from "../harness/codex/index.js";
 import type { ExecutorRegistry } from "../harness/conversation/index.js";
 import type { InstalledHarnessScanner } from "../harness/installed/index.js";
@@ -86,6 +87,7 @@ export type NodeApiResources = {
   readonly executionWorktree: ExecutionWorktreeGitAdapter["Service"];
   readonly executors: ExecutorRegistry;
   readonly gatewayModels?: GatewayModelsService;
+  readonly githubHost?: GithubHostReader;
   readonly headrooms: Headrooms;
   readonly input: NodeApiInput;
   readonly inspector: RepositoryInspector["Service"];
@@ -124,6 +126,9 @@ const optionalControlServices = (resources: NodeApiResources) => ({
   ...(resources.discovery === undefined
     ? {}
     : { discovery: resources.discovery }),
+  ...(resources.githubHost === undefined
+    ? {}
+    : { githubHost: resources.githubHost }),
   ...(resources.input.options.definitions === undefined
     ? {}
     : { definitions: resources.input.options.definitions }),

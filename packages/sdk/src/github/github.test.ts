@@ -244,6 +244,20 @@ void test("a mutation whose result differs from its request is an unknown outcom
   ]);
 });
 
+void test("a link without a Connection reads through the host's gh, and a result naming one is an unknown outcome", async () => {
+  const { connectionId: _input, ...hostInput } = linkInput;
+  const { connectionId: _link, ...hostLink } = link;
+  const hostResult = { ...linkResult, link: hostLink };
+  assert.deepEqual(
+    await clientFor(hostResult).linkPullRequest(hostInput, options),
+    hostResult,
+  );
+  await assert.rejects(
+    clientFor(linkResult).linkPullRequest(hostInput, options),
+    failsWith("outcome_unknown"),
+  );
+});
+
 void test("a link matches its repository whatever the case, and a watch matches logins whatever the case", async () => {
   assert.deepEqual(
     await clientFor({
