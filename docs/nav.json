@@ -23,7 +23,8 @@
       "getting-started/board",
       "getting-started/sync-skills",
       "getting-started/bots",
-      "getting-started/change-records"
+      "getting-started/change-records",
+      "getting-started/migrate"
     ],
     "title": "Getting started"
   },

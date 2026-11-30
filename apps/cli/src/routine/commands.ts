@@ -47,7 +47,6 @@ import {
   type ParameterSchema,
 } from "../local-node/index.js";
 
-import { importRoutines } from "./import.js";
 import {
   readRoutineList,
   readRoutineMoveInput,
@@ -65,6 +64,7 @@ import {
   formatUpdateChanges,
   type RoutineResult,
 } from "./output/index.js";
+import { importRoutines } from "./portable/index.js";
 import { runTriggerAdd } from "./trigger/index.js";
 
 const write = (

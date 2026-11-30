@@ -80,7 +80,7 @@ export const GAPS = "scripts/quality/headless-surface-gaps.json";
 const SCRIPT = "scripts/quality/headless-surface.mjs";
 
 /** The length of the list today. The change that closes a gap lowers it; one that raises it says why. */
-export const GAP_COUNT = 35;
+export const GAP_COUNT = 34;
 
 const DRY_RUN = "--dry-run";
 const YES = "--yes";

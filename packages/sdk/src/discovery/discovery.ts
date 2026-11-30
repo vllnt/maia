@@ -51,6 +51,8 @@ export {
   type DiscoverySessionsListParameters,
   discoverySessionsListParametersSchema,
   type DiscoverySessionsListResult,
+  MAX_DISCOVERY_PAGE_SIZE,
+  MAX_DISCOVERY_WINDOW_DAYS,
   type SessionAdoptAlreadyAdopted,
   type SessionAdoptConfirmParameters,
   sessionAdoptConfirmParametersSchema,

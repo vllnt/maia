@@ -8,6 +8,8 @@ export {
   discoverySessionsListParametersSchema,
   type DiscoverySessionsListResult,
   makeDiscoveryClient,
+  MAX_DISCOVERY_PAGE_SIZE,
+  MAX_DISCOVERY_WINDOW_DAYS,
   type SessionAdoptAlreadyAdopted,
   type SessionAdoptConfirmParameters,
   sessionAdoptConfirmParametersSchema,

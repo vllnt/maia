@@ -34,9 +34,15 @@ import {
 const REMOTE_LEAVES = treeNodes().filter(
   (node) => isNodeBacked(node) && node.remote !== false,
 );
-const REMOTE_LEAF_COUNT = 265;
-/** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, or a cross-field rule. */
-const GATED_LEAVES = { confirmation: 20, input: 15, person: 6, stdin: 11 };
+const REMOTE_LEAF_COUNT = 266;
+/** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, a file to read, or a cross-field rule. */
+const GATED_LEAVES = {
+  confirmation: 20,
+  file: 1,
+  input: 15,
+  person: 6,
+  stdin: 11,
+};
 const NODE_NAME = "probe-node";
 const HEX = "0123456789abcdef0123456789abcdef";
 /** Examples whose generated placeholders the grammar leaves free but the command checks: an ID's shape, a vendor reference, an owner that equals its Run. */
@@ -367,11 +373,12 @@ void test("under --json every failing leaf prints one error line on stderr and n
   });
 });
 
-/** Why a generated example stops before the Node: it reads standard input (or invalid JSON from it), a person confirms, or a person must act. */
+/** Why a generated example stops before the Node: it reads standard input (or invalid JSON from it), a person confirms, a person must act, or it reads a file the example does not have (`migrate plan`). */
 const GATES = [
   ["stdin", /standard input/iu],
   ["confirmation", /No person can confirm|Preview with/u],
   ["person", /Only a person can/u],
+  ["file", /must name a readable JSON file/u],
   ["input", /Invalid (?:interaction|presentation) input|input is invalid/u],
 ] as const;
 
@@ -400,6 +407,7 @@ void test("a leaf that stops before the Node names the input or confirmation it 
   assert.deepEqual(
     {
       confirmation: gates.filter(([, gate]) => gate === "confirmation").length,
+      file: gates.filter(([, gate]) => gate === "file").length,
       input: gates.filter(([, gate]) => gate === "input").length,
       person: gates.filter(([, gate]) => gate === "person").length,
       stdin: gates.filter(([, gate]) => gate === "stdin").length,

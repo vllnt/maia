@@ -1,0 +1,481 @@
+import {
+  MAX_AGENT_PAGE_SIZE,
+  MAX_DISCOVERY_PAGE_SIZE,
+  MAX_DISCOVERY_WINDOW_DAYS,
+  remoteNodeRegisterPreviewParametersSchema,
+  type Routine,
+  routineCreatePreviewParametersSchema,
+} from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
+
+import { SOURCES } from "../import/batch/index.js";
+import { classify, listLive, readyOf } from "../routine/portable/index.js";
+
+import type { MigrationFile } from "./format.js";
+import {
+  ask,
+  CREATE,
+  type Decision,
+  held,
+  idOf,
+  listedIn,
+  named,
+  pages,
+  type PlanItem,
+  planned,
+  type PlanScope,
+  type Read,
+  skip,
+} from "./item.js";
+
+type ClassName = "agents" | "hosts" | "projects" | "routines" | "sessions";
+type Items<TName extends ClassName> = NonNullable<MigrationFile[TName]>;
+type Item<TName extends ClassName> = Items<TName>[number];
+type Plans = Read<readonly PlanItem[]>;
+
+/** True when the plan skips the item a reference names. */
+const skips = (
+  items: readonly PlanItem[],
+  reference: string | undefined,
+): boolean => named(items, reference)?.action === "skip";
+
+/**
+ * A Node keys a Project by its folder, and no read gives that folder: a
+ * Project of the same name may be this repository or another one, so the
+ * plan skips the item instead of binding anything to it.
+ */
+const projectDecision =
+  (live: readonly { readonly name: string }[]) =>
+  ({ name, path }: Item<"projects">): Decision => {
+    if (path === undefined)
+      return skip(
+        "A Project registers from a folder on the Node's machine: give 'path'.",
+      );
+    return live.some((item) => item.name === name)
+      ? skip(
+          "A Project of this name exists; the plan cannot tell whether it is the same repository.",
+        )
+      : CREATE;
+  };
+
+/** Projects: the receipt of an earlier apply is the one match, while the Node lists its Project. */
+export const planProjects = (
+  context: PlanScope,
+  projects: Items<"projects">,
+): Plans =>
+  Effect.flatMap(
+    projects.length === 0
+      ? Effect.succeed([])
+      : pages((afterCursor = "0") =>
+          ask(context.dependencies.listProjects?.({ afterCursor, limit: 100 })),
+        ),
+    (live) =>
+      Effect.map(
+        planned(context, ["projects", projects], projectDecision(live)),
+        (items) => items.map(listedIn(live.map(({ id }) => id))),
+      ),
+  );
+
+/** What the Node holds in each Project the references resolve to, read once per Project. */
+const perProject = <TLive>(
+  references: readonly (string | undefined)[],
+  projects: readonly PlanItem[],
+  read: (projectId: string) => Read<readonly TLive[]>,
+): Read<ReadonlyMap<string, readonly TLive[]>> =>
+  Effect.map(
+    Effect.forEach(
+      [
+        ...new Set(
+          references.flatMap(
+            (reference) => idOf(named(projects, reference)) ?? [],
+          ),
+        ),
+      ],
+      (projectId) =>
+        Effect.map(read(projectId), (live) => [projectId, live] as const),
+    ),
+    (entries) => new Map(entries),
+  );
+
+/** The ids of every record the reads returned, in any Project. */
+const idsOf = (
+  lives: ReadonlyMap<string, readonly { readonly id: string }[]>,
+): readonly string[] =>
+  [...lives.values()].flatMap((live) => live.map(({ id }) => id));
+
+type LiveAgent = {
+  readonly id: string;
+  readonly spec: {
+    readonly harness: string;
+    readonly instruction: string;
+    readonly name: string;
+  };
+  readonly state: string;
+};
+
+type Persona = Omit<Item<"agents">, "memory">;
+
+const active = ({ state }: LiveAgent): boolean => state === "active";
+
+/** Every Agent of a Project, page by page. */
+const agentsOf =
+  (context: PlanScope) =>
+  (projectId: string): Read<readonly LiveAgent[]> =>
+    pages((afterCursor) =>
+      ask(
+        context.dependencies.listAgents?.({
+          ...(afterCursor === undefined ? {} : { afterCursor }),
+          limit: MAX_AGENT_PAGE_SIZE,
+          projectId,
+        }),
+      ),
+    );
+
+/** The ids of the active Agents the reads returned, in any Project. */
+const activeIn = (
+  lives: ReadonlyMap<string, readonly LiveAgent[]>,
+): readonly string[] =>
+  idsOf(
+    new Map(
+      [...lives].map(([project, live]) => [project, live.filter(active)]),
+    ),
+  );
+
+const agentDecision =
+  (
+    projects: readonly PlanItem[],
+    lives: ReadonlyMap<string, readonly LiveAgent[]>,
+  ) =>
+  ({ executor, instructions, name, project }: Persona): Decision => {
+    if (project === undefined)
+      return skip("An Agent lives in a Project: give 'project'.");
+    if (executor === undefined)
+      return skip("An Agent names its executor: give 'executor'.");
+    const home = idOf(named(projects, project));
+    const same = (lives.get(home ?? "") ?? []).filter(
+      ({ spec }) => spec.name === name,
+    );
+    const match = same.find(
+      (live) =>
+        active(live) &&
+        live.spec.instruction === instructions &&
+        live.spec.harness === executor,
+    );
+    if (match !== undefined) return held(match.id, "name");
+    return same.length === 0
+      ? CREATE
+      : skip(
+          "An Agent of this name is disabled, or holds another instruction or executor.",
+        );
+  };
+
+/**
+ * Agents, without their memory: an active Agent of the same name, instruction
+ * and executor in the Project is the same Agent. A receipt counts while its
+ * Agent is active in a Project the plan read.
+ */
+export const planAgents = (
+  context: PlanScope,
+  agents: Items<"agents">,
+  projects: readonly PlanItem[],
+): Plans => {
+  const personas = agents.map(({ memory: _memory, ...persona }) => persona);
+  return Effect.flatMap(
+    perProject(
+      personas.map(({ project }) => project),
+      projects,
+      agentsOf(context),
+    ),
+    (lives: ReadonlyMap<string, readonly LiveAgent[]>) =>
+      Effect.map(
+        planned(
+          context,
+          ["agents", personas, ({ project }) => skips(projects, project)],
+          agentDecision(projects, lives),
+        ),
+        (items) => items.map(listedIn(activeIn(lives))),
+      ),
+  );
+};
+
+type Planned = Readonly<Record<"agents" | "projects", readonly PlanItem[]>>;
+
+/** The Project that holds a routine, its live routines, and the Agent that runs it when one does. */
+type Home = {
+  readonly agentId?: string;
+  readonly live: readonly Routine[];
+  readonly projectId: string;
+};
+
+/**
+ * Where a routine stands: a decision already, or its place on the Node. A
+ * Project still to create holds no routine, so its routine has no match. With
+ * an Agent still to create, a live routine of the same name is another
+ * routine.
+ */
+const homeOf = (
+  { agent, executor, name, project }: Item<"routines">,
+  { agents, projects }: Planned,
+  lives: ReadonlyMap<string, readonly Routine[]>,
+): Decision | Home => {
+  if (agent === undefined && executor === undefined)
+    return skip("A routine names who runs it: give 'agent' or 'executor'.");
+  const projectId = idOf(named(projects, project));
+  if (projectId === undefined) return CREATE;
+  const live = lives.get(projectId) ?? [];
+  const agentId = idOf(named(agents, agent));
+  if (agent === undefined) return { live, projectId };
+  if (agentId !== undefined) return { agentId, live, projectId };
+  return live.some((item) => item.name === name)
+    ? skip("A live routine has this name, and its Agent is still to create.")
+    : CREATE;
+};
+
+/** The routine as the Node's create input, the shape `routine import` maps a file onto. */
+const inputOf = (
+  { enabled, executor, name, prompt, schedule }: Item<"routines">,
+  commandId: string,
+  { agentId, projectId }: Home,
+) =>
+  routineCreatePreviewParametersSchema.safeParse({
+    commandId,
+    name,
+    ...(enabled === false ? { paused: true } : {}),
+    schedule,
+    template: {
+      ...(agentId === undefined ? { executor } : { agentId }),
+      projectId,
+      prompt,
+    },
+  });
+
+/** A fitting routine against the live routines of its Project, as `routine import` classifies a file. */
+const liveDecision = (
+  draft: Parameters<typeof classify>[0],
+  live: readonly Routine[],
+): Decision => {
+  const { entry } = classify(draft, live);
+  if (entry.action === "create") return CREATE;
+  return entry.action === "unchanged" && entry.routineId !== undefined
+    ? held(entry.routineId, "name")
+    : skip(entry.error?.message ?? "A live routine has this name.");
+};
+
+const routineDecision =
+  (
+    context: PlanScope,
+    plans: Planned,
+    lives: ReadonlyMap<string, readonly Routine[]>,
+  ) =>
+  (routine: Item<"routines">, commandId: string): Decision => {
+    const home = homeOf(routine, plans, lives);
+    if ("action" in home) return home;
+    const input = inputOf(routine, commandId, home);
+    return input.success
+      ? liveDecision(
+          readyOf(context, { input: input.data, name: routine.name }),
+          home.live,
+        )
+      : skip(
+          "The routine does not fit a Node routine: check its name, executor and prompt.",
+        );
+  };
+
+/**
+ * Routines, by the classification `routine import` uses: a live routine of
+ * the same name and definition is the same routine. A receipt counts while
+ * its routine is live in a Project the plan read.
+ */
+export const planRoutines = (
+  context: PlanScope,
+  routines: Items<"routines">,
+  plans: Planned,
+): Plans =>
+  Effect.flatMap(
+    perProject(
+      routines.map(({ project }) => project),
+      plans.projects,
+      (projectId) => ask(listLive(context, projectId)),
+    ),
+    (lives) =>
+      Effect.map(
+        planned(
+          context,
+          [
+            "routines",
+            routines,
+            ({ agent, project }) =>
+              skips(plans.projects, project) || skips(plans.agents, agent),
+          ],
+          routineDecision(context, plans, lives),
+        ),
+        (items) => items.map(listedIn(idsOf(lives))),
+      ),
+  );
+
+type Native = {
+  readonly adoptedSessionId?: string;
+  readonly executor: string;
+  readonly nativeId: string;
+};
+
+/** The native sessions the Node listed; not `complete` when a source failed or left sessions out. */
+type Listing = {
+  readonly complete: boolean;
+  readonly listed: readonly Native[];
+};
+
+const INCOMPLETE = skip(
+  "The Node did not list every native session, so the plan cannot place this one: plan again.",
+);
+
+/** A native session against the Node's own listing: adopted, there to adopt, or not there. */
+const nativeDecision = (
+  pointer: Omit<Native, "adoptedSessionId">,
+  { complete, listed }: Listing,
+): Decision => {
+  const match = listed.find(
+    ({ executor, nativeId }) =>
+      executor === pointer.executor && nativeId === pointer.nativeId,
+  );
+  if (match?.adoptedSessionId !== undefined)
+    return held(match.adoptedSessionId, "native-id");
+  if (match !== undefined) return CREATE;
+  return complete
+    ? skip(
+        `The Node does not list this native session among those of the last ${String(MAX_DISCOVERY_WINDOW_DAYS)} days.`,
+      )
+    : INCOMPLETE;
+};
+
+const sessionDecision =
+  (listing: Listing) =>
+  ({ project, transcript }: Item<"sessions">): Decision => {
+    if ("location" in transcript)
+      return skip("No importer reads a transcript file yet.");
+    return project === undefined
+      ? skip("An adoption runs in the Workspace of a Project: give 'project'.")
+      : nativeDecision(transcript, listing);
+  };
+
+/** Every native session the Node lists, adopted or not, page by page, and whether each page was complete. */
+const natives = (context: PlanScope): Read<Listing> =>
+  Effect.map(
+    pages((cursor) =>
+      Effect.map(
+        ask(
+          context.dependencies.listDiscoveredSessions?.({
+            ...(cursor === undefined ? {} : { cursor }),
+            limit: MAX_DISCOVERY_PAGE_SIZE,
+            sinceDays: MAX_DISCOVERY_WINDOW_DAYS,
+            sources: SOURCES,
+          }),
+        ),
+        ({ nextCursor, ...page }) => ({
+          items: [page],
+          ...(nextCursor === undefined ? {} : { nextCursor }),
+        }),
+      ),
+    ),
+    (listed) => ({
+      complete: listed.every(
+        ({ sourceErrors, truncatedSources = [] }) =>
+          sourceErrors.length === 0 && truncatedSources.length === 0,
+      ),
+      listed: listed.flatMap(({ items }) => items),
+    }),
+  );
+
+/** The Maia Sessions that hold a native session of the listing. */
+const adoptedIn = ({ listed }: Listing): readonly string[] =>
+  listed.flatMap(({ adoptedSessionId }) => adoptedSessionId ?? []);
+
+/**
+ * Session pointers: a native session a Maia Session adopted is the same
+ * session, one the Node lists is there to adopt, and one it does not list is
+ * skipped. A receipt counts while the listing shows its Session.
+ */
+export const planSessions = (
+  context: PlanScope,
+  sessions: Items<"sessions">,
+  projects: readonly PlanItem[],
+): Plans =>
+  Effect.flatMap(
+    sessions.some(({ transcript }) => "executor" in transcript)
+      ? natives(context)
+      : Effect.succeed({ complete: true, listed: [] }),
+    (listing) =>
+      Effect.map(
+        planned(
+          context,
+          ["sessions", sessions, ({ project }) => skips(projects, project)],
+          sessionDecision(listing),
+        ),
+        (items) =>
+          items.map(
+            listedIn(
+              adoptedIn(listing),
+              listing.complete ? undefined : INCOMPLETE,
+            ),
+          ),
+      ),
+  );
+
+type Registered = {
+  readonly host: string;
+  readonly name: string;
+  readonly state: string;
+};
+
+/** A registry record stays while a host installs, fails or goes: `ready` alone is a host the Node reaches. */
+const ready = ({ state }: Registered): boolean => state === "ready";
+
+const NOT_READY = skip(
+  "The registry holds a remote Node of this name that is not ready.",
+);
+
+const hostDecision =
+  (local: boolean, nodes: readonly Registered[]) =>
+  ({ name, reach }: Item<"hosts">, commandId: string): Decision => {
+    if (!local)
+      return skip(
+        "A host registers on this machine's Node: plan it without '--node'.",
+      );
+    if (reach.transport !== "ssh")
+      return skip("A Node reaches another machine over ssh.");
+    const host = reach.address;
+    const input = { commandId, host, name };
+    if (!remoteNodeRegisterPreviewParametersSchema.safeParse(input).success)
+      return skip(
+        "The host does not fit a remote Node: check its name and address.",
+      );
+    const match = nodes.find((node) => node.name === name);
+    if (match === undefined) return CREATE;
+    if (!ready(match)) return NOT_READY;
+    return match.host === host
+      ? held(name, "name")
+      : skip("A remote Node of this name is registered at another address.");
+  };
+
+/**
+ * Hosts: a ready remote Node of the same name and address in this machine's
+ * registry is the same host. A receipt counts while the registry lists its
+ * name as ready.
+ */
+export const planHosts = (context: PlanScope, hosts: Items<"hosts">): Plans => {
+  const local = context.node === undefined;
+  const registered: Read<readonly Registered[]> =
+    local && hosts.length > 0
+      ? Effect.map(
+          ask(context.dependencies.listRemoteNodes?.({})),
+          ({ nodes }) => nodes,
+        )
+      : Effect.succeed([]);
+  return Effect.flatMap(registered, (nodes) =>
+    Effect.map(
+      planned(context, ["hosts", hosts], hostDecision(local, nodes)),
+      (items) =>
+        items.map(listedIn(nodes.filter(ready).map(({ name }) => name))),
+    ),
+  );
+};

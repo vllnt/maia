@@ -30,6 +30,7 @@
 - [Sync skills across Nodes](docs/getting-started/sync-skills.mdx): Preview, confirm and apply one digest-pinned skills set on each Node you name, with one receipt per Node, then roll every Node back.
 - [Give a bot access over MCP](docs/getting-started/bots.mdx): Add a bot principal with one role and its own token, connect an MCP client to the Node over Streamable HTTP, and revoke the bot when it is done.
 - [Follow changes on a Node](docs/getting-started/change-records.mdx): The Node signals each change with a record that names what moved and holds no data. A client reads the list again when its record arrives.
+- [Plan a migration from one file](docs/getting-started/migrate.mdx): Describe a set-up in one maia.migration/v1 file, then preview what Maia would import with maia migrate plan. The plan writes nothing.
 
 ## Executors
 

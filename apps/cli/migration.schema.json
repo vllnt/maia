@@ -1,0 +1,414 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "agents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "executor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "instructions": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 16384
+          },
+          "memory": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "createdAt": {
+                  "type": "string",
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$"
+                },
+                "sourceId": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 16384
+                }
+              },
+              "required": ["sourceId", "text"],
+              "additionalProperties": false
+            },
+            "maxItems": 64
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "project": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+          },
+          "sourceId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+          }
+        },
+        "required": ["instructions", "name", "sourceId"],
+        "additionalProperties": false,
+        "description": "An agent or persona: its instructions, the project it works in, the executor that runs it, and what it remembers."
+      },
+      "maxItems": 64
+    },
+    "hosts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "reach": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string",
+                "maxLength": 255,
+                "pattern": "^(?:(?![A-Za-z0-9._-]*[A-Za-z0-9]{17})[A-Za-z_][A-Za-z0-9._-]{0,31}@)?[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\\d{1,5})?$"
+              },
+              "credential": {
+                "type": "object",
+                "properties": {
+                  "secret": {
+                    "type": "string",
+                    "pattern": "^(?![\\s\\S]*[A-Za-z0-9]{17})(?!(?:\\D*\\d){9})"
+                  }
+                },
+                "required": ["secret"],
+                "additionalProperties": false,
+                "description": "A credential by the name of a secret, never its value: the importing person stores the value with `maia secret`."
+              },
+              "transport": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32
+              }
+            },
+            "required": ["address", "transport"],
+            "additionalProperties": false
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "sourceId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+          }
+        },
+        "required": ["name", "reach", "sourceId"],
+        "additionalProperties": false,
+        "description": "A machine of the set-up and how another machine reaches it."
+      },
+      "maxItems": 64
+    },
+    "origin": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$",
+      "description": "The name of the set-up the file describes, the same on every export: a `sourceId` names an item within its origin and its list."
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "credential": {
+            "type": "object",
+            "properties": {
+              "secret": {
+                "type": "string",
+                "pattern": "^(?![\\s\\S]*[A-Za-z0-9]{17})(?!(?:\\D*\\d){9})"
+              }
+            },
+            "required": ["secret"],
+            "additionalProperties": false,
+            "description": "A credential by the name of a secret, never its value: the importing person stores the value with `maia secret`."
+          },
+          "defaultBranch": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 4096,
+            "pattern": "^(?![\\s\\S]*(?:^|\\/)\\.\\.(?:\\/|$))\\/"
+          },
+          "remote": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^(?:(?:https?|git):\\/\\/[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\\d{1,5})?(?:\\/[A-Za-z0-9._~/-]*)?|ssh:\\/\\/(?:(?![A-Za-z0-9._-]*[A-Za-z0-9]{17})[A-Za-z_][A-Za-z0-9._-]{0,31}@)?[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\\d{1,5})?(?:\\/[A-Za-z0-9._~/-]*)?|(?![A-Za-z0-9._-]*[A-Za-z0-9]{17})[A-Za-z_][A-Za-z0-9._-]{0,31}@[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\\d{1,5})?:[A-Za-z0-9._~/-]+)$"
+          },
+          "sourceId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+          }
+        },
+        "required": ["name", "sourceId"],
+        "additionalProperties": false,
+        "description": "A project and its repository: a folder on the Node's machine (`path`, absolute), a remote, or both."
+      },
+      "maxItems": 64
+    },
+    "routines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "executor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "project": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536
+          },
+          "schedule": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "expression": {
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "type": "string"
+                  }
+                },
+                "required": ["expression", "timezone"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "everyMinutes": {
+                    "type": "integer"
+                  },
+                  "startsAt": {
+                    "type": "string"
+                  }
+                },
+                "required": ["everyMinutes", "startsAt"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "string"
+                  }
+                },
+                "required": ["at"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "event": {
+                    "type": "string"
+                  }
+                },
+                "required": ["event"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "sourceId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+          }
+        },
+        "required": ["name", "project", "prompt", "schedule", "sourceId"],
+        "additionalProperties": false,
+        "description": "A scheduled prompt in a project, run by an agent of this file or by an executor."
+      },
+      "maxItems": 64
+    },
+    "schema": {
+      "type": "string",
+      "enum": ["maia.migration/v1"]
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "endedAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "project": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+          },
+          "sourceId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+          },
+          "startedAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?(?:Z|[+-]\\d{2}:\\d{2})$"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "transcript": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "executor": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "nativeId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  }
+                },
+                "required": ["executor", "nativeId"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "location": {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "pattern": "^(?![\\s\\S]*(?:^|\\/)\\.\\.(?:\\/|$))[^/]"
+                  }
+                },
+                "required": ["location"],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "required": ["sourceId", "transcript"],
+        "additionalProperties": false,
+        "description": "A pointer to one session's history, never the transcript: an executor's native session, or a transcript file at a `location` relative to the folder of the migration file."
+      },
+      "maxItems": 64
+    },
+    "skills": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "contentHash": {
+            "type": "string",
+            "pattern": "^sha256:[0-9a-f]{64}$"
+          },
+          "credential": {
+            "type": "object",
+            "properties": {
+              "secret": {
+                "type": "string",
+                "pattern": "^(?![\\s\\S]*[A-Za-z0-9]{17})(?!(?:\\D*\\d){9})"
+              }
+            },
+            "required": ["secret"],
+            "additionalProperties": false,
+            "description": "A credential by the name of a secret, never its value: the importing person stores the value with `maia secret`."
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "folder": {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "pattern": "^(?![\\s\\S]*(?:^|\\/)\\.\\.(?:\\/|$))[^/]"
+                  }
+                },
+                "required": ["folder"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "maxLength": 4096,
+                    "pattern": "^(?![\\s\\S]*(?:^|\\/)\\.\\.(?:\\/|$))[^/]"
+                  },
+                  "repository": {
+                    "type": "string",
+                    "maxLength": 2048,
+                    "pattern": "^(?:(?:https?|git):\\/\\/[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\\d{1,5})?(?:\\/[A-Za-z0-9._~/-]*)?|ssh:\\/\\/(?:(?![A-Za-z0-9._-]*[A-Za-z0-9]{17})[A-Za-z_][A-Za-z0-9._-]{0,31}@)?[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\\d{1,5})?(?:\\/[A-Za-z0-9._~/-]*)?|(?![A-Za-z0-9._-]*[A-Za-z0-9]{17})[A-Za-z_][A-Za-z0-9._-]{0,31}@[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::\\d{1,5})?:[A-Za-z0-9._~/-]+)$"
+                  },
+                  "revision": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  }
+                },
+                "required": ["repository"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "sourceId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+          }
+        },
+        "required": ["contentHash", "name", "source", "sourceId"],
+        "additionalProperties": false,
+        "description": "A skill by reference, and the hash of its content: a `folder` relative to the folder of the migration file, or a `repository` with a `path` relative to its root."
+      },
+      "maxItems": 64
+    }
+  },
+  "required": ["origin", "schema"],
+  "additionalProperties": false,
+  "title": "maia.migration/v1",
+  "description": "A set-up to import with `maia migrate`: the file names its `origin`, and every item carries a `sourceId` that stays the same on every export."
+}

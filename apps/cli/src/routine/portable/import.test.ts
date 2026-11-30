@@ -12,7 +12,7 @@ import {
   type CliDependencyResolver,
   type CliIo,
   makeCli,
-} from "../index.js";
+} from "../../index.js";
 import {
   CREDENTIALS,
   PROMPT_BODY,
@@ -20,7 +20,7 @@ import {
   ROUTINE_PROMPT,
   type RoutineSlots,
   routineText,
-} from "../testing/routine-file.js";
+} from "../../testing/routine-file.js";
 
 const at = "2026-10-01T00:00:00.000Z";
 const nextFire = "2026-10-02T05:30:00.000Z";

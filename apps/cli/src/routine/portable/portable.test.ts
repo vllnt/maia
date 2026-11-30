@@ -12,7 +12,7 @@ import {
   ROUTINE_NAME,
   ROUTINE_PROMPT,
   routineText,
-} from "../testing/routine-file.js";
+} from "../../testing/routine-file.js";
 
 import {
   holdsDefinition,

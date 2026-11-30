@@ -316,7 +316,8 @@ const localOperationError = (code: string): ProtocolError | undefined => {
   return undefined;
 };
 
-const operationError = (error: unknown): ProtocolError => {
+/** The error a failed connection or operation reports: the Node's own answer when it gave one. */
+export const operationError = (error: unknown): ProtocolError => {
   if (error instanceof CliLocalNodeError) return error.error;
   const remoteError =
     error instanceof Error && "remoteError" in error

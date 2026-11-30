@@ -8,6 +8,7 @@ import { EXECUTION_TREE } from "../execution/tree/index.js";
 import { PR_TREE } from "../github/tree/index.js";
 import { GOAL_TREE } from "../goal/tree/index.js";
 import { SAFETY_TREE } from "../hold/tree/index.js";
+import { MIGRATE_TREE } from "../migrate/tree/index.js";
 import { RUN_TREE } from "../orchestration/tree/index.js";
 import { PANEL_TREE } from "../panel/tree/index.js";
 import { PRINCIPAL_TREE } from "../principal/tree/index.js";
@@ -84,12 +85,13 @@ export const TREE_FRAGMENTS: readonly TreeFragment[] = [
   PANEL_TREE,
   SKILLS_SYNC_TREE,
   PRINCIPAL_TREE,
+  MIGRATE_TREE,
   LOCAL_TREE,
 ];
 
 /** Root commands in help order, by section. */
 export const TREE_SECTIONS = [
-  ["Start and sign in", ["setup", "login", "status"]],
+  ["Start and sign in", ["setup", "login", "status", "migrate"]],
   [
     "Work",
     ["inbox", "session", "run", "board", "routine", "pr", "goal", "import"],

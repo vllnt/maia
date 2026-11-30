@@ -10,7 +10,7 @@ import {
 
 import { cell } from "../command-line/index.js";
 
-import type { ImportedEntry, ImportPlan, ImportResult } from "./batch.js";
+import type { ImportedEntry, ImportPlan, ImportResult } from "./batch/index.js";
 
 /**
  * Compact text for people and model coordinators: one line per item, tab

@@ -6,7 +6,10 @@ import {
   type Routine,
   type RoutineCreateConfirmParameters,
   type RoutineCreateConfirmResult,
+  type RoutineCreatePreviewParameters,
   type RoutineCreatePreviewResult,
+  type RoutineListParameters,
+  type RoutineListResult,
 } from "@maiaos/sdk";
 import type * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
@@ -16,20 +19,19 @@ import {
   type OutputContext,
   reportError,
   writeSuccess,
-} from "../command-line/emit/index.js";
+} from "../../command-line/emit/index.js";
 import {
   CliArgumentError,
   LOCAL_NODE,
   parseOptions,
-} from "../command-line/input/index.js";
+} from "../../command-line/input/index.js";
 import {
   readTwoPhaseMode,
   runTwoPhase,
   TWO_PHASE_FLAGS,
-} from "../command-line/two-phase/index.js";
-import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
+} from "../../command-line/two-phase/index.js";
+import type { CliNodeEffect, CliNodeResult } from "../../local-node/index.js";
 
-import type { RoutineCliDependencies } from "./client.js";
 import { type FileOptions, mapFile, routineFiles } from "./import-files.js";
 import {
   type CliRoutineImport,
@@ -54,12 +56,25 @@ type CliServices = Crypto.Crypto;
 
 type CommandEffect = Effect.Effect<number, CliArgumentError, CliServices>;
 
+/** The routine operations an import calls, as the routine client gives them. */
+type RoutineOperations = {
+  readonly confirmRoutineCreate: (
+    input: RoutineCreateConfirmParameters,
+  ) => CliNodeEffect<RoutineCreateConfirmResult>;
+  readonly listRoutines: (
+    input: RoutineListParameters,
+  ) => CliNodeEffect<RoutineListResult>;
+  readonly previewRoutineCreate: (
+    input: RoutineCreatePreviewParameters,
+  ) => CliNodeEffect<RoutineCreatePreviewResult>;
+};
+
 /**
- * What an import needs of the CLI's context, kept structural so this file
+ * What an import needs of the CLI's context, kept structural so this folder
  * stays out of the command-tree cycle.
  */
 type CommandContext = OutputContext & {
-  readonly dependencies: Partial<RoutineCliDependencies>;
+  readonly dependencies: Partial<RoutineOperations>;
   readonly node?: string;
 };
 
@@ -78,7 +93,8 @@ type Refused = {
   readonly name: string;
 };
 
-type Ready = {
+/** A routine mapped onto a create input and placed on its Node. */
+export type Ready = {
   readonly file: string;
   readonly kind: "ready";
   readonly mapped: MappedRoutine;
@@ -104,6 +120,31 @@ type Plan = {
 
 type Result = CliRoutineImport["result"];
 
+/** The Node the command addresses. */
+const addressed = (context: CommandContext): Target => ({
+  context,
+  node: context.node ?? LOCAL_NODE,
+});
+
+/**
+ * A routine another command already mapped onto a create input, placed on the
+ * addressed Node: what `classify` takes when the routine comes from no file
+ * of the portable format.
+ */
+export const readyOf = (
+  context: CommandContext,
+  {
+    input,
+    name,
+  }: { readonly input: MappedRoutine["input"]; readonly name: string },
+): Ready => ({
+  file: name,
+  kind: "ready",
+  mapped: { collect: 0, host: ANY_HOST, ignored: [], input },
+  name,
+  target: addressed(context),
+});
+
 /** The Node a file's `host` names: the addressed one for `any`, else the known Node of that name. */
 const targetFor = (
   context: CommandContext,
@@ -111,7 +152,7 @@ const targetFor = (
   bindNode: BindNode,
 ): Effect.Effect<Target, ImportRefusal, CliServices> => {
   if (host === ANY_HOST || host === context.node)
-    return Effect.succeed({ context, node: context.node ?? LOCAL_NODE });
+    return Effect.succeed(addressed(context));
   if (context.node !== undefined)
     return refusal(
       "host_mismatch",
@@ -170,7 +211,7 @@ const withoutRepeats = (drafts: readonly Draft[]): readonly Draft[] =>
   );
 
 /** The Project's live routines on one Node. Names are unique among them; disabled routines do not count. */
-const listLive = (
+export const listLive = (
   context: CommandContext,
   projectId: string,
 ): CliNodeEffect<readonly Routine[]> =>
@@ -264,7 +305,10 @@ type Classified = {
 };
 
 /** A live routine of the same name and definition leaves the file unchanged; another definition makes it conflict. */
-const classify = (draft: Ready, live: readonly Routine[]): Classified => {
+export const classify = (
+  draft: Ready,
+  live: readonly Routine[],
+): Classified => {
   const entry = entryOf(draft);
   const match = live.find(({ name }) => name === draft.name);
   if (match === undefined) return { create: draft, entry };

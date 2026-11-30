@@ -12,13 +12,13 @@ import type * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { jsonLine } from "../command-line/emit/index.js";
-import { CliArgumentError } from "../command-line/input/index.js";
+import { jsonLine } from "../../command-line/emit/index.js";
+import { CliArgumentError } from "../../command-line/input/index.js";
 import {
   type CliNodeEffect,
   type CliNodeResult,
   newCliIdentifier,
-} from "../local-node/index.js";
+} from "../../local-node/index.js";
 
 import {
   type ManifestEntry,

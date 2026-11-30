@@ -18,6 +18,8 @@ import {
   requirePositionals,
 } from "../command-line/index.js";
 
+import { SOURCES } from "./batch/index.js";
+
 /** The permission the schema accepts for the executor, or undefined when no vendor defines it; `session create` checks its own the same way. */
 export const validPermission = (
   permission: string,
@@ -37,7 +39,6 @@ export const validPermission = (
 };
 
 type Source = DiscoverySessionsListParameters["sources"][number];
-const SOURCES: readonly Source[] = ["claude", "codex"];
 
 const readSources = (value: string | undefined): readonly Source[] => {
   if (value === undefined) return SOURCES;

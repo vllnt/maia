@@ -1,4 +1,4 @@
-import { cell, formatRows } from "../command-line/emit/index.js";
+import { cell, formatRows } from "../../command-line/emit/index.js";
 
 /** What `routine import` did, or would do, with one routine file. */
 export type RoutineImportEntry = {

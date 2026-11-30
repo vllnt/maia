@@ -1,0 +1,179 @@
+import type { ProtocolError } from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
+
+import { LOCAL_NODE } from "../command-line/input/index.js";
+import { operationError } from "../local-node/index.js";
+
+import {
+  planAgents,
+  planHosts,
+  planProjects,
+  planRoutines,
+  planSessions,
+} from "./classes.js";
+import { MIGRATION_SCHEMA, type MigrationFile } from "./format.js";
+import {
+  type Decision,
+  hashOf,
+  type NodeIdentity,
+  type PlanContext,
+  type PlanItem,
+  type Read,
+  unsupported,
+} from "./item.js";
+
+/** The classes of a plan, in the order an apply takes them: an item follows what it refers to. */
+export const PLAN_CLASSES = [
+  "projects",
+  "agents",
+  "memory",
+  "routines",
+  "skills",
+  "sessions",
+  "hosts",
+] as const;
+
+/** One class of a plan: its counts, its items, and why no operation imports the class yet. */
+export type PlanClass = {
+  readonly count: number;
+  readonly create: number;
+  readonly exists: number;
+  readonly items: readonly PlanItem[];
+  readonly notImportable?: { readonly reason: string };
+  readonly skip: number;
+};
+
+/** The Node a plan read: the name the command addressed it by, and what the Node says of itself. */
+export type PlannedNode = NodeIdentity & { readonly name: string };
+
+/**
+ * What `maia migrate plan` prints: a forecast made from reads. Two runs over
+ * the same file and the same running Node give the same plan while the Node
+ * holds the same records.
+ */
+export type MigrationPlan = {
+  readonly classes: Readonly<Record<(typeof PLAN_CLASSES)[number], PlanClass>>;
+  readonly digest: string;
+  readonly fileHash: string;
+  readonly node: PlannedNode;
+  readonly schema: typeof MIGRATION_SCHEMA;
+};
+
+/** The classes no operation imports yet, each with the reason. */
+const NOT_IMPORTABLE = {
+  memory: { reason: "Maia has no Agent memory store yet." },
+  skills: {
+    reason:
+      "A Node takes its skills as one set pinned by digest; no operation adds one referenced skill yet.",
+  },
+} as const;
+
+const count = (items: readonly PlanItem[], action: Decision["action"]) =>
+  items.filter((item) => item.action === action).length;
+
+const classOf = (
+  items: readonly PlanItem[],
+  notImportable?: PlanClass["notImportable"],
+): PlanClass => ({
+  count: items.length,
+  create: count(items, "create"),
+  exists: count(items, "exists"),
+  items,
+  ...(notImportable === undefined || items.length === 0
+    ? {}
+    : { notImportable }),
+  skip: count(items, "skip"),
+});
+
+/** The items of the two classes no operation imports yet, each with its class's reason. */
+const unsupportedOf = ({ agents = [], skills = [] }: MigrationFile) => ({
+  memory: classOf(
+    agents.flatMap(({ memory = [], sourceId }) =>
+      memory.map((entry) =>
+        unsupported(
+          `${sourceId}/${entry.sourceId}`,
+          entry,
+          NOT_IMPORTABLE.memory.reason,
+        ),
+      ),
+    ),
+    NOT_IMPORTABLE.memory,
+  ),
+  skills: classOf(
+    skills.map((item) =>
+      unsupported(item.sourceId, item, NOT_IMPORTABLE.skills.reason),
+    ),
+    NOT_IMPORTABLE.skills,
+  ),
+});
+
+const UNIDENTIFIED: ProtocolError = {
+  code: "node_unavailable",
+  message: "The Node did not say which Node it is, so no plan binds to it.",
+  retryable: true,
+};
+
+/**
+ * The addressed Node, as it identifies itself when the command connects: no
+ * request of its own. A connection the Node refused ends with the Node's own
+ * answer, as every other read does.
+ */
+const nodeOf = (context: PlanContext): Read<PlannedNode> => {
+  const { readStatus } = context.dependencies;
+  return readStatus === undefined
+    ? Effect.fail(UNIDENTIFIED)
+    : Effect.suspend(readStatus).pipe(
+        Effect.map(({ instanceId, profile }) => ({
+          instanceId,
+          name: context.node ?? LOCAL_NODE,
+          profile,
+        })),
+        Effect.mapError(operationError),
+      );
+};
+
+/** The forecast of every class, from reads of the addressed Node. */
+const classesOf = (
+  file: MigrationFile,
+  context: PlanContext,
+): Read<MigrationPlan["classes"]> =>
+  Effect.gen(function* () {
+    const { hosts = [], origin, routines = [], sessions = [] } = file;
+    const { agents: personas = [], projects: folders = [] } = file;
+    const scope = { ...context, origin };
+    const projects = yield* planProjects(scope, folders);
+    const agents = yield* planAgents(scope, personas, projects);
+    const plans = { agents, projects };
+    return {
+      ...unsupportedOf(file),
+      agents: classOf(agents),
+      hosts: classOf(yield* planHosts(scope, hosts)),
+      projects: classOf(projects),
+      routines: classOf(yield* planRoutines(scope, routines, plans)),
+      sessions: classOf(yield* planSessions(scope, sessions, projects)),
+    };
+  });
+
+/**
+ * The plan of a migration file on the Node the command addresses. Every call
+ * is a read operation, so the plan writes nothing on any Node. The plan is a
+ * forecast: the Node decides each item when an apply asks it. The digest
+ * covers a hash of the whole file, the Node's identity and the forecast, so
+ * an apply by that digest runs the same file against the same running Node
+ * with the forecast a person or an agent reviewed.
+ */
+export const planMigration = (
+  file: MigrationFile,
+  context: PlanContext,
+): Read<MigrationPlan> =>
+  Effect.gen(function* () {
+    const classes = yield* classesOf(file, context);
+    const node = yield* nodeOf(context);
+    const body = {
+      classes,
+      fileHash: hashOf(file),
+      node,
+      schema: MIGRATION_SCHEMA,
+    } as const;
+    return { ...body, digest: hashOf(body) };
+  });

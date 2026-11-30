@@ -1,5 +1,6 @@
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type {
+  DiscoverySessionsListParameters,
   SessionAdoptPreviewParameters,
   VendorExecutorId,
 } from "@maiaos/sdk";
@@ -8,12 +9,15 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 
-import { CliArgumentError } from "../command-line/input/index.js";
+import { CliArgumentError } from "../../command-line/input/index.js";
 
 /** Most sessions one import adopts; its preview artifact stays under the 64 KiB stdin bound. */
 export const MAX_IMPORT_ENTRIES = 64;
 /** The CLI's stdin reader cuts a pipe at 65,536 bytes; a manifest file and a preview artifact each stay within it. */
 export const MAX_IMPORT_BYTES = 64 * 1024;
+/** Every source a discovery scan reads; a manifest names sessions such a scan found. */
+export const SOURCES: readonly DiscoverySessionsListParameters["sources"][number][] =
+  ["claude", "codex"];
 
 const ENTRY_KEYS = new Set([
   "attestEnded",
@@ -49,14 +53,15 @@ const unreadable = () =>
 /** Reads the manifest file: a bounded, UTF-8 JSON text. */
 export const readManifestFile = (
   path: string,
+  maxBytes = MAX_IMPORT_BYTES,
 ): Effect.Effect<string, CliArgumentError> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const info = yield* fs.stat(path);
     if (info.type !== "File") return yield* unreadable();
-    if (Number(info.size) > MAX_IMPORT_BYTES)
+    if (Number(info.size) > maxBytes)
       return yield* invalid(
-        `The import file must be at most ${String(MAX_IMPORT_BYTES)} bytes.`,
+        `The import file must be at most ${String(maxBytes)} bytes.`,
       );
     const bytes = yield* fs.readFile(path);
     return yield* Effect.try({

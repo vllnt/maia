@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 
-import { cell } from "../command-line/emit/index.js";
+import { cell } from "../../command-line/emit/index.js";
 
 /** The `schema` value of a routine file `routine import` maps. */
 export const ROUTINE_FILE_SCHEMA = "vllnt.routine/v1";
@@ -132,6 +132,10 @@ const where = ({ issues }: ReturnType<typeof describeIssues>): string =>
     .map(cell)
     .join("; ");
 
+/** The first problems of a decode, each as its place and kind, never a value. */
+export const issuesOf = (issue: SchemaIssue.Issue): string =>
+  where(describeIssues(issue));
+
 const decodeRoutineFile = (
   text: string,
 ): Effect.Effect<RoutineFile, ImportRefusal> =>
@@ -142,7 +146,7 @@ const decodeRoutineFile = (
     (document) =>
       Effect.catch(decodeFile(document), ({ issue }) =>
         invalid(
-          `The file is not a ${ROUTINE_FILE_SCHEMA} routine: ${where(describeIssues(issue))}.`,
+          `The file is not a ${ROUTINE_FILE_SCHEMA} routine: ${issuesOf(issue)}.`,
         ),
       ),
   );
@@ -274,7 +278,7 @@ export type MapOptions = {
 };
 
 /** The same command ID for the same mapped routine, so a retry reuses it. */
-const commandIdOf = (draft: object): string =>
+export const commandIdOf = (draft: object): string =>
   `command_${createHash("sha256").update(JSON.stringify(draft)).digest("hex").slice(0, 32)}`;
 
 const checkSize = (prompt: string): Effect.Effect<void, ImportRefusal> => {

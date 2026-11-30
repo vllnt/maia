@@ -108,7 +108,6 @@
       "lacks": "--yes",
       "leaf": "node pair redeem"
     },
-    { "action": "migrate plan", "lacks": "leaf" },
     { "action": "migrate apply", "lacks": "leaf" },
     { "action": "migrate verify", "lacks": "leaf" }
   ]

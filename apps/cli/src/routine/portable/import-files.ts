@@ -5,8 +5,8 @@ import { readFileNoFollow } from "@maiaos/sdk/node/effect";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import { cell } from "../command-line/emit/index.js";
-import { CliArgumentError } from "../command-line/input/index.js";
+import { cell } from "../../command-line/emit/index.js";
+import { CliArgumentError } from "../../command-line/input/index.js";
 
 import {
   type ImportRefusal,

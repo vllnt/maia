@@ -28,11 +28,12 @@ import {
   firstFailure,
   type ImportPlan,
   type ImportResult,
+  parseManifest,
   previewImport,
   readImportPlan,
-} from "./batch.js";
+  readManifestFile,
+} from "./batch/index.js";
 import { readAdopt, readHistory, readScan } from "./input.js";
-import { parseManifest, readManifestFile } from "./manifest.js";
 import {
   formatAdoptConfirm,
   formatAdoptPreview,
