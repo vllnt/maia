@@ -1,7 +1,13 @@
 import type { TurnShowResult } from "@maiaos/sdk";
 import { Clock, Effect, Option, Ref } from "effect";
 
-import { type EveryPage, readEveryPage, readNode } from "../connection";
+import {
+  type EveryPage,
+  type Fault,
+  readEveryPage,
+  readNode,
+  retriedFault,
+} from "../connection";
 import { listProjects } from "../projects";
 import type { SessionEntry } from "../session-state";
 import { listProjectSessions } from "../sessions";
@@ -21,10 +27,35 @@ import { resultLineOf, showsLatestAnswer, viewStatusOf } from "./rows";
 /** The largest page the Node serves for a list. */
 const PAGE_SIZE = 100;
 
-/** A read the Node may refuse or not offer: absent then, and the shell shows nothing for it. */
-const optional = <TValue, TFault, TContext>(
-  read: Effect.Effect<TValue, TFault, TContext>,
-) => read.pipe(Effect.option, Effect.map(Option.getOrUndefined));
+/** A list's read that failed for a moment (`retriedFault`: offline or busy): the snapshot keeps the list's last answer. */
+const HELD = "held" as const;
+
+/**
+ * A list the Node may refuse or not offer: its answer; absent when the Node
+ * refuses it or does not offer it, so the shell shows nothing for it, even
+ * a list it showed before; `HELD` when the read failed for a moment.
+ */
+const optional = <TValue, TContext>(
+  read: Effect.Effect<TValue, Fault, TContext>,
+) =>
+  read.pipe(
+    Effect.catch((error) =>
+      Effect.succeed(retriedFault(error) ? HELD : undefined),
+    ),
+  );
+
+/** A list's answer, or none when its read failed or the Node refused it. */
+const answeredOf = <TValue>(read: TValue | typeof HELD | undefined) =>
+  read === HELD ? undefined : read;
+
+/** A list's part of the snapshot from its answer; `HELD` and absent pass through. */
+const partOf = <TValue, TPart>(
+  read: TValue | typeof HELD | undefined,
+  part: (value: TValue) => TPart,
+): TPart | typeof HELD | undefined => {
+  if (read === HELD) return HELD;
+  return read === undefined ? undefined : part(read);
+};
 
 /** A page as `readEveryPage` takes it: the rows, and the cursor of the next page when the Node names one. */
 const pageOf = <TItem>({
@@ -170,6 +201,8 @@ export type ResultCache = Ref.Ref<ReadonlyMap<string, string>>;
 export type ReadCache = {
   readonly histories: HeldHistories;
   readonly models: Ref.Ref<ModelLists>;
+  /** The snapshot's lists as the Node last answered each (`listedParts`), until a sign-out (`snapshotOf`). */
+  readonly parts: Ref.Ref<HeldParts>;
   readonly results: ResultCache;
   readonly shown: Ref.Ref<Option.Option<ReadTranscript>>;
 };
@@ -178,6 +211,7 @@ export type ReadCache = {
 export const makeReadCache = (): ReadCache => ({
   histories: makeHeldHistories(),
   models: Ref.makeUnsafe<ModelLists>(new Map()),
+  parts: Ref.makeUnsafe<HeldParts>({}),
   results: Ref.makeUnsafe<ReadonlyMap<string, string>>(new Map()),
   shown: Ref.makeUnsafe(Option.none<ReadTranscript>()),
 });
@@ -251,13 +285,6 @@ const readResults = (cache: ResultCache, entries: readonly SessionEntry[]) =>
     return yield* Ref.get(cache);
   });
 
-/**
- * One read of everything the shell shows from the Node: its Projects and
- * their Sessions (a failure fails the read, so the page keeps its last
- * answer), and the Agents, Routines, usage, goal boards, gateway models and
- * DONE results, each of which the Node may refuse on its own without hiding
- * the rest.
- */
 /** The Sessions of the Projects `ids`, and the parts the Node may refuse on their own. */
 const readParts = (ids: readonly string[]) =>
   Effect.all(
@@ -291,44 +318,99 @@ const moreOf = (
       };
 };
 
-/** The snapshot's parts from the lists, each absent when the Node refused it. */
+/** The snapshot's parts from the lists: each absent when the Node refused it, `HELD` when its read failed for a moment. */
 const listedParts = (ids: readonly string[]) =>
   readParts(ids).pipe(
     Effect.map(
-      ([sessions, agents, routines, usage, boards, runs, containers]) => {
-        const more = moreOf(sessions.more, agents, routines?.past);
-        return {
-          ...(agents === undefined ? {} : { agents: agents.items }),
-          ...(boards === undefined ? {} : { boards }),
-          byProject: sessions.byProject,
-          ...(containers === undefined ? {} : { containers }),
-          ...(more === undefined ? {} : { more }),
-          ...(routines === undefined ? {} : { routines: routines.items }),
-          ...(runs === undefined ? {} : { runs }),
-          ...(usage === undefined ? {} : { usage: usage.results }),
-        };
-      },
+      ([sessions, agents, routines, usage, boards, runs, containers]) => ({
+        agents: partOf(agents, ({ items }) => items),
+        boards,
+        byProject: sessions.byProject,
+        containers,
+        more: moreOf(
+          sessions.more,
+          answeredOf(agents),
+          answeredOf(routines)?.past,
+        ),
+        routines: partOf(routines, ({ items }) => items),
+        runs,
+        usage: partOf(usage, ({ results }) => results),
+      }),
     ),
   );
 
+/** The lists of one snapshot, each its answer, absent, or `HELD`. */
+type Lists = Omit<
+  Effect.Success<ReturnType<typeof listedParts>>,
+  "byProject" | "more"
+>;
+
+/** The lists as the snapshot shows them: each its last answer, or absent. */
+type HeldParts = {
+  readonly [K in keyof Lists]?: Exclude<Lists[K], typeof HELD>;
+};
+
+/** A list's new answer, or its last one while its read fails for a moment. */
+const kept = <TValue>(
+  fresh: TValue | typeof HELD | undefined,
+  last: TValue | undefined,
+) => (fresh === HELD ? last : fresh);
+
+/** Each list's new answer; its last one while its read fails for a moment; absent once the Node refuses it. */
+const keptOf = (lists: Lists, last: HeldParts): HeldParts => ({
+  agents: kept(lists.agents, last.agents),
+  boards: kept(lists.boards, last.boards),
+  containers: kept(lists.containers, last.containers),
+  routines: kept(lists.routines, last.routines),
+  runs: kept(lists.runs, last.runs),
+  usage: kept(lists.usage, last.usage),
+});
+
+/**
+ * One read of everything the shell shows from the Node: its Projects and
+ * their Sessions (a failure fails the read, so the page keeps its last
+ * answer), and the Agents, Routines, usage, goal boards, gateway models and
+ * DONE results, each of which the Node may refuse or fail on its own without
+ * hiding the rest. Such a list keeps its last answer while its read fails
+ * for a moment (offline or busy), so one list that did not answer never
+ * empties a page; a refusal drops it, so a list a person may no longer read
+ * goes.
+ */
 export const readSnapshot = (cache: ReadCache) =>
   Effect.gen(function* () {
     const projects = yield* listProjects;
-    const parts = yield* listedParts(projects.map(({ id }) => id));
+    const { byProject, more, ...lists } = yield* listedParts(
+      projects.map(({ id }) => id),
+    );
+    const held = yield* Ref.updateAndGet(cache.parts, (last) =>
+      keptOf(lists, last),
+    );
     const results = yield* readResults(
       cache.results,
-      [...parts.byProject.values()].flat(),
+      [...byProject.values()].flat(),
     );
-    const models = yield* readModelLists(cache.models, gatewaysOf(parts.usage));
+    const models = yield* readModelLists(cache.models, gatewaysOf(held.usage));
     const readAt = yield* Clock.currentTimeMillis;
     return {
-      ...parts,
+      ...held,
+      byProject,
+      ...(more === undefined ? {} : { more }),
       models,
       projects,
       readAt,
       results,
     } satisfies LiveSnapshot;
   });
+
+/**
+ * The shell's snapshot read: the Node's snapshot while signed in. Signed
+ * out, nothing, once it forgets the lists it held, so no list one sign-in
+ * read shows under the next.
+ */
+export const snapshotOf = (cache: ReadCache, signedIn: boolean) =>
+  signedIn
+    ? readSnapshot(cache).pipe(Effect.map(Option.some))
+    : Ref.set(cache.parts, {}).pipe(Effect.as(Option.none()));
 
 /** One goal's task with its whole text, outcome and first page of its thread (`board.task.show`). */
 export const readGoalThread = (taskId: string) =>

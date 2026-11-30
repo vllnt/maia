@@ -86,10 +86,14 @@ describe("a resource", () => {
       onDefect: "offline",
     });
     const seen: number[] = [];
+    const faults: (string | undefined)[] = [];
     const done = Deferred.makeUnsafe<string>();
     const unsubscribe = resource.subscribe(() => {
       const now = resource.current();
-      if (now.status === "ready") seen.push(now.value);
+      if (now.status === "ready") {
+        seen.push(now.value);
+        faults.push(now.refreshFault);
+      }
       if (now.status === "failed")
         Deferred.doneUnsafe(done, Effect.die("blanked"));
       if (seen.includes(3)) Deferred.doneUnsafe(done, Effect.succeed("done"));
@@ -98,6 +102,8 @@ describe("a resource", () => {
     unsubscribe();
     // Read 2 failed, and the page kept read 1's value until read 3 answered.
     expect(seen).toStrictEqual([1, 1, 3]);
+    // The kept value names the failed read's fault, and read 3's answer clears it.
+    expect(faults).toStrictEqual([undefined, "offline", undefined]);
     const stopped = reads;
     await Effect.runPromise(Effect.sleep("30 millis"));
     expect(reads).toBe(stopped);

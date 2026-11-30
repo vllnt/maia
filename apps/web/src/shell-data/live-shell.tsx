@@ -85,8 +85,8 @@ import {
   makeReadCache,
   readGoalThread,
   readShownTranscript,
-  readSnapshot,
   shownTranscripts,
+  snapshotOf,
 } from "./read";
 import { resultLineOf } from "./rows";
 import {
@@ -129,7 +129,7 @@ const heldBack = (shown: Option.Option<{ readonly fault?: Fault }>) =>
 /** How long Settings waits before it reads the Node's settings again. */
 const SETTINGS_EVERY = "30 seconds";
 
-/** A read that has nothing to read: the snapshot while signed out, the transcript of no Session. */
+/** A read that has nothing to read: the opened record or the transcript of no Session. */
 const NOTHING = Effect.succeed(Option.none());
 
 /** How the Node took a message, for the bubble: a start started a turn. */
@@ -190,12 +190,11 @@ const useLiveReads = (
   const signedIn = signIn === "signed-in";
   const cache = useMemo(() => makeReadCache(), []);
   const snapshotProgram = useMemo(
-    () =>
-      signedIn ? readSnapshot(cache).pipe(Effect.map(Option.some)) : NOTHING,
+    () => snapshotOf(cache, signedIn),
     [cache, signedIn],
   );
   const snapshot = useFollowed(snapshotProgram, "offline", {
-    every: EVERY_CHANGE.every,
+    ...EVERY_CHANGE,
     wake: SNAPSHOT_WAKE,
   });
   const listed =
@@ -246,6 +245,9 @@ const useLiveReads = (
     refresh,
     status: statusOf(signIn, live !== undefined, fault),
     transcripts,
+    unreachable:
+      snapshot.state.status === "ready" &&
+      snapshot.state.refreshFault === "offline",
   };
 };
 
@@ -437,14 +439,17 @@ const goalSourceOf = ({
 type SourceParts = {
   readonly command: Command<unknown>;
   readonly live: LiveSnapshot;
-  readonly navigate: (route: Route) => void;
   /** The picker's offer from the Node; absent keeps the snapshot's. */
   readonly offer?: PickerOffer;
   readonly refresh: () => void;
+  /** Moves to an in-app address in place of this one (`useReplace`). */
+  readonly replace: (href: string) => void;
   /** The last background start, and where the next one goes. */
   readonly started: StartedState;
   /** The transcript the centre shows, or the one it waits for (`shownTranscripts`); none off a conversation. */
   readonly transcripts: readonly LiveTranscript[];
+  /** Whether the Node's last read failed after it had answered (`ShellSource.unreachable`). */
+  readonly unreachable: boolean;
 };
 
 /** Removes a queued message (`turn.cancel`), and says whether the Node removed it. */
@@ -469,7 +474,7 @@ const removeQueued = (
 
 type SendParts = Pick<
   SourceParts,
-  "command" | "live" | "navigate" | "refresh" | "started"
+  "command" | "live" | "refresh" | "replace" | "started"
 > & { readonly executor?: string };
 
 /**
@@ -479,7 +484,7 @@ type SendParts = Pick<
  * its first command id.
  */
 const sendWith =
-  ({ command, executor, live, navigate, refresh, started }: SendParts) =>
+  ({ command, executor, live, refresh, replace, started }: SendParts) =>
   (
     on: Route,
     text: string,
@@ -512,7 +517,7 @@ const sendWith =
           // A start in the background keeps the page on its next draft and says where the Session went.
           if (start?.background === true)
             started.set({ route: next, title: resultLineOf(text) });
-          else navigate(next);
+          else replace(pathOf(next));
         },
       );
     };
@@ -529,11 +534,12 @@ const sendWith =
 const sourceOf = ({
   command,
   live,
-  navigate,
   offer,
   refresh,
+  replace,
   started,
   transcripts,
+  unreachable,
 }: SourceParts): ShellSource => {
   const executor = executorOf(live.usage);
   return {
@@ -562,6 +568,7 @@ const sourceOf = ({
     }),
     now: new Date(live.readAt).toISOString(),
     refresh,
+    ...(unreachable ? { unreachable } : {}),
     ...(command.state.status === "failed" && command.state.text !== ""
       ? { notice: command.state.text }
       : {}),
@@ -569,8 +576,8 @@ const sourceOf = ({
       command,
       ...(executor === undefined ? {} : { executor }),
       live,
-      navigate,
       refresh,
+      replace,
       started,
     }),
     ...(started.value === undefined
@@ -735,8 +742,8 @@ const LiveSource = memo(function LiveSource({
   const signIn = useSignInState();
   const segments = useShellSegments();
   const route = routeOfSegments(segments);
-  const reads = useLiveReads(signIn, route);
-  const { failure, live, refresh, status, transcripts } = reads;
+  const { failure, live, refresh, status, transcripts, unreachable } =
+    useLiveReads(signIn, route);
   const thread = useGoalThread(live, goalIdOf(useShellPath()));
   const reading = useSettingsReads(route?.kind === "settings");
   const offer = usePickerOffer(signIn === "signed-in");
@@ -780,13 +787,12 @@ const LiveSource = memo(function LiveSource({
           source: sourceOf({
             command,
             live: ready,
-            navigate: (next) => {
-              replace(pathOf(next));
-            },
             ...(offer === undefined ? {} : { offer }),
             refresh,
+            replace,
             started,
             transcripts,
+            unreachable,
           }),
           status,
         };

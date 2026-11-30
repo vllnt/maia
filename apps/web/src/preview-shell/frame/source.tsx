@@ -157,6 +157,8 @@ export type ShellSource = {
     route: Route,
     onOutcome?: (outcome: WriteOutcome) => void,
   ) => void;
+  /** True while the Node's last read failed after it had answered: the page keeps that answer, and the bar shows the Node offline. */
+  readonly unreachable?: boolean;
 };
 
 const SourceContext = createContext<ShellSource | undefined>(undefined);

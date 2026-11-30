@@ -3,7 +3,13 @@ import { expect, type Page, test } from "@playwright/test";
 import { PROJECTS } from "../fixture.ts";
 
 import { expectLayoutHolds } from "./layout.ts";
-import { inProject, projectUrl, signIn, whenHydrated } from "./shell.ts";
+import {
+  inProject,
+  isMobile,
+  projectUrl,
+  signIn,
+  whenHydrated,
+} from "./shell.ts";
 
 /**
  * What a person sees while the Node has not answered yet, and when its
@@ -92,6 +98,64 @@ test.describe(
       await expect(
         page.getByRole("heading", { level: 1, name: PROJECTS.web.name }),
       ).toBeVisible();
+    });
+  },
+);
+
+/** The bar's sentence for the Node: "Connected to …", "… is offline" or "Reconnecting to …". */
+const NODE_STATE = /^(Connected to .+|.+ is offline|Reconnecting to .+)$/u;
+
+/**
+ * Expects the Node's state where a person reads it: the status mark in the
+ * bar, or below 768 px, where the bar keeps the mark out, the first line of
+ * the account menu, which this opens and closes again. It waits up to
+ * `timeout` ms for `text`.
+ */
+const expectNodeState = async (page: Page, text: string, timeout = 30_000) => {
+  if (!isMobile(page)) {
+    await expect(
+      page.getByRole("status").filter({ hasText: NODE_STATE }),
+    ).toHaveText(text, { timeout });
+    return;
+  }
+  await page.getByRole("button", { name: /^Account menu, /u }).click();
+  await expect(page.getByRole("menu").getByText(NODE_STATE)).toHaveText(text, {
+    timeout,
+  });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+};
+
+/** The person comes back to the window: the shell reads the Node again at once. */
+const focusWindow = (page: Page) =>
+  page.evaluate(() => window.dispatchEvent(new Event("focus")));
+
+test.describe(
+  "when the Node stops answering after it answered",
+  { tag: "@flow:loading-and-errors" },
+  () => {
+    test("the top bar says the Node is offline and the page keeps its data, then the bar says connected once the Node answers again", async ({
+      page,
+    }) => {
+      await signIn(page);
+      await page.goto(await projectUrl("web"));
+      await whenHydrated(page);
+      const heading = page.getByRole("heading", {
+        level: 1,
+        name: PROJECTS.web.name,
+      });
+      await expect(heading).toBeVisible();
+      await expectNodeState(page, `Connected to ${PROJECTS.web.name}`);
+      // The Node stops answering: every request fails before it reaches it.
+      await page.route(OPERATIONS, (route) => route.abort("connectionrefused"));
+      await focusWindow(page);
+      await expectNodeState(page, `${PROJECTS.web.name} is offline`);
+      await expect(heading).toBeVisible();
+      // The Node answers again: the shell reads again 10 s after a failed read,
+      // well before the 30 s safety read, so the bar says connected within 15 s.
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await expectNodeState(page, `Connected to ${PROJECTS.web.name}`, 15_000);
+      await expect(heading).toBeVisible();
     });
   },
 );

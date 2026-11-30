@@ -137,23 +137,26 @@ export const bellRowsOf = (
 /** The Sessions the Go menu offers again: the Node's newest, at most five. */
 const RECENT = 5;
 
-/** The dot of the Node's link: reconnecting while the page checks its sign-in again, else whether the Node answered. */
-const nodeStateOf = (status: ShellStatus, reconnecting: boolean) => {
-  if (reconnecting) return "reconnecting";
-  return status === "ready" ? "connected" : "offline";
+/** How the Node's link stands: whether the page checks its sign-in again, and whether the Node's last read failed after it answered. */
+type Link = { readonly reconnecting: boolean; readonly unreachable: boolean };
+
+/** The dot of the Node's link: reconnecting while the page checks its sign-in again, else whether the Node answered its last read. */
+const nodeStateOf = (status: ShellStatus, link: Link) => {
+  if (link.reconnecting) return "reconnecting";
+  return status === "ready" && !link.unreachable ? "connected" : "offline";
 };
 
 /** What the menu bar shows besides the bell: the Node's link, the operator and their recent Sessions. */
 const barOf = (
   store: PreviewStore,
   status: ShellStatus,
-  reconnecting: boolean,
+  link: Link,
 ): Omit<TopBarData, "notifications" | "usage"> => ({
   node: {
     name:
       store.data.workspaces?.find(({ id }) => id === store.data.workspaceId)
         ?.name ?? "Workspace",
-    state: nodeStateOf(status, reconnecting),
+    state: nodeStateOf(status, link),
   },
   recentSessions: store.data.projects
     .flatMap((project) =>
@@ -190,12 +193,16 @@ export const TopRow = ({
   const steps = useHistorySteps();
   const pathname = useShellPath();
   const status = useShellStatus();
-  const reconnecting = useShellSource()?.reconnecting === true;
+  const source = useShellSource();
+  const link = {
+    reconnecting: source?.reconnecting === true,
+    unreachable: source?.unreachable === true,
+  };
   const unconfirmed = useShellUnconfirmedSignOut();
   return (
     <TopBar
       data={{
-        ...barOf(store, status, reconnecting),
+        ...barOf(store, status, link),
         ...(unconfirmed ? { revocation: "unconfirmed" } : {}),
         notifications: bellRowsOf(
           workspaceIdOf(store.route, store.data),

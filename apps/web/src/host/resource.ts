@@ -13,9 +13,14 @@ import { whenShown } from "./visible";
 
 /** What a page shows of one read of the Node. */
 export type Loaded<TValue, TFault> =
+  | {
+      /** The fault of the last read, while it failed after `value` answered. */
+      readonly refreshFault?: TFault;
+      readonly status: "ready";
+      readonly value: TValue;
+    }
   | { readonly fault: TFault; readonly status: "failed" }
-  | { readonly status: "loading" }
-  | { readonly status: "ready"; readonly value: TValue };
+  | { readonly status: "loading" };
 
 /** How a read repeats, and the fault a bug in the read shows as. */
 export type Settings<TFault, TContext = never, TValue = unknown> = {
@@ -70,14 +75,19 @@ const answerOf = <TValue, TFault, TContext>(
 
 /**
  * The state after a new answer. A refresh that fails keeps the value the page
- * already shows: one missed read does not blank a screen, and the Node's own
- * status says whether the Node answers. Before the first value, a failure shows.
+ * already shows, so one missed read does not blank a screen, and records its
+ * fault, so the page can say the Node stopped answering; the next answer
+ * clears it. Before the first value, a failure shows.
  */
 const afterAnswer = <TValue, TFault>(
   held: Loaded<TValue, TFault>,
   answer: Loaded<TValue, TFault>,
-): Loaded<TValue, TFault> =>
-  held.status === "ready" && answer.status === "failed" ? held : answer;
+): Loaded<TValue, TFault> => {
+  if (held.status !== "ready" || answer.status !== "failed") return answer;
+  return held.refreshFault === answer.fault
+    ? held
+    : { ...held, refreshFault: answer.fault };
+};
 
 /** Changes a held value, and tells the listeners. */
 export type Put<TValue> = (update: (held: TValue) => TValue) => void;

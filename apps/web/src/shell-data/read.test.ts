@@ -17,6 +17,7 @@ import {
   makeReadCache,
   readSnapshot,
   type ReadTranscript,
+  snapshotOf,
 } from "./read";
 import { agentRecordOf, routineOf } from "./testing/records";
 
@@ -253,5 +254,115 @@ describe("readSnapshot's turn words", () => {
       ),
     );
     expect(live.results.get("turn_one")).toBe("The worker failed the turn.");
+  });
+});
+
+/**
+ * A Node with one Project and one Agent whose `agents.list` answers
+ * `answered` reads, then stops answering (`unanswered`) or refuses the role
+ * that reads (`refused`).
+ */
+const agentsThatStop = (
+  answered: number,
+  then: "refused" | "unanswered" = "unanswered",
+) => {
+  let reads = 0;
+  return (sent: Sent) => {
+    switch (requestOf(sent).method) {
+      case "project.list":
+        return listed(sent, "project.list", [
+          projectRecord("project_one", "One"),
+        ]);
+      case "session.list":
+        return listed(sent, "session.list", []);
+      case "agents.list":
+        reads += 1;
+        if (reads > answered && then === "refused")
+          return failedWith(
+            sent,
+            { code: "role_denied", message: "This role may not read Agents." },
+            403,
+          );
+        if (reads > answered) throw new TypeError("Failed to fetch");
+        return pageOf(sent, {
+          count: 1,
+          make: (index) => ({ ...agentRecordOf(), id: `agent_${hex(index)}` }),
+          method: "agents.list",
+        });
+      default:
+        return failedWith(sent, { code: "not_found", message: "None." }, 404);
+    }
+  };
+};
+
+describe("readSnapshot's optional parts", () => {
+  it("keeps a part's last answer when its read fails, so one unanswered list never empties the page", async () => {
+    const page = fakePage(agentsThatStop(1));
+    const read = readSnapshot(makeReadCache());
+    const [first, second] = await Effect.runPromise(
+      Effect.gen(function* () {
+        const before = yield* read;
+        // The connection shares an answer for 2 s; forgetting it sends the second snapshot to the Node.
+        yield* (yield* Connection).forgetReads;
+        return [before, yield* read] as const;
+      }).pipe(
+        Effect.provide(
+          Layer.succeed(Connection, makeConnection(page.platform)),
+        ),
+      ),
+    );
+    expect(first.agents).toHaveLength(1);
+    expect(
+      page.sent.filter((sent) => requestOf(sent).method === "agents.list"),
+    ).toHaveLength(2);
+    expect(second.agents).toHaveLength(1);
+  });
+
+  it("drops a list the Node refuses after it answered, so rows a role may no longer read go", async () => {
+    const page = fakePage(agentsThatStop(1, "refused"));
+    const read = readSnapshot(makeReadCache());
+    const [first, second] = await Effect.runPromise(
+      Effect.gen(function* () {
+        const before = yield* read;
+        yield* (yield* Connection).forgetReads;
+        return [before, yield* read] as const;
+      }).pipe(
+        Effect.provide(
+          Layer.succeed(Connection, makeConnection(page.platform)),
+        ),
+      ),
+    );
+    expect(first.agents).toHaveLength(1);
+    expect(second.agents).toBeUndefined();
+  });
+
+  it("holds no list past a sign-out: after the signed-out read, a list that fails is absent", async () => {
+    const page = fakePage(agentsThatStop(1));
+    const cache = makeReadCache();
+    const second = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* readSnapshot(cache);
+        yield* snapshotOf(cache, false);
+        yield* (yield* Connection).forgetReads;
+        return yield* readSnapshot(cache);
+      }).pipe(
+        Effect.provide(
+          Layer.succeed(Connection, makeConnection(page.platform)),
+        ),
+      ),
+    );
+    expect(second.agents).toBeUndefined();
+  });
+
+  it("leaves a part absent while the Node never answered it", async () => {
+    const page = fakePage(agentsThatStop(0));
+    const live = await Effect.runPromise(
+      readSnapshot(makeReadCache()).pipe(
+        Effect.provide(
+          Layer.succeed(Connection, makeConnection(page.platform)),
+        ),
+      ),
+    );
+    expect(live.agents).toBeUndefined();
   });
 });
