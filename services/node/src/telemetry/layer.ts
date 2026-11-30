@@ -276,21 +276,29 @@ type BufferLimits = {
 
 type DeliveryPriority = "final" | "normal";
 
+/**
+ * A normal flush waits for its write, so each signal keeps one batch in
+ * flight and a slow sink holds records in the bounded queue. Abandoning the
+ * write at a deadline let every flush window hand the sink one more batch,
+ * past the slots a file writer keeps per signal, and dropped whole batches
+ * (OBS-SHUT-1). Final delivery keeps the deadline so a scope always closes.
+ */
 const safeWrite = (
   options: TelemetryLayerOptions,
   lines: readonly string[],
   priority: DeliveryPriority,
-) =>
-  Effect.suspend(() =>
+) => {
+  const write = Effect.suspend(() =>
     priority === "final" && options.finalWrite !== undefined
       ? options.finalWrite(lines)
       : options.write(lines),
-  ).pipe(
-    Effect.withTracerEnabled(false),
-    Effect.interruptible,
-    Effect.timeout(options.sinkTimeout ?? DEFAULT_SINK_TIMEOUT),
-    Effect.ignoreCause,
-  );
+  ).pipe(Effect.withTracerEnabled(false), Effect.interruptible);
+  return (
+    priority === "final"
+      ? write.pipe(Effect.timeout(options.sinkTimeout ?? DEFAULT_SINK_TIMEOUT))
+      : write
+  ).pipe(Effect.ignoreCause);
+};
 
 const dropRecord = Effect.fnUntraced(function* (
   options: TelemetryLayerOptions,

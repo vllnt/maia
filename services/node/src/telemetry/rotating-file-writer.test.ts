@@ -14,9 +14,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { it } from "@effect/vitest";
-import { Effect, Fiber, Option } from "effect";
+import { Effect, Exit, Fiber, Layer, Option, Scope } from "effect";
+import { TestClock } from "effect/testing";
 import { expect, it as vitestIt, vi } from "vitest";
 
+import { makeTelemetryLayer } from "./layer.js";
 import { makeBoundedPhysicalBatchWriter } from "./physical-batch-writer.js";
 import { makePhysicalFileDropBuffer } from "./physical-file-drop-buffer.js";
 import {
@@ -172,6 +174,100 @@ it.effect("writes one segment per file when a batch crosses the rotation", () =>
     expect(current.trim().split("\n")).toEqual(lines.slice(2));
     expect(archived.trim().split("\n")).toEqual(lines.slice(0, 2));
   }),
+);
+
+/**
+ * OBS-SHUT-1: a starved host made a file write outlast the sink timeout, the
+ * trace flush handed the file writer a batch per window past its normal
+ * slots, and the dropped batch held startup parents whose children were
+ * already in the file.
+ */
+it.effect(
+  "keeps every span of a burst while a slow file write outlasts the sink timeout",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* makeTemporaryDirectory;
+      const path = join(directory, "events.ndjson");
+      let markFirstEntered: (() => void) | undefined;
+      let releaseFirst: (() => void) | undefined;
+      const firstEntered = new Promise<void>((resolve) => {
+        markFirstEntered = resolve;
+      });
+      const firstBlocked = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      let writes = 0;
+      const file = yield* makeRotatingFileTelemetryRuntime(path, {
+        beforePhysicalWrite: async () => {
+          writes += 1;
+          if (writes !== 1) return;
+          markFirstEntered?.();
+          await firstBlocked;
+        },
+      });
+      const scope = yield* Scope.make();
+      const telemetry = yield* Layer.buildWithScope(
+        makeTelemetryLayer({
+          component: "slow-file-test",
+          finalWrite: file.writeFinal,
+          flushWindow: "50 millis",
+          metricWindow: "1 hour",
+          sinkTimeout: "100 millis",
+          write: file.write,
+        }),
+        scope,
+      );
+      const child = (index: number) =>
+        Effect.void.pipe(Effect.withSpan(`maia.test.child-${String(index)}`));
+      const parent = yield* Effect.forEach(
+        [1, 2, 3, 4, 5],
+        (index) =>
+          child(index).pipe(Effect.andThen(Effect.sleep("150 millis"))),
+        { discard: true },
+      ).pipe(
+        Effect.withSpan("maia.test.parent"),
+        Effect.provide(telemetry),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("50 millis");
+      yield* Effect.promise(() => firstEntered);
+      yield* Effect.forEach(
+        Array.from({ length: 80 }, () => "10 millis" as const),
+        (step) => TestClock.adjust(step),
+        { discard: true },
+      );
+      yield* Fiber.join(parent);
+      releaseFirst?.();
+      yield* Scope.close(scope, Exit.void);
+      yield* file.drain;
+
+      const records = (yield* Effect.promise(() => readFile(path, "utf8")))
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(
+        records.filter((record) =>
+          String(record.message).includes("saturated"),
+        ),
+      ).toEqual([]);
+      const traces = records.filter((record) => record.recordType === "trace");
+      expect(traces.map((record) => record.name).sort()).toEqual([
+        "maia.test.child-1",
+        "maia.test.child-2",
+        "maia.test.child-3",
+        "maia.test.child-4",
+        "maia.test.child-5",
+        "maia.test.parent",
+      ]);
+      const spanIds = new Set(traces.map((record) => record.spanId));
+      expect(
+        traces.filter(
+          (record) =>
+            record.parentSpanId !== undefined &&
+            !spanIds.has(record.parentSpanId),
+        ),
+      ).toEqual([]);
+    }),
 );
 
 vitestIt("reserves final delivery slots under normal saturation", async () => {

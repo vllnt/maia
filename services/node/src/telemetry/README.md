@@ -15,8 +15,11 @@ consumer; it is no longer published.
 
 All records are versioned NDJSON, tagged with a component, bounded, and
 redacted by key. Logs and traces pass through byte- and count-bounded dropping
-Effect queues; saturation is summarized, writer calls are time-bounded, and a
-sink defect cannot fail the product scope. A writer is injected so the same
+Effect queues; saturation is summarized, and a sink defect cannot fail the
+product scope. Each signal keeps one normal batch in flight: a flush waits
+for its write, so a slow sink holds records in the bounded queue rather than
+handing the writer a batch per window it would drop. Final delivery is
+time-bounded, so a scope always closes. A writer is injected so the same
 instrumentation can target a local file, stderr, a desktop live view, or a
 future consented exporter without changing this scope.
 
