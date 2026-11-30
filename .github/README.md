@@ -13,7 +13,7 @@ evidence for the exact commit and runner it executes, not a release claim.
 
 The CI quality job saves the Turborepo cache for the next run. Package tests
 (sharded: tooling and most packages, the web suite, then the Node tests in
-three shards) and
+four shards) and
 client renderer E2E retain their separate status checks. They do not wait for
 the quality job: they restore the newest cache and build what they need, and
 only the quality job saves it, so no two jobs race to write one entry. CI cache

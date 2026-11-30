@@ -293,7 +293,7 @@ void test("keeps the job order, display names and runner lanes", () => {
       ["growth", "Growth, secrets, file size and subject", "linux-2vcpu"],
       ["secret-scan", "Secrets in the commits of the change", "linux-2vcpu"],
       ["test", "Package tests (${{ matrix.shard }})", "linux-2vcpu"],
-      ["test-node", "Package tests (${{ matrix.shard }})", "linux-4vcpu"],
+      ["test-node", "Package tests (${{ matrix.shard }})", "linux-2vcpu"],
       ["test-web", "Package tests (${{ matrix.shard }})", "linux-2vcpu"],
       ["client-e2e", "Client renderer E2E", "linux-4vcpu"],
     ],
@@ -395,12 +395,7 @@ void test("a change that reaches no package uses no 4-vCPU runner", () => {
   const large = jobNames.filter((name) =>
     String(workflowJob(name)["runs-on"]).startsWith("linux-4vcpu"),
   );
-  assert.deepEqual(large, [
-    "test-node",
-    "client-e2e",
-    "native-host-linux",
-    "metrics",
-  ]);
+  assert.deepEqual(large, ["client-e2e", "native-host-linux", "metrics"]);
   large.forEach((name) => {
     assert.match(
       String(workflowJob(name).if),
@@ -1225,10 +1220,13 @@ void test("a tested tree skips a test job only when the scope job succeeded", ()
   });
 });
 
-void test("the Node tests run in three shards, so the slowest job leaves room under ten minutes", () => {
-  // Two shards ran 7.0 and 8.3 minutes on 24 November: a pull request run
-  // with no queue wait ended after 9.2 to 9.9 minutes.
-  assert.equal(matrixEntries("test-node").length, 3);
+void test("the Node tests run in four shards on the small lane, so the slowest job leaves room under ten minutes", () => {
+  // Two shards ran 7.0 and 8.3 minutes on 24 November; three 4-vCPU shards
+  // ran 5.9 to 6.8 minutes on 29 November. The suite uses two workers, so a
+  // 2-vCPU runner fits it, and a fourth shard keeps each job near 7 minutes.
+  assert.equal(matrixEntries("test-node").length, 4);
+  assert.equal(workflowJob("test-node")["runs-on"], "linux-2vcpu");
+  assert.equal(workflowJob("test-node")["timeout-minutes"], 10);
 });
 
 void test("test shards together run exactly the pnpm test gate", () => {

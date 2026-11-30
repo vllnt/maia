@@ -1685,7 +1685,7 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
                                    │
    ┌────────────┬─────────────┬────┴────────┬────────────┬───────────────┬───────────────┬───────────────┐
  quality:     test: tooling  test: Node    test: web   client E2E     Linux process   macOS process   metrics
- format,      + packages     in 3 shards   (web        (client        host (native    host (Node      (size, health,
+ format,      + packages     in 4 shards   (web        (client        host (native    host (Node      (size, health,
  policy, lint (tooling or    (Node         changed)    changed)       sources, CI)    changed)        startup; tooling
  typecheck,   any package)   changed)                                                                 or any package)
  build (saves
@@ -1819,7 +1819,9 @@ the first attempt fails, so one dropped connection does not fail the job. The E2
 builds. The scope, growth, secret scan, CI result and Linux cancel-watcher jobs run on the small
 `linux-2vcpu` pool lane, which shares one capacity budget with the 4-vCPU
 builds and tests. The tooling and package tests run there too: a small runner
-is free sooner, and the job stays within its 10 minutes. The web suite has a
+is free sooner, and the job stays within its 10 minutes. So do the Node tests
+(`test-node`), in four shards: the suite runs two Vitest workers, so two cores
+fit it. The web suite has a
 job of its own on the same lane (`test-web`), which a change that cannot affect
 the web app skips. Its command sets `VITEST_MAX_WORKERS=2`, which Vitest takes
 over the one worker the package script names: on two cores of a development
