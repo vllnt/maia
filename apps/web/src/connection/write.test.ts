@@ -1,5 +1,6 @@
 import { MaiaClientError } from "@maiaos/sdk";
-import { Effect, Layer } from "effect";
+import { Effect, Fiber, Layer, Ref } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
 import { failedWith, fakePage, type Sent } from "../testing/fake-page";
@@ -66,6 +67,58 @@ describe("a command to the Node", () => {
     );
     // The Node never answered: the write may have landed, so no page calls it "not sent".
     expect(failure.unanswered).toBe(true);
+  });
+});
+
+/** Lets the forked command reach its request: it waits on the scheduler, not on the test clock. */
+const idle = TestClock.withLive(Effect.sleep("10 millis"));
+
+/** A fetch the Node never answers: it took the request and went quiet. */
+const silentFetch: typeof globalThis.fetch = () =>
+  new Promise<Response>(() => {
+    // No answer, ever.
+  });
+
+describe("a command the Node never answers", () => {
+  it("fails as unanswered after 30 s with the may-have-been-made words, aborts the request and forgets the held reads", async () => {
+    const signals: AbortSignal[] = [];
+    const { platform } = fakePage(UNUSED);
+    const program = Effect.gen(function* () {
+      const forgets = yield* Ref.make(0);
+      const connection = Layer.succeed(Connection, {
+        ...makeConnection({ ...platform, fetch: silentFetch }),
+        forgetReads: Ref.update(forgets, (count) => count + 1),
+      });
+      const fiber = yield* Effect.forkChild(
+        writeNode((client, call) => {
+          signals.push(call.options.signal);
+          return client.stopSession(
+            {
+              commandId: call.commandId,
+              expectedRevision: "1",
+              sessionId: "session_one",
+            },
+            call.options,
+          );
+        }).pipe(Effect.flip, Effect.provide(connection)),
+      );
+      yield* idle;
+      yield* TestClock.adjust("29 seconds");
+      expect(fiber.pollUnsafe()).toBeUndefined();
+      expect(yield* Ref.get(forgets)).toBe(0);
+      yield* TestClock.adjust("1 second");
+      const failure = yield* Fiber.join(fiber);
+      return { failure, forgets: yield* Ref.get(forgets) };
+    });
+    const { failure, forgets } = await Effect.runPromise(
+      program.pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(failure).toEqual({
+      text: "The Node did not answer, so the change may have been made. Read the current state again.",
+      unanswered: true,
+    });
+    expect(signals.map((signal) => signal.aborted)).toEqual([true]);
+    expect(forgets).toBe(1);
   });
 });
 

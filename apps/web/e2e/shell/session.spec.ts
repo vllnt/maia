@@ -15,6 +15,21 @@ import {
   watchPage,
 } from "./shell.ts";
 
+/** Every Node operation the page sends goes to this one address. */
+const OPERATIONS = "**/panel/api/operations";
+
+/** The operation a request to `OPERATIONS` names (its envelope's `payload.method`). */
+const methodOf = (body: null | string): unknown => {
+  const envelope: unknown = JSON.parse(body ?? "null");
+  const payload: unknown =
+    typeof envelope === "object" && envelope !== null
+      ? Reflect.get(envelope, "payload")
+      : undefined;
+  return typeof payload === "object" && payload !== null
+    ? Reflect.get(payload, "method")
+    : undefined;
+};
+
 /**
  * A Session's own page on the seeded Node: the transcript the stand-in
  * Codex wrote, a Session that asks a person, one that failed, a record with
@@ -103,6 +118,36 @@ test.describe("a Session's page on the seeded Node", () => {
       await expect(card.getByRole("radio", { name: "No" })).toBeVisible();
       await expectLayoutHolds(page);
       expectQuiet(watched);
+    },
+  );
+
+  test(
+    "an answer the Node never got brings the question back with why, and the next send answers it",
+    { tag: "@flow:session-answer" },
+    async ({ page }) => {
+      await openQuestion();
+      await openSession(page, "docs", "question");
+      const card = page.getByRole("form", { name: "Question" });
+      await expect(card).toContainText("Ship the docs today?");
+      // The network drops the answer on its way: the page cannot know whether it landed.
+      await page.route(OPERATIONS, (route) =>
+        methodOf(route.request().postData()) === "approval.respond"
+          ? route.abort("connectionrefused")
+          : route.fallback(),
+      );
+      // A person picks an answer by its row: the radio itself stays out of sight.
+      await card.getByText("Yes", { exact: true }).click();
+      await card.getByRole("button", { name: "Send answer" }).click();
+      await expect(
+        page.getByRole("alert").filter({
+          hasText: "The Node did not answer, so the change may have been made.",
+        }),
+      ).toBeVisible();
+      await expect(card).toBeVisible();
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await card.getByText("Yes", { exact: true }).click();
+      await card.getByRole("button", { name: "Send answer" }).click();
+      await expect(card).toHaveCount(0);
     },
   );
 

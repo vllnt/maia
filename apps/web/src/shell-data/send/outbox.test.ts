@@ -57,14 +57,26 @@ const turn = (id: string, sessionId: unknown, state: string) => ({
 
 const BUSY = { code: "rate_limited", message: "The Node is busy." };
 
+/** The Node's words when a steer reaches a turn that no longer runs. */
+const TURN_ENDED = {
+  code: "storage_conflict",
+  message:
+    "The turn is completed, not running: send a turn to the Session instead of steering.",
+};
+
 /**
  * A Node in memory: it answers each method from `answers`, refuses a method
- * once per entry queued with `refuse`, and keeps `session.create` idempotent
- * by command id, as the real one does.
+ * once per entry queued with `refuse`, refuses a steer once `endTurn` ended
+ * the running turn, and keeps `session.create` idempotent by command id, as
+ * the real one does.
  */
 const makeNode = (options: { readonly running?: boolean } = {}) => {
   const created = new Map<string, string>();
-  const refusals = new Map<string, number>();
+  const refusals = new Map<
+    string,
+    { readonly error: typeof BUSY; readonly left: number }
+  >();
+  let running = options.running === true;
   const answers: Record<string, (sent: Sent) => Response> = {
     ["session.create"]: (sent) => {
       const commandId = String(parametersOf(sent).commandId);
@@ -113,7 +125,7 @@ const makeNode = (options: { readonly running?: boolean } = {}) => {
     },
     ["turn.queue.list"]: (sent) =>
       succeeded(sent, {
-        ...(options.running === true
+        ...(running
           ? { activeTurn: { id: "turn_live", revision: "2", state: "running" } }
           : {}),
         method: "turn.queue.list",
@@ -126,14 +138,11 @@ const makeNode = (options: { readonly running?: boolean } = {}) => {
         delivery: "new",
         method: "turn.send",
         receipt: receipt(commandId, "turn.send", "turn_one"),
-        turn: turn(
-          "turn_one",
-          sessionId,
-          options.running === true ? "queued" : "running",
-        ),
+        turn: turn("turn_one", sessionId, running ? "queued" : "running"),
       });
     },
     ["turn.steer.confirm"]: (sent) => {
+      if (!running) return failedWith(sent, TURN_ENDED);
       const { commandId, turnId } = parametersOf(sent);
       return succeeded(sent, {
         delivery: "new",
@@ -145,6 +154,7 @@ const makeNode = (options: { readonly running?: boolean } = {}) => {
       });
     },
     ["turn.steer.preview"]: (sent) => {
+      if (!running) return failedWith(sent, TURN_ENDED);
       const { commandId, expectedRevision, input, turnId } = parametersOf(sent);
       return succeeded(sent, {
         commandId,
@@ -175,10 +185,10 @@ const makeNode = (options: { readonly running?: boolean } = {}) => {
   };
   const page = fakePage((sent) => {
     const method = methodOf(sent);
-    const left = refusals.get(method) ?? 0;
-    if (left > 0) {
-      refusals.set(method, left - 1);
-      return failedWith(sent, BUSY, 409);
+    const refusal = refusals.get(method);
+    if (refusal !== undefined && refusal.left > 0) {
+      refusals.set(method, { ...refusal, left: refusal.left - 1 });
+      return failedWith(sent, refusal.error, 409);
     }
     const answer = answers[method];
     return answer === undefined
@@ -187,10 +197,13 @@ const makeNode = (options: { readonly running?: boolean } = {}) => {
   });
   return {
     created,
+    endTurn: () => {
+      running = false;
+    },
     methods: () => page.sent.map(methodOf),
     page,
-    refuse: (method: string, times = 1) => {
-      refusals.set(method, times);
+    refuse: (method: string, times = 1, error = BUSY) => {
+      refusals.set(method, { error, left: times });
     },
     sent: (method: string) =>
       page.sent.filter((sent) => methodOf(sent) === method).map(parametersOf),
@@ -268,6 +281,32 @@ describe("deliver", () => {
     expect(preview?.turnId).toBe("turn_live");
     expect(confirm?.commandId).toBe(preview?.commandId);
   });
+
+  // The turn ends between the read of the active turn and the steer: Retry reads it again instead of steering the ended one.
+  it.each(["turn.steer.preview", "turn.steer.confirm"])(
+    "shows the Node's words when %s finds the turn ended, and on Retry reads the active turn again and sends the message under the same command id",
+    async (method) => {
+      const node = makeNode({ running: true });
+      node.refuse(method, 1, TURN_ENDED);
+      const failure = await failureOf(
+        node,
+        deliver(SESSION, "Use pnpm", "steer"),
+      );
+      expect(failure.text).toBe(TURN_ENDED.message);
+      node.endTurn();
+      const result = await runOn(node, failure.again);
+      expect(result).toMatchObject({ _tag: "Success", success: "started" });
+      expect(node.methods().slice(-3)).toEqual([
+        "session.show",
+        "turn.queue.list",
+        "turn.send",
+      ]);
+      const [preview] = node.sent("turn.steer.preview");
+      const [send] = node.sent("turn.send");
+      expect(send?.commandId).toBe(preview?.commandId);
+      expect(send?.expectedRevision).toBe("9");
+    },
+  );
 
   it("sends a steer as a new turn when nothing runs", async () => {
     const node = makeNode();

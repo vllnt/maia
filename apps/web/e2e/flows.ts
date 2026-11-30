@@ -671,8 +671,6 @@ export const UNCOVERED: Readonly<Record<string, string>> = {
     "No spec yet: it needs a seeded Session with a linked pull request.",
   ["routine-control"]:
     "No spec pauses, resumes, runs or disables a Routine yet.",
-  ["session-answer"]:
-    "session.spec shows a question and its answers but answers none.",
   ["session-fork-switch"]:
     "No spec forks a Session or switches its executor or model yet.",
   ["session-picker"]: "No shell spec opens the New Session picker's chips yet.",
