@@ -6,7 +6,9 @@ import { expectLayoutHolds } from "./layout.ts";
 import {
   expectNoSeriousViolations,
   expectQuiet,
+  expectReadable,
   inProject,
+  isMobile,
   openIn,
   openQuestion,
   projectUrl,
@@ -28,6 +30,16 @@ import {
 /** One id of what the seed made. */
 const seededId = async (pick: (seeded: Seeded) => string) =>
   pick(await seededOf());
+
+/**
+ * The badges that count what waits, by kind: the "need you" count of a
+ * Project or Workspace, the rail's Inbox count and the bell's. The rail is
+ * a drawer below 768 px, so its Inbox count shows on the wider viewports
+ * alone.
+ */
+const COUNTS = ["needs-you", "inbox", "bell"] as const;
+const countsShownOn = (page: Page) =>
+  isMobile(page) ? COUNTS.filter((kind) => kind !== "inbox") : COUNTS;
 
 type Route = { readonly name: string; readonly url: () => Promise<string> };
 
@@ -143,6 +155,22 @@ test.describe(
         (viewport?.width ?? 0) >= 768 && (viewport?.width ?? 0) < 1100,
       "Colours and roles do not change in the tablet band; its layout checks run above.",
     );
+    THEMES.map((theme) => {
+      test(`the counts of what waits read in ${theme}`, async ({ page }) => {
+        await openQuestion();
+        await openIn(page, await inProject("docs"), { theme });
+        // One axe run at a time: axe does not run twice at once on a page.
+        await countsShownOn(page).reduce(async (before, kind) => {
+          await before;
+          const selector = `[data-count="${kind}"]`;
+          await expect(
+            page.locator(`${selector}:visible`).first(),
+            `the ${kind} count shows`,
+          ).toBeVisible();
+          await expectReadable(page, selector);
+        }, Promise.resolve());
+      });
+    });
     THEMES.map((theme) => {
       ROUTES.map(({ name, url }) => {
         test(`${name} in ${theme}: no serious axe violation`, async ({

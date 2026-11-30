@@ -25,9 +25,9 @@ const NAME = cn(LABEL, "font-[var(--shell-fw-medium)]", TEXT_STRONG);
 /** A key hint at a row's right end: `⌘N`, `G I`. */
 const KEY_HINT = cn(META, "font-[family-name:var(--shell-font-sans)]");
 
-/** The Inbox's unread count: a small badge in the status blue. */
+/** The Inbox's unread count: a small badge in the design system's info pair, which reads in both themes. */
 const UNREAD_BADGE =
-  "inline-flex h-[var(--shell-rail-mark-badge)] min-w-[var(--shell-rail-mark-badge)] shrink-0 items-center justify-center rounded-full bg-[oklch(var(--status-unread)/0.2)] px-1 text-[length:var(--shell-fs-caps-rail)] font-[var(--shell-fw-semibold)] leading-none tabular-nums text-[oklch(var(--status-unread))]";
+  "inline-flex h-[var(--shell-rail-mark-badge)] min-w-[var(--shell-rail-mark-badge)] shrink-0 items-center justify-center rounded-full bg-info px-1 text-[length:var(--shell-fs-caps-rail)] font-[var(--shell-fw-semibold)] leading-none tabular-nums text-info-foreground";
 
 /** A 14 px glyph in the 18 px slot at x 10. */
 const Glyph = ({ children }: { readonly children: ReactNode }) => (
@@ -75,6 +75,7 @@ const InboxRow = ({ nav }: { readonly nav: RailNav }) => {
         <span
           aria-label={`${inboxUnread} unread`}
           className={UNREAD_BADGE}
+          data-count="inbox"
           role="img"
         >
           {inboxUnread}

@@ -60,11 +60,12 @@ const KIND_ICON: Readonly<
 const ROW =
   "flex w-full items-start gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-[oklch(var(--shell-row-hover))]";
 
-/** The Inbox counter on the bell, in the unread blue the rail's Inbox row uses. */
+/** The Inbox counter on the bell, in the info pair the rail's Inbox count uses. */
 const Badge = ({ count }: { readonly count: string }) => (
   <span
     aria-hidden="true"
-    className="pointer-events-none absolute right-0 top-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-[oklch(var(--status-unread)/0.2)] px-1 text-[10px] font-[var(--shell-fw-semibold)] leading-none tabular-nums text-[oklch(var(--status-unread))]"
+    className="pointer-events-none absolute right-0 top-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-info px-1 text-[10px] font-[var(--shell-fw-semibold)] leading-none tabular-nums text-info-foreground"
+    data-count="bell"
   >
     {count}
   </span>

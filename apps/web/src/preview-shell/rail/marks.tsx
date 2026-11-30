@@ -59,7 +59,8 @@ export const ProjectMarkView = ({ mark }: { readonly mark: ProjectMark }) => {
       return (
         <span
           aria-label={`${mark.count} need you`}
-          className="inline-flex h-[var(--shell-rail-mark-badge)] min-w-[var(--shell-rail-mark-badge)] shrink-0 items-center justify-center rounded-full bg-[oklch(var(--status-needs-you)/0.2)] px-1 text-[length:var(--shell-fs-caps-rail)] font-[var(--shell-fw-semibold)] leading-none tabular-nums text-[oklch(var(--status-needs-you))]"
+          className="inline-flex h-[var(--shell-rail-mark-badge)] min-w-[var(--shell-rail-mark-badge)] shrink-0 items-center justify-center rounded-full bg-warning px-1 text-[length:var(--shell-fs-caps-rail)] font-[var(--shell-fw-semibold)] leading-none tabular-nums text-warning-foreground"
+          data-count="needs-you"
           role="img"
         >
           {mark.count}

@@ -180,6 +180,25 @@ export const expectNoSeriousViolations = async (page: Page) => {
 };
 
 /**
+ * The text of every visible element `selector` finds meets axe's contrast
+ * rule: axe measured it (none left incomplete, which a tint it cannot blend
+ * gives) and found none too faint.
+ */
+export const expectReadable = async (page: Page, selector: string) => {
+  const { incomplete, passes, violations } = await new AxeBuilder({ page })
+    .include(selector)
+    .withRules(["color-contrast"])
+    .analyze();
+  const nodes = (results: typeof passes) =>
+    results.flatMap(({ nodes: found }) =>
+      found.map(({ target }) => String(target)),
+    );
+  expect(nodes(violations), "too faint").toEqual([]);
+  expect(nodes(incomplete), "not measured").toEqual([]);
+  expect(nodes(passes).length, "measured").toBeGreaterThan(0);
+};
+
+/**
  * Counts each time the top bar (`banner`) or the centre (`main`) leaves the
  * page: a frame that mounts again on its own (a
  * provider that swapped its tree, a layout that changed shape) drops them. Call before `goto`; read with
