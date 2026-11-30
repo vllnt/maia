@@ -1,3 +1,4 @@
+import { hoverTextOf } from "../../words";
 import { ShellLink as Link } from "../navigation";
 
 import type { WaitingSession } from "./lookup";
@@ -30,7 +31,7 @@ export const Waiting = ({ hrefOf, onOpenSession, sessions }: WaitingProps) => {
       </h3>
       <ul className="m-0 list-none p-0">
         {sessions.map(({ detail, executor, id, line, title }) => {
-          // The title keeps its room: the line is short and cut, and the Node's own words wait in its tooltip.
+          // The title keeps its room: the line is short and cut, and its tooltip holds the whole line, then the Node's own words.
           const content = (
             <>
               <ExecutorMark className="h-4 w-4 shrink-0" kind={executor} />
@@ -42,7 +43,7 @@ export const Waiting = ({ hrefOf, onOpenSession, sessions }: WaitingProps) => {
               </span>
               <span
                 className="hidden min-w-0 max-w-[45%] truncate text-[oklch(var(--status-needs-you))] sm:inline"
-                title={detail ?? line}
+                title={hoverTextOf(line, detail)}
               >
                 {line}
               </span>

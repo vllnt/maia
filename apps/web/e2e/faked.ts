@@ -346,3 +346,34 @@ export const refuseRead = (page: Page, method: string) =>
       status: 403,
     });
   });
+
+/**
+ * Fails one Session in each `session.list` answer with `failure`, for a
+ * failure the test Node does not reach on its own, such as `saturated`. The
+ * record takes the `failed` state too: the Node gives a failure to a failed
+ * Session alone. Every other request reaches the Node unchanged.
+ */
+export const layFailure = (page: Page, sessionId: string, failure: Json) =>
+  page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (operation?.method !== "session.list") {
+      await route.fallback();
+      return;
+    }
+    const response = await route.fetch();
+    const body: unknown = await response.json();
+    const result = fieldOf(fieldOf(body, "payload"), "result");
+    const items = fieldOf(result, "items");
+    if (!isRecord(result) || !Array.isArray(items)) {
+      await route.fulfill({ response });
+      return;
+    }
+    await answer(route, operation.messageId, {
+      ...result,
+      items: items.map((item: unknown) =>
+        isRecord(item) && item.id === sessionId
+          ? { ...item, failure, state: "failed" }
+          : item,
+      ),
+    });
+  });

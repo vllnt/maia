@@ -60,3 +60,15 @@ export const retiredWordOf = (text: string): RetiredWord | undefined => {
     ? undefined
     : RETIRED_WORDS.find(({ pattern }) => pattern.test(trimmed));
 };
+
+/**
+ * The whole of a line a row may cut off, for its tooltip: the line, then
+ * the Node's own words on a line of their own when it gave any. A row cut
+ * to "Failed: the Node was busy" keeps that line on hover, with the cause
+ * under it, never the cause alone.
+ */
+export const hoverTextOf = (line: string, detail?: string): string =>
+  [line, detail]
+    .filter((part) => part !== undefined && part.trim() !== "")
+    .filter((part, index, parts) => parts.indexOf(part) === index)
+    .join("\n");

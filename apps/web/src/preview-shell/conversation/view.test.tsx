@@ -8,6 +8,7 @@ import { type ConversationRef, subjectOf } from "./lookup";
 import { mentionSourceOf, presenceOf } from "./multiplayer";
 import { choiceOf } from "./picker";
 import { ConversationView, type ConversationViewProps } from "./view";
+import { Waiting } from "./waiting";
 
 const ignore = () => {
   // The markup alone is under test: nothing happens on a press.
@@ -434,6 +435,27 @@ describe("ConversationView new chat", () => {
     expect(markup(NEW, { onCommand: ignore })).toContain("Type / for commands");
     expect(markup(NEW, { onOpenPanel: ignore })).toContain(
       "Type / for commands",
+    );
+  });
+});
+
+describe("Waiting", () => {
+  it("keeps a row's cut line whole in its tooltip, with the Node's own words under it", () => {
+    const html = renderToStaticMarkup(
+      <Waiting
+        sessions={[
+          {
+            detail: "The local Maia node is saturated.",
+            executor: "alpha",
+            id: "session_busy",
+            line: "Failed: the Node was busy",
+            title: "Untitled session",
+          },
+        ]}
+      />,
+    );
+    expect(html).toContain(
+      'title="Failed: the Node was busy\nThe local Maia node is saturated."',
     );
   });
 });

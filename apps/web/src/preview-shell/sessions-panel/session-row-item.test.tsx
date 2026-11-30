@@ -56,6 +56,20 @@ describe("SessionRowItem", () => {
     expect(markup({}, false)).not.toContain(">Failed<");
   });
 
+  it("keeps a failed line whole in its tooltip, with the Node's own words under it", () => {
+    const html = markup(
+      {
+        detail: "The local Maia node is saturated.",
+        status: "failed",
+        statusLine: "Failed: the Node was busy",
+      },
+      false,
+    );
+    expect(html).toContain(
+      'title="Failed: the Node was busy\nThe local Maia node is saturated."',
+    );
+  });
+
   it("shows the question of a needs-you Session with an Answer action beside the row button", () => {
     const html = markup(
       { question: "Pin the version?", status: "needs-you" },

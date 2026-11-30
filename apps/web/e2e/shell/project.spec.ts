@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
+import { layFailure } from "../faked.ts";
 import { AGENTS, FIXTURES, PROJECTS, replyTo, ROUTINES } from "../fixture.ts";
 import { idOf } from "../seed.ts";
 
@@ -100,6 +101,36 @@ test.describe(
         replyTo("Review the pull request"),
       );
     });
+
+    test(
+      "a Session the Node turned away keeps its whole line on hover",
+      { tag: "@flow:session-failed" },
+      async ({ page }) => {
+        const busy = "Failed: the Node was busy";
+        const words = "The local Maia node is saturated.";
+        await layFailure(page, idOf(await seededOf(), "broken"), {
+          code: "saturated",
+          message: words,
+        });
+        await openIn(page, await projectUrl("web"));
+        // Below 640 px the Needs you list drops the line and keeps the title.
+        if (!isMobile(page)) {
+          const waiting = page
+            .getByRole("region", { name: /^Needs you/u })
+            .getByRole("listitem")
+            .filter({ hasText: titleOf("broken") });
+          await expect(waiting.getByText(busy)).toHaveAttribute(
+            "title",
+            `${busy}\n${words}`,
+          );
+        }
+        await showPanel(page);
+        await expect(
+          rowOf(page, titleOf("broken")).getByText(busy),
+        ).toHaveAttribute("title", `${busy}\n${words}`);
+        await expectLayoutHolds(page);
+      },
+    );
 
     test(
       "a Session that asks a person sits under NEEDS YOU",

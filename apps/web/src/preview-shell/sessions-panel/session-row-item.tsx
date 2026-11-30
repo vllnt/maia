@@ -9,6 +9,7 @@ import {
 
 import { cn } from "@vllnt/ui";
 
+import { hoverTextOf } from "../../words";
 import { useArchiveSession } from "../attention";
 import type { Answer } from "../conversation";
 import { ExecutorIcon } from "../executor-icon";
@@ -74,8 +75,11 @@ const StatusLine = ({ session }: { readonly session: SessionRowData }) => {
   return (
     <span className="flex min-w-0 items-center gap-x-1.5">
       {session.status === "failed" ? <ErrorPill /> : null}
-      {/* The line can be the latest reply, cut to the row: the title keeps the whole line, or the Node's own words for a failure. */}
-      <span className={cn("truncate", META)} title={session.detail ?? text}>
+      {/* The line can be the latest reply, cut to the row: the title keeps the whole line, then the Node's own words for a failure. */}
+      <span
+        className={cn("truncate", META)}
+        title={hoverTextOf(text, session.detail)}
+      >
         {text}
       </span>
     </span>
