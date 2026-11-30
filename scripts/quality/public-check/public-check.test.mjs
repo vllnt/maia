@@ -1,0 +1,600 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import process, { env } from "node:process";
+import test from "node:test";
+import { fileURLToPath, URL } from "node:url";
+
+import { secretScannerVersion } from "../../hooks/secret-scan.mjs";
+import {
+  initializeFixtureRepository,
+  runIsolatedGit,
+} from "../../lib/process.mjs";
+
+import { isPlaceholderAddress, maskAddress } from "./history.mjs";
+import {
+  formatReport,
+  formatWorkList,
+  runPublicCheck,
+} from "./public-check.mjs";
+
+/** Made-up values: no term, address or token belongs to anyone. */
+const term = "node-zeta-private";
+const owner = "1+owner@users.noreply.github.com";
+const personal = ["jane.doe", "corp-mail.com"].join("@");
+const token = `token = ${"a1B2".repeat(8)}`;
+
+const script = fileURLToPath(new URL("public-check.mjs", import.meta.url));
+
+/** @param {import("node:test").TestContext} context */
+const temporaryDirectory = (context) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "maia-public-check-")));
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  return root;
+};
+
+const mitLicence = [
+  "MIT License",
+  "",
+  "Copyright (c) 2026 Fixture",
+  "",
+  "Permission is hereby granted, free of charge, to any person obtaining a copy",
+  "",
+].join("\n");
+
+const guard =
+  "    if: ${{ github.event.pull_request.head.repo.full_name == github.repository }}\n";
+
+const guardedWorkflow = [
+  "on:",
+  "  pull_request:",
+  "jobs:",
+  "  build:",
+  `${guard}    runs-on: linux-2vcpu`,
+  "  lint:",
+  "    runs-on: ubuntu-latest",
+  "",
+].join("\n");
+
+/** The files of a repository that passes every check. */
+const cleanFiles = {
+  [".github/workflows/ci.yml"]: guardedWorkflow,
+  [".gitleaks.toml"]: 'title = "fixture"\n',
+  [".mailmap"]: `Owner <${owner}>\n`,
+  ["LICENSE"]: mitLicence,
+  ["package.json"]:
+    '{ "name": "fixture", "license": "MIT", "dependencies": { "@fixture/sdk": "1.0.0" } }\n',
+  ["README.md"]: "Write to someone@example.com or ops@host.invalid.\n",
+};
+
+/**
+ * Commits `files` with `message`; `extra` holds more `git commit` arguments.
+ * @param {string} root
+ * @param {Readonly<{ extra?: ReadonlyArray<string>; files: Readonly<Record<string, string>>; message: string }>} change
+ */
+const commit = (root, { extra = [], files, message }) => {
+  Object.entries(files).forEach(([name, content]) => {
+    mkdirSync(dirname(join(root, name)), { recursive: true });
+    writeFileSync(join(root, name), content);
+  });
+  runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
+  runIsolatedGit({
+    arguments: ["commit", "--quiet", "--message", message, ...extra],
+    cwd: root,
+  });
+};
+
+/**
+ * A repository whose main branch passes every check; `side` puts one more
+ * commit on a branch of its own, so the history alone holds it.
+ * @param {import("node:test").TestContext} context
+ * @param {Readonly<{ extra?: ReadonlyArray<string>; files?: Readonly<Record<string, string>>; message?: string }>} [side]
+ */
+const fixture = (context, side) => {
+  const root = temporaryDirectory(context);
+  initializeFixtureRepository(root);
+  runIsolatedGit({ arguments: ["config", "user.email", owner], cwd: root });
+  runIsolatedGit({
+    arguments: ["checkout", "--quiet", "-b", "main"],
+    cwd: root,
+  });
+  commit(root, { files: cleanFiles, message: "feat: start" });
+  if (side !== undefined) {
+    runIsolatedGit({
+      arguments: ["checkout", "--quiet", "-b", "side"],
+      cwd: root,
+    });
+    commit(root, {
+      extra: side.extra,
+      files: side.files ?? { ["notes.txt"]: "more\n" },
+      message: side.message ?? "docs: notes",
+    });
+    runIsolatedGit({ arguments: ["checkout", "--quiet", "main"], cwd: root });
+  }
+  return root;
+};
+
+/** A stand-in scanner: it reads a planted token from every ref, as the pinned scanner would. */
+const scannerScript = [
+  "#!/bin/sh",
+  `if [ "$1" = version ]; then echo '${secretScannerVersion}'; exit 0; fi`,
+  'previous=""; for argument in "$@"; do [ "$previous" = --report-path ] && report="$argument"; previous="$argument"; source="$argument"; done',
+  'file=$(git -C "$source" log --all --format= --name-only -G "token = [A-Za-z0-9]{32}" | head -n 1)',
+  'if [ -n "$file" ]; then',
+  `  printf '[{"File":"%s","StartLine":1,"RuleID":"generic-api-key","Commit":"%s"}]' "$file" "$(git -C "$source" rev-parse side)" > "$report"; exit 1`,
+  "fi",
+  "printf '[]' > \"$report\"",
+  "",
+].join("\n");
+
+/** The hosted settings of a public repository configured for the flip. */
+const publicSettings = {
+  description: "A primitive-first operating system",
+  private: false,
+  ["security_and_analysis"]: {
+    ["secret_scanning"]: { status: "enabled" },
+    ["secret_scanning_push_protection"]: { status: "enabled" },
+  },
+  topics: ["agents", "operating-system"],
+};
+
+const approvedForks = {
+  body: { ["approval_policy"]: "all_external_contributors" },
+  status: 200,
+};
+
+/**
+ * @param {Readonly<{ approval?: Readonly<{ body: unknown; status: number }>; settings?: unknown }>} answers
+ * @returns {import("./hosted.mjs").ReadApi}
+ */
+const stubApi =
+  ({ approval = approvedForks, settings = publicSettings }) =>
+  (path) =>
+    path.endsWith("/fork-pr-contributor-approval")
+      ? approval
+      : { body: settings, status: 200 };
+
+/** @param {import("node:test").TestContext} context @param {ReadonlyArray<string>} [entries] */
+const confirmationsFile = (context, entries = ["R1", "R2", "O1", "O2"]) => {
+  const file = join(temporaryDirectory(context), "confirmations.json");
+  const confirmed = { by: "owner", date: "2026-11-29", note: "done" };
+  writeFileSync(
+    file,
+    JSON.stringify(Object.fromEntries(entries.map((id) => [id, confirmed]))),
+  );
+  return file;
+};
+
+/** @param {import("node:test").TestContext} context */
+const binDirectory = (context) => {
+  const directory = temporaryDirectory(context);
+  writeFileSync(join(directory, "gitleaks"), scannerScript, { mode: 0o755 });
+  return directory;
+};
+
+/**
+ * @param {import("node:test").TestContext} context @param {string} gitDirectory
+ * @param {Partial<import("./public-check.mjs").Options>} [overrides]
+ */
+const run = (context, gitDirectory, overrides = {}) =>
+  runPublicCheck({
+    api: stubApi({}),
+    confirmations: confirmationsFile(context),
+    environment: { ["MAIA_GEN_DENYLIST"]: term },
+    gitDirectory,
+    repository: "fixture/repo",
+    scanner: join(binDirectory(context), "gitleaks"),
+    ...overrides,
+  });
+
+/** @param {import("./public-check.mjs").Report} report @param {string} id */
+const result = (report, id) => {
+  const found = report.checks.find((entry) => entry.id === id);
+  assert.ok(found, id);
+  return found;
+};
+
+/** @param {import("./public-check.mjs").Report} report */
+const failedIds = (report) =>
+  report.checks.filter(({ ok }) => !ok).map(({ id }) => id);
+
+/** @param {import("./public-check.mjs").Report} report */
+const printed = (report) => formatReport(report).join("\n");
+
+void test("a clean repository passes every check", async (context) => {
+  const report = await run(context, fixture(context));
+  assert.deepEqual(failedIds(report), []);
+  assert.equal(report.ok, true);
+  assert.deepEqual(report.scanned, {
+    blobs: 6,
+    commits: 1,
+    references: 1,
+    tags: 0,
+  });
+  assert.equal(result(report, "identity").counts["author: mailmap"], 1);
+  assert.equal(result(report, "hosted").counts.workflows, 1);
+  assert.deepEqual(report.workList, []);
+});
+
+void test("a planted personal address fails, named by blob and path, and prints masked", async (context) => {
+  const root = fixture(context, {
+    files: { ["docs/contact.md"]: `Mail ${personal}\n` },
+  });
+  const report = await run(context, root);
+  assert.deepEqual(failedIds(report), ["addresses"]);
+  assert.match(
+    printed(report),
+    /addresses: blob [0-9a-f]{12} \(docs\/contact\.md\) line 1: holds the address j\*\*\*@c\*\*\*\.com\. Fix: /u,
+  );
+  assert.ok(!printed(report).includes(personal), "the address never prints");
+});
+
+void test("an address passes or fails by domain kind and path class", async (context) => {
+  const root = fixture(context, {
+    extra: ["--author", `Jane <${personal}>`],
+    files: {
+      ["docs/contact.md"]: `Mail ${["sales", "corp-mail.com"].join("@")}\n`,
+      ["docs/hosts.md"]: "Point it at x@db.internal.\n",
+      ["src/mail.test.mjs"]: `const from = "a@evil.com";\nconst author = "${personal}";\n`,
+    },
+  });
+  const report = await run(context, root);
+  assert.deepEqual(
+    result(report, "addresses")
+      .findings.map(({ where }) => where.replace(/blob [0-9a-f]{12}/u, "blob"))
+      .toSorted((left, right) => left.localeCompare(right)),
+    ["blob (docs/contact.md) line 1", "blob (src/mail.test.mjs) line 2"],
+  );
+  ["y@nas.local", "z@router.lan", "w@box.home.arpa"].forEach((address) => {
+    assert.equal(isPlaceholderAddress(address), true, address);
+  });
+});
+
+void test("an address in a commit message fails with the commit and its ref", async (context) => {
+  const root = fixture(context, {
+    message: `docs: notes\n\nAsk ${personal} first.`,
+  });
+  const report = await run(context, root);
+  assert.deepEqual(failedIds(report), ["addresses"]);
+  assert.match(
+    printed(report),
+    /addresses: commit [0-9a-f]{12} \(side\) message line 3: holds the address j\*\*\*@c\*\*\*\.com/u,
+  );
+});
+
+void test("a planted secret-shaped string fails the secret check", async (context) => {
+  const root = fixture(context, { files: { ["config.env"]: `${token}\n` } });
+  const report = await run(context, root);
+  assert.deepEqual(failedIds(report), ["secrets"]);
+  assert.match(
+    printed(report),
+    /secrets: history: config\.env:1 adds what the secret scanner reads as a secret \(rule generic-api-key, commit [0-9a-f]{8}\)\. Fix: /u,
+  );
+});
+
+void test("a missing scanner leaves the secret check unverified, which fails", async (context) => {
+  const report = await run(context, fixture(context), {
+    scanner: join(temporaryDirectory(context), "none"),
+  });
+  assert.deepEqual(failedIds(report), ["secrets"]);
+  assert.ok(
+    printed(report).includes(
+      `unverified: gitleaks ${secretScannerVersion} is not on PATH`,
+    ),
+  );
+});
+
+void test("a private term in a commit message on a branch fails and joins the work list; the term never prints", async (context) => {
+  const root = fixture(context, { message: `chore: move the ${term} notes` });
+  const report = await run(context, root);
+  assert.deepEqual(failedIds(report), ["terms"]);
+  assert.match(
+    printed(report),
+    /terms: commit [0-9a-f]{12} \(side\) message: holds a private term \(line 1\)\. Fix: /u,
+  );
+  const side = runIsolatedGit({
+    arguments: ["rev-parse", "side"],
+    cwd: root,
+  }).trim();
+  assert.deepEqual(formatWorkList(report), [`commit\t${side}\t1\t-`]);
+  assert.ok(
+    !printed(report).toLowerCase().includes(term),
+    "the term never prints",
+  );
+});
+
+void test("a private term in a blob, a file name and a ref name each join the work list", async (context) => {
+  const root = fixture(context, {
+    files: {
+      [`docs/${term}.md`]: "Intro\n",
+      ["docs/guide.md"]: `Intro\nRun it on ${term.toUpperCase()}.\n`,
+    },
+  });
+  runIsolatedGit({ arguments: ["branch", `wip/${term}`, "side"], cwd: root });
+  const report = await run(context, root);
+  assert.deepEqual(failedIds(report), ["terms"]);
+  const kinds = report.workList.map(
+    ({ kind, lines, path }) => `${kind} ${lines.join(",")} ${path}`,
+  );
+  assert.deepEqual(kinds.sort(), [
+    "blob 2 docs/guide.md",
+    "ref  ",
+    "tree  docs",
+  ]);
+  assert.ok(!formatWorkList(report).join("\n").toLowerCase().includes(term));
+});
+
+void test("a private term at HEAD fails as a tree hit, by path and line", async (context) => {
+  const root = fixture(context);
+  commit(root, {
+    files: { ["docs/guide.md"]: `Intro\nRun it on ${term}.\n` },
+    message: "docs: guide",
+  });
+  const report = await run(context, root);
+  assert.equal(result(report, "terms").counts.treeHits, 1);
+  assert.match(
+    printed(report),
+    /terms: docs\/guide\.md:2: holds a private term\. Fix: /u,
+  );
+});
+
+void test("a hit that a pull request ref alone reaches turns the gate red, apart from the work list", async (context) => {
+  const root = fixture(context, { message: `chore: ${term}` });
+  const side = runIsolatedGit({
+    arguments: ["rev-parse", "side"],
+    cwd: root,
+  }).trim();
+  runIsolatedGit({
+    arguments: ["update-ref", "refs/pull/1/head", side],
+    cwd: root,
+  });
+  runIsolatedGit({ arguments: ["branch", "--quiet", "-D", "side"], cwd: root });
+  const report = await run(context, root);
+  assert.deepEqual(failedIds(report), ["terms"]);
+  assert.equal(report.ok, false);
+  assert.equal(result(report, "terms").counts.pullRequestRefOnlyHits, 1);
+  assert.match(
+    printed(report),
+    /terms: commit [0-9a-f]{12} \(pull\/1\/head\) message: holds a private term \(line 1\), reachable only from a pull request ref\. Fix: GitHub Support purges the cached pull refs \(PUB-3\), then rerun/u,
+  );
+  assert.deepEqual(report.workList, []);
+});
+
+void test("no term list leaves the term check unverified, which fails", async (context) => {
+  const report = await run(context, fixture(context), { environment: {} });
+  assert.deepEqual(failedIds(report), ["terms"]);
+  assert.match(printed(report), /terms: term list: unverified: /u);
+});
+
+void test("an unlisted author fails, masked, with the commit that carries it", async (context) => {
+  const root = fixture(context, { extra: ["--author", `Jane <${personal}>`] });
+  const report = await run(context, root);
+  assert.deepEqual(failedIds(report), ["identity"]);
+  assert.match(
+    printed(report),
+    /identity: commit [0-9a-f]{12} \(side\): author address j\*\*\*@c\*\*\*\.com is not allowed \(1 time\(s\)\)/u,
+  );
+});
+
+void test("a dependency bot sign-off is allowed; another trailer is not", async (context) => {
+  const allowed = fixture(context, {
+    message:
+      "chore: bump\n\nSigned-off-by: dependabot[bot] <support@github.com>",
+  });
+  assert.deepEqual(failedIds(await run(context, allowed)), []);
+  const other = fixture(context, {
+    message: `chore: pair\n\nCo-authored-by: Jane <${personal}>`,
+  });
+  assert.deepEqual(failedIds(await run(context, other)), ["identity"]);
+});
+
+void test("hosted settings the API refuses while private are unverifiable, which fails", async (context) => {
+  const settings = {
+    ...publicSettings,
+    private: true,
+    ["security_and_analysis"]: { ["secret_scanning"]: { status: "disabled" } },
+  };
+  const approval = { body: { message: "Validation Failed" }, status: 422 };
+  const report = await run(context, fixture(context), {
+    api: stubApi({ approval, settings }),
+  });
+  assert.deepEqual(failedIds(report), ["hosted"]);
+  assert.deepEqual(
+    result(report, "hosted").findings.map(({ problem }) => problem),
+    [
+      "secret scanning is disabled",
+      "push protection: unverifiable while private",
+      "fork pull request approval: unverifiable while private",
+    ],
+  );
+});
+
+void test("a term in the description or a topic, a weak approval and a fork job on our runner fail", async (context) => {
+  const root = fixture(context);
+  commit(root, {
+    files: { [".github/workflows/ci.yml"]: guardedWorkflow.replace(guard, "") },
+    message: "ci: open",
+  });
+  const settings = {
+    ...publicSettings,
+    description: `Runs on ${term}`,
+    topics: ["agents", term],
+  };
+  const approval = {
+    body: { ["approval_policy"]: "first_time_contributors" },
+    status: 200,
+  };
+  const report = await run(context, root, {
+    api: stubApi({ approval, settings }),
+  });
+  assert.deepEqual(
+    result(report, "hosted").findings.map(
+      ({ problem, where }) => `${where}: ${problem}`,
+    ),
+    [
+      "repository fixture/repo description: the description names a private term or third party",
+      "repository fixture/repo topic 2 of 2: the topic names a private term or third party",
+      "repository fixture/repo: fork pull requests need approval for first_time_contributors alone",
+      '.github/workflows/ci.yml: a pull_request event from a fork can start job "build" on linux-2vcpu, which GitHub does not host',
+    ],
+  );
+});
+
+void test("a manifest without the MIT licence fails, named by its path", async (context) => {
+  const root = fixture(context);
+  commit(root, {
+    files: { ["packages/tool/package.json"]: '{ "name": "tool" }\n' },
+    message: "feat: tool",
+  });
+  const report = await run(context, root);
+  assert.deepEqual(failedIds(report), ["licence"]);
+  assert.match(
+    printed(report),
+    /licence: packages\/tool\/package\.json: has license "none"\. Fix: set "license": "MIT"/u,
+  );
+});
+
+void test("confirmations fail when missing, incomplete or inside a repository", async (context) => {
+  const root = fixture(context);
+  const none = await run(context, root, { confirmations: undefined });
+  assert.deepEqual(failedIds(none), ["confirmations"]);
+  const partial = await run(context, root, {
+    confirmations: confirmationsFile(context, ["R1", "R2", "O1"]),
+  });
+  assert.deepEqual(
+    result(partial, "confirmations").findings.map(
+      ({ problem, where }) => `${where} ${problem}`,
+    ),
+    ["O2 is missing"],
+  );
+  writeFileSync(join(root, "confirmations.json"), "{}");
+  const inside = await run(context, root, {
+    confirmations: join(root, "confirmations.json"),
+  });
+  assert.match(
+    printed(inside),
+    /confirmations: --confirmations: the confirmations file sits in a repository/u,
+  );
+});
+
+void test("placeholder and noreply addresses may stay; masking keeps one letter of each side", () => {
+  [
+    "a@example.com",
+    "b@mail.example.org",
+    "c@host.invalid",
+    "d@unit.test",
+    "e@localhost.localhost",
+    "1+f@users.noreply.github.com",
+    "noreply@github.com",
+    "no-reply@service.io",
+    "dev@vendor.example",
+    "git@github.com",
+    "user@1000.service",
+    "icon@2x.png",
+  ].forEach((address) => {
+    assert.equal(isPlaceholderAddress(address), true, address);
+  });
+  assert.equal(isPlaceholderAddress(personal), false);
+  assert.equal(maskAddress(personal), "j***@c***.com");
+});
+
+/** A stand-in `gh` that answers GET with the settings of a public repository. */
+const ghScript = [
+  "#!/bin/sh",
+  'for argument in "$@"; do path="$argument"; done',
+  "printf 'HTTP/2.0 200 OK\\r\\n\\r\\n'",
+  `case "$path" in *fork-pr-contributor-approval) printf '%s' '${JSON.stringify(approvedForks.body)}' ;; *) printf '%s' '${JSON.stringify(publicSettings)}' ;; esac`,
+  "",
+].join("\n");
+
+/**
+ * The command line, with a stand-in `gh` and scanner first on PATH.
+ * @param {import("node:test").TestContext} context @param {string} gitDirectory
+ * @param {ReadonlyArray<string>} arguments_
+ */
+const runCommandLine = (context, gitDirectory, arguments_) => {
+  const bin = binDirectory(context);
+  writeFileSync(join(bin, "gh"), ghScript, { mode: 0o755 });
+  const confirmations = confirmationsFile(context);
+  return spawnSync(
+    process.execPath,
+    [
+      script,
+      "--git-dir",
+      gitDirectory,
+      "--repository",
+      "fixture/repo",
+      "--confirmations",
+      confirmations,
+      ...arguments_,
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        ...env,
+        ["MAIA_GEN_DENYLIST"]: term,
+        ["PATH"]: `${bin}${delimiter}${env.PATH ?? ""}`,
+      },
+    },
+  );
+};
+
+void test("the command exits 0 on a clean repository", (context) => {
+  const clean = runCommandLine(context, fixture(context), []);
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.match(clean.stdout, /PUB-1 ok: every check passed/u);
+});
+
+void test("the command exits 1 with a JSON report on a seeded repository", (context) => {
+  const seeded = fixture(context, {
+    extra: ["--author", `Jane <${personal}>`],
+    files: { ["config.env"]: `${token}\n` },
+  });
+  const failed = runCommandLine(context, seeded, ["--json"]);
+  assert.equal(failed.status, 1, failed.stderr);
+  /** @type {{ checks: ReadonlyArray<{ id: string; ok: boolean }>; ok: boolean }} */
+  const report = JSON.parse(failed.stdout);
+  assert.equal(report.ok, false);
+  assert.deepEqual(
+    report.checks.filter(({ ok }) => !ok).map(({ id }) => id),
+    ["identity", "secrets"],
+  );
+  assert.ok(!failed.stdout.includes(personal));
+});
+
+void test("--list prints the work list and exits 1 while it holds an item", (context) => {
+  const listed = runCommandLine(
+    context,
+    fixture(context, { message: `chore: ${term}` }),
+    ["--list"],
+  );
+  assert.equal(listed.status, 1, listed.stderr);
+  assert.match(listed.stdout, /^commit\t[0-9a-f]{40}\t1\t-\n$/u);
+});
+
+void test("a secret in a file whose name holds a private term prints no term, in text or JSON", async (context) => {
+  const root = fixture(context, {
+    files: { [`config/${term}.env`]: `${token}\n` },
+  });
+  const report = await run(context, root);
+  assert.deepEqual(failedIds(report), ["secrets", "terms"]);
+  assert.match(
+    printed(report),
+    /secrets: history: a path that holds a private term:1 adds what the secret scanner reads as a secret/u,
+  );
+  assert.ok(!printed(report).toLowerCase().includes(term), "text output");
+  const json = runCommandLine(context, root, ["--json"]);
+  assert.equal(json.status, 1, json.stderr);
+  assert.ok(json.stdout.includes("a path that holds a private term:1"));
+  assert.ok(!json.stdout.toLowerCase().includes(term), "JSON output");
+});

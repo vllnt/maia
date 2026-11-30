@@ -672,6 +672,64 @@ the base changes. A push run that a newer push replaces while it waits scans
 nothing: the merge group scanned each commit it landed, so only a push that
 did not come through the merge queue is missed.
 
+## Public readiness
+
+Only the owner changes the repository's visibility. At the flip its history is
+rewritten in place so that it holds no private or product names, with the real
+dates kept (D-457). `pnpm public:check` (PUB-1) says whether it may go public:
+it exits 0 only when every check below passes, and exits 1 with one line per
+finding that names the check, the commit, blob, tree, ref, file or setting, and
+the fix. `--json` prints the same report as JSON, and `--list` prints the
+rewrite's work list instead. It reads; it writes nothing and makes no write API
+call.
+
+| Check           | Passes when                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `identity`      | every author, committer, tagger, `Co-authored-by` and `Signed-off-by` address on every ref is a GitHub noreply address listed in `.mailmap`, a bot noreply address, GitHub's web merge committer or the dependency bot's sign-off                                                                                                                                                                                                                                                                                                                |
+| `addresses`     | no blob and no commit or tag message on any ref holds an address, except placeholder domains (`example.*`, `.example`, `.invalid`, `.test`, `localhost`, and the special-use `.internal`, `.local`, `.lan` and `home.arpa`), noreply forms and text that names no mailbox (a `git@host` remote, a systemd unit, an image name); in a test or fixture file (`*.test.*`, `*.spec.*`, `fixtures/`, `__fixtures__/`, `test/`) an address fails when an author, committer or trailer of the history carries it; a hit prints masked (`j***@e***.com`) |
+| `secrets`       | gitleaks 8.30.1, the release the secret scan pins, finds nothing on any ref with the `.gitleaks.toml` of HEAD                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `terms`         | no private term at HEAD, and none in any commit message, tag message, file name, blob or ref name that a branch or tag reaches                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `hosted`        | secret scanning and push protection are on, fork pull requests need approval for every outside contributor, no workflow job a fork's pull request can start runs on a runner GitHub does not host, and the description and topics hold no private term                                                                                                                                                                                                                                                                                           |
+| `licence`       | `LICENSE` is the MIT licence and every `package.json` says `"license": "MIT"`                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `confirmations` | the file `--confirmations` names, outside the repository, holds `R1`, `R2`, `O1` and `O2`, each with `by`, `date` (`YYYY-MM-DD`) and `note`                                                                                                                                                                                                                                                                                                                                                                                                      |
+
+One pass reads every object every ref reaches (`git cat-file
+--batch-all-objects`), so the full history costs one read. Run it on a mirror
+clone, which holds exactly the hosted refs (branches, tags and pull request
+refs) and none of your local branches:
+
+```sh
+git clone --mirror https://github.com/vllnt/maia.git /tmp/maia-mirror.git
+MAIA_GEN_DENYLIST_FILE=<term list> nice -n 10 pnpm public:check \
+  --git-dir /tmp/maia-mirror.git --confirmations <confirmations.json>
+```
+
+- **Private inputs** stay outside the repository and never print. The term
+  list is the one the identifier scan reads (`MAIA_GEN_DENYLIST`, or the file
+  `MAIA_GEN_DENYLIST_FILE` names).
+- **The work list** (`--list`) has one line per hit, tab-separated: the kind
+  (`commit`, `tag`, `blob`, `tree` for a file name, `ref`), the full object id
+  (for a ref, its place in the ref list), the lines, and a path that holds the
+  object. No term prints, and a path or ref name that holds one prints as a
+  placeholder. The in-place rewrite (PUB-3) works from this list.
+- **Pull request refs** stay on the host after a rewrite, and a push cannot
+  change them. A hit that a pull request ref alone reaches fails the check
+  apart from the work list (the report counts it as `pullRequestRefOnlyHits`)
+  until GitHub Support purges the cached pull refs (PUB-3).
+- **Hosted settings** are read with `gh api --method GET`, so `gh` must be
+  signed in with a token that can read the repository's settings. A setting
+  the API refuses to show for a private repository (fork pull request
+  approval, for one) reports "unverifiable while private" and fails: the check
+  never guesses it.
+- **The fork rule** evaluates each job's `if` for a fork's event: values a
+  fork fixes are known, the rest unknown, and a job counts unless its
+  condition is false for certain. Guard a job with
+  `github.event.pull_request.head.repo.full_name == github.repository`, or run
+  it on a GitHub-hosted runner (`ubuntu-*`, `windows-*`, `macos-*`).
+- **In CI** it needs inputs no workflow holds today: the confirmations,
+  beside the `MAIA_GEN_DENYLIST` secret, and a token that reads the security
+  settings. So no workflow runs it yet.
+
 ## From change to main
 
 ```text

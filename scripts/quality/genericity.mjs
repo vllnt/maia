@@ -97,20 +97,28 @@ export const readTerms = (environment) => {
   ];
 };
 
+/** A path that names a package manifest. */
+export const manifestPath = /(?:^|\/)package\.json$/u;
+
 /**
- * The npm scopes the tracked manifests mention (`"@scope/name"`): public
+ * The npm scopes a manifest's text mentions (`"@scope/name"`): public
  * package scopes, so no deployment secret.
+ * @param {string} text
+ */
+export const manifestScopes = (text) =>
+  [...text.matchAll(/"@([\w.~-]+)\//gu)].map(([, scope = ""]) =>
+    scope.toLowerCase(),
+  );
+
+/**
+ * The npm scopes the tracked manifests mention.
  * @param {string} root @param {ReadonlyArray<string>} tracked
  */
 export const packageScopes = (root, tracked) => [
   ...new Set(
     tracked
-      .filter((path) => /(?:^|\/)package\.json$/u.test(path))
-      .flatMap((path) =>
-        [
-          ...(readText(resolve(root, path)) ?? "").matchAll(/"@([\w.~-]+)\//gu),
-        ].map(([, scope = ""]) => scope.toLowerCase()),
-      ),
+      .filter((path) => manifestPath.test(path))
+      .flatMap((path) => manifestScopes(readText(resolve(root, path)) ?? "")),
   ),
 ];
 

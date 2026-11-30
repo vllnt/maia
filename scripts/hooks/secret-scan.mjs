@@ -80,11 +80,12 @@ const parseReport = (report) => {
 /**
  * The findings of the scanner's JSON report, as `file:line`, the rule that
  * matched and, for a finding in a commit, the start of its id; none for text
- * that holds no report. It reads those four fields and no other.
- * @param {string} report
+ * that holds no report. It reads those four fields and no other. `showPath`
+ * turns each file path into the text that prints.
+ * @param {string} report @param {(path: string) => string} [showPath]
  * @returns {ReadonlyArray<string>}
  */
-export const readFindings = (report) => {
+export const readFindings = (report, showPath = (path) => path) => {
   const parsed = parseReport(report);
   return Array.isArray(parsed)
     ? parsed.map((finding) => {
@@ -94,7 +95,7 @@ export const readFindings = (report) => {
             : "";
         const commit = read("Commit").slice(0, 8);
         const where = commit === "" ? "" : `, commit ${commit}`;
-        return `${read("File")}:${read("StartLine")} adds what the secret scanner reads as a secret (rule ${read("RuleID")}${where})`;
+        return `${showPath(read("File"))}:${read("StartLine")} adds what the secret scanner reads as a secret (rule ${read("RuleID")}${where})`;
       })
     : [];
 };
