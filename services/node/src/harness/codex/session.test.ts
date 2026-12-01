@@ -799,6 +799,21 @@ describe("Codex app-server Session conversation", () => {
       params: { threadId: "thread_saved" },
     });
   });
+
+  it("resumes a thread whose history outgrows one exchange's bound", async () => {
+    const { value } = await withConversation(
+      "long-history",
+      (conversation) => Effect.succeed(conversation.binding),
+      {
+        request: {
+          kind: "resume",
+          runtimeSessionId: "thread_long",
+          runtimeThreadId: "thread_long",
+        },
+      },
+    );
+    expect(value.runtimeThreadId).toBe("thread_long");
+  });
 });
 
 const GATEWAY_KEY = "gw_codex_key_0123456789";
