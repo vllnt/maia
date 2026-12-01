@@ -17,6 +17,9 @@ export const PI_OWNER_KINDS = ["pi-session"] as const;
 /** Antigravity runs its ACP server for Sessions alone (H4). */
 export const ANTIGRAVITY_OWNER_KINDS = ["antigravity-session"] as const;
 
+/** grok-cli runs its ACP server for Sessions alone (H4). */
+export const GROK_CLI_OWNER_KINDS = ["grok-cli-session"] as const;
+
 export type CodexOwnerKind = (typeof CODEX_OWNER_KINDS)[number];
 
 export type ClaudeCodeOwnerKind = (typeof CLAUDE_CODE_OWNER_KINDS)[number];
@@ -51,6 +54,11 @@ export const VENDOR_INTEGRATIONS = Object.freeze([
     integration: EXECUTOR_IDS.antigravity,
     label: "Antigravity",
     ownerKinds: ANTIGRAVITY_OWNER_KINDS,
+  }),
+  Object.freeze({
+    integration: EXECUTOR_IDS.grokCli,
+    label: "Grok",
+    ownerKinds: GROK_CLI_OWNER_KINDS,
   }),
 ] as const);
 

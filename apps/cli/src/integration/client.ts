@@ -5,6 +5,8 @@ import {
   integrationApplyClaudeCodeParametersSchema,
   type IntegrationApplyCodexParameters,
   integrationApplyCodexParametersSchema,
+  type IntegrationApplyGrokCliParameters,
+  integrationApplyGrokCliParametersSchema,
   type IntegrationApplyMaiaAgentParameters,
   integrationApplyMaiaAgentParametersSchema,
   type IntegrationApplyPiParameters,
@@ -15,6 +17,8 @@ import {
   integrationPlanClaudeCodeParametersSchema,
   type IntegrationPlanCodexParameters,
   integrationPlanCodexParametersSchema,
+  type IntegrationPlanGrokCliParameters,
+  integrationPlanGrokCliParametersSchema,
   type IntegrationPlanMaiaAgentParameters,
   integrationPlanMaiaAgentParametersSchema,
   type IntegrationPlanPiParameters,
@@ -25,6 +29,8 @@ import {
   integrationRemoveClaudeCodeParametersSchema,
   type IntegrationRemoveCodexParameters,
   integrationRemoveCodexParametersSchema,
+  type IntegrationRemoveGrokCliParameters,
+  integrationRemoveGrokCliParametersSchema,
   type IntegrationRemoveMaiaAgentParameters,
   integrationRemoveMaiaAgentParametersSchema,
   type IntegrationRemovePiParameters,
@@ -35,6 +41,8 @@ import {
   integrationStatusClaudeCodeParametersSchema,
   type IntegrationStatusCodexParameters,
   integrationStatusCodexParametersSchema,
+  type IntegrationStatusGrokCliParameters,
+  integrationStatusGrokCliParametersSchema,
   type IntegrationStatusMaiaAgentParameters,
   integrationStatusMaiaAgentParametersSchema,
   type IntegrationStatusPiParameters,
@@ -225,6 +233,42 @@ const antigravityMutationClient = (node: CliNodeOperations) => ({
     ),
 });
 
+const grokCliReadClient = (node: CliNodeOperations) => ({
+  planGrokCliIntegration: (input: IntegrationPlanGrokCliParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationPlanGrokCliParametersSchema,
+      (client, parameters, options) =>
+        client.planGrokCliIntegration(parameters, options),
+    ),
+  statusGrokCliIntegration: (input: IntegrationStatusGrokCliParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationStatusGrokCliParametersSchema,
+      (client, parameters, options) =>
+        client.statusGrokCliIntegration(parameters, options),
+    ),
+});
+
+const grokCliMutationClient = (node: CliNodeOperations) => ({
+  applyGrokCliIntegration: (input: IntegrationApplyGrokCliParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationApplyGrokCliParametersSchema,
+      (client, parameters, options) =>
+        client.applyGrokCliIntegration(parameters, options),
+      { commandId: input.commandId },
+    ),
+  removeGrokCliIntegration: (input: IntegrationRemoveGrokCliParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationRemoveGrokCliParametersSchema,
+      (client, parameters, options) =>
+        client.removeGrokCliIntegration(parameters, options),
+      { commandId: input.commandId },
+    ),
+});
+
 export const makeIntegrationClient = (node: CliNodeOperations) => ({
   ...readClient(node),
   ...mutationClient(node),
@@ -236,6 +280,8 @@ export const makeIntegrationClient = (node: CliNodeOperations) => ({
   ...piMutationClient(node),
   ...antigravityReadClient(node),
   ...antigravityMutationClient(node),
+  ...grokCliReadClient(node),
+  ...grokCliMutationClient(node),
 });
 export type IntegrationCliDependencies = ReturnType<
   typeof makeIntegrationClient

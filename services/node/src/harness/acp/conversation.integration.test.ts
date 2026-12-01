@@ -487,7 +487,10 @@ describe("the generic ACP adapter on Maia's stub agent", () => {
         }),
     );
     expect(late.stopped.code).toBe("deadline_exceeded");
-    expect(late.refused.code).toBe("already_running");
+    expect(late.refused).toMatchObject({
+      code: "already_running",
+      message: `The ${EXECUTOR_IDS.pi} executor's previous turn has not returned yet; stopping the Session clears it.`,
+    });
     expect(late.responseText).toBe("stub: hello");
     expect(late.completed).toEqual([
       { kind: "message", role: "assistant", text: "stub: hello" },

@@ -614,12 +614,38 @@ const antigravityRequest = (): ProcessResourceLaunchRequest => ({
   },
 });
 
+const grokCliExecutable = "/opt/grok/bin/grok";
+
+const grokCliPolicy = {
+  adapterVersion: "acp-v1",
+  sandboxPolicyRevision: "h4-grok-cli-read-v1",
+  vouchPolicyRevision: "h4-grok-cli-vouch-v1",
+} as const;
+
+const grokCliRequest = (): ProcessResourceLaunchRequest => ({
+  ...probeRequest("grok_cli"),
+  arguments_: ["agent", "--no-leader", "stdio"],
+  executable: grokCliExecutable,
+  owner: {
+    commandId: "command_grok_cli_session",
+    kind: "grok-cli-session",
+    sessionId: "session_grok_cli",
+    workspaceId: "workspace_grok_cli",
+  },
+});
+
 const PI_RPC_SEEDS = {
   antigravity: {
     executablePath: antigravityExecutable,
     ownerKinds: ["antigravity-session"],
     policy: antigravityPolicy,
     seed: "antigravity",
+  },
+  "grok-cli": {
+    executablePath: grokCliExecutable,
+    ownerKinds: ["grok-cli-session"],
+    policy: grokCliPolicy,
+    seed: "grok_cli",
   },
   "maia-agent": {
     executablePath: maiaExecutable,
@@ -839,6 +865,31 @@ describe("antigravity integration authorization manager (H4)", () => {
         adapter: "antigravity",
         executablePath: antigravityExecutable,
         ownerKinds: ["antigravity-session"],
+      },
+    });
+    expect(refused).toEqual({ authorized: [], outcomes: ["Failure"] });
+  });
+});
+
+describe("grok-cli integration authorization manager (H4)", () => {
+  it("launches a grok-cli Session under its own authorization alone, never under the antigravity one", async () => {
+    const databasePath = await createDatabasePath();
+    seedPiRpcAuthorization(databasePath, "grok-cli");
+    const antigravityOnly = await createDatabasePath();
+    seedPiRpcAuthorization(antigravityOnly, "antigravity");
+    const observed = await maiaAgentLaunches(databasePath, [grokCliRequest()]);
+    const refused = await maiaAgentLaunches(antigravityOnly, [
+      grokCliRequest(),
+    ]);
+
+    expect(observed.outcomes).toEqual(["Success"]);
+    expect(observed.authorized[0]?.authorization?.antigravity).toBeUndefined();
+    expect(observed.authorized[0]?.authorization?.grokCli).toMatchObject({
+      policy: grokCliPolicy,
+      vouchTarget: {
+        adapter: "grok-cli",
+        executablePath: grokCliExecutable,
+        ownerKinds: ["grok-cli-session"],
       },
     });
     expect(refused).toEqual({ authorized: [], outcomes: ["Failure"] });

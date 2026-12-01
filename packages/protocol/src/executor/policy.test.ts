@@ -8,6 +8,7 @@ describe("executor ids", () => {
       "antigravity",
       "claude-code",
       "codex-cli",
+      "grok-cli",
       "maia-agent",
       "pi",
     ]);

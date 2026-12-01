@@ -35,6 +35,7 @@
       "executors/antigravity",
       "executors/claude-code",
       "executors/codex-cli",
+      "executors/grok-cli",
       "executors/maia-agent",
       "executors/pi"
     ],

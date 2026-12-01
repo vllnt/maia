@@ -97,6 +97,24 @@ export {
   type IntegrationStatusAntigravityResult,
   integrationStatusAntigravityResultSchema,
 } from "./contract.js";
+export {
+  type IntegrationApplyGrokCliParameters,
+  integrationApplyGrokCliParametersSchema,
+  type IntegrationApplyGrokCliResult,
+  integrationApplyGrokCliResultSchema,
+  type IntegrationPlanGrokCliParameters,
+  integrationPlanGrokCliParametersSchema,
+  type IntegrationPlanGrokCliResult,
+  integrationPlanGrokCliResultSchema,
+  type IntegrationRemoveGrokCliParameters,
+  integrationRemoveGrokCliParametersSchema,
+  type IntegrationRemoveGrokCliResult,
+  integrationRemoveGrokCliResultSchema,
+  type IntegrationStatusGrokCliParameters,
+  integrationStatusGrokCliParametersSchema,
+  type IntegrationStatusGrokCliResult,
+  integrationStatusGrokCliResultSchema,
+} from "./contract.js";
 export { INTEGRATION_AUTHORIZATION_FEATURE } from "./feature.js";
 export {
   type IntegrationApplyPiRpcParameters,

@@ -15,6 +15,8 @@ import {
   integrationApplyAntigravityResultEffectSchema,
   integrationApplyCodexParametersEffectSchema,
   integrationApplyCodexResultEffectSchema,
+  integrationApplyGrokCliParametersEffectSchema,
+  integrationApplyGrokCliResultEffectSchema,
   integrationApplyMaiaAgentParametersEffectSchema,
   integrationApplyMaiaAgentResultEffectSchema,
   integrationApplyPiParametersEffectSchema,
@@ -25,6 +27,8 @@ import {
   integrationPlanAntigravityResultEffectSchema,
   integrationPlanCodexParametersEffectSchema,
   integrationPlanCodexResultEffectSchema,
+  integrationPlanGrokCliParametersEffectSchema,
+  integrationPlanGrokCliResultEffectSchema,
   integrationPlanMaiaAgentParametersEffectSchema,
   integrationPlanMaiaAgentResultEffectSchema,
   integrationPlanPiParametersEffectSchema,
@@ -33,6 +37,8 @@ import {
   integrationRemoveAntigravityResultEffectSchema,
   integrationRemoveCodexParametersEffectSchema,
   integrationRemoveCodexResultEffectSchema,
+  integrationRemoveGrokCliParametersEffectSchema,
+  integrationRemoveGrokCliResultEffectSchema,
   integrationRemoveMaiaAgentParametersEffectSchema,
   integrationRemoveMaiaAgentResultEffectSchema,
   integrationRemovePiParametersEffectSchema,
@@ -41,6 +47,8 @@ import {
   integrationStatusAntigravityResultEffectSchema,
   integrationStatusCodexParametersEffectSchema,
   integrationStatusCodexResultEffectSchema,
+  integrationStatusGrokCliParametersEffectSchema,
+  integrationStatusGrokCliResultEffectSchema,
   integrationStatusMaiaAgentParametersEffectSchema,
   integrationStatusMaiaAgentResultEffectSchema,
   integrationStatusPiParametersEffectSchema,
@@ -337,28 +345,99 @@ export type IntegrationRemoveAntigravityResult = AsIntegration<
 export const integrationRemoveAntigravityResultSchema: RuntimeSchema<IntegrationRemoveAntigravityResult> =
   makeEffectRuntimeSchema(integrationRemoveAntigravityResultEffectSchema);
 
+/** grok-cli, an ACP agent, shares the vendor CLI shape with one Session owner kind (D-447, H4). */
+export const integrationPlanGrokCliParametersSchema = makeEffectRuntimeSchema(
+  integrationPlanGrokCliParametersEffectSchema,
+);
+
+export type IntegrationPlanGrokCliParameters = InferRuntimeSchema<
+  typeof integrationPlanGrokCliParametersSchema
+>;
+
+export const integrationApplyGrokCliParametersSchema = makeEffectRuntimeSchema(
+  integrationApplyGrokCliParametersEffectSchema,
+);
+
+export type IntegrationApplyGrokCliParameters = InferRuntimeSchema<
+  typeof integrationApplyGrokCliParametersSchema
+>;
+
+export const integrationStatusGrokCliParametersSchema = makeEffectRuntimeSchema(
+  integrationStatusGrokCliParametersEffectSchema,
+);
+
+export type IntegrationStatusGrokCliParameters = InferRuntimeSchema<
+  typeof integrationStatusGrokCliParametersSchema
+>;
+
+export const integrationRemoveGrokCliParametersSchema = makeEffectRuntimeSchema(
+  integrationRemoveGrokCliParametersEffectSchema,
+);
+
+export type IntegrationRemoveGrokCliParameters = InferRuntimeSchema<
+  typeof integrationRemoveGrokCliParametersSchema
+>;
+
+type GrokCliId = IntegrationPlanGrokCliParameters["integration"];
+
+export type IntegrationPlanGrokCliResult = AsIntegration<
+  IntegrationPlanClaudeCodeResult,
+  GrokCliId
+>;
+
+export const integrationPlanGrokCliResultSchema: RuntimeSchema<IntegrationPlanGrokCliResult> =
+  makeEffectRuntimeSchema(integrationPlanGrokCliResultEffectSchema);
+
+export type IntegrationApplyGrokCliResult = AsIntegration<
+  IntegrationApplyClaudeCodeResult,
+  GrokCliId
+>;
+
+export const integrationApplyGrokCliResultSchema: RuntimeSchema<IntegrationApplyGrokCliResult> =
+  makeEffectRuntimeSchema(integrationApplyGrokCliResultEffectSchema);
+
+export type IntegrationStatusGrokCliResult = AsIntegration<
+  IntegrationStatusClaudeCodeResult,
+  GrokCliId
+>;
+
+export const integrationStatusGrokCliResultSchema: RuntimeSchema<IntegrationStatusGrokCliResult> =
+  makeEffectRuntimeSchema(integrationStatusGrokCliResultEffectSchema);
+
+export type IntegrationRemoveGrokCliResult = AsIntegration<
+  IntegrationRemoveClaudeCodeResult,
+  GrokCliId
+>;
+
+export const integrationRemoveGrokCliResultSchema: RuntimeSchema<IntegrationRemoveGrokCliResult> =
+  makeEffectRuntimeSchema(integrationRemoveGrokCliResultEffectSchema);
+
 export type IntegrationAuthorizationResult =
   | IntegrationApplyAntigravityResult
   | IntegrationApplyClaudeCodeResult
   | IntegrationApplyCodexResult
+  | IntegrationApplyGrokCliResult
   | IntegrationApplyMaiaAgentResult
   | IntegrationApplyPiResult
   | IntegrationApplyPiRpcResult
   | IntegrationPlanAntigravityResult
   | IntegrationPlanClaudeCodeResult
   | IntegrationPlanCodexResult
+  | IntegrationPlanGrokCliResult
   | IntegrationPlanMaiaAgentResult
   | IntegrationPlanPiResult
   | IntegrationPlanPiRpcResult
   | IntegrationRemoveAntigravityResult
   | IntegrationRemoveClaudeCodeResult
   | IntegrationRemoveCodexResult
+  | IntegrationRemoveGrokCliResult
   | IntegrationRemoveMaiaAgentResult
   | IntegrationRemovePiResult
   | IntegrationRemovePiRpcResult
   | IntegrationStatusAntigravityResult
   | IntegrationStatusClaudeCodeResult
   | IntegrationStatusCodexResult
+  | IntegrationStatusGrokCliResult
   | IntegrationStatusMaiaAgentResult
   | IntegrationStatusPiResult
   | IntegrationStatusPiRpcResult;

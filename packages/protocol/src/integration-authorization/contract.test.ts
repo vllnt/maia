@@ -11,6 +11,8 @@ import {
   integrationApplyAntigravityResultSchema,
   integrationApplyCodexParametersSchema,
   integrationApplyCodexResultSchema,
+  type IntegrationApplyGrokCliResult,
+  integrationApplyGrokCliResultSchema,
   type IntegrationApplyMaiaAgentResult,
   integrationApplyMaiaAgentResultSchema,
   type IntegrationApplyPiResult,
@@ -21,6 +23,9 @@ import {
   integrationPlanAntigravityResultSchema,
   integrationPlanCodexParametersSchema,
   integrationPlanCodexResultSchema,
+  integrationPlanGrokCliParametersSchema,
+  type IntegrationPlanGrokCliResult,
+  integrationPlanGrokCliResultSchema,
   integrationPlanMaiaAgentParametersSchema,
   type IntegrationPlanMaiaAgentResult,
   integrationPlanMaiaAgentResultSchema,
@@ -32,6 +37,9 @@ import {
   integrationRemoveAntigravityResultSchema,
   integrationRemoveCodexParametersSchema,
   integrationRemoveCodexResultSchema,
+  integrationRemoveGrokCliParametersSchema,
+  type IntegrationRemoveGrokCliResult,
+  integrationRemoveGrokCliResultSchema,
   integrationRemoveMaiaAgentParametersSchema,
   type IntegrationRemoveMaiaAgentResult,
   integrationRemoveMaiaAgentResultSchema,
@@ -42,6 +50,8 @@ import {
   integrationStatusAntigravityResultSchema,
   integrationStatusCodexParametersSchema,
   integrationStatusCodexResultSchema,
+  type IntegrationStatusGrokCliResult,
+  integrationStatusGrokCliResultSchema,
   type IntegrationStatusMaiaAgentResult,
   integrationStatusMaiaAgentResultSchema,
   type IntegrationStatusPiResult,
@@ -49,15 +59,19 @@ import {
 } from "./contract.js";
 import type {
   integrationApplyAntigravityResultEffectSchema,
+  integrationApplyGrokCliResultEffectSchema,
   integrationApplyMaiaAgentResultEffectSchema,
   integrationApplyPiResultEffectSchema,
   integrationPlanAntigravityResultEffectSchema,
+  integrationPlanGrokCliResultEffectSchema,
   integrationPlanMaiaAgentResultEffectSchema,
   integrationPlanPiResultEffectSchema,
   integrationRemoveAntigravityResultEffectSchema,
+  integrationRemoveGrokCliResultEffectSchema,
   integrationRemoveMaiaAgentResultEffectSchema,
   integrationRemovePiResultEffectSchema,
   integrationStatusAntigravityResultEffectSchema,
+  integrationStatusGrokCliResultEffectSchema,
   integrationStatusMaiaAgentResultEffectSchema,
   integrationStatusPiResultEffectSchema,
 } from "./effect-schema.js";
@@ -448,7 +462,7 @@ type Parse = { readonly safeParse: (value: unknown) => { success: boolean } };
 
 /** The executors with one Session owner kind each: the Pi RPC ones (D-447) and the ACP agents (H4). */
 const PI_RPC_EXECUTORS: readonly {
-  readonly id: "antigravity" | "maia-agent" | "pi";
+  readonly id: "antigravity" | "grok-cli" | "maia-agent" | "pi";
   readonly other: string;
   readonly path: string;
   readonly schemas: {
@@ -497,6 +511,19 @@ const PI_RPC_EXECUTORS: readonly {
       remove: integrationRemoveAntigravityResultSchema,
       removeParameters: integrationRemoveAntigravityParametersSchema,
       status: integrationStatusAntigravityResultSchema,
+    },
+  },
+  {
+    id: "grok-cli",
+    other: "antigravity-session",
+    path: "/opt/grok/bin/grok",
+    schemas: {
+      apply: integrationApplyGrokCliResultSchema,
+      plan: integrationPlanGrokCliResultSchema,
+      planParameters: integrationPlanGrokCliParametersSchema,
+      remove: integrationRemoveGrokCliResultSchema,
+      removeParameters: integrationRemoveGrokCliParametersSchema,
+      status: integrationStatusGrokCliResultSchema,
     },
   },
 ];
@@ -704,8 +731,24 @@ const NAMED_AS_DECODED = [
     IntegrationRemoveAntigravityResult,
     Decoded<typeof integrationRemoveAntigravityResultEffectSchema>
   >,
+  true satisfies Same<
+    IntegrationPlanGrokCliResult,
+    Decoded<typeof integrationPlanGrokCliResultEffectSchema>
+  >,
+  true satisfies Same<
+    IntegrationApplyGrokCliResult,
+    Decoded<typeof integrationApplyGrokCliResultEffectSchema>
+  >,
+  true satisfies Same<
+    IntegrationStatusGrokCliResult,
+    Decoded<typeof integrationStatusGrokCliResultEffectSchema>
+  >,
+  true satisfies Same<
+    IntegrationRemoveGrokCliResult,
+    Decoded<typeof integrationRemoveGrokCliResultEffectSchema>
+  >,
 ] as const;
 
-it("names each maia-agent, pi and antigravity result type exactly as its schema decodes", () => {
-  expect(NAMED_AS_DECODED).toEqual(Array.from({ length: 12 }, () => true));
+it("names each maia-agent, pi and ACP agent result type exactly as its schema decodes", () => {
+  expect(NAMED_AS_DECODED).toEqual(Array.from({ length: 16 }, () => true));
 });

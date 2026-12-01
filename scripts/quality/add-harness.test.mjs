@@ -112,10 +112,14 @@ void test("the repository holds every point of every registered executor", () =>
   });
   assert.deepEqual(findings, []);
   assert.ok(executors >= 5, `${String(executors)} executors read`);
-  assert.equal(notices.length, 1, "one known gap is left to print");
+  assert.equal(notices.length, 2, "two known gaps are left to print");
   assert.match(
     notices[0] ?? "",
     /^Known gap: antigravity fixtures, closed by H4: /u,
+  );
+  assert.match(
+    notices[1] ?? "",
+    /^Known gap: grok-cli fixtures, closed by H4: /u,
   );
 });
 

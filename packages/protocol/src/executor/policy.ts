@@ -9,6 +9,7 @@ export const EXECUTOR_IDS = {
   antigravity: "antigravity",
   claudeCode: "claude-code",
   codex: "codex-cli",
+  grokCli: "grok-cli",
   maiaAgent: "maia-agent",
   pi: "pi",
 } as const;
@@ -25,6 +26,7 @@ export type VendorExecutorId = (typeof VENDOR_EXECUTOR_IDS)[number];
 export const APPROVAL_EXECUTOR_IDS = [
   ...VENDOR_EXECUTOR_IDS,
   EXECUTOR_IDS.antigravity,
+  EXECUTOR_IDS.grokCli,
   EXECUTOR_IDS.maiaAgent,
   EXECUTOR_IDS.pi,
 ] as const;

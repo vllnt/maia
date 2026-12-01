@@ -5,21 +5,25 @@ import {
   integrationApplyAntigravityResultSchema,
   integrationApplyClaudeCodeResultSchema,
   integrationApplyCodexResultSchema,
+  integrationApplyGrokCliResultSchema,
   integrationApplyMaiaAgentResultSchema,
   integrationApplyPiResultSchema,
   integrationPlanAntigravityResultSchema,
   integrationPlanClaudeCodeResultSchema,
   integrationPlanCodexResultSchema,
+  integrationPlanGrokCliResultSchema,
   integrationPlanMaiaAgentResultSchema,
   integrationPlanPiResultSchema,
   integrationRemoveAntigravityResultSchema,
   integrationRemoveClaudeCodeResultSchema,
   integrationRemoveCodexResultSchema,
+  integrationRemoveGrokCliResultSchema,
   integrationRemoveMaiaAgentResultSchema,
   integrationRemovePiResultSchema,
   integrationStatusAntigravityResultSchema,
   integrationStatusClaudeCodeResultSchema,
   integrationStatusCodexResultSchema,
+  integrationStatusGrokCliResultSchema,
   integrationStatusMaiaAgentResultSchema,
   integrationStatusPiResultSchema,
   type LocalNodeRequestPayload,
@@ -27,7 +31,10 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { ANTIGRAVITY_ACP_ENTRY } from "../harness/registry/index.js";
+import {
+  ANTIGRAVITY_ACP_ENTRY,
+  GROK_CLI_ACP_ENTRY,
+} from "../harness/registry/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -140,6 +147,17 @@ const antigravityRequests: VendorRequests = {
     plan: integrationPlanAntigravityResultSchema,
     remove: integrationRemoveAntigravityResultSchema,
     status: integrationStatusAntigravityResultSchema,
+  },
+};
+
+const grokCliRequests: VendorRequests = {
+  application: acpIntegrationApplication(GROK_CLI_ACP_ENTRY),
+  publicOwnerKinds: () => ["grok-cli-session"],
+  results: {
+    apply: integrationApplyGrokCliResultSchema,
+    plan: integrationPlanGrokCliResultSchema,
+    remove: integrationRemoveGrokCliResultSchema,
+    status: integrationStatusGrokCliResultSchema,
   },
 };
 
@@ -354,6 +372,7 @@ const vendorRequestsFor = (request: VendorRequest): VendorRequests => {
   if (request.method.endsWith(".claude-code")) return claudeCodeRequests;
   if (request.method.endsWith(".pi")) return piRequests;
   if (request.method.endsWith(".antigravity")) return antigravityRequests;
+  if (request.method.endsWith(".grok-cli")) return grokCliRequests;
   return request.method.endsWith(".maia-agent")
     ? maiaAgentRequests
     : codexRequests;

@@ -43,6 +43,8 @@ export const vendorLaunchAuthorization = (
       return authorization?.claudeCode;
     case "codex":
       return authorization?.codex;
+    case EXECUTOR_IDS.grokCli:
+      return authorization?.grokCli;
     case EXECUTOR_IDS.maiaAgent:
       return authorization?.maiaAgent;
     case EXECUTOR_IDS.pi:
@@ -62,6 +64,8 @@ export const vendorLaunchAuthorizationGrant = (
       return Object.freeze({ claudeCode: frozen });
     case "codex":
       return Object.freeze({ codex: frozen });
+    case EXECUTOR_IDS.grokCli:
+      return Object.freeze({ grokCli: frozen });
     case EXECUTOR_IDS.maiaAgent:
       return Object.freeze({ maiaAgent: frozen });
     case EXECUTOR_IDS.pi:

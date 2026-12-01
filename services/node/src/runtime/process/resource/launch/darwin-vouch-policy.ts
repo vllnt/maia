@@ -47,6 +47,7 @@ export type DarwinVouchedAdapter =
   | "terminal"
   | typeof EXECUTOR_IDS.antigravity
   | typeof EXECUTOR_IDS.claudeCode
+  | typeof EXECUTOR_IDS.grokCli
   | typeof EXECUTOR_IDS.maiaAgent
   | typeof EXECUTOR_IDS.pi;
 
@@ -54,6 +55,7 @@ export type DarwinVouchedAdapter =
 const harnessAdapters: ReadonlySet<DarwinVouchedAdapter> = new Set([
   EXECUTOR_IDS.antigravity,
   EXECUTOR_IDS.claudeCode,
+  EXECUTOR_IDS.grokCli,
   EXECUTOR_IDS.maiaAgent,
   EXECUTOR_IDS.pi,
   "codex",
@@ -74,6 +76,8 @@ const authorizationOwnerKinds = (
       return ["antigravity-session"];
     case EXECUTOR_IDS.claudeCode:
       return ["claude-code-session"];
+    case EXECUTOR_IDS.grokCli:
+      return ["grok-cli-session"];
     case EXECUTOR_IDS.maiaAgent:
       return ["maia-agent-session"];
     case EXECUTOR_IDS.pi:
@@ -265,6 +269,7 @@ const ownerMatchesExpectation = (
       return ownerKind === "interactive-terminal";
     case EXECUTOR_IDS.antigravity:
     case EXECUTOR_IDS.claudeCode:
+    case EXECUTOR_IDS.grokCli:
     case EXECUTOR_IDS.maiaAgent:
     case EXECUTOR_IDS.pi:
     case "codex":
@@ -273,6 +278,16 @@ const ownerMatchesExpectation = (
       return authorizationOwnerKinds(expectation.adapter).includes(ownerKind);
   }
 };
+
+/**
+ * A vendor adapter's tier: hard containment (Linux cgroup v2) is strictly
+ * stronger than the macOS cooperative tier that vouches these adapters.
+ */
+const vendorTierMatches = (
+  request: RegisteredProcessResourceLaunchRequest,
+): boolean =>
+  request.selectedTier === "cooperative_multi_pgid" ||
+  request.selectedTier === "hard_containment";
 
 const tierMatchesExpectation = (
   expectation: DarwinVouchedTargetExpectation,
@@ -293,15 +308,11 @@ const tierMatchesExpectation = (
       return request.selectedTier === "local_user_interactive_terminal";
     case EXECUTOR_IDS.antigravity:
     case EXECUTOR_IDS.claudeCode:
+    case EXECUTOR_IDS.grokCli:
     case EXECUTOR_IDS.maiaAgent:
     case EXECUTOR_IDS.pi:
     case "codex":
-      // Hard containment (Linux cgroup v2) is strictly stronger than the
-      // macOS cooperative tier that vouches these vendor adapters.
-      return (
-        request.selectedTier === "cooperative_multi_pgid" ||
-        request.selectedTier === "hard_containment"
-      );
+      return vendorTierMatches(request);
     case "pi-rpc":
       return request.selectedTier === "cooperative_pi_rpc_conversation";
   }

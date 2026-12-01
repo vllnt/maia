@@ -9,6 +9,8 @@ import type {
   IntegrationApplyClaudeCodeResult,
   IntegrationApplyCodexParameters,
   IntegrationApplyCodexResult,
+  IntegrationApplyGrokCliParameters,
+  IntegrationApplyGrokCliResult,
   IntegrationApplyMaiaAgentParameters,
   IntegrationApplyMaiaAgentResult,
   IntegrationApplyPiParameters,
@@ -21,6 +23,8 @@ import type {
   IntegrationPlanClaudeCodeResult,
   IntegrationPlanCodexParameters,
   IntegrationPlanCodexResult,
+  IntegrationPlanGrokCliParameters,
+  IntegrationPlanGrokCliResult,
   IntegrationPlanMaiaAgentParameters,
   IntegrationPlanMaiaAgentResult,
   IntegrationPlanPiParameters,
@@ -33,6 +37,8 @@ import type {
   IntegrationRemoveClaudeCodeResult,
   IntegrationRemoveCodexParameters,
   IntegrationRemoveCodexResult,
+  IntegrationRemoveGrokCliParameters,
+  IntegrationRemoveGrokCliResult,
   IntegrationRemoveMaiaAgentParameters,
   IntegrationRemoveMaiaAgentResult,
   IntegrationRemovePiParameters,
@@ -45,6 +51,8 @@ import type {
   IntegrationStatusClaudeCodeResult,
   IntegrationStatusCodexParameters,
   IntegrationStatusCodexResult,
+  IntegrationStatusGrokCliParameters,
+  IntegrationStatusGrokCliResult,
   IntegrationStatusMaiaAgentParameters,
   IntegrationStatusMaiaAgentResult,
   IntegrationStatusPiParameters,
@@ -278,6 +286,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: IntegrationApplyCodexParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<IntegrationApplyCodexResult>;
+    readonly applyGrokCliIntegration: (
+      parameters: IntegrationApplyGrokCliParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<IntegrationApplyGrokCliResult>;
     readonly applyMaiaAgentIntegration: (
       parameters: IntegrationApplyMaiaAgentParameters,
       options: LocalNodeRequestOptions,
@@ -421,6 +433,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: ExecutionWorktreeRemovePlanParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<ExecutionWorktreeRemovePlanResult>;
+    readonly planGrokCliIntegration: (
+      parameters: IntegrationPlanGrokCliParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<IntegrationPlanGrokCliResult>;
     readonly planMaiaAgentIntegration: (
       parameters: IntegrationPlanMaiaAgentParameters,
       options: LocalNodeRequestOptions,
@@ -473,6 +489,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: ExecutionWorktreeRemoveApplyParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<ExecutionWorktreeRemoveApplyResult>;
+    readonly removeGrokCliIntegration: (
+      parameters: IntegrationRemoveGrokCliParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<IntegrationRemoveGrokCliResult>;
     readonly removeMaiaAgentIntegration: (
       parameters: IntegrationRemoveMaiaAgentParameters,
       options: LocalNodeRequestOptions,
@@ -593,6 +613,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: IntegrationStatusCodexParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<IntegrationStatusCodexResult>;
+    readonly statusGrokCliIntegration: (
+      parameters: IntegrationStatusGrokCliParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<IntegrationStatusGrokCliResult>;
     readonly statusMaiaAgentIntegration: (
       parameters: IntegrationStatusMaiaAgentParameters,
       options: LocalNodeRequestOptions,

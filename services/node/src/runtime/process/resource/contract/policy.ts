@@ -122,6 +122,7 @@ const validOwner = (owner: ProcessResourceOwner): boolean => {
     case "antigravity-session":
     case "claude-code-session":
     case "codex-session":
+    case "grok-cli-session":
     case "maia-agent-session":
     case "pi-session":
       return owner.sessionId !== undefined && owner.workspaceId !== undefined;
@@ -638,6 +639,7 @@ const isProcessOwnerKind = (
   value === "codex-session" ||
   value === "execution-command" ||
   value === "git-inspection" ||
+  value === "grok-cli-session" ||
   value === "interactive-terminal" ||
   value === "maia-agent-session" ||
   value === "pi-managed-session" ||
@@ -761,6 +763,7 @@ const snapshotReadDenials = (value: unknown): readonly string[] | undefined => {
 const READ_DENIAL_OWNERS: ReadonlySet<string> = new Set([
   "antigravity-session",
   "claude-code-session",
+  "grok-cli-session",
   "maia-agent-session",
   "pi-session",
   "skills-listing",

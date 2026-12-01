@@ -15,6 +15,7 @@ export type ProcessOwnerKind =
   | "codex-session"
   | "execution-command"
   | "git-inspection"
+  | "grok-cli-session"
   | "interactive-terminal"
   | "maia-agent-session"
   | "pi-managed-session"
@@ -315,6 +316,7 @@ export type ProcessVouchTargetExpectation = {
     | "terminal"
     | typeof EXECUTOR_IDS.antigravity
     | typeof EXECUTOR_IDS.claudeCode
+    | typeof EXECUTOR_IDS.grokCli
     | typeof EXECUTOR_IDS.maiaAgent
     | typeof EXECUTOR_IDS.pi;
   readonly adapterVersion: string;
@@ -460,6 +462,7 @@ export type ProcessLaunchAuthorization = {
   readonly antigravity?: VendorLaunchAuthorization;
   readonly claudeCode?: VendorLaunchAuthorization;
   readonly codex?: CodexLaunchAuthorization;
+  readonly grokCli?: VendorLaunchAuthorization;
   readonly invocationAttachment?: InvocationAttachmentLaunchAuthorization;
   readonly maiaAgent?: VendorLaunchAuthorization;
   readonly managedPi?: ManagedPiLaunchAuthorization;

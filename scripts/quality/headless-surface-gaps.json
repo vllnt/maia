@@ -60,6 +60,16 @@
       "leaf": "integration apply antigravity"
     },
     {
+      "action": "integration apply",
+      "lacks": "--dry-run",
+      "leaf": "integration apply grok-cli"
+    },
+    {
+      "action": "integration apply",
+      "lacks": "--yes",
+      "leaf": "integration apply grok-cli"
+    },
+    {
       "action": "integration remove",
       "lacks": "--confirm-stdin",
       "leaf": "integration remove codex"
@@ -133,6 +143,21 @@
       "action": "integration remove",
       "lacks": "--yes",
       "leaf": "integration remove antigravity"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--confirm-stdin",
+      "leaf": "integration remove grok-cli"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--dry-run",
+      "leaf": "integration remove grok-cli"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--yes",
+      "leaf": "integration remove grok-cli"
     },
     {
       "action": "project add or register",

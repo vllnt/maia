@@ -279,6 +279,7 @@ const cooperativeTierFor = (
     case "claude-code-session":
     case "codex-probe":
     case "codex-session":
+    case "grok-cli-session":
     case "maia-agent-session":
     case "pi-session":
       return "cooperative_multi_pgid";
@@ -356,6 +357,7 @@ type SelectedAuthorizationInput = Pick<
   ProcessLaunchAuthorization,
   | "claudeCode"
   | "codex"
+  | "grokCli"
   | "invocationAttachment"
   | "maiaAgent"
   | "managedPi"
@@ -375,6 +377,7 @@ const selectedAuthorization = (
     antigravity,
     claudeCode,
     codex,
+    grokCli,
     invocationAttachment,
     maiaAgent,
     managedPi,
@@ -386,6 +389,7 @@ const selectedAuthorization = (
     ...(antigravity === undefined ? {} : { antigravity }),
     ...(claudeCode === undefined ? {} : { claudeCode }),
     ...(codex === undefined ? {} : { codex }),
+    ...(grokCli === undefined ? {} : { grokCli }),
     ...(invocationAttachment === undefined ? {} : { invocationAttachment }),
     ...(maiaAgent === undefined ? {} : { maiaAgent }),
     ...(managedPi === undefined ? {} : { managedPi }),
@@ -436,6 +440,7 @@ type LifecycleAuthorizationSelection = {
   readonly antigravity: ReturnType<typeof vendorAuthorizationForRequest>;
   readonly claudeCode: ReturnType<typeof vendorAuthorizationForRequest>;
   readonly codex: ReturnType<typeof vendorAuthorizationForRequest>;
+  readonly grokCli: ReturnType<typeof vendorAuthorizationForRequest>;
   readonly launchAuthorization?: ProcessLaunchAuthorization;
   readonly maiaAgent: ReturnType<typeof vendorAuthorizationForRequest>;
   readonly managedPi: ReturnType<typeof managedPiAuthorizationForRequest>;
@@ -455,6 +460,7 @@ const requiredAuthorizationMissing = (
   const kind = input.request.owner.kind;
   if (kind === "antigravity-session") return input.antigravity === undefined;
   if (kind === "claude-code-session") return input.claudeCode === undefined;
+  if (kind === "grok-cli-session") return input.grokCli === undefined;
   if (kind === "maia-agent-session") return input.maiaAgent === undefined;
   if (kind === "pi-session") return input.pi === undefined;
   if (kind === "pi-managed-session") return input.managedPi === undefined;
@@ -473,6 +479,7 @@ const invalidLifecycleAuthorization = (
     launch?.antigravity,
     launch?.claudeCode,
     launch?.codex,
+    launch?.grokCli,
     launch?.maiaAgent,
     launch?.managedPi,
     launch?.pi,
@@ -484,6 +491,7 @@ const invalidLifecycleAuthorization = (
     rejectedSupplied(launch?.antigravity, input.antigravity) ||
     rejectedSupplied(launch?.claudeCode, input.claudeCode) ||
     rejectedSupplied(launch?.codex, input.codex) ||
+    rejectedSupplied(launch?.grokCli, input.grokCli) ||
     rejectedSupplied(launch?.maiaAgent, input.maiaAgent) ||
     rejectedSupplied(launch?.managedPi, input.managedPi) ||
     rejectedSupplied(launch?.pi, input.pi) ||
@@ -503,6 +511,7 @@ const lifecycleSelection = (
     antigravity: vendor(EXECUTOR_IDS.antigravity),
     claudeCode: vendor(EXECUTOR_IDS.claudeCode),
     codex: vendor("codex"),
+    grokCli: vendor(EXECUTOR_IDS.grokCli),
     ...(launchAuthorization === undefined ? {} : { launchAuthorization }),
     maiaAgent: vendor(EXECUTOR_IDS.maiaAgent),
     managedPi: managedPiAuthorizationForRequest(request, launchAuthorization),
@@ -530,6 +539,7 @@ const selectAuthorization = (
     antigravity: lifecycle.antigravity,
     claudeCode: lifecycle.claudeCode,
     codex: lifecycle.codex,
+    grokCli: lifecycle.grokCli,
     invocationAttachment: attachment.authorization?.invocationAttachment,
     maiaAgent: lifecycle.maiaAgent,
     managedPi: lifecycle.managedPi,

@@ -4,24 +4,28 @@ import {
   integrationApplyAntigravityResultSchema,
   integrationApplyClaudeCodeResultSchema,
   integrationApplyCodexResultSchema,
+  integrationApplyGrokCliResultSchema,
   integrationApplyMaiaAgentResultSchema,
   integrationApplyPiResultSchema,
   integrationApplyPiRpcResultSchema,
   integrationPlanAntigravityResultSchema,
   integrationPlanClaudeCodeResultSchema,
   integrationPlanCodexResultSchema,
+  integrationPlanGrokCliResultSchema,
   integrationPlanMaiaAgentResultSchema,
   integrationPlanPiResultSchema,
   integrationPlanPiRpcResultSchema,
   integrationRemoveAntigravityResultSchema,
   integrationRemoveClaudeCodeResultSchema,
   integrationRemoveCodexResultSchema,
+  integrationRemoveGrokCliResultSchema,
   integrationRemoveMaiaAgentResultSchema,
   integrationRemovePiResultSchema,
   integrationRemovePiRpcResultSchema,
   integrationStatusAntigravityResultSchema,
   integrationStatusClaudeCodeResultSchema,
   integrationStatusCodexResultSchema,
+  integrationStatusGrokCliResultSchema,
   integrationStatusMaiaAgentResultSchema,
   integrationStatusPiResultSchema,
   integrationStatusPiRpcResultSchema,
@@ -762,11 +766,53 @@ const makeAntigravityIntegrationReads = (
     ),
 });
 
+const makeGrokCliIntegrationMutations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "applyGrokCliIntegration" | "removeGrokCliIntegration"
+> => ({
+  applyGrokCliIntegration: (parameters, options) =>
+    request(
+      { method: "integration.apply.grok-cli", parameters },
+      integrationApplyGrokCliResultSchema,
+      options,
+    ),
+  removeGrokCliIntegration: (parameters, options) =>
+    request(
+      { method: "integration.remove.grok-cli", parameters },
+      integrationRemoveGrokCliResultSchema,
+      options,
+    ),
+});
+
+const makeGrokCliIntegrationReads = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "planGrokCliIntegration" | "statusGrokCliIntegration"
+> => ({
+  planGrokCliIntegration: (parameters, options) =>
+    request(
+      { method: "integration.plan.grok-cli", parameters },
+      integrationPlanGrokCliResultSchema,
+      options,
+    ),
+  statusGrokCliIntegration: (parameters, options) =>
+    request(
+      { method: "integration.status.grok-cli", parameters },
+      integrationStatusGrokCliResultSchema,
+      options,
+    ),
+});
+
 const makeIntegrationAuthorizationOperations = (
   request: LocalNodeEffectRequester,
 ) => ({
   ...makeAntigravityIntegrationMutations(request),
   ...makeAntigravityIntegrationReads(request),
+  ...makeGrokCliIntegrationMutations(request),
+  ...makeGrokCliIntegrationReads(request),
   ...makeIntegrationAuthorizationApplyOperations(request),
   ...makeIntegrationAuthorizationPlanOperations(request),
   ...makeIntegrationAuthorizationRemoveOperations(request),

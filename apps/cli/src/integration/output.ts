@@ -2,24 +2,28 @@ import type {
   IntegrationApplyAntigravityResult,
   IntegrationApplyClaudeCodeResult,
   IntegrationApplyCodexResult,
+  IntegrationApplyGrokCliResult,
   IntegrationApplyMaiaAgentResult,
   IntegrationApplyPiResult,
   IntegrationApplyPiRpcResult,
   IntegrationPlanAntigravityResult,
   IntegrationPlanClaudeCodeResult,
   IntegrationPlanCodexResult,
+  IntegrationPlanGrokCliResult,
   IntegrationPlanMaiaAgentResult,
   IntegrationPlanPiResult,
   IntegrationPlanPiRpcResult,
   IntegrationRemoveAntigravityResult,
   IntegrationRemoveClaudeCodeResult,
   IntegrationRemoveCodexResult,
+  IntegrationRemoveGrokCliResult,
   IntegrationRemoveMaiaAgentResult,
   IntegrationRemovePiResult,
   IntegrationRemovePiRpcResult,
   IntegrationStatusAntigravityResult,
   IntegrationStatusClaudeCodeResult,
   IntegrationStatusCodexResult,
+  IntegrationStatusGrokCliResult,
   IntegrationStatusMaiaAgentResult,
   IntegrationStatusPiResult,
   IntegrationStatusPiRpcResult,
@@ -31,6 +35,7 @@ export type CliIntegrationPlan = {
     | IntegrationPlanAntigravityResult
     | IntegrationPlanClaudeCodeResult
     | IntegrationPlanCodexResult
+    | IntegrationPlanGrokCliResult
     | IntegrationPlanMaiaAgentResult
     | IntegrationPlanPiResult
     | IntegrationPlanPiRpcResult;
@@ -41,6 +46,7 @@ export type CliIntegrationApply = {
     | IntegrationApplyAntigravityResult
     | IntegrationApplyClaudeCodeResult
     | IntegrationApplyCodexResult
+    | IntegrationApplyGrokCliResult
     | IntegrationApplyMaiaAgentResult
     | IntegrationApplyPiResult
     | IntegrationApplyPiRpcResult;
@@ -51,6 +57,7 @@ export type CliIntegrationRemove = {
     | IntegrationRemoveAntigravityResult
     | IntegrationRemoveClaudeCodeResult
     | IntegrationRemoveCodexResult
+    | IntegrationRemoveGrokCliResult
     | IntegrationRemoveMaiaAgentResult
     | IntegrationRemovePiResult
     | IntegrationRemovePiRpcResult;
@@ -61,6 +68,7 @@ export type CliIntegrationStatus = {
     | IntegrationStatusAntigravityResult
     | IntegrationStatusClaudeCodeResult
     | IntegrationStatusCodexResult
+    | IntegrationStatusGrokCliResult
     | IntegrationStatusMaiaAgentResult
     | IntegrationStatusPiResult
     | IntegrationStatusPiRpcResult;

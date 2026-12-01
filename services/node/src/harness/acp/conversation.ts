@@ -389,7 +389,9 @@ const beginTurn = (channel: Channel, turnId: string) =>
       return yield* Effect.fail(
         makeNodeRuntimeError(
           "already_running",
-          `The ${channel.entry.id} executor is already running a turn.`,
+          running === undefined
+            ? `The ${channel.entry.id} executor's previous turn has not returned yet; stopping the Session clears it.`
+            : `The ${channel.entry.id} executor is already running a turn.`,
         ),
       );
     const turn: Turn = {

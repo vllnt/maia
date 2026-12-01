@@ -524,6 +524,11 @@ describe("NodeDatabase", () => {
           resource.acpIntegrationOperations("antigravity").show(),
         ),
       ).toBeUndefined();
+      expect(
+        await Effect.runPromise(
+          resource.acpIntegrationOperations("grok-cli").show(),
+        ),
+      ).toBeUndefined();
     } finally {
       await release(resource);
     }

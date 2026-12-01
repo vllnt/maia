@@ -28,10 +28,12 @@ const CLAUDE_CODE = EXECUTOR_IDS.claudeCode;
 const MAIA_AGENT = EXECUTOR_IDS.maiaAgent;
 const PI = EXECUTOR_IDS.pi;
 const ANTIGRAVITY = EXECUTOR_IDS.antigravity;
+const GROK_CLI = EXECUTOR_IDS.grokCli;
 type Vendor =
   | "codex"
   | typeof ANTIGRAVITY
   | typeof CLAUDE_CODE
+  | typeof GROK_CLI
   | typeof MAIA_AGENT
   | typeof PI;
 type Dependencies = CommandContext["dependencies"];
@@ -105,6 +107,20 @@ const antigravityOperations = (
   }),
 });
 
+const grokCliOperations = (dependencies: Dependencies, commandId: string) => ({
+  apply: dependencies.applyGrokCliIntegration,
+  plan: withInput(dependencies.planGrokCliIntegration, {
+    integration: GROK_CLI,
+  }),
+  remove: withInput(dependencies.removeGrokCliIntegration, {
+    commandId,
+    integration: GROK_CLI,
+  }),
+  status: withInput(dependencies.statusGrokCliIntegration, {
+    integration: GROK_CLI,
+  }),
+});
+
 const piOperations = (dependencies: Dependencies, commandId: string) => ({
   apply: dependencies.applyPiIntegration,
   plan: withInput(dependencies.planPiIntegration, { integration: PI }),
@@ -132,6 +148,8 @@ const vendorOperations = (
       return piOperations(dependencies, commandId);
     case ANTIGRAVITY:
       return antigravityOperations(dependencies, commandId);
+    case GROK_CLI:
+      return grokCliOperations(dependencies, commandId);
   }
 };
 
@@ -276,3 +294,7 @@ export const runPlanAntigravity = integrationLeaf("plan", ANTIGRAVITY);
 export const runStatusAntigravity = integrationLeaf("status", ANTIGRAVITY);
 export const runApplyAntigravity = integrationLeaf("apply", ANTIGRAVITY);
 export const runRemoveAntigravity = integrationLeaf("remove", ANTIGRAVITY);
+export const runPlanGrokCli = integrationLeaf("plan", GROK_CLI);
+export const runStatusGrokCli = integrationLeaf("status", GROK_CLI);
+export const runApplyGrokCli = integrationLeaf("apply", GROK_CLI);
+export const runRemoveGrokCli = integrationLeaf("remove", GROK_CLI);

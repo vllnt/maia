@@ -237,6 +237,7 @@ import type {
   IntegrationApplyAntigravityParameters,
   IntegrationApplyClaudeCodeParameters,
   IntegrationApplyCodexParameters,
+  IntegrationApplyGrokCliParameters,
   IntegrationApplyMaiaAgentParameters,
   IntegrationApplyPiParameters,
   IntegrationApplyPiRpcParameters,
@@ -244,18 +245,21 @@ import type {
   IntegrationPlanAntigravityParameters,
   IntegrationPlanClaudeCodeParameters,
   IntegrationPlanCodexParameters,
+  IntegrationPlanGrokCliParameters,
   IntegrationPlanMaiaAgentParameters,
   IntegrationPlanPiParameters,
   IntegrationPlanPiRpcParameters,
   IntegrationRemoveAntigravityParameters,
   IntegrationRemoveClaudeCodeParameters,
   IntegrationRemoveCodexParameters,
+  IntegrationRemoveGrokCliParameters,
   IntegrationRemoveMaiaAgentParameters,
   IntegrationRemovePiParameters,
   IntegrationRemovePiRpcParameters,
   IntegrationStatusAntigravityParameters,
   IntegrationStatusClaudeCodeParameters,
   IntegrationStatusCodexParameters,
+  IntegrationStatusGrokCliParameters,
   IntegrationStatusMaiaAgentParameters,
   IntegrationStatusPiParameters,
   IntegrationStatusPiRpcParameters,
@@ -870,6 +874,10 @@ export type LocalNodeRequestPayload =
     >
   | LocalNodeRequest<"integration.apply.codex", IntegrationApplyCodexParameters>
   | LocalNodeRequest<
+      "integration.apply.grok-cli",
+      IntegrationApplyGrokCliParameters
+    >
+  | LocalNodeRequest<
       "integration.apply.maia-agent",
       IntegrationApplyMaiaAgentParameters
     >
@@ -888,6 +896,10 @@ export type LocalNodeRequestPayload =
     >
   | LocalNodeRequest<"integration.plan.codex", IntegrationPlanCodexParameters>
   | LocalNodeRequest<
+      "integration.plan.grok-cli",
+      IntegrationPlanGrokCliParameters
+    >
+  | LocalNodeRequest<
       "integration.plan.maia-agent",
       IntegrationPlanMaiaAgentParameters
     >
@@ -904,6 +916,10 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<
       "integration.remove.codex",
       IntegrationRemoveCodexParameters
+    >
+  | LocalNodeRequest<
+      "integration.remove.grok-cli",
+      IntegrationRemoveGrokCliParameters
     >
   | LocalNodeRequest<
       "integration.remove.maia-agent",
@@ -925,6 +941,10 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<
       "integration.status.codex",
       IntegrationStatusCodexParameters
+    >
+  | LocalNodeRequest<
+      "integration.status.grok-cli",
+      IntegrationStatusGrokCliParameters
     >
   | LocalNodeRequest<
       "integration.status.maia-agent",

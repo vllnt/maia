@@ -21,6 +21,7 @@ type IntegrationId =
   | "pi-rpc"
   | typeof EXECUTOR_IDS.antigravity
   | typeof EXECUTOR_IDS.claudeCode
+  | typeof EXECUTOR_IDS.grokCli
   | typeof EXECUTOR_IDS.maiaAgent
   | typeof EXECUTOR_IDS.pi;
 
@@ -134,6 +135,11 @@ const antigravityOwnerKindsEffectSchema = Schema.Tuple([
   Schema.Literal("antigravity-session"),
 ]);
 
+/** grok-cli runs for Sessions alone, as its own owner kind (D-447, H4). */
+const grokCliOwnerKindsEffectSchema = Schema.Tuple([
+  Schema.Literal("grok-cli-session"),
+]);
+
 const piRpcOwnerKindsEffectSchema = Schema.Union([
   Schema.Tuple([Schema.Literal("pi-rpc-probe")]),
   Schema.Tuple([
@@ -187,6 +193,9 @@ const piResultIdentityFields = resultIdentityFieldsFor(EXECUTOR_IDS.pi);
 const antigravityResultIdentityFields = resultIdentityFieldsFor(
   EXECUTOR_IDS.antigravity,
 );
+const grokCliResultIdentityFields = resultIdentityFieldsFor(
+  EXECUTOR_IDS.grokCli,
+);
 
 const authorizationIdentityFields = {
   adapterVersion: revisionEffectSchema,
@@ -217,6 +226,11 @@ const piAuthorizationIdentityFields = {
 const antigravityAuthorizationIdentityFields = {
   ...authorizationIdentityFields,
   ownerKinds: antigravityOwnerKindsEffectSchema,
+} as const;
+
+const grokCliAuthorizationIdentityFields = {
+  ...authorizationIdentityFields,
+  ownerKinds: grokCliOwnerKindsEffectSchema,
 } as const;
 
 const piRpcAuthorizationIdentityFields = {
@@ -492,6 +506,18 @@ export const integrationStatusAntigravityParametersEffectSchema =
 export const integrationRemoveAntigravityParametersEffectSchema =
   integrationRemoveParametersEffectSchemaFor(EXECUTOR_IDS.antigravity);
 
+export const integrationPlanGrokCliParametersEffectSchema =
+  integrationSelectionParametersEffectSchemaFor(EXECUTOR_IDS.grokCli);
+
+export const integrationApplyGrokCliParametersEffectSchema =
+  integrationApplyParametersEffectSchema;
+
+export const integrationStatusGrokCliParametersEffectSchema =
+  integrationSelectionParametersEffectSchemaFor(EXECUTOR_IDS.grokCli);
+
+export const integrationRemoveGrokCliParametersEffectSchema =
+  integrationRemoveParametersEffectSchemaFor(EXECUTOR_IDS.grokCli);
+
 const integrationPlanBytesEffectSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(1),
   Schema.isLessThanOrEqualTo(MAX_INTEGRATION_AUTHORIZATION_PLAN_BYTES),
@@ -503,6 +529,7 @@ const integrationPlanResultEffectSchemaFor = <
     | "integration.plan.antigravity"
     | "integration.plan.claude-code"
     | "integration.plan.codex"
+    | "integration.plan.grok-cli"
     | "integration.plan.maia-agent"
     | "integration.plan.pi"
     | "integration.plan.pi-rpc",
@@ -617,6 +644,23 @@ export const integrationPlanAntigravityResultEffectSchema =
     },
   );
 
+/** The approved `grok` executable, which Sessions launch as `grok agent --no-leader stdio` (H4). */
+const integrationPlanGrokCliTargetEffectSchema = Schema.Struct({
+  ...integrationPlanCodexTargetEffectSchema.fields,
+  adapter: Schema.Literal(EXECUTOR_IDS.grokCli),
+  ownerKinds: grokCliOwnerKindsEffectSchema,
+});
+
+export const integrationPlanGrokCliResultEffectSchema =
+  integrationPlanResultEffectSchemaFor(
+    grokCliResultIdentityFields,
+    "integration.plan.grok-cli",
+    {
+      integration: EXECUTOR_IDS.grokCli,
+      target: integrationPlanGrokCliTargetEffectSchema,
+    },
+  );
+
 const piRpcFilesystemTargetEffectSchema = Schema.Struct({
   identity: piRpcFileIdentityEffectSchema,
   path: piRpcAbsolutePathEffectSchema,
@@ -666,6 +710,7 @@ const integrationApplyResultEffectSchemaFor = <
     | "integration.apply.antigravity"
     | "integration.apply.claude-code"
     | "integration.apply.codex"
+    | "integration.apply.grok-cli"
     | "integration.apply.maia-agent"
     | "integration.apply.pi"
     | "integration.apply.pi-rpc",
@@ -735,6 +780,16 @@ export const integrationApplyAntigravityResultEffectSchema =
       "active",
     ),
     "integration.apply.antigravity",
+  );
+
+export const integrationApplyGrokCliResultEffectSchema =
+  integrationApplyResultEffectSchemaFor(
+    grokCliResultIdentityFields,
+    authorizationEffectSchemaForStateFrom(
+      grokCliAuthorizationIdentityFields,
+      "active",
+    ),
+    "integration.apply.grok-cli",
   );
 
 const unavailableStatusItemEffectSchema = Schema.Struct({
@@ -819,6 +874,11 @@ const antigravityIntegrationAuthorizationStatusItemEffectSchema =
     antigravityAuthorizationIdentityFields,
   );
 
+const grokCliIntegrationAuthorizationStatusItemEffectSchema =
+  integrationAuthorizationStatusItemEffectSchemaFor(
+    grokCliAuthorizationIdentityFields,
+  );
+
 const integrationStatusResultEffectSchemaFor = <
   const TResultIdentity extends Schema.Struct.Fields,
   const TStatusItem extends Schema.Constraint,
@@ -826,6 +886,7 @@ const integrationStatusResultEffectSchemaFor = <
     | "integration.status.antigravity"
     | "integration.status.claude-code"
     | "integration.status.codex"
+    | "integration.status.grok-cli"
     | "integration.status.maia-agent"
     | "integration.status.pi"
     | "integration.status.pi-rpc",
@@ -913,10 +974,22 @@ export const integrationStatusAntigravityResultEffectSchema =
     },
   );
 
+export const integrationStatusGrokCliResultEffectSchema =
+  integrationStatusResultEffectSchemaFor(
+    grokCliResultIdentityFields,
+    grokCliIntegrationAuthorizationStatusItemEffectSchema,
+    {
+      expected:
+        "a grok-cli integration authorization status result of at most 2048 UTF-8 bytes",
+      method: "integration.status.grok-cli",
+    },
+  );
+
 type IntegrationRemoveMethod =
   | "integration.remove.antigravity"
   | "integration.remove.claude-code"
   | "integration.remove.codex"
+  | "integration.remove.grok-cli"
   | "integration.remove.maia-agent"
   | "integration.remove.pi"
   | "integration.remove.pi-rpc";
@@ -1010,6 +1083,13 @@ export const integrationRemoveAntigravityResultEffectSchema =
     antigravityResultIdentityFields,
     antigravityAuthorizationIdentityFields,
     "integration.remove.antigravity",
+  );
+
+export const integrationRemoveGrokCliResultEffectSchema =
+  integrationRemoveResultEffectSchemaFor(
+    grokCliResultIdentityFields,
+    grokCliAuthorizationIdentityFields,
+    "integration.remove.grok-cli",
   );
 
 const integrationAuthorizationRequestEffectSchemaFor = <
@@ -1117,6 +1197,22 @@ export const integrationAuthorizationRequestPayloadEffectSchema = Schema.Union([
     "integration.remove.antigravity",
     integrationRemoveAntigravityParametersEffectSchema,
   ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.plan.grok-cli",
+    integrationPlanGrokCliParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.apply.grok-cli",
+    integrationApplyGrokCliParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.status.grok-cli",
+    integrationStatusGrokCliParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.remove.grok-cli",
+    integrationRemoveGrokCliParametersEffectSchema,
+  ),
 ]);
 
 export const integrationAuthorizationSuccessResultEffectSchema = Schema.Union([
@@ -1144,4 +1240,8 @@ export const integrationAuthorizationSuccessResultEffectSchema = Schema.Union([
   integrationApplyAntigravityResultEffectSchema,
   integrationStatusAntigravityResultEffectSchema,
   integrationRemoveAntigravityResultEffectSchema,
+  integrationPlanGrokCliResultEffectSchema,
+  integrationApplyGrokCliResultEffectSchema,
+  integrationStatusGrokCliResultEffectSchema,
+  integrationRemoveGrokCliResultEffectSchema,
 ]);
