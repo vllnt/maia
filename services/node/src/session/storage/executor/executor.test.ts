@@ -8,10 +8,12 @@ import type {
   ConnectionCreateParameters,
   SessionCreateParameters,
 } from "@maiaos/protocol";
+import { protocolErrorSchema } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { afterEach, describe, expect } from "vitest";
 
 import { projectWorkspaceRequestDigest } from "../../../project-workspace/storage/index.js";
+import { toProtocolError } from "../../../runtime/errors/index.js";
 import type { ResolvedProfilePaths } from "../../../runtime/index.js";
 import {
   nodeDatabaseInternals,
@@ -395,7 +397,7 @@ describe("vendor executor Session bindings", () => {
           connectionId: connection.connectionId,
           workspaceId: workspaceId,
         }),
-      ).rejects.toMatchObject({ code: "storage_conflict" });
+      ).rejects.toMatchObject({ code: "configuration_invalid" });
       const pi = await createSession(database, {
         commandId: "command_pi",
         workspaceId: workspaceId,
@@ -723,12 +725,66 @@ describe("gateway Connection Session bindings", () => {
           executor: "codex-cli",
           workspaceId,
         }),
-      ).rejects.toMatchObject({ code: "storage_conflict" });
+      ).rejects.toMatchObject({ code: "configuration_invalid" });
     });
   });
 });
 
 type GrantFixture = Effect.Success<typeof sessionGrantFixture>;
+
+it.effect.each(["create", "start"] as const)(
+  "refuses Session %s on a disabled account with a configuration fix, then recovers",
+  (operation) =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionGrantFixture;
+      const connectionId = yield* fixture.connect("executor-work");
+      const created = yield* fixture.create({ connectionId });
+      const original = yield* fixture.database.showSession(created.session.id);
+      const setState = (
+        state: "disabled" | "enabled",
+        expectedRevision: string,
+      ) =>
+        fixture.database.executeConnectionRequest(actorId, {
+          method: "connection.state.set",
+          parameters: {
+            commandId: `command_${state}`,
+            connectionId,
+            expectedRevision,
+            state,
+          },
+        });
+      yield* setState("disabled", "1");
+      const attempt =
+        operation === "create"
+          ? fixture.create({ connectionId }).pipe(Effect.asVoid)
+          : fixture.start(created.session.id).pipe(Effect.asVoid);
+      const refusal = yield* Effect.flip(attempt);
+      expect(protocolErrorSchema.parse(toProtocolError(refusal))).toEqual({
+        code: "configuration_invalid",
+        message:
+          "The executor connection is disabled. Enable the connection or choose another one.",
+        retryable: false,
+      });
+      expect(
+        (yield* fixture.database.showSession(created.session.id)).session,
+      ).toEqual(original.session);
+      expect(
+        (yield* fixture.database.listSessions({ limit: 10 })).items,
+      ).toHaveLength(1);
+      expect(
+        yield* fixture.database.listSessionActivations("queued", 10),
+      ).toHaveLength(0);
+      yield* setState("enabled", "2");
+      yield* attempt;
+      yield* attempt;
+      expect(
+        (yield* fixture.database.listSessions({ limit: 10 })).items,
+      ).toHaveLength(operation === "create" ? 2 : 1);
+      expect(
+        yield* fixture.database.listSessionActivations("queued", 10),
+      ).toHaveLength(operation === "start" ? 1 : 0);
+    }).pipe(Effect.scoped),
+);
 
 /** Binds a Session to a codex account and starts it, so the next one sees the load. */
 const bindAndStart = (fixture: GrantFixture) =>

@@ -596,9 +596,12 @@ describe("references", () => {
     expect(refusal(specOf({ connectionId: "connection_missing" })).code).toBe(
       "resource_not_found",
     );
-    expect(refusal(specOf({ connectionId: "connection_off" })).code).toBe(
-      "storage_conflict",
-    );
+    expect(refusal(specOf({ connectionId: "connection_off" }))).toMatchObject({
+      code: "configuration_invalid",
+      message:
+        "The executor connection is disabled. Enable the connection or choose another one.",
+      retryable: false,
+    });
     expect(
       refusal(
         specOf({ connectionId: "connection_vendor", harness: "codex-cli" }),

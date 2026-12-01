@@ -44,8 +44,8 @@ export const requireExecutorCapacity = (
   const connection = readStoredConnection(database, executor.connectionId);
   if (connection.state !== "enabled")
     throw makeNodeRuntimeError(
-      "storage_conflict",
-      "The executor connection is disabled.",
+      "configuration_invalid",
+      "The executor connection is disabled. Enable the connection or choose another one.",
     );
   if (connection.limitedUntil !== null && connection.limitedUntil > recordedAt)
     throw makeSaturatedError(

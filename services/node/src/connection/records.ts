@@ -193,8 +193,8 @@ export const requireBindableAccount = (
   const connection = readStoredConnection(database, request.connectionId);
   if (connection.state !== "enabled")
     throw makeNodeRuntimeError(
-      "storage_conflict",
-      "The executor connection is disabled.",
+      "configuration_invalid",
+      "The executor connection is disabled. Enable the connection or choose another one.",
     );
   return servedExecutor(connection, request);
 };
