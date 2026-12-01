@@ -417,3 +417,85 @@ void test("session create --harness pi creates a pi Session and runs its first t
   assert.equal(item?.stage, "sent");
   assert.equal(item?.turnId, "turn_pi");
 });
+
+/** What a Node answers a new Session when no account of its kind can take it. */
+const ACCOUNTS_REFUSAL =
+  "Every claude-code account is disabled or signed out: sign one in with 'maia login claude --name <name>'.";
+const accountsRefused: ScriptedAnswer = {
+  error: {
+    code: "configuration_invalid",
+    message: ACCOUNTS_REFUSAL,
+    retryable: false,
+  },
+  ok: false,
+};
+
+/**
+ * The CLI over a Node that shows `session`, answers a method of `answered`
+ * as it says and refuses every other request with `refusal`.
+ */
+const runRefused = async (
+  argv: readonly string[],
+  refusal: ScriptedAnswer,
+  answered: Readonly<Record<string, ScriptedAnswer>> = {},
+) => {
+  const { io, stderr, stdout } = makeIo("Inspect the repository.");
+  const code = await makeTestCli(
+    scriptedDependencies(
+      scriptedConnector(
+        scriptedConnection(
+          scriptedTransport((payload) => {
+            const { method } = payload as ScriptedRequest;
+            if (method === "session.show")
+              return { ok: true, result: { method, session } };
+            return answered[method] ?? refusal;
+          }),
+        ),
+      ),
+      NO_REMOTE_NODES,
+    ),
+  )(argv, "0.0.0", io);
+  return { code, out: stdout.join("") + stderr.join("") };
+};
+
+const CREATE = [
+  "session",
+  "create",
+  "--workspace",
+  session.workspaceId,
+  "--harness",
+  "claude-code",
+];
+
+void test("a refused session create or start names the Node's reason, in JSON and in text (SELF-FU1)", async () => {
+  const created = { "session.create": createdAnswer };
+  const cases = [
+    [CREATE, {}],
+    [[...CREATE, "--text", "Inspect the repository."], {}],
+    [[...CREATE, "--prompt-stdin"], {}],
+    // The Node refuses the batch's start step after its create committed.
+    [[...CREATE, "--prompt-stdin"], created],
+    [["session", "start", session.id], {}],
+  ] as const;
+  const runs = await Promise.all(
+    cases
+      .flatMap(([argv, answered]) => [
+        { answered, line: ["--json", ...argv] },
+        { answered, line: [...argv] },
+      ])
+      .map(async ({ answered, line }) => ({
+        line: line.join(" "),
+        ...(await runRefused(line, accountsRefused, answered)),
+      })),
+  );
+  assert.deepEqual(
+    runs.filter(({ code }) => code === 0).map(({ line }) => line),
+    [],
+  );
+  assert.deepEqual(
+    runs
+      .filter(({ out }) => !out.includes(ACCOUNTS_REFUSAL))
+      .map(({ line, out }) => `${line} -> ${out}`),
+    [],
+  );
+});

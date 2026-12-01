@@ -316,15 +316,21 @@ const localOperationError = (code: string): ProtocolError | undefined => {
   return undefined;
 };
 
-/** The error a failed connection or operation reports: the Node's own answer when it gave one. */
-export const operationError = (error: unknown): ProtocolError => {
-  if (error instanceof CliLocalNodeError) return error.error;
+/** The Node's own answer inside a failed request, when the Node gave one. */
+export const nodeAnswerOf = (error: unknown): ProtocolError | undefined => {
   const remoteError =
     error instanceof Error && "remoteError" in error
       ? error.remoteError
       : undefined;
   const parsed = protocolErrorSchema.safeParse(remoteError);
-  if (parsed.success) return parsed.data;
+  return parsed.success ? parsed.data : undefined;
+};
+
+/** The error a failed connection or operation reports: the Node's own answer when it gave one. */
+export const operationError = (error: unknown): ProtocolError => {
+  if (error instanceof CliLocalNodeError) return error.error;
+  const answer = nodeAnswerOf(error);
+  if (answer !== undefined) return answer;
   const clientErrorCode = maiaClientErrorCode(error);
   if (clientErrorCode === "invalid_request") {
     return {
@@ -553,15 +559,9 @@ const discoveryOptionsOf = (
  * reports them at once instead of retrying.
  */
 export const isBriefSaturation = (error: unknown): boolean => {
-  const remoteError =
-    error instanceof Error && "remoteError" in error
-      ? error.remoteError
-      : undefined;
-  const parsed = protocolErrorSchema.safeParse(remoteError);
-  if (parsed.success)
-    return (
-      parsed.data.code === "saturated" && parsed.data.saturation === "admission"
-    );
+  const answer = nodeAnswerOf(error);
+  if (answer !== undefined)
+    return answer.code === "saturated" && answer.saturation === "admission";
   return maiaClientErrorCode(error) === "saturated";
 };
 

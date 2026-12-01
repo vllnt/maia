@@ -18,6 +18,7 @@ export {
   invalidNodeInput,
   makeCliNodeOperations,
   newCliIdentifier,
+  nodeAnswerOf,
   operationError,
   outcomeCanBeAmbiguous,
   type ParameterSchema,
