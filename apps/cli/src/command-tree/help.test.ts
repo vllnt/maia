@@ -166,6 +166,20 @@ const RELEASE_VERSION = "0.1.0-nightly.20261024.1";
 const encoded = (result: unknown): string =>
   `${JSON.stringify({ ok: true, result })}\n`;
 
+void test("digest help names Skills and marks the old spelling for one canary (SEC-2c)", () => {
+  ["skill", "extension"].forEach((noun) => {
+    const path = ["agent", noun, "digest"];
+    const { node } = findNode(path);
+    assert.deepEqual(node.path, path);
+    assert.match(formatNodeHelp(node), /Skill/u);
+    assert.match(createNodeHelp("0.0.0", node).summary, /Skill/u);
+  });
+  assert.match(
+    formatNodeHelp(findNode(["agent", "extension", "digest"]).node),
+    /Deprecated.*one canary/u,
+  );
+});
+
 void test("answers help on every node within one budget, without ANSI escapes", () => {
   const pages = [
     formatRootHelp(RELEASE_VERSION),

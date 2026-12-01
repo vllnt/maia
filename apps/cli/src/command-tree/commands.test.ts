@@ -66,35 +66,50 @@ void test("completion prints one shell's script, and refuses others and --json",
   assert.deepEqual(results, [64, 64, 64, 64]);
 });
 
-void test("agent extension digest hands the agent its leaf words and every token after them", async () => {
-  const handed: (readonly string[])[] = [];
-  const digestCli = makeTestCli(
-    scriptedDependencies(absentNodeConnector, {
-      runAgent: (arguments_) =>
-        Effect.sync(() => {
-          handed.push(arguments_);
-          return 0;
+void test("Skill digest and its one-canary alias print the same digest and forward every token", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const handed: (readonly string[])[] = [];
+      const digest = `sha256:${"a".repeat(64)}\n`;
+      const digestCli = makeTestCli(
+        scriptedDependencies(absentNodeConnector, {
+          runAgent: (arguments_, io) =>
+            Effect.sync(() => {
+              handed.push(arguments_);
+              io.stdout(digest);
+              return 0;
+            }),
         }),
+      );
+      yield* Effect.forEach(["skill", "extension"], (noun) =>
+        Effect.gen(function* () {
+          const output = capture();
+          assert.equal(
+            yield* Effect.promise(() =>
+              digestCli(
+                ["agent", noun, "digest", "./SKILL.md", "--extra"],
+                "0.0.0",
+                output.io,
+              ),
+            ),
+            0,
+          );
+          assert.deepEqual(output.stdout, [digest]);
+          assert.deepEqual(output.stderr, []);
+        }),
+      );
+      assert.deepEqual(handed, [
+        ["skill", "digest", "./SKILL.md", "--extra"],
+        ["skill", "digest", "./SKILL.md", "--extra"],
+      ]);
     }),
-  );
-  assert.equal(
-    await digestCli(
-      ["agent", "extension", "digest", "./extension.ts", "--extra"],
-      "0.0.0",
-      capture().io,
-    ),
-    0,
-  );
-  assert.deepEqual(handed, [
-    ["extension", "digest", "./extension.ts", "--extra"],
-  ]);
-});
+  ));
 
 void test("every leaf the tree marks json: false refuses the global --json", async () => {
   const marked = treeNodes().filter((node) => node.json === false);
   assert.deepEqual(
     marked.map((node) => node.path.join(" ")),
-    ["agent", "agent extension digest", "completion"],
+    ["agent", "agent skill digest", "agent extension digest", "completion"],
   );
   const outcomes = await Promise.all(
     marked.map(async (node) => {
@@ -111,6 +126,11 @@ void test("every leaf the tree marks json: false refuses the global --json", asy
     [
       64,
       "'maia agent' does not take the global '--json'; use '--json-events' with print mode.",
+      [],
+    ],
+    [
+      64,
+      "'maia agent skill digest' does not take the global '--json'; omit it.",
       [],
     ],
     [

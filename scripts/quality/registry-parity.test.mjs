@@ -615,7 +615,7 @@ void test("writes every help usage once, without the global options", () => {
   );
   assert.equal(
     helpRows.filter((entry) => entry.helpFamily === "agent").length,
-    4,
+    5,
   );
   assert.deepEqual(
     helpRows

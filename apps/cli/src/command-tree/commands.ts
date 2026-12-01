@@ -80,8 +80,8 @@ const agentArguments = (
 /** `maia agent …` hands its arguments to Maia's coding agent unchanged. */
 export const runAgent = agentArguments;
 
-/** `maia agent extension digest <path>`. */
-export const runAgentExtensionDigest = (
+/** `maia agent skill digest <path>`, including its one-canary alias. */
+export const runAgentSkillDigest = (
   tokens: readonly string[],
   context: CommandContext,
-): CommandEffect => agentArguments(["extension", "digest", ...tokens], context);
+): CommandEffect => agentArguments(["skill", "digest", ...tokens], context);

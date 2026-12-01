@@ -32,7 +32,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:3423f98f30462254fecbc6275c57ec260dae6df6dd21b2268e2e53a475c04c66";
+  "sha256:adc12583cee0303585250f4c63059b4f47ccd066a8a5c402264929e1ae040b07";
 /** Operations that create, revise and disable, or apply and roll back, share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -48,7 +48,7 @@ const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "webhooks.change.confirm",
   "webhooks.change.preview",
 ]);
-/** Leaves that also hold subcommands: `agent extension`, `login gateway` and `node pair list`, `revoke` and `redeem`. */
+/** Leaves that also hold subcommands: `agent skill`, `login gateway` and `node pair list`, `revoke` and `redeem`. */
 const LEAVES_WITH_SUBCOMMANDS = ["agent", "login", "node pair"] as const;
 /** Leaves with more than one usage; every other leaf has one. `board tasks create` takes text or a thread id. */
 const LEAVES_WITH_FORMS = ["login", "board tasks create", "agent"] as const;

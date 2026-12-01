@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 import { InteractiveMode } from "@earendil-works/pi-coding-agent";
+import * as Effect from "effect/Effect";
 import { constVoid } from "effect/Function";
 
 import { withSelfApprovingProject } from "../testing/self-approving-project.js";
@@ -14,6 +16,79 @@ import {
   resolveAgentPrompt,
   runMaiaAgent,
 } from "./runner.js";
+
+["skill", "extension"].forEach((noun) => {
+  void test(`${noun} digest prints the Skill digest without starting a session (SEC-2c)`, () =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const root = yield* Effect.acquireRelease(
+            Effect.sync(() =>
+              mkdtempSync(join(tmpdir(), "maia-skill-digest-")),
+            ),
+            (directory) =>
+              Effect.sync(() => {
+                rmSync(directory, { force: true, recursive: true });
+              }),
+          );
+          const path = join(root, "SKILL.md");
+          const content = "# Sample\n";
+          yield* Effect.sync(() => {
+            writeFileSync(path, content);
+            // A digest must not read session configuration or start the agent.
+            writeFileSync(join(root, "config.toml"), "invalid = [");
+          });
+          const stdout: string[] = [];
+          const stderr: string[] = [];
+          const code = yield* Effect.promise(() =>
+            runMaiaAgent([noun, "digest", path], {
+              env: Object.fromEntries([["MAIA_HOME", root]]),
+              io: {
+                stderr: (text) => stderr.push(text),
+                stdout: (text) => stdout.push(text),
+              },
+              stdinIsTty: false,
+              stdoutIsTty: false,
+            }),
+          );
+          assert.equal(code, 0, stderr.join(""));
+          assert.deepEqual(stderr, []);
+          const digest = createHash("sha256")
+            .update(`.\0${String(Buffer.byteLength(content))}\0`)
+            .update(content)
+            .digest("hex");
+          assert.deepEqual(stdout, [`sha256:${digest}\n`]);
+        }),
+      ),
+    ));
+
+  void test(`${noun} digest requires exactly one path and names Skills in its usage (SEC-2c)`, () =>
+    Effect.runPromise(
+      Effect.forEach(
+        [[], ["one", "two"]],
+        (paths) =>
+          Effect.gen(function* () {
+            const stdout: string[] = [];
+            const stderr: string[] = [];
+            const code = yield* Effect.promise(() =>
+              runMaiaAgent([noun, "digest", ...paths], {
+                io: {
+                  stderr: (text) => stderr.push(text),
+                  stdout: (text) => stdout.push(text),
+                },
+              }),
+            );
+            assert.equal(code, 2);
+            assert.deepEqual(stdout, []);
+            assert.match(
+              stderr.join(""),
+              /Usage: maia agent skill digest <path>/u,
+            );
+          }),
+        { discard: true },
+      ),
+    ));
+});
 
 void test("reads --effort as the reasoning level, and --thinking as its deprecated spelling", () => {
   assert.equal(parseAgentOptions(["--effort", "low"]).thinkingLevel, "low");

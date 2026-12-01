@@ -71,7 +71,7 @@ const defaultIo: AgentIo = {
 };
 
 const usage =
-  "Usage: maia agent [--continue] [-e|--extension <path>] [--no-extensions] [--model <provider/model>] [--effort <level>] [--print|--json-events|--rpc] [--no-session] [--verbose] [extension flags] [--] [prompt]\n       maia agent login";
+  "Usage: maia agent [--continue] [-e|--extension <path>] [--no-extensions] [--model <provider/model>] [--effort <level>] [--print|--json-events|--rpc] [--no-session] [--verbose] [extension flags] [--] [prompt]\n       maia agent login\n       maia agent skill digest <path>  Print a Skill's digest for pinning.";
 const LOGIN_USAGE = "Usage: maia agent login";
 
 const readOptionValue = (
@@ -533,7 +533,7 @@ const runDigestCommand = async (
 ): Promise<number> => {
   const path = arguments_[0];
   if (path === undefined || arguments_.length !== 1) {
-    throw new Error("Usage: maia agent extension digest <path>");
+    throw new Error("Usage: maia agent skill digest <path>");
   }
   io.stdout(`${await digestAgentResource(path)}\n`);
   return 0;
@@ -549,7 +549,11 @@ export const runMaiaAgent = async (
     if (arguments_[0] === "login") {
       return await runLoginCommand(arguments_.slice(1), options, io);
     }
-    if (arguments_[0] === "extension" && arguments_[1] === "digest") {
+    // SEC-2c: the old extension spelling stays for one canary.
+    if (
+      (arguments_[0] === "skill" || arguments_[0] === "extension") &&
+      arguments_[1] === "digest"
+    ) {
       return await runDigestCommand(arguments_.slice(2), io);
     }
     const parsed = parseAgentOptions(arguments_);

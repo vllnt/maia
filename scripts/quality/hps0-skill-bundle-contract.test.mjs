@@ -167,7 +167,7 @@ void test("SKILL.md frontmatter allows only name and description", () => {
 });
 
 /**
- * Every CLI command that names a Skill: the sync between Nodes. HPS0 writes no
+ * Every Node command that names a Skill: the sync between Nodes. HPS0 writes no
  * Skill to a host folder (destinations/catalog.json), so another command, an
  * install for example, fails here until this contract allows it.
  */
@@ -260,18 +260,19 @@ const assertClaimsInTree = (rows, claims) => {
 const assertTreeOmitsAbsentSurfaces = (tree) => {
   assert.match(String(tree.registryDigest), /^sha256:[0-9a-f]{64}$/u);
   const usages = tree.rows.map((row) => String(row.usage));
+  const skillCommands = ["agent skill digest", ...SKILL_COMMANDS];
   assert.equal(new Set(usages).size, usages.length);
   assert.deepEqual(
     usages
       .filter((usage) => usage.includes("skill"))
       .map(
         (usage) =>
-          SKILL_COMMANDS.find((command) =>
+          skillCommands.find((command) =>
             usage.startsWith(`maia ${command} `),
           ) ?? usage,
       )
       .toSorted(),
-    SKILL_COMMANDS,
+    skillCommands,
   );
   ABSENT_HELP_FRAGMENTS.forEach((fragment) => {
     assert.equal(

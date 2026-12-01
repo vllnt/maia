@@ -24,6 +24,18 @@ A child Session that `session.spawn` starts with this harness runs on this execu
 
 When the Node cannot run a `maia-agent` Session, `maia executors show maia-agent` and `maia executors list --json` say why in `unavailable.reason`: no `maia` on the Node's `PATH`, then no approved executable, or one fenced after a cleanup Maia could not prove.
 
+## Skill digest
+
+To compute the digest used to pin a project Skill, run:
+
+```sh
+maia agent skill digest .maia/skills/review
+```
+
+The command prints one `sha256:` digest without starting an agent Session.
+`maia agent extension digest <path>` is a deprecated alias for one canary;
+it prints the same digest. Use the Skill spelling in new commands.
+
 ## Approval
 
 The launch needs the same short-lived integration permit as a vendor executor (D-447). A person approves the `maia` executable found first on the Node's `PATH`:

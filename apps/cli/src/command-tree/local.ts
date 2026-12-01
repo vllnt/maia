@@ -11,7 +11,11 @@ const agent = [local, "runAgent"] as const;
 /** The local fragment: commands of this machine and views that change nothing. */
 export const LOCAL_TREE: TreeFragment = {
   groups: [
-    ["agent extension", "Agent extensions."],
+    ["agent skill", "Pinned project Skills."],
+    [
+      "agent extension",
+      "Deprecated Skill digest spelling; kept for one canary.",
+    ],
     ["presentation", "Read-only view specifications."],
     ["presentation catalog", "The presentation view catalog."],
     ["presentation workspace-directory", "The Workspace directory view."],
@@ -87,14 +91,26 @@ export const LOCAL_TREE: TreeFragment = {
       { kind: "local", run: agent },
     ],
     [
-      "agent extension digest <path>",
+      "agent skill digest <path>",
       0,
       "",
-      "Print an agent extension's digest.",
+      "Print a Skill's digest for pinning.",
       {
         json: false,
         kind: "local",
-        run: [local, "runAgentExtensionDigest"],
+        run: [local, "runAgentSkillDigest"],
+      },
+    ],
+    // SEC-2c: remove this alias after one canary.
+    [
+      "agent extension digest <path>",
+      0,
+      "",
+      "Deprecated Skill digest alias; kept for one canary.",
+      {
+        json: false,
+        kind: "local",
+        run: [local, "runAgentSkillDigest"],
       },
     ],
     [
