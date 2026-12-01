@@ -1337,7 +1337,7 @@ const acquireAcpExecutors = (
         ...executorBase(input, base),
         fileSystem,
         resolveExecutable: authorizedAcpExecutable(entry, () =>
-          base.storage.database.showAcpIntegrationAuthorization(entry.id),
+          base.storage.database.acpIntegrationOperations(entry.id).show(),
         ),
       },
       { admission: base.sessionAdmission, streams: base.sessionStreams },

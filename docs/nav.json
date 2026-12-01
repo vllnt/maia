@@ -32,6 +32,7 @@
   {
     "id": "executors",
     "pages": [
+      "executors/antigravity",
       "executors/claude-code",
       "executors/codex-cli",
       "executors/maia-agent",

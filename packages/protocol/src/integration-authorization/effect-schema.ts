@@ -15,10 +15,11 @@ import {
 } from "./policy.js";
 import { INTEGRATION_AUTHORIZATION_SCHEMA_VERSION } from "./version.js";
 
-/** What an authorization covers; Claude Code, maia-agent and pi share their ids with their executors. */
+/** What an authorization covers; Claude Code, maia-agent, pi and the ACP agents share their ids with their executors. */
 type IntegrationId =
   | "codex"
   | "pi-rpc"
+  | typeof EXECUTOR_IDS.antigravity
   | typeof EXECUTOR_IDS.claudeCode
   | typeof EXECUTOR_IDS.maiaAgent
   | typeof EXECUTOR_IDS.pi;
@@ -128,6 +129,11 @@ const maiaAgentOwnerKindsEffectSchema = Schema.Tuple([
 /** pi runs for Sessions alone, as its own owner kind (D-447). */
 const piOwnerKindsEffectSchema = Schema.Tuple([Schema.Literal("pi-session")]);
 
+/** antigravity runs for Sessions alone, as its own owner kind (D-447, H4). */
+const antigravityOwnerKindsEffectSchema = Schema.Tuple([
+  Schema.Literal("antigravity-session"),
+]);
+
 const piRpcOwnerKindsEffectSchema = Schema.Union([
   Schema.Tuple([Schema.Literal("pi-rpc-probe")]),
   Schema.Tuple([
@@ -178,6 +184,9 @@ const maiaAgentResultIdentityFields = resultIdentityFieldsFor(
   EXECUTOR_IDS.maiaAgent,
 );
 const piResultIdentityFields = resultIdentityFieldsFor(EXECUTOR_IDS.pi);
+const antigravityResultIdentityFields = resultIdentityFieldsFor(
+  EXECUTOR_IDS.antigravity,
+);
 
 const authorizationIdentityFields = {
   adapterVersion: revisionEffectSchema,
@@ -203,6 +212,11 @@ const maiaAgentAuthorizationIdentityFields = {
 const piAuthorizationIdentityFields = {
   ...authorizationIdentityFields,
   ownerKinds: piOwnerKindsEffectSchema,
+} as const;
+
+const antigravityAuthorizationIdentityFields = {
+  ...authorizationIdentityFields,
+  ownerKinds: antigravityOwnerKindsEffectSchema,
 } as const;
 
 const piRpcAuthorizationIdentityFields = {
@@ -466,6 +480,18 @@ export const integrationStatusPiParametersEffectSchema =
 export const integrationRemovePiParametersEffectSchema =
   integrationRemoveParametersEffectSchemaFor(EXECUTOR_IDS.pi);
 
+export const integrationPlanAntigravityParametersEffectSchema =
+  integrationSelectionParametersEffectSchemaFor(EXECUTOR_IDS.antigravity);
+
+export const integrationApplyAntigravityParametersEffectSchema =
+  integrationApplyParametersEffectSchema;
+
+export const integrationStatusAntigravityParametersEffectSchema =
+  integrationSelectionParametersEffectSchemaFor(EXECUTOR_IDS.antigravity);
+
+export const integrationRemoveAntigravityParametersEffectSchema =
+  integrationRemoveParametersEffectSchemaFor(EXECUTOR_IDS.antigravity);
+
 const integrationPlanBytesEffectSchema = Schema.Int.check(
   Schema.isGreaterThanOrEqualTo(1),
   Schema.isLessThanOrEqualTo(MAX_INTEGRATION_AUTHORIZATION_PLAN_BYTES),
@@ -474,6 +500,7 @@ const integrationPlanBytesEffectSchema = Schema.Int.check(
 const integrationPlanResultEffectSchemaFor = <
   const TResultIdentity extends Schema.Struct.Fields,
   const TMethod extends
+    | "integration.plan.antigravity"
     | "integration.plan.claude-code"
     | "integration.plan.codex"
     | "integration.plan.maia-agent"
@@ -573,6 +600,23 @@ export const integrationPlanPiResultEffectSchema =
     },
   );
 
+/** The approved `agy` executable, which Sessions launch as `agy acp` (H4). */
+const integrationPlanAntigravityTargetEffectSchema = Schema.Struct({
+  ...integrationPlanCodexTargetEffectSchema.fields,
+  adapter: Schema.Literal(EXECUTOR_IDS.antigravity),
+  ownerKinds: antigravityOwnerKindsEffectSchema,
+});
+
+export const integrationPlanAntigravityResultEffectSchema =
+  integrationPlanResultEffectSchemaFor(
+    antigravityResultIdentityFields,
+    "integration.plan.antigravity",
+    {
+      integration: EXECUTOR_IDS.antigravity,
+      target: integrationPlanAntigravityTargetEffectSchema,
+    },
+  );
+
 const piRpcFilesystemTargetEffectSchema = Schema.Struct({
   identity: piRpcFileIdentityEffectSchema,
   path: piRpcAbsolutePathEffectSchema,
@@ -619,6 +663,7 @@ const integrationApplyResultEffectSchemaFor = <
   const TResultIdentity extends Schema.Struct.Fields,
   const TAuthorization extends Schema.Constraint,
   const TMethod extends
+    | "integration.apply.antigravity"
     | "integration.apply.claude-code"
     | "integration.apply.codex"
     | "integration.apply.maia-agent"
@@ -680,6 +725,16 @@ export const integrationApplyPiResultEffectSchema =
       "active",
     ),
     "integration.apply.pi",
+  );
+
+export const integrationApplyAntigravityResultEffectSchema =
+  integrationApplyResultEffectSchemaFor(
+    antigravityResultIdentityFields,
+    authorizationEffectSchemaForStateFrom(
+      antigravityAuthorizationIdentityFields,
+      "active",
+    ),
+    "integration.apply.antigravity",
   );
 
 const unavailableStatusItemEffectSchema = Schema.Struct({
@@ -759,10 +814,16 @@ const piIntegrationAuthorizationStatusItemEffectSchema =
     piAuthorizationIdentityFields,
   );
 
+const antigravityIntegrationAuthorizationStatusItemEffectSchema =
+  integrationAuthorizationStatusItemEffectSchemaFor(
+    antigravityAuthorizationIdentityFields,
+  );
+
 const integrationStatusResultEffectSchemaFor = <
   const TResultIdentity extends Schema.Struct.Fields,
   const TStatusItem extends Schema.Constraint,
   const TMethod extends
+    | "integration.status.antigravity"
     | "integration.status.claude-code"
     | "integration.status.codex"
     | "integration.status.maia-agent"
@@ -841,7 +902,19 @@ export const integrationStatusPiResultEffectSchema =
     },
   );
 
+export const integrationStatusAntigravityResultEffectSchema =
+  integrationStatusResultEffectSchemaFor(
+    antigravityResultIdentityFields,
+    antigravityIntegrationAuthorizationStatusItemEffectSchema,
+    {
+      expected:
+        "an antigravity integration authorization status result of at most 2048 UTF-8 bytes",
+      method: "integration.status.antigravity",
+    },
+  );
+
 type IntegrationRemoveMethod =
+  | "integration.remove.antigravity"
   | "integration.remove.claude-code"
   | "integration.remove.codex"
   | "integration.remove.maia-agent"
@@ -930,6 +1003,13 @@ export const integrationRemovePiResultEffectSchema =
     piResultIdentityFields,
     piAuthorizationIdentityFields,
     "integration.remove.pi",
+  );
+
+export const integrationRemoveAntigravityResultEffectSchema =
+  integrationRemoveResultEffectSchemaFor(
+    antigravityResultIdentityFields,
+    antigravityAuthorizationIdentityFields,
+    "integration.remove.antigravity",
   );
 
 const integrationAuthorizationRequestEffectSchemaFor = <
@@ -1021,6 +1101,22 @@ export const integrationAuthorizationRequestPayloadEffectSchema = Schema.Union([
     "integration.remove.pi",
     integrationRemovePiParametersEffectSchema,
   ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.plan.antigravity",
+    integrationPlanAntigravityParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.apply.antigravity",
+    integrationApplyAntigravityParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.status.antigravity",
+    integrationStatusAntigravityParametersEffectSchema,
+  ),
+  integrationAuthorizationRequestEffectSchemaFor(
+    "integration.remove.antigravity",
+    integrationRemoveAntigravityParametersEffectSchema,
+  ),
 ]);
 
 export const integrationAuthorizationSuccessResultEffectSchema = Schema.Union([
@@ -1044,4 +1140,8 @@ export const integrationAuthorizationSuccessResultEffectSchema = Schema.Union([
   integrationApplyPiResultEffectSchema,
   integrationStatusPiResultEffectSchema,
   integrationRemovePiResultEffectSchema,
+  integrationPlanAntigravityResultEffectSchema,
+  integrationApplyAntigravityResultEffectSchema,
+  integrationStatusAntigravityResultEffectSchema,
+  integrationRemoveAntigravityResultEffectSchema,
 ]);

@@ -22,7 +22,8 @@ import { agent, ndJsonStream, RequestError } from "@agentclientprotocol/sdk";
  *
  * Each session offers the modes `default`, where it starts, and `read`.
  * `--no-modes` offers none, `--refuse-mode` refuses `session/set_mode`, and
- * `--ignore-cancel` keeps a turn running after `session/cancel`.
+ * `--ignore-cancel` keeps a turn running after `session/cancel`, and
+ * `--slow-cancel` ends it a second later with its answer instead of a cancel.
  * `--signed-out` answers `authenticate` and `session/new` with ACP's
  * authentication error, as a CLI with no cached sign-in does.
  * `--exit-on-prompt` ends the process when a turn starts, as a crashed CLI
@@ -36,6 +37,7 @@ const exitOnPrompt = process.argv.includes("--exit-on-prompt");
 const ignoreCancel = process.argv.includes("--ignore-cancel");
 const noModes = process.argv.includes("--no-modes");
 const refuseMode = process.argv.includes("--refuse-mode");
+const slowCancel = process.argv.includes("--slow-cancel");
 const signedOut = process.argv.includes("--signed-out");
 const steerable = process.argv.includes("--steer");
 const store = join(tmpdir(), "acp-stub-sessions.json");
@@ -230,6 +232,10 @@ const app = agent({ name: "maia-acp-stub" })
   .onNotification("session/cancel", ({ params }) => {
     const turn = running.get(params.sessionId);
     if (turn === undefined || ignoreCancel) return;
+    if (slowCancel) {
+      setTimeout(turn.wake, 1000);
+      return;
+    }
     turn.cancelled = true;
     turn.wake();
   })

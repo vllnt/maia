@@ -514,13 +514,15 @@ describe("NodeDatabase", () => {
       expect(listed.items[0]?.commandId).toBe("command_apply_codex_01");
       expect(
         await Effect.runPromise(
-          resource.showAcpIntegrationAuthorization("codex"),
+          resource.acpIntegrationOperations("codex").show(),
         ),
       ).toEqual(
         await Effect.runPromise(resource.showCodexIntegrationAuthorization()),
       );
       expect(
-        await Effect.runPromise(resource.showAcpIntegrationAuthorization("pi")),
+        await Effect.runPromise(
+          resource.acpIntegrationOperations("antigravity").show(),
+        ),
       ).toBeUndefined();
     } finally {
       await release(resource);

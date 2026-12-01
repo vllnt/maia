@@ -1,21 +1,25 @@
 import {
   executionCatalogGetResultSchema,
   installedHarnessListResultSchema,
+  integrationApplyAntigravityResultSchema,
   integrationApplyClaudeCodeResultSchema,
   integrationApplyCodexResultSchema,
   integrationApplyMaiaAgentResultSchema,
   integrationApplyPiResultSchema,
   integrationApplyPiRpcResultSchema,
+  integrationPlanAntigravityResultSchema,
   integrationPlanClaudeCodeResultSchema,
   integrationPlanCodexResultSchema,
   integrationPlanMaiaAgentResultSchema,
   integrationPlanPiResultSchema,
   integrationPlanPiRpcResultSchema,
+  integrationRemoveAntigravityResultSchema,
   integrationRemoveClaudeCodeResultSchema,
   integrationRemoveCodexResultSchema,
   integrationRemoveMaiaAgentResultSchema,
   integrationRemovePiResultSchema,
   integrationRemovePiRpcResultSchema,
+  integrationStatusAntigravityResultSchema,
   integrationStatusClaudeCodeResultSchema,
   integrationStatusCodexResultSchema,
   integrationStatusMaiaAgentResultSchema,
@@ -718,9 +722,51 @@ const makePiIntegrationReads = (
     ),
 });
 
+const makeAntigravityIntegrationMutations = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "applyAntigravityIntegration" | "removeAntigravityIntegration"
+> => ({
+  applyAntigravityIntegration: (parameters, options) =>
+    request(
+      { method: "integration.apply.antigravity", parameters },
+      integrationApplyAntigravityResultSchema,
+      options,
+    ),
+  removeAntigravityIntegration: (parameters, options) =>
+    request(
+      { method: "integration.remove.antigravity", parameters },
+      integrationRemoveAntigravityResultSchema,
+      options,
+    ),
+});
+
+const makeAntigravityIntegrationReads = (
+  request: LocalNodeEffectRequester,
+): Pick<
+  LocalNodeEffectClient,
+  "planAntigravityIntegration" | "statusAntigravityIntegration"
+> => ({
+  planAntigravityIntegration: (parameters, options) =>
+    request(
+      { method: "integration.plan.antigravity", parameters },
+      integrationPlanAntigravityResultSchema,
+      options,
+    ),
+  statusAntigravityIntegration: (parameters, options) =>
+    request(
+      { method: "integration.status.antigravity", parameters },
+      integrationStatusAntigravityResultSchema,
+      options,
+    ),
+});
+
 const makeIntegrationAuthorizationOperations = (
   request: LocalNodeEffectRequester,
 ) => ({
+  ...makeAntigravityIntegrationMutations(request),
+  ...makeAntigravityIntegrationReads(request),
   ...makeIntegrationAuthorizationApplyOperations(request),
   ...makeIntegrationAuthorizationPlanOperations(request),
   ...makeIntegrationAuthorizationRemoveOperations(request),

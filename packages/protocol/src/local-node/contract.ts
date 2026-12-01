@@ -234,22 +234,26 @@ import type {
   InboxSnoozeResult,
 } from "../inbox/index.js";
 import type {
+  IntegrationApplyAntigravityParameters,
   IntegrationApplyClaudeCodeParameters,
   IntegrationApplyCodexParameters,
   IntegrationApplyMaiaAgentParameters,
   IntegrationApplyPiParameters,
   IntegrationApplyPiRpcParameters,
   IntegrationAuthorizationResult,
+  IntegrationPlanAntigravityParameters,
   IntegrationPlanClaudeCodeParameters,
   IntegrationPlanCodexParameters,
   IntegrationPlanMaiaAgentParameters,
   IntegrationPlanPiParameters,
   IntegrationPlanPiRpcParameters,
+  IntegrationRemoveAntigravityParameters,
   IntegrationRemoveClaudeCodeParameters,
   IntegrationRemoveCodexParameters,
   IntegrationRemoveMaiaAgentParameters,
   IntegrationRemovePiParameters,
   IntegrationRemovePiRpcParameters,
+  IntegrationStatusAntigravityParameters,
   IntegrationStatusClaudeCodeParameters,
   IntegrationStatusCodexParameters,
   IntegrationStatusMaiaAgentParameters,
@@ -857,6 +861,10 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"inbox.show", InboxShowParameters>
   | LocalNodeRequest<"inbox.snooze", InboxSnoozeParameters>
   | LocalNodeRequest<
+      "integration.apply.antigravity",
+      IntegrationApplyAntigravityParameters
+    >
+  | LocalNodeRequest<
       "integration.apply.claude-code",
       IntegrationApplyClaudeCodeParameters
     >
@@ -871,6 +879,10 @@ export type LocalNodeRequestPayload =
       IntegrationApplyPiRpcParameters
     >
   | LocalNodeRequest<
+      "integration.plan.antigravity",
+      IntegrationPlanAntigravityParameters
+    >
+  | LocalNodeRequest<
       "integration.plan.claude-code",
       IntegrationPlanClaudeCodeParameters
     >
@@ -881,6 +893,10 @@ export type LocalNodeRequestPayload =
     >
   | LocalNodeRequest<"integration.plan.pi", IntegrationPlanPiParameters>
   | LocalNodeRequest<"integration.plan.pi-rpc", IntegrationPlanPiRpcParameters>
+  | LocalNodeRequest<
+      "integration.remove.antigravity",
+      IntegrationRemoveAntigravityParameters
+    >
   | LocalNodeRequest<
       "integration.remove.claude-code",
       IntegrationRemoveClaudeCodeParameters
@@ -897,6 +913,10 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<
       "integration.remove.pi-rpc",
       IntegrationRemovePiRpcParameters
+    >
+  | LocalNodeRequest<
+      "integration.status.antigravity",
+      IntegrationStatusAntigravityParameters
     >
   | LocalNodeRequest<
       "integration.status.claude-code",

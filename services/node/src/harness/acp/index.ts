@@ -5,7 +5,7 @@ export {
 } from "./conversation.js";
 export {
   acpCapabilities,
-  acpRegistration,
+  acpExecutorUnavailable,
   authorizedAcpExecutable,
   makeAcpExecutorRegistration,
   makeAcpExecutorRuntime,

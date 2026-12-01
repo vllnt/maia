@@ -2,18 +2,22 @@ import { createHash } from "node:crypto";
 
 import {
   INTEGRATION_AUTHORIZATION_SCHEMA_VERSION,
+  integrationApplyAntigravityResultSchema,
   integrationApplyClaudeCodeResultSchema,
   integrationApplyCodexResultSchema,
   integrationApplyMaiaAgentResultSchema,
   integrationApplyPiResultSchema,
+  integrationPlanAntigravityResultSchema,
   integrationPlanClaudeCodeResultSchema,
   integrationPlanCodexResultSchema,
   integrationPlanMaiaAgentResultSchema,
   integrationPlanPiResultSchema,
+  integrationRemoveAntigravityResultSchema,
   integrationRemoveClaudeCodeResultSchema,
   integrationRemoveCodexResultSchema,
   integrationRemoveMaiaAgentResultSchema,
   integrationRemovePiResultSchema,
+  integrationStatusAntigravityResultSchema,
   integrationStatusClaudeCodeResultSchema,
   integrationStatusCodexResultSchema,
   integrationStatusMaiaAgentResultSchema,
@@ -23,6 +27,7 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
+import { ANTIGRAVITY_ACP_ENTRY } from "../harness/registry/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -34,6 +39,7 @@ import type {
 } from "../runtime/process/resource/integration-authorization/index.js";
 
 import {
+  acpIntegrationApplication,
   applyVendorIntegration,
   claudeCodeIntegrationApplication,
   codexIntegrationApplication,
@@ -123,6 +129,17 @@ const piRequests: VendorRequests = {
     plan: integrationPlanPiResultSchema,
     remove: integrationRemovePiResultSchema,
     status: integrationStatusPiResultSchema,
+  },
+};
+
+const antigravityRequests: VendorRequests = {
+  application: acpIntegrationApplication(ANTIGRAVITY_ACP_ENTRY),
+  publicOwnerKinds: () => ["antigravity-session"],
+  results: {
+    apply: integrationApplyAntigravityResultSchema,
+    plan: integrationPlanAntigravityResultSchema,
+    remove: integrationRemoveAntigravityResultSchema,
+    status: integrationStatusAntigravityResultSchema,
   },
 };
 
@@ -336,6 +353,7 @@ const isRemoveRequest = (request: VendorRequest): request is RemoveRequest =>
 const vendorRequestsFor = (request: VendorRequest): VendorRequests => {
   if (request.method.endsWith(".claude-code")) return claudeCodeRequests;
   if (request.method.endsWith(".pi")) return piRequests;
+  if (request.method.endsWith(".antigravity")) return antigravityRequests;
   return request.method.endsWith(".maia-agent")
     ? maiaAgentRequests
     : codexRequests;

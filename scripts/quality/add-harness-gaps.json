@@ -1,3 +1,10 @@
 {
-  "gaps": []
+  "gaps": [
+    {
+      "closedBy": "H4",
+      "executor": "antigravity",
+      "point": "fixtures",
+      "reason": "recording needs a signed-in agy on the recording machine, which the build host lacks; until then the generic ACP adapter's tests run prompt, permission, cancel, resume and sign-in failure against Maia's ACP stub agent"
+    }
+  ]
 }

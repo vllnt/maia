@@ -6,6 +6,7 @@
  * name them, and none of them may import another's private file.
  */
 export const EXECUTOR_IDS = {
+  antigravity: "antigravity",
   claudeCode: "claude-code",
   codex: "codex-cli",
   maiaAgent: "maia-agent",
@@ -20,9 +21,10 @@ export const VENDOR_EXECUTOR_IDS = [
 
 export type VendorExecutorId = (typeof VENDOR_EXECUTOR_IDS)[number];
 
-/** The executors whose workers raise requests for a person: the vendor CLIs and the Pi RPC executors' questions. */
+/** The executors whose workers raise requests for a person: the vendor CLIs, the Pi RPC executors' questions and the ACP agents' permission requests. */
 export const APPROVAL_EXECUTOR_IDS = [
   ...VENDOR_EXECUTOR_IDS,
+  EXECUTOR_IDS.antigravity,
   EXECUTOR_IDS.maiaAgent,
   EXECUTOR_IDS.pi,
 ] as const;

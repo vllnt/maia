@@ -275,6 +275,7 @@ const cooperativeTierFor = (
     case "pi-rpc-probe":
     case "pi-rpc-session":
       return "cooperative_pi_rpc_conversation";
+    case "antigravity-session":
     case "claude-code-session":
     case "codex-probe":
     case "codex-session":
@@ -360,6 +361,7 @@ type SelectedAuthorizationInput = Pick<
   | "managedPi"
   | "piRpc"
   | "skills"
+  | typeof EXECUTOR_IDS.antigravity
   | typeof EXECUTOR_IDS.pi
 >;
 
@@ -370,6 +372,7 @@ const selectedAuthorization = (
   if (Object.values(input).every((value) => value === undefined))
     return undefined;
   const {
+    antigravity,
     claudeCode,
     codex,
     invocationAttachment,
@@ -380,6 +383,7 @@ const selectedAuthorization = (
     skills,
   } = input;
   return Object.freeze({
+    ...(antigravity === undefined ? {} : { antigravity }),
     ...(claudeCode === undefined ? {} : { claudeCode }),
     ...(codex === undefined ? {} : { codex }),
     ...(invocationAttachment === undefined ? {} : { invocationAttachment }),
@@ -429,6 +433,7 @@ const selectInvocationAttachment = (
 };
 
 type LifecycleAuthorizationSelection = {
+  readonly antigravity: ReturnType<typeof vendorAuthorizationForRequest>;
   readonly claudeCode: ReturnType<typeof vendorAuthorizationForRequest>;
   readonly codex: ReturnType<typeof vendorAuthorizationForRequest>;
   readonly launchAuthorization?: ProcessLaunchAuthorization;
@@ -443,11 +448,12 @@ type LifecycleAuthorizationSelection = {
 const rejectedSupplied = (supplied: unknown, selected: unknown): boolean =>
   supplied !== undefined && selected === undefined;
 
-/** Claude Code, maia-agent and pi have no public spawn path: each launches under its authorization. */
+/** Claude Code, maia-agent, pi and the ACP agents have no public spawn path: each launches under its authorization. */
 const requiredAuthorizationMissing = (
   input: LifecycleAuthorizationSelection,
 ): boolean => {
   const kind = input.request.owner.kind;
+  if (kind === "antigravity-session") return input.antigravity === undefined;
   if (kind === "claude-code-session") return input.claudeCode === undefined;
   if (kind === "maia-agent-session") return input.maiaAgent === undefined;
   if (kind === "pi-session") return input.pi === undefined;
@@ -464,6 +470,7 @@ const invalidLifecycleAuthorization = (
 ): boolean => {
   const launch = input.launchAuthorization;
   const supplied = [
+    launch?.antigravity,
     launch?.claudeCode,
     launch?.codex,
     launch?.maiaAgent,
@@ -474,6 +481,7 @@ const invalidLifecycleAuthorization = (
   ].filter((value) => value !== undefined).length;
   return (
     supplied > 1 ||
+    rejectedSupplied(launch?.antigravity, input.antigravity) ||
     rejectedSupplied(launch?.claudeCode, input.claudeCode) ||
     rejectedSupplied(launch?.codex, input.codex) ||
     rejectedSupplied(launch?.maiaAgent, input.maiaAgent) ||
@@ -488,29 +496,22 @@ const invalidLifecycleAuthorization = (
 const lifecycleSelection = (
   request: ProcessResourceLaunchRequest,
   launchAuthorization?: ProcessLaunchAuthorization,
-): LifecycleAuthorizationSelection => ({
-  claudeCode: vendorAuthorizationForRequest(
-    EXECUTOR_IDS.claudeCode,
+): LifecycleAuthorizationSelection => {
+  const vendor = (integration: VendorIntegration) =>
+    vendorAuthorizationForRequest(integration, request, launchAuthorization);
+  return {
+    antigravity: vendor(EXECUTOR_IDS.antigravity),
+    claudeCode: vendor(EXECUTOR_IDS.claudeCode),
+    codex: vendor("codex"),
+    ...(launchAuthorization === undefined ? {} : { launchAuthorization }),
+    maiaAgent: vendor(EXECUTOR_IDS.maiaAgent),
+    managedPi: managedPiAuthorizationForRequest(request, launchAuthorization),
+    pi: vendor(EXECUTOR_IDS.pi),
+    piRpc: piRpcAuthorizationForRequest(request, launchAuthorization),
     request,
-    launchAuthorization,
-  ),
-  codex: vendorAuthorizationForRequest("codex", request, launchAuthorization),
-  ...(launchAuthorization === undefined ? {} : { launchAuthorization }),
-  maiaAgent: vendorAuthorizationForRequest(
-    EXECUTOR_IDS.maiaAgent,
-    request,
-    launchAuthorization,
-  ),
-  managedPi: managedPiAuthorizationForRequest(request, launchAuthorization),
-  pi: vendorAuthorizationForRequest(
-    EXECUTOR_IDS.pi,
-    request,
-    launchAuthorization,
-  ),
-  piRpc: piRpcAuthorizationForRequest(request, launchAuthorization),
-  request,
-  skills: skillsAuthorizationForRequest(request, launchAuthorization),
-});
+    skills: skillsAuthorizationForRequest(request, launchAuthorization),
+  };
+};
 
 const selectAuthorization = (
   request: ProcessResourceLaunchRequest,
@@ -526,6 +527,7 @@ const selectAuthorization = (
   const lifecycle = lifecycleSelection(request, launchAuthorization);
   if (invalidLifecycleAuthorization(lifecycle)) return { state: "invalid" };
   const authorization = selectedAuthorization({
+    antigravity: lifecycle.antigravity,
     claudeCode: lifecycle.claudeCode,
     codex: lifecycle.codex,
     invocationAttachment: attachment.authorization?.invocationAttachment,

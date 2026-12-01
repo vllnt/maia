@@ -37,6 +37,8 @@ export const vendorLaunchAuthorization = (
   integration: VendorIntegration,
 ): undefined | VendorLaunchAuthorization => {
   switch (integration) {
+    case EXECUTOR_IDS.antigravity:
+      return authorization?.antigravity;
     case EXECUTOR_IDS.claudeCode:
       return authorization?.claudeCode;
     case "codex":
@@ -54,6 +56,8 @@ export const vendorLaunchAuthorizationGrant = (
 ): ProcessLaunchAuthorization => {
   const frozen = Object.freeze(authorization);
   switch (integration) {
+    case EXECUTOR_IDS.antigravity:
+      return Object.freeze({ antigravity: frozen });
     case EXECUTOR_IDS.claudeCode:
       return Object.freeze({ claudeCode: frozen });
     case "codex":

@@ -115,7 +115,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 330);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 334);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -212,6 +212,8 @@ test("requires native confirmation exactly for consequential and destructive ris
       "integration.remove.maia-agent",
       "integration.apply.pi",
       "integration.remove.pi",
+      "integration.apply.antigravity",
+      "integration.remove.antigravity",
       "session.pause.confirm",
       "inbox.respond",
       "node.update.rollback.confirm",
@@ -727,6 +729,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "hold.list",
       "inbox.list",
       "inbox.show",
+      "integration.status.antigravity",
       "integration.status.claude-code",
       "integration.status.codex",
       "integration.status.maia-agent",

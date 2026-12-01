@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { Effect, Ref, type Scope } from "effect";
+import { Effect, Option, Ref, type Scope } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -98,6 +98,24 @@ type RuntimeOptions = {
 };
 
 /**
+ * Why the entry cannot run a Session now, the reason a new Session would
+ * fail with: the step that signs the CLI in once it answered signed out, or
+ * no usable approval. Undefined while it can.
+ */
+export const acpExecutorUnavailable =
+  (entry: AcpEntry, input: Parameters<typeof requireUsableAcpSession>[1]) =>
+  (): Effect.Effect<string | undefined> =>
+    requireUsableAcpSession(
+      entry,
+      input,
+    )("read").pipe(
+      Effect.flip,
+      Effect.map(({ message }) => message),
+      Effect.option,
+      Effect.map(Option.getOrUndefined),
+    );
+
+/**
  * The runtime of one ACP entry: one ACP session per durable Session. While
  * the CLI's last answer reports no sign-in, new Sessions fail with the step
  * that signs it in, until a launch finds it signed in again.
@@ -105,28 +123,31 @@ type RuntimeOptions = {
 export const makeAcpExecutorRuntime = (
   entry: AcpEntry,
   dependencies: AcpExecutorDependencies,
-  options: RuntimeOptions = {},
+  {
+    signedOut,
+    ...options
+  }: RuntimeOptions & {
+    readonly signedOut: Ref.Ref<boolean>;
+  },
 ): Effect.Effect<ExecutorRuntimeService, never, Scope.Scope> =>
-  Effect.flatMap(Ref.make(false), (signedOut) =>
-    makeConversationRuntimeService<ExecutorSessionActivationInput>(
-      {
-        executableVersion: `${entry.id}-acp`,
-        openConversation: ({ activation, items }) =>
-          openAcpConversation({
-            activation,
-            dependencies,
-            entry,
-            ...(items === undefined ? {} : { items }),
-            signedIn: (signedIn) => Ref.set(signedOut, !signedIn),
-          }),
-        requireUsable: requireUsableAcpSession(entry, {
-          resolveExecutable: dependencies.resolveExecutable,
-          signedOut: Ref.get(signedOut),
+  makeConversationRuntimeService<ExecutorSessionActivationInput>(
+    {
+      executableVersion: `${entry.id}-acp`,
+      openConversation: ({ activation, items }) =>
+        openAcpConversation({
+          activation,
+          dependencies,
+          entry,
+          ...(items === undefined ? {} : { items }),
+          signedIn: (signedIn) => Ref.set(signedOut, !signedIn),
         }),
-        runtimeName: `${entry.id.replaceAll("-", "_")}_session`,
-      },
-      { ...options, requestIdFor: turnRequestId },
-    ),
+      requireUsable: requireUsableAcpSession(entry, {
+        resolveExecutable: dependencies.resolveExecutable,
+        signedOut: Ref.get(signedOut),
+      }),
+      runtimeName: `${entry.id.replaceAll("-", "_")}_session`,
+    },
+    { ...options, requestIdFor: turnRequestId },
   );
 
 /**
@@ -145,22 +166,27 @@ export const acpCapabilities = (entry: AcpEntry) =>
     turnStart: true,
   });
 
-/** The registration of one ACP entry. */
-export const acpRegistration = (
-  entry: AcpEntry,
-  runtime: ExecutorRuntimeService,
-): ExecutorRegistration => ({
-  capabilities: acpCapabilities(entry),
-  id: entry.id,
-  runtime,
-});
-
-/** An ACP entry's runtime with the registration the Node adds to its registry. */
+/**
+ * An ACP entry's runtime with the registration the Node adds to its
+ * registry, which reports the reason a new Session would fail.
+ */
 export const makeAcpExecutorRegistration = (
   entry: AcpEntry,
   dependencies: AcpExecutorDependencies,
   options: RuntimeOptions = {},
-) =>
-  Effect.map(makeAcpExecutorRuntime(entry, dependencies, options), (runtime) =>
-    acpRegistration(entry, runtime),
-  );
+): Effect.Effect<ExecutorRegistration, never, Scope.Scope> =>
+  Effect.gen(function* () {
+    const signedOut = yield* Ref.make(false);
+    return {
+      capabilities: acpCapabilities(entry),
+      id: entry.id,
+      runtime: yield* makeAcpExecutorRuntime(entry, dependencies, {
+        ...options,
+        signedOut,
+      }),
+      unavailable: acpExecutorUnavailable(entry, {
+        resolveExecutable: dependencies.resolveExecutable,
+        signedOut: Ref.get(signedOut),
+      }),
+    };
+  });

@@ -1,4 +1,4 @@
-export { ACP_ENTRIES, type AcpEntry } from "./acp.js";
+export { ACP_ENTRIES, type AcpEntry, ANTIGRAVITY_ACP_ENTRY } from "./acp.js";
 export {
   commandsAt,
   declareCapabilities,

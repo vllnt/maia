@@ -27,7 +27,13 @@ import {
 const CLAUDE_CODE = EXECUTOR_IDS.claudeCode;
 const MAIA_AGENT = EXECUTOR_IDS.maiaAgent;
 const PI = EXECUTOR_IDS.pi;
-type Vendor = "codex" | typeof CLAUDE_CODE | typeof MAIA_AGENT | typeof PI;
+const ANTIGRAVITY = EXECUTOR_IDS.antigravity;
+type Vendor =
+  | "codex"
+  | typeof ANTIGRAVITY
+  | typeof CLAUDE_CODE
+  | typeof MAIA_AGENT
+  | typeof PI;
 type Dependencies = CommandContext["dependencies"];
 
 const withInput = <TInput, TResult>(
@@ -82,6 +88,23 @@ const maiaAgentOperations = (
   }),
 });
 
+const antigravityOperations = (
+  dependencies: Dependencies,
+  commandId: string,
+) => ({
+  apply: dependencies.applyAntigravityIntegration,
+  plan: withInput(dependencies.planAntigravityIntegration, {
+    integration: ANTIGRAVITY,
+  }),
+  remove: withInput(dependencies.removeAntigravityIntegration, {
+    commandId,
+    integration: ANTIGRAVITY,
+  }),
+  status: withInput(dependencies.statusAntigravityIntegration, {
+    integration: ANTIGRAVITY,
+  }),
+});
+
 const piOperations = (dependencies: Dependencies, commandId: string) => ({
   apply: dependencies.applyPiIntegration,
   plan: withInput(dependencies.planPiIntegration, { integration: PI }),
@@ -107,6 +130,8 @@ const vendorOperations = (
       return maiaAgentOperations(dependencies, commandId);
     case PI:
       return piOperations(dependencies, commandId);
+    case ANTIGRAVITY:
+      return antigravityOperations(dependencies, commandId);
   }
 };
 
@@ -247,3 +272,7 @@ export const runPlanPi = integrationLeaf("plan", PI);
 export const runStatusPi = integrationLeaf("status", PI);
 export const runApplyPi = integrationLeaf("apply", PI);
 export const runRemovePi = integrationLeaf("remove", PI);
+export const runPlanAntigravity = integrationLeaf("plan", ANTIGRAVITY);
+export const runStatusAntigravity = integrationLeaf("status", ANTIGRAVITY);
+export const runApplyAntigravity = integrationLeaf("apply", ANTIGRAVITY);
+export const runRemoveAntigravity = integrationLeaf("remove", ANTIGRAVITY);

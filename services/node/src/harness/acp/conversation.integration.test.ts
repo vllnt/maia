@@ -464,6 +464,36 @@ describe("the generic ACP adapter on Maia's stub agent", () => {
     });
   });
 
+  it("refuses a new turn until a turn past its stop window returns, and drops what that turn sends late", async () => {
+    const late = await withConversation(
+      {
+        activation: activation("session_slow_cancel"),
+        entry: entry({ serverArguments: ["--slow-cancel"] }),
+        stopWindow: Duration.millis(300),
+      },
+      (conversation, seen) =>
+        Effect.gen(function* () {
+          const run = yield* conversation.prompt(turn("wait"));
+          yield* Effect.sleep("200 millis");
+          yield* run.interrupt ?? Effect.void;
+          const stopped = yield* Effect.flip(run.settled);
+          const refused = yield* Effect.flip(
+            conversation.prompt(turn("hello", "turn_2")),
+          );
+          yield* Effect.sleep("1500 millis");
+          const next = yield* conversation.prompt(turn("hello", "turn_3"));
+          const { responseText } = yield* next.settled;
+          return { completed: seen.completed, refused, responseText, stopped };
+        }),
+    );
+    expect(late.stopped.code).toBe("deadline_exceeded");
+    expect(late.refused.code).toBe("already_running");
+    expect(late.responseText).toBe("stub: hello");
+    expect(late.completed).toEqual([
+      { kind: "message", role: "assistant", text: "stub: hello" },
+    ]);
+  });
+
   it("cuts the turn's text at the turn response cap, on a character boundary", async () => {
     const { responseText } = await withConversation(
       { activation: activation("session_long"), entry: entry() },

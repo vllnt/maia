@@ -26,6 +26,7 @@ export type {
   VendorOwnerKind,
 } from "./contract.js";
 export {
+  ANTIGRAVITY_OWNER_KINDS,
   CLAUDE_CODE_INTEGRATION,
   CLAUDE_CODE_OWNER_KINDS,
   CODEX_INTEGRATION,

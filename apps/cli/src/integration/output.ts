@@ -1,19 +1,23 @@
 import type {
+  IntegrationApplyAntigravityResult,
   IntegrationApplyClaudeCodeResult,
   IntegrationApplyCodexResult,
   IntegrationApplyMaiaAgentResult,
   IntegrationApplyPiResult,
   IntegrationApplyPiRpcResult,
+  IntegrationPlanAntigravityResult,
   IntegrationPlanClaudeCodeResult,
   IntegrationPlanCodexResult,
   IntegrationPlanMaiaAgentResult,
   IntegrationPlanPiResult,
   IntegrationPlanPiRpcResult,
+  IntegrationRemoveAntigravityResult,
   IntegrationRemoveClaudeCodeResult,
   IntegrationRemoveCodexResult,
   IntegrationRemoveMaiaAgentResult,
   IntegrationRemovePiResult,
   IntegrationRemovePiRpcResult,
+  IntegrationStatusAntigravityResult,
   IntegrationStatusClaudeCodeResult,
   IntegrationStatusCodexResult,
   IntegrationStatusMaiaAgentResult,
@@ -24,6 +28,7 @@ import type {
 export type CliIntegrationPlan = {
   readonly command: "integration.plan";
   readonly result:
+    | IntegrationPlanAntigravityResult
     | IntegrationPlanClaudeCodeResult
     | IntegrationPlanCodexResult
     | IntegrationPlanMaiaAgentResult
@@ -33,6 +38,7 @@ export type CliIntegrationPlan = {
 export type CliIntegrationApply = {
   readonly command: "integration.apply";
   readonly result:
+    | IntegrationApplyAntigravityResult
     | IntegrationApplyClaudeCodeResult
     | IntegrationApplyCodexResult
     | IntegrationApplyMaiaAgentResult
@@ -42,6 +48,7 @@ export type CliIntegrationApply = {
 export type CliIntegrationRemove = {
   readonly command: "integration.remove";
   readonly result:
+    | IntegrationRemoveAntigravityResult
     | IntegrationRemoveClaudeCodeResult
     | IntegrationRemoveCodexResult
     | IntegrationRemoveMaiaAgentResult
@@ -51,6 +58,7 @@ export type CliIntegrationRemove = {
 export type CliIntegrationStatus = {
   readonly command: "integration.status";
   readonly result:
+    | IntegrationStatusAntigravityResult
     | IntegrationStatusClaudeCodeResult
     | IntegrationStatusCodexResult
     | IntegrationStatusMaiaAgentResult

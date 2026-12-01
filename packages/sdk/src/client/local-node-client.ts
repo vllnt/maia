@@ -3,6 +3,8 @@ import type {
   ExecutionCatalogGetResult,
   InstalledHarnessListParameters,
   InstalledHarnessListResult,
+  IntegrationApplyAntigravityParameters,
+  IntegrationApplyAntigravityResult,
   IntegrationApplyClaudeCodeParameters,
   IntegrationApplyClaudeCodeResult,
   IntegrationApplyCodexParameters,
@@ -13,6 +15,8 @@ import type {
   IntegrationApplyPiResult,
   IntegrationApplyPiRpcParameters,
   IntegrationApplyPiRpcResult,
+  IntegrationPlanAntigravityParameters,
+  IntegrationPlanAntigravityResult,
   IntegrationPlanClaudeCodeParameters,
   IntegrationPlanClaudeCodeResult,
   IntegrationPlanCodexParameters,
@@ -23,6 +27,8 @@ import type {
   IntegrationPlanPiResult,
   IntegrationPlanPiRpcParameters,
   IntegrationPlanPiRpcResult,
+  IntegrationRemoveAntigravityParameters,
+  IntegrationRemoveAntigravityResult,
   IntegrationRemoveClaudeCodeParameters,
   IntegrationRemoveClaudeCodeResult,
   IntegrationRemoveCodexParameters,
@@ -33,6 +39,8 @@ import type {
   IntegrationRemovePiResult,
   IntegrationRemovePiRpcParameters,
   IntegrationRemovePiRpcResult,
+  IntegrationStatusAntigravityParameters,
+  IntegrationStatusAntigravityResult,
   IntegrationStatusClaudeCodeParameters,
   IntegrationStatusClaudeCodeResult,
   IntegrationStatusCodexParameters,
@@ -258,6 +266,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: LiveTerminalControllerAcquireParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<LiveTerminalControllerAcquireResult>;
+    readonly applyAntigravityIntegration: (
+      parameters: IntegrationApplyAntigravityParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<IntegrationApplyAntigravityResult>;
     readonly applyClaudeCodeIntegration: (
       parameters: IntegrationApplyClaudeCodeParameters,
       options: LocalNodeRequestOptions,
@@ -393,6 +405,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: OrchestrationQuestionOpenParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<OrchestrationQuestionOpenResult>;
+    readonly planAntigravityIntegration: (
+      parameters: IntegrationPlanAntigravityParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<IntegrationPlanAntigravityResult>;
     readonly planClaudeCodeIntegration: (
       parameters: IntegrationPlanClaudeCodeParameters,
       options: LocalNodeRequestOptions,
@@ -441,6 +457,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: LiveTerminalControllerReleaseParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<LiveTerminalControllerReleaseResult>;
+    readonly removeAntigravityIntegration: (
+      parameters: IntegrationRemoveAntigravityParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<IntegrationRemoveAntigravityResult>;
     readonly removeClaudeCodeIntegration: (
       parameters: IntegrationRemoveClaudeCodeParameters,
       options: LocalNodeRequestOptions,
@@ -561,6 +581,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
     readonly status: (
       options: LocalNodeRequestOptions,
     ) => Promise<LocalNodeStatusResult>;
+    readonly statusAntigravityIntegration: (
+      parameters: IntegrationStatusAntigravityParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<IntegrationStatusAntigravityResult>;
     readonly statusClaudeCodeIntegration: (
       parameters: IntegrationStatusClaudeCodeParameters,
       options: LocalNodeRequestOptions,

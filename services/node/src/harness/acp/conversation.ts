@@ -86,6 +86,8 @@ type Turn = {
 type State = {
   closing: boolean;
   messages: number;
+  /** The turn whose `session/prompt` has not returned, which may outlive its settlement past the stop window. */
+  prompting?: Turn;
   sessionId?: string;
   readonly titles: Map<string, string>;
   turn?: Turn;
@@ -369,6 +371,7 @@ const endTurn = (
   result: { readonly error: NodeRuntimeError } | { readonly text: string },
 ) =>
   Effect.suspend(() => {
+    if (Deferred.isDoneUnsafe(turn.settled)) return Effect.void;
     if (channel.state.turn === turn) channel.state.turn = undefined;
     channel.state.titles.clear();
     if ("error" in result)
@@ -381,7 +384,8 @@ const endTurn = (
 
 const beginTurn = (channel: Channel, turnId: string) =>
   Effect.gen(function* () {
-    if (channel.state.turn !== undefined)
+    const { prompting, turn: running } = channel.state;
+    if (running !== undefined || prompting !== undefined)
       return yield* Effect.fail(
         makeNodeRuntimeError(
           "already_running",
@@ -396,10 +400,15 @@ const beginTurn = (channel: Channel, turnId: string) =>
       turnId,
     };
     channel.state.turn = turn;
+    channel.state.prompting = turn;
     return turn;
   });
 
-/** `session/prompt` answers once the agent ends the turn, which then settles with the text it streamed. */
+/**
+ * `session/prompt` answers once the agent ends the turn, which then settles
+ * with the text it streamed. Until it answers, no next turn starts: a turn
+ * that settled past its stop window adds nothing late to the next one.
+ */
 const runPrompt = (channel: Channel, turn: Turn, message: string) =>
   channel.peer
     .request("session/prompt", {
@@ -421,6 +430,12 @@ const runPrompt = (channel: Channel, turn: Turn, message: string) =>
           ),
         onSuccess: () => endTurn(channel, turn, { text: turn.text }),
       }),
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (channel.state.prompting === turn)
+            channel.state.prompting = undefined;
+        }),
+      ),
     );
 
 /** A steer through the entry's extension; none for an entry without one. */

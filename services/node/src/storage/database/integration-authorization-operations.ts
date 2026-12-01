@@ -72,7 +72,9 @@ type ShownAuthorization =
     };
 
 /** One vendor's durable plan, apply, status, and revocation operations. */
-type VendorIntegrationOperations<TIntegration extends VendorIntegration> = {
+export type VendorIntegrationOperations<
+  TIntegration extends VendorIntegration,
+> = {
   readonly apply: (
     input: ApplyInput,
   ) => Effect.Effect<MutationResult, NodeRuntimeError>;
@@ -141,13 +143,13 @@ export type PiIntegrationDatabaseOperations = {
 };
 
 /**
- * The approval of an ACP entry's integration, read by its id: the generic
- * adapter runs every entry, so it names no integration itself (H4).
+ * An ACP entry's integration operations, by its id: the generic adapter runs
+ * every entry, so it names no integration itself (H4).
  */
 export type AcpIntegrationDatabaseOperations = {
-  readonly showAcpIntegrationAuthorization: (
-    integration: VendorIntegration,
-  ) => Effect.Effect<ShownAuthorization, NodeRuntimeError>;
+  readonly acpIntegrationOperations: <TIntegration extends VendorIntegration>(
+    integration: TIntegration,
+  ) => VendorIntegrationOperations<TIntegration>;
 };
 
 type IntegrationAuthorizationOperations = AcpIntegrationDatabaseOperations &
@@ -480,6 +482,7 @@ export const makeIntegrationAuthorizationOperations = (
   const claudeCode = operationsOf(EXECUTOR_IDS.claudeCode);
   return {
     ...piRpcOperations(operationsOf),
+    acpIntegrationOperations: operationsOf,
     applyClaudeCodeIntegrationAuthorization: claudeCode.apply,
     applyCodexIntegrationAuthorization: codex.apply,
     beginClaudeCodeIntegrationRevocation: claudeCode.beginRevocation,
@@ -490,8 +493,6 @@ export const makeIntegrationAuthorizationOperations = (
     readCodexIntegrationPlan: codex.readPlan,
     settleClaudeCodeIntegrationRevocation: claudeCode.settleRevocation,
     settleCodexIntegrationRevocation: codex.settleRevocation,
-    showAcpIntegrationAuthorization: (integration) =>
-      operationsOf(integration).show(),
     showClaudeCodeIntegrationAuthorization: claudeCode.show,
     showCodexIntegrationAuthorization: codex.show,
   };

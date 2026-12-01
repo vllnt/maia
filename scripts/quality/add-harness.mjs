@@ -129,14 +129,13 @@ const adaptersOf = (root) =>
 
 /**
  * The ACP registry's entries, or undefined when the file declares no
- * `ACP_ENTRIES`: each entry's id (by its `EXECUTOR_IDS` key) and command.
+ * `ACP_ENTRIES`: each entry's id (by its `EXECUTOR_IDS` key) and command,
+ * wherever in the file the entry sits.
  * @param {string} root @param {ReadonlyMap<string, string>} idsByKey
  */
 const acpEntriesOf = (root, idsByKey) => {
-  const entries = /export const ACP_ENTRIES\b[^=]*=([\s\S]*)$/u.exec(
-    readText(root, ACP_REGISTRY) ?? "",
-  )?.[1];
-  if (entries === undefined) return;
+  const entries = readText(root, ACP_REGISTRY) ?? "";
+  if (!/export const ACP_ENTRIES\b/u.test(entries)) return;
   return {
     commands: [...entries.matchAll(/\bcommand:\s*"([^"]+)"/gu)].map(
       (match) => match[1] ?? "",

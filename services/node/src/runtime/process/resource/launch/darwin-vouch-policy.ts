@@ -45,12 +45,14 @@ export type DarwinVouchedAdapter =
   | "skills"
   | "systemd-creds"
   | "terminal"
+  | typeof EXECUTOR_IDS.antigravity
   | typeof EXECUTOR_IDS.claudeCode
   | typeof EXECUTOR_IDS.maiaAgent
   | typeof EXECUTOR_IDS.pi;
 
 /** The policy vouches a harness CLI at whatever size its vendor ships (D-145). */
 const harnessAdapters: ReadonlySet<DarwinVouchedAdapter> = new Set([
+  EXECUTOR_IDS.antigravity,
   EXECUTOR_IDS.claudeCode,
   EXECUTOR_IDS.maiaAgent,
   EXECUTOR_IDS.pi,
@@ -68,6 +70,8 @@ const authorizationOwnerKinds = (
   adapter: DarwinVouchedAdapter,
 ): readonly ProcessOwnerKind[] => {
   switch (adapter) {
+    case EXECUTOR_IDS.antigravity:
+      return ["antigravity-session"];
     case EXECUTOR_IDS.claudeCode:
       return ["claude-code-session"];
     case EXECUTOR_IDS.maiaAgent:
@@ -259,6 +263,7 @@ const ownerMatchesExpectation = (
       return ownerKind === "secret-store";
     case "terminal":
       return ownerKind === "interactive-terminal";
+    case EXECUTOR_IDS.antigravity:
     case EXECUTOR_IDS.claudeCode:
     case EXECUTOR_IDS.maiaAgent:
     case EXECUTOR_IDS.pi:
@@ -286,6 +291,7 @@ const tierMatchesExpectation = (
       return request.selectedTier === "hard_containment";
     case "terminal":
       return request.selectedTier === "local_user_interactive_terminal";
+    case EXECUTOR_IDS.antigravity:
     case EXECUTOR_IDS.claudeCode:
     case EXECUTOR_IDS.maiaAgent:
     case EXECUTOR_IDS.pi:

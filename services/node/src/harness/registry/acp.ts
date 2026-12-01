@@ -1,4 +1,4 @@
-import type { Approval } from "@maiaos/protocol";
+import { type Approval, EXECUTOR_IDS } from "@maiaos/protocol";
 
 import type { ProcessResourceOwner } from "../../runtime/process/resource/index.js";
 import type { VendorIntegration } from "../../runtime/process/resource/integration-authorization/index.js";
@@ -50,5 +50,25 @@ export type AcpEntry = {
   readonly steer?: { readonly method: string };
 };
 
+/**
+ * Antigravity serves ACP as `agy acp`. It keeps its sign-in in the OS
+ * keyring and has no status command, so a signed-out CLI shows on the first
+ * turn, which fails with "authentication required". No signed-in host has
+ * shown a session mode that keeps it from changing anything yet, so it
+ * declares none and runs no Session until a recorded run names one.
+ */
+export const ANTIGRAVITY_ACP_ENTRY: AcpEntry = Object.freeze({
+  command: "agy",
+  id: EXECUTOR_IDS.antigravity,
+  label: "Antigravity",
+  ownerKind: "antigravity-session",
+  readMode: "unenforced",
+  resume: true,
+  serverArguments: Object.freeze(["acp"]),
+  signInStep: "run 'agy' in a terminal on the Node's machine and sign in",
+});
+
 /** The ACP CLIs this Node runs; each one is a registered executor. */
-export const ACP_ENTRIES: readonly AcpEntry[] = [];
+export const ACP_ENTRIES: readonly AcpEntry[] = Object.freeze([
+  ANTIGRAVITY_ACP_ENTRY,
+]);

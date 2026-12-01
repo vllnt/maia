@@ -594,7 +594,33 @@ const piRequest = (): ProcessResourceLaunchRequest => ({
   },
 });
 
+const antigravityExecutable = "/opt/agy/bin/agy";
+
+const antigravityPolicy = {
+  adapterVersion: "acp-v1",
+  sandboxPolicyRevision: "h4-antigravity-read-v1",
+  vouchPolicyRevision: "h4-antigravity-vouch-v1",
+} as const;
+
+const antigravityRequest = (): ProcessResourceLaunchRequest => ({
+  ...probeRequest("antigravity"),
+  arguments_: ["acp"],
+  executable: antigravityExecutable,
+  owner: {
+    commandId: "command_antigravity_session",
+    kind: "antigravity-session",
+    sessionId: "session_antigravity",
+    workspaceId: "workspace_antigravity",
+  },
+});
+
 const PI_RPC_SEEDS = {
+  antigravity: {
+    executablePath: antigravityExecutable,
+    ownerKinds: ["antigravity-session"],
+    policy: antigravityPolicy,
+    seed: "antigravity",
+  },
   "maia-agent": {
     executablePath: maiaExecutable,
     ownerKinds: ["maia-agent-session"],
@@ -609,7 +635,7 @@ const PI_RPC_SEEDS = {
   },
 } as const;
 
-/** Adds an active authorization of a Pi RPC executor, beside the Codex one when the database holds it. */
+/** Adds an active authorization of a Pi RPC or ACP executor, beside the Codex one when the database holds it. */
 const seedPiRpcAuthorization = (
   databasePath: string,
   integration: keyof typeof PI_RPC_SEEDS,
@@ -788,6 +814,31 @@ describe("pi integration authorization manager (D-447)", () => {
         adapter: "pi",
         executablePath: piExecutable,
         ownerKinds: ["pi-session"],
+      },
+    });
+    expect(refused).toEqual({ authorized: [], outcomes: ["Failure"] });
+  });
+});
+
+describe("antigravity integration authorization manager (H4)", () => {
+  it("launches an antigravity Session under its own authorization alone, never under the pi one", async () => {
+    const databasePath = await createDatabasePath();
+    seedPiRpcAuthorization(databasePath, "antigravity");
+    const piOnly = await createDatabasePath();
+    seedPiRpcAuthorization(piOnly, "pi");
+    const observed = await maiaAgentLaunches(databasePath, [
+      antigravityRequest(),
+    ]);
+    const refused = await maiaAgentLaunches(piOnly, [antigravityRequest()]);
+
+    expect(observed.outcomes).toEqual(["Success"]);
+    expect(observed.authorized[0]?.authorization?.pi).toBeUndefined();
+    expect(observed.authorized[0]?.authorization?.antigravity).toMatchObject({
+      policy: antigravityPolicy,
+      vouchTarget: {
+        adapter: "antigravity",
+        executablePath: antigravityExecutable,
+        ownerKinds: ["antigravity-session"],
       },
     });
     expect(refused).toEqual({ authorized: [], outcomes: ["Failure"] });

@@ -11,6 +11,8 @@ import type {
   IntegrationStatusClaudeCodeResult,
 } from "./claude-code-contract.js";
 import {
+  integrationApplyAntigravityParametersEffectSchema,
+  integrationApplyAntigravityResultEffectSchema,
   integrationApplyCodexParametersEffectSchema,
   integrationApplyCodexResultEffectSchema,
   integrationApplyMaiaAgentParametersEffectSchema,
@@ -19,18 +21,24 @@ import {
   integrationApplyPiResultEffectSchema,
   integrationAuthorizationEffectSchema,
   integrationAuthorizationStatusItemEffectSchema,
+  integrationPlanAntigravityParametersEffectSchema,
+  integrationPlanAntigravityResultEffectSchema,
   integrationPlanCodexParametersEffectSchema,
   integrationPlanCodexResultEffectSchema,
   integrationPlanMaiaAgentParametersEffectSchema,
   integrationPlanMaiaAgentResultEffectSchema,
   integrationPlanPiParametersEffectSchema,
   integrationPlanPiResultEffectSchema,
+  integrationRemoveAntigravityParametersEffectSchema,
+  integrationRemoveAntigravityResultEffectSchema,
   integrationRemoveCodexParametersEffectSchema,
   integrationRemoveCodexResultEffectSchema,
   integrationRemoveMaiaAgentParametersEffectSchema,
   integrationRemoveMaiaAgentResultEffectSchema,
   integrationRemovePiParametersEffectSchema,
   integrationRemovePiResultEffectSchema,
+  integrationStatusAntigravityParametersEffectSchema,
+  integrationStatusAntigravityResultEffectSchema,
   integrationStatusCodexParametersEffectSchema,
   integrationStatusCodexResultEffectSchema,
   integrationStatusMaiaAgentParametersEffectSchema,
@@ -266,22 +274,89 @@ export type IntegrationRemovePiResult = AsIntegration<
 export const integrationRemovePiResultSchema: RuntimeSchema<IntegrationRemovePiResult> =
   makeEffectRuntimeSchema(integrationRemovePiResultEffectSchema);
 
+/** antigravity, an ACP agent, shares the vendor CLI shape with one Session owner kind (D-447, H4). */
+export const integrationPlanAntigravityParametersSchema =
+  makeEffectRuntimeSchema(integrationPlanAntigravityParametersEffectSchema);
+
+export type IntegrationPlanAntigravityParameters = InferRuntimeSchema<
+  typeof integrationPlanAntigravityParametersSchema
+>;
+
+export const integrationApplyAntigravityParametersSchema =
+  makeEffectRuntimeSchema(integrationApplyAntigravityParametersEffectSchema);
+
+export type IntegrationApplyAntigravityParameters = InferRuntimeSchema<
+  typeof integrationApplyAntigravityParametersSchema
+>;
+
+export const integrationStatusAntigravityParametersSchema =
+  makeEffectRuntimeSchema(integrationStatusAntigravityParametersEffectSchema);
+
+export type IntegrationStatusAntigravityParameters = InferRuntimeSchema<
+  typeof integrationStatusAntigravityParametersSchema
+>;
+
+export const integrationRemoveAntigravityParametersSchema =
+  makeEffectRuntimeSchema(integrationRemoveAntigravityParametersEffectSchema);
+
+export type IntegrationRemoveAntigravityParameters = InferRuntimeSchema<
+  typeof integrationRemoveAntigravityParametersSchema
+>;
+
+type AntigravityId = IntegrationPlanAntigravityParameters["integration"];
+
+export type IntegrationPlanAntigravityResult = AsIntegration<
+  IntegrationPlanClaudeCodeResult,
+  AntigravityId
+>;
+
+export const integrationPlanAntigravityResultSchema: RuntimeSchema<IntegrationPlanAntigravityResult> =
+  makeEffectRuntimeSchema(integrationPlanAntigravityResultEffectSchema);
+
+export type IntegrationApplyAntigravityResult = AsIntegration<
+  IntegrationApplyClaudeCodeResult,
+  AntigravityId
+>;
+
+export const integrationApplyAntigravityResultSchema: RuntimeSchema<IntegrationApplyAntigravityResult> =
+  makeEffectRuntimeSchema(integrationApplyAntigravityResultEffectSchema);
+
+export type IntegrationStatusAntigravityResult = AsIntegration<
+  IntegrationStatusClaudeCodeResult,
+  AntigravityId
+>;
+
+export const integrationStatusAntigravityResultSchema: RuntimeSchema<IntegrationStatusAntigravityResult> =
+  makeEffectRuntimeSchema(integrationStatusAntigravityResultEffectSchema);
+
+export type IntegrationRemoveAntigravityResult = AsIntegration<
+  IntegrationRemoveClaudeCodeResult,
+  AntigravityId
+>;
+
+export const integrationRemoveAntigravityResultSchema: RuntimeSchema<IntegrationRemoveAntigravityResult> =
+  makeEffectRuntimeSchema(integrationRemoveAntigravityResultEffectSchema);
+
 export type IntegrationAuthorizationResult =
+  | IntegrationApplyAntigravityResult
   | IntegrationApplyClaudeCodeResult
   | IntegrationApplyCodexResult
   | IntegrationApplyMaiaAgentResult
   | IntegrationApplyPiResult
   | IntegrationApplyPiRpcResult
+  | IntegrationPlanAntigravityResult
   | IntegrationPlanClaudeCodeResult
   | IntegrationPlanCodexResult
   | IntegrationPlanMaiaAgentResult
   | IntegrationPlanPiResult
   | IntegrationPlanPiRpcResult
+  | IntegrationRemoveAntigravityResult
   | IntegrationRemoveClaudeCodeResult
   | IntegrationRemoveCodexResult
   | IntegrationRemoveMaiaAgentResult
   | IntegrationRemovePiResult
   | IntegrationRemovePiRpcResult
+  | IntegrationStatusAntigravityResult
   | IntegrationStatusClaudeCodeResult
   | IntegrationStatusCodexResult
   | IntegrationStatusMaiaAgentResult

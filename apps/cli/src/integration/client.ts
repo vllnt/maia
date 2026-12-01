@@ -1,4 +1,6 @@
 import {
+  type IntegrationApplyAntigravityParameters,
+  integrationApplyAntigravityParametersSchema,
   type IntegrationApplyClaudeCodeParameters,
   integrationApplyClaudeCodeParametersSchema,
   type IntegrationApplyCodexParameters,
@@ -7,6 +9,8 @@ import {
   integrationApplyMaiaAgentParametersSchema,
   type IntegrationApplyPiParameters,
   integrationApplyPiParametersSchema,
+  type IntegrationPlanAntigravityParameters,
+  integrationPlanAntigravityParametersSchema,
   type IntegrationPlanClaudeCodeParameters,
   integrationPlanClaudeCodeParametersSchema,
   type IntegrationPlanCodexParameters,
@@ -15,6 +19,8 @@ import {
   integrationPlanMaiaAgentParametersSchema,
   type IntegrationPlanPiParameters,
   integrationPlanPiParametersSchema,
+  type IntegrationRemoveAntigravityParameters,
+  integrationRemoveAntigravityParametersSchema,
   type IntegrationRemoveClaudeCodeParameters,
   integrationRemoveClaudeCodeParametersSchema,
   type IntegrationRemoveCodexParameters,
@@ -23,6 +29,8 @@ import {
   integrationRemoveMaiaAgentParametersSchema,
   type IntegrationRemovePiParameters,
   integrationRemovePiParametersSchema,
+  type IntegrationStatusAntigravityParameters,
+  integrationStatusAntigravityParametersSchema,
   type IntegrationStatusClaudeCodeParameters,
   integrationStatusClaudeCodeParametersSchema,
   type IntegrationStatusCodexParameters,
@@ -177,6 +185,46 @@ const piMutationClient = (node: CliNodeOperations) => ({
 });
 
 // A person approves the exact vendor binary that executor Sessions launch.
+const antigravityReadClient = (node: CliNodeOperations) => ({
+  planAntigravityIntegration: (input: IntegrationPlanAntigravityParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationPlanAntigravityParametersSchema,
+      (client, parameters, options) =>
+        client.planAntigravityIntegration(parameters, options),
+    ),
+  statusAntigravityIntegration: (
+    input: IntegrationStatusAntigravityParameters,
+  ) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationStatusAntigravityParametersSchema,
+      (client, parameters, options) =>
+        client.statusAntigravityIntegration(parameters, options),
+    ),
+});
+
+const antigravityMutationClient = (node: CliNodeOperations) => ({
+  applyAntigravityIntegration: (input: IntegrationApplyAntigravityParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationApplyAntigravityParametersSchema,
+      (client, parameters, options) =>
+        client.applyAntigravityIntegration(parameters, options),
+      { commandId: input.commandId },
+    ),
+  removeAntigravityIntegration: (
+    input: IntegrationRemoveAntigravityParameters,
+  ) =>
+    node.runValidatedNodeOperation(
+      input,
+      integrationRemoveAntigravityParametersSchema,
+      (client, parameters, options) =>
+        client.removeAntigravityIntegration(parameters, options),
+      { commandId: input.commandId },
+    ),
+});
+
 export const makeIntegrationClient = (node: CliNodeOperations) => ({
   ...readClient(node),
   ...mutationClient(node),
@@ -186,6 +234,8 @@ export const makeIntegrationClient = (node: CliNodeOperations) => ({
   ...maiaAgentMutationClient(node),
   ...piReadClient(node),
   ...piMutationClient(node),
+  ...antigravityReadClient(node),
+  ...antigravityMutationClient(node),
 });
 export type IntegrationCliDependencies = ReturnType<
   typeof makeIntegrationClient

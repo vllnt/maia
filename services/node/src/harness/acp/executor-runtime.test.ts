@@ -4,11 +4,13 @@ import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect, Ref } from "effect";
 import { describe, expect } from "vitest";
 
+import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { AcpEntry } from "../registry/index.js";
 
 import { permissionResponse } from "./conversation.js";
 import {
   acpCapabilities,
+  acpExecutorUnavailable,
   authorizedAcpExecutable,
   requireUsableAcpSession,
 } from "./executor-runtime.js";
@@ -72,6 +74,8 @@ const usable = (signedOut: boolean, reads: Ref.Ref<number>) =>
     signedOut: Effect.succeed(signedOut),
   });
 
+const approvedStub = () => Effect.succeed("/opt/stub");
+
 describe("an ACP executor's Sessions", () => {
   it.effect(
     "are refused for writing and host access, and while the CLI answers signed out, before the approval is read",
@@ -91,6 +95,42 @@ describe("an ACP executor's Sessions", () => {
         expect(yield* Ref.get(reads)).toBe(0);
         yield* usable(false, reads)("read");
         expect(yield* Ref.get(reads)).toBe(1);
+      }),
+  );
+
+  it.effect(
+    "report the reason a new Session would fail as the executor's unavailable reason",
+    () =>
+      Effect.gen(function* () {
+        const reason = (
+          signedOut: boolean,
+          resolveExecutable: () => Effect.Effect<string, NodeRuntimeError>,
+        ) =>
+          acpExecutorUnavailable(entry, {
+            resolveExecutable,
+            signedOut: Effect.succeed(signedOut),
+          })();
+        expect(yield* reason(true, approvedStub)).toBe(
+          "The Stub CLI answered that it is not signed in on this node: run 'stub-agent login'.",
+        );
+        expect(
+          yield* reason(
+            false,
+            authorizedAcpExecutable(entry, () => Effect.undefined),
+          ),
+        ).toContain(`maia integration plan ${EXECUTOR_IDS.pi}`);
+        expect(yield* reason(false, approvedStub)).toBeUndefined();
+        expect(
+          yield* acpExecutorUnavailable(
+            { ...entry, readMode: "unenforced" },
+            {
+              resolveExecutable: approvedStub,
+              signedOut: Effect.succeed(false),
+            },
+          )(),
+        ).toBe(
+          `The ${EXECUTOR_IDS.pi} executor cannot keep a reading Session read-only, so it runs no Session.`,
+        );
       }),
   );
 

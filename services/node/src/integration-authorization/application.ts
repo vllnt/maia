@@ -4,7 +4,11 @@ import type { CommandReceipt } from "@maiaos/protocol";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect, Semaphore } from "effect";
 
-import type { InstalledHarnessScannerService } from "../harness/installed/index.js";
+import {
+  type InstalledHarnessScannerService,
+  resolveHarnessExecutable,
+} from "../harness/installed/index.js";
+import type { AcpEntry } from "../harness/registry/index.js";
 import {
   makeNodeRuntimeError,
   makeSaturatedError,
@@ -91,8 +95,8 @@ export type IntegrationAuthorizationApplication = {
   readonly database: NodeDatabaseResource;
   readonly installedHarnesses: InstalledHarnessScannerService;
   readonly manager: ProcessResourceManagerService;
-  /** The PATH maia-agent and pi planning search for `maia` and `pi`; absent disables them. */
-  readonly piRpcPath?: string;
+  /** The PATH maia-agent, pi and ACP planning search for their commands; absent disables them. */
+  readonly searchPath?: string;
 };
 
 type VendorRuntimePolicy = {
@@ -148,6 +152,17 @@ const revocationUnavailable = (): Effect.Effect<never, NodeRuntimeError> =>
       "The process manager cannot revoke integration process trees.",
     ),
   );
+
+/** Terminates one integration's live trees through the manager's generic revocation. */
+const revokeIntegrationTrees =
+  (integration: VendorIntegration) =>
+  (manager: ProcessResourceManagerService, authorizationRevision: string) =>
+    hasIntegrationAuthorizationRevocation(manager)
+      ? manager[processResourceManagerRevokeIntegrationAuthorization]({
+          authorizationRevision,
+          integration,
+        })
+      : revocationUnavailable();
 
 const planAndStatusAdmission = (
   manager: ProcessResourceManagerService,
@@ -301,16 +316,7 @@ export const claudeCodeIntegrationApplication: VendorIntegrationApplication<
   label: "Claude Code",
   policy: claudeCodeIntegrationRuntimePolicy,
   resolveTarget: inspectClaudeCodeSnapshot,
-  revokeTrees: (
-    manager: ProcessResourceManagerService,
-    authorizationRevision: string,
-  ) =>
-    hasIntegrationAuthorizationRevocation(manager)
-      ? manager[processResourceManagerRevokeIntegrationAuthorization]({
-          authorizationRevision,
-          integration: EXECUTOR_IDS.claudeCode,
-        })
-      : revocationUnavailable(),
+  revokeTrees: revokeIntegrationTrees(EXECUTOR_IDS.claudeCode),
 });
 
 /** The human name of a Pi RPC integration in its messages. */
@@ -322,14 +328,60 @@ const inspectPiRpcExecutable = (integration: PiRpcIntegration) =>
   Effect.fn("IntegrationAuthorization.inspectPiRpcExecutable")(function* (
     application: IntegrationAuthorizationApplication,
   ) {
-    if (application.piRpcPath === undefined)
+    if (application.searchPath === undefined)
       return yield* Effect.fail(
         integrationUnavailable(piRpcLabel(integration)),
       );
     return yield* inspectDarwinVouchedTarget(
-      yield* resolvePiRpcExecutable(integration, application.piRpcPath),
+      yield* resolvePiRpcExecutable(integration, application.searchPath),
       integration,
     );
+  });
+
+/** The first `command` on the Node's PATH, inspected for its vouch; a blocked first match never falls through. */
+const inspectAcpExecutable = (entry: AcpEntry) =>
+  Effect.fn("IntegrationAuthorization.inspectAcpExecutable")(function* (
+    application: IntegrationAuthorizationApplication,
+  ) {
+    const resolution =
+      application.searchPath === undefined
+        ? undefined
+        : yield* resolveHarnessExecutable(
+            { executableNames: [entry.command] },
+            application.searchPath,
+          );
+    if (
+      resolution?.state !== "resolved" ||
+      resolution.executable.sizeBytes === "0"
+    )
+      return yield* Effect.fail(integrationUnavailable(entry.label));
+    return yield* inspectDarwinVouchedTarget(
+      resolution.executable.path,
+      entry.id,
+    );
+  });
+
+/**
+ * An ACP entry's integration: the approved `command`, which its Sessions
+ * launch with the entry's server arguments to read (H4). Every entry shares
+ * these flows, so a new ACP agent adds no code here.
+ */
+export const acpIntegrationApplication = (
+  entry: AcpEntry,
+): VendorIntegrationApplication<AcpEntry["id"]> =>
+  Object.freeze({
+    database: (database: NodeDatabaseResource) =>
+      database.acpIntegrationOperations(entry.id),
+    integration: entry.id,
+    label: entry.label,
+    policy: Object.freeze({
+      adapterVersion: "acp-v1",
+      ownerKinds: vendorIntegrationDescriptor(entry.id).ownerKinds,
+      sandboxPolicyRevision: `h4-${entry.id}-read-v1`,
+      vouchPolicyRevision: `h4-${entry.id}-vouch-v1`,
+    }),
+    resolveTarget: inspectAcpExecutable(entry),
+    revokeTrees: revokeIntegrationTrees(entry.id),
   });
 
 export const piIntegrationApplication: VendorIntegrationApplication<
@@ -347,16 +399,7 @@ export const piIntegrationApplication: VendorIntegrationApplication<
   label: piRpcLabel(EXECUTOR_IDS.pi),
   policy: piIntegrationRuntimePolicy,
   resolveTarget: inspectPiRpcExecutable(EXECUTOR_IDS.pi),
-  revokeTrees: (
-    manager: ProcessResourceManagerService,
-    authorizationRevision: string,
-  ) =>
-    hasIntegrationAuthorizationRevocation(manager)
-      ? manager[processResourceManagerRevokeIntegrationAuthorization]({
-          authorizationRevision,
-          integration: EXECUTOR_IDS.pi,
-        })
-      : revocationUnavailable(),
+  revokeTrees: revokeIntegrationTrees(EXECUTOR_IDS.pi),
 });
 
 export const maiaAgentIntegrationApplication: VendorIntegrationApplication<
@@ -374,16 +417,7 @@ export const maiaAgentIntegrationApplication: VendorIntegrationApplication<
   label: piRpcLabel(EXECUTOR_IDS.maiaAgent),
   policy: maiaAgentIntegrationRuntimePolicy,
   resolveTarget: inspectPiRpcExecutable(EXECUTOR_IDS.maiaAgent),
-  revokeTrees: (
-    manager: ProcessResourceManagerService,
-    authorizationRevision: string,
-  ) =>
-    hasIntegrationAuthorizationRevocation(manager)
-      ? manager[processResourceManagerRevokeIntegrationAuthorization]({
-          authorizationRevision,
-          integration: EXECUTOR_IDS.maiaAgent,
-        })
-      : revocationUnavailable(),
+  revokeTrees: revokeIntegrationTrees(EXECUTOR_IDS.maiaAgent),
 });
 
 const targetFromIdentity = (

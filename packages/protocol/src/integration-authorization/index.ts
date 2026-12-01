@@ -79,6 +79,24 @@ export {
   type IntegrationStatusPiResult,
   integrationStatusPiResultSchema,
 } from "./contract.js";
+export {
+  type IntegrationApplyAntigravityParameters,
+  integrationApplyAntigravityParametersSchema,
+  type IntegrationApplyAntigravityResult,
+  integrationApplyAntigravityResultSchema,
+  type IntegrationPlanAntigravityParameters,
+  integrationPlanAntigravityParametersSchema,
+  type IntegrationPlanAntigravityResult,
+  integrationPlanAntigravityResultSchema,
+  type IntegrationRemoveAntigravityParameters,
+  integrationRemoveAntigravityParametersSchema,
+  type IntegrationRemoveAntigravityResult,
+  integrationRemoveAntigravityResultSchema,
+  type IntegrationStatusAntigravityParameters,
+  integrationStatusAntigravityParametersSchema,
+  type IntegrationStatusAntigravityResult,
+  integrationStatusAntigravityResultSchema,
+} from "./contract.js";
 export { INTEGRATION_AUTHORIZATION_FEATURE } from "./feature.js";
 export {
   type IntegrationApplyPiRpcParameters,

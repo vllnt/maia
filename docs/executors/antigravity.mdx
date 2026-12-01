@@ -1,0 +1,44 @@
+---
+title: Antigravity executor
+description: The antigravity executor id, how a Session runs `agy acp` through the generic ACP adapter, its sign-in, approval and capabilities.
+---
+
+Executor id: `antigravity`. Status: Source candidate.
+
+Maia runs an `antigravity` Session by launching `agy acp` from the `agy` executable a person approved, in the Session's worktree, out of process. `agy acp` serves the Agent Client Protocol (ACP) on stdio, and the [generic ACP adapter](../contributing/add-a-harness.mdx) drives it: `initialize`, then `session/new`, one `session/prompt` per turn with `session/update` streaming back, and `session/cancel` on an interrupt. A restart loads the Session's own ACP session with `session/load` when the CLI says it can, and fails with the reason when it cannot.
+
+- Command: `agy acp`.
+- Declared capabilities: `approvals`, `interrupt`, `queue`, `resume`, `streaming`, `turnStart`.
+- Permission modes: none.
+- Session access: read.
+
+The executor runs reading Sessions only. A coding or host Session is refused with the reason; it runs on `claude-code` or `codex-cli`. `agy`'s own shell, edit and network tools do not pass through ACP, so a reading Session needs a session mode in which the CLI changes nothing or asks before every change. No such mode has been seen on a signed-in host yet, so the entry declares its read mode `unenforced`: every Session is refused with that reason, and `maia executors show antigravity` reports it, until a recorded run names the mode. Each permission request the CLI sends waits for a person in the Session's approvals, and nothing is approved on its own. The executor declares no native `steer`: the registry's interrupt-and-restart path sends the input as the next prompt. It declares no native `fork`: the registry's declared fallback starts the fork from a handoff of the source Session's turns.
+
+The Session is created with `--connection` naming a gateway Connection, as for any executor without a vendor account. The adapter passes that Connection nothing: `agy` runs on its own sign-in, chooses its own model and receives no Maia key. Its environment keeps the variables that find the binary and its sign-in (`PATH`, `HOME`, the user, the desktop session's keyring) and no other.
+
+## Sign-in
+
+`agy` keeps its sign-in in the operating system's keyring and has no status command, so Maia learns that it is signed out from the first turn, which fails with the step that signs it in. From then on `maia executors show antigravity` and `maia executors list --json` give that step in `unavailable.reason`, and new Sessions fail with it, until a launch finds the CLI signed in again. To sign in, run `agy` in a terminal on the Node's machine. Maia never reads or holds the credential.
+
+When the CLI is signed in, `unavailable.reason` names the missing approval instead: no approved executable, or one fenced after a cleanup Maia could not prove.
+
+## Approval
+
+The launch needs the same short-lived integration permit as a vendor executor. A person approves the `agy` executable found first on the Node's `PATH`:
+
+```bash
+maia integration plan antigravity
+maia integration apply antigravity --plan <plan-id>
+maia integration status antigravity
+maia integration remove antigravity
+```
+
+Each launch runs under the `antigravity-session` process owner and carries a permit that expires at most 15 seconds after it was issued. The process manager selects the containment tier as it does for the vendor executors. The tier states the same cooperative, non-malicious assumption and gives no survivor guarantee.
+
+## Where it is registered
+
+- Entry: `ANTIGRAVITY_ACP_ENTRY` in [`services/node/src/harness/registry/acp.ts`](https://github.com/vllnt/maia/blob/main/services/node/src/harness/registry/acp.ts).
+- Adapter: the generic ACP adapter, [`services/node/src/harness/acp`](https://github.com/vllnt/maia/tree/main/services/node/src/harness/acp).
+- Registry: `EXECUTOR_IDS` in [`packages/protocol/src/executor/policy.ts`](https://github.com/vllnt/maia/blob/main/packages/protocol/src/executor/policy.ts), registered by the adapter.
+- Replay fixtures: none yet. Recording needs a signed-in `agy`; `scripts/quality/add-harness-gaps.json` names the gap.
+- Guide to the four registration points: [Add a harness](../contributing/add-a-harness.mdx).

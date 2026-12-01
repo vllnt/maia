@@ -50,6 +50,16 @@
       "leaf": "integration apply pi"
     },
     {
+      "action": "integration apply",
+      "lacks": "--dry-run",
+      "leaf": "integration apply antigravity"
+    },
+    {
+      "action": "integration apply",
+      "lacks": "--yes",
+      "leaf": "integration apply antigravity"
+    },
+    {
       "action": "integration remove",
       "lacks": "--confirm-stdin",
       "leaf": "integration remove codex"
@@ -108,6 +118,21 @@
       "action": "integration remove",
       "lacks": "--yes",
       "leaf": "integration remove pi"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--confirm-stdin",
+      "leaf": "integration remove antigravity"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--dry-run",
+      "leaf": "integration remove antigravity"
+    },
+    {
+      "action": "integration remove",
+      "lacks": "--yes",
+      "leaf": "integration remove antigravity"
     },
     {
       "action": "project add or register",

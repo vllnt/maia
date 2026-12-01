@@ -9,6 +9,7 @@ import type {
 } from "../launch/index.js";
 
 export type ProcessOwnerKind =
+  | "antigravity-session"
   | "claude-code-session"
   | "codex-probe"
   | "codex-session"
@@ -312,6 +313,7 @@ export type ProcessVouchTargetExpectation = {
     | "codex"
     | "git"
     | "terminal"
+    | typeof EXECUTOR_IDS.antigravity
     | typeof EXECUTOR_IDS.claudeCode
     | typeof EXECUTOR_IDS.maiaAgent
     | typeof EXECUTOR_IDS.pi;
@@ -455,6 +457,7 @@ export type SkillsLaunchAuthorization = {
   };
 };
 export type ProcessLaunchAuthorization = {
+  readonly antigravity?: VendorLaunchAuthorization;
   readonly claudeCode?: VendorLaunchAuthorization;
   readonly codex?: CodexLaunchAuthorization;
   readonly invocationAttachment?: InvocationAttachmentLaunchAuthorization;

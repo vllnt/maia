@@ -110,9 +110,16 @@ const ownerIdentifiersValid = (owner: ProcessResourceOwner): boolean =>
       boundedText(value, processResourcePolicy.maximumIdentifierBytes),
   );
 
+/** A person's Terminal names its terminal and Workspace, never a Session. */
+const validTerminalOwner = (owner: ProcessResourceOwner): boolean =>
+  owner.terminalId !== undefined &&
+  owner.workspaceId !== undefined &&
+  owner.sessionId === undefined;
+
 const validOwner = (owner: ProcessResourceOwner): boolean => {
   if (!ownerIdentifiersValid(owner)) return false;
   switch (owner.kind) {
+    case "antigravity-session":
     case "claude-code-session":
     case "codex-session":
     case "maia-agent-session":
@@ -125,11 +132,7 @@ const validOwner = (owner: ProcessResourceOwner): boolean => {
     case "git-inspection":
       return owner.commandId !== undefined || owner.workspaceId !== undefined;
     case "interactive-terminal":
-      return (
-        owner.terminalId !== undefined &&
-        owner.workspaceId !== undefined &&
-        owner.sessionId === undefined
-      );
+      return validTerminalOwner(owner);
     case "pi-managed-session":
     case "pi-rpc-session":
       return validPiOwner(owner, true);
@@ -629,6 +632,7 @@ const optionalString = (value: unknown): value is string | undefined =>
 const isProcessOwnerKind = (
   value: unknown,
 ): value is ProcessResourceOwner["kind"] =>
+  value === "antigravity-session" ||
   value === "claude-code-session" ||
   value === "codex-probe" ||
   value === "codex-session" ||
@@ -748,13 +752,14 @@ const snapshotReadDenials = (value: unknown): readonly string[] | undefined => {
 };
 
 /**
- * A reading Claude Code Session's tree, a Maia agent or pi Session's tree
- * (which always reads) and the Skills listing's get Landlock read denials. A
+ * A reading Claude Code Session's tree, a Maia agent, pi or ACP Session's
+ * tree (which always reads) and the Skills listing's get Landlock read denials. A
  * Codex tree and a coding Claude Code tree run their vendor's own filesystem
  * sandbox, which Landlock filesystem rules would break, so the Node writes
  * the same denials into the vendor's settings instead.
  */
 const READ_DENIAL_OWNERS: ReadonlySet<string> = new Set([
+  "antigravity-session",
   "claude-code-session",
   "maia-agent-session",
   "pi-session",

@@ -360,7 +360,7 @@ const integrationAuthorizationApplication = (
         database: services.database,
         installedHarnesses: services.installedHarnesses,
         manager: services.manager,
-        piRpcPath: pathValue,
+        searchPath: pathValue,
       });
 
 type IntegrationControlRequest = Extract<

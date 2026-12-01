@@ -7,6 +7,8 @@ import {
 } from "../local-node/index.js";
 
 import {
+  type IntegrationApplyAntigravityResult,
+  integrationApplyAntigravityResultSchema,
   integrationApplyCodexParametersSchema,
   integrationApplyCodexResultSchema,
   type IntegrationApplyMaiaAgentResult,
@@ -14,6 +16,9 @@ import {
   type IntegrationApplyPiResult,
   integrationApplyPiResultSchema,
   integrationAuthorizationSchema,
+  integrationPlanAntigravityParametersSchema,
+  type IntegrationPlanAntigravityResult,
+  integrationPlanAntigravityResultSchema,
   integrationPlanCodexParametersSchema,
   integrationPlanCodexResultSchema,
   integrationPlanMaiaAgentParametersSchema,
@@ -22,6 +27,9 @@ import {
   integrationPlanPiParametersSchema,
   type IntegrationPlanPiResult,
   integrationPlanPiResultSchema,
+  integrationRemoveAntigravityParametersSchema,
+  type IntegrationRemoveAntigravityResult,
+  integrationRemoveAntigravityResultSchema,
   integrationRemoveCodexParametersSchema,
   integrationRemoveCodexResultSchema,
   integrationRemoveMaiaAgentParametersSchema,
@@ -30,6 +38,8 @@ import {
   integrationRemovePiParametersSchema,
   type IntegrationRemovePiResult,
   integrationRemovePiResultSchema,
+  type IntegrationStatusAntigravityResult,
+  integrationStatusAntigravityResultSchema,
   integrationStatusCodexParametersSchema,
   integrationStatusCodexResultSchema,
   type IntegrationStatusMaiaAgentResult,
@@ -38,12 +48,16 @@ import {
   integrationStatusPiResultSchema,
 } from "./contract.js";
 import type {
+  integrationApplyAntigravityResultEffectSchema,
   integrationApplyMaiaAgentResultEffectSchema,
   integrationApplyPiResultEffectSchema,
+  integrationPlanAntigravityResultEffectSchema,
   integrationPlanMaiaAgentResultEffectSchema,
   integrationPlanPiResultEffectSchema,
+  integrationRemoveAntigravityResultEffectSchema,
   integrationRemoveMaiaAgentResultEffectSchema,
   integrationRemovePiResultEffectSchema,
+  integrationStatusAntigravityResultEffectSchema,
   integrationStatusMaiaAgentResultEffectSchema,
   integrationStatusPiResultEffectSchema,
 } from "./effect-schema.js";
@@ -432,9 +446,9 @@ describe("Codex integration authorization contract", () => {
 
 type Parse = { readonly safeParse: (value: unknown) => { success: boolean } };
 
-/** The executors that run official Pi RPC, each with one Session owner kind (D-447). */
+/** The executors with one Session owner kind each: the Pi RPC ones (D-447) and the ACP agents (H4). */
 const PI_RPC_EXECUTORS: readonly {
-  readonly id: "maia-agent" | "pi";
+  readonly id: "antigravity" | "maia-agent" | "pi";
   readonly other: string;
   readonly path: string;
   readonly schemas: {
@@ -470,6 +484,19 @@ const PI_RPC_EXECUTORS: readonly {
       remove: integrationRemovePiResultSchema,
       removeParameters: integrationRemovePiParametersSchema,
       status: integrationStatusPiResultSchema,
+    },
+  },
+  {
+    id: "antigravity",
+    other: "pi-session",
+    path: "/opt/agy/bin/agy",
+    schemas: {
+      apply: integrationApplyAntigravityResultSchema,
+      plan: integrationPlanAntigravityResultSchema,
+      planParameters: integrationPlanAntigravityParametersSchema,
+      remove: integrationRemoveAntigravityResultSchema,
+      removeParameters: integrationRemoveAntigravityParametersSchema,
+      status: integrationStatusAntigravityResultSchema,
     },
   },
 ];
@@ -661,8 +688,24 @@ const NAMED_AS_DECODED = [
     IntegrationRemovePiResult,
     Decoded<typeof integrationRemovePiResultEffectSchema>
   >,
+  true satisfies Same<
+    IntegrationPlanAntigravityResult,
+    Decoded<typeof integrationPlanAntigravityResultEffectSchema>
+  >,
+  true satisfies Same<
+    IntegrationApplyAntigravityResult,
+    Decoded<typeof integrationApplyAntigravityResultEffectSchema>
+  >,
+  true satisfies Same<
+    IntegrationStatusAntigravityResult,
+    Decoded<typeof integrationStatusAntigravityResultEffectSchema>
+  >,
+  true satisfies Same<
+    IntegrationRemoveAntigravityResult,
+    Decoded<typeof integrationRemoveAntigravityResultEffectSchema>
+  >,
 ] as const;
 
-it("names each maia-agent and pi result type exactly as its schema decodes", () => {
-  expect(NAMED_AS_DECODED).toEqual(Array.from({ length: 8 }, () => true));
+it("names each maia-agent, pi and antigravity result type exactly as its schema decodes", () => {
+  expect(NAMED_AS_DECODED).toEqual(Array.from({ length: 12 }, () => true));
 });

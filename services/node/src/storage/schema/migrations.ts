@@ -152,6 +152,7 @@ import {
   migrationOneHundredThirteenSql,
   migrationOneHundredTwelveSql,
 } from "../migrations/v110-v119/index.js";
+import { migrationOneHundredTwentySql } from "../migrations/v120-v129/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1520,6 +1521,12 @@ const migrations: readonly Migration[] = [
     name: "vendor-session-model",
     sql: migrationOneHundredNineteenSql,
     version: 119,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentySql),
+    name: "integration-acp-executors",
+    sql: migrationOneHundredTwentySql,
+    version: 120,
   },
 ];
 
