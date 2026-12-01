@@ -19,6 +19,8 @@ const testExecutor = "services/node/src/testing/echo-executor.ts";
 const adapter = "services/node/src/harness/alpha/executor.ts";
 const fixtures = "services/node/src/harness/replay/fixtures";
 const roadmap = "ROADMAP.md";
+const acpRegistry = "services/node/src/harness/registry/acp.ts";
+const acpAdapter = "services/node/src/harness/acp/executor-runtime.ts";
 
 /** The one gap of the passing tree: the second executor has no docs page yet. */
 const betaGap = {
@@ -52,6 +54,7 @@ const validTree = [
     'export const SCENARIOS = [\n  {\n    name: "simple",\n    needs: [],\n  },\n  {\n    name: "steer",\n    needs: [],\n  },\n];\n',
   ],
   [testExecutor, 'export const ECHO_EXECUTOR_ID = "test-echo";\n'],
+  [acpRegistry, "export const ACP_ENTRIES: readonly AcpEntry[] = [];\n"],
   ...["alpha-cli", "beta-agent", "test-echo"].flatMap((id) =>
     ["simple", "steer"].map(
       (name) =>
@@ -185,13 +188,61 @@ void test("a missing docs page names the page to add", () => {
 });
 
 void test("a source the check cannot parse fails instead of passing on nothing", () => {
-  [policy, scenarios, testExecutor, roadmap].forEach((path) => {
+  [policy, scenarios, testExecutor, roadmap, acpRegistry].forEach((path) => {
     const unreadable = check([
       [path, "nothing to read here\n"],
     ]).findings.filter((finding) => finding.includes("[unreadable]"));
     assert.equal(unreadable.length, 1, path);
     assert.ok(unreadable[0]?.startsWith(`${path}: [unreadable] cannot read`));
   });
+});
+
+/** An ACP CLI added as data: its id, its registry entry, the generic adapter, its fixtures and page. @type {Changes} */
+const acpEntryTree = [
+  [
+    policy,
+    'export const EXECUTOR_IDS = {\n  alpha: "alpha-cli",\n  beta: "beta-agent",\n  gamma: "gamma-cli",\n} as const;\n',
+  ],
+  [
+    acpRegistry,
+    'export const ACP_ENTRIES: readonly AcpEntry[] = [\n  {\n    command: "gamma",\n    id: EXECUTOR_IDS.gamma,\n    serverArguments: ["acp"],\n  },\n];\n',
+  ],
+  [
+    acpAdapter,
+    "export const acpCapabilities = (entry) =>\n  declareCapabilities({ turnStart: true });\nexport const acpRegistration = (entry) => ({ id: entry.id });\n",
+  ],
+  ...["simple", "steer"].map(
+    (name) =>
+      /** @type {const} */ ([`${fixtures}/gamma-cli/${name}.jsonl`, "{}\n"]),
+  ),
+  ["docs/executors/gamma-cli.mdx", "A page.\n"],
+];
+
+void test("an ACP registry entry holds the adapter point through the generic adapter", () => {
+  const { executors, findings } = check(acpEntryTree);
+  assert.deepEqual(findings, []);
+  assert.equal(executors, 4);
+  assert.deepEqual(
+    named(check([...acpEntryTree, ...without(acpAdapter)]).findings),
+    ["adapter gamma-cli", "registry gamma-cli"],
+  );
+});
+
+/** @param {string} literal */
+const spelled = (literal) =>
+  check([
+    ...acpEntryTree,
+    [
+      acpAdapter,
+      `export const acpCapabilities = (entry) =>\n  declareCapabilities({ steer: entry.id === ${literal} });\n`,
+    ],
+  ]).findings;
+
+void test("a generic ACP adapter that names an entry's id or command fails, so an entry changes no adapter file", () => {
+  assert.deepEqual(spelled('"gamma-cli"'), [
+    `services/node/src/harness/acp/executor-runtime.ts: [acp] gamma-cli: the generic ACP adapter names it; keep an ACP CLI's facts in its entry in ${acpRegistry}`,
+  ]);
+  assert.deepEqual(named(spelled('"gamma"')), ["acp gamma"]);
 });
 
 void test("a known gap excuses its point and prints, and no other point", () => {

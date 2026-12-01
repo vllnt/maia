@@ -73,6 +73,10 @@ import {
   githubHostClientLayer,
 } from "../github/host/index.js";
 import {
+  authorizedAcpExecutable,
+  makeAcpExecutorRegistration,
+} from "../harness/acp/index.js";
+import {
   authorizedClaudeExecutable,
   makeClaudeExecutorRegistration,
   makeExecutableVersionReader,
@@ -107,7 +111,10 @@ import {
   makeAuthorizedPiRpcSessionOpener,
   makePiRpcRuntimeService,
 } from "../harness/pi-rpc/index.js";
-import { makeExecutorRegistry } from "../harness/registry/index.js";
+import {
+  ACP_ENTRIES,
+  makeExecutorRegistry,
+} from "../harness/registry/index.js";
 import {
   type PiRpcIntegration,
   resolvePiRpcExecutable,
@@ -1315,6 +1322,29 @@ const acquirePiExecutor = (
 };
 
 /**
+ * One registration per ACP entry (H4), each launching the binary a person
+ * approved for the entry's id and no other.
+ */
+const acquireAcpExecutors = (
+  input: RuntimeInput,
+  base: LocalPrerequisites,
+  fileSystem: FileSystem.FileSystem,
+) =>
+  Effect.forEach(ACP_ENTRIES, (entry) =>
+    makeAcpExecutorRegistration(
+      entry,
+      {
+        ...executorBase(input, base),
+        fileSystem,
+        resolveExecutable: authorizedAcpExecutable(entry, () =>
+          base.storage.database.showAcpIntegrationAuthorization(entry.id),
+        ),
+      },
+      { admission: base.sessionAdmission, streams: base.sessionStreams },
+    ),
+  );
+
+/**
  * One registration per vendor, each launching the binary a person approved
  * with `maia integration apply <vendor>` and no other.
  */
@@ -1344,7 +1374,8 @@ const acquireVendorExecutors = Effect.fn("DesktopNode.acquireVendorExecutors")(
     );
     const maiaAgent = yield* acquireMaiaAgentExecutor(input, base, fileSystem);
     const pi = yield* acquirePiExecutor(input, base, fileSystem);
-    return [claude, codex, maiaAgent, pi];
+    const acp = yield* acquireAcpExecutors(input, base, fileSystem);
+    return [claude, codex, maiaAgent, pi, ...acp];
   },
 );
 

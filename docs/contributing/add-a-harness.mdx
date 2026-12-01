@@ -20,11 +20,15 @@ An executor that lets a Session pick its model or reasoning effort declares it i
 
 A vendor CLI's fixtures come from the real CLI, run by the recorder in a clean temporary home against a scripted model on loopback: no login, no model account and no host but loopback. The recording host needs the CLI installed and the CLI's own sandbox (`bwrap`, `socat` and unprivileged user namespaces), because the approval scenario runs a Session that may write. The recorder keeps a recording only when it replays to itself with no process, and the scan then checks it. The [harness README](https://github.com/vllnt/maia/blob/main/services/node/src/harness/README.md) says what a fixture holds.
 
-An agent that speaks the Agent Client Protocol will need only a registry entry and its fixtures; the ACP executor (H4) is deferred, so the check reads no ACP entries yet.
+## An agent that speaks ACP
+
+An agent CLI that serves the Agent Client Protocol (ACP) on stdio needs no adapter folder. The generic adapter in `services/node/src/harness/acp/` runs it from one entry in `ACP_ENTRIES` (`services/node/src/harness/registry/acp.ts`): the id from `EXECUTOR_IDS`, the command a person approves, the arguments that start its ACP server, its process owner kind, the `authenticate` method it wants (when it reads cached credentials on request), the step that signs it in, its `readMode` (the ACP session mode in which it changes nothing or asks before every change, which the agent must confirm, or `unenforced`, which refuses every Session), and whether it loads a recorded session (`resume`) or takes a steer through an extension method (`steer`). The entry holds the `adapter` point; `registry`, `fixtures` and `docs` stay as for any executor.
+
+The check fails a source under `harness/acp/` that spells an executor id or an entry's command, so adding an ACP CLI changes no adapter file. The adapter is tested against `services/node/scripts/acp-stub-agent.mjs`, Maia's own ACP agent, which needs no vendor CLI, account or model.
 
 ## The check
 
-`pnpm check:static` and `pnpm check:changed` run `node scripts/quality/add-harness.mjs`, so pull request CI runs it. It reads the executor ids from the protocol, the Node registrations from the harness folders, the scenario names and the fixture folders from the replay kit, and the pages under `docs/executors/`, as source, so it runs before any build. A finding names the executor and the point, and `0 missing` is the pass:
+`pnpm check:static` and `pnpm check:changed` run `node scripts/quality/add-harness.mjs`, so pull request CI runs it. It reads the executor ids from the protocol, the Node registrations from the harness folders and the ACP registry, the scenario names and the fixture folders from the replay kit, and the pages under `docs/executors/`, as source, so it runs before any build. A finding names the executor and the point, and `0 missing` is the pass:
 
 ```text
 services/node/src/harness/replay/fixtures/my-harness: [fixtures] my-harness: no fixture for the steer scenario; record them with node services/node/scripts/record-harness-fixtures.mjs my-harness

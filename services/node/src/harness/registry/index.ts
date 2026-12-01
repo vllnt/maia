@@ -1,3 +1,4 @@
+export { ACP_ENTRIES, type AcpEntry } from "./acp.js";
 export {
   commandsAt,
   declareCapabilities,

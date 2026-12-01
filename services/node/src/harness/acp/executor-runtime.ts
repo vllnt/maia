@@ -1,0 +1,166 @@
+import { createHash } from "node:crypto";
+
+import { Effect, Ref, type Scope } from "effect";
+
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
+import type { SessionRuntimeAdmission } from "../../session/runtime/index.js";
+import type { SessionStreamHub } from "../../session/stream/index.js";
+import {
+  type ExecutorRegistration,
+  type ExecutorRuntimeService,
+  type ExecutorSessionActivationInput,
+  makeConversationRuntimeService,
+} from "../conversation/index.js";
+import { type AcpEntry, declareCapabilities } from "../registry/index.js";
+
+import {
+  type AcpExecutorDependencies,
+  openAcpConversation,
+  requireAcpReadMode,
+} from "./conversation.js";
+
+const turnRequestId = (turnId: string): string =>
+  `acp.turn.${createHash("sha256").update(turnId).digest("hex").slice(0, 48)}`;
+
+type ShownAuthorization =
+  | undefined
+  | {
+      readonly authorization: {
+        readonly executablePath: string;
+        readonly state: string;
+      };
+    };
+
+/** Launches the executable a person approved through integration apply, and no other. */
+export const authorizedAcpExecutable = (
+  entry: Pick<AcpEntry, "id">,
+  show: () => Effect.Effect<ShownAuthorization, NodeRuntimeError>,
+): (() => Effect.Effect<string, NodeRuntimeError>) =>
+  Effect.fn("Acp.resolveExecutable")(function* () {
+    const shown = yield* show();
+    if (shown?.authorization.state === "cleanup_unknown")
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          `The ${entry.id} approval on this node is fenced after a cleanup Maia could not prove. End any agent process left from before a crash, then run 'maia integration remove ${entry.id}', 'plan' and 'apply'.`,
+        ),
+      );
+    if (shown?.authorization.state !== "active")
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          `${entry.id} is not authorized on this node. Run 'maia integration plan ${entry.id}' and 'apply'.`,
+        ),
+      );
+    return shown.authorization.executablePath;
+  });
+
+/**
+ * A Session the executor can run: a reading one, on an entry that declares
+ * a read mode, on a CLI that did not answer as signed out, once a person
+ * approved its executable. Each refusal names its reason before Maia reads
+ * the approval.
+ */
+export const requireUsableAcpSession =
+  (
+    entry: AcpEntry,
+    input: {
+      readonly resolveExecutable: AcpExecutorDependencies["resolveExecutable"];
+      readonly signedOut: Effect.Effect<boolean>;
+    },
+  ) =>
+  (access: string): Effect.Effect<void, NodeRuntimeError> =>
+    Effect.gen(function* () {
+      if (access !== "read")
+        return yield* Effect.fail(
+          makeNodeRuntimeError(
+            "command_not_implemented",
+            `The ${entry.id} executor runs reading Sessions only; start a coding or host Session on claude-code or codex-cli.`,
+          ),
+        );
+      yield* requireAcpReadMode(entry);
+      if (yield* input.signedOut)
+        return yield* Effect.fail(
+          makeNodeRuntimeError(
+            "authentication_failed",
+            `The ${entry.label} CLI answered that it is not signed in on this node: ${entry.signInStep}.`,
+          ),
+        );
+      yield* input.resolveExecutable();
+    });
+
+type RuntimeOptions = {
+  readonly admission?: SessionRuntimeAdmission;
+  readonly streams?: Pick<SessionStreamHub, "openIngest">;
+};
+
+/**
+ * The runtime of one ACP entry: one ACP session per durable Session. While
+ * the CLI's last answer reports no sign-in, new Sessions fail with the step
+ * that signs it in, until a launch finds it signed in again.
+ */
+export const makeAcpExecutorRuntime = (
+  entry: AcpEntry,
+  dependencies: AcpExecutorDependencies,
+  options: RuntimeOptions = {},
+): Effect.Effect<ExecutorRuntimeService, never, Scope.Scope> =>
+  Effect.flatMap(Ref.make(false), (signedOut) =>
+    makeConversationRuntimeService<ExecutorSessionActivationInput>(
+      {
+        executableVersion: `${entry.id}-acp`,
+        openConversation: ({ activation, items }) =>
+          openAcpConversation({
+            activation,
+            dependencies,
+            entry,
+            ...(items === undefined ? {} : { items }),
+            signedIn: (signedIn) => Ref.set(signedOut, !signedIn),
+          }),
+        requireUsable: requireUsableAcpSession(entry, {
+          resolveExecutable: dependencies.resolveExecutable,
+          signedOut: Ref.get(signedOut),
+        }),
+        runtimeName: `${entry.id.replaceAll("-", "_")}_session`,
+      },
+      { ...options, requestIdFor: turnRequestId },
+    ),
+  );
+
+/**
+ * What every ACP entry runs: a turn, its cancel, a queue behind it, streamed
+ * updates and permission requests for a person. `resume` and `steer` follow
+ * the entry; without `steer` the registry takes interrupt-and-restart.
+ */
+export const acpCapabilities = (entry: AcpEntry) =>
+  declareCapabilities({
+    approvals: true,
+    interrupt: true,
+    queue: true,
+    resume: entry.resume,
+    steer: entry.steer !== undefined,
+    streaming: true,
+    turnStart: true,
+  });
+
+/** The registration of one ACP entry. */
+export const acpRegistration = (
+  entry: AcpEntry,
+  runtime: ExecutorRuntimeService,
+): ExecutorRegistration => ({
+  capabilities: acpCapabilities(entry),
+  id: entry.id,
+  runtime,
+});
+
+/** An ACP entry's runtime with the registration the Node adds to its registry. */
+export const makeAcpExecutorRegistration = (
+  entry: AcpEntry,
+  dependencies: AcpExecutorDependencies,
+  options: RuntimeOptions = {},
+) =>
+  Effect.map(makeAcpExecutorRuntime(entry, dependencies, options), (runtime) =>
+    acpRegistration(entry, runtime),
+  );

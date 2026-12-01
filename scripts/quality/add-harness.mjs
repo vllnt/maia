@@ -17,13 +17,19 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
  * has no adapter folder and no docs page. The points:
  *
  * - `adapter`: a folder under services/node/src/harness/ registers the id
- *   (`declareCapabilities` and an `id: "<id>"` literal). An ACP entry joins
- *   this point with H4, once an ACP registry exists to read.
+ *   (`declareCapabilities` and an `id: "<id>"` literal), or the id is an
+ *   entry of the ACP registry (`ACP_ENTRIES` in harness/registry/acp.ts,
+ *   `id: EXECUTOR_IDS.<key>`) and the generic adapter in harness/acp/
+ *   registers its entries (H4).
  * - `registry`: the id sits in `EXECUTOR_IDS` and the Node registers it
- *   through an adapter folder.
+ *   through an adapter folder or the generic ACP adapter.
  * - `fixtures`: one replay fixture for each scenario in
  *   services/node/src/harness/replay/testing/scenarios.ts (H3).
  * - `docs`: the executor's page, docs/executors/<id>.mdx.
+ *
+ * An ACP CLI is data, so adding one changes no adapter file (H4): a source of
+ * harness/acp/ that spells an executor id or an entry's command fails with
+ * an `[acp]` finding.
  *
  * The check reads sources as text, so it runs before any build. A source whose
  * shape it cannot parse fails the check: it never passes on nothing.
@@ -45,6 +51,7 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
  * @typedef {Readonly<{ lacking?: ReadonlyArray<string>; message: string; where: string }>} Absence
  * @typedef {Readonly<{ id: string; point: Point } & Absence>} Missing
  * @typedef {Readonly<{
+ *   acp: Readonly<{ commands: ReadonlyArray<string>; ids: ReadonlyArray<string> }> | undefined;
  *   adapters: ReadonlySet<string>;
  *   ids: ReadonlySet<string>;
  *   scenarios: ReadonlyArray<string>;
@@ -69,6 +76,8 @@ const POINTS = /** @type {const} */ ([
 
 const POLICY = "packages/protocol/src/executor/policy.ts";
 const HARNESS = "services/node/src/harness";
+const ACP_REGISTRY = `${HARNESS}/registry/acp.ts`;
+const ACP_ADAPTER = `${HARNESS}/acp`;
 const FIXTURES = `${HARNESS}/replay/fixtures`;
 const SCENARIOS = `${HARNESS}/replay/testing/scenarios.ts`;
 const TEST_EXECUTOR = "services/node/src/testing/echo-executor.ts";
@@ -118,11 +127,63 @@ const adaptersOf = (root) =>
     }),
   );
 
+/**
+ * The ACP registry's entries, or undefined when the file declares no
+ * `ACP_ENTRIES`: each entry's id (by its `EXECUTOR_IDS` key) and command.
+ * @param {string} root @param {ReadonlyMap<string, string>} idsByKey
+ */
+const acpEntriesOf = (root, idsByKey) => {
+  const entries = /export const ACP_ENTRIES\b[^=]*=([\s\S]*)$/u.exec(
+    readText(root, ACP_REGISTRY) ?? "",
+  )?.[1];
+  if (entries === undefined) return;
+  return {
+    commands: [...entries.matchAll(/\bcommand:\s*"([^"]+)"/gu)].map(
+      (match) => match[1] ?? "",
+    ),
+    ids: [...entries.matchAll(/\bid:\s*EXECUTOR_IDS\.(\w+)/gu)].flatMap(
+      (match) => idsByKey.get(match[1] ?? "") ?? [],
+    ),
+  };
+};
+
+/** Whether the generic ACP adapter registers the registry's entries. @param {string} root */
+const acpAdapterRegisters = (root) =>
+  adapterSources(root, ACP_ADAPTER).some((path) =>
+    (readText(root, `${ACP_ADAPTER}/${path}`) ?? "").includes(
+      "declareCapabilities(",
+    ),
+  );
+
+/**
+ * One finding for each id or command the generic adapter spells: an ACP CLI
+ * lives in its registry entry, so adding one changes no adapter file.
+ * @param {string} root @param {Facts} facts @returns {ReadonlyArray<string>}
+ */
+const acpAdapterNames = (root, { acp, ids }) => {
+  const named = [...ids, ...(acp?.commands ?? [])];
+  return adapterSources(root, ACP_ADAPTER).flatMap((path) => {
+    const text = readText(root, `${ACP_ADAPTER}/${path}`) ?? "";
+    return named
+      .filter((name) => text.includes(`"${name}"`))
+      .map(
+        (name) =>
+          `${ACP_ADAPTER}/${path}: [acp] ${name}: the generic ACP adapter names it; keep an ACP CLI's facts in its entry in ${ACP_REGISTRY}`,
+      );
+  });
+};
+
 /** @param {string} root @returns {Facts} */
 const readFacts = (root) => {
+  const idsByKey = executorIdsOf(readText(root, POLICY) ?? "");
+  const acp = acpEntriesOf(root, idsByKey);
   return {
-    adapters: adaptersOf(root),
-    ids: new Set(executorIdsOf(readText(root, POLICY) ?? "").values()),
+    acp,
+    adapters: new Set([
+      ...adaptersOf(root),
+      ...(acpAdapterRegisters(root) ? (acp?.ids ?? []) : []),
+    ]),
+    ids: new Set(idsByKey.values()),
     scenarios: [
       ...(readText(root, SCENARIOS) ?? "").matchAll(
         /^ {4}name: "([a-z][a-z0-9-]*)",$/gmu,
@@ -151,6 +212,7 @@ const unreadable = (facts, rows) =>
     [POLICY, facts.ids.size === 0, "the ids of EXECUTOR_IDS"],
     [SCENARIOS, facts.scenarios.length === 0, "the scenario names"],
     [TEST_EXECUTOR, facts.testExecutor === undefined, "ECHO_EXECUTOR_ID"],
+    [ACP_REGISTRY, facts.acp === undefined, "ACP_ENTRIES"],
     [ROADMAP, rows.size === 0, "the roadmap rows"],
   ])
     .filter(([, failed]) => failed)
@@ -413,6 +475,7 @@ export const checkAddHarness = ({ root }) => {
     executors: executors.length,
     findings: [
       ...unreadable(facts, rows),
+      ...acpAdapterNames(root, facts),
       ...(problem === undefined ? [] : [problem]),
       ...judged.filter((item) => typeof item === "string"),
       ...unexcused(absent, accepted),

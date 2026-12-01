@@ -424,6 +424,7 @@ import {
 } from "./files.js";
 import { inspectDatabaseFile } from "./inspect.js";
 import {
+  type AcpIntegrationDatabaseOperations,
   type ClaudeCodeIntegrationDatabaseOperations,
   type MaiaAgentIntegrationDatabaseOperations,
   makeIntegrationAuthorizationOperations,
@@ -469,6 +470,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   ReachDatabaseOperations &
   SkillsSyncDatabaseOperations &
   WebhooksDatabaseOperations &
+  AcpIntegrationDatabaseOperations &
   ClaudeCodeIntegrationDatabaseOperations &
   MaiaAgentIntegrationDatabaseOperations &
   PiIntegrationDatabaseOperations &

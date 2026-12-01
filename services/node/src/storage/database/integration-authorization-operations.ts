@@ -140,19 +140,29 @@ export type PiIntegrationDatabaseOperations = {
   readonly showPiIntegrationAuthorization: PiOperations["show"];
 };
 
-type IntegrationAuthorizationOperations =
+/**
+ * The approval of an ACP entry's integration, read by its id: the generic
+ * adapter runs every entry, so it names no integration itself (H4).
+ */
+export type AcpIntegrationDatabaseOperations = {
+  readonly showAcpIntegrationAuthorization: (
+    integration: VendorIntegration,
+  ) => Effect.Effect<ShownAuthorization, NodeRuntimeError>;
+};
+
+type IntegrationAuthorizationOperations = AcpIntegrationDatabaseOperations &
   ClaudeCodeIntegrationDatabaseOperations &
-    MaiaAgentIntegrationDatabaseOperations &
-    PiIntegrationDatabaseOperations &
-    Pick<
-      NodeDatabaseResource,
-      | "applyCodexIntegrationAuthorization"
-      | "beginCodexIntegrationRevocation"
-      | "createCodexIntegrationPlan"
-      | "readCodexIntegrationPlan"
-      | "settleCodexIntegrationRevocation"
-      | "showCodexIntegrationAuthorization"
-    >;
+  MaiaAgentIntegrationDatabaseOperations &
+  PiIntegrationDatabaseOperations &
+  Pick<
+    NodeDatabaseResource,
+    | "applyCodexIntegrationAuthorization"
+    | "beginCodexIntegrationRevocation"
+    | "createCodexIntegrationPlan"
+    | "readCodexIntegrationPlan"
+    | "settleCodexIntegrationRevocation"
+    | "showCodexIntegrationAuthorization"
+  >;
 
 type StorageContext<TIntegration extends VendorIntegration> = {
   readonly database: DatabaseSync;
@@ -480,6 +490,8 @@ export const makeIntegrationAuthorizationOperations = (
     readCodexIntegrationPlan: codex.readPlan,
     settleClaudeCodeIntegrationRevocation: claudeCode.settleRevocation,
     settleCodexIntegrationRevocation: codex.settleRevocation,
+    showAcpIntegrationAuthorization: (integration) =>
+      operationsOf(integration).show(),
     showClaudeCodeIntegrationAuthorization: claudeCode.show,
     showCodexIntegrationAuthorization: codex.show,
   };
