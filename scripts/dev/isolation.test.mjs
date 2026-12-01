@@ -82,13 +82,36 @@ void test("keeps the isolation beside the worktree's Git metadata", () => {
       statSync(ensureMaiaHome(written).maiaHome).mode & 0o777,
       0o700,
     );
-    const base = { ["MAIA_PORT_RANGE"]: "41000-41999", ["PATH"]: "/bin" };
+    const base = { ["PATH"]: "/bin" };
     assert.deepEqual(isolatedEnvironment(written, base), {
       ...base,
       ["MAIA_HOME"]: isolatedMaiaHome(root),
-      ["MAIA_PORT_RANGE"]: portBlock(written.portSlot).nodeLeaseRange,
     });
     assert.deepEqual(isolatedEnvironment(undefined, base), base);
+  } finally {
+    rmSync(sandbox, { force: true, recursive: true });
+  }
+});
+
+void test("writes the block's Session range into the dev Node's own config.toml, over a range the file held", () => {
+  const { root, sandbox } = createLinkedWorktree();
+  try {
+    const written = writeIsolation(root, { name: "alpha", profile });
+    const config = join(written.maiaHome, "config.toml");
+    const range = portBlock(written.portSlot).nodeLeaseRange;
+    assert.equal(
+      readFileSync(config, "utf8"),
+      `[node]\nport_range = "${range}"\n`,
+    );
+    writeFileSync(
+      config,
+      '[node]\nport_range = "41000-41999"\nmax_active_sessions = 3\n',
+    );
+    ensureMaiaHome(written);
+    assert.equal(
+      readFileSync(config, "utf8"),
+      `[node]\nport_range = "${range}"\nmax_active_sessions = 3\n`,
+    );
   } finally {
     rmSync(sandbox, { force: true, recursive: true });
   }
@@ -157,7 +180,6 @@ void test("gives the CLI the dev profile as MAIA_PROFILE over any inherited one"
   assert.deepEqual(isolatedCliEnvironment(isolation, base), {
     ...base,
     ["MAIA_HOME"]: "/tmp/maia-home",
-    ["MAIA_PORT_RANGE"]: "20310-20399",
     ["MAIA_PROFILE"]: profile,
   });
   assert.deepEqual(

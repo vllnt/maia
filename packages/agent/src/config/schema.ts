@@ -288,9 +288,6 @@ const nodeTable = Schema.Struct(nodeFields);
 /** The `[node]` table as decoded, defaults filled in. */
 export type NodeSettings = typeof nodeTable.Type;
 
-/** The decoded `[node]` table as a type-side validator, for a value that did not come from the file. */
-export const nodeSettingsSchema = Schema.toType(nodeTable);
-
 export const maiaConfigSchema = Schema.Struct({
   agent: Schema.Struct({
     model: Schema.optionalKey(modelName),

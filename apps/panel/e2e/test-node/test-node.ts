@@ -11,7 +11,7 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -61,7 +61,6 @@ const environmentOf = (
   Object.fromEntries<string>([
     ["HOME", root],
     ["MAIA_CLI_TEST_RUNTIME_ROOT", root],
-    ["MAIA_NODE_HEADROOM_ENABLED", "false"],
     // The test hook that lets a test-mode Linux Node run Git for a Project.
     ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"],
     ...(options.panelDirectory === undefined
@@ -106,9 +105,15 @@ const launch = async (
   environment: Readonly<Record<string, string>>,
 ): Promise<ChildProcess> => {
   await Promise.all(
-    ["run", "state"].map((name) =>
+    [".maia", "run", "state"].map((name) =>
       mkdir(join(root, name), { mode: 0o700, recursive: true }),
     ),
+  );
+  // The Node reads the host's live load, memory and disk before it admits a
+  // Session, so a busy machine would refuse a test's Session.
+  await writeFile(
+    join(root, ".maia", "config.toml"),
+    "[node]\nheadroom_enabled = false\n",
   );
   const child = spawn(
     process.execPath,

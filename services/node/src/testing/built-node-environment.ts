@@ -1,36 +1,44 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * Variables every test that starts the built Node passes. The Node reads the
- * host's live load, memory and disk before it admits a Session, so on a busy
- * machine it would refuse a test's Session as saturated. The refusal itself is
- * proven against a fake host in `session/admission/gate.test.ts`.
+ * The `config.toml` of every built Node a test starts. `compile_cache = false`
+ * keeps the Node from writing a cache to the real state folder. The Node reads
+ * the host's live load, memory and disk before it admits a Session, so on a
+ * busy machine it would refuse a test's Session as saturated:
+ * `headroom_enabled = false` turns that off. `session/admission/gate.test.ts`
+ * proves the refusal itself against a fake host.
  */
-export const builtNodeHeadroomEnvironment = {
-  ["MAIA_NODE_HEADROOM_ENABLED"]: "false",
-} as const;
+export const builtNodeConfig =
+  "[node]\ncompile_cache = false\nheadroom_enabled = false\n";
 
 /**
- * Writes the `config.toml` of an uncached Maia home into `home`, an existing
- * folder: `[node] compile_cache = false` and nothing else, so a built Node
- * started with `MAIA_HOME` set to it writes no cache to the real state folder
- * and reads no setting from the developer's own `~/.maia/config.toml`.
+ * Writes `builtNodeConfig` as the `config.toml` of the Maia home `home`,
+ * creating the folder, and returns `home`. A built Node started with
+ * `MAIA_HOME` set to it reads no setting from the developer's own
+ * `~/.maia/config.toml`.
  */
-export const writeUncachedNodeHome = (home: string): string => {
-  writeFileSync(join(home, "config.toml"), "[node]\ncompile_cache = false\n");
+export const writeBuiltNodeHome = (home: string): string => {
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(home, "config.toml"), builtNodeConfig);
   return home;
 };
 
 /**
- * A Maia home whose `config.toml` turns the compile cache off, so a built Node
- * started in it writes no cache to the real state folder. The deprecated
- * `MAIA_NODE_COMPILE_CACHE` variable does the same, but the launcher then
- * warns on stderr, which a test of exact output cannot allow.
+ * The environment entry every test that starts the built Node passes: its
+ * `MAIA_HOME`, written by `writeBuiltNodeHome`. Where a test sets `HOME`,
+ * `join(HOME, ".maia")` keeps the home the Node would use anyway.
+ */
+export const builtNodeHomeEnvironment = (home: string) =>
+  ({ ["MAIA_HOME"]: writeBuiltNodeHome(home) }) as const;
+
+/**
+ * A Maia home in a new temporary folder, written by `writeBuiltNodeHome`, with
+ * the environment that points a built Node at it.
  */
 export const uncachedNodeHome = () => {
-  const home = writeUncachedNodeHome(
+  const home = writeBuiltNodeHome(
     mkdtempSync(join(tmpdir(), "maia-node-uncached-")),
   );
   return {

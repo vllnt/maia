@@ -14,13 +14,9 @@ const start = async (arguments_: readonly string[], config?: string) => {
   const levels: string[] = [];
   const panelOrigins: (string | undefined)[] = [];
   const code = await Effect.runPromise(
-    withProcessSettings(
-      arguments_,
-      (message) => {
-        reported.push(message);
-      },
-      "0.1.0-canary.64",
-    )(
+    withProcessSettings(arguments_, (message) => {
+      reported.push(message);
+    })(
       Effect.gen(function* () {
         levels.push(yield* References.MinimumLogLevel);
         panelOrigins.push((yield* CurrentNodeSettings).panelOrigin);

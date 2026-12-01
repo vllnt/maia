@@ -31,8 +31,8 @@ const nativeProcessHostIdentity =
   readEmbeddedNativeProcessHostReleaseIdentity();
 
 // The settings wrap matches `src/bin/maia-node.ts`, so the test Node reads
-// `config.toml` and the variables the tests pass, such as
-// `MAIA_NODE_HEADROOM_ENABLED=false`, instead of the defaults.
+// the `config.toml` the tests write, such as `headroom_enabled = false`,
+// instead of the defaults.
 const main = runNodeCli(process.argv.slice(2), {
   dependencies: {
     startDesktop: runDesktopNode,
@@ -47,7 +47,7 @@ const main = runNodeCli(process.argv.slice(2), {
   ...(runtimeRootOverride === undefined ? {} : { runtimeRootOverride }),
   version: "0.0.0",
 }).pipe(
-  withProcessSettings(process.argv.slice(2), io.stderr, "0.0.0"),
+  withProcessSettings(process.argv.slice(2), io.stderr),
   Effect.provide(NodeFileSystem.layer),
   Effect.tap((exitCode) =>
     Effect.sync(() => {

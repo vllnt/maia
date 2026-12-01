@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { builtNodeHeadroomEnvironment } from "../../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../../testing/built-node-environment.js";
 import {
   type HostFacts,
   type InstallPlan,
@@ -212,8 +212,7 @@ const startInstalledNode = async (release: string): Promise<string> => {
     {
       env: {
         ...process.env,
-        ...builtNodeHeadroomEnvironment,
-        ["MAIA_NODE_COMPILE_CACHE"]: "0",
+        ...builtNodeHomeEnvironment(join(state, "maia-home")),
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
         ["MAIA_NODE_TEST_PANEL_DIRECTORY"]: "",
         ["MAIA_NODE_TEST_RUNTIME_ROOT"]: state,

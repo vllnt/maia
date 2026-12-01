@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { PassThrough } from "node:stream";
 
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 
 import {
   buildTurnSourceCandidateTestCli,
@@ -458,38 +458,6 @@ describe("built session owned temp lifecycle", () => {
         if (owned !== undefined && !owned.removed) {
           await removeOwnedBuiltSessionTemporary(root);
         }
-      }
-    },
-  );
-
-  it(
-    "reads the Node settings, so a value they refuse stops the test Node with exit code 70",
-    {
-      timeout: builtSessionTestBudgetMs({
-        cliCalls: 0,
-        shutdowns: 1,
-        startups: 1,
-      }),
-    },
-    async () => {
-      vi.stubEnv("MAIA_NODE_MAX_ACTIVE_SESSIONS", "bogus");
-      const root = await createOwnedBuiltSessionRoot();
-      try {
-        const outcome = await startBuiltSessionNode({ root }).then(
-          async (node) => {
-            await shutdownBuiltSessionNode(node);
-            return "ready";
-          },
-          (error: unknown) =>
-            error instanceof Error ? error.message : String(error),
-        );
-        expect(outcome).toMatch(
-          /maia-node exited 70: MAIA_NODE_MAX_ACTIVE_SESSIONS must be an integer/u,
-        );
-        expect(outcome).not.toContain("bogus");
-      } finally {
-        vi.unstubAllEnvs();
-        await removeOwnedBuiltSessionTemporary(root);
       }
     },
   );

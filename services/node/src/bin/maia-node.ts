@@ -106,7 +106,6 @@ if (process.versions.node === runtime.nodeVersion) {
     withProcessSettings(
       process.argv.slice(2),
       io.stderr,
-      runtime.version,
     )(main).pipe(Effect.provide(NodeFileSystem.layer)),
     process,
   );

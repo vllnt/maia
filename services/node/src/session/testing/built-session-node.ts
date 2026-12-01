@@ -1,5 +1,4 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
 import {
   access,
   copyFile,
@@ -31,10 +30,7 @@ import {
   type NativeProcessHostReleaseIdentity,
   validateNativeProcessHostReleaseIdentity,
 } from "../../runtime/process/resource/native-host/artifact/index.js";
-import {
-  builtNodeHeadroomEnvironment,
-  writeUncachedNodeHome,
-} from "../../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../../testing/built-node-environment.js";
 
 import {
   appendBounded,
@@ -570,23 +566,16 @@ const resolveRuntimeDirectory = async (root: string): Promise<string> => {
 };
 
 /**
- * The test Node's own Maia home inside its owned root, removed with the root:
- * it turns the compile cache off, and the developer's `~/.maia/config.toml`
- * never reaches the Node.
+ * The test Node's environment. Its own Maia home sits inside its owned root,
+ * removed with the root, so the developer's `~/.maia/config.toml` never
+ * reaches the Node.
  */
-const nodeHomeIn = (root: string): string => {
-  const home = join(root, "maia-home");
-  mkdirSync(home, { recursive: true });
-  return writeUncachedNodeHome(home);
-};
-
 const makeNodeEnvironment = (
   root: string,
   options: StartBuiltSessionNodeOptions,
 ): NodeJS.ProcessEnv => ({
   ...process.env,
-  ...builtNodeHeadroomEnvironment,
-  ["MAIA_HOME"]: nodeHomeIn(root),
+  ...builtNodeHomeEnvironment(join(root, "maia-home")),
   ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
   ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
   ["MAIA_TEST_MODE"]: "1",
@@ -723,7 +712,6 @@ const sessionCliEnvironment = (
 ): Record<string, string | undefined> => ({
   ...process.env,
   ["MAIA_CLI_TEST_RUNTIME_ROOT"]: node.root,
-  ["MAIA_NODE_COMPILE_CACHE"]: "0",
   ["MAIA_TEST_MODE"]: "1",
 });
 

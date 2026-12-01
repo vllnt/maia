@@ -25,6 +25,7 @@ import {
   developmentNodeArguments,
   requireIsolation,
 } from "../node.mjs";
+import { writeNodePortRange } from "../node-config.mjs";
 import { portBlock } from "../ports.mjs";
 
 import {
@@ -203,12 +204,12 @@ export const prepareNode = ({ lab, node, root }) => {
   assertNodeDirectories(node, lab);
 };
 
-/** @param {NodeTarget & Readonly<{ portRange: string }>} target @param {number} log @returns {() => string | undefined} */
-const launchChild = ({ lab, node, portRange, root }, log) => {
+/** @param {NodeTarget} target @param {number} log @returns {() => string | undefined} */
+const launchChild = ({ lab, node, root }, log) => {
   const child = spawn(process.execPath, developmentNodeArguments(root, node), {
     cwd: labNodePaths(root, node.name).directory,
     detached: true,
-    env: { ...labEnvironment(node, lab), ["MAIA_PORT_RANGE"]: portRange },
+    env: labEnvironment(node, lab),
     stdio: ["ignore", log, log],
   });
   child.unref();
@@ -222,12 +223,14 @@ const launchChild = ({ lab, node, portRange, root }, log) => {
 
 /**
  * Starts the Node detached, in its delegated user unit on Linux, with its log
- * as output, which this opens first so a link at it stops the launch. Returns
- * how the Node ended, `undefined` while it runs.
+ * as output, which this opens first so a link at it stops the launch. Its
+ * share of the lab's Session ports goes into `port_range` of its own
+ * `config.toml` first. Returns how the Node ended, `undefined` while it runs.
  * @param {NodeTarget & Readonly<{ portRange: string }>} target @param {boolean} [delegate]
  */
 export const launchNode = (target, delegate = delegatesCgroups) => {
   const { lab, node, portRange, root } = target;
+  if (portRange !== "") writeNodePortRange(node.maiaHome, portRange);
   const paths = labNodePaths(root, node.name);
   const log = openSync(paths.log, leafFlags(true), 0o600);
   if (!delegate) {
@@ -238,14 +241,10 @@ export const launchNode = (target, delegate = delegatesCgroups) => {
   closeSync(log);
   const unit = labUnit(node);
   const command = [process.execPath, ...developmentNodeArguments(root, node)];
-  const environment = {
-    ...labEnvironment(node, lab),
-    ["MAIA_PORT_RANGE"]: portRange,
-  };
   startUnit({
     command,
     directory: paths.directory,
-    environment,
+    environment: labEnvironment(node, lab),
     log: paths.log,
     properties: nodeUnitProperties,
     unit,

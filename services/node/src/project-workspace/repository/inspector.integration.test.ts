@@ -18,7 +18,7 @@ import { MaiaClientError } from "@maiaos/sdk";
 import { connectNodeApi } from "@maiaos/sdk/node";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { builtNodeHeadroomEnvironment } from "../../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../../testing/built-node-environment.js";
 
 const NODE_BIN_PATH = fileURLToPath(
   new URL("../../../dist/bin/maia-node.mjs", import.meta.url),
@@ -181,8 +181,7 @@ const startNode = async (root: string, gitDriver: string) => {
     {
       env: {
         ...process.env,
-        ...builtNodeHeadroomEnvironment,
-        ["MAIA_NODE_COMPILE_CACHE"]: "0",
+        ...builtNodeHomeEnvironment(join(root, "maia-home")),
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
         ["MAIA_NODE_TEST_GIT_DRIVER"]: gitDriver,
         ["MAIA_NODE_TEST_REPOSITORY_CLEANUP_BARRIER"]: "1",

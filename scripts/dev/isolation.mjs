@@ -20,6 +20,7 @@ import {
 } from "node:path";
 import process from "node:process";
 
+import { writeNodePortRange } from "./node-config.mjs";
 import { hashedPortSlot, isPortSlot, portBlock } from "./ports.mjs";
 
 /**
@@ -126,12 +127,19 @@ const validateIsolation = (value, root) => {
 };
 
 /**
- * Creates the private MAIA_HOME, also after someone cleans `.cache/`.
+ * Creates the private MAIA_HOME, also after someone cleans `.cache/`, and sets
+ * `port_range` in its `config.toml` to the Session range of the worktree's
+ * block, so two dev Nodes never lease the same port. The block always wins
+ * over a range the file held; its other settings stay.
  * @param {Isolation} isolation
  */
 export const ensureMaiaHome = (isolation) => {
   mkdirSync(isolation.maiaHome, { mode: 0o700, recursive: true });
   chmodSync(isolation.maiaHome, 0o700);
+  writeNodePortRange(
+    isolation.maiaHome,
+    portBlock(isolation.portSlot).nodeLeaseRange,
+  );
   return isolation;
 };
 
@@ -178,9 +186,8 @@ export const writeIsolation = (root, { name, portSlot, profile }) => {
 };
 
 /**
- * A dev worktree's MAIA_HOME and the Session port range of its block. An
- * inherited MAIA_PORT_RANGE never wins, so two dev Nodes never lease the
- * same port.
+ * A dev worktree's MAIA_HOME, whose `config.toml` holds the Session port
+ * range of its block (`ensureMaiaHome`).
  * @param {Isolation | undefined} isolation
  * @param {Readonly<NodeJS.ProcessEnv>} environment
  * @returns {NodeJS.ProcessEnv}
@@ -188,11 +195,7 @@ export const writeIsolation = (root, { name, portSlot, profile }) => {
 export const isolatedEnvironment = (isolation, environment) =>
   isolation === undefined
     ? { ...environment }
-    : {
-        ...environment,
-        ["MAIA_HOME"]: isolation.maiaHome,
-        ["MAIA_PORT_RANGE"]: portBlock(isolation.portSlot).nodeLeaseRange,
-      };
+    : { ...environment, ["MAIA_HOME"]: isolation.maiaHome };
 
 /**
  * The CLI's environment in a dev worktree: its MAIA_HOME, and the dev Node

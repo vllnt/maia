@@ -26,7 +26,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
 import { expect, vi } from "vitest";
 
-import { builtNodeHeadroomEnvironment } from "../../../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../../../testing/built-node-environment.js";
 import { NODE_API_MAX_CONNECTIONS } from "../index.js";
 
 const BUILT_NODE = fileURLToPath(
@@ -126,7 +126,7 @@ const startNode = (root: string) =>
         detached: true,
         env: Object.fromEntries([
           ["HOME", root],
-          ...Object.entries(builtNodeHeadroomEnvironment),
+          ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`)),
           ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"],
           ["MAIA_TEST_MODE", "1"],
           ["MAIA_NODE_TEST_RUNTIME_ROOT", root],

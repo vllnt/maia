@@ -98,7 +98,6 @@ const environmentOf = (
   ["HOME"]: root,
   ["MAIA_CLI_TEST_RUNTIME_ROOT"]: root,
   ["MAIA_HOME"]: join(root, "maia-home"),
-  ["MAIA_NODE_HEADROOM_ENABLED"]: "false",
   ...(options.codexDriver === undefined
     ? {}
     : {
@@ -124,7 +123,8 @@ const environmentOf = (
 
 /**
  * The folders and files the Node reads at start: its `config.toml` with the
- * front's origin, and a stand-in page for the `/panel/` route, which the Node
+ * front's origin and host headroom admission off (a busy machine would
+ * otherwise refuse a test's Session), and a stand-in page for the `/panel/` route, which the Node
  * mounts when an asset folder exists. The web app serves no page there.
  */
 const prepare = async (
@@ -139,7 +139,7 @@ const prepare = async (
   );
   await writeFile(
     join(root, "maia-home", "config.toml"),
-    `[node]\npanel_origin = "${panelOrigin}"\n`,
+    `[node]\nheadroom_enabled = false\npanel_origin = "${panelOrigin}"\n`,
   );
   await writeFile(
     join(root, "panel", "index.html"),

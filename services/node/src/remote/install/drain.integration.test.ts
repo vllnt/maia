@@ -8,7 +8,7 @@ import { connectNodeApi } from "@maiaos/sdk/node";
 import { Effect } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { builtNodeHeadroomEnvironment } from "../../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../../testing/built-node-environment.js";
 
 import { type DrainClient, drainToIdle } from "./drain.js";
 
@@ -65,10 +65,12 @@ const testEnvironment = (root: string, node: boolean): NodeJS.ProcessEnv => {
   environment.MAIA_TEST_MODE = "1";
   environment[`${node ? "MAIA_NODE" : "MAIA_CLI"}_TEST_RUNTIME_ROOT`] = root;
   if (node) {
-    Object.assign(environment, builtNodeHeadroomEnvironment);
+    Object.assign(
+      environment,
+      builtNodeHomeEnvironment(join(root, "maia-home")),
+    );
     environment.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
   }
-  environment.MAIA_NODE_COMPILE_CACHE = "0";
   return environment;
 };
 

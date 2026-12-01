@@ -11,7 +11,7 @@ import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-pr
 import { connectNodeApi } from "@maiaos/sdk/node";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { builtNodeHeadroomEnvironment } from "../../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../../testing/built-node-environment.js";
 
 import {
   type PiRpcAuthorizationProjection,
@@ -173,8 +173,7 @@ const startNode = async (root: string): Promise<ChildProcess> => {
     {
       env: {
         ...process.env,
-        ...builtNodeHeadroomEnvironment,
-        ["MAIA_NODE_COMPILE_CACHE"]: "0",
+        ...builtNodeHomeEnvironment(join(root, "maia-home")),
         ["MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION"]: "1",
         ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
         ["MAIA_TEST_MODE"]: "1",

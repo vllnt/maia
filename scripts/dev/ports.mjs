@@ -10,7 +10,7 @@ import { realpathSync } from "node:fs";
  * records a dev worktree's slot (isolation.mjs); other checkouts derive it
  * from their path. Each block holds the fixed dev-server ports and, from
  * `leaseOffset` on, the range the worktree's dev Node leases to Sessions
- * (MAIA_PORT_RANGE). Nothing takes the block's first port: Desktop
+ * (`port_range` in its config.toml). Nothing takes the block's first port: Desktop
  * development runs no listener.
  */
 

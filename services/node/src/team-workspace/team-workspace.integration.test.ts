@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { teamWorkspaceBootstrapApplyResultSchema } from "@maiaos/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 
-import { builtNodeHeadroomEnvironment } from "../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../testing/built-node-environment.js";
 
 import { PTY_RUNNER } from "./testing/pty-runner.js";
 
@@ -64,6 +64,8 @@ afterEach(async () => {
 const makeWorkspace = async (): Promise<Workspace> => {
   const root = await mkdtemp(join(tmpdir(), "mbs-"));
   roots.add(root);
+  const home = await mkdtemp(join(tmpdir(), "mbs-home-"));
+  roots.add(home);
   const shim = join(root, "shim");
   await mkdir(shim);
   await writeFile(
@@ -78,8 +80,7 @@ const makeWorkspace = async (): Promise<Workspace> => {
     ...Object.fromEntries([
       ["MAIA_TEST_MODE", "1"],
       ["MAIA_CLI_TEST_RUNTIME_ROOT", root],
-      ...Object.entries(builtNodeHeadroomEnvironment),
-      ["MAIA_NODE_COMPILE_CACHE", "0"],
+      ...Object.entries(builtNodeHomeEnvironment(home)),
       ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
       ["PATH", `${shim}:${process.env.PATH ?? ""}`],
     ]),

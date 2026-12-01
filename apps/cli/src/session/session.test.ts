@@ -162,7 +162,7 @@ void test("session create refuses unsafe host-authority combinations before the 
 const memoryError = {
   code: "saturated",
   message:
-    "Host memory headroom refused: measured 8 % available; required >= 10 % available (MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT).",
+    "Host memory headroom refused: measured 8 % available; required >= 10 % available (node.min_memory_available_percent).",
   retryable: true,
 };
 const memoryRefusal: ScriptedAnswer = { error: memoryError, ok: false };
@@ -176,7 +176,7 @@ void test("a new Session refused for low host memory names the threshold setting
   const text = await runCreate(create, false, memoryRefusal);
   assert.equal(text.code, 75);
   assert.equal(text.stdout, "");
-  assert.match(text.stderr, /MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT/u);
+  assert.match(text.stderr, /node\.min_memory_available_percent/u);
   assert.match(text.stderr, /required >= 10 % available/u);
   // The Node refused it: the CLI sent the request and made no decision of its own.
   assert.equal(json.requests.length, 1);

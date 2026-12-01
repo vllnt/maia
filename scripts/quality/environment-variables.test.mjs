@@ -15,25 +15,16 @@ import {
   WEBHOOK_SECRET_ENV_PREFIX,
 } from "../../packages/protocol/src/webhooks/policy.ts";
 import { repositoryRoot } from "../dev/environment.mjs";
-import {
-  initializeFixtureRepository,
-  runIsolatedGit,
-} from "../lib/process.mjs";
 
 import {
   checkEnvironmentVariables,
-  deprecatedAliases,
-  deprecatedVariableNames,
   ENVIRONMENT_VARIABLE_FAMILIES,
   ENVIRONMENT_VARIABLES,
-  expiredAliases,
-  newestCanary,
   readShippedVariables,
   USER_FACING_LIMIT,
 } from "./environment-variables.mjs";
 
 const SELF = "scripts/quality/environment-variables.mjs";
-const ALIAS_FILE = "packages/agent/src/config/deprecated-variables.ts";
 
 /** @param {ReadonlyArray<string>} names @returns {ReadonlyArray<{ name: string; where: string }>} */
 const readsOf = (names) =>
@@ -88,7 +79,6 @@ void test("the shipped source reads only listed variables, and at most five are 
   assert.ok(reads.length > 50, `${String(reads.length)} reads found`);
   assert.deepEqual(
     checkEnvironmentVariables({
-      deprecated: deprecatedVariableNames(),
       families: ENVIRONMENT_VARIABLE_FAMILIES,
       reads,
       registry: ENVIRONMENT_VARIABLES,
@@ -104,7 +94,6 @@ const findingsOfLine = (line, families) => {
   let findings = [];
   withTree([["apps/web/src/form.tsx", `${line}\n`]], (root) => {
     findings = checkEnvironmentVariables({
-      deprecated: [],
       families,
       reads: [...readsOf(families), ...readShippedVariables(root)],
       registry: {},
@@ -165,7 +154,6 @@ void test("a form placeholder with angle brackets is not a variable name, with o
 void test("a listed family that nothing reads fails as stale", () => {
   assert.deepEqual(
     checkEnvironmentVariables({
-      deprecated: [],
       families: ["MAIA_GONE_FAMILY_"],
       reads: readsOf(["MAIA_HOME"]),
       registry: { user: ["MAIA_HOME"] },
@@ -174,16 +162,6 @@ void test("a listed family that nothing reads fails as stale", () => {
       `${SELF}: [stale] the family MAIA_GONE_FAMILY_ is listed but no shipped source reads a name under it; delete it from the families`,
     ],
   );
-});
-
-void test("every alias of a moved key is read by shipped source, so the list of aliases is not stale", () => {
-  const names = new Set(
-    readShippedVariables(repositoryRoot).map(({ name }) => name),
-  );
-  assert.equal(deprecatedVariableNames().length, 15);
-  deprecatedVariableNames().forEach((name) => {
-    assert.ok(names.has(name), `${name} is read`);
-  });
 });
 
 void test("the list keeps each kind sorted", () => {
@@ -197,7 +175,6 @@ void test("a sixth user-facing variable fails naming all six", () => {
   const user = [...ENVIRONMENT_VARIABLES.user, ...planted];
   assert.equal(user.length, USER_FACING_LIMIT + 1);
   const findings = checkEnvironmentVariables({
-    deprecated: deprecatedVariableNames(),
     families: ENVIRONMENT_VARIABLE_FAMILIES,
     reads: [
       ...readShippedVariables(repositoryRoot),
@@ -218,7 +195,6 @@ void test("a fifth user-facing variable passes", () => {
   assert.equal(user.length, USER_FACING_LIMIT);
   assert.deepEqual(
     checkEnvironmentVariables({
-      deprecated: [],
       reads: readsOf(user),
       registry: { user },
     }),
@@ -229,7 +205,6 @@ void test("a fifth user-facing variable passes", () => {
 void test("a variable that no list holds fails naming the file, the line and the variable", () => {
   assert.deepEqual(
     checkEnvironmentVariables({
-      deprecated: [],
       reads: [
         { name: "MAIA_HOME", where: "apps/cli/src/home.ts:3" },
         { name: "MAIA_NEW_SETTING", where: "packages/agent/src/read.ts:12" },
@@ -242,21 +217,9 @@ void test("a variable that no list holds fails naming the file, the line and the
   );
 });
 
-void test("a deprecated alias needs no entry in the list", () => {
-  assert.deepEqual(
-    checkEnvironmentVariables({
-      deprecated: ["MAIA_OLD_SETTING"],
-      reads: readsOf(["MAIA_OLD_SETTING"]),
-      registry: {},
-    }),
-    [],
-  );
-});
-
 void test("a listed variable that nothing reads fails as stale", () => {
   assert.deepEqual(
     checkEnvironmentVariables({
-      deprecated: [],
       reads: readsOf(["MAIA_HOME"]),
       registry: { test: ["MAIA_GONE_SWITCH"], user: ["MAIA_HOME"] },
     }),
@@ -266,18 +229,16 @@ void test("a listed variable that nothing reads fails as stale", () => {
   );
 });
 
-void test("a variable with two kinds fails, and so does an alias that the list holds too", () => {
+void test("a variable with two kinds fails", () => {
   assert.deepEqual(
     checkEnvironmentVariables({
-      deprecated: ["MAIA_OLD_SETTING"],
-      reads: readsOf(["MAIA_BOTH", "MAIA_OLD_SETTING"]),
+      reads: readsOf(["MAIA_BOTH"]),
       registry: {
-        internal: ["MAIA_BOTH", "MAIA_OLD_SETTING"],
+        internal: ["MAIA_BOTH"],
         test: ["MAIA_BOTH"],
       },
     }),
     [
-      `${SELF}: [listed-twice] MAIA_OLD_SETTING is "deprecated" and "internal"; keep one kind, and delete it from the list: the Node's deprecated aliases are listed once, in DEPRECATED_VARIABLES`,
       `${SELF}: [listed-twice] MAIA_BOTH is "internal" and "test"; keep one kind`,
     ],
   );
@@ -305,7 +266,6 @@ void test("a planted variable in a source tree fails the check end to end", () =
     (root) => {
       assert.deepEqual(
         checkEnvironmentVariables({
-          deprecated: [],
           reads: readShippedVariables(root),
           registry: {},
         }),
@@ -315,130 +275,4 @@ void test("a planted variable in a source tree fails the check end to end", () =
       );
     },
   );
-});
-
-/** A repository with one commit and the given tags. @param {ReadonlyArray<string>} tags @param {(root: string) => void} run */
-const withTags = (tags, run) => {
-  const root = mkdtempSync(join(tmpdir(), "maia-canary-tags-"));
-  try {
-    initializeFixtureRepository(root);
-    writeFileSync(join(root, "file.txt"), "one\n");
-    runIsolatedGit({ arguments: ["add", "file.txt"], cwd: root });
-    runIsolatedGit({
-      arguments: ["commit", "--quiet", "-m", "chore: fixture"],
-      cwd: root,
-    });
-    tags.forEach((tag) => {
-      runIsolatedGit({ arguments: ["tag", tag], cwd: root });
-    });
-    run(root);
-  } finally {
-    rmSync(root, { force: true, recursive: true });
-  }
-};
-
-/** @type {ReadonlyArray<{ lastCanary: number; variable: string }>} */
-const PLANTED = [
-  { lastCanary: 5, variable: "MAIA_OLD_SETTING" },
-  { lastCanary: 9, variable: "MAIA_NEWER_SETTING" },
-];
-
-/** @param {{ line: string; sequence: number }} [newest] */
-const expiredNames = (newest) =>
-  expiredAliases({ aliases: PLANTED, newest }).map(
-    (finding) => /\[expired-alias\] (\w+) /u.exec(finding)?.[1],
-  );
-
-const newest = newestCanary(repositoryRoot);
-
-void test("every alias records a last canary", () => {
-  deprecatedAliases().forEach(({ lastCanary, variable }) => {
-    assert.ok(Number.isSafeInteger(lastCanary) && lastCanary > 0, variable);
-  });
-  assert.equal(deprecatedAliases().length, deprecatedVariableNames().length);
-});
-
-void test("the docs page names the one last canary that every alias records", () => {
-  const recorded = new Set(
-    deprecatedAliases().map(({ lastCanary }) => lastCanary),
-  );
-  assert.equal(recorded.size, 1, "the aliases record different last canaries");
-  assert.ok(
-    readFileSync(
-      join(repositoryRoot, "docs/getting-started/node-settings.mdx"),
-      "utf8",
-    ).includes(`ends at canary ${String([...recorded][0])} of the`),
-    "docs/getting-started/node-settings.mdx names another last canary",
-  );
-});
-
-void test(
-  "no alias outlives its last canary, by the canary tags of this clone",
-  { skip: newest === undefined ? "this clone has no canary tags" : false },
-  () => {
-    assert.deepEqual(
-      expiredAliases({ aliases: deprecatedAliases(), newest }),
-      [],
-    );
-  },
-);
-
-void test("an alias is named once the newest canary is after its last", () => {
-  assert.deepEqual(expiredNames({ line: "0.1.0", sequence: 4 }), []);
-  assert.deepEqual(expiredNames({ line: "0.1.0", sequence: 5 }), []);
-  assert.deepEqual(expiredNames({ line: "0.1.0", sequence: 6 }), [
-    "MAIA_OLD_SETTING",
-  ]);
-  assert.deepEqual(expiredNames({ line: "0.1.0", sequence: 9 }), [
-    "MAIA_OLD_SETTING",
-  ]);
-  assert.deepEqual(expiredNames({ line: "0.1.0", sequence: 10 }), [
-    "MAIA_OLD_SETTING",
-    "MAIA_NEWER_SETTING",
-  ]);
-});
-
-void test("a canary of another line ends every alias, and a clone with no canary tag names none", () => {
-  assert.deepEqual(expiredNames({ line: "0.2.0", sequence: 1 }), [
-    "MAIA_OLD_SETTING",
-    "MAIA_NEWER_SETTING",
-  ]);
-  assert.deepEqual(expiredNames(), []);
-});
-
-void test("a finding names the alias, its last canary, the newest canary and the fix", () => {
-  assert.deepEqual(
-    expiredAliases({
-      aliases: PLANTED.slice(0, 1),
-      newest: { line: "0.1.0", sequence: 6 },
-    }),
-    [
-      `${ALIAS_FILE}: [expired-alias] MAIA_OLD_SETTING was read up to canary 5 of the 0.1.0 line and 0.1.0-canary.6 is out; delete its entry and the code that reads it, and its row in docs/getting-started/node-settings.mdx`,
-    ],
-  );
-});
-
-void test("the newest canary is the highest number of the highest line in the tags", () => {
-  withTags(
-    [
-      "v0.1.0-canary.9",
-      "v0.1.0-canary.10",
-      "v0.0.7-canary.99",
-      "v0.1.0",
-      "v0.1.0-nightly.1",
-      "v0.1.0-canary.0",
-    ],
-    (root) => {
-      assert.deepEqual(newestCanary(root), { line: "0.1.0", sequence: 10 });
-    },
-  );
-  withTags(["v0.1.0-canary.64", "v0.2.0-canary.1"], (root) => {
-    assert.deepEqual(newestCanary(root), { line: "0.2.0", sequence: 1 });
-  });
-  withTags(["v0.1.0"], (root) => {
-    assert.equal(newestCanary(root), undefined);
-  });
-  withTags([], (root) => {
-    assert.equal(newestCanary(root), undefined);
-  });
 });

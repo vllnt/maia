@@ -9,7 +9,7 @@ import { Deferred, Effect, FileSystem, Layer, Stream } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { expect } from "vitest";
 
-import { builtNodeHeadroomEnvironment } from "../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../testing/built-node-environment.js";
 
 import { SHIPPED_MAIA } from "./shipped-definitions.js";
 
@@ -39,7 +39,7 @@ it.effect(
         ["HOME", root],
         ["MAIA_TEST_MODE", "1"],
         ["MAIA_CLI_TEST_RUNTIME_ROOT", root],
-        ...Object.entries(builtNodeHeadroomEnvironment),
+        ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`)),
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"],
         ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
         ["PATH", `${dirname(process.execPath)}:/usr/bin:/bin`],

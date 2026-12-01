@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  checkNodeSettings,
-  MaiaConfigError,
-  parseMaiaConfig,
-} from "./config.js";
+import { MaiaConfigError, parseMaiaConfig } from "./config.js";
 import type { NodeSettings } from "./schema.js";
 
 const FILE = "/srv/maia/config.toml";
@@ -484,24 +480,4 @@ void test("an unknown node key fails, and an environment variable's spelling is 
     refused("[node]\nheadroom = true\n").message,
     `${FILE}:2: node.headroom: unknown setting`,
   );
-});
-
-void test("a node value that did not come from the file is checked by the same schema, one problem per key, without the value", () => {
-  assert.deepEqual(checkNodeSettings(NODE_DEFAULTS), {
-    settings: NODE_DEFAULTS,
-  });
-  assert.deepEqual(
-    checkNodeSettings({ ...NODE_DEFAULTS, secretStore: "managed" }).settings,
-    { ...NODE_DEFAULTS, secretStore: "managed" },
-  );
-  const { problems } = checkNodeSettings({
-    ...NODE_DEFAULTS,
-    maxActiveSessions: 99,
-    portRange: "41000",
-  });
-  assert.deepEqual(problems?.map(({ key }) => key).toSorted(), [
-    "maxActiveSessions",
-    "portRange",
-  ]);
-  assert.doesNotMatch(JSON.stringify(problems), /99|41000/u);
 });

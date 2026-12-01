@@ -40,7 +40,7 @@ import {
   createInteractionTestRepository,
   interactionTestPlatform,
 } from "../../../testing/built-interaction.js";
-import { builtNodeHeadroomEnvironment } from "../../../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../../../testing/built-node-environment.js";
 
 // G01: the SDK's browser stream relay against the built Node's own panel. A
 // person signs in with an operator pairing code; the relay then tickets each
@@ -67,9 +67,8 @@ const makeRoot = Effect.acquireRelease(
 );
 
 const environment = (at: string) => ({
-  ...builtNodeHeadroomEnvironment,
+  ...builtNodeHomeEnvironment(join(at, "maia-home")),
   ["HOME"]: at,
-  ["MAIA_HOME"]: join(at, "maia-home"),
   ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
   ["MAIA_NODE_TEST_PANEL_DIRECTORY"]: join(at, "panel"),
   ["MAIA_NODE_TEST_RUNTIME_ROOT"]: at,

@@ -313,7 +313,6 @@ const hostileEnvironment = Object.fromEntries([
     "MAIA_LAB_GATEWAY_KEY_COMMAND",
     "MAIA_NODE",
     "MAIA_NODE_TEST_RUNTIME_ROOT",
-    "MAIA_PORT_RANGE",
     "MAIA_SESSION_CREDENTIAL",
     "OPENAI_API_KEY",
     "XDG_CONFIG_HOME",
@@ -2224,7 +2223,7 @@ const exited = async (ended) => {
 
 /** A stand-in Node entry point that reports its launch environment and exits. */
 const stubNodeSource = `const { existsSync, readFileSync } = await import("node:fs");
-console.log(JSON.stringify({ cgroup: existsSync("/proc/self/cgroup") ? readFileSync("/proc/self/cgroup", "utf8").trim() : undefined, home: process.env.HOME, keys: Object.keys(process.env).sort(), range: process.env.MAIA_PORT_RANGE, tmp: process.env.TMPDIR }));`;
+console.log(JSON.stringify({ cgroup: existsSync("/proc/self/cgroup") ? readFileSync("/proc/self/cgroup", "utf8").trim() : undefined, home: process.env.HOME, keys: Object.keys(process.env).sort(), range: /port_range = "([^"]*)"/u.exec(readFileSync(process.env.MAIA_HOME + "/config.toml", "utf8"))?.[1], tmp: process.env.TMPDIR }));`;
 
 /**
  * Launches the stand-in Node of a sandbox checkout, as a child of the test or
@@ -2286,13 +2285,7 @@ void test(
     await exited(launch());
     const { cgroup, keys } = stubReport(log);
     assert.ok(cgroup.endsWith(`/${labUnit(node)}/node`), cgroup);
-    assert.deepEqual(
-      keys,
-      Object.keys({
-        ...labEnvironment(node, lab),
-        ["MAIA_PORT_RANGE"]: "21510-21519",
-      }).sort(),
-    );
+    assert.deepEqual(keys, Object.keys(labEnvironment(node, lab)).sort());
     assert.equal(statSync(log).mode & 0o777, 0o600);
   },
 );

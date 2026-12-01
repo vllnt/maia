@@ -31,10 +31,14 @@ import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-pr
 import { connectNodeApi } from "@maiaos/sdk/node";
 import { Effect } from "effect";
 import * as Predicate from "effect/Predicate";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
 import { LATEST_SCHEMA_VERSION } from "../storage/schema/index.js";
-import { builtNodeHeadroomEnvironment } from "../testing/built-node-environment.js";
+import {
+  builtNodeConfig,
+  builtNodeHomeEnvironment,
+  uncachedNodeHome,
+} from "../testing/built-node-environment.js";
 
 import {
   AUTHENTICATED_READINESS_P95_BUDGET_MS,
@@ -62,10 +66,10 @@ const CLI_BIN_PATH = fileURLToPath(
  * Every sample and spawn here runs with the compile cache off, so startup
  * history stays comparable and nothing writes to the real state folder.
  */
-const UNCACHED_ENVIRONMENT = {
-  ...process.env,
-  ["MAIA_NODE_COMPILE_CACHE"]: "0",
-};
+const uncachedHome = uncachedNodeHome();
+const UNCACHED_ENVIRONMENT = uncachedHome.environment;
+/** The Maia home of every Node `spawnNode` starts, outside each runtime root. */
+const nodeHome = await mkdtemp(join(tmpdir(), "m-home-"));
 /** A hang guard for every wait on a child process: a boot takes 0.2 s idle, and a starved one has passed 2 s. */
 const PROCESS_DEADLINE_MS = 8000;
 const PROCESS_MAX_OUTPUT_BYTES = 64 * 1024;
@@ -142,6 +146,11 @@ const stopChild = async (child: ChildProcess): Promise<void> => {
   }
 };
 
+afterAll(async () => {
+  uncachedHome.remove();
+  await rm(nodeHome, { force: true, recursive: true });
+});
+
 afterEach(async () => {
   await Promise.all([...children].map((child) => stopChild(child)));
   await Promise.all(
@@ -157,11 +166,9 @@ const spawnNode = (
 ): ChildProcess => {
   const environment = {
     ...process.env,
-    ...builtNodeHeadroomEnvironment,
+    ...builtNodeHomeEnvironment(nodeHome),
     ...options.environment,
     ["MAIA_DESKTOP_PARENT_PIPE"]: options.parentPipe === true ? "1" : "0",
-    ["MAIA_HOME"]: root,
-    ["MAIA_NODE_COMPILE_CACHE"]: "0",
     ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
     ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
     ["MAIA_TEST_MODE"]: "1",
@@ -1075,25 +1082,28 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
     expect(await waitForExit(restarted.child)).toBe(0);
   }, 45_000);
 
-  it("starts under the [node] table, and a deprecated variable wins with one warning", async () => {
+  it("starts under the [node] table, and ignores the variable that set a key up to canary 65", async () => {
     const root = await mkdtemp(join(tmpdir(), "m-"));
+    const home = await mkdtemp(join(tmpdir(), "m-own-home-"));
+    runtimeRoots.add(home);
     await writeFile(
-      join(root, "config.toml"),
-      '[node]\nheadless_approvals = "off"\nmax_active_sessions = 3\ndefault_account_sessions = 5\n',
+      join(home, "config.toml"),
+      `${builtNodeConfig}headless_approvals = "off"\nmax_active_sessions = 3\ndefault_account_sessions = 5\n`,
     );
     const node = await startNode(root, {
-      environment: { ["MAIA_NODE_MAX_ACTIVE_SESSIONS"]: "4" },
+      environment: {
+        ["MAIA_HOME"]: home,
+        ["MAIA_NODE_MAX_ACTIVE_SESSIONS"]: "4",
+      },
     });
     const status = await call(node, "node.status");
     expect(status.payload).toMatchObject({
       result: {
-        admissionCaps: { defaultAccountSessions: 5, maximumActiveSessions: 4 },
+        admissionCaps: { defaultAccountSessions: 5, maximumActiveSessions: 3 },
         headlessApprovals: "off",
       },
     });
-    expect(
-      node.stderr().match(/MAIA_NODE_MAX_ACTIVE_SESSIONS is deprecated/gu),
-    ).toHaveLength(1);
+    expect(node.stderr()).not.toContain("MAIA_NODE_MAX_ACTIVE_SESSIONS");
     await call(node, "node.shutdown");
     expect(await waitForExit(node.child)).toBe(0);
   });

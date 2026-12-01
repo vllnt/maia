@@ -22,7 +22,7 @@ import {
   captureCliOutput,
   spoolDiagnostics,
 } from "./built-cli-output.js";
-import { builtNodeHeadroomEnvironment } from "./built-node-environment.js";
+import { builtNodeHomeEnvironment } from "./built-node-environment.js";
 
 export const interactionTestProfile = "built-interactions";
 export const interactionTestPlatform = Layer.mergeAll(
@@ -45,7 +45,7 @@ export const interactionTestEnvironment = (root: string) =>
     ["TMPDIR", root],
     ["MAIA_TEST_MODE", "1"],
     ["MAIA_CLI_TEST_RUNTIME_ROOT", root],
-    ...Object.entries(builtNodeHeadroomEnvironment),
+    ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`)),
     ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"],
     ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
     ["PATH", `${dirname(process.execPath)}:/usr/bin:/bin`],

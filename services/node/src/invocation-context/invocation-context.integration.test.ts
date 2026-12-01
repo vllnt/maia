@@ -12,7 +12,7 @@ import {
 import { connectNodeApi } from "@maiaos/sdk/node";
 import { afterEach, expect, it } from "vitest";
 
-import { builtNodeHeadroomEnvironment } from "../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../testing/built-node-environment.js";
 
 const roots = new Set<string>();
 const builtChildren = new Set<ChildProcess>();
@@ -102,8 +102,7 @@ const startBuiltNode = async (root: string) => {
     {
       env: {
         ...process.env,
-        ...builtNodeHeadroomEnvironment,
-        ["MAIA_NODE_COMPILE_CACHE"]: "0",
+        ...builtNodeHomeEnvironment(join(root, "maia-home")),
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
         ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
         ["MAIA_TEST_MODE"]: "1",
@@ -138,7 +137,6 @@ const runContextShow = (
       env: {
         ...process.env,
         ["MAIA_CLI_TEST_RUNTIME_ROOT"]: root,
-        ["MAIA_NODE_COMPILE_CACHE"]: "0",
         ["MAIA_TEST_MODE"]: "1",
         ...extra.env,
       },
@@ -256,7 +254,6 @@ it.skipIf(process.platform === "win32")(
         env: {
           ...process.env,
           ["MAIA_CLI_TEST_RUNTIME_ROOT"]: join(tmpdir(), "m-context-missing"),
-          ["MAIA_NODE_COMPILE_CACHE"]: "0",
           ["MAIA_TEST_MODE"]: "1",
         },
         timeout: 8000,

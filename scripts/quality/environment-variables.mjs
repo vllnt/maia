@@ -3,14 +3,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 
-import {
-  COMPILE_CACHE_ALIAS,
-  DEPRECATED_VARIABLES,
-  DEPRECATED_VARIABLES_CANARY_LINE,
-} from "../../packages/agent/src/config/deprecated-variables.ts";
 import { WEBHOOK_SECRET_ENV_PREFIX } from "../../packages/protocol/src/webhooks/policy.ts";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { runChecked } from "../lib/process.mjs";
 
 /**
  * Environment variable lint (CFG-1b): a person runs Maia with no environment
@@ -23,19 +17,14 @@ import { runChecked } from "../lib/process.mjs";
  * - `unclassified`: a shipped source reads a name that the list does not hold
  *   and no family covers.
  * - `user-facing-limit`: more than `USER_FACING_LIMIT` names are `user`.
- * - `listed-twice`: a name has two kinds, or is a deprecated alias that the
- *   list holds as well.
+ * - `listed-twice`: a name has two kinds.
  * - `stale`: the list holds a name, or a family, that no shipped source reads.
- * - `expired-alias`: a deprecated alias is still listed after the last canary
- *   that reads it, per the newest canary tag of the clone.
  *
  * Shipped source is the `src` of every app, package and service, the Desktop
  * `src-tauri/src` and the Node launcher; test files and `testing` and
  * `fixtures` folders are not shipped source. The standard network variables (`HTTPS_PROXY`,
  * `NO_PROXY`, `NODE_EXTRA_CA_CERTS`) and the platform's own (`HOME`, `PATH`,
  * `XDG_STATE_HOME`) belong to the platform, not to Maia, and are not counted.
- * The aliases of the keys that moved into `[node]` come from the one list the
- * Node reads, `DEPRECATED_VARIABLES`, and are not counted either.
  */
 
 export const USER_FACING_LIMIT = 5;
@@ -107,8 +96,6 @@ export const ENVIRONMENT_VARIABLES = {
 export const ENVIRONMENT_VARIABLE_FAMILIES = [WEBHOOK_SECRET_ENV_PREFIX];
 
 /** @typedef {Readonly<{ name: string; where: string }>} Read */
-/** @typedef {Readonly<{ lastCanary: number; variable: string }>} Alias */
-/** @typedef {Readonly<{ line: string; sequence: number }>} Newest */
 /** @typedef {Readonly<{ build?: ReadonlyArray<string>; internal?: ReadonlyArray<string>; removed?: ReadonlyArray<string>; test?: ReadonlyArray<string>; user?: ReadonlyArray<string> }>} Registry */
 
 const SELF = "scripts/quality/environment-variables.mjs";
@@ -177,77 +164,14 @@ export const readShippedVariables = (root) =>
       ),
   );
 
-/** The aliases the Node still lists, from the lists the Node reads. */
-export const deprecatedAliases = () => [
-  COMPILE_CACHE_ALIAS,
-  ...DEPRECATED_VARIABLES,
-];
-
-export const deprecatedVariableNames = () =>
-  deprecatedAliases().map(({ variable }) => variable);
-
-const ALIASES = "packages/agent/src/config/deprecated-variables.ts";
-const CANARY_TAG = /^v(\d+)\.(\d+)\.(\d+)-canary\.([1-9]\d*)$/u;
-
-/**
- * The newest canary that the clone's tags name, by number rather than by
- * text (canary.10 follows canary.9), or undefined when it has none: a shallow
- * checkout fetches no tags, and the check then has nothing to compare.
- * @param {string} root
- * @returns {Newest | undefined}
- */
-export const newestCanary = (root) => {
-  const newest = runChecked({
-    arguments: ["tag", "--list", "v*-canary.*"],
-    command: "git",
-    cwd: root,
-  })
-    .split("\n")
-    .flatMap((tag) => {
-      const match = CANARY_TAG.exec(tag.trim());
-      return match === null ? [] : [match.slice(1).map(Number)];
-    })
-    .toSorted(
-      (left, right) =>
-        (left[0] ?? 0) - (right[0] ?? 0) ||
-        (left[1] ?? 0) - (right[1] ?? 0) ||
-        (left[2] ?? 0) - (right[2] ?? 0) ||
-        (left[3] ?? 0) - (right[3] ?? 0),
-    )
-    .at(-1);
-  return newest === undefined
-    ? undefined
-    : { line: newest.slice(0, 3).join("."), sequence: newest[3] ?? 0 };
-};
-
-/**
- * A finding for each alias that outlived its last canary: the newest canary is
- * after it, so the Node ignores the alias and its entry and reads can go. A
- * canary of another line ends every alias, as the Node ignores them there.
- * @param {{ aliases: ReadonlyArray<Alias>; newest: Newest | undefined }} input
- */
-export const expiredAliases = ({ aliases, newest }) =>
-  newest === undefined
-    ? []
-    : aliases
-        .filter(
-          ({ lastCanary }) =>
-            newest.line !== DEPRECATED_VARIABLES_CANARY_LINE ||
-            newest.sequence > lastCanary,
-        )
-        .map(
-          ({ lastCanary, variable }) =>
-            `${ALIASES}: [expired-alias] ${variable} was read up to canary ${String(lastCanary)} of the ${DEPRECATED_VARIABLES_CANARY_LINE} line and ${newest.line}-canary.${String(newest.sequence)} is out; delete its entry and the code that reads it, and its row in docs/getting-started/node-settings.mdx`,
-        );
-
 /**
  * The kind of every listed name, and a finding for each name with two kinds.
- * @param {Registry} registry @param {ReadonlyArray<string>} deprecated
+ * @param {Registry} registry
  * @returns {{ findings: ReadonlyArray<string>; kinds: ReadonlyMap<string, string> }}
  */
-const classify = (registry, deprecated) => {
+const classify = (registry) => {
   /** @type {Map<string, string>} */
-  const kinds = new Map(deprecated.map((name) => [name, "deprecated"]));
+  const kinds = new Map();
   /** @type {Array<string>} */
   const findings = [];
   Object.entries(registry).forEach(([kind, names]) => {
@@ -257,12 +181,8 @@ const classify = (registry, deprecated) => {
         kinds.set(name, kind);
         return;
       }
-      const fix =
-        first === "deprecated"
-          ? ", and delete it from the list: the Node's deprecated aliases are listed once, in DEPRECATED_VARIABLES"
-          : "";
       findings.push(
-        `${SELF}: [listed-twice] ${name} is "${first}" and "${kind}"; keep one kind${fix}`,
+        `${SELF}: [listed-twice] ${name} is "${first}" and "${kind}"; keep one kind`,
       );
     });
   });
@@ -313,7 +233,6 @@ const unlistedFindings = ({ families, kinds, reads }) => {
 /**
  * Pure: every finding, in a stable order.
  * @param {Readonly<{
- *   deprecated: ReadonlyArray<string>;
  *   families?: ReadonlyArray<string>;
  *   limit?: number;
  *   reads: ReadonlyArray<Read>;
@@ -322,13 +241,12 @@ const unlistedFindings = ({ families, kinds, reads }) => {
  * @returns {ReadonlyArray<string>}
  */
 export const checkEnvironmentVariables = ({
-  deprecated,
   families = [],
   limit = USER_FACING_LIMIT,
   reads,
   registry,
 }) => {
-  const { findings, kinds } = classify(registry, deprecated);
+  const { findings, kinds } = classify(registry);
   const read = new Set(reads.map(({ name }) => name));
   return [
     ...findings,
@@ -352,18 +270,11 @@ if (isDirectRun(import.meta.url)) {
       ? [
           "environment-variables: no shipped source found under apps, packages and services",
         ]
-      : [
-          ...checkEnvironmentVariables({
-            deprecated: deprecatedVariableNames(),
-            families: ENVIRONMENT_VARIABLE_FAMILIES,
-            reads,
-            registry: ENVIRONMENT_VARIABLES,
-          }),
-          ...expiredAliases({
-            aliases: deprecatedAliases(),
-            newest: newestCanary(repositoryRoot),
-          }),
-        ];
+      : checkEnvironmentVariables({
+          families: ENVIRONMENT_VARIABLE_FAMILIES,
+          reads,
+          registry: ENVIRONMENT_VARIABLES,
+        });
   findings.forEach((message) => {
     console.error(message);
   });

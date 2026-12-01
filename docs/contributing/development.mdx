@@ -233,20 +233,15 @@ names the file, the line and the rule.
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `unclassified`      | A shipped source reads no `MAIA_` name that the list lacks. List one as `internal` or `build` only when Maia alone sets it, and as `test` only for a test hook. |
 | `user-facing-limit` | At most 5 names are `user`. Move a sixth into a `config.toml` key or a command option.                                                                          |
-| `listed-twice`      | A name has one kind, and the Node's deprecated aliases are not in the list.                                                                                     |
+| `listed-twice`      | A name has one kind.                                                                                                                                            |
 | `stale`             | A listed name is read by some shipped source; delete the entry with the last read.                                                                              |
-| `expired-alias`     | A deprecated alias is not listed after its last canary. The check reads the newest `v*-canary.*` tag of the clone and skips itself when the clone has none.     |
 
 The standard network variables and the platform's own (`HOME`, `PATH`,
-`XDG_STATE_HOME`) belong to the platform and are not counted. The aliases of
-the keys that moved into `[node]` are listed once, in `DEPRECATED_VARIABLES`
-of `@maiaos/agent`, and are not counted either; the Node reads that list. Each
-entry records its `lastCanary`, the Node ignores the alias after it, and the
-`expired-alias` finding names an entry to delete once a newer canary is out. A build
-from source has the version `0.0.0` and always honors the aliases, so the dev
-and lab scripts that set `MAIA_PORT_RANGE`, and the built-Node test harness
-that sets `MAIA_NODE_HEADROOM_ENABLED`, keep working, and each Node they start
-writes one deprecation warning to standard error.
+`XDG_STATE_HOME`) belong to the platform and are not counted. A dev or lab
+Node, and the built Node a test starts, gets its settings from the
+`config.toml` of its own Maia home: the dev and lab scripts write the Session
+`port_range` there, and the test helpers turn the compile cache and host
+headroom admission off.
 
 ### Add-a-harness check
 
@@ -917,7 +912,7 @@ derives its block from its path. `pnpm dev:worktree list` and
 | first + 4         | loopback sshd of `pnpm dev:lab up --ssh`                                | none                        |
 | first + 5         | web app's HTTPS front for the dev server                                | none                        |
 | first + 6, 7      | web app E2E: Next server, then its HTTPS front                          | none                        |
-| first + 10 – last | ports the worktree's dev Node leases to Sessions (`MAIA_PORT_RANGE`)    | none; the block always wins |
+| first + 10 – last | ports the worktree's dev Node leases to Sessions (`port_range`)         | none; the block always wins |
 
 The Node's HTTP API listens on a loopback port it publishes in its runtime
 directory. The first start takes a free port; the Node keeps it in its state
@@ -1107,7 +1102,7 @@ pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them t
   another user's folder. A
   Node and the CLI get only `PATH`, `LANG`, `LC_ALL`, `TMPDIR`, `USER`,
   `LOGNAME` and `TERM` from your environment, plus their own `HOME`,
-  `MAIA_HOME` and `MAIA_PORT_RANGE` and, on Linux, the `XDG_RUNTIME_DIR` `up`
+  `MAIA_HOME`, whose `config.toml` holds the Node's `port_range`, and, on Linux, the `XDG_RUNTIME_DIR` `up`
   saw and the `XDG_STATE_HOME` in it. It keeps a Node's runtime folder out of a shared
   `/tmp`, where a Claude Code Session's read denial refuses to start
   (`read_denial_shared_ancestor`). Their `PATH` starts with two folders of the lab:

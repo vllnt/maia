@@ -30,7 +30,7 @@ import {
   createTerminal,
   terminalCreateRequestDigest,
 } from "../terminal/storage/index.js";
-import { builtNodeHeadroomEnvironment } from "../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../testing/built-node-environment.js";
 
 const NODE_BIN_PATH = fileURLToPath(
   new URL("../../dist/bin/maia-node.mjs", import.meta.url),
@@ -127,8 +127,7 @@ const startNode = async (
     {
       env: {
         ...process.env,
-        ...builtNodeHeadroomEnvironment,
-        ["MAIA_NODE_COMPILE_CACHE"]: "0",
+        ...builtNodeHomeEnvironment(join(root, "maia-home")),
         ...options.environment,
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
         ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
@@ -181,7 +180,6 @@ const runCli = (node: RunningNode, arguments_: readonly string[]) => {
     env: {
       ...process.env,
       ["MAIA_CLI_TEST_RUNTIME_ROOT"]: node.root,
-      ["MAIA_NODE_COMPILE_CACHE"]: "0",
       ["MAIA_TEST_MODE"]: "1",
     },
     maxBuffer: PROCESS_MAX_OUTPUT_BYTES,

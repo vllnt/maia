@@ -28,7 +28,7 @@ import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
 import { describe, expect } from "vitest";
 
 import { nodeDatabaseInternals } from "../storage/database/index.js";
-import { builtNodeHeadroomEnvironment } from "../testing/built-node-environment.js";
+import { builtNodeHomeEnvironment } from "../testing/built-node-environment.js";
 
 const PROFILES = ["built-isolation-alpha", "built-isolation-beta"] as const;
 const EXACT_NODE = process.execPath;
@@ -123,7 +123,7 @@ const startProfile = (root: string, profile: ProfileName) =>
         detached: true,
         env: Object.fromEntries([
           ["HOME", root],
-          ...Object.entries(builtNodeHeadroomEnvironment),
+          ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`)),
           ["MAIA_TEST_MODE", "1"],
           ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
           ["PATH", `${dirname(EXACT_NODE)}:/usr/bin:/bin`],

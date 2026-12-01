@@ -1,6 +1,6 @@
 ---
 title: Set the Node's limits and policy
-description: Set the Node's Session caps, headroom limits, port range, approvals and secret store in config.toml, and move off the deprecated environment variables.
+description: Set the Node's Session caps, headroom limits, port range, approvals and secret store in config.toml.
 ---
 
 The `[node]` table of `config.toml` holds the policy and the limits of the Maia Node. The file lives in the Maia home, which is `~/.maia` unless `MAIA_HOME` names another folder. A missing file or key means the default, so a Node that runs with no file and no variable needs nothing set.
@@ -104,30 +104,6 @@ For the whole set-up, the user service, the proxy's contract and troubleshooting
 
 ## Move off the environment variables
 
-Each key in the table below was an environment variable before. `min_disk_free_gib` never was: the settings file alone sets it. Each variable still works for one canary, as a deprecated alias:
-
-- While the variable is set, it wins over the key, and the Node writes one warning to standard error that names the variable. A key set in the file and its variable set in the environment is the same case: the environment value is used, and the warning says so.
-- A variable the Node cannot read as its key's type stops the Node at start and names the variable, never its value.
-- Each variable has a last canary, and every one listed here ends at canary 65 of the 0.1.0 line. After it, the Node ignores that variable: it reads the file alone and says nothing. A tooling check fails the build that still lists a variable after its last canary, so the list shrinks with each canary.
-
-| Variable                                  | Key                             | How the Node reads it                                                                                                               |
-| ----------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `MAIA_NODE_AUTO_RESUME_LIMIT`             | `auto_resume_limit`             | A whole number.                                                                                                                     |
-| `MAIA_NODE_MAX_ACTIVE_SESSIONS`           | `max_active_sessions`           | A whole number.                                                                                                                     |
-| `MAIA_NODE_DEFAULT_ACCOUNT_SESSIONS`      | `default_account_sessions`      | A whole number.                                                                                                                     |
-| `MAIA_NODE_HEADROOM_ENABLED`              | `headroom_enabled`              | `true`, `false`, `yes`, `no`, `on`, `off`, `1` or `0`.                                                                              |
-| `MAIA_NODE_MAX_LOAD_PER_CPU`              | `max_load_per_cpu`              | A number.                                                                                                                           |
-| `MAIA_NODE_MIN_DISK_FREE_PERCENT`         | `min_disk_free_percent`         | A number.                                                                                                                           |
-| `MAIA_NODE_MIN_MEMORY_AVAILABLE_PERCENT`  | `min_memory_available_percent`  | A number.                                                                                                                           |
-| `MAIA_NODE_WARN_MEMORY_AVAILABLE_PERCENT` | `warn_memory_available_percent` | A number.                                                                                                                           |
-| `MAIA_PORT_RANGE`                         | `port_range`                    | Text, as the key.                                                                                                                   |
-| `MAIA_NODE_HEADLESS_APPROVALS`            | `headless_approvals`            | Only `on` keeps grants on; any other value, empty included, turns them off.                                                         |
-| `MAIA_HOST_AUTHORITY`                     | `host_authority`                | Only `enabled` turns it on; any other value, empty included, leaves it disabled.                                                    |
-| `MAIA_SECRET_STORE`                       | `secret_store`                  | Text, as the key.                                                                                                                   |
-| `MAIA_NODE_TURN_ATTACHMENT_MAX_BYTES`     | `turn_attachment_max_bytes`     | A whole number.                                                                                                                     |
-| `MAIA_NODE_TURN_ATTACHMENT_TYPES`         | `turn_attachment_types`         | Text, as the key.                                                                                                                   |
-| `MAIA_NODE_COMPILE_CACHE`                 | `compile_cache`                 | `0` turns the cache off and any other value turns it on. The launcher reads it before the Node loads, so it writes its own warning. |
-
-The two switches fail closed: a typo never turns a grant on or opens host authority.
+Up to canary 65 of the 0.1.0 line, an environment variable could set most `[node]` keys as a deprecated alias. Later builds read none of them and warn of none: set the key in `config.toml` instead.
 
 The standard network variables stay as they are, and `config.toml` has keys for them too; see [the proxy and certificate settings](./settings.mdx).

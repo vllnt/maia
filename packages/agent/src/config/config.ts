@@ -6,8 +6,6 @@ import * as SchemaIssue from "effect/SchemaIssue";
 import {
   type MaiaConfig,
   maiaConfigSchema,
-  type NodeSettings,
-  nodeSettingsSchema,
   STRICT_DECODING,
 } from "./schema.js";
 import { type LineProblem, readToml, type TomlDocument } from "./toml.js";
@@ -94,38 +92,4 @@ export const parseMaiaConfig = (input: {
     return decoded.success;
   }
   throw fail(input.file, problems);
-};
-
-const decodeNodeSettings = Schema.decodeUnknownResult(
-  nodeSettingsSchema,
-  STRICT_DECODING,
-);
-
-export type NodeSettingsCheck =
-  | {
-      readonly problems: readonly {
-        readonly key: keyof NodeSettings;
-        readonly message: string;
-      }[];
-      readonly settings?: undefined;
-    }
-  | { readonly problems?: undefined; readonly settings: NodeSettings };
-
-/**
- * Checks a `[node]` value that did not come from the file, such as a
- * deprecated variable's reading, against the same schema. A refusal lists one
- * entry per key, in the schema's wording, and never the value.
- */
-export const checkNodeSettings = (candidate: unknown): NodeSettingsCheck => {
-  const decoded = decodeNodeSettings(candidate);
-  return Result.isSuccess(decoded)
-    ? { settings: decoded.success }
-    : {
-        problems: keyProblems(decoded.failure.issue).map(
-          ({ dotted, message }) => ({
-            key: dotted as keyof NodeSettings,
-            message,
-          }),
-        ),
-      };
 };
