@@ -429,7 +429,7 @@ void test("lets the Node pick the account for an executor kind", async () => {
     Effect.forEach(
       [
         ["--harness", "Gemini CLI"],
-        ["--harness", "codex-cli", "--model", "gpt-5"],
+        ["--harness", "pi", "--model", "gpt-5"],
         [
           "--harness",
           "codex-cli",
@@ -748,6 +748,104 @@ void test("refuses an unsupported or unplaced --effort before transport", async 
   results.forEach((result, index) => {
     assert.equal(result.exitCode, 64);
     assert.deepEqual(result.stdout, []);
+    assert.match(result.stderr, refusals[index]?.[1] ?? /unreachable/u);
+  });
+});
+
+void test("passes --model and --effort with a vendor executor kind to Session creation", async () => {
+  const created = await Promise.all(
+    (["claude-code", "codex-cli"] as const).map(async (kind) => {
+      const capture = createIo();
+      const seen: unknown[] = [];
+      const executor = {
+        connectionId: "connection_vendor",
+        effort: "xhigh",
+        kind,
+        model: "vendor/model-1.5",
+      } as const;
+      const cli = makeTestCli(
+        makeDependencies({
+          createSession: (input) => {
+            seen.push(input);
+            return Effect.succeed({
+              ok: true,
+              value: {
+                delivery: "new",
+                method: "session.create",
+                receipt,
+                session: { ...session, executor },
+              },
+            });
+          },
+        }),
+      );
+      const exitCode = await cli(
+        [
+          "session",
+          "create",
+          "--workspace",
+          session.workspaceId,
+          "--command-id",
+          receipt.commandId,
+          "--harness",
+          kind,
+          "--model",
+          "vendor/model-1.5",
+          "--effort",
+          "xhigh",
+          "--json",
+        ],
+        "0.0.0",
+        capture.io,
+      );
+      return {
+        executor: JSON.parse(capture.stdout.join("")).result.result.executor,
+        exitCode,
+        expected: executor,
+        seen,
+      };
+    }),
+  );
+  created.forEach(({ executor, exitCode, expected, seen }) => {
+    assert.equal(exitCode, 0);
+    assert.deepEqual(seen, [
+      {
+        commandId: receipt.commandId,
+        effort: "xhigh",
+        executor: expected.kind,
+        model: "vendor/model-1.5",
+        workspaceId: session.workspaceId,
+      },
+    ]);
+    assert.deepEqual(executor, expected);
+  });
+});
+
+void test("refuses a --model with no executor, one for a kind that takes none, or of a bad shape, before transport", async () => {
+  const refusals = [
+    [["--model", "m"], /'--model' needs '--connection' or '--harness'/u],
+    [
+      ["--harness", "test-echo", "--model", "m"],
+      /test-echo executor takes no model/u,
+    ],
+    [
+      ["--harness", "codex-cli", "--model", "bad model"],
+      /'--model' must be a model id/u,
+    ],
+  ] as const;
+  const results = await Promise.all(
+    refusals.map(async ([options]) => {
+      const refused = createIo();
+      const exitCode = await makeTestCli(makeDependencies())(
+        ["session", "create", "--workspace", session.workspaceId, ...options],
+        "0.0.0",
+        refused.io,
+      );
+      return { exitCode, stderr: refused.stderr.join("") };
+    }),
+  );
+  results.forEach((result, index) => {
+    assert.equal(result.exitCode, 64);
     assert.match(result.stderr, refusals[index]?.[1] ?? /unreachable/u);
   });
 });

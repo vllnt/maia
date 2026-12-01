@@ -44,6 +44,7 @@ import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
+import type { GatewayLaunch } from "../gateway/index.js";
 import { WORKER_MCP_SERVER, WORKER_MCP_TOOLS } from "../worker-mcp/index.js";
 
 import {
@@ -54,6 +55,7 @@ import {
 } from "./session.js";
 import {
   CODEX_WORKER_GIT_CONFIG,
+  codexHostLaunch,
   codexProgramReads,
   codexSessionCacheDirectory,
   codexSessionGitConfigFile,
@@ -169,6 +171,13 @@ const turnStartParameters = (effort?: "ultra") =>
 /** The developer instructions a launch's arguments set, one `-c` value for each. */
 const developerInstructionsOf = (argv: readonly string[]) =>
   argv.filter((value) => value.startsWith("developer_instructions="));
+
+/** The `-c model=` overrides on a command line. */
+const modelOverrides = (argv: readonly string[]) =>
+  argv.filter(
+    (argument, index) =>
+      argv[index - 1] === "-c" && argument.startsWith("model="),
+  );
 
 describe("Codex app-server Session conversation", () => {
   it("launches the account's app-server and settles a turn with the final message", async () => {
@@ -654,6 +663,47 @@ describe("Codex app-server Session conversation", () => {
     expect(launch.arguments_).toContain(
       'permissions.maia-read.filesystem={":root"="deny",":minimal"="read","/usr/bin/codex"="read","/run/user/1000/maia/abc"="deny","/home/u/.maia/auth.json"="deny",":workspace_roots"={"."="read"}}',
     );
+  });
+
+  it("passes the Session's model as one -c override on a worker, host and gateway command line", async () => {
+    const { dependencies, harness } = await setup("happy");
+    const base = activation(harness.root);
+    const chosen = {
+      ...base,
+      executor: { ...base.executor, model: "model-large-1" },
+    };
+    const worker = (
+      input: ExecutorSessionActivationInput,
+      gateway?: GatewayLaunch,
+    ) =>
+      codexSessionLaunch({
+        activation: input,
+        base: dependencies.environment,
+        connection: connection(harness.root),
+        disabledMcpServers: [],
+        executable: "/usr/bin/codex",
+        ...(gateway === undefined ? {} : { gateway }),
+        prefixArguments: [],
+        profile: { access: "read", sandbox: { denials: [], reads: [] } },
+      }).arguments_;
+    const host = codexHostLaunch({
+      activation: chosen,
+      base: dependencies.environment,
+      executable: "/usr/bin/codex",
+      prefixArguments: [],
+    }).arguments_;
+    expect(modelOverrides(worker(chosen))).toEqual(['model="model-large-1"']);
+    expect(modelOverrides(host)).toEqual(['model="model-large-1"']);
+    expect(modelOverrides(worker(base))).toEqual([]);
+    expect(
+      modelOverrides(
+        worker(chosen, {
+          baseUrl: "https://gateway.example.com",
+          key: Redacted.make("unused"),
+          model: "model-large-1",
+        }),
+      ),
+    ).toEqual(['model="model-large-1"']);
   });
 
   it("lets Codex on Linux read its own program, which its sandbox starts again", async () => {

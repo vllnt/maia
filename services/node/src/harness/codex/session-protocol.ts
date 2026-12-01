@@ -207,6 +207,7 @@ type CodexFailureCode =
   | "authentication_failed"
   | "connection_failed"
   | "context_window_exceeded"
+  | "model_rejected"
   | "policy_refused"
   | "provider_unavailable"
   | "rate_limited"
@@ -228,6 +229,13 @@ const failureMessages = new Map<CodexFailureCode, FailureWords>([
   [
     "context_window_exceeded",
     { said: "The conversation is longer than the model's context window" },
+  ],
+  [
+    "model_rejected",
+    {
+      next: "Pick a model the account serves.",
+      said: "The model provider does not serve the Session's model",
+    },
   ],
   [
     "policy_refused",
@@ -308,8 +316,20 @@ const structuredFailure = (info: unknown) => {
     : { code: unit, status: undefined };
 };
 
+/**
+ * Codex names a model the provider does not serve in its text alone; Maia
+ * reads whether it does and never keeps the text.
+ */
+const MODEL_REFUSAL =
+  /model_not_found|\bmodel\b[^\n]{0,200}?\b(?:not (?:found|supported)|does not exist|unsupported)\b/iu;
+
 const classify = (error: typeof codexErrorSchema.Type) => {
   const structured = structuredFailure(error.codexErrorInfo);
+  if (
+    (structured === undefined || structured.code === "request_rejected") &&
+    MODEL_REFUSAL.test(error.message ?? "")
+  )
+    return { code: "model_rejected" as const, status: undefined };
   if (structured !== undefined) return structured;
   const status = statusInText(error.message);
   return {
@@ -320,20 +340,33 @@ const classify = (error: typeof codexErrorSchema.Type) => {
   };
 };
 
+/** A model id, cut so the sentence that names it fits a failure message. */
+const shownModel = (model: string) =>
+  model.length > 64 ? `${model.slice(0, 63)}…` : model;
+
 /**
  * Why Codex failed a turn, in Maia's words: the class of the error and its
- * HTTP status, never the provider's text, which can echo a key fragment.
+ * HTTP status, never the provider's text, which can echo a key fragment. The
+ * message names a refused model the Session chose.
  */
 export const codexFailureDetail = (
   error: null | typeof codexErrorSchema.Type | undefined,
+  model?: string,
 ): FailureDetail => {
   const { code, status } =
     error === undefined || error === null
       ? { code: "runtime_failed" as const, status: undefined }
       : classify(error);
-  const { next, said } = failureMessages.get(code) ?? {
+  const words = failureMessages.get(code) ?? {
     said: "Codex ended the turn as failed",
   };
+  const { next, said } =
+    code === "model_rejected" && model !== undefined
+      ? {
+          ...words,
+          said: `The model provider does not serve model '${shownModel(model)}'`,
+        }
+      : words;
   const httpStatus = status === undefined ? "" : ` (HTTP ${String(status)})`;
   return {
     code,
@@ -346,11 +379,11 @@ export const codexFailureDetail = (
  * Codex's structured error class, not its text, says the provider refused
  * the credential.
  */
-export const codexErrorNotification = (parameters: unknown) => {
+export const codexErrorNotification = (parameters: unknown, model?: string) => {
   const decoded = decodeWith(errorSchema)(parameters);
   if (decoded === undefined) return;
   return {
-    failure: codexFailureDetail(decoded.error),
+    failure: codexFailureDetail(decoded.error, model),
     refusedCredential:
       structuredFailure(decoded.error.codexErrorInfo)?.code ===
       "authentication_failed",

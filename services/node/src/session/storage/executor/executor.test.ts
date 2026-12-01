@@ -692,18 +692,10 @@ describe("gateway Connection Session bindings", () => {
     });
   });
 
-  it("refuses a model or another executor on a vendor account and a disabled gateway", async () => {
+  it("refuses another executor on a vendor account and a disabled gateway", async () => {
     await withDatabase(async (database) => {
       const workspaceId = await registerWorkspace(database);
       const vendor = await createConnection(database);
-      await expect(
-        createSession(database, {
-          commandId: "command_vendor_model",
-          connectionId: vendor.connectionId,
-          model: "gpt-5",
-          workspaceId,
-        }),
-      ).rejects.toMatchObject({ code: "configuration_invalid" });
       await expect(
         createSession(database, {
           commandId: "command_vendor_kind",
@@ -937,6 +929,49 @@ describe("Session effort bindings", () => {
         kind: "codex-cli",
         model: "openai/gpt-5",
       });
+    });
+  });
+});
+
+describe("Session model bindings on vendor accounts", () => {
+  it("binds the model a named or auto-picked vendor account takes, and projects it on the record and activation", async () => {
+    await withDatabase(async (database) => {
+      const workspaceId = await registerWorkspace(database);
+      const codex = await createConnection(database);
+      const claude = await claudeConnection(database);
+      const named = await createSession(database, {
+        commandId: "command_model_named",
+        connectionId: codex.connectionId,
+        effort: "high",
+        model: "vendor/model-1.5",
+        workspaceId,
+      });
+      expect(named.session.executor).toEqual({
+        connectionId: codex.connectionId,
+        effort: "high",
+        kind: "codex-cli",
+        model: "vendor/model-1.5",
+      });
+      const picked = await createSession(database, {
+        commandId: "command_model_picked",
+        effort: "max",
+        executor: "claude-code",
+        model: "model-large-1",
+        workspaceId,
+      });
+      expect(picked.session.executor).toEqual({
+        connectionId: claude.connectionId,
+        effort: "max",
+        kind: "claude-code",
+        model: "model-large-1",
+      });
+      const shown = await run(database.showSession(picked.session.id));
+      expect(shown.session.executor).toEqual(picked.session.executor);
+      await startSession(database, named.session.id, "command_model_start");
+      const activations = await run(
+        database.listSessionActivations("queued", 8),
+      );
+      expect(activations[0]?.executor).toEqual(named.session.executor);
     });
   });
 });

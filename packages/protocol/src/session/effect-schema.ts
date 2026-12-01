@@ -53,6 +53,7 @@ import {
   SESSION_PERMISSION_MODES,
   SESSION_SPAWN_CAP_BOUNDS,
   SESSION_SPAWN_CAPS_TARGET,
+  sessionAcceptsModel,
   sessionEffortLevels,
   sessionPermissionModes,
 } from "./policy.js";
@@ -216,8 +217,8 @@ const heldTasksMatchCount = (value: {
 
 /**
  * Creation binds a vendor executor Session to one named account, once. A
- * Session on a gateway Connection may also fix the model the gateway serves,
- * and any executor Session may fix the effort its vendor CLI documents.
+ * Session may also fix its model, on a gateway Connection or an executor kind
+ * that takes one, and the effort its vendor CLI documents.
  */
 const sessionExecutorEffectSchema = Schema.Struct({
   connectionId: protocolIdentifierEffectSchema,
@@ -546,7 +547,10 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
           value.model === undefined)) &&
       (value.definitionRef === undefined ||
         (value.connectionId === undefined && value.executor === undefined)) &&
-      (value.model === undefined || value.connectionId !== undefined) &&
+      (value.model === undefined ||
+        value.connectionId !== undefined ||
+        (value.executor !== undefined &&
+          sessionAcceptsModel(value.executor))) &&
       (value.effort === undefined ||
         ((value.connectionId !== undefined || value.executor !== undefined) &&
           (value.executor === undefined ||
@@ -561,7 +565,7 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
       hostAuthorityAllowed(value),
     {
       expected:
-        "an Agent alone, an Agent definition alone, or an executor connection or kind; a model only with a connection; an effort only for an executor Session, at a level its kind supports; a worktree only for an executor Session or an Agent; a start directory only for an executor Session, relative to the worktree when there is one; host authority only for an executor Session without a worktree or Agent (its one role is orchestrator, with an owner label), and a permission mode only with it, at a value its kind supports",
+        "an Agent alone, an Agent definition alone, or an executor connection or kind; a model only with a connection or an executor kind that takes one; an effort only for an executor Session, at a level its kind supports; a worktree only for an executor Session or an Agent; a start directory only for an executor Session, relative to the worktree when there is one; host authority only for an executor Session without a worktree or Agent (its one role is orchestrator, with an owner label), and a permission mode only with it, at a value its kind supports",
     },
   ),
 );

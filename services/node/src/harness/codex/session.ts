@@ -335,6 +335,8 @@ export type TurnState = {
   held: number;
   lastText: string;
   limited: boolean;
+  /** The model the Session names, so a refusal of it says which. */
+  readonly model?: string;
   /** Done when the running retry window ends because the turn progressed. */
   progressed: Deferred.Deferred<void>;
   /** Codex retried since the turn last progressed. */
@@ -366,8 +368,8 @@ const completionFailure = (
   completion: NonNullable<ReturnType<typeof completedCodexTurn>>,
 ): FailureDetail =>
   completion.error === undefined || completion.error === null
-    ? (state.failure ?? codexFailureDetail(completion.error))
-    : codexFailureDetail(completion.error);
+    ? (state.failure ?? codexFailureDetail(completion.error, state.model))
+    : codexFailureDetail(completion.error, state.model);
 
 const settleFromCompletion = (
   state: TurnState,
@@ -408,7 +410,7 @@ const observeCodexError = (state: TurnState, parameters: unknown): void => {
     state.limited = true;
     return;
   }
-  const reported = codexErrorNotification(parameters);
+  const reported = codexErrorNotification(parameters, state.model);
   if (reported === undefined) return;
   state.failure = reported.failure;
   if (!reported.willRetry) return;
@@ -721,12 +723,14 @@ type PromptInput = {
 
 export const freshTurnState = (
   usage: CodexTurnUsage = new CodexTurnUsage(),
+  model?: string,
 ): TurnState => ({
   declared: Deferred.makeUnsafe(),
   ended: false,
   held: 0,
   lastText: "",
   limited: false,
+  ...(model === undefined ? {} : { model }),
   progressed: Deferred.makeUnsafe(),
   retried: false,
   retrying: Deferred.makeUnsafe(),
@@ -767,7 +771,10 @@ const startRequest = (context: PromptContext, input: PromptInput) => {
 
 const startTurn = (context: PromptContext, input: PromptInput) => {
   context.usage.begin();
-  const state = freshTurnState(context.usage);
+  const state = freshTurnState(
+    context.usage,
+    context.activation.executor.model,
+  );
   const deferreds: TurnDeferreds = {
     accepted: Deferred.makeUnsafe(),
     settled: Deferred.makeUnsafe(),

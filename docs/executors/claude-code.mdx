@@ -12,6 +12,10 @@ Maia runs a Claude Code Session by launching the `claude` command a person appro
 | Command               | `claude`                                                                                                           |
 | Declared capabilities | `approvals`, `interrupt`, `policyEnforcement`, `queue`, `resume`, `steer`, `streaming`, `toolsAndMcp`, `turnStart` |
 | Permission modes      | `default`, `acceptEdits`, `plan`, `dontAsk`, `bypassPermissions`                                                   |
+| Model                 | Any id the CLI accepts, passed as `--model`                                                                        |
+| Effort levels         | `low`, `medium`, `high`, `xhigh`, `max`, passed as `--effort`                                                      |
+
+A Session picks its model and effort when it is created, with `maia session create --harness claude-code --model <id> --effort <level>` or the same options next to `--connection`. Maia checks only the model id's shape; when Claude's API does not serve the model, the turn fails with an error that names it. A gateway Connection names its model in the gateway's environment instead. The Session record shows the model and effort it runs with.
 
 The executor declares a native `steer`: the Node hands the new input to the running turn, which keeps its in-flight work and settles once. It declares no native `fork`, `contextHandoff` or `planMode` capability. The registry's declared fallback stands in for a fork: it starts from a handoff of the source Session's turns. Plan mode is a permission mode the vendor enforces, not a Session capability.
 

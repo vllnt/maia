@@ -420,6 +420,8 @@ type QueryLaunch = {
   readonly environment: Record<string, string>;
   readonly executable: string;
   readonly files: FileSystem.FileSystem;
+  /** Set for a gateway Session, which names its model in the environment. */
+  readonly gateway?: GatewayLaunch;
   /** Whether the coding sandbox re-allows the per-process environment files. */
   readonly procEnvironMitigation?: boolean;
   /** The read denials as named and where they lie. */
@@ -529,7 +531,9 @@ const workerPluginFor = (input: OpenInput, files: FileSystem.FileSystem) =>
 
 const turnsFor = (input: OpenInput) =>
   new ClaudeTurns(
-    input.items === undefined ? undefined : new ClaudeItemStream(input.items),
+    input.items === undefined
+      ? undefined
+      : new ClaudeItemStream(input.items, input.activation.executor.model),
     input.signals,
   );
 
@@ -561,7 +565,6 @@ const prepareHostQuery = Effect.fn("ClaudeSession.prepareHostQuery")(function* (
 
 type PreparedQuery = QueryLaunch & {
   readonly connection: Connection;
-  readonly gateway?: GatewayLaunch;
 };
 
 /** The approved executable and file system, with the sandbox mitigation a coding launch carries. */

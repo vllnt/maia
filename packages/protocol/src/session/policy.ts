@@ -261,6 +261,24 @@ export const SESSION_EFFORT_LEVELS = {
   [EXECUTOR_IDS.codex]: ["low", "medium", "high", "xhigh", "max", "ultra"],
 } as const;
 
+/**
+ * How each vendor CLI takes the model a Session names: `launch-flag` on its
+ * worker's command line, `config-option` as an ACP session configuration
+ * option. Maia checks a model id's shape and the vendor CLI decides whether
+ * it serves it, so no table lists models. A kind without an entry takes a
+ * model from a gateway Connection alone.
+ */
+export const SESSION_MODEL_PASSING: Readonly<
+  Record<string, "config-option" | "launch-flag">
+> = {
+  [EXECUTOR_IDS.claudeCode]: "launch-flag",
+  [EXECUTOR_IDS.codex]: "launch-flag",
+};
+
+/** Whether a Session of this executor kind may name its own model. */
+export const sessionAcceptsModel = (kind: string): boolean =>
+  Object.hasOwn(SESSION_MODEL_PASSING, kind);
+
 const levelsOf = (
   table: Readonly<Record<string, readonly string[]>>,
   kind: string,

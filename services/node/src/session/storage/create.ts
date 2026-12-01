@@ -563,7 +563,7 @@ const namedExecutor = (
     ...(parameters.model === undefined ? {} : { model: parameters.model }),
   });
 
-/** A named account (a gateway with its executor and model), or the account the Node picks for an executor kind. */
+/** A named account (a gateway with its executor), or the account the Node picks for an executor kind; either with the model the request names. */
 const executorFor = (
   database: DatabaseSync,
   parameters: SessionCreateParameters,
@@ -581,10 +581,15 @@ const executorFor = (
     ? {}
     : {
         executor: withEffort(
-          selectExecutorConnection(database, {
-            kind: parameters.executor,
-            ...selection,
-          }),
+          {
+            ...selectExecutorConnection(database, {
+              kind: parameters.executor,
+              ...selection,
+            }),
+            ...(parameters.model === undefined
+              ? {}
+              : { model: parameters.model }),
+          },
           parameters.effort,
         ),
       };

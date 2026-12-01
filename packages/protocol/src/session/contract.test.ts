@@ -41,6 +41,7 @@ import {
   sessionWaitParametersSchema,
   sessionWaitResultSchema,
 } from "./contract.js";
+import { SESSION_MODEL_PASSING } from "./policy.js";
 import {
   HOST_AUTHORITY_DISABLED_ERROR_CODE,
   MANAGER_EXISTS_ERROR_CODE,
@@ -222,7 +223,7 @@ describe("Session Agent definition pins", () => {
     expect(
       [
         { executor: "Gemini CLI" },
-        { model: "gpt-5" },
+        { executor: "pi", model: "gpt-5" },
         {
           definitionRef: {
             contentDigest: "a".repeat(64),
@@ -236,6 +237,41 @@ describe("Session Agent definition pins", () => {
             .success,
       ),
     ).toEqual([false, false, false]);
+  });
+
+  it("takes a model for an executor kind that declares how it passes one, checking only its shape", () => {
+    const parameters = {
+      commandId: "command_model",
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    const accepts = (extra: object) =>
+      sessionCreateParametersSchema.safeParse({ ...parameters, ...extra })
+        .success;
+    const kinds = Object.keys(SESSION_MODEL_PASSING);
+    expect(kinds).toEqual(
+      expect.arrayContaining([EXECUTOR_IDS.claudeCode, EXECUTOR_IDS.codex]),
+    );
+    expect(
+      kinds.filter(
+        (executor) => !accepts({ executor, model: "vendor/model-1.5:fast" }),
+      ),
+    ).toEqual([]);
+    expect(
+      [EXECUTOR_IDS.claudeCode, EXECUTOR_IDS.codex].map((executor) =>
+        accepts({ effort: "xhigh", executor, model: "m" }),
+      ),
+    ).toEqual([true, true]);
+    expect(
+      [
+        { executor: "maia-agent", model: "m" },
+        { model: "m" },
+        { executor: "codex-cli", model: "bad model" },
+        { executor: "codex-cli", model: `m${"x".repeat(256)}` },
+        { executor: "codex-cli", model: "-m" },
+      ].map(accepts),
+    ).toEqual([false, false, false, false, false]);
+    expect(accepts({ connectionId: "connection_01", model: "m" })).toBe(true);
   });
 });
 

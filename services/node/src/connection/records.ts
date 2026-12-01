@@ -1,6 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { EXECUTOR_IDS, VENDOR_EXECUTOR_IDS } from "@maiaos/protocol";
+import {
+  EXECUTOR_IDS,
+  sessionAcceptsModel,
+  VENDOR_EXECUTOR_IDS,
+} from "@maiaos/protocol";
 import {
   type Connection,
   CONNECTION_SCHEMA_VERSION,
@@ -152,7 +156,8 @@ const unservable = (message: string) =>
 /**
  * The executor a request runs on the account, whatever the account's state: a
  * gateway serves any executor, so the request names one, and any model; a
- * vendor account serves its own executor with the vendor's model. A request
+ * vendor account serves its own executor, with a model when its kind takes
+ * one (`SESSION_MODEL_PASSING`), and its CLI decides whether it serves it. A request
  * the account can never serve fails as `configuration_invalid`.
  */
 export const servedExecutor = (
@@ -173,9 +178,9 @@ export const servedExecutor = (
     throw unservable(
       `The connection is a ${connection.executor} account, not ${request.executor}.`,
     );
-  if (request.model !== undefined)
+  if (request.model !== undefined && !sessionAcceptsModel(connection.executor))
     throw unservable(
-      "A model applies to gateway connections; a vendor account uses the vendor's model.",
+      `The ${connection.executor} executor takes no model; it uses its own default.`,
     );
   return connection.executor;
 };

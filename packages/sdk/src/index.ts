@@ -1435,6 +1435,7 @@ export {
   SESSION_SPAWN_CAP_BOUNDS,
   SESSION_SPAWN_CAP_ERROR_CODES,
   SESSION_STATUS_SUBJECT_TYPE,
+  sessionAcceptsModel,
   sessionArchiveParametersSchema,
   sessionArchiveResultSchema,
   sessionAttachFrameSchema,

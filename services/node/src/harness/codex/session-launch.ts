@@ -445,12 +445,22 @@ const launchEnvironment = (input: LaunchInput): NodeJS.ProcessEnv => ({
   ...input.sessionCredential,
 });
 
+/**
+ * The model a vendor-account Session names, as a `-c` override. The id's
+ * narrow alphabet keeps it inert in the TOML string; Codex decides whether
+ * the account serves it.
+ */
+const codexModelArguments = (model: string | undefined): readonly string[] =>
+  model === undefined ? [] : ["-c", `model=${JSON.stringify(model)}`];
+
 const appServerArguments = (input: LaunchInput): readonly string[] => [
   ...input.prefixArguments,
   "app-server",
   "--stdio",
   ...codexWorkerArguments(input.disabledMcpServers, input.profile),
-  ...(input.gateway === undefined ? [] : codexGatewayArguments(input.gateway)),
+  ...(input.gateway === undefined
+    ? codexModelArguments(input.activation.executor.model)
+    : codexGatewayArguments(input.gateway)),
   ...(input.workerMcp === undefined
     ? []
     : [
@@ -495,8 +505,9 @@ export const codexHostApprovalPolicy = (
 
 /**
  * A host-authority app-server: no profile, feature, MCP, prompt or worker
- * override, so Codex runs with the user's own configuration. The thread's
- * sandbox and approval policy ride `thread/start` and `thread/resume`.
+ * override, so Codex runs with the user's own configuration plus the model
+ * the Session names. The thread's sandbox and approval policy ride
+ * `thread/start` and `thread/resume`.
  */
 export const codexHostLaunch = (input: {
   readonly activation: ExecutorSessionActivationInput;
@@ -504,7 +515,12 @@ export const codexHostLaunch = (input: {
   readonly executable: string;
   readonly prefixArguments: readonly string[];
 }): CodexSessionLaunch => ({
-  arguments_: [...input.prefixArguments, "app-server", "--stdio"],
+  arguments_: [
+    ...input.prefixArguments,
+    "app-server",
+    "--stdio",
+    ...codexModelArguments(input.activation.executor.model),
+  ],
   environment: hostAuthorityEnvironment(input.base),
   executable: input.executable,
   owner: {

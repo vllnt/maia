@@ -75,8 +75,8 @@ export const withEffort = (
 
 /**
  * Resolves the requested account; disabled or unknown accounts fail closed.
- * A vendor account binds its own executor and the vendor's model; a gateway
- * binds the executor the request names, and its model.
+ * A vendor account binds its own executor; a gateway binds the executor the
+ * request names. Either binds the model the request names.
  */
 export const requireBindableConnection = (
   database: DatabaseSync,

@@ -410,6 +410,7 @@ const helperExecutable = "/opt/codex/bin/codex";
 
 const hostActivation = {
   commandId: "command_codex_host",
+  executor: { connectionId: "connection_codex", kind: "codex-cli" },
   sessionId: "session_codex_host",
   workingDirectory: "/home/user/checkout",
   workspaceId: "workspace_codex",

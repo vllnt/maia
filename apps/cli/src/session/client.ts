@@ -82,7 +82,7 @@ export type CreateSessionInput = {
   readonly hostAuthority?: SessionCreateParameters["hostAuthority"];
   /** Up to 8 owner/lane/goal labels, shown in every Session list. */
   readonly labels?: SessionCreateParameters["labels"];
-  /** A model the gateway connection serves. */
+  /** The Session's model: one the gateway serves, or one the executor's CLI accepts. */
   readonly model?: string;
   /** The vendor permission mode or approval policy of a host-authority Session. */
   readonly permission?: SessionCreateParameters["permission"];

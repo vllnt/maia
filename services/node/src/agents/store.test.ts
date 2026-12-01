@@ -605,10 +605,6 @@ describe("references", () => {
       ).code,
     ).toBe("configuration_invalid");
     expect(
-      refusal(specOf({ connectionId: "connection_vendor", model: "gpt-5.5" }))
-        .code,
-    ).toBe("configuration_invalid");
-    expect(
       refusal(specOf({ connectionId: "connection_vendor", harness: "pi" }))
         .code,
     ).toBe("configuration_invalid");
@@ -622,12 +618,22 @@ describe("references", () => {
         }),
       ).agent.spec.model,
     ).toBe("gpt-5.5");
+    expect(
+      create(
+        database,
+        specOf({
+          connectionId: "connection_vendor",
+          model: "model-large-1",
+          name: "Model reviewer",
+        }),
+      ).agent.spec.model,
+    ).toBe("model-large-1");
   });
 
   it.each([
     { connectionId: "connection_off", executor: "claude-code" },
     { connectionId: "connection_vendor", executor: "codex-cli" },
-    { connectionId: "connection_vendor", executor: "claude-code", model: "m" },
+    { connectionId: "connection_vendor", executor: "codex-cli", model: "m" },
   ] as const)(
     "refuses the Connection $connectionId as Session creation does",
     (route) => {

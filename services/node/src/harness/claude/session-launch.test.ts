@@ -9,12 +9,13 @@ import {
   type SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import { Effect, FileSystem } from "effect";
+import { Effect, FileSystem, Redacted } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { sessionTemporaryDirectory } from "../../runtime/session-temporary/index.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import type { GatewayLaunch } from "../gateway/index.js";
 
 import {
   CLAUDE_WORKER_SKILL,
@@ -546,6 +547,96 @@ describe("the system prompt of a Claude Session", () => {
   it("leaves a Session with neither on the SDK default", () => {
     expect(worker({})).not.toHaveProperty("systemPrompt");
     expect(host({})).not.toHaveProperty("systemPrompt");
+  });
+});
+
+/** The command line the installed Agent SDK writes for `options`. */
+const argvOf = (
+  build: (spawn: NonNullable<Options["spawnClaudeCodeProcess"]>) => Options,
+): readonly string[] => {
+  const captured: SpawnOptions[] = [];
+  expect(() =>
+    query({
+      options: build((request) => {
+        captured.push(request);
+        throw new Error("captured");
+      }),
+      prompt: "",
+    }),
+  ).toThrow("captured");
+  return captured[0]?.args ?? [];
+};
+
+/** The value right after `flag` on a command line, or undefined without it. */
+const valueAfter = (argv: readonly string[], flag: string) => {
+  const at = argv.indexOf(flag);
+  return at < 0 ? undefined : argv[at + 1];
+};
+
+describe("the model and effort of a Claude Session", () => {
+  const chosen = {
+    connectionId: "connection_claude",
+    effort: "xhigh",
+    kind: "claude-code",
+    model: "model-large-1",
+  } as const;
+  const workerArgv = (extra: { readonly gateway?: GatewayLaunch } = {}) =>
+    argvOf((spawn) =>
+      claudeSessionOptions({
+        activation: { ...sandboxedActivation, executor: chosen },
+        environment: {},
+        executable: "/usr/bin/claude",
+        guard: () => Promise.resolve({}),
+        sessionUuid: SESSION,
+        spawn,
+        ...extra,
+      }),
+    );
+
+  it("passes the model and effort on a worker's command line", () => {
+    const argv = workerArgv();
+    expect(valueAfter(argv, "--model")).toBe("model-large-1");
+    expect(valueAfter(argv, "--effort")).toBe("xhigh");
+  });
+
+  it("leaves a gateway Session's model to the gateway environment", () => {
+    const argv = workerArgv({
+      gateway: {
+        baseUrl: "https://gateway.example.com",
+        key: Redacted.make("unused"),
+        model: "model-large-1",
+      },
+    });
+    expect(argv).not.toContain("--model");
+    expect(valueAfter(argv, "--effort")).toBe("xhigh");
+  });
+
+  it("passes them on a host-authority command line, which admits that model alone", () => {
+    const input = activation({ executor: chosen });
+    const argv = argvOf((spawn) =>
+      claudeHostOptions({
+        activation: input,
+        canUseTool: () => Promise.resolve({ behavior: "deny", message: "no" }),
+        environment: {},
+        executable: "/usr/bin/claude",
+        sessionUuid: SESSION,
+        spawn,
+      }),
+    );
+    expect(valueAfter(argv, "--model")).toBe("model-large-1");
+    expect(valueAfter(argv, "--effort")).toBe("xhigh");
+    expect(decide(argv, input)).toBe("admitted");
+    expect(
+      decide(
+        argv.map((argument) =>
+          argument === "model-large-1" ? "model-other" : argument,
+        ),
+        input,
+      ),
+    ).toBe("configuration_invalid");
+    expect(decide([...planned, "--model", "model-large-1"])).toBe(
+      "configuration_invalid",
+    );
   });
 });
 

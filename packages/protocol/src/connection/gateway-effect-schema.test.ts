@@ -347,9 +347,9 @@ describe("gateway Sessions", () => {
     );
   });
 
-  it("refuses a model without a connection and a definition beside an executor", () => {
+  it("refuses a model without a connection or a kind that takes one, and a definition beside an executor", () => {
     [
-      { ...base, executor: "claude-code", model: "claude-sonnet-4-5" },
+      { ...base, executor: "pi", model: "claude-sonnet-4-5" },
       { ...base, model: "claude-sonnet-4-5" },
       {
         ...base,

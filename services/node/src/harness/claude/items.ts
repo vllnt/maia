@@ -313,6 +313,7 @@ const usageItem = (result: ResultMessage): SessionItem => ({
 const ACCOUNT_REFUSED =
   "Claude refused the account: check its sign-in, plan and billing.";
 const INVALID_REQUEST = "Claude's API refused the request as invalid.";
+const MODEL_REJECTED = "Claude's API does not serve the Session's model.";
 const OVERLOADED = "Claude's API is overloaded or unavailable.";
 const RATE_LIMITED = "Claude's API rate limit was reached.";
 const UNRECOGNISED = "Claude reported an error Maia does not recognise.";
@@ -339,7 +340,7 @@ const API_ERRORS = new Map<unknown, string>([
   ["billing_error", ACCOUNT_REFUSED],
   ["cloud_credential_error", ACCOUNT_REFUSED],
   ["invalid_request", INVALID_REQUEST],
-  ["model_not_found", INVALID_REQUEST],
+  ["model_not_found", MODEL_REJECTED],
   ["oauth_org_not_allowed", ACCOUNT_REFUSED],
   ["overloaded", OVERLOADED],
   ["rate_limit", RATE_LIMITED],
@@ -439,7 +440,11 @@ export class ClaudeItemStream {
     { readonly item: SessionItem; readonly name: string }
   >();
 
-  constructor(private readonly sink: SessionItemSink) {}
+  /** `model`: the model the Session names, so a refusal of it says which. */
+  constructor(
+    private readonly sink: SessionItemSink,
+    private readonly model?: string,
+  ) {}
 
   /** The Maia guard refused this tool call. */
   declined(toolUseId: string): void {
@@ -655,7 +660,13 @@ export class ClaudeItemStream {
     const error = this.#interrupted
       ? undefined
       : resultError(result, this.#apiError);
-    if (error !== undefined) this.#error(error, false);
+    if (error !== undefined)
+      this.#error(
+        error === MODEL_REJECTED && this.model !== undefined
+          ? `Claude's API does not serve model '${this.model.length > 64 ? `${this.model.slice(0, 63)}…` : this.model}'.`
+          : error,
+        false,
+      );
     this.#results += 1;
     this.#once(`claude.usage.${String(this.#results)}`, usageItem(result));
     this.#apiError = undefined;

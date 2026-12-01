@@ -342,15 +342,17 @@ const systemPromptOf = (
 };
 
 /**
- * The Session's effort and its system prompt. A Session with neither an Agent
- * instruction nor Project instructions keeps the SDK default.
+ * The Session's model (`--model`), effort and system prompt. A gateway
+ * Session names its model in `ANTHROPIC_MODEL` instead. A Session with
+ * neither an Agent instruction nor Project instructions keeps the SDK default.
  */
 export const executorOptions = (
   activation: Pick<
     ExecutorSessionActivationInput,
     "executor" | "projectInstructions"
   >,
-): Pick<Options, "effort" | "systemPrompt"> => {
+  gateway?: GatewayLaunch,
+): Pick<Options, "effort" | "model" | "systemPrompt"> => {
   const { executor, projectInstructions } = activation;
   const level = claudeEffort(executor.effort);
   const systemPrompt = systemPromptOf(
@@ -358,6 +360,9 @@ export const executorOptions = (
     executor.instruction,
   );
   return {
+    ...(gateway === undefined && executor.model !== undefined
+      ? { model: executor.model }
+      : {}),
     ...(level === undefined ? {} : { effort: level }),
     ...(systemPrompt === undefined ? {} : { systemPrompt }),
   };
@@ -391,6 +396,8 @@ type ClaudeSessionOptionsInput = {
   readonly canUseTool?: CanUseTool;
   readonly environment: Record<string, string>;
   readonly executable: string;
+  /** A gateway Session's launch, which carries its model itself. */
+  readonly gateway?: GatewayLaunch;
   readonly guard: HookCallback;
   /** Whether the coding sandbox re-allows the per-process environment files; see `procEnvironMitigation`. */
   readonly procEnvironMitigation?: boolean;
@@ -420,7 +427,7 @@ export const claudeSessionOptions = (
     ? { canUseTool: input.canUseTool }
     : {}),
   cwd: launchDirectory(input.activation),
-  ...executorOptions(input.activation),
+  ...executorOptions(input.activation, input.gateway),
   env: input.environment,
   hooks: Object.fromEntries([
     ["PreToolUse", [{ hooks: [input.guard], timeout: GUARD_TIMEOUT_SECONDS }]],
@@ -457,6 +464,7 @@ const SDK_FLAGS: FlagGrammar = new Map([
   ["--include-partial-messages", "none"],
   ["--input-format", "next"],
   ["--mcp-config", "next"],
+  ["--model", "next"],
   ["--output-format", "next"],
   ["--permission-mode", "next"],
   ["--permission-prompt-tool", "next"],
@@ -890,6 +898,7 @@ const HOST_FLAGS = new Map<string, "inline" | "next" | "none">([
   ["--effort", "next"],
   ["--include-partial-messages", "none"],
   ["--input-format", "next"],
+  ["--model", "next"],
   ["--output-format", "next"],
   ["--permission-mode", "next"],
   ["--permission-prompt-tool", "next"],
@@ -914,6 +923,7 @@ const plannedHostFlags = (input: {
     input.activation.hostAuthority?.permission,
   );
   const effort = claudeEffort(input.activation.executor.effort);
+  const { model } = input.activation.executor;
   return [
     "--output-format stream-json",
     "--verbose",
@@ -924,6 +934,7 @@ const plannedHostFlags = (input: {
     input.activation.request.kind === "resume"
       ? `--resume ${input.sessionUuid}`
       : `--session-id ${input.sessionUuid}`,
+    ...(model === undefined ? [] : [`--model ${model}`]),
     ...(effort === undefined ? [] : [`--effort ${effort}`]),
     `--permission-mode ${permission ?? "default"}`,
     "--permission-prompt-tool stdio",

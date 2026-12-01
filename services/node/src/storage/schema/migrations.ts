@@ -145,6 +145,7 @@ import {
   migrationOneHundredElevenSql,
   migrationOneHundredFifteenSql,
   migrationOneHundredFourteenSql,
+  migrationOneHundredNineteenSql,
   migrationOneHundredSeventeenSql,
   migrationOneHundredSixteenSql,
   migrationOneHundredTenSql,
@@ -1513,6 +1514,12 @@ const migrations: readonly Migration[] = [
     name: "pr-links-through-the-host",
     sql: migrationOneHundredEighteenSql,
     version: 118,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredNineteenSql),
+    name: "vendor-session-model",
+    sql: migrationOneHundredNineteenSql,
+    version: 119,
   },
 ];
 

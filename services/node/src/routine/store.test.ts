@@ -532,11 +532,11 @@ describe("routine store", () => {
       { connectionId: "connection_1", executor: "claude-code" },
       "a codex-cli account, not claude-code",
     );
-    refuses(
-      "command_routine_vendor_model",
-      { connectionId: "connection_1", model: "o3" },
-      "model",
-    );
+    expect(
+      preview(database, "command_routine_vendor_model", {
+        template: { ...base, connectionId: "connection_1", model: "o3" },
+      }).template.model,
+    ).toBe("o3");
     expect(
       preview(database, "command_routine_gateway", {
         template: {

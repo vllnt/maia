@@ -638,6 +638,28 @@ const ECHOING_ERRORS = [
   ]),
 ];
 
+/** The error items of a turn whose model Claude's API does not serve, on a Session that names `model`. */
+const refusedModel = (model?: string) =>
+  streamTurn((items) =>
+    Effect.sync(() => {
+      const stream = new ClaudeItemStream(items, model);
+      stream.observe(
+        sdkMessage([
+          ["error", "model_not_found"],
+          ["message", { content: [{ text: "no", type: "text" }] }],
+          ["type", "assistant"],
+          ["uuid", "assistant_1"],
+        ]),
+      );
+      stream.observe(resultWith([["is_error", true]]));
+      return "failed" as const;
+    }),
+  ).then(({ viewed }) =>
+    completedItems(viewed).flatMap((record) =>
+      record.item.kind === "error" ? [record.item.message] : [],
+    ),
+  );
+
 describe("Claude error items", () => {
   it("say in Maia's words what failed and keep no part of Claude's text", async () => {
     const { durable, viewed } = await streamTurn((items) =>
@@ -689,6 +711,15 @@ describe("Claude error items", () => {
     expect(JSON.stringify([durable, viewed])).not.toContain(
       UNLABELLED_CREDENTIAL,
     );
+  });
+
+  it("name the Session's model when Claude's API does not serve it", async () => {
+    expect(await refusedModel("model-x")).toEqual([
+      "Claude's API does not serve model 'model-x'.",
+    ]);
+    expect(await refusedModel()).toEqual([
+      "Claude's API does not serve the Session's model.",
+    ]);
   });
 });
 

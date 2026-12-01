@@ -10,6 +10,7 @@ import type {
   SessionStopResult,
 } from "@maiaos/sdk";
 import {
+  connectionModelIdSchema,
   EXECUTOR_IDS,
   MAX_SESSION_INBOX_CHECK_LIMIT,
   MAX_SESSION_MESSAGE_BODY_BYTES,
@@ -18,6 +19,7 @@ import {
   MAX_SESSION_STALL_AFTER_SECONDS,
   MIN_SESSION_STALL_AFTER_SECONDS,
   SESSION_EFFORT_LEVELS,
+  sessionAcceptsModel,
   sessionBaseRefSchema,
   sessionBranchNameSchema,
   sessionCreateParametersSchema,
@@ -184,7 +186,7 @@ const readSessionCreateOptions = (
   return { ...input, ...definition };
 };
 
-/** A gateway connection takes `--harness` and `--model`; otherwise one selection. */
+/** A gateway connection takes `--harness`; otherwise one selection. */
 const requireOneSelection = (input: CreateSessionInput): void => {
   if (
     input.definitionRef !== undefined &&
@@ -193,11 +195,28 @@ const requireOneSelection = (input: CreateSessionInput): void => {
     throw new CliArgumentError(
       "Use one of '--connection', '--harness' or '--agent-definition'.",
     );
-  if (input.model !== undefined && input.connectionId === undefined)
-    throw new CliArgumentError(
-      "Option '--model' needs '--connection' with a gateway connection.",
-    );
+  requireModelSelection(input);
   requireSupportedEffort(input);
+};
+
+/** The Node checks an account's kind; this checks a named executor kind. The executor decides which models it serves. */
+const requireModelSelection = ({
+  connectionId,
+  executor,
+  model,
+}: CreateSessionInput): void => {
+  if (model === undefined) return;
+  if (!connectionModelIdSchema.safeParse(model).success)
+    throw new CliArgumentError(
+      "Option '--model' must be a model id of up to 256 letters, digits and '._:/@-', starting with a letter or digit.",
+    );
+  if (connectionId !== undefined) return;
+  if (executor === undefined)
+    throw new CliArgumentError(
+      "Option '--model' needs '--connection' or '--harness'.",
+    );
+  if (!sessionAcceptsModel(executor))
+    throw new CliArgumentError(`The ${executor} executor takes no model.`);
 };
 
 /** The Node checks an account's kind; this checks a named executor kind. */
