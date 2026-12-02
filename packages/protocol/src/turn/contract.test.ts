@@ -1,3 +1,4 @@
+import type * as Schema from "effect/Schema";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -11,24 +12,40 @@ import {
   turnAttachmentPolicyParametersSchema,
   turnAttachmentPolicyResultSchema,
   turnCancelParametersSchema,
+  type TurnCancelResult,
   turnCancelResultSchema,
   turnInterruptParametersSchema,
+  type TurnInterruptResult,
   turnInterruptResultSchema,
   turnQueueEditParametersSchema,
+  type TurnQueueEditResult,
   turnQueueEditResultSchema,
   turnQueueListParametersSchema,
   turnQueueListResultSchema,
   turnQueuePromoteParametersSchema,
+  type TurnQueuePromoteResult,
   turnQueuePromoteResultSchema,
   turnSchema,
   turnSendParametersSchema,
+  type TurnSendResult,
   turnSendResultSchema,
+  type TurnShowResult,
   turnSteerConfirmParametersSchema,
+  type TurnSteerConfirmResult,
   turnSteerConfirmResultSchema,
   turnSteerPreviewParametersSchema,
   turnSteerPreviewResultSchema,
   turnTokenUsageSchema,
 } from "./contract.js";
+import type {
+  turnCancelResultEffectSchema,
+  turnInterruptResultEffectSchema,
+  turnQueueEditResultEffectSchema,
+  turnQueuePromoteResultEffectSchema,
+  turnSendResultEffectSchema,
+  turnShowResultEffectSchema,
+  turnSteerConfirmResultEffectSchema,
+} from "./effect-schema.js";
 import {
   base64Length,
   MAX_SESSION_PENDING_TURNS,
@@ -1166,4 +1183,56 @@ describe("turn attachments", () => {
     ).toBe(true);
     expect(localNodeSuccessResultSchema.safeParse(result).success).toBe(true);
   });
+});
+
+/** True when each type is assignable to the other. */
+type Same<TLeft, TRight> = [TLeft] extends [TRight]
+  ? [TRight] extends [TLeft]
+    ? true
+    : false
+  : false;
+
+type Decoded<TSchema extends Schema.ConstraintDecoder<unknown>> =
+  TSchema["Type"];
+
+/*
+ * contract.ts names the turn-carrying result types by hand; each runtime
+ * schema's annotation checks that its schema decodes into the name, and these
+ * check that the name is no wider than the schema. The checks are types: a
+ * drift fails `tsc` (the package's typecheck), never vitest, which strips
+ * types and runs the list below as seven `true`s.
+ */
+const NAMED_AS_DECODED = [
+  true satisfies Same<
+    TurnCancelResult,
+    Decoded<typeof turnCancelResultEffectSchema>
+  >,
+  true satisfies Same<
+    TurnInterruptResult,
+    Decoded<typeof turnInterruptResultEffectSchema>
+  >,
+  true satisfies Same<
+    TurnQueueEditResult,
+    Decoded<typeof turnQueueEditResultEffectSchema>
+  >,
+  true satisfies Same<
+    TurnQueuePromoteResult,
+    Decoded<typeof turnQueuePromoteResultEffectSchema>
+  >,
+  true satisfies Same<
+    TurnSendResult,
+    Decoded<typeof turnSendResultEffectSchema>
+  >,
+  true satisfies Same<
+    TurnShowResult,
+    Decoded<typeof turnShowResultEffectSchema>
+  >,
+  true satisfies Same<
+    TurnSteerConfirmResult,
+    Decoded<typeof turnSteerConfirmResultEffectSchema>
+  >,
+] as const;
+
+it("names each turn-carrying result type exactly as its schema decodes", () => {
+  expect(NAMED_AS_DECODED).toEqual(Array.from({ length: 7 }, () => true));
 });

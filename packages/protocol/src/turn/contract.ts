@@ -1,5 +1,9 @@
+import type { CommandReceipt } from "../command-receipt/index.js";
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
-import type { InferRuntimeSchema } from "../runtime-schema/index.js";
+import type {
+  InferRuntimeSchema,
+  RuntimeSchema,
+} from "../runtime-schema/index.js";
 
 import {
   turnAttachmentEffectSchema,
@@ -79,12 +83,26 @@ export type TurnCancelParameters = InferRuntimeSchema<
   typeof turnCancelParametersSchema
 >;
 
-export const turnCancelResultSchema = makeEffectRuntimeSchema(
-  turnCancelResultEffectSchema,
-);
-export type TurnCancelResult = InferRuntimeSchema<
-  typeof turnCancelResultSchema
->;
+/*
+ * Each result that carries a turn names `Turn` and `CommandReceipt` rather
+ * than letting the compiler spell both out in its declaration, which keeps
+ * the public declarations within their byte budget
+ * (scripts/quality/verify-protocol-public-declarations.mjs). Each schema's
+ * annotation checks that the schema decodes into its name, and the contract
+ * test checks that the name is no wider than the schema.
+ */
+type TurnDelivery = "duplicate" | "new";
+type TurnSteerPath = TurnSteerPreviewResult["path"];
+
+export type TurnCancelResult = {
+  readonly delivery: TurnDelivery;
+  readonly method: "turn.cancel";
+  readonly outcome: "already_dispatched" | "cancelled";
+  readonly receipt: CommandReceipt;
+  readonly turn: Turn;
+};
+export const turnCancelResultSchema: RuntimeSchema<TurnCancelResult> =
+  makeEffectRuntimeSchema(turnCancelResultEffectSchema);
 
 export const turnQueueEditParametersSchema = makeEffectRuntimeSchema(
   turnQueueEditParametersEffectSchema,
@@ -93,12 +111,14 @@ export type TurnQueueEditParameters = InferRuntimeSchema<
   typeof turnQueueEditParametersSchema
 >;
 
-export const turnQueueEditResultSchema = makeEffectRuntimeSchema(
-  turnQueueEditResultEffectSchema,
-);
-export type TurnQueueEditResult = InferRuntimeSchema<
-  typeof turnQueueEditResultSchema
->;
+export type TurnQueueEditResult = {
+  readonly delivery: TurnDelivery;
+  readonly method: "turn.queue.edit";
+  readonly receipt: CommandReceipt;
+  readonly turn: Turn;
+};
+export const turnQueueEditResultSchema: RuntimeSchema<TurnQueueEditResult> =
+  makeEffectRuntimeSchema(turnQueueEditResultEffectSchema);
 
 export const turnQueuePromoteParametersSchema = makeEffectRuntimeSchema(
   turnQueuePromoteParametersEffectSchema,
@@ -107,12 +127,17 @@ export type TurnQueuePromoteParameters = InferRuntimeSchema<
   typeof turnQueuePromoteParametersSchema
 >;
 
-export const turnQueuePromoteResultSchema = makeEffectRuntimeSchema(
-  turnQueuePromoteResultEffectSchema,
-);
-export type TurnQueuePromoteResult = InferRuntimeSchema<
-  typeof turnQueuePromoteResultSchema
->;
+export type TurnQueuePromoteResult = {
+  readonly delivery: TurnDelivery;
+  readonly method: "turn.queue.promote";
+  readonly outcome: "already_dispatched" | "promoted";
+  readonly path?: TurnSteerPath;
+  readonly receipt: CommandReceipt;
+  readonly sourceTurnId?: string;
+  readonly turn: Turn;
+};
+export const turnQueuePromoteResultSchema: RuntimeSchema<TurnQueuePromoteResult> =
+  makeEffectRuntimeSchema(turnQueuePromoteResultEffectSchema);
 
 export const turnQueueListParametersSchema = makeEffectRuntimeSchema(
   turnQueueListParametersEffectSchema,
@@ -160,22 +185,32 @@ export type TurnShowParameters = InferRuntimeSchema<
   typeof turnShowParametersSchema
 >;
 
-export const turnInterruptResultSchema = makeEffectRuntimeSchema(
-  turnInterruptResultEffectSchema,
-);
-export type TurnInterruptResult = InferRuntimeSchema<
-  typeof turnInterruptResultSchema
->;
+export type TurnInterruptResult = {
+  readonly delivery: TurnDelivery;
+  readonly method: "turn.interrupt";
+  readonly receipt: CommandReceipt;
+  readonly turn: Turn;
+};
+export const turnInterruptResultSchema: RuntimeSchema<TurnInterruptResult> =
+  makeEffectRuntimeSchema(turnInterruptResultEffectSchema);
 
-export const turnSendResultSchema = makeEffectRuntimeSchema(
-  turnSendResultEffectSchema,
-);
-export type TurnSendResult = InferRuntimeSchema<typeof turnSendResultSchema>;
+export type TurnSendResult = {
+  readonly delivery: TurnDelivery;
+  readonly method: "turn.send";
+  readonly path?: TurnSteerPath;
+  readonly receipt: CommandReceipt;
+  readonly sourceTurnId?: string;
+  readonly turn: Turn;
+};
+export const turnSendResultSchema: RuntimeSchema<TurnSendResult> =
+  makeEffectRuntimeSchema(turnSendResultEffectSchema);
 
-export const turnShowResultSchema = makeEffectRuntimeSchema(
-  turnShowResultEffectSchema,
-);
-export type TurnShowResult = InferRuntimeSchema<typeof turnShowResultSchema>;
+export type TurnShowResult = {
+  readonly method: "turn.show";
+  readonly turn: Turn;
+};
+export const turnShowResultSchema: RuntimeSchema<TurnShowResult> =
+  makeEffectRuntimeSchema(turnShowResultEffectSchema);
 
 export const turnSteerPreviewParametersSchema = makeEffectRuntimeSchema(
   turnSteerPreviewParametersEffectSchema,
@@ -198,12 +233,16 @@ export type TurnSteerConfirmParameters = InferRuntimeSchema<
   typeof turnSteerConfirmParametersSchema
 >;
 
-export const turnSteerConfirmResultSchema = makeEffectRuntimeSchema(
-  turnSteerConfirmResultEffectSchema,
-);
-export type TurnSteerConfirmResult = InferRuntimeSchema<
-  typeof turnSteerConfirmResultSchema
->;
+export type TurnSteerConfirmResult = {
+  readonly delivery: TurnDelivery;
+  readonly method: "turn.steer.confirm";
+  readonly path: TurnSteerPath;
+  readonly receipt: CommandReceipt;
+  readonly source: Turn;
+  readonly turn: Turn;
+};
+export const turnSteerConfirmResultSchema: RuntimeSchema<TurnSteerConfirmResult> =
+  makeEffectRuntimeSchema(turnSteerConfirmResultEffectSchema);
 
 export type TurnResult =
   | TurnAttachmentPolicyResult
