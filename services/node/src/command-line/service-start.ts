@@ -1,4 +1,4 @@
-import { Effect, type FileSystem, Option } from "effect";
+import { Effect, type FileSystem } from "effect";
 
 import type { RemoteCommand } from "../remote/command/index.js";
 import { unitNameFor } from "../remote/host/index.js";
@@ -55,23 +55,32 @@ const startKnownUnit = (label: string) =>
   );
 
 /**
+ * A user manager that did not answer (no user bus in an SSH login, say) may
+ * still hold the unit, so the start fails closed: a caller that read it as no
+ * service would start a second Node beside the unit.
+ */
+const unreadUnit = (label: string) =>
+  new ServiceError({
+    message: `The systemd user manager did not say whether ${label} is installed, so nothing was started. Start it by hand: ${unitStartCommand(label)}`,
+    reason: "manager_failed",
+  });
+
+/**
  * Starts the Linux unit that `maia-node remote install --local` wrote for the
- * profile. A user manager that cannot answer holds no unit this command could
- * start, so it counts as no service; a unit file systemd does not know is no
- * service either.
+ * profile. An answer in which systemd reports no unit file for it (an empty
+ * `UnitFileState`, as systemd prints for a unit it does not know) means no
+ * service; every other read that names no unit file state fails closed.
  */
 const startSystemdUnit = (
   profile: string,
 ): Effect.Effect<MachineServiceStart, ServiceError, RemoteCommand> => {
   const label = unitNameFor(profile);
   return readServiceState(label).pipe(
-    Effect.option,
-    Effect.flatMap((found) => {
-      if (Option.isNone(found))
+    Effect.mapError(() => unreadUnit(label)),
+    Effect.flatMap(({ activeState, unitFileState }) => {
+      if (unitFileState === "")
         return Effect.succeed(systemdStart(label, false, false));
-      const { activeState, unitFileState } = found.value;
-      if (unitFileState === "" || unitFileState === "unknown")
-        return Effect.succeed(systemdStart(label, false, false));
+      if (unitFileState === "unknown") return Effect.fail(unreadUnit(label));
       return RUNNING_UNIT_STATES.has(activeState)
         ? Effect.succeed(systemdStart(label, true, false))
         : startKnownUnit(label);

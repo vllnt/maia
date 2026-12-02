@@ -133,11 +133,13 @@ const jsonOf = Schema.decodeUnknownEffect(
 /**
  * A systemd user manager that knows the units in `unitFiles` (name to state),
  * runs none of them, and records each script it receives. With `refuseStart`,
- * every start fails as systemd fails one.
+ * every start fails as systemd fails one; with `busDown`, every call fails as
+ * `systemctl --user` does in a login with no user bus.
  */
 const fakeSystemd = (
   unitFiles: Readonly<Record<string, string>> = {},
   refuseStart = false,
+  busDown = false,
 ) => {
   const scripts: string[] = [];
   const unitOf = (script: string) =>
@@ -147,6 +149,12 @@ const fakeSystemd = (
     RemoteCommand.of({
       run: (script) => {
         scripts.push(script);
+        if (busDown)
+          return Effect.succeed({
+            exitCode: 1,
+            stderr: "Failed to connect to bus: No medium found\n",
+            stdout: "",
+          });
         const unit = unitOf(script);
         if (script.includes("systemctl --user start"))
           return Effect.succeed(
@@ -526,6 +534,14 @@ layer(NodeFileSystem.layer)("maia-node service", (it) => {
         expect((yield* start()).output).toMatchObject({
           result: { installed: true, started: false },
         });
+
+        const refused = yield* cli(
+          made,
+          fakeServiceManager({ refuseLoad: true }),
+          ["service", "start", "--json"],
+        );
+        expect(refused.exitCode).toBe(70);
+        expect(refused.stdout).toBe("");
       }),
   );
 
@@ -565,6 +581,34 @@ layer(NodeFileSystem.layer)("maia-node service", (it) => {
         expect(refused.stderr).toContain(
           `Start it by hand: systemctl --user start '${unit}'`,
         );
+      }),
+  );
+
+  it.effect(
+    "fails closed on Linux when the systemd user manager does not answer, so no Node starts beside a unit",
+    () =>
+      Effect.gen(function* () {
+        const made = yield* serviceWorld({ platform: "linux" });
+        const manager = fakeServiceManager();
+        const unit = "maia-node-work.service";
+        const systemd = fakeSystemd({}, false, true);
+        const unread = yield* cliOn(systemd)(made, manager, [
+          "service",
+          "start",
+          "--profile",
+          "work",
+          "--json",
+        ]);
+        expect(unread.exitCode).toBe(70);
+        expect(unread.stdout).toBe("");
+        expect(unread.stderr).toContain(
+          `did not say whether ${unit} is installed, so nothing was started. Start it by hand: systemctl --user start '${unit}'`,
+        );
+        expect(
+          systemd.scripts.some((script) =>
+            script.startsWith("systemctl --user start"),
+          ),
+        ).toBe(false);
       }),
   );
 });
