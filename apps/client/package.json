@@ -45,7 +45,7 @@
     "ai": "7.0.79",
     "effect": "catalog:",
     "expo": "57.0.32",
-    "expo-linking": "57.0.13",
+    "expo-linking": "58.0.17",
     "expo-router": "57.0.30",
     "react": "19.2.3",
     "react-dom": "19.2.3",
