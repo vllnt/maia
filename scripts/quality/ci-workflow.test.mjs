@@ -1549,7 +1549,7 @@ void test("no job but the Linux process host calls sudo, except the Node tests d
   // The scope job's notice prints the word, and a line that prints calls nothing.
   // The Node tests take a permission away and grant none: Worker MCP refuses
   // the hosted image's world-writable /usr/local/bin.
-  const removesWrite = "sudo chmod o-w /usr/local/bin";
+  const removesWrite = "sudo chmod -R o-w /usr/local/bin";
   workflowJobs.forEach((name) => {
     const called = jobCommands(name)
       .flatMap((command) => command.split("\n"))

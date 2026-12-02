@@ -480,15 +480,19 @@ jobs:
           node-version-file: .node-version
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
-      # The hosted image ships /usr/local/bin world-writable. Worker MCP
-      # refuses such a PATH entry on any host, and the install and fake
-      # executor Node tests launch it from a release unit's PATH, which ends in
-      # /usr/local/bin.
+      # The hosted image ships /usr/local/bin world-writable, and with the
+      # folder fixed Worker MCP still refused its node, so the step drops
+      # other users' write access from the folder and everything in it. Worker
+      # MCP refuses either on any host, and the install and fake executor Node
+      # tests launch it from a release unit's PATH, which ends in
+      # /usr/local/bin. The last line shows each hop to node, so a refusal
+      # that remains names its cause.
       - name: Remove other users' write access to /usr/local/bin
         run: |
-          if [ -n "$(find /usr/local/bin -maxdepth 0 -perm -o=w)" ]; then
-            sudo chmod o-w /usr/local/bin
+          if [ -n "$(find /usr/local/bin -maxdepth 1 -perm -o=w -print -quit)" ]; then
+            sudo chmod -R o-w /usr/local/bin
           fi
+          if [ -e /usr/local/bin/node ]; then namei -l /usr/local/bin/node; fi
       - name: Run package tests
         run: ${{ matrix.command }}
 
