@@ -115,7 +115,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 338);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 339);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -824,6 +824,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.adopt.preview",
       "session.archive",
       "session.create",
+      "session.defaults.show",
       "session.diff",
       "session.events.list",
       "session.fork.confirm",

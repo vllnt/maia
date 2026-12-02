@@ -113,6 +113,12 @@ export {
   type SessionSpawnCapsShowParameters,
   type SessionSpawnCapsShowResult,
 } from "./contract.js";
+export {
+  type SessionDefaultsShowParameters,
+  sessionDefaultsShowParametersSchema,
+  type SessionDefaultsShowResult,
+  sessionDefaultsShowResultSchema,
+} from "./defaults/index.js";
 export { SESSION_FEATURE } from "./feature.js";
 export {
   type SessionAttention,
@@ -162,6 +168,7 @@ export {
   SESSION_ATTENTION_VALUES,
   SESSION_CHILD_ORPHANED_ERROR_CODE,
   SESSION_CHILD_TARGET_TYPE,
+  SESSION_DEFAULT_STALE_ERROR_CODE,
   SESSION_EFFORT_LEVELS,
   SESSION_MODEL_PASSING,
   SESSION_PERMISSION_MODES,
