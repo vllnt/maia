@@ -726,6 +726,7 @@ void test("setup and node list print one ok:true line under --json", async () =>
   const local = await execSetup([
     "--json",
     "setup",
+    "--no-project",
     "--command-id",
     "command_setup",
   ]);

@@ -25,8 +25,8 @@ import { channelOf, parseVersion, publishedChannelOf } from "./version.mjs";
  * the channel's dist-tag, and it does not wait for npm to serve them. `served`
  * waits, for all packages at the same time, until the registry serves the same
  * bytes with the channel tag on them: npm can take up to twenty minutes to
- * serve a version it accepted. It needs no credential and no npm, so it runs on
- * the self-hosted pool and the hosted job lasts as long as the writes. Each
+ * serve a version it accepted. It needs no credential and no npm, so it runs in
+ * a job of its own and the publish job lasts as long as the writes. Each
  * command has one budget from its start, which bounds every publish, registry
  * read and wait. `publish` never moves `latest`; the separate `latest`
  * command does, once the release has installed from npm and has its tag

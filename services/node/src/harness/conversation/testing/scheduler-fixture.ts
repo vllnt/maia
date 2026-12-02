@@ -65,7 +65,7 @@ export const activation = (
     commandId: "command_executor",
     executor: { connectionId: "connection_01", kind: "codex-cli" },
     nodePrivateRoot: "/private/maia",
-    onExhausted: record("activation.exhausted"),
+    onExhausted: (cause) => record(`activation.exhausted:${cause.code}`),
     onFailed: (reason) => record(`activation.failed:${reason}`),
     onStarted: (binding) =>
       record(`activation.started:${binding.runtimeThreadId}`),

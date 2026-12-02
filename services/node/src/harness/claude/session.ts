@@ -342,6 +342,21 @@ const prepareSessionFolders = (
 };
 
 /**
+ * An account that reaches its endpoint through the CLI's own settings runs
+ * host-authority Sessions alone: Maia's worker profile loads no user
+ * settings, so a worker would miss the endpoint and its helper.
+ */
+const requireWorkerAccount = (connection: Connection) =>
+  connection.endpoint === undefined
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          `The Claude Code account '${connection.name}' reaches ${connection.endpoint.host} through the CLI's own settings, which Maia's worker profile does not load; start a host-authority Session on it, or use a gateway account for workers.`,
+        ),
+      );
+
+/**
  * The Session's Claude Code account, or its gateway with the key read for
  * this launch. A disabled Connection, of either kind, fails closed.
  */
@@ -363,6 +378,7 @@ const requireClaudeConnection = Effect.fn("ClaudeSession.requireConnection")(
         ),
       );
     if (host) return yield* hostConnection(input, connection);
+    yield* requireWorkerAccount(connection);
     yield* requireLaunchable(input);
     const gateway = yield* resolveGatewayLaunch(
       input.dependencies.secrets,

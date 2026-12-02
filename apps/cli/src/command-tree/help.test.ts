@@ -159,7 +159,7 @@ const NODE_HELP_BUDGET_BYTES = 5056;
  * 30 Nov: +1 KiB for H5 slice 2's pi leaves (tree help 120,153 B).
  * 1 Dec: +1 KiB for H4 slice 2's antigravity leaves (tree help 121,315 B).
  * 1 Dec: +1 KiB for H4 slice 3's grok-cli leaves (tree help 122,445 B).
- * 2 Dec: +1 KiB for UXF-8-r1's `session defaults` leaf (tree help 123,263 B).
+ * 2 Dec: +1 KiB for UXF-8-r1's `session defaults` leaf (tree help 123,291 B).
  */
 const TREE_HELP_BUDGET_BYTES = 121 * 1024;
 const ESCAPE = "\u001B";

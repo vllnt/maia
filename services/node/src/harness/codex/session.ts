@@ -57,6 +57,7 @@ import {
   type CodexRpcRecord,
   type CodexServerRequest,
   CodexSessionChannel,
+  codexThreadHistoryBudget,
   codexTurnBudget,
 } from "./session-channel.js";
 import {
@@ -299,6 +300,7 @@ const openThread = (
               },
             }
           : {
+              budget: codexThreadHistoryBudget,
               method: "thread/resume",
               params: {
                 cwd: launchDirectory(activation),
