@@ -3,7 +3,7 @@ import { createContext, runInContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 
 import { FRAME_DOCUMENT, PAGE_START } from "./document";
-import { FRAME_META_POLICY } from "./policy";
+import { FRAME_META_POLICY, FRAME_PATH } from "./policy";
 import { MESSAGE } from "./protocol";
 
 type Listener = (event: { data: unknown; source: unknown }) => void;
@@ -97,6 +97,17 @@ const frameOf = ({ origin = "null", top = false } = {}) => {
 const left = { message: { type: MESSAGE.left }, target: "*" };
 
 describe("the frame document", () => {
+  /**
+   * The app serves the document as a static file, so the standalone server
+   * and a static export both hold it as the same bytes. `pnpm test -u`
+   * rewrites the file after a change here; CI fails when it drifts.
+   */
+  it("is the file the app serves at its path", async () => {
+    await expect(FRAME_DOCUMENT).toMatchFileSnapshot(
+      `../../public${FRAME_PATH}`,
+    );
+  });
+
   it("carries its policy and one script, and nothing of the app", () => {
     expect(FRAME_DOCUMENT.startsWith("<!doctype html>")).toBe(true);
     expect(FRAME_DOCUMENT).toContain(

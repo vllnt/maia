@@ -4,7 +4,11 @@
  * the frame element reads it for its `sandbox` attribute.
  */
 
-/** The frame document's address on the app's own origin; the name keeps it a file in a static export. */
+/**
+ * The frame document's address on the app's own origin: a file under
+ * `public/`, so the standalone server and a static export serve the same
+ * bytes (`document.test.ts` pins them to `FRAME_DOCUMENT`).
+ */
 export const FRAME_PATH = "/html-preview/frame.html";
 
 /** The page a preview opens in a new tab: the same sandboxed frame, alone on the page. */

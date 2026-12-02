@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'"><title>Preview</title><style>html,body{height:100%;margin:0;overflow:hidden}iframe{border:0;display:block;height:100%;width:100%}</style></head><body><script>(({ names, pageStart, sandbox }, makeFrame) => {
+	const host = globalThis.parent;
+	if (globalThis.origin !== "null" || host === globalThis.self) return;
+	const say = (message) => {
+		host.postMessage(message, "*");
+	};
+	const inner = makeFrame(sandbox, () => {
+		say({ type: names.left });
+	});
+	const hearPage = (data) => {
+		if (typeof data === "number") say({
+			height: data,
+			type: names.height
+		});
+	};
+	const hear = ({ data, source }) => {
+		if (inner.isConnected && source === inner.contentWindow) hearPage(data);
+		if (source !== host || typeof data !== "object" || data === null) return;
+		if (!("type" in data)) return;
+		if (data.type === names.hello) say({ type: names.ready });
+		if (data.type !== names.render || inner.isConnected) return;
+		if (!("html" in data) || typeof data.html !== "string") return;
+		inner.srcdoc = `${pageStart}${data.html}`;
+		globalThis.document.body.append(inner);
+	};
+	globalThis.addEventListener("message", hear);
+	say({ type: names.ready });
+})({"names":{"height":"maia.html-preview.height","hello":"maia.html-preview.hello","left":"maia.html-preview.left","ready":"maia.html-preview.ready","render":"maia.html-preview.render"},"pageStart":"\u003c!doctype html>\u003cscript>((measure) => {\n\tconst report = () => {\n\t\tglobalThis.parent.postMessage(measure(), \"*\");\n\t};\n\tglobalThis.document.currentScript?.remove();\n\tglobalThis.addEventListener(\"DOMContentLoaded\", report);\n\tconst root = globalThis.document.querySelector(\"html\");\n\tif (root !== null) new ResizeObserver(report).observe(root);\n})(() => Math.max(globalThis.document.querySelector(\"html\")?.getBoundingClientRect().height ?? 0, globalThis.document.querySelector(\"body\")?.scrollHeight ?? 0))\u003c/script>","sandbox":"allow-scripts"},(sandbox, onLeft) => {
+	const inner = globalThis.document.createElement("iframe");
+	const watchNext = () => {
+		inner.addEventListener("load", onLeft);
+	};
+	inner.setAttribute("sandbox", sandbox);
+	inner.referrerPolicy = "no-referrer";
+	inner.title = "Page";
+	inner.addEventListener("load", watchNext, { once: true });
+	globalThis.addEventListener("securitypolicyviolation", onLeft);
+	return inner;
+})</script></body></html>

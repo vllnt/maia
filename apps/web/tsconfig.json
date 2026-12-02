@@ -9,7 +9,6 @@
     "types": ["node"]
   },
   "include": [
-    "app/**/*.ts",
     "app/**/*.tsx",
     "e2e/**/*.ts",
     "next-env.d.ts",

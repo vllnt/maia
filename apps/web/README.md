@@ -457,14 +457,23 @@ The page runs in one place, a frame the app controls:
   sends it the HTML by `postMessage`. A `srcdoc` or `blob:` frame made by the
   app's page would inherit that page's policy: under this app's policy its
   scripts could send requests to the Node's origin, and under a policy of
-  `script-src 'self'` they would not run at all.
+  `script-src 'self'` they would not run at all. The document is a file,
+  `public/html-preview/frame.html`, so the standalone server and the static
+  export serve it alike (an export holds no route handler). It is written
+  from `FRAME_DOCUMENT` (`src/html-preview/document.ts`), and
+  `document.test.ts` fails when the two differ; `pnpm test -u` rewrites it.
 - **Its own policy.** `next.config.ts` sends that one path
   `default-src 'none'`, `connect-src 'none'`, inline scripts and styles only,
   images, media and fonts as `data:` or `blob:` only, `frame-src 'none'`,
-  `form-action 'none'`, `frame-ancestors 'self'` and `sandbox allow-scripts`.
-  The document repeats the content rules in a `<meta>`, and its script starts
-  only with an opaque origin, so a host that serves it without the headers
-  shows nothing instead of running it unsandboxed.
+  `form-action 'none'`, `frame-ancestors 'self'` and `sandbox allow-scripts`,
+  with `X-Frame-Options: SAMEORIGIN` and the app's other headers (Next's
+  `headers()` covers `public` files). The document repeats the content rules
+  in a `<meta>`, and its script starts only with an opaque origin, so a host
+  that serves it without the headers shows nothing instead of running it
+  unsandboxed. The two rules a `<meta>` cannot carry, `frame-ancestors` and
+  `sandbox`, are the export host's to send, as are its other headers: the
+  frame element's own `sandbox` attribute still gives the document an opaque
+  origin in the app's pages.
 - **The page in a frame of its own.** The frame document does not write the
   HTML over itself. It puts the HTML in a second sandboxed frame
   (`srcdoc`, `sandbox="allow-scripts"`), which inherits the frame document's
