@@ -294,6 +294,7 @@ import {
 import {
   acknowledgeTurnInterrupt,
   cancelQueuedTurn,
+  checkTurnSend,
   claimNextQueuedTurn,
   claimPreparedTurnInterrupt,
   completeTurn,
@@ -568,6 +569,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly checkOrchestrationInbox: (
       parameters: OrchestrationInboxCheckParameters,
     ) => Effect.Effect<OrchestrationInboxCheckResult, NodeRuntimeError>;
+    /** Fails with the refusal `sendTurn` would give, writing nothing; see `checkTurnSend`. */
+    readonly checkTurnSend: (
+      parameters: TurnSendParameters,
+    ) => Effect.Effect<void, NodeRuntimeError>;
     readonly claimLiveTerminalMutationDispatch: (
       input: LiveTerminalMutationIdentity & {
         readonly verifyAuthority: Effect.Effect<void, NodeRuntimeError>;
@@ -1741,6 +1746,7 @@ type SessionLedgerOperations = Pick<
   NodeDatabaseResource,
   | "acknowledgeSessionDelivery"
   | "checkSessionInbox"
+  | "checkTurnSend"
   | "createSession"
   | "findSessionGrantRefusal"
   | "findSessionHold"
@@ -1827,6 +1833,20 @@ const makeSessionPlacementOperation =
       }),
     );
 
+const makeTurnSendCheck =
+  (
+    database: DatabaseSync,
+    semaphore: Semaphore.Semaphore,
+  ): NodeDatabaseResource["checkTurnSend"] =>
+  (parameters) =>
+    withSessionWrite(
+      semaphore,
+      "The Maia turn could not be checked.",
+      (recordedAt) => {
+        checkTurnSend(database, parameters, recordedAt);
+      },
+    );
+
 const makeSessionLedgerOperations: (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
@@ -1838,6 +1858,7 @@ const makeSessionLedgerOperations: (
 ) => ({
   ...makeSessionMailboxDatabaseOperations(database, semaphore),
   ...makeSessionLedgerReadOperations(database),
+  checkTurnSend: makeTurnSendCheck(database, semaphore),
   createSession: (input) =>
     withSessionWrite(
       semaphore,

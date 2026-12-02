@@ -10,6 +10,7 @@ import {
   findChildWakeTurn,
   listPendingChildWakes,
   type PendingChildWake,
+  refuseArchivedParentWakes,
   settleChildWake,
 } from "./storage.js";
 
@@ -20,6 +21,7 @@ export type ChildWakeDatabaseOperations = {
     readonly commandId: string;
     readonly parentSessionId: string;
   }) => Effect.Effect<string | undefined, NodeRuntimeError>;
+  /** Refuses the wakes of archived parents, then lists the wakes a parent can take now. */
   readonly listPendingChildWakes: Effect.Effect<
     readonly PendingChildWake[],
     NodeRuntimeError
@@ -43,8 +45,11 @@ export const makeChildWakeDatabaseOperations = ({
     wrapStoreWrite(semaphore, Effect.void, () =>
       findChildWakeTurn(database, input),
     ),
-  listPendingChildWakes: wrapStoreWrite(semaphore, Effect.void, () =>
-    listPendingChildWakes(database),
+  listPendingChildWakes: wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
+    inImmediateTransaction(database, () => {
+      refuseArchivedParentWakes(database, recordedAt);
+      return listPendingChildWakes(database);
+    }),
   ),
   settleChildWake: (input) =>
     wrapStoreWrite(semaphore, Effect.void, (recordedAt) => {

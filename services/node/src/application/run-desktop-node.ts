@@ -246,7 +246,8 @@ import {
   type VoiceOrchestratorService,
 } from "../voice/index.js";
 
-import { startGithubWatcher, startParentWake } from "./github-watch.js";
+import { startParentWake } from "./feature-handlers.js";
+import { startGithubWatcher } from "./github-watch.js";
 import {
   announceReady,
   type Headrooms,

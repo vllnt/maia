@@ -90,6 +90,7 @@ type TurnRequestDatabase = Pick<
   Partial<
     Pick<
       NodeDatabaseResource,
+      | "checkTurnSend"
       | "launches"
       | "readSessionIdentity"
       | "spendGoalBudget"
@@ -383,6 +384,8 @@ export const admitGoalBudget = Effect.fn("Turn.admitGoalBudget")(function* (
 /**
  * Queues a turn whose text the guard checked, or replays the one its command
  * ID recorded; `session.command.*` queues a confirmed command line through it.
+ * It checks the queue's refusals before the goal budget counts the turn, so
+ * a refused turn, retried or not, spends no budget.
  */
 export const queueTurnRequest = Effect.fn("Turn.queue")(function* (
   services: TurnRequestServices,
@@ -401,6 +404,7 @@ export const queueTurnRequest = Effect.fn("Turn.queue")(function* (
     yield* requireAttachmentSupport(services, sessionId);
   const runtime = yield* selectTurnRuntime(services, sessionId);
   yield* services.memoryHeadroom ?? Effect.void;
+  yield* services.database.checkTurnSend?.(request.parameters) ?? Effect.void;
   yield* admitGoalBudget(services, sessionId, actorId);
   const result = yield* persistOrReplayTurn(
     services.database,

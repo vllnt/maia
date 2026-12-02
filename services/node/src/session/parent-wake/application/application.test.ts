@@ -4,7 +4,9 @@ import { it } from "@effect/vitest";
 import { Effect, Schema, Semaphore } from "effect";
 import { describe, expect } from "vitest";
 
+import { makeGoalDatabaseOperations } from "../../../goal/index.js";
 import {
+  asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
@@ -20,7 +22,9 @@ import {
   sessionRuntimeProfile,
   showSession,
 } from "../../storage/index.js";
+import { sendTurnRequest } from "../../turn/application/index.js";
 import {
+  checkTurnSend,
   claimNextQueuedTurn,
   completeTurn,
   failTurn,
@@ -31,6 +35,7 @@ import {
   turnSendRequestDigest,
 } from "../../turn/storage/index.js";
 import {
+  CHILD_WAKE_BATCH,
   type ChildTurnSettledState,
   makeChildWakeDatabaseOperations,
   MAX_WAITING_CHILD_WAKES,
@@ -55,7 +60,8 @@ const read = <TValue>(
   operation: () => TValue,
 ): Effect.Effect<TValue, NodeRuntimeError> =>
   Effect.try({
-    catch: () => makeNodeRuntimeError("storage_failed", "The read failed."),
+    catch: (error) =>
+      asNodeRuntimeError(error, "storage_failed", "The read failed."),
     try: operation,
   });
 
@@ -68,6 +74,10 @@ const servicesFor = (database: DatabaseSync): ParentWakeServices => ({
     }),
     acknowledgeTurnInterrupt: unexpected,
     cancelTurn: unexpected,
+    checkTurnSend: (parameters) =>
+      read(() => {
+        checkTurnSend(database, parameters, AT);
+      }),
     claimPreparedTurnInterrupt: unexpected,
     commit: unexpected,
     fenceTurnInterruptUnknown: unexpected,
@@ -82,6 +92,11 @@ const servicesFor = (database: DatabaseSync): ParentWakeServices => ({
     settleTurnInterrupt: unexpected,
     showSession: (sessionId) => read(() => showSession(database, sessionId)),
     showTurn: (turnId) => read(() => showTurn(database, turnId)),
+    spendGoalBudget: makeGoalDatabaseOperations({
+      database,
+      previewProofs: makePreviewProofs(),
+      semaphore: Semaphore.makeUnsafe(1),
+    }).spendGoalBudget,
   },
   pi: { interruptRunningTurn: unexpected, wakeSession: () => Effect.void },
 });
@@ -307,6 +322,121 @@ describe("parent wake (SELF-3)", () => {
         yield* sendPendingChildWakes(servicesFor(database));
         expect(turnsOf(database, parent)).toHaveLength(MAX_WAITING_CHILD_WAKES);
         expect(wakesOf(database, parent).at(-1)?.outcome).toBe("capped");
+        database.close();
+      }),
+  );
+
+  it.effect(
+    "delivers a running parent's wake behind more than a batch of wakes whose parents cannot take a turn",
+    () =>
+      Effect.gen(function* () {
+        const { child, database, parent } = makeFamily({ optIn: true });
+        const stuckParents = Array.from({ length: 5 }, (_, index) => {
+          const suffix = `_stuck_${String(index)}`;
+          const stuck = makeReadySession(database, `${suffix}_parent`, {
+            wakeOnChildSettle: true,
+          });
+          const stuckChild = makeReadySession(database, `${suffix}_child`);
+          database
+            .prepare(
+              `INSERT INTO session_delegations(child_session_id,
+                parent_session_id, bound_host_authority, created_at)
+              VALUES (?, ?, 0, ?)`,
+            )
+            .run(stuckChild, stuck, AT);
+          Array.from({ length: MAX_WAITING_CHILD_WAKES }, () =>
+            settleChildTurn(database, stuckChild, "completed"),
+          );
+          return stuck;
+        });
+        const [archived, ...stopped] = stuckParents;
+        stuckParents.forEach((stuck) =>
+          database
+            .prepare(
+              "UPDATE sessions SET state = 'stopped' WHERE session_id = ?",
+            )
+            .run(stuck),
+        );
+        database
+          .prepare("UPDATE sessions SET archived_at = ? WHERE session_id = ?")
+          .run(AT, archived ?? "");
+        expect(stuckParents.length * MAX_WAITING_CHILD_WAKES).toBeGreaterThan(
+          CHILD_WAKE_BATCH,
+        );
+        settleChildTurn(database, child, "completed");
+
+        yield* sendPendingChildWakes(servicesFor(database));
+
+        expect(turnsOf(database, parent)).toHaveLength(1);
+        expect(wakesOf(database, parent).map(({ outcome }) => outcome)).toEqual(
+          ["delivered"],
+        );
+        expect(
+          wakesOf(database, archived ?? "").map(({ outcome }) => outcome),
+        ).toEqual(
+          Array.from({ length: MAX_WAITING_CHILD_WAKES }, () => "refused"),
+        );
+        stopped.forEach((stuck) => {
+          expect(turnsOf(database, stuck)).toEqual([]);
+          expect(
+            wakesOf(database, stuck).every(
+              ({ outcome }) => outcome === "pending",
+            ),
+          ).toBe(true);
+        });
+        database.close();
+      }),
+  );
+
+  it.effect(
+    "spends no goal turn on a wake the turn queue refuses because the parent's runtime is not ready",
+    () =>
+      Effect.gen(function* () {
+        const { child, database, parent } = makeFamily({ optIn: true });
+        database
+          .prepare(
+            `INSERT INTO session_goals(session_id, revision, text, digest,
+              set_at, updated_at, budget_unit, budget_limit)
+            VALUES (?, 1, 'Coordinate the children.', ?, ?, ?, 'turns', 3)`,
+          )
+          .run(parent, `sha256:${"0".repeat(64)}`, AT, AT);
+        database
+          .prepare(
+            "UPDATE session_runtime_activations SET status = 'recovering' WHERE session_id = ?",
+          )
+          .run(parent);
+        const childTurnId = settleChildTurn(database, child, "completed");
+        const services = servicesFor(database);
+        const send = sendTurnRequest(
+          services,
+          {
+            method: "turn.send",
+            parameters: {
+              commandId: parentWakeCommandId(childTurnId),
+              expectedRevision: readSession(database, parent).revision,
+              input: { text: "wake", type: "text" },
+              sessionId: parent,
+            },
+          },
+          `actor_node-automation_parent-wake_${child}`,
+        );
+
+        const refusals = yield* Effect.forEach([1, 2, 3, 4], () =>
+          Effect.flip(send),
+        );
+
+        expect(
+          refusals.map(({ code, retryable }) => ({ code, retryable })),
+        ).toEqual(
+          refusals.map(() => ({ code: "storage_conflict", retryable: true })),
+        );
+        expect(
+          database
+            .prepare(
+              "SELECT budget_used AS used, state FROM session_goals WHERE session_id = ?",
+            )
+            .get(parent),
+        ).toEqual({ state: "active", used: 0 });
         database.close();
       }),
   );

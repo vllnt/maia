@@ -8,7 +8,9 @@ export {
   findChildWakeTurn,
   listPendingChildWakes,
   MAX_WAITING_CHILD_WAKES,
+  PARENT_ARCHIVED_CODE,
   type PendingChildWake,
   recordChildWake,
+  refuseArchivedParentWakes,
   settleChildWake,
 } from "./storage.js";

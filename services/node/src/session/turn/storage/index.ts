@@ -53,6 +53,7 @@ export {
   turnSendRequestDigest,
 } from "./request-digest.js";
 export {
+  checkTurnSend,
   queueTurnInCurrentTransaction,
   sendAuthorizedTurn,
   sendTurn,

@@ -98,19 +98,51 @@ export type PendingChildWake = typeof pendingRowSchema.Type;
 
 const decodePendingRow = Schema.decodeUnknownSync(pendingRowSchema);
 
-/** The oldest pending wakes in the order the turns ended, at most `CHILD_WAKE_BATCH`. */
+/**
+ * The oldest pending wakes whose parent can take a turn now (running, not
+ * archived, its runtime ready), in the order the turns ended, at most
+ * `CHILD_WAKE_BATCH`. A wake for a stopped parent stays pending without
+ * holding a place in the batch, and goes once the parent runs again.
+ */
 export const listPendingChildWakes = (
   database: DatabaseSync,
 ): readonly PendingChildWake[] =>
   database
     .prepare(
-      `SELECT child_turn_id AS childTurnId, child_session_id AS childSessionId,
-        parent_session_id AS parentSessionId, turn_state AS state
-      FROM session_child_wakes WHERE outcome = 'pending'
-      ORDER BY rowid LIMIT ?`,
+      `SELECT w.child_turn_id AS childTurnId,
+        w.child_session_id AS childSessionId,
+        w.parent_session_id AS parentSessionId, w.turn_state AS state
+      FROM session_child_wakes w
+      JOIN sessions parent ON parent.session_id = w.parent_session_id
+      WHERE w.outcome = 'pending' AND parent.state = 'running'
+        AND parent.archived_at IS NULL
+        AND EXISTS (SELECT 1 FROM session_runtime_activations a
+          WHERE a.session_id = parent.session_id AND a.status = 'ready')
+      ORDER BY w.rowid LIMIT ?`,
     )
     .all(CHILD_WAKE_BATCH)
     .map((row) => decodePendingRow(row));
+
+/** The refusal code of a wake whose parent a person archived before it went. */
+export const PARENT_ARCHIVED_CODE = "parent_archived";
+
+/**
+ * Refuses the pending wakes of archived parents with `parent_archived`: an
+ * archived Session never runs again, so its wakes would wait forever.
+ */
+export const refuseArchivedParentWakes = (
+  database: DatabaseSync,
+  recordedAt: string,
+): void => {
+  database
+    .prepare(
+      `UPDATE session_child_wakes SET outcome = 'refused',
+        refusal_code = ?, updated_at = ?
+      WHERE outcome = 'pending' AND parent_session_id IN (
+        SELECT session_id FROM sessions WHERE archived_at IS NOT NULL)`,
+    )
+    .run(PARENT_ARCHIVED_CODE, recordedAt);
+};
 
 const turnRowSchema = Schema.Struct({ turnId: Schema.String });
 const decodeTurnRow = Schema.decodeUnknownSync(turnRowSchema);
