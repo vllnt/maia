@@ -246,7 +246,7 @@ import {
   type VoiceOrchestratorService,
 } from "../voice/index.js";
 
-import { startGithubWatcher } from "./github-watch.js";
+import { startGithubWatcher, startParentWake } from "./github-watch.js";
 import {
   announceReady,
   type Headrooms,
@@ -1687,7 +1687,7 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
   },
 );
 
-/** Sessions wake without a person once the Node accepts requests: Routines fire as themselves and watched PRs send events. */
+/** Sessions wake without a person once the Node accepts requests: Routines fire, watched PRs send events, child turns wake a parent. */
 const startSessionWakes = (
   input: RuntimeInput,
   resources: Omit<NodeApiResources, "input">,
@@ -1709,6 +1709,7 @@ const startSessionWakes = (
     Effect.andThen(
       startGithubWatcher(controlServices({ ...resources, input })),
     ),
+    Effect.andThen(startParentWake(controlServices({ ...resources, input }))),
   );
 
 const runObservedNode = Effect.fn("DesktopNode.runObserved")(function* (

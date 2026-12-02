@@ -117,15 +117,13 @@ export const projectStoredSession = (session: StoredSession): Session =>
     ...(session.parentSessionId === undefined
       ? {}
       : { parentSessionId: session.parentSessionId }),
-    ...(session.permission === undefined
-      ? {}
-      : { permission: session.permission }),
     projectId: session.projectId,
     revision: session.revision,
     schemaVersion: SESSION_SCHEMA_VERSION,
     state: session.state,
     ...(session.title === undefined ? {} : { title: session.title }),
     updatedAt: session.updatedAt,
+    ...(session.wakeOnChildSettle === true ? { wakeOnChildSettle: true } : {}),
     workspaceId: session.workspaceId,
     workspaceRevision: session.workspaceRevision,
     ...(session.worktree === undefined ? {} : { worktree: session.worktree }),

@@ -1,0 +1,136 @@
+import { createHash } from "node:crypto";
+
+import { Effect } from "effect";
+
+import { nodeAutomationActorId } from "../../../node-automation/index.js";
+import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
+import type { ObservationCommitSignal } from "../../../storage/journal/index.js";
+import {
+  sendTurnRequest,
+  type TurnRequestServices,
+} from "../../turn/application/index.js";
+import type {
+  ChildWakeDatabaseOperations,
+  PendingChildWake,
+} from "../storage/index.js";
+
+/** The turn services, and the wake rows the sender reads and settles. */
+export type ParentWakeServices = TurnRequestServices & {
+  readonly database: ChildWakeDatabaseOperations &
+    TurnRequestServices["database"];
+};
+
+/** One command per child turn, so a repeated send after a restart finds the turn the first send queued. */
+export const parentWakeCommandId = (childTurnId: string): string =>
+  `parentwake_${createHash("sha256").update(childTurnId).digest("hex").slice(0, 48)}`;
+
+/**
+ * The wake turn's text: the child, its turn and how the turn ended, written
+ * by the Node. Nothing the child wrote reaches the parent this way; the
+ * parent reads the result itself when it wants it.
+ */
+export const parentWakeText = (wake: PendingChildWake): string =>
+  [
+    "[Maia parent wake] A turn of a child Session ended.",
+    `Child Session: ${wake.childSessionId}`,
+    `Turn: ${wake.childTurnId}`,
+    `State: ${wake.state}`,
+    `Read the result with: maia session turn show ${wake.childTurnId} --include-content`,
+  ].join("\n");
+
+/** Queues one wake on its parent, or finds the turn an earlier send queued. */
+const deliver = Effect.fn("ParentWake.deliver")(function* (
+  services: ParentWakeServices,
+  wake: PendingChildWake,
+) {
+  const commandId = parentWakeCommandId(wake.childTurnId);
+  const queued = yield* services.database.findChildWakeTurn({
+    commandId,
+    parentSessionId: wake.parentSessionId,
+  });
+  if (queued !== undefined) return queued;
+  const { session } = yield* services.database.showSession(
+    wake.parentSessionId,
+  );
+  if (session.state !== "running") return;
+  const sent = yield* sendTurnRequest(
+    services,
+    {
+      method: "turn.send",
+      parameters: {
+        commandId,
+        expectedRevision: session.revision,
+        input: { text: parentWakeText(wake), type: "text" },
+        sessionId: wake.parentSessionId,
+      },
+    },
+    nodeAutomationActorId("parent-wake", wake.childSessionId),
+  );
+  return sent.turn.id;
+});
+
+/**
+ * Delivers one wake: delivered with its parent turn, kept pending while the
+ * parent is not running or the queue asks to retry, refused with the code of
+ * any other refusal (a paused goal, a hold).
+ */
+const sendOne = (services: ParentWakeServices, wake: PendingChildWake) =>
+  deliver(services, wake).pipe(
+    Effect.flatMap((wakeTurnId) =>
+      wakeTurnId === undefined
+        ? Effect.void
+        : services.database.settleChildWake({
+            childTurnId: wake.childTurnId,
+            wakeTurnId,
+          }),
+    ),
+    Effect.catch((error: NodeRuntimeError) =>
+      error.retryable
+        ? Effect.void
+        : services.database.settleChildWake({
+            childTurnId: wake.childTurnId,
+            refusalCode: error.code,
+          }),
+    ),
+    Effect.catch((error: NodeRuntimeError) =>
+      Effect.logWarning(
+        "maia.node.parent_wake_failed",
+        new Map<string, unknown>([["code", error.code]]),
+      ),
+    ),
+  );
+
+/** One pass over the pending wakes, oldest first, one at a time. */
+export const sendPendingChildWakes = Effect.fn("ParentWake.sendPending")(
+  function* (services: ParentWakeServices) {
+    const pending = yield* services.database.listPendingChildWakes;
+    yield* Effect.forEach(pending, (wake) => sendOne(services, wake), {
+      discard: true,
+    });
+  },
+);
+
+/**
+ * Sends pending parent wakes for the life of the caller's scope (SELF-3):
+ * a pass at start, which delivers what a stopped Node left pending, then a
+ * pass after each journal commit, which a turn's end always makes. A pass
+ * that fails waits for the next commit.
+ */
+export const startParentWakes = (
+  services: ParentWakeServices,
+  commits: ObservationCommitSignal,
+): Effect.Effect<void> => {
+  const pass = Effect.gen(function* () {
+    const generation = yield* commits.generation;
+    yield* sendPendingChildWakes(services).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning(
+          "maia.node.parent_wake_failed",
+          new Map<string, unknown>([["code", error.code]]),
+        ),
+      ),
+    );
+    yield* commits.awaitAfter(generation);
+  });
+  return Effect.forever(pass);
+};

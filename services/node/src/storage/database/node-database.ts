@@ -226,6 +226,10 @@ import type {
 import { makeSecretRecords, type SecretRecords } from "../../secret/index.js";
 import type { TurnSignalChange } from "../../session/activity/index.js";
 import {
+  type ChildWakeDatabaseOperations,
+  makeChildWakeDatabaseOperations,
+} from "../../session/parent-wake/storage/index.js";
+import {
   makePreviewProofs,
   type PreviewProofs,
 } from "../../session/preview-proof/index.js";
@@ -485,6 +489,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   ProjectInstructionsDatabaseOperations &
   SpawnCapsDatabaseOperations &
   SupervisionDatabaseOperations &
+  ChildWakeDatabaseOperations &
   ProjectWorkspaceDatabaseOperations &
   ProjectGuardDatabaseOperations &
   RoutineDatabaseOperations &
@@ -2530,6 +2535,7 @@ const makeSessionContextOperations = (
       semaphore,
     }),
     ...makeSupervisionDatabaseOperations({ database, semaphore }),
+    ...makeChildWakeDatabaseOperations({ database, semaphore }),
     ...makeGoalDatabaseOperations({
       database,
       previewProofs: session.previewProofs,

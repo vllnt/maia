@@ -31,7 +31,7 @@ import type { NodeDatabaseResource } from "../../../storage/database/index.js";
 import type { PersistedCommandResult } from "../../../storage/journal/index.js";
 import {
   denyHostSession,
-  requireOperatorForHostSession,
+  requirePrompterForHostSession,
 } from "../../host-authority/index.js";
 import {
   type CheckedTurnSendParameters,
@@ -390,7 +390,7 @@ export const queueTurnRequest = Effect.fn("Turn.queue")(function* (
   actorId: string,
 ) {
   const { attachments, sessionId } = request.parameters;
-  yield* requireOperatorForHostSession(services.database, sessionId, actorId);
+  yield* requirePrompterForHostSession(services.database, sessionId, actorId);
   const replayed = yield* findPersistedTurnSend(
     services.database,
     request,

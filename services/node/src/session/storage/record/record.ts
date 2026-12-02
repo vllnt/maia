@@ -134,6 +134,7 @@ const sessionRowSchema = Schema.Struct({
   status: Schema.NullOr(Schema.String),
   title: Schema.NullOr(Schema.String),
   updatedAt: Schema.String,
+  wakeOnChildSettle: Schema.BigInt,
   workspaceId: Schema.String,
   workspaceRevision: Schema.BigInt,
   worktreeJson: Schema.NullOr(Schema.String),
@@ -181,6 +182,7 @@ export const sessionSelect = `SELECT sessions.sequence,
     WHERE approval_id = sessions.status_approval_id) AS promptJson,
   sessions.state, sessions.revision, sessions.title,
   sessions.labels_json AS labelsJson,
+  sessions.wake_on_child_settle AS wakeOnChildSettle,
   sessions.created_at AS createdAt,
   sessions.updated_at AS updatedAt, workspaces.project_id AS projectId
   FROM sessions
@@ -269,6 +271,15 @@ const hostProjection = (row: SessionRow) => ({
     : { permission: storedPermission(row.permission) }),
 });
 
+/** What the Session's creator chose: its title, labels and the parent-wake opt-in. */
+const creatorChoices = (
+  row: SessionRow,
+): Pick<StoredSession, "labels" | "title" | "wakeOnChildSettle"> => ({
+  ...(row.title === null ? {} : { title: row.title }),
+  ...labelsProjection(row.labelsJson),
+  ...(row.wakeOnChildSettle === 1n ? { wakeOnChildSettle: true } : {}),
+});
+
 export const sessionFromRow = (
   row: SessionRow,
   onUnreadable?: UnreadableFailureSink,
@@ -294,8 +305,7 @@ export const sessionFromRow = (
     ...failureProjection(row, onUnreadable),
     ...(row.latestTurnId === null ? {} : { latestTurnId: row.latestTurnId }),
     ...parentProjection(row.parentSessionId),
-    ...(row.title === null ? {} : { title: row.title }),
-    ...labelsProjection(row.labelsJson),
+    ...creatorChoices(row),
     ...worktreeProjection(row.worktreeJson),
   };
 };

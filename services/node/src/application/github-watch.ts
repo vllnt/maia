@@ -9,6 +9,7 @@ import {
   startPrWatcher,
 } from "../github/index.js";
 import { nodeAutomationActorId } from "../node-automation/index.js";
+import { startParentWakes } from "../session/parent-wake/application/index.js";
 import {
   sendTurnRequest,
   type TurnRequestServices,
@@ -86,3 +87,16 @@ export const startGithubWatcher = (services: ControlServices) => {
     });
   });
 };
+
+/**
+ * Wakes an opted-in parent Session each time a turn of one of its children
+ * ends (SELF-3), for the life of the caller's scope: through the same turn
+ * path as the PR watcher's wake above, after each journal commit.
+ */
+export const startParentWake = (services: ControlServices) =>
+  Effect.forkScoped(
+    startParentWakes(
+      { ...turnRequestServices(services), database: services.database },
+      services.database.observationCommits,
+    ),
+  );
