@@ -5,7 +5,7 @@ description: Run maia setup with no person at the terminal. Declare the choices 
 
 `maia setup` uses the coding-agent CLIs already installed on a machine as worker accounts. At a terminal it shows what it found and asks before it changes anything. **Setup from a file** makes the same choices without a person: an agent or a script writes the answers in a file, reads the plan, and applies it. Setup from a file is a source candidate: built and tested, but not release-qualified.
 
-It calls the same two operations as `maia setup`, so the Node decides and checks everything exactly as before.
+It calls the same operations as `maia setup`, so the Node decides and checks everything exactly as before.
 
 ## The file
 
@@ -57,7 +57,21 @@ Plan sha256:5d0c...:
   claude-code: needs a person, signed out; sign in with the CLI itself first; run 'claude auth login'
   codex-cli: to do, approve the installed build 0.160.0
   codex-cli: to do, create account codex (system default, 4 Sessions)
+  project: to do, register /home/me/app as Project app
+  codex-cli: to do, grant account codex to Project app
 ```
+
+Each step has one kind:
+
+| Kind         | What it does                                                                            |
+| ------------ | --------------------------------------------------------------------------------------- |
+| `use`        | Says why setup leaves a CLI alone.                                                      |
+| `executable` | Approves the installed build of a CLI.                                                  |
+| `account`    | Creates the CLI's system-default account, or uses the one that exists.                  |
+| `project`    | Registers the Git repository's root as a Project, or uses the Project it already is.    |
+| `grant`      | Grants one account to that Project. Each grant names this Project, never every Project. |
+
+The `project` and `grant` steps appear when the working directory is a Git repository or a folder inside one; setup registers the repository's root. Outside one, the plan has no Project step and says why, as its last line, `project: none, the working directory is not inside a Git repository`. `--no-project` leaves them out inside one too, and so does `--node` with a Node on another machine, which cannot see this working directory.
 
 Each step has one state:
 
@@ -68,9 +82,9 @@ Each step has one state:
 | `needs-person` | needs a person | A CLI the file lists that setup cannot use yet. The line names the command to run, where one exists. |
 | `skipped`      | skipped        | A CLI the file does not list, and that setup cannot use.                                             |
 
-The **digest** is one SHA-256 over the file's choices, the steps and the Node's own digest of what it found. It names one preview: the Node's digest covers the command ID, so the same file, machine state and `--command-id` give the same digest, and a change to any of them gives another one. Without `--command-id` each preview gets its own ID, and so its own digest.
+The **digest** is one SHA-256 over the file's choices, the steps, the Project and the Node's own digest of what it found. It names one preview: the Node's digest covers the command ID, so the same file, machine state and `--command-id` give the same digest, and a change to any of them gives another one. Without `--command-id` each preview gets its own ID, and so its own digest.
 
-With `--json`, the same plan is data, under `result.result.plan` (under `result.result.preview.plan` once a run applied it or found it done): `digest`, `file`, `steps` (each with `executor`, `step`, `state`, `text` and, where one exists, `command`) and `resume`, the command that runs the remaining steps.
+With `--json`, the same plan is data, under `result.result.plan` (under `result.result.preview.plan` once a run applied it or found it done): `digest`, `file`, `steps` (each with `step`, `state`, `text`, the `executor` of every step but `project` and, where one exists, `command`), `project` (its `name`, its `path` on the Node's machine and, once it exists, its `projectId`) or `noProject` (why there is none), and `resume`, the command that runs the remaining steps. `maia setup` without `--config` prints the same plan, without `file`.
 
 The Node sets up every CLI that is ready, listed or not, as `maia setup` does; the plan shows those steps too. Setup does not change the Session cap of an account that already exists: the plan says so and names `maia connection capacity set`.
 
@@ -83,7 +97,9 @@ maia --json setup --config setup.json --dry-run > plan.json
 maia setup --config setup.json --confirm-stdin < plan.json
 ```
 
-`--confirm-stdin` takes the preview back. Before it sends anything, the CLI refuses a plan whose digest no longer matches its steps, or whose choices differ from the file (exit 64). The Node then checks the machine again and refuses a plan made for another state (exit 70): preview again.
+`--confirm-stdin` takes the preview back. Before it sends anything, the CLI refuses a plan whose digest no longer matches its steps or its Project, whose choices differ from the file, or that has a Project step under `--no-project` (exit 64). The Node then checks the machine again and refuses a plan made for another state (exit 70): preview again. The plan registers the root it names, wherever the confirmation runs.
+
+Once the accounts are set up, the run registers the Project, then grants it each account through that grant's own preview and confirmation. It prints each receipt; with `--json`, under `result.result.project`.
 
 Where the actor's role may confirm on its own, preview and apply in one run:
 
@@ -95,7 +111,7 @@ maia setup --non-interactive --config setup.json --yes
 
 ## Run it again
 
-Setup is safe to repeat. A second run finds every step `done`, sends no confirmation, changes nothing and exits 0.
+Setup is safe to repeat. A second run finds every step `done`, the Project and its grants included, sends no confirmation, changes nothing, prints `Already set up.` and exits 0.
 
 The Node does each CLI's steps apart, so a step that fails leaves the others done. The error then names the command that runs the rest:
 

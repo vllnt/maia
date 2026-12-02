@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
 import test from "node:test";
 
 import { Effect } from "effect";
@@ -150,6 +151,8 @@ const fixture = (
   const requests: unknown[] = [];
   const { answer, interactive = false, stdin } = terminal;
   const io: CliIo = {
+    /** Outside a Git repository, so the plan has no Project step. */
+    cwd: tmpdir(),
     interactive,
     prompt: (question) =>
       Effect.sync(() => {
@@ -322,7 +325,13 @@ void test("setup without a person needs --yes and --json prints both results", a
     ]),
     0,
   );
-  assert.deepEqual(JSON.parse(json.out.join("")), {
+  const printed = JSON.parse(json.out.join("")) as {
+    readonly result: {
+      readonly result: { readonly preview: { readonly plan: unknown } };
+    };
+  };
+  const { plan } = printed.result.result.preview;
+  assert.deepEqual(printed, {
     ok: true,
     result: {
       command: "setup",
@@ -336,11 +345,16 @@ void test("setup without a person needs --yes and --json prints both results", a
               executable: { ...codexExecutable, pathScope: "node-local" },
             },
           ],
+          plan,
         },
         result: confirmed,
       },
     },
   });
+  assert.equal(
+    (plan as { readonly noProject?: string }).noProject,
+    "the working directory is not inside a Git repository",
+  );
 });
 
 void test("setup with nothing to do confirms nothing", async () => {
