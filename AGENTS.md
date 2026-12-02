@@ -60,9 +60,9 @@ Component rules: [CLI](./apps/cli/AGENTS.md), [client](./apps/client/AGENTS.md),
 
 - Use English only in source, documentation, schemas, CLI help, API errors,
   tests, commit messages and generated artifacts.
-- This is a greenfield implementation. Do not copy code from legacy Maia,
-  Harness or Pi Config repositories unless a task explicitly authorizes a
-  reviewed port with provenance.
+- This is a greenfield implementation. Do not copy code from another
+  repository unless a task explicitly authorizes a reviewed port with
+  provenance.
 - Read the target and its tests before editing. Make the smallest coherent
   change; avoid unrelated cleanup.
 - Distinguish implemented behavior from a proposal. Never claim a runtime,
@@ -132,8 +132,9 @@ an agent asks follows the same protocol:
   or a framework in advance. No hidden planning, intent inference, heavyweight
   workflow engines or application-specific orchestration frameworks.
 - Keep safety guarantees and supported behavior explicit. Simplify internals,
-  never authentication, confirmation, resource ownership or verification. Skip qualification work that repeats unchanged evidence without
-  a decision it can change.
+  never authentication, confirmation, resource ownership or verification.
+  Skip qualification work that repeats unchanged evidence without a decision
+  it can change.
 - Static registries and mechanical parity checks come first. Defer runtime
   extension loading until provenance, compatibility, capability scoping,
   confirmation, isolation, rollback and audit contracts exist. Extensions may
@@ -243,6 +244,44 @@ an agent asks follows the same protocol:
 - Voice keeps no raw audio by default; transcript persistence is opt-in.
 - Fail closed when identity, policy, revision, ownership or evidence is
   incomplete.
+
+## Public repository
+
+This repository is public and its history is permanent. Every commit, branch
+and tag name, pull request title and body, review comment, issue and CI log is
+published the moment it is pushed or posted; a later commit does not remove
+it.
+
+- Never publish secrets, tokens, keys, credentials or session cookies, even
+  expired or test ones. Fixtures build credential-shaped values from plainly
+  fake parts.
+- Never publish personal or private data: personal names other than public
+  GitHub handles, personal email addresses, phone numbers, private hostnames
+  or machine names, internal IP addresses, private network names, local home
+  paths, private repository, product or customer names, and links to private
+  chats, tickets or documents.
+- Use placeholders instead: `example.com`, `user@example.com`, the
+  documentation address ranges `192.0.2.0/24`, `198.51.100.0/24` and
+  `203.0.113.0/24`, `<host>` and `$HOME`.
+- Commit as your GitHub noreply address. A `Co-authored-by` or
+  `Signed-off-by` trailer names a noreply or bot address only: a squash merge
+  copies author addresses into the published commit.
+- Logs, transcripts, screenshots, benchmark output and generated files carry
+  the same data. Redact them before you commit them or paste them into a pull
+  request, issue or comment.
+- Keep private notes, run logs and agent state outside tracked files, and
+  stage files by name rather than with `git add -A` or `git add .`.
+- The guards: the pre-commit hook scans staged changes for secrets and
+  credential formats; the pre-push hook refuses unsigned commits and scans
+  for private terms (`MAIA_GEN_DENYLIST_FILE` names the term list on a
+  developer machine); CI repeats the term scan, GitHub push protection
+  refuses known secret formats, and `pnpm public:check` scans the whole
+  history. Never bypass or weaken a guard to land a change; rewrite the
+  change instead.
+- If something private is published, report it privately as the
+  [security policy](./SECURITY.md) describes, and revoke a leaked secret at
+  once. A force-push does not undo a leak: `main` refuses one, and copies
+  already fetched keep it.
 
 ## Quality
 
