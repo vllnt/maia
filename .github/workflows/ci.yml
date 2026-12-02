@@ -436,9 +436,10 @@ jobs:
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.node != 'false' && needs.scope.outputs.tested != 'true')) }}
     # The suite runs two Vitest workers, so a 2-vCPU runner fits it and is free
-    # sooner than a 4-vCPU one; four shards keep each job under its limit.
+    # sooner than a 4-vCPU one; four shards keep each job under its limit. A
+    # hosted runner takes 8 to 10 minutes per shard.
     runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
     strategy:
@@ -480,8 +481,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       # The hosted image ships /usr/local/bin world-writable. Worker MCP
-      # refuses such a PATH entry on any host, and the install tests launch it
-      # from a release unit's PATH, which ends in /usr/local/bin.
+      # refuses such a PATH entry on any host, and the install and fake
+      # executor Node tests launch it from a release unit's PATH, which ends in
+      # /usr/local/bin.
       - name: Remove other users' write access to /usr/local/bin
         run: |
           if [ -n "$(find /usr/local/bin -maxdepth 0 -perm -o=w)" ]; then
