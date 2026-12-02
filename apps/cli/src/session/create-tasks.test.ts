@@ -822,6 +822,33 @@ void test("an option the person names reaches the planner over the default", asy
   );
 });
 
+void test("--agent with --model or --effort is refused and sends nothing: the Node's default does not apply to a named Agent", async () => {
+  const refused = await Promise.all(
+    [
+      ["--model", "gpt-5"],
+      ["--effort", "high"],
+    ].map(async ([option = "", value = ""]) =>
+      createInRepository([
+        "--agent",
+        `agent_${"a".repeat(32)}`,
+        option,
+        value,
+        "--text",
+        "Fix the build",
+      ]),
+    ),
+  );
+  assert.deepEqual(
+    refused.map((result) => [result.code, result.inputs.length]),
+    [
+      [64, 0],
+      [64, 0],
+    ],
+  );
+  assert.match(refused[0]?.stderr ?? "", /Option '--agent' .*drop '--model'/u);
+  assert.match(refused[1]?.stderr ?? "", /Option '--agent' .*drop '--effort'/u);
+});
+
 void test("a stale default is refused with its typed code and the options that pick another account", async () => {
   const stale = await createInRepository(["--text", "Fix the build"], {
     refusal: {

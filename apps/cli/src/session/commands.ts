@@ -188,8 +188,10 @@ const readSessionCreateOptions = (
 };
 
 /**
- * A gateway connection takes `--harness`; otherwise one selection. With `defaulted`, the Node's default may supply the account a
- * lone `--model` or `--effort` applies to (UXF-8-r1).
+ * A gateway connection takes `--harness`; otherwise one selection. With
+ * `defaulted`, the Node's default may supply the account a lone `--model` or
+ * `--effort` applies to (UXF-8-r1) when the create names no harness,
+ * account, Agent or definition; with one named, the SDK applies no default.
  */
 const requireOneSelection = (
   input: CreateSessionInput,
@@ -202,8 +204,14 @@ const requireOneSelection = (
     throw new CliArgumentError(
       "Use one of '--connection', '--harness' or '--agent-definition'.",
     );
-  requireModelSelection(input, defaulted);
-  requireSupportedEffort(input, defaulted);
+  const fromDefault =
+    defaulted &&
+    input.agentId === undefined &&
+    input.connectionId === undefined &&
+    input.definitionRef === undefined &&
+    input.executor === undefined;
+  requireModelSelection(input, fromDefault);
+  requireSupportedEffort(input, fromDefault);
 };
 
 /** The Node checks an account's kind; this checks a named executor kind. The executor decides which models it serves. */
