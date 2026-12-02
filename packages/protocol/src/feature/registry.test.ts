@@ -650,7 +650,6 @@ test("names the Session each coordinator tool that changes one targets", () => {
       "session.stop sessionId",
       "turn.cancel turnId",
       "turn.interrupt turnId",
-      "turn.queue.edit turnId",
       "turn.queue.promote turnId",
       "turn.send sessionId",
     ],

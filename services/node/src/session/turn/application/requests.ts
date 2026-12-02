@@ -1189,42 +1189,32 @@ const promoteIsOpen = Effect.fn("Turn.promoteIsOpen")(function* (
 });
 
 /**
- * Where a promoted turn goes, decided before any write. A native executor
- * takes the text into the running turn at once, as a steer does. Any other
- * running turn gets an interrupt after the promoted turn stands first.
+ * Whether a promote interrupts the running turn, decided before any write.
+ * A promote never steers, even where the executor could (D-357): the queued
+ * turn's text reaches the executor when that turn runs and at no other time,
+ * so no dispatch, edit or cancel racing the promote can deliver it twice or
+ * after a cancel.
  */
-const placePromotedTurn = Effect.fn("Turn.placePromoted")(function* (
+const promoteInterrupts = Effect.fn("Turn.promoteInterrupts")(function* (
   services: TurnRequestServices,
   command: PromoteCommand,
   turn: Turn,
 ) {
-  if (!(yield* promoteIsOpen(services, command, turn)))
-    return { interruptRunning: false };
+  if (!(yield* promoteIsOpen(services, command, turn))) return false;
   const target = yield* nowTarget(
     services,
     turn.sessionId,
     turn.attachments !== undefined,
   );
-  if (target?.path !== "native")
-    return { interruptRunning: target !== undefined };
-  yield* target.executor.steerRunningTurn({
-    commandId: command.parameters.commandId,
-    message: turn.input.text,
-    runtimeTurnId: target.runtimeTurnId,
-    sessionId: turn.sessionId,
-  });
-  return { interruptRunning: false, steeredTurnId: target.turn.id };
+  return target !== undefined;
 });
 
 /**
- * Delivers one queued turn now, as a send with `delivery: "now"` does, or
- * reports that a dispatch got there first. The text a native executor takes
- * goes to the running turn before the receipt commits, as a steer's does, and
- * the queued turn then ends without running. Any other promoted turn goes
- * first in the queue, the Node wakes the Session so an idle one starts it at
- * once, and the Node interrupts the turn that runs. A retry
- * with the same command ID replays the receipt, delivers no text again and
- * finishes an interrupt left half done.
+ * Delivers one queued turn now on the `interrupt-restart` path, or reports
+ * that a dispatch got there first. The promoted turn goes first in the queue
+ * under the write lock, the Node wakes the Session so an idle one starts it
+ * at once, and the Node interrupts the turn that runs. A retry with the same
+ * command ID replays the receipt and finishes an interrupt left half done.
  */
 const promoteQueuedTurnRequest = Effect.fn("Turn.queuePromote")(function* (
   services: TurnRequestServices,
@@ -1237,10 +1227,10 @@ const promoteQueuedTurnRequest = Effect.fn("Turn.queuePromote")(function* (
     requestDigest: turnQueuePromoteRequestDigest(parameters),
   };
   const { turn } = yield* services.database.showTurn(parameters.turnId);
-  const place = yield* placePromotedTurn(services, command, turn);
+  const interruptRunning = yield* promoteInterrupts(services, command, turn);
   const { interruptAt, result } = yield* services.database.promoteTurn({
     ...command,
-    ...place,
+    interruptRunning,
   });
   if (result.turn.state === "queued")
     yield* selectTurnRuntime(services, turn.sessionId).pipe(

@@ -779,7 +779,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "List a Session's turns waiting to dispatch, in dispatch order, each with its revision (the guard of turn_cancel, turn_queue_edit and turn_queue_promote), and the dispatching or running turn (activeTurn).",
+          "List a Session's turns waiting to dispatch, in dispatch order, each with its revision (the guard of turn_cancel and turn_queue_promote), and the dispatching or running turn (activeTurn).",
         destructive: false,
         readOnly: true,
       },
@@ -874,7 +874,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "Deliver one queued turn now, at its own revision (turn_queue_list), as turn_send with delivery now does: the running turn takes its text (path native, and the queued turn ends), or the Node interrupts the running turn and runs this one next (path interrupt-restart); with no turn running it starts first. A turn that left the queue first is reported as outcome already_dispatched and nothing changes.",
+          "Deliver one queued turn now, at its own revision (turn_queue_list): the Node interrupts the running turn and runs this one next (path interrupt-restart), never steering its text; with no turn running it starts first. A turn that left the queue first is reported as outcome already_dispatched and nothing changes.",
         destructive: true,
         readOnly: false,
         target: "turnId",
@@ -907,13 +907,7 @@ export const SESSION_FEATURE_OPERATIONS = [
           "Only a person changes a turn's text, behind a trusted client confirmation.",
       },
       cli: true,
-      coordinator: {
-        description:
-          "Replace the text of one queued turn at its own revision (turn_queue_list); its place in the queue and its files stay. A turn that left the queue is refused as turn_not_queued and nothing changes.",
-        destructive: true,
-        readOnly: false,
-        target: "turnId",
-      },
+      coordinator: false,
       desktop: false,
       mobile: false,
       paired: true,

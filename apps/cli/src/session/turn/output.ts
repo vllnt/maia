@@ -37,7 +37,7 @@ export type CliTurnMutation = {
     /** Present on a cancel or a promote: `already_dispatched` means the turn left the queue first and keeps going. */
     readonly outcome?:
       TurnCancelResult["outcome"] | TurnQueuePromoteResult["outcome"];
-    /** Present when a send-now or a promote reached a running turn: `native` added the text to it, `interrupt-restart` ended it. */
+    /** Present when a send-now or a promote reached a running turn: `native` (never on a promote) added the text to it, `interrupt-restart` ended it. */
     readonly path?: TurnSendResult["path"];
     readonly receipt: TurnInterruptResult["receipt"];
     readonly revision: string;

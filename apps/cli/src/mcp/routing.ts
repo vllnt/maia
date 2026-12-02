@@ -152,7 +152,6 @@ export const TOOL_ROUTES: ReadonlyMap<CoordinatorToolOperation, ToolRoute> =
     ["session.stop", held("session", "sessionId")],
     ["turn.cancel", held("turn", "turnId")],
     ["turn.interrupt", held("turn", "turnId")],
-    ["turn.queue.edit", held("turn", "turnId")],
     ["turn.queue.list", held("session", "sessionId")],
     ["turn.queue.promote", held("turn", "turnId")],
     ["turn.send", held("session", "sessionId")],

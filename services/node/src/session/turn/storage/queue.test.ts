@@ -100,10 +100,7 @@ describe("delivery mode, promote and edit storage", () => {
   const promote = (
     turn: Named,
     commandId: string,
-    place: {
-      readonly interruptRunning?: boolean;
-      readonly steeredTurnId?: string;
-    } = {},
+    place: { readonly interruptRunning?: boolean } = {},
   ) => {
     const parameters = {
       commandId,
@@ -392,32 +389,6 @@ describe("delivery mode, promote and edit storage", () => {
         promoted.result.receipt.receiptId,
       );
       expect(queued()).toEqual([third.id, second.id]);
-    });
-
-    it("ends the queued turn without running it once the running turn took its text", () => {
-      send("Running");
-      const second = send("Second").turn;
-      const third = send("Third").turn;
-      const running = runNext();
-      const promoted = promote(third, "command_promote_native", {
-        steeredTurnId: running,
-      });
-      expect(promoted.interruptAt).toBeUndefined();
-      expect(promoted.result).toMatchObject({
-        outcome: "promoted",
-        path: "native",
-        sourceTurnId: running,
-        turn: {
-          failureReason: "turn_rejected",
-          id: third.id,
-          state: "failed",
-        },
-      });
-      expect(queued()).toEqual([second.id]);
-      expect(
-        promote(third, "command_promote_native", { steeredTurnId: running })
-          .result,
-      ).toMatchObject({ delivery: "duplicate", path: "native" });
     });
 
     it("reports a turn that left the queue as already dispatched, with a receipt a replay returns", () => {

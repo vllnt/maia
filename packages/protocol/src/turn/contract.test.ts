@@ -743,6 +743,13 @@ describe("turn.queue.promote", () => {
     expect(
       turnQueuePromoteResultSchema.safeParse({
         ...promoted,
+        path: "native",
+        sourceTurnId: "turn_01",
+      }).success,
+    ).toBe(false);
+    expect(
+      turnQueuePromoteResultSchema.safeParse({
+        ...promoted,
         outcome: "already_dispatched",
         turn: { ...turn, id: "turn_02", state: "running" },
       }).success,
@@ -1185,12 +1192,17 @@ describe("turn attachments", () => {
   });
 });
 
-/** True when each type is assignable to the other. */
-type Same<TLeft, TRight> = [TLeft] extends [TRight]
-  ? [TRight] extends [TLeft]
+/**
+ * True when the two types are identical: the compiler compares the deferred
+ * conditional types by identity. Mutual assignability is not enough, since it
+ * accepts an extra optional property on either side.
+ */
+type Same<TLeft, TRight> =
+  (<T>(probe: T) => T extends TLeft ? 1 : 2) extends <T>(
+    probe: T,
+  ) => T extends TRight ? 1 : 2
     ? true
-    : false
-  : false;
+    : false;
 
 type Decoded<TSchema extends Schema.ConstraintDecoder<unknown>> =
   TSchema["Type"];
@@ -1198,7 +1210,7 @@ type Decoded<TSchema extends Schema.ConstraintDecoder<unknown>> =
 /*
  * contract.ts names the turn-carrying result types by hand; each runtime
  * schema's annotation checks that its schema decodes into the name, and these
- * check that the name is no wider than the schema. The checks are types: a
+ * check that the name is the schema's type itself. The checks are types: a
  * drift fails `tsc` (the package's typecheck), never vitest, which strips
  * types and runs the list below as seven `true`s.
  */

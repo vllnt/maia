@@ -316,8 +316,6 @@ type PromoteTurnInput = {
   readonly interruptRunning?: boolean;
   readonly parameters: TurnQueuePromoteParameters;
   readonly requestDigest: string;
-  /** The running turn that took the text before this call, where its executor steers. */
-  readonly steeredTurnId?: string;
 };
 
 /**
@@ -334,7 +332,7 @@ const storedPromote = Schema.fromJsonString(
   Schema.Struct({
     interruptAt: Schema.optional(Schema.String),
     outcome: Schema.Literals(["promoted", "already_dispatched"]),
-    path: Schema.optional(Schema.Literals(["interrupt-restart", "native"])),
+    path: Schema.optional(Schema.Literal("interrupt-restart")),
     sourceTurnId: Schema.optional(Schema.String),
   }),
 );
@@ -360,10 +358,9 @@ const promotedTurn = (
 };
 
 /**
- * Where a promoted turn goes, written inside the open transaction. A turn
- * whose text the running turn already took never runs, so it ends as a
- * cancelled turn does. Any other moves first in the queue, and the result
- * names the running turn for the interrupt when the caller asked for one.
+ * Moves a promoted turn first in the queue inside the open transaction. The
+ * result names the running turn for the interrupt when the caller asked for
+ * one; a promote never steers, so the turn's text runs once, as this turn.
  */
 const placePromotedTurn = (
   database: DatabaseSync,
@@ -371,15 +368,6 @@ const placePromotedTurn = (
   write: { readonly recordedAt: string; readonly row: TurnRow },
 ): Readonly<Record<string, unknown>> => {
   const { recordedAt, row } = write;
-  if (input.steeredTurnId !== undefined) {
-    failTurnInOpenTransaction(database, {
-      reason: "turn_rejected",
-      recordedAt,
-      row,
-      state: "failed",
-    });
-    return { path: "native", sourceTurnId: input.steeredTurnId };
-  }
   moveTurnToQueueFront(database, row.id);
   reviseQueuedTurn(database, { recordedAt, row });
   const running =

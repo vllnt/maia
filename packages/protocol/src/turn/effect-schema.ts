@@ -421,13 +421,12 @@ export const turnQueuePromoteResultEffectSchema = Schema.Struct({
    */
   outcome: Schema.Literals(["promoted", "already_dispatched"]),
   /**
-   * How a promoted turn reached the running turn, which `sourceTurnId`
-   * names; both are absent when none was running, and the turn then starts
-   * first. On `interrupt-restart` the Node interrupted the running turn and
-   * this one runs next. On `native` the running turn took the text, so this
-   * turn never runs: it ends as a cancelled turn does.
+   * `interrupt-restart` when a turn was running, which `sourceTurnId`
+   * names: the Node interrupted it and this turn runs next. A promote never
+   * steers, so its text runs once, as this turn. Both are absent when none
+   * was running, and the turn then starts first.
    */
-  path: Schema.optional(turnSteerPathEffectSchema),
+  path: Schema.optional(Schema.Literal("interrupt-restart")),
   receipt: commandReceiptEffectSchema,
   sourceTurnId: Schema.optional(protocolIdentifierEffectSchema),
   /** The turn the promote named, as it stands now. */

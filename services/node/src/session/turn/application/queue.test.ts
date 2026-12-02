@@ -33,6 +33,7 @@ import {
   settleRuntimeTurnInterrupt,
   settleTurnInterrupt,
   showTurn,
+  turnCancelRequestDigest,
 } from "../storage/index.js";
 
 import { executeTurnRequest, type TurnRequestServices } from "./requests.js";
@@ -90,6 +91,8 @@ const makeNode = Effect.fn("makeNode")(function* (world: World) {
       try: operation,
     });
   const running = () => readTurnQueue(raw, sessionId).activeTurn;
+  /** A write another request lands after a promote read its turn and before the promote's own write. */
+  const races: { beforePromoteWrite?: () => void } = {};
   const runtime: ExecutorRuntimeService = {
     activateSession: () => Effect.void,
     interruptRunningTurn: ({ runtimeTurnId }) =>
@@ -149,7 +152,10 @@ const makeNode = Effect.fn("makeNode")(function* (world: World) {
         attempt(() => prepareTurnInterrupt(raw, input, now())),
       previewProofs: makePreviewProofs(),
       promoteTurn: (input) =>
-        attempt(() => promoteQueuedTurn(raw, input, now())),
+        attempt(() => {
+          races.beforePromoteWrite?.();
+          return promoteQueuedTurn(raw, input, now());
+        }),
       readSessionIdentity: () =>
         Effect.succeed({ profile: "codex", runtime: "codex" } as const),
       readTurnInterrupt: (commandId) =>
@@ -252,12 +258,31 @@ const makeNode = Effect.fn("makeNode")(function* (world: World) {
   const endInterrupted = (turnId: string): void => {
     settleRuntimeTurnInterrupt(raw, turnId, now());
   };
+  /** Cancels a queued turn straight in storage, as a concurrent `turn.cancel` does. */
+  const cancelNow = (turnId: string): void => {
+    const parameters = {
+      commandId: `command_cancel_${turnId}`,
+      expectedRevision: showTurn(raw, turnId).turn.revision,
+      turnId,
+    };
+    cancelQueuedTurn(
+      raw,
+      {
+        actorId: "actor_other",
+        parameters,
+        requestDigest: turnCancelRequestDigest(parameters),
+      },
+      now(),
+    );
+  };
   return {
+    cancelNow,
     edit,
     endInterrupted,
     interrupts,
     promote,
     queued: () => readTurnQueue(raw, sessionId).queue.map(({ id }) => id),
+    races,
     revision,
     runNext,
     running,
@@ -505,7 +530,7 @@ describe("turn.queue.promote", () => {
   );
 
   it.effect(
-    "hands the promoted text to the running turn where the executor steers, and the queued turn never runs",
+    "never steers a promoted turn, even where the executor steers: it interrupts, and the queued text runs once as its own turn",
     () =>
       Effect.gen(function* () {
         const node = yield* makeNode({ capabilities: STEERS });
@@ -516,42 +541,82 @@ describe("turn.queue.promote", () => {
         const revision = node.show(third.turn.id).revision;
         const promoted = yield* node.promote(
           third.turn.id,
-          "command_promote_native",
+          "command_promote_steerable",
           revision,
         );
         expect(promoted).toMatchObject({
           delivery: "new",
           outcome: "promoted",
-          path: "native",
+          path: "interrupt-restart",
           sourceTurnId: running,
-          turn: {
-            failureReason: "turn_rejected",
-            id: third.turn.id,
-            state: "failed",
-          },
+          turn: { id: third.turn.id, state: "queued" },
         });
-        expect(node.steers).toEqual([
-          {
-            commandId: "command_promote_native",
-            message: "Deliver me now",
-            runtimeTurnId: `runtime_${running}`,
-            sessionId: node.sessionId,
-          },
-        ]);
-        expect(node.queued()).toEqual([second.turn.id]);
-        expect(node.running()).toMatchObject({ id: running, state: "running" });
-        expect(node.interrupts).toEqual([]);
+        expect(node.steers).toEqual([]);
+        expect(node.interrupts).toEqual([`runtime_${running}`]);
+        expect(node.queued()).toEqual([third.turn.id, second.turn.id]);
         const replayed = yield* node.promote(
           third.turn.id,
-          "command_promote_native",
+          "command_promote_steerable",
           revision,
         );
         expect(replayed).toMatchObject({
           delivery: "duplicate",
-          path: "native",
+          path: "interrupt-restart",
         });
         expect(replayed.receipt.receiptId).toBe(promoted.receipt.receiptId);
-        expect(node.steers).toHaveLength(1);
+        expect(node.interrupts).toHaveLength(1);
+        node.endInterrupted(running);
+        expect(node.runNext()).toBe(third.turn.id);
+        expect(node.steers).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "delivers a promoted turn's text once when a dispatch lands between the promote's read and its write",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* makeNode({ capabilities: STEERS });
+        yield* node.send("Running");
+        const queued = yield* node.send("Deliver me once");
+        const running = node.runNext();
+        const revision = node.show(queued.turn.id).revision;
+        node.races.beforePromoteWrite = () => {
+          node.endInterrupted(running);
+          node.runNext();
+        };
+        const promoted = yield* node.promote(
+          queued.turn.id,
+          "command_promote_dispatch_race",
+          revision,
+        );
+        expect(promoted).toMatchObject({
+          outcome: "already_dispatched",
+          turn: { id: queued.turn.id, state: "running" },
+        });
+        expect(node.steers).toEqual([]);
+        expect(node.interrupts).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "delivers nothing when a cancel lands between the promote's read and its write",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* makeNode({ capabilities: STEERS });
+        yield* node.send("Running");
+        const queued = yield* node.send("Cancel me");
+        node.runNext();
+        const revision = node.show(queued.turn.id).revision;
+        node.races.beforePromoteWrite = () => {
+          node.cancelNow(queued.turn.id);
+        };
+        const refused = yield* Effect.flip(
+          node.promote(queued.turn.id, "command_promote_cancel_race", revision),
+        );
+        expect(refused).toMatchObject({ code: "turn_not_queued" });
+        expect(node.show(queued.turn.id).state).toBe("failed");
+        expect(node.steers).toEqual([]);
+        expect(node.interrupts).toEqual([]);
       }).pipe(Effect.scoped),
   );
 
