@@ -419,7 +419,7 @@ describe("Codex app-server Session conversation", () => {
       ),
     ).toEqual([]);
     const reading = await launchArguments("read");
-    expect(reading.join(" ")).not.toContain("cache");
+    expect(reading.join(" ")).not.toContain(cache);
     expect(reading.join(" ")).not.toContain("shell_environment_policy");
   });
 
