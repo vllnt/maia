@@ -202,7 +202,7 @@ either: fix a flaky test there.
 ## Test shards
 
 Status: Implemented. CI runs the Node package's tests in four jobs
-(`--shard=1/4` to `4/4`) on the small `linux-2vcpu` lane. Vitest's own split hashes the file paths, so the jobs
+(`--shard=1/4` to `4/4`). Vitest's own split hashes the file paths, so the jobs
 hold equal file counts and unequal times, and the slowest job sets the pace.
 The Node package splits by measured time instead: its sequencer
 (`services/node/scripts/test-shard-sequencer.mjs`) puts the longest file first

@@ -440,6 +440,18 @@ directory that predates the hand-over (for example a bare clone's leftover
   nothing tracks the remote) or that adds over 10,000 commits or 64 MiB of
   them gets a "not checked" note, and GitHub enforces it. `--no-verify` does not help: GitHub
   rejects the push.
+- **History root:** every branch grows from the root commit that
+  `.github/history-root` names. The public repository started over from a
+  rewritten history on 2 December 2026, and an older clone still holds the
+  history from before, with other roots and content that was never
+  published. After the signatures, pre-push stops a ref whose whole history
+  reaches any other root (`git rev-list --max-parents=0`) and prints the
+  pre-public steps of "Replacing a commit" below to rebuild the branch on
+  `origin/main`. It reads the whole history, not
+  what the tracking branches lack, because an old clone's tracking branches
+  hold the old history too. The Genericity workflow runs the same check,
+  `node scripts/quality/history-root.mjs HEAD`, on every pull request, push
+  to main and merge group.
 - **Prettier** checks what is staged and never rewrites files: rewriting and
   re-staging would also stage the hunks you left out with `git add -p`. A
   failure prints the command to run: `prettier --write` then `git add`, or
@@ -508,8 +520,10 @@ directory that predates the hand-over (for example a bare clone's leftover
   branch's own change again on a new branch from `origin/main`, with
   `git commit -S -m "<message>"`, since a squash would pre-fill the old
   messages and the term with them. A branch that shares history with
-  `origin/main` takes `git merge --squash <this-branch>`. A branch from the
-  pre-public history shares no commit with it, so Git refuses that merge,
+  `origin/main` takes `git merge --squash <this-branch>`; so does any branch
+  when the clone cannot check its root. A branch that carries pre-public
+  history, by the same root check as the History root step, shares no
+  commit with it, so Git refuses that merge,
   and allowing it brings in every old file; it takes
   `git cherry-pick --no-commit --no-merges <old-base>..<this-branch>`
   instead. `<old-base>` is the old main commit the branch started from,
@@ -1835,55 +1849,42 @@ above is the guard for the listed files. A documentation-only change runs only t
 growth, secret scan and CI result jobs in CI, and only format, the lint and documentation
 policies, the documentation contract, registry parity and the growth budget
 before a push; those checks run for every change. Such a change builds
-nothing, so its quality job runs on the small lane and the run uses no 4-vCPU
-runner; every check and the `CI result` job still report, which a path filter
+nothing; every check and the `CI result` job still report, which a path filter
 on the workflow would not allow. Jobs restore the pnpm store and the
 newest Turborepo cache, so unchanged packages are cache hits; only the quality
 job saves it. Every job that needs pnpm installs it through one local action
 (`.github/actions/install-pnpm`), which tries once more after 10 seconds when
 the first attempt fails, so one dropped connection does not fail the job. The E2E job installs the Playwright browsers while the client
-builds. The scope, growth, secret scan, CI result and Linux cancel-watcher jobs run on the small
-`linux-2vcpu` pool lane, which shares one capacity budget with the 4-vCPU
-builds and tests. The tooling and package tests run there too: a small runner
-is free sooner, and the job stays within its 10 minutes. So do the Node tests
-(`test-node`), in four shards: the suite runs two Vitest workers, so two cores
-fit it. The web suite has a
-job of its own on the same lane (`test-web`), which a change that cannot affect
+builds. The tooling and package tests stay within their 10 minutes, and the
+Node tests (`test-node`) run in four shards with two Vitest workers each. The
+web suite has a job of its own (`test-web`), which a change that cannot affect
 the web app skips. Its command sets `VITEST_MAX_WORKERS=2`, which Vitest takes
 over the one worker the package script names: on two cores of a development
 host the suite ran 161 seconds with two workers and 274 with one. Its limit is
 20 minutes, which leaves room for a suite of 2,720 tests with two workers.
 
-Every job of every workflow picks its runner by the repository's visibility
-(D-465): `runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}`.
-While the repository is private, where hosted jobs are refused, it runs on
-the self-hosted lane named there; once it is public, where no self-hosted
-runner is used, it runs on GitHub's `ubuntu-latest` (or `macos-latest`), so
-the switch happens by itself at the flip and a fork's code never reaches our
-machines. The hosted Ubuntu image ran Linux 7.0 on 22 November 2026, above
-the 6.12 the Linux process host job requires. The cancel watchers do not
-start for a fork, whose read-only token cannot cancel a run.
+Every job of every workflow runs on a GitHub-hosted runner, `ubuntu-latest`
+or `macos-latest`, so a fork's code never reaches our machines. The hosted
+Ubuntu image ran Linux 7.0 on 22 November 2026, above the 6.12 the Linux
+process host job requires, and the job fails when its kernel is older. The
+cancel watchers do not start for a fork, whose read-only token cannot cancel
+a run.
 
-While private, the macOS job runs on the self-hosted macOS runner whose label
-the repository variable `MAIA_MACOS_RUNNER` names, and installs only the
-Node's dependencies; while the variable is empty, the macOS job is skipped,
-never passed, and the scope job warns that macOS did not run. A pull request
-from a fork never runs on that runner, which outlives its jobs. Once public,
-the macOS job runs on the hosted macOS runner for every event. The workflow
+The macOS job installs only the Node's dependencies and runs for every
+event, a pull request from a fork included. The workflow
 calls `sudo` in no step of a fork's run: the two Linux process host steps
 that can start a system unit through `sudo` are skipped for it, the scope
 job warns so, and the merge group runs them before the change lands.
-Publishing builds on the Linux pool's small lane while private and ships the
-darwin-arm64 process host when the same variable names a macOS runner, or
-always once public. The two jobs that write to npm, the one that publishes and the
+Publishing ships the linux-x64 and darwin-arm64 process hosts. The two jobs
+that write to npm, the one that publishes and the
 one that moves `latest`, run on a GitHub-hosted runner in the `npm-publish`
 environment, through trusted publishing (OIDC) with no stored token: npm
 offers it to hosted runners alone. They install nothing but the pinned npm,
-publish the tarballs the self-hosted build packed and tested, without
+publish the tarballs the build job packed and tested, without
 provenance, and a release test fails when either gains an install step, a
 secret or a permission beyond `contents: read` and `id-token: write`. The wait
 for npm to serve the release needs no credential, so it runs in a job of its
-own on the self-hosted pool and the hosted job lasts about a minute. The build
+own and the publish job lasts about a minute. The build
 job reports the digest of the tarballs' digest list as a job output, and the
 publish and the wait check the list they download against it, so no job in
 between can replace the tarballs.

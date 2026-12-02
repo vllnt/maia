@@ -67,7 +67,7 @@ const guardedWorkflow = [
   "  pull_request:",
   "jobs:",
   "  build:",
-  `${guard}    runs-on: linux-2vcpu`,
+  `${guard}    runs-on: own-runner`,
   "  lint:",
   "    runs-on: ubuntu-latest",
   "",
@@ -514,7 +514,7 @@ void test("a term in the description or a topic, a weak approval and a fork job 
       "repository fixture/repo description: the description names a private term or third party",
       "repository fixture/repo topic 2 of 2: the topic names a private term or third party",
       "repository fixture/repo: fork pull requests need approval for first_time_contributors alone",
-      '.github/workflows/ci.yml: a pull_request event from a fork can start job "build" on linux-2vcpu, which GitHub does not host',
+      '.github/workflows/ci.yml: a pull_request event from a fork can start job "build" on own-runner, which GitHub does not host',
     ],
   );
 });

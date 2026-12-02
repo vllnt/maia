@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import {
   copyFileSync,
+  mkdirSync,
   mkdtempSync,
   realpathSync,
   rmSync,
@@ -16,6 +17,11 @@ import {
   runIsolatedGit,
 } from "../lib/process.mjs";
 import { runStamped } from "../quality/gate-stamp.mjs";
+import {
+  historyRootFile,
+  historyRootFix,
+  prePublicCarry,
+} from "../quality/history-root.mjs";
 
 import {
   checkSignatures,
@@ -391,6 +397,11 @@ void test("names the unsigned commits and the fix", (context) => {
   assert.match(outcome.problems[1] ?? "", /^[0-9a-f]{8} imitation$/u);
   assert.match(outcome.fix ?? "", /git config commit\.gpgsign true/u);
   assert.match(outcome.fix ?? "", /git switch -c <new-branch> origin\/main/u);
+  assert.match(
+    outcome.fix ?? "",
+    /git merge --squash <this-branch>/u,
+    "a clone that names no root gets the squash steps",
+  );
   assert.doesNotMatch(outcome.fix ?? "", rewritesHistory);
 
   const newest = Array.from({ length: 6 }, (_, index) => index).reduce(
@@ -404,8 +415,21 @@ void test("names the unsigned commits and the fix", (context) => {
 });
 
 /**
+ * Commits a `.github/history-root` that names `sha`, as the public main does.
+ * @param {(arguments_: ReadonlyArray<string>) => string} git
+ * @param {string} root @param {string} sha
+ */
+const nameHistoryRoot = (git, root, sha) => {
+  mkdirSync(join(root, ".github"), { recursive: true });
+  writeFileSync(join(root, historyRootFile), `${sha}\n`);
+  git(["add", historyRootFile]);
+  git(["commit", "--quiet", "--message", "name the history root"]);
+};
+
+/**
  * A repository on branch `feature`, which adds `feature-file`, while
- * `origin/main` gained `main-file` since the branch point.
+ * `origin/main` gained `main-file` since the branch point. Both grow from the
+ * root `.github/history-root` names.
  * @param {import("node:test").TestContext} context
  */
 const divergedRepository = (context) => {
@@ -423,6 +447,7 @@ const divergedRepository = (context) => {
   };
   git(["switch", "--quiet", "--create", "main"]);
   commitFile("base");
+  nameHistoryRoot(git, branches, git(["rev-parse", "HEAD"]));
   git(["switch", "--quiet", "--create", "feature"]);
   commitFile("feature-file");
   git(["switch", "--quiet", "main"]);
@@ -436,7 +461,10 @@ const divergedRepository = (context) => {
  * A clone's branch `feature` from the pre-public history, which shares no
  * commit with `origin/main`. `legacy`, the old main, holds `old-file`; the
  * branch adds `feature-file`, merges `legacy` once it gained `legacy-later`,
- * then adds `feature-second`. The new main is an orphan with `main-file`.
+ * then adds `feature-second`. The new main is an orphan with `main-file`,
+ * and its `.github/history-root` names its root. The clone stays on main:
+ * the hook that runs is the checkout's, and the old checkout has no root
+ * check, so the person pushes `feature` from the new main.
  * @param {import("node:test").TestContext} context
  */
 const foreignRepository = (context) => {
@@ -463,8 +491,8 @@ const foreignRepository = (context) => {
   commitFile("feature-second");
   git(["switch", "--quiet", "--orphan", "main"]);
   commitFile("main-file");
+  nameHistoryRoot(git, branches, git(["rev-parse", "HEAD"]));
   track(branches, "origin/main", git(["rev-parse", "HEAD"]));
-  git(["switch", "--quiet", "feature"]);
   return { git, root: branches };
 };
 
@@ -474,10 +502,13 @@ const foreignRepository = (context) => {
  */
 const carrySteps = (root, git) => {
   const fix =
-    checkSignatures(parseRefUpdates(update(git(["rev-parse", "HEAD"]), zero)), {
-      remote: "origin",
-      root,
-    }).fix ?? "";
+    checkSignatures(
+      parseRefUpdates(update(git(["rev-parse", "feature"]), zero)),
+      {
+        remote: "origin",
+        root,
+      },
+    ).fix ?? "";
   const steps = /\((git switch [^)]*)\)/u.exec(fix)?.[1];
   assert.ok(steps !== undefined, fix);
   return { fix, steps };
@@ -541,14 +572,18 @@ void test("the fix's steps carry only a pre-public branch's own commits onto the
   );
   assert.equal(
     git(["ls-files"]),
-    "feature-file\nfeature-second\nmain-file",
-    "no old-history file appears, and main's file stays",
+    `${historyRootFile}\nfeature-file\nfeature-second\nmain-file`,
+    "no old-history file appears, and main's files stay",
   );
   assert.match(
     fix,
     /<old-base> is the old main commit the branch started from: git merge-base <this-branch> <old-main>/u,
   );
   assert.doesNotMatch(fix, rewritesHistory);
+  assert.ok(
+    historyRootFix.includes(prePublicCarry),
+    "the history root step prints the same steps",
+  );
 });
 
 /**
@@ -1034,4 +1069,98 @@ void test("the hook runs the quick checks, never the gate that builds and tests"
     "--since",
     "abc123",
   ]);
+});
+
+/**
+ * The hook's decisions for a push to a repository whose public root is
+ * `historyRoot`, with a gate that counts its calls.
+ * @param {string} root @param {string} input @param {string} historyRoot
+ */
+const decideRooted = async (root, input, historyRoot) => {
+  /** @type {Array<string | undefined>} */
+  const gateCalls = [];
+  const outcome = await prePushOutcome({
+    base: "main",
+    gate: (since) => {
+      gateCalls.push(since);
+      return Promise.resolve({ name: "gate", problems: [], seconds: 0 });
+    },
+    historyRoot,
+    input,
+    remote: "origin",
+    root,
+  });
+  return { gateCalls, outcome };
+};
+
+void test("passes a branch rooted at the public root", async (context) => {
+  const { imitation, legacy, root, tip } = signedRepository(context);
+  const { gateCalls, outcome } = await decideRooted(
+    root,
+    update(tip, imitation),
+    legacy,
+  );
+  assert.equal(gateCalls.length, 1);
+  assert.deepEqual(
+    outcome.steps.map(({ name, problems }) => [name, problems.length]),
+    [
+      ["Commit signatures", 0],
+      ["History root", 0],
+      ["gate", 0],
+    ],
+  );
+});
+
+void test("refuses a branch whose history reaches another root before the gate runs", async (context) => {
+  const { imitation, legacy, root, tip } = signedRepository(context);
+  const { signed } = commitWriter(root);
+  const stale = signed("stale tip", signed("stale root"));
+  // An old clone's tracking refs hold the old history, so the new commits the
+  // signature step reads are none: the root check reads the whole history.
+  track(root, "origin/main", stale);
+  const inputs = [
+    update(stale, zero),
+    update(stale, tip),
+    `refs/tags/old ${stale} refs/tags/old ${zero}\n` + update(tip, imitation),
+  ];
+  const decisions = await Promise.all(
+    inputs.map((input) => decideRooted(root, input, legacy)),
+  );
+  decisions.forEach(({ gateCalls, outcome }) => {
+    assert.deepEqual(gateCalls, [], "the gate never runs");
+    assert.equal(outcome.summary, "foreign history");
+    const [signatures, roots] = outcome.steps;
+    assert.deepEqual(signatures?.problems, []);
+    assert.equal(roots?.name, "History root");
+    assert.equal(roots.fix, historyRootFix);
+    assert.match(roots.problems[0] ?? "", /^1 root commit\(s\) other than /u);
+  });
+});
+
+void test("checks no root for a push of deletions or of nothing", async (context) => {
+  const { legacy, root, tip } = signedRepository(context);
+  const decisions = await Promise.all(
+    [`(delete) ${zero} refs/heads/x ${tip}\n`, ""].map((input) =>
+      decideRooted(root, input, legacy),
+    ),
+  );
+  decisions.forEach(({ gateCalls, outcome }) => {
+    assert.deepEqual([gateCalls, outcome.steps], [[], []]);
+  });
+});
+
+void test("notes a clone that names no valid root and runs the other checks", async (context) => {
+  const { imitation, root, tip } = signedRepository(context);
+  const { gateCalls, outcome } = await decideRooted(
+    root,
+    update(tip, imitation),
+    "",
+  );
+  assert.equal(gateCalls.length, 1);
+  const roots = outcome.steps.find(({ name }) => name === "History root");
+  assert.deepEqual(roots?.problems, []);
+  assert.match(
+    (roots?.notes ?? []).join(" "),
+    /^not checked: .*missing or holds no commit SHA/u,
+  );
 });
