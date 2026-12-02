@@ -503,16 +503,19 @@ jobs:
         timeout-minutes: 10
         run: node scripts/release/publish-npm.mjs publish --directory "$ARTIFACTS" --version "$VERSION"
 
-  served:
-    name: Wait until npm serves the release
+  verify:
+    name: Wait for npm, then install the release from it
     needs: [plan, build, publish]
     if: "!cancelled() && needs.build.result == 'success' && needs.publish.result == 'success'"
     # npm can take twenty minutes to serve a version it accepted. Reading the
     # registry needs no credential and no npm, so the wait runs here, on the
     # self-hosted pool, and not on the publish job's hosted minutes. It
     # compares npm with the bytes the build reported, as the publish does.
+    # The install that follows runs in the same job, so a publish waits for
+    # one runner and not two.
+    # No id-token here: the install runs the packages' third-party code.
     runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
-    timeout-minutes: 55
+    timeout-minutes: 70
     env:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
       DIGESTS: ${{ needs.build.outputs.digests }}
@@ -548,34 +551,14 @@ jobs:
       - name: Wait for the packed bytes and the channel tag
         timeout-minutes: 40
         run: node scripts/release/publish-npm.mjs served --directory "$ARTIFACTS" --version "$VERSION"
-
-  verify:
-    name: Install the release from npm
-    needs: [plan, served]
-    if: "!cancelled() && needs.served.result == 'success'"
-    # No id-token here: the install runs the packages' third-party code.
-    runs-on: ${{ github.event.repository.private && 'linux-4vcpu' || 'ubuntu-latest' }}
-    timeout-minutes: 15
-    env:
-      VERSION: ${{ needs.plan.outputs.version }}
-    steps:
-      - name: Check out the release scripts
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ env.RELEASE_SHA }}
-          set-safe-directory: false
       - name: Install pnpm
+        timeout-minutes: 3
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
         with:
           run_install: false
           version: 11.20.0
-      - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version-file: .node-version
-          package-manager-cache: false
       - name: Install the release from npm and check its versions
+        timeout-minutes: 15
         run: node scripts/release/installed-lifecycle.mjs --version "$VERSION"
 
   release:

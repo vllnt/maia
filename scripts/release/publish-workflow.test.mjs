@@ -155,7 +155,6 @@ const JOB_ORDER = [
   "build",
   "test-linux",
   "publish",
-  "served",
   "verify",
   "release",
   "latest",
@@ -460,7 +459,7 @@ void test("keeps the web archive out of the npm tarball directory and covers it 
     stepIndex("build", WEB_PACK) < stepIndex("build", WEB_SUMS),
     "the second list covers the packed archive",
   );
-  ["test-linux", "publish", "served"].forEach((job) => {
+  ["test-linux", "publish", "verify"].forEach((job) => {
     assert.match(
       commandsOf(job).join("\n"),
       /sha256sum --check --strict SHA256SUMS/u,
@@ -473,7 +472,7 @@ void test("bounds every step of the publish and the wait so the setup and the sc
   /** @type {ReadonlyArray<readonly [string, RegExp, number]>} */
   const budgets = [
     ["publish", /publish-npm\.mjs publish/u, publishBudgetMilliseconds],
-    ["served", /publish-npm\.mjs served/u, servedBudgetMilliseconds],
+    ["verify", /publish-npm\.mjs served/u, servedBudgetMilliseconds],
   ];
   budgets.forEach(([job, command, budget]) => {
     const minutes = stepsOf(job).map((step) => Number(step["timeout-minutes"]));
@@ -493,8 +492,7 @@ void test("bounds every step of the publish and the wait so the setup and the sc
 
 void test("waits until npm serves the release, installs it, then tags it", () => {
   [
-    ["served", ["plan", "build", "publish"]],
-    ["verify", ["plan", "served"]],
+    ["verify", ["plan", "build", "publish"]],
     ["release", ["plan", "verify"]],
   ].forEach(([name, needs]) => {
     assert.deepEqual(workflowJob(String(name)).needs, needs);
@@ -503,6 +501,29 @@ void test("waits until npm serves the release, installs it, then tags it", () =>
     commandsOf("verify").join("\n"),
     /installed-lifecycle\.mjs --version "\$VERSION"$/u,
   );
+  assert.ok(
+    stepIndex("verify", /publish-npm\.mjs served/u) <
+      stepIndex("verify", /installed-lifecycle\.mjs/u),
+    "the install waits until npm serves the release",
+  );
+});
+
+void test("waits and installs in one job, so a publish waits for one runner and not two", () => {
+  const jobs = Object.keys(requireRecord(workflow.jobs));
+  assert.ok(!jobs.includes("served"), "the wait has no job of its own");
+  // No `needs:` or condition names the job that no longer exists.
+  assert.doesNotMatch(source, /needs\.served\b|\bserved\]|\[served\b/u);
+  jobs.forEach((name) => {
+    assert.ok(
+      [workflowJob(name).needs ?? []]
+        .flat()
+        .every((needed) => jobs.includes(String(needed))),
+      `${name} needs jobs that exist`,
+    );
+  });
+  // The tarball test keeps a fresh runner of its own, on purpose.
+  assert.ok(jobs.includes("test-linux"));
+  assert.ok(![workflowJob("verify").needs].flat().includes("test-linux"));
 });
 
 /**
@@ -630,7 +651,7 @@ const skippedDarwin = {
 void test("runs every job after the build when the macOS host job is skipped", () => {
   // Without a status function, a skipped job upstream skips its dependents;
   // the 21 November run built the tarballs and then skipped everything after.
-  ["test-linux", "publish", "served", "verify", "release"].forEach((name) => {
+  ["test-linux", "publish", "verify", "release"].forEach((name) => {
     const condition = String(workflowJob(name).if);
     assert.ok(condition.startsWith("!cancelled() && needs."), name);
     assert.ok(holds(condition, skippedDarwin), name);
@@ -638,37 +659,34 @@ void test("runs every job after the build when the macOS host job is skipped", (
 });
 
 void test("runs no job after one it needs failed", () => {
-  ["test-linux", "publish", "served", "verify", "release", "latest"].forEach(
-    (name) => {
-      const needs = [workflowJob(name).needs]
-        .flat()
-        .filter((job) => job !== "plan");
-      needs.forEach((job) => {
-        assert.ok(
-          String(workflowJob(name).if).includes(
-            `needs.${String(job)}.result == 'success'`,
-          ),
-          `${name} requires ${String(job)} to succeed`,
-        );
-        assert.equal(
-          holds(workflowJob(name).if, {
-            ...skippedDarwin,
-            [`needs.${String(job)}.result`]: "failure",
-            ["vars.MAIA_MOVE_LATEST"]: "true",
-          }),
-          false,
-          `${name} after a failed ${String(job)}`,
-        );
-      });
-    },
-  );
+  ["test-linux", "publish", "verify", "release", "latest"].forEach((name) => {
+    const needs = [workflowJob(name).needs]
+      .flat()
+      .filter((job) => job !== "plan");
+    needs.forEach((job) => {
+      assert.ok(
+        String(workflowJob(name).if).includes(
+          `needs.${String(job)}.result == 'success'`,
+        ),
+        `${name} requires ${String(job)} to succeed`,
+      );
+      assert.equal(
+        holds(workflowJob(name).if, {
+          ...skippedDarwin,
+          [`needs.${String(job)}.result`]: "failure",
+          ["vars.MAIA_MOVE_LATEST"]: "true",
+        }),
+        false,
+        `${name} after a failed ${String(job)}`,
+      );
+    });
+  });
 });
 
 void test("moves latest to a canary only after the release is recorded", () => {
   const job = workflowJob("latest");
   assert.deepEqual(job.needs, ["plan", "release"]);
   assert.deepEqual(workflowJob("release").needs, ["plan", "verify"]);
-  assert.deepEqual(workflowJob("verify").needs, ["plan", "served"]);
   assert.deepEqual(commandsOf("latest"), [
     PINNED_NPM,
     'node scripts/release/publish-npm.mjs latest --version "$VERSION"',
@@ -705,27 +723,83 @@ void test("runs on a hosted runner while private only the two jobs that write to
   assert.equal(workflowJob("release")["runs-on"], lane("linux-2vcpu"));
 });
 
-void test("waits for npm on the self-hosted pool, so the hosted publish job only writes", () => {
-  // npm takes up to twenty minutes to serve a version it accepted. That wait
+/**
+ * Why the job that waits for npm and installs the release may not run: it
+ * reads the public registry and runs the packages' third-party code, so it
+ * holds no token, no id-token, no environment and no secret, in whatever
+ * spelling, and it runs on the 2-vCPU lane.
+ * @param {Record<string, unknown>} job
+ */
+const verifyJobProblems = (job) =>
+  /** @type {ReadonlyArray<readonly [string, boolean]>} */ ([
+    ["permissions", job.permissions === undefined],
+    ["environment", job.environment === undefined],
+    ["secret", !/\bsecrets\b|id-token/u.test(JSON.stringify(job))],
+    ["runner", job["runs-on"] === lane("linux-2vcpu")],
+  ])
+    .filter(([, safe]) => !safe)
+    .map(([name]) => name);
+
+const verifyJob = workflowJob("verify");
+/**
+ * Changed copies of the merged job, each with the check that must refuse it.
+ * @type {ReadonlyArray<readonly [string, Record<string, unknown>, string]>}
+ */
+const VERIFY_MISTAKES = [
+  [
+    "the id-token",
+    { ...verifyJob, permissions: { ["id-token"]: "write" } },
+    "permissions",
+  ],
+  [
+    "the npm environment",
+    { ...verifyJob, environment: "npm-publish" },
+    "environment",
+  ],
+  [
+    "a stored token",
+    {
+      ...verifyJob,
+      env: {
+        ...requireRecord(verifyJob.env),
+        ["TOKEN"]: "${{ secrets.NPM_TOKEN }}",
+      },
+    },
+    "secret",
+  ],
+  ["a hosted runner", { ...verifyJob, "runs-on": "ubuntu-latest" }, "runner"],
+  [
+    "the 4-vCPU lane",
+    { ...verifyJob, "runs-on": lane("linux-4vcpu") },
+    "runner",
+  ],
+];
+
+void test("waits for npm, then installs the release, on the self-hosted pool with no token and no id-token", () => {
+  // npm takes up to twenty minutes to serve a version it accepted. The wait
   // reads the public registry and needs no credential, so it uses no hosted
-  // minutes and holds no token.
-  const served = workflowJob("served");
-  assert.equal(served["runs-on"], lane("linux-2vcpu"));
-  assert.equal(served.environment, undefined);
-  assert.equal(served.permissions, undefined);
+  // minutes and holds no token. The install after it runs third-party code:
+  // the one job holds nothing.
+  const verify = workflowJob("verify");
+  assert.deepEqual(verifyJobProblems(verify), []);
   assert.equal(
-    served.if,
+    verify.if,
     "!cancelled() && needs.build.result == 'success' && needs.publish.result == 'success'",
   );
-  assert.deepEqual(commandsOf("served"), [
+  assert.deepEqual(commandsOf("verify"), [
     LIST_CHECK,
     FILE_CHECK,
     'node scripts/release/publish-npm.mjs served --directory "$ARTIFACTS" --version "$VERSION"',
+    'node scripts/release/installed-lifecycle.mjs --version "$VERSION"',
   ]);
   assert.doesNotMatch(commandsOf("publish").join("\n"), /served/u);
-  stepsOf("served").forEach((step) => {
+  assert.match(source, /No id-token here: the install runs/u);
+  stepsOf("verify").forEach((step) => {
     assert.equal(step.if, undefined);
     assert.equal(step["continue-on-error"], undefined);
+  });
+  VERIFY_MISTAKES.forEach(([name, changed, problem]) => {
+    assert.ok(verifyJobProblems(changed).includes(problem), name);
   });
 });
 
@@ -956,7 +1030,7 @@ void test("hands the digest of the digest list from the build to the publish and
         stepRunning("build", /maia-install\.json > SHA256SUMS/u),
       ),
   );
-  ["publish", "served"].forEach((name) => {
+  ["publish", "verify"].forEach((name) => {
     const job = workflowJob(name);
     assert.ok(Array.isArray(job.needs) && job.needs.includes("build"), name);
     assert.equal(
@@ -990,7 +1064,7 @@ void test("uses pnpm everywhere but the npm registry writes", () => {
     const writes = OIDC_JOBS.has(name);
     const commands = commandsOf(name);
     const script = commands.join("\n").includes("publish-npm.mjs");
-    assert.equal(script, writes || name === "served", name);
+    assert.equal(script, writes || name === "verify", name);
     assert.deepEqual(
       commands.filter((run) => npmCommand.test(run)),
       writes ? [PINNED_NPM] : [],
@@ -1021,7 +1095,6 @@ void test("checks out the planned commit in every job that runs code", () => {
     "build",
     "test-linux",
     "publish",
-    "served",
     "verify",
     "latest",
   ].forEach((name) => {

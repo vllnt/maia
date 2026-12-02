@@ -183,7 +183,6 @@ export const leftOutJobs = Object.freeze({
   plan: "it plans a release's version and channel; a local canary's two versions are fixed",
   publish: unpublished,
   release: "a local canary gets no tag, changelog entry or pre-release",
-  served: unpublished,
   verify: unpublished,
 });
 
