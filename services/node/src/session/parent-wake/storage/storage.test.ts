@@ -116,11 +116,12 @@ describe("parent wake records", () => {
       { length: MAX_WAITING_CHILD_WAKES + 1 },
       (_, index) => failChildTurn(database, child, index),
     );
-    expect(listPendingChildWakes(database)).toEqual(
-      turns.slice(0, MAX_WAITING_CHILD_WAKES).map((childTurnId) => ({
+    expect(listPendingChildWakes(database, 0)).toEqual(
+      turns.slice(0, MAX_WAITING_CHILD_WAKES).map((childTurnId, index) => ({
         childSessionId: child,
         childTurnId,
         parentSessionId: parent,
+        rowId: index + 1,
         state: "outcome-unknown",
       })),
     );
@@ -128,6 +129,22 @@ describe("parent wake records", () => {
       outcome: "capped",
       refusalCode: "",
     });
+    database.close();
+  });
+
+  it("lists the pending wakes after a row first, then wraps to the first ones", () => {
+    const { child, database } = makeFamily({ linked: true, optIn: true });
+    Array.from({ length: MAX_WAITING_CHILD_WAKES }, (_, index) =>
+      failChildTurn(database, child, index),
+    );
+    expect(
+      listPendingChildWakes(database, 2).map(({ rowId }) => rowId),
+    ).toEqual([3, 4, 1, 2]);
+    expect(
+      listPendingChildWakes(database, MAX_WAITING_CHILD_WAKES).map(
+        ({ rowId }) => rowId,
+      ),
+    ).toEqual([1, 2, 3, 4]);
     database.close();
   });
 

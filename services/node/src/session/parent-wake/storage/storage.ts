@@ -85,6 +85,7 @@ const pendingRowSchema = Schema.Struct({
   childSessionId: Schema.String,
   childTurnId: Schema.String,
   parentSessionId: Schema.String,
+  rowId: Schema.Number,
   state: Schema.Literals([
     "completed",
     "failed",
@@ -93,34 +94,32 @@ const pendingRowSchema = Schema.Struct({
   ]),
 });
 
-/** A wake the Node owes a parent and has not queued yet. */
+/** A wake the Node owes a parent and has not queued yet; `rowId` is its place in the scan. */
 export type PendingChildWake = typeof pendingRowSchema.Type;
 
 const decodePendingRow = Schema.decodeUnknownSync(pendingRowSchema);
 
 /**
- * The oldest pending wakes whose parent can take a turn now (running, not
- * archived, its runtime ready), in the order the turns ended, at most
- * `CHILD_WAKE_BATCH`. A wake for a stopped parent stays pending without
- * holding a place in the batch, and goes once the parent runs again.
+ * At most `CHILD_WAKE_BATCH` pending wakes, in the order the turns ended,
+ * starting after the row `afterRowId` names and wrapping to the first row
+ * past the end. The sender passes the last row it handled, so a wake the
+ * queue refuses for now (a stopped parent, a limited account) never keeps
+ * another parent's wake out of every batch. Whether a parent takes a turn
+ * is the turn queue's decision, not this list's.
  */
 export const listPendingChildWakes = (
   database: DatabaseSync,
+  afterRowId: number,
 ): readonly PendingChildWake[] =>
   database
     .prepare(
-      `SELECT w.child_turn_id AS childTurnId,
-        w.child_session_id AS childSessionId,
-        w.parent_session_id AS parentSessionId, w.turn_state AS state
-      FROM session_child_wakes w
-      JOIN sessions parent ON parent.session_id = w.parent_session_id
-      WHERE w.outcome = 'pending' AND parent.state = 'running'
-        AND parent.archived_at IS NULL
-        AND EXISTS (SELECT 1 FROM session_runtime_activations a
-          WHERE a.session_id = parent.session_id AND a.status = 'ready')
-      ORDER BY w.rowid LIMIT ?`,
+      `SELECT rowid AS rowId, child_turn_id AS childTurnId,
+        child_session_id AS childSessionId,
+        parent_session_id AS parentSessionId, turn_state AS state
+      FROM session_child_wakes WHERE outcome = 'pending'
+      ORDER BY rowid <= ?, rowid LIMIT ?`,
     )
-    .all(CHILD_WAKE_BATCH)
+    .all(afterRowId, CHILD_WAKE_BATCH)
     .map((row) => decodePendingRow(row));
 
 /** The refusal code of a wake whose parent a person archived before it went. */

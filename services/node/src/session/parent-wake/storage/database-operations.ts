@@ -21,11 +21,10 @@ export type ChildWakeDatabaseOperations = {
     readonly commandId: string;
     readonly parentSessionId: string;
   }) => Effect.Effect<string | undefined, NodeRuntimeError>;
-  /** Refuses the wakes of archived parents, then lists the wakes a parent can take now. */
-  readonly listPendingChildWakes: Effect.Effect<
-    readonly PendingChildWake[],
-    NodeRuntimeError
-  >;
+  /** Refuses the wakes of archived parents, then lists the next batch after the row `afterRowId` names. */
+  readonly listPendingChildWakes: (
+    afterRowId: number,
+  ) => Effect.Effect<readonly PendingChildWake[], NodeRuntimeError>;
   readonly settleChildWake: (
     input: { readonly childTurnId: string } & (
       { readonly refusalCode: string } | { readonly wakeTurnId: string }
@@ -45,12 +44,13 @@ export const makeChildWakeDatabaseOperations = ({
     wrapStoreWrite(semaphore, Effect.void, () =>
       findChildWakeTurn(database, input),
     ),
-  listPendingChildWakes: wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
-    inImmediateTransaction(database, () => {
-      refuseArchivedParentWakes(database, recordedAt);
-      return listPendingChildWakes(database);
-    }),
-  ),
+  listPendingChildWakes: (afterRowId) =>
+    wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
+      inImmediateTransaction(database, () => {
+        refuseArchivedParentWakes(database, recordedAt);
+        return listPendingChildWakes(database, afterRowId);
+      }),
+    ),
   settleChildWake: (input) =>
     wrapStoreWrite(semaphore, Effect.void, (recordedAt) => {
       inImmediateTransaction(database, () => {

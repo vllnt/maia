@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { Effect } from "effect";
+import { Effect, Ref } from "effect";
 
 import { nodeAutomationActorId } from "../../../node-automation/index.js";
 import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
@@ -100,10 +100,18 @@ const sendOne = (services: ParentWakeServices, wake: PendingChildWake) =>
     ),
   );
 
-/** One pass over the pending wakes, oldest first, one at a time. */
+/**
+ * One pass over a batch of pending wakes, one at a time. `cursor` holds the
+ * last row the previous pass handled; this pass starts after it and wraps,
+ * so wakes the queue keeps refusing for now never starve the rest.
+ */
 export const sendPendingChildWakes = Effect.fn("ParentWake.sendPending")(
-  function* (services: ParentWakeServices) {
-    const pending = yield* services.database.listPendingChildWakes;
+  function* (services: ParentWakeServices, cursor: Ref.Ref<number>) {
+    const pending = yield* services.database.listPendingChildWakes(
+      yield* Ref.get(cursor),
+    );
+    const last = pending.at(-1);
+    if (last !== undefined) yield* Ref.set(cursor, last.rowId);
     yield* Effect.forEach(pending, (wake) => sendOne(services, wake), {
       discard: true,
     });
@@ -119,18 +127,20 @@ export const sendPendingChildWakes = Effect.fn("ParentWake.sendPending")(
 export const startParentWakes = (
   services: ParentWakeServices,
   commits: ObservationCommitSignal,
-): Effect.Effect<void> => {
-  const pass = Effect.gen(function* () {
-    const generation = yield* commits.generation;
-    yield* sendPendingChildWakes(services).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning(
-          "maia.node.parent_wake_failed",
-          new Map<string, unknown>([["code", error.code]]),
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const cursor = yield* Ref.make(0);
+    const pass = Effect.gen(function* () {
+      const generation = yield* commits.generation;
+      yield* sendPendingChildWakes(services, cursor).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning(
+            "maia.node.parent_wake_failed",
+            new Map<string, unknown>([["code", error.code]]),
+          ),
         ),
-      ),
-    );
-    yield* commits.awaitAfter(generation);
+      );
+      yield* commits.awaitAfter(generation);
+    });
+    return yield* Effect.forever(pass);
   });
-  return Effect.forever(pass);
-};
