@@ -644,19 +644,39 @@ const makePreparedEntry = (
   treeId,
 });
 
+/**
+ * Names the memory cap a Session's tree runs under when the tree starts, so
+ * the observability log explains a kill at that cap (SELF-FU12).
+ */
+const logSessionTreeRegistered = (entry: NativeManagerEntry) => {
+  const { limits, owner } = entry.request;
+  return owner.sessionId === undefined
+    ? Effect.void
+    : Effect.logInfo(
+        "maia.node.process_resource_session_tree_registered",
+        new Map<string, unknown>([
+          ["maximumMemoryBytes", limits.maximumMemoryBytes],
+          ["ownerKind", owner.kind],
+          ["sessionId", owner.sessionId],
+          ["treeId", entry.treeId],
+        ]),
+      );
+};
+
 const trackRegisteredEntry = Effect.fnUntraced(function* (
   state: NativeManagerState,
-  treeId: string,
+  entry: NativeManagerEntry,
 ) {
   yield* Ref.update(state.accounting, (current) => ({
     ...current,
     activeTrees: current.activeTrees + 1,
-    trackedTreeIds: new Set(current.trackedTreeIds).add(treeId),
+    trackedTreeIds: new Set(current.trackedTreeIds).add(entry.treeId),
   }));
   yield* recordActiveTrees(
     (yield* Ref.get(state.accounting)).trackedTreeIds.size,
   );
   yield* recordProcessOutcome("registered");
+  yield* logSessionTreeRegistered(entry);
 });
 
 const registerPreparedEntry = Effect.fn(
@@ -688,7 +708,7 @@ const registerPreparedEntry = Effect.fn(
     treeId,
   );
   input.state.entries.set(treeId, entry);
-  yield* trackRegisteredEntry(input.state, treeId);
+  yield* trackRegisteredEntry(input.state, entry);
   return entry;
 });
 

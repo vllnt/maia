@@ -9,7 +9,10 @@ import {
   codexGatewayEnvironment,
   type GatewayLaunch,
 } from "../gateway/index.js";
-import { hostAuthorityEnvironment } from "../host-authority/index.js";
+import {
+  executorSessionMemoryBytes,
+  hostAuthorityEnvironment,
+} from "../host-authority/index.js";
 import {
   WORKER_MCP_ENVIRONMENT,
   WORKER_MCP_SERVER,
@@ -473,6 +476,7 @@ export const codexSessionLaunch = (input: LaunchInput): CodexSessionLaunch => ({
   arguments_: appServerArguments(input),
   environment: launchEnvironment(input),
   executable: input.executable,
+  maximumMemoryBytes: executorSessionMemoryBytes(input.activation),
   owner: {
     commandId: input.activation.commandId,
     kind: "codex-session",
@@ -523,6 +527,7 @@ export const codexHostLaunch = (input: {
   ],
   environment: hostAuthorityEnvironment(input.base),
   executable: input.executable,
+  maximumMemoryBytes: executorSessionMemoryBytes(input.activation),
   owner: {
     commandId: input.activation.commandId,
     kind: "codex-session",

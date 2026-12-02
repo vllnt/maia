@@ -82,6 +82,15 @@ The message holds the figures and names the setting, for example `Host disk head
 
 `measured` and `required` come together or not at all, in the units of `capacity`: free disk and available memory in percent against their minimum, load per CPU against its maximum. For the disk, `required` is [the floor](#the-free-disk-floor) the Node applied, as a percentage of the disk: `min_disk_free_percent`, or `min_disk_free_gib` as a share of the disk where that is lower. A Node that runs as many Sessions as `max_active_sessions` allows sends `code: "saturated"` with the active Sessions as `measured`, the limit as `required` and no `saturation`; there a create still succeeds and the start is refused. A host that could not take a reading sends `saturation: "host"`, the `resource` and no numbers. An account whose Session slots or vendor limit are full sends `code: "saturated"` with `saturation: "account"` and no numbers. Every other refusal, such as an executor that is not installed, an account that is signed out or one that is held, sends `code` alone. The text table prints the same in its `LIMIT` column, for example `disk 8% free, min 10%`. Match on the fields, and show `reason` as text.
 
+## A Session's memory cap
+
+Each executor Session runs in one process tree: the executor and every command it starts. The tree's memory cap follows the Session's authority and is not a `[node]` key:
+
+- A Session with host authority gets 64 GiB, the most the Node's process manager allows a tree. It already runs as the Node's user, with the owner's authority on the host, so a tighter cap would only end its work early, for example a whole test run that peaks at 5 GB.
+- Every other Session, which runs in the Maia sandbox, keeps 4 GiB.
+
+On Linux the Node's process helper puts the tree in its own control group with that memory limit and no swap, and the kernel ends the whole tree when it reaches it. The [free-memory headroom](#what-a-headroom-refusal-says) still applies before a Session starts. When the tree starts, the Node's log records `maia.node.process_resource_session_tree_registered` with the Session, the tree and `maximumMemoryBytes`, the cap that applies, so a tree that ended at its cap can be traced to it.
+
 ## Reach the panel from another machine
 
 The local web panel (`/panel/`) answers on the Node's loopback address alone. To use it from a browser on another machine of your private network, put an HTTPS reverse proxy in front of the loopback listener and name the address the browser uses in `panel_origin`:

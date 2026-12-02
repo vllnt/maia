@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection, Turn } from "@maiaos/protocol";
-import { Deferred, Effect, FileSystem, Layer, Stream } from "effect";
+import { Deferred, Effect, FileSystem, Layer, Logger, Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -411,6 +411,7 @@ const helperExecutable = "/opt/codex/bin/codex";
 const hostActivation = {
   commandId: "command_codex_host",
   executor: { connectionId: "connection_codex", kind: "codex-cli" },
+  hostAuthority: {},
   sessionId: "session_codex_host",
   workingDirectory: "/home/user/checkout",
   workspaceId: "workspace_codex",
@@ -524,6 +525,10 @@ const standInProcess = (
 const launchedOnLinux = async (request: ProcessResourceLaunchRequest) => {
   const launches: Parameters<NativeProcessHostAdapterService["launch"]>[0][] =
     [];
+  const logged: unknown[] = [];
+  const logger = Logger.make(({ message }) => {
+    logged.push(message);
+  });
   const adapter: NativeProcessHostAdapterService = {
     admissionAuthority: "process_resource_manager",
     adopt: () => Effect.die("This stand-in helper never adopts."),
@@ -572,9 +577,9 @@ const launchedOnLinux = async (request: ProcessResourceLaunchRequest) => {
         ),
         Effect.map((process) => process.treeId),
       ),
-    ).pipe(Effect.provide(facts)),
+    ).pipe(Effect.provide(Layer.mergeAll(facts, Logger.layer([logger])))),
   );
-  return { launches, spawned };
+  return { launches, logged, spawned };
 };
 
 describe("host-authority Codex launch", () => {
@@ -720,6 +725,21 @@ describe("host-authority Codex launch", () => {
       executable: process.execPath,
       owner: { kind: "codex-session", sessionId: "session_codex_host" },
     });
+  });
+
+  it("caps the host tree's memory at the host policy and names that cap when the tree starts (SELF-FU12)", async () => {
+    const request = await plannedRequest();
+    expect(request.limits.maximumMemoryBytes).toBe(64 * 1024 * 1024 * 1024);
+    const { logged, spawned } = await launchedOnLinux(request);
+    expect(logged).toContainEqual([
+      "maia.node.process_resource_session_tree_registered",
+      new Map<string, unknown>([
+        ["maximumMemoryBytes", 64 * 1024 * 1024 * 1024],
+        ["ownerKind", "codex-session"],
+        ["sessionId", "session_codex_host"],
+        ["treeId", spawned],
+      ]),
+    ]);
   });
 
   it("asks the Linux helper for no filesystem rules and no read denials", async () => {

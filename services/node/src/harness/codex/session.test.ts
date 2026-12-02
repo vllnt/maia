@@ -665,6 +665,27 @@ describe("Codex app-server Session conversation", () => {
     );
   });
 
+  it("gives a host app-server the host's memory cap and keeps a sandboxed one at 4 GiB (SELF-FU12)", async () => {
+    const { dependencies, harness } = await setup("happy");
+    const sandboxed = codexSessionLaunch({
+      activation: activation(harness.root),
+      base: dependencies.environment,
+      connection: connection(harness.root),
+      disabledMcpServers: [],
+      executable: "/usr/bin/codex",
+      prefixArguments: [],
+      profile: { access: "read", sandbox: { denials: [], reads: [] } },
+    }).maximumMemoryBytes;
+    const host = codexHostLaunch({
+      activation: { ...activation(harness.root), hostAuthority: {} },
+      base: dependencies.environment,
+      executable: "/usr/bin/codex",
+      prefixArguments: [],
+    }).maximumMemoryBytes;
+    expect(sandboxed).toBe(4 * 1024 * 1024 * 1024);
+    expect(host).toBe(64 * 1024 * 1024 * 1024);
+  });
+
   it("passes the Session's model as one -c override on a worker, host and gateway command line", async () => {
     const { dependencies, harness } = await setup("happy");
     const base = activation(harness.root);

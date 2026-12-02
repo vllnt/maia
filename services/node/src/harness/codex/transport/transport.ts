@@ -848,6 +848,8 @@ export type CodexSessionLaunch = {
   readonly arguments_: readonly string[];
   readonly environment: NodeJS.ProcessEnv;
   readonly executable: string;
+  /** The tree's memory cap, which the Session's authority decides. */
+  readonly maximumMemoryBytes: number;
   /** A Session's app-server, or a short-lived account probe. */
   readonly owner: CodexProcessOwner | CodexSessionOwner;
   readonly workingDirectory: string;
@@ -856,7 +858,6 @@ export type CodexSessionLaunch = {
 /** Session-lifetime bounds inside ADR-009's cooperative Codex tier. */
 const codexSessionResourceLimits = {
   maximumCpuTimeMilliseconds: 12 * 60 * 60 * 1000,
-  maximumMemoryBytes: 4 * 1024 * 1024 * 1024,
   maximumProcessCount: 128,
   maximumWallTimeMilliseconds: 24 * 60 * 60 * 1000,
 } as const;
@@ -865,7 +866,10 @@ const codexSessionLaunchRequest = (launch: CodexSessionLaunch) => ({
   arguments_: launch.arguments_,
   environment: launch.environment,
   executable: launch.executable,
-  limits: codexSessionResourceLimits,
+  limits: {
+    ...codexSessionResourceLimits,
+    maximumMemoryBytes: launch.maximumMemoryBytes,
+  },
   owner: launch.owner,
   standardInput: "pipe" as const,
   streamLimits: codexStreamLimits,

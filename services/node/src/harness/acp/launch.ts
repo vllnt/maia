@@ -8,6 +8,7 @@ import {
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceLaunchRequest } from "../../runtime/process/resource/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import { executorSessionMemoryBytes } from "../host-authority/index.js";
 import type { AcpEntry } from "../registry/index.js";
 
 /**
@@ -25,9 +26,9 @@ const INHERITED = [
   "XDG_RUNTIME_DIR",
 ] as const;
 
+/** The memory cap comes from the Session's authority. */
 const limits = {
   maximumCpuTimeMilliseconds: 12 * 60 * 60 * 1000,
-  maximumMemoryBytes: 4 * 1024 * 1024 * 1024,
   maximumProcessCount: 64,
   maximumWallTimeMilliseconds: 24 * 60 * 60 * 1000,
 } as const;
@@ -95,7 +96,10 @@ export const acpLaunchRequest = (input: {
   arguments_: input.entry.serverArguments,
   environment: launchEnvironment(input.base, input.temporary),
   executable: input.executable,
-  limits,
+  limits: {
+    ...limits,
+    maximumMemoryBytes: executorSessionMemoryBytes(input.activation),
+  },
   owner: {
     commandId: input.activation.commandId,
     kind: input.entry.ownerKind,

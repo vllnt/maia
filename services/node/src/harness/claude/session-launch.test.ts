@@ -299,10 +299,7 @@ describe("Claude host-authority launch", () => {
     expect(request.filesystem).toBe("vendor-sandbox");
     expect(request.readDenials).toBeUndefined();
     expect(request.owner.kind).toBe("claude-code-session");
-    expect(request.limits).toMatchObject({
-      maximumMemoryBytes: 4 * 1024 * 1024 * 1024,
-      maximumProcessCount: 128,
-    });
+    expect(request.limits).toMatchObject({ maximumProcessCount: 128 });
     const sandboxed = claudeSessionLaunchRequest({
       activation: sandboxedActivation,
       environment: {},
@@ -311,6 +308,28 @@ describe("Claude host-authority launch", () => {
     });
     expect(sandboxed.filesystem).toBeUndefined();
     expect(sandboxed.readDenials).toEqual(["/home/u/.maia/auth.json"]);
+  });
+
+  it("gives a host-authority tree the host's memory cap and keeps a sandboxed tree at 4 GiB (SELF-FU12)", () => {
+    const activations: readonly ExecutorSessionActivationInput[] = [
+      { ...sandboxedActivation, hostAuthority: {} },
+      sandboxedActivation,
+      { ...sandboxedActivation, access: "write" },
+    ];
+    expect(
+      activations.map(
+        (activation) =>
+          claudeSessionLaunchRequest({
+            activation,
+            environment: {},
+            spawn: spawnRequest(planned),
+          }).limits.maximumMemoryBytes,
+      ),
+    ).toEqual([
+      64 * 1024 * 1024 * 1024,
+      4 * 1024 * 1024 * 1024,
+      4 * 1024 * 1024 * 1024,
+    ]);
   });
 });
 

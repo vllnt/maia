@@ -117,6 +117,17 @@ const piLaunch = (kind: "resume" | "start") => {
   });
 };
 
+describe("a Pi executor tree's memory cap", () => {
+  it("stays at 4 GiB for the Maia agent and pi, which never run with host authority (SELF-FU12)", () => {
+    expect(launch("start").limits.maximumMemoryBytes).toBe(
+      4 * 1024 * 1024 * 1024,
+    );
+    expect(piLaunch("resume").limits.maximumMemoryBytes).toBe(
+      4 * 1024 * 1024 * 1024,
+    );
+  });
+});
+
 describe("a pi launch", () => {
   it("runs official Pi RPC with the reading tools and Maia's extension alone", () => {
     const request = piLaunch("start");

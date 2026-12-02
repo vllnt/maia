@@ -43,6 +43,7 @@ import {
   claudeGatewayEnvironment,
   type GatewayLaunch,
 } from "../gateway/index.js";
+import { executorSessionMemoryBytes } from "../host-authority/index.js";
 import {
   WORKER_MCP_SERVER,
   WORKER_MCP_TOOLS,
@@ -679,10 +680,12 @@ export const claudeLaunchEnvironment = (
   ),
 });
 
-/** Session-lifetime bounds, matching the cooperative Codex executor tier. */
+/**
+ * Session-lifetime bounds, matching the cooperative Codex executor tier; the
+ * memory cap follows the Session's authority.
+ */
 const claudeSessionResourceLimits = {
   maximumCpuTimeMilliseconds: 12 * 60 * 60 * 1000,
-  maximumMemoryBytes: 4 * 1024 * 1024 * 1024,
   maximumProcessCount: 128,
   maximumWallTimeMilliseconds: 24 * 60 * 60 * 1000,
 } as const;
@@ -733,7 +736,10 @@ export const claudeSessionLaunchRequest = (input: {
   arguments_: input.spawn.args,
   environment: input.environment,
   executable: input.spawn.command,
-  limits: claudeSessionResourceLimits,
+  limits: {
+    ...claudeSessionResourceLimits,
+    maximumMemoryBytes: executorSessionMemoryBytes(input.activation),
+  },
   owner: {
     commandId: input.activation.commandId,
     kind: "claude-code-session",
