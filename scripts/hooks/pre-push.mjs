@@ -275,13 +275,21 @@ export const scanPush = (updates, context) => {
 
 /**
  * How a fix replaces commits without rewriting history, which the repository
- * forbids (no amend, no rebase): the branch's change, squashed into one new
- * commit on a new branch. A squash merge applies what the branch changed
- * and nothing else, so main's newer commits stay; copying the branch's
- * whole tree would undo them.
+ * forbids (no amend, no rebase): the branch's own change, as one new commit
+ * on a new branch from origin/main. A branch that shares history with
+ * origin/main squash-merges: that applies what the branch changed and
+ * nothing else, so main's newer commits stay. A branch from the pre-public
+ * history shares no commit with it (`git merge-base` exits 1): Git refuses
+ * that merge, and allowing it brings in every old file, so the branch's own
+ * commits are cherry-picked from the old main commit it started from, which
+ * this clone cannot name. The person writes a new message: a squash pre-fills
+ * the old ones, which may hold the term a fix removes.
+ * @param {string} root @param {ReadonlyArray<string>} tips
  */
-const carryToNewBranch =
-  "commit the same change again on a new branch from origin/main (git switch -c <new-branch> origin/main, then git merge --squash <this-branch>, then git commit -S)";
+const carryToNewBranch = (root, tips) =>
+  tips.some((tip) => git(root, ["merge-base", tip, "origin/main"]).status === 1)
+    ? "commit the branch's own commits again on a new branch from origin/main; this branch starts in the pre-public history, which origin/main does not share, so a merge would bring all of it (git switch -c <new-branch> origin/main, then git cherry-pick --no-commit --no-merges <old-base>..<this-branch>, then git commit -S -m \"<message>\"), where <old-base> is the old main commit the branch started from: git merge-base <this-branch> <old-main> while this clone still has the old main, else the parent of the branch's first own commit in git log <this-branch>"
+    : 'commit the same change again on a new branch from origin/main (git switch -c <new-branch> origin/main, then git merge --squash <this-branch>, then git commit -S -m "<message>")';
 
 /**
  * The signature step's outcome for a push.
@@ -295,7 +303,10 @@ export const checkSignatures = (updates, context) => {
   );
   if (unsigned.length === 0) return { notes, problems: [] };
   return {
-    fix: `turn signing on once (git config commit.gpgsign true, git config user.signingkey <key>, and for an SSH key git config gpg.format ssh), then ${carryToNewBranch}, signed; push that branch`,
+    fix: `turn signing on once (git config commit.gpgsign true, git config user.signingkey <key>, and for an SSH key git config gpg.format ssh), then ${carryToNewBranch(
+      context.root,
+      commitPushes(updates).map(({ localSha }) => localSha),
+    )}; push that branch`,
     notes,
     problems: [
       `${String(unsigned.length)} commit(s) in this push have no signature, and the repository refuses them:`,
@@ -448,7 +459,7 @@ export const genericityStep = (root, base, environment) =>
     return Promise.resolve(
       status === "failed"
         ? {
-            fix: `remove the term at each place named above: in a file, edit it and add a commit; in a commit message, ${carryToNewBranch} with a message without it; the log never prints a term, so look it up in your denylist; push again`,
+            fix: `remove the term at each place named above: in a file, edit it and add a commit; in a commit message, write a <message> without it and ${carryToNewBranch(root, ["HEAD"])}; the log never prints a term, so look it up in your denylist; push again`,
             problems: lines,
           }
         : { notes: status === "unverified" ? lines : [], problems: [] },

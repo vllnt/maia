@@ -503,6 +503,19 @@ directory that predates the hand-over (for example a bare clone's leftover
   since `origin/main`. A machine without terms prints an `unverified` note
   and the push goes on, since CI fails closed; with terms, a match stops the
   push. It takes under a second, and the gate stamp does not skip it.
+- **Replacing a commit:** an unsigned commit or a term in a commit message
+  is fixed without rewriting history: the fix text says to commit the
+  branch's own change again on a new branch from `origin/main`, with
+  `git commit -S -m "<message>"`, since a squash would pre-fill the old
+  messages and the term with them. A branch that shares history with
+  `origin/main` takes `git merge --squash <this-branch>`. A branch from the
+  pre-public history shares no commit with it, so Git refuses that merge,
+  and allowing it brings in every old file; it takes
+  `git cherry-pick --no-commit --no-merges <old-base>..<this-branch>`
+  instead. `<old-base>` is the old main commit the branch started from,
+  which the hook cannot name: `git merge-base <this-branch> <old-main>`
+  while the clone has the old main, else the parent of the branch's first
+  own commit.
 - **Output** is one line on success, with the time of any step over a second,
   and each problem with its fix on failure.
 

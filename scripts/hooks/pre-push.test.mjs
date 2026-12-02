@@ -433,41 +433,90 @@ const divergedRepository = (context) => {
 };
 
 /**
- * Runs the steps a fix text names, as a person would, on `feature`. A
- * fixture has no signing key: the commit step runs unsigned, with a message.
- * @param {(arguments_: ReadonlyArray<string>) => string} git @param {string} steps
+ * A clone's branch `feature` from the pre-public history, which shares no
+ * commit with `origin/main`. `legacy`, the old main, holds `old-file`; the
+ * branch adds `feature-file`, merges `legacy` once it gained `legacy-later`,
+ * then adds `feature-second`. The new main is an orphan with `main-file`.
+ * @param {import("node:test").TestContext} context
  */
-const followSteps = (git, steps) => {
+const foreignRepository = (context) => {
+  const branches = realpathSync(mkdtempSync(join(tmpdir(), "maia-foreign-")));
+  context.after(() => {
+    rmSync(branches, { force: true, recursive: true });
+  });
+  initializeFixtureRepository(branches);
+  const git = (/** @type {ReadonlyArray<string>} */ arguments_) =>
+    runIsolatedGit({ arguments: arguments_, cwd: branches }).trim();
+  const commitFile = (/** @type {string} */ name) => {
+    writeFileSync(join(branches, name), `${name}\n`);
+    git(["add", name]);
+    git(["commit", "--quiet", "--message", name]);
+  };
+  git(["switch", "--quiet", "--create", "legacy"]);
+  commitFile("old-file");
+  git(["switch", "--quiet", "--create", "feature"]);
+  commitFile("feature-file");
+  git(["switch", "--quiet", "legacy"]);
+  commitFile("legacy-later");
+  git(["switch", "--quiet", "feature"]);
+  git(["merge", "--quiet", "--no-edit", "legacy"]);
+  commitFile("feature-second");
+  git(["switch", "--quiet", "--orphan", "main"]);
+  commitFile("main-file");
+  track(branches, "origin/main", git(["rev-parse", "HEAD"]));
+  git(["switch", "--quiet", "feature"]);
+  return { git, root: branches };
+};
+
+/**
+ * The steps of the signature fix for a push of `feature` as a new branch.
+ * @param {string} root @param {(arguments_: ReadonlyArray<string>) => string} git
+ */
+const carrySteps = (root, git) => {
+  const fix =
+    checkSignatures(parseRefUpdates(update(git(["rev-parse", "HEAD"]), zero)), {
+      remote: "origin",
+      root,
+    }).fix ?? "";
+  const steps = /\((git switch [^)]*)\)/u.exec(fix)?.[1];
+  assert.ok(steps !== undefined, fix);
+  return { fix, steps };
+};
+
+/**
+ * Runs the steps a fix text names, as a person would, on `feature`, with
+ * each placeholder in `names` filled in. A fixture has no signing key: the
+ * commit step runs unsigned, with a message.
+ * @param {(arguments_: ReadonlyArray<string>) => string} git @param {string} steps
+ * @param {Readonly<Record<string, string>>} [names]
+ */
+const followSteps = (git, steps, names = {}) => {
   steps
     .split(/, (?:then )?/u)
     .map((step) =>
-      step
-        .replace("<new-branch>", "carried")
-        .replace("<this-branch>", "feature")
-        .split(" ")
-        .filter((word) => word !== "-S"),
+      Object.entries({
+        "<new-branch>": "carried",
+        "<this-branch>": "feature",
+        ...names,
+      })
+        .reduce((text, [name, value]) => text.replaceAll(name, value), step)
+        .split(" "),
     )
     .forEach(([command, ...arguments_]) => {
       assert.equal(command, "git");
       git(
         arguments_[0] === "commit"
-          ? [...arguments_, "--quiet", "--message", "carried"]
+          ? ["commit", "--quiet", "--message", "carried"]
           : arguments_,
       );
     });
 };
 
 void test("the fix's steps keep the commits main gained since the branch point", (context) => {
-  const { legacy, root, tip } = signedRepository(context);
-  const fix =
-    checkSignatures(parseRefUpdates(update(tip, legacy)), {
-      remote: "origin",
-      root,
-    }).fix ?? "";
-  const steps = /\((git switch [^)]*)\)/u.exec(fix)?.[1];
-  assert.ok(steps !== undefined, fix);
-
   const git = divergedRepository(context);
+  const { steps } = carrySteps(git(["rev-parse", "--show-toplevel"]), git);
+  assert.match(steps, /git merge --squash <this-branch>/u);
+  assert.match(steps, /git commit -S -m "<message>"$/u);
   followSteps(git, steps);
   assert.equal(git(["rev-parse", "--abbrev-ref", "HEAD"]), "carried");
   assert.equal(git(["rev-parse", "HEAD^"]), git(["rev-parse", "origin/main"]));
@@ -475,6 +524,31 @@ void test("the fix's steps keep the commits main gained since the branch point",
     git(["diff", "--name-status", "origin/main", "HEAD"]),
     "A\tfeature-file",
   );
+});
+
+void test("the fix's steps carry only a pre-public branch's own commits onto the new main", (context) => {
+  const { git, root } = foreignRepository(context);
+  const { fix, steps } = carrySteps(root, git);
+  followSteps(git, steps, {
+    "<old-base>": git(["merge-base", "feature", "legacy"]),
+  });
+  assert.equal(git(["rev-parse", "--abbrev-ref", "HEAD"]), "carried");
+  assert.equal(git(["rev-parse", "HEAD^"]), git(["rev-parse", "origin/main"]));
+  assert.equal(
+    git(["diff", "--name-status", "origin/main", "HEAD"]),
+    "A\tfeature-file\nA\tfeature-second",
+    "only the branch's own change arrives",
+  );
+  assert.equal(
+    git(["ls-files"]),
+    "feature-file\nfeature-second\nmain-file",
+    "no old-history file appears, and main's file stays",
+  );
+  assert.match(
+    fix,
+    /<old-base> is the old main commit the branch started from: git merge-base <this-branch> <old-main>/u,
+  );
+  assert.doesNotMatch(fix, rewritesHistory);
 });
 
 /**
@@ -657,6 +731,11 @@ void test("scans the files and the new commits, and fails only on a match", asyn
   assert.ok(found.problems.every((line) => !/first/iu.test(line)));
   assert.match(found.fix ?? "", /the log never prints a term/u);
   assert.match(found.fix ?? "", /add a commit/u);
+  assert.match(
+    found.fix ?? "",
+    /git commit -S -m "<message>"/u,
+    "a squash pre-fills the old messages, which may hold the term",
+  );
   assert.doesNotMatch(found.fix ?? "", rewritesHistory);
 });
 
