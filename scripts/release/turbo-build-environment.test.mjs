@@ -12,6 +12,8 @@ import { fileURLToPath, URL } from "node:url";
  * a variable that task does not declare.
  */
 
+/** @typedef {{ globalEnv?: string[]; globalPassThroughEnv?: string[]; tasks: Record<string, { env?: string[] }> }} TurboConfig */
+
 const repositoryRoot = fileURLToPath(new URL("../..", import.meta.url));
 
 /** @param {string} path */
@@ -92,19 +94,16 @@ const declares = (declared, name) =>
 
 /**
  * The variables each task reads without declaring them, as `task: NAME`.
- * @param {Readonly<Record<string, unknown>>} config the parsed turbo.json
+ * @param {TurboConfig} config the parsed turbo.json
  */
 const undeclaredReads = (config) => {
-  const tasks = /** @type {Record<string, { env?: string[] }>} */ (
-    config.tasks
-  );
   const global = [
-    .../** @type {string[] | undefined} */ (config.globalEnv ?? []),
-    .../** @type {string[] | undefined} */ (config.globalPassThroughEnv ?? []),
+    ...(config.globalEnv ?? []),
+    ...(config.globalPassThroughEnv ?? []),
   ];
   return Object.entries(BUILD_FILES)
     .flatMap(([task, files]) => {
-      const declared = [...global, ...(tasks[task]?.env ?? [])];
+      const declared = [...global, ...(config.tasks[task]?.env ?? [])];
       return files
         .flatMap((file) => environmentReads(read(file)))
         .filter((name) => !declares(declared, name))
@@ -113,9 +112,8 @@ const undeclaredReads = (config) => {
     .toSorted();
 };
 
-const turbo = /** @type {Record<string, unknown>} */ (
-  JSON.parse(read("turbo.json"))
-);
+/** @type {TurboConfig} */
+const turbo = JSON.parse(read("turbo.json"));
 
 void test("every variable a published build task reads is declared on that task", () => {
   assert.deepEqual(undeclaredReads(turbo), []);
@@ -132,11 +130,10 @@ void test("reads the web build's variables from its config", () => {
 });
 
 void test("fails on a turbo.json that declares what the build needed before this check", () => {
-  const tasks = /** @type {Record<string, object>} */ (turbo.tasks);
   const before = {
     ...turbo,
     tasks: {
-      ...tasks,
+      ...turbo.tasks,
       ["@maiaos/cli#build"]: { env: ["MAIA_RELEASE_BUILD"] },
       ["@maiaos/node#build"]: { env: ["MAIA_RELEASE_BUILD"] },
       ["@maiaos/web#build"]: { env: ["NEXT_TELEMETRY_DISABLED"] },

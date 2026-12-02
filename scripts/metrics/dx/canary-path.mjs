@@ -69,7 +69,7 @@ const steps = [
       ["MAIA_SOURCE_REVISION"]: runValues.revision,
     },
     // The workflow's one turbo run builds the web app too; the path leaves it out (`web`).
-    mirrors: [{ ...built(buildStep)[0], script: workflowBuild }],
+    mirrors: [{ job: "build", script: workflowBuild, step: buildStep }],
     name: "public packages built",
     script: `${turboBuild} --filter=@maiaos/node... --filter=@maiaos/client-core... --filter=@maiaos/cli...`,
   },
