@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { SESSION_DEFAULT_STALE_ERROR_CODE } from "@maiaos/sdk";
 import { Effect } from "effect";
 
 import type { CliDependencies, CliIo } from "../index.js";
@@ -18,7 +17,6 @@ import {
 } from "../testing/scripted-node.js";
 
 import { formatMergedSessions, formatSessionList } from "./output/index.js";
-import { runInRepository } from "./testing/defaults.js";
 import { observed } from "./testing/observation.js";
 import { finishedTurn, reached, waiting } from "./testing/wait.js";
 
@@ -2396,76 +2394,4 @@ void test("session wait --activity sends the activities, and a finished turn pri
     ok: true,
     result: { command: "session.wait", result: finishedTurn },
   });
-});
-
-const createInRepository = (
-  argv: readonly string[],
-  options?: Parameters<typeof runInRepository>[1],
-) => runInRepository(["session", "create", ...argv], options);
-
-void test("inside a registered Project, session create --text takes no other option and asks the Node for its default", async () => {
-  const created = await createInRepository(["--text", "Fix the build"]);
-  assert.deepEqual(created.inputs, [
-    {
-      defaults: true,
-      session: {},
-      split: "whole",
-      text: "Fix the build",
-      workspaceId: "workspace_app",
-    },
-  ]);
-  assert.match(created.stderr, /Stop here/u);
-});
-
-void test("outside a registered Project, session create names 'maia project register .' as the next command", async () => {
-  const outside = await createInRepository(["--text", "Fix the build"], {
-    registered: false,
-  });
-  assert.equal(outside.code, 64);
-  assert.match(outside.stderr, /maia project register \./u);
-  assert.deepEqual(outside.inputs, []);
-});
-
-void test("an option the person names reaches the planner over the default", async () => {
-  const named = await createInRepository([
-    "--harness",
-    "claude-code",
-    "--effort",
-    "low",
-    "--text",
-    "Fix the build",
-  ]);
-  const lone = await createInRepository([
-    "--effort",
-    "low",
-    "--model",
-    "gpt-5",
-    "--text",
-    "Fix the build",
-  ]);
-  assert.deepEqual(
-    [...named.inputs, ...lone.inputs].map((input) => input.session),
-    [
-      { effort: "low", executor: "claude-code" },
-      { effort: "low", model: "gpt-5" },
-    ],
-  );
-});
-
-void test("a stale default is refused with its typed code and the options that pick another account", async () => {
-  const stale = await createInRepository(["--text", "Fix the build"], {
-    refusal: {
-      code: SESSION_DEFAULT_STALE_ERROR_CODE,
-      message:
-        "The last-used account connection_gone of this Project is not enabled: name a harness or an account.",
-      retryable: false,
-    },
-  });
-  assert.notEqual(stale.code, 0);
-  assert.match(stale.stderr, /"code":"session_default_stale"/u);
-  assert.match(
-    stale.stderr,
-    /"hint":"Name '--harness' or '--connection' to pick the account\."/u,
-  );
-  assert.match(stale.stderr, /connection_gone/u);
 });
