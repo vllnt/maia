@@ -830,8 +830,9 @@ leaves off. Three things follow:
    collapsing whitespace). The job names each missing line; add it to the
    description and rerun the job. Before that,
    `node scripts/quality/description-trailers.mjs --print --base origin/main`
-   prints the whole paragraph the check expects, one line per trailer in
-   commit order, through the same parser, and nothing for a change without
+   prints the whole paragraph the check expects through the same parser:
+   every `Growth-Accepted` line first, then every `Metrics-Accepted` line,
+   each value once and in commit order, and nothing for a change without
    one; the pre-push hook prints it as a note when the branch carries such a
    trailer, and never fails on it. It reads the description from the GitHub API,
    so a rerun after an edit sees the new text, and it fails when it cannot read

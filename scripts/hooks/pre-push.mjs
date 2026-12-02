@@ -275,11 +275,13 @@ export const scanPush = (updates, context) => {
 
 /**
  * How a fix replaces commits without rewriting history, which the repository
- * forbids (no amend, no rebase): the same files, committed again on a new
- * branch.
+ * forbids (no amend, no rebase): the branch's change, squashed into one new
+ * commit on a new branch. A squash merge applies what the branch changed
+ * and nothing else, so main's newer commits stay; copying the branch's
+ * whole tree would undo them.
  */
 const carryToNewBranch =
-  "commit the same change again on a new branch from origin/main (git switch -c <new-branch> origin/main, git restore --source <this-branch> --staged --worktree :/, git commit)";
+  "commit the same change again on a new branch from origin/main (git switch -c <new-branch> origin/main, then git merge --squash <this-branch>, then git commit -S)";
 
 /**
  * The signature step's outcome for a push.

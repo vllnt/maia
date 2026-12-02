@@ -404,6 +404,80 @@ void test("names the unsigned commits and the fix", (context) => {
 });
 
 /**
+ * A repository on branch `feature`, which adds `feature-file`, while
+ * `origin/main` gained `main-file` since the branch point.
+ * @param {import("node:test").TestContext} context
+ */
+const divergedRepository = (context) => {
+  const branches = realpathSync(mkdtempSync(join(tmpdir(), "maia-carry-")));
+  context.after(() => {
+    rmSync(branches, { force: true, recursive: true });
+  });
+  initializeFixtureRepository(branches);
+  const git = (/** @type {ReadonlyArray<string>} */ arguments_) =>
+    runIsolatedGit({ arguments: arguments_, cwd: branches }).trim();
+  const commitFile = (/** @type {string} */ name) => {
+    writeFileSync(join(branches, name), `${name}\n`);
+    git(["add", name]);
+    git(["commit", "--quiet", "--message", name]);
+  };
+  git(["switch", "--quiet", "--create", "main"]);
+  commitFile("base");
+  git(["switch", "--quiet", "--create", "feature"]);
+  commitFile("feature-file");
+  git(["switch", "--quiet", "main"]);
+  commitFile("main-file");
+  track(branches, "origin/main", git(["rev-parse", "HEAD"]));
+  git(["switch", "--quiet", "feature"]);
+  return git;
+};
+
+/**
+ * Runs the steps a fix text names, as a person would, on `feature`. A
+ * fixture has no signing key: the commit step runs unsigned, with a message.
+ * @param {(arguments_: ReadonlyArray<string>) => string} git @param {string} steps
+ */
+const followSteps = (git, steps) => {
+  steps
+    .split(/, (?:then )?/u)
+    .map((step) =>
+      step
+        .replace("<new-branch>", "carried")
+        .replace("<this-branch>", "feature")
+        .split(" ")
+        .filter((word) => word !== "-S"),
+    )
+    .forEach(([command, ...arguments_]) => {
+      assert.equal(command, "git");
+      git(
+        arguments_[0] === "commit"
+          ? [...arguments_, "--quiet", "--message", "carried"]
+          : arguments_,
+      );
+    });
+};
+
+void test("the fix's steps keep the commits main gained since the branch point", (context) => {
+  const { legacy, root, tip } = signedRepository(context);
+  const fix =
+    checkSignatures(parseRefUpdates(update(tip, legacy)), {
+      remote: "origin",
+      root,
+    }).fix ?? "";
+  const steps = /\((git switch [^)]*)\)/u.exec(fix)?.[1];
+  assert.ok(steps !== undefined, fix);
+
+  const git = divergedRepository(context);
+  followSteps(git, steps);
+  assert.equal(git(["rev-parse", "--abbrev-ref", "HEAD"]), "carried");
+  assert.equal(git(["rev-parse", "HEAD^"]), git(["rev-parse", "origin/main"]));
+  assert.equal(
+    git(["diff", "--name-status", "origin/main", "HEAD"]),
+    "A\tfeature-file",
+  );
+});
+
+/**
  * The hook's decisions for a push, with a gate that counts its calls.
  * @param {string} root @param {string | Error} input @param {string} [base]
  */
