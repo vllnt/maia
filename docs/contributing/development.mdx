@@ -530,7 +530,9 @@ directory that predates the hand-over (for example a bare clone's leftover
   main brought in. `<old-base>` is the old main commit the branch started
   from, which the hook cannot name: `git merge-base <this-branch> <old-main>`
   while the clone has the old main, else the commit listed just below the
-  branch's first own commit in `git log --first-parent <this-branch>`.
+  branch's first own commit in `git log --first-parent <this-branch>`. A
+  branch merged into this one is skipped too, so cherry-pick its commits on
+  their own.
 - **Output** is one line on success, with the time of any step over a second,
   and each problem with its fix on failure.
 

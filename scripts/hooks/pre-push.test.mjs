@@ -605,6 +605,11 @@ void test("the fix's steps keep the old main out when the old base comes from th
     fix,
     /else the commit listed just below the branch's first own commit in git log --first-parent <this-branch>/u,
   );
+  assert.match(
+    fix,
+    /a branch merged into this one is skipped too, so cherry-pick its commits on their own/u,
+    "the text warns that --first-parent skips a merged branch's commits",
+  );
 });
 
 /**

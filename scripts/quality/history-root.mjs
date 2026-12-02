@@ -27,7 +27,7 @@ export const historyRootFile = ".github/history-root";
  * such a merge brought in stay out.
  */
 export const prePublicCarry =
-  "commit the branch's own commits again on a new branch from origin/main, since a merge would bring the whole old history (git switch -c <new-branch> origin/main, then git cherry-pick --no-commit --no-merges --first-parent <old-base>..<this-branch>, then git commit -S -m \"<message>\"), where <old-base> is the old main commit the branch started from: git merge-base <this-branch> <old-main> while this clone still has the old main, else the commit listed just below the branch's first own commit in git log --first-parent <this-branch>";
+  "commit the branch's own commits again on a new branch from origin/main, since a merge would bring the whole old history (git switch -c <new-branch> origin/main, then git cherry-pick --no-commit --no-merges --first-parent <old-base>..<this-branch>, then git commit -S -m \"<message>\"), where <old-base> is the old main commit the branch started from: git merge-base <this-branch> <old-main> while this clone still has the old main, else the commit listed just below the branch's first own commit in git log --first-parent <this-branch>; a branch merged into this one is skipped too, so cherry-pick its commits on their own";
 
 export const historyRootFix = `this branch carries history from before 2 December 2026; ${prePublicCarry}; push that branch`;
 
