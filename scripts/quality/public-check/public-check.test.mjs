@@ -594,6 +594,49 @@ void test("placeholder and noreply addresses may stay; masking keeps one letter 
   assert.equal(maskAddress(personal), "j***@c***.com");
 });
 
+void test("a patch, diff or tarball file name names no mailbox", () => {
+  ["query-string@7.1.3.patch", "other@1.0.0.diff", "archive@2.0.tgz"].forEach(
+    (name) => {
+      assert.equal(isPlaceholderAddress(name), true, name);
+    },
+  );
+});
+
+void test("the pnpm patch entries pass the address check", async (context) => {
+  const root = fixture(context, {
+    files: {
+      ["pnpm-workspace.yaml"]: [
+        "patchedDependencies:",
+        "  query-string@7.1.3: patches/query-string@7.1.3.patch",
+        "  '@scope/pkg@1.2.3': patches/@scope__pkg@1.2.3.patch",
+        "",
+      ].join("\n"),
+    },
+  });
+  assert.deepEqual(failedIds(await run(context, root)), []);
+});
+
+void test("a real address stays flagged next to a path, a version-like label or capitals", async (context) => {
+  const root = fixture(context, {
+    files: {
+      ["docs/digits.md"]: "Mail jane@1.1-mail.com\n",
+      ["docs/path.md"]: "See patches/jane.doe@acme-corp.com\n",
+      ["docs/upper.md"]: "Mail Jane.Doe@Acme-Corp.COM\n",
+    },
+  });
+  const report = await run(context, root);
+  assert.deepEqual(
+    result(report, "addresses")
+      .findings.map(({ where }) => where.replace(/blob [0-9a-f]{12}/u, "blob"))
+      .toSorted((left, right) => left.localeCompare(right)),
+    [
+      "blob (docs/digits.md) line 1",
+      "blob (docs/path.md) line 1",
+      "blob (docs/upper.md) line 1",
+    ],
+  );
+});
+
 /** A stand-in `gh` that answers GET with the settings of a public repository. */
 const ghScript = [
   "#!/bin/sh",

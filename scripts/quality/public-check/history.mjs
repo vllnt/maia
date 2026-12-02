@@ -32,10 +32,11 @@ const addressPattern = /[\w%+.-]+@(?:[a-z\d-]+\.)+[a-z]{2,}(?![\w-])/giu;
 export const isPlaceholderAddress = (address) => {
   const [local = "", domain = ""] = address.toLowerCase().split("@");
   // Text shaped like an address that names no mailbox: an SSH remote
-  // (`git@host`), a systemd unit instance, an image at a pixel density.
+  // (`git@host`), a systemd unit instance, an image at a pixel density, a
+  // patch, diff or tarball file name (`query-string@7.1.3.patch`).
   const noMailbox =
     local === "git" ||
-    /\.(?:gif|jpe?g|mount|png|service|slice|socket|svg|target|timer|webp)$/u.test(
+    /\.(?:diff|gif|jpe?g|mount|patch|png|service|slice|socket|svg|target|tgz|timer|webp)$/u.test(
       domain,
     );
   return (
