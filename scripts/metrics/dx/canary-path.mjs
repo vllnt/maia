@@ -42,6 +42,11 @@ const lifecycleStep = "Install the tarballs and run the Node lifecycle";
 /** The workflow's lifecycle run: a system unit of the runner's user, which gets the job's values by name. */
 const workflowLifecycle = `sudo systemd-run --quiet --wait --collect --pipe "--uid=$(id -u)" "--gid=$(id -g)" ${delegated} ${unitPlace} --setenv=CI=true "--setenv=VERSION=$VERSION" "--setenv=ARTIFACTS=$ARTIFACTS" ${lifecycle}`;
 
+const buildStep = "Build the public packages and the web app";
+/** The workflow's build runs turbo with its cache off, so a canary times the build, not a cache read. */
+const turboBuild = "pnpm exec turbo run build --cache=local:,remote:";
+const workflowBuild = `${turboBuild} --filter=@maiaos/node... --filter=@maiaos/client-core... --filter=@maiaos/cli... --filter=@maiaos/web`;
+
 /** @param {string} step @returns {ReadonlyArray<Mirrored>} a step of the build job that the path runs unchanged */
 const built = (step) => [{ job: "build", step }];
 
@@ -63,10 +68,10 @@ const steps = [
       ["MAIA_RELEASE_VERSION"]: runValues.version,
       ["MAIA_SOURCE_REVISION"]: runValues.revision,
     },
-    mirrors: built("Build the public packages"),
+    // The workflow's one turbo run builds the web app too; the path leaves it out (`web`).
+    mirrors: [{ ...built(buildStep)[0], script: workflowBuild }],
     name: "public packages built",
-    script:
-      "pnpm --filter @maiaos/node... --filter @maiaos/client-core... --filter @maiaos/cli... build",
+    script: `${turboBuild} --filter=@maiaos/node... --filter=@maiaos/client-core... --filter=@maiaos/cli...`,
   },
   {
     // `prepare` refuses to run outside CI, so this step alone gets the two variables that say CI.
@@ -155,7 +160,6 @@ const noMac = "no macOS process host is built on a Linux host";
  * @type {Readonly<Record<string, string>>}
  */
 export const leftOut = Object.freeze({
-  ["build: Build the web app"]: web,
   ["build: Check that the Node package carries the web archive's digest"]: web,
   ["build: Check that the references are reproducible"]: references,
   ["build: Give the Node.js runtime private permissions"]: runtime,
