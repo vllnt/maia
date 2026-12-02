@@ -200,6 +200,32 @@ const makeWaitingParents = (
     return parent;
   });
 
+/** 5 running parents on a limited account, each with its most wakes waiting: 20, past one batch. */
+const makeLimitedParents = (database: DatabaseSync): readonly string[] => {
+  const limited = makeWaitingParents(database, "limited", 5);
+  const connectionId = seedTestConnection(database, "limited", {
+    maxConcurrentSessions: 16,
+  });
+  grantTestConnection(database, connectionId, {
+    id: "project_01",
+    kind: "project",
+  });
+  database
+    .prepare(
+      `UPDATE connections SET limited_until = '2099-01-01T00:00:00.000Z',
+        revision = revision + 1 WHERE connection_id = ?`,
+    )
+    .run(connectionId);
+  limited.forEach((sessionId) => {
+    insertSessionExecutorBinding(database, {
+      executor: { connectionId, kind: "codex-cli" },
+      recordedAt: AT,
+      sessionId,
+    });
+  });
+  return limited;
+};
+
 const parentTurnRow = Schema.Struct({
   actorId: Schema.String,
   commandId: Schema.String,
@@ -409,27 +435,7 @@ describe("parent wake (SELF-3)", () => {
     () =>
       Effect.gen(function* () {
         const { child, database, parent } = makeFamily({ optIn: true });
-        const limited = makeWaitingParents(database, "limited", 5);
-        const connectionId = seedTestConnection(database, "limited", {
-          maxConcurrentSessions: 16,
-        });
-        grantTestConnection(database, connectionId, {
-          id: "project_01",
-          kind: "project",
-        });
-        database
-          .prepare(
-            `UPDATE connections SET limited_until = '2099-01-01T00:00:00.000Z',
-              revision = revision + 1 WHERE connection_id = ?`,
-          )
-          .run(connectionId);
-        limited.forEach((sessionId) => {
-          insertSessionExecutorBinding(database, {
-            executor: { connectionId, kind: "codex-cli" },
-            recordedAt: AT,
-            sessionId,
-          });
-        });
+        const limited = makeLimitedParents(database);
         expect(limited.length * MAX_WAITING_CHILD_WAKES).toBeGreaterThan(
           CHILD_WAKE_BATCH,
         );
@@ -542,5 +548,61 @@ describe("parent wake (SELF-3)", () => {
       );
       expect(turnsOf(database, parent)).toHaveLength(1);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "delivers a ready parent's wake behind more than a batch of refused-for-now wakes after one commit, then waits",
+    () =>
+      Effect.gen(function* () {
+        const { child, database, parent } = makeFamily({ optIn: true });
+        const signal = yield* makeObservationCommitSignal(database);
+        const services = servicesFor(database);
+        const listings = yield* Ref.make(0);
+        const counted: ParentWakeServices = {
+          ...services,
+          database: {
+            ...services.database,
+            listPendingChildWakes: (afterRowId) =>
+              Ref.update(listings, (count) => count + 1).pipe(
+                Effect.andThen(
+                  services.database.listPendingChildWakes(afterRowId),
+                ),
+              ),
+          },
+        };
+        yield* Effect.forkScoped(startParentWakes(counted, signal));
+        yield* Effect.yieldNow;
+        expect(yield* Ref.get(listings)).toBe(1);
+
+        // One synchronous burst: the signal wakes the sender once for it all.
+        const limited = makeLimitedParents(database);
+        settleChildTurn(database, child, "completed");
+
+        const delivered = Effect.suspend(() =>
+          turnsOf(database, parent).length === 1
+            ? Effect.void
+            : Effect.fail("not yet"),
+        );
+        yield* delivered.pipe(
+          Effect.tapError(() => Effect.yieldNow),
+          Effect.retry({ times: 200 }),
+        );
+        const settle = Effect.forEach(
+          Array.from({ length: 200 }),
+          () => Effect.yieldNow,
+          { discard: true },
+        );
+        yield* settle;
+        const afterDelivery = yield* Ref.get(listings);
+        yield* settle;
+
+        expect(yield* Ref.get(listings)).toBe(afterDelivery);
+        // The start pass, two passes for the 21 rows, and at most two for the
+        // commit the delivery itself made.
+        expect(afterDelivery).toBeLessThanOrEqual(5);
+        limited.forEach((sessionId) => {
+          expect(turnsOf(database, sessionId)).toEqual([]);
+        });
+      }).pipe(Effect.scoped),
   );
 });

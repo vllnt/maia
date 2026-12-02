@@ -9,9 +9,10 @@ import {
   sendTurnRequest,
   type TurnRequestServices,
 } from "../../turn/application/index.js";
-import type {
-  ChildWakeDatabaseOperations,
-  PendingChildWake,
+import {
+  CHILD_WAKE_BATCH,
+  type ChildWakeDatabaseOperations,
+  type PendingChildWake,
 } from "../storage/index.js";
 
 /** The turn services, and the wake rows the sender reads and settles. */
@@ -103,7 +104,8 @@ const sendOne = (services: ParentWakeServices, wake: PendingChildWake) =>
 /**
  * One pass over a batch of pending wakes, one at a time. `cursor` holds the
  * last row the previous pass handled; this pass starts after it and wraps,
- * so wakes the queue keeps refusing for now never starve the rest.
+ * so wakes the queue keeps refusing for now never starve the rest. Returns
+ * the wakes it listed.
  */
 export const sendPendingChildWakes = Effect.fn("ParentWake.sendPending")(
   function* (services: ParentWakeServices, cursor: Ref.Ref<number>) {
@@ -115,14 +117,54 @@ export const sendPendingChildWakes = Effect.fn("ParentWake.sendPending")(
     yield* Effect.forEach(pending, (wake) => sendOne(services, wake), {
       discard: true,
     });
+    return pending;
   },
 );
 
 /**
+ * Whether a pass that started after row `from` and ended at row `last`
+ * reached row `start` on the wrapping scan: the rows after `from` up to the
+ * end, then from the first row, hold `start`.
+ */
+const reachedStart = (from: number, last: number, start: number): boolean =>
+  from < last ? from < start && start <= last : start > from || start <= last;
+
+/**
+ * One cycle of passes from the cursor's value at its start: a pass that
+ * listed a full batch runs the next at once, until a pass lists fewer or the
+ * scan wraps back to that value. So a cycle tries every wake pending at its
+ * start once, in at most one pass per batch of them. A pass that fails ends
+ * the cycle.
+ */
+const sendCycle = (services: ParentWakeServices, cursor: Ref.Ref<number>) =>
+  Effect.gen(function* () {
+    const start = yield* Ref.get(cursor);
+    const pass = Effect.gen(function* () {
+      const from = yield* Ref.get(cursor);
+      const listed = yield* sendPendingChildWakes(services, cursor);
+      const last = listed.at(-1);
+      return (
+        last !== undefined &&
+        listed.length >= CHILD_WAKE_BATCH &&
+        !reachedStart(from, last.rowId, start)
+      );
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning(
+          "maia.node.parent_wake_failed",
+          new Map<string, unknown>([["code", error.code]]),
+        ).pipe(Effect.as(false)),
+      ),
+    );
+    yield* pass.pipe(Effect.repeat({ while: (again) => again }));
+  });
+
+/**
  * Sends pending parent wakes for the life of the caller's scope (SELF-3):
- * a pass at start, which delivers what a stopped Node left pending, then a
- * pass after each journal commit, which a turn's end always makes. A pass
- * that fails waits for the next commit.
+ * a cycle at start, which delivers what a stopped Node left pending, then a
+ * cycle after each journal commit, which a turn's end always makes. A cycle
+ * never waits between its passes; it writes nothing for a wake the queue
+ * refuses for now, so it then waits for the next commit, not looping.
  */
 export const startParentWakes = (
   services: ParentWakeServices,
@@ -130,17 +172,10 @@ export const startParentWakes = (
 ): Effect.Effect<void> =>
   Effect.gen(function* () {
     const cursor = yield* Ref.make(0);
-    const pass = Effect.gen(function* () {
+    const cycle = Effect.gen(function* () {
       const generation = yield* commits.generation;
-      yield* sendPendingChildWakes(services, cursor).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning(
-            "maia.node.parent_wake_failed",
-            new Map<string, unknown>([["code", error.code]]),
-          ),
-        ),
-      );
+      yield* sendCycle(services, cursor);
       yield* commits.awaitAfter(generation);
     });
-    return yield* Effect.forever(pass);
+    return yield* Effect.forever(cycle);
   });
