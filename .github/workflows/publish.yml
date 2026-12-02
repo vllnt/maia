@@ -181,8 +181,8 @@ jobs:
   build:
     name: Build and test the tarballs
     needs: [plan, linux-host, darwin-host]
-    # A skipped darwin job leaves a linux-x64-only Node package; a failed one
-    # stops the release.
+    # The Node package needs both process hosts: a skipped or failed darwin
+    # job stops the release.
     if: >-
       !cancelled() && needs.plan.outputs.publish == 'true' &&
       needs.linux-host.result == 'success' &&
