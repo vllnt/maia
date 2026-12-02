@@ -907,14 +907,14 @@ void maia_launch_destroy(maia_launch *launch) {
          index += 1U) {
       free(launch->arguments[index]);
     }
+    free(launch->arguments);
   }
   if (launch->environment != NULL) {
     for (size_t index = 0U; index < launch->environment_count; index += 1U) {
       free(launch->environment[index]);
     }
+    free(launch->environment);
   }
-  free(launch->arguments);
-  free(launch->environment);
   free(launch->executable);
   free(launch->terminal_id);
   free(launch->working_directory);
