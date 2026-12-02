@@ -131,6 +131,16 @@ const jsonOf = Schema.decodeUnknownEffect(
 );
 
 /**
+ * What systemd prints for `LoadState`: `not-found` for a unit it does not
+ * know, `bad-setting` for a known unit whose file state it cannot read (an
+ * empty state in `unitFiles`), and `loaded` otherwise.
+ */
+const loadStateOf = (state: string | undefined): string => {
+  if (state === undefined) return "not-found";
+  return state === "" ? "bad-setting" : "loaded";
+};
+
+/**
  * A systemd user manager that knows the units in `unitFiles` (name to state),
  * runs none of them, and records each script it receives. With `refuseStart`,
  * every start fails as systemd fails one; with `busDown`, every call fails as
@@ -156,6 +166,7 @@ const fakeSystemd = (
             stdout: "",
           });
         const unit = unitOf(script);
+        const state = unit === undefined ? undefined : unitFiles[unit];
         if (script.includes("systemctl --user start"))
           return Effect.succeed(
             refuseStart
@@ -165,7 +176,7 @@ const fakeSystemd = (
         return Effect.succeed({
           exitCode: 0,
           stderr: "",
-          stdout: `ActiveState=inactive\nMainPID=0\nNRestarts=0\nUnitFileState=${unit === undefined ? "" : (unitFiles[unit] ?? "")}\nlinger=yes\n`,
+          stdout: `ActiveState=inactive\nLoadState=${loadStateOf(state)}\nMainPID=0\nNRestarts=0\nUnitFileState=${state ?? ""}\nlinger=yes\n`,
         });
       },
       spawn: () => Effect.die("The test manager spawns nothing."),
@@ -603,6 +614,34 @@ layer(NodeFileSystem.layer)("maia-node service", (it) => {
         expect(unread.stdout).toBe("");
         expect(unread.stderr).toContain(
           `did not say whether ${unit} is installed, so nothing was started. Start it by hand: systemctl --user start '${unit}'`,
+        );
+        expect(
+          systemd.scripts.some((script) =>
+            script.startsWith("systemctl --user start"),
+          ),
+        ).toBe(false);
+      }),
+  );
+
+  it.effect(
+    "fails closed on Linux for a unit systemd knows but whose file it cannot read, since only a unit it does not know is no service",
+    () =>
+      Effect.gen(function* () {
+        const made = yield* serviceWorld({ platform: "linux" });
+        const manager = fakeServiceManager();
+        const unit = "maia-node-work.service";
+        const systemd = fakeSystemd({ [unit]: "" });
+        const unread = yield* cliOn(systemd)(made, manager, [
+          "service",
+          "start",
+          "--profile",
+          "work",
+          "--json",
+        ]);
+        expect(unread.exitCode).toBe(70);
+        expect(unread.stdout).toBe("");
+        expect(unread.stderr).toContain(
+          `did not say whether ${unit} is installed, so nothing was started.`,
         );
         expect(
           systemd.scripts.some((script) =>

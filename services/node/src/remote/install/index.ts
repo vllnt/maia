@@ -42,6 +42,7 @@ export {
   NodeHealth,
   probeHost,
   readServiceState,
+  readUnitState,
   type ReadyReport,
   type ServiceState,
   startUnit,
