@@ -8,10 +8,7 @@ import {
   type ConnectionUpkeepPreviewResult,
   type DetectedExecutor,
   EXECUTOR_IDS,
-  type ProtocolError,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 
 import {
@@ -33,11 +30,7 @@ import {
   TWO_PHASE_FLAGS,
   writeSuccess,
 } from "../command-line/index.js";
-import {
-  type CliNodeEffect,
-  type CliNodeResult,
-  commandIdentifier,
-} from "../local-node/index.js";
+import { commandIdentifier } from "../local-node/index.js";
 
 import {
   personError,
@@ -47,30 +40,17 @@ import {
   readSetupFile,
   type SetupFile,
   type SetupPlan as FilePlan,
+  type SetupProject,
 } from "./setup-file.js";
-
-class SetupNodeError extends Data.TaggedError("SetupNodeError")<{
-  readonly error: ProtocolError;
-  /** The next step the leaf names for this refusal. */
-  readonly hint?: string;
-}> {}
-
-const required = <TValue>(
-  effect: CliNodeEffect<TValue> | undefined,
-  hint?: string,
-): Effect.Effect<TValue, CliArgumentError | SetupNodeError, Crypto.Crypto> =>
-  effect === undefined
-    ? Effect.fail(new CliArgumentError("Connections are unavailable."))
-    : Effect.flatMap(effect, (result: CliNodeResult<TValue>) =>
-        result.ok
-          ? Effect.succeed(result.value)
-          : Effect.fail(
-              new SetupNodeError({
-                error: result.error,
-                ...(hint === undefined ? {} : { hint }),
-              }),
-            ),
-      );
+import {
+  applyProject,
+  type ProjectApplied,
+  projectAppliedText,
+  readProject,
+  recheckProject,
+  required,
+  SetupNodeError,
+} from "./setup-project.js";
 
 const write = (
   context: CommandContext,
@@ -103,11 +83,11 @@ const markDetected = (detected: ConnectionDetectResult) => ({
 
 /**
  * The Node's preview and what the CLI adds: notes on a requested cap it
- * cannot apply, and the plan of a setup from a file (`--config`).
+ * cannot apply, and the plan: each step, the Project's too, and one digest.
  */
 type SetupPlan = ConnectionSystemPreviewResult & {
   readonly notes?: readonly string[];
-  readonly plan?: FilePlan;
+  readonly plan: FilePlan;
 };
 
 const markPreview = (preview: SetupPlan) => ({
@@ -274,20 +254,11 @@ const itemText = (item: SetupItem): string => {
   return `  ${executor} ${executable?.version ?? ""}: ${account}; ${approval}${through}\n`;
 };
 
-const hasWork = (item: SetupItem): boolean =>
-  item.connection?.action === "create" || item.executable?.action === "approve";
+const hasWork = (preview: SetupPlan): boolean =>
+  preview.plan.steps.some((step) => step.state === "change");
 
 const previewText = (preview: SetupPlan): string =>
-  `Maia uses the installed CLIs as they are, with your own login and config:\n${preview.items.map(itemText).join("")}${(preview.notes ?? []).map((note) => `  note: ${note}\n`).join("")}${preview.plan === undefined ? "" : planText(preview.plan)}`;
-
-/** With a file, the preview carries its plan: each step and one digest. */
-const withFilePlan = (
-  preview: SetupPlan,
-  file: SetupFile | undefined,
-): SetupPlan =>
-  file === undefined
-    ? preview
-    : { ...preview, plan: planSetup(file, preview, skipText) };
+  `Maia uses the installed CLIs as they are, with your own login and config:\n${preview.items.map(itemText).join("")}${(preview.notes ?? []).map((note) => `  note: ${note}\n`).join("")}${planText(preview.plan)}`;
 
 /**
  * Writes the result. When the file lists a CLI that waits for a person, the
@@ -323,7 +294,7 @@ const finish = (
 const withCapacityNotes = (
   plan: ConnectionSystemPreviewResult,
   requested: number | undefined,
-): SetupPlan => {
+): ConnectionSystemPreviewResult & { readonly notes?: readonly string[] } => {
   const notes = plan.items.flatMap(({ connection, reason }) =>
     requested === undefined ||
     reason !== undefined ||
@@ -337,19 +308,28 @@ const withCapacityNotes = (
   return notes.length === 0 ? plan : { ...plan, notes };
 };
 
-const confirmedText = (result: ConnectionSystemConfirmResult): string =>
-  result.items
+/** What the accounts and the Project steps did; `plan` names the Project. */
+type Applied = {
+  readonly project?: ProjectApplied;
+  readonly result: ConnectionSystemConfirmResult;
+};
+
+const confirmedText = ({ project, result }: Applied, plan?: FilePlan): string =>
+  `${result.items
     .map(
       (item) =>
         `${item.executor}: account ${item.connection.name} (${item.connection.connectionId})${item.connectionReceipt === undefined ? "" : ", created"}${item.approvalReceipt === undefined ? "" : ", executable approved"}\n`,
     )
-    .join("") || "Nothing changed.\n";
+    .join(
+      "",
+    )}${project === undefined || plan === undefined ? "" : projectAppliedText(plan, project)}` ||
+  "Nothing changed.\n";
 
 const readSetup = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
     new Set(["--command-id", "--config", "--max-sessions"]),
-    new Set(["--non-interactive", ...TWO_PHASE_FLAGS]),
+    new Set(["--no-project", "--non-interactive", ...TWO_PHASE_FLAGS]),
   );
   requirePositionals(parsed.positionals, 0);
   const sessions = parsed.options.get("--max-sessions");
@@ -368,6 +348,8 @@ const readSetup = (tokens: readonly string[]) => {
     config,
     maxConcurrentSessions:
       sessions === undefined ? undefined : Number(sessions),
+    /** `--no-project`: register no Project and grant none, even inside a Git repository. */
+    noProject: parsed.flags.has("--no-project"),
     requested: requestedTwoPhaseMode(parsed.flags),
     /** `--non-interactive`: no person answers, whatever the terminal is. */
     unattended: parsed.flags.has("--non-interactive"),
@@ -385,33 +367,53 @@ const confirm = (context: CommandContext, preview: object, plan?: FilePlan) =>
       preview,
       ["items", "notes", "plan"],
     );
-    return yield* required(
-      context.dependencies.confirmSystemConnections?.(parameters),
+    const hint =
       plan === undefined
         ? undefined
-        : `Steps already done stay done; run '${plan.resume}' for the rest.`,
+        : `Steps already done stay done; run '${plan.resume}' for the rest.`;
+    yield* recheckProject(context, plan);
+    const result = yield* required(
+      context.dependencies.confirmSystemConnections?.(parameters),
+      hint,
     );
+    const project =
+      plan === undefined || hint === undefined
+        ? undefined
+        : yield* applyProject({ confirmed: result, context, hint }, plan);
+    return { ...(project === undefined ? {} : { project }), result };
   });
 
-/** The Node's preview, with the cap of the file or of `--max-sessions`. */
+/**
+ * The Node's preview, with the cap of the file or of `--max-sessions`, and
+ * the plan over it and the working directory's Project.
+ */
 const preview = (
   context: CommandContext,
   input: ReturnType<typeof readSetup>,
   file: SetupFile | undefined,
 ) => {
   const sessions = file?.maxSessions ?? input.maxConcurrentSessions;
-  return Effect.flatMap(commandIdentifier(input.commandId), (commandId) =>
-    required(
+  return Effect.gen(function* () {
+    const commandId = yield* commandIdentifier(input.commandId);
+    const plan = yield* required(
       context.dependencies.previewSystemConnections?.({
         commandId,
         ...(sessions === undefined ? {} : { maxConcurrentSessions: sessions }),
       }),
-    ).pipe(
-      Effect.map((plan) =>
-        withFilePlan(withCapacityNotes(plan, sessions), file),
+    );
+    const project: SetupProject = yield* readProject(context, {
+      noProject: input.noProject,
+      usable: plan.items.some((item) => item.connection !== undefined),
+    });
+    return {
+      ...withCapacityNotes(plan, sessions),
+      plan: planSetup(
+        { ...(file === undefined ? {} : { file }), project },
+        plan,
+        skipText,
       ),
-    ),
-  );
+    };
+  });
 };
 
 /**
@@ -421,11 +423,10 @@ const preview = (
  */
 const settled = (context: CommandContext, plan: SetupPlan): number => {
   if (
-    plan.plan !== undefined ||
+    plan.plan.file !== undefined ||
     plan.items.some((item) => item.reason === undefined)
   ) {
-    const waits =
-      plan.plan !== undefined && personError(plan.plan) !== undefined;
+    const waits = personError(plan.plan) !== undefined;
     return finish(
       context,
       {
@@ -452,26 +453,28 @@ const settled = (context: CommandContext, plan: SetupPlan): number => {
 /** `preview`: the one this run made; `carried`: the plan of one piped back. */
 const writeConfirmed = (
   context: CommandContext,
-  result: ConnectionSystemConfirmResult,
+  applied: Applied,
   { carried, preview: plan }: { carried?: FilePlan; preview?: SetupPlan } = {},
-): number =>
-  finish(
+): number => {
+  const steps = plan?.plan ?? carried;
+  return finish(
     context,
     {
       output: {
         command: "setup",
         result: {
           ...(plan === undefined ? {} : { preview: markPreview(plan) }),
-          result,
+          ...applied,
         },
       },
-      text: confirmedText(result),
+      text: confirmedText(applied, steps),
     },
-    plan?.plan ?? carried,
+    steps,
   );
+};
 
 const writeDryRun = (context: CommandContext, plan: SetupPlan): number => {
-  const config = plan.plan === undefined ? "" : " --config <path>";
+  const config = plan.plan.file === undefined ? "" : " --config <path>";
   write(
     context,
     { command: "connection.system.preview", result: markPreview(plan) },
@@ -480,13 +483,16 @@ const writeDryRun = (context: CommandContext, plan: SetupPlan): number => {
   return 0;
 };
 
-/** Confirms a preview piped back, once its plan matches its digest and the file. */
-const confirmPiped = (context: CommandContext, file: SetupFile | undefined) =>
+/** Confirms a preview piped back, once its plan matches its digest, the file and `--no-project`. */
+const confirmPiped = (
+  context: CommandContext,
+  choices: Parameters<typeof pipedPlan>[1],
+) =>
   Effect.gen(function* () {
     const piped = yield* readPipedPreview(context);
-    const carried = yield* pipedPlan(piped, file);
-    const result = yield* confirm(context, piped, carried);
-    return writeConfirmed(context, result, { carried });
+    const carried = yield* pipedPlan(piped, choices);
+    const applied = yield* confirm(context, piped, carried);
+    return writeConfirmed(context, applied, { carried });
   });
 
 /** Confirms a preview this run made: `--yes` did, or a person answers. */
@@ -501,15 +507,17 @@ const confirmFresh = (
       context.io.stderr("Cancelled; nothing changed.\n");
       return EXIT_CANCELLED;
     }
-    const result = yield* confirm(context, plan, plan.plan);
-    return writeConfirmed(context, result, { preview: plan });
+    const applied = yield* confirm(context, plan, plan.plan);
+    return writeConfirmed(context, applied, { preview: plan });
   });
 
 /**
  * `maia setup`: the Node previews what Maia will use, a person confirms (or
- * `--yes`), then the Node sets it up. `--dry-run` prints the preview and
+ * `--yes`), then the Node sets it up. Inside a Git repository the plan also
+ * registers its root as a Project and grants that Project each account setup
+ * uses; `--no-project` leaves it out. `--dry-run` prints the preview and
  * `--confirm-stdin` confirms one piped back. `--config` takes the choices
- * from a file and adds a plan of each step; `--non-interactive` never asks.
+ * from a file; `--non-interactive` never asks.
  */
 export const runSetup = (
   tokens: readonly string[],
@@ -517,14 +525,17 @@ export const runSetup = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const input = readSetup(tokens);
-    const { config, requested, unattended } = input;
+    const { config, noProject, requested, unattended } = input;
     const file =
       config === undefined ? undefined : yield* readSetupFile(config);
     if (requested === "confirm-stdin")
-      return yield* confirmPiped(context, file);
+      return yield* confirmPiped(context, {
+        ...(file === undefined ? {} : { file }),
+        noProject,
+      });
     const plan = yield* preview(context, input, file);
     if (requested === "dry-run") return writeDryRun(context, plan);
-    if (!plan.items.some(hasWork)) return settled(context, plan);
+    if (!hasWork(plan)) return settled(context, plan);
     const asks = unattended
       ? { ...context, io: { ...context.io, interactive: false } }
       : context;

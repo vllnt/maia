@@ -1,6 +1,6 @@
 ---
 title: Quick start
-description: From nothing to a running Session, with the package install. Install Maia, start a Node, set up a worker account, register a repository, send a first message.
+description: From nothing to a running Session, with the package install. Install Maia, start a Node, set up an account and your repository, send a first message.
 ---
 
 This page takes you from nothing to a running Session, with the packages from npm. A **Session** is one coding agent at work in your repository. The **Node** is the program that owns your Sessions and accounts, and `maia` is the command that talks to it.
@@ -40,21 +40,28 @@ maia status
 
 If the answer is `The local Maia node is unavailable`, the Node is not running. Start it and try again.
 
-## 3. Set up a worker account
+## 3. Set up a worker account and your repository
 
 ```sh
+cd <path-to-your-repository>
 maia setup
 ```
 
-`maia setup` is the one front door for accounts. It looks for the coding-agent CLIs installed on this machine and shows what it will do for each: create an account that uses the CLI with your own login and configuration (a system-default account), and approve its executable. It changes nothing until you answer its question, `Use them?`.
+`maia setup` is the one front door for accounts. It looks for the coding-agent CLIs installed on this machine and shows what it will do for each: create an account that uses the CLI with your own login and configuration (a system-default account), and approve its executable.
 
-After you confirm, it prints one line per account, with the account's name and its ID in brackets:
+Inside a Git repository it adds two steps to the same plan. It registers the repository's root as a **Project** (a registered Git repository), then grants each account it sets up to that Project. The grant covers this Project alone, never every Project. The plan shows every step and one digest, a fingerprint of the whole plan, and setup changes nothing until you answer its question, `Use them?`.
+
+After you confirm, it prints one line per account and one per Project step, each with its receipt:
 
 ```text
 claude-code: account <name> (<connection-id>), created, executable approved
+project: Project <name> (<project-id>) registered, receipt <receipt-id>
+claude-code: account <connection-id> granted to Project <name> (<project-id>), receipt <receipt-id>
 ```
 
-Keep the account's name for step 5.
+Keep the project ID for step 4. Run `maia setup` again and it prints `Already set up.`: every step is done, so it changes nothing.
+
+Outside a Git repository the plan has no Project step and says why. `--no-project` leaves the Project steps out inside one too. To add another repository later, register it with `maia project register <path>` and grant it an account with `maia connection grant set <account> --project <project-id>`. A Session runs only on an account that its Project or Workspace was granted.
 
 If your CLI reaches a custom endpoint through its own config with a credential helper (Claude Code's `apiKeyHelper` beside `env.ANTHROPIC_BASE_URL`, or a Codex `model_provider` with an `auth` command), `maia setup` uses that config as it is and shows `through <host>`. Maia keeps the endpoint's host alone: it never runs the helper and never stores a key. A Claude Code Session on such an account takes `--host-authority` in place of `--base HEAD` in step 6, so it runs with your own settings; a worker Session is refused, because Maia's worker profile loads no user settings, and [a gateway account](../providers/gateway-account.mdx) serves workers.
 
@@ -65,26 +72,7 @@ When `maia setup` skips a CLI, it says why:
 
 `maia login` is a different thing and not a step of this page. `maia login claude` or `maia login codex` adds an account that Maia manages itself, with a sign-in of its own, apart from the login of your CLI. `maia login` with a model provider signs in the provider for Maia's own agent. Use it when you want such an account; `maia setup` is enough for a first Session.
 
-## 4. Register your repository
-
-```sh
-cd <path-to-your-repository>
-maia project register .
-```
-
-A Project is a registered Git repository. The command prints three IDs, `project`, `workspace` and `repository`, and a `next:` line. Keep the project ID.
-
-## 5. Let the Project use the account
-
-```sh
-maia connection grant set <account> --project <project-id>
-```
-
-`<account>` is the name from step 3. A new account is granted to no Project, and a Session can only run on an account that its Project or Workspace was granted. The command shows the grant and asks `Apply this change?` before it writes it.
-
-Without this step, the next one is refused with a message that starts `No claude-code account is granted to Project`.
-
-## 6. Create a Session with a first message
+## 4. Create a Session with a first message
 
 ```sh
 maia session create --project <project-id> --base HEAD --harness claude-code --text 'Describe this repository in five lines.'
@@ -98,7 +86,7 @@ If `maia session create --help` lists `--executor` and `--message`, the installe
 
 The command prints the `stage` it reached, the `session` ID and the `turn` ID. The stage `sent` means the Session was created and started, and the first message was sent.
 
-## 7. Watch it work
+## 5. Watch it work
 
 ```sh
 maia session attach <session-id>   # follows the Session's live items

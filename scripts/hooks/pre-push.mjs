@@ -13,6 +13,13 @@ import {
   describeGrowth,
   growthVerdict,
 } from "../quality/growth.mjs";
+import {
+  describeForeignRoots,
+  foreignRoots,
+  historyRootFix,
+  historyRootUnverified,
+  readHistoryRoot,
+} from "../quality/history-root.mjs";
 
 import { runHook, timeStep } from "./hook.mjs";
 
@@ -20,8 +27,11 @@ import { runHook, timeStep } from "./hook.mjs";
  * Before a push, stops at once when a pushed commit has no signature (the
  * repository refuses them, D-135). A ref whose new commits this clone cannot
  * establish, or that number over 10,000, gets a "not checked" note and
- * GitHub enforces it. Then it runs the genericity scan (a match stops the
- * push; a machine without terms gets a note, since CI fails closed) and the
+ * GitHub enforces it. It then stops a pushed ref whose history reaches a root
+ * commit other than the one `.github/history-root` names (a clone that cannot
+ * tell gets a note, since CI checks it too). Then it runs the genericity scan
+ * (a match stops the push; a machine without terms gets a note, since CI
+ * fails closed) and the
  * quick checks (`pnpm check:changed --quick`): format of the changed files,
  * the lint, documentation and growth policies, and the tooling lint and
  * typecheck when a script changed. They build no package, run no test and
@@ -294,6 +304,39 @@ export const checkSignatures = (updates, context) => {
 };
 
 /**
+ * The history root step: every pushed ref's whole history must grow from
+ * `expected`, the public repository's root commit. A clone that cannot tell
+ * (no root named, or shallow) gets a note instead of a wrong verdict.
+ * @param {ReadonlyArray<RefUpdate>} updates @param {string} root
+ * @param {string} expected empty when the clone names no valid root
+ */
+export const historyRootStep = (updates, root, expected) =>
+  timeStep("History root", () => {
+    const unverified = historyRootUnverified(root, expected || undefined);
+    if (unverified !== undefined || expected === "") {
+      return Promise.resolve({
+        notes: [`not checked: ${unverified ?? ""}`],
+        problems: [],
+      });
+    }
+    const roots = [
+      ...new Set(
+        commitPushes(updates).flatMap(({ localSha }) =>
+          foreignRoots(root, localSha, expected),
+        ),
+      ),
+    ];
+    return Promise.resolve(
+      roots.length === 0
+        ? { problems: [] }
+        : {
+            fix: historyRootFix,
+            problems: describeForeignRoots(roots, expected),
+          },
+    );
+  });
+
+/**
  * Whether to run the gate. A read error runs it: an unknown push must not
  * pass unchecked.
  * @param {string | Error} input
@@ -444,6 +487,7 @@ export const genericityStep = (root, base, environment) =>
  *   base: string;
  *   gate: (since: string | undefined) => Promise<import("./hook.mjs").StepResult>;
  *   genericity?: (base: string) => Promise<import("./hook.mjs").StepResult>;
+ *   historyRoot?: string;
  *   input: string | Error;
  *   remote: string | undefined;
  *   root: string;
@@ -482,7 +526,9 @@ const gatedOutcome = async ({ base, gate, root }, updates, steps) => {
 
 /**
  * The hook's decisions apart from its inputs: signatures first, then the
- * cheap genericity scan, and a refusal returns before the (slow) gate runs.
+ * history root when the context names it (an empty string when the clone
+ * names no valid root: the step notes that), then the cheap genericity scan;
+ * a refusal returns before the (slow) gate runs.
  * `base` is the change's base ref. A push of branch deletions alone needs
  * nothing: the hook trusts neither a remote's name or URL nor a
  * remote-tracking ref to say CI judged the commits.
@@ -490,7 +536,7 @@ const gatedOutcome = async ({ base, gate, root }, updates, steps) => {
  * @returns {Promise<import("./hook.mjs").HookOutcome>}
  */
 export const prePushOutcome = async (context) => {
-  const { base, genericity, input, remote, root } = context;
+  const { base, genericity, historyRoot, input, remote, root } = context;
   if (!gateNeeded(input)) {
     return { steps: [], summary: "nothing to check (deletions only)" };
   }
@@ -499,14 +545,21 @@ export const prePushOutcome = async (context) => {
   if (signatures.problems.length > 0) {
     return { steps: [signatures], summary: "unsigned commits" };
   }
+  const roots =
+    updates === undefined || historyRoot === undefined
+      ? []
+      : [await historyRootStep(updates, root, historyRoot)];
+  if (roots.some(({ problems }) => problems.length > 0)) {
+    return { steps: [signatures, ...roots], summary: "foreign history" };
+  }
   const scans = genericity === undefined ? [] : [await genericity(base)];
   if (scans.some(({ problems }) => problems.length > 0)) {
     return {
-      steps: [signatures, ...scans],
+      steps: [signatures, ...roots, ...scans],
       summary: "deployment-specific identifiers",
     };
   }
-  return gatedOutcome(context, updates, [signatures, ...scans]);
+  return gatedOutcome(context, updates, [signatures, ...roots, ...scans]);
 };
 
 /** Git passes the remote's name (or URL) first. @type {import("./run.mjs").HookRunner} */
@@ -516,6 +569,7 @@ export const runPrePush = ([remote]) =>
       base: defaultBase(repositoryRoot),
       gate: quickChecksStep,
       genericity: (base) => genericityStep(repositoryRoot, base, process.env),
+      historyRoot: readHistoryRoot(repositoryRoot) ?? "",
       input: readStandardInput(),
       remote,
       root: repositoryRoot,
