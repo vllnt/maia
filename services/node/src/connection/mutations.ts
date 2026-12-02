@@ -71,6 +71,10 @@ const requireUniqueCreation = (
     );
 };
 
+/** A system-default account reaching its endpoint through the CLI's own config keeps the host alone. */
+const endpointOf = (host: string | undefined) =>
+  host === undefined ? {} : { endpoint: { credential: "cli-config", host } };
+
 const creationRecord = (
   context: ConnectionStoreContext,
   input: ConnectionCreateParameters,
@@ -86,6 +90,7 @@ const creationRecord = (
         : { kind: "system-default" },
     connectionId,
     createdAt: context.now,
+    ...endpointOf(input.endpointHost),
     executor: input.executor,
     limitedUntil: nullValue,
     maxConcurrentSessions:
@@ -105,8 +110,8 @@ const insertConnection = (
 ): void => {
   context.database
     .prepare(
-      `INSERT INTO connections(connection_id, name, executor, config_root_kind, config_root_path, state, max_concurrent_sessions, limited_until, revision, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)`,
+      `INSERT INTO connections(connection_id, name, executor, config_root_kind, config_root_path, endpoint_host, state, max_concurrent_sessions, limited_until, revision, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 1, ?, ?)`,
     )
     .run(
       connection.connectionId,
@@ -116,6 +121,7 @@ const insertConnection = (
       connection.configRoot.kind === "maia-managed"
         ? connection.configRoot.path
         : nullValue,
+      connection.endpoint?.host ?? nullValue,
       connection.state,
       connection.maxConcurrentSessions,
       connection.createdAt,

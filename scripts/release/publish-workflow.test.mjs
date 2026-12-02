@@ -51,9 +51,8 @@ const requireRecord = (value) => {
 
 // The release job reads pull requests to fill the changelog and pushes the tag.
 const releasePermissions = { contents: "write", ["pull-requests"]: "read" };
-/** A self-hosted lane while private, a GitHub-hosted runner once public (D-465). @param {string} label */
-const lane = (label) =>
-  `\${{ github.event.repository.private && '${label}' || 'ubuntu-latest' }}`;
+/** The GitHub-hosted runner every Linux job runs on. */
+const hosted = "ubuntu-latest";
 // The one install a job that writes to npm may run: npm itself, pinned, with
 // no lifecycle script of the package or of what it carries.
 const PINNED_NPM = `npm install --global --ignore-scripts npm@${minimumNpm.join(".")}`;
@@ -181,9 +180,9 @@ void test("builds once, tests the tarballs, then publishes those bytes", () => {
   ]);
 });
 
-void test("compiles the Linux process host from the release commit on the Linux pool", () => {
+void test("compiles the Linux process host from the release commit", () => {
   const job = workflowJob("linux-host");
-  assert.equal(job["runs-on"], lane("linux-2vcpu"));
+  assert.equal(job["runs-on"], hosted);
   assert.equal(job.needs, "plan");
   assert.equal(job.if, "needs.plan.outputs.publish == 'true'");
   const compile = stepRunning("linux-host", /build-linux-process-host\.mjs/u);
@@ -203,17 +202,11 @@ void test("compiles the Linux process host from the release commit on the Linux 
   );
 });
 
-void test("compiles the macOS process host on a configured self-hosted macOS runner while private, on a hosted one once public", () => {
+void test("compiles the macOS process host on a hosted macOS runner", () => {
   const job = workflowJob("darwin-host");
-  assert.equal(
-    job["runs-on"],
-    "${{ github.event.repository.private && vars.MAIA_MACOS_RUNNER || 'macos-latest' }}",
-  );
+  assert.equal(job["runs-on"], "macos-latest");
   assert.equal(job.needs, "plan");
-  assert.equal(
-    job.if,
-    "needs.plan.outputs.publish == 'true' && (github.event.repository.private == false || vars.MAIA_MACOS_RUNNER != '')",
-  );
+  assert.equal(job.if, "needs.plan.outputs.publish == 'true'");
   const compile = stepRunning("darwin-host", /build-process-host\.mjs/u);
   assert.match(
     String(compile.run),
@@ -233,27 +226,23 @@ void test("compiles the macOS process host on a configured self-hosted macOS run
   );
 });
 
-void test("builds the tarballs on the Linux pool, with the macOS host only when it was built", () => {
+void test("builds the tarballs with both process hosts", () => {
   const job = workflowJob("build");
-  assert.equal(job["runs-on"], lane("linux-2vcpu"));
-  // A skipped macOS job leaves a package with the linux-x64 host alone; a
-  // failed one stops the build.
+  assert.equal(job["runs-on"], hosted);
   assert.equal(
     job.if,
-    "!cancelled() && needs.plan.outputs.publish == 'true' && needs.linux-host.result == 'success' && (needs.darwin-host.result == 'success' || needs.darwin-host.result == 'skipped')",
+    "!cancelled() && needs.plan.outputs.publish == 'true' && needs.linux-host.result == 'success' && needs.darwin-host.result == 'success'",
   );
   const darwin = stepsOf("build").find(
     ({ with: inputs }) =>
       requireRecord(inputs ?? {}).name === "darwin-process-host",
   );
   assert.ok(darwin);
-  assert.equal(darwin.if, "needs.darwin-host.result == 'success'");
+  assert.equal(darwin.if, undefined);
   assert.deepEqual(darwin.with, {
     name: "darwin-process-host",
     path: ".artifacts/darwin-process-host",
   });
-  const notice = stepRunning("build", /linux-x64 only/u);
-  assert.equal(notice.if, "needs.darwin-host.result != 'success'");
 });
 
 void test("embeds the process hosts in the build, pinned to the release commit", () => {
@@ -271,7 +260,7 @@ void test("embeds the process hosts in the build, pinned to the release commit",
   assert.ok(stepPosition("build", download) < stepPosition("build", compile));
   assert.deepEqual(compile.env, {
     ["MAIA_NODE_PREBUILT_DARWIN_PROCESS_HOST"]:
-      "${{ needs.darwin-host.result == 'success' && format('{0}/.artifacts/darwin-process-host/maia-process-host-darwin-arm64', github.workspace) || '' }}",
+      "${{ github.workspace }}/.artifacts/darwin-process-host/maia-process-host-darwin-arm64",
     ["MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST"]:
       "${{ github.workspace }}/.artifacts/linux-process-host/maia-process-host-linux-x64",
     ["MAIA_RELEASE_BUILD"]: "1",
@@ -293,7 +282,7 @@ void test("builds without test hooks and scans the packed tarballs for them befo
 
 void test("tests the packed tarballs on Linux before anything publishes", () => {
   const job = workflowJob("test-linux");
-  assert.equal(job["runs-on"], lane("linux-2vcpu"));
+  assert.equal(job["runs-on"], hosted);
   assert.deepEqual(job.needs, ["plan", "build"]);
   assert.deepEqual(
     requireRecord(stepUsing("test-linux", "download-artifact").with),
@@ -641,22 +630,11 @@ void test("every mutating job repeats the whole rule, even when the jobs before 
   });
 });
 
-const skippedDarwin = {
+const releasable = {
   ["github.ref"]: "refs/heads/main",
   ["inputs.dry-run"]: false,
-  ["needs.darwin-host.result"]: "skipped",
   ["needs.plan.outputs.release"]: "true",
 };
-
-void test("runs every job after the build when the macOS host job is skipped", () => {
-  // Without a status function, a skipped job upstream skips its dependents;
-  // the 21 November run built the tarballs and then skipped everything after.
-  ["test-linux", "publish", "verify", "release"].forEach((name) => {
-    const condition = String(workflowJob(name).if);
-    assert.ok(condition.startsWith("!cancelled() && needs."), name);
-    assert.ok(holds(condition, skippedDarwin), name);
-  });
-});
 
 void test("runs no job after one it needs failed", () => {
   ["test-linux", "publish", "verify", "release", "latest"].forEach((name) => {
@@ -672,7 +650,7 @@ void test("runs no job after one it needs failed", () => {
       );
       assert.equal(
         holds(workflowJob(name).if, {
-          ...skippedDarwin,
+          ...releasable,
           [`needs.${String(job)}.result`]: "failure",
           ["vars.MAIA_MOVE_LATEST"]: "true",
         }),
@@ -697,37 +675,21 @@ void test("moves latest to a canary only after the release is recorded", () => {
   );
 });
 
-void test("runs on a hosted runner while private only the two jobs that write to npm over OIDC", () => {
+void test("runs every job on a GitHub-hosted runner", () => {
   // npm offers trusted publishing to GitHub-hosted runners alone (D-276).
-  // While private, the Linux pool runs every other job, and the macOS host
-  // job runs on the self-hosted macOS runner MAIA_MACOS_RUNNER names; once
-  // public, every job runs hosted (D-465).
   assert.deepEqual(
     Object.keys(requireRecord(workflow.jobs))
-      .filter(
-        (name) =>
-          !String(workflowJob(name)["runs-on"]).startsWith(
-            "${{ github.event.repository.private && 'linux-",
-          ),
-      )
+      .filter((name) => workflowJob(name)["runs-on"] !== hosted)
       .map((name) => [name, workflowJob(name)["runs-on"]]),
-    [
-      [
-        "darwin-host",
-        "${{ github.event.repository.private && vars.MAIA_MACOS_RUNNER || 'macos-latest' }}",
-      ],
-      ["publish", "ubuntu-latest"],
-      ["latest", "ubuntu-latest"],
-    ],
+    [["darwin-host", "macos-latest"]],
   );
-  assert.equal(workflowJob("release")["runs-on"], lane("linux-2vcpu"));
 });
 
 /**
  * Why the job that waits for npm and installs the release may not run: it
  * reads the public registry and runs the packages' third-party code, so it
  * holds no token, no id-token, no environment and no secret, in whatever
- * spelling, and it runs on the 2-vCPU lane.
+ * spelling.
  * @param {Record<string, unknown>} job
  */
 const verifyJobProblems = (job) =>
@@ -735,7 +697,6 @@ const verifyJobProblems = (job) =>
     ["permissions", job.permissions === undefined],
     ["environment", job.environment === undefined],
     ["secret", !/\bsecrets\b|id-token/u.test(JSON.stringify(job))],
-    ["runner", job["runs-on"] === lane("linux-2vcpu")],
   ])
     .filter(([, safe]) => !safe)
     .map(([name]) => name);
@@ -767,18 +728,11 @@ const VERIFY_MISTAKES = [
     },
     "secret",
   ],
-  ["a hosted runner", { ...verifyJob, "runs-on": "ubuntu-latest" }, "runner"],
-  [
-    "the 4-vCPU lane",
-    { ...verifyJob, "runs-on": lane("linux-4vcpu") },
-    "runner",
-  ],
 ];
 
-void test("waits for npm, then installs the release, on the self-hosted pool with no token and no id-token", () => {
+void test("waits for npm, then installs the release, with no token and no id-token", () => {
   // npm takes up to twenty minutes to serve a version it accepted. The wait
-  // reads the public registry and needs no credential, so it uses no hosted
-  // minutes and holds no token. The install after it runs third-party code:
+  // reads the public registry and needs no credential, so it holds no token. The install after it runs third-party code:
   // the one job holds nothing.
   const verify = workflowJob("verify");
   assert.deepEqual(verifyJobProblems(verify), []);
@@ -800,14 +754,6 @@ void test("waits for npm, then installs the release, on the self-hosted pool wit
   });
   VERIFY_MISTAKES.forEach(([name, changed, problem]) => {
     assert.ok(verifyJobProblems(changed).includes(problem), name);
-  });
-});
-
-void test("the jobs that run before a publish stay off the 4-vCPU lane", () => {
-  // They follow every green push to main and take about a minute each; the
-  // 4-vCPU lane is the one the CI tests wait for.
-  ["plan", "linux-host", "build", "test-linux"].forEach((name) => {
-    assert.equal(workflowJob(name)["runs-on"], lane("linux-2vcpu"), name);
   });
 });
 
@@ -981,7 +927,7 @@ const OIDC_MISTAKES = [
   ["no environment", { ...publishJob, environment: undefined }, "environment"],
   [
     "a self-hosted runner",
-    { ...publishJob, ["runs-on"]: "linux-2vcpu" },
+    { ...publishJob, ["runs-on"]: "self-hosted" },
     "runner",
   ],
 ];
