@@ -444,7 +444,7 @@ export const SESSION_TREE: TreeFragment = {
       "session turn queue list --session <session-id>",
       1,
       "turn.queue.list",
-      "List the running turn and the queued turns of a Session.",
+      "List a Session's running and queued turns.",
       {
         kind: "shortcut",
         route: "--session",
@@ -455,10 +455,10 @@ export const SESSION_TREE: TreeFragment = {
       "session turn queue promote <turn-id> --expected-turn-revision <revision> [--command-id <id>]",
       1,
       "turn.queue.promote",
-      "Send a queued turn now, ahead of the rest of the queue.",
+      "Run a queued turn next; interrupts a running turn.",
       {
         example:
-          "maia --json session turn queue promote turn_2 --expected-turn-revision 1 --command-id promote-turn-2",
+          "maia --json session turn queue promote turn_2 --expected-turn-revision 1",
         route: "<turn-id>",
         run: [turn, "runTurnQueuePromote"],
       },
@@ -467,10 +467,10 @@ export const SESSION_TREE: TreeFragment = {
       "session turn queue edit <turn-id> --expected-turn-revision <revision> --prompt-stdin [--command-id <id>]",
       1,
       "turn.queue.edit",
-      "Replace the text of a queued turn with the stdin prompt.",
+      "Replace a queued turn's text from stdin.",
       {
         example:
-          "printf %s 'Use the other API' | maia --json session turn queue edit turn_2 --expected-turn-revision 1 --prompt-stdin",
+          "printf %s 'New text' | maia --json session turn queue edit turn_2 --expected-turn-revision 1 --prompt-stdin",
         route: "<turn-id>",
         run: [turn, "runTurnQueueEdit"],
       },
@@ -479,7 +479,7 @@ export const SESSION_TREE: TreeFragment = {
       "session turn queue cancel <turn-id> --expected-turn-revision <revision> [--command-id <id>]",
       1,
       "turn.cancel",
-      "Cancel a queued turn; the same as session turn cancel.",
+      "Cancel a queued turn, as session turn cancel does.",
       {
         kind: "shortcut",
         route: "<turn-id>",

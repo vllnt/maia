@@ -159,8 +159,10 @@ const NODE_HELP_BUDGET_BYTES = 5056;
  * 30 Nov: +1 KiB for H5 slice 2's pi leaves (tree help 120,153 B).
  * 1 Dec: +1 KiB for H4 slice 2's antigravity leaves (tree help 121,315 B).
  * 1 Dec: +1 KiB for H4 slice 3's grok-cli leaves (tree help 122,445 B).
- * 2 Dec: +2 KiB for DLV-1's four `session turn queue` leaves (tree help
- * 124,351 B).
+ * 2 Dec: +2 KiB for DLV-1's four `session turn queue` leaves, above the
+ * +1 KiB per slice of D-460: main at e03c4a85 is 122,813 B and DLV-1 takes
+ * tree help to 124,275 B (+1,462), 371 B past 121 KiB with its summaries and
+ * examples already cut; fitting it would take dropping a leaf.
  */
 const TREE_HELP_BUDGET_BYTES = 122 * 1024;
 const ESCAPE = "\u001B";
