@@ -76,6 +76,11 @@ void test("cannot tell from a shallow clone or without the named root", (context
     cwd: root,
   });
   assert.equal(checkHistoryRoot(shallow, "HEAD").status, 2);
-  git(["rm", "--quiet", historyRootFile]);
+  writeFileSync(join(root, historyRootFile), "deadbeef\n");
+  assert.deepEqual(checkHistoryRoot(root, "HEAD"), {
+    lines: [`unverified: ${historyRootFile} is missing or holds no commit SHA`],
+    status: 2,
+  });
+  git(["rm", "--quiet", "--force", historyRootFile]);
   assert.equal(checkHistoryRoot(root, "HEAD").status, 2);
 });

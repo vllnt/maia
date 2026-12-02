@@ -17,6 +17,7 @@ import {
   describeForeignRoots,
   foreignRoots,
   historyRootFix,
+  historyRootUnverified,
   readHistoryRoot,
 } from "../quality/history-root.mjs";
 
@@ -27,8 +28,10 @@ import { runHook, timeStep } from "./hook.mjs";
  * repository refuses them, D-135). A ref whose new commits this clone cannot
  * establish, or that number over 10,000, gets a "not checked" note and
  * GitHub enforces it. It then stops a pushed ref whose history reaches a root
- * commit other than the one `.github/history-root` names. Then it runs the genericity scan (a match stops the
- * push; a machine without terms gets a note, since CI fails closed) and the
+ * commit other than the one `.github/history-root` names (a clone that cannot
+ * tell gets a note, since CI checks it too). Then it runs the genericity scan
+ * (a match stops the push; a machine without terms gets a note, since CI
+ * fails closed) and the
  * quick checks (`pnpm check:changed --quick`): format of the changed files,
  * the lint, documentation and growth policies, and the tooling lint and
  * typecheck when a script changed. They build no package, run no test and
@@ -302,12 +305,20 @@ export const checkSignatures = (updates, context) => {
 
 /**
  * The history root step: every pushed ref's whole history must grow from
- * `expected`, the public repository's root commit.
+ * `expected`, the public repository's root commit. A clone that cannot tell
+ * (no root named, or shallow) gets a note instead of a wrong verdict.
  * @param {ReadonlyArray<RefUpdate>} updates @param {string} root
- * @param {string} expected
+ * @param {string} expected empty when the clone names no valid root
  */
 export const historyRootStep = (updates, root, expected) =>
   timeStep("History root", () => {
+    const unverified = historyRootUnverified(root, expected || undefined);
+    if (unverified !== undefined || expected === "") {
+      return Promise.resolve({
+        notes: [`not checked: ${unverified ?? ""}`],
+        problems: [],
+      });
+    }
     const roots = [
       ...new Set(
         commitPushes(updates).flatMap(({ localSha }) =>
@@ -515,7 +526,8 @@ const gatedOutcome = async ({ base, gate, root }, updates, steps) => {
 
 /**
  * The hook's decisions apart from its inputs: signatures first, then the
- * history root when `historyRoot` names one, then the cheap genericity scan;
+ * history root when the context names it (an empty string when the clone
+ * names no valid root: the step notes that), then the cheap genericity scan;
  * a refusal returns before the (slow) gate runs.
  * `base` is the change's base ref. A push of branch deletions alone needs
  * nothing: the hook trusts neither a remote's name or URL nor a
@@ -557,7 +569,7 @@ export const runPrePush = ([remote]) =>
       base: defaultBase(repositoryRoot),
       gate: quickChecksStep,
       genericity: (base) => genericityStep(repositoryRoot, base, process.env),
-      historyRoot: readHistoryRoot(repositoryRoot),
+      historyRoot: readHistoryRoot(repositoryRoot) ?? "",
       input: readStandardInput(),
       remote,
       root: repositoryRoot,

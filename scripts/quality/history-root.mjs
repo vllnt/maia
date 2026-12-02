@@ -22,12 +22,32 @@ export const historyRootFix =
 
 /**
  * The root SHA the repository at `root` names, or undefined when it names
- * none (a checkout from before the file existed).
+ * none: a checkout from before the file existed, or a file that holds no
+ * full commit SHA.
  * @param {string} root
  */
 export const readHistoryRoot = (root) => {
   const path = join(root, historyRootFile);
-  return existsSync(path) ? readFileSync(path, "utf8").trim() : undefined;
+  const named = existsSync(path) ? readFileSync(path, "utf8").trim() : "";
+  return /^[0-9a-f]{40}$/u.test(named) ? named : undefined;
+};
+
+/**
+ * Why the clone at `root` cannot check its roots against `expected`, or
+ * undefined when it can: a shallow clone shows its cut-off commits as roots.
+ * @param {string} root @param {string | undefined} expected
+ */
+export const historyRootUnverified = (root, expected) => {
+  if (expected === undefined) {
+    return `${historyRootFile} is missing or holds no commit SHA`;
+  }
+  const shallow = runRepositoryGit({
+    arguments: ["rev-parse", "--is-shallow-repository"],
+    cwd: root,
+  }).stdout.trim();
+  return shallow === "false"
+    ? undefined
+    : "a shallow clone; fetch the whole history (fetch-depth: 0 in CI)";
 };
 
 /**
@@ -70,18 +90,9 @@ export const describeForeignRoots = (roots, expected) => [
  */
 export const checkHistoryRoot = (root, revision) => {
   const expected = readHistoryRoot(root);
-  if (expected === undefined) {
-    return { lines: [`unverified: ${historyRootFile} is missing`], status: 2 };
-  }
-  const shallow = runRepositoryGit({
-    arguments: ["rev-parse", "--is-shallow-repository"],
-    cwd: root,
-  }).stdout.trim();
-  if (shallow !== "false") {
-    return {
-      lines: ["unverified: a shallow clone; check out with fetch-depth: 0"],
-      status: 2,
-    };
+  const unverified = historyRootUnverified(root, expected);
+  if (unverified !== undefined || expected === undefined) {
+    return { lines: [`unverified: ${unverified ?? ""}`], status: 2 };
   }
   const roots = foreignRoots(root, revision, expected);
   return roots.length === 0

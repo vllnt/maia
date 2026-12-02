@@ -906,3 +906,19 @@ void test("checks no root for a push of deletions or of nothing", async (context
     assert.deepEqual([gateCalls, outcome.steps], [[], []]);
   });
 });
+
+void test("notes a clone that names no valid root and runs the other checks", async (context) => {
+  const { imitation, root, tip } = signedRepository(context);
+  const { gateCalls, outcome } = await decideRooted(
+    root,
+    update(tip, imitation),
+    "",
+  );
+  assert.equal(gateCalls.length, 1);
+  const roots = outcome.steps.find(({ name }) => name === "History root");
+  assert.deepEqual(roots?.problems, []);
+  assert.match(
+    (roots?.notes ?? []).join(" "),
+    /^not checked: .*missing or holds no commit SHA/u,
+  );
+});
