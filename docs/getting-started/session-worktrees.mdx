@@ -106,7 +106,7 @@ git worktree add ../app-feature -b feature
 maia session create --workspace <workspace-id> --connection <connection-id> --host-authority --cwd "$(realpath ../app-feature)"
 ```
 
-The path must be the worktree's root, and Git must name the same common directory (the repository's `.git` folder) as the Project's checkout, compared by device and inode, not by name. The Node checks this when the Session starts and again right before each launch. Any other folder outside the root, such as another repository or a subfolder of the worktree, fails the start with `path_invalid`.
+The path must be the worktree's root, and Git must name the same common directory (the repository's `.git` folder) as the Project's checkout, compared by device and inode, not by name. The Node checks this each time the Session starts or resumes. Right before each launch it checks that the folder still has the same device and inode, so a folder swapped after the check fails the launch with `path_invalid`. Any other folder outside the root, such as another repository or a subfolder of the worktree, fails the start with `path_invalid`.
 
 A worktree is a checkout of its Project, not a new Project: `project register` refuses it with `storage_conflict`.
 
