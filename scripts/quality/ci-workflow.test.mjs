@@ -1197,13 +1197,14 @@ void test("a tested tree skips a test job only when the scope job succeeded", ()
   });
 });
 
-void test("the Node tests run in four shards, so the slowest job leaves room under ten minutes", () => {
+void test("the Node tests run in four shards, so the slowest job leaves room under fifteen minutes", () => {
   // Two shards ran 7.0 and 8.3 minutes on 24 November; three shards ran 5.9
   // to 6.8 minutes on 29 November. The suite uses two workers, and a fourth
-  // shard keeps each job near 7 minutes.
+  // shard keeps each job near 7 minutes. Hosted runners took 8 to 10 minutes
+  // per shard on 2 December.
   assert.equal(matrixEntries("test-node").length, 4);
   assert.equal(workflowJob("test-node")["runs-on"], hosted);
-  assert.equal(workflowJob("test-node")["timeout-minutes"], 10);
+  assert.equal(workflowJob("test-node")["timeout-minutes"], 15);
 });
 
 void test("test shards together run exactly the pnpm test gate", () => {
@@ -1398,12 +1399,17 @@ void test("a pull request from a fork skips the two steps that can use sudo; eve
   });
 });
 
-void test("no job but the Linux process host calls sudo", () => {
+void test("no job but the Linux process host calls sudo, except the Node tests dropping write access from /usr/local/bin", () => {
   // The scope job's notice prints the word, and a line that prints calls nothing.
+  // The Node tests take a permission away and grant none: Worker MCP refuses
+  // the hosted image's world-writable /usr/local/bin.
+  const removesWrite = "sudo chmod -R o-w /usr/local/bin";
   workflowJobs.forEach((name) => {
     const called = jobCommands(name)
       .flatMap((command) => command.split("\n"))
-      .filter((line) => !line.trim().startsWith("echo "));
+      .map((line) => line.trim())
+      .filter((line) => !line.startsWith("echo "))
+      .filter((line) => name !== "test-node" || line !== removesWrite);
     assert.ok(
       name === "native-host-linux" || !/\bsudo\b/u.test(called.join("\n")),
       name,
