@@ -1,3 +1,7 @@
+/** The Session's parent-wake opt-in, which current Session readers and writers need. */
+export const sessionWakeOnChildSettleColumnSql = `ALTER TABLE sessions ADD COLUMN wake_on_child_settle INTEGER NOT NULL DEFAULT 0
+  CHECK (wake_on_child_settle IN (0, 1));`;
+
 /**
  * Parent wakes (SELF-3). A Session created with `wakeOnChildSettle` keeps
  * `wake_on_child_settle = 1`. Each turn of one of its children that ends
@@ -8,8 +12,7 @@
  * child turn is the key, so a turn wakes its parent at most once.
  */
 export const migrationOneHundredTwentyOneSql = `
-ALTER TABLE sessions ADD COLUMN wake_on_child_settle INTEGER NOT NULL DEFAULT 0
-  CHECK (wake_on_child_settle IN (0, 1));
+${sessionWakeOnChildSettleColumnSql}
 CREATE TABLE session_child_wakes (
   child_turn_id TEXT PRIMARY KEY NOT NULL
     REFERENCES session_turns(turn_id) ON DELETE RESTRICT,
