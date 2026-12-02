@@ -479,6 +479,14 @@ jobs:
           node-version-file: .node-version
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+      # The hosted image ships /usr/local/bin world-writable. Worker MCP
+      # refuses such a PATH entry on any host, and the install tests launch it
+      # from a release unit's PATH, which ends in /usr/local/bin.
+      - name: Remove other users' write access to /usr/local/bin
+        run: |
+          if [ -n "$(find /usr/local/bin -maxdepth 0 -perm -o=w)" ]; then
+            sudo chmod o-w /usr/local/bin
+          fi
       - name: Run package tests
         run: ${{ matrix.command }}
 
