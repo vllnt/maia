@@ -32,6 +32,8 @@ export const FRAME_SANDBOX = "allow-scripts";
  * `frame-src 'none'` is the frame document's rule over the page's frame: the
  * page cannot send that frame to any address, so its own navigation makes no
  * request either (`e2e/shell/html-preview.spec.ts` pins this in a browser).
+ * No rule here holds WebRTC: an opened page can send UDP to a STUN or TURN
+ * address it names, so a preview waits for a person to open it (D-442).
  */
 const CONTENT_RULES = [
   "default-src 'none'",

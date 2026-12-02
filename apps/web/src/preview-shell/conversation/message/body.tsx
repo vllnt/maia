@@ -2,7 +2,7 @@
 
 import { CodeBlock } from "@vllnt/ui";
 
-import { HtmlPreview, previewViewOf } from "../../../html-preview";
+import { HtmlPreview, previewsAsHtml } from "../../../html-preview";
 
 import { type Block as MessageBlock, blocksOf } from "./blocks";
 import { type LinkContext, LinkedText } from "./linked-text";
@@ -120,16 +120,18 @@ const Block = ({
 };
 
 /**
- * A fenced block: HTML as a live preview in its sandboxed frame, anything
- * else in the UI package's code block (highlighting, language, copy).
+ * A fenced block: HTML as a preview that runs once a person opens it,
+ * anything else in the UI package's code block (highlighting, language,
+ * copy).
  */
 const Fenced = ({
   block,
 }: {
   readonly block: Extract<MessageBlock, { kind: "code" }>;
-}) => {
-  const view = previewViewOf(block.language, block.code);
-  return view === undefined ? (
+}) =>
+  previewsAsHtml(block.language, block.code) ? (
+    <HtmlPreview html={block.code} />
+  ) : (
     <CodeBlock
       className="my-0 max-w-full"
       language={block.language ?? "text"}
@@ -137,22 +139,17 @@ const Fenced = ({
     >
       {block.code}
     </CodeBlock>
-  ) : (
-    <HtmlPreview html={block.code} view={view} />
   );
-};
 
 /**
  * The previews of the HTML blocks a tool's output fences, in order; nothing
- * when it fences none. Each starts on its source and runs once a person
- * opens the page: a tool's output can carry a page someone else wrote, so
- * reading a transcript runs none of it.
+ * when it fences none. Like every preview, each starts on its source and
+ * runs once a person opens the page, so reading a transcript runs none of it.
  */
 export const HtmlPreviews = ({ text }: { readonly text: string }) =>
   blocksOf(text).flatMap((block) =>
-    block.kind === "code" &&
-    previewViewOf(block.language, block.code) !== undefined
-      ? [<HtmlPreview html={block.code} key={block.at} view="source" />]
+    block.kind === "code" && previewsAsHtml(block.language, block.code)
+      ? [<HtmlPreview html={block.code} key={block.at} />]
       : [],
   );
 

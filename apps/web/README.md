@@ -217,15 +217,15 @@ A shell (the desktop app now, the mobile app later) hosts the same UI as local
 content: a static export of this app (D-378, D-381). The contract the shells
 build against:
 
-| What        | Contract                                                                                                                                                                         |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Command     | `pnpm turbo run build:export --filter=@maiaos/web`, which builds the packages it imports first. It sets `MAIA_WEB_OUTPUT=export`; `build` stays the standalone server, unchanged |
-| Output      | `apps/web/out/`. No base path; assets are absolute under `/_next/static/`. No trailing slash: a page is `<path>.html`                                                            |
-| Shell entry | `out/index.html` and `out/preview.html`, the same client route tree. `/` opens `/preview` on the client                                                                          |
-| Other pages | `out/preview/sign-in.html`, `out/sessions.html`, `out/updates.html` and the later pages, each `<path>.html`                                                                      |
-| Host rule   | A path that names a file serves it; then `<path>.html`; then `<path>/index.html`; then `out/index.html`                                                                          |
-| Node        | The page reaches the Node only through the host seam (`src/host`): over HTTP to the page's origin in a browser, through the shell's bridge in a shell                            |
-| Headers     | The export sends none. A shell owns its policy; a browser host sends the ones [Content policy](#content-policy) lists                                                            |
+| What        | Contract                                                                                                                                                                                                                                                                                                                                       |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command     | `pnpm turbo run build:export --filter=@maiaos/web`, which builds the packages it imports first. It sets `MAIA_WEB_OUTPUT=export`; `build` stays the standalone server, unchanged                                                                                                                                                               |
+| Output      | `apps/web/out/`. No base path; assets are absolute under `/_next/static/`. No trailing slash: a page is `<path>.html`                                                                                                                                                                                                                          |
+| Shell entry | `out/index.html` and `out/preview.html`, the same client route tree. `/` opens `/preview` on the client                                                                                                                                                                                                                                        |
+| Other pages | `out/preview/sign-in.html`, `out/sessions.html`, `out/updates.html` and the later pages, each `<path>.html`                                                                                                                                                                                                                                    |
+| Host rule   | A path that names a file serves it; then `<path>.html`; then `<path>/index.html`; then `out/index.html`                                                                                                                                                                                                                                        |
+| Node        | The page reaches the Node only through the host seam (`src/host`): over HTTP to the page's origin in a browser, through the shell's bridge in a shell                                                                                                                                                                                          |
+| Headers     | The export sends none. A shell owns its policy; a browser host sends the ones [Content policy](#content-policy) lists, and `FRAME_HEADERS` (`src/html-preview/policy.ts`) on `/html-preview/frame.html`. A host that sends only the app-wide rule gives that file `frame-ancestors 'none'`, so the preview shows as unavailable: it fails safe |
 
 **One client route tree.** Every `/preview` screen renders from one page:
 `app/preview/[[...path]]/page.tsx` renders the frame and `src/screens`, which
@@ -437,14 +437,15 @@ decision for a slice that already renders per request.
 
 ### HTML an agent writes
 
-A fenced `html` block in a message shows as the page it makes
-(`src/html-preview`), with a toggle to its source, Copy, a tab of its own and
-full screen. Two kinds of block offer the same preview with the source showing
-first, so nothing runs before a person asks: a block in a tool's output, since
-a tool can return a page a third party wrote (D-442), and a block that only
-looks like HTML (`htm`, `xhtml`, or no language over a whole document). Agent
-output outside a fence is still text: the app's own pages never take agent
-HTML into their document.
+A fenced `html` block in a message, or one that only looks like HTML (`htm`,
+`xhtml`, or no language over a whole document), shows as a preview
+(`src/html-preview`) with a toggle between its source and the page it makes,
+Copy, a tab of its own and full screen. Every preview starts on its source,
+in a tool's output and in the agent's own text alike, and runs only once a
+person opens the page (D-442): the frame's policy does not hold WebRTC (see
+below), and a tool can return a page a third party wrote. Agent output
+outside a fence is still text: the app's own pages never take agent HTML
+into their document.
 
 The page runs in one place, a frame the app controls:
 
@@ -478,7 +479,8 @@ The page runs in one place, a frame the app controls:
   HTML over itself. It puts the HTML in a second sandboxed frame
   (`srcdoc`, `sandbox="allow-scripts"`), which inherits the frame document's
   policy, not the app's. So no `fetch`, socket, beacon, remote script or
-  remote image leaves the page, and the frame document's `frame-src 'none'`
+  remote image leaves the page (WebRTC aside, see below), and the frame
+  document's `frame-src 'none'`
   governs where the page's frame may go: nowhere. A page that sends its frame
   to an address (`location.href = "https://…/?d=…"`, a refresh, a link) makes
   no request to that address, on this app's origin or any other, whether or
@@ -505,10 +507,21 @@ The page runs in one place, a frame the app controls:
   sides check the window and the app's origin. No `blob:` or `data:` address
   is ever opened: such an address would run on the app's origin.
 
-What the frame can still do: spend the tab's processor. A page that loops
-forever stops the tab in a browser that runs the frame in the page's own
-process. A mobile shell's web view runs the frame in the app's process, so
-the same limit applies there when a shell offers the preview.
+What an opened page can still do:
+
+- **Send data over WebRTC.** No content policy rule governs WebRTC, and a
+  sandboxed frame keeps it. A page that opens an `RTCPeerConnection` to a
+  STUN or TURN address it names sends UDP packets there, and can carry data
+  out in them. The escape suite shows it: a page aimed at a STUN listener
+  on loopback reaches it once opened. That is why every preview waits for a
+  person's click. Stripping the API from the page would not hold: the page
+  runs first in its own frame and can get it back. Whether a
+  `<link rel="dns-prefetch">` makes a DNS lookup was not observed: this
+  Chromium's network log shows no prefetch even for a page under no policy.
+- **Spend the tab's processor.** A page that loops forever stops the tab in
+  a browser that runs the frame in the page's own process. A mobile shell's
+  web view runs the frame in the app's process, so the same limit applies
+  there when a shell offers the preview.
 
 What was measured, and where: `e2e/shell/html-preview.spec.ts` is the escape
 suite, in Chromium at four widths against the standalone server, and
@@ -521,8 +534,8 @@ If one let a sandboxed page move the frame around it, this app's own
 request is a cross-site `GET` without the session cookie
 (`SameSite=Strict`), and the count of loads would take the frame out of the
 page. CI does not run either suite yet (it runs the `@maiaos/client` browser
-suite); run them with `pnpm --filter @maiaos/web test:e2e` and
-`test:e2e:export`.
+suite; row HTML-2a in `ROADMAP.md`); run them with
+`pnpm --filter @maiaos/web test:e2e` and `test:e2e:export`.
 
 A written `.html` file is not previewed yet: the transcript carries the
 file's path and not its content, and the client reads no file on its own.

@@ -143,20 +143,14 @@ const Toolbar = ({
 };
 
 /**
- * A block of HTML an agent wrote, shown as the page it makes. The page runs
- * in a sandboxed frame (`SandboxedFrame`); the toggle swaps it for its
- * source, and leaving the rendered face stops the page. `view` is the face
- * it starts on. A host that runs no frame shows the source and says so, and
- * so does a page that tried to leave the preview.
+ * A block of HTML, shown first as its source. The toggle runs it as the
+ * page it makes, in a sandboxed frame (`SandboxedFrame`), and switching back
+ * stops the page. Nothing runs before a person asks (D-442): the frame's
+ * policy does not hold WebRTC. A host that runs no frame shows the source
+ * and says so, and so does a page that tried to leave the preview.
  */
-export const HtmlPreview = ({
-  html,
-  view: initial = "rendered",
-}: {
-  readonly html: string;
-  readonly view?: PreviewView;
-}) => {
-  const [view, setView] = useState(initial);
+export const HtmlPreview = ({ html }: { readonly html: string }) => {
+  const [view, setView] = useState<PreviewView>("source");
   const { open, refused } = useOpenWindow(html);
   return (
     <AIArtifact

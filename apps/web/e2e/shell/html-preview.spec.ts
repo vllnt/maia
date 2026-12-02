@@ -1,3 +1,4 @@
+import { createSocket } from "node:dgram";
 import { readFileSync } from "node:fs";
 
 import { expect, type Page, test } from "@playwright/test";
@@ -16,6 +17,7 @@ import {
   ORIGIN,
   PROBE,
   STAND_IN_SCRIPT,
+  stunPage,
 } from "./html-preview-pages.ts";
 import { expectLayoutHolds } from "./layout.ts";
 import {
@@ -29,10 +31,12 @@ import {
 } from "./shell.ts";
 
 /**
- * HTML an agent writes in a fenced block runs live in the transcript, in a
- * sandboxed frame with an opaque origin. These tests are the escape suite of
- * that frame: a page inside it reaches nothing of the app, of the Node or of
- * the window around it, at every width. Each test writes its transcript
+ * HTML an agent writes in a fenced block shows in the transcript as its
+ * source, and runs once a person opens it, in a sandboxed frame with an
+ * opaque origin. These tests are the escape suite of that frame: a page
+ * inside it reaches nothing of the app, of the Node or of the window around
+ * it, at every width, and WebRTC, which no policy rule holds, waits for the
+ * person. Each test writes its transcript
  * (`speak`), since the words an agent might write are the input.
  */
 const FRAME_PATH = "/html-preview/frame.html";
@@ -52,6 +56,21 @@ const conversation = (page: Page) =>
 
 const previews = (page: Page) =>
   conversation(page).getByRole("region", { name: "HTML preview" });
+
+/** Runs the page of the page's nth preview, as a person does: every preview starts on its source. */
+const runPreview = async (page: Page, index = 0) => {
+  await previews(page)
+    .nth(index)
+    .getByRole("radio", { name: "Rendered" })
+    .click();
+};
+
+/** Runs the pages of the page's first `count` previews, one after another. */
+const runPreviews = (page: Page, count: number) =>
+  Array.from({ length: count }, (_, index) => index).reduce<Promise<void>>(
+    (ready, index) => ready.then(() => runPreview(page, index)),
+    Promise.resolve(),
+  );
 
 /** The page inside the frame of the page's nth preview. */
 const frameIn = (page: Page, index = 0) =>
@@ -139,7 +158,7 @@ const watchEscapes = async (page: Page) => {
 
 test.describe("HTML an agent writes, live in the transcript", () => {
   test(
-    "an html block runs in a sandboxed frame; the toggle, Copy and full screen work",
+    "an html block starts on its source and runs in a sandboxed frame once opened; the toggle, Copy and full screen work",
     { tag: "@flow:session-html-preview" },
     async ({ context, page }) => {
       await context.grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -147,7 +166,16 @@ test.describe("HTML an agent writes, live in the transcript", () => {
       await openSpoken(page, `Here is the page:\n${fenced(COUNTER)}`);
       const preview = previews(page).first();
 
-      // Rendered first: the block's own script ran, inside the frame.
+      // Source first: nothing of the block runs, and no frame loads.
+      await expect(
+        preview.getByRole("radio", { name: "Source" }),
+      ).toBeChecked();
+      await expect(preview.locator("pre")).toContainText('<p id="out">');
+      await expect(boxOf(page)).toHaveCount(0);
+      expect(page.frames()).toHaveLength(1);
+
+      // Opened: the block's own script ran, inside the frame.
+      await runPreview(page);
       await expect(frameIn(page).locator("#out")).toHaveText("ran 2");
       await expect(boxOf(page)).toHaveAttribute("sandbox", "allow-scripts");
       await expect(boxOf(page)).toHaveAttribute("src", FRAME_PATH);
@@ -206,6 +234,7 @@ test.describe("HTML an agent writes, live in the transcript", () => {
         response.url().endsWith(FRAME_PATH),
       );
       await openSpoken(page, fenced(PROBE));
+      await runPreview(page);
       const address = page.url();
       const probe = frameIn(page).locator("#probe");
       await expect(probe).toContainText('"done":"yes"');
@@ -263,11 +292,47 @@ test.describe("HTML an agent writes, live in the transcript", () => {
   );
 
   test(
+    "WebRTC is the way out the policy does not hold: nothing reaches a STUN address until a person opens the page",
+    { tag: "@flow:session-html-preview" },
+    async ({ page }) => {
+      const socket = createSocket("udp4");
+      const packets: number[] = [];
+      socket.on("message", (message) => {
+        packets.push(message.length);
+      });
+      await new Promise<void>((resolve) => {
+        socket.bind(0, "127.0.0.1", resolve);
+      });
+      try {
+        await openSpoken(page, fenced(stunPage(socket.address().port)));
+
+        // On its source the page runs nothing, so the browser gathers no candidate.
+        const preview = previews(page).first();
+        await expect(
+          preview.getByRole("radio", { name: "Source" }),
+        ).toBeChecked();
+        await expect(preview.locator("pre")).toContainText("RTCPeerConnection");
+        expect(page.frames()).toHaveLength(1);
+        expect(packets).toEqual([]);
+
+        // Opened, the page's binding requests reach the listener: the frame's
+        // policy stops requests, not WebRTC. This is the limit D-442 answers.
+        await runPreview(page);
+        await expect(frameIn(page).locator("#stun")).toHaveText("offered");
+        await expect.poll(() => packets.length).toBeGreaterThan(0);
+      } finally {
+        socket.close();
+      }
+    },
+  );
+
+  test(
     "a page that sends its frame to the Node sends nothing, and its source takes its place",
     { tag: "@flow:session-html-preview" },
     async ({ page }) => {
       const reached = await watchEscapes(page);
       await openSpoken(page, fenced(LEAVING));
+      await runPreview(page);
       const preview = previews(page).first();
       await expect(preview.getByText(LEFT)).toBeVisible();
       await expect(boxOf(page)).toHaveCount(0);
@@ -299,6 +364,7 @@ test.describe("HTML an agent writes, live in the transcript", () => {
       const reached = await watchElsewhere(page);
       const pages = [...LEAVING_ELSEWHERE, LINKING];
       await openSpoken(page, ...pages.map(fenced));
+      await runPreviews(page, pages.length);
       await expect(conversation(page).getByText(LEFT)).toHaveCount(
         LEAVING_ELSEWHERE.length,
       );
@@ -326,6 +392,7 @@ test.describe("HTML an agent writes, live in the transcript", () => {
     { tag: "@flow:session-html-preview" },
     async ({ page }) => {
       await openSpoken(page, fenced(COUNTER));
+      await runPreview(page);
       await expect(frameIn(page).locator("#out")).toHaveText("ran 2");
 
       // The page stands in for a document that took the frame: it sends the
@@ -342,7 +409,7 @@ test.describe("HTML an agent writes, live in the transcript", () => {
   );
 
   test(
-    "an html block in a tool's output starts on its source, and runs once the person opens it",
+    "an html block in a tool's output starts on its source like the agent's own, and runs once the person opens it",
     { tag: "@flow:session-html-preview" },
     async ({ page }) => {
       const guards = watchPage(page);
@@ -356,18 +423,25 @@ test.describe("HTML an agent writes, live in the transcript", () => {
         { role: "assistant", text: `It says:\n${fenced(COUNTER)}` },
       ]);
 
-      // The agent's own block runs; the tool's shows its source, and nothing of it runs.
-      await expect(frameIn(page, 1).locator("#out")).toHaveText("ran 2");
-      const fromTool = previews(page).first();
+      // Both show their source, and nothing of either runs.
       await expect(
-        fromTool.getByRole("radio", { name: "Source" }),
-      ).toBeChecked();
-      await expect(fromTool.locator("pre")).toContainText('<p id="out">');
+        conversation(page).getByRole("radio", { checked: true }),
+      ).toHaveText(["Source", "Source"]);
+      await expect(previews(page).locator("pre")).toContainText([
+        '<p id="out">',
+        '<p id="out">',
+      ]);
+      await expect(conversation(page).locator(FRAME)).toHaveCount(0);
+      expect(page.frames()).toHaveLength(1);
+
+      // The person opens the agent's: it runs, and the tool's still does not.
+      await runPreview(page, 1);
+      await expect(frameIn(page, 1).locator("#out")).toHaveText("ran 2");
       await expect(boxOf(page, 0)).toHaveCount(0);
       expect(page.frames()).toHaveLength(3);
 
-      // The person opens it: the same sandboxed frame.
-      await fromTool.getByRole("radio", { name: "Rendered" }).click();
+      // The person opens the tool's: the same sandboxed frame.
+      await runPreview(page, 0);
       await expect(frameIn(page, 0).locator("#out")).toHaveText("ran 2");
       await expect(boxOf(page, 0)).toHaveAttribute("sandbox", "allow-scripts");
       await expectLayoutHolds(page);
@@ -381,6 +455,7 @@ test.describe("HTML an agent writes, live in the transcript", () => {
     async ({ page }) => {
       const guards = watchPage(page);
       await openSpoken(page, fenced(BUSY));
+      await runPreview(page);
       const ticks = frameIn(page).locator("#ticks");
       await expect
         .poll(async () => Number(await ticks.textContent()))
@@ -421,6 +496,7 @@ test.describe("HTML an agent writes, live in the transcript", () => {
         fenced(`<div style="height:5000px">tall</div><p id="foot">foot</p>`),
         fenced(LARGE),
       );
+      await runPreviews(page, 3);
       await expect(frameIn(page, 0).locator("#short")).toBeVisible();
       await expect.poll(() => heightOf(page, 0)).toBe(136);
       await expect.poll(() => heightOf(page, 1)).toBe(CAP);

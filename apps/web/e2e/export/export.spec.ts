@@ -130,7 +130,7 @@ test.describe("the static export, served as a shell serves it", () => {
   );
 
   test(
-    "an html block runs in the frame's exported document, which no header guards, and sends nothing",
+    "an html block, once opened, runs in the frame's exported document, which no header guards, and sends nothing",
     {
       tag: "@flow:session-html-preview",
     },
@@ -147,10 +147,11 @@ test.describe("the static export, served as a shell serves it", () => {
         page,
         await projectUrl("web", `/s/${idOf(await seededOf(), "main")}`),
       );
-      const frame = page
+      const preview = page
         .getByRole("log", { name: "Conversation" })
-        .getByRole("region", { name: "HTML preview" })
-        .locator('iframe[title="HTML preview"]');
+        .getByRole("region", { name: "HTML preview" });
+      await preview.getByRole("radio", { name: "Rendered" }).click();
+      const frame = preview.locator('iframe[title="HTML preview"]');
       await expect(frame).toHaveAttribute("sandbox", "allow-scripts");
       await expect(frame).toHaveAttribute("src", FRAME_PATH);
       await expect(
@@ -204,6 +205,19 @@ test.describe("the static export, served as a shell serves it", () => {
       const host = await hostAnswer;
       expect(host.headers()["content-security-policy"]).toBeUndefined();
       const conversation = page.getByRole("log", { name: "Conversation" });
+      const previews = conversation.getByRole("region", {
+        name: "HTML preview",
+      });
+      await LEAVING.reduce<Promise<void>>(
+        (ready, _, index) =>
+          ready.then(() =>
+            previews
+              .nth(index)
+              .getByRole("radio", { name: "Rendered" })
+              .click(),
+          ),
+        Promise.resolve(),
+      );
       await expect(
         conversation.getByText(
           "This page tried to leave the preview, so it was stopped. This is its source.",

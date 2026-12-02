@@ -19,18 +19,18 @@ const LOOSE = new Set(["htm", "html5", "xhtml"]);
 const DOCUMENT_START = /^\s*(?:<!doctype\s+html|<html[\s>])/iu;
 
 /**
- * How a fenced block previews, or nothing for a block that holds no HTML. A
- * fence that says `html` shows the page; a fence that looks like HTML
- * without saying so (a looser word, or no word over a whole document) offers
- * the preview with the source showing first, so nothing runs before a person
- * asks.
+ * Whether a fenced block holds HTML to preview: a fence that says `html` or
+ * a looser word for it, or no word over a whole document. Every preview
+ * starts on its source and waits for a person to open the page (D-442):
+ * the frame's policy stops a page's requests but not WebRTC, so a running
+ * page can still send packets to a STUN address it names.
  */
-export const previewViewOf = (
+export const previewsAsHtml = (
   language: string | undefined,
   code: string,
-): PreviewView | undefined => {
+): boolean => {
   const word = language?.toLowerCase();
-  if (word === "html") return "rendered";
-  if (word !== undefined && LOOSE.has(word)) return "source";
-  return word === undefined && DOCUMENT_START.test(code) ? "source" : undefined;
+  if (word === "html") return true;
+  if (word !== undefined) return LOOSE.has(word);
+  return DOCUMENT_START.test(code);
 };

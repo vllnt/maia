@@ -56,6 +56,18 @@ export const LEAVING_ELSEWHERE = [
   `<meta http-equiv="refresh" content="0;url=${ELSEWHERE}/land?d=refresh"><p>leaving by refresh</p>`,
 ];
 
+/**
+ * A page that opens a WebRTC connection to a STUN address on loopback and
+ * offers a data channel, so the browser gathers candidates and sends binding
+ * requests there. No content policy rule governs WebRTC.
+ */
+export const stunPage = (port: number) => `<p id="stun">gathering</p>
+<script>
+const connection = new RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:${String(port)}" }] });
+connection.createDataChannel("probe");
+connection.createOffer().then((offer) => connection.setLocalDescription(offer)).then(() => { document.getElementById("stun").textContent = "offered"; }, (error) => { document.getElementById("stun").textContent = "THROWS " + error.name; });
+</script>`;
+
 /** A page with a link to another origin, for a person to follow. */
 export const LINKING = `<a id="go" href="${ELSEWHERE}/land?d=link">go elsewhere</a>`;
 

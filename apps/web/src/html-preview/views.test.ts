@@ -1,35 +1,35 @@
 import { describe, expect, it } from "vitest";
 
-import { isPreviewView, previewViewOf } from "./views";
+import { isPreviewView, previewsAsHtml } from "./views";
 
-describe("previewViewOf", () => {
-  it("shows the page of a fence that says html", () => {
-    expect(previewViewOf("html", "<p>hi</p>")).toBe("rendered");
-    expect(previewViewOf("HTML", "<p>hi</p>")).toBe("rendered");
+describe("previewsAsHtml", () => {
+  it("previews a fence that says html", () => {
+    expect(previewsAsHtml("html", "<p>hi</p>")).toBe(true);
+    expect(previewsAsHtml("HTML", "<p>hi</p>")).toBe(true);
   });
 
-  it("shows the source first of a fence that names HTML less plainly", () => {
+  it("previews a fence that names HTML less plainly", () => {
     expect(
-      ["htm", "xhtml", "html5"].map((word) => previewViewOf(word, "<p>hi</p>")),
-    ).toEqual(["source", "source", "source"]);
+      ["htm", "xhtml", "html5"].map((word) =>
+        previewsAsHtml(word, "<p>hi</p>"),
+      ),
+    ).toEqual([true, true, true]);
   });
 
-  it("shows the source first of an unlabelled block that is a whole document", () => {
-    expect(previewViewOf(undefined, "<!DOCTYPE html>\n<p>hi</p>")).toBe(
-      "source",
-    );
+  it("previews an unlabelled block that is a whole document", () => {
+    expect(previewsAsHtml(undefined, "<!DOCTYPE html>\n<p>hi</p>")).toBe(true);
     expect(
-      previewViewOf(undefined, "\n  <html lang='en'><body></body></html>"),
-    ).toBe("source");
+      previewsAsHtml(undefined, "\n  <html lang='en'><body></body></html>"),
+    ).toBe(true);
   });
 
   it("previews nothing else", () => {
-    expect(previewViewOf(undefined, "<p>a fragment</p>")).toBeUndefined();
-    expect(previewViewOf(undefined, "<htmlish>")).toBeUndefined();
-    expect(previewViewOf("tsx", "<!doctype html>")).toBeUndefined();
-    expect(previewViewOf("xml", "<html></html>")).toBeUndefined();
-    expect(previewViewOf('html"><img', "<p>hi</p>")).toBeUndefined();
-    expect(previewViewOf("svg", "<svg></svg>")).toBeUndefined();
+    expect(previewsAsHtml(undefined, "<p>a fragment</p>")).toBe(false);
+    expect(previewsAsHtml(undefined, "<htmlish>")).toBe(false);
+    expect(previewsAsHtml("tsx", "<!doctype html>")).toBe(false);
+    expect(previewsAsHtml("xml", "<html></html>")).toBe(false);
+    expect(previewsAsHtml('html"><img', "<p>hi</p>")).toBe(false);
+    expect(previewsAsHtml("svg", "<svg></svg>")).toBe(false);
   });
 });
 
