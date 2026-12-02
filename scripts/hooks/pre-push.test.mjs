@@ -586,6 +586,27 @@ void test("the fix's steps carry only a pre-public branch's own commits onto the
   );
 });
 
+void test("the fix's steps keep the old main out when the old base comes from the branch's own log", (context) => {
+  const { git, root } = foreignRepository(context);
+  const { fix, steps } = carrySteps(root, git);
+  const ownLine = git(["log", "--first-parent", "--format=%H %s", "feature"])
+    .split("\n")
+    .map((line) => line.split(" "));
+  const firstOwn = ownLine.findIndex(
+    ([, subject]) => subject === "feature-file",
+  );
+  followSteps(git, steps, { "<old-base>": ownLine[firstOwn + 1]?.[0] ?? "" });
+  assert.equal(
+    git(["diff", "--name-status", "origin/main", "HEAD"]),
+    "A\tfeature-file\nA\tfeature-second",
+    "what the merge of the old main brought in stays out",
+  );
+  assert.match(
+    fix,
+    /else the commit listed just below the branch's first own commit in git log --first-parent <this-branch>/u,
+  );
+});
+
 /**
  * The hook's decisions for a push, with a gate that counts its calls.
  * @param {string} root @param {string | Error} input @param {string} [base]

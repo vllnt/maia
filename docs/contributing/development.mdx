@@ -525,11 +525,12 @@ directory that predates the hand-over (for example a bare clone's leftover
   history, by the same root check as the History root step, shares no
   commit with it, so Git refuses that merge,
   and allowing it brings in every old file; it takes
-  `git cherry-pick --no-commit --no-merges <old-base>..<this-branch>`
-  instead. `<old-base>` is the old main commit the branch started from,
-  which the hook cannot name: `git merge-base <this-branch> <old-main>`
-  while the clone has the old main, else the parent of the branch's first
-  own commit.
+  `git cherry-pick --no-commit --no-merges --first-parent <old-base>..<this-branch>`
+  instead; `--first-parent` keeps out the old commits a merge of the old
+  main brought in. `<old-base>` is the old main commit the branch started
+  from, which the hook cannot name: `git merge-base <this-branch> <old-main>`
+  while the clone has the old main, else the commit listed just below the
+  branch's first own commit in `git log --first-parent <this-branch>`.
 - **Output** is one line on success, with the time of any step over a second,
   and each problem with its fix on failure.
 
