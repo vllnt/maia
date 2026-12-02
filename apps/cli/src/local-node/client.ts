@@ -316,8 +316,12 @@ const localOperationError = (code: string): ProtocolError | undefined => {
   return undefined;
 };
 
-/** The Node's own answer inside a failed request, when the Node gave one. */
-export const nodeAnswerOf = (error: unknown): ProtocolError | undefined => {
+/** What the CLI says for an answer the Node did not write. */
+const builtAnswerMessage = (code: string): string =>
+  `The request ended with '${code}'; the Node sent no message of its own.`;
+
+/** The answer inside a failed request, whoever built it. */
+const answerOf = (error: unknown): ProtocolError | undefined => {
   const remoteError =
     error instanceof Error && "remoteError" in error
       ? error.remoteError
@@ -326,11 +330,29 @@ export const nodeAnswerOf = (error: unknown): ProtocolError | undefined => {
   return parsed.success ? parsed.data : undefined;
 };
 
-/** The error a failed connection or operation reports: the Node's own answer when it gave one. */
+/**
+ * The Node's own answer inside a failed request, when the Node gave one. The
+ * SDK marks an answer it or its bridge built `synthetic`, and an error of an
+ * older SDK copy carries no mark: as the SDK's classifier does, neither
+ * counts as the Node's.
+ */
+export const nodeAnswerOf = (error: unknown): ProtocolError | undefined =>
+  Predicate.hasProperty(error, "synthetic") && error.synthetic === false
+    ? answerOf(error)
+    : undefined;
+
+/**
+ * The error a failed connection or operation reports: the Node's own answer
+ * when it gave one. An answer the SDK or its bridge built keeps its code and
+ * retry advice, with the CLI's own text for its message.
+ */
 export const operationError = (error: unknown): ProtocolError => {
   if (error instanceof CliLocalNodeError) return error.error;
-  const answer = nodeAnswerOf(error);
-  if (answer !== undefined) return answer;
+  const answer = answerOf(error);
+  if (answer !== undefined)
+    return nodeAnswerOf(error) === undefined
+      ? { ...answer, message: builtAnswerMessage(answer.code) }
+      : answer;
   const clientErrorCode = maiaClientErrorCode(error);
   if (clientErrorCode === "invalid_request") {
     return {

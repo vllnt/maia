@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { MaiaClientError } from "@maiaos/sdk";
+import type { DiscoveredNodeApiEffectConnection } from "@maiaos/sdk/node/effect";
 import { Effect } from "effect";
 
 import type { CliIo } from "../index.js";
@@ -495,6 +497,65 @@ void test("a refused session create or start names the Node's reason, in JSON an
   assert.deepEqual(
     runs
       .filter(({ out }) => !out.includes(ACCOUNTS_REFUSAL))
+      .map(({ line, out }) => `${line} -> ${out}`),
+    [],
+  );
+});
+
+/** Words the SDK's bridge wrote, not the Node: the SDK marks such an answer `synthetic`. */
+const BRIDGE_WORDS = "The bridge could not serve the Session stream.";
+
+/** The CLI over a Node connection whose `session.create` fails with an answer the bridge built. */
+const runBridgeRefused = async (argv: readonly string[]) => {
+  const scripted = scriptedConnection(scriptedTransport(() => accountsRefused));
+  const built = new MaiaClientError("remote_error", BRIDGE_WORDS, {
+    remoteError: {
+      code: "role_denied",
+      message: BRIDGE_WORDS,
+      retryable: false,
+    },
+    synthetic: true,
+  });
+  const connection: DiscoveredNodeApiEffectConnection = {
+    client: { ...scripted.client, createSession: () => Effect.fail(built) },
+    get descriptor(): never {
+      throw new Error("Unexpected descriptor access.");
+    },
+    status: scripted.status,
+  };
+  const { io, stderr, stdout } = makeIo("Inspect the repository.");
+  const code = await makeTestCli(
+    scriptedDependencies(scriptedConnector(connection), NO_REMOTE_NODES),
+  )(argv, "0.0.0", io);
+  return { code, out: stdout.join("") + stderr.join("") };
+};
+
+void test("an answer the SDK's bridge built is never printed as the Node's words; its code stays (SELF-FU1b)", async () => {
+  const cases = [
+    { argv: CREATE, says: "the Node sent no message of its own" },
+    {
+      argv: [...CREATE, "--text", "Inspect the repository."],
+      says: "session.create",
+    },
+  ];
+  const runs = await Promise.all(
+    cases.flatMap(({ argv, says }) =>
+      [["--json", ...argv], argv].map(async (line) => ({
+        line: line.join(" "),
+        says,
+        ...(await runBridgeRefused(line)),
+      })),
+    ),
+  );
+  assert.deepEqual(
+    runs
+      .filter(
+        ({ code, out, says }) =>
+          code === 0 ||
+          out.includes(BRIDGE_WORDS) ||
+          !out.includes("role_denied") ||
+          !out.includes(says),
+      )
       .map(({ line, out }) => `${line} -> ${out}`),
     [],
   );
