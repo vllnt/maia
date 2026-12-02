@@ -344,6 +344,15 @@ between `--help --json` and `cli-help.json`; `maia help agents` ships and matche
 undocumented; `--no-input` never prompts; 1 generated reference for both binaries; 0 harness
 literals in the CLI grammar.
 
+## SELF: Maia develops Maia
+
+Bar: Maia's own development runs on Maia as soon as possible (owner, 29 November 2026). The first row removes the one dead end a person whose Claude Code or Codex CLI already works can hit: Maia runs Sessions with that CLI's own config and never copies the key (D-456).
+
+<!-- prettier-ignore -->
+| ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |
+|---|---|---|---|---|---|---|---|---|
+| SELF-0 | Main lane (protocol, Node, CLI). `maia setup` adopts a custom endpoint the CLI's own config names with a credential helper (Claude Code: `env.ANTHROPIC_BASE_URL` with `apiKeyHelper` in `~/.claude/settings.json`; Codex: a top-level `model_provider` whose table has an `auth` command) as the system-default account, through the existing `connection.system.preview` and `connection.system.confirm`. The Connection records the executor, the endpoint host and `endpoint.credential: "cli-config"`; never the helper, its output or a key. A host-authority Session on it starts the CLI with the person's own config; a Claude worker Session on it is refused, because Maia's worker profile loads no user settings. Before, setup skipped the Claude endpoint as `settings-endpoint` and the only path left was a gateway account fed a key on stdin | `pnpm --filter @maiaos/node exec vitest run src/connection/system/setup.test.ts src/harness/claude/claude.test.ts src/harness/codex/codex.test.ts src/storage/migrations/v110-v119/v116.test.ts`, `pnpm --filter @maiaos/protocol test` and the setup cases in `pnpm --filter @maiaos/cli test` | 0 helper runs and 0 key fields in every setup, detect and Session launch fixture; 1 Connection per adopted CLI with its endpoint host; 0 Maia key variables in the launched environment | a confirmation after the CLI's config changed is refused and changes nothing; a base URL without a helper still reads as unreadable | D-456 | consequential | runtime | Review |
+
 ## UXF: least effort for the person
 
 Bar: a person reaches a running Session, answers what waits and keeps Maia up to date with the fewest manual steps. A friction audit of every manual step a person does in Maia (28 November 2026) found the steps below; each row removes one. No row removes a safety step: the Node still compares the revision, previews and confirms a consequential change and writes the receipt.

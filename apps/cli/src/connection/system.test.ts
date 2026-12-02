@@ -203,7 +203,8 @@ void test("connection detect prints kinds, versions and hosts, never an account"
     [
       "claude-code 2.1.287 /Users/example/.local/bin/claude",
       "  custom endpoint proxy.example.test (credential helper); no system-default account; executable not approved",
-      `  ${gatewayHint}`,
+      "  next: 'maia setup' uses it with the CLI's own config; Maia keeps no key",
+      `  for worker Sessions: ${gatewayHint}`,
       "codex-cli 0.160.0 /Users/example/.local/bin/codex",
       "  signed in (chatgpt); no system-default account; executable not approved",
       "",
@@ -270,6 +271,98 @@ void test("setup --yes previews, then confirms the exact preview", async () => {
     /codex-cli: account codex \(connection_codex\), created, executable approved/u,
   );
   assert.equal(run.asked.length, 0);
+});
+
+void test("setup --yes --json adopts a custom endpoint with the CLI's own config, and the account shows its host", async () => {
+  const endpoint = {
+    credential: "helper",
+    hint: gatewayHint,
+    host: "proxy.example.test",
+  } as const;
+  const claudeExecutable = {
+    action: "approve",
+    path: "/Users/example/.local/bin/claude",
+    version: "2.1.287",
+  } as const;
+  const preview = {
+    ...toCreate,
+    items: [
+      {
+        auth: "custom-endpoint",
+        connection: {
+          action: "create",
+          maxConcurrentSessions: 2,
+          name: "claude",
+        },
+        endpoint,
+        executable: claudeExecutable,
+        executor: "claude-code",
+      },
+      { auth: "vendor-login", executor: "codex-cli", reason: "name-taken" },
+    ],
+  };
+  const adopted = {
+    ...confirmed,
+    items: [
+      {
+        approvalReceipt: receipt("integration.apply.claude-code", {
+          id: "claude-code",
+          type: "integration-authorization",
+        }),
+        connection: {
+          ...confirmed.items[0]?.connection,
+          connectionId: "connection_claude",
+          endpoint: { credential: "cli-config", host: "proxy.example.test" },
+          executor: "claude-code",
+          maxConcurrentSessions: 2,
+          name: "claude",
+        },
+        connectionReceipt: receipt("connection.create", {
+          id: "connection_claude",
+          type: "connection",
+        }),
+        executor: "claude-code",
+      },
+    ],
+  };
+  const text = fixture({
+    ["connection.system.confirm"]: adopted,
+    ["connection.system.preview"]: preview,
+  });
+  assert.equal(
+    await text.run(["setup", "--yes", "--command-id", "command_setup"]),
+    0,
+  );
+  assert.match(
+    text.out.join(""),
+    /claude-code 2\.1\.287: create account claude \(system default, 2 Sessions\); approve \/Users\/example\/\.local\/bin\/claude, through proxy\.example\.test/u,
+  );
+  const json = fixture({
+    ["connection.system.confirm"]: adopted,
+    ["connection.system.preview"]: preview,
+  });
+  assert.equal(
+    await json.run([
+      "--json",
+      "setup",
+      "--yes",
+      "--command-id",
+      "command_setup",
+    ]),
+    0,
+  );
+  const written = json.out.join("");
+  assert.match(
+    written,
+    /"endpoint":\{"credential":"cli-config","host":"proxy\.example\.test"\}/u,
+  );
+  assert.doesNotMatch(written, /apiKeyHelper|ANTHROPIC_AUTH_TOKEN/u);
+  assert.deepEqual(
+    (json.requests as { readonly method: string }[]).map(
+      (request) => request.method,
+    ),
+    ["connection.system.preview", "connection.system.confirm"],
+  );
 });
 
 void test("setup asks a person and changes nothing on no", async () => {
