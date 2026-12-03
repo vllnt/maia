@@ -150,7 +150,6 @@ import {
   makeRoutinePrecheck,
   type RoutinePrecheckService,
 } from "../routine/precheck/index.js";
-import { startRoutineScheduler } from "../routine/runner/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
@@ -247,8 +246,7 @@ import {
   type VoiceOrchestratorService,
 } from "../voice/index.js";
 
-import { startParentWake } from "./feature-handlers.js";
-import { startGithubWatcher } from "./github-watch.js";
+import { startSessionWakes } from "./github-watch.js";
 import {
   announceReady,
   type Headrooms,
@@ -256,15 +254,12 @@ import {
   untilStopped,
 } from "./lifecycle-events.js";
 import {
-  controlServices,
   createConnectionDescriptor,
   createReadyRecord,
   makeNodeRequestExecutorInput,
   makeSessionRequestExecutor,
-  type NodeApiResources,
 } from "./node-api.js";
 import { configuredStatus, nodeExecutorHost } from "./node-status.js";
-import { executeRoutinePrincipalRequest } from "./routine-request.js";
 import { acquireTeamWorkspaceBootstrap } from "./team-workspace.js";
 
 export type DesktopNodeIo = {
@@ -1693,31 +1688,6 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
   },
 );
 
-/** Sessions wake without a person once the Node accepts requests: Routines fire, watched PRs send events, child turns wake a parent. */
-const startSessionWakes = (
-  input: RuntimeInput,
-  resources: Omit<NodeApiResources, "input">,
-) =>
-  startRoutineScheduler({
-    attachSession: resources.database.attachRoutineFireSession,
-    execute: (principal, request) =>
-      executeRoutinePrincipalRequest(
-        controlServices({ ...resources, input }),
-        principal,
-        request,
-      ).pipe(Effect.provideService(RepositoryInspector, resources.inspector)),
-    judgeFire: resources.database.judgeRoutineFire,
-    ...(resources.routinePrecheck === undefined
-      ? {}
-      : { precheck: resources.routinePrecheck.run }),
-    store: resources.database,
-  }).pipe(
-    Effect.andThen(
-      startGithubWatcher(controlServices({ ...resources, input })),
-    ),
-    Effect.andThen(startParentWake(controlServices({ ...resources, input }))),
-  );
-
 const runObservedNode = Effect.fn("DesktopNode.runObserved")(function* (
   input: RuntimeInput,
 ): Effect.fn.Return<void, NodeRuntimeError, NodeRuntimeServices> {
@@ -1739,7 +1709,7 @@ const runObservedNode = Effect.fn("DesktopNode.runObserved")(function* (
   const nodeApiInput = { ...input, nodeApi: resources.nodeApi };
   yield* waitAtTestStartupBarrier(input.paths);
   if (yield* Deferred.isDone(input.context.stopped)) return;
-  yield* startSessionWakes(input, resources);
+  yield* startSessionWakes({ ...resources, input });
   yield* startSweeps(resources.database);
   yield* publishReadiness(nodeApiInput);
   yield* announceReady(input, resources.database);
