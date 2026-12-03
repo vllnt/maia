@@ -46,7 +46,7 @@
     "@maiaos/protocol": "workspace:*",
     "@maiaos/sdk": "workspace:*",
     "@tauri-apps/api": "2.11.1",
-    "@vllnt/ui": "0.4.0-canary.sha84d8a21",
+    "@vllnt/ui": "0.4.0",
     "effect": "catalog:",
     "lucide-react": "0.468.0",
     "next": "16.4.5",
