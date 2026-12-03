@@ -418,10 +418,10 @@ export const SESSION_TREE: TreeFragment = {
       { run: [session, "runSessionInboxAck"] },
     ],
     [
-      "session turn send --session <session-id> --prompt-stdin [--expected-revision <revision>] [--attach <path>...] [--wait] [--command-id <id>]",
+      "session turn send --session <session-id> --prompt-stdin [--now | --queue] [--expected-revision <revision>] [--attach <path>...] [--wait] [--command-id <id>]",
       1,
       "turn.send",
-      "Send a turn from stdin; it queues. --attach adds images. --wait waits.",
+      "Send a turn from stdin; it queues unless --now. --attach adds images.",
       {
         example:
           "printf %s 'Explain this chart' | maia --json session turn send --session session_1 --prompt-stdin --attach chart.png",
@@ -449,6 +449,52 @@ export const SESSION_TREE: TreeFragment = {
         example: "maia --json session turn queue session_1",
         route: "<session-id>",
         run: [turn, "runTurnQueue"],
+      },
+    ],
+    [
+      "session turn queue list --session <session-id>",
+      1,
+      "turn.queue.list",
+      "List a Session's running and queued turns.",
+      {
+        kind: "shortcut",
+        route: "--session",
+        run: [turn, "runTurnQueueList"],
+      },
+    ],
+    [
+      "session turn queue promote <turn-id> --expected-turn-revision <revision> [--command-id <id>]",
+      1,
+      "turn.queue.promote",
+      "Run a queued turn next; interrupts a running turn.",
+      {
+        example:
+          "maia --json session turn queue promote turn_2 --expected-turn-revision 1",
+        route: "<turn-id>",
+        run: [turn, "runTurnQueuePromote"],
+      },
+    ],
+    [
+      "session turn queue edit <turn-id> --expected-turn-revision <revision> --prompt-stdin [--command-id <id>]",
+      1,
+      "turn.queue.edit",
+      "Replace a queued turn's text from stdin.",
+      {
+        example:
+          "printf %s 'New text' | maia --json session turn queue edit turn_2 --expected-turn-revision 1 --prompt-stdin",
+        route: "<turn-id>",
+        run: [turn, "runTurnQueueEdit"],
+      },
+    ],
+    [
+      "session turn queue cancel <turn-id> --expected-turn-revision <revision> [--command-id <id>]",
+      1,
+      "turn.cancel",
+      "Cancel a queued turn, as session turn cancel does.",
+      {
+        kind: "shortcut",
+        route: "<turn-id>",
+        run: [turn, "runTurnCancel"],
       },
     ],
     [

@@ -74,7 +74,9 @@ import type {
   TurnAttachmentPolicyResult,
   TurnCancelResult,
   TurnInterruptResult,
+  TurnQueueEditResult,
   TurnQueueListResult,
+  TurnQueuePromoteResult,
   TurnSendResult,
   TurnShowResult,
   TurnWaitResult,
@@ -162,6 +164,7 @@ import type {
 import type { InteractionCliDependencies } from "../session/interaction/index.js";
 import type {
   CancelTurnInput,
+  EditTurnInput,
   InterruptTurnInput,
   SendTurnInput,
   WaitTurnsInput,
@@ -287,6 +290,9 @@ export type CliDependencies = Partial<
   readonly diffSession?: (
     input: DiffSessionInput,
   ) => CliNodeEffect<SessionDiffResult>;
+  readonly editQueuedTurn?: (
+    input: EditTurnInput,
+  ) => CliNodeEffect<TurnQueueEditResult>;
   readonly getReceipt: (commandId: string) => CliNodeEffect<ReceiptGetResult>;
   readonly importExecutionWorktree?: (
     input: ImportExecutionWorktreeInput,
@@ -360,6 +366,9 @@ export type CliDependencies = Partial<
   readonly previewAgentPermission?: (
     input: AgentPermissionPreviewParameters,
   ) => CliNodeEffect<AgentPermissionPreviewResult>;
+  readonly promoteQueuedTurn?: (
+    input: CancelTurnInput,
+  ) => CliNodeEffect<TurnQueuePromoteResult>;
   readonly readExecutionCatalog?: () => CliNodeEffect<ExecutionCatalogGetResult>;
   readonly readExecutionFile?: (
     input: ReadExecutionFileInput,

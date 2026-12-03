@@ -584,7 +584,9 @@ import type {
   TurnAttachmentPolicyParameters,
   TurnCancelParameters,
   TurnInterruptParameters,
+  TurnQueueEditParameters,
   TurnQueueListParameters,
+  TurnQueuePromoteParameters,
   TurnResult,
   TurnSendParameters,
   TurnShowParameters,
@@ -1279,7 +1281,9 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"turn.attachment.policy", TurnAttachmentPolicyParameters>
   | LocalNodeRequest<"turn.cancel", TurnCancelParameters>
   | LocalNodeRequest<"turn.interrupt", TurnInterruptParameters>
+  | LocalNodeRequest<"turn.queue.edit", TurnQueueEditParameters>
   | LocalNodeRequest<"turn.queue.list", TurnQueueListParameters>
+  | LocalNodeRequest<"turn.queue.promote", TurnQueuePromoteParameters>
   | LocalNodeRequest<"turn.send", TurnSendParameters>
   | LocalNodeRequest<"turn.show", TurnShowParameters>
   | LocalNodeRequest<"turn.steer.confirm", TurnSteerConfirmParameters>

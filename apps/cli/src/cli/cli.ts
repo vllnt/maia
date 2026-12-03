@@ -901,8 +901,10 @@ const makeDefaultCliDependencies = (
     ...binding,
     names: [
       "cancelTurn",
+      "editQueuedTurn",
       "interruptTurn",
       "listTurnQueue",
+      "promoteQueuedTurn",
       "sendTurn",
       "showTurn",
       "showTurnAttachmentPolicy",

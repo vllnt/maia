@@ -32,7 +32,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:2d183e1590f6be6033d008ef7c4c3724dc9a813fa7005ff1813baf259693eb47";
+  "sha256:3b3402747b8185bedd0eb71e0e626ab79caf57f992fe7477bdcf2153fd8758a3";
 /** Operations that create, revise and disable, or apply and roll back, share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -48,8 +48,16 @@ const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "webhooks.change.confirm",
   "webhooks.change.preview",
 ]);
-/** Leaves that also hold subcommands: `agent skill`, `login gateway` and `node pair list`, `revoke` and `redeem`. */
-const LEAVES_WITH_SUBCOMMANDS = ["agent", "login", "node pair"] as const;
+/**
+ * Leaves that also hold subcommands: `agent skill`, `login gateway`, `node
+ * pair list`, `revoke` and `redeem`, and `session turn queue`.
+ */
+const LEAVES_WITH_SUBCOMMANDS = [
+  "agent",
+  "login",
+  "node pair",
+  "session turn queue",
+] as const;
 /** Leaves with more than one usage; every other leaf has one. `board tasks create` takes text or a thread id. */
 const LEAVES_WITH_FORMS = ["login", "board tasks create", "agent"] as const;
 /** Surfaces the CLI does not offer and its help must not mention. */
@@ -92,6 +100,7 @@ const LEAF_VERBS = new Set([
   "digest",
   "disable",
   "dispatch",
+  "edit",
   "enable",
   "fail",
   "fork",
@@ -114,6 +123,7 @@ const LEAF_VERBS = new Set([
   "place",
   "plan",
   "post",
+  "promote",
   "queue",
   "read",
   "reconcile",
