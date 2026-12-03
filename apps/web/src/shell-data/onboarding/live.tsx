@@ -35,6 +35,7 @@ import {
   writeSkipped,
 } from "../../preview-shell/onboarding";
 import { ROUTE_BASE } from "../../preview-shell/topbar";
+import { registerRepository } from "../new-project";
 
 import {
   confirmAccounts,
@@ -42,7 +43,6 @@ import {
   type PreparedImport,
   prepareImport,
   previewAccounts,
-  registerRepository,
 } from "./commands";
 import { confirmOnce, previewAgain } from "./confirm-once";
 import {

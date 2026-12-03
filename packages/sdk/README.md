@@ -130,6 +130,15 @@ openChannel, nextId)`, the same `NodeChangeSource` as the browser's, with
   SDK asks once, with no retry and no cache: read it at boot and after a
   service step, never in a loop. A shell without the command rejects, which
   a caller treats like false, false.
+  The record also says `folderPicker`: true when the shell offers its folder
+  chooser; an older shell sends no such field, which reads false.
+- `pickShellFolder(invoke)` shows the shell's folder chooser, over
+  `folder_pick`, and answers the absolute path the person chose, or
+  `undefined` when they cancelled. The page sets it no deadline: the shell
+  closes its chooser after its own bound. One chooser opens at a time (a
+  second call rejects with `saturated`); a shell without the command, or
+  one that denied the page, rejects with `invalid_request`, and an answer
+  that is not a whole record with `invalid_response`.
 - `readShellUpdateStatus(invoke)` reads what the shell knows about updates,
   over `shell_update_status`: `bundleVersion`, and `pendingBundle`,
   `nativeUpdate` and `fallback`, each `null` when the shell reported none.
