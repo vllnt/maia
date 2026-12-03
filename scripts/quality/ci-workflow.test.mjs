@@ -1565,7 +1565,7 @@ void test("a pull request builds, packs and scans the release tarballs with the 
   });
   assert.deepEqual(requireRecord(job.env), {
     ["ARTIFACTS"]: requireRecord(build.env).ARTIFACTS,
-    ["VERSION"]: "0.0.0-canary.0",
+    ["VERSION"]: "0.0.0-canary.1",
   });
   assert.equal(job.permissions, undefined, "it reads no run and no secret");
 });

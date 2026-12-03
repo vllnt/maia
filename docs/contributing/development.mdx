@@ -1860,7 +1860,7 @@ and scan steps of the publish workflow's build job, with the same commands (a
 tooling test keeps them equal), whenever the Node or a package it carries
 changed. A test switch then fails the pull request instead of every release
 after the merge. It builds with `MAIA_RELEASE_BUILD=1` and the fixed version
-`0.0.0-canary.0`, which never publishes, compiles the linux-x64 process host
+`0.0.0-canary.1`, which never publishes, compiles the linux-x64 process host
 itself, and builds neither the macOS host nor the web archive: the publish
 workflow still scans its own tarballs, with the macOS host, before it
 publishes.

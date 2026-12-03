@@ -806,7 +806,7 @@ jobs:
     timeout-minutes: 15
     env:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
-      VERSION: 0.0.0-canary.0
+      VERSION: 0.0.0-canary.1
     steps:
       - name: Require the scope job
         env:
