@@ -24,6 +24,7 @@ import {
   SENTINEL_SKILL_NAME,
   type WorkerPromptCheck,
 } from "./codex-prompt.js";
+import { readCliConfigFile } from "./config-file.js";
 import {
   type EndpointReading,
   parseClaudeStatus,
@@ -83,7 +84,6 @@ export type VendorCliInput = {
 const INHERITED_KEYS = ["HOME", "LANG", "LC_ALL", "PATH", "USER"] as const;
 const DEFAULT_TIMEOUT = Duration.seconds(3);
 const MAX_OUTPUT_BYTES = 64 * 1024;
-const MAX_CONFIG_BYTES = 1024 * 1024;
 /** One digest per installed binary path; eight cover renames. */
 const MAX_DIGESTS = 8;
 
@@ -277,26 +277,6 @@ const run = (
 const NO_ENDPOINT: EndpointReading = { kind: "none" };
 const UNREADABLE: EndpointReading = { kind: "unreadable" };
 
-/**
- * A CLI's config file as Maia reads it, at setup and at a worker's launch:
- * a regular file of at most 1 MiB, a link's target counting as the file;
- * none for anything else, which Maia never opens (a FIFO, a device, a
- * folder or a larger file).
- */
-export const readCliConfigFile = (
-  fileSystem: FileSystem.FileSystem,
-  path: string,
-) =>
-  fileSystem
-    .stat(path)
-    .pipe(
-      Effect.flatMap((info) =>
-        info.type === "File" && Number(info.size) <= MAX_CONFIG_BYTES
-          ? Effect.map(fileSystem.readFileString(path), Option.some)
-          : Effect.succeedNone,
-      ),
-    );
-
 /** A missing config means the vendor's own sign-in; one Maia cannot read reads as unknown. */
 const readEndpoint = (
   context: Context,
@@ -308,7 +288,7 @@ const readEndpoint = (
     Effect.flatMap((exists) =>
       exists
         ? Effect.map(
-            readCliConfigFile(context.fileSystem, path),
+            readCliConfigFile(path),
             Option.match({
               onNone: () => UNREADABLE,
               onSome: vendor.readEndpoint,

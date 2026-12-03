@@ -649,8 +649,7 @@ type ExpectedClaudeSpawn = {
 
 /**
  * The settings a worker carries: Maia's own file on a `cli-config` account,
- * still holding what Maia planned, else a coding worker's planned sandbox
- * and a reading worker's none.
+ * else a coding worker's planned sandbox and a reading worker's none.
  */
 const settingsHold = (
   settings: readonly (string | undefined)[],
@@ -658,11 +657,7 @@ const settingsHold = (
 ): boolean => {
   const file = expected.settingsFile;
   if (file !== undefined)
-    return (
-      settings.length === 1 &&
-      settings[0] === file.path &&
-      sameSettings(file.written, file.planned)
-    );
+    return settings.length === 1 && settings[0] === file.path;
   return expected.access === "write"
     ? settings.length === 1 && plannedSettings(settings[0], expected.sandbox)
     : settings.length === 0;
@@ -679,6 +674,11 @@ const settingsRefusal = (
   flags: readonly SdkFlag[],
   expected: ExpectedClaudeSpawn,
 ): NodeRuntimeError | undefined => {
+  const file = expected.settingsFile;
+  if (file !== undefined && !sameSettings(file.written, file.planned))
+    return refused(
+      "The settings file Maia wrote for a Claude Code worker changed, or could not be read back, before Claude started.",
+    );
   const denials = valuesOf(flags, "--disallowedTools");
   const sources = valuesOf(flags, "--setting-sources");
   const denialsHold =

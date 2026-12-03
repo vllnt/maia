@@ -1,4 +1,4 @@
-import type { DetectedExecutor } from "@maiaos/protocol";
+import { type DetectedExecutor, isEndpointBaseUrl } from "@maiaos/protocol";
 import { Option, Schema } from "effect";
 
 /**
@@ -145,9 +145,31 @@ export type ClaudeEndpointLaunch = {
 };
 
 /**
- * The base URL, its host and the helper, or none without a base URL; a
- * settings file Maia cannot decode, or a base URL without a usable host or
- * helper, is unreadable.
+ * A CLI's base URL as `isEndpointBaseUrl` accepts it, after the rewrites
+ * every HTTP client makes: a lower-case host, no default port and no
+ * trailing slash (`https://API.example.com:443/v1/` reads as
+ * `https://api.example.com/v1`). Credentials, a query, a fragment, a
+ * non-printable character or any form the rule still refuses leave none.
+ */
+const endpointBaseUrl = (value: string): string | undefined => {
+  if (!/^[!-~]+$/u.test(value) || !URL.canParse(value)) return undefined;
+  const url = new URL(value);
+  if (
+    url.username !== "" ||
+    url.password !== "" ||
+    value.includes("?") ||
+    value.includes("#")
+  )
+    return undefined;
+  const canonical = `${url.origin}${url.pathname.replace(/\/$/u, "")}`;
+  return isEndpointBaseUrl(canonical) ? canonical : undefined;
+};
+
+/**
+ * The base URL in canonical form, its host and the helper, or none without
+ * a base URL. A settings file Maia cannot decode, a base URL the endpoint
+ * rule refuses or a missing helper is unreadable, so setup records no
+ * account that every worker launch would refuse.
  */
 const claudeEndpointValues = (
   settings: string,
@@ -156,7 +178,8 @@ const claudeEndpointValues = (
   if (Option.isNone(decoded)) return UNREADABLE;
   const baseUrl = decoded.value.env?.[BASE_URL_KEY];
   if (baseUrl === undefined) return NONE;
-  const url = typeof baseUrl === "string" ? baseUrl : undefined;
+  const url =
+    typeof baseUrl === "string" ? endpointBaseUrl(baseUrl) : undefined;
   const host = endpointHost(url);
   const helper = decoded.value.apiKeyHelper;
   return url !== undefined &&

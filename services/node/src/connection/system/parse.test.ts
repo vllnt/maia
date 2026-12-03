@@ -1,3 +1,4 @@
+import { isEndpointBaseUrl } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -9,6 +10,13 @@ import {
   readClaudeEndpointLaunch,
   readCodexEndpoint,
 } from "./parse.js";
+
+/** Claude settings that name `baseUrl` beside a helper. */
+const withBaseUrl = (baseUrl: string) =>
+  JSON.stringify({
+    apiKeyHelper: "/opt/bin/print-key",
+    env: { ["ANTHROPIC_BASE_URL"]: baseUrl },
+  });
 
 /** `claude auth status --json` as Claude Code 2.1.287 prints it, identity included. */
 const claudeSignedIn = JSON.stringify({
@@ -167,6 +175,65 @@ describe("custom endpoints", () => {
     expect(readClaudeEndpointLaunch("{ not json")).toBeUndefined();
   });
 
+  it.each([
+    [
+      "https://proxy.example.test/",
+      "https://proxy.example.test",
+      "proxy.example.test",
+    ],
+    [
+      "https://proxy.example.test:8317/v1/",
+      "https://proxy.example.test:8317/v1",
+      "proxy.example.test:8317",
+    ],
+    [
+      "https://PROXY.Example.test:8317/v1",
+      "https://proxy.example.test:8317/v1",
+      "proxy.example.test:8317",
+    ],
+    [
+      "https://proxy.example.test:443/v1",
+      "https://proxy.example.test/v1",
+      "proxy.example.test",
+    ],
+    ["http://127.0.0.1:80/v1/", "http://127.0.0.1/v1", "127.0.0.1"],
+  ])(
+    "records %s for setup and hands a launch the same base URL in canonical form",
+    (baseUrl, canonical, host) => {
+      const settings = withBaseUrl(baseUrl);
+      expect(readClaudeEndpoint(settings)).toMatchObject({
+        endpoint: { host },
+        kind: "endpoint",
+      });
+      expect(readClaudeEndpointLaunch(settings)).toEqual({
+        apiKeyHelper: "/opt/bin/print-key",
+        baseUrl: canonical,
+        host,
+      });
+      expect(isEndpointBaseUrl(canonical)).toBe(true);
+    },
+  );
+
+  it.each([
+    ["credentials", "https://user:fixture-secret@proxy.example.test"],
+    ["a user name", "https://fixture-secret@proxy.example.test"],
+    ["a query", "https://proxy.example.test/v1?key=fixture-secret"],
+    ["an empty query", "https://proxy.example.test/v1?"],
+    ["a fragment", "https://proxy.example.test/v1#fixture-secret"],
+    ["plain http to another host", "http://proxy.example.test/v1"],
+    ["two trailing slashes", "https://proxy.example.test/v1//"],
+    ["a tab the parser would drop", "https://proxy.example\t.test/v1"],
+    ["another scheme", "ftp://proxy.example.test/v1"],
+    ["over 2048 characters", `https://proxy.example.test/${"a".repeat(2048)}`],
+  ])(
+    "reads a base URL with %s as unreadable at setup and gives a launch none",
+    (_, baseUrl) => {
+      const settings = withBaseUrl(baseUrl);
+      expect(readClaudeEndpoint(settings)).toEqual({ kind: "unreadable" });
+      expect(readClaudeEndpointLaunch(settings)).toBeUndefined();
+    },
+  );
+
   it("suggests gateway login with a safe detected Claude URL and no credentials", () => {
     const result = readClaudeEndpoint(
       JSON.stringify({
@@ -208,12 +275,8 @@ describe("custom endpoints", () => {
   );
 
   it.each([
-    "https://user:fixture-secret@proxy.example",
-    "https://proxy.example?key=fixture-secret",
-    "https://proxy.example#fixture-secret",
     "https://proxy.example/$(fixture-secret)",
     "https://proxy.example/%66ixture-secret",
-    "http://proxy.example",
     "https://proxy.example/foo//v1",
     "https://proxy.example/v1/v1",
   ])("uses a placeholder for an unsafe gateway URL: %s", (baseUrl) => {

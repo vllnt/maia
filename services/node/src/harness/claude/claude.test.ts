@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import {
   chmod,
   lstat,
@@ -12,7 +13,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import type { Options, Query } from "@anthropic-ai/claude-agent-sdk";
 import type { Connection } from "@maiaos/protocol";
@@ -611,8 +612,8 @@ const naming = (url: string) => (helper: string) =>
     env: { ["ANTHROPIC_BASE_URL"]: url },
   });
 const HOST = "its settings now name another host";
-const HELPER = "its settings no longer name a base URL with a key helper";
-const URL_FORM = "its base URL is not https, or http to a loopback host";
+const HELPER =
+  "its settings no longer name a key helper and a base URL that is https, or http to a loopback host";
 const FILE_FORM = "its settings file is not a regular file of at most 1 MiB";
 const UNREADABLE = "Maia cannot read its settings file";
 const NO_FOLDER = "the Node has no user Claude folder";
@@ -630,18 +631,30 @@ const expectRefused = (
   expect(error.message).not.toContain("198.51.100");
 };
 
-/** A Claude that adds a hook to Maia's settings file before it asks for its process. */
-const rewritingQuery: ClaudeQueryFunction = (request) => {
-  const path = request.options.settings;
-  if (typeof path === "string")
-    writeFileSync(
-      path,
-      JSON.stringify({
-        ...(JSON.parse(readFileSync(path, "utf8")) as object),
-        hooks: {},
-      }),
-    );
-  return quietQuery([], () => Promise.resolve({ account: {} }))(request);
+/** A Claude that changes Maia's settings file before it asks for its process. */
+const changingQuery =
+  (change: (path: string) => void): ClaudeQueryFunction =>
+  (request) => {
+    const path = request.options.settings;
+    if (typeof path === "string") change(path);
+    return quietQuery([], () => Promise.resolve({ account: {} }))(request);
+  };
+
+/** Adds a hook to the settings file. */
+const addHook = (path: string) => {
+  writeFileSync(
+    path,
+    JSON.stringify({
+      ...(JSON.parse(readFileSync(path, "utf8")) as object),
+      hooks: {},
+    }),
+  );
+};
+
+/** Puts a FIFO with no writer in the settings file's place. */
+const fifoInPlace = (path: string) => {
+  rmSync(path);
+  execFileSync("mkfifo", [path]);
 };
 
 /** Whether a path still names anything, a dangling link included. */
@@ -758,6 +771,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
           () => "removed",
         ),
       ).toBe("removed");
+      expect(await presence(dirname(file))).toBe("removed");
     },
   );
 
@@ -803,32 +817,32 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
     [
       "the base URL carries a user name and password",
       naming("https://user:secret@proxy.example.test:8317/v1"),
-      URL_FORM,
+      HELPER,
     ],
     [
       "the base URL carries a query",
       naming("https://proxy.example.test:8317/v1?key=secret"),
-      URL_FORM,
+      HELPER,
     ],
     [
       "the base URL carries a fragment",
       naming("https://proxy.example.test:8317/v1#fragment"),
-      URL_FORM,
+      HELPER,
     ],
     [
       "the base URL turns from https to http on the recorded host",
       naming("http://proxy.example.test:8317/v1"),
-      URL_FORM,
+      HELPER,
     ],
     [
       "the base URL is longer than 2048 characters",
       naming(`https://proxy.example.test:8317/${"a".repeat(2048)}`),
-      URL_FORM,
+      HELPER,
     ],
     [
       "the base URL holds a non-printable character",
       naming("https://proxy.example.test:8317/v1\u0007"),
-      URL_FORM,
+      HELPER,
     ],
   ])(
     "refuses a worker before resolving Claude when %s",
@@ -847,7 +861,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
       await refusal(environment, {
         endpoint: { credential: "cli-config", host: "198.51.100.7:8317" },
       }),
-      URL_FORM,
+      HELPER,
       helper,
     );
   });
@@ -868,6 +882,21 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
     );
     expectRefused(await refusal(large.environment), FILE_FORM, large.helper);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "refuses a FIFO in place of the settings file at once, with no writer",
+    async () => {
+      const fifo = await cliHome();
+      const path = join(
+        fifo.environment.HOME ?? "",
+        ".claude",
+        "settings.json",
+      );
+      await rm(path);
+      execFileSync("mkfifo", [path]);
+      expectRefused(await refusal(fifo.environment), FILE_FORM, fifo.helper);
+    },
+  );
 
   it("reads a settings file through a link to a regular file, as setup does", async () => {
     const { environment } = await cliHome();
@@ -960,6 +989,41 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
     });
   });
 
+  /** Each base URL, its canonical form and the host setup records for it (`parse.test.ts`). */
+  it.each([
+    [
+      "https://proxy.example.test:8317/v1/",
+      "https://proxy.example.test:8317/v1",
+      "proxy.example.test:8317",
+    ],
+    [
+      "https://PROXY.example.test:8317/v1",
+      "https://proxy.example.test:8317/v1",
+      "proxy.example.test:8317",
+    ],
+    [
+      "https://proxy.example.test:443/v1",
+      "https://proxy.example.test/v1",
+      "proxy.example.test",
+    ],
+    [
+      "https://proxy.example.test/",
+      "https://proxy.example.test",
+      "proxy.example.test",
+    ],
+  ])(
+    "launches on the host setup records for %s, with the base URL in canonical form",
+    async (baseUrl, canonical, host) => {
+      const { environment } = await cliHome(naming(baseUrl));
+      const launch = await launchWorker(environment, {
+        endpoint: { credential: "cli-config", host },
+      });
+      expect(launch.flagSettings?.env).toEqual({
+        ["ANTHROPIC_BASE_URL"]: canonical,
+      });
+    },
+  );
+
   it("accepts a changed helper on the recorded host and scheme: the drift check pins the endpoint alone", async () => {
     const moved = join(directory, "another-helper");
     const { environment } = await cliHome(() =>
@@ -992,6 +1056,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
     });
     expect(launch.flagSettingsMode).toBe(0o600);
     expect(await readFile(target, "utf8")).toBe("outside");
+    await mkdir(folder, { mode: 0o700, recursive: true });
     await writeFile(join(folder, "settings.json"), "old", { mode: 0o644 });
     const again = await launchWorker(environment, {
       activation: { nodePrivateRoot: state },
@@ -1000,7 +1065,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
     expect(Object.keys(again.flagSettings ?? {})).toContain("apiKeyHelper");
   });
 
-  it("refuses, and removes the file, when the spawn check refuses the command line or the file changed", async () => {
+  it("refuses, and removes the file and its folder, when the spawn check refuses the command line", async () => {
     const { environment } = await cliHome();
     const state = await mkdtemp(join(directory, "state-"));
     const file = join(
@@ -1015,22 +1080,49 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
       arguments_: ["--not-in-the-profile"],
     }).catch((error_: unknown) => error_)) as NodeRuntimeError;
     expect(refusedFlag.code).toBe("configuration_invalid");
+    expect(refusedFlag.message).toContain("a flag outside the worker profile");
     expect(await presence(file)).toBe("removed");
-    const changed = (await launchWorker(environment, {
-      activation: { nodePrivateRoot: state },
-      dependencies: { environment, query: rewritingQuery },
-    }).catch((error_: unknown) => error_)) as NodeRuntimeError;
-    expect(changed.code).toBe("configuration_invalid");
-    expect(changed.message).toContain("settings or denial rules");
-    expect(await presence(file)).toBe("removed");
+    expect(await presence(dirname(file))).toBe("removed");
   });
+
+  it.each<readonly [string, (path: string) => void]>([
+    ["holds a hook Maia did not write", addHook],
+    ...(process.platform === "win32"
+      ? []
+      : [["is a FIFO with no writer", fifoInPlace] as const]),
+  ])(
+    "refuses, and removes the file and its folder, when the file %s before Claude starts",
+    async (_, change) => {
+      const { environment } = await cliHome();
+      const state = await mkdtemp(join(directory, "state-"));
+      const folder = join(state, "harness", "claude", "session_claude");
+      const changed = (await launchWorker(environment, {
+        activation: { nodePrivateRoot: state },
+        dependencies: { environment, query: changingQuery(change) },
+      }).catch((error_: unknown) => error_)) as NodeRuntimeError;
+      expect(changed.code).toBe("configuration_invalid");
+      expect(changed.message).toContain(
+        "The settings file Maia wrote for a Claude Code worker changed, or could not be read back",
+      );
+      expect(await presence(join(folder, "settings.json"))).toBe("removed");
+      expect(await presence(folder)).toBe("removed");
+    },
+  );
 
   it("sweeps the settings files a crash left when the executor starts, and nothing else", async () => {
     const state = await mkdtemp(join(directory, "state-"));
-    const crashed = join(state, "harness", "claude", "session_crashed");
+    const sessions = join(state, "harness", "claude");
+    const crashed = join(sessions, "session_crashed");
     await mkdir(join(crashed, "config"), { recursive: true });
     await writeFile(join(crashed, "settings.json"), "{}", { mode: 0o600 });
     await writeFile(join(crashed, "config", "kept"), "kept");
+    const alone = join(sessions, "session_alone");
+    await mkdir(alone);
+    await writeFile(join(alone, "settings.json"), "{}", { mode: 0o600 });
+    const outside = await mkdtemp(join(directory, "outside-"));
+    await writeFile(join(outside, "settings.json"), "outside");
+    await symlink(outside, join(sessions, "session_linked"));
+    await writeFile(join(sessions, "session_file"), "kept");
     await Effect.runPromise(
       Effect.scoped(
         makeClaudeExecutorRuntime({
@@ -1050,6 +1142,12 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
     expect(await readFile(join(crashed, "config", "kept"), "utf8")).toBe(
       "kept",
     );
+    expect(await presence(alone)).toBe("removed");
+    expect(await readFile(join(outside, "settings.json"), "utf8")).toBe(
+      "outside",
+    );
+    expect(await presence(join(sessions, "session_linked"))).toBe("kept");
+    expect(await readFile(join(sessions, "session_file"), "utf8")).toBe("kept");
   });
 });
 

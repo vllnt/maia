@@ -10,11 +10,7 @@ import type {
   SpawnOptions,
 } from "@anthropic-ai/claude-agent-sdk";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import {
-  type Connection,
-  type ConnectionUsage,
-  isEndpointBaseUrl,
-} from "@maiaos/protocol";
+import type { Connection, ConnectionUsage } from "@maiaos/protocol";
 import {
   DateTime,
   Deferred,
@@ -27,7 +23,6 @@ import {
 } from "effect";
 
 import {
-  type ClaudeEndpointLaunch,
   readClaudeEndpointLaunch,
   readCliConfigFile,
 } from "../../connection/system/index.js";
@@ -377,8 +372,7 @@ const userClaudeSettings = (input: OpenInput, connection: Connection) => {
       endpointRefused(connection, "the Node has no user Claude folder"),
     );
   const path = join(home, ".claude", "settings.json");
-  return fileSystem.pipe(
-    Effect.flatMap((files) => readCliConfigFile(files, path)),
+  return readCliConfigFile(path).pipe(
     Effect.mapError(() =>
       endpointRefused(connection, "Maia cannot read its settings file"),
     ),
@@ -398,24 +392,13 @@ const userClaudeSettings = (input: OpenInput, connection: Connection) => {
 };
 
 /**
- * Why Maia withholds a base URL from a worker, if it does: a form
- * `isEndpointBaseUrl` refuses (http to a host other than loopback, which
- * covers https turned to http on the recorded host, credentials, a query, a
- * fragment, over 2048 or non-printable characters), or another host than
- * setup recorded.
+ * The canonical base URL and helper the settings name, read by the rule
+ * setup read them by (`readClaudeEndpointLaunch`, which applies
+ * `isEndpointBaseUrl`), on the host setup recorded. A base URL the rule
+ * refuses (http to a host other than loopback, which covers https turned to
+ * http on the recorded host, credentials, a query, a fragment, over 2048 or
+ * non-printable characters), a missing helper or another host fails.
  */
-const endpointDrift = (
-  endpoint: ClaudeEndpointLaunch,
-  host: string,
-): string | undefined => {
-  if (!isEndpointBaseUrl(endpoint.baseUrl))
-    return "its base URL is not https, or http to a loopback host, in canonical form without credentials, query or fragment";
-  return endpoint.host === host
-    ? undefined
-    : "its settings now name another host than the one setup recorded";
-};
-
-/** The base URL and helper the settings name, while `endpointDrift` finds nothing. */
 const endpointIn = (
   connection: Connection,
   host: string,
@@ -426,16 +409,20 @@ const endpointIn = (
     return Effect.fail(
       endpointRefused(
         connection,
-        "its settings no longer name a base URL with a key helper Maia can read",
+        "its settings no longer name a key helper and a base URL that is https, or http to a loopback host, without credentials, query or fragment",
       ),
     );
-  const drift = endpointDrift(endpoint, host);
-  return drift === undefined
+  return endpoint.host === host
     ? Effect.succeed({
         apiKeyHelper: endpoint.apiKeyHelper,
         baseUrl: endpoint.baseUrl,
       })
-    : Effect.fail(endpointRefused(connection, drift));
+    : Effect.fail(
+        endpointRefused(
+          connection,
+          "its settings now name another host than the one setup recorded",
+        ),
+      );
 };
 
 /**
@@ -769,6 +756,31 @@ const prepareQuery = (input: OpenInput) =>
     ? prepareWorkerQuery(input)
     : prepareHostQuery(input);
 
+/**
+ * Removes a Session's settings file, then its folder when nothing else lies
+ * there (a gateway Session's `config` folder does). The Node alone writes in
+ * that 0700 folder, so nothing lands between the check and the removal.
+ */
+const removeSettingsFile = (files: FileSystem.FileSystem, path: string) =>
+  files.remove(path, { force: true }).pipe(
+    Effect.andThen(files.readDirectory(dirname(path))),
+    Effect.flatMap((left) =>
+      left.length === 0
+        ? files.remove(dirname(path), { recursive: true })
+        : Effect.void,
+    ),
+    Effect.ignore,
+  );
+
+/** Whether `path` is a folder itself, the check `privateFolder` makes: a link to one is not. */
+const realFolder = (files: FileSystem.FileSystem, path: string) =>
+  files.readLink(path).pipe(
+    Effect.as(false),
+    Effect.catch(() =>
+      files.stat(path).pipe(Effect.map((info) => info.type === "Directory")),
+    ),
+  );
+
 /** Writes a fresh 0600 file in place of whatever lay at `path`, a link included, and removes it with the scope. */
 const writeSettingsFile = (
   files: FileSystem.FileSystem,
@@ -788,7 +800,7 @@ const writeSettingsFile = (
         ),
       ),
     ),
-    () => Effect.ignore(files.remove(path, { force: true })),
+    () => removeSettingsFile(files, path),
   );
 
 /**
@@ -815,12 +827,32 @@ const endpointSettingsFile = Effect.fn("ClaudeSession.endpointSettingsFile")(
   },
 );
 
+/** One entry of the Claude state folder: a Session folder loses its settings file; a link or a file stays. */
+const sweepEntry = (
+  files: FileSystem.FileSystem,
+  nodePrivateRoot: string,
+  sessionId: string,
+) =>
+  realFolder(files, join(nodePrivateRoot, "harness", "claude", sessionId)).pipe(
+    Effect.flatMap((folder) =>
+      folder
+        ? removeSettingsFile(
+            files,
+            claudeSessionSettingsFile({ nodePrivateRoot, sessionId }),
+          )
+        : Effect.void,
+    ),
+    Effect.ignore,
+  );
+
 /**
  * Removes the `cli-config` workers' settings files a crash (a killed or
  * out-of-memory Node) left in the Node's private state. A Claude worker
  * talks to its Node over that Node's own pipes and ends with it, so when the
  * executor starts, before it admits any Session, no file there belongs to a
- * live worker. A file it cannot remove stays until the next start.
+ * live worker. It enters Session folders alone, never a link or a file in
+ * their place, and removes a folder the file leaves empty. A file it cannot
+ * remove stays until the next start.
  */
 export const sweepClaudeSettingsFiles = (
   nodePrivateRoot: string,
@@ -833,13 +865,7 @@ export const sweepClaudeSettingsFiles = (
           Effect.flatMap((sessions) =>
             Effect.forEach(
               sessions,
-              (sessionId) =>
-                Effect.ignore(
-                  files.remove(
-                    claudeSessionSettingsFile({ nodePrivateRoot, sessionId }),
-                    { force: true },
-                  ),
-                ),
+              (sessionId) => sweepEntry(files, nodePrivateRoot, sessionId),
               { discard: true },
             ),
           ),
@@ -878,19 +904,24 @@ const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
 
 type StartedQuery = Effect.Success<ReturnType<typeof startQuery>>;
 
-/** Maia's settings file as the SDK finds it at spawn: what Maia planned, and what the file holds now. */
+/**
+ * Maia's settings file as the SDK finds it at spawn: what Maia planned, and
+ * what the file holds now, read by the bounded config-file rule; nothing
+ * read back (not a regular file, over 1 MiB or unreadable) fails the check.
+ */
 const writtenSettings = (
   started: StartedQuery,
 ): Effect.Effect<ClaudeSettingsFile | undefined> => {
   const settings = started.endpointSettings;
   return settings === undefined
     ? Effect.undefined
-    : started.files.readFileString(settings.path).pipe(
-        Effect.option,
-        Effect.map((written) =>
-          Option.isSome(written)
-            ? { ...settings, written: written.value }
-            : settings,
+    : readCliConfigFile(settings.path).pipe(
+        Effect.orElseSucceed(() => Option.none<string>()),
+        Effect.map(
+          Option.match({
+            onNone: () => settings,
+            onSome: (written) => ({ ...settings, written }),
+          }),
         ),
       );
 };

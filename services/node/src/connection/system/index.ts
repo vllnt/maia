@@ -4,6 +4,7 @@ export {
   makeUpdateAvailability,
   type UpdateAvailability,
 } from "./availability.js";
+export { readCliConfigFile } from "./config-file.js";
 export {
   type ClaudeEndpointLaunch,
   readClaudeEndpointLaunch,
@@ -33,7 +34,6 @@ export { commitUpkeep, readUpkeepState, replayUpkeep } from "./upkeep-store.js";
 export {
   locateVendorCli,
   makeVendorCliService,
-  readCliConfigFile,
   type VendorCliInput,
   type VendorCliService,
 } from "./vendor-cli.js";
