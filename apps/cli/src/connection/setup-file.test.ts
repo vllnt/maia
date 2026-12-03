@@ -138,6 +138,8 @@ const fixture = (
   const asked: string[] = [];
   const requests: { readonly method: string }[] = [];
   const io: CliIo = {
+    /** Outside a Git repository, so the plan has no Project step. */
+    cwd: folder,
     interactive,
     prompt: (question) =>
       Effect.sync(() => {
@@ -265,7 +267,7 @@ void test("a dry run prints each step and one digest, and writes nothing", async
     human.out
       .join("")
       .includes(
-        `Plan ${plan?.digest ?? ""}:\n  claude-code: skipped, signed out; sign in with the CLI itself first; run 'claude auth login'\n  codex-cli: to do, approve the installed build 0.160.0\n  codex-cli: to do, create account codex (system default, 4 Sessions)\nConfirm with: maia --json setup --config <path> --dry-run | maia setup --config <path> --confirm-stdin\n`,
+        `Plan ${plan?.digest ?? ""}:\n  claude-code: skipped, signed out; sign in with the CLI itself first; run 'claude auth login'\n  codex-cli: to do, approve the installed build 0.160.0\n  codex-cli: to do, create account codex (system default, 4 Sessions)\n  project: none, the working directory is not inside a Git repository\nConfirm with: maia --json setup --config <path> --dry-run | maia setup --config <path> --confirm-stdin\n`,
       ),
   );
   assert.deepEqual(human.methods(), [PREVIEW]);

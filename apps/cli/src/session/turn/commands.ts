@@ -74,6 +74,8 @@ type TurnSendArguments = {
   readonly commandId?: string;
   /** The revision the person named; without one the command reads the Session's. */
   readonly expectedRevision?: string;
+  /** `--now`: the message reaches the running turn. Without it, or with `--queue`, it queues. */
+  readonly now: boolean;
   readonly sessionId: string;
   readonly wait: boolean;
 };
@@ -86,7 +88,7 @@ const TURN_SEND_OPTIONS = {
     "--expected-revision",
     "--session",
   ]),
-  allowedFlags: new Set(["--prompt-stdin", "--wait"]),
+  allowedFlags: new Set(["--now", "--prompt-stdin", "--queue", "--wait"]),
   repeatable: new Set(["--attach"]),
 };
 
@@ -102,10 +104,17 @@ const parseTurnSendArguments = (
   if (!parsed.flags.has("--prompt-stdin")) {
     throw new CliArgumentError("Option '--prompt-stdin' is required.");
   }
+  const now = parsed.flags.has("--now");
+  if (now && parsed.flags.has("--queue")) {
+    throw new CliArgumentError(
+      "Options '--now' and '--queue' cannot be used together.",
+    );
+  }
   const commandId = parsed.options.get("--command-id");
   const expectedRevision = readOptionalRevision(parsed.options);
   return {
     attach: parsed.options.get("--attach")?.split(",") ?? [],
+    now,
     sessionId,
     wait: parsed.flags.has("--wait"),
     ...(commandId === undefined ? {} : { commandId }),
@@ -200,20 +209,25 @@ const sendAtRevision = (
         ...(input.commandId === undefined
           ? {}
           : { commandId: input.commandId }),
+        ...(input.now ? { delivery: "now" as const } : {}),
         expectedRevision,
         prompt,
         sessionId: input.sessionId,
       }),
     read: () => showSession(input.sessionId),
-    retry: `session turn send --session ${input.sessionId} --prompt-stdin`,
+    retry: `session turn send --session ${input.sessionId} --prompt-stdin${input.now ? " --now" : ""}`,
     revisionOf: ({ session }) => ({ ok: true, value: session.revision }),
   });
 };
 
 /**
  * `maia session turn send --session <session-id>`: the message queues behind
- * the running turn. With `--wait` it then waits for that turn and exits by its
- * outcome, as `session turn wait` does. `--attach <path>` sends image files
+ * the running turn, which is also what `--queue` says. With `--now` it reaches
+ * the running turn instead: the executor adds it to that turn when it can
+ * steer, otherwise the Node interrupts that turn and runs the message next;
+ * `path` and `sourceTurnId` in the result say which. On an idle Session both
+ * modes start the turn at once. With `--wait` it then waits for that turn and
+ * exits by its outcome, as `session turn wait` does. `--attach <path>` sends image files
  * with it. The Session's limits gate each file first, and a refused file stops
  * the send before any byte goes out. Without `--expected-revision` it reads
  * the Session's revision, then sends at it.
@@ -251,20 +265,27 @@ type TurnMutationArguments = {
 type RevisionOption =
   "--expected-session-revision" | "--expected-turn-revision";
 
-/** One turn and the revision the mutation compares; the option names which revision. */
+/**
+ * One turn and the revision the mutation compares; the option names which
+ * revision. A mutation that reads new text requires `--prompt-stdin`.
+ */
 const parseTurnMutationArguments = (
   tokens: readonly string[],
   revisionOption: RevisionOption,
+  readsPrompt = false,
 ): TurnMutationArguments => {
   const parsed = parseOptions(
     tokens,
     new Set(["--command-id", revisionOption]),
+    new Set(readsPrompt ? ["--prompt-stdin"] : []),
   );
   requirePositionals(parsed.positionals, 1);
   const [turnId] = parsed.positionals;
   if (turnId === undefined) {
     throw new CliArgumentError("The turn identifier is missing.");
   }
+  if (readsPrompt && !parsed.flags.has("--prompt-stdin"))
+    throw new CliArgumentError("Option '--prompt-stdin' is required.");
   const commandId = parsed.options.get("--command-id");
   return {
     expectedRevision: readRevisionOption(
@@ -324,15 +345,68 @@ export const runTurnCancel = (
     });
   });
 
-/** `maia session turn queue <session-id>`: the running turn and the queued turns in dispatch order. */
-export const runTurnQueue = (
+/**
+ * `maia session turn queue promote <turn-id>`: sends a queued turn now, as
+ * `session turn send --now` sends a new one. When the turn left the queue
+ * first, the outcome reads `already_dispatched` and nothing changes; the exit
+ * code stays 0 because the Node answered.
+ */
+export const runTurnQueuePromote = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const parsed = parseOptions(tokens, new Set());
-    requirePositionals(parsed.positionals, 1);
-    const sessionId = parsed.positionals[0];
+    const input = parseTurnMutationArguments(
+      tokens,
+      "--expected-turn-revision",
+    );
+    const { promoteQueuedTurn } = context.dependencies;
+    if (promoteQueuedTurn === undefined)
+      throw new CliArgumentError("Turn promote is unavailable.");
+    const result = yield* promoteQueuedTurn(input);
+    return writeNodeResult(result, context, {
+      toResult: (value) => ({
+        command: "turn.queue.promote" as const,
+        result: { ...summarizeTurnMutation(value), outcome: value.outcome },
+      }),
+      toText: formatTurnMutation,
+    });
+  });
+
+/**
+ * `maia session turn queue edit <turn-id> --prompt-stdin`: replaces the text
+ * of a queued turn at the turn's own revision. The turn keeps its place and
+ * its attachments. A turn that left the queue refuses with `turn_not_queued`.
+ */
+export const runTurnQueueEdit = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const edit = parseTurnMutationArguments(
+      tokens,
+      "--expected-turn-revision",
+      true,
+    );
+    const { editQueuedTurn } = context.dependencies;
+    if (editQueuedTurn === undefined)
+      throw new CliArgumentError("Turn edit is unavailable.");
+    const prompt = yield* readTurnPrompt(context);
+    const result = yield* editQueuedTurn({ ...edit, prompt });
+    return writeNodeResult(result, context, {
+      toResult: (value) => ({
+        command: "turn.queue.edit" as const,
+        result: summarizeTurnMutation(value),
+      }),
+      toText: formatTurnMutation,
+    });
+  });
+
+const showTurnQueue = (
+  sessionId: string | undefined,
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
     if (sessionId === undefined) {
       throw new CliArgumentError("The Session identifier is missing.");
     }
@@ -348,6 +422,26 @@ export const runTurnQueue = (
       toText: formatTurnQueue,
     });
   });
+
+/** `maia session turn queue <session-id>`: the running turn and the queued turns in dispatch order. */
+export const runTurnQueue = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => {
+  const parsed = parseOptions(tokens, new Set());
+  requirePositionals(parsed.positionals, 1);
+  return showTurnQueue(parsed.positionals[0], context);
+};
+
+/** `maia session turn queue list --session <session-id>`: the same list, named as the other queue commands are. */
+export const runTurnQueueList = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => {
+  const parsed = parseOptions(tokens, new Set(["--session"]));
+  requirePositionals(parsed.positionals, 0);
+  return showTurnQueue(parsed.options.get("--session"), context);
+};
 
 /** `maia session turn check <session-id>`: what a send to the Session may attach. */
 export const runTurnAttachments = (

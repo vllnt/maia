@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { Effect, Exit, Fiber, Option, Stream } from "effect";
+import { Deferred, Effect, Exit, Fiber, Option, Stream } from "effect";
 import { TestClock } from "effect/testing";
 
 import { MaiaClientError, type StreamRelayEvent } from "../index.js";
@@ -29,14 +29,20 @@ const text = (frame: Frame, messageId: string): StreamRelayEvent => ({
 
 /**
  * A relay that answers its n-th subscription with `scripts[n]`, each frame
- * correlated with that subscription's message ID.
+ * correlated with that subscription's message ID. It resolves
+ * `subscribedAt[n]` when the n-th subscription arrives, so a test waits on
+ * that event.
  */
 const scriptedRelay = (scripts: readonly (readonly ("closed" | Frame)[])[]) => {
   const subscribed: Subscribe[] = [];
+  const subscribedAt = scripts.map(() => Deferred.makeUnsafe<true>());
   const cancelled = { count: 0 };
   const relay: StreamRelay<Subscribe> = (subscribe, onEvent) => {
     const script = scripts[subscribed.length] ?? [];
+    const arrived = subscribedAt[subscribed.length];
     subscribed.push(subscribe);
+    if (arrived !== undefined)
+      Deferred.doneUnsafe(arrived, Effect.succeed(true));
     script.forEach((entry) => {
       onEvent(
         entry === "closed"
@@ -48,7 +54,7 @@ const scriptedRelay = (scripts: readonly (readonly ("closed" | Frame)[])[]) => {
       cancelled.count += 1;
     });
   };
-  return { cancelled, relay, subscribed };
+  return { cancelled, relay, subscribed, subscribedAt };
 };
 
 const decode = (raw: string, messageId: string): Option.Option<Frame> => {
@@ -96,19 +102,26 @@ const resume = (relay: StreamRelay<Subscribe>, after?: string) => {
   });
 };
 
-/** Lets the relay's promises resolve before the test clock moves. */
-const settle = Effect.promise(
-  () =>
-    new Promise<void>((resolve) => {
-      setImmediate(resolve);
-    }),
-);
+/**
+ * Moves the test clock in steps until each subscription has arrived, so the
+ * stream's pauses pass whatever number of turns its promises take.
+ */
+const advanceThrough = (subscriptions: readonly Deferred.Deferred<true>[]) =>
+  Effect.forEach(
+    subscriptions,
+    (arrived) =>
+      Effect.raceFirst(
+        Deferred.await(arrived),
+        Effect.forever(TestClock.adjust("500 millis")),
+      ),
+    { discard: true },
+  );
 
 const ids = (items: Iterable<Frame | { readonly kind: "resnapshot" }>) =>
   [...items].map((item) => ("id" in item ? item.id : item.kind));
 
 void test("resubscribes from the last cursor after a lost relay or a terminal frame, and from none after a gap", async () => {
-  const { cancelled, relay, subscribed } = scriptedRelay([
+  const { cancelled, relay, subscribed, subscribedAt } = scriptedRelay([
     [{ cursor: "c1", id: "a", kind: "frame" }, "closed"],
     [
       { cursor: "c2", id: "b", kind: "frame" },
@@ -122,11 +135,7 @@ void test("resubscribes from the last cursor after a lost relay or a terminal fr
       const fiber = yield* Effect.forkChild(
         Stream.runCollect(Stream.take(resume(relay), 5)),
       );
-      yield* Effect.forEach(
-        Array.from({ length: 8 }),
-        () => Effect.andThen(settle, TestClock.adjust("500 millis")),
-        { discard: true },
-      );
+      yield* advanceThrough(subscribedAt);
       return yield* Fiber.join(fiber);
     }).pipe(Effect.provide(TestClock.layer())),
   );
@@ -183,7 +192,12 @@ void test("a full buffer and a run of gaps ask for fresh snapshots until the str
     }),
   );
   const gap: Frame = { id: "g", kind: "gap", terminal: true };
-  const { relay, subscribed } = scriptedRelay([flood, [gap], [gap], [gap]]);
+  const { relay, subscribed, subscribedAt } = scriptedRelay([
+    flood,
+    [gap],
+    [gap],
+    [gap],
+  ]);
   const exit = await Effect.runPromise(
     Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(
@@ -193,11 +207,7 @@ void test("a full buffer and a run of gaps ask for fresh snapshots until the str
           ),
         ),
       );
-      yield* Effect.forEach(
-        Array.from({ length: 8 }),
-        () => Effect.andThen(settle, TestClock.adjust("500 millis")),
-        { discard: true },
-      );
+      yield* advanceThrough(subscribedAt);
       return yield* Fiber.join(fiber);
     }).pipe(Effect.provide(TestClock.layer())),
   );

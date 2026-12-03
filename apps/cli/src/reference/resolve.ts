@@ -427,7 +427,10 @@ const resolveEach = (
     (state, target) => resolveTarget(call, state, target),
   );
 
-/** No default exists: the person names the scope; the CLI reports any other Node error. */
+/** The next command in a repository no Project holds yet (UXF-8-r1). */
+const REGISTER_NEXT = "Or run 'maia project register .' in the repository.";
+
+/** No default exists: the person names the scope or registers the folder; the CLI reports any other Node error. */
 const noDefault =
   (group: readonly TreeArgument[]) =>
   ({
@@ -442,7 +445,7 @@ const noDefault =
             `Pass ${group
               .map((argument) => argument.name)
               .filter((name) => SCOPE_NAMES.has(name))
-              .join(" or ")}: ${error.message}`,
+              .join(" or ")}: ${error.message} ${REGISTER_NEXT}`,
           ),
         )
       : Effect.fail(new ReferenceRefused({ error }));

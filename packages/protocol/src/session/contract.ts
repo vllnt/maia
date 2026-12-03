@@ -2,6 +2,7 @@ import { worktreeBranchNameEffectSchema } from "../execution/worktree/effect-sch
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
+import type { SessionDefaultsShowResult } from "./defaults/index.js";
 import {
   sessionArchiveResultEffectSchema,
   sessionCreateParametersEffectSchema,
@@ -235,6 +236,7 @@ export type SessionStartResult = InferRuntimeSchema<
 export type SessionResult =
   | SessionArchiveResult
   | SessionCreateResult
+  | SessionDefaultsShowResult
   | SessionDiffResult
   | SessionEventsListResult
   | SessionForkConfirmResult

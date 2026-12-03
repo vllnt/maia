@@ -798,7 +798,12 @@ describe("session activation application recovery", () => {
     const pi: PiManagedRuntimeService = {
       activateSession: (input) =>
         exhaust && input.onExhausted !== undefined
-          ? input.onExhausted
+          ? input.onExhausted(
+              makeNodeRuntimeError(
+                "frame_too_large",
+                "The Codex output exceeded its bound.",
+              ),
+            )
           : Effect.fail(
               makeNodeRuntimeError("transport_failed", "Still unavailable."),
             ),
@@ -825,8 +830,11 @@ describe("session activation application recovery", () => {
     expect(await show()).toMatchObject({
       recovery: {
         code: "recovery_exhausted",
-        message: expect.stringContaining(
-          `maia session resume ${stuck.sessionId}`,
+        message: expect.stringMatching(
+          new RegExp(
+            `the last failed with frame_too_large\\. Run: maia session resume ${stuck.sessionId}$`,
+            "u",
+          ),
         ),
       },
       state: "recovering",

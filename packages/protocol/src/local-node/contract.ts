@@ -490,6 +490,7 @@ import type {
   AgentPermissionPreviewResult,
   SessionArchiveParameters,
   SessionCreateParameters,
+  SessionDefaultsShowParameters,
   SessionDiffParameters,
   SessionEventsListParameters,
   SessionForkConfirmParameters,
@@ -583,7 +584,9 @@ import type {
   TurnAttachmentPolicyParameters,
   TurnCancelParameters,
   TurnInterruptParameters,
+  TurnQueueEditParameters,
   TurnQueueListParameters,
+  TurnQueuePromoteParameters,
   TurnResult,
   TurnSendParameters,
   TurnShowParameters,
@@ -1174,6 +1177,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.command.preview", SessionCommandPreviewParameters>
   | LocalNodeRequest<"session.command.send", SessionCommandSendParameters>
   | LocalNodeRequest<"session.create", SessionCreateParameters>
+  | LocalNodeRequest<"session.defaults.show", SessionDefaultsShowParameters>
   | LocalNodeRequest<"session.detach.confirm", SessionDetachConfirmParameters>
   | LocalNodeRequest<"session.detach.preview", SessionDetachPreviewParameters>
   | LocalNodeRequest<"session.diff", SessionDiffParameters>
@@ -1277,7 +1281,9 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"turn.attachment.policy", TurnAttachmentPolicyParameters>
   | LocalNodeRequest<"turn.cancel", TurnCancelParameters>
   | LocalNodeRequest<"turn.interrupt", TurnInterruptParameters>
+  | LocalNodeRequest<"turn.queue.edit", TurnQueueEditParameters>
   | LocalNodeRequest<"turn.queue.list", TurnQueueListParameters>
+  | LocalNodeRequest<"turn.queue.promote", TurnQueuePromoteParameters>
   | LocalNodeRequest<"turn.send", TurnSendParameters>
   | LocalNodeRequest<"turn.show", TurnShowParameters>
   | LocalNodeRequest<"turn.steer.confirm", TurnSteerConfirmParameters>
