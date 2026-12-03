@@ -407,6 +407,12 @@ const persistSettlement = (
     })
     .pipe(Effect.tap(() => warnTurnWithoutText(context, live, settlement)));
 
+/**
+ * Reports a turn's start or end once the items the ingest still derives are
+ * in. An interrupt ends the wait for those items at once and the report
+ * still follows, so a stop never waits on a file and never leaves a turn
+ * unreported.
+ */
 const streamTurn = (
   holder: { readonly ingest?: SessionStreamIngest },
   report: (ingest: SessionStreamIngest) => void,
@@ -414,9 +420,15 @@ const streamTurn = (
   const ingest = holder.ingest;
   return ingest === undefined
     ? Effect.void
-    : Effect.sync(() => {
-        report(ingest);
-      });
+    : Effect.interruptible(ingest.settled ?? Effect.void).pipe(
+        Effect.exit,
+        Effect.andThen(
+          Effect.sync(() => {
+            report(ingest);
+          }),
+        ),
+        Effect.uninterruptible,
+      );
 };
 
 type TurnSettlement = Result.Result<ConversationSettlement, NodeRuntimeError>;
@@ -768,10 +780,13 @@ const cleanupActivation = Effect.fn("Conversation.cleanupActivation")(
   },
 );
 
-/** A Session without a stream still runs; its viewers see durable history. */
+/**
+ * A Session without a stream still runs; its viewers see durable history.
+ * The stream also carries the HTML pages the agent writes where it works.
+ */
 const openStreamIngest = (
   state: SchedulerState,
-  sessionId: string,
+  { sessionId, workingDirectory }: ConversationActivation,
 ): Effect.Effect<
   { readonly ingest?: SessionStreamIngest },
   never,
@@ -779,7 +794,7 @@ const openStreamIngest = (
 > =>
   state.streams === undefined
     ? Effect.succeed({})
-    : state.streams.openIngest(sessionId).pipe(
+    : state.streams.openIngest(sessionId, workingDirectory).pipe(
         Effect.map((ingest) => ({ ingest })),
         Effect.catch((error) =>
           Effect.logWarning(
@@ -799,7 +814,7 @@ const startActivation = Effect.fn("Conversation.startActivation")(function* (
 ) {
   const wake = yield* Queue.dropping<boolean>(1);
   state.wakeups.set(activation.sessionId, wake);
-  const stream = yield* openStreamIngest(state, activation.sessionId);
+  const stream = yield* openStreamIngest(state, activation);
   return yield* runScheduledActivation({
     activation,
     ...stream,

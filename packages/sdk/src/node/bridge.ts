@@ -15,7 +15,6 @@ import {
   NODE_API_SCHEMA_VERSION,
   type ProtocolRequestEnvelope,
   type SessionAttachFrame,
-  sessionAttachFrameSchema,
 } from "@maiaos/protocol";
 import type * as Cause from "effect/Cause";
 import * as Data from "effect/Data";
@@ -37,6 +36,7 @@ import {
   type MaiaClientErrorCode,
   type MaiaTransport,
 } from "../request/index.js";
+import { sessionAttachFrameReader } from "../session-watch/effect.js";
 
 import {
   decodeServerFrame,
@@ -238,7 +238,7 @@ const deliver = (
   if (queue === undefined || state.cancelled.has(frame.messageId))
     return Effect.void;
   state.silent.delete(frame.messageId);
-  const parsed = sessionAttachFrameSchema.safeParse(frame.frame);
+  const parsed = sessionAttachFrameReader.safeParse(frame.frame);
   if (!parsed.success)
     return Queue.fail(
       queue,

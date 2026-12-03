@@ -75,6 +75,7 @@ export const sessionItemText = (item: SessionItem): string => {
     case "error":
       return item.message;
     case "file_change":
+    case "html":
     case "usage":
       return "";
   }
