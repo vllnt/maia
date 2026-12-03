@@ -87,6 +87,8 @@ maia-node service install --profile default --yes    # or --confirm-digest <dige
 maia-node service show --profile default
 ```
 
+`maia-node release install <version> --from <archive>` installs a release from a local archive of an installed release tree instead of downloading it, with the same lock, layout, record and digest checks and no `pnpm` run; the archive's record must name `<version>`, and the path must be absolute. The Desktop app installs the Node it carries this way.
+
 `service install` writes the definition `~/Library/LaunchAgents/dev.maia.node.<profile>.plist`, readable by you alone, and hands it to the service manager for your user account. It also creates the log `~/Library/Logs/Maia/node-<profile>.log` and, when they are missing, the folders `~/Library/LaunchAgents`, `~/Library/Logs` and `~/Library/Logs/Maia`. It never asks for `sudo`. The file runs `<Maia home>/bin/maia-node --desktop --profile <profile>`, so a later `maia-node release use` changes the version the service starts without a new install. The Node's output goes to the log. The Node is not running at install, so the command writes no receipt, like `maia-node release use`.
 
 The service manager starts the Node at login, and starts it again after a failed exit, at most once every 5 seconds. A clean stop of the Node leaves the service loaded and not running until your next login. To start it sooner, run `maia-node service start --profile default` (or `maia node start`). It asks the service manager to start the service and changes nothing when no service is installed or the Node already runs. On Linux the same command starts the user unit that `maia-node remote install --local` installed.
