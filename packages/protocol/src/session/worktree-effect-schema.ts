@@ -47,7 +47,8 @@ export const sessionBaseRefEffectSchema = Schema.String.check(
  * Where a Session starts, on the Node that runs it: a path relative to the
  * Workspace root (or to the Session's worktree), or an absolute path inside
  * the Workspace root. No `..` segment, NUL or control character. The Node
- * resolves the path and refuses one outside that boundary.
+ * resolves the path and refuses one outside that boundary, except, for a
+ * host-authority Session, the root of a Git worktree of the same repository.
  */
 export const sessionStartDirectoryEffectSchema = Schema.String.check(
   Schema.makeFilter(
