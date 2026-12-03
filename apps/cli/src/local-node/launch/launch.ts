@@ -79,16 +79,24 @@ const launchFailed = () =>
     `The Node could not be started: '${NODE_EXECUTABLE}' is not on the PATH or cannot run.`,
   );
 
-/** In test mode the Node serves the CLI's test runtime root; a release build has none. */
-const testEnvironment = (profile: string | undefined) =>
-  Effect.map(
-    Effect.orElseSucceed(discoveryOptionsFor(profile), () => ({})),
-    (options): Record<string, string> =>
-      "runtimeRootOverride" in options &&
-      typeof options.runtimeRootOverride === "string"
-        ? { ["MAIA_NODE_TEST_RUNTIME_ROOT"]: options.runtimeRootOverride }
-        : {},
-  );
+/**
+ * In test mode the Node serves the CLI's test runtime root. A release build
+ * defines `MAIA_RELEASE_BUILD`, which folds this branch away with the name it
+ * passes, so a release has none (`scripts/lib/release-build.mjs`).
+ */
+const testEnvironment = (
+  profile: string | undefined,
+): Effect.Effect<Record<string, string>> =>
+  typeof MAIA_RELEASE_BUILD === "undefined"
+    ? Effect.map(
+        Effect.orElseSucceed(discoveryOptionsFor(profile), () => ({})),
+        (options): Record<string, string> =>
+          "runtimeRootOverride" in options &&
+          typeof options.runtimeRootOverride === "string"
+            ? { ["MAIA_NODE_TEST_RUNTIME_ROOT"]: options.runtimeRootOverride }
+            : {},
+      )
+    : Effect.succeed({});
 
 const text = (stream: Stream.Stream<Uint8Array, unknown>) =>
   stream.pipe(Stream.decodeText(), Stream.mkString);
