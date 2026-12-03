@@ -1,0 +1,17 @@
+{
+  "schema": "maia.onboarding-budget/v1",
+  "flow": "docs/getting-started/quick-start.mdx",
+  "counts": {
+    "commands": 10,
+    "prompts": 1,
+    "copiedValues": 1,
+    "terminals": 2
+  },
+  "firstAnswer": {
+    "ci": "unmeasured",
+    "cpus": 4,
+    "documentedP95Seconds": null,
+    "marginPercent": 20,
+    "substitutedP95Seconds": 6.03
+  }
+}

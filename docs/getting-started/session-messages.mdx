@@ -1,0 +1,79 @@
+---
+title: Send a Session a message now or queue it
+description: Queue a message behind the running turn or send it now, then list, promote, edit or cancel what waits, from the maia command, the SDK or the Node API.
+---
+
+Every message you send a Session has a **delivery mode**. `queue` waits behind the turn that runs and the messages already waiting. `now` reaches the running turn. A message with no mode queues. These commands are a source candidate: built and tested, but not release-qualified.
+
+## Send
+
+```sh
+printf %s 'Then run the tests.' | maia session turn send --session session_1 --prompt-stdin
+printf %s 'Stop, use the other API.' | maia session turn send --session session_1 --prompt-stdin --now
+```
+
+`--queue` says what the default already does. `--now` and `--queue` cannot be used together.
+
+What `--now` does depends on the Session:
+
+| The Session                                      | What happens                                                                                      | `path` in the result |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------- | -------------------- |
+| No turn runs                                     | The message starts at once, in either mode.                                                       | none                 |
+| A turn runs, and the executor can steer          | The running turn takes the text. No new turn exists: the result names the running turn.           | `native`             |
+| A turn runs, and the executor can only interrupt | The Node interrupts the running turn, which loses its unfinished work, and runs the message next. | `interrupt-restart`  |
+
+The Node decides this in one step and writes one receipt. It asks for no confirmation: the message is yours and the Session is yours. `sourceTurnId` in the result names the turn the message reached. A message with files never takes the `native` path. An executor that can neither steer nor interrupt refuses a `--now` send to a running turn with `command_not_implemented`, and nothing changes.
+
+A script that retries passes `--command-id` and `--expected-revision`. The same command ID returns the first receipt and sends nothing twice. With `--now` a command ID holds at most 118 characters.
+
+## List what waits
+
+```sh
+maia session turn queue session_1
+maia session turn queue list --session session_1
+```
+
+Both print the running turn, then each queued message in the order it will run, with its position, its ID and its revision. The other queue commands take that ID and that revision.
+
+## Send a queued message now
+
+```sh
+maia session turn queue promote turn_2 --expected-turn-revision 1
+```
+
+A promoted message goes ahead of the rest of the queue. If a turn is running, the Node interrupts it and the promoted message runs next, on the `interrupt-restart` path. A promote never steers the running turn, even where the executor could, so the message runs once, as its own turn. On an idle Session it starts at once.
+
+If the message left the queue first, the promote changes nothing, the outcome reads `already_dispatched` and the exit code is 0.
+
+## Edit a queued message
+
+```sh
+printf %s 'Then run the fast tests.' | maia session turn queue edit turn_2 --expected-turn-revision 1 --prompt-stdin
+```
+
+The new text replaces the old one. The message keeps its place in the queue and its files, and its revision goes up by one. A message that left the queue is refused with `turn_not_queued`, and nothing changes. Text that starts with a command the executor declares is refused, as it is on a send ([send a Session a native command](./session-commands.mdx)).
+
+## Cancel a queued message
+
+```sh
+maia session turn queue cancel turn_2 --expected-turn-revision 1
+maia session turn cancel turn_2 --expected-turn-revision 1
+```
+
+Both run the same operation. A message that started first reads `already_dispatched` and keeps running.
+
+## Codes a client reads
+
+| Where                        | Code                      | Meaning                                                           |
+| ---------------------------- | ------------------------- | ----------------------------------------------------------------- |
+| Promote or cancel, `outcome` | `already_dispatched`      | The message left the queue first. Nothing changed. Not an error.  |
+| Edit, error                  | `turn_not_queued`         | The message is no longer in the queue. Nothing changed.           |
+| Promote or cancel, error     | `turn_not_queued`         | The message ended failed, for example it was cancelled before.    |
+| Any of them, error           | `storage_conflict`        | The revision you sent is stale. Read the queue again, then retry. |
+| Send now or promote, error   | `command_not_implemented` | A turn runs and the executor can neither steer nor interrupt.     |
+
+Every send, promote, edit and cancel writes one receipt, and a retry with the same command ID returns it.
+
+## From the SDK and the Node API
+
+The same four operations are `turn.send` (with `delivery`), `turn.queue.promote`, `turn.queue.edit` and `turn.cancel`, next to the read `turn.queue.list`. In `@maiaos/sdk` they are `sendTurn`, `promoteQueuedTurn`, `editQueuedTurn`, `cancelTurn` and `listTurnQueue`. A coordinator's tools carry `turn_queue_promote` beside `turn_send`, `turn_cancel` and `turn_queue_list`; editing a queued turn's text stays with a person.

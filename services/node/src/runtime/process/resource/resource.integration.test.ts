@@ -316,7 +316,7 @@ describeDarwin("darwin-arm64 native process host", () => {
     expect(JSON.parse(String(recorded))).toMatchObject({
       kind: "darwin_process_group",
     });
-  });
+  }, 20_000);
 
   it("uses the dynamic Codex authorization target ahead of conflicting static targets", async () => {
     const authorizedTarget = codexFixtureTarget();

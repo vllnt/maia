@@ -40,7 +40,7 @@ jobs:
   genericity:
     name: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'Deployment-specific identifiers' || 'Identifier scan, run by the fork workflow' }}
     if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Check out source
@@ -54,6 +54,12 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      # Every branch grows from the root commit .github/history-root names;
+      # history from before the public recreate reaches another root. The
+      # full checkout above lets the check read every root. A pull request's
+      # checkout is its merge commit, which reaches the head's roots too.
+      - name: Check that the history grows from the public root
+        run: node scripts/quality/history-root.mjs HEAD
       # The planted fixture holds the canary term. This step fails when the
       # secret lacks it, so a secret that matches nothing never reads as a pass.
       - name: Check that the denylist detects the planted fixture

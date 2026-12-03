@@ -419,7 +419,7 @@ describe("Codex app-server Session conversation", () => {
       ),
     ).toEqual([]);
     const reading = await launchArguments("read");
-    expect(reading.join(" ")).not.toContain("cache");
+    expect(reading.join(" ")).not.toContain(cache);
     expect(reading.join(" ")).not.toContain("shell_environment_policy");
   });
 
@@ -798,6 +798,21 @@ describe("Codex app-server Session conversation", () => {
       method: "thread/resume",
       params: { threadId: "thread_saved" },
     });
+  });
+
+  it("resumes a thread whose history outgrows one exchange's bound", async () => {
+    const { value } = await withConversation(
+      "long-history",
+      (conversation) => Effect.succeed(conversation.binding),
+      {
+        request: {
+          kind: "resume",
+          runtimeSessionId: "thread_long",
+          runtimeThreadId: "thread_long",
+        },
+      },
+    );
+    expect(value.runtimeThreadId).toBe("thread_long");
   });
 });
 

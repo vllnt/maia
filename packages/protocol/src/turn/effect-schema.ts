@@ -199,6 +199,19 @@ export const turnInterruptParametersEffectSchema = Schema.Struct({
   expectedRevision: aggregateRevisionEffectSchema,
   turnId: protocolIdentifierEffectSchema,
 });
+/**
+ * The longest command ID of a message that may interrupt the running turn:
+ * it leaves room for the `.interrupt` step the Node derives from it.
+ */
+const MAX_INTERRUPTING_COMMAND_ID_LENGTH = 118;
+/**
+ * When a message reaches its Session. `queue` waits behind the running turn
+ * and the turns already queued. `now` goes to the running turn: its executor
+ * takes the text into that turn where it can steer, and otherwise the Node
+ * interrupts the turn and runs the message next, ahead of the queue. With no
+ * turn running, both start the message at once.
+ */
+export const turnDeliveryModeEffectSchema = Schema.Literals(["queue", "now"]);
 export const turnSendParametersEffectSchema = Schema.Struct({
   /** Files for the turn, within the limits `turn.attachment.policy` reports. */
   attachments: Schema.optional(
@@ -207,11 +220,23 @@ export const turnSendParametersEffectSchema = Schema.Struct({
       Schema.isMaxLength(MAX_TURN_ATTACHMENTS),
     ),
   ),
+  /** With `delivery: "now"` it holds at most 118 characters. */
   commandId: protocolIdentifierEffectSchema,
+  /** Absent means `queue`. */
+  delivery: Schema.optional(turnDeliveryModeEffectSchema),
   expectedRevision: aggregateRevisionEffectSchema,
   input: turnInputEffectSchema,
   sessionId: protocolIdentifierEffectSchema,
-});
+}).check(
+  Schema.makeFilter(
+    ({ commandId, delivery }) =>
+      delivery !== "now" ||
+      commandId.length <= MAX_INTERRUPTING_COMMAND_ID_LENGTH,
+    {
+      expected: 'a command ID of at most 118 characters with delivery "now"',
+    },
+  ),
+);
 export const turnShowParametersEffectSchema = Schema.Struct({
   turnId: protocolIdentifierEffectSchema,
 });
@@ -248,10 +273,25 @@ export const turnInterruptResultEffectSchema = Schema.Struct({
   receipt: commandReceiptEffectSchema,
   turn: turnEffectSchema,
 });
+/** How the executor takes a steer; `interrupt-restart` discards the running turn's in-flight work. */
+const turnSteerPathEffectSchema = Schema.Literals([
+  "interrupt-restart",
+  "native",
+]);
+/**
+ * `delivery` says whether the command was new or a replay. `path` and
+ * `sourceTurnId` are present when the message reached a running turn with
+ * `delivery: "now"`, and `sourceTurnId` names that turn. On `native` it took
+ * the text and `turn` is that same turn, since no new turn exists. On
+ * `interrupt-restart` the Node interrupted it and `turn` is the new turn,
+ * first in the queue. Without `path`, `turn` is the new queued turn.
+ */
 export const turnSendResultEffectSchema = Schema.Struct({
   delivery: Schema.Literals(["new", "duplicate"]),
   method: Schema.Literal("turn.send"),
+  path: Schema.optional(turnSteerPathEffectSchema),
   receipt: commandReceiptEffectSchema,
+  sourceTurnId: Schema.optional(protocolIdentifierEffectSchema),
   turn: turnEffectSchema,
 });
 export const turnShowResultEffectSchema = Schema.Struct({
@@ -272,11 +312,6 @@ export const turnAttachmentPolicyResultEffectSchema = Schema.Struct({
   method: Schema.Literal("turn.attachment.policy"),
   sessionId: protocolIdentifierEffectSchema,
 });
-/** How the executor takes a steer; `interrupt-restart` discards the running turn's in-flight work. */
-const turnSteerPathEffectSchema = Schema.Literals([
-  "interrupt-restart",
-  "native",
-]);
 /** What a steer will do, and the path it takes; the confirmation sends nothing before it. */
 export const turnSteerPreviewResultEffectSchema = Schema.Struct({
   ...turnSteerConfirmation,
@@ -367,6 +402,53 @@ export const turnCancelResultEffectSchema = Schema.Struct({
   turn: turnEffectSchema,
 });
 
+export const turnQueuePromoteParametersEffectSchema = Schema.Struct({
+  commandId: protocolIdentifierEffectSchema.check(
+    Schema.isMaxLength(MAX_INTERRUPTING_COMMAND_ID_LENGTH),
+  ),
+  /** The queued turn's own revision, as `turn.queue.list` shows it. */
+  expectedRevision: aggregateRevisionEffectSchema,
+  turnId: protocolIdentifierEffectSchema,
+});
+export const turnQueuePromoteResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("turn.queue.promote"),
+  /**
+   * `promoted`: the turn sat in the queue and now goes as `delivery: "now"`
+   * does. `already_dispatched`: the turn left the queue first (dispatching,
+   * running or past it), so the promote changed nothing. Both carry a
+   * receipt, and a replay returns the same one.
+   */
+  outcome: Schema.Literals(["promoted", "already_dispatched"]),
+  /**
+   * `interrupt-restart` when a turn was running, which `sourceTurnId`
+   * names: the Node interrupted it and this turn runs next. A promote never
+   * steers, so its text runs once, as this turn. Both are absent when none
+   * was running, and the turn then starts first.
+   */
+  path: Schema.optional(Schema.Literal("interrupt-restart")),
+  receipt: commandReceiptEffectSchema,
+  sourceTurnId: Schema.optional(protocolIdentifierEffectSchema),
+  /** The turn the promote named, as it stands now. */
+  turn: turnEffectSchema,
+});
+
+export const turnQueueEditParametersEffectSchema = Schema.Struct({
+  commandId: protocolIdentifierEffectSchema,
+  /** The queued turn's own revision, as `turn.queue.list` shows it. */
+  expectedRevision: aggregateRevisionEffectSchema,
+  /** The text that replaces the queued turn's; its files and its place in the queue stay. */
+  input: turnInputEffectSchema,
+  turnId: protocolIdentifierEffectSchema,
+});
+/** `turn` is the queued turn with its new text and revision. The Node refuses a turn that left the queue with `turn_not_queued`. */
+export const turnQueueEditResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("turn.queue.edit"),
+  receipt: commandReceiptEffectSchema,
+  turn: turnEffectSchema,
+});
+
 export const turnQueueListParametersEffectSchema = Schema.Struct({
   sessionId: protocolIdentifierEffectSchema,
 });
@@ -412,8 +494,16 @@ export const turnRequestPayloadEffectSchema = Schema.Union([
     parameters: turnCancelParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("turn.queue.edit"),
+    parameters: turnQueueEditParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("turn.queue.list"),
     parameters: turnQueueListParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("turn.queue.promote"),
+    parameters: turnQueuePromoteParametersEffectSchema,
   }),
   Schema.Struct({
     method: Schema.Literal("turn.interrupt"),
@@ -444,7 +534,9 @@ export const turnRequestPayloadEffectSchema = Schema.Union([
 export const turnSuccessResultEffectSchema = Schema.Union([
   turnAttachmentPolicyResultEffectSchema,
   turnCancelResultEffectSchema,
+  turnQueueEditResultEffectSchema,
   turnQueueListResultEffectSchema,
+  turnQueuePromoteResultEffectSchema,
   turnInterruptResultEffectSchema,
   turnSendResultEffectSchema,
   turnShowResultEffectSchema,

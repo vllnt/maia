@@ -159,6 +159,8 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "terminal.session.signal",
   "turn.cancel",
   "turn.interrupt",
+  "turn.queue.edit",
+  "turn.queue.promote",
   "turn.send",
   "voice.pi.relay",
   "webhooks.change.confirm",

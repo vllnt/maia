@@ -87,6 +87,39 @@ describe("Session start directory", () => {
     const outcome = await resolve(join(base, "outside"));
     expect(JSON.stringify(outcome)).not.toContain(base);
   });
+
+  it("starts outside the root only in a folder the same-repository check accepts (SELF-FU4)", async () => {
+    const asked: string[] = [];
+    const resolveWith = (requested: string) =>
+      Effect.runPromise(
+        Effect.result(
+          resolveStartDirectory(root, requested, (path) => {
+            asked.push(path);
+            return Effect.succeed(path === join(base, "outside"));
+          }),
+        ),
+      );
+    expect(await resolveWith(join(base, "outside"))).toMatchObject({
+      success: { path: join(base, "outside") },
+    });
+    expect(await resolveWith("escape")).toMatchObject({
+      success: { path: join(base, "outside") },
+    });
+    expect(await resolveWith(join(base, "start"))).toMatchObject({
+      failure: { code: "path_invalid" },
+    });
+    expect(await resolveWith("missing")).toMatchObject({
+      failure: { code: "path_invalid" },
+    });
+    expect(await resolveWith("packages")).toMatchObject({
+      success: { path: join(root, "packages") },
+    });
+    expect(asked).toEqual([
+      join(base, "outside"),
+      join(base, "outside"),
+      join(base, "start"),
+    ]);
+  });
 });
 
 const identityOf = (path: string) =>

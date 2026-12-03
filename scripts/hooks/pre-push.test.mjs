@@ -16,6 +16,7 @@ import {
   runIsolatedGit,
 } from "../lib/process.mjs";
 import { runStamped } from "../quality/gate-stamp.mjs";
+import { historyRootFix } from "../quality/history-root.mjs";
 
 import {
   checkSignatures,
@@ -826,4 +827,98 @@ void test("the hook runs the quick checks, never the gate that builds and tests"
     "--since",
     "abc123",
   ]);
+});
+
+/**
+ * The hook's decisions for a push to a repository whose public root is
+ * `historyRoot`, with a gate that counts its calls.
+ * @param {string} root @param {string} input @param {string} historyRoot
+ */
+const decideRooted = async (root, input, historyRoot) => {
+  /** @type {Array<string | undefined>} */
+  const gateCalls = [];
+  const outcome = await prePushOutcome({
+    base: "main",
+    gate: (since) => {
+      gateCalls.push(since);
+      return Promise.resolve({ name: "gate", problems: [], seconds: 0 });
+    },
+    historyRoot,
+    input,
+    remote: "origin",
+    root,
+  });
+  return { gateCalls, outcome };
+};
+
+void test("passes a branch rooted at the public root", async (context) => {
+  const { imitation, legacy, root, tip } = signedRepository(context);
+  const { gateCalls, outcome } = await decideRooted(
+    root,
+    update(tip, imitation),
+    legacy,
+  );
+  assert.equal(gateCalls.length, 1);
+  assert.deepEqual(
+    outcome.steps.map(({ name, problems }) => [name, problems.length]),
+    [
+      ["Commit signatures", 0],
+      ["History root", 0],
+      ["gate", 0],
+    ],
+  );
+});
+
+void test("refuses a branch whose history reaches another root before the gate runs", async (context) => {
+  const { imitation, legacy, root, tip } = signedRepository(context);
+  const { signed } = commitWriter(root);
+  const stale = signed("stale tip", signed("stale root"));
+  // An old clone's tracking refs hold the old history, so the new commits the
+  // signature step reads are none: the root check reads the whole history.
+  track(root, "origin/main", stale);
+  const inputs = [
+    update(stale, zero),
+    update(stale, tip),
+    `refs/tags/old ${stale} refs/tags/old ${zero}\n` + update(tip, imitation),
+  ];
+  const decisions = await Promise.all(
+    inputs.map((input) => decideRooted(root, input, legacy)),
+  );
+  decisions.forEach(({ gateCalls, outcome }) => {
+    assert.deepEqual(gateCalls, [], "the gate never runs");
+    assert.equal(outcome.summary, "foreign history");
+    const [signatures, roots] = outcome.steps;
+    assert.deepEqual(signatures?.problems, []);
+    assert.equal(roots?.name, "History root");
+    assert.equal(roots.fix, historyRootFix);
+    assert.match(roots.problems[0] ?? "", /^1 root commit\(s\) other than /u);
+  });
+});
+
+void test("checks no root for a push of deletions or of nothing", async (context) => {
+  const { legacy, root, tip } = signedRepository(context);
+  const decisions = await Promise.all(
+    [`(delete) ${zero} refs/heads/x ${tip}\n`, ""].map((input) =>
+      decideRooted(root, input, legacy),
+    ),
+  );
+  decisions.forEach(({ gateCalls, outcome }) => {
+    assert.deepEqual([gateCalls, outcome.steps], [[], []]);
+  });
+});
+
+void test("notes a clone that names no valid root and runs the other checks", async (context) => {
+  const { imitation, root, tip } = signedRepository(context);
+  const { gateCalls, outcome } = await decideRooted(
+    root,
+    update(tip, imitation),
+    "",
+  );
+  assert.equal(gateCalls.length, 1);
+  const roots = outcome.steps.find(({ name }) => name === "History root");
+  assert.deepEqual(roots?.problems, []);
+  assert.match(
+    (roots?.notes ?? []).join(" "),
+    /^not checked: .*missing or holds no commit SHA/u,
+  );
 });

@@ -1,8 +1,11 @@
 import type {
   LocalNodeRequestPayload,
   Session,
+  Turn,
   TurnAttachmentPolicyResult,
   TurnInterruptResult,
+  TurnQueueEditResult,
+  TurnQueuePromoteResult,
   TurnResult,
   TurnSendResult,
   TurnSteerConfirmResult,
@@ -13,7 +16,7 @@ import {
   GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
   parseSessionCommandLine,
 } from "@maiaos/protocol";
-import { Clock, Effect, Result } from "effect";
+import { Clock, Effect, Option, Result } from "effect";
 
 import { commandReceiptFromPersisted } from "../../../command-receipt/storage/index.js";
 import { defaultTurnAttachmentLimits } from "../../../configuration/index.js";
@@ -31,14 +34,18 @@ import type { NodeDatabaseResource } from "../../../storage/database/index.js";
 import type { PersistedCommandResult } from "../../../storage/journal/index.js";
 import {
   denyHostSession,
+  requireOperatorForHostSession,
   requirePrompterForHostSession,
 } from "../../host-authority/index.js";
 import {
   type CheckedTurnSendParameters,
   checkTurnText,
+  nativeSendCommand,
   nativeSteerCommand,
   type TurnInterruptClaim,
   turnInterruptRequestDigest,
+  turnQueueEditRequestDigest,
+  turnQueuePromoteRequestDigest,
   turnSendRequestDigest,
   turnSendResultFromCommand,
 } from "../storage/index.js";
@@ -63,7 +70,9 @@ type TurnRequest = Extract<
       | "turn.attachment.policy"
       | "turn.cancel"
       | "turn.interrupt"
+      | "turn.queue.edit"
       | "turn.queue.list"
+      | "turn.queue.promote"
       | "turn.send"
       | "turn.show"
       | "turn.steer.confirm"
@@ -241,12 +250,16 @@ const findPersistedTurnSend = Effect.fn("Turn.findPersistedSend")(function* (
 const persistOrReplayTurn = Effect.fn("Turn.persistOrReplay")(function* (
   database: TurnRequestDatabase,
   request: Extract<TurnRequest, { readonly method: "turn.send" }>,
-  actorId: string,
+  sender: { readonly actorId: string; readonly interruptRunning: boolean },
 ) {
-  const existing = yield* findPersistedTurnSend(database, request, actorId);
+  const existing = yield* findPersistedTurnSend(
+    database,
+    request,
+    sender.actorId,
+  );
   if (existing !== undefined) return existing;
   return yield* database.sendTurn({
-    actorId,
+    ...sender,
     parameters: request.parameters,
     requestDigest: turnSendRequestDigest(request.parameters),
   });
@@ -296,13 +309,17 @@ const checkTurnLine = Effect.fn("Turn.checkText")(function* (
   return typeof checked === "string" ? checked : yield* Effect.fail(checked);
 });
 
-/** Sends a turn as `actorId`: the operator, or a parent Session steering its child (D-151). */
+/**
+ * Sends a turn as `actorId`: the operator, or a parent Session steering its
+ * child (D-151). `delivery: "now"` reaches the running turn; any other send
+ * queues behind it (D-437).
+ */
 export const sendTurnRequest = Effect.fn("Turn.send")(function* (
   services: TurnRequestServices,
   request: SendRequest,
   actorId: string = LOCAL_USER_ACTOR_ID,
-) {
-  const { input, sessionId } = request.parameters;
+): Effect.fn.Return<TurnSendResult, NodeRuntimeError> {
+  const { delivery, input, sessionId } = request.parameters;
   const text = yield* checkTurnLine(
     services,
     input.text,
@@ -311,14 +328,13 @@ export const sendTurnRequest = Effect.fn("Turn.send")(function* (
       ({ session }) => session,
     ),
   );
-  return yield* queueTurnRequest(
-    services,
-    {
-      ...request,
-      parameters: { ...request.parameters, input: { ...input, text } },
-    },
-    actorId,
-  );
+  const checked = {
+    ...request,
+    parameters: { ...request.parameters, input: { ...input, text } },
+  };
+  return delivery === "now"
+    ? yield* sendNowRequest(services, checked, actorId)
+    : yield* queueTurnRequest(services, checked, actorId);
 });
 
 /** The Session states a stop ends; a stopped or archived Session has nothing to end. */
@@ -383,16 +399,18 @@ export const admitGoalBudget = Effect.fn("Turn.admitGoalBudget")(function* (
 
 /**
  * Queues a turn whose text the guard checked, or replays the one its command
- * ID recorded; `session.command.*` queues a confirmed command line through it.
- * It checks the queue's refusals before the goal budget counts the turn, so
- * a refused turn, retried or not, spends no budget.
+ * ID recorded. `interruptRunning` belongs to a `delivery: "now"` send whose
+ * turn the Node then interrupts. It checks the queue's refusals before the
+ * goal budget counts the turn, so a refused turn, retried or not, spends no
+ * budget.
  */
-export const queueTurnRequest = Effect.fn("Turn.queue")(function* (
+const queueCheckedTurn = Effect.fn("Turn.queueChecked")(function* (
   services: TurnRequestServices,
   request: CheckedSendRequest,
-  actorId: string,
+  sender: { readonly actorId: string; readonly interruptRunning: boolean },
 ) {
   const { attachments, sessionId } = request.parameters;
+  const { actorId } = sender;
   yield* requirePrompterForHostSession(services.database, sessionId, actorId);
   const replayed = yield* findPersistedTurnSend(
     services.database,
@@ -406,14 +424,21 @@ export const queueTurnRequest = Effect.fn("Turn.queue")(function* (
   yield* services.memoryHeadroom ?? Effect.void;
   yield* services.database.checkTurnSend?.(request.parameters) ?? Effect.void;
   yield* admitGoalBudget(services, sessionId, actorId);
-  const result = yield* persistOrReplayTurn(
-    services.database,
-    request,
-    actorId,
-  );
+  const result = yield* persistOrReplayTurn(services.database, request, sender);
   yield* wakeQueuedTurn(runtime, sessionId);
   return result;
 });
+
+/**
+ * Queues a turn behind the running one and the turns already waiting;
+ * `session.command.*` queues a confirmed command line through it.
+ */
+export const queueTurnRequest = (
+  services: TurnRequestServices,
+  request: CheckedSendRequest,
+  actorId: string,
+): ReturnType<typeof queueCheckedTurn> =>
+  queueCheckedTurn(services, request, { actorId, interruptRunning: false });
 
 const publicTurnInterruptResult = (
   delivery: "duplicate" | "new",
@@ -724,17 +749,25 @@ const steerSend = (bound: SteerBinding, sessionId: string): SendRequest => ({
   },
 });
 
-const steerInterrupt = (
-  bound: SteerBinding,
+/** The Node's own interrupt of a running turn, under an ID derived from the command that asked for it. */
+const derivedInterrupt = (
+  commandId: string,
   sessionRevision: string,
+  turnId: string,
 ): InterruptRequest => ({
   method: "turn.interrupt",
   parameters: {
-    commandId: `${bound.commandId}.interrupt`,
+    commandId: `${commandId}.interrupt`,
     expectedRevision: sessionRevision,
-    turnId: bound.turnId,
+    turnId,
   },
 });
+
+const steerInterrupt = (
+  bound: SteerBinding,
+  sessionRevision: string,
+): InterruptRequest =>
+  derivedInterrupt(bound.commandId, sessionRevision, bound.turnId);
 
 /**
  * What a steer will do and the path it takes. A turn that is not running, a
@@ -995,6 +1028,250 @@ const steerConfirmRequest = Effect.fn("Turn.steerConfirm")(function* (
   return { ...sent, method: "turn.steer.confirm", path: target.path, source };
 });
 
+/**
+ * How a message reaches the Session's running turn now, read before any
+ * write. With no running turn there is no path: the message goes first in
+ * the queue and starts at once. An executor that declares `steer` hands text
+ * to the turn it holds live (`native`). Files, and any other executor, take
+ * the interrupt (`interrupt-restart`). An executor that can do neither
+ * refuses, naming the capability it lacks, and the Node writes nothing. A
+ * running turn its executor no longer holds takes no input, so the message
+ * waits first in the queue behind it.
+ */
+const nowTarget = Effect.fn("Turn.nowTarget")(function* (
+  services: TurnRequestServices,
+  sessionId: string,
+  carriesFiles: boolean,
+) {
+  const { activeTurn } = yield* services.database.readTurnQueue(sessionId);
+  if (activeTurn?.state !== "running") return;
+  const { session } = yield* services.database.showSession(sessionId);
+  const { path, runtime } = yield* steerExecutor(services, session);
+  if (path !== "native" || carriesFiles)
+    return { path: "interrupt-restart" } as const;
+  const { turn } = yield* services.database.showTurn(activeTurn.id);
+  const executor = yield* runtime;
+  const live = yield* Effect.option(liveRuntimeTurnId(executor, turn));
+  if (Option.isNone(live)) return;
+  return { executor, path, runtimeTurnId: live.value, session, turn } as const;
+});
+
+type NativeNowTarget = Extract<
+  Effect.Success<ReturnType<typeof nowTarget>>,
+  { readonly path: "native" }
+>;
+
+/**
+ * Interrupts the running turn a `now` delivery named. The message already
+ * stands first in the queue, so a turn that ended by itself before the
+ * interrupt landed leaves nothing to interrupt and the delivery holds.
+ */
+const interruptForNow = Effect.fn("Turn.interruptForNow")(function* (
+  services: TurnRequestServices,
+  request: InterruptRequest,
+) {
+  yield* interruptTurnRequest(services, request).pipe(
+    Effect.catch((error) =>
+      services.database
+        .showTurn(request.parameters.turnId)
+        .pipe(
+          Effect.flatMap(({ turn }) =>
+            turn.state === "running" ? Effect.fail(error) : Effect.void,
+          ),
+        ),
+    ),
+  );
+});
+
+/**
+ * Hands a `delivery: "now"` send to the running turn through its executor and
+ * records the send's receipt. The send makes no turn: its result names the
+ * running one. The executor remembers the command IDs the live turn took, so
+ * a retry after a failed commit reaches it again and delivers nothing twice.
+ */
+const steerNowRequest = Effect.fn("Turn.steerNow")(function* (
+  services: TurnRequestServices,
+  request: CheckedSendRequest,
+  sender: { readonly actorId: string; readonly target: NativeNowTarget },
+) {
+  const { commandId, input } = request.parameters;
+  const { executor, runtimeTurnId, session, turn } = sender.target;
+  yield* requireSteerRevision(session, request.parameters);
+  yield* executor.steerRunningTurn({
+    commandId,
+    message: input.text,
+    runtimeTurnId,
+    sessionId: session.id,
+  });
+  const committed = yield* services.database.commit(
+    nativeSendCommand(
+      {
+        actorId: sender.actorId,
+        commandId,
+        requestDigest: turnSendRequestDigest(request.parameters),
+        sessionId: session.id,
+        turnId: turn.id,
+      },
+      turn,
+    ),
+  );
+  return yield* decodePersistedTurnSend(commandId, committed);
+});
+
+/** Delivers a new `now` send on the path the Session's state names: into the running turn, or first in the queue. */
+const deliverNow = Effect.fn("Turn.deliverNow")(function* (
+  services: TurnRequestServices,
+  request: CheckedSendRequest,
+  actorId: string,
+) {
+  const { attachments, sessionId } = request.parameters;
+  const target = yield* nowTarget(
+    services,
+    sessionId,
+    attachments !== undefined,
+  );
+  return target?.path === "native"
+    ? yield* steerNowRequest(services, request, { actorId, target })
+    : yield* queueCheckedTurn(services, request, {
+        actorId,
+        interruptRunning: target !== undefined,
+      });
+});
+
+/**
+ * Sends a message that reaches its Session now (D-437), under one receipt and
+ * without a preview (D-357). The Node picks the path. With no turn running the
+ * message goes first in the queue and starts at once. A running turn takes
+ * the text where its executor steers. Otherwise the message goes first in the
+ * queue and the Node interrupts the running turn, so the message survives a
+ * failed interrupt and no turn runs twice. A retry with the same command ID
+ * replays the receipt and finishes an interrupt left half done.
+ */
+const sendNowRequest = Effect.fn("Turn.sendNow")(function* (
+  services: TurnRequestServices,
+  request: CheckedSendRequest,
+  actorId: string,
+): Effect.fn.Return<TurnSendResult, NodeRuntimeError> {
+  const { commandId, sessionId } = request.parameters;
+  yield* requireOperatorForHostSession(services.database, sessionId, actorId);
+  const sent =
+    (yield* findPersistedTurnSend(services.database, request, actorId)) ??
+    (yield* deliverNow(services, request, actorId));
+  if (sent.path === "interrupt-restart" && sent.sourceTurnId !== undefined)
+    yield* interruptForNow(
+      services,
+      derivedInterrupt(commandId, sent.turn.sessionRevision, sent.sourceTurnId),
+    );
+  return sent;
+});
+
+type PromoteCommand = Pick<
+  Parameters<TurnQueueDatabase["promoteTurn"]>[0],
+  "actorId" | "parameters" | "requestDigest"
+>;
+
+/**
+ * A promote the Node has no record of, for a turn that still waits at the
+ * revision its caller read. Storage answers every other promote by itself.
+ */
+const promoteIsOpen = Effect.fn("Turn.promoteIsOpen")(function* (
+  services: TurnRequestServices,
+  command: PromoteCommand,
+  turn: Turn,
+) {
+  const { commandId, expectedRevision } = command.parameters;
+  const recorded = yield* services.database.findCommand({
+    actorId: command.actorId,
+    commandId,
+    method: "turn.queue.promote",
+    requestDigest: command.requestDigest,
+  });
+  return (
+    recorded === undefined &&
+    turn.state === "queued" &&
+    turn.revision === expectedRevision
+  );
+});
+
+/**
+ * Whether a promote interrupts the running turn, decided before any write.
+ * A promote never steers, even where the executor could (D-357): the queued
+ * turn's text reaches the executor when that turn runs and at no other time,
+ * so no dispatch, edit or cancel racing the promote can deliver it twice or
+ * after a cancel.
+ */
+const promoteInterrupts = Effect.fn("Turn.promoteInterrupts")(function* (
+  services: TurnRequestServices,
+  command: PromoteCommand,
+  turn: Turn,
+) {
+  if (!(yield* promoteIsOpen(services, command, turn))) return false;
+  const target = yield* nowTarget(
+    services,
+    turn.sessionId,
+    turn.attachments !== undefined,
+  );
+  return target !== undefined;
+});
+
+/**
+ * Delivers one queued turn now on the `interrupt-restart` path, or reports
+ * that a dispatch got there first. The promoted turn goes first in the queue
+ * under the write lock, the Node wakes the Session so an idle one starts it
+ * at once, and the Node interrupts the turn that runs. A retry with the same
+ * command ID replays the receipt and finishes an interrupt left half done.
+ */
+const promoteQueuedTurnRequest = Effect.fn("Turn.queuePromote")(function* (
+  services: TurnRequestServices,
+  request: Extract<TurnRequest, { readonly method: "turn.queue.promote" }>,
+): Effect.fn.Return<TurnQueuePromoteResult, NodeRuntimeError> {
+  const { parameters } = request;
+  const command = {
+    actorId: LOCAL_USER_ACTOR_ID,
+    parameters,
+    requestDigest: turnQueuePromoteRequestDigest(parameters),
+  };
+  const { turn } = yield* services.database.showTurn(parameters.turnId);
+  const interruptRunning = yield* promoteInterrupts(services, command, turn);
+  const { interruptAt, result } = yield* services.database.promoteTurn({
+    ...command,
+    interruptRunning,
+  });
+  if (result.turn.state === "queued")
+    yield* selectTurnRuntime(services, turn.sessionId).pipe(
+      Effect.flatMap((runtime) => wakeQueuedTurn(runtime, turn.sessionId)),
+      Effect.ignore,
+    );
+  if (interruptAt !== undefined && result.sourceTurnId !== undefined)
+    yield* interruptForNow(
+      services,
+      derivedInterrupt(parameters.commandId, interruptAt, result.sourceTurnId),
+    );
+  return result;
+});
+
+/** Replaces a queued turn's text once it passed the declared-command guard, as a sent turn's did (D-327). */
+const editQueuedTurnRequest = Effect.fn("Turn.queueEdit")(function* (
+  services: TurnRequestServices,
+  request: Extract<TurnRequest, { readonly method: "turn.queue.edit" }>,
+): Effect.fn.Return<TurnQueueEditResult, NodeRuntimeError> {
+  const { input, turnId } = request.parameters;
+  const { turn } = yield* services.database.showTurn(turnId);
+  const text = yield* checkTurnLine(
+    services,
+    input.text,
+    Effect.map(
+      services.database.showSession(turn.sessionId),
+      ({ session }) => session,
+    ),
+  );
+  return yield* services.database.editTurn({
+    actorId: LOCAL_USER_ACTOR_ID,
+    parameters: { ...request.parameters, input: { ...input, text } },
+    requestDigest: turnQueueEditRequestDigest(request.parameters),
+  });
+});
+
 const showTurnRequest = Effect.fn("Turn.show")(function* (
   services: TurnRequestServices,
   request: Extract<TurnRequest, { readonly method: "turn.show" }>,
@@ -1025,6 +1302,37 @@ const attachmentPolicyRequest = Effect.fn("Turn.attachmentPolicy")(function* (
   };
 });
 
+/** The requests that read or change what waits in a Session's queue. */
+const executeQueueRequest = Effect.fn("Turn.executeQueueRequest")(function* (
+  services: TurnRequestServices,
+  request: Extract<
+    TurnRequest,
+    {
+      readonly method:
+        | "turn.cancel"
+        | "turn.queue.edit"
+        | "turn.queue.list"
+        | "turn.queue.promote";
+    }
+  >,
+): Effect.fn.Return<TurnResult, NodeRuntimeError> {
+  switch (request.method) {
+    case "turn.cancel":
+      return yield* cancelQueuedTurnRequest(
+        services.database,
+        request.parameters,
+      );
+    case "turn.queue.edit":
+      return yield* editQueuedTurnRequest(services, request);
+    case "turn.queue.list":
+      return yield* services.database.readTurnQueue(
+        request.parameters.sessionId,
+      );
+    case "turn.queue.promote":
+      return yield* promoteQueuedTurnRequest(services, request);
+  }
+});
+
 export const executeTurnRequest = Effect.fn("Turn.executeRequest")(function* (
   services: TurnRequestServices,
   request: TurnRequest,
@@ -1033,16 +1341,12 @@ export const executeTurnRequest = Effect.fn("Turn.executeRequest")(function* (
     case "turn.attachment.policy":
       return yield* attachmentPolicyRequest(services, request);
     case "turn.cancel":
-      return yield* cancelQueuedTurnRequest(
-        services.database,
-        request.parameters,
-      );
+    case "turn.queue.edit":
+    case "turn.queue.list":
+    case "turn.queue.promote":
+      return yield* executeQueueRequest(services, request);
     case "turn.interrupt":
       return yield* interruptTurnRequest(services, request);
-    case "turn.queue.list":
-      return yield* services.database.readTurnQueue(
-        request.parameters.sessionId,
-      );
     case "turn.send":
       return yield* sendTurnRequest(services, request, LOCAL_USER_ACTOR_ID);
     case "turn.show":

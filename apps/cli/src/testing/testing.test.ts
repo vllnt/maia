@@ -34,14 +34,14 @@ import {
 const REMOTE_LEAVES = treeNodes().filter(
   (node) => isNodeBacked(node) && node.remote !== false,
 );
-const REMOTE_LEAF_COUNT = 283;
+const REMOTE_LEAF_COUNT = 288;
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, a file to read, or a cross-field rule. */
 const GATED_LEAVES = {
   confirmation: 20,
   file: 1,
   input: 15,
   person: 6,
-  stdin: 11,
+  stdin: 12,
 };
 const NODE_NAME = "probe-node";
 const HEX = "0123456789abcdef0123456789abcdef";
@@ -133,7 +133,7 @@ const NO_NODE_CONNECTOR = scriptedConnector(
   ),
 );
 const BODY_FROM_STDIN = () => Effect.succeed("body");
-const REACHING_LEAF_COUNT = 223;
+const REACHING_LEAF_COUNT = 227;
 
 const VERSION = "0.1.0-nightly.20261023.1";
 
@@ -726,6 +726,7 @@ void test("setup and node list print one ok:true line under --json", async () =>
   const local = await execSetup([
     "--json",
     "setup",
+    "--no-project",
     "--command-id",
     "command_setup",
   ]);

@@ -33,6 +33,11 @@ operator without an Invocation attachment may call these operations.
   vendor login is reused.
 - Custody stays with the vendor CLI. The record never carries a token, and Node
   never reads the vendor credential file or Keychain entry.
+- `endpoint` (optional, system-default vendor accounts only) is
+  `{ credential: "cli-config", host }`: the CLI's own config names a custom
+  endpoint and a credential helper, and the CLI runs that helper itself. Maia
+  keeps the host alone, never the helper command, its output or a key
+  (`connection.create` takes it as `endpointHost`; `maia setup` sets it).
 - `maxConcurrentSessions` is `1..64` (Node defaults to 2). `connection.capacity.set`
   changes it at an exact revision; a lower cap does not stop running Sessions,
   it only refuses new admissions until enough of them end.

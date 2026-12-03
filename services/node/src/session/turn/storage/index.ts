@@ -46,10 +46,18 @@ export {
   readForkTurn,
   showTurn,
 } from "./queries.js";
-export { cancelQueuedTurn, readTurnQueue } from "./queue.js";
+export {
+  cancelQueuedTurn,
+  editQueuedTurn,
+  type PromotedTurn,
+  promoteQueuedTurn,
+  readTurnQueue,
+} from "./queue.js";
 export {
   turnCancelRequestDigest,
   turnInterruptRequestDigest,
+  turnQueueEditRequestDigest,
+  turnQueuePromoteRequestDigest,
   turnSendRequestDigest,
 } from "./request-digest.js";
 export {
@@ -59,4 +67,4 @@ export {
   sendTurn,
   turnSendResultFromCommand,
 } from "./send.js";
-export { nativeSteerCommand } from "./steer.js";
+export { nativeSendCommand, nativeSteerCommand } from "./steer.js";

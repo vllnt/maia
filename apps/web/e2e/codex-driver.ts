@@ -1,4 +1,10 @@
 /**
+ * The Codex version the stand-in reports; every test Node that runs it
+ * expects this version.
+ */
+export const CODEX_DRIVER_VERSION = "0.153.4";
+
+/**
  * TEST INFRASTRUCTURE. The source of a stand-in for the Codex app-server: the
  * JSON lines the Node exchanges with it to start a Session, run a turn and
  * read the thread back. It keeps each thread's items and token total in a
@@ -35,7 +41,7 @@ const breakdown = (input, output) => ({ cachedInputTokens: Math.floor(input / 4)
 const answers = {
   "account/rateLimits/read": () => ({ rateLimits: { primary: null, secondary: null } }),
   "account/read": () => ({ account: { planType: "pro", type: "chatgpt" }, requiresOpenaiAuth: true }),
-  initialize: () => ({ codexHome: "/private/codex", platformFamily: "unix", platformOs: "linux", userAgent: "maia_node/0.153.4 (test)" }),
+  initialize: () => ({ codexHome: "/private/codex", platformFamily: "unix", platformOs: "linux", userAgent: "maia_node/${CODEX_DRIVER_VERSION} (test)" }),
   "mcpServerStatus/list": () => ({ data: [], nextCursor: null }),
   "thread/list": () => ({ data: [], nextCursor: null }),
   "thread/read": ({ includeTurns, threadId }) => ({ thread: { historyMode: "legacy", id: threadId, ...(includeTurns ? { turns: [{ id: "turn_web", items: stateOf(threadId).items }] } : {}) } }),

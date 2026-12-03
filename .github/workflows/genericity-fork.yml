@@ -24,13 +24,12 @@ permissions:
 # job is skipped under another name: a skipped job reports success, and the
 # required name must carry the result of the scan, never that. A missing or
 # empty secret fails the job as unverified (exit 2), as in genericity.yml.
-# Like every job, it runs on a GitHub-hosted runner once the repository is
-# public, so a fork's run never reaches a self-hosted runner (D-465).
+# Like every job, it runs on a GitHub-hosted runner.
 jobs:
   genericity:
     name: ${{ github.event.pull_request.head.repo.full_name != github.repository && 'Deployment-specific identifiers' || 'Identifier scan of a fork, not needed here' }}
     if: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
-    runs-on: ${{ github.event.repository.private && 'linux-2vcpu' || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       # No ref: the base branch, never the pull request.

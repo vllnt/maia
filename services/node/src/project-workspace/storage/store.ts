@@ -277,7 +277,7 @@ const requireRepositoryIdentityAvailable = (
   if (existing !== undefined) {
     throw makeNodeRuntimeError(
       "storage_conflict",
-      "The Git repository is already registered.",
+      "The Git repository is already registered as a Project; a worktree of it is a checkout of that Project, not a new one.",
     );
   }
 };

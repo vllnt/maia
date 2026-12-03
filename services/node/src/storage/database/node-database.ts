@@ -63,6 +63,7 @@ import type {
   TurnAttachmentLimits,
   TurnCancelParameters,
   TurnCancelResult,
+  TurnQueueEditResult,
   TurnQueueListResult,
   TurnSendParameters,
   TurnSendResult,
@@ -258,6 +259,7 @@ import {
   makeSessionWorktreeStore,
   readPlacement,
   readSessionActivation,
+  readSessionDefaults,
   type SessionActivationFailureReason,
   type SessionLifecycleDatabaseOperations,
   type SessionPiProviderSelection,
@@ -298,6 +300,7 @@ import {
   claimNextQueuedTurn,
   claimPreparedTurnInterrupt,
   completeTurn,
+  editQueuedTurn,
   failPendingSessionTurns,
   failPendingSessionTurnsForRepositoryChange,
   failTurn,
@@ -307,6 +310,8 @@ import {
   listManagedPiHistory,
   markTurnRunning,
   prepareTurnInterrupt,
+  type PromotedTurn,
+  promoteQueuedTurn,
   readForkTurn,
   readTurnAttachmentContent,
   readTurnInterrupt,
@@ -627,6 +632,9 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly platform: TerminalPlatform;
       readonly requestDigest: string;
     }) => Effect.Effect<TerminalCreateResult, NodeRuntimeError>;
+    readonly editTurn: (
+      input: Parameters<typeof editQueuedTurn>[1],
+    ) => Effect.Effect<TurnQueueEditResult, NodeRuntimeError>;
     readonly failPendingSessionTurns: (
       sessionId: string,
     ) => Effect.Effect<number, NodeRuntimeError>;
@@ -756,6 +764,9 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly parameters: TurnInterruptParameters;
       readonly requestDigest: string;
     }) => Effect.Effect<TurnInterruptResult, NodeRuntimeError>;
+    readonly promoteTurn: (
+      input: Parameters<typeof promoteQueuedTurn>[1],
+    ) => Effect.Effect<PromotedTurn, NodeRuntimeError>;
     readonly readCodexIntegrationPlan: (
       planId: string,
     ) => Effect.Effect<
@@ -790,6 +801,13 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly executor: string;
       readonly recordedAt: string;
     }) => Effect.Effect<ReturnType<typeof readPlacement>, NodeRuntimeError>;
+    /** What a create that names no selection takes: the Project of a directory and the person's last-used executor there. */
+    readonly readSessionDefaults: (
+      input: Parameters<typeof readSessionDefaults>[1],
+    ) => Effect.Effect<
+      ReturnType<typeof readSessionDefaults>,
+      NodeRuntimeError
+    >;
     /** The harness version the Session's runtime last reported, if it reported one. */
     readonly readSessionHarnessVersion: (
       sessionId: string,
@@ -876,6 +894,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly secretRecords: SecretRecords;
     readonly sendTurn: (input: {
       readonly actorId: string;
+      /** With `delivery: "now"`: interrupt the turn found running. */
+      readonly interruptRunning?: boolean;
       readonly parameters: TurnSendParameters;
       readonly requestDigest: string;
     }) => Effect.Effect<TurnSendResult, NodeRuntimeError>;
@@ -1756,6 +1776,7 @@ type SessionLedgerOperations = Pick<
   | "listSessions"
   | "readForkTurn"
   | "readPlacement"
+  | "readSessionDefaults"
   | "readSessionIdentity"
   | "sendSessionMessage"
   | "sendTurn"
@@ -1781,6 +1802,8 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
   ) => wrapSessionRead(() => listSessions(database, input, attention)),
   readForkTurn: (input: Parameters<typeof readForkTurn>[1]) =>
     wrapSessionRead(() => readForkTurn(database, input)),
+  readSessionDefaults: (input: Parameters<typeof readSessionDefaults>[1]) =>
+    wrapSessionRead(() => readSessionDefaults(database, input)),
   readSessionIdentity: (sessionId: string) =>
     wrapSessionRead(() =>
       sessionRuntimeProfile(readSession(database, sessionId)),
@@ -1878,7 +1901,11 @@ const makeSessionLedgerOperations: (
 
 type TurnQueueOperations = Pick<
   NodeDatabaseResource,
-  "cancelTurn" | "readTurnAttachments" | "readTurnQueue"
+  | "cancelTurn"
+  | "editTurn"
+  | "promoteTurn"
+  | "readTurnAttachments"
+  | "readTurnQueue"
 >;
 
 const makeTurnQueueOperations = (
@@ -1890,6 +1917,18 @@ const makeTurnQueueOperations = (
       semaphore,
       "The Maia turn cancel could not be persisted.",
       (recordedAt) => cancelQueuedTurn(database, input, recordedAt),
+    ),
+  editTurn: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The Maia turn edit could not be persisted.",
+      (recordedAt) => editQueuedTurn(database, input, recordedAt),
+    ),
+  promoteTurn: (input) =>
+    withSessionWrite(
+      semaphore,
+      "The Maia turn promote could not be persisted.",
+      (recordedAt) => promoteQueuedTurn(database, input, recordedAt),
     ),
   readTurnAttachments: (turnId) =>
     wrapSessionRead(() => readTurnAttachmentContent(database, turnId)),

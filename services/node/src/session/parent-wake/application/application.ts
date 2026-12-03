@@ -133,7 +133,8 @@ const reachedStart = (from: number, last: number, start: number): boolean =>
  * One cycle of passes from the cursor's value at its start: a pass that
  * listed a full batch runs the next at once, until a pass lists fewer or the
  * scan wraps back to that value. So a cycle tries every wake pending at its
- * start once, in at most one pass per batch of them. A pass that fails ends
+ * start at least once (at most twice), in at most one pass per batch of
+ * them. A pass that fails ends
  * the cycle.
  */
 const sendCycle = (services: ParentWakeServices, cursor: Ref.Ref<number>) =>
