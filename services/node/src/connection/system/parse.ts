@@ -4,7 +4,9 @@ import { Option, Schema } from "effect";
 /**
  * Pure readers for what an installed vendor CLI prints or configures. They
  * keep kinds, versions, a host and a safe gateway hint; they never keep an account identity, a
- * key, a token, a helper command or another environment value.
+ * key, a token, a helper command or another environment value. The one
+ * exception, `readClaudeEndpointLaunch`, hands a launch the base URL and
+ * helper command it passes to the worker, and nothing else.
  */
 export type VendorAuth = Pick<DetectedExecutor, "accountKind" | "auth">;
 export type VendorEndpoint = NonNullable<DetectedExecutor["endpoint"]>;
@@ -131,21 +133,66 @@ const decodeClaudeSettings = Schema.decodeUnknownOption(
 );
 
 /**
+ * What a Claude worker on a `cli-config` account takes from the user's
+ * settings for one launch: the endpoint's base URL and host, and the helper
+ * command that prints its key. Maia holds them in memory for that launch,
+ * never stores, logs or runs them.
+ */
+export type ClaudeEndpointLaunch = {
+  readonly apiKeyHelper: string;
+  readonly baseUrl: string;
+  readonly host: string;
+};
+
+/**
+ * The base URL, its host and the helper, or none without a base URL; a
+ * settings file Maia cannot decode, or a base URL without a usable host or
+ * helper, is unreadable.
+ */
+const claudeEndpointValues = (
+  settings: string,
+): ClaudeEndpointLaunch | typeof NONE | typeof UNREADABLE => {
+  const decoded = decodeClaudeSettings(settings);
+  if (Option.isNone(decoded)) return UNREADABLE;
+  const baseUrl = decoded.value.env?.[BASE_URL_KEY];
+  if (baseUrl === undefined) return NONE;
+  const url = typeof baseUrl === "string" ? baseUrl : undefined;
+  const host = endpointHost(url);
+  const helper = decoded.value.apiKeyHelper;
+  return url !== undefined &&
+    host !== undefined &&
+    typeof helper === "string" &&
+    helper.length > 0
+    ? { apiKeyHelper: helper, baseUrl: url, host }
+    : UNREADABLE;
+};
+
+/**
  * `~/.claude/settings.json`: a custom endpoint is `env.ANTHROPIC_BASE_URL`
  * with an `apiKeyHelper`. The decoder keeps those two keys and drops every
  * other value, the other `env` entries included; Maia checks that the helper
  * exists and never runs it.
  */
 export const readClaudeEndpoint = (settings: string): EndpointReading => {
-  const decoded = decodeClaudeSettings(settings);
-  if (Option.isNone(decoded)) return UNREADABLE;
-  const baseUrl = decoded.value.env?.[BASE_URL_KEY];
-  if (baseUrl === undefined) return NONE;
-  const host = endpointHost(typeof baseUrl === "string" ? baseUrl : undefined);
-  const helper = decoded.value.apiKeyHelper;
-  return host !== undefined && typeof helper === "string" && helper.length > 0
-    ? found({ credential: "helper", hint: gatewayHint(baseUrl), host })
-    : UNREADABLE;
+  const values = claudeEndpointValues(settings);
+  return "host" in values
+    ? found({
+        credential: "helper",
+        hint: gatewayHint(values.baseUrl),
+        host: values.host,
+      })
+    : values;
+};
+
+/**
+ * The same two keys for a worker launch, base URL and helper command
+ * included; anything else in the file never leaves this reader.
+ */
+export const readClaudeEndpointLaunch = (
+  settings: string,
+): ClaudeEndpointLaunch | undefined => {
+  const values = claudeEndpointValues(settings);
+  return "host" in values ? values : undefined;
 };
 
 type TomlTable = {

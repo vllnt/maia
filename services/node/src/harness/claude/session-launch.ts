@@ -111,6 +111,26 @@ export const claudeSessionConfigDirectory = (
     "config",
   );
 
+/**
+ * A worker's settings file on a `cli-config` account, beside the gateway's
+ * config folder in the Node's private state: mode 0600, removed when the
+ * Session ends. The coding sandbox denies the whole private root, and a
+ * reading worker's file tools stay in its worktree.
+ */
+export const claudeSessionSettingsFile = (
+  activation: Pick<
+    ExecutorSessionActivationInput,
+    "nodePrivateRoot" | "sessionId"
+  >,
+): string =>
+  join(
+    activation.nodePrivateRoot,
+    "harness",
+    "claude",
+    activation.sessionId,
+    "settings.json",
+  );
+
 const accountEntries = (input: {
   readonly activation: ExecutorSessionActivationInput;
   readonly connection: Connection;
@@ -232,13 +252,13 @@ const claudeDenialRules = (
   "Edit(//sys/**)",
 ];
 
+type SandboxInput = Pick<
+  ClaudeSessionOptionsInput,
+  "activation" | "environment" | "procEnvironMitigation" | "readDenials"
+>;
+
 /** A coding worker's Bash runs in its sandbox; a reading worker has no Bash. */
-const sandboxFor = (
-  input: Pick<
-    ClaudeSessionOptionsInput,
-    "activation" | "environment" | "procEnvironMitigation" | "readDenials"
-  >,
-): Pick<Options, "sandbox"> => {
+const sandboxFor = (input: SandboxInput): Pick<Options, "sandbox"> => {
   if (input.activation.access !== "write") return {};
   const home = input.environment.HOME;
   return {
@@ -254,6 +274,35 @@ const sandboxFor = (
     }),
   };
 };
+
+/** The endpoint a worker on a `cli-config` account takes from the user's Claude settings. */
+export type ClaudeWorkerEndpoint = {
+  readonly apiKeyHelper: string;
+  readonly baseUrl: string;
+};
+
+/**
+ * The settings file of a worker on a `cli-config` account: the CLI's base
+ * URL and key helper, and a coding worker's sandbox. The Agent SDK takes a
+ * settings file or an inline sandbox, never both, so the sandbox moves into
+ * the file. Maia copies no hook, permission, MCP server or other `env` entry.
+ */
+export const claudeEndpointSettings = (
+  input: SandboxInput & { readonly endpoint: ClaudeWorkerEndpoint },
+): string =>
+  JSON.stringify({
+    apiKeyHelper: input.endpoint.apiKeyHelper,
+    env: { ["ANTHROPIC_BASE_URL"]: input.endpoint.baseUrl },
+    ...sandboxFor(input),
+  });
+
+/** A worker's settings: Maia's file on a `cli-config` account, else its inline sandbox, if any. */
+const settingsFor = (
+  input: SandboxInput & Pick<ClaudeSessionOptionsInput, "settingsFile">,
+): Pick<Options, "sandbox" | "settings"> =>
+  input.settingsFile === undefined
+    ? sandboxFor(input)
+    : { settings: input.settingsFile };
 
 /**
  * The guard waits for a person at most for an approval's lifetime, then
@@ -407,6 +456,8 @@ type ClaudeSessionOptionsInput = {
   /** The Node's read denials, as named and where they lie. */
   readonly readDenials?: readonly string[];
   readonly sessionUuid: string;
+  /** The file `claudeEndpointSettings` filled, for a worker on a `cli-config` account. */
+  readonly settingsFile?: string;
   readonly spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
   readonly workerMcp?: WorkerMcpLaunch;
   /** Maia's worker Skill plugin folder and the Skills it carries. */
@@ -436,7 +487,7 @@ export const claudeSessionOptions = (
   ...streamOptions,
   pathToClaudeCodeExecutable: input.executable,
   permissionMode: "dontAsk",
-  ...sandboxFor(input),
+  ...settingsFor(input),
   ...(input.activation.access === "write"
     ? { disallowedTools: [...claudeDenialRules(input.readDenials ?? [])] }
     : {}),
@@ -571,30 +622,47 @@ type ExpectedClaudeSpawn = {
   readonly sandbox?: Options["sandbox"];
   /** The runtime identity Claude opens: a resumed thread or a new Session id. */
   readonly session: { readonly id: string; readonly resumed: boolean };
+  /** The settings file Maia wrote for a worker on a `cli-config` account, sandbox included. */
+  readonly settingsFile?: string;
   readonly workerMcp?: WorkerMcpLaunch;
   readonly workingDirectory: string;
+};
+
+/**
+ * The settings a worker carries: Maia's own file on a `cli-config` account,
+ * else a coding worker's planned sandbox and a reading worker's none.
+ */
+const settingsHold = (
+  settings: readonly (string | undefined)[],
+  expected: ExpectedClaudeSpawn,
+): boolean => {
+  if (expected.settingsFile !== undefined)
+    return settings.length === 1 && settings[0] === expected.settingsFile;
+  return expected.access === "write"
+    ? settings.length === 1 && plannedSettings(settings[0], expected.sandbox)
+    : settings.length === 0;
 };
 
 /**
  * Every worker loads no settings source. A coding worker's tree runs
  * without Landlock's filesystem rules, so its command line must carry what
  * replaces them, each once and as planned: the sandbox settings and
- * the denial rules. A reading worker's carries neither.
+ * the denial rules. A reading worker's carries neither. On a `cli-config`
+ * account the settings are the one file Maia wrote, which holds the sandbox.
  */
 const settingsRefusal = (
   flags: readonly SdkFlag[],
   expected: ExpectedClaudeSpawn,
 ): NodeRuntimeError | undefined => {
-  const settings = valuesOf(flags, "--settings");
   const denials = valuesOf(flags, "--disallowedTools");
   const sources = valuesOf(flags, "--setting-sources");
-  const holds =
+  const denialsHold =
     expected.access === "write"
-      ? settings.length === 1 &&
-        plannedSettings(settings[0], expected.sandbox) &&
-        denials.length === 1 &&
+      ? denials.length === 1 &&
         denials[0] === claudeDenialRules(expected.readDenials).join(",")
-      : settings.length === 0 && denials.length === 0;
+      : denials.length === 0;
+  const holds =
+    settingsHold(valuesOf(flags, "--settings"), expected) && denialsHold;
   return holds && sources.length === 1 && sources[0] === ""
     ? undefined
     : refused(

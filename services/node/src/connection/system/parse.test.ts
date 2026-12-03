@@ -6,6 +6,7 @@ import {
   parseCodexStatus,
   parseVersion,
   readClaudeEndpoint,
+  readClaudeEndpointLaunch,
   readCodexEndpoint,
 } from "./parse.js";
 
@@ -130,6 +131,40 @@ describe("custom endpoints", () => {
       kind: "none",
     });
     expect(readClaudeEndpoint("{ not json")).toEqual({ kind: "unreadable" });
+  });
+
+  it("hands a worker launch the base URL and helper alone, and nothing for an unreadable endpoint", () => {
+    const launch = readClaudeEndpointLaunch(
+      JSON.stringify({
+        apiKeyHelper: "/opt/bin/print-key",
+        env: {
+          ["ANTHROPIC_AUTH_TOKEN"]: "fixture-secret-token",
+          ["ANTHROPIC_BASE_URL"]: "https://proxy.example.test:8317/v1",
+        },
+        hooks: {},
+      }),
+    );
+    expect(launch).toEqual({
+      apiKeyHelper: "/opt/bin/print-key",
+      baseUrl: "https://proxy.example.test:8317/v1",
+      host: "proxy.example.test:8317",
+    });
+    expect(
+      readClaudeEndpointLaunch(
+        JSON.stringify({
+          env: { ["ANTHROPIC_BASE_URL"]: "https://h.example" },
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      readClaudeEndpointLaunch(
+        JSON.stringify({
+          apiKeyHelper: "x",
+          env: { ["ANTHROPIC_BASE_URL"]: 7 },
+        }),
+      ),
+    ).toBeUndefined();
+    expect(readClaudeEndpointLaunch("{ not json")).toBeUndefined();
   });
 
   it("suggests gateway login with a safe detected Claude URL and no credentials", () => {

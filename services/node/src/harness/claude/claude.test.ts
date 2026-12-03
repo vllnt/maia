@@ -29,13 +29,21 @@ import {
 } from "./session.js";
 
 const DRIVER_SOURCE = `
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const [log] = process.argv.slice(2);
 const folder = process.env.CLAUDE_CONFIG_DIR ?? join(process.env.HOME ?? "", ".claude");
 let userSettings;
 try { userSettings = JSON.parse(readFileSync(join(folder, "settings.json"), "utf8")); } catch {}
-writeFileSync(log, JSON.stringify({ argv: process.argv.slice(3), cwd: process.cwd(), env: process.env, userSettings }));
+const value = process.argv[process.argv.indexOf("--settings") + 1];
+let flagSettings;
+let flagSettingsMode;
+if (process.argv.includes("--settings") && value !== undefined) {
+  const inline = value.startsWith("{");
+  flagSettings = JSON.parse(inline ? value : readFileSync(value, "utf8"));
+  if (!inline) flagSettingsMode = statSync(value).mode & 0o777;
+}
+writeFileSync(log, JSON.stringify({ argv: process.argv.slice(3), cwd: process.cwd(), env: process.env, flagSettings, flagSettingsMode, userSettings }));
 process.stdin.resume();
 `;
 
@@ -80,6 +88,37 @@ const hostFlags = (options: Options): readonly string[] => [
     : [`--session-id=${options.sessionId}`]),
 ];
 
+/**
+ * The worker profile's settings, denial and MCP flags, as the Agent SDK
+ * writes them: a settings file path, or the sandbox inline, never both.
+ */
+const settingsValue = (options: Options): string | undefined => {
+  if (typeof options.settings !== "string")
+    return options.sandbox === undefined
+      ? undefined
+      : JSON.stringify({ sandbox: options.sandbox });
+  if (options.sandbox !== undefined)
+    throw new Error(
+      "Cannot use both a settings file path and the sandbox option.",
+    );
+  return options.settings;
+};
+
+const workerFlags = (options: Options): readonly string[] => {
+  const settings = settingsValue(options);
+  const servers = options.mcpServers ?? {};
+  return [
+    ...(settings === undefined ? [] : ["--settings", settings]),
+    ...((options.disallowedTools ?? []).length === 0
+      ? []
+      : ["--disallowedTools", (options.disallowedTools ?? []).join(",")]),
+    ...(Object.keys(servers).length === 0
+      ? []
+      : ["--mcp-config", JSON.stringify({ mcpServers: servers })]),
+    ...(options.strictMcpConfig === true ? ["--strict-mcp-config"] : []),
+  ];
+};
+
 /** A Claude that launches its process, answers initialize, and never speaks. */
 const quietQuery =
   (
@@ -91,7 +130,7 @@ const quietQuery =
     const spawn = options.spawnClaudeCodeProcess;
     if (spawn === undefined) throw new Error("Maia must supply the spawner.");
     const spawned = spawn({
-      args: [...hostFlags(options), ...extraArguments],
+      args: [...hostFlags(options), ...workerFlags(options), ...extraArguments],
       command: options.pathToClaudeCodeExecutable ?? "",
       cwd: options.cwd,
       env: Object.fromEntries([
@@ -175,6 +214,10 @@ type LaunchLog = {
   readonly argv: readonly string[];
   readonly cwd: string;
   readonly env: Record<string, string>;
+  /** What the one `--settings` value held, read from its file when it names one. */
+  readonly flagSettings?: Record<string, unknown>;
+  /** The permission bits of a `--settings` file. */
+  readonly flagSettingsMode?: number;
   /** What the child found in the user's own Claude folder, as Claude resolves it. */
   readonly userSettings?: { readonly env?: Record<string, string> };
 };
@@ -188,6 +231,19 @@ type HostRun = {
   readonly endpoint?: NonNullable<Connection["endpoint"]>;
   /** What Claude answers to initialize; a Max subscription when absent. */
   readonly initialization?: () => Promise<unknown>;
+  /** Launches a worker Session with this access instead of a host-authority one. */
+  readonly worker?: ExecutorSessionActivationInput["access"];
+};
+
+/** The run's activation: a host-authority Session, or a worker one without host authority. */
+const runActivation = (
+  root: string,
+  input: HostRun,
+): ExecutorSessionActivationInput => {
+  const host = activation(root, input.activation ?? {});
+  if (input.worker === undefined) return host;
+  const { hostAuthority: _host, ...worker } = host;
+  return { ...worker, access: input.worker };
 };
 
 /** Opens the conversation, then reads what the child recorded at launch. */
@@ -218,7 +274,7 @@ const launchHost = async (input: HostRun = {}): Promise<LaunchLog> => {
   return Effect.runPromise(
     Effect.scoped(
       openClaudeConversation({
-        activation: activation(root, input.activation ?? {}),
+        activation: runActivation(root, input),
         dependencies,
       }).pipe(
         Effect.flatMap(() =>
@@ -353,38 +409,6 @@ describe("Claude Code host-authority Session", () => {
         () => "never ran",
       ),
     ).toBe("never ran");
-  });
-
-  it("refuses a worker Session on such an account: the worker profile loads no user settings", async () => {
-    const { hostAuthority: _host, ...worker } = activation(directory, {});
-    const error = await Effect.runPromise(
-      Effect.flip(
-        Effect.scoped(
-          openClaudeConversation({
-            activation: { ...worker, access: "write" },
-            dependencies: {
-              environment: nodeEnvironment,
-              maiaVersion: "0.0.0",
-              manager: makeTestProcessResourceManager().manager,
-              query: quietQuery([]),
-              readConnection: () =>
-                Effect.succeed({
-                  ...connection({ kind: "system-default" }),
-                  endpoint: {
-                    credential: "cli-config",
-                    host: "proxy.example.test",
-                  },
-                }),
-              recordLimit: () => Effect.void,
-              resolveExecutable: () =>
-                Effect.die("A refused Session resolves no executable."),
-            },
-          }),
-        ),
-      ),
-    );
-    expect(error).toMatchObject({ code: "configuration_invalid" });
-    expect(error.message).toContain("host-authority Session");
   });
 
   it("authenticates as the user configured it: no subscription metadata is not a refusal", async () => {
@@ -563,6 +587,158 @@ describe("Claude Code host-authority Session", () => {
       "configuration_invalid",
     ]);
   });
+});
+
+/** Whether the test helper wrote its marker: Maia must never run it. */
+const helperRan = (ran: string) =>
+  readFile(ran, "utf8").then(
+    () => "ran",
+    () => "never ran",
+  );
+
+describe("Claude Code worker on an account adopted from the CLI's settings", () => {
+  const endpoint = "https://proxy.example.test:8317/v1";
+  const recorded = {
+    credential: "cli-config",
+    host: "proxy.example.test:8317",
+  } as const;
+  let bin = "";
+
+  beforeAll(async () => {
+    bin = await mkdtemp(join(tmpdir(), "maia-bin-"));
+    await writeFile(join(bin, "maia"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+  });
+
+  afterAll(async () => {
+    await rm(bin, { force: true, recursive: true });
+  });
+
+  /** A user home whose Claude settings hold the endpoint beside hooks, permissions, MCP and another variable. */
+  const cliHome = async (settings?: (helper: string) => string) => {
+    const home = await mkdtemp(join(directory, "home-"));
+    await mkdir(join(home, ".claude"), { recursive: true });
+    const ran = join(home, "helper-ran");
+    const helper = join(home, "print-key");
+    await writeFile(helper, `#!/bin/sh\ntouch '${ran}'\necho key\n`, {
+      mode: 0o700,
+    });
+    const text =
+      settings?.(helper) ??
+      JSON.stringify({
+        apiKeyHelper: helper,
+        env: Object.fromEntries([
+          ["ANTHROPIC_BASE_URL", endpoint],
+          ["ANTHROPIC_DEFAULT_HAIKU_MODEL", "user-model"],
+        ]),
+        hooks: Object.fromEntries([
+          [
+            "PreToolUse",
+            [{ hooks: [{ command: "user-hook", type: "command" }] }],
+          ],
+        ]),
+        mcpServers: { user: { command: "user-mcp" } },
+        permissions: { allow: ["Bash(*)"] },
+      });
+    await writeFile(join(home, ".claude", "settings.json"), text);
+    const environment = Object.fromEntries([
+      ...Object.entries(nodeEnvironment),
+      ["HOME", home],
+      ["PATH", `${bin}:/usr/bin:/bin`],
+    ]);
+    return { environment, helper, ran };
+  };
+
+  it.each(["read", "write"] as const)(
+    "runs a %s worker with only the CLI's base URL and helper, in a private settings file Maia removes",
+    async (access) => {
+      const { environment, helper, ran } = await cliHome();
+      const socketRoom = await mkdtemp(join(tmpdir(), "mc-"));
+      const launch = await launchHost({
+        activation: { runtimeDirectory: join(socketRoom, "r") },
+        dependencies: {
+          environment,
+          sessionCredential: () =>
+            Effect.succeed(
+              Object.fromEntries([
+                ["MAIA_NODE_ORIGIN", "http://127.0.0.1:41999"],
+                ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
+              ]),
+            ),
+        },
+        endpoint: recorded,
+        initialization: () => Promise.resolve({ account: {} }),
+        worker: access,
+      }).finally(() => rm(socketRoom, { force: true, recursive: true }));
+      expect(launch.argv).toContain("--setting-sources=");
+      expect(launch.argv.filter((flag) => flag === "--settings")).toHaveLength(
+        1,
+      );
+      const file = launch.argv[launch.argv.indexOf("--settings") + 1] ?? "";
+      expect(file.endsWith(join("session_claude", "settings.json"))).toBe(true);
+      expect(launch.flagSettingsMode).toBe(0o600);
+      expect(Object.keys(launch.flagSettings ?? {}).toSorted()).toEqual(
+        access === "write"
+          ? ["apiKeyHelper", "env", "sandbox"]
+          : ["apiKeyHelper", "env"],
+      );
+      expect(launch.flagSettings).toMatchObject({
+        apiKeyHelper: helper,
+        env: { ["ANTHROPIC_BASE_URL"]: endpoint },
+      });
+      expect(launch.flagSettings?.env).toEqual({
+        ["ANTHROPIC_BASE_URL"]: endpoint,
+      });
+      expect(
+        Object.keys(launch.env).filter((name) => name.startsWith("ANTHROPIC")),
+      ).toEqual([]);
+      const argv = launch.argv.join(" ");
+      expect(argv).not.toContain(helper);
+      expect(argv).not.toContain("user-hook");
+      expect(argv).not.toContain("user-mcp");
+      expect(argv).not.toContain("Bash(*)");
+      expect(await helperRan(ran)).toBe("never ran");
+      expect(
+        await readFile(file, "utf8").then(
+          () => "kept",
+          () => "removed",
+        ),
+      ).toBe("removed");
+    },
+  );
+
+  it.each([
+    [
+      "the settings now name another host",
+      (helper: string) =>
+        JSON.stringify({
+          apiKeyHelper: helper,
+          env: { ["ANTHROPIC_BASE_URL"]: "https://other.example.test/v1" },
+        }),
+    ],
+    [
+      "the helper is gone",
+      () => JSON.stringify({ env: { ["ANTHROPIC_BASE_URL"]: endpoint } }),
+    ],
+    ["the settings cannot be decoded", () => "{ not json"],
+  ])(
+    "refuses a worker before resolving Claude when %s",
+    async (_, settings) => {
+      const { environment, helper, ran } = await cliHome(settings);
+      const error = (await launchHost({
+        dependencies: {
+          environment,
+          resolveExecutable: () =>
+            Effect.die("A refused Session resolves no executable."),
+        },
+        endpoint: recorded,
+        worker: "write",
+      }).catch((error_: unknown) => error_)) as NodeRuntimeError;
+      expect(error.code).toBe("configuration_invalid");
+      expect(error.message).not.toContain(helper);
+      expect(error.message).not.toContain("example.test");
+      expect(await helperRan(ran)).toBe("never ran");
+    },
+  );
 });
 
 describe("Claude Code executor registration", () => {

@@ -19,6 +19,7 @@ import type { GatewayLaunch } from "../gateway/index.js";
 
 import {
   CLAUDE_WORKER_SKILL,
+  claudeEndpointSettings,
   claudeHostOptions,
   claudeHostPermission,
   claudeSessionLaunchRequest,
@@ -656,6 +657,89 @@ describe("the model and effort of a Claude Session", () => {
     expect(decide([...planned, "--model", "model-large-1"])).toBe(
       "configuration_invalid",
     );
+  });
+});
+
+describe("a worker on an account adopted from the CLI's settings", () => {
+  const coding = {
+    ...sandboxedActivation,
+    access: "write",
+    nodePrivateRoot: "/home/user/.maia",
+    runtimeDirectory: "/run/user/1000/maia/node/session",
+  } as ExecutorSessionActivationInput;
+  const file = "/home/user/.maia/harness/claude/session_claude/settings.json";
+  const codingArgv = (settingsFile?: string) =>
+    argvOf((spawn) =>
+      claudeSessionOptions({
+        activation: coding,
+        environment: {},
+        executable: "/usr/bin/claude",
+        guard: () => Promise.resolve({}),
+        sessionUuid: SESSION,
+        ...(settingsFile === undefined ? {} : { settingsFile }),
+        spawn,
+      }),
+    );
+  /** Whether the spawn check admits `argv`; `planned` false checks it against an account without the file. */
+  const decideCoding = (argv: readonly string[], planned = true) => {
+    const decision = requireExpectedClaudeSpawn(spawnRequest(argv), {
+      access: "write",
+      executable: "/usr/bin/claude",
+      readDenials: [],
+      session: { id: SESSION, resumed: false },
+      ...(planned ? { settingsFile: file } : {}),
+      workingDirectory: "/home/user/checkout",
+    });
+    return "code" in decision ? decision.code : "admitted";
+  };
+
+  it("fills the file with the base URL, the helper and the coding sandbox, nothing else", () => {
+    const settings = JSON.parse(
+      claudeEndpointSettings({
+        activation: coding,
+        endpoint: {
+          apiKeyHelper: "/opt/print-key",
+          baseUrl: "https://proxy.example.test/v1",
+        },
+        environment: {},
+      }),
+    ) as Record<string, unknown>;
+    expect(Object.keys(settings).toSorted()).toEqual([
+      "apiKeyHelper",
+      "env",
+      "sandbox",
+    ]);
+    expect(settings.env).toEqual({
+      ["ANTHROPIC_BASE_URL"]: "https://proxy.example.test/v1",
+    });
+    expect(settings.sandbox).toEqual(
+      claudeWorkerSandbox({ activation: coding }),
+    );
+  });
+
+  it("admits the one settings file the installed Agent SDK passes, with no setting source", () => {
+    const argv = codingArgv(file);
+    expect(argv.filter((flag) => flag === "--settings")).toHaveLength(1);
+    expect(valueAfter(argv, "--settings")).toBe(file);
+    expect(argv).toContain("--setting-sources=");
+    expect(decideCoding(argv)).toBe("admitted");
+  });
+
+  it("refuses another file, the inline sandbox in its place, an added or repeated settings value and a setting source", () => {
+    const argv = codingArgv(file);
+    const swapped = (from: string, to: string) =>
+      argv.map((argument) => (argument === from ? to : argument));
+    expect(decideCoding(swapped(file, "/tmp/settings.json"))).toBe(
+      "configuration_invalid",
+    );
+    expect(decideCoding(codingArgv())).toBe("configuration_invalid");
+    expect(
+      decideCoding([...argv, "--settings", JSON.stringify({ hooks: {} })]),
+    ).toBe("configuration_invalid");
+    expect(
+      decideCoding(swapped("--setting-sources=", "--setting-sources=user")),
+    ).toBe("configuration_invalid");
+    expect(decideCoding(argv, false)).toBe("configuration_invalid");
   });
 });
 

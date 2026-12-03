@@ -5,6 +5,10 @@ export {
   type UpdateAvailability,
 } from "./availability.js";
 export {
+  type ClaudeEndpointLaunch,
+  readClaudeEndpointLaunch,
+} from "./parse.js";
+export {
   confirmSystemConnections,
   detectSystemConnections,
   previewSystemConnections,
