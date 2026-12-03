@@ -48,7 +48,7 @@
   "dependencies": {
     "@maiaos/client-core": "workspace:*",
     "@maiaos/sdk": "workspace:*",
-    "@vllnt/ui-core": "0.1.0-canary.35.sha227ddb32b9bf",
+    "@vllnt/ui-core": "0.1.0-canary.82.shaa49b9bebb928",
     "effect": "catalog:"
   },
   "peerDependencies": {

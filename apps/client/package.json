@@ -40,7 +40,7 @@
     "@maiaos/sdk": "workspace:*",
     "@tamagui/core": "catalog:",
     "@tauri-apps/api": "2.11.1",
-    "@vllnt/ui-core": "0.1.0-canary.35.sha227ddb32b9bf",
+    "@vllnt/ui-core": "0.1.0-canary.82.shaa49b9bebb928",
     "@xterm/xterm": "6.0.0",
     "ai": "7.0.79",
     "effect": "catalog:",
