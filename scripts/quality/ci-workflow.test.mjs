@@ -985,7 +985,7 @@ void test("the growth job checks the addresses of the commits each event adds, a
       "${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event_name == 'merge_group' && github.event.merge_group.head_sha || github.event.after }}",
   });
   assert.match(
-    step.run ?? "",
+    String(step.run),
     /node scripts\/quality\/change-guard\.mjs identity --base "\$IDENTITY_BASE" --head "\$IDENTITY_HEAD"/u,
   );
 });
