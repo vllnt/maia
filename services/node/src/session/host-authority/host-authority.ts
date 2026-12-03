@@ -5,6 +5,7 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
+import { isNodeAutomationActor } from "../../node-automation/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -47,10 +48,13 @@ const hostSessionOperatorOnly = () =>
 
 /** The slice of the Node database these checks read; a structural type keeps this module out of the storage import cycle. */
 type SessionReader = {
-  readonly showSession: (
-    sessionId: string,
-  ) => Effect.Effect<
-    { readonly session: { readonly containment?: string } },
+  readonly showSession: (sessionId: string) => Effect.Effect<
+    {
+      readonly session: {
+        readonly containment?: string;
+        readonly wakeOnChildSettle?: true;
+      };
+    },
     NodeRuntimeError
   >;
 };
@@ -85,6 +89,32 @@ export const requireOperatorForHostSession = (
           host ? Effect.fail(hostSessionOperatorOnly()) : Effect.void,
         ),
       );
+
+/**
+ * Who may queue a turn on a host-authority Session: the operator, and the
+ * Node's parent wake when a person created the Session with
+ * `wakeOnChildSettle` (SELF-3). A person alone creates a host-authority
+ * Session, so that opt-in is the person's consent; the wake's text is the
+ * Node's own, naming a child, a turn and a state and nothing a child wrote.
+ */
+export const requirePrompterForHostSession = (
+  database: SessionReader,
+  sessionId: string,
+  actorId: string,
+): Effect.Effect<void, NodeRuntimeError> =>
+  actorId === OPERATOR_ACTOR_ID
+    ? Effect.void
+    : database
+        .showSession(sessionId)
+        .pipe(
+          Effect.flatMap(({ session }) =>
+            session.containment !== "none" ||
+            (session.wakeOnChildSettle === true &&
+              isNodeAutomationActor("parent-wake", actorId))
+              ? Effect.void
+              : Effect.fail(hostSessionOperatorOnly()),
+          ),
+        );
 
 /**
  * Refuses a caller that is not a person even though its actor is the operator's:

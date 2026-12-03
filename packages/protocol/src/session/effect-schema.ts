@@ -294,6 +294,12 @@ export const sessionEffectSchema = Schema.Struct({
   status: Schema.optional(sessionStatusEffectSchema),
   /** Set at creation or by a rename; otherwise the first line of the first turn. */
   title: Schema.optional(sessionTitleEffectSchema),
+  /**
+   * Set at creation: when a child's turn ends, the Node queues one turn on
+   * this Session naming the child, the turn and how it ended (SELF-3).
+   * Absent when off.
+   */
+  wakeOnChildSettle: Schema.optional(Schema.Literal(true)),
   /** A coding Session's own worktree; a reading Session has none. */
   worktree: Schema.optional(sessionWorktreeEffectSchema),
 }).check(
@@ -535,6 +541,13 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
   permission: Schema.optional(sessionPermissionEffectSchema),
   role: Schema.optional(sessionRoleEffectSchema),
   title: Schema.optional(sessionTitleEffectSchema),
+  /**
+   * Opts this Session in to parent wakes (SELF-3): each time a turn of one of
+   * its children ends (completed, failed, interrupted or outcome unknown), the
+   * Node queues one turn here with the child's Session ID, the turn ID and
+   * that state, never the child's text. Off by default.
+   */
+  wakeOnChildSettle: Schema.optional(Schema.Literal(true)),
   worktree: Schema.optional(sessionWorktreeRequestEffectSchema),
 }).check(
   Schema.makeFilter(

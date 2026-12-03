@@ -35,6 +35,7 @@ import type { PersistedCommandResult } from "../../../storage/journal/index.js";
 import {
   denyHostSession,
   requireOperatorForHostSession,
+  requirePrompterForHostSession,
 } from "../../host-authority/index.js";
 import {
   type CheckedTurnSendParameters,
@@ -98,6 +99,7 @@ type TurnRequestDatabase = Pick<
   Partial<
     Pick<
       NodeDatabaseResource,
+      | "checkTurnSend"
       | "launches"
       | "readSessionIdentity"
       | "spendGoalBudget"
@@ -398,7 +400,9 @@ export const admitGoalBudget = Effect.fn("Turn.admitGoalBudget")(function* (
 /**
  * Queues a turn whose text the guard checked, or replays the one its command
  * ID recorded. `interruptRunning` belongs to a `delivery: "now"` send whose
- * turn the Node then interrupts.
+ * turn the Node then interrupts. It checks the queue's refusals before the
+ * goal budget counts the turn, so a refused turn, retried or not, spends no
+ * budget.
  */
 const queueCheckedTurn = Effect.fn("Turn.queueChecked")(function* (
   services: TurnRequestServices,
@@ -407,7 +411,7 @@ const queueCheckedTurn = Effect.fn("Turn.queueChecked")(function* (
 ) {
   const { attachments, sessionId } = request.parameters;
   const { actorId } = sender;
-  yield* requireOperatorForHostSession(services.database, sessionId, actorId);
+  yield* requirePrompterForHostSession(services.database, sessionId, actorId);
   const replayed = yield* findPersistedTurnSend(
     services.database,
     request,
@@ -418,6 +422,7 @@ const queueCheckedTurn = Effect.fn("Turn.queueChecked")(function* (
     yield* requireAttachmentSupport(services, sessionId);
   const runtime = yield* selectTurnRuntime(services, sessionId);
   yield* services.memoryHeadroom ?? Effect.void;
+  yield* services.database.checkTurnSend?.(request.parameters) ?? Effect.void;
   yield* admitGoalBudget(services, sessionId, actorId);
   const result = yield* persistOrReplayTurn(services.database, request, sender);
   yield* wakeQueuedTurn(runtime, sessionId);

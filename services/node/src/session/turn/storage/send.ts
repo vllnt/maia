@@ -460,6 +460,21 @@ const sendTurnStored = (
   return decodePersistedTurnSend(parameters.commandId, result);
 };
 
+/**
+ * Raises the refusal `sendTurn` would give before it writes (not running,
+ * stale revision, hold, runtime not ready, limited account, full queue),
+ * and writes nothing. A turn checked here first spends no goal budget when
+ * the queue would refuse it.
+ */
+export const checkTurnSend = (
+  database: DatabaseSync,
+  parameters: TurnSendParameters,
+  recordedAt: string,
+): void => {
+  const session = requireReadySession(database, parameters, recordedAt);
+  requirePendingCapacity(database, session.id);
+};
+
 export const sendTurn = (
   database: DatabaseSync,
   rawInput: SendTurnInput,

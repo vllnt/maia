@@ -155,6 +155,7 @@ import {
 import {
   migrationOneHundredTwentyOneSql,
   migrationOneHundredTwentySql,
+  migrationOneHundredTwentyTwoSql,
 } from "../migrations/v120-v129/index.js";
 
 import { sqlitePolicy } from "./policy.js";
@@ -1536,6 +1537,12 @@ const migrations: readonly Migration[] = [
     name: "connection-endpoint-host",
     sql: migrationOneHundredTwentyOneSql,
     version: 121,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyTwoSql),
+    name: "session-parent-wakes",
+    sql: migrationOneHundredTwentyTwoSql,
+    version: 122,
   },
 ];
 

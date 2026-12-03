@@ -1360,3 +1360,52 @@ void test("sends a coding Session's named branch to the transport and rejects a 
   );
   assert.equal(sent.length, 1);
 });
+
+void test("sends the parent-wake opt-in and reads it back on the Session (SELF-3)", async () => {
+  const sent: unknown[] = [];
+  const parent = { ...branchSession, wakeOnChildSettle: true } as const;
+  const client = createLocalNodeClient({
+    request(envelope) {
+      sent.push(envelope.payload);
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: "response_create_parent",
+        payload: {
+          ok: true,
+          result: {
+            delivery: "new",
+            method: "session.create",
+            receipt: {
+              actorId: "actor_local_user",
+              aggregateRevision: "1",
+              commandId: "command_parent",
+              createdAt: branchAt,
+              eventCursor: "1",
+              method: "session.create",
+              receiptId: "receipt_parent",
+              schemaVersion: 1,
+              state: "succeeded",
+              target: { id: "session_coder", type: "session" },
+              updatedAt: branchAt,
+            },
+            session: parent,
+          },
+        },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+  const parameters = {
+    commandId: "command_parent",
+    executor: "codex-cli",
+    expectedRevision: "0" as const,
+    wakeOnChildSettle: true as const,
+    workspaceId: "workspace_coder",
+  };
+  const created = await client.createSession(parameters, {
+    messageId: "request_create_parent",
+  });
+  assert.deepEqual(sent, [{ method: "session.create", parameters }]);
+  assert.equal(created.session.wakeOnChildSettle, true);
+});

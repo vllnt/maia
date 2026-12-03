@@ -144,6 +144,37 @@ void test("session create stays sandboxed without the flag and sends neither fie
   ]);
 });
 
+void test("session create --wake-on-child-settle sends the parent-wake opt-in", async () => {
+  const created = await runCreate([
+    "--harness",
+    "claude-code",
+    "--role",
+    "orchestrator",
+    "--wake-on-child-settle",
+  ]);
+  assert.equal(created.code, 0);
+  assert.deepEqual(created.requests, [
+    {
+      method: "session.create",
+      parameters: {
+        commandId: receipt.commandId,
+        executor: "claude-code",
+        expectedRevision: "0",
+        role: "orchestrator",
+        wakeOnChildSettle: true,
+        workspaceId: session.workspaceId,
+      },
+    },
+  ]);
+  const refused = await runCreate([
+    "--harness",
+    "claude-code",
+    "--wake-on-child-settle=yes",
+  ]);
+  assert.equal(refused.code, 64);
+  assert.deepEqual(refused.requests, []);
+});
+
 void test("session create refuses unsafe host-authority combinations before the Node", async () => {
   const refusals = [
     ["--harness", "claude-code", "--permission", "plan"],

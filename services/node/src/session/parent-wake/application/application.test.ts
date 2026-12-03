@@ -1,0 +1,610 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { it } from "@effect/vitest";
+import { Effect, Ref, Schema, Semaphore } from "effect";
+import { describe, expect } from "vitest";
+
+import { makeGoalDatabaseOperations } from "../../../goal/index.js";
+import {
+  asNodeRuntimeError,
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../../runtime/errors/index.js";
+import {
+  findPersistedCommand,
+  makeObservationCommitSignal,
+} from "../../../storage/journal/index.js";
+import {
+  grantTestConnection,
+  seedTestConnection,
+} from "../../../testing/connection-access.js";
+import { makeSessionTestDatabase } from "../../../testing/database.js";
+import { makeReadySession } from "../../../testing/ready-session.js";
+import { makePreviewProofs } from "../../preview-proof/index.js";
+import { insertSessionExecutorBinding } from "../../storage/executor/index.js";
+import {
+  readSession,
+  sessionRuntimeProfile,
+  showSession,
+} from "../../storage/index.js";
+import { sendTurnRequest } from "../../turn/application/index.js";
+import {
+  checkTurnSend,
+  claimNextQueuedTurn,
+  completeTurn,
+  failTurn,
+  interruptTurn,
+  markTurnRunning,
+  sendTurn,
+  showTurn,
+  turnSendRequestDigest,
+} from "../../turn/storage/index.js";
+import {
+  CHILD_WAKE_BATCH,
+  type ChildTurnSettledState,
+  makeChildWakeDatabaseOperations,
+  MAX_WAITING_CHILD_WAKES,
+} from "../storage/index.js";
+
+import {
+  parentWakeCommandId,
+  type ParentWakeServices,
+  sendPendingChildWakes,
+  startParentWakes,
+} from "./index.js";
+
+const AT = "2026-08-10T08:00:10.000Z";
+const CHILD_WORDS = "child-only words that must not reach the parent";
+
+const unexpected = () =>
+  Effect.fail(
+    makeNodeRuntimeError("internal_error", "The test took an unexpected path."),
+  );
+
+const read = <TValue>(
+  operation: () => TValue,
+): Effect.Effect<TValue, NodeRuntimeError> =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(error, "storage_failed", "The read failed."),
+    try: operation,
+  });
+
+/** The Node's turn path and wake rows over one real database, as the Node composes them. */
+const servicesFor = (database: DatabaseSync): ParentWakeServices => ({
+  database: {
+    ...makeChildWakeDatabaseOperations({
+      database,
+      semaphore: Semaphore.makeUnsafe(1),
+    }),
+    acknowledgeTurnInterrupt: unexpected,
+    cancelTurn: unexpected,
+    checkTurnSend: (parameters) =>
+      read(() => {
+        checkTurnSend(database, parameters, AT);
+      }),
+    claimPreparedTurnInterrupt: unexpected,
+    commit: unexpected,
+    editTurn: unexpected,
+    fenceTurnInterruptUnknown: unexpected,
+    findCommand: (input) => read(() => findPersistedCommand(database, input)),
+    prepareTurnInterrupt: unexpected,
+    previewProofs: makePreviewProofs(),
+    promoteTurn: unexpected,
+    readSessionIdentity: (sessionId) =>
+      read(() => sessionRuntimeProfile(readSession(database, sessionId))),
+    readTurnInterrupt: unexpected,
+    readTurnQueue: unexpected,
+    sendTurn: (input) => read(() => sendTurn(database, input, AT)),
+    settleTurnInterrupt: unexpected,
+    showSession: (sessionId) => read(() => showSession(database, sessionId)),
+    showTurn: (turnId) => read(() => showTurn(database, turnId)),
+    spendGoalBudget: makeGoalDatabaseOperations({
+      database,
+      previewProofs: makePreviewProofs(),
+      semaphore: Semaphore.makeUnsafe(1),
+    }).spendGoalBudget,
+  },
+  pi: { interruptRunningTurn: unexpected, wakeSession: () => Effect.void },
+});
+
+/** One pass of a Node's wake sender, with the cursor a Node holds from its start. */
+const sender = (database: DatabaseSync) =>
+  sendPendingChildWakes(servicesFor(database), Ref.makeUnsafe(0));
+
+const linkChild = (database: DatabaseSync, child: string, parent: string) =>
+  database
+    .prepare(
+      `INSERT INTO session_delegations(child_session_id, parent_session_id,
+        bound_host_authority, created_at) VALUES (?, ?, 0, ?)`,
+    )
+    .run(child, parent, AT);
+
+/** A parent, opted in or not, and one child linked to it by a delegation. */
+const makeFamily = (options: { readonly optIn: boolean }) => {
+  const database = makeSessionTestDatabase();
+  const parent = makeReadySession(
+    database,
+    "",
+    options.optIn ? { wakeOnChildSettle: true } : {},
+  );
+  const child = makeReadySession(database, "_child");
+  linkChild(database, child, parent);
+  return { child, database, parent };
+};
+
+let turnCount = 0;
+
+/** Runs one child turn to the end `state` names; returns its ID. */
+const settleChildTurn = (
+  database: DatabaseSync,
+  child: string,
+  state: ChildTurnSettledState,
+): string => {
+  turnCount += 1;
+  const parameters = {
+    commandId: `command_child_turn_${String(turnCount)}`,
+    expectedRevision: readSession(database, child).revision,
+    input: { text: `Prompt with ${CHILD_WORDS}`, type: "text" },
+    sessionId: child,
+  } as const;
+  const { turn } = sendTurn(
+    database,
+    {
+      actorId: "actor_local_user",
+      parameters,
+      requestDigest: turnSendRequestDigest(parameters),
+    },
+    AT,
+  );
+  claimNextQueuedTurn(database, child, AT);
+  markTurnRunning(
+    database,
+    { runtimeTurnId: `runtime_${String(turnCount)}`, turnId: turn.id },
+    AT,
+  );
+  if (state === "completed")
+    completeTurn(
+      database,
+      { responseText: `Answer with ${CHILD_WORDS}`, turnId: turn.id },
+      AT,
+    );
+  else if (state === "interrupted") interruptTurn(database, turn.id, AT);
+  else
+    failTurn(
+      database,
+      {
+        reason: state === "failed" ? "runtime_failed" : "runtime_exited",
+        state,
+        turnId: turn.id,
+      },
+      AT,
+    );
+  return turn.id;
+};
+
+/** `count` more opted-in parents, each with its most wakes waiting from a child of its own. */
+const makeWaitingParents = (
+  database: DatabaseSync,
+  label: string,
+  count: number,
+): readonly string[] =>
+  Array.from({ length: count }, (_, index) => {
+    const suffix = `_${label}_${String(index)}`;
+    const parent = makeReadySession(database, `${suffix}_parent`, {
+      wakeOnChildSettle: true,
+    });
+    const child = makeReadySession(database, `${suffix}_child`);
+    linkChild(database, child, parent);
+    Array.from({ length: MAX_WAITING_CHILD_WAKES }, () =>
+      settleChildTurn(database, child, "completed"),
+    );
+    return parent;
+  });
+
+/** 5 running parents on a limited account, each with its most wakes waiting: 20, past one batch. */
+const makeLimitedParents = (database: DatabaseSync): readonly string[] => {
+  const limited = makeWaitingParents(database, "limited", 5);
+  const connectionId = seedTestConnection(database, "limited", {
+    maxConcurrentSessions: 16,
+  });
+  grantTestConnection(database, connectionId, {
+    id: "project_01",
+    kind: "project",
+  });
+  database
+    .prepare(
+      `UPDATE connections SET limited_until = '2099-01-01T00:00:00.000Z',
+        revision = revision + 1 WHERE connection_id = ?`,
+    )
+    .run(connectionId);
+  limited.forEach((sessionId) => {
+    insertSessionExecutorBinding(database, {
+      executor: { connectionId, kind: "codex-cli" },
+      recordedAt: AT,
+      sessionId,
+    });
+  });
+  return limited;
+};
+
+const parentTurnRow = Schema.Struct({
+  actorId: Schema.String,
+  commandId: Schema.String,
+  state: Schema.String,
+  text: Schema.String,
+  turnId: Schema.String,
+});
+
+/** The turns queued on a Session, with the actor whose command queued each. */
+const turnsOf = (database: DatabaseSync, sessionId: string) =>
+  database
+    .prepare(
+      `SELECT t.turn_id AS turnId, t.command_id AS commandId, t.state,
+        t.input_text AS text, r.actor_id AS actorId
+      FROM session_turns t JOIN command_receipts r ON r.command_id = t.command_id
+      WHERE t.session_id = ? ORDER BY t.sequence`,
+    )
+    .all(sessionId)
+    .map((row) => Schema.decodeUnknownSync(parentTurnRow)(row));
+
+const wakeRow = Schema.Struct({
+  outcome: Schema.String,
+  turnState: Schema.String,
+  wakeTurnId: Schema.NullOr(Schema.String),
+});
+
+const wakesOf = (database: DatabaseSync, parent: string) =>
+  database
+    .prepare(
+      `SELECT outcome, turn_state AS turnState, wake_turn_id AS wakeTurnId
+      FROM session_child_wakes WHERE parent_session_id = ? ORDER BY rowid`,
+    )
+    .all(parent)
+    .map((row) => Schema.decodeUnknownSync(wakeRow)(row));
+
+describe("parent wake (SELF-3)", () => {
+  it.effect(
+    "queues one turn on an opted-in parent per child turn that ends, naming the child, the turn and the state alone",
+    () =>
+      Effect.gen(function* () {
+        const { child, database, parent } = makeFamily({ optIn: true });
+        expect(showSession(database, parent).session.wakeOnChildSettle).toBe(
+          true,
+        );
+        const states = [
+          "completed",
+          "failed",
+          "interrupted",
+          "outcome-unknown",
+        ] as const;
+        const childTurns = states.map((state) =>
+          settleChildTurn(database, child, state),
+        );
+        yield* sender(database);
+
+        const wakes = turnsOf(database, parent);
+        expect(wakes).toHaveLength(4);
+        wakes.forEach((wake, index) => {
+          expect(wake).toMatchObject({
+            actorId: `actor_node-automation_parent-wake_${child}`,
+            commandId: parentWakeCommandId(childTurns[index] ?? ""),
+            state: "queued",
+          });
+          expect(wake.text).toContain(`Child Session: ${child}`);
+          expect(wake.text).toContain(`Turn: ${childTurns[index] ?? ""}`);
+          expect(wake.text).toContain(`State: ${states[index] ?? ""}`);
+          expect(wake.text).not.toContain(CHILD_WORDS);
+        });
+        expect(wakesOf(database, parent)).toEqual(
+          states.map((turnState, index) => ({
+            outcome: "delivered",
+            turnState,
+            wakeTurnId: wakes[index]?.turnId,
+          })),
+        );
+        yield* sender(database);
+        expect(turnsOf(database, parent)).toHaveLength(4);
+        database.close();
+      }),
+  );
+
+  it.effect("wakes no parent that did not opt in", () =>
+    Effect.gen(function* () {
+      const { child, database, parent } = makeFamily({ optIn: false });
+      expect(
+        showSession(database, parent).session.wakeOnChildSettle,
+      ).toBeUndefined();
+      settleChildTurn(database, child, "completed");
+      settleChildTurn(database, child, "failed");
+      yield* sender(database);
+      expect(turnsOf(database, parent)).toEqual([]);
+      expect(wakesOf(database, parent)).toEqual([]);
+      database.close();
+    }),
+  );
+
+  it.effect(
+    "never wakes twice after a restart, even when the Node stopped between the send and its mark",
+    () =>
+      Effect.gen(function* () {
+        const { child, database, parent } = makeFamily({ optIn: true });
+        settleChildTurn(database, child, "completed");
+        yield* sender(database);
+        const [first] = turnsOf(database, parent);
+        // The mark the stopped Node never wrote.
+        database
+          .prepare(
+            "UPDATE session_child_wakes SET outcome = 'pending', wake_turn_id = NULL",
+          )
+          .run();
+
+        const restarted = sender(database);
+        yield* restarted;
+        yield* restarted;
+
+        expect(turnsOf(database, parent)).toEqual([first]);
+        expect(wakesOf(database, parent)).toEqual([
+          {
+            outcome: "delivered",
+            turnState: "completed",
+            wakeTurnId: first?.turnId,
+          },
+        ]);
+        database.close();
+      }),
+  );
+
+  it.effect(
+    "caps the wakes a parent has waiting and records the rest as capped",
+    () =>
+      Effect.gen(function* () {
+        const { child, database, parent } = makeFamily({ optIn: true });
+        Array.from({ length: MAX_WAITING_CHILD_WAKES + 2 }, () =>
+          settleChildTurn(database, child, "completed"),
+        );
+        yield* sender(database);
+        expect(turnsOf(database, parent)).toHaveLength(MAX_WAITING_CHILD_WAKES);
+        expect(wakesOf(database, parent).map(({ outcome }) => outcome)).toEqual(
+          [
+            ...Array.from(
+              { length: MAX_WAITING_CHILD_WAKES },
+              () => "delivered",
+            ),
+            "capped",
+            "capped",
+          ],
+        );
+
+        // The queued wakes still wait, so the cap holds a later end too.
+        settleChildTurn(database, child, "failed");
+        yield* sender(database);
+        expect(turnsOf(database, parent)).toHaveLength(MAX_WAITING_CHILD_WAKES);
+        expect(wakesOf(database, parent).at(-1)?.outcome).toBe("capped");
+        database.close();
+      }),
+  );
+
+  it.effect(
+    "delivers a running parent's wake within two passes behind more than a batch of wakes whose parents cannot take a turn",
+    () =>
+      Effect.gen(function* () {
+        const { child, database, parent } = makeFamily({ optIn: true });
+        const stuckParents = makeWaitingParents(database, "stuck", 5);
+        const [archived, ...stopped] = stuckParents;
+        stuckParents.forEach((stuck) =>
+          database
+            .prepare(
+              "UPDATE sessions SET state = 'stopped' WHERE session_id = ?",
+            )
+            .run(stuck),
+        );
+        database
+          .prepare("UPDATE sessions SET archived_at = ? WHERE session_id = ?")
+          .run(AT, archived ?? "");
+        expect(stuckParents.length * MAX_WAITING_CHILD_WAKES).toBeGreaterThan(
+          CHILD_WAKE_BATCH,
+        );
+        settleChildTurn(database, child, "completed");
+
+        const pass = sender(database);
+        yield* pass;
+        yield* pass;
+
+        expect(turnsOf(database, parent)).toHaveLength(1);
+        expect(wakesOf(database, parent).map(({ outcome }) => outcome)).toEqual(
+          ["delivered"],
+        );
+        expect(
+          wakesOf(database, archived ?? "").map(({ outcome }) => outcome),
+        ).toEqual(
+          Array.from({ length: MAX_WAITING_CHILD_WAKES }, () => "refused"),
+        );
+        stopped.forEach((stuck) => {
+          expect(turnsOf(database, stuck)).toEqual([]);
+          expect(
+            wakesOf(database, stuck).every(
+              ({ outcome }) => outcome === "pending",
+            ),
+          ).toBe(true);
+        });
+        database.close();
+      }),
+  );
+
+  it.effect(
+    "delivers a ready parent's wake within two passes behind more than a batch of wakes the queue refuses to retry later",
+    () =>
+      Effect.gen(function* () {
+        const { child, database, parent } = makeFamily({ optIn: true });
+        const limited = makeLimitedParents(database);
+        expect(limited.length * MAX_WAITING_CHILD_WAKES).toBeGreaterThan(
+          CHILD_WAKE_BATCH,
+        );
+        const probed = limited[0] ?? "";
+        const refusal = yield* Effect.flip(
+          read(() => {
+            checkTurnSend(
+              database,
+              {
+                commandId: "command_probe_limited",
+                expectedRevision: readSession(database, probed).revision,
+                input: { text: "wake", type: "text" },
+                sessionId: probed,
+              },
+              AT,
+            );
+          }),
+        );
+        expect(refusal).toMatchObject({ code: "saturated", retryable: true });
+        settleChildTurn(database, child, "completed");
+
+        const pass = sender(database);
+        yield* pass;
+        yield* pass;
+
+        expect(turnsOf(database, parent)).toHaveLength(1);
+        expect(wakesOf(database, parent).map(({ outcome }) => outcome)).toEqual(
+          ["delivered"],
+        );
+        limited.forEach((sessionId) => {
+          expect(turnsOf(database, sessionId)).toEqual([]);
+          expect(
+            wakesOf(database, sessionId).map(({ outcome }) => outcome),
+          ).toEqual(
+            Array.from({ length: MAX_WAITING_CHILD_WAKES }, () => "pending"),
+          );
+        });
+        database.close();
+      }),
+  );
+
+  it.effect(
+    "spends no goal turn on a wake the turn queue refuses because the parent's runtime is not ready",
+    () =>
+      Effect.gen(function* () {
+        const { child, database, parent } = makeFamily({ optIn: true });
+        database
+          .prepare(
+            `INSERT INTO session_goals(session_id, revision, text, digest,
+              set_at, updated_at, budget_unit, budget_limit)
+            VALUES (?, 1, 'Coordinate the children.', ?, ?, ?, 'turns', 3)`,
+          )
+          .run(parent, `sha256:${"0".repeat(64)}`, AT, AT);
+        database
+          .prepare(
+            "UPDATE session_runtime_activations SET status = 'recovering' WHERE session_id = ?",
+          )
+          .run(parent);
+        const childTurnId = settleChildTurn(database, child, "completed");
+        const services = servicesFor(database);
+        const send = sendTurnRequest(
+          services,
+          {
+            method: "turn.send",
+            parameters: {
+              commandId: parentWakeCommandId(childTurnId),
+              expectedRevision: readSession(database, parent).revision,
+              input: { text: "wake", type: "text" },
+              sessionId: parent,
+            },
+          },
+          `actor_node-automation_parent-wake_${child}`,
+        );
+
+        const refusals = yield* Effect.forEach([1, 2, 3, 4], () =>
+          Effect.flip(send),
+        );
+
+        expect(
+          refusals.map(({ code, retryable }) => ({ code, retryable })),
+        ).toEqual(
+          refusals.map(() => ({ code: "storage_conflict", retryable: true })),
+        );
+        expect(
+          database
+            .prepare(
+              "SELECT budget_used AS used, state FROM session_goals WHERE session_id = ?",
+            )
+            .get(parent),
+        ).toEqual({ state: "active", used: 0 });
+        database.close();
+      }),
+  );
+
+  it.effect("delivers a wake once the journal commits the child's end", () =>
+    Effect.gen(function* () {
+      const { child, database, parent } = makeFamily({ optIn: true });
+      const signal = yield* makeObservationCommitSignal(database);
+      yield* Effect.forkScoped(startParentWakes(servicesFor(database), signal));
+      yield* Effect.yieldNow;
+      settleChildTurn(database, child, "completed");
+      const delivered = Effect.suspend(() =>
+        turnsOf(database, parent).length === 1
+          ? Effect.void
+          : Effect.fail("not yet"),
+      );
+      yield* delivered.pipe(
+        Effect.tapError(() => Effect.yieldNow),
+        Effect.retry({ times: 200 }),
+      );
+      expect(turnsOf(database, parent)).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "delivers a ready parent's wake behind more than a batch of refused-for-now wakes after one commit, then waits",
+    () =>
+      Effect.gen(function* () {
+        const { child, database, parent } = makeFamily({ optIn: true });
+        const signal = yield* makeObservationCommitSignal(database);
+        const services = servicesFor(database);
+        const listings = yield* Ref.make(0);
+        const counted: ParentWakeServices = {
+          ...services,
+          database: {
+            ...services.database,
+            listPendingChildWakes: (afterRowId) =>
+              Ref.update(listings, (count) => count + 1).pipe(
+                Effect.andThen(
+                  services.database.listPendingChildWakes(afterRowId),
+                ),
+              ),
+          },
+        };
+        yield* Effect.forkScoped(startParentWakes(counted, signal));
+        yield* Effect.yieldNow;
+        expect(yield* Ref.get(listings)).toBe(1);
+
+        // One synchronous burst: the signal wakes the sender once for it all.
+        const limited = makeLimitedParents(database);
+        settleChildTurn(database, child, "completed");
+
+        const delivered = Effect.suspend(() =>
+          turnsOf(database, parent).length === 1
+            ? Effect.void
+            : Effect.fail("not yet"),
+        );
+        yield* delivered.pipe(
+          Effect.tapError(() => Effect.yieldNow),
+          Effect.retry({ times: 200 }),
+        );
+        const settle = Effect.forEach(
+          Array.from({ length: 200 }),
+          () => Effect.yieldNow,
+          { discard: true },
+        );
+        yield* settle;
+        const afterDelivery = yield* Ref.get(listings);
+        yield* settle;
+
+        expect(yield* Ref.get(listings)).toBe(afterDelivery);
+        // The start pass, two passes for the 21 rows, and at most two for the
+        // commit the delivery itself made.
+        expect(afterDelivery).toBeLessThanOrEqual(5);
+        limited.forEach((sessionId) => {
+          expect(turnsOf(database, sessionId)).toEqual([]);
+        });
+      }).pipe(Effect.scoped),
+  );
+});

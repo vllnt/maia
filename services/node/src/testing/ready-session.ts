@@ -18,11 +18,19 @@ import {
 
 const actorId = "actor_local_user";
 
-const createTestSession = (database: DatabaseSync, suffix: string): string => {
+/** What a test Session takes at creation beyond the defaults. */
+type ReadySessionOptions = { readonly wakeOnChildSettle?: true };
+
+const createTestSession = (
+  database: DatabaseSync,
+  suffix: string,
+  options: ReadySessionOptions,
+): string => {
   const parameters = {
     commandId: `command_session_create_for_turn${suffix}`,
     expectedRevision: "0",
     workspaceId: "workspace_01",
+    ...options,
   } as const;
   return createSession(
     database,
@@ -69,13 +77,14 @@ const startTestSession = (
 export const makeReadySession = (
   database: DatabaseSync,
   suffix = "",
+  options: ReadySessionOptions = {},
 ): string => {
   if (suffix === "")
     seedSessionTestPrimaryCheckout(database, {
       path: "/workspace/project",
       workspaceId: "workspace_01",
     });
-  const sessionId = createTestSession(database, suffix);
+  const sessionId = createTestSession(database, suffix, options);
   startTestSession(database, sessionId, suffix);
   claimQueuedSessionActivation(database, sessionId, "2026-08-10T08:00:02.000Z");
   completeSessionActivation(

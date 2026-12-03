@@ -291,6 +291,12 @@ const readAgentId = (
   return { agentId };
 };
 
+/** `--wake-on-child-settle`: each ended turn of a child queues one turn on this Session (SELF-3). */
+const readWakeOnChildSettle = (
+  flags: ParsedOptions["flags"],
+): Pick<CreateSessionInput, "wakeOnChildSettle"> =>
+  flags.has("--wake-on-child-settle") ? { wakeOnChildSettle: true } : {};
+
 /** The command, account or executor kind, model, role, base ref and branch a create names. */
 const readSessionSelection = (
   { flags, options }: ParsedOptions,
@@ -316,6 +322,7 @@ const readSessionSelection = (
     ...readSessionRole(options.get("--role")),
     ...(title === undefined ? {} : { title }),
     ...readHostAuthority({ flags, options }),
+    ...readWakeOnChildSettle(flags),
     workspaceId,
   };
   return { ...selection, ...readWorktreeOptions(options, selection) };
@@ -579,7 +586,11 @@ export const runSessionCreate = (
   requireOneLabelPerOption(tokens);
   const parsed = parseOptionsWith(tokens, {
     allowed: TASK_OPTIONS,
-    allowedFlags: new Set(["--host-authority", "--prompt-stdin"]),
+    allowedFlags: new Set([
+      "--host-authority",
+      "--prompt-stdin",
+      "--wake-on-child-settle",
+    ]),
     repeatable: LABEL_OPTION,
   });
   const source = taskSource(parsed);

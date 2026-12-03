@@ -7,6 +7,8 @@ import {
 } from "../local-node/index.js";
 
 import {
+  sessionCreateParametersSchema,
+  sessionSchema,
   sessionSpawnCapsConfirmParametersSchema,
   sessionSpawnCapsPreviewParametersSchema,
   sessionSpawnCapsRecordSchema,
@@ -208,5 +210,55 @@ describe("session spawn caps (CAP)", () => {
       coordinator: false,
       risk: "reversible",
     });
+  });
+});
+
+const accepts = (value: Record<string, unknown>): boolean =>
+  sessionCreateParametersSchema.safeParse(value).success;
+
+describe("parent wake opt-in (SELF-3)", () => {
+  const session = {
+    createdAt: "2026-08-10T08:00:00.000Z",
+    id: "session_01",
+    projectId: "project_01",
+    revision: "1",
+    schemaVersion: 4,
+    state: "idle",
+    updatedAt: "2026-08-10T08:00:00.000Z",
+    workspaceId: "workspace_01",
+    workspaceRevision: "2",
+  } as const;
+  const parameters = {
+    commandId: "command_parent",
+    executor: "claude-code",
+    expectedRevision: "0",
+    workspaceId: "workspace_01",
+  } as const;
+
+  it("opts a Session in at creation with the literal true alone", () => {
+    expect(accepts({ ...parameters, wakeOnChildSettle: true })).toBe(true);
+    expect(
+      accepts({
+        ...parameters,
+        hostAuthority: true,
+        labels: { owner: "ana" },
+        role: "orchestrator",
+        wakeOnChildSettle: true,
+      }),
+    ).toBe(true);
+    expect(
+      [false, "true", 1, "yes"].map((wakeOnChildSettle) =>
+        accepts({ ...parameters, wakeOnChildSettle }),
+      ),
+    ).toEqual([false, false, false, false]);
+  });
+
+  it("projects the opt-in on a Session and nothing else", () => {
+    expect(
+      sessionSchema.parse({ ...session, wakeOnChildSettle: true }),
+    ).toEqual({ ...session, wakeOnChildSettle: true });
+    expect(
+      sessionSchema.safeParse({ ...session, wakeOnChildSettle: false }).success,
+    ).toBe(false);
   });
 });

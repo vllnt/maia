@@ -227,6 +227,10 @@ import type {
 import { makeSecretRecords, type SecretRecords } from "../../secret/index.js";
 import type { TurnSignalChange } from "../../session/activity/index.js";
 import {
+  type ChildWakeDatabaseOperations,
+  makeChildWakeDatabaseOperations,
+} from "../../session/parent-wake/storage/index.js";
+import {
   makePreviewProofs,
   type PreviewProofs,
 } from "../../session/preview-proof/index.js";
@@ -292,6 +296,7 @@ import {
 import {
   acknowledgeTurnInterrupt,
   cancelQueuedTurn,
+  checkTurnSend,
   claimNextQueuedTurn,
   claimPreparedTurnInterrupt,
   completeTurn,
@@ -490,6 +495,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   ProjectInstructionsDatabaseOperations &
   SpawnCapsDatabaseOperations &
   SupervisionDatabaseOperations &
+  ChildWakeDatabaseOperations &
   ProjectWorkspaceDatabaseOperations &
   ProjectGuardDatabaseOperations &
   RoutineDatabaseOperations &
@@ -568,6 +574,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly checkOrchestrationInbox: (
       parameters: OrchestrationInboxCheckParameters,
     ) => Effect.Effect<OrchestrationInboxCheckResult, NodeRuntimeError>;
+    /** Fails with the refusal `sendTurn` would give, writing nothing; see `checkTurnSend`. */
+    readonly checkTurnSend: (
+      parameters: TurnSendParameters,
+    ) => Effect.Effect<void, NodeRuntimeError>;
     readonly claimLiveTerminalMutationDispatch: (
       input: LiveTerminalMutationIdentity & {
         readonly verifyAuthority: Effect.Effect<void, NodeRuntimeError>;
@@ -1756,6 +1766,7 @@ type SessionLedgerOperations = Pick<
   NodeDatabaseResource,
   | "acknowledgeSessionDelivery"
   | "checkSessionInbox"
+  | "checkTurnSend"
   | "createSession"
   | "findSessionGrantRefusal"
   | "findSessionHold"
@@ -1845,6 +1856,20 @@ const makeSessionPlacementOperation =
       }),
     );
 
+const makeTurnSendCheck =
+  (
+    database: DatabaseSync,
+    semaphore: Semaphore.Semaphore,
+  ): NodeDatabaseResource["checkTurnSend"] =>
+  (parameters) =>
+    withSessionWrite(
+      semaphore,
+      "The Maia turn could not be checked.",
+      (recordedAt) => {
+        checkTurnSend(database, parameters, recordedAt);
+      },
+    );
+
 const makeSessionLedgerOperations: (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
@@ -1856,6 +1881,7 @@ const makeSessionLedgerOperations: (
 ) => ({
   ...makeSessionMailboxDatabaseOperations(database, semaphore),
   ...makeSessionLedgerReadOperations(database),
+  checkTurnSend: makeTurnSendCheck(database, semaphore),
   createSession: (input) =>
     withSessionWrite(
       semaphore,
@@ -2569,6 +2595,7 @@ const makeSessionContextOperations = (
       semaphore,
     }),
     ...makeSupervisionDatabaseOperations({ database, semaphore }),
+    ...makeChildWakeDatabaseOperations({ database, semaphore }),
     ...makeGoalDatabaseOperations({
       database,
       previewProofs: session.previewProofs,

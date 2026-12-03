@@ -18,6 +18,7 @@ import {
   type PersistedCommandResult,
 } from "../../../storage/journal/index.js";
 import { markSessionActivity } from "../../activity/index.js";
+import { recordChildWake } from "../../parent-wake/storage/index.js";
 import { sessionRuntimePolicy } from "../../runtime/index.js";
 import {
   readSession,
@@ -536,6 +537,12 @@ export const failTurnInOpenTransaction = (
     recordedAt: input.recordedAt,
     row: input.row,
   });
+  recordChildWake(database, {
+    childSessionId: input.row.sessionId,
+    childTurnId: input.row.id,
+    recordedAt: input.recordedAt,
+    state: input.state,
+  });
 };
 
 const updateInterruptedTurnRow = (
@@ -582,6 +589,12 @@ const applyInterruptedTurnMutation = (
     },
     recordedAt,
     row,
+  });
+  recordChildWake(database, {
+    childSessionId: row.sessionId,
+    childTurnId: row.id,
+    recordedAt,
+    state: "interrupted",
   });
 };
 
