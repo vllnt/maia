@@ -61,7 +61,7 @@ text works and microphone startup fails closed.
   `observation_subscribe`, `observation_cancel`,
   `session_attach`, `session_detach`, `voice_realtime_token`,
   `microphone_permission`, the three [dictation](#dictation) commands, and
-  `desktop_ready`, which only writes a ready record when a self-update
+  `shell_ready`, which only writes a ready record when a self-update
   follower launched the app) and no plugins. The web renderer calls ten of
   them, all named in `packages/sdk/src/shell`: everything but `node_status`,
   `voice_realtime_token`, `microphone_permission` and dictation, which it does
@@ -248,7 +248,7 @@ installs a LaunchAgent or service; that is the CLI's job (RL3): on macOS,
 
 `shell_capabilities` tells the page which of those steps the installed Node
 supports, so the page offers only those (D-395). It returns
-`{ schemaVersion: "maia.desktop-shell/capabilities/v1", nodeService, nodeServiceInstalled }`.
+`{ schemaVersion: "maia.shell/capabilities/v1", nodeService, nodeServiceInstalled }`.
 On macOS it runs the Maia home's installed launcher (`$MAIA_HOME/bin/maia-node`,
 else `~/.maia/bin/maia-node`, held to the same ownership rule as
 `MAIA_DESKTOP_NODE_EXECUTABLE`) as
@@ -369,7 +369,7 @@ Each pass:
    nothing. Only a build that exits with an error inside its deadline marks the
    tree bad.
 3. Starts the release directly with `MAIA_DESKTOP_READY_FILE=<state>/ready.json`.
-   The renderer calls `desktop_ready` once the boot gate has rendered, and
+   The renderer calls `shell_ready` once the boot gate has rendered, and
    Rust writes `{commit, tree, pid, readyAt}`. Only a record that matches the
    release's commit, tree and process counts.
 4. Rolls back when no record arrives within `--ready-timeout`, or the same

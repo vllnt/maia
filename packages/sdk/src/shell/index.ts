@@ -9,6 +9,12 @@ export {
   startShellNode,
 } from "./lifecycle.js";
 export {
+  pairShellNode,
+  type ShellPaired,
+  type ShellPairing,
+  type ShellPairInvoke,
+} from "./pairing.js";
+export {
   createShellStreamRelay,
   type ShellChannelOpener,
   type ShellStreamInvoke,

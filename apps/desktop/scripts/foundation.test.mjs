@@ -78,7 +78,7 @@ const assertMainCapability = (capability) => {
     "allow-dictation-start",
     "allow-dictation-finish",
     "allow-dictation-cancel",
-    "allow-desktop-ready",
+    "allow-shell-ready",
   ]);
   assert.equal(Object.hasOwn(capability, "remote"), false);
 };
@@ -99,7 +99,7 @@ const DESKTOP_COMMANDS = [
   "dictation_start",
   "dictation_finish",
   "dictation_cancel",
-  "desktop_ready",
+  "shell_ready",
 ];
 
 const desktopRustSources = () =>
@@ -594,7 +594,6 @@ void test("the web renderer touches the shell through one adapter", () => {
 void test("Desktop registers every shell command the SDK declares for the page, but the two update commands", () => {
   const called = sdkShellCommands();
   assert.deepEqual(called, [
-    "desktop_ready",
     "node_cancel",
     "node_lifecycle_start",
     "node_lifecycle_status",
@@ -605,13 +604,17 @@ void test("Desktop registers every shell command the SDK declares for the page, 
     "session_attach",
     "session_detach",
     "shell_capabilities",
+    "shell_pair",
+    "shell_ready",
     "shell_update_status",
   ]);
-  // The updater slices (D-416) add these two; until then the SDK reads the
-  // host's refusal of an unlisted command as `invalid_request`.
+  // The updater slices (D-416) add the two update commands; until then the
+  // SDK reads the host's refusal of an unlisted command as `invalid_request`.
+  // `shell_pair` belongs to a shell that reaches its Node by pairing (the
+  // phone); Desktop holds its Node's credential and reports no pairing.
   assert.deepEqual(
     called.filter((command) => !DESKTOP_COMMANDS.includes(command)),
-    ["page_busy_set", "shell_update_status"],
+    ["page_busy_set", "shell_pair", "shell_update_status"],
   );
 });
 

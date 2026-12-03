@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
+
+import { MaiaClientError } from "../request/index.js";
+
+import { pairShellNode, type ShellPairInvoke } from "./index.js";
+import { pairShellNodeEffect } from "./pairing.js";
+
+const CODE = "c".repeat(43);
+const PAIRING = {
+  clientId: "phone_01",
+  code: CODE,
+  commandId: "command_01",
+  messageId: "request_01",
+  origin: "http://127.0.0.1:4448",
+} as const;
+const PAIRED = {
+  clientId: "phone_01",
+  expiresAt: "2027-02-17T10:00:00.000Z",
+  method: "node.pairing.redeem",
+  pairingId: "pairing_01",
+  receiptId: "receipt_01",
+  replayed: false,
+  role: "operator",
+} as const;
+
+type Sent = Parameters<ShellPairInvoke>[1];
+
+/** A shell that answers each `shell_pair` with the Node's `result`, recording each request. */
+const shellAnswering = (result: unknown) => {
+  const sent: Sent[] = [];
+  const invoke: ShellPairInvoke = (_command, parameters) => {
+    sent.push(parameters);
+    const { messageId } = parameters.envelope as { messageId: string };
+    return Promise.resolve({
+      correlationId: messageId,
+      kind: "response",
+      messageId: "response_01",
+      payload: { ok: true, result },
+      protocolVersion: MAIA_PROTOCOL_VERSION,
+    });
+  };
+  return { invoke, sent };
+};
+
+const failure = async (call: Promise<unknown>): Promise<MaiaClientError> => {
+  const error: unknown = await call.then(
+    () => "resolved",
+    (error_: unknown) => error_,
+  );
+  assert.ok(error instanceof MaiaClientError, String(error));
+  return error;
+};
+
+void test("a pairing sends the redeem request once to shell_pair with the code and origin, and reports it", async () => {
+  const shell = shellAnswering(PAIRED);
+  assert.deepEqual(await pairShellNode(shell.invoke, PAIRING), PAIRED);
+  assert.equal(shell.sent.length, 1);
+  const [sent] = shell.sent;
+  assert.equal(sent?.code, CODE);
+  assert.equal(sent?.origin, PAIRING.origin);
+  assert.equal(sent?.deadlineMs, 5000);
+  assert.deepEqual((sent?.envelope as { payload: unknown }).payload, {
+    method: "node.pairing.redeem",
+    parameters: { clientId: "phone_01", commandId: "command_01" },
+  });
+});
+
+void test("a credential a shell passes on never reaches the page", async () => {
+  const shell = shellAnswering({ ...PAIRED, credential: "k".repeat(43) });
+  const paired = await pairShellNode(shell.invoke, PAIRING);
+  assert.deepEqual(paired, PAIRED);
+  assert.equal(Object.hasOwn(paired, "credential"), false);
+});
+
+void test("an origin off loopback or a private IPv4 address, or a malformed code, never reaches the shell", async () => {
+  const shell = shellAnswering(PAIRED);
+  const refused = [
+    { ...PAIRING, origin: "https://example.com" },
+    { ...PAIRING, origin: "http://203.0.113.7:4449" },
+    { ...PAIRING, origin: "127.0.0.1:4448" },
+    { ...PAIRING, code: "short" },
+    { ...PAIRING, code: `${CODE} ` },
+  ];
+  const errors = await Promise.all(
+    refused.map((pairing) => failure(pairShellNode(shell.invoke, pairing))),
+  );
+  assert.deepEqual(
+    errors.map(({ code }) => code),
+    refused.map(() => "invalid_request"),
+  );
+  assert.equal(shell.sent.length, 0);
+  await pairShellNode(shell.invoke, {
+    ...PAIRING,
+    origin: "http://192.168.1.20:4449",
+  });
+  assert.equal(shell.sent.length, 1);
+});
+
+const refusing: ShellPairInvoke = () =>
+  Effect.runPromise(
+    Effect.fail({ message: "rejected", reason: "credential_invalid" }),
+  );
+
+const silent: ShellPairInvoke = () =>
+  new Promise<never>(() => {
+    // The shell never answers.
+  });
+
+/** The code of the error a pairing rejected with. */
+const codeOf = async (call: Promise<unknown>) => {
+  const error = await failure(call);
+  return error.code;
+};
+
+void test("the shell's typed refusal rejects, and a redemption for another client leaves the outcome unknown", async () => {
+  assert.equal(
+    await codeOf(pairShellNode(refusing, PAIRING)),
+    "invalid_request",
+  );
+  const other = shellAnswering({ ...PAIRED, clientId: "phone_02" });
+  assert.equal(
+    await codeOf(pairShellNode(other.invoke, PAIRING)),
+    "outcome_unknown",
+  );
+});
+
+void test("a shell that never answers leaves the outcome unknown", async () => {
+  const code = await Effect.runPromise(
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(
+        Effect.flip(pairShellNodeEffect(silent, PAIRING)),
+      );
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("7 seconds");
+      const error = yield* Fiber.join(fiber);
+      return error.code;
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+  assert.equal(code, "outcome_unknown");
+});

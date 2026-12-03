@@ -62,7 +62,7 @@ pub fn run() {
             dictation_bridge::dictation_start,
             dictation_bridge::dictation_finish,
             dictation_bridge::dictation_cancel,
-            desktop_ready::desktop_ready
+            desktop_ready::shell_ready
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Maia Desktop")
