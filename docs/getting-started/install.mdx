@@ -107,7 +107,7 @@ maia-node service remove --profile default          # preview
 maia-node service remove --profile default --yes
 ```
 
-`service remove` stops the Node and deletes the definition file. Its preview carries the same line about a turn that is running: the stop cuts it off, and when the Node next starts it resumes that Session or leaves it, in the cases listed above. It keeps the Node's state, its log and the installed builds, so `service install` brings the Node back as it was. It refuses a file that Maia did not write (`definition_foreign`) and a symbolic link (`path_linked`), and its confirmation digest covers the text of the definition it deletes. Every command takes `--json`; a refusal exits with 69, a failed step with 70 and a bad command line with 64.
+`service remove` stops the Node and deletes the definition file. It waits until the service manager no longer holds the service, up to 35 seconds (the 30 seconds the definition gives the Node to stop, and a margin), and fails without deleting the file if the service is still there. Its preview carries the same line about a turn that is running: the stop cuts it off, and when the Node next starts it resumes that Session or leaves it, in the cases listed above. It keeps the Node's state, its log and the installed builds, so `service install` brings the Node back as it was. It refuses a file that Maia did not write (`definition_foreign`) and a symbolic link (`path_linked`), and its confirmation digest covers the text of the definition it deletes. Every command takes `--json`; a refusal exits with 69, a failed step with 70 and a bad command line with 64.
 
 ## Troubleshooting
 
