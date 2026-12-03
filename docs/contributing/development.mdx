@@ -563,11 +563,11 @@ reports, and `--no-supply-chain` the dependency lookups. A scan takes about
 
 `scripts/quality/react-doctor-baseline.json` counts the findings of each file
 and rule that predate the check. A file and rule over its count fails and
-names each finding; fix it (`pnpm --dir apps/web exec react-doctor why
-
-<file>:<line>` explains a rule). A count the scan no longer reaches fails
-too, until you lower it or remove the entry, so the baseline only shrinks.
-Never raise a count or add an entry.
+names each finding; fix it. To see why a rule fired, run
+`pnpm --dir apps/web exec react-doctor why` with the finding's file and
+line. A count the scan no longer reaches fails too, until you lower it or
+remove the entry, so the baseline only shrinks. Never raise a count or add
+an entry.
 
 ## Genericity check
 
