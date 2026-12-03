@@ -47,7 +47,11 @@ export const processResourcePolicy = {
   maximumMemoryBytes: 64 * 1024 * 1024 * 1024,
   maximumPathBytes: 4096,
   maximumPendingInputBytes: 64 * 1024,
-  maximumPendingOutputBytes: 1024 * 1024,
+  /**
+   * The process host's own limit (`MAIA_MAX_PENDING_OUTPUT_BYTES`); a
+   * policy test keeps the two equal. Every launcher takes its budget from here.
+   */
+  maximumPendingOutputBytes: 256 * 1024,
   maximumPendingOutputChunks: 256,
   maximumProcessCount: 1024,
   maximumProcfsIoBytes: 4096,
@@ -433,6 +437,17 @@ const validateResourceLimits = (
     : invalidLaunch("The managed process limits are invalid.");
 };
 
+/** A pending output budget above the host's limit fails here, before the host refuses the launch. */
+const validatePendingOutputMaximum = (
+  pendingOutputBytes: number,
+): NodeRuntimeError | undefined =>
+  Number.isSafeInteger(pendingOutputBytes) &&
+  pendingOutputBytes > processResourcePolicy.maximumPendingOutputBytes
+    ? invalidLaunch(
+        `The managed process pending output limit ${String(pendingOutputBytes)} exceeds the process host's ${String(processResourcePolicy.maximumPendingOutputBytes)} bytes.`,
+      )
+    : undefined;
+
 const validateStreamLimits = (
   request: ProcessResourceLaunchRequest,
 ): NodeRuntimeError | undefined => {
@@ -441,6 +456,9 @@ const validateStreamLimits = (
     owner.kind === "interactive-terminal"
       ? processResourcePolicy.maximumInteractiveDataChunkBytes
       : processResourcePolicy.maximumDataChunkBytes;
+  const pendingOutputBytes = streamLimits.maximumPendingOutputBytes;
+  const pendingOutputRefusal = validatePendingOutputMaximum(pendingOutputBytes);
+  if (pendingOutputRefusal !== undefined) return pendingOutputRefusal;
   const valid =
     positiveBoundedInteger(
       streamLimits.maximumDataChunkBytes,
@@ -451,7 +469,7 @@ const validateStreamLimits = (
       processResourcePolicy.maximumPendingInputBytes,
     ) &&
     positiveBoundedInteger(
-      streamLimits.maximumPendingOutputBytes,
+      pendingOutputBytes,
       processResourcePolicy.maximumPendingOutputBytes,
     );
   return valid
