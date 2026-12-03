@@ -53,31 +53,41 @@ const runs = (job) =>
       script in scripts ? expand(script) : call,
     );
 
-/** What CI runs for a tool the gate calls directly, and in which job. */
+/**
+ * What CI runs for a tool the gate calls directly, and in which jobs: the
+ * package tasks the gate runs in one Turborepo call run in two CI jobs.
+ * @type {ReadonlyMap<string, ReadonlyArray<readonly [job: string, text: string]>>}
+ */
 const toolEvidence = new Map([
-  ["eslint", ["quality", "eslint scripts --max-warnings 0"]],
-  ["pnpm format:check", ["quality", "prettier --check"]],
-  ["pnpm test:tooling", ["test", "scripts/**/*.test.mjs"]],
-  ["prettier", ["quality", "prettier --check"]],
-  ["tsc", ["quality", "tsc --project scripts/tsconfig.json --noEmit"]],
-  ["turbo", ["quality", "turbo run lint typecheck build"]],
+  ["eslint", [["static", "eslint scripts --max-warnings 0"]]],
+  ["pnpm format:check", [["static", "prettier --check"]]],
+  ["pnpm test:tooling", [["test", "scripts/**/*.test.mjs"]]],
+  ["prettier", [["static", "prettier --check"]]],
+  ["tsc", [["static", "tsc --project scripts/tsconfig.json --noEmit"]]],
+  [
+    "turbo",
+    [
+      ["lint", "turbo run lint"],
+      ["quality", "turbo run typecheck build"],
+    ],
+  ],
 ]);
 
 /**
- * The CI job and the text that prove CI runs a gate step.
+ * The CI jobs and the text that prove CI runs a gate step.
  * @param {import("./check-changed.mjs").GateStep} step
- * @returns {readonly [job: string, text: string]}
+ * @returns {ReadonlyArray<readonly [job: string, text: string]>}
  */
 const evidence = ({ arguments: arguments_, command, name }) => {
   if (command === process.execPath) {
     const script = `scripts/quality/${basename(arguments_[0] ?? "")}`;
-    return [name === "growth budget" ? "growth" : "quality", script];
+    return [[name === "growth budget" ? "growth" : "static", script]];
   }
   const tool =
     command === "pnpm" ? `pnpm ${arguments_[0] ?? ""}` : basename(command);
   const found = toolEvidence.get(tool);
   assert.ok(found, `"${name}" runs ${tool}: name the CI job that runs it too`);
-  return [found[0] ?? "", found[1] ?? ""];
+  return found;
 };
 
 /** @param {boolean} quick */
@@ -95,21 +105,23 @@ void test("CI runs every check the pre-push hook runs", () => {
   const quick = steps(true);
   assert.ok(quick.length >= 10, "the quick checks for a root change");
   quick.forEach((step) => {
-    const [job, text] = evidence(step);
-    assert.ok(
-      runs(job).includes(text),
-      `"${step.name}" runs before a push, and the CI ${job} job must run ${text}`,
-    );
+    evidence(step).forEach(([job, text]) => {
+      assert.ok(
+        runs(job).includes(text),
+        `"${step.name}" runs before a push, and the CI ${job} job must run ${text}`,
+      );
+    });
   });
 });
 
 void test("CI runs every check the local gate runs", () => {
   steps(false).forEach((step) => {
-    const [job, text] = evidence(step);
-    assert.ok(
-      runs(job).includes(text),
-      `"${step.name}" runs in the local gate, and the CI ${job} job must run ${text}`,
-    );
+    evidence(step).forEach(([job, text]) => {
+      assert.ok(
+        runs(job).includes(text),
+        `"${step.name}" runs in the local gate, and the CI ${job} job must run ${text}`,
+      );
+    });
   });
   // The gate's package step also tests; CI tests in its own jobs.
   assert.match(runs("test"), /turbo run test/u);

@@ -747,7 +747,7 @@ warning is optional. Thresholds change only in a reviewed catalog commit.
 
 ## CI job and its cost
 
-The `metrics` job runs after the scope job, in parallel with the quality job,
+The `metrics` job runs after the scope job, in parallel with the quality jobs,
 on every pull request, merge group and push to main whose change selects any
 package or the tooling (change-scope's `packages` output, the same condition
 as the package tests), so documentation-only changes skip it. It installs,
