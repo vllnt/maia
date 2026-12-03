@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import type { AttachmentUpload } from "../../frame";
 
-import { admit, type HeldFiles, NO_FILES, offReason, typesText } from "./admit";
+import {
+  addRead,
+  admit,
+  type HeldFiles,
+  NO_FILES,
+  offReason,
+  typesText,
+  withPolicy,
+} from "./admit";
 
 const READY: HeldFiles = {
   ...NO_FILES,
@@ -93,5 +101,21 @@ describe("attachments a message carries", () => {
       typesText(["image/png", "image/jpeg", "image/gif", "image/webp"]),
     ).toBe("PNG, JPEG, GIF and WebP");
     expect(typesText(["image/png"])).toBe("PNG");
+  });
+
+  it("holds files added before the policy arrives and judges them when it does", () => {
+    const early = addRead(
+      addRead(NO_FILES, { files: [file("a.png")], unreadable: [] }),
+      { files: [file("b.pdf", 10, "application/pdf")], unreadable: [] },
+    );
+    expect(early.files).toStrictEqual([]);
+    const policy = READY.policy;
+    if (policy === undefined) throw new Error("READY has a policy.");
+    const answered = withPolicy(early, policy);
+    expect(answered.files.map(({ name }) => name)).toStrictEqual(["a.png"]);
+    expect(answered.problem).toBe(
+      '"b.pdf" is not a file this Session takes. It takes PNG and JPEG images.',
+    );
+    expect(answered.waiting).toBeUndefined();
   });
 });

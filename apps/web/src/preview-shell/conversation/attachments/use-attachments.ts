@@ -10,7 +10,14 @@ import {
 
 import type { AttachmentPolicy, AttachmentPort } from "../../frame";
 
-import { admit, type HeldFiles, NO_FILES, offReason, sizeText } from "./admit";
+import {
+  addRead,
+  type HeldFiles,
+  NO_FILES,
+  offReason,
+  sizeText,
+  withPolicy,
+} from "./admit";
 
 /** A conversation's reach to files: what its Session takes and a reader for picked files. */
 export type ConversationAttachments = {
@@ -51,7 +58,9 @@ const shownOf = ({ files, policy }: HeldFiles) => ({
 /**
  * The composer's view of the held files: chips, the chooser's types, why
  * the "+" is off, and the adds and removals that change `held`. While the
- * "+" is off, an add reads nothing and says why.
+ * Node has not answered, an add reads the files and holds them for the
+ * policy; once the policy turns files away, an add reads nothing and says
+ * why.
  */
 export const attachOf = (
   held: HeldFiles,
@@ -64,11 +73,12 @@ export const attachOf = (
     ...(off === undefined ? {} : { off }),
     onAdd: (files) => {
       if (files.length === 0) return;
-      if (off === undefined)
+      if (held.policy !== undefined && off !== undefined)
+        update((current) => ({ ...current, problem: off }));
+      else
         port.read(files, (read) => {
-          update((current) => admit(current, read));
+          update((current) => addRead(current, read));
         });
-      else update((current) => ({ ...current, problem: off }));
     },
     onRemove: (id) => {
       update((current) => ({
@@ -90,7 +100,7 @@ export const useAttachments = (port: ConversationAttachments | undefined) => {
   const [held, setHeld] = useState(NO_FILES);
   const ask = useEffectEvent(() => {
     port?.policy((policy) => {
-      setHeld((current) => ({ ...current, policy }));
+      setHeld((current) => withPolicy(current, policy));
     });
   });
   useEffect(() => {

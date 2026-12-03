@@ -1,5 +1,13 @@
 export type { HeldFile, HeldFiles } from "./admit";
-export { admit, NO_FILES, offReason, sizeText, typesText } from "./admit";
+export {
+  addRead,
+  admit,
+  NO_FILES,
+  offReason,
+  sizeText,
+  typesText,
+  withPolicy,
+} from "./admit";
 export type {
   ComposerAttach,
   ConversationAttachments,

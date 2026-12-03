@@ -18,9 +18,41 @@ export type HeldFiles = {
   readonly policy?: AttachmentPolicy;
   /** What the last add left to say; `undefined` when it said nothing. */
   readonly problem?: string | undefined;
+  /** Files read before the Node answered with the policy; the policy judges them when it arrives. */
+  readonly waiting?: ReadFiles;
 };
 
 export const NO_FILES: HeldFiles = { files: [], next: 1 };
+
+/**
+ * Takes files the person added: held until the policy arrives when the
+ * Node has not answered yet, so a paste right after a chat opens stays,
+ * and judged at once otherwise.
+ */
+export const addRead = (held: HeldFiles, read: ReadFiles): HeldFiles => {
+  if (held.policy !== undefined) return admit(held, read);
+  const { waiting } = held;
+  return {
+    ...held,
+    waiting:
+      waiting === undefined
+        ? read
+        : {
+            files: [...waiting.files, ...read.files],
+            unreadable: [...waiting.unreadable, ...read.unreadable],
+          },
+  };
+};
+
+/** The policy the Node answered with, and the files that waited for it, judged now. */
+export const withPolicy = (
+  held: HeldFiles,
+  policy: AttachmentPolicy,
+): HeldFiles => {
+  const { waiting, ...rest } = held;
+  const answered = { ...rest, policy };
+  return waiting === undefined ? answered : admit(answered, waiting);
+};
 
 /** The plain names of the image types a Node takes. */
 const TYPE_NAMES: Readonly<Record<string, string>> = {

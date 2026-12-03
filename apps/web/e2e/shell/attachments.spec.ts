@@ -96,7 +96,7 @@ test.describe("files in the chat", { tag: "@flow:session-send" }, () => {
   }) => {
     const sent = sentFiles(page);
     await openWork(page);
-    await page.getByLabel("Attach files").setInputFiles({
+    await page.getByLabel("Attach files", { exact: true }).setInputFiles({
       buffer: PNG,
       mimeType: "image/png",
       name: "dot.png",
@@ -136,8 +136,10 @@ test.describe("files in the chat", { tag: "@flow:session-send" }, () => {
       /pasted\.png/u,
       /dropped\.png/u,
     ]);
-    await expect(page.getByRole("alert")).toHaveText(
-      '"notes.pdf" is not a file this Session takes. It takes PNG, JPEG, GIF and WebP images.',
+    await expect(
+      page.getByRole("alert").filter({ hasText: "notes.pdf" }),
+    ).toHaveText(
+      '"notes.pdf" is not a file this Session takes. It takes GIF, JPEG, PNG and WebP images.',
     );
     await page.getByRole("button", { name: "Remove pasted.png" }).click();
     await expect(chips(page).getByRole("listitem")).toHaveText([
