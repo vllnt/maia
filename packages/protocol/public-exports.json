@@ -697,6 +697,7 @@
     "InvocationContextShowResult": "type",
     "invocationContextShowResultSchema": "value",
     "isControlCharacter": "value",
+    "isEndpointBaseUrl": "value",
     "isPrivateAddress": "value",
     "isReachBind": "value",
     "KNOWN_CODE_HOSTS": "value",
