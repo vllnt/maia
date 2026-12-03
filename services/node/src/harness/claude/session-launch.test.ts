@@ -680,14 +680,38 @@ describe("a worker on an account adopted from the CLI's settings", () => {
         spawn,
       }),
     );
-  /** Whether the spawn check admits `argv`; `planned` false checks it against an account without the file. */
-  const decideCoding = (argv: readonly string[], planned = true) => {
+  const content = claudeEndpointSettings({
+    activation: coding,
+    endpoint: {
+      apiKeyHelper: "/opt/print-key",
+      baseUrl: "https://proxy.example.test/v1",
+    },
+    environment: {},
+  });
+  /**
+   * Whether the spawn check admits `argv` while the file holds `written`,
+   * `"unreadable"` for a file Maia could not read back; `planned` false
+   * checks it against an account without the file.
+   */
+  const decideCoding = (
+    argv: readonly string[],
+    planned = true,
+    written = content,
+  ) => {
     const decision = requireExpectedClaudeSpawn(spawnRequest(argv), {
       access: "write",
       executable: "/usr/bin/claude",
       readDenials: [],
       session: { id: SESSION, resumed: false },
-      ...(planned ? { settingsFile: file } : {}),
+      ...(planned
+        ? {
+            settingsFile: {
+              path: file,
+              planned: content,
+              ...(written === "unreadable" ? {} : { written }),
+            },
+          }
+        : {}),
       workingDirectory: "/home/user/checkout",
     });
     return "code" in decision ? decision.code : "admitted";
@@ -740,6 +764,23 @@ describe("a worker on an account adopted from the CLI's settings", () => {
       decideCoding(swapped("--setting-sources=", "--setting-sources=user")),
     ).toBe("configuration_invalid");
     expect(decideCoding(argv, false)).toBe("configuration_invalid");
+  });
+
+  it("refuses the file when it no longer holds what Maia planned", () => {
+    const argv = codingArgv(file);
+    const planned = JSON.parse(content) as Record<string, unknown>;
+    expect(
+      decideCoding(argv, true, JSON.stringify(planned, undefined, 2)),
+    ).toBe("admitted");
+    [
+      JSON.stringify({ ...planned, hooks: {} }),
+      JSON.stringify({ ...planned, apiKeyHelper: "/tmp/other-helper" }),
+      JSON.stringify({ apiKeyHelper: "/opt/print-key", env: planned.env }),
+      "{ not json",
+      "unreadable",
+    ].forEach((written) => {
+      expect(decideCoding(argv, true, written)).toBe("configuration_invalid");
+    });
   });
 });
 

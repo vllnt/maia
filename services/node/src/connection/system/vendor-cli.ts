@@ -277,6 +277,26 @@ const run = (
 const NO_ENDPOINT: EndpointReading = { kind: "none" };
 const UNREADABLE: EndpointReading = { kind: "unreadable" };
 
+/**
+ * A CLI's config file as Maia reads it, at setup and at a worker's launch:
+ * a regular file of at most 1 MiB, a link's target counting as the file;
+ * none for anything else, which Maia never opens (a FIFO, a device, a
+ * folder or a larger file).
+ */
+export const readCliConfigFile = (
+  fileSystem: FileSystem.FileSystem,
+  path: string,
+) =>
+  fileSystem
+    .stat(path)
+    .pipe(
+      Effect.flatMap((info) =>
+        info.type === "File" && Number(info.size) <= MAX_CONFIG_BYTES
+          ? Effect.map(fileSystem.readFileString(path), Option.some)
+          : Effect.succeedNone,
+      ),
+    );
+
 /** A missing config means the vendor's own sign-in; one Maia cannot read reads as unknown. */
 const readEndpoint = (
   context: Context,
@@ -287,18 +307,13 @@ const readEndpoint = (
   return context.fileSystem.exists(path).pipe(
     Effect.flatMap((exists) =>
       exists
-        ? context.fileSystem
-            .stat(path)
-            .pipe(
-              Effect.flatMap((info) =>
-                info.type === "File" && Number(info.size) <= MAX_CONFIG_BYTES
-                  ? Effect.map(
-                      context.fileSystem.readFileString(path),
-                      vendor.readEndpoint,
-                    )
-                  : Effect.succeed(UNREADABLE),
-              ),
-            )
+        ? Effect.map(
+            readCliConfigFile(context.fileSystem, path),
+            Option.match({
+              onNone: () => UNREADABLE,
+              onSome: vendor.readEndpoint,
+            }),
+          )
         : Effect.succeed(NO_ENDPOINT),
     ),
     Effect.orElseSucceed(() => UNREADABLE),

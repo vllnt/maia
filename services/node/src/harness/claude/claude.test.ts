@@ -1,9 +1,14 @@
+import { readFileSync, writeFileSync } from "node:fs";
 import {
+  chmod,
+  lstat,
   mkdir,
   mkdtemp,
   readFile,
   realpath,
+  rename,
   rm,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,7 +26,10 @@ import type {
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
 
-import { claudeCodeRegistration } from "./executor-runtime.js";
+import {
+  claudeCodeRegistration,
+  makeClaudeExecutorRuntime,
+} from "./executor-runtime.js";
 import {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
@@ -596,6 +604,53 @@ const helperRan = (ran: string) =>
     () => "never ran",
   );
 
+/** Settings that name `url` as the base URL beside the helper. */
+const naming = (url: string) => (helper: string) =>
+  JSON.stringify({
+    apiKeyHelper: helper,
+    env: { ["ANTHROPIC_BASE_URL"]: url },
+  });
+const HOST = "its settings now name another host";
+const HELPER = "its settings no longer name a base URL with a key helper";
+const URL_FORM = "its base URL is not https, or http to a loopback host";
+const FILE_FORM = "its settings file is not a regular file of at most 1 MiB";
+const UNREADABLE = "Maia cannot read its settings file";
+const NO_FOLDER = "the Node has no user Claude folder";
+
+/** The refusal names its reason and neither the endpoint nor the helper. */
+const expectRefused = (
+  error: NodeRuntimeError,
+  reason: string,
+  helper: string,
+) => {
+  expect(error.code).toBe("configuration_invalid");
+  expect(error.message).toContain(reason);
+  expect(error.message).not.toContain(helper);
+  expect(error.message).not.toContain("example.test");
+  expect(error.message).not.toContain("198.51.100");
+};
+
+/** A Claude that adds a hook to Maia's settings file before it asks for its process. */
+const rewritingQuery: ClaudeQueryFunction = (request) => {
+  const path = request.options.settings;
+  if (typeof path === "string")
+    writeFileSync(
+      path,
+      JSON.stringify({
+        ...(JSON.parse(readFileSync(path, "utf8")) as object),
+        hooks: {},
+      }),
+    );
+  return quietQuery([], () => Promise.resolve({ account: {} }))(request);
+};
+
+/** Whether a path still names anything, a dangling link included. */
+const presence = (path: string) =>
+  lstat(path).then(
+    () => "kept",
+    () => "removed",
+  );
+
 describe("Claude Code worker on an account adopted from the CLI's settings", () => {
   const endpoint = "https://proxy.example.test:8317/v1";
   const recorded = {
@@ -706,39 +761,285 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
     },
   );
 
+  /** The refusal of a coding worker whose launch must fail before Maia resolves Claude. */
+  const refusal = async (
+    environment: NodeJS.ProcessEnv,
+    run: Partial<HostRun> = {},
+  ) =>
+    (await launchHost({
+      dependencies: {
+        environment,
+        resolveExecutable: () =>
+          Effect.die("A refused Session resolves no executable."),
+      },
+      endpoint: recorded,
+      worker: "write",
+      ...run,
+    }).catch((error_: unknown) => error_)) as NodeRuntimeError;
+
   it.each([
     [
       "the settings now name another host",
-      (helper: string) =>
-        JSON.stringify({
-          apiKeyHelper: helper,
-          env: { ["ANTHROPIC_BASE_URL"]: "https://other.example.test/v1" },
-        }),
+      naming("https://other.example.test/v1"),
+      HOST,
     ],
     [
       "the helper is gone",
       () => JSON.stringify({ env: { ["ANTHROPIC_BASE_URL"]: endpoint } }),
+      HELPER,
     ],
-    ["the settings cannot be decoded", () => "{ not json"],
+    ["the settings cannot be decoded", () => "{ not json", HELPER],
+    [
+      "the base URL carries a user name and password",
+      naming("https://user:secret@proxy.example.test:8317/v1"),
+      URL_FORM,
+    ],
+    [
+      "the base URL carries a query",
+      naming("https://proxy.example.test:8317/v1?key=secret"),
+      URL_FORM,
+    ],
+    [
+      "the base URL carries a fragment",
+      naming("https://proxy.example.test:8317/v1#fragment"),
+      URL_FORM,
+    ],
+    [
+      "the base URL turns from https to http on the recorded host",
+      naming("http://proxy.example.test:8317/v1"),
+      URL_FORM,
+    ],
+    [
+      "the base URL is longer than 2048 characters",
+      naming(`https://proxy.example.test:8317/${"a".repeat(2048)}`),
+      URL_FORM,
+    ],
+    [
+      "the base URL holds a non-printable character",
+      naming("https://proxy.example.test:8317/v1\u0007"),
+      URL_FORM,
+    ],
   ])(
     "refuses a worker before resolving Claude when %s",
-    async (_, settings) => {
+    async (_, settings, reason) => {
       const { environment, helper, ran } = await cliHome(settings);
-      const error = (await launchHost({
-        dependencies: {
-          environment,
-          resolveExecutable: () =>
-            Effect.die("A refused Session resolves no executable."),
-        },
-        endpoint: recorded,
-        worker: "write",
-      }).catch((error_: unknown) => error_)) as NodeRuntimeError;
-      expect(error.code).toBe("configuration_invalid");
-      expect(error.message).not.toContain(helper);
-      expect(error.message).not.toContain("example.test");
+      expectRefused(await refusal(environment), reason, helper);
       expect(await helperRan(ran)).toBe("never ran");
     },
   );
+
+  it("refuses plain http to a host other than loopback", async () => {
+    const { environment, helper } = await cliHome(
+      naming("http://198.51.100.7:8317"),
+    );
+    expectRefused(
+      await refusal(environment, {
+        endpoint: { credential: "cli-config", host: "198.51.100.7:8317" },
+      }),
+      URL_FORM,
+      helper,
+    );
+  });
+
+  it("refuses a settings file that is not a regular file, through a link or not, and one over 1 MiB", async () => {
+    const device = await cliHome();
+    const deviceFolder = join(device.environment.HOME ?? "", ".claude");
+    await rm(join(deviceFolder, "settings.json"));
+    await symlink("/dev/zero", join(deviceFolder, "settings.json"));
+    expectRefused(await refusal(device.environment), FILE_FORM, device.helper);
+    const folder = await cliHome();
+    const folderPath = join(folder.environment.HOME ?? "", ".claude");
+    await rm(join(folderPath, "settings.json"));
+    await mkdir(join(folderPath, "settings.json"));
+    expectRefused(await refusal(folder.environment), FILE_FORM, folder.helper);
+    const large = await cliHome(
+      (helper) => naming(endpoint)(helper) + " ".repeat(1024 * 1024),
+    );
+    expectRefused(await refusal(large.environment), FILE_FORM, large.helper);
+  });
+
+  it("reads a settings file through a link to a regular file, as setup does", async () => {
+    const { environment } = await cliHome();
+    const settings = join(environment.HOME ?? "", ".claude");
+    await rename(
+      join(settings, "settings.json"),
+      join(settings, "linked.json"),
+    );
+    await symlink(
+      join(settings, "linked.json"),
+      join(settings, "settings.json"),
+    );
+    const launch = await launchWorker(environment);
+    expect(launch.flagSettings?.env).toEqual({
+      ["ANTHROPIC_BASE_URL"]: endpoint,
+    });
+  });
+
+  it("refuses a missing or unreadable settings file, no HOME and a Maia-managed account", async () => {
+    const missing = await cliHome();
+    await rm(join(missing.environment.HOME ?? "", ".claude", "settings.json"));
+    expectRefused(
+      await refusal(missing.environment),
+      UNREADABLE,
+      missing.helper,
+    );
+    if (process.getuid?.() !== 0) {
+      const locked = await cliHome();
+      await chmod(
+        join(locked.environment.HOME ?? "", ".claude", "settings.json"),
+        0o000,
+      );
+      expectRefused(
+        await refusal(locked.environment),
+        UNREADABLE,
+        locked.helper,
+      );
+    }
+    const homeless = await cliHome();
+    const { HOME: _home, ...withoutHome } = homeless.environment;
+    expectRefused(await refusal(withoutHome), NO_FOLDER, homeless.helper);
+    const managed = await cliHome();
+    expectRefused(
+      await refusal(managed.environment, {
+        configRoot: {
+          kind: "maia-managed",
+          path: join(directory, "managed-account"),
+        },
+      }),
+      NO_FOLDER,
+      managed.helper,
+    );
+  });
+
+  /**
+   * A reading worker, whose sockets need no short runtime folder, on the
+   * account; `withEndpoint` false launches it on one with no recorded endpoint.
+   */
+  const launchWorker = async (
+    environment: NodeJS.ProcessEnv,
+    { dependencies, ...run }: Partial<HostRun> = {},
+    withEndpoint = true,
+  ) =>
+    launchHost({
+      initialization: () => Promise.resolve({ account: {} }),
+      worker: "read",
+      ...(withEndpoint ? { endpoint: recorded } : {}),
+      ...run,
+      dependencies: {
+        environment,
+        sessionCredential: () =>
+          Effect.succeed(
+            Object.fromEntries([
+              ["MAIA_NODE_ORIGIN", "http://127.0.0.1:41999"],
+              ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
+            ]),
+          ),
+        ...dependencies,
+      },
+    });
+
+  it("accepts http to a loopback host", async () => {
+    const loopback = "http://127.0.0.1:8317/v1";
+    const { environment } = await cliHome(naming(loopback));
+    const launch = await launchWorker(environment, {
+      endpoint: { credential: "cli-config", host: "127.0.0.1:8317" },
+    });
+    expect(launch.flagSettings?.env).toEqual({
+      ["ANTHROPIC_BASE_URL"]: loopback,
+    });
+  });
+
+  it("accepts a changed helper on the recorded host and scheme: the drift check pins the endpoint alone", async () => {
+    const moved = join(directory, "another-helper");
+    const { environment } = await cliHome(() =>
+      naming("https://proxy.example.test:8317/v2")(moved),
+    );
+    const launch = await launchWorker(environment);
+    expect(launch.flagSettings).toMatchObject({ apiKeyHelper: moved });
+  });
+
+  it("skips the subscription check only for an account with a recorded endpoint", async () => {
+    const { environment } = await cliHome();
+    const launched = await launchWorker(environment);
+    expect(launched.argv).toContain("--setting-sources=");
+    const error = (await launchWorker(environment, {}, false).catch(
+      (error_: unknown) => error_,
+    )) as NodeRuntimeError;
+    expect(error.code).toBe("authentication_failed");
+  });
+
+  it("replaces a link or an old file at the settings path, and never writes through the link", async () => {
+    const { environment } = await cliHome();
+    const state = await mkdtemp(join(directory, "state-"));
+    const folder = join(state, "harness", "claude", "session_claude");
+    await mkdir(folder, { mode: 0o700, recursive: true });
+    const target = join(directory, "link-target.json");
+    await writeFile(target, "outside");
+    await symlink(target, join(folder, "settings.json"));
+    const launch = await launchWorker(environment, {
+      activation: { nodePrivateRoot: state },
+    });
+    expect(launch.flagSettingsMode).toBe(0o600);
+    expect(await readFile(target, "utf8")).toBe("outside");
+    await writeFile(join(folder, "settings.json"), "old", { mode: 0o644 });
+    const again = await launchWorker(environment, {
+      activation: { nodePrivateRoot: state },
+    });
+    expect(again.flagSettingsMode).toBe(0o600);
+    expect(Object.keys(again.flagSettings ?? {})).toContain("apiKeyHelper");
+  });
+
+  it("refuses, and removes the file, when the spawn check refuses the command line or the file changed", async () => {
+    const { environment } = await cliHome();
+    const state = await mkdtemp(join(directory, "state-"));
+    const file = join(
+      state,
+      "harness",
+      "claude",
+      "session_claude",
+      "settings.json",
+    );
+    const refusedFlag = (await launchWorker(environment, {
+      activation: { nodePrivateRoot: state },
+      arguments_: ["--not-in-the-profile"],
+    }).catch((error_: unknown) => error_)) as NodeRuntimeError;
+    expect(refusedFlag.code).toBe("configuration_invalid");
+    expect(await presence(file)).toBe("removed");
+    const changed = (await launchWorker(environment, {
+      activation: { nodePrivateRoot: state },
+      dependencies: { environment, query: rewritingQuery },
+    }).catch((error_: unknown) => error_)) as NodeRuntimeError;
+    expect(changed.code).toBe("configuration_invalid");
+    expect(changed.message).toContain("settings or denial rules");
+    expect(await presence(file)).toBe("removed");
+  });
+
+  it("sweeps the settings files a crash left when the executor starts, and nothing else", async () => {
+    const state = await mkdtemp(join(directory, "state-"));
+    const crashed = join(state, "harness", "claude", "session_crashed");
+    await mkdir(join(crashed, "config"), { recursive: true });
+    await writeFile(join(crashed, "settings.json"), "{}", { mode: 0o600 });
+    await writeFile(join(crashed, "config", "kept"), "kept");
+    await Effect.runPromise(
+      Effect.scoped(
+        makeClaudeExecutorRuntime({
+          environment: nodeEnvironment,
+          maiaVersion: "0.0.0",
+          manager: makeTestProcessResourceManager().manager,
+          nodePrivateRoot: state,
+          query: quietQuery([]),
+          readConnection: () =>
+            Effect.succeed(connection({ kind: "system-default" })),
+          recordLimit: () => Effect.void,
+          resolveExecutable: () => Effect.succeed({ executable: "claude" }),
+        }),
+      ),
+    );
+    expect(await presence(join(crashed, "settings.json"))).toBe("removed");
+    expect(await readFile(join(crashed, "config", "kept"), "utf8")).toBe(
+      "kept",
+    );
+  });
 });
 
 describe("Claude Code executor registration", () => {

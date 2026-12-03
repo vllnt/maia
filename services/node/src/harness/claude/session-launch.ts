@@ -202,12 +202,19 @@ const sandboxReadDenials = (input: {
   ]),
 ];
 
+/** The endpoint variables a coding worker's Bash never sees. */
+const SANDBOX_DENIED_VARIABLES = [
+  { mode: "deny", name: "ANTHROPIC_AUTH_TOKEN" },
+  { mode: "deny", name: "ANTHROPIC_BASE_URL" },
+] as const;
+
 /**
  * The Bash sandbox of a coding worker: commands write to the worktree and the
  * Session's private temp and nowhere else, cannot read the user's home, the
  * Node's state (other accounts' roots), sibling Sessions' temporary folders
  * or sibling worktrees, never see a
- * gateway's bearer token (`ANTHROPIC_AUTH_TOKEN`), reach no network, and can
+ * gateway's bearer token (`ANTHROPIC_AUTH_TOKEN`) or the endpoint's base URL
+ * (`ANTHROPIC_BASE_URL`), reach no network, and can
  * never run outside the sandbox. Claude's own tools stay under the
  * PreToolUse guard instead.
  */
@@ -224,7 +231,7 @@ export const claudeWorkerSandbox = (input: {
   return {
     allowUnsandboxedCommands: false,
     autoAllowBashIfSandboxed: true,
-    credentials: { envVars: [{ mode: "deny", name: "ANTHROPIC_AUTH_TOKEN" }] },
+    credentials: { envVars: [...SANDBOX_DENIED_VARIABLES] },
     ...(mitigated ? { enableWeakerNestedSandbox: false } : {}),
     enabled: true,
     failIfUnavailable: true,
@@ -592,19 +599,31 @@ const decodeJson = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Unknown),
 );
 
-/** Whether a settings value equals the planned sandbox, with no field added or changed at any depth. */
+/** Whether settings text holds the planned settings, with no field added or changed at any depth. */
+const sameSettings = (value: string | undefined, planned: string): boolean => {
+  const want = decodeJson(planned);
+  const given = decodeJson(value);
+  return (
+    Option.isSome(want) &&
+    Option.isSome(given) &&
+    isDeepStrictEqual(given.value, want.value)
+  );
+};
+
+/** Whether a settings value equals the planned sandbox. */
 const plannedSettings = (
   value: string | undefined,
   sandbox: Options["sandbox"],
-): boolean => {
-  const planned = decodeJson(JSON.stringify({ sandbox }));
-  const given = decodeJson(value);
-  return (
-    sandbox !== undefined &&
-    Option.isSome(planned) &&
-    Option.isSome(given) &&
-    isDeepStrictEqual(given.value, planned.value)
-  );
+): boolean =>
+  sandbox !== undefined && sameSettings(value, JSON.stringify({ sandbox }));
+
+/** The settings file Maia wrote for a worker on a `cli-config` account. */
+export type ClaudeSettingsFile = {
+  readonly path: string;
+  /** What Maia wrote: the endpoint, its helper and a coding worker's sandbox. */
+  readonly planned: string;
+  /** What the file holds when the SDK asks to spawn; none when Maia cannot read it. */
+  readonly written?: string;
 };
 
 /** What Maia planned for the Claude process. */
@@ -623,21 +642,27 @@ type ExpectedClaudeSpawn = {
   /** The runtime identity Claude opens: a resumed thread or a new Session id. */
   readonly session: { readonly id: string; readonly resumed: boolean };
   /** The settings file Maia wrote for a worker on a `cli-config` account, sandbox included. */
-  readonly settingsFile?: string;
+  readonly settingsFile?: ClaudeSettingsFile;
   readonly workerMcp?: WorkerMcpLaunch;
   readonly workingDirectory: string;
 };
 
 /**
  * The settings a worker carries: Maia's own file on a `cli-config` account,
- * else a coding worker's planned sandbox and a reading worker's none.
+ * still holding what Maia planned, else a coding worker's planned sandbox
+ * and a reading worker's none.
  */
 const settingsHold = (
   settings: readonly (string | undefined)[],
   expected: ExpectedClaudeSpawn,
 ): boolean => {
-  if (expected.settingsFile !== undefined)
-    return settings.length === 1 && settings[0] === expected.settingsFile;
+  const file = expected.settingsFile;
+  if (file !== undefined)
+    return (
+      settings.length === 1 &&
+      settings[0] === file.path &&
+      sameSettings(file.written, file.planned)
+    );
   return expected.access === "write"
     ? settings.length === 1 && plannedSettings(settings[0], expected.sandbox)
     : settings.length === 0;

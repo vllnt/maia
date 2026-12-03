@@ -534,7 +534,10 @@ describe("Claude Code Session conversation", () => {
       allowUnsandboxedCommands: false,
       autoAllowBashIfSandboxed: true,
       credentials: {
-        envVars: [{ mode: "deny", name: "ANTHROPIC_AUTH_TOKEN" }],
+        envVars: [
+          { mode: "deny", name: "ANTHROPIC_AUTH_TOKEN" },
+          { mode: "deny", name: "ANTHROPIC_BASE_URL" },
+        ],
       },
       enabled: true,
       failIfUnavailable: true,
