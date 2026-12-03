@@ -10,8 +10,12 @@ type Listener = (event: { data: unknown; source: unknown }) => void;
 
 type Loaded = { readonly listener: () => void; readonly once: boolean };
 
-const scriptIn = (html: string) =>
-  /<script>(?<script>[\s\S]*)<\/script>/u.exec(html)?.groups?.script ?? "";
+/** The text of the frame document's one script, which the document writes itself. */
+const scriptIn = (html: string) => {
+  const start = html.indexOf("<script>");
+  const end = html.lastIndexOf("</script>");
+  return start < 0 || end < start ? "" : html.slice(start + 8, end);
+};
 
 /** The frame the document's script makes for the page: its attributes and its `load` listeners. */
 const innerOf = () => {
