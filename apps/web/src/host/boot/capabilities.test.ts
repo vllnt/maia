@@ -2,7 +2,6 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { capabilitiesAtBoot, hostKindOf } from "./capabilities";
-import { bootActionOf } from "./commands";
 
 /** A shell whose `shell_capabilities` gives `answer`, counting the calls. */
 const fakeInvoke = (answer: () => Promise<unknown>) => {
@@ -23,43 +22,42 @@ const reportOf = (nodeService: boolean, nodeServiceInstalled: boolean) => () =>
     schemaVersion: "maia.desktop-shell/capabilities/v1",
   });
 
-/** The boot tier the shell's answer gives, and the shell's calls. */
-const tierOf = async (answer: () => Promise<unknown>) => {
+/** What the shell's answer reads as, and the shell's calls. */
+const readOf = async (answer: () => Promise<unknown>) => {
   const shell = fakeInvoke(answer);
   const capabilities = await Effect.runPromise(
     capabilitiesAtBoot(shell.invoke),
   );
-  return { calls: shell.calls, kind: bootActionOf(capabilities, "work").kind };
+  return { calls: shell.calls, capabilities };
 };
 
 describe("the shell's capabilities at boot", () => {
-  it("gives the installed tier when the shell holds the service", async () => {
-    await expect(tierOf(reportOf(true, true))).resolves.toEqual({
-      calls: ["shell_capabilities"],
-      kind: "installed",
-    });
-  });
+  it.each([
+    [true, true],
+    [true, false],
+    [false, false],
+  ] as const)(
+    "reads what the shell reports, asking once: service %s, installed %s",
+    async (service, installed) => {
+      await expect(readOf(reportOf(service, installed))).resolves.toEqual({
+        calls: ["shell_capabilities"],
+        capabilities: {
+          nodeService: service,
+          nodeServiceInstalled: installed,
+        },
+      });
+    },
+  );
 
-  it("gives the service tier when the shell can set the service up", async () => {
-    await expect(tierOf(reportOf(true, false))).resolves.toEqual({
-      calls: ["shell_capabilities"],
-      kind: "service",
-    });
-  });
-
-  it("gives the terminal tier when the shell offers no service", async () => {
-    await expect(tierOf(reportOf(false, false))).resolves.toEqual({
-      calls: ["shell_capabilities"],
-      kind: "terminal",
-    });
-  });
-
-  it("gives the terminal tier, asking once, when the shell refuses the command", async () => {
+  it("reads a refused command as every capability absent, asking once", async () => {
     await expect(
-      tierOf(() =>
+      readOf(() =>
         Promise.reject(new Error("command shell_capabilities not found")),
       ),
-    ).resolves.toEqual({ calls: ["shell_capabilities"], kind: "terminal" });
+    ).resolves.toEqual({
+      calls: ["shell_capabilities"],
+      capabilities: { nodeService: false, nodeServiceInstalled: false },
+    });
   });
 });
 

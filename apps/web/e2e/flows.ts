@@ -604,6 +604,15 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     ...NATIVE,
+    id: "host-node-failed",
+    operations: [],
+    routeKinds: [],
+    title:
+      "The shell could not set up or start its Node: one sentence, Try again and Copy details, no command",
+    userFlow: "F13",
+  }),
+  shell({
+    ...NATIVE,
     id: "host-sheet-declined",
     operations: [],
     routeKinds: [],

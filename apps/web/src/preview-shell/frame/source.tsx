@@ -74,28 +74,15 @@ export type ShellFailure = {
   readonly text: string;
 };
 
-/** A command line the boot screen offers to copy, and what it does. */
-export type BootLine = { readonly command: string; readonly does: string };
-
 /**
- * The boot screen of a page a shell hosts while it has no Node: a heading,
- * why, the lines that start a Node (a line to read first, the lines to
- * copy, more folded under them) and Retry.
+ * The boot screen of a page a shell hosts while it has no Node: one plain
+ * sentence, Try again, and the details a technical person may copy. The
+ * shell installs and starts the Node itself, so no command is the action.
  */
 export type ShellBoot = {
-  readonly action?: {
-    readonly fold?: {
-      readonly label: string;
-      readonly steps: readonly BootLine[];
-    };
-    readonly lead?: string;
-    /** A line under the steps, such as which profile to type. */
-    readonly note?: string;
-    readonly steps: readonly BootLine[];
-  };
+  readonly details: string;
   readonly line: string;
   readonly onRetry: () => void;
-  readonly title: string;
 };
 
 /**

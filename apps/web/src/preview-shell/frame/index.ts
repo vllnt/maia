@@ -74,7 +74,6 @@ export {
   sidebarContextOf,
 } from "./sidebar";
 export type {
-  BootLine,
   SendOptions,
   SendOutcome,
   SessionCreateFields,
