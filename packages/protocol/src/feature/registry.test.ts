@@ -7,6 +7,7 @@ import { operationParametersJsonSchemas } from "../coordinator-tool/index.js";
 import {
   AGENT_REQUEST_OPERATION_IDS,
   LOCAL_NODE_REQUEST_METHODS,
+  localNodeRequestPayloadSchema,
 } from "../local-node/index.js";
 import {
   VOICE_ORCHESTRATOR_ASK_AUTHORITY,
@@ -115,7 +116,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 338);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 341);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -157,6 +158,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "session.setup.confirm",
       "turn.send",
       "turn.steer.confirm",
+      "turn.queue.edit",
       "session.agent-permission.confirm",
       "session.spawn.confirm",
       "session.spawn-caps.confirm",
@@ -416,6 +418,46 @@ test("describes every request method, so a method with no entry fails here by na
   );
 });
 
+/**
+ * Methods whose parameters are a union: the member tag fails first, so the
+ * refusal does not reach the unexpected key. Each member is still exact.
+ */
+const UNION_PARAMETER_METHODS = [
+  "execution.placement.create",
+  "execution.placement.show",
+  "interaction.create",
+  "runtime.probe",
+  "terminal.create",
+  "voice.orchestrator.context.show",
+  "workspace.execution.configure",
+];
+
+/** Each request method's refusal of `parameters`, or none when it accepts them. */
+const refusalOf = (parameters: unknown) =>
+  LOCAL_NODE_REQUEST_METHODS.map((method) => {
+    const result = localNodeRequestPayloadSchema.safeParse({
+      method,
+      parameters,
+    });
+    return { method, refusal: result.success ? undefined : result.error };
+  });
+
+test("refuses an unexpected parameter key and a parameter list for every request method, naming the key", () => {
+  const extra = refusalOf({ ["zz_unexpected"]: true });
+  assert.deepEqual(
+    [...extra, ...refusalOf([])]
+      .filter(({ refusal }) => refusal === undefined)
+      .map(({ method }) => method),
+    [],
+  );
+  assert.deepEqual(
+    extra
+      .filter(({ refusal }) => !String(refusal).includes("zz_unexpected"))
+      .map(({ method }) => method),
+    UNION_PARAMETER_METHODS,
+  );
+});
+
 test("gives every human-only and unsupported Agent exposure a one-line reason", () => {
   const badReasons = MAIA_FEATURE_OPERATIONS.flatMap(
     ({ method, projections }) => {
@@ -649,6 +691,7 @@ test("names the Session each coordinator tool that changes one targets", () => {
       "session.stop sessionId",
       "turn.cancel turnId",
       "turn.interrupt turnId",
+      "turn.queue.promote turnId",
       "turn.send sessionId",
     ],
   );
@@ -824,6 +867,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.adopt.preview",
       "session.archive",
       "session.create",
+      "session.defaults.show",
       "session.diff",
       "session.events.list",
       "session.fork.confirm",
@@ -866,7 +910,9 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "turn.attachment.policy",
       "turn.cancel",
       "turn.interrupt",
+      "turn.queue.edit",
       "turn.queue.list",
+      "turn.queue.promote",
       "turn.send",
       "turn.show",
       "turn.steer.confirm",

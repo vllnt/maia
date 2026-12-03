@@ -51,7 +51,7 @@ const LAST_COMMAND = /^maia session create\b.*\s--text\b/u;
  */
 export const COPIED = {
   ["<account>"]: /^[\w-]+: account (\S+) \(/mu,
-  ["<project-id>"]: /^project:\s+(\S+)$/mu,
+  ["<project-id>"]: /^project: Project .+ \((\S+)\) registered, receipt /mu,
 };
 
 /** Placeholders a person fills from what they already know. */

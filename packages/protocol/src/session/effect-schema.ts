@@ -220,7 +220,7 @@ const heldTasksMatchCount = (value: {
  * Session may also fix its model, on a gateway Connection or an executor kind
  * that takes one, and the effort its vendor CLI documents.
  */
-const sessionExecutorEffectSchema = Schema.Struct({
+export const sessionExecutorEffectSchema = Schema.Struct({
   connectionId: protocolIdentifierEffectSchema,
   effort: Schema.optional(sessionEffortEffectSchema),
   kind: sessionExecutorKindEffectSchema,

@@ -2,6 +2,8 @@ import type {
   FailureDetail,
   Session,
   SessionCreateParameters,
+  SessionDefaultsShowParameters,
+  SessionDefaultsShowResult,
   SessionStartParameters,
   TurnSendParameters,
   Workspace,
@@ -13,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 
+import type { LocalNodeEffectCallClient } from "../call/index.js";
 import type { EffectClient } from "../request/effect.js";
 import { classifyClientError, MaiaClientError } from "../request/index.js";
 
@@ -25,12 +28,18 @@ import {
   type SessionCreationOutcome,
   type SessionCreationPlan,
   sessionCreationSettled,
+  type SessionCreationTemplate,
   splitTasks,
 } from "./tasks.js";
 
-/** The operations a batch composes, as Effect values failing with `TError`. */
+/**
+ * The operations a batch composes, as Effect values failing with `TError`.
+ * The typed call reads `session.defaults.show`; a client without it plans a
+ * batch that names its Project or Workspace and its selection.
+ */
 export type SessionCreationEffectClient<TError = MaiaClientError> =
-  EffectClient<SessionCreationClient, TError>;
+  EffectClient<SessionCreationClient, TError> &
+    Partial<LocalNodeEffectCallClient<TError>>;
 
 /** Fresh command and request IDs as Effect values. */
 export type NextIdentifier = (
@@ -46,7 +55,10 @@ type PromiseOperation = (
   options: { readonly messageId: string; readonly signal: AbortSignal },
 ) => Promise<unknown>;
 
-/** A Promise client's operations as Effect values; interruption aborts the request. */
+/**
+ * A Promise client's operations as Effect values; interruption aborts the
+ * request. The typed call takes the method first, so it stays out.
+ */
 export const fromPromiseClient = <
   TClient extends Partial<SessionCreationClient>,
 >(
@@ -54,16 +66,16 @@ export const fromPromiseClient = <
 ): EffectClient<TClient, unknown> =>
   // The mapped entries keep every operation name and parameter list.
   Object.fromEntries(
-    Object.entries<PromiseOperation>(
-      client as Record<string, PromiseOperation>,
-    ).map(([name, operation]) => [
-      name,
-      (parameters: unknown, options: { readonly messageId: string }) =>
-        Effect.tryPromise({
-          catch: (error) => error,
-          try: (signal) => operation(parameters, { ...options, signal }),
-        }),
-    ]),
+    Object.entries<PromiseOperation>(client as Record<string, PromiseOperation>)
+      .filter(([name]) => name !== "call")
+      .map(([name, operation]) => [
+        name,
+        (parameters: unknown, options: { readonly messageId: string }) =>
+          Effect.tryPromise({
+            catch: (error) => error,
+            try: (signal) => operation(parameters, { ...options, signal }),
+          }),
+      ]),
   ) as EffectClient<TClient, unknown>;
 
 const invalid = (message: string) =>
@@ -106,6 +118,74 @@ const chooseWorkspace = <TError>(
   );
 };
 
+const NAMED_SELECTION = [
+  "agentId",
+  "connectionId",
+  "definitionRef",
+  "executor",
+] as const;
+
+/** A batch takes the default when it asks for one and names no selection. */
+const wantsDefault = (input: SessionCreationInput): boolean =>
+  input.defaults === true &&
+  NAMED_SELECTION.every((field) => input.session[field] === undefined);
+
+/** Whose default the batch asks the Node for: its Project's, else its Workspace's Project's. */
+const defaultsTarget = (
+  input: SessionCreationInput,
+): SessionDefaultsShowParameters | undefined => {
+  if (!wantsDefault(input)) return undefined;
+  if (input.projectId !== undefined) return { projectId: input.projectId };
+  return input.workspaceId === undefined
+    ? undefined
+    : { workspaceId: input.workspaceId };
+};
+
+/** The session on the person's last-used executor; a named model or effort wins. */
+const withDefault = (
+  session: SessionCreationTemplate,
+  executor: SessionDefaultsShowResult["executor"],
+): Effect.Effect<SessionCreationTemplate, MaiaClientError> => {
+  if (executor === undefined)
+    return session.effort === undefined && session.model === undefined
+      ? Effect.succeed(session)
+      : Effect.fail(
+          invalid(
+            "The Project has no last-used harness for this person: name a harness or an account with the model or effort.",
+          ),
+        );
+  const model = session.model ?? executor.model;
+  const effort = session.effort ?? executor.effort;
+  return Effect.succeed({
+    ...session,
+    connectionId: executor.connectionId,
+    executor: executor.kind,
+    ...(effort === undefined ? {} : { effort }),
+    ...(model === undefined ? {} : { model }),
+  });
+};
+
+/** The session with the selection the Node's defaults read gives, when the batch asks for it. */
+const resolveDefaults = <TError>(
+  client: SessionCreationEffectClient<TError>,
+  input: SessionCreationInput,
+  nextId: NextIdentifier,
+): Effect.Effect<SessionCreationTemplate, MaiaClientError | TError> => {
+  const target = defaultsTarget(input);
+  if (target === undefined) return Effect.succeed(input.session);
+  const { call } = client;
+  if (call === undefined)
+    return Effect.fail(
+      invalid("This client cannot read the Node's Session defaults."),
+    );
+  return nextId("request").pipe(
+    Effect.flatMap((messageId) =>
+      call("session.defaults.show", target, { messageId }),
+    ),
+    Effect.flatMap((found) => withDefault(input.session, found.executor)),
+  );
+};
+
 const mintCommands = (nextId: NextIdentifier) =>
   Effect.all({
     create: nextId("command"),
@@ -113,7 +193,10 @@ const mintCommands = (nextId: NextIdentifier) =>
     start: nextId("command"),
   });
 
-/** Splits the input, chooses the Workspace and mints each command ID once. */
+/**
+ * Splits the input, reads the person's default selection when the input asks
+ * for it and names none, chooses the Workspace and mints each command ID once.
+ */
 export const planSessionCreationWith = <TError>(
   client: SessionCreationEffectClient<TError>,
   input: SessionCreationInput,
@@ -123,6 +206,7 @@ export const planSessionCreationWith = <TError>(
     const { accepted, refusals } = splitTasks(input);
     if (accepted.length === 0)
       return yield* Effect.fail(invalid("Add at least one task line."));
+    const session = yield* resolveDefaults(client, input, nextId);
     const workspaceId = yield* chooseWorkspace(client, input, nextId);
     const items = yield* Effect.forEach(
       accepted,
@@ -133,7 +217,7 @@ export const planSessionCreationWith = <TError>(
           ...entry,
         })),
     );
-    return { items, refusals, session: input.session, workspaceId };
+    return { items, refusals, session, workspaceId };
   });
 
 const STOPPED_STATES: ReadonlySet<Session["state"]> = new Set([

@@ -155,7 +155,7 @@ void test("an unlabeled fence, another language's fence and a command in a text 
 void test("an unnumbered heading among the steps fails the parse", () => {
   assert.throws(
     () => parseFlow(seeded("## Troubleshooting\n\n```sh\nmaia doctor\n```")),
-    /an unnumbered heading among the steps; number it or move it after step 6/u,
+    /an unnumbered heading among the steps; number it or move it after step 4/u,
   );
 });
 

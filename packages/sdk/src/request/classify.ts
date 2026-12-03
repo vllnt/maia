@@ -104,7 +104,11 @@ const platformReason = (error: MaiaClientError): unknown => {
 const fromPlatform = (reason: unknown): Classified | undefined => {
   if (reason === "cancelled_before_dispatch")
     return classified("cancelled", true, reason);
-  if (reason === "deadline_before_dispatch")
+  if (
+    reason === "deadline_before_dispatch" ||
+    reason === "node_connecting" ||
+    reason === "node_unreachable"
+  )
     return classified("offline", true, reason);
   if (reason === "confirmation_declined")
     return classified("declined", false, "confirmation_declined");
@@ -118,7 +122,8 @@ const fromPlatform = (reason: unknown): Classified | undefined => {
 /**
  * Whether a platform reports that the request never reached the Node, so a
  * failed mutation cannot have committed: for example a person declined the
- * native confirmation. These are the Desktop bridge's reasons.
+ * native confirmation, or the remote Node it addresses is still connecting
+ * or unreachable. These are the native shell's reasons.
  */
 export const platformStoppedBeforeDispatch = (error: MaiaClientError) =>
   fromPlatform(platformReason(error)) !== undefined;

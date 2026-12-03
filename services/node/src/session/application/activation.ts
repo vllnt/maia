@@ -189,15 +189,17 @@ const makeActivationStartedCallback =
       })
       .pipe(Effect.asVoid);
 
-/** The tries ran out: the Session stays recovering, with the reason and the remedy on record. */
-const makeActivationExhaustedCallback = (
-  services: SessionActivationServices,
-  activation: SessionRuntimeActivation,
-) =>
-  services.database.setRecoveryExhausted(activation, {
-    code: "recovery_exhausted",
-    message: `Resuming stopped after ${String(RESUME_ATTEMPTS)} tries. Run: maia session resume ${activation.sessionId}`,
-  });
+/**
+ * The tries ran out: the Session stays recovering, with the reason, the last
+ * try's error code and the remedy on record.
+ */
+const makeActivationExhaustedCallback =
+  (services: SessionActivationServices, activation: SessionRuntimeActivation) =>
+  (cause: NodeRuntimeError) =>
+    services.database.setRecoveryExhausted(activation, {
+      code: "recovery_exhausted",
+      message: `Resuming stopped after ${String(RESUME_ATTEMPTS)} tries; the last failed with ${cause.code}. Run: maia session resume ${activation.sessionId}`,
+    });
 
 /** How a runtime reports the end of an activation back to its Session. */
 const activationCallbacks = (

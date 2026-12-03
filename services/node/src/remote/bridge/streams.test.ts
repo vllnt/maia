@@ -647,6 +647,33 @@ describe("bridge streams", () => {
   );
 
   it.effect(
+    "ends a remote attach whose observation closed 4401 as remote_error, never lost (D-449)",
+    () =>
+      Effect.gen(function* () {
+        const bridge = yield* start;
+        yield* bridge.send(subscribeFrame("s1"));
+        const socket = yield* bridge.socket("s1");
+        // The error the SDK reads from a 4401 close (packages/sdk/src/node/index.test.ts).
+        yield* Queue.fail(
+          socket.frames,
+          new MaiaClientError(
+            "remote_error",
+            "The Maia Node API observation authentication failed.",
+            {
+              remoteError: {
+                code: "authentication_failed",
+                message: "The Maia Node API observation authentication failed.",
+                retryable: false,
+              },
+              synthetic: true,
+            },
+          ),
+        );
+        expect(yield* bridge.nextFrames(1)).toEqual(["end:s1:remote_error"]);
+      }),
+  );
+
+  it.effect(
     "refuses a coordinator's subscribe: the Node API's observation socket has no coordinator gate",
     () =>
       Effect.gen(function* () {

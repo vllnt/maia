@@ -7,6 +7,23 @@ A gateway account is a Connection whose executor is `gateway`. It holds one base
 
 Status: **Source candidate**. The behavior is built and tested, but not release-qualified.
 
+## First: does your CLI already reach the endpoint?
+
+If Claude Code or Codex already reaches a custom endpoint through its own config, you need no gateway account and Maia needs no key. Run `maia setup`: it adopts that config as the CLI's system-default account.
+
+- Claude Code: `env.ANTHROPIC_BASE_URL` with an `apiKeyHelper` in `~/.claude/settings.json`.
+- Codex: a top-level `model_provider` in `~/.codex/config.toml` whose `[model_providers.<name>]` table has a `base_url` and an `auth` command.
+
+```sh
+maia connection detect   # custom endpoint proxy.example.test (credential helper)
+maia setup --dry-run     # create account claude ...; through proxy.example.test
+maia setup --yes
+```
+
+The account records the endpoint's host and `endpoint.credential: "cli-config"`. It never records, reads or runs the helper, and it never stores a key: the CLI runs its own helper, as when you run the CLI yourself. A host-authority Session on the account starts the CLI with your own config. A Claude Code worker Session on it is refused, because Maia's worker profile loads no user settings; for workers, use a gateway account (below).
+
+A Codex `env_key` endpoint is still skipped: it names a variable that Sessions do not inherit.
+
 ## Add the account
 
 Only a person creates a gateway account; an agent cannot. The key reaches Maia in one of two ways. Give exactly one.
