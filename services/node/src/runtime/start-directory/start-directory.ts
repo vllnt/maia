@@ -83,19 +83,33 @@ const realDirectory = (fs: FileSystem.FileSystem, path: string) =>
   );
 
 /**
+ * Whether a folder outside the root is a checkout of the Session's own
+ * repository. A Session with a Maia sandbox never passes one (SELF-FU4).
+ */
+export type SameRepositoryCheck = (
+  path: string,
+) => Effect.Effect<boolean, NodeRuntimeError>;
+
+/**
  * Where a Session starts: the folder `requested` names, resolved against the
  * Session's root (the Workspace root, or its worktree). It must exist, be a
- * directory and, with every symlink followed, stay inside the root. Anything
- * else fails closed; the message never repeats the path.
+ * directory and, with every symlink followed, stay inside the root, or pass
+ * `sameRepository` when the caller passes one. Anything else fails closed; the message
+ * never repeats the path.
  */
-export const resolveStartDirectory = (root: string, requested: string) =>
-  checkStartDirectory(root, requested).pipe(
+export const resolveStartDirectory = (
+  root: string,
+  requested: string,
+  sameRepository?: SameRepositoryCheck,
+) =>
+  checkStartDirectory(root, requested, sameRepository).pipe(
     Effect.provide(NodeFileSystem.layer),
   );
 
 const checkStartDirectory = Effect.fn("Session.checkStartDirectory")(function* (
   root: string,
   requested: string,
+  sameRepository?: SameRepositoryCheck,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const realRoot = yield* realDirectory(fs, root);
@@ -111,9 +125,13 @@ const checkStartDirectory = Effect.fn("Session.checkStartDirectory")(function* (
     return yield* Effect.fail(
       refused("The Session start directory is not an existing directory."),
     );
-  return isInside(realRoot.value.path, target.value.path)
-    ? target.value
-    : yield* Effect.fail(
-        refused("The Session start directory is outside its root."),
-      );
+  if (isInside(realRoot.value.path, target.value.path)) return target.value;
+  if (
+    sameRepository !== undefined &&
+    (yield* sameRepository(target.value.path))
+  )
+    return target.value;
+  return yield* Effect.fail(
+    refused("The Session start directory is outside its root."),
+  );
 });
