@@ -27,6 +27,7 @@ import {
 } from "./definition.js";
 import { refusal, ServiceError } from "./error.js";
 import {
+  kickstart,
   load,
   readState,
   readTemporaryDirectory,
@@ -642,4 +643,29 @@ export const showService = (
       ...(pinnedPath === undefined ? {} : { pinnedPath }),
       profile: request.profile,
     } satisfies ServiceStatus;
+  });
+
+/** What a start found and did: whether Maia's definition is in place, and whether this start asked the manager to run it. */
+export type ServiceStart = {
+  readonly installed: boolean;
+  readonly label: string;
+  readonly started: boolean;
+};
+
+/**
+ * Starts the profile's installed service through the service manager: loads
+ * a definition the manager does not hold, or starts a loaded one whose
+ * process does not run. Without Maia's definition it changes nothing, so the
+ * caller may start the Node another way.
+ */
+export const startService = (
+  request: ServiceHost & { readonly profile: string },
+) =>
+  Effect.gen(function* () {
+    const { definitionPath, installed, label, loaded, running } =
+      yield* showService(request);
+    if (!installed || running) return { installed, label, started: false };
+    const target = { label, uid: request.uid };
+    yield* loaded ? kickstart(target) : load(target, definitionPath);
+    return { installed, label, started: true } satisfies ServiceStart;
   });

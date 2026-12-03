@@ -866,6 +866,74 @@ void test("turn send passes the same command ID and revision on a retry", async 
   ]);
 });
 
+void test("turn send queues by default and with --queue, and sends delivery now only with --now", async () => {
+  const queued = await runSend(["--expected-revision", "6", "--queue"]);
+  const omitted = await runSend(["--expected-revision", "6"]);
+  assert.deepEqual(queued.calls, [sendAt("6")]);
+  assert.deepEqual(queued.calls, omitted.calls);
+  assert.equal(queued.stdout, omitted.stdout);
+  const now = await runSend(
+    ["--expected-revision", "6", "--now", "--json"],
+    "completed",
+    {
+      sent: {
+        ok: true,
+        value: {
+          ...sentTurn,
+          path: "interrupt-restart",
+          sourceTurnId: "turn_00",
+        },
+      },
+    },
+  );
+  assert.equal(now.code, 0);
+  assert.deepEqual(now.calls, [
+    [
+      "send",
+      {
+        delivery: "now",
+        expectedRevision: "6",
+        prompt: "Inspect the repository.",
+        sessionId: session.id,
+      },
+    ],
+  ]);
+  const { result } = JSON.parse(now.stdout).result;
+  assert.deepEqual(
+    [result.path, result.sourceTurnId, result.turnId, result.state],
+    ["interrupt-restart", "turn_00", turn.id, "queued"],
+  );
+});
+
+void test("turn send --now prints the path and the turn it reached, and none on an idle Session", async () => {
+  const steered = await runSend(
+    ["--expected-revision", "6", "--now"],
+    "completed",
+    {
+      sent: {
+        ok: true,
+        value: { ...sentTurn, path: "native", sourceTurnId: "turn_00" },
+      },
+    },
+  );
+  assert.equal(
+    steered.stdout,
+    "turn:     turn_01\nstate:    queued\nrevision: 1\npath:     native\nsource:   turn_00\n",
+  );
+  const idle = await runSend(["--expected-revision", "6", "--now"]);
+  assert.equal(
+    idle.stdout,
+    "turn:     turn_01\nstate:    queued\nrevision: 1\n",
+  );
+});
+
+void test("turn send refuses --now with --queue before any request", async () => {
+  const run = await runSend(["--now", "--queue"]);
+  assert.equal(run.code, 64);
+  assert.deepEqual(run.calls, []);
+  assert.match(run.stderr, /'--now' and '--queue' cannot be used together/u);
+});
+
 void test("turn send --wait waits for its turn and exits by the outcome", async () => {
   const done = await runSend(["--expected-revision", "6", "--wait", "--json"]);
   assert.equal(done.code, 0);

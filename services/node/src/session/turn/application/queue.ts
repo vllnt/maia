@@ -9,7 +9,7 @@ export const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
 export type TurnQueueDatabase = Pick<
   NodeDatabaseResource,
-  "cancelTurn" | "readTurnQueue"
+  "cancelTurn" | "editTurn" | "promoteTurn" | "readTurnQueue"
 >;
 
 export const cancelQueuedTurnRequest = (

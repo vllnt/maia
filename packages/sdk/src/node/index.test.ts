@@ -30,8 +30,9 @@ import {
   type LocalNodeProfileLocation,
   resolveCurrentLocalNodeProfileLocation,
 } from "@maiaos/protocol/node-profile";
+import { Deferred, Effect } from "effect";
 
-import { MaiaClientError } from "../index.js";
+import { classifyClientError, MaiaClientError } from "../index.js";
 
 import { discoveryFailureOf } from "./effect.js";
 import {
@@ -512,9 +513,20 @@ type FakeSocketEvent = {
 
 type FakeSocketListener = (event: FakeSocketEvent) => void;
 
+type FakeSocketClose = { code?: number; reason?: string };
+
+/**
+ * A WebSocket the test drives. It resolves `listening` once the SDK has
+ * installed all four listeners, `firstSent` on its first frame and
+ * `firstClosed` when the SDK first closes it, so a test waits on the event,
+ * not on event-loop turns.
+ */
 class FakeWebSocket {
   private readonly listeners = new Map<string, Set<FakeSocketListener>>();
-  readonly closed: { code?: number; reason?: string }[] = [];
+  readonly closed: FakeSocketClose[] = [];
+  readonly firstClosed = Deferred.makeUnsafe<FakeSocketClose>();
+  readonly firstSent = Deferred.makeUnsafe<string>();
+  readonly listening = Deferred.makeUnsafe<true>();
   readyState = 0;
   readonly sent: string[] = [];
 
@@ -522,14 +534,18 @@ class FakeWebSocket {
     const listeners = this.listeners.get(type) ?? new Set();
     listeners.add(listener);
     this.listeners.set(type, listeners);
+    if (this.listenersReady())
+      Deferred.doneUnsafe(this.listening, Effect.succeed(true));
   }
 
   close(code?: number, reason?: string): void {
-    this.closed.push({
+    const close = {
       ...(code === undefined ? {} : { code }),
       ...(reason === undefined ? {} : { reason }),
-    });
+    };
+    this.closed.push(close);
     this.readyState = 3;
+    Deferred.doneUnsafe(this.firstClosed, Effect.succeed(close));
   }
 
   emitClose(code: number, reason = ""): void {
@@ -558,6 +574,7 @@ class FakeWebSocket {
 
   send(data: string): void {
     this.sent.push(data);
+    Deferred.doneUnsafe(this.firstSent, Effect.succeed(data));
   }
 
   private emit(type: string, event: FakeSocketEvent): void {
@@ -567,13 +584,10 @@ class FakeWebSocket {
   }
 }
 
-const waitUntil = (predicate: () => boolean, attempts = 20): Promise<void> => {
-  if (predicate()) return Promise.resolve();
-  if (attempts <= 0) return Promise.reject(new Error("Fixture wait expired."));
-  return new Promise<void>((resolve) => {
-    setImmediate(resolve);
-  }).then(() => waitUntil(predicate, attempts - 1));
-};
+/** Waits for the fake socket's event. */
+const awaitSocket = <TValue>(
+  event: Deferred.Deferred<TValue>,
+): Promise<TValue> => Effect.runPromise(Deferred.await(event));
 
 const observationOptions = (
   socket: FakeWebSocket,
@@ -632,9 +646,9 @@ void test("authenticates observations and preserves a terminal frame", async () 
     Symbol.asyncIterator
   ]();
   const first = iterator.next();
-  await waitUntil(() => socket.listenersReady());
+  await awaitSocket(socket.listening);
   socket.open();
-  await waitUntil(() => socket.sent.length === 1);
+  await awaitSocket(socket.firstSent);
   const subscribe = JSON.parse(socket.sent[0] ?? "") as {
     readonly authentication?: { readonly token?: string };
   };
@@ -648,13 +662,77 @@ void test("authenticates observations and preserves a terminal frame", async () 
   assert.deepEqual(await iterator.next(), { done: true, value: undefined });
 });
 
+/** How each Node close of an observation reads (D-449 for 4401, 4403 and 4503). */
+const CLOSES = [
+  {
+    classified: { code: "authentication_failed", kind: "denied" },
+    code: 4401,
+    error: "remote_error",
+    message: "The Maia Node API observation authentication failed.",
+    retryable: false,
+  },
+  {
+    classified: { code: "authorization_failed", kind: "denied" },
+    code: 4403,
+    error: "remote_error",
+    message: "The Maia Node API observation policy was revoked.",
+    retryable: false,
+  },
+  {
+    classified: { code: "transport_failure", kind: "offline" },
+    code: 4503,
+    error: "transport_failure",
+    message: "The Maia Node API observation server stopped.",
+    retryable: true,
+  },
+  {
+    classified: { code: "invalid_response", kind: "invalid" },
+    code: 4409,
+    error: "invalid_response",
+    message: "The Maia Node API observation requires a fresh snapshot.",
+    retryable: false,
+  },
+  {
+    classified: { code: "saturated", kind: "offline" },
+    code: 4429,
+    error: "saturated",
+    message: "The Maia Node API observation consumer was saturated.",
+    retryable: true,
+  },
+] as const;
+
+CLOSES.forEach(({ classified, code, error, message, retryable }) => {
+  void test(`an observation the Node closes with ${String(code)} fails as ${classified.kind}`, async () => {
+    const socket = new FakeWebSocket();
+    const observations = subscribeNodeApiObservations(
+      observationOptions(socket),
+    );
+    const first = observations[Symbol.asyncIterator]().next();
+    await awaitSocket(socket.listening);
+    socket.open();
+    socket.emitClose(code, "closed_by_node");
+    const failure: unknown = await first.then(
+      () => assert.fail("The observation should fail."),
+      (error_: unknown) => error_,
+    );
+    assert.ok(failure instanceof MaiaClientError);
+    assert.equal(failure.code, error);
+    assert.equal(failure.message, message);
+    assert.deepEqual(classifyClientError(failure, { mutation: false }), {
+      _tag: "MaiaError",
+      ...classified,
+      retryable,
+    });
+  });
+});
+
 void test("fails observations on abnormal close and before pre-aborted open", async () => {
   const socket = new FakeWebSocket();
   const iterator = subscribeNodeApiObservations(observationOptions(socket))[
     Symbol.asyncIterator
   ]();
   const first = iterator.next();
-  await waitUntil(() => socket.listenersReady());
+  await awaitSocket(socket.listening);
   socket.open();
   socket.emitClose(1006, "transport_lost");
   await assert.rejects(first, (error: unknown) => {
@@ -715,9 +793,9 @@ void test("attaches to one Session and yields its frames until a terminal resync
   const socket = new FakeWebSocket();
   const iterator = attachSession(attachOptions(socket))[Symbol.asyncIterator]();
   const first = iterator.next();
-  await waitUntil(() => socket.listenersReady());
+  await awaitSocket(socket.listening);
   socket.open();
-  await waitUntil(() => socket.sent.length === 1);
+  await awaitSocket(socket.firstSent);
   const subscribe = JSON.parse(socket.sent[0] ?? "") as {
     readonly authentication?: { readonly token?: string };
     readonly operationId?: string;
@@ -766,9 +844,9 @@ void test("keeps an attachment through an item of a kind it does not know, and y
   const socket = new FakeWebSocket();
   const iterator = attachSession(attachOptions(socket))[Symbol.asyncIterator]();
   const first = iterator.next();
-  await waitUntil(() => socket.listenersReady());
+  await awaitSocket(socket.listening);
   socket.open();
-  await waitUntil(() => socket.sent.length === 1);
+  await awaitSocket(socket.firstSent);
   const known = {
     epoch: INSTANCE_ID,
     recordedAt: "2026-11-26T10:00:00.000Z",
@@ -803,7 +881,7 @@ void test("rejects an attach frame of another subscription or operation", async 
   const socket = new FakeWebSocket();
   const iterator = attachSession(attachOptions(socket))[Symbol.asyncIterator]();
   const first = iterator.next();
-  await waitUntil(() => socket.listenersReady());
+  await awaitSocket(socket.listening);
   socket.open();
   socket.emitMessage(JSON.stringify(observationResetFrame()));
   await assert.rejects(first, (error: unknown) => {
@@ -811,6 +889,46 @@ void test("rejects an attach frame of another subscription or operation", async 
     assert.equal(error.code, "transport_failure");
     return true;
   });
-  await waitUntil(() => socket.closed.length > 0);
+  await awaitSocket(socket.firstClosed);
   assert.equal(socket.closed[0]?.code, 4400);
+});
+
+void test("a consumer that falls 256 frames behind fails the stream as saturated and closes 4429, never dropping a frame silently", async () => {
+  const socket = new FakeWebSocket();
+  const iterator = attachSession(attachOptions(socket))[Symbol.asyncIterator]();
+  const first = iterator.next();
+  await awaitSocket(socket.listening);
+  socket.open();
+  const synchronized = JSON.stringify(
+    attachFrame({
+      data: { openItems: [], sequence: 4 },
+      kind: "synchronized",
+      terminal: false,
+    }),
+  );
+  socket.emitMessage(synchronized);
+  await first;
+  Array.from({ length: 257 }).forEach(() => {
+    socket.emitMessage(synchronized);
+  });
+  assert.deepEqual(await awaitSocket(socket.firstClosed), { code: 4429 });
+  /** Reads to the end, counting the frames still delivered before it. */
+  const read = async (
+    count: number,
+  ): Promise<{ readonly count: number; readonly error?: unknown }> => {
+    const next = await iterator.next().then(
+      (result) => result,
+      (error: unknown) => ({ error }),
+    );
+    if ("error" in next) return { count, error: next.error };
+    return next.done === true ? { count } : read(count + 1);
+  };
+  const ended = await read(0);
+  assert.ok(ended.error instanceof MaiaClientError);
+  assert.equal(ended.error.code, "transport_failure");
+  assert.equal(
+    ended.error.message,
+    "The Maia Node API observation buffer is saturated.",
+  );
+  assert.ok(ended.count <= 256);
 });

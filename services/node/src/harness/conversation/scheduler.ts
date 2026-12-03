@@ -743,7 +743,10 @@ const runWantedActivation = Effect.fn("Conversation.runWantedActivation")(
   },
 );
 
-/** Runs one try and answers whether the Session stays recovering for another. */
+/**
+ * Runs one try. Answers the error that leaves the Session recovering for
+ * another, so the retry can say why; nothing when no retry follows.
+ */
 const runScheduledActivation = Effect.fn("Conversation.runScheduledActivation")(
   function* (run: ActivationRun) {
     const tracker: StartTracker = { started: false };
@@ -753,14 +756,14 @@ const runScheduledActivation = Effect.fn("Conversation.runScheduledActivation")(
         activation: trackStart(run.activation, tracker),
       }),
     );
-    if (outcome._tag === "Success") return false;
+    if (outcome._tag === "Success") return void 0;
     const { started } = tracker;
     if (yield* staysRecovering(run, outcome.failure, started)) {
       if (started) yield* recoverStartedSession(run, outcome.failure);
-      return true;
+      return outcome.failure;
     }
     yield* settleFailedActivation(run, outcome.failure, started);
-    return false;
+    return void 0;
   },
 );
 
@@ -834,9 +837,12 @@ const runTry = (target: ActivationTarget, token: symbol) =>
   ).pipe(
     Effect.ensuring(cleanupActivation(target.state, target.activation)),
     Effect.flatMap((unavailable) =>
-      unavailable
-        ? retryAfterWait(target.state, target.activation, token)
-        : Effect.void,
+      unavailable === undefined
+        ? Effect.void
+        : retryAfterWait(target.state, target.activation, {
+            cause: unavailable,
+            token,
+          }),
     ),
   );
 

@@ -58,6 +58,21 @@ const connectionConfigRootEffectSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("system-default") }),
 ]);
 
+/** A host and optional port: no scheme, path, query or credentials. */
+export const connectionEndpointHostEffectSchema = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9.[\]:-]{1,260}$/u),
+);
+/**
+ * The custom endpoint a system-default account reaches through the CLI's own
+ * config (`cli-config`): the CLI's settings name the base URL and a credential
+ * helper, and the CLI runs that helper itself. Maia keeps the host alone,
+ * never the helper, its output or a key.
+ */
+const connectionEndpointEffectSchema = Schema.Struct({
+  credential: Schema.Literal("cli-config"),
+  host: connectionEndpointHostEffectSchema,
+});
+
 const boundedText = (maximum: number) =>
   Schema.String.check(Schema.isBetweenLength(1, maximum));
 
@@ -131,6 +146,7 @@ export const connectionEffectSchema = Schema.Struct({
   configRoot: connectionConfigRootEffectSchema,
   connectionId: id,
   createdAt: recordedAtEffectSchema,
+  endpoint: Schema.optional(connectionEndpointEffectSchema),
   executor: connectionRecordExecutorEffectSchema,
   gateway: Schema.optional(connectionGatewayEffectSchema),
   limitedUntil: Schema.NullOr(recordedAtEffectSchema),
@@ -157,15 +173,34 @@ export const connectionEffectSchema = Schema.Struct({
         "a gateway record with a base URL and a Maia-managed root, or a vendor account without one",
     },
   ),
+  Schema.makeFilter(
+    (value) =>
+      value.endpoint === undefined ||
+      (value.executor !== "gateway" &&
+        value.configRoot.kind === "system-default"),
+    { expected: "an endpoint only on a system-default vendor account" },
+  ),
 );
 
+/**
+ * `endpointHost` records the custom endpoint a system-default account
+ * reaches through the CLI's own config, as `maia setup` detected it.
+ */
 export const connectionCreateParametersEffectSchema = Schema.Struct({
   commandId: id,
   configRootKind: connectionConfigRootKindEffectSchema,
+  endpointHost: Schema.optional(connectionEndpointHostEffectSchema),
   executor: connectionExecutorEffectSchema,
   maxConcurrentSessions: Schema.optional(connectionSessionLimitEffectSchema),
   name: connectionNameEffectSchema,
-});
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.endpointHost === undefined ||
+      value.configRootKind === "system-default",
+    { expected: "an endpoint host only on a system-default account" },
+  ),
+);
 export const connectionListParametersEffectSchema = Schema.Struct({
   afterCursor: Schema.optional(id),
   limit: Schema.Int.check(

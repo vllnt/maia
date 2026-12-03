@@ -189,15 +189,17 @@ const makeActivationStartedCallback =
       })
       .pipe(Effect.asVoid);
 
-/** The tries ran out: the Session stays recovering, with the reason and the remedy on record. */
-const makeActivationExhaustedCallback = (
-  services: SessionActivationServices,
-  activation: SessionRuntimeActivation,
-) =>
-  services.database.setRecoveryExhausted(activation, {
-    code: "recovery_exhausted",
-    message: `Resuming stopped after ${String(RESUME_ATTEMPTS)} tries. Run: maia session resume ${activation.sessionId}`,
-  });
+/**
+ * The tries ran out: the Session stays recovering, with the reason, the last
+ * try's error code and the remedy on record.
+ */
+const makeActivationExhaustedCallback =
+  (services: SessionActivationServices, activation: SessionRuntimeActivation) =>
+  (cause: NodeRuntimeError) =>
+    services.database.setRecoveryExhausted(activation, {
+      code: "recovery_exhausted",
+      message: `Resuming stopped after ${String(RESUME_ATTEMPTS)} tries; the last failed with ${cause.code}. Run: maia session resume ${activation.sessionId}`,
+    });
 
 /** How a runtime reports the end of an activation back to its Session. */
 const activationCallbacks = (
@@ -418,12 +420,60 @@ const launchPreparation = Effect.fn("Session.launchPreparation")(function* (
   return { role, ...worktreePreparation(services, activation, role) };
 });
 
-/** The folder a Session asked to start in, checked inside its root; none for the root. */
+/**
+ * True when `path` is the exact root of a checkout of the Session's own
+ * repository: Git names the same common directory, by device and inode. A
+ * folder Git cannot read as a repository root is not one; a full inspection
+ * queue still fails, so the start can retry.
+ */
+const isRepositoryCheckout = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  path: string,
+) =>
+  services.inspector
+    .inspect({
+      owner: {
+        commandId: activation.commandId,
+        kind: "git-inspection",
+        workspaceId: activation.workspaceId,
+      },
+      rootPath: path,
+    })
+    .pipe(
+      Effect.map(
+        ({ gitCommonDirectoryIdentity }) =>
+          gitCommonDirectoryIdentity.device ===
+            activation.repositoryIdentity.gitCommonDevice &&
+          gitCommonDirectoryIdentity.inode ===
+            activation.repositoryIdentity.gitCommonInode,
+      ),
+      Effect.catchIf(
+        (error) => !error.retryable,
+        () => Effect.succeed(false),
+      ),
+    );
+
+/**
+ * The folder a Session asked to start in, checked inside its root; none for
+ * the root. A host-authority Session has no Maia sandbox, so it may also
+ * start in another checkout of its repository, such as a Git worktree kept
+ * outside the root (SELF-FU4).
+ */
 const launchStartDirectory = Effect.fn("Session.launchStartDirectory")(
-  function* (activation: SessionRuntimeActivation) {
+  function* (
+    services: SessionActivationServices,
+    activation: SessionRuntimeActivation,
+  ) {
     const requested = activation.startDirectory;
     if (requested === undefined) return;
-    return yield* resolveStartDirectory(activation.workingDirectory, requested);
+    return yield* resolveStartDirectory(
+      activation.workingDirectory,
+      requested,
+      activation.hostAuthority === undefined
+        ? undefined
+        : (path) => isRepositoryCheckout(services, activation, path),
+    );
   },
 );
 
@@ -556,7 +606,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
     if (executor === undefined || services.executors === undefined)
       return yield* Effect.fail(executorUnavailable());
     const runtime = yield* services.executors.runtime(executor.kind);
-    const startDirectory = yield* launchStartDirectory(activation);
+    const startDirectory = yield* launchStartDirectory(services, activation);
     return yield* runtime.activateSession({
       access: activation.access,
       activationAttemptId: `${activation.status}:${activation.updatedAt}`,

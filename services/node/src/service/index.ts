@@ -9,6 +9,8 @@ export {
   type ServicePlan,
   type ServiceRequest,
   type ServiceResult,
+  type ServiceStart,
   type ServiceStatus,
   showService,
+  startService,
 } from "./service.js";

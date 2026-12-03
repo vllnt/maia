@@ -158,6 +158,13 @@ void test("preserves an uncorrelated HTTP authentication rejection without inven
       assert.equal(error.code, "remote_error");
       assert.equal(error.message, "The Maia Node API rejected authentication.");
       assert.deepEqual(error.remoteError, remoteError);
+      // The Node refused the credential: the SDK denies the mutation, never retries it or reports it unknown.
+      assert.deepEqual(classifyClientError(error, { mutation: true }), {
+        _tag: "MaiaError",
+        code: "authentication_failed",
+        kind: "denied",
+        retryable: false,
+      });
     }).pipe(Effect.scoped),
   ));
 

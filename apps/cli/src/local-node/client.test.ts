@@ -30,6 +30,7 @@ import {
 
 import {
   type CliNodeConnector,
+  discoveryReason,
   discoveryUnavailable,
   invalidNodeInput,
   makeCliNodeOperations,
@@ -272,6 +273,24 @@ void test("a real discovery in an empty runtime folder says that no Node runs an
       },
       ok: false,
     });
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
+void test("a failed local discovery keeps the SDK's reason, so node start knows that nothing is there", async () => {
+  const root = await mkdtemp(join(tmpdir(), "maia-cli-discovery-"));
+  try {
+    const error = await runWithCliServices(
+      Effect.flip(
+        makeCliNodeOperations({
+          discoveryOptions: { runtimeRootOverride: root },
+        }).readStatus,
+      ),
+    );
+
+    assert.equal(discoveryReason(error), "transport_failed");
+    assert.equal(discoveryReason(new Error("other")), undefined);
   } finally {
     await rm(root, { force: true, recursive: true });
   }
