@@ -691,7 +691,7 @@ jobs:
   # Playwright version, starting fresh so old versions never pile up.
   browser-packages:
     name: Cache the browsers' system packages
-    if: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

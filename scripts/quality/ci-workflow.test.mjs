@@ -1370,10 +1370,7 @@ void test("the E2E job installs the browsers' system packages from the cache tha
 // Caches of a pull request or a merge group are visible to that ref alone.
 void test("only a push to main saves the browser packages, downloaded fresh when no cache matches", () => {
   const seed = workflowJob("browser-packages");
-  assert.equal(
-    seed.if,
-    "${{ github.event_name == 'push' || github.event_name == 'pull_request' }}",
-  );
+  assert.equal(seed.if, "${{ github.event_name == 'push' }}");
   assert.equal(seed.needs, undefined);
   const steps = workflowSteps(seed);
   assert.deepEqual(steps[1], browserPackagesStep);
