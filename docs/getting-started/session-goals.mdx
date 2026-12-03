@@ -69,7 +69,7 @@ Each change prints a receipt. Repeat a command with the same `--command-id` and 
 
 ## What the agent receives
 
-Claude Code and Codex Sessions receive the goal ahead of the next turn's text, once after each change and again after the Node restarts:
+Claude Code and Codex Sessions receive the goal ahead of the next turn's text, once after each change, again after the Node restarts and again on the first turn after the executor compacts its context:
 
 ```text
 <maia-goal revision="3">
@@ -81,7 +81,7 @@ Claude Code and Codex Sessions receive the goal ahead of the next turn's text, o
 </maia-goal>
 ```
 
-The `<maia-dod>` block appears when the goal has a definition of done, and a `state` attribute when the goal is not `active`. The stored turn stays as you wrote it. Each change also emits a `goal.changed` event with the revision and digest, never the text. A client reads the text with `maia goal show` or the SDK's `showGoal`.
+The `<maia-dod>` block appears when the goal has a definition of done, and a `state` attribute when the goal is not `active`. A compaction replaces the conversation's earlier turns with a summary, so the Node treats the goal as not yet delivered once the executor reports a compaction ended (Claude Code's compact boundary, also after a confirmed `/compact`; the end of a Codex context compaction). The same holds for the Project knowledge block and for Project instructions sent with a turn; instructions the launch carries stay in the conversation. A compaction in the middle of a turn lets that turn finish without the block, and the next turn carries it. The stored turn stays as you wrote it. Each change also emits a `goal.changed` event with the revision and digest, never the text. A client reads the text with `maia goal show` or the SDK's `showGoal`.
 
 ## Drift, stalls and waits
 

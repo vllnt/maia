@@ -42,13 +42,21 @@ import type {
   PiManagedRuntimeService,
   PiManagedSessionActivationInput,
 } from "../pi-managed/index.js";
-import { openTurnContext, sendWithTurnContext } from "../turn-context/index.js";
+import {
+  openTurnContext,
+  reopenTurnContext,
+  sendWithTurnContext,
+} from "../turn-context/index.js";
 
 import type {
   ConversationObservation,
   RuntimeSessionObservation,
 } from "./observation.js";
-import { makeTurnSignalSink, type TurnSignalSink } from "./signal.js";
+import {
+  makeTurnSignalSink,
+  noticeCompaction,
+  type TurnSignalSink,
+} from "./signal.js";
 
 /**
  * What a launch's preparation gave the runtime: the Skills injected and, for
@@ -185,8 +193,10 @@ export type ConversationRuntimeService<
   readonly stopSession: NonNullable<PiManagedRuntimeService["stopSession"]>;
 };
 
+/** Opens the activation's conversation; `onCompacted` runs when its harness ends a compaction. */
 type OpenConversation = (
   request: ConversationActivation["request"],
+  onCompacted: () => void,
   items?: SessionItemSink,
 ) => Effect.Effect<SessionConversation, NodeRuntimeError, Scope.Scope>;
 type ActivationPlan = {
@@ -585,13 +595,20 @@ type ActivationRun = {
   readonly wake: Queue.Queue<boolean>;
 };
 
-const openForRun = (run: ActivationRun) =>
-  run.plan.open(run.activation.request, run.ingest?.items);
+const openForRun = (run: ActivationRun, delivered: Map<string, string>) =>
+  run.plan.open(
+    run.activation.request,
+    () => {
+      reopenTurnContext(delivered, run.activation.turnContext);
+    },
+    run.ingest?.items,
+  );
 
 const runActivation = Effect.fn("Conversation.runActivation")(function* (
   run: ActivationRun,
 ) {
-  const conversation = yield* openForRun(run);
+  const delivered = openTurnContext(run.activation.turnContext);
+  const conversation = yield* openForRun(run, delivered);
   run.state.conversations.set(run.activation.sessionId, {
     conversation,
     startedAt: yield* Clock.currentTimeMillis,
@@ -608,7 +625,7 @@ const runActivation = Effect.fn("Conversation.runActivation")(function* (
       {
         activation: run.activation,
         conversation,
-        delivered: openTurnContext(run.activation.turnContext),
+        delivered,
         ...(run.ingest === undefined ? {} : { ingest: run.ingest }),
         requestIdFor: run.plan.requestIdFor,
         state: run.state,
@@ -1108,7 +1125,7 @@ const serviceFor = <TActivation extends ConversationActivation>(
 ): ConversationRuntimeService<TActivation> => ({
   activateSession: (activation: TActivation) =>
     schedule(state, activation, {
-      open: (request, items) =>
+      open: (request, onCompacted, items) =>
         Effect.all([
           activation.prepare ?? Effect.succeed(noPreparation),
           makeTurnSignalSink(activation.turns),
@@ -1118,7 +1135,7 @@ const serviceFor = <TActivation extends ConversationActivation>(
               activation: { ...activation, request },
               ...(items === undefined ? {} : { items }),
               preparation,
-              ...(signals === undefined ? {} : { signals }),
+              signals: noticeCompaction(signals, onCompacted),
             }),
           ),
         ),
