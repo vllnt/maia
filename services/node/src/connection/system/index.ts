@@ -4,6 +4,11 @@ export {
   makeUpdateAvailability,
   type UpdateAvailability,
 } from "./availability.js";
+export { readCliConfigFile } from "./config-file.js";
+export {
+  type ClaudeEndpointLaunch,
+  readClaudeEndpointLaunch,
+} from "./parse.js";
 export {
   confirmSystemConnections,
   detectSystemConnections,
