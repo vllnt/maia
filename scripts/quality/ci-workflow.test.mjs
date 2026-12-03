@@ -1464,7 +1464,7 @@ void test("checks both native process hosts on their own operating systems", () 
         "Run process-resource and Keychain secret-store tests",
       ).run
     ),
-    /vitest run --maxWorkers=2 src\/runtime\/process\/resource src\/secret-store$/u,
+    /vitest run --maxWorkers=2 --testTimeout=30000 src\/runtime\/process\/resource src\/secret-store$/u,
   );
 });
 

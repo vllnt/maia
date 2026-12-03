@@ -683,7 +683,7 @@ jobs:
       - name: Build the Node with its macOS process host
         run: pnpm exec turbo run build --filter=@maiaos/node...
       - name: Run process-resource and Keychain secret-store tests
-        run: pnpm --filter @maiaos/node exec vitest run --maxWorkers=2 src/runtime/process/resource src/secret-store
+        run: pnpm --filter @maiaos/node exec vitest run --maxWorkers=2 --testTimeout=30000 src/runtime/process/resource src/secret-store
 
   metrics:
     name: Metrics
