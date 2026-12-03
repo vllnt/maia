@@ -143,6 +143,17 @@
         "$TURBO_ROOT$/scripts/quality/lint-policy-baseline.json"
       ]
     },
+    "@maiaos/web#lint": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/eslint.config.mjs",
+        "$TURBO_ROOT$/scripts/eslint/**",
+        "$TURBO_ROOT$/scripts/quality/lint-policy-baseline.json",
+        "$TURBO_ROOT$/scripts/quality/react-doctor.mjs",
+        "$TURBO_ROOT$/scripts/quality/react-doctor-baseline.json"
+      ]
+    },
     "test": {
       "dependsOn": ["build"],
       "inputs": [

@@ -30,6 +30,10 @@ overrides:
   # typescript ^5.9.2. Nothing here loads the plugin (see packageExtensions),
   # so keep a third TypeScript out of the install (D-063).
   "@convex-dev/eslint-plugin>typescript": "-"
+  # react-doctor 0.9.23 (apps/web) asks for typescript <6 and loads its
+  # compiler API at run time. On the repository's 6.0.3 it reports the same
+  # findings, so it gets that one instead of a third TypeScript (D-063).
+  "react-doctor>typescript": 6.0.3
   # Pi pins undici 8.10.2 exactly (still in Pi 1.4.0); 8.12.2, the same major,
   # fixes GHSA-xjj6-f33q-929c, GHSA-4qv8-2p9j-2685 and GHSA-f72v-6w45-q472.
   # Remove once Pi pins 8.12.2 or later.

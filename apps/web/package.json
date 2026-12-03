@@ -31,7 +31,7 @@
     "bundle:serve": "node scripts/serve/bundle.ts",
     "dev": "NEXT_TELEMETRY_DISABLED=1 node scripts/development.ts",
     "dev:sample-node": "node e2e/sample-node.ts",
-    "lint": "eslint . --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
+    "lint": "eslint . --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content && node ../../scripts/quality/react-doctor.mjs",
     "surface:map": "node scripts/surface-map.ts",
     "start": "NEXT_TELEMETRY_DISABLED=1 PORT=${PORT:-4381} HOSTNAME=127.0.0.1 node .next/standalone/apps/web/server.js",
     "flows:report": "node scripts/flows-report.ts",
@@ -66,6 +66,7 @@
     "@vllnt/typescript": "catalog:",
     "eslint": "catalog:",
     "prettier": "catalog:",
+    "react-doctor": "0.9.23",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

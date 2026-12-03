@@ -550,6 +550,25 @@ the CLI executable and of each package's pack per change, and a
 ([benchmarks](./benchmarks.mdx)). No test holds a fixed byte ceiling for the
 CLI, so a size raise never edits a test (D-458).
 
+## React Doctor
+
+The web app's `lint` script ends with `node scripts/quality/react-doctor.mjs`,
+which runs React Doctor (`react-doctor`, pinned in `apps/web`) on
+`apps/web`. It runs wherever the web app's lint runs: the CI lint job and
+`pnpm check:changed` when the web app, the script or its baseline changes
+(they are inputs of `@maiaos/web#lint` in `turbo.json`). It never calls the
+network: `--no-score` turns off the score API, the share link and crash
+reports, and `--no-supply-chain` the dependency lookups. A scan takes about
+20 seconds.
+
+`scripts/quality/react-doctor-baseline.json` counts the findings of each file
+and rule that predate the check. A file and rule over its count fails and
+names each finding; fix it (`pnpm --dir apps/web exec react-doctor why
+
+<file>:<line>` explains a rule). A count the scan no longer reaches fails
+too, until you lower it or remove the entry, so the baseline only shrinks.
+Never raise a count or add an entry.
+
 ## Genericity check
 
 Maia code stays free of identifiers that belong to one deployment: private
@@ -797,6 +816,7 @@ gains a check that no CI job runs, or when this table lacks one.
 | Lean-development check, changelog, benchmark stories                                                           | -            | -                     | static checks                                                                      |
 | Tooling tests                                                                                                  | -            | -                     | test                                                                               |
 | Package lint, typecheck and build                                                                              | staged files | -                     | lint (Node; other packages); typecheck and build                                   |
+| React Doctor on the web app ([React Doctor](#react-doctor))                                                    | -            | -                     | lint (other packages), as part of the web app's lint                               |
 | Test switches in the packed release tarballs ([test hooks](./testing.mdx#test-hooks))                          | -            | -                     | release tarballs (Node or a package it carries changed); publish                   |
 | Package tests, client E2E, process hosts                                                                       | -            | -                     | test jobs, E2E, host jobs; main skips commits that earlier runs passed ([CI](#ci)) |
 | Size, health and startup metrics; the CLI size always needs a verdict                                          | -            | -                     | metrics (pull requests, merge groups, main)                                        |
