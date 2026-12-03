@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
 
-import { isPreviewView, previewsAsHtml } from "./views";
+import { isPreviewView, previewsAsHtml, shownView } from "./views";
+
+describe("shownView", () => {
+  it("keeps a person's choice for the HTML they made it on", () => {
+    expect(shownView({ html: "<p>a</p>", view: "rendered" }, "<p>a</p>")).toBe(
+      "rendered",
+    );
+    expect(shownView({ html: "<p>a</p>", view: "source" }, "<p>a</p>")).toBe(
+      "source",
+    );
+  });
+
+  it("shows the source again when the HTML changes after it was opened", () => {
+    expect(shownView({ html: "<p>a</p>", view: "rendered" }, "<p>b</p>")).toBe(
+      "source",
+    );
+  });
+});
 
 describe("previewsAsHtml", () => {
   it("previews a fence that says html", () => {

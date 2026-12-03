@@ -300,13 +300,17 @@ test.describe("HTML an agent writes, live in the transcript", () => {
       socket.on("message", (message) => {
         packets.push(message.length);
       });
-      await new Promise<void>((resolve) => {
+      await new Promise<void>((resolve, reject) => {
+        socket.once("error", reject);
         socket.bind(0, "127.0.0.1", resolve);
       });
       try {
         await openSpoken(page, fenced(stunPage(socket.address().port)));
 
-        // On its source the page runs nothing, so the browser gathers no candidate.
+        // On its source the page runs nothing, so the browser gathers no
+        // candidate. The frame count is the proof: with no frame there is no
+        // page to send a packet later. The empty packet list adds that
+        // nothing arrived so far.
         const preview = previews(page).first();
         await expect(
           preview.getByRole("radio", { name: "Source" }),

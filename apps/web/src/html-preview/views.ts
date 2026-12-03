@@ -12,6 +12,20 @@ export const PREVIEW_VIEWS: readonly {
 export const isPreviewView = (value: string): value is PreviewView =>
   PREVIEW_VIEWS.some(({ view }) => view === value);
 
+/** The face a person chose, and the HTML they chose it for. */
+export type PreviewChoice = {
+  readonly html: string;
+  readonly view: PreviewView;
+};
+
+/**
+ * The face to show for `html`: a person's choice holds for the HTML they
+ * made it on and for no other. Changed HTML is a page nobody has opened yet, so it
+ * shows its source until a person opens it again (D-442).
+ */
+export const shownView = (choice: PreviewChoice, html: string): PreviewView =>
+  choice.html === html ? choice.view : "source";
+
 /** Fence words that name HTML less plainly than `html` does. */
 const LOOSE = new Set(["htm", "html5", "xhtml"]);
 
