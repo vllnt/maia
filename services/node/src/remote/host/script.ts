@@ -1116,7 +1116,7 @@ export const renderCheckDatabaseScript = (
 export const renderServiceStateScript = (unitName: string): string =>
   [
     "set -eu",
-    `systemctl --user show -p ActiveState -p MainPID -p NRestarts -p UnitFileState ${shellQuote(unitName)}`,
+    `systemctl --user show -p ActiveState -p LoadState -p MainPID -p NRestarts -p UnitFileState ${shellQuote(unitName)}`,
     'printf \'linger=%s\\n\' "$(loginctl show-user "$(id -u)" -p Linger --value 2>/dev/null | head -n 1)"',
   ].join("\n");
 
