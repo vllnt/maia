@@ -174,6 +174,28 @@ void test("reattaches after the last record it handed on when the relay drops, w
   assert.equal(subscribed[1]?.messageId, "request_2");
 });
 
+void test("skips an item of a kind it does not know and keeps the stream, as a reader older than the Node's vocabulary must", async () => {
+  const hologram = {
+    ...record(2),
+    item: { kind: "hologram" },
+    itemId: "item_2",
+    status: "completed",
+    type: "item.completed",
+  };
+  const { relay, subscribed } = scriptedRelay([
+    [
+      attached("snapshot"),
+      { data: { records: [record(1), hologram] }, kind: "records" },
+      { data: { records: [hologram] }, kind: "records" },
+      records(3),
+      synchronized(3),
+    ],
+  ]);
+  const items = await collected(relay, 4);
+  assert.deepEqual(labels(items), ["resync", "1", "3", "synchronized"]);
+  assert.equal(subscribed.length, 1);
+});
+
 void test("the Node's resync reattaches after the cursor instead of starting over", async () => {
   const { relay, subscribed } = scriptedRelay([
     [attached("snapshot"), records(1, 2), synchronized(2), resync],

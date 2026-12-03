@@ -210,6 +210,7 @@ import {
 import {
   makeBubblewrapScriptRunner,
   makeSessionWorktreeService,
+  readFileInside,
   type SessionWorktreeService,
   type SessionWorktreeSetupRunner,
   setupRunnerOver,
@@ -944,13 +945,17 @@ const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
   },
 );
 
-/** The Session item streams; this Node instance is their epoch. */
+/**
+ * The Session item streams; this Node instance is their epoch. They read the
+ * HTML pages a Session writes through the worktree's contained file read.
+ */
 const acquireSessionStreams = (
   input: RuntimeInput,
   storage: { readonly database: NodeDatabaseResource },
 ) =>
   makeSessionStreamHub({
     epoch: input.context.instanceId,
+    readFile: readFileInside,
     store: storage.database,
   });
 
