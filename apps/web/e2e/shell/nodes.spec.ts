@@ -170,7 +170,8 @@ test.describe(
       await expect(sidebar(page).getByText(POLLED)).toHaveCount(0);
       await field.selectOption("remote:node-b");
       await expect(page).toHaveURL(/\/preview\/w\/[^/?]+$/u);
-      await expect(await railNode(page)).toHaveValue("remote:node-b");
+      const picked = await railNode(page);
+      await expect(picked).toHaveValue("remote:node-b");
       await expect(sidebar(page).getByText(POLLED)).toBeVisible();
       await expect
         .poll(async () => {
@@ -181,13 +182,21 @@ test.describe(
           );
         })
         .not.toHaveLength(0);
+      // The Node field lists what this machine's Node registered, so it
+      // reads the same Nodes after the switch. Node B's own reads (its
+      // picker asks Node B which machines Node B places on) go to Node B.
+      await expect(picked.locator("option")).toHaveText([
+        "This machine",
+        "node-b",
+        "node-c",
+      ]);
       const listed = await sentOf(page);
       expect(
         listed.filter(
           ({ method, target }) =>
-            method === "node.remote.list" && target !== "local",
+            method === "node.remote.list" && target === "local",
         ),
-      ).toStrictEqual([]);
+      ).not.toHaveLength(0);
     });
 
     test("starts a Session on the Node picked in New Session", async ({
