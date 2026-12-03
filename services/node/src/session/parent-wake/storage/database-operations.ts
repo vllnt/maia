@@ -7,10 +7,13 @@ import { wrapStoreWrite } from "../../../storage/journal/index.js";
 import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 
 import {
+  assignChildWakeBatches,
   findChildWakeTurn,
   listPendingChildWakes,
-  type PendingChildWake,
+  type PendingChildWakeBatch,
   refuseArchivedParentWakes,
+  refuseSettledApprovalWakes,
+  reviveCoalescedWakes,
   settleChildWake,
 } from "./storage.js";
 
@@ -21,12 +24,16 @@ export type ChildWakeDatabaseOperations = {
     readonly commandId: string;
     readonly parentSessionId: string;
   }) => Effect.Effect<string | undefined, NodeRuntimeError>;
-  /** Refuses the wakes of archived parents, then lists the next batch after the row `afterRowId` names. */
+  /**
+   * Refuses the wakes of archived parents and of requests that no longer
+   * wait, names each parent's next batch, then lists the batches after the
+   * row `afterRowId` names.
+   */
   readonly listPendingChildWakes: (
     afterRowId: number,
-  ) => Effect.Effect<readonly PendingChildWake[], NodeRuntimeError>;
+  ) => Effect.Effect<readonly PendingChildWakeBatch[], NodeRuntimeError>;
   readonly settleChildWake: (
-    input: { readonly childTurnId: string } & (
+    input: { readonly batchKey: string } & (
       { readonly refusalCode: string } | { readonly wakeTurnId: string }
     ),
   ) => Effect.Effect<void, NodeRuntimeError>;
@@ -48,6 +55,9 @@ export const makeChildWakeDatabaseOperations = ({
     wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
       inImmediateTransaction(database, () => {
         refuseArchivedParentWakes(database, recordedAt);
+        refuseSettledApprovalWakes(database, recordedAt);
+        reviveCoalescedWakes(database, recordedAt);
+        assignChildWakeBatches(database);
         return listPendingChildWakes(database, afterRowId);
       }),
     ),
@@ -55,6 +65,7 @@ export const makeChildWakeDatabaseOperations = ({
     wrapStoreWrite(semaphore, Effect.void, (recordedAt) => {
       inImmediateTransaction(database, () => {
         settleChildWake(database, { ...input, recordedAt });
+        reviveCoalescedWakes(database, recordedAt);
       });
     }),
 });
