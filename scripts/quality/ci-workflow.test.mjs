@@ -63,12 +63,13 @@ const workflowJobs = [
   "test-node",
   "test-web",
   "client-e2e",
+  "browser-packages",
   "native-host-linux",
   "native-host-macos",
   "metrics",
 ];
 /** The jobs that read the change on their own: no scope output starts or skips them. */
-const unscopedJobs = new Set(["growth", "secret-scan"]);
+const unscopedJobs = new Set(["growth", "secret-scan", "browser-packages"]);
 /** Jobs a reviewer treats as gates: a failed scope job must fail, not skip them. */
 const gateJobs = workflowJobs.filter(
   (name) => name !== "scope" && !unscopedJobs.has(name),
@@ -146,6 +147,12 @@ const cacheSteps = () =>
     workflowSteps(workflowJob(name))
       .filter(({ uses }) => String(uses).startsWith("actions/cache"))
       .map((step) => ({ name, step })),
+  );
+
+/** The steps that use the Turborepo cache, with their job's name. */
+const turboCacheSteps = () =>
+  cacheSteps().filter(
+    ({ step }) => requireRecord(step.with).path === ".cache/turbo",
   );
 
 /** @param {string} name @returns {ReadonlyArray<Record<string, unknown>>} */
@@ -613,9 +620,12 @@ void test("every job that installs pnpm does it through the one local action, af
       String(step.uses ?? "").includes("pnpm"),
     ),
   );
+  // The browser-packages job reads no scope, but downloads with Playwright.
   assert.deepEqual(
     installing,
-    workflowJobs.filter((name) => !unscopedJobs.has(name)),
+    workflowJobs.filter(
+      (name) => !unscopedJobs.has(name) || name === "browser-packages",
+    ),
   );
   installing.forEach((name) => {
     const steps = workflowSteps(workflowJob(name));
@@ -726,7 +736,7 @@ void test("the quality and metrics jobs restore the newest Turbo cache; the test
   });
   // A cold build of the test jobs' packages is shorter than the restore.
   assert.deepEqual(
-    cacheSteps().map(({ name }) => name),
+    turboCacheSteps().map(({ name }) => name),
     ["quality", "quality", "metrics"],
   );
 
@@ -743,7 +753,7 @@ void test("the quality and metrics jobs restore the newest Turbo cache; the test
 });
 
 void test("only a push to main saves the Turbo cache, last, from the quality job", () => {
-  const saves = cacheSteps().filter(
+  const saves = turboCacheSteps().filter(
     ({ step }) => !String(step.uses).startsWith("actions/cache/restore@"),
   );
   assert.deepEqual(
@@ -1253,6 +1263,8 @@ void test("installs the Playwright browsers while the client builds, and waits f
   const names = workflowSteps(clientE2e).map(({ name }) => name);
   assert.deepEqual(names.slice(names.indexOf("Install dependencies")), [
     "Install dependencies",
+    "Point apt at the cached browser packages",
+    "Restore the browser packages",
     "Build the client, install the browsers and run E2E",
   ]);
   const lines = String(
@@ -1275,6 +1287,81 @@ void test("installs the Playwright browsers while the client builds, and waits f
     /ms-playwright|playwright-\$\{\{/u,
     "a browser cache hit still downloaded the browsers again",
   );
+});
+
+/** The step that names the browser packages cache and points apt at it. */
+const browserPackagesStep = {
+  id: "packages",
+  name: "Point apt at the cached browser packages",
+  run: [
+    `echo "prefix=browser-packages-$ImageOS-" >> "$GITHUB_OUTPUT"`,
+    `echo "key=browser-packages-$ImageOS-$ImageVersion-$(node -p "require('./apps/client/package.json').devDependencies['@playwright/test']")" >> "$GITHUB_OUTPUT"`,
+    `mkdir -p "$RUNNER_TEMP/browser-packages/partial"`,
+    `printf 'Dir::Cache::Archives "%s";\\nAPT::Sandbox::User "root";\\n' "$RUNNER_TEMP/browser-packages" | sudo tee /etc/apt/apt.conf.d/90-browser-packages`,
+    "",
+  ].join("\n"),
+};
+const browserPackagesKey = "${{ steps.packages.outputs.key }}";
+const browserPackagesPath = "${{ runner.temp }}/browser-packages/*.deb";
+
+void test("the E2E job installs the browsers' system packages from the cache that a push to main saves, keyed on the runner image and Playwright version", () => {
+  const clientE2e = workflowJob("client-e2e");
+  assert.deepEqual(
+    workflowStep(clientE2e, browserPackagesStep.name),
+    browserPackagesStep,
+  );
+  assert.deepEqual(
+    cacheConfiguration(
+      clientE2e,
+      "Restore the browser packages",
+      restoreCacheAction,
+    ),
+    {
+      key: browserPackagesKey,
+      path: browserPackagesPath,
+      ["restore-keys"]: "${{ steps.packages.outputs.prefix }}",
+    },
+  );
+});
+
+// Caches of a pull request or a merge group are visible to that ref alone.
+void test("only a push to main saves the browser packages, downloaded fresh when no cache matches", () => {
+  const seed = workflowJob("browser-packages");
+  assert.equal(seed.if, "${{ github.event_name == 'push' }}");
+  assert.equal(seed.needs, undefined);
+  const steps = workflowSteps(seed);
+  assert.deepEqual(steps[1], browserPackagesStep);
+  assert.deepEqual(
+    cacheConfiguration(
+      seed,
+      "Look up the browser packages",
+      restoreCacheAction,
+    ),
+    {
+      key: browserPackagesKey,
+      ["lookup-only"]: true,
+      path: browserPackagesPath,
+    },
+  );
+  const miss = "${{ steps.cached.outputs.cache-hit != 'true' }}";
+  steps.slice(3, -1).forEach((step) => {
+    assert.equal(step.if, miss, String(step.name));
+  });
+  assert.match(
+    String(workflowStep(seed, "Download the browsers' system packages").run),
+    /^if timeout 10m pnpm --filter @maiaos\/client exec playwright install-deps chromium webkit; then\n {2}echo "complete=true" >> "\$GITHUB_OUTPUT"\n/u,
+  );
+});
+
+void test("the browser-packages job saves last, and only after a complete download", () => {
+  const save = workflowSteps(workflowJob("browser-packages")).at(-1);
+  assert.equal(save?.name, "Save the browser packages");
+  assert.equal(save?.uses, saveCacheAction);
+  assert.equal(save?.if, "${{ steps.download.outputs.complete == 'true' }}");
+  assert.deepEqual(save?.with, {
+    key: browserPackagesKey,
+    path: browserPackagesPath,
+  });
 });
 
 void test("the native path plan covers the Linux host job's own inputs", () => {
@@ -1404,12 +1491,16 @@ void test("no job but the Linux process host calls sudo, except the Node tests d
   // The Node tests take a permission away and grant none: Worker MCP refuses
   // the hosted image's world-writable /usr/local/bin.
   const removesWrite = "sudo chmod -R o-w /usr/local/bin";
+  // Playwright already installs the browsers' system packages through sudo;
+  // this line points apt at the cached packages and installs nothing.
+  const pointsApt = browserPackagesStep.run.split("\n")[3];
   workflowJobs.forEach((name) => {
     const called = jobCommands(name)
       .flatMap((command) => command.split("\n"))
       .map((line) => line.trim())
       .filter((line) => !line.startsWith("echo "))
-      .filter((line) => name !== "test-node" || line !== removesWrite);
+      .filter((line) => name !== "test-node" || line !== removesWrite)
+      .filter((line) => line !== pointsApt);
     assert.ok(
       name === "native-host-linux" || !/\bsudo\b/u.test(called.join("\n")),
       name,
