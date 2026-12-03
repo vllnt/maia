@@ -761,12 +761,18 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
     },
   );
 
-  /** The refusal of a coding worker whose launch must fail before Maia resolves Claude. */
+  /**
+   * The refusal of a coding worker whose launch must fail before Maia
+   * resolves Claude; its short runtime folder leaves the sandbox sockets room,
+   * so the endpoint check is the one step that can stop it there.
+   */
   const refusal = async (
     environment: NodeJS.ProcessEnv,
     run: Partial<HostRun> = {},
-  ) =>
-    (await launchHost({
+  ) => {
+    const socketRoom = await mkdtemp(join(tmpdir(), "mc-"));
+    return (await launchHost({
+      activation: { runtimeDirectory: join(socketRoom, "r") },
       dependencies: {
         environment,
         resolveExecutable: () =>
@@ -775,7 +781,12 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
       endpoint: recorded,
       worker: "write",
       ...run,
-    }).catch((error_: unknown) => error_)) as NodeRuntimeError;
+    })
+      .catch((error_: unknown) => error_)
+      .finally(() =>
+        rm(socketRoom, { force: true, recursive: true }),
+      )) as NodeRuntimeError;
+  };
 
   it.each([
     [
