@@ -1,19 +1,26 @@
 import { describe, expect, it } from "vitest";
 
-import { isPreviewView, previewsAsHtml, shownView } from "./views";
+import { choiceFor, isPreviewView, previewsAsHtml } from "./views";
 
-describe("shownView", () => {
+describe("choiceFor", () => {
+  const opened = { html: "<p>a</p>", view: "rendered" } as const;
+
   it("keeps a person's choice for the HTML they made it on", () => {
-    expect(shownView({ html: "<p>a</p>", view: "rendered" }, "<p>a</p>")).toBe(
-      "rendered",
-    );
-    expect(shownView({ html: "<p>a</p>", view: "source" }, "<p>a</p>")).toBe(
-      "source",
-    );
+    expect(choiceFor(opened, "<p>a</p>")).toBe(opened);
+    expect(
+      choiceFor({ html: "<p>a</p>", view: "source" }, "<p>a</p>").view,
+    ).toBe("source");
   });
 
   it("shows the source again when the HTML changes after it was opened", () => {
-    expect(shownView({ html: "<p>a</p>", view: "rendered" }, "<p>b</p>")).toBe(
+    expect(choiceFor(opened, "<p>b</p>")).toEqual({
+      html: "<p>b</p>",
+      view: "source",
+    });
+  });
+
+  it("does not run the earlier HTML again when it comes back", () => {
+    expect(choiceFor(choiceFor(opened, "<p>b</p>"), "<p>a</p>").view).toBe(
       "source",
     );
   });

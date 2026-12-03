@@ -21,11 +21,11 @@ import { browserPreviewPage } from "./page";
 import { openInWindow } from "./programs";
 import { SandboxedFrame } from "./sandbox";
 import {
+  choiceFor,
   isPreviewView,
   PREVIEW_VIEWS,
   type PreviewChoice,
   type PreviewView,
-  shownView,
 } from "./views";
 
 const LABELS = {
@@ -156,13 +156,17 @@ const Toolbar = ({
  * and says so, and so does a page that tried to leave the preview.
  */
 export const HtmlPreview = ({ html }: { readonly html: string }) => {
-  const [choice, setChoice] = useState<PreviewChoice>({
+  const [storedChoice, setStoredChoice] = useState<PreviewChoice>({
     html,
     view: "source",
   });
-  const view = shownView(choice, html);
+  // A new page drops the stored choice at once, so the old HTML coming back
+  // later starts on its source too.
+  const choice = choiceFor(storedChoice, html);
+  if (choice !== storedChoice) setStoredChoice(choice);
+  const { view } = choice;
   const setView = (next: PreviewView) => {
-    setChoice({ html, view: next });
+    setStoredChoice({ html, view: next });
   };
   const { open, refused } = useOpenWindow(html);
   return (

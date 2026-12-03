@@ -19,12 +19,15 @@ export type PreviewChoice = {
 };
 
 /**
- * The face to show for `html`: a person's choice holds for the HTML they
- * made it on and for no other. Changed HTML is a page nobody has opened yet, so it
- * shows its source until a person opens it again (D-442).
+ * The choice that holds for `html`: a person's choice holds for the HTML they
+ * made it on and for no other. Changed HTML is a page nobody has opened yet,
+ * so it starts on its source again. The new HTML replaces the old choice, so
+ * the earlier HTML coming back starts on its source too (D-442).
  */
-export const shownView = (choice: PreviewChoice, html: string): PreviewView =>
-  choice.html === html ? choice.view : "source";
+export const choiceFor = (
+  choice: PreviewChoice,
+  html: string,
+): PreviewChoice => (choice.html === html ? choice : { html, view: "source" });
 
 /** Fence words that name HTML less plainly than `html` does. */
 const LOOSE = new Set(["htm", "html5", "xhtml"]);
