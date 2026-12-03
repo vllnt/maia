@@ -111,6 +111,26 @@ export const claudeSessionConfigDirectory = (
     "config",
   );
 
+/**
+ * A worker's settings file on a `cli-config` account, beside the gateway's
+ * config folder in the Node's private state: mode 0600, removed when the
+ * Session ends. The coding sandbox denies the whole private root, and a
+ * reading worker's file tools stay in its worktree.
+ */
+export const claudeSessionSettingsFile = (
+  activation: Pick<
+    ExecutorSessionActivationInput,
+    "nodePrivateRoot" | "sessionId"
+  >,
+): string =>
+  join(
+    activation.nodePrivateRoot,
+    "harness",
+    "claude",
+    activation.sessionId,
+    "settings.json",
+  );
+
 const accountEntries = (input: {
   readonly activation: ExecutorSessionActivationInput;
   readonly connection: Connection;
@@ -182,12 +202,19 @@ const sandboxReadDenials = (input: {
   ]),
 ];
 
+/** The endpoint variables a coding worker's Bash never sees. */
+const SANDBOX_DENIED_VARIABLES = [
+  { mode: "deny", name: "ANTHROPIC_AUTH_TOKEN" },
+  { mode: "deny", name: "ANTHROPIC_BASE_URL" },
+] as const;
+
 /**
  * The Bash sandbox of a coding worker: commands write to the worktree and the
  * Session's private temp and nowhere else, cannot read the user's home, the
  * Node's state (other accounts' roots), sibling Sessions' temporary folders
  * or sibling worktrees, never see a
- * gateway's bearer token (`ANTHROPIC_AUTH_TOKEN`), reach no network, and can
+ * gateway's bearer token (`ANTHROPIC_AUTH_TOKEN`) or the endpoint's base URL
+ * (`ANTHROPIC_BASE_URL`), reach no network, and can
  * never run outside the sandbox. Claude's own tools stay under the
  * PreToolUse guard instead.
  */
@@ -204,7 +231,7 @@ export const claudeWorkerSandbox = (input: {
   return {
     allowUnsandboxedCommands: false,
     autoAllowBashIfSandboxed: true,
-    credentials: { envVars: [{ mode: "deny", name: "ANTHROPIC_AUTH_TOKEN" }] },
+    credentials: { envVars: [...SANDBOX_DENIED_VARIABLES] },
     ...(mitigated ? { enableWeakerNestedSandbox: false } : {}),
     enabled: true,
     failIfUnavailable: true,
@@ -232,13 +259,13 @@ const claudeDenialRules = (
   "Edit(//sys/**)",
 ];
 
+type SandboxInput = Pick<
+  ClaudeSessionOptionsInput,
+  "activation" | "environment" | "procEnvironMitigation" | "readDenials"
+>;
+
 /** A coding worker's Bash runs in its sandbox; a reading worker has no Bash. */
-const sandboxFor = (
-  input: Pick<
-    ClaudeSessionOptionsInput,
-    "activation" | "environment" | "procEnvironMitigation" | "readDenials"
-  >,
-): Pick<Options, "sandbox"> => {
+const sandboxFor = (input: SandboxInput): Pick<Options, "sandbox"> => {
   if (input.activation.access !== "write") return {};
   const home = input.environment.HOME;
   return {
@@ -254,6 +281,35 @@ const sandboxFor = (
     }),
   };
 };
+
+/** The endpoint a worker on a `cli-config` account takes from the user's Claude settings. */
+export type ClaudeWorkerEndpoint = {
+  readonly apiKeyHelper: string;
+  readonly baseUrl: string;
+};
+
+/**
+ * The settings file of a worker on a `cli-config` account: the CLI's base
+ * URL and key helper, and a coding worker's sandbox. The Agent SDK takes a
+ * settings file or an inline sandbox, never both, so the sandbox moves into
+ * the file. Maia copies no hook, permission, MCP server or other `env` entry.
+ */
+export const claudeEndpointSettings = (
+  input: SandboxInput & { readonly endpoint: ClaudeWorkerEndpoint },
+): string =>
+  JSON.stringify({
+    apiKeyHelper: input.endpoint.apiKeyHelper,
+    env: { ["ANTHROPIC_BASE_URL"]: input.endpoint.baseUrl },
+    ...sandboxFor(input),
+  });
+
+/** A worker's settings: Maia's file on a `cli-config` account, else its inline sandbox, if any. */
+const settingsFor = (
+  input: SandboxInput & Pick<ClaudeSessionOptionsInput, "settingsFile">,
+): Pick<Options, "sandbox" | "settings"> =>
+  input.settingsFile === undefined
+    ? sandboxFor(input)
+    : { settings: input.settingsFile };
 
 /**
  * The guard waits for a person at most for an approval's lifetime, then
@@ -407,6 +463,8 @@ type ClaudeSessionOptionsInput = {
   /** The Node's read denials, as named and where they lie. */
   readonly readDenials?: readonly string[];
   readonly sessionUuid: string;
+  /** The file `claudeEndpointSettings` filled, for a worker on a `cli-config` account. */
+  readonly settingsFile?: string;
   readonly spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
   readonly workerMcp?: WorkerMcpLaunch;
   /** Maia's worker Skill plugin folder and the Skills it carries. */
@@ -436,7 +494,7 @@ export const claudeSessionOptions = (
   ...streamOptions,
   pathToClaudeCodeExecutable: input.executable,
   permissionMode: "dontAsk",
-  ...sandboxFor(input),
+  ...settingsFor(input),
   ...(input.activation.access === "write"
     ? { disallowedTools: [...claudeDenialRules(input.readDenials ?? [])] }
     : {}),
@@ -541,19 +599,31 @@ const decodeJson = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Unknown),
 );
 
-/** Whether a settings value equals the planned sandbox, with no field added or changed at any depth. */
+/** Whether settings text holds the planned settings, with no field added or changed at any depth. */
+const sameSettings = (value: string | undefined, planned: string): boolean => {
+  const want = decodeJson(planned);
+  const given = decodeJson(value);
+  return (
+    Option.isSome(want) &&
+    Option.isSome(given) &&
+    isDeepStrictEqual(given.value, want.value)
+  );
+};
+
+/** Whether a settings value equals the planned sandbox. */
 const plannedSettings = (
   value: string | undefined,
   sandbox: Options["sandbox"],
-): boolean => {
-  const planned = decodeJson(JSON.stringify({ sandbox }));
-  const given = decodeJson(value);
-  return (
-    sandbox !== undefined &&
-    Option.isSome(planned) &&
-    Option.isSome(given) &&
-    isDeepStrictEqual(given.value, planned.value)
-  );
+): boolean =>
+  sandbox !== undefined && sameSettings(value, JSON.stringify({ sandbox }));
+
+/** The settings file Maia wrote for a worker on a `cli-config` account. */
+export type ClaudeSettingsFile = {
+  readonly path: string;
+  /** What Maia wrote: the endpoint, its helper and a coding worker's sandbox. */
+  readonly planned: string;
+  /** What the file holds when the SDK asks to spawn; none when Maia cannot read it. */
+  readonly written?: string;
 };
 
 /** What Maia planned for the Claude process. */
@@ -571,30 +641,53 @@ type ExpectedClaudeSpawn = {
   readonly sandbox?: Options["sandbox"];
   /** The runtime identity Claude opens: a resumed thread or a new Session id. */
   readonly session: { readonly id: string; readonly resumed: boolean };
+  /** The settings file Maia wrote for a worker on a `cli-config` account, sandbox included. */
+  readonly settingsFile?: ClaudeSettingsFile;
   readonly workerMcp?: WorkerMcpLaunch;
   readonly workingDirectory: string;
+};
+
+/**
+ * The settings a worker carries: Maia's own file on a `cli-config` account,
+ * else a coding worker's planned sandbox and a reading worker's none.
+ */
+const settingsHold = (
+  settings: readonly (string | undefined)[],
+  expected: ExpectedClaudeSpawn,
+): boolean => {
+  const file = expected.settingsFile;
+  if (file !== undefined)
+    return settings.length === 1 && settings[0] === file.path;
+  return expected.access === "write"
+    ? settings.length === 1 && plannedSettings(settings[0], expected.sandbox)
+    : settings.length === 0;
 };
 
 /**
  * Every worker loads no settings source. A coding worker's tree runs
  * without Landlock's filesystem rules, so its command line must carry what
  * replaces them, each once and as planned: the sandbox settings and
- * the denial rules. A reading worker's carries neither.
+ * the denial rules. A reading worker's carries neither. On a `cli-config`
+ * account the settings are the one file Maia wrote, which holds the sandbox.
  */
 const settingsRefusal = (
   flags: readonly SdkFlag[],
   expected: ExpectedClaudeSpawn,
 ): NodeRuntimeError | undefined => {
-  const settings = valuesOf(flags, "--settings");
+  const file = expected.settingsFile;
+  if (file !== undefined && !sameSettings(file.written, file.planned))
+    return refused(
+      "The settings file Maia wrote for a Claude Code worker changed, or could not be read back, before Claude started.",
+    );
   const denials = valuesOf(flags, "--disallowedTools");
   const sources = valuesOf(flags, "--setting-sources");
-  const holds =
+  const denialsHold =
     expected.access === "write"
-      ? settings.length === 1 &&
-        plannedSettings(settings[0], expected.sandbox) &&
-        denials.length === 1 &&
+      ? denials.length === 1 &&
         denials[0] === claudeDenialRules(expected.readDenials).join(",")
-      : settings.length === 0 && denials.length === 0;
+      : denials.length === 0;
+  const holds =
+    settingsHold(valuesOf(flags, "--settings"), expected) && denialsHold;
   return holds && sources.length === 1 && sources[0] === ""
     ? undefined
     : refused(

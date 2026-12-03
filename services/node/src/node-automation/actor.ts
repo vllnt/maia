@@ -1,5 +1,6 @@
 /** What the Node does on its own, not at a client's request. */
-export type NodeAutomationPurpose = "pr-watcher" | "routine-scheduler";
+export type NodeAutomationPurpose =
+  "parent-wake" | "pr-watcher" | "routine-scheduler";
 
 /**
  * The actor of work the Node starts itself. It acts for no client and holds
@@ -12,3 +13,9 @@ export const nodeAutomationActorId = (
   purpose: NodeAutomationPurpose,
   subjectId: string,
 ): string => `actor_node-automation_${purpose}_${subjectId}`;
+
+/** Whether the actor is the Node acting for this purpose, whatever its subject. */
+export const isNodeAutomationActor = (
+  purpose: NodeAutomationPurpose,
+  actorId: string,
+): boolean => actorId.startsWith(nodeAutomationActorId(purpose, ""));

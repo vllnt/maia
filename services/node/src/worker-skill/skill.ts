@@ -61,6 +61,10 @@ Board work:
 - Never hold work without a task. \`board_task_release\` a task you will not
   finish.
 
+Git: in a coding Session the worktree's Git directory is read-only, so
+\`git commit\` fails. Leave changes uncommitted: \`session archive\` commits
+them to the Session's branch. Never fail a task or ask for Git access for it.
+
 Task changes pass \`expectedRevision\`; settles also pass \`claimToken\`. On
 \`claim_lost\` someone else holds the task: stop work on it.
 

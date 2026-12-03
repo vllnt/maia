@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  Fragment,
   type ReactNode,
   use,
   useEffect,
@@ -35,6 +36,14 @@ const leave = () => {
 const followWindow = (listener: () => void) =>
   isShellWindow() ? shellPageStore.subscribe(listener) : leave;
 
+/**
+ * The Node a page reaches. A host keys the tree below it by this, so a pick
+ * of another Node mounts every read again against that Node and none keeps
+ * the last Node's answers.
+ */
+const nodeKeyOf = (page: HostPage | undefined) =>
+  page?.nodes?.current.key ?? "page";
+
 /** Tells the shell, once, that the page mounted; nothing in a browser. */
 const useReportReady = (page: HostPage | undefined) => {
   useEffect(() => {
@@ -59,7 +68,9 @@ export const HostProvider = ({
   return page === undefined ? (
     fallback
   ) : (
-    <HostContext value={page}>{children}</HostContext>
+    <HostContext value={page}>
+      <Fragment key={nodeKeyOf(page)}>{children}</Fragment>
+    </HostContext>
   );
 };
 
@@ -79,7 +90,11 @@ export const PageHost = ({
 }: {
   readonly children: ReactNode;
   readonly page?: HostPage;
-}) => <HostContext value={page}>{children}</HostContext>;
+}) => (
+  <HostContext value={page}>
+    <Fragment key={nodeKeyOf(page)}>{children}</Fragment>
+  </HostContext>
+);
 
 /** The connection of the page; outside `HostProvider` is a bug. */
 export const useHost = (): HostPage => {

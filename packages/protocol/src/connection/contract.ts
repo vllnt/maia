@@ -30,6 +30,7 @@ import {
 import {
   connectionModelDisplayNameEffectSchema,
   connectionModelIdEffectSchema,
+  isEndpointBaseUrl as endpointBaseUrl,
   MAX_CONNECTION_MODELS as maximumModels,
   MAX_GATEWAY_BASE_URL_LENGTH as maximumBaseUrlLength,
 } from "./gateway-effect-schema.js";
@@ -418,3 +419,5 @@ export const MAX_EXECUTOR_CONNECTIONS: number = maximumExecutorConnections;
 export const MAX_EXECUTOR_UNAVAILABLE_REASON_LENGTH: number =
   maximumUnavailableReasonLength;
 export const MAX_GATEWAY_BASE_URL_LENGTH: number = maximumBaseUrlLength;
+/** Whether a model endpoint's base URL is one Maia passes on; see `isEndpointBaseUrl` in the gateway schema. */
+export const isEndpointBaseUrl: (value: string) => boolean = endpointBaseUrl;

@@ -2,7 +2,6 @@ import {
   MAIA_PROTOCOL_VERSION,
   NODE_API_SCHEMA_VERSION,
   type SessionAttachFrame,
-  sessionAttachFrameSchema,
 } from "@maiaos/protocol";
 import type * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -16,11 +15,17 @@ import {
 } from "../stream/effect.js";
 import type { StreamRelay } from "../stream/index.js";
 
+import { sessionAttachFrameReader } from "./attach-frame.js";
 import type {
   SessionStreamCursor,
   SessionWatchItem,
   SessionWatchSubscribe,
 } from "./item.js";
+
+export {
+  sessionAttachFrameReader,
+  skippedSessionItems,
+} from "./attach-frame.js";
 
 /** The `session.attach` subscription of one Session; the relay adds the credential. */
 export const sessionWatchSubscribe = (
@@ -66,7 +71,8 @@ const itemOf = (
 
 /**
  * One Session's transcript items over a platform relay. The registry's
- * `session.attach` schema checks every frame; after a lost relay or the
+ * `session.attach` schema checks every frame, less the items of a kind this
+ * SDK does not know, which the reader skips; after a lost relay or the
  * Node's `resync` the stream reattaches after the last record it handed on,
  * so the Node replays the records that came later and no others. When the
  * Node answers with a snapshot instead (first attach, a new epoch or a cursor
@@ -84,7 +90,7 @@ export const watchSessionStream = (
   resumeStream({
     ...(options.after === undefined ? {} : { after: options.after }),
     decode: (text, messageId) =>
-      decodeSubscriptionFrame(sessionAttachFrameSchema, text, messageId),
+      decodeSubscriptionFrame(sessionAttachFrameReader, text, messageId),
     nextId: options.nextId,
     relay,
     step,

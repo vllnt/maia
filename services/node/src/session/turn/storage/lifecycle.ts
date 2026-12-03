@@ -20,6 +20,10 @@ import {
   reconcileSessionActivity,
   type TurnSignalChange,
 } from "../../activity/index.js";
+import {
+  type ChildTurnSettledState,
+  recordChildWake,
+} from "../../parent-wake/storage/index.js";
 import { sessionRuntimePolicy } from "../../runtime/index.js";
 import {
   findSessionGrantRefusal,
@@ -141,6 +145,8 @@ type TurnEventMutation = {
   }) => void;
   readonly recordedAt: string;
   readonly row: TurnRow;
+  /** How the turn ended, when this event ends it; an opted-in parent owes a wake (SELF-3). */
+  readonly settled?: ChildTurnSettledState;
 };
 
 const applyTurnEventMutation = (
@@ -160,6 +166,13 @@ const applyTurnEventMutation = (
     recordedAt: input.recordedAt,
     row: input.row,
   });
+  if (input.settled !== undefined)
+    recordChildWake(database, {
+      childSessionId: input.row.sessionId,
+      childTurnId: input.row.id,
+      recordedAt: input.recordedAt,
+      state: input.settled,
+    });
 };
 
 const nextTurnEventRevisions = (
@@ -390,6 +403,7 @@ export const completeTurn = (
     },
     recordedAt,
     row,
+    settled: "completed",
   });
 };
 
@@ -420,6 +434,7 @@ export const interruptTurn = (
     },
     recordedAt,
     row,
+    settled: "interrupted",
   });
 };
 
@@ -474,6 +489,7 @@ export const failTurn = (
     },
     recordedAt,
     row,
+    settled: input.state,
   });
 };
 

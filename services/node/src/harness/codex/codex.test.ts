@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  mkdir,
   mkdtemp,
   readFile,
   realpath,
@@ -208,6 +209,7 @@ it("gives a read-only orchestrator the worker MCP and Skill, and a read-only wor
   expect(
     JSON.parse(launched?.slice("developer_instructions=".length) ?? "null"),
   ).toBe(reviewed.toString("utf8").split("\n---\n")[1]?.trim());
+  expect(launched).toContain("Git directory is read-only");
   expect(worker.join(" ")).not.toContain(server);
   expect(worker.join(" ")).not.toContain("developer_instructions=");
 });
@@ -220,9 +222,12 @@ it("says how the app-server ended when it exits before it answers", async () => 
 });
 
 const HOST_DRIVER_SOURCE = `
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 const [log, mode] = process.argv.slice(2);
-writeFileSync(log + ".launch", JSON.stringify({ argv: process.argv.slice(4), env: process.env }));
+let config;
+try { config = readFileSync(join(process.env.CODEX_HOME ?? join(process.env.HOME ?? "", ".codex"), "config.toml"), "utf8"); } catch {}
+writeFileSync(log + ".launch", JSON.stringify({ argv: process.argv.slice(4), config, env: process.env }));
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 const posture = (params) => mode === "ignore-posture"
   ? { approvalPolicy: "never", sandbox: { type: "readOnly" } }
@@ -262,12 +267,16 @@ type HostRun = {
   readonly activation?: Partial<ExecutorSessionActivationInput>;
   readonly configRoot?: Connection["configRoot"];
   readonly dependencies?: Partial<CodexExecutorDependencies>;
+  /** The custom endpoint `maia setup` recorded from the CLI's own config. */
+  readonly endpoint?: NonNullable<Connection["endpoint"]>;
   readonly executor?: Connection["executor"];
   readonly mode?: string;
 };
 
 type HostLaunch = {
   readonly argv: string[];
+  /** The `config.toml` the child found where Codex resolves it. */
+  readonly config?: string;
   readonly env: Record<string, string>;
   readonly requests: { method: string; params: Record<string, unknown> }[];
 };
@@ -316,6 +325,9 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
               Effect.succeed({
                 ...connection(),
                 configRoot: input.configRoot ?? { kind: "system-default" },
+                ...(input.endpoint === undefined
+                  ? {}
+                  : { endpoint: input.endpoint }),
                 executor: input.executor ?? "codex-cli",
               }),
             recordLimit: () => Effect.void,
@@ -345,7 +357,7 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
   );
   const launch = JSON.parse(await readFile(`${log}.launch`, "utf8")) as Pick<
     HostLaunch,
-    "argv" | "env"
+    "argv" | "config" | "env"
   >;
   const requestLog = await readFile(log, "utf8");
   const requests = requestLog
@@ -616,6 +628,41 @@ describe("host-authority Codex launch", () => {
     );
     expect(env).not.toHaveProperty("OPENAI_API_KEY");
     expect(env).not.toHaveProperty("CODEX_HOME");
+  });
+
+  it("runs an account adopted from the CLI's config with its provider and helper in effect, never running the helper or setting a key", async () => {
+    const home = await mkdtemp(join(directory, "codex-home-"));
+    await mkdir(join(home, ".codex"), { recursive: true });
+    const ran = join(home, "helper-ran");
+    const helper = join(home, "print-key");
+    await writeFile(helper, `#!/bin/sh\ntouch '${ran}'\necho key\n`, {
+      mode: 0o700,
+    });
+    const config = `model_provider = "proxy"\n[model_providers.proxy]\nbase_url = "https://proxy.example.test/v1"\n[model_providers.proxy.auth]\ncommand = "${helper}"\n`;
+    await writeFile(join(home, ".codex", "config.toml"), config);
+    const launch = await launchHost({
+      dependencies: {
+        environment: Object.fromEntries([
+          ...Object.entries(hostNodeEnvironment),
+          ["HOME", home],
+        ]),
+      },
+      endpoint: { credential: "cli-config", host: "proxy.example.test" },
+    });
+    expect(launch.config).toBe(config);
+    expect(launch.argv).toEqual(["app-server", "--stdio"]);
+    expect(launch.env.HOME).toBe(home);
+    expect(
+      Object.keys(launch.env).filter((key) =>
+        /^(CODEX_HOME|OPENAI|MAIA_GATEWAY)/u.test(key),
+      ),
+    ).toEqual([]);
+    expect(
+      await readFile(ran, "utf8").then(
+        () => "ran",
+        () => "never ran",
+      ),
+    ).toBe("never ran");
   });
 
   it("starts and resumes with the Session's persisted approval policy, and defaults to on-request", async () => {

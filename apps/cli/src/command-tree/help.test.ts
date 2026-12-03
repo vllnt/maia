@@ -159,8 +159,14 @@ const NODE_HELP_BUDGET_BYTES = 5056;
  * 30 Nov: +1 KiB for H5 slice 2's pi leaves (tree help 120,153 B).
  * 1 Dec: +1 KiB for H4 slice 2's antigravity leaves (tree help 121,315 B).
  * 1 Dec: +1 KiB for H4 slice 3's grok-cli leaves (tree help 122,445 B).
+ * 2 Dec: +1 KiB for UXF-8-r1's `session defaults` leaf (tree help 123,291 B).
+ * 2 Dec: UXF-11-r1's `node start` leaf fits the same 121 KiB (tree help 123,513 B).
+ * 2 Dec: +2 KiB for DLV-1's four `session turn queue` leaves, above the
+ * +1 KiB per slice of D-460: DLV-1 adds 1,462 B with its summaries and
+ * examples already cut, taking tree help from 123,513 B to 124,975 B, 47 B
+ * past 122 KiB; fitting it would take dropping a leaf.
  */
-const TREE_HELP_BUDGET_BYTES = 120 * 1024;
+const TREE_HELP_BUDGET_BYTES = 123 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

@@ -407,6 +407,12 @@ const persistSettlement = (
     })
     .pipe(Effect.tap(() => warnTurnWithoutText(context, live, settlement)));
 
+/**
+ * Reports a turn's start or end once the items the ingest still derives are
+ * in. An interrupt ends the wait for those items at once and the report
+ * still follows, so a stop never waits on a file and never leaves a turn
+ * unreported.
+ */
 const streamTurn = (
   holder: { readonly ingest?: SessionStreamIngest },
   report: (ingest: SessionStreamIngest) => void,
@@ -414,9 +420,15 @@ const streamTurn = (
   const ingest = holder.ingest;
   return ingest === undefined
     ? Effect.void
-    : Effect.sync(() => {
-        report(ingest);
-      });
+    : Effect.interruptible(ingest.settled ?? Effect.void).pipe(
+        Effect.exit,
+        Effect.andThen(
+          Effect.sync(() => {
+            report(ingest);
+          }),
+        ),
+        Effect.uninterruptible,
+      );
 };
 
 type TurnSettlement = Result.Result<ConversationSettlement, NodeRuntimeError>;
@@ -731,7 +743,10 @@ const runWantedActivation = Effect.fn("Conversation.runWantedActivation")(
   },
 );
 
-/** Runs one try and answers whether the Session stays recovering for another. */
+/**
+ * Runs one try. Answers the error that leaves the Session recovering for
+ * another, so the retry can say why; nothing when no retry follows.
+ */
 const runScheduledActivation = Effect.fn("Conversation.runScheduledActivation")(
   function* (run: ActivationRun) {
     const tracker: StartTracker = { started: false };
@@ -741,14 +756,14 @@ const runScheduledActivation = Effect.fn("Conversation.runScheduledActivation")(
         activation: trackStart(run.activation, tracker),
       }),
     );
-    if (outcome._tag === "Success") return false;
+    if (outcome._tag === "Success") return void 0;
     const { started } = tracker;
     if (yield* staysRecovering(run, outcome.failure, started)) {
       if (started) yield* recoverStartedSession(run, outcome.failure);
-      return true;
+      return outcome.failure;
     }
     yield* settleFailedActivation(run, outcome.failure, started);
-    return false;
+    return void 0;
   },
 );
 
@@ -765,10 +780,13 @@ const cleanupActivation = Effect.fn("Conversation.cleanupActivation")(
   },
 );
 
-/** A Session without a stream still runs; its viewers see durable history. */
+/**
+ * A Session without a stream still runs; its viewers see durable history.
+ * The stream also carries the HTML pages the agent writes where it works.
+ */
 const openStreamIngest = (
   state: SchedulerState,
-  sessionId: string,
+  { sessionId, workingDirectory }: ConversationActivation,
 ): Effect.Effect<
   { readonly ingest?: SessionStreamIngest },
   never,
@@ -776,7 +794,7 @@ const openStreamIngest = (
 > =>
   state.streams === undefined
     ? Effect.succeed({})
-    : state.streams.openIngest(sessionId).pipe(
+    : state.streams.openIngest(sessionId, workingDirectory).pipe(
         Effect.map((ingest) => ({ ingest })),
         Effect.catch((error) =>
           Effect.logWarning(
@@ -796,7 +814,7 @@ const startActivation = Effect.fn("Conversation.startActivation")(function* (
 ) {
   const wake = yield* Queue.dropping<boolean>(1);
   state.wakeups.set(activation.sessionId, wake);
-  const stream = yield* openStreamIngest(state, activation.sessionId);
+  const stream = yield* openStreamIngest(state, activation);
   return yield* runScheduledActivation({
     activation,
     ...stream,
@@ -819,9 +837,12 @@ const runTry = (target: ActivationTarget, token: symbol) =>
   ).pipe(
     Effect.ensuring(cleanupActivation(target.state, target.activation)),
     Effect.flatMap((unavailable) =>
-      unavailable
-        ? retryAfterWait(target.state, target.activation, token)
-        : Effect.void,
+      unavailable === undefined
+        ? Effect.void
+        : retryAfterWait(target.state, target.activation, {
+            cause: unavailable,
+            token,
+          }),
     ),
   );
 

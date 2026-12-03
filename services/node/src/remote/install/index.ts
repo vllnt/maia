@@ -41,6 +41,10 @@ export {
   awaitNodeReady,
   NodeHealth,
   probeHost,
+  readServiceState,
+  readUnitState,
   type ReadyReport,
   type ServiceState,
+  startUnit,
+  unitStartCommand,
 } from "./steps.js";

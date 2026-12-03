@@ -151,6 +151,7 @@ const boundaryAdapters = [
       "packages/sdk/src/node/discovery.ts",
       "services/node/src/configuration/filesystem.ts",
       "services/node/src/connection/gateway/secret-file.ts",
+      "services/node/src/connection/system/config-file.ts",
       "services/node/src/events/cursor-key.ts",
       "services/node/src/execution/file-reader.ts",
       "services/node/src/execution/worktree-git-adapter.ts",

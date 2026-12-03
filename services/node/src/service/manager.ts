@@ -141,6 +141,21 @@ export const load = (target: ServiceTarget, definitionPath: string) =>
     }
   });
 
+/** Starts a loaded service whose process does not run; a refusal names the command to run by hand. */
+export const kickstart = (target: ServiceTarget) =>
+  Effect.gen(function* () {
+    const result = yield* run(["kickstart", nameOf(target)]);
+    if (result.exitCode !== 0) {
+      return yield* Effect.fail(
+        failed(
+          `start ${target.label}`,
+          result,
+          ` Start it by hand: launchctl kickstart ${nameOf(target)}`,
+        ),
+      );
+    }
+  });
+
 /** Stops the service and takes it out of the manager; the state check decides, not the exit code. */
 export const unload = (target: ServiceTarget) =>
   Effect.gen(function* () {

@@ -1,7 +1,9 @@
+import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { ShellBridge } from "../connection";
+import { readNode, type ShellBridge } from "../connection";
+import { remoteNodeRecord } from "../testing/remote-node-fixtures";
 
 import { type HostPage, makeShellPageStore } from "./shell-page";
 
@@ -10,9 +12,60 @@ const NO_CAPABILITIES = { nodeService: false, nodeServiceInstalled: false };
 /** The shell's answer to the ready report: JSON `null`, as the shell sends it. */
 const READY_ANSWER: unknown = JSON.parse("null");
 
+/** One Node request the page sent the shell: the operation, and the Node it named (none: the local one). */
+type Sent = { readonly method: unknown; readonly target: unknown };
+
+const fieldOf = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null
+    ? Reflect.get(value, key)
+    : undefined;
+
+/** The local Node's registry: one ready Node, one whose install failed, one removed. */
+const REGISTRY = {
+  method: "node.remote.list",
+  nodes: [
+    remoteNodeRecord("node-b", "ready"),
+    remoteNodeRecord("node-c", "install_failed"),
+    remoteNodeRecord("node-d", "removed"),
+  ],
+};
+
+/**
+ * The shell's Node requests: the local Node answers `node.remote.list`,
+ * `remote:node-c` is unreachable, and the shell refuses every other
+ * request, as it refuses one it does not admit.
+ */
+const answerRequest =
+  (sent: Sent[]) => (parameters: Record<string, unknown>) => {
+    const envelope = parameters.envelope;
+    const method = fieldOf(fieldOf(envelope, "payload"), "method");
+    sent.push({ method, target: parameters.target });
+    if (parameters.target === "remote:node-c")
+      return Promise.reject(
+        Object.assign(new Error("unreachable"), {
+          reason: "node_unreachable",
+        }),
+      );
+    if (parameters.target === undefined && method === "node.remote.list")
+      return Promise.resolve({
+        correlationId: fieldOf(envelope, "messageId"),
+        kind: "response",
+        messageId: "response_shell_fake",
+        payload: { ok: true, result: REGISTRY },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    return Promise.reject(
+      Object.assign(new Error("refused"), {
+        reason: "request_denied",
+      }),
+    );
+  };
+
 /** A shell without `shell_capabilities` (it rejects, as before desktop ships it) whose Node is ready. */
 const fakeShell = () => {
   const calls: string[] = [];
+  const sent: Sent[] = [];
+  const request = answerRequest(sent);
   const bridge: ShellBridge = {
     command: (command) => {
       calls.push(command);
@@ -28,10 +81,21 @@ const fakeShell = () => {
       return Promise.reject(new Error(`command ${command} not found`));
     },
     openChannel: () => ({}),
-    request: () => Promise.reject(new Error("no Node in this test")),
+    request: <T>(_command: string, parameters: Record<string, unknown>) =>
+      request(parameters) as Promise<T>,
   };
-  return { bridge, calls };
+  return { bridge, calls, sent };
 };
+
+/** The Node's status through a page's own client: the read a screen sends that Node. */
+const readStatus = (page: HostPage) =>
+  page.runtime.runPromise(
+    Effect.flip(readNode((client, options) => client.status(options))),
+  );
+
+/** The Node list a page offers, read through the Node that lists them. */
+const listOf = (page: HostPage) =>
+  Effect.runPromise(page.nodes?.list ?? Effect.succeed([]));
 
 /** The store's page once the store made it, with two listeners subscribed. */
 const pageOf = (store: ReturnType<typeof makeShellPageStore>) =>
@@ -65,6 +129,76 @@ describe("the page of a window a shell hosts", () => {
     await settle();
     expect(page.connection.status.current()).toBe("signed-in");
     await page.runtime.dispose();
+  });
+
+  it("opens on the local Node and lists it with every registered Node but a removed one", async () => {
+    const shell = fakeShell();
+    const page = await pageOf(makeShellPageStore(Effect.succeed(shell.bridge)));
+    expect(page.nodes?.current.key).toBe("local");
+    const listed = await listOf(page);
+    expect(
+      listed.map(({ key, live, reachable }) => ({ key, live, reachable })),
+    ).toStrictEqual([
+      { key: "local", live: true, reachable: true },
+      { key: "remote:node-b", live: false, reachable: true },
+      { key: "remote:node-c", live: false, reachable: false },
+    ]);
+    expect(shell.sent).toStrictEqual([
+      { method: "node.remote.list", target: undefined },
+    ]);
+    await page.runtime.dispose();
+  });
+
+  it("gives a picked Node its own page: its reads name that Node, the list still asks the local one", async () => {
+    const shell = fakeShell();
+    const store = makeShellPageStore(Effect.succeed(shell.bridge));
+    const local = await pageOf(store);
+    const listed = await listOf(local);
+    const nodeB = listed.find(({ key }) => key === "remote:node-b");
+    let told = 0;
+    store.subscribe(() => {
+      told += 1;
+    });
+    await settle();
+    const before = told;
+    if (nodeB !== undefined) local.nodes?.select(nodeB);
+    expect(told).toBeGreaterThan(before);
+    const remote = store.current();
+    expect(remote?.nodes?.current.key).toBe("remote:node-b");
+    expect(remote?.connection).not.toBe(local.connection);
+    expect(remote?.connection.status.current()).toBe("signed-in");
+    shell.sent.length = 0;
+    if (remote !== undefined) {
+      await readStatus(remote);
+      // The local Node's read gate holds its list for 2 s: Node B's page shares it.
+      expect(await listOf(remote)).toStrictEqual(listed);
+    }
+    await readStatus(local);
+    expect(shell.sent).toStrictEqual([
+      { method: "node.status", target: "remote:node-b" },
+      { method: "node.status", target: undefined },
+    ]);
+    local.nodes?.select(listed[0] ?? local.nodes.current);
+    expect(store.current()).toBe(local);
+    await remote?.runtime.dispose();
+    await local.runtime.dispose();
+  });
+
+  it("reads a Node the shell cannot reach as offline, and the local Node still answers", async () => {
+    const shell = fakeShell();
+    const store = makeShellPageStore(Effect.succeed(shell.bridge));
+    const local = await pageOf(store);
+    const listed = await listOf(local);
+    const nodeC = listed.find(({ key }) => key === "remote:node-c");
+    if (nodeC !== undefined) local.nodes?.select(nodeC);
+    const unreachable = store.current();
+    expect(unreachable?.nodes?.current.key).toBe("remote:node-c");
+    expect(
+      unreachable === undefined ? undefined : await readStatus(unreachable),
+    ).toBe("offline");
+    expect(await listOf(local)).toHaveLength(3);
+    await unreachable?.runtime.dispose();
+    await local.runtime.dispose();
   });
 
   it("tells the shell once that the page mounted, however often it is asked", async () => {

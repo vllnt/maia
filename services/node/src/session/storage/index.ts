@@ -27,6 +27,7 @@ export {
   createSession,
   type CreateSessionInput,
   type CreateSessionWorktree,
+  readSessionDefaults,
   sessionCreateResultFromCommand,
   type SessionDelegation,
 } from "./create.js";

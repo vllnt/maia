@@ -34,6 +34,7 @@ import {
 } from "../storage/migrations/v070-v079/index.js";
 import { migrationEightySql } from "../storage/migrations/v080-v089/index.js";
 import { migrationOneHundredOneSql } from "../storage/migrations/v100-v109/index.js";
+import { sessionWakeOnChildSettleColumnSql } from "../storage/migrations/v120-v129/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
 /** Removes migration 56's failure columns, for fixtures that restore an older shape. */
@@ -93,6 +94,10 @@ export const dropSessionLabelsSql =
 /** Removes migration 80's archive time, for fixtures that restore an older shape. */
 export const dropSessionArchivedAtSql =
   "ALTER TABLE sessions DROP COLUMN archived_at;";
+
+/** Removes migration 122's parent-wake opt-in, for fixtures that restore an older shape. */
+export const dropSessionWakeOptInSql =
+  "ALTER TABLE sessions DROP COLUMN wake_on_child_settle;";
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
@@ -188,7 +193,8 @@ const writerRelationsSql =
   migrationSeventyNineSql +
   migrationEightySql +
   addSessionStatusColumnsSql +
-  migrationOneHundredOneSql;
+  migrationOneHundredOneSql +
+  sessionWakeOnChildSettleColumnSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -223,7 +229,7 @@ const restoreSessionTables = (path: string) =>
     ${dropRuntimeFailureColumnsSql}
     ${dropSessionTitleColumnSql}
     ${dropSessionStartDirectoryColumnSql}
-    ${dropEventRowStateSql} ${dropHostAuthoritySql} ${dropSessionLabelsSql} ${dropSessionArchivedAtSql} ${dropSessionStatusSql}
+    ${dropEventRowStateSql} ${dropHostAuthoritySql} ${dropSessionLabelsSql} ${dropSessionArchivedAtSql} ${dropSessionStatusSql} ${dropSessionWakeOptInSql}
   `,
   );
 

@@ -10,15 +10,18 @@ import { expect } from "vitest";
 
 import type { MakeExecutorRuntimes } from "../../application/index.js";
 import {
+  gitCommand,
   interactionCliResult,
   interactionTestPlatform,
   runInteractionTestCli,
 } from "../../testing/built-interaction.js";
 import {
+  grantToProject,
   setUpAsPerson,
   startFakeExecutorNode,
 } from "../../testing/fake-executor-node.js";
 import { makeFakeExecutorRuntimes } from "../../testing/fake-executors.js";
+import { idleHostCapacity } from "../../testing/host-capacity.js";
 
 type Created = {
   readonly receipt: { readonly aggregateRevision: string };
@@ -68,6 +71,7 @@ const createAndStart = (
   request: {
     readonly cwd: string;
     readonly executor?: "claude-code" | "codex-cli";
+    readonly hostConnection?: string;
     readonly workspaceId: string;
   },
 ) =>
@@ -77,8 +81,9 @@ const createAndStart = (
       "create",
       "--workspace",
       request.workspaceId,
-      "--harness",
-      request.executor ?? "codex-cli",
+      ...(request.hostConnection === undefined
+        ? ["--harness", request.executor ?? "codex-cli"]
+        : ["--connection", request.hostConnection, "--host-authority"]),
       "--name",
       "Folder session",
       "--cwd",
@@ -160,6 +165,86 @@ it.live.skipIf(process.platform !== "linux")(
         "../outside",
       ]);
       expect(bad.code).toBe(64);
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  90_000,
+);
+
+/** A system-default codex account the person grants the Project, for host-authority Sessions. */
+const grantHostConnection = (root: string, name: string) =>
+  Effect.gen(function* () {
+    const [project] = projectListResultSchema.parse(
+      yield* cli(root, ["project", "list"]),
+    ).items;
+    yield* cli(root, [
+      "connection",
+      "create",
+      "--name",
+      name,
+      "--harness",
+      "codex-cli",
+      "--root",
+      "system-default",
+    ]);
+    yield* grantToProject(root, project?.id ?? "", name);
+  });
+
+const fixtureCommit = [
+  "-c",
+  "user.name=Maia Fixture",
+  "-c",
+  "user.email=fixture@example.invalid",
+  "commit",
+  "--allow-empty",
+  "-m",
+  "Create disposable fixture",
+] as const;
+
+// SELF-FU4: a Git worktree of the Project's repository kept outside its root
+// is a start directory for a host-authority Session alone; an unrelated
+// repository and any sandboxed Session stay refused.
+it.live.skipIf(process.platform !== "linux")(
+  "a host-authority Session starts in a worktree of its repository outside the root, and nowhere else outside it",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-cwd-host-",
+      });
+      const starts: (string | undefined)[] = [];
+      yield* startFakeExecutorNode(root, recordingExecutors(starts), {
+        capacity: idleHostCapacity,
+        hostAuthority: "enabled",
+      });
+      yield* setUpAsPerson(root);
+      yield* grantHostConnection(root, "codex-own");
+      const worktree = `${root}/linked`;
+      const other = `${root}/other`;
+      yield* gitCommand(root, ["worktree", "add", "-b", "linked", worktree]);
+      yield* gitCommand(root, ["init", "-b", "main", other]);
+      yield* gitCommand(root, ["-C", other, ...fixtureCommit]);
+      yield* fs.makeDirectory(`${worktree}/sub`);
+      const workspaceId = yield* workspaceOf(root);
+      const host = (cwd: string) =>
+        createAndStart(root, { cwd, hostConnection: "codex-own", workspaceId });
+
+      const linked = yield* host(worktree);
+      expect(linked.state).toBe("running");
+      expect(starts).toEqual([realpathSync(worktree)]);
+
+      const refused = [
+        yield* host(other),
+        yield* host(`${worktree}/sub`),
+        yield* host(root),
+        yield* createAndStart(root, { cwd: worktree, workspaceId }),
+      ];
+      expect(refused.map((session) => session.state)).toEqual([
+        "failed",
+        "failed",
+        "failed",
+        "failed",
+      ]);
+      expect(starts).toHaveLength(1);
     }).pipe(Effect.provide(interactionTestPlatform)),
   90_000,
 );

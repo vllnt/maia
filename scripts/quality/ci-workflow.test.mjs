@@ -56,6 +56,8 @@ const pushBase = "${{ needs.scope.outputs.base }}";
 /** Every CI job, in workflow order. */
 const workflowJobs = [
   "scope",
+  "static",
+  "lint",
   "quality",
   "growth",
   "secret-scan",
@@ -66,8 +68,11 @@ const workflowJobs = [
   "browser-packages",
   "native-host-linux",
   "native-host-macos",
+  "release-tarballs",
   "metrics",
 ];
+/** The jobs that together run `pnpm check:quality`, on every change. */
+const qualityJobs = new Set(["static", "lint", "quality"]);
 /** The jobs that read the change on their own: no scope output starts or skips them. */
 const unscopedJobs = new Set(["growth", "secret-scan", "browser-packages"]);
 /** Jobs a reviewer treats as gates: a failed scope job must fail, not skip them. */
@@ -81,6 +86,7 @@ const watcherJobs = watchedGates.map((name) => `cancel-after-${name}`);
 /** Jobs that run change-scope and so need the history back to the base. */
 const scopedJobs = new Set([
   "scope",
+  "lint",
   "quality",
   "test",
   "test-node",
@@ -96,6 +102,7 @@ const gatedJobs = {
   ["client-e2e"]: "client",
   ["native-host-linux"]: "native",
   ["native-host-macos"]: "node",
+  ["release-tarballs"]: "node",
   ["test"]: "packages",
   ["test-node"]: "node",
   ["test-web"]: "web",
@@ -281,13 +288,15 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
 void test("keeps the job order, display names and runners", () => {
   assert.deepEqual(jobNames.slice(0, workflowJobs.length), workflowJobs);
   assert.deepEqual(
-    workflowJobs.slice(0, 8).map((name) => {
+    workflowJobs.slice(0, 10).map((name) => {
       const job = workflowJob(name);
       return [name, job.name, job["runs-on"]];
     }),
     [
       ["scope", "Decide which jobs run", hosted],
-      ["quality", "Format, lint, typecheck, build", hosted],
+      ["static", "Format and static checks", hosted],
+      ["lint", "Lint (${{ matrix.shard }})", hosted],
+      ["quality", "Typecheck and build", hosted],
       ["growth", "Growth, secrets, file size and subject", hosted],
       ["secret-scan", "Secrets in the commits of the change", hosted],
       ["test", "Package tests (${{ matrix.shard }})", hosted],
@@ -387,13 +396,13 @@ void test("a run started by an edit of a pull request shares no group with anoth
 });
 
 void test("a push to main checks every commit since the last passing run for secrets and size", () => {
-  const steps = workflowSteps(workflowJob("quality"));
+  const steps = workflowSteps(workflowJob("static"));
   const index = steps.findIndex(({ run }) =>
     String(run).includes("change-guard.mjs"),
   );
   const step = steps[index];
   assert.ok(
-    index < steps.findIndex(({ name }) => name === "Run quality check"),
+    index < steps.findIndex(({ name }) => name === "Run the static checks"),
   );
   assert.equal(
     step?.if,
@@ -453,6 +462,8 @@ void test("a watcher alone may write to Actions, to cancel its run", () => {
 
 void test("a pull request run cancels at its first failed gate and a push never does", () => {
   assert.deepEqual(watcherJobs, [
+    "cancel-after-static",
+    "cancel-after-lint",
     "cancel-after-quality",
     "cancel-after-test",
     "cancel-after-test-node",
@@ -460,6 +471,7 @@ void test("a pull request run cancels at its first failed gate and a push never 
     "cancel-after-client-e2e",
     "cancel-after-native-host-linux",
     "cancel-after-native-host-macos",
+    "cancel-after-release-tarballs",
   ]);
   watchedGates.forEach((gate, index) => {
     const name = watcherJobs[index] ?? "";
@@ -542,6 +554,8 @@ void test("no job but scope, growth and the secret scan waits for another, and n
 
 void test("every gate runs unless cancelled, so a failed scope job cannot skip it", () => {
   assert.deepEqual(gateJobs, [
+    "static",
+    "lint",
     "quality",
     "test",
     "test-node",
@@ -549,6 +563,7 @@ void test("every gate runs unless cancelled, so a failed scope job cannot skip i
     "client-e2e",
     "native-host-linux",
     "native-host-macos",
+    "release-tarballs",
     "metrics",
   ]);
   gateJobs.forEach((name) => {
@@ -556,7 +571,9 @@ void test("every gate runs unless cancelled, so a failed scope job cannot skip i
     assert.match(condition, /^\$\{\{ !cancelled\(\)( && .+)? \}\}$/u, name);
     assert.doesNotMatch(condition, /== 'true'/u, name);
   });
-  assert.equal(workflowJob("quality").if, "${{ !cancelled() }}");
+  qualityJobs.forEach((name) => {
+    assert.equal(workflowJob(name).if, "${{ !cancelled() }}", name);
+  });
   assert.equal(workflowJob("scope").if, undefined);
   assert.equal(workflowJob("growth").if, undefined);
 });
@@ -570,7 +587,7 @@ void test("a failed scope job runs every gate, even when it left a false output 
     assert.equal(gateRuns(name, { result: "success", value: "true" }), true);
     assert.equal(
       gateRuns(name, { result: "success", value: "false" }),
-      name === "quality",
+      qualityJobs.has(name),
       `${name}: a successful scope can still skip`,
     );
     assert.equal(
@@ -683,7 +700,7 @@ void test("the quality job records and uploads the tested tree before it saves t
   assert.deepEqual(
     steps.slice(-4).map(({ name }) => name),
     [
-      "Run quality check",
+      "Typecheck and build",
       "Record the tested tree",
       "Upload the tested tree",
       "Save Turborepo cache",
@@ -719,8 +736,8 @@ void test("the recorded tree is the tested commit's own, written where the uploa
   );
 });
 
-void test("the quality and metrics jobs restore the newest Turbo cache; the test jobs restore none", () => {
-  ["quality", "metrics"].forEach((name) => {
+void test("the lint, quality and metrics jobs restore the newest Turbo cache; the test jobs restore none", () => {
+  ["lint", "quality", "metrics"].forEach((name) => {
     const cache = cacheConfiguration(
       workflowJob(name),
       "Restore Turborepo cache",
@@ -737,13 +754,9 @@ void test("the quality and metrics jobs restore the newest Turbo cache; the test
   // A cold build of the test jobs' packages is shorter than the restore.
   assert.deepEqual(
     turboCacheSteps().map(({ name }) => name),
-    ["quality", "quality", "metrics"],
+    ["lint", "quality", "quality", "metrics"],
   );
 
-  assert.equal(
-    workflowStep(workflowJob("quality"), "Run quality check").run,
-    "pnpm check:quality",
-  );
   testJobs.forEach((name) => {
     assert.equal(
       workflowStep(workflowJob(name), "Run package tests").run,
@@ -799,10 +812,10 @@ void test("scopes a push against the last passing commit and a merge group again
 
 void test("the jobs that run change-scope read the base the scope job found", () => {
   assert.deepEqual(
-    workflowStep(workflowJob("quality"), "Run quality check").env,
+    workflowStep(workflowJob("quality"), "Typecheck and build").env,
     { [baseVariable]: pushBase },
   );
-  testJobs.forEach((name) => {
+  ["lint", ...testJobs].forEach((name) => {
     assert.deepEqual(workflowJob(name).env, { [baseVariable]: pushBase });
   });
 });
@@ -820,10 +833,8 @@ void test("the scope job installs the root project only: no workspace dependency
 
 void test("every job that runs change-scope fetches history back to the base", () => {
   workflowJobs.forEach((name) => {
-    const runsScope = jobCommands(name).some(
-      (command) =>
-        command.includes("change-scope.mjs") ||
-        command === "pnpm check:quality",
+    const runsScope = jobCommands(name).some((command) =>
+      command.includes("change-scope.mjs"),
     );
     assert.equal(runsScope, scopedJobs.has(name), name);
     const checkout = requireRecord(
@@ -840,6 +851,37 @@ void test("every job that runs change-scope fetches history back to the base", (
   assert.match(
     rootManifest.scripts["check:quality"] ?? "",
     /^pnpm check:static && node scripts\/quality\/change-scope\.mjs turbo run lint typecheck build$/u,
+  );
+});
+
+void test("the static, lint and quality jobs together run exactly pnpm check:quality", () => {
+  assert.equal(
+    rootManifest.scripts["check:quality"],
+    `pnpm check:static && ${scopeScript} turbo run lint typecheck build`,
+  );
+  assert.equal(
+    workflowStep(workflowJob("static"), "Run the static checks").run,
+    "pnpm check:static",
+  );
+  // The Node lints alone, every other package in the second shard: together
+  // every package once.
+  assert.deepEqual(
+    matrixEntries("lint").map(({ command, shard }) => [shard, command]),
+    [
+      ["node", `${scopeScript} --include @maiaos/node turbo run lint`],
+      [
+        "other packages",
+        `${scopeScript} --exclude @maiaos/node turbo run lint`,
+      ],
+    ],
+  );
+  assert.equal(
+    workflowStep(workflowJob("lint"), "Run lint").run,
+    "${{ matrix.command }}",
+  );
+  assert.equal(
+    workflowStep(workflowJob("quality"), "Typecheck and build").run,
+    `${scopeScript} turbo run typecheck build`,
   );
 });
 
@@ -1176,6 +1218,7 @@ void test("exactly the test jobs carry the tested-tree condition", () => {
     "client-e2e",
     "native-host-linux",
     "native-host-macos",
+    "release-tarballs",
     "test",
     "test-node",
     "test-web",
@@ -1201,18 +1244,18 @@ void test("a tested tree skips a test job only when the scope job succeeded", ()
       `${name}: a failed scope job fails the job instead of skipping it`,
     );
   });
-  ["quality", "metrics"].forEach((name) => {
+  [...qualityJobs, "metrics"].forEach((name) => {
     const state = { ...scoped, tested: "true" };
     assert.equal(gateRuns(name, state), true, name);
   });
 });
 
-void test("the Node tests run in four shards, so the slowest job leaves room under fifteen minutes", () => {
-  // Two shards ran 7.0 and 8.3 minutes on 24 November; three shards ran 5.9
-  // to 6.8 minutes on 29 November. The suite uses two workers, and a fourth
-  // shard keeps each job near 7 minutes. Hosted runners took 8 to 10 minutes
-  // per shard on 2 December.
-  assert.equal(matrixEntries("test-node").length, 4);
+void test("the Node tests run in six shards, so the slowest job stays near 7 minutes", () => {
+  // Hosted runners took 8 to 12 minutes per shard of four on 3 December: the
+  // suite held about 30 minutes of Vitest time with two workers, and the
+  // weights no longer matched the files. With refreshed weights, six shards
+  // hold about 5 minutes each (docs/contributing/testing.mdx#test-shards).
+  assert.equal(matrixEntries("test-node").length, 6);
   assert.equal(workflowJob("test-node")["runs-on"], hosted);
   assert.equal(workflowJob("test-node")["timeout-minutes"], 15);
 });
@@ -1558,7 +1601,7 @@ void test("checks both native process hosts on their own operating systems", () 
         "Run process-resource and Keychain secret-store tests",
       ).run
     ),
-    /vitest run --maxWorkers=2 src\/runtime\/process\/resource src\/secret-store$/u,
+    /vitest run --maxWorkers=2 --testTimeout=30000 src\/runtime\/process\/resource src\/secret-store$/u,
   );
 });
 
@@ -1572,6 +1615,53 @@ void test("the macOS host installs exactly the cone it builds", () => {
     workflowStep(macos, "Build the Node with its macOS process host").run,
     "pnpm exec turbo run build --filter=@maiaos/node...",
   );
+});
+
+/** The steps the release tarball job shares with the publish workflow's build job, in order. */
+const releaseTarballSteps = [
+  "Build the public packages",
+  "Set the release version in every manifest",
+  "Pack and verify the tarballs",
+  "Check that no test switch reaches the tarballs",
+];
+
+/** The publish workflow's build job, which packs and scans the release tarballs. */
+const publishBuildJob = () =>
+  requireRecord(
+    requireRecord(
+      parse(
+        readFileSync(`${repositoryRoot}/.github/workflows/publish.yml`, "utf8"),
+      ),
+    ).jobs,
+  ).build;
+
+void test("a pull request builds, packs and scans the release tarballs with the publish workflow's own commands", () => {
+  const build = requireRecord(publishBuildJob());
+  const job = workflowJob("release-tarballs");
+  const names = workflowSteps(job).map(({ name }) => String(name));
+  assert.deepEqual(
+    names.slice(names.indexOf("Install dependencies") + 1),
+    releaseTarballSteps,
+  );
+  releaseTarballSteps.forEach((name) => {
+    assert.equal(
+      workflowStep(job, name).run,
+      workflowStep(build, name).run,
+      `"${name}" runs the command of publish.yml's build job`,
+    );
+    assert.equal(workflowStep(job, name).if, undefined, name);
+  });
+  // Every test hook compiled out, as in the release; the version is a canary
+  // that `prepare` and `verify` accept and that never publishes.
+  assert.deepEqual(workflowStep(job, "Build the public packages").env, {
+    ["MAIA_RELEASE_BUILD"]: "1",
+    ["MAIA_RELEASE_VERSION"]: "${{ env.VERSION }}",
+  });
+  assert.deepEqual(requireRecord(job.env), {
+    ["ARTIFACTS"]: requireRecord(build.env).ARTIFACTS,
+    ["VERSION"]: "0.0.0-canary.1",
+  });
+  assert.equal(job.permissions, undefined, "it reads no run and no secret");
 });
 
 const uploadAction =

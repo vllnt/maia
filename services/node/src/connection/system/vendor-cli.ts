@@ -24,6 +24,7 @@ import {
   SENTINEL_SKILL_NAME,
   type WorkerPromptCheck,
 } from "./codex-prompt.js";
+import { readCliConfigFile } from "./config-file.js";
 import {
   type EndpointReading,
   parseClaudeStatus,
@@ -83,7 +84,6 @@ export type VendorCliInput = {
 const INHERITED_KEYS = ["HOME", "LANG", "LC_ALL", "PATH", "USER"] as const;
 const DEFAULT_TIMEOUT = Duration.seconds(3);
 const MAX_OUTPUT_BYTES = 64 * 1024;
-const MAX_CONFIG_BYTES = 1024 * 1024;
 /** One digest per installed binary path; eight cover renames. */
 const MAX_DIGESTS = 8;
 
@@ -287,18 +287,13 @@ const readEndpoint = (
   return context.fileSystem.exists(path).pipe(
     Effect.flatMap((exists) =>
       exists
-        ? context.fileSystem
-            .stat(path)
-            .pipe(
-              Effect.flatMap((info) =>
-                info.type === "File" && Number(info.size) <= MAX_CONFIG_BYTES
-                  ? Effect.map(
-                      context.fileSystem.readFileString(path),
-                      vendor.readEndpoint,
-                    )
-                  : Effect.succeed(UNREADABLE),
-              ),
-            )
+        ? Effect.map(
+            readCliConfigFile(path),
+            Option.match({
+              onNone: () => UNREADABLE,
+              onSome: vendor.readEndpoint,
+            }),
+          )
         : Effect.succeed(NO_ENDPOINT),
     ),
     Effect.orElseSucceed(() => UNREADABLE),

@@ -1,6 +1,8 @@
 import {
   MAX_SESSION_CREATION_TASKS,
   MAX_TURN_INPUT_BYTES,
+  type ProtocolError,
+  SESSION_DEFAULT_STALE_ERROR_CODE,
   type SessionCreationInput,
   type SessionCreationOutcome,
   type SessionCreationPlan,
@@ -39,6 +41,8 @@ export type SessionTaskSource =
 export type SessionTasksRequest = {
   /** Names the one Session: its create, start and send reuse it on retry. */
   readonly commandId?: string;
+  /** Takes the Node's default selection when the request names none (UXF-8-r1). */
+  readonly defaults?: true;
   readonly projectId?: string;
   readonly selection: Omit<CreateSessionInput, "workspaceId">;
   readonly source: SessionTaskSource;
@@ -65,18 +69,20 @@ const refusalMessage = (refusal: SessionCreationRefusal): string =>
     ? `Task line ${String(refusal.line)} exceeds ${String(MAX_TURN_INPUT_BYTES)} bytes.`
     : `A batch holds at most ${String(MAX_SESSION_CREATION_TASKS)} tasks; line ${String(refusal.line)} is beyond it.`;
 
-/** Where a Session starts and whether it runs as the Node's user (D-198). */
+/** Where a Session starts, whether it runs as the Node's user (D-198) and whether its children's ended turns wake it (SELF-3). */
 const toStartFields = ({
   cwd,
   hostAuthority,
   permission,
+  wakeOnChildSettle,
 }: SessionTasksRequest["selection"]): Pick<
   SessionCreationInput["session"],
-  "cwd" | "hostAuthority" | "permission"
+  "cwd" | "hostAuthority" | "permission" | "wakeOnChildSettle"
 > => ({
   ...(cwd === undefined ? {} : { cwd }),
   ...(hostAuthority === undefined ? {} : { hostAuthority }),
   ...(permission === undefined ? {} : { permission }),
+  ...(wakeOnChildSettle === undefined ? {} : { wakeOnChildSettle }),
 });
 
 /** What every Session of the batch takes: the selection without the batch's own fields. */
@@ -111,8 +117,9 @@ const toInput = (
   request: SessionTasksRequest,
   text: string,
 ): SessionCreationInput => {
-  const { projectId, selection, source, workspaceId } = request;
+  const { defaults, projectId, selection, source, workspaceId } = request;
   return {
+    ...(defaults === undefined ? {} : { defaults }),
     ...(projectId === undefined ? {} : { projectId }),
     session: toTemplate(selection),
     split: source.kind === "file" ? "lines" : "whole",
@@ -120,6 +127,12 @@ const toInput = (
     ...(workspaceId === undefined ? {} : { workspaceId }),
   };
 };
+
+/** The next step for a stale default: name the harness or account this create runs on. */
+export const defaultsHint = (error: ProtocolError): string | undefined =>
+  error.code === SESSION_DEFAULT_STALE_ERROR_CODE
+    ? "Name '--harness' or '--connection' to pick the account."
+    : undefined;
 
 const exitCode = (items: readonly CliSessionTaskItem[]): number => {
   if (items.some((item) => item.stage === "unknown"))
@@ -168,7 +181,13 @@ export const runSessionTasks = (
     if (text.trim() === "")
       return yield* new CliArgumentError("The task text is empty.");
     const planned = yield* planSessions(toInput(request, text));
-    if (!planned.ok) return reportError(planned.error, context);
+    if (!planned.ok) {
+      const hint = defaultsHint(planned.error);
+      return reportError(planned.error, {
+        ...context,
+        ...(hint === undefined ? {} : { hint }),
+      });
+    }
     const plan = withCommandId(planned.value, request.commandId);
     const [refusal] = plan.refusals;
     if (refusal !== undefined)

@@ -138,6 +138,14 @@ const UNMARKED_WRITERS = new Map<string, string>([
     "helper:updateSessionRevision",
   ],
   [
+    "session/turn/storage/queue-order.ts#moveTurnToQueueFront",
+    "the sequence column",
+  ],
+  [
+    "session/turn/storage/queue.ts#reviseQueuedTurn",
+    "the input_text and revision columns",
+  ],
+  [
     "session/turn/storage/send.ts#advanceSessionRevision",
     "the revision column",
   ],

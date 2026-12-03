@@ -33,7 +33,15 @@ export const NIGHTLY_1 = "0.1.0-nightly.20261023.1";
 export const NIGHTLY_2 = "0.1.0-nightly.20261023.2";
 export const CANARY_2 = "0.1.0-canary.2";
 
-const PACKAGES = ["protocol", "sdk", "agent", "node", "cli"] as const;
+/** The published package names, as `RELEASE_PACKAGES` in scripts/release orders them. */
+const PACKAGES = [
+  "protocol",
+  "sdk",
+  "agent",
+  "node",
+  "client-core",
+  "cli",
+] as const;
 
 export type FakeAssets = ReadonlyMap<string, Uint8Array>;
 
@@ -64,7 +72,7 @@ const projectAsset = (version: string, pnpm: string): string => {
 };
 
 /**
- * The files a release holds: five tarballs, the install project and the list
+ * The files a release holds: one tarball per published package, the install project and the list
  * of their digests. `pnpm` is the version the project names.
  */
 export const fakeAssets = (
@@ -166,7 +174,7 @@ const fakePnpmScript = (input: {
 case "$*" in "install --frozen-lockfile --ignore-scripts"*) ;; *) exit 2 ;; esac
 [ '${input.behavior}' = fail ] && { echo "ERR_PNPM_LOCKFILE_CONFIG_MISMATCH" >&2; exit 1; }
 version=$(sed -n 's/^lock for \\(.*\\)$/\\1/p' pnpm-lock.yaml | head -1)
-for name in protocol sdk agent node cli; do
+for name in ${PACKAGES.join(" ")}; do
   mkdir -p "node_modules/@maiaos/$name/dist/bin"
   printf '{"version":"%s"}\\n' "$version" > "node_modules/@maiaos/$name/package.json"
 done

@@ -8,7 +8,7 @@
 
 ## Getting started
 
-- [Quick start](docs/getting-started/quick-start.mdx): From nothing to a running Session, with the package install. Install Maia, start a Node, set up a worker account, register a repository, send a first message.
+- [Quick start](docs/getting-started/quick-start.mdx): From nothing to a running Session, with the package install. Install Maia, start a Node, set up an account and your repository, send a first message.
 - [Install Maia and start a Node](docs/getting-started/install.mdx): Install the Maia CLI and Node from the canary channel, start a Node on your machine and check that it is ready.
 - [Set a host up from a file](docs/getting-started/setup-from-a-file.mdx): Run maia setup with no person at the terminal. Declare the choices in a file, read the plan, apply it by its digest, and see what waits for a person.
 - [Schedule routines and import routine files](docs/getting-started/routines.mdx): Fire a Session once, on an interval, at a weekday time or when an event happens, read what each routine fired, and import routine files after a preview.
@@ -17,6 +17,7 @@
 - [Serve the panel to another machine](docs/getting-started/serve-the-panel.mdx): Use the Node's local web panel from a browser on another machine of your private network, through one HTTPS address that you run in front of the Node.
 - [Pause, resume and roll back updates](docs/getting-started/control-updates.mdx): Check for a release, set the update policy, install it on a Node now, pause and resume the updater, and roll a Node back, with maia or an agent's tools.
 - [Give a Session a goal](docs/getting-started/session-goals.mdx): Set, show, mark, move and clear a Session's goal, its definition of done and its budget, from the maia command or the SDK.
+- [Send a Session a message now or queue it](docs/getting-started/session-messages.mdx): Queue a message behind the running turn or send it now, then list, promote, edit or cancel what waits, from the maia command, the SDK or the Node API.
 - [Send a Session a native command](docs/getting-started/session-commands.mdx): List the slash commands a Session's executor declares, send one from the maia command or a coordinator tool, and what the Node refuses.
 - [Spawn a child Session](docs/getting-started/spawn-a-child.mdx): Start a child Session on another executor and another Node, bound by its parent's permissions and the Node's spawn caps, and stop the children with the parent.
 - [Give a Project instructions](docs/getting-started/project-instructions.mdx): Set and show the one instructions document every Session of a Project receives ahead of the Agent's prompt, from the maia command or the SDK.

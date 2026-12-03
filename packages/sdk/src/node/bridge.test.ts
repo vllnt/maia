@@ -277,6 +277,44 @@ void test("fails a stream whose item is no Session frame", async () => {
   assert.equal(error.value.code, "invalid_response");
 });
 
+void test("keeps a stream through a batch of items of a kind it does not know, which reads as a heartbeat", async () => {
+  const frames = await run((fake, bridge) =>
+    Effect.gen(function* () {
+      const collected = yield* Effect.forkChild(
+        Stream.runCollect(Stream.take(attach(bridge), 2)),
+      );
+      yield* settle;
+      yield* fake.emit({
+        frame: {
+          ...heartbeat(0),
+          data: {
+            records: [
+              {
+                epoch: "epoch_1",
+                item: { kind: "hologram" },
+                itemId: "item_1",
+                recordedAt: "2026-11-26T10:00:00.000Z",
+                schemaVersion: "maia.session-stream/v1",
+                sequence: 6,
+                sessionId: "session_1",
+                status: "completed",
+                turnId: "turn_1",
+                type: "item.completed",
+              },
+            ],
+          },
+          kind: "records",
+        },
+        messageId: "attach_1",
+        type: "item",
+      });
+      yield* item(fake, 7);
+      return yield* Fiber.join(collected);
+    }),
+  );
+  assert.deepEqual(sequences([...frames]), [6, 7]);
+});
+
 void test("fails a reader that falls behind once its bounded buffer is full, keeping what it holds", async () => {
   const result = await run((fake, bridge) =>
     Effect.gen(function* () {

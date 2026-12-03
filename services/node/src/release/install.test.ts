@@ -562,6 +562,29 @@ layer(platformLayer)("maia-node release install", (it) => {
     );
   });
 
+  it.effect(
+    "refuses a listed package the install project does not install",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* releaseWorld();
+        const releases = catalog((version, assets) => {
+          const name = `maiaos-unknown-package-${version}.tgz`;
+          const bytes = Buffer.from("unknown");
+          const sums = assets.get("SHA256SUMS")?.toString() ?? "";
+          assets.set(name, bytes);
+          assets.set(
+            "SHA256SUMS",
+            Buffer.from(`${sums}${sha256Hex(bytes)}  ${name}\n`),
+          );
+        });
+
+        const error = yield* refusalOf(install(world, NIGHTLY_1, { releases }));
+
+        expect(error.message).toContain("a package or program is missing");
+        expect(yield* names(world.layout.versionsDirectory)).toEqual([]);
+      }),
+  );
+
   const unsafe = [
     ["the home", (world: ReleaseWorld) => world.layout.root],
     ["versions/", (world: ReleaseWorld) => world.layout.versionsDirectory],
