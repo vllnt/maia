@@ -69,9 +69,9 @@ const FAILURES = {
   unplain: "{path} has characters a unit cannot hold",
   unreadableLink: "{path} is an unreadable link",
   unrecognized: "the probe reported a failure Maia does not recognize",
-  unresolvableLink: "{path} cannot be resolved",
+  unresolvableLink: "{path} is missing, not a directory or cannot be resolved",
   unsafeDirectory:
-    "{path} is writable by a shared group or others, or not canonical",
+    "{path} is writable by a shared group or others, or changed during the check",
   unsafeFile: "{path} is writable by others or owned by another user",
 } as const;
 
@@ -142,7 +142,7 @@ const PROBE_FUNCTIONS = [
     '  rr=$1; rd=/; rn=0; why=""; at=""',
     '  while [ -n "$rr" ]; do',
     '    rc=${rr%%/*}; case $rr in */*) rr=${rr#*/};; *) rr="";; esac',
-    '    case $rc in ""|.) continue;; ..) rd=$(dirname -- "$rd"); continue;; esac',
+    '    case $rc in ""|.) continue;; ..) safe_dir "$rd" || { why=unsafeDirectory; at=$rd; return 1; }; rd=$(dirname -- "$rd"); continue;; esac',
     "    rx=${rd%/}/$rc",
     '    if [ -L "$rx" ]; then',
     '      rn=$((rn + 1)); [ "$rn" -le 8 ] || { why=tooManyLinks; return 1; }',
