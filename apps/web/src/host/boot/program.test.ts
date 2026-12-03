@@ -30,19 +30,30 @@ const MISSING: ShellNodeLifecycle = {
 
 const STARTING: ShellNodeLifecycle = { profile: "work", state: "starting" };
 
+const NOT_PAIRED: ShellNodeLifecycle = {
+  reason: "not_paired",
+  state: "unavailable",
+};
+
+const PAIR_INPUT = { code: "c".repeat(43), origin: "http://127.0.0.1:4448" };
+
 /** A shell whose status reads answer `reads` in order (the last one repeats) and whose start answers `started`. */
 const fakeShell = (
   reads: readonly (MaiaClientError | ShellNodeLifecycle)[],
   started: MaiaClientError | ShellNodeLifecycle = MISSING,
+  paired: Effect.Effect<void, MaiaClientError> = Effect.void,
 ) =>
   Effect.gen(function* () {
     const read = yield* Ref.make(0);
     const starts = yield* Ref.make(0);
+    const pairs = yield* Ref.make(0);
     const answer = (value: MaiaClientError | ShellNodeLifecycle) =>
       value instanceof MaiaClientError
         ? Effect.fail(value)
         : Effect.succeed(value);
     const lifecycle: BootLifecycle = {
+      pair: () =>
+        Ref.update(pairs, (count) => count + 1).pipe(Effect.andThen(paired)),
       read: Ref.getAndUpdate(read, (count) => count + 1).pipe(
         Effect.flatMap((count) =>
           answer(reads[Math.min(count, reads.length - 1)] ?? MISSING),
@@ -53,7 +64,7 @@ const fakeShell = (
         Effect.andThen(answer(started)),
       ),
     };
-    return { lifecycle, starts };
+    return { lifecycle, pairs, starts };
   });
 
 const idle = TestClock.withLive(Effect.sleep("10 millis"));
@@ -231,6 +242,79 @@ describe("the profile in the boot lines", () => {
       `maia-node --desktop --profile ${PROFILE_PLACEHOLDER}`,
     );
     expect(action?.note).toBe(PROFILE_NOTE);
+  });
+});
+
+describe("pairing a shell that reaches its Node by pairing", () => {
+  it("offers pairing while the shell holds no credential, and opens once a pairing took", async () => {
+    const [before, after, pairs] = await run(
+      Effect.gen(function* () {
+        const shell = yield* fakeShell([NOT_PAIRED, READY], NOT_PAIRED);
+        const boot = yield* makeBoot(shell.lifecycle);
+        const fiber = yield* Effect.forkChild(boot.run);
+        yield* idle;
+        const first = yield* SubscriptionRef.get(boot.state);
+        yield* boot.pair(PAIR_INPUT);
+        const then = yield* SubscriptionRef.get(boot.state);
+        yield* Fiber.interrupt(fiber);
+        return [first, then, yield* Ref.get(shell.pairs)] as const;
+      }),
+    );
+    expect(before).toEqual({ step: "pairing" });
+    expect(after).toEqual({ instanceId: "instance_one", step: "ready" });
+    expect(pairs).toBe(1);
+  });
+
+  it("shows why a pairing failed, and a recheck keeps the reason on the form", async () => {
+    const [failed, rechecked] = await run(
+      Effect.gen(function* () {
+        const refused = new MaiaClientError(
+          "invalid_request",
+          "The pairing code expired.",
+        );
+        const shell = yield* fakeShell(
+          [NOT_PAIRED],
+          NOT_PAIRED,
+          Effect.fail(refused),
+        );
+        const boot = yield* makeBoot(shell.lifecycle);
+        const fiber = yield* Effect.forkChild(boot.run);
+        yield* idle;
+        yield* boot.pair(PAIR_INPUT);
+        const first = yield* SubscriptionRef.get(boot.state);
+        yield* pass(READY_RECHECK);
+        const later = yield* SubscriptionRef.get(boot.state);
+        yield* Fiber.interrupt(fiber);
+        return [first, later] as const;
+      }),
+    );
+    expect(failed).toEqual({
+      failure: "The pairing code expired.",
+      step: "pairing",
+    });
+    expect(rechecked).toEqual(failed);
+  });
+
+  it("sends one pairing at a time: a second Pair while one runs does nothing", async () => {
+    const pairs = await run(
+      Effect.gen(function* () {
+        const shell = yield* fakeShell([NOT_PAIRED], NOT_PAIRED, Effect.never);
+        const boot = yield* makeBoot(shell.lifecycle);
+        const fiber = yield* Effect.forkChild(boot.run);
+        yield* idle;
+        const first = yield* Effect.forkChild(boot.pair(PAIR_INPUT));
+        yield* idle;
+        expect(yield* SubscriptionRef.get(boot.state)).toEqual({
+          pending: true,
+          step: "pairing",
+        });
+        yield* boot.pair(PAIR_INPUT);
+        yield* Fiber.interrupt(first);
+        yield* Fiber.interrupt(fiber);
+        return yield* Ref.get(shell.pairs);
+      }),
+    );
+    expect(pairs).toBe(1);
   });
 });
 

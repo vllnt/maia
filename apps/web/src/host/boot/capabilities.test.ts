@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { capabilitiesAtBoot, hostKindOf } from "./capabilities";
+import { bridgeKindOf, capabilitiesAtBoot, hostKindOf } from "./capabilities";
 import { bootActionOf } from "./commands";
 
 /** A shell whose `shell_capabilities` gives `answer`, counting the calls. */
@@ -20,7 +20,7 @@ const reportOf = (nodeService: boolean, nodeServiceInstalled: boolean) => () =>
   Promise.resolve({
     nodeService,
     nodeServiceInstalled,
-    schemaVersion: "maia.desktop-shell/capabilities/v1",
+    schemaVersion: "maia.shell/capabilities/v1",
   });
 
 /** The boot tier the shell's answer gives, and the shell's calls. */
@@ -66,6 +66,13 @@ describe("the shell's capabilities at boot", () => {
 describe("the host of a window", () => {
   it("is the shell only where the shell marked the window", () => {
     expect(hostKindOf({ ["__TAURI_INTERNALS__"]: {} })).toBe("shell");
+    expect(hostKindOf({ ["__MAIA_SHELL__"]: {} })).toBe("shell");
     expect(hostKindOf({})).toBe("browser");
+  });
+
+  it("speaks to each shell through the adapter its mark names", () => {
+    expect(bridgeKindOf({ ["__MAIA_SHELL__"]: {} })).toBe("message");
+    expect(bridgeKindOf({ ["__TAURI_INTERNALS__"]: {} })).toBe("tauri");
+    expect(bridgeKindOf({ webkit: {} })).toBeUndefined();
   });
 });

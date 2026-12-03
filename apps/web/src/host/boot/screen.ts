@@ -7,6 +7,12 @@ import type { BootState } from "./program";
 export type BootScreenText = {
   readonly action?: BootAction;
   readonly line: string;
+  /** The pairing form, while a shell that pairs holds no credential. */
+  readonly pairing?: {
+    /** Why the last pairing failed, in plain words. */
+    readonly failure?: string;
+    readonly pending: boolean;
+  };
   readonly title: string;
 };
 
@@ -30,6 +36,18 @@ const REASONS: Readonly<Record<string, string>> = {
 const reasonText = (reason: string) =>
   REASONS[reason] ?? "Something stopped the Maia Node from starting.";
 
+/** The pairing form's words: how to get a code, and the last failure. */
+const pairingScreenOf = (
+  state: Extract<BootState, { readonly step: "pairing" }>,
+): BootScreenText => ({
+  line: "Run maia node pair on the computer that runs the Node, then type its address and the code it printed.",
+  pairing: {
+    ...(state.failure === undefined ? {} : { failure: state.failure }),
+    pending: state.pending === true,
+  },
+  title: "Pair with a Maia Node",
+});
+
 /**
  * The boot screen's words for a state. None while the Node is ready, or while
  * the shell still looks for it or starts it: the page shows its shape then.
@@ -39,6 +57,7 @@ export const bootScreenOf = (
   capabilities: ShellCapabilities,
   profile?: string,
 ): BootScreenText | undefined => {
+  if (state.step === "pairing") return pairingScreenOf(state);
   switch (state.step) {
     case "failed":
       return {

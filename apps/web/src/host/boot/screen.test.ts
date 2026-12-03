@@ -57,4 +57,22 @@ describe("the boot screen's words", () => {
       )?.line,
     ).toBe("Something stopped the Maia Node from starting.");
   });
+
+  it("offers pairing, without the lines that start a Node, while the shell pairs", () => {
+    expect(bootScreenOf({ step: "pairing" }, NO_CAPABILITIES)).toEqual({
+      line: "Run maia node pair on the computer that runs the Node, then type its address and the code it printed.",
+      pairing: { pending: false },
+      title: "Pair with a Maia Node",
+    });
+    expect(
+      bootScreenOf(
+        { failure: "The pairing code expired.", step: "pairing" },
+        NO_CAPABILITIES,
+      )?.pairing,
+    ).toEqual({ failure: "The pairing code expired.", pending: false });
+    expect(
+      bootScreenOf({ pending: true, step: "pairing" }, NO_CAPABILITIES)
+        ?.pairing,
+    ).toEqual({ pending: true });
+  });
 });

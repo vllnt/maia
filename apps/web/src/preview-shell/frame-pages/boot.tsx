@@ -1,4 +1,6 @@
-import { cn } from "@vllnt/ui";
+import { useId, useState } from "react";
+
+import { cn, Input } from "@vllnt/ui";
 
 import type { BootLine, ShellBoot } from "../frame";
 import { CommandLine } from "../onboarding";
@@ -41,13 +43,91 @@ const BootLines = ({
   </>
 );
 
+const FIELD = "flex flex-col gap-y-1";
+
+/** One labelled field of the pairing form, sized for a finger. */
+const PairField = ({
+  label,
+  onChange,
+  secret = false,
+  value,
+}: {
+  readonly label: string;
+  readonly onChange: (value: string) => void;
+  readonly secret?: boolean;
+  readonly value: string;
+}) => {
+  const id = useId();
+  return (
+    <label className={FIELD} htmlFor={id}>
+      <span className={LINE}>{label}</span>
+      <Input
+        autoCapitalize="none"
+        autoComplete={secret ? "one-time-code" : "off"}
+        autoCorrect="off"
+        className="min-h-11"
+        id={id}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+        required
+        spellCheck={false}
+        {...(secret
+          ? { type: "password" }
+          : { inputMode: "url", placeholder: "http://192.0.2.10:4449" })}
+        value={value}
+      />
+    </label>
+  );
+};
+
+/**
+ * The pairing form of a shell that reaches its Node by pairing: the Node's
+ * address and the one-time code `maia node pair` printed. The shell keeps the
+ * credential the code redeems; this page never sees it.
+ */
+const PairForm = ({
+  pairing: { failure, onPair, pending },
+}: {
+  readonly pairing: NonNullable<ShellBoot["pairing"]>;
+}) => {
+  const [origin, setOrigin] = useState("");
+  const [code, setCode] = useState("");
+  return (
+    <form
+      aria-busy={pending}
+      className="flex flex-col gap-y-3"
+      data-testid="pair-form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onPair({ code: code.trim(), origin: origin.trim() });
+      }}
+    >
+      <PairField label="Node address" onChange={setOrigin} value={origin} />
+      <PairField label="Pairing code" onChange={setCode} secret value={code} />
+      {failure === undefined ? null : (
+        <p className={LINE} role="alert">
+          {failure}
+        </p>
+      )}
+      <button
+        className={cn(ACTION, "min-h-11 px-4 disabled:opacity-60")}
+        disabled={pending}
+        type="submit"
+      >
+        {pending ? "Pairing…" : "Pair"}
+      </button>
+    </form>
+  );
+};
+
 /**
  * A shell's window with no Node yet: why, the lines that start one, and
- * Retry. The shell picks the lines by what it offers; this page shows them
- * as given.
+ * Retry, or the pairing form when the shell pairs. The shell picks the lines
+ * by what it offers; this page shows them as given.
  */
 export const BootPanel = ({
-  boot: { action, line, onRetry, title },
+  boot: { action, line, onRetry, pairing, title },
 }: {
   readonly boot: ShellBoot;
 }) => (
@@ -61,9 +141,13 @@ export const BootPanel = ({
         {line}
       </p>
       {action === undefined ? null : <BootLines action={action} />}
-      <button className={ACTION} onClick={onRetry} type="button">
-        Retry
-      </button>
+      {pairing === undefined ? (
+        <button className={ACTION} onClick={onRetry} type="button">
+          Retry
+        </button>
+      ) : (
+        <PairForm pairing={pairing} />
+      )}
     </div>
   </div>
 );

@@ -5,7 +5,11 @@ import type { ShellBridge } from "../connection";
 
 import { type HostPage, makeShellPageStore } from "./shell-page";
 
-const NO_CAPABILITIES = { nodeService: false, nodeServiceInstalled: false };
+const NO_CAPABILITIES = {
+  nodeService: false,
+  nodeServiceInstalled: false,
+  pairing: false,
+};
 
 /** The shell's answer to the ready report: JSON `null`, as the shell sends it. */
 const READY_ANSWER: unknown = JSON.parse("null");
@@ -24,7 +28,7 @@ const fakeShell = () => {
           profile: "default",
           state: "ready",
         });
-      if (command === "desktop_ready") return Promise.resolve(READY_ANSWER);
+      if (command === "shell_ready") return Promise.resolve(READY_ANSWER);
       return Promise.reject(new Error(`command ${command} not found`));
     },
     openChannel: () => ({}),
@@ -72,8 +76,8 @@ describe("the page of a window a shell hosts", () => {
     const page = await pageOf(makeShellPageStore(Effect.succeed(shell.bridge)));
     const report = page.shell?.reportReady ?? Effect.void;
     await Effect.runPromise(Effect.all([report, report]));
-    expect(shell.calls.filter((call) => call === "desktop_ready")).toEqual([
-      "desktop_ready",
+    expect(shell.calls.filter((call) => call === "shell_ready")).toEqual([
+      "shell_ready",
     ]);
     await page.runtime.dispose();
   });

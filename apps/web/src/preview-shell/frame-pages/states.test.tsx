@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { BootPanel } from "./boot";
 import { ViewPlaceholder } from "./placeholders";
 import { CentreSkeleton, skeletonShapeOf } from "./skeletons";
 import { ErrorPanel, NotFoundPanel, NotOffered, SignInPrompt } from "./states";
@@ -80,5 +81,54 @@ describe("route states and placeholders", () => {
     );
     expect(html).toContain('href="/a"');
     expect(html).toContain("Workspace");
+  });
+});
+
+describe("the boot panel of a shell that pairs", () => {
+  const pairing = { onPair: ignore, pending: false };
+
+  it("asks for the Node's address and a hidden code instead of Retry", () => {
+    const html = renderToStaticMarkup(
+      <BootPanel
+        boot={{
+          line: "Pair first.",
+          onRetry: ignore,
+          pairing,
+          title: "Pair with a Maia Node",
+        }}
+      />,
+    );
+    expect(html).toContain('data-testid="pair-form"');
+    expect(html).toContain("Node address");
+    expect(html).toContain('type="password"');
+    expect(html).toContain(">Pair<");
+    expect(html).not.toContain("Retry");
+  });
+
+  it("says why the last pairing failed, and holds the button while one runs", () => {
+    const failed = renderToStaticMarkup(
+      <BootPanel
+        boot={{
+          line: "Pair first.",
+          onRetry: ignore,
+          pairing: { ...pairing, failure: "The pairing code expired." },
+          title: "Pair with a Maia Node",
+        }}
+      />,
+    );
+    expect(failed).toContain('role="alert"');
+    expect(failed).toContain("The pairing code expired.");
+    const pending = renderToStaticMarkup(
+      <BootPanel
+        boot={{
+          line: "Pair first.",
+          onRetry: ignore,
+          pairing: { ...pairing, pending: true },
+          title: "Pair with a Maia Node",
+        }}
+      />,
+    );
+    expect(pending).toContain("Pairing…");
+    expect(pending).toContain("disabled");
   });
 });
