@@ -121,6 +121,25 @@ export const FLOWS: readonly Flow[] = [
     title: "A machine's detail page, and updating that machine's Node",
     userFlow: "F1",
   }),
+  shell({
+    // A browser tab reaches the one Node that served it; the desktop shell reaches every Node its Node registered.
+    hosts: ["desktop"],
+    id: "node-switch",
+    operations: [
+      "node.remote.list",
+      "session.create",
+      "session.list",
+      "session.placement.show",
+      "session.start",
+      "turn.send",
+    ],
+    routeKinds: ["workspace", "new", "new-session", "session"],
+    title:
+      "Switch the shell to another Node, read its Sessions, start one on it, and see an unreachable Node",
+    userFlow: "F1",
+    // The rail and New Session hold the field at every width: desktop and the phone width run it (playwright.config.ts).
+    viewports: ["desktop", "mobile"],
+  }),
   // F2 Find your way
   shell({
     id: "frame",

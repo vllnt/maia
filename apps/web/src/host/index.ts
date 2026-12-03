@@ -13,7 +13,7 @@ export type { LiveSource } from "./live-source";
 export { useLiveSource } from "./live-source";
 export type { Loaded, Put, Resource } from "./resource";
 export { LOADING, makeResource, readsOf, stepOf, store } from "./resource";
-export type { HostPage } from "./shell-page";
+export type { HostPage, NodeChoice } from "./shell-page";
 export type { BootScreen, SessionGate } from "./use-boot";
 export { useBootScreen, useSessionGate } from "./use-boot";
 export type { Command, CommandState } from "./use-command";

@@ -49,6 +49,7 @@
     "node.pairing.show": ["shell-data/settings.ts"],
     "node.reach.show": ["shell-data/settings.ts"],
     "node.remote.list": [
+      "host/shell-page.ts",
       "shell-data/machines/reads.ts",
       "shell-data/onboarding/reads.ts",
       "shell-data/picker/sources.ts"

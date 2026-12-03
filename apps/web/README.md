@@ -262,6 +262,38 @@ stay in the path.
   static server that applies the host rule and runs the shell against a test
   Node.
 
+## Nodes
+
+A browser tab reaches one Node: the one behind the origin that served it.
+A shell can reach more than one, and the page holds a current Node in the
+connection layer (`src/connection/nodes`):
+
+- **A Node entry** (`NodeEntry`) has a key, a label, `live` (the Node sends
+  the page its changes) and `reachable`, and a `route`: how the host reaches
+  it. The route has one kind today, `{ kind: "shell", target }`, where
+  `target` is `local` or `remote:<name>` and the shell resolves the name
+  (`node.remote.list` on its own Node). A later slice adds an HTTPS origin
+  with its own pairing as a second kind.
+- **The seam** is the host's `open(entry)` and its Node list. In a shell,
+  `src/host/shell-page.ts` lists `local` plus every registered remote Node
+  but a removed one (`shellNodesOf`), and opens each with
+  `makeShellConnection(bridge, target)` in its own runtime; it reads the
+  route, and nothing else does. `NodeSwitch` makes a Node's page once and
+  reuses it at the next pick.
+- **The page** (`HostPage.nodes`) carries the current entry, the list and
+  `select`. `HostProvider` and `PageHost` key their tree by the current
+  Node, so a pick mounts every read again against that Node. The frame gets
+  `NodeSwitchView` (`src/preview-shell/node-switch`), which holds no route:
+  the rail's Node field and New Session's Node field render it, and
+  `src/shell-data/nodes` fills it with the list and, while New Session is
+  open, `session.placement.show` on the current Node.
+- **Remote Nodes poll.** The shell relays the local Node's changes alone, so
+  a remote Node's change stream fails at once and each read ticks at its old
+  interval (`changes.ts`); the field says so. A remote Node the shell cannot
+  reach fails its reads as `offline`, and the frame shows that state.
+- **Not yet.** The pick does not survive a reload, the browser host offers
+  no switch, and nothing lists Sessions of every Node at once.
+
 ## Serve and update without downtime
 
 Two systemd user units of the operator account (lingering on) and one command

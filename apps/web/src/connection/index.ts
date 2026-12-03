@@ -11,6 +11,8 @@ export {
   sessionChanges,
 } from "./follow";
 export { makeReadGate } from "./gate";
+export type { NodeEntry, NodeRoute, NodeSwitch } from "./nodes";
+export { LOCAL_SHELL_NODE, makeNodeSwitch } from "./nodes";
 export type { BrowserPage, PageConnection, PageRuntime } from "./page";
 export { connectPage, rememberOnPage } from "./page";
 export type { EveryPage, Fault } from "./read";
@@ -29,6 +31,6 @@ export { REMEMBER_KEY, remembers, setRemembered } from "./remember";
 export type { HostResource, NoRoom } from "./room";
 export { noRoomOf, noRoomOfError, noRoomText } from "./room";
 export type { ShellBridge } from "./shell";
-export { makeShellConnection } from "./shell";
+export { makeShellConnection, shellNodesOf } from "./shell";
 export type { WriteCall, WriteFailure } from "./write";
 export { failureText, writeNode } from "./write";

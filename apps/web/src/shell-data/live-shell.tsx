@@ -53,6 +53,10 @@ import {
   useShellPath,
   useShellSegments,
 } from "../preview-shell/navigation";
+import {
+  NodeSwitchProvider,
+  type NodeSwitchView,
+} from "../preview-shell/node-switch";
 import { needsOnboarding, readDismissed } from "../preview-shell/onboarding";
 import {
   type RoutineBoard,
@@ -79,6 +83,7 @@ import { LiveChanges } from "./changes";
 import { startGoal, stopTurn } from "./commands";
 import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
 import { hostSource, pickerLoadOf } from "./machines";
+import { LiveNodes, OPEN_PARAMETER } from "./nodes";
 import { missingOf, readOpened, withOpened } from "./opened";
 import { pickerSource, withThisMachineLoad } from "./picker";
 import {
@@ -708,10 +713,15 @@ const workspaceIn = (route: Route | undefined, live: LiveSnapshot) =>
     ? route.workspaceId
     : (workspacesOf(live)[0]?.id ?? "");
 
+/** Whether the address asks for New Session once the Node answers (a pick of a Node from New Session). */
+const opensNewSession = () =>
+  new URLSearchParams(globalThis.location.search).get(OPEN_PARAMETER) ===
+  "new-session";
+
 /**
  * `/preview` names no page: once the Node answered, a Node with no Project
  * opens onboarding first, unless this browser dismissed it; any other opens
- * its first Workspace.
+ * its first Workspace, at New Session when the address asks for it.
  */
 const useOpenFirstPage = (live: LiveSnapshot | undefined) => {
   const replace = useReplace();
@@ -722,7 +732,12 @@ const useOpenFirstPage = (live: LiveSnapshot | undefined) => {
     if (needsOnboarding(projects, runInBrowser(readDismissed)))
       replace(SCREENS.onboarding.href);
     else if (first !== undefined)
-      replace(pathOf({ kind: "workspace", workspaceId: first }));
+      replace(
+        pathOf({
+          kind: opensNewSession() ? "new" : "workspace",
+          workspaceId: first,
+        }),
+      );
   }, [first, projects, replace]);
 };
 
@@ -823,6 +838,7 @@ export const LiveShellProvider = ({
   const [reconnecting, setReconnecting] = useState(false);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [boot, setBoot] = useState<ShellBoot>();
+  const [nodes, setNodes] = useState<NodeSwitchView>();
   return (
     <>
       <HostProvider fallback={null}>
@@ -830,47 +846,50 @@ export const LiveShellProvider = ({
         <LiveReconnecting onReconnecting={setReconnecting} />
         <LiveUnconfirmedSignOut onUnconfirmed={setUnconfirmed} />
         <LiveBoot onBoot={setBoot} />
+        <LiveNodes onNodes={setNodes} />
       </HostProvider>
-      <ShellSourceProvider
-        {...(boot === undefined ? {} : { boot })}
-        {...(parts.source === undefined
-          ? {}
-          : { source: withReconnecting(reconnecting, parts.source) })}
-        {...(parts.failure === undefined ? {} : { failure: parts.failure })}
-        status={parts.status}
-        unconfirmedSignOut={unconfirmed}
-      >
-        <GoalSourceProvider
-          {...(parts.goals === undefined ? {} : { source: parts.goals })}
+      <NodeSwitchProvider {...(nodes === undefined ? {} : { value: nodes })}>
+        <ShellSourceProvider
+          {...(boot === undefined ? {} : { boot })}
+          {...(parts.source === undefined
+            ? {}
+            : { source: withReconnecting(reconnecting, parts.source) })}
+          {...(parts.failure === undefined ? {} : { failure: parts.failure })}
+          status={parts.status}
+          unconfirmedSignOut={unconfirmed}
         >
-          <AgentListProvider
-            {...(parts.agents === undefined ? {} : { base: parts.agents })}
-            {...(parts.now === undefined ? {} : { now: parts.now })}
+          <GoalSourceProvider
+            {...(parts.goals === undefined ? {} : { source: parts.goals })}
           >
-            <RoutineBoardProvider
-              {...(parts.routines === undefined
-                ? {}
-                : { base: parts.routines })}
+            <AgentListProvider
+              {...(parts.agents === undefined ? {} : { base: parts.agents })}
+              {...(parts.now === undefined ? {} : { now: parts.now })}
             >
-              <LiveChanges>
-                <SettingsSourceProvider
-                  {...(parts.settings === undefined
-                    ? {}
-                    : { data: parts.settings })}
-                >
-                  <LiveUsageScope
-                    {...(parts.usage === undefined
+              <RoutineBoardProvider
+                {...(parts.routines === undefined
+                  ? {}
+                  : { base: parts.routines })}
+              >
+                <LiveChanges>
+                  <SettingsSourceProvider
+                    {...(parts.settings === undefined
                       ? {}
-                      : { levels: parts.usage })}
+                      : { data: parts.settings })}
                   >
-                    {children}
-                  </LiveUsageScope>
-                </SettingsSourceProvider>
-              </LiveChanges>
-            </RoutineBoardProvider>
-          </AgentListProvider>
-        </GoalSourceProvider>
-      </ShellSourceProvider>
+                    <LiveUsageScope
+                      {...(parts.usage === undefined
+                        ? {}
+                        : { levels: parts.usage })}
+                    >
+                      {children}
+                    </LiveUsageScope>
+                  </SettingsSourceProvider>
+                </LiveChanges>
+              </RoutineBoardProvider>
+            </AgentListProvider>
+          </GoalSourceProvider>
+        </ShellSourceProvider>
+      </NodeSwitchProvider>
     </>
   );
 };
