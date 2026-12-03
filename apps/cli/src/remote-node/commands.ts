@@ -720,6 +720,7 @@ const lifecycleOf = (
         ...(context.profile === undefined ? {} : { profile: context.profile }),
         readStatus,
         startLocalNode,
+        version: context.version,
       });
 };
 

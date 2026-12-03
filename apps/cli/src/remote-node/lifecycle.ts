@@ -21,6 +21,8 @@ export type LocalLifecycle = {
     Crypto.Crypto
   >;
   readonly startLocalNode: StartLocalNode;
+  /** This CLI's version: a start launches no `maia-node` of another. */
+  readonly version: string;
 };
 
 /** How long a start waits for the Node to answer ready. */
@@ -123,7 +125,7 @@ const launchOnce = (lifecycle: LocalLifecycle) =>
   Effect.scoped(
     Effect.gen(function* () {
       const launched = yield* lifecycle
-        .startLocalNode(lifecycle.profile)
+        .startLocalNode(lifecycle.profile, lifecycle.version)
         .pipe(
           Effect.mapError((error) =>
             fail("node_unavailable", error.message, false),
