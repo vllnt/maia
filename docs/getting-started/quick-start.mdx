@@ -49,7 +49,7 @@ maia setup
 
 `maia setup` is the one front door for accounts. It looks for the coding-agent CLIs installed on this machine and shows what it will do for each: create an account that uses the CLI with your own login and configuration (a system-default account), and approve its executable.
 
-Inside a Git repository it adds two steps to the same plan. It registers the repository's root as a **Project** (a registered Git repository), then grants each account it sets up to that Project. The grant covers this Project alone, never every Project. The plan shows every step and one digest, a fingerprint of the whole plan, and setup changes nothing until you answer its question, `Use them?`.
+Inside a Git repository it adds two steps to the same plan. It registers the repository's root as a **Project** (a registered Git repository), then grants each account it sets up to that Project. The grant covers this Project alone, never every Project. The plan shows every step and one digest, a fingerprint of the whole plan, and setup changes nothing until you answer its question, `Use them? [y/N]`.
 
 After you confirm, it prints one line per account and one per Project step, each with its receipt:
 
@@ -63,7 +63,7 @@ Keep the project ID for step 4. Run `maia setup` again and it prints `Already se
 
 Outside a Git repository the plan has no Project step and says why. `--no-project` leaves the Project steps out inside one too. To add another repository later, register it with `maia project register <path>` and grant it an account with `maia connection grant set <account> --project <project-id>`. A Session runs only on an account that its Project or Workspace was granted.
 
-If your CLI reaches a custom endpoint through its own config with a credential helper (Claude Code's `apiKeyHelper` beside `env.ANTHROPIC_BASE_URL`, or a Codex `model_provider` with an `auth` command), `maia setup` uses that config as it is and shows `through <host>`. Maia keeps the endpoint's host alone: it never runs the helper and never stores a key. A Claude Code Session on such an account takes `--host-authority` in place of `--base HEAD` in step 6, so it runs with your own settings; a worker Session is refused, because Maia's worker profile loads no user settings, and [a gateway account](../providers/gateway-account.mdx) serves workers.
+If your CLI reaches a custom endpoint through its own config with a credential helper (Claude Code's `apiKeyHelper` beside `env.ANTHROPIC_BASE_URL`, or a Codex `model_provider` with an `auth` command), `maia setup` uses that config as it is and shows `through <host>`. Maia keeps the endpoint's host alone: it never runs the helper and never stores a key. A Claude Code Session on such an account takes `--host-authority` in place of `--base HEAD` in step 4, so it runs with your own settings; a worker Session is refused, because Maia's worker profile loads no user settings, and [a gateway account](../providers/gateway-account.mdx) serves workers.
 
 When `maia setup` skips a CLI, it says why:
 
