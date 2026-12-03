@@ -944,6 +944,7 @@ void test("scans the commits for secrets on every event, in a job only the CI re
 const contentStepName =
   "Check the added lines for secrets and the files for size";
 const subjectStepName = "Check the subject that lands on main";
+const identityStepName = "Check the addresses of the commits the change adds";
 const trailersStepName =
   "Check the acceptance trailers in the pull request description";
 
@@ -957,6 +958,7 @@ void test("the growth job also guards secrets and file sizes, from the base of e
       "Check the growth budget",
       trailersStepName,
       contentStepName,
+      identityStepName,
       subjectStepName,
     ],
   );
@@ -970,6 +972,21 @@ void test("the growth job also guards secrets and file sizes, from the base of e
   assert.equal(
     content.run,
     'node scripts/quality/change-guard.mjs content --base "$GUARD_BASE"',
+  );
+});
+
+void test("the growth job checks the addresses of the commits each event adds, a pull request from its head", () => {
+  const step = workflowStep(workflowJob("growth"), identityStepName);
+  assert.equal(step.if, "${{ !cancelled() }}");
+  assert.deepEqual(step.env, {
+    ["IDENTITY_BASE"]:
+      "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.before }}",
+    ["IDENTITY_HEAD"]:
+      "${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event_name == 'merge_group' && github.event.merge_group.head_sha || github.event.after }}",
+  });
+  assert.match(
+    step.run ?? "",
+    /node scripts\/quality\/change-guard\.mjs identity --base "\$IDENTITY_BASE" --head "\$IDENTITY_HEAD"/u,
   );
 });
 

@@ -3,7 +3,8 @@ import { resolve, sep } from "node:path";
 
 import { manifestPath, plantedFixture } from "../genericity.mjs";
 
-import { gitText, maskAddress } from "./history.mjs";
+import { gitText } from "./history.mjs";
+import { identityClass, maskAddress } from "./identity.mjs";
 
 /**
  * The checks of `pnpm public:check` that judge what the history pass and
@@ -81,30 +82,6 @@ export const blobText = (gitDirectory, object) =>
   gitText(gitDirectory, ["cat-file", "blob", object]);
 
 /**
- * The address the dependency bot signs off with, built from its parts so the
- * tree holds no address outside placeholder domains.
- */
-export const dependencyBotSignOff = ["support", "github.com"].join("@");
-
-/** @param {string} role @param {string} address @param {ReadonlySet<string>} mailmap */
-const identityClass = (role, address, mailmap) => {
-  const lower = address.toLowerCase();
-  if (lower.endsWith("@users.noreply.github.com") && mailmap.has(lower)) {
-    return "mailmap";
-  }
-  if (/^(?:\d+\+)?[\w-]+\[bot\]@users\.noreply\.github\.com$/u.test(lower)) {
-    return "bot";
-  }
-  if (lower === "noreply@github.com" && role === "committer") {
-    return "web merge";
-  }
-  if (lower === dependencyBotSignOff && role === "signed-off-by") {
-    return "dependency bot sign-off";
-  }
-  return "";
-};
-
-/**
  * Check 1: every author, committer, tagger and trailer address fits a rule.
  * @param {History} history @param {ReadonlySet<string>} mailmap @param {Namer} namer
  */
@@ -114,7 +91,7 @@ export const identityCheck = (history, mailmap, namer) => {
   /** @type {Map<string, { address: string; count: number; object: string; role: string }>} */
   const rejected = new Map();
   history.identities.forEach(({ address, object, role }) => {
-    const kind = identityClass(role, address, mailmap);
+    const kind = identityClass(role, address, { mailmap });
     const key =
       kind === "" ? `${role}\n${address.toLowerCase()}` : `${role}: ${kind}`;
     if (kind !== "") counts[key] = (counts[key] ?? 0) + 1;

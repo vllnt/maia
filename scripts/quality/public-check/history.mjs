@@ -5,6 +5,8 @@ import process from "node:process";
 import { gitFixtureLocalEnvironmentVariables } from "../../lib/git-fixture-environment.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
 
+import { splitObject } from "./identity.mjs";
+
 /**
  * The one pass over the repository's history: every object every ref
  * reaches, read once with `git cat-file --batch-all-objects`. It collects
@@ -16,9 +18,6 @@ import { runRepositoryGit } from "../../lib/process.mjs";
 
 /** A ref the scan leaves out: the stash is local work, never pushed. */
 const localReferences = new Set(["refs/stash"]);
-
-/** Commit trailers that name a person; the identity check owns them. */
-const trailerPattern = /^(co-authored-by|signed-off-by):[^<\n]*<([^>\n]*)>/gimu;
 
 /** An address as text holds one: a local part, `@`, a dotted domain. */
 const addressPattern = /[\w%+.-]+@(?:[a-z\d-]+\.)+[a-z]{2,}(?![\w-])/giu;
@@ -52,16 +51,6 @@ export const isPlaceholderAddress = (address) => {
     ) ||
     /^no-?reply$/u.test(local)
   );
-};
-
-/**
- * An address as a log may show it: `j***@e***.com`.
- * @param {string} address
- */
-export const maskAddress = (address) => {
-  const [local = "", domain = ""] = address.split("@");
-  const tld = domain.slice(domain.lastIndexOf(".") + 1);
-  return `${local.slice(0, 1)}***@${domain.slice(0, 1)}***.${tld}`;
 };
 
 /**
@@ -227,28 +216,6 @@ const addressesIn = (text) => {
       .filter((address) => !isPlaceholderAddress(address))
       .map((address) => ({ address, line: index + 1 }));
   });
-};
-
-/**
- * A commit or tag object's identities, its trailers included, and its
- * message without the trailers.
- * @param {string} text
- */
-const splitObject = (text) => {
-  const end = text.indexOf("\n\n");
-  const headers = end === -1 ? text : text.slice(0, end);
-  const message = end === -1 ? "" : text.slice(end + 2);
-  const own = [
-    ...headers.matchAll(/^(author|committer|tagger) [^<\n]*<([^>\n]*)>/gmu),
-  ].map(([, role = "", address = ""]) => ({ address, role }));
-  const trailers = [...message.matchAll(trailerPattern)].map(
-    ([, role = "", address = ""]) => ({ address, role: role.toLowerCase() }),
-  );
-  return {
-    identities: [...own, ...trailers],
-    message,
-    untrailed: message.replaceAll(trailerPattern, ""),
-  };
 };
 
 /**
