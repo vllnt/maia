@@ -352,6 +352,24 @@ import type {
   PrincipalShowResult,
 } from "../principal/index.js";
 import type {
+  ProjectPageArchiveParameters,
+  ProjectPageArchiveResult,
+  ProjectPageCreateParameters,
+  ProjectPageCreateResult,
+  ProjectPageHistoryParameters,
+  ProjectPageHistoryResult,
+  ProjectPageListParameters,
+  ProjectPageListResult,
+  ProjectPagePatchParameters,
+  ProjectPagePatchResult,
+  ProjectPageReorderParameters,
+  ProjectPageReorderResult,
+  ProjectPageRestoreParameters,
+  ProjectPageRestoreResult,
+  ProjectPageShowParameters,
+  ProjectPageShowResult,
+} from "../project-page/index.js";
+import type {
   ProjectContextListParameters,
   ProjectContextRecordParameters,
   ProjectContextShowParameters,
@@ -1097,6 +1115,14 @@ export type LocalNodeRequestPayload =
       ProjectKnowledgeSearchParameters
     >
   | LocalNodeRequest<"project.list", ProjectListParameters>
+  | LocalNodeRequest<"project.page.archive", ProjectPageArchiveParameters>
+  | LocalNodeRequest<"project.page.create", ProjectPageCreateParameters>
+  | LocalNodeRequest<"project.page.history", ProjectPageHistoryParameters>
+  | LocalNodeRequest<"project.page.list", ProjectPageListParameters>
+  | LocalNodeRequest<"project.page.patch", ProjectPagePatchParameters>
+  | LocalNodeRequest<"project.page.reorder", ProjectPageReorderParameters>
+  | LocalNodeRequest<"project.page.restore", ProjectPageRestoreParameters>
+  | LocalNodeRequest<"project.page.show", ProjectPageShowParameters>
   | LocalNodeRequest<"project.register", ProjectRegisterParameters>
   | LocalNodeRequest<"project.rename.confirm", ProjectRenameConfirmParameters>
   | LocalNodeRequest<"project.rename.preview", ProjectRenamePreviewParameters>
@@ -1549,6 +1575,14 @@ export type LocalNodeSuccessResult =
   | ProjectGuardConfirmResult
   | ProjectGuardPreviewResult
   | ProjectGuardShowResult
+  | ProjectPageArchiveResult
+  | ProjectPageCreateResult
+  | ProjectPageHistoryResult
+  | ProjectPageListResult
+  | ProjectPagePatchResult
+  | ProjectPageReorderResult
+  | ProjectPageRestoreResult
+  | ProjectPageShowResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult
   | PrStatusResult

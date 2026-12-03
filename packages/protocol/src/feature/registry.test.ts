@@ -106,6 +106,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       "skills-sync",
       "secret",
       "session-command",
+      "project-page",
     ],
   );
   assert.equal(MAIA_FEATURE_REGISTRY[0], VOICE_FEATURE);
@@ -116,7 +117,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 341);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 349);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -827,6 +828,14 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "project.knowledge.remove.confirm",
       "project.knowledge.remove.preview",
       "project.list",
+      "project.page.archive",
+      "project.page.create",
+      "project.page.history",
+      "project.page.list",
+      "project.page.patch",
+      "project.page.reorder",
+      "project.page.restore",
+      "project.page.show",
       "project.register",
       "project.show",
       "provider.pool.list",

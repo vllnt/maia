@@ -1,6 +1,10 @@
 import { sessionAttachmentChangedSchema } from "../discovery/index.js";
 import { goalChangedSchema, goalDriftChangedSchema } from "../goal/index.js";
 import {
+  projectPageChangedSchema,
+  projectPageReorderedSchema,
+} from "../project-page/index.js";
+import {
   projectInstructionsChangedSchema,
   projectKnowledgeChangedSchema,
 } from "../project-workspace/index.js";
@@ -168,6 +172,8 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "context.recorded",
       "instructions.changed",
       "knowledge.changed",
+      "page.changed",
+      "page.reordered",
     ],
   ],
   ["pr", ["linked", "status.changed", "watch.changed"]],
@@ -319,6 +325,8 @@ const LIFECYCLE_PAYLOAD_BYTES = 256;
 const SECRET_PAYLOAD_BYTES = 512;
 const WAITING_PAYLOAD_BYTES = 512;
 const KNOWLEDGE_PAYLOAD_BYTES = 512;
+/** Ids and a revision: a Page, its Project and up to 32 block ids. */
+const PAGE_PAYLOAD_BYTES = 3072;
 
 /** The kinds that carry their own payload schema and a cap tighter than the journal's. */
 const OWN_PAYLOADS: ReadonlyMap<
@@ -418,6 +426,20 @@ const OWN_PAYLOADS: ReadonlyMap<
     {
       maxPayloadBytes: KNOWLEDGE_PAYLOAD_BYTES,
       payloadSchema: projectKnowledgeChangedSchema,
+    },
+  ],
+  [
+    "project.page.changed",
+    {
+      maxPayloadBytes: PAGE_PAYLOAD_BYTES,
+      payloadSchema: projectPageChangedSchema,
+    },
+  ],
+  [
+    "project.page.reordered",
+    {
+      maxPayloadBytes: INSTRUCTIONS_PAYLOAD_BYTES,
+      payloadSchema: projectPageReorderedSchema,
     },
   ],
   [
