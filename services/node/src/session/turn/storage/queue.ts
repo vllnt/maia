@@ -312,7 +312,7 @@ export const cancelQueuedTurn = (
 
 type PromoteTurnInput = {
   readonly actorId: string;
-  /** Interrupt the turn found running, where its executor cannot take the text. */
+  /** Interrupt the turn found running. */
   readonly interruptRunning?: boolean;
   readonly parameters: TurnQueuePromoteParameters;
   readonly requestDigest: string;

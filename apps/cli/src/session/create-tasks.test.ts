@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import type {
-  SessionCreationInput,
-  SessionCreationOutcome,
-  SessionCreationPlan,
+import {
+  SESSION_DEFAULT_STALE_ERROR_CODE,
+  type SessionCreationInput,
+  type SessionCreationOutcome,
+  type SessionCreationPlan,
 } from "@maiaos/sdk";
 import { Effect } from "effect";
 
@@ -17,6 +18,9 @@ import {
   absentNodeConnector,
   scriptedDependencies,
 } from "../testing/scripted-node.js";
+
+import { defaultsHint } from "./create-tasks.js";
+import { REMEMBERED, runInRepository } from "./testing/defaults.js";
 
 const item = (index: number, line: number, task: string) => ({
   commands: {
@@ -124,6 +128,7 @@ void test("--text creates one Session in the named Workspace and sends the text 
   assert.equal(result.code, 0);
   assert.deepEqual(result.planned, [
     {
+      defaults: true,
       session: { executor: "codex-cli" },
       split: "whole",
       text: "Fix the flaky test.",
@@ -165,6 +170,7 @@ void test("--executor and --message still read as the deprecated spellings of --
   assert.equal(result.code, 0, result.err);
   assert.deepEqual(result.planned, [
     {
+      defaults: true,
       session: { executor: "codex-cli" },
       split: "whole",
       text: "Fix the flaky test.",
@@ -311,14 +317,16 @@ void test("the session create help example runs", async () => {
     .map(([, quoted, word]) => quoted ?? word ?? "")
     .slice(1);
   const result = await runTasks([...argv, "--workspace", "workspace_01"]);
-  assert.deepEqual(argv.slice(0, 4), [
+  assert.deepEqual(argv, [
     "--json",
     "session",
     "create",
-    "--harness",
+    "--text",
+    "Fix the build",
   ]);
   assert.equal(result.code, 0);
   assert.equal(result.planned[0]?.text, "Fix the build");
+  assert.equal(result.planned[0]?.defaults, true);
 });
 
 void test("--from-file makes one Session per line in the Project's default Workspace, one compact line each", async () => {
@@ -341,6 +349,7 @@ void test("--from-file makes one Session per line in the Project's default Works
   assert.equal(result.code, 0);
   assert.deepEqual(result.planned, [
     {
+      defaults: true,
       projectId: "project_01",
       session: {
         connectionId: "connection_01",
@@ -717,4 +726,143 @@ void test("task options are exclusive and need a target before any request", asy
     invalid.map(() => [64, 0]),
   );
   assert.equal(invalid.at(-1)?.err.includes("/nonexistent"), false);
+});
+
+void test("session defaults show reads the default of the folder's Project", async () => {
+  const shown = await runInRepository(["session", "defaults", "show"]);
+  assert.equal(shown.code, 0, shown.stderr);
+  assert.deepEqual(JSON.parse(shown.stdout).result, {
+    command: "session.defaults.show",
+    result: REMEMBERED,
+  });
+  assert.match(
+    JSON.stringify(shown.seen.at(-1)),
+    /"session\.defaults\.show".*"workspaceId":"workspace_app"/u,
+  );
+});
+
+void test("session defaults show outside a registered Project names 'maia project register .'", async () => {
+  const outside = await runInRepository(["session", "defaults", "show"], {
+    registered: false,
+  });
+  assert.equal(outside.code, 64);
+  assert.match(outside.stderr, /maia project register \./u);
+});
+
+void test("only a stale default gets the hint that names the options picking another account", () => {
+  assert.match(
+    defaultsHint({
+      code: SESSION_DEFAULT_STALE_ERROR_CODE,
+      message: "Stale.",
+      retryable: false,
+    }) ?? "",
+    /--harness.*--connection/u,
+  );
+  assert.equal(
+    defaultsHint({
+      code: "resource_not_found",
+      message: "Gone.",
+      retryable: false,
+    }),
+    undefined,
+  );
+});
+
+const createInRepository = (
+  argv: readonly string[],
+  options?: Parameters<typeof runInRepository>[1],
+) => runInRepository(["session", "create", ...argv], options);
+
+void test("inside a registered Project, session create --text takes no other option and asks the Node for its default", async () => {
+  const created = await createInRepository(["--text", "Fix the build"]);
+  assert.deepEqual(created.inputs, [
+    {
+      defaults: true,
+      session: {},
+      split: "whole",
+      text: "Fix the build",
+      workspaceId: "workspace_app",
+    },
+  ]);
+  assert.match(created.stderr, /Stop here/u);
+});
+
+void test("outside a registered Project, session create names 'maia project register .' as the next command", async () => {
+  const outside = await createInRepository(["--text", "Fix the build"], {
+    registered: false,
+  });
+  assert.equal(outside.code, 64);
+  assert.match(outside.stderr, /maia project register \./u);
+  assert.deepEqual(outside.inputs, []);
+});
+
+void test("an option the person names reaches the planner over the default", async () => {
+  const named = await createInRepository([
+    "--harness",
+    "claude-code",
+    "--effort",
+    "low",
+    "--text",
+    "Fix the build",
+  ]);
+  const lone = await createInRepository([
+    "--effort",
+    "low",
+    "--model",
+    "gpt-5",
+    "--text",
+    "Fix the build",
+  ]);
+  assert.deepEqual(
+    [...named.inputs, ...lone.inputs].map((input) => input.session),
+    [
+      { effort: "low", executor: "claude-code" },
+      { effort: "low", model: "gpt-5" },
+    ],
+  );
+});
+
+void test("--agent with --model or --effort is refused and sends nothing: the Node's default does not apply to a named Agent", async () => {
+  const refused = await Promise.all(
+    [
+      ["--model", "gpt-5"],
+      ["--effort", "high"],
+    ].map(async ([option = "", value = ""]) =>
+      createInRepository([
+        "--agent",
+        `agent_${"a".repeat(32)}`,
+        option,
+        value,
+        "--text",
+        "Fix the build",
+      ]),
+    ),
+  );
+  assert.deepEqual(
+    refused.map((result) => [result.code, result.inputs.length]),
+    [
+      [64, 0],
+      [64, 0],
+    ],
+  );
+  assert.match(refused[0]?.stderr ?? "", /Option '--agent' .*drop '--model'/u);
+  assert.match(refused[1]?.stderr ?? "", /Option '--agent' .*drop '--effort'/u);
+});
+
+void test("a stale default is refused with its typed code and the options that pick another account", async () => {
+  const stale = await createInRepository(["--text", "Fix the build"], {
+    refusal: {
+      code: SESSION_DEFAULT_STALE_ERROR_CODE,
+      message:
+        "The last-used account connection_gone of this Project is not enabled: name a harness or an account.",
+      retryable: false,
+    },
+  });
+  assert.notEqual(stale.code, 0);
+  assert.match(stale.stderr, /"code":"session_default_stale"/u);
+  assert.match(
+    stale.stderr,
+    /"hint":"Name '--harness' or '--connection' to pick the account\."/u,
+  );
+  assert.match(stale.stderr, /connection_gone/u);
 });

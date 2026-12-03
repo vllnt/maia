@@ -55,6 +55,9 @@ import {
   withEffort,
 } from "./executor/index.js";
 import { createSessionMailbox } from "./mailbox/index.js";
+
+/** The selection a create that names none takes (UXF-8-r1); the executor scope owns the binding it reads. */
+export { readSessionDefaults } from "./executor/index.js";
 import {
   projectPersistedSession,
   projectStoredSession,

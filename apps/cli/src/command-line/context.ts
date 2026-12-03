@@ -111,6 +111,7 @@ import type { DiscoveryCliDependencies } from "../import/index.js";
 import type { InboxCliDependencies } from "../inbox/index.js";
 import type { IntegrationCliDependencies } from "../integration/index.js";
 import type { CliNodeCall, CliNodeEffect } from "../local-node/index.js";
+import type { StartLocalNode } from "../local-node/launch/index.js";
 import type { AgentProviderAccess } from "../login/index.js";
 import type { McpCliDependencies } from "../mcp/index.js";
 import type { NodeUpdateCliDependencies } from "../node-update/index.js";
@@ -483,6 +484,8 @@ export type CliDependencies = Partial<
   ) => CliNodeEffect<LiveTerminalSignalResult>;
   /** What starts `ssh` for `node list`; defaults to the real process spawner. */
   readonly sshLayer?: SshLayer;
+  /** Starts this machine's Node in the background for `node start`: through its service when the profile has one. */
+  readonly startLocalNode?: StartLocalNode;
   readonly startSession: (
     input: StartSessionInput,
   ) => CliNodeEffect<SessionStartResult>;

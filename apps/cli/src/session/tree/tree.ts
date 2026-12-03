@@ -28,6 +28,7 @@ export const SESSION_TREE: TreeFragment = {
     ["session git", "A coding Session's Git state."],
     ["session history", "Session transcripts."],
     ["session placement", "Where a Session can run."],
+    ["session defaults", "What a Session create takes when it names none."],
     ["session inbox", "This Session's inbox."],
     ["session message", "Messages between Sessions."],
     ["session agent-permission", "Agent permission grants."],
@@ -47,8 +48,7 @@ export const SESSION_TREE: TreeFragment = {
       "session.create",
       "Create a Session, optionally starting it with a first message.",
       {
-        example:
-          "maia --json session create --harness codex-cli --text 'Fix the build' --command-id create-1",
+        example: "maia --json session create --text 'Fix the build'",
         route: ["--project", "--workspace"],
         run: [session, "runSessionCreate"],
       },
@@ -142,6 +142,17 @@ export const SESSION_TREE: TreeFragment = {
       {
         example: "maia --json session placement show --harness codex-cli",
         run: [session, "runSessionPlacementShow"],
+      },
+    ],
+    [
+      "session defaults show (--workspace <workspace-id> | --project <project-id>)",
+      1,
+      "session.defaults.show",
+      "Show the harness and account a Session create here takes by default.",
+      {
+        example: "maia --json session defaults show",
+        route: ["--project", "--workspace"],
+        run: [session, "runSessionDefaultsShow"],
       },
     ],
     [

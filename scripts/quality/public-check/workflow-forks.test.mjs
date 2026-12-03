@@ -27,12 +27,12 @@ const jobNames = (source) => forkJobs("ci.yml", source).map(({ job }) => job);
 
 void test("a fork's pull request can start an unguarded job on a self-hosted runner", () => {
   assert.deepEqual(
-    forkJobs("ci.yml", workflow({ build: { ["runs-on"]: "linux-2vcpu" } })),
+    forkJobs("ci.yml", workflow({ build: { ["runs-on"]: "own-runner" } })),
     [
       {
         event: "pull_request",
         job: "build",
-        runner: "linux-2vcpu",
+        runner: "own-runner",
         workflow: "ci.yml",
       },
     ],
@@ -41,7 +41,7 @@ void test("a fork's pull request can start an unguarded job on a self-hosted run
 
 void test("a same-repository guard, alone or in a conjunction, keeps a fork off the runner", () => {
   const source = workflow({
-    alone: { if: `\${{ ${sameRepository} }}`, ["runs-on"]: "linux-2vcpu" },
+    alone: { if: `\${{ ${sameRepository} }}`, ["runs-on"]: "own-runner" },
     conjunction: {
       if: `\${{ !cancelled() && vars.RUNNER != '' && (${sameRepository}) && needs.scope.result != 'success' }}`,
       ["runs-on"]: "${{ vars.RUNNER }}",
@@ -70,13 +70,13 @@ void test("a hosted label beside self-hosted counts as our runner", () => {
 });
 
 void test("a job that needs a skipped job is skipped, unless its condition reads a status", () => {
-  const guarded = { if: sameRepository, ["runs-on"]: "linux-2vcpu" };
+  const guarded = { if: sameRepository, ["runs-on"]: "own-runner" };
   const source = workflow({
-    after: { needs: "guarded", ["runs-on"]: "linux-2vcpu" },
+    after: { needs: "guarded", ["runs-on"]: "own-runner" },
     always: {
       if: "${{ always() }}",
       needs: ["guarded"],
-      ["runs-on"]: "linux-2vcpu",
+      ["runs-on"]: "own-runner",
     },
     guarded,
   });
@@ -88,14 +88,14 @@ void test("a status condition on a skipped job's result stays false; one on a jo
     after: {
       if: "${{ !cancelled() && needs.guarded.result == 'success' }}",
       needs: "guarded",
-      ["runs-on"]: "linux-2vcpu",
+      ["runs-on"]: "own-runner",
     },
-    guarded: { if: sameRepository, ["runs-on"]: "linux-2vcpu" },
+    guarded: { if: sameRepository, ["runs-on"]: "own-runner" },
     open: { ["runs-on"]: "ubuntu-latest" },
     trailing: {
       if: "${{ !cancelled() && needs.open.result == 'success' }}",
       needs: ["open", "undefined-job"],
-      ["runs-on"]: "linux-2vcpu",
+      ["runs-on"]: "own-runner",
     },
   });
   assert.deepEqual(jobNames(source), ["trailing"]);
@@ -106,7 +106,7 @@ void test("a fork-only job of pull_request_target counts, and a head-repository 
     {
       scan: {
         if: "${{ github.event.pull_request.head.repo.full_name != github.repository }}",
-        ["runs-on"]: "linux-2vcpu",
+        ["runs-on"]: "own-runner",
       },
     },
     "pull_request_target:",
@@ -116,7 +116,7 @@ void test("a fork-only job of pull_request_target counts, and a head-repository 
     {
       plan: {
         if: "github.event_name == 'workflow_dispatch' || (github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository)",
-        ["runs-on"]: "linux-2vcpu",
+        ["runs-on"]: "own-runner",
       },
     },
     "workflow_run:\n    workflows: [CI]\n  workflow_dispatch:",
@@ -130,7 +130,7 @@ void test("an unreadable condition, a runner expression and a called workflow co
     expression: { ["runs-on"]: "${{ vars.RUNNER }}" },
     unreadable: {
       if: "${{ github.event_name == }}",
-      ["runs-on"]: "linux-4vcpu",
+      ["runs-on"]: "own-large-runner",
     },
   });
   assert.deepEqual(jobNames(source), ["called", "expression", "unreadable"]);
@@ -143,16 +143,16 @@ void test("a runner chosen by visibility keeps a fork, which only a public repos
       ["runs-on"]: `\${{ ${isPrivate} && vars.MACOS_RUNNER || 'macos-latest' }}`,
     },
     routed: {
-      ["runs-on"]: `\${{ ${isPrivate} && 'linux-2vcpu' || 'ubuntu-latest' }}`,
+      ["runs-on"]: `\${{ ${isPrivate} && 'own-runner' || 'ubuntu-latest' }}`,
     },
     scoped: {
-      ["runs-on"]: `\${{ ${isPrivate} && (needs.scope.outputs.packages == 'false' && 'linux-2vcpu' || 'linux-4vcpu') || 'ubuntu-latest' }}`,
+      ["runs-on"]: `\${{ ${isPrivate} && (needs.scope.outputs.packages == 'false' && 'own-runner' || 'own-large-runner') || 'ubuntu-latest' }}`,
     },
     unknownFirst: {
-      ["runs-on"]: `\${{ vars.LANE || ${isPrivate} && 'linux-2vcpu' || 'ubuntu-latest' }}`,
+      ["runs-on"]: `\${{ vars.LANE || ${isPrivate} && 'own-runner' || 'ubuntu-latest' }}`,
     },
     wrongWay: {
-      ["runs-on"]: `\${{ ${isPrivate} && 'ubuntu-latest' || 'linux-2vcpu' }}`,
+      ["runs-on"]: `\${{ ${isPrivate} && 'ubuntu-latest' || 'own-runner' }}`,
     },
   });
   assert.deepEqual(jobNames(source), ["unknownFirst", "wrongWay"]);
@@ -213,7 +213,7 @@ void test("a workflow no fork event starts has no fork job", () => {
   assert.deepEqual(
     jobNames(
       workflow(
-        { build: { ["runs-on"]: "linux-2vcpu" } },
+        { build: { ["runs-on"]: "own-runner" } },
         "push:\n    branches: [main]",
       ),
     ),

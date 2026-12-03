@@ -255,6 +255,7 @@ import {
   makeSessionWorktreeStore,
   readPlacement,
   readSessionActivation,
+  readSessionDefaults,
   type SessionActivationFailureReason,
   type SessionLifecycleDatabaseOperations,
   type SessionPiProviderSelection,
@@ -790,6 +791,13 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly executor: string;
       readonly recordedAt: string;
     }) => Effect.Effect<ReturnType<typeof readPlacement>, NodeRuntimeError>;
+    /** What a create that names no selection takes: the Project of a directory and the person's last-used executor there. */
+    readonly readSessionDefaults: (
+      input: Parameters<typeof readSessionDefaults>[1],
+    ) => Effect.Effect<
+      ReturnType<typeof readSessionDefaults>,
+      NodeRuntimeError
+    >;
     /** The harness version the Session's runtime last reported, if it reported one. */
     readonly readSessionHarnessVersion: (
       sessionId: string,
@@ -1757,6 +1765,7 @@ type SessionLedgerOperations = Pick<
   | "listSessions"
   | "readForkTurn"
   | "readPlacement"
+  | "readSessionDefaults"
   | "readSessionIdentity"
   | "sendSessionMessage"
   | "sendTurn"
@@ -1782,6 +1791,8 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
   ) => wrapSessionRead(() => listSessions(database, input, attention)),
   readForkTurn: (input: Parameters<typeof readForkTurn>[1]) =>
     wrapSessionRead(() => readForkTurn(database, input)),
+  readSessionDefaults: (input: Parameters<typeof readSessionDefaults>[1]) =>
+    wrapSessionRead(() => readSessionDefaults(database, input)),
   readSessionIdentity: (sessionId: string) =>
     wrapSessionRead(() =>
       sessionRuntimeProfile(readSession(database, sessionId)),

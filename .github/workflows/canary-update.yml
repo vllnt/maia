@@ -32,11 +32,8 @@ jobs:
   canary-update:
     name: Packed canary update on 2 test Nodes
     # A runner whose kernel has Landlock ABI 6 or later (Linux 6.12), as the
-    # Linux process host checks of ci.yml use: the pool lane while private, the
-    # hosted Ubuntu image once public (D-465). A scheduled run carries no
-    # repository in its event, so the private repository also sets the
-    # MAIA_PRIVATE_RUNNERS variable; the public one does not.
-    runs-on: ${{ github.event.repository.private && 'linux-4vcpu-hwe' || vars.MAIA_PRIVATE_RUNNERS == 'true' && 'linux-4vcpu-hwe' || 'ubuntu-latest' }}
+    # Linux process host checks of ci.yml use: the hosted Ubuntu image.
+    runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - name: Check out source

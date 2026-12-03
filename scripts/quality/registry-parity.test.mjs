@@ -287,7 +287,7 @@ void test("marks named CLI compact projectors without compacting the SDK", () =>
   const { report } = currentReport();
   assert.equal(
     report.cases.filter((entry) => entry.presentation.cli === "compact").length,
-    15,
+    16,
   );
   assert.equal(
     report.cases.every(

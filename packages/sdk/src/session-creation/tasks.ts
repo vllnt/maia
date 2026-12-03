@@ -26,8 +26,13 @@ export type SessionCreationTemplate = Omit<
  * whole text, if any, as its first turn. A task has the bound of a turn
  * (`MAX_TURN_INPUT_BYTES`). Without `workspaceId` the batch runs in the
  * Project's first ready execution Workspace (see `orderExecutionWorkspaces`).
+ * `defaults` takes the person's last-used harness, account, model and effort
+ * in the Project (`session.defaults.show`) when `session` names no harness,
+ * account, Agent or definition; a named model or effort still wins, and a
+ * stale default fails the plan with the Node's refusal.
  */
 export type SessionCreationInput = {
+  readonly defaults?: true;
   readonly projectId?: string;
   readonly session: SessionCreationTemplate;
   readonly split: "lines" | "whole";

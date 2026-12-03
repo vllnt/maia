@@ -1,0 +1,198 @@
+import type { LocalNodeStatusResult, ProtocolError } from "@maiaos/sdk";
+import type * as Crypto from "effect/Crypto";
+import * as Data from "effect/Data";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
+
+import { discoveryError, discoveryReason } from "../local-node/index.js";
+import type { StartLocalNode } from "../local-node/launch/index.js";
+
+/**
+ * What `node start` needs of this machine: its Node's status through the SDK
+ * and the launcher. The runner in `commands.ts` takes it from the command's
+ * dependencies.
+ */
+export type LocalLifecycle = {
+  readonly profile?: string;
+  readonly readStatus: () => Effect.Effect<
+    LocalNodeStatusResult,
+    unknown,
+    Crypto.Crypto
+  >;
+  readonly startLocalNode: StartLocalNode;
+};
+
+/** How long a start waits for the Node to answer ready. */
+export const START_DEADLINE = Duration.seconds(60);
+const POLL = Schedule.spaced(Duration.millis(250));
+/**
+ * The exit code `maia-node` gives for a failure worth a retry, such as a
+ * profile lock that another Node still holds: one that starts and has not
+ * published its descriptor yet, or one that stops and has not released it.
+ */
+const EXIT_TEMPORARY_FAILURE = 75;
+/** The wait before a relaunch: 0.5 s, doubled per launch, at most 5 s. */
+const relaunchDelay = (launches: number) =>
+  Duration.millis(Math.min(500 * 2 ** (launches - 1), 5000));
+
+/** A Node failure that is already the protocol error the command reports. */
+export class LifecycleError extends Data.TaggedError("LifecycleError")<{
+  readonly error: ProtocolError;
+}> {}
+
+const fail = (code: string, message: string, retryable: boolean) =>
+  new LifecycleError({ error: { code, message, retryable } });
+
+const withProfile = (command: string, profile: string | undefined): string =>
+  profile === undefined ? command : `${command} --profile ${profile}`;
+
+const readStatus = (lifecycle: LocalLifecycle) =>
+  Effect.suspend(() => lifecycle.readStatus());
+
+/**
+ * What a status read finds: a ready Node, nothing at all, or a Node that is
+ * there but unsettled. A Node that refuses, or a profile this machine cannot
+ * resolve, fails with the discovery's own error: a launch cannot fix it.
+ */
+type Presence =
+  | { readonly status: LocalNodeStatusResult; readonly tag: "ready" }
+  | { readonly tag: "absent" | "unsettled" };
+
+/**
+ * `transport_failed` means nothing answers: no descriptor, or one whose
+ * process ended, since a crashed Node's endpoint refuses the connection.
+ * `discovery_invalid` comes from a Node that answers with an identity that
+ * does not check out yet (it starts or stops) or from a descriptor folder
+ * that is unsafe; neither is a stale descriptor, so the start waits for it
+ * to settle, within its deadline, and launches nothing beside it.
+ */
+const observe = (lifecycle: LocalLifecycle) =>
+  readStatus(lifecycle).pipe(
+    Effect.map((status): Presence =>
+      status.lifecycle === "ready"
+        ? { status, tag: "ready" }
+        : { tag: "unsettled" },
+    ),
+    Effect.catch((error) => {
+      const reason = discoveryReason(error);
+      const refusal = discoveryError(error);
+      if (reason === "transport_failed")
+        return Effect.succeed<Presence>({ tag: "absent" });
+      if (reason !== "discovery_invalid" && refusal !== undefined)
+        return Effect.fail(new LifecycleError({ error: refusal }));
+      return Effect.succeed<Presence>({ tag: "unsettled" });
+    }),
+  );
+
+/** Polls until the Node answers ready or nothing is there. */
+const settled = (lifecycle: LocalLifecycle) =>
+  observe(lifecycle).pipe(
+    Effect.repeat({
+      schedule: POLL,
+      until: (presence) => presence.tag !== "unsettled",
+    }),
+  );
+
+const notReady = () => fail("node_unavailable", "not ready", true);
+
+/** Polls until the Node answers ready; discovery and status stay the SDK's. */
+const answersReady = (lifecycle: LocalLifecycle) =>
+  readStatus(lifecycle).pipe(
+    Effect.mapError(notReady),
+    Effect.flatMap((status) =>
+      status.lifecycle === "ready"
+        ? Effect.succeed(status)
+        : Effect.fail(notReady()),
+    ),
+    Effect.retry({ schedule: POLL }),
+  );
+
+/** The Node a start ends with, and whether this command's own start brought it up. */
+export type Started = {
+  readonly launched: boolean;
+  readonly status: LocalNodeStatusResult;
+};
+
+type Outcome =
+  | { readonly code: number; readonly tag: "exited" }
+  | { readonly status: LocalNodeStatusResult; readonly tag: "ready" };
+
+/** One start: a ready Node, or the exit code of a process that ended before readiness. */
+const launchOnce = (lifecycle: LocalLifecycle) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched = yield* lifecycle
+        .startLocalNode(lifecycle.profile)
+        .pipe(
+          Effect.mapError((error) =>
+            fail("node_unavailable", error.message, false),
+          ),
+        );
+      return yield* answersReady(lifecycle).pipe(
+        Effect.map((status): Outcome => ({ status, tag: "ready" })),
+        Effect.raceFirst(
+          Effect.map(launched.exited, (code): Outcome => ({
+            code,
+            tag: "exited",
+          })),
+        ),
+      );
+    }),
+  );
+
+const exitedEarly = (profile: string | undefined, code: number) =>
+  fail(
+    "node_unavailable",
+    `The Node did not start: maia-node exited with code ${String(code)} before it was ready. Run '${withProfile("maia-node", profile)}' to see why.`,
+    true,
+  );
+
+/**
+ * Waits while a Node starts or stops, and starts one while nothing is there.
+ * A launch that exits with a temporary failure lost the profile lock to a
+ * Node that starts or stops, so the loop looks again after a backoff; a Node
+ * that then answers counts as running, not as launched. Any other exit fails
+ * at once. `launched` reports whether this command's own start was the one
+ * that came up ready; when two starts race, both may say so.
+ */
+const startUntilReady = (
+  lifecycle: LocalLifecycle,
+  launches = 0,
+): Effect.Effect<Started, LifecycleError, Crypto.Crypto> =>
+  Effect.gen(function* () {
+    const presence = yield* settled(lifecycle);
+    if (presence.tag === "ready")
+      return { launched: false, status: presence.status };
+    const outcome = yield* launchOnce(lifecycle);
+    if (outcome.tag === "ready")
+      return { launched: true, status: outcome.status };
+    if (outcome.code !== EXIT_TEMPORARY_FAILURE)
+      return yield* exitedEarly(lifecycle.profile, outcome.code);
+    yield* Effect.sleep(relaunchDelay(launches + 1));
+    return yield* startUntilReady(lifecycle, launches + 1);
+  });
+
+/** The running Node unchanged, or one this command starts and waits for. */
+export const ensureRunning = (lifecycle: LocalLifecycle) =>
+  startUntilReady(lifecycle).pipe(
+    Effect.timeoutOrElse({
+      duration: START_DEADLINE,
+      orElse: () =>
+        Effect.fail(
+          fail(
+            "deadline_exceeded",
+            `The Node did not answer ready within ${String(Duration.toSeconds(START_DEADLINE))} s; '${withProfile("maia", lifecycle.profile)} node status' shows where it stands.`,
+            true,
+          ),
+        ),
+    }),
+  );
+
+/** The fields of a Node status that `node start` reports. */
+export const instanceOf = (status: LocalNodeStatusResult) => ({
+  instanceId: status.instanceId,
+  lifecycle: status.lifecycle,
+  profile: status.profile,
+  ...(status.version === undefined ? {} : { version: status.version }),
+});
