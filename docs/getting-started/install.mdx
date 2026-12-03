@@ -75,7 +75,7 @@ maia --profile node-a doctor
 
 ## 6. On macOS, run the Node in the background
 
-The Node of step 3 stops when its terminal closes. On macOS, `maia-node service` runs it as a background service of your user account instead: the Node starts when you log in and keeps running when you quit the Desktop app, so your Sessions outlive the window. The Desktop app attaches to this Node; a release build of the app never starts one. The commands are a source candidate: built and tested with a stand-in for the service manager, and not yet proven on a Mac. On Linux they refuse, and `maia-node remote install --local` installs the managed service.
+The Node of step 3 stops when its terminal closes. On macOS, `maia-node service` runs it as a background service of your user account instead: the Node starts when you log in and keeps running when you quit the Desktop app, so your Sessions outlive the window. The Desktop app attaches to this Node. When your profile has no Node yet, the Desktop app installs the Node it carries, installs this service and starts it, with no command and no prompt; `maia-node service remove` undoes the service. The commands are a source candidate: built and tested with a stand-in for the service manager, and not yet proven on a Mac. On Linux they refuse, and `maia-node remote install --local` installs the managed service.
 
 The service runs a Node that `maia-node release` installed into your Maia home (`MAIA_HOME`, else `~/.maia`), not the global install of step 2. One Maia home serves one profile. Stop the Node of step 3, then install a build, select it for the profile and install the service:
 
