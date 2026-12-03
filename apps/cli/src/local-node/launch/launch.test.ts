@@ -28,6 +28,10 @@ void test("launches the start form every maia-node release accepts, and asks for
 /** The answer `maia-node service start --json` gives when the profile has no service. */
 const NO_SERVICE = `printf '%s\\n' '{"ok":true,"result":{"command":"service.start","installed":false,"started":false}}'`;
 
+/** This CLI's version in these tests, and the `maia-node` that matches it. */
+const CLI_VERSION = "1.2.3-canary.4";
+const VERSION = `echo ${CLI_VERSION}`;
+
 /**
  * Runs `body` with a `maia-node` stub first on the `PATH`. The stub records
  * each call's arguments in `calls`, answers `service start` with `service`,
@@ -37,7 +41,12 @@ const withStub = async (
   {
     node,
     service = NO_SERVICE,
-  }: { readonly node: string; readonly service?: string },
+    version = VERSION,
+  }: {
+    readonly node: string;
+    readonly service?: string;
+    readonly version?: string;
+  },
   body: (folder: string) => Promise<void>,
 ) => {
   const folder = await mkdtemp(join(tmpdir(), "maia-cli-launch-"));
@@ -48,6 +57,10 @@ const withStub = async (
     'echo "$*" >> "$here/calls"',
     'if [ "$1" = service ]; then',
     service,
+    "exit $?",
+    "fi",
+    'if [ "$1" = --version ]; then',
+    version,
     "exit $?",
     "fi",
     node,
@@ -94,11 +107,16 @@ void test(
   POSIX,
   () =>
     withStub({ node: "exit 75" }, async () => {
-      const node = await Effect.runPromise(Effect.scoped(startLocalNode()));
+      const node = await Effect.runPromise(
+        Effect.scoped(startLocalNode(undefined, CLI_VERSION)),
+      );
       assert.equal(node.via, "process");
       const code = await Effect.runPromise(
         Effect.scoped(
-          Effect.flatMap(startLocalNode(), (started) => started.exited),
+          Effect.flatMap(
+            startLocalNode(undefined, CLI_VERSION),
+            (started) => started.exited,
+          ),
         ),
       );
       assert.equal(code, 75);
@@ -112,7 +130,9 @@ void test(
     withStub(
       { node: 'echo $$ > "$here/pid"\nexec sleep 30' },
       async (folder) => {
-        await Effect.runPromise(Effect.scoped(startLocalNode()));
+        await Effect.runPromise(
+          Effect.scoped(startLocalNode(undefined, CLI_VERSION)),
+        );
         const pid = await pidIn(join(folder, "pid"));
         try {
           assert.equal(isAlive(pid), true);
@@ -134,7 +154,7 @@ void test(
       },
       async (folder) => {
         const node = await Effect.runPromise(
-          Effect.scoped(startLocalNode("work")),
+          Effect.scoped(startLocalNode("work", CLI_VERSION)),
         );
         assert.equal(node.via, "service");
         assert.deepEqual(await callsIn(folder), [
@@ -155,7 +175,7 @@ void test(
       },
       async (folder) => {
         const failure = await Effect.runPromise(
-          Effect.flip(Effect.scoped(startLocalNode())),
+          Effect.flip(Effect.scoped(startLocalNode(undefined, CLI_VERSION))),
         );
         assert.match(
           failure.message,
@@ -172,7 +192,7 @@ void test(
   () =>
     withStub({ node: "exit 0", service: "echo started" }, async (folder) => {
       const failure = await Effect.runPromise(
-        Effect.flip(Effect.scoped(startLocalNode())),
+        Effect.flip(Effect.scoped(startLocalNode(undefined, CLI_VERSION))),
       );
       assert.match(failure.message, /was unreadable/u);
       assert.deepEqual(await callsIn(folder), ["service start --json"]);
@@ -185,9 +205,60 @@ void test(
   () =>
     withStub({ node: "exit 0", service: "exit 64" }, async (folder) => {
       const failure = await Effect.runPromise(
-        Effect.flip(Effect.scoped(startLocalNode())),
+        Effect.flip(Effect.scoped(startLocalNode(undefined, CLI_VERSION))),
       );
       assert.match(failure.message, /predates 'maia-node service start'/u);
       assert.deepEqual(await callsIn(folder), ["service start --json"]);
     }),
+);
+
+void test(
+  "a maia-node of another version than this CLI is refused before it starts, and the message names the matching install",
+  POSIX,
+  () =>
+    withStub(
+      {
+        node: 'echo spawned > "$here/spawned"',
+        version: "echo 1.2.3-nightly.1",
+      },
+      async (folder) => {
+        const failure = await Effect.runPromise(
+          Effect.flip(Effect.scoped(startLocalNode(undefined, CLI_VERSION))),
+        );
+        assert.match(
+          failure.message,
+          /is version 1\.2\.3-nightly\.1, not 1\.2\.3-canary\.4 like this maia/u,
+        );
+        assert.match(
+          failure.message,
+          /pnpm add -g @maiaos\/node@1\.2\.3-canary\.4/u,
+        );
+        assert.deepEqual(await callsIn(folder), [
+          "service start --json",
+          "--version",
+        ]);
+      },
+    ),
+);
+
+void test(
+  "a maia-node that reports no version is refused before it starts",
+  POSIX,
+  () =>
+    withStub(
+      { node: 'echo spawned > "$here/spawned"', version: "exit 2" },
+      async (folder) => {
+        const failure = await Effect.runPromise(
+          Effect.flip(Effect.scoped(startLocalNode(undefined, CLI_VERSION))),
+        );
+        assert.match(
+          failure.message,
+          /is of an unknown version, not 1\.2\.3-canary\.4/u,
+        );
+        assert.deepEqual(await callsIn(folder), [
+          "service start --json",
+          "--version",
+        ]);
+      },
+    ),
 );
