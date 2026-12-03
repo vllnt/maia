@@ -537,7 +537,9 @@ describeDarwin("Pi RPC native manager primitives", () => {
         state: "compatible",
       },
     });
-  });
+    // It starts the real Pi worker under the native helper; on a hosted
+    // macOS runner that start alone can pass Vitest's 5 s default.
+  }, 30_000);
 
   it("opens an official Pi session through the native helper", async () => {
     const nodePrivateRoot = await preparePrivateRoot("pi-rpc-official-session");
