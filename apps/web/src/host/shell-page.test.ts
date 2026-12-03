@@ -61,14 +61,19 @@ const answerRequest =
     );
   };
 
-/** A shell without `shell_capabilities` (it rejects, as before desktop ships it) whose Node is ready. */
-const fakeShell = () => {
+/**
+ * A shell without `shell_capabilities` (it rejects, as before desktop ships
+ * it) whose Node is ready, or still starting while `starting.now` holds.
+ */
+const fakeShell = (starting?: { readonly now: boolean }) => {
   const calls: string[] = [];
   const sent: Sent[] = [];
   const request = answerRequest(sent);
   const bridge: ShellBridge = {
     command: (command) => {
       calls.push(command);
+      if (command === "node_lifecycle_status" && starting?.now === true)
+        return Promise.resolve({ profile: "default", state: "starting" });
       if (command === "node_lifecycle_status")
         return Promise.resolve({
           instanceId: "instance_one",
@@ -143,6 +148,22 @@ describe("the page of a window a shell hosts", () => {
       { key: "remote:node-b", live: false, reachable: true },
       { key: "remote:node-c", live: false, reachable: false },
     ]);
+    expect(shell.sent).toStrictEqual([
+      { method: "node.remote.list", target: undefined },
+    ]);
+    await page.runtime.dispose();
+  });
+
+  it("lists the Nodes only once its own Node is ready, so a Node still starting is not read as offline", async () => {
+    const starting = { now: true };
+    const shell = fakeShell(starting);
+    const page = await pageOf(makeShellPageStore(Effect.succeed(shell.bridge)));
+    const listed = listOf(page);
+    await settle();
+    expect(page.connection.status.current()).not.toBe("signed-in");
+    expect(shell.sent).toStrictEqual([]);
+    starting.now = false;
+    expect(await listed).toHaveLength(3);
     expect(shell.sent).toStrictEqual([
       { method: "node.remote.list", target: undefined },
     ]);

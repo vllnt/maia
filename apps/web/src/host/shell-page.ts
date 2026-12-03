@@ -67,12 +67,24 @@ const pageOf = (connection: ConnectionService): PageConnection => ({
   runtime: ManagedRuntime.make(Layer.succeed(Connection, connection)),
 });
 
-/** The Nodes a shell lists, read through its own Node's registry. */
-const shellNodeList = (local: ConnectionService) =>
-  readNode((client, options) => client.listRemoteNodes({}, options)).pipe(
-    Effect.map(shellNodesOf),
-    Effect.provideService(Connection, local),
+/** Passes once the boot screen finds the Node ready: at once when it already is. */
+const whenReady = (boot: Boot) =>
+  SubscriptionRef.changes(boot.state).pipe(
+    Stream.filter((state) => state.step === "ready"),
+    Stream.take(1),
+    Stream.runDrain,
   );
+
+/**
+ * The Nodes a shell lists, read through its own Node's registry once that
+ * Node is ready: a read while the shell still sets it up or starts it would
+ * find no Node and show it as offline until the next read.
+ */
+const shellNodeList = (local: ConnectionService, boot: Boot) =>
+  Effect.andThen(
+    whenReady(boot),
+    readNode((client, options) => client.listRemoteNodes({}, options)),
+  ).pipe(Effect.map(shellNodesOf), Effect.provideService(Connection, local));
 
 /** The live reads run while the Node is ready: the sign-in state follows the boot screen. */
 const signedInWhileReady = (boot: Boot, status: SignInStatus) =>
@@ -103,7 +115,7 @@ const shellPagesOf = (
   shell: ShellParts,
   local: PageConnection,
 ): NodeSwitch<HostPage> => {
-  const list = shellNodeList(local.connection);
+  const list = shellNodeList(local.connection, shell.boot);
   const nodes: NodeSwitch<HostPage> = makeNodeSwitch(
     LOCAL_SHELL_NODE,
     (entry) => {
