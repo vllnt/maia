@@ -328,14 +328,17 @@ void test("a needs graph with a cycle, an unknown need or no jobs is an error, n
 
 // The jobs between scope and result in a pull request run of ci.yml.
 const gates = [
-  "Format, lint, typecheck, build",
+  "Format and static checks",
+  "Lint (node)",
+  "Lint (other packages)",
+  "Typecheck and build",
   "Growth, secrets, file size and subject",
   "Secrets in the commits of the change",
   "Package tests (tooling and packages)",
-  "Package tests (node 1/4)",
-  "Package tests (node 2/4)",
-  "Package tests (node 3/4)",
-  "Package tests (node 4/4)",
+  ...["1", "2", "3", "4", "5", "6"].map(
+    (shard) => `Package tests (node ${shard}/6)`,
+  ),
+  "Release tarballs hold no test switch",
   "Package tests (web)",
   "Client renderer E2E",
   "Linux process host (hardened, sanitizers, lifecycle)",

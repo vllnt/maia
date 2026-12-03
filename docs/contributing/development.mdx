@@ -779,24 +779,25 @@ gains a check that no CI job runs, or when this table lacks one.
 
 | Check                                                                                                          | pre-commit   | pre-push              | CI job                                                                             |
 | -------------------------------------------------------------------------------------------------------------- | ------------ | --------------------- | ---------------------------------------------------------------------------------- |
-| Token-shaped strings in added lines, files over 1 MiB                                                          | staged files | -                     | growth; quality on main (every commit since the last passing run)                  |
+| Token-shaped strings in added lines, files over 1 MiB                                                          | staged files | -                     | growth; static checks on main (every commit since the last passing run)            |
 | Secrets in the commits a change adds ([secret scan](#secret-scan))                                             | if installed | -                     | secret scan (ci.yml)                                                               |
 | Conventional commit subject                                                                                    | `commit-msg` | -                     | growth (pull request title)                                                        |
 | Commit signatures                                                                                              | -            | yes                   | repository ruleset                                                                 |
 | Deployment-specific identifiers ([genericity](#genericity-check))                                              | -            | yes                   | genericity workflow                                                                |
-| Format                                                                                                         | staged files | changed files         | quality (whole repository)                                                         |
-| Lint policy                                                                                                    | staged files | yes                   | quality                                                                            |
-| Documentation policy, documentation contract, registry parity, CLI grammar, environment variables, add harness | -            | yes                   | quality                                                                            |
-| CLI qualification                                                                                              | -            | yes                   | quality                                                                            |
-| Headless surface ([check](#headless-surface-check))                                                            | -            | yes                   | quality                                                                            |
-| Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | quality                                                                            |
-| Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | quality (every script)                                                             |
-| Tooling typecheck                                                                                              | -            | when a script changed | quality                                                                            |
+| Format                                                                                                         | staged files | changed files         | static checks (whole repository)                                                   |
+| Lint policy                                                                                                    | staged files | yes                   | static checks                                                                      |
+| Documentation policy, documentation contract, registry parity, CLI grammar, environment variables, add harness | -            | yes                   | static checks                                                                      |
+| CLI qualification                                                                                              | -            | yes                   | static checks                                                                      |
+| Headless surface ([check](#headless-surface-check))                                                            | -            | yes                   | static checks                                                                      |
+| Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | static checks                                                                      |
+| Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | static checks (every script)                                                       |
+| Tooling typecheck                                                                                              | -            | when a script changed | static checks                                                                      |
 | Growth budget                                                                                                  | -            | yes                   | growth                                                                             |
 | Acceptance trailers of the commits repeated in the last paragraph of the pull request description              | -            | -                     | growth (pull requests)                                                             |
-| Lean-development check, changelog, benchmark stories                                                           | -            | -                     | quality                                                                            |
+| Lean-development check, changelog, benchmark stories                                                           | -            | -                     | static checks                                                                      |
 | Tooling tests                                                                                                  | -            | -                     | test                                                                               |
-| Package lint, typecheck and build                                                                              | staged files | -                     | quality                                                                            |
+| Package lint, typecheck and build                                                                              | staged files | -                     | lint (Node; other packages); typecheck and build                                   |
+| Test switches in the packed release tarballs ([test hooks](./testing.mdx#test-hooks))                          | -            | -                     | release tarballs (Node or a package it carries changed); publish                   |
 | Package tests, client E2E, process hosts                                                                       | -            | -                     | test jobs, E2E, host jobs; main skips commits that earlier runs passed ([CI](#ci)) |
 | Size, health and startup metrics; the CLI size always needs a verdict                                          | -            | -                     | metrics (pull requests, merge groups, main)                                        |
 | Dependency age: 7 days, with a dated approval for each exception (`pnpm-workspace.yaml`)                       | -            | -                     | every install; test                                                                |
@@ -1699,28 +1700,31 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
 ## CI
 
 ```text
-                 scope (2 vCPU): finds the base, decides which jobs run
+                 scope: finds the base, decides which jobs run
                                    │
-   ┌────────────┬─────────────┬────┴────────┬────────────┬───────────────┬───────────────┬───────────────┐
- quality:     test: tooling  test: Node    test: web   client E2E     Linux process   macOS process   metrics
- format,      + packages     in 4 shards   (web        (client        host (native    host (Node      (size, health,
- policy, lint (tooling or    (Node         changed)    changed)       sources, CI)    changed)        startup; tooling
- typecheck,   any package)   changed)                                                                 or any package)
- build (saves
- the Turborepo
- cache)
+   ┌───────────────┬───────────────┼───────────────┬────────────────┐
+ static checks   lint:           typecheck and   test: tooling    test: Node
+ (format,        Node; other     build (saves    + packages       in 6 shards
+ policies,       packages        the Turborepo   (tooling or      (Node
+ tooling lint                    cache)          any package)     changed)
+ and types)
+   ┌───────────────┬───────────────┼───────────────┬────────────────┐
+ test: web       client E2E      Linux process   macOS process    release tarballs
+ (web            (client         host (native    host (Node       (Node changed:
+ changed)        changed)        sources, CI)    changed)         no test switch)
 
+ metrics: size, health, startup (tooling or any package)
  growth: budget, secrets, file size, subject (no scope, no install)
  secret scan: the commits of the change (no scope, no install)
 
- every job above, growth and the secret scan ──> CI result: the one required check
+ every job above ──> CI result: the one required check
 ```
 
 Each job runs only when the change can affect it.
 `scripts/quality/change-scope.mjs` decides once, in the scope job, and logs
 the reason; a skipped job shows as skipped. The jobs start together when it
 ends, and each builds what it needs: the tests do not wait for the quality
-job, so a lint failure does not skip them. A failed scope job fails every job
+jobs, so a lint failure does not skip them. A failed scope job fails every job
 below it instead of skipping them, so a skipped check always means the change
 cannot affect it. The change is the diff from a base:
 
@@ -1746,8 +1750,8 @@ the run that still waits, so a burst of merges costs two runs of main, not one
 per merge. The run that replaced it answers for the replaced commits. Its
 scope is the diff from the last passing commit; it tests every package when
 the tooling changed in any of the commits it covers, since one of them may
-have changed the tooling alone; and its quality job reads the lines and the
-files that every commit since that base adds. Two checks stay per pushed
+have changed the tooling alone; and its static checks job reads the lines and
+the files that every commit since that base adds. Two checks stay per pushed
 commit, the growth budget and the subject: a replaced commit's budget and
 title ran on its pull request, and a subject read again from an older base
 would keep main red after one finding, since history cannot change. A merge
@@ -1773,8 +1777,8 @@ the jobs only when all of these hold, and logs which case applied:
   either a passing CI run of this workflow with the event `merge_group` whose
   head is that commit, or a passing pull request run of this workflow, for the
   head of a pull request GitHub ties to the commit, that holds an unexpired
-  `tested-tree-<tree>` artifact for the commit's tree (the record the `quality`
-  job uploads after it passes). Both runs belong to this repository, not a fork.
+  `tested-tree-<tree>` artifact for the commit's tree (the record the typecheck
+  and build job, `quality`, uploads after it passes). Both runs belong to this repository, not a fork.
 
 The chain is the point. The base is green, and each commit was tested on top of
 its parent, so every change since the base was tested. A run that tested only
@@ -1790,10 +1794,10 @@ stands. The log then says which it was: no passing run (with the number of this
 workflow's runs the listing held), an answer without a run list, or a request
 that failed (`the lookup failed`), which is not repeated.
 
-Any other case, and any failed lookup, runs the tests. The `quality`, `growth`
-and `metrics` jobs and the `CI result` job always run on a push: `quality`
-saves the Turborepo cache and records the tested tree, and `growth` and
-`metrics` measure the push itself. A skipped job counts as passed in
+Any other case, and any failed lookup, runs the tests and the release tarball
+job. The `static`, `lint`, `quality`, `growth` and `metrics` jobs and the
+`CI result` job always run on a push: `quality` saves the Turborepo cache and
+records the tested tree, and `growth` and `metrics` measure the push itself. A skipped job counts as passed in
 `CI result`.
 
 Everything under `docs/` selects no package, and neither does other Markdown,
@@ -1823,8 +1827,8 @@ is selected. A push to main tests every
 package after a change to the tooling alone, so a reach this rule misses still
 meets the package tests there. A change that touches a package as well gets no
 such run: the run that tested its packages vouches for it, so the tooling test
-above is the guard for the listed files. A documentation-only change runs only the scope, quality,
-growth, secret scan and CI result jobs in CI, and only format, the lint and documentation
+above is the guard for the listed files. A documentation-only change runs only the scope, static
+checks, lint, typecheck and build, growth, secret scan and CI result jobs in CI, and only format, the lint and documentation
 policies, the documentation contract, registry parity and the growth budget
 before a push; those checks run for every change. Such a change builds
 nothing; every check and the `CI result` job still report, which a path filter
@@ -1834,12 +1838,32 @@ job saves it. Every job that needs pnpm installs it through one local action
 (`.github/actions/install-pnpm`), which tries once more after 10 seconds when
 the first attempt fails, so one dropped connection does not fail the job. The E2E job installs the Playwright browsers while the client
 builds. The tooling and package tests stay within their 10 minutes, and the
-Node tests (`test-node`) run in four shards with two Vitest workers each. The
+Node tests (`test-node`) run in six shards with two Vitest workers each, split
+by measured file time ([test shards](./testing.mdx#test-shards)). The
 web suite has a job of its own (`test-web`), which a change that cannot affect
 the web app skips. Its command sets `VITEST_MAX_WORKERS=2`, which Vitest takes
 over the one worker the package script names: on two cores of a development
 host the suite ran 161 seconds with two workers and 274 with one. Its limit is
 20 minutes, which leaves room for a suite of 2,720 tests with two workers.
+
+`pnpm check:quality` runs in three jobs at once, so the slowest of them, not
+their sum, sets the pace: the static checks (`pnpm check:static`), the package
+lints, and the typecheck and build (`turbo run typecheck build`); a tooling
+test keeps the three equal to the script. The lint job has two shards: the
+Node's lint, the longest single task (about 3 minutes after its build), and
+every other package. A package's lint waits for the builds it reads, never
+for another package's lint (`turbo.json`), so the lints do not queue behind
+one another.
+
+The release tarball job (`release-tarballs`) runs the build, version, pack
+and scan steps of the publish workflow's build job, with the same commands (a
+tooling test keeps them equal), whenever the Node or a package it carries
+changed. A test switch then fails the pull request instead of every release
+after the merge. It builds with `MAIA_RELEASE_BUILD=1` and the fixed version
+`0.0.0-canary.1`, which never publishes, compiles the linux-x64 process host
+itself, and builds neither the macOS host nor the web archive: the publish
+workflow still scans its own tarballs, with the macOS host, before it
+publishes.
 
 Every job of every workflow runs on a GitHub-hosted runner, `ubuntu-latest`
 or `macos-latest`, so a fork's code never reaches our machines. The hosted
@@ -1908,7 +1932,7 @@ request against its merge commit's first parent, a merge group against its base
 commit, a push against the commit before it. The subject is the pull request
 title, since a squash merge writes it into main; a merge group and a push use
 their commit's own subject. A title edited after a run is not checked again
-until the next push. On a push to main the quality job runs the guard again
+until the next push. On a push to main the static checks job runs the guard again
 from the last passing commit, so a commit whose own run was replaced,
 cancelled or failed is still read; a finding there stays until a commit
 removes it. A finding prints the file or subject and its fix, never
