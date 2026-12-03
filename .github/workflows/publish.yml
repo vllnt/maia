@@ -215,9 +215,8 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
+          package-manager-cache: false
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Download the Linux process host
@@ -240,7 +239,8 @@ jobs:
       # One turbo run builds every public package and the web app, so the
       # build has one task graph, and the hashes turbo computes for it describe
       # what ships. The cache is off for reading and writing: a release builds
-      # from source in this run and takes no bytes from a cache.
+      # from source in this run and takes no bytes from a cache, and the
+      # install above reads no package cache either.
       # The build runs on the untouched workspace, and the bundles embed the
       # release version from MAIA_RELEASE_VERSION; only then do the manifests
       # change, since pnpm refuses to run scripts once they leave the lockfile.
