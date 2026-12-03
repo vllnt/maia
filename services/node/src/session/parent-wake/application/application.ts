@@ -64,7 +64,7 @@ export const parentWakeText = (wakes: readonly ChildWake[]): string =>
   [
     "[Maia parent wake]",
     ...wakes.map((wake) => wakeLines(wake).join("\n")),
-    "Later events of these children are not sent while this wake waits: read each child's current state, its turns and what it waits on, with session_list, turn_show and approval_list, or: maia session approval list --session <child-session-id>",
+    "Later events of these children are not sent while this wake waits, and a child past the 4 waiting wakes is not named: list all your children with session_list and read what each one waits on with approval_list, or: maia session list --parent <your-session-id>, then maia session approval list --session <child-session-id>",
   ].join("\n\n");
 
 /** Queues one batch's turn on its parent, or finds the turn an earlier send queued. */

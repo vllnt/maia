@@ -264,6 +264,35 @@ describe("parent wake records", () => {
     database.close();
   });
 
+  it("leaves a settled request in a named batch to its batch, which settles whole", () => {
+    const { child, database, parent } = makeFamily({
+      linked: true,
+      optIn: true,
+    });
+    const [other = ""] = addChildren(database, parent, 1);
+    const question = ask(database, child, "question");
+    failChildTurn(database, other);
+    expect(batches(database).map(({ wakes }) => wakes.length)).toEqual([2]);
+    closeApproval(database, {
+      approvalId: question,
+      now: LATER,
+      reason: "turn_ended",
+      status: "cancelled",
+    });
+    refuseSettledApprovalWakes(database, LATER);
+    expect(batches(database).map(({ wakes }) => wakes.length)).toEqual([2]);
+    settleChildWake(database, {
+      batchKey: question,
+      recordedAt: LATER,
+      refusalCode: "session_paused",
+    });
+    expect(outcomes(database).map(({ refusalCode }) => refusalCode)).toEqual([
+      "session_paused",
+      "session_paused",
+    ]);
+    database.close();
+  });
+
   it("keeps a named batch as it is and puts newer wakes in the next one", () => {
     const { child, database, parent } = makeFamily({
       linked: true,

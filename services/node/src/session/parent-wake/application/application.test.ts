@@ -423,6 +423,80 @@ describe("parent wake (SELF-3)", () => {
   );
 
   it.effect(
+    "sends a turn end that coalesced behind a question cancelled before its wake went",
+    () =>
+      Effect.gen(function* () {
+        const { child, database, parent } = makeFamily({ optIn: true });
+        const setState = (state: string) =>
+          database
+            .prepare("UPDATE sessions SET state = ? WHERE session_id = ?")
+            .run(state, parent);
+        setState("stopped");
+        const approvalId = ask(database, child, "question");
+        const childTurn = settleChildTurn(database, child, "failed");
+        closeApproval(database, {
+          approvalId,
+          now: AT,
+          reason: "turn_ended",
+          status: "cancelled",
+        });
+        setState("running");
+
+        yield* sender(database);
+
+        const turns = turnsOf(database, parent);
+        expect(turns).toHaveLength(1);
+        expect(turns[0]?.text).toContain(`Turn: ${childTurn}`);
+        expect(turns[0]?.text).not.toContain("Question:");
+        expect(wakesOf(database, parent).map(({ outcome }) => outcome)).toEqual(
+          ["refused", "delivered"],
+        );
+        database.close();
+      }),
+  );
+
+  it.effect(
+    "sends a turn end that coalesced behind a wake turn the queue ended before it ran",
+    () =>
+      Effect.gen(function* () {
+        const { child, database, parent } = makeFamily({ optIn: true });
+        ask(database, child, "question");
+        yield* sender(database);
+        const [wake] = turnsOf(database, parent);
+        const childTurn = settleChildTurn(database, child, "failed");
+        database
+          .prepare(
+            `UPDATE session_turns SET state = 'failed',
+              failure_reason = 'turn_rejected' WHERE turn_id = ?`,
+          )
+          .run(wake?.turnId ?? "");
+
+        yield* sender(database);
+
+        const turns = turnsOf(database, parent);
+        expect(turns).toHaveLength(2);
+        expect(turns[1]?.text).toContain(`Turn: ${childTurn}`);
+        database.close();
+      }),
+  );
+
+  it.effect(
+    "tells the parent to read every child's requests, since the cap leaves a child unnamed",
+    () =>
+      Effect.gen(function* () {
+        const { child, database, parent } = makeFamily({ optIn: true });
+        ask(database, child, "question");
+        yield* sender(database);
+        const [wake] = turnsOf(database, parent);
+        expect(wake?.text).toContain("a child past the 4 waiting wakes");
+        expect(wake?.text).toContain(
+          "maia session list --parent <your-session-id>",
+        );
+        database.close();
+      }),
+  );
+
+  it.effect(
     "queues only the wake on a parent with a goal: the goal rides on that turn, never on a turn of its own",
     () =>
       Effect.gen(function* () {

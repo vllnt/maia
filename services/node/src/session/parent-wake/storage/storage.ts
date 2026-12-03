@@ -273,7 +273,8 @@ export const refuseArchivedParentWakes = (
 /**
  * Refuses with `approval_settled` the pending wakes of questions and
  * approvals that no longer wait: answered, cancelled or past their expiry.
- * The parent would find nothing to do.
+ * The parent would find nothing to do. A wake already named in a batch is
+ * left to its batch, so the turn a send may have queued settles it whole.
  */
 export const refuseSettledApprovalWakes = (
   database: DatabaseSync,
@@ -283,11 +284,59 @@ export const refuseSettledApprovalWakes = (
     .prepare(
       `UPDATE session_child_wakes SET outcome = 'refused',
         refusal_code = ?, updated_at = ?
-      WHERE outcome = 'pending' AND approval_id IN (
+      WHERE outcome = 'pending' AND batch_key IS NULL AND approval_id IN (
         SELECT approval_id FROM session_approvals
         WHERE status <> 'pending' OR expires_at <= ?)`,
     )
     .run(APPROVAL_SETTLED_CODE, recordedAt, recordedAt);
+};
+
+const revivedRowSchema = Schema.Struct({ rowId: Schema.Number });
+const decodeRevivedRow = Schema.decodeUnknownSync(revivedRowSchema);
+
+/**
+ * The newest still-due `coalesced` event of each child whose last wake on
+ * its parent never reached it: refused for any reason but an archived
+ * parent, or delivered with a turn the queue ended before it ran (a
+ * cancelled wake turn). Those events sat behind that wake, so nothing else
+ * tells the parent of them.
+ */
+const ORPHANED_SQL = `SELECT MAX(c.rowid) AS rowId FROM session_child_wakes c
+  JOIN session_child_wakes l ON l.rowid = (
+    SELECT MAX(x.rowid) FROM session_child_wakes x
+    WHERE x.parent_session_id = c.parent_session_id
+      AND x.child_session_id = c.child_session_id
+      AND x.outcome NOT IN ('coalesced', 'capped'))
+  LEFT JOIN session_turns t ON t.turn_id = l.wake_turn_id
+  WHERE c.outcome = 'coalesced' AND c.rowid > l.rowid
+    AND ((l.outcome = 'refused' AND l.refusal_code <> ?)
+      OR (l.outcome = 'delivered' AND t.state = 'failed'
+        AND t.runtime_turn_id IS NULL))
+    AND (c.approval_id IS NULL OR c.approval_id IN (
+      SELECT approval_id FROM session_approvals
+      WHERE status = 'pending' AND expires_at > ?))
+  GROUP BY c.parent_session_id, c.child_session_id`;
+
+/**
+ * Returns to `pending` the newest still-due event that coalesced behind a
+ * wake that never reached the parent, one per child, so a refused or
+ * cancelled wake never loses what came after it. It takes the refused
+ * wake's place, so the cap holds.
+ */
+export const reviveCoalescedWakes = (
+  database: DatabaseSync,
+  recordedAt: string,
+): void => {
+  const revive = database.prepare(
+    `UPDATE session_child_wakes SET outcome = 'pending', updated_at = ?
+    WHERE rowid = ? AND outcome = 'coalesced'`,
+  );
+  database
+    .prepare(ORPHANED_SQL)
+    .all(PARENT_ARCHIVED_CODE, recordedAt)
+    .forEach((row) => {
+      revive.run(recordedAt, decodeRevivedRow(row).rowId);
+    });
 };
 
 const turnRowSchema = Schema.Struct({ turnId: Schema.String });

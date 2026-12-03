@@ -2,6 +2,16 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
+import { readSession } from "../../../session/storage/index.js";
+import {
+  claimNextQueuedTurn,
+  failTurn,
+  markTurnRunning,
+  sendTurn,
+  turnSendRequestDigest,
+} from "../../../session/turn/storage/index.js";
+import { seedSessionTestWorkspace } from "../../../testing/database.js";
+import { makeReadySession } from "../../../testing/ready-session.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
@@ -215,6 +225,79 @@ describe(`migration ${String(VERSION)} parent wakes for questions and approvals`
     refused.forEach((wake) => {
       expect(insertWake(database, wake)).toThrow(/constraint failed/u);
     });
+    database.close();
+  });
+
+  it("upgrades real linked Session and turn rows with foreign keys on", () => {
+    const database = new DatabaseSync(":memory:");
+    configureDatabase(database);
+    applyMigrations(database, VERSION - 1, now);
+    seedSessionTestWorkspace(database, {
+      projectId: "project_01",
+      revision: 2n,
+      workspaceId: "workspace_01",
+    });
+    const parent = makeReadySession(database);
+    const child = makeReadySession(database, "_child");
+    const turnOf = (sessionId: string, index: number, end: boolean) => {
+      const parameters = {
+        commandId: `command_v123_${String(index)}`,
+        expectedRevision: readSession(database, sessionId).revision,
+        input: { text: "Work", type: "text" },
+        sessionId,
+      } as const;
+      const { turn } = sendTurn(
+        database,
+        {
+          actorId: "actor_local_user",
+          parameters,
+          requestDigest: turnSendRequestDigest(parameters),
+        },
+        now,
+      );
+      if (!end) return turn.id;
+      claimNextQueuedTurn(database, sessionId, now);
+      markTurnRunning(
+        database,
+        { runtimeTurnId: `runtime_v123_${String(index)}`, turnId: turn.id },
+        now,
+      );
+      failTurn(
+        database,
+        { reason: "runtime_failed", state: "failed", turnId: turn.id },
+        now,
+      );
+      return turn.id;
+    };
+    const ended = turnOf(child, 1, true);
+    const wake = turnOf(parent, 2, false);
+    expect(
+      database
+        .prepare("SELECT foreign_keys AS on_ FROM pragma_foreign_keys")
+        .get(),
+    ).toEqual({ on_: 1 });
+    database
+      .prepare(
+        `INSERT INTO session_child_wakes(child_turn_id, child_session_id,
+          parent_session_id, turn_state, outcome, wake_turn_id, created_at,
+          updated_at) VALUES (?, ?, ?, 'failed', 'delivered', ?, ?, ?)`,
+      )
+      .run(ended, child, parent, wake, now, now);
+
+    applyMigrations(database, VERSION, now);
+
+    expect(
+      database
+        .prepare(
+          `SELECT wake_key AS wakeKey, reason, child_session_id AS child,
+            parent_session_id AS parent, wake_turn_id AS wakeTurnId
+          FROM session_child_wakes`,
+        )
+        .all(),
+    ).toEqual([
+      { child, parent, reason: "turn", wakeKey: ended, wakeTurnId: wake },
+    ]);
+    expect(database.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     database.close();
   });
 });

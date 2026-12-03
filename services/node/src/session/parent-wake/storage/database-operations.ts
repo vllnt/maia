@@ -13,6 +13,7 @@ import {
   type PendingChildWakeBatch,
   refuseArchivedParentWakes,
   refuseSettledApprovalWakes,
+  reviveCoalescedWakes,
   settleChildWake,
 } from "./storage.js";
 
@@ -55,6 +56,7 @@ export const makeChildWakeDatabaseOperations = ({
       inImmediateTransaction(database, () => {
         refuseArchivedParentWakes(database, recordedAt);
         refuseSettledApprovalWakes(database, recordedAt);
+        reviveCoalescedWakes(database, recordedAt);
         assignChildWakeBatches(database);
         return listPendingChildWakes(database, afterRowId);
       }),
@@ -63,6 +65,7 @@ export const makeChildWakeDatabaseOperations = ({
     wrapStoreWrite(semaphore, Effect.void, (recordedAt) => {
       inImmediateTransaction(database, () => {
         settleChildWake(database, { ...input, recordedAt });
+        reviveCoalescedWakes(database, recordedAt);
       });
     }),
 });
