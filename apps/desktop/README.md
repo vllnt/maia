@@ -119,6 +119,18 @@ text works and microphone startup fails closed.
   controls are the content security policy (`script-src 'self'`, no remote
   scripts, no `unsafe-eval`) and agent output rendered as plain text or
   sanitized markdown with no raw HTML.
+- **Live HTML is not offered here.** The web UI runs HTML an agent wrote in
+  a sandboxed frame with an opaque origin
+  ([content policy](../web/README.md#html-an-agent-writes)). This shell's
+  policy keeps `frame-src 'none'`, so no frame loads and the UI shows the
+  source instead. Two things stand between the shell and that preview, and
+  neither is changed here. The frame's document needs a policy of its own
+  (inline scripts, no network), but the shell applies its one policy to every
+  asset it serves, under which the document would run nothing. And the bridge
+  commands check the window (`is_trusted_renderer_window` reads the window's
+  label and its top-level address), not the frame a call comes from, so
+  "a frame in the main window cannot reach the bridge" is not proven in this
+  code. Opening the preview here needs both, with a native test.
 - **Credentials stay native.** The Rust process reads the Node's private
   descriptor and credential and adds the bearer itself; the renderer never
   sees them. Voice uses a short-lived Gateway client token minted natively.

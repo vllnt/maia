@@ -15,14 +15,15 @@ const REGIONS =
 
 /**
  * What may scroll sideways on purpose: a code block, a table and what they
- * hold. A table cannot scroll itself, so its scroller passes too: the
+ * hold. The UI package's code block scrolls in a region it labels
+ * "<language> code", around its `pre`. A table cannot scroll itself, so its scroller passes too: the
  * element whose direct child is a table and whose `overflow-x` is `auto` or
  * `scroll` (`scanOverflow`). A box that holds a table without scrolling it,
  * and spills it, still fails; a scroller wider than its parent fails on the
  * parent.
  */
 const SIDEWAYS_OK =
-  "pre, pre *, table, table *, [role=table], [role=table] *, [role=grid], [role=grid] *";
+  "pre, pre *, [role=region][aria-label$=' code'], table, table *, [role=table], [role=table] *, [role=grid], [role=grid] *";
 
 /** Overlays that must stay inside the window. */
 const OVERLAYS =

@@ -2,7 +2,7 @@ import { AIToolCallDisplay } from "@vllnt/ui";
 
 import type { ConversationMessage } from "../..";
 import { PrincipalAvatar } from "../../people";
-import { type LinkContext, MessageBody } from "../message";
+import { HtmlPreviews, type LinkContext, MessageBody } from "../message";
 import type { MentionSource } from "../multiplayer";
 
 const BUBBLE =
@@ -77,7 +77,11 @@ const DeliveryLine = ({
     </p>
   );
 
-/** A tool the agent ran, as the UI package's tool call: its name and output. */
+/**
+ * A tool the agent ran, as the UI package's tool call: its name and output,
+ * and under it a preview of each HTML block the output fences, which starts
+ * on its source.
+ */
 export const ToolMessage = ({
   message,
 }: {
@@ -89,6 +93,7 @@ export const ToolMessage = ({
       status="complete"
       toolName={message.name}
     />
+    <HtmlPreviews text={message.output} />
     <CutShort truncated={message.truncated} />
   </div>
 );
