@@ -250,16 +250,12 @@ export const detectSystemConnections = (
   });
 
 /**
- * A Claude endpoint lives in its settings, which Claude Sessions do not
- * load, and a Codex `env_key` names a variable Sessions do not inherit, so
- * neither would reach the endpoint yet.
+ * A Codex `env_key` names a variable Sessions do not inherit, so it would
+ * not reach the endpoint. A credential helper the CLI's config names runs
+ * inside the CLI, so setup adopts it as the CLI's own config (D-456).
  */
-const endpointSkip = (item: DetectedExecutor): SkipReason | undefined => {
-  if (item.executor === EXECUTOR_IDS.claudeCode) return "settings-endpoint";
-  return item.endpoint?.credential === "env-key"
-    ? "env-key-endpoint"
-    : undefined;
-};
+const endpointSkip = (item: DetectedExecutor): SkipReason | undefined =>
+  item.endpoint?.credential === "env-key" ? "env-key-endpoint" : undefined;
 
 /** Why setup leaves a CLI alone, if it does. */
 const skipReason = ({
@@ -486,6 +482,9 @@ const createConnection = Effect.fn("Connection.createSystemConnection")(
             "connection",
           ),
           configRootKind: "system-default",
+          ...(input.item.endpoint?.credential === "helper"
+            ? { endpointHost: input.item.endpoint.host }
+            : {}),
           executor: input.item.executor,
           maxConcurrentSessions: planned.maxConcurrentSessions,
           name: planned.name,

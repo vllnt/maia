@@ -128,9 +128,13 @@ export const connectLocalNode: CliNodeConnector = (options) =>
     Effect.flatMap((sdk) => sdk.connectNodeApiEffect(options)),
   );
 
-/** A local failure that is already the protocol error the command reports. */
+/**
+ * A local failure that is already the protocol error the command reports; a
+ * failed discovery keeps the SDK's reason beside it.
+ */
 class CliLocalNodeError extends Data.TaggedError("CliLocalNodeError")<{
   readonly error: ProtocolError;
+  readonly reason?: NodeDiscoveryFailure["reason"];
 }> {}
 
 // The protocol's SESSION_CREDENTIAL_VARIABLE and SESSION_NODE_ORIGIN_VARIABLE.
@@ -291,6 +295,7 @@ const explained = (error: unknown, profile: string | undefined) =>
         ? error
         : new CliLocalNodeError({
             error: discoveryUnavailable(failure, profile),
+            reason: failure.reason,
           });
     },
   );
@@ -308,6 +313,12 @@ export const discoveryError = (error: unknown): ProtocolError | undefined =>
   error instanceof CliLocalNodeError && error.error.code === "node_unavailable"
     ? error.error
     : undefined;
+
+/** The SDK's reason for a failed local discovery, if `error` is one. */
+export const discoveryReason = (
+  error: unknown,
+): NodeDiscoveryFailure["reason"] | undefined =>
+  error instanceof CliLocalNodeError ? error.reason : undefined;
 
 const localOperationError = (code: string): ProtocolError | undefined => {
   if (code === "deadline_exceeded") return LOCAL_DEADLINE_ERROR;

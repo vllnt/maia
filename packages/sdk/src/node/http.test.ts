@@ -7,10 +7,16 @@ import {
   NODE_API_OPERATION_PATH,
   type ProtocolRequestEnvelope,
 } from "@maiaos/protocol";
-import { Cause, type Duration, Effect, Exit, Fiber } from "effect";
+import { Cause, type Duration, Effect, Exit, Fiber, Queue } from "effect";
 import { TestClock } from "effect/testing";
 
-import { makeNodeApiHttpRequest } from "./http.js";
+import { classifyClientError } from "../request/index.js";
+
+import {
+  makeNodeApiEffectTransport,
+  makeNodeApiHttpRequest,
+  type NodeApiEffectCredential,
+} from "./http.js";
 
 const origin = "http://127.0.0.1:9";
 
@@ -199,4 +205,157 @@ void test("an operation that hashes no binary keeps the 5 s deadline", async () 
   assert.ok(
     timedOut(await outcomeAfter("integration.plan.pi-rpc", "6 seconds")),
   );
+});
+
+const ENDPOINT = {
+  observationPath: NODE_API_OBSERVATION_PATH,
+  operationPath: NODE_API_OPERATION_PATH,
+  origin,
+  transport: "http-websocket",
+} as const;
+const TOKEN = Buffer.alloc(32, 17).toString("base64url");
+
+/** The Node's answer to `messageId`, as the loopback listener sends it. */
+const answerTo = (messageId: string): Response => {
+  const response = new Response(
+    JSON.stringify({
+      correlationId: messageId,
+      kind: "response",
+      messageId: "response_held",
+      payload: {
+        error: { code: "saturated", message: "Busy.", retryable: true },
+        ok: false,
+      },
+      protocolVersion: MAIA_PROTOCOL_VERSION,
+    }),
+    { headers: new Headers([["content-type", "application/json"]]) },
+  );
+  Object.defineProperty(response, "url", {
+    value: `${origin}${NODE_API_OPERATION_PATH}`,
+  });
+  return response;
+};
+
+/**
+ * A fetch that holds every call until the test answers it. Each call puts a
+ * function that answers it on `dispatched`, so the test waits on the call.
+ */
+const queuedFetch = (dispatched: Queue.Queue<() => void>) => {
+  const fetch: typeof globalThis.fetch = (_input, init) => {
+    const held = Promise.withResolvers<Response>();
+    const body = typeof init?.body === "string" ? init.body : "{}";
+    const { messageId } = JSON.parse(body) as { readonly messageId: string };
+    Queue.offerUnsafe(dispatched, () => {
+      held.resolve(answerTo(messageId));
+    });
+    return held.promise;
+  };
+  return fetch;
+};
+
+const numberedEnvelope = (index: number): ProtocolRequestEnvelope<unknown> => ({
+  ...envelope("node.status"),
+  messageId: `request_held_${String(index)}`,
+});
+
+void test("a request past the in-flight bound is refused as saturated before fetch, and admitted once one finishes", () =>
+  Effect.gen(function* () {
+    const dispatched = yield* Queue.unbounded<() => void>();
+    const transport = makeNodeApiEffectTransport({
+      credential: TOKEN,
+      endpoint: ENDPOINT,
+      fetch: queuedFetch(dispatched),
+    });
+    const inFlight = yield* Effect.forEach(
+      Array.from({ length: 8 }, (_, index) => index),
+      (index) => Effect.forkChild(transport.request(numberedEnvelope(index))),
+    );
+    const answers = yield* Effect.forEach(inFlight, () =>
+      Queue.take(dispatched),
+    );
+    const refused = yield* Effect.flip(transport.request(numberedEnvelope(8)));
+    assert.equal(refused.code, "saturated");
+    assert.equal(
+      refused.message,
+      "The Maia Node API transport reached its concurrency limit.",
+    );
+    assert.equal(
+      classifyClientError(refused, { mutation: true }).kind,
+      "offline",
+    );
+    assert.equal(yield* Queue.size(dispatched), 0);
+    const [answerFirst] = answers;
+    const [first] = inFlight;
+    assert.ok(answerFirst !== undefined && first !== undefined);
+    answerFirst();
+    yield* Fiber.join(first);
+    const admitted = yield* Effect.forkChild(
+      transport.request(numberedEnvelope(9)),
+    );
+    (yield* Queue.take(dispatched))();
+    const answer: unknown = yield* Fiber.join(admitted);
+    assert.deepEqual(
+      typeof answer === "object" && answer !== null
+        ? Reflect.get(answer, "correlationId")
+        : undefined,
+      "request_held_9",
+    );
+  }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));
+
+void test("a credential that never arrives fails at the deadline before dispatch, so a mutation is offline", () =>
+  Effect.gen(function* () {
+    const dispatched = yield* Queue.unbounded<() => void>();
+    const transport = makeNodeApiEffectTransport({
+      credential: Effect.never,
+      endpoint: ENDPOINT,
+      fetch: queuedFetch(dispatched),
+    });
+    const fiber = yield* Effect.forkChild(
+      Effect.flip(transport.request(numberedEnvelope(0))),
+    );
+    yield* TestClock.adjust("6 seconds");
+    const error = yield* Fiber.join(fiber);
+    assert.equal(error.code, "deadline_exceeded");
+    assert.equal(
+      error.message,
+      "The Maia Node API request deadline expired before dispatch.",
+    );
+    assert.equal(yield* Queue.size(dispatched), 0);
+    assert.deepEqual(classifyClientError(error, { mutation: true }), {
+      _tag: "MaiaError",
+      code: "deadline_exceeded",
+      kind: "offline",
+      retryable: true,
+    });
+  }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));
+
+const LEAKY_CAUSE = "/home/user/.maia/credential is unreadable";
+
+const FAILING_CREDENTIALS: readonly (readonly [
+  string,
+  NodeApiEffectCredential,
+])[] = [
+  ["an Effect source", Effect.fail(new Error(LEAKY_CAUSE))],
+  ["a Promise source", () => Promise.reject(new Error(LEAKY_CAUSE))],
+];
+
+FAILING_CREDENTIALS.forEach(([name, credential]) => {
+  void test(`a failing credential from ${name} fails before fetch and keeps the cause out of the message`, () =>
+    Effect.gen(function* () {
+      const dispatched = yield* Queue.unbounded<() => void>();
+      const error = yield* Effect.flip(
+        makeNodeApiEffectTransport({
+          credential,
+          endpoint: ENDPOINT,
+          fetch: queuedFetch(dispatched),
+        }).request(numberedEnvelope(0)),
+      );
+      assert.equal(error.code, "transport_failure");
+      assert.equal(
+        error.message,
+        "The Maia Node API credential is unavailable.",
+      );
+      assert.equal(String(error).includes("/home"), false);
+      assert.equal(yield* Queue.size(dispatched), 0);
+    }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));
 });

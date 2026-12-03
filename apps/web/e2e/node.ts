@@ -22,6 +22,7 @@ import type { LocalNodeClient } from "@maiaos/sdk";
 import { connectNodeApi } from "@maiaos/sdk/node";
 
 import { heldAtAdmission, printedRefusal } from "./admission.ts";
+import { CODEX_DRIVER_VERSION } from "./codex-driver.ts";
 import { appendRunLog, lineSplitter } from "./run-log.ts";
 import { stopUnlessEnded } from "./stop.ts";
 
@@ -105,7 +106,7 @@ const environmentOf = (
         ["MAIA_NODE_TEST_CODEX_EXECUTABLE_SHA256"]: createHash("sha256")
           .update(executableOf(options.codexDriver))
           .digest("hex"),
-        ["MAIA_NODE_TEST_CODEX_EXECUTABLE_VERSION"]: "0.153.4",
+        ["MAIA_NODE_TEST_CODEX_EXECUTABLE_VERSION"]: CODEX_DRIVER_VERSION,
         ["MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION"]: "1",
       }),
   // The test hook that lets a test-mode Linux Node run Git for a Project.

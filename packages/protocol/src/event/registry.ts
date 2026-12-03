@@ -274,6 +274,9 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "interrupt.outcome-unknown",
       "interrupt.settled",
       "steered",
+      "promoted",
+      "promote.lost",
+      "edited",
     ],
   ],
   [

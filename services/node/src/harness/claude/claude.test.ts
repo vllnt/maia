@@ -184,6 +184,8 @@ type HostRun = {
   readonly arguments_?: readonly string[];
   readonly configRoot?: Connection["configRoot"];
   readonly dependencies?: Partial<ClaudeExecutorDependencies>;
+  /** The custom endpoint `maia setup` recorded from the CLI's own settings. */
+  readonly endpoint?: NonNullable<Connection["endpoint"]>;
   /** What Claude answers to initialize; a Max subscription when absent. */
   readonly initialization?: () => Promise<unknown>;
 };
@@ -205,9 +207,10 @@ const launchHost = async (input: HostRun = {}): Promise<LaunchLog> => {
     manager: makeTestProcessResourceManager().manager,
     query: quietQuery(input.arguments_ ?? [], input.initialization),
     readConnection: () =>
-      Effect.succeed(
-        connection(input.configRoot ?? { kind: "system-default" }),
-      ),
+      Effect.succeed({
+        ...connection(input.configRoot ?? { kind: "system-default" }),
+        ...(input.endpoint === undefined ? {} : { endpoint: input.endpoint }),
+      }),
     recordLimit: () => Effect.void,
     resolveExecutable: () => Effect.succeed({ executable: claude }),
     ...input.dependencies,
@@ -306,6 +309,82 @@ describe("Claude Code host-authority Session", () => {
     ).toEqual([]);
     expect(launch.argv).toContain("--setting-sources=user,project,local");
     expect(JSON.stringify([launch.argv, launch.env])).not.toContain(key);
+  });
+
+  it("runs an account adopted from the CLI's settings with their base URL and helper in effect, never running the helper or setting a key", async () => {
+    const home = await mkdtemp(join(directory, "home-"));
+    await mkdir(join(home, ".claude"), { recursive: true });
+    const ran = join(home, "helper-ran");
+    const helper = join(home, "print-key");
+    await writeFile(helper, `#!/bin/sh\ntouch '${ran}'\necho key\n`, {
+      mode: 0o700,
+    });
+    const endpoint = "https://proxy.example.test:8317";
+    await writeFile(
+      join(home, ".claude", "settings.json"),
+      JSON.stringify({
+        apiKeyHelper: helper,
+        env: { ["ANTHROPIC_BASE_URL"]: endpoint },
+      }),
+    );
+    const launch = await launchHost({
+      dependencies: {
+        environment: Object.fromEntries([
+          ...Object.entries(nodeEnvironment),
+          ["HOME", home],
+        ]),
+      },
+      endpoint: { credential: "cli-config", host: "proxy.example.test:8317" },
+    });
+    expect(launch.userSettings).toEqual({
+      apiKeyHelper: helper,
+      env: { ["ANTHROPIC_BASE_URL"]: endpoint },
+    });
+    expect(launch.env.HOME).toBe(home);
+    expect(
+      Object.keys(launch.env).filter((name) =>
+        /^(ANTHROPIC|CLAUDE_CONFIG|MAIA_GATEWAY)/u.test(name),
+      ),
+    ).toEqual([]);
+    expect(launch.argv).toContain("--setting-sources=user,project,local");
+    expect(
+      await readFile(ran, "utf8").then(
+        () => "ran",
+        () => "never ran",
+      ),
+    ).toBe("never ran");
+  });
+
+  it("refuses a worker Session on such an account: the worker profile loads no user settings", async () => {
+    const { hostAuthority: _host, ...worker } = activation(directory, {});
+    const error = await Effect.runPromise(
+      Effect.flip(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: { ...worker, access: "write" },
+            dependencies: {
+              environment: nodeEnvironment,
+              maiaVersion: "0.0.0",
+              manager: makeTestProcessResourceManager().manager,
+              query: quietQuery([]),
+              readConnection: () =>
+                Effect.succeed({
+                  ...connection({ kind: "system-default" }),
+                  endpoint: {
+                    credential: "cli-config",
+                    host: "proxy.example.test",
+                  },
+                }),
+              recordLimit: () => Effect.void,
+              resolveExecutable: () =>
+                Effect.die("A refused Session resolves no executable."),
+            },
+          }),
+        ),
+      ),
+    );
+    expect(error).toMatchObject({ code: "configuration_invalid" });
+    expect(error.message).toContain("host-authority Session");
   });
 
   it("authenticates as the user configured it: no subscription metadata is not a refusal", async () => {

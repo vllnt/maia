@@ -362,6 +362,153 @@ it.effect(
   HANG_GUARD_MS,
 );
 
+it.effect(
+  "promotes and edits through the SDK client over the Node API, one receipt each, around a send-now the Node API takes",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const client = yield* serveClient(fixture);
+      const sessionId = yield* seedReadySession(fixture);
+      const [first = "", second = "", third = ""] = yield* seedQueuedTurns(
+        fixture,
+        sessionId,
+        3,
+      );
+      const queued = () =>
+        Effect.promise(() => client.listTurnQueue({ sessionId }, options()));
+      const order = () =>
+        queued().pipe(Effect.map(({ queue }) => queue.map(({ id }) => id)));
+
+      const promote = {
+        commandId: "command_queue_promote",
+        expectedRevision: "1",
+        turnId: third,
+      };
+      const promoted = yield* Effect.promise(() =>
+        client.promoteQueuedTurn(promote, options()),
+      );
+      expect(promoted).toMatchObject({
+        delivery: "new",
+        outcome: "promoted",
+        turn: { id: third, revision: "2", state: "queued" },
+      });
+      expect(promoted.path).toBeUndefined();
+      expect(yield* order()).toEqual([third, first, second]);
+      const promotedAgain = yield* Effect.promise(() =>
+        client.promoteQueuedTurn(promote, options()),
+      );
+      expect(promotedAgain.delivery).toBe("duplicate");
+      expect(promotedAgain.receipt.receiptId).toBe(promoted.receipt.receiptId);
+      expect(yield* order()).toEqual([third, first, second]);
+
+      const edit = {
+        commandId: "command_queue_edit",
+        expectedRevision: "1",
+        input: { text: "Prompt 0, edited", type: "text" as const },
+        turnId: first,
+      };
+      const edited = yield* Effect.promise(() =>
+        client.editQueuedTurn(edit, options()),
+      );
+      expect(edited).toMatchObject({
+        delivery: "new",
+        turn: { id: first, input: edit.input, revision: "2", state: "queued" },
+      });
+      const afterEdit = yield* queued();
+      expect(afterEdit.queue.map(({ id }) => id)).toEqual([
+        third,
+        first,
+        second,
+      ]);
+      expect(afterEdit.queue[1]).toMatchObject({
+        inputPreview: "Prompt 0, edited",
+        revision: "2",
+      });
+      const editedAgain = yield* Effect.promise(() =>
+        client.editQueuedTurn(edit, options()),
+      );
+      expect(editedAgain.delivery).toBe("duplicate");
+      expect(editedAgain.receipt.receiptId).toBe(edited.receipt.receiptId);
+      const stale = yield* refusal(() =>
+        client.editQueuedTurn(
+          { ...edit, commandId: "command_queue_edit_stale" },
+          options(),
+        ),
+      );
+      expect(stale.remoteError).toMatchObject({ code: "storage_conflict" });
+
+      const { session } = yield* fixture.database.showSession(sessionId);
+      const sendNow = {
+        commandId: "command_queue_now",
+        delivery: "now" as const,
+        expectedRevision: session.revision,
+        input: { text: "Prompt now", type: "text" as const },
+        sessionId,
+      };
+      const unserved = yield* refusal(() =>
+        client.sendTurn(sendNow, options()),
+      );
+      expect(unserved.remoteError).toMatchObject({
+        code: "command_not_implemented",
+        message: "Managed Pi turns are not enabled by this node.",
+      });
+      const now = yield* fixture.database.sendTurn({
+        actorId,
+        parameters: sendNow,
+        requestDigest: turnSendRequestDigest(sendNow),
+      });
+      expect(now).toMatchObject({
+        delivery: "new",
+        turn: { state: "queued" },
+      });
+      expect(now.path).toBeUndefined();
+      expect(yield* order()).toEqual([now.turn.id, third, first, second]);
+
+      const dispatched = yield* fixture.database.claimNextQueuedTurn(sessionId);
+      expect(dispatched?.id).toBe(now.turn.id);
+      const lost = yield* Effect.promise(() =>
+        client.promoteQueuedTurn(
+          {
+            commandId: "command_queue_promote_lost",
+            expectedRevision: "1",
+            turnId: now.turn.id,
+          },
+          options(),
+        ),
+      );
+      expect(lost).toMatchObject({
+        delivery: "new",
+        outcome: "already_dispatched",
+        turn: { id: now.turn.id, state: "dispatching" },
+      });
+      const left = yield* refusal(() =>
+        client.editQueuedTurn(
+          {
+            commandId: "command_queue_edit_left",
+            expectedRevision: "1",
+            input: { text: "Too late", type: "text" },
+            turnId: now.turn.id,
+          },
+          options(),
+        ),
+      );
+      expect(left.remoteError).toMatchObject({ code: "turn_not_queued" });
+      const kept = yield* fixture.database.showTurn(now.turn.id);
+      expect(kept.turn.input).toEqual({ text: "Prompt now", type: "text" });
+      expect(yield* order()).toEqual([third, first, second]);
+
+      const receipts = yield* Effect.forEach(
+        ["turn.queue.promote", "turn.queue.edit", "turn.send"] as const,
+        (method) =>
+          Effect.promise(() =>
+            client.listReceipts({ limit: 10, method }, options()),
+          ),
+      );
+      expect(receipts.map(({ items }) => items.length)).toEqual([2, 1, 4]);
+    }).pipe(Effect.scoped),
+  HANG_GUARD_MS,
+);
+
 const FAKE_VALUE = "not-a-real-secret-0000";
 const SECRET_NAME = "deploy_key";
 

@@ -73,10 +73,13 @@ export type PiManagedSessionActivationInput = {
   readonly commandId: string;
   readonly nodePrivateRoot: string;
   /**
-   * Called when the tries of a recovering Session ran out, so the owner can
-   * record why it stays recovering. A failed record leaves a log line.
+   * Called with the last try's error when the tries of a recovering Session
+   * ran out, so the owner can record why it stays recovering. A failed record
+   * leaves a log line.
    */
-  readonly onExhausted?: Effect.Effect<void, NodeRuntimeError>;
+  readonly onExhausted?: (
+    cause: NodeRuntimeError,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   readonly onFailed: (
     reason: "activation_failed" | "runtime_exited",
     failure?: FailureDetail,
