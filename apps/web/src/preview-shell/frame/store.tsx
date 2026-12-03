@@ -25,6 +25,8 @@ export type DraftStore = {
  * right panel).
  */
 export type PreviewStore = {
+  /** Reads what a Session takes and the files a person picks; absent where no message can carry files. */
+  readonly attachments?: ShellSource["attachments"];
   /** Removes a queued message on `route`; absent where nothing can. */
   readonly cancelQueued?: ShellSource["cancelQueued"];
   readonly data: PreviewData;

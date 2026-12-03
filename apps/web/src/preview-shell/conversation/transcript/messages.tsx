@@ -1,4 +1,5 @@
 import { AIToolCallDisplay } from "@vllnt/ui";
+import { Paperclip } from "lucide-react";
 
 import type { ConversationMessage } from "../..";
 import { PrincipalAvatar } from "../../people";
@@ -98,6 +99,17 @@ export const ToolMessage = ({
   </div>
 );
 
+/** The images a person's message carried, as one quiet line under it. */
+const ImagesLine = ({ images }: { readonly images?: number }) =>
+  images === undefined ? null : (
+    <p
+      className={`${META} flex items-center gap-x-1 text-[oklch(var(--shell-text-secondary))]`}
+    >
+      <Paperclip aria-hidden="true" className="h-3 w-3" strokeWidth={1.5} />
+      {images === 1 ? "1 image attached" : `${String(images)} images attached`}
+    </p>
+  );
+
 const principalIn = (
   source: MentionSource | undefined,
   id: string | undefined,
@@ -129,6 +141,9 @@ export const PersonMessage = ({
         text={message.text}
       />
       <CutShort truncated={message.truncated} />
+      <ImagesLine
+        {...(message.images === undefined ? {} : { images: message.images })}
+      />
       {message.delivery === undefined ? null : (
         <DeliveryLine delivery={message.delivery} onRetry={onRetry} />
       )}

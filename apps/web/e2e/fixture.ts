@@ -69,6 +69,10 @@ export type Fixture = {
 /** The reply the stand-in gives a plain turn. */
 export const replyTo = (words: string) => `Heard: ${words}`;
 
+/** The stand-in Codex's reply to words sent with images of these media types. */
+export const replyWithImages = (words: string, mediaTypes: readonly string[]) =>
+  `Heard: ${words} [images: ${mediaTypes.join(", ")}]`;
+
 /** A long line of code with no break, for the transcript's overflow checks. */
 export const LONG_CODE_LINE = `const ${"veryLongIdentifier".repeat(12)} = await readTheWholeFile("apps/web/src/preview-shell/frame/a/deeply/nested/folder/with/a/long/path/component.tsx");`;
 

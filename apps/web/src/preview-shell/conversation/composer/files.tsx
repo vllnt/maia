@@ -1,0 +1,148 @@
+import { Paperclip, Plus, X } from "lucide-react";
+import type { ReactNode } from "react";
+
+import type { ComposerAttach } from "../attachments";
+
+const SIDE =
+  "mb-[0.6875rem] inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full outline-none";
+
+const LINE =
+  "m-0 px-1 text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)]";
+
+/**
+ * The "+" on the left: a file chooser for the images the Session takes.
+ * Off, it says why in its name and title; with no attach at all it says
+ * attaching is not available here.
+ */
+const AttachButton = ({ attach }: { readonly attach?: ComposerAttach }) => {
+  if (attach?.off === undefined && attach !== undefined)
+    return (
+      <label
+        className={`${SIDE} cursor-pointer text-[oklch(var(--shell-text-secondary))] focus-within:ring-2 focus-within:ring-[oklch(var(--shell-text-primary))] hover:bg-[oklch(var(--shell-row-hover))]`}
+        title="Attach images"
+      >
+        <input
+          accept={attach.accept}
+          aria-label="Attach files"
+          className="sr-only"
+          multiple
+          onChange={(event) => {
+            attach.onAdd([...(event.target.files ?? [])]);
+            event.target.value = "";
+          }}
+          type="file"
+        />
+        <Plus aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
+      </label>
+    );
+  const label =
+    attach?.off === undefined
+      ? "Attach (not available yet)"
+      : `Attach files: ${attach.off}`;
+  return (
+    <button
+      aria-label={label}
+      className={`${SIDE} text-[oklch(var(--shell-text-secondary))]`}
+      disabled
+      title={attach?.off}
+      type="button"
+    >
+      <Plus aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
+    </button>
+  );
+};
+
+/** The files the next message carries, each with its size and a Remove. */
+const FileChips = ({ attach }: { readonly attach?: ComposerAttach }) =>
+  attach === undefined || attach.chips.length === 0 ? null : (
+    <ul aria-label="Attached files" className="flex flex-wrap gap-1.5 px-1">
+      {attach.chips.map(({ id, name, size }) => (
+        <li
+          className="inline-flex max-w-full items-center gap-x-1.5 rounded-[var(--radius-control)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] py-0.5 pl-2 pr-0.5 text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-primary))]"
+          key={id}
+        >
+          <Paperclip
+            aria-hidden="true"
+            className="h-3 w-3 shrink-0 text-[oklch(var(--shell-text-secondary))]"
+            strokeWidth={1.5}
+          />
+          <span className="min-w-0 truncate">{name}</span>
+          <span className="shrink-0 text-[oklch(var(--shell-text-secondary))]">
+            {size}
+          </span>
+          <button
+            aria-label={`Remove ${name}`}
+            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]"
+            onClick={() => {
+              attach.onRemove(id);
+            }}
+            type="button"
+          >
+            <X aria-hidden="true" className="h-3 w-3" strokeWidth={1.5} />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+
+/** Why the last add left a file out, in plain words. */
+const FileProblem = ({ attach }: { readonly attach?: ComposerAttach }) =>
+  attach?.problem === undefined ? null : (
+    <p className={`${LINE} text-[oklch(var(--status-failed))]`} role="alert">
+      {attach.problem}
+    </p>
+  );
+
+/** The files a drop or a paste carries, or none. */
+const filesOf = (transfer: DataTransfer | null): readonly File[] =>
+  transfer === null ? [] : [...transfer.files];
+
+/**
+ * The composer's box with the "+" first and, over it, the held files and
+ * why the last add left one out. Files dropped on the box or pasted into
+ * it go to the attach's `onAdd`; with no attach, a drop or a paste keeps
+ * its default.
+ */
+export const FileBox = ({
+  attach,
+  children,
+}: {
+  readonly attach?: ComposerAttach;
+  readonly children: ReactNode;
+}) => {
+  const take = (transfer: DataTransfer | null, prevent: () => void) => {
+    const files = filesOf(transfer);
+    if (attach === undefined || files.length === 0) return;
+    prevent();
+    attach.onAdd(files);
+  };
+  return (
+    <>
+      <FileChips {...(attach === undefined ? {} : { attach })} />
+      <FileProblem {...(attach === undefined ? {} : { attach })} />
+      <div
+        className="flex min-h-[var(--shell-composer-h)] items-end gap-x-2 rounded-[var(--shell-composer-radius)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-3 focus-within:border-[oklch(var(--shell-text-muted))]"
+        onDragOver={(event) => {
+          if (
+            attach !== undefined &&
+            event.dataTransfer.types.includes("Files")
+          )
+            event.preventDefault();
+        }}
+        onDrop={(event) => {
+          take(event.dataTransfer, () => {
+            event.preventDefault();
+          });
+        }}
+        onPaste={(event) => {
+          take(event.clipboardData, () => {
+            event.preventDefault();
+          });
+        }}
+      >
+        <AttachButton {...(attach === undefined ? {} : { attach })} />
+        {children}
+      </div>
+    </>
+  );
+};

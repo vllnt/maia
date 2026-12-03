@@ -21,6 +21,10 @@ export const CODEX_DRIVER_VERSION = "0.153.4";
  * - `Fail: <words>` ends the turn as failed.
  * - `Wait: <words>` keeps its command running for 20 seconds before it
  *   ends, so a page can show a Session at work.
+ *
+ * A turn whose input carries images keeps them on its user message, as
+ * Codex does, and its reply names their media types after the words
+ * ("Heard: <words> [images: image/png]"), so a test sees what reached it.
  */
 export const CODEX_DRIVER_SOURCE = `
 const { existsSync, readFileSync, writeFileSync } = require("node:fs");
@@ -69,10 +73,13 @@ const reply = (threadId, turnId, text) => {
   item(threadId, turnId, { id: nextId("item"), text, type: "agentMessage" });
   send({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
 };
+const imagesOf = (params) => (params.input ?? []).filter((part) => part.type === "image" && typeof part.url === "string");
+const heardOf = (words, images) => images.length === 0 ? "Heard: " + words : "Heard: " + words + " [images: " + images.map((part) => part.url.slice(5, part.url.indexOf(";"))).join(", ") + "]";
 const run = (turnId, { threadId, ...params }) => {
   const words = wordsOf(params);
+  const images = imagesOf(params);
   const state = stateOf(threadId);
-  save(threadId, { ...state, items: [...state.items, { content: [{ text: words, type: "text" }], id: nextId("item"), type: "userMessage" }] });
+  save(threadId, { ...state, items: [...state.items, { content: [{ text: words, type: "text" }, ...images.map(({ url }) => ({ type: "image", url }))], id: nextId("item"), type: "userMessage" }] });
   usage(threadId, turnId, words);
   if (words.startsWith("Fail:")) {
     send({ method: "error", params: { error: { message: "The stand-in failed the turn." }, threadId, turnId, willRetry: false } });
@@ -89,7 +96,7 @@ const run = (turnId, { threadId, ...params }) => {
   send({ method: "item/started", params: { item: { ...command, aggregatedOutput: null, exitCode: null, status: "inProgress" }, threadId, turnId } });
   const finish = () => {
     item(threadId, turnId, command);
-    reply(threadId, turnId, "Heard: " + words);
+    reply(threadId, turnId, heardOf(words, images));
   };
   if (words.startsWith("Wait:")) setTimeout(finish, 20000);
   else finish();

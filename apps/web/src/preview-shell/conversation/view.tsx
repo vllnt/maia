@@ -15,6 +15,7 @@ import type { Principal } from "../people";
 import { HereNowStrip } from "../presence";
 
 import type { Answer } from "./answer";
+import type { ComposerAttach } from "./attachments";
 import type { CommandName, PanelTab, Reach } from "./commands";
 import { resolveCommand } from "./commands";
 import {
@@ -48,6 +49,8 @@ import { Transcript, TurnFooter } from "./transcript";
 import type { PickerOptions, SwitchTarget } from "..";
 
 export type ConversationViewProps = {
+  /** The files the next message carries and the "+" that adds them; absent leaves the "+" off. */
+  readonly attach?: ComposerAttach;
   /** What the picker has selected now; it starts from `subject.picker`. */
   readonly choice: PickerChoice;
   /** The unsent text. The caller owns it, so it can outlive the view. */
@@ -216,7 +219,7 @@ const Foot = ({
   onLeave,
   ...props
 }: ConversationViewProps & { readonly onLeave: () => void }) => {
-  const { choice, draft, mentions, onChoose, onDraftChange } = props;
+  const { attach, choice, draft, mentions, onChoose, onDraftChange } = props;
   const { onOpenPanel, onSend, onStop, onSwitch } = props;
   const { onRemoveQueued, onTargetChange, onToggleMode, pickerOptions } = props;
   const { queued, refusal, sending, sendMode, subject, targets } = props;
@@ -236,6 +239,7 @@ const Foot = ({
   return (
     <footer className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-composer-inset-x)] pb-[max(var(--shell-chat-foot-pad-b),env(safe-area-inset-bottom))]">
       <Composer
+        {...(attach === undefined ? {} : { attach })}
         draft={draft}
         focusOnMount={openFocusOf(subject.kind) === "composer"}
         mentions={mentions}
