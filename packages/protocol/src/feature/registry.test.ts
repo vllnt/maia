@@ -7,6 +7,7 @@ import { operationParametersJsonSchemas } from "../coordinator-tool/index.js";
 import {
   AGENT_REQUEST_OPERATION_IDS,
   LOCAL_NODE_REQUEST_METHODS,
+  localNodeRequestPayloadSchema,
 } from "../local-node/index.js";
 import {
   VOICE_ORCHESTRATOR_ASK_AUTHORITY,
@@ -414,6 +415,46 @@ test("describes every request method, so a method with no entry fails here by na
   assert.deepEqual(
     LOCAL_NODE_REQUEST_METHODS.filter((method) => !described.has(method)),
     [],
+  );
+});
+
+/**
+ * Methods whose parameters are a union: the member tag fails first, so the
+ * refusal does not reach the unexpected key. Each member is still exact.
+ */
+const UNION_PARAMETER_METHODS = [
+  "execution.placement.create",
+  "execution.placement.show",
+  "interaction.create",
+  "runtime.probe",
+  "terminal.create",
+  "voice.orchestrator.context.show",
+  "workspace.execution.configure",
+];
+
+/** Each request method's refusal of `parameters`, or none when it accepts them. */
+const refusalOf = (parameters: unknown) =>
+  LOCAL_NODE_REQUEST_METHODS.map((method) => {
+    const result = localNodeRequestPayloadSchema.safeParse({
+      method,
+      parameters,
+    });
+    return { method, refusal: result.success ? undefined : result.error };
+  });
+
+test("refuses an unexpected parameter key and a parameter list for every request method, naming the key", () => {
+  const extra = refusalOf({ ["zz_unexpected"]: true });
+  assert.deepEqual(
+    [...extra, ...refusalOf([])]
+      .filter(({ refusal }) => refusal === undefined)
+      .map(({ method }) => method),
+    [],
+  );
+  assert.deepEqual(
+    extra
+      .filter(({ refusal }) => !String(refusal).includes("zz_unexpected"))
+      .map(({ method }) => method),
+    UNION_PARAMETER_METHODS,
   );
 });
 
