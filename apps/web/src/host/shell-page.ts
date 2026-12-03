@@ -12,9 +12,17 @@ import {
 
 import {
   Connection,
+  type ConnectionService,
+  type Fault,
+  LOCAL_SHELL_NODE,
+  makeNodeSwitch,
   makeShellConnection,
+  type NodeEntry,
+  type NodeSwitch,
   type PageConnection,
+  readNode,
   type ShellBridge,
+  shellNodesOf,
 } from "../connection";
 
 import {
@@ -33,8 +41,38 @@ export type ShellParts = {
   readonly reportReady: Effect.Effect<void>;
 };
 
+/**
+ * What a host that reaches more than one Node offers: the Node this page's
+ * connection reaches, every Node the host lists, and the pick of another.
+ * Picking one gives the page that Node's connection. Nothing here names a
+ * transport: the host's `open` reads a Node's route, and nothing else does.
+ */
+export type NodeChoice = {
+  readonly current: NodeEntry;
+  /** Read through the Node that lists them, whichever Node the page shows. */
+  readonly list: Effect.Effect<readonly NodeEntry[], Fault>;
+  readonly select: (entry: NodeEntry) => void;
+};
+
 /** A page's connection, with the shell's parts where a shell hosts it. */
-export type HostPage = PageConnection & { readonly shell?: ShellParts };
+export type HostPage = PageConnection & {
+  /** Present where the host reaches more than one Node. */
+  readonly nodes?: NodeChoice;
+  readonly shell?: ShellParts;
+};
+
+/** A connection and the runtime every program of its page runs in. */
+const pageOf = (connection: ConnectionService): PageConnection => ({
+  connection,
+  runtime: ManagedRuntime.make(Layer.succeed(Connection, connection)),
+});
+
+/** The Nodes a shell lists, read through its own Node's registry. */
+const shellNodeList = (local: ConnectionService) =>
+  readNode((client, options) => client.listRemoteNodes({}, options)).pipe(
+    Effect.map(shellNodesOf),
+    Effect.provideService(Connection, local),
+  );
 
 /** The live reads run while the Node is ready: the sign-in state follows the boot screen. */
 const signedInWhileReady = (boot: Boot, status: SignInStatus) =>
@@ -45,60 +83,124 @@ const signedInWhileReady = (boot: Boot, status: SignInStatus) =>
   );
 
 /**
- * The page of a window a shell hosts: it asks the shell once what it
- * offers, then runs the boot screen's program for the page's life, over a
- * connection that reaches the Node through the shell's bridge.
+ * A remote Node's page: the shell holds its credential too, so the page is
+ * signed in at once. A Node that does not answer shows the frame's offline
+ * state, never a sign-in.
  */
-export const makeShellPage = (bridge: ShellBridge): Effect.Effect<HostPage> =>
+const remoteConnectionOf = (bridge: ShellBridge, entry: NodeEntry) => {
+  const connection = makeShellConnection(bridge, entry.route.target);
+  connection.status.set("signed-in");
+  return connection;
+};
+
+/**
+ * One page per Node over the shell's bridge: the local Node's page holds
+ * `local`, every other Node's page its own connection and runtime. Every
+ * page shares the shell's parts and lists the Nodes through the local one.
+ */
+const shellPagesOf = (
+  bridge: ShellBridge,
+  shell: ShellParts,
+  local: PageConnection,
+): NodeSwitch<HostPage> => {
+  const list = shellNodeList(local.connection);
+  const nodes: NodeSwitch<HostPage> = makeNodeSwitch(
+    LOCAL_SHELL_NODE,
+    (entry) => {
+      const page =
+        entry.key === LOCAL_SHELL_NODE.key
+          ? local
+          : pageOf(remoteConnectionOf(bridge, entry));
+      const choice = { current: entry, list, select: nodes.select };
+      return { ...page, nodes: choice, shell };
+    },
+  );
+  return nodes;
+};
+
+/**
+ * The pages of a window a shell hosts, one per Node: it asks the shell once
+ * what it offers, then runs the boot screen's program for the window's
+ * life over the local Node's connection, which reaches the Node through the
+ * shell's bridge. The window opens on the local Node; picking another
+ * makes that Node's page over the same bridge, with its own runtime.
+ */
+export const makeShellPage = (
+  bridge: ShellBridge,
+): Effect.Effect<NodeSwitch<HostPage>> =>
   Effect.gen(function* () {
     const capabilities = yield* capabilitiesAtBoot(bridge.command);
     const lifecycle = shellLifecycleOf(bridge.command);
     const boot = yield* makeBoot(lifecycle);
     const reportReady = yield* Effect.cached(Effect.ignore(lifecycle.ready));
-    const connection = makeShellConnection(bridge);
-    const runtime = ManagedRuntime.make(Layer.succeed(Connection, connection));
-    runtime.runFork(
-      Effect.all([boot.run, signedInWhileReady(boot, connection.status)], {
-        concurrency: "unbounded",
-      }),
+    const local = pageOf(makeShellConnection(bridge));
+    local.runtime.runFork(
+      Effect.all(
+        [boot.run, signedInWhileReady(boot, local.connection.status)],
+        {
+          concurrency: "unbounded",
+        },
+      ),
     );
-    return { connection, runtime, shell: { boot, capabilities, reportReady } };
+    return shellPagesOf(bridge, { boot, capabilities, reportReady }, local);
   });
 
 /** The shell's page of this window, which React reads through `useSyncExternalStore`. */
 export type ShellPageStore = {
-  /** None until the bridge loaded and the shell answered what it offers. */
+  /** None until the bridge loaded and the shell answered what it offers; then the current Node's page. */
   current(): HostPage | undefined;
-  /** Starts making the page at the first listener; tells each listener once the page exists. */
+  /** Starts making the pages at the first listener; tells each listener once they exist and at each pick of a Node. */
   readonly subscribe: (listener: () => void) => () => void;
 };
 
-const showIn =
-  (page: SubscriptionRef.SubscriptionRef<Option.Option<HostPage>>) =>
-  (ready: HostPage) =>
-    SubscriptionRef.set(page, Option.some(ready));
+type Pages = NodeSwitch<HostPage>;
 
-/** A store that makes the shell page once, over the bridge `load` gives. */
+const showIn =
+  (pages: SubscriptionRef.SubscriptionRef<Option.Option<Pages>>) =>
+  (ready: Pages) =>
+    SubscriptionRef.set(pages, Option.some(ready));
+
+/** Until interrupted, tells `listener` at each pick of a Node. */
+const followPicks = (nodes: Pages, listener: () => void) =>
+  Effect.acquireRelease(
+    Effect.sync(() => nodes.subscribe(listener)),
+    (leave) => Effect.sync(leave),
+  ).pipe(Effect.andThen(Effect.never), Effect.scoped);
+
+/** Tells `listener` once the pages exist, then at each pick of a Node. */
+const followPages = (
+  pages: SubscriptionRef.SubscriptionRef<Option.Option<Pages>>,
+  listener: () => void,
+) =>
+  Stream.runForEach(SubscriptionRef.changes(pages), (ready) =>
+    Effect.sync(listener).pipe(
+      Effect.andThen(
+        Option.isSome(ready) ? followPicks(ready.value, listener) : Effect.void,
+      ),
+    ),
+  );
+
+/** A store that makes the shell's pages once, over the bridge `load` gives. */
 export const makeShellPageStore = (
   load: Effect.Effect<ShellBridge>,
 ): ShellPageStore => {
   const made = Effect.runSync(
     Effect.cached(load.pipe(Effect.flatMap(makeShellPage))),
   );
-  const page = Effect.runSync(SubscriptionRef.make(Option.none<HostPage>()));
+  const pages = Effect.runSync(SubscriptionRef.make(Option.none<Pages>()));
   const started = Effect.runSync(
-    Effect.cached(Effect.forkDetach(made.pipe(Effect.flatMap(showIn(page))))),
+    Effect.cached(Effect.forkDetach(made.pipe(Effect.flatMap(showIn(pages))))),
   );
   return {
-    current: () =>
-      Option.getOrUndefined(Effect.runSync(SubscriptionRef.get(page))),
+    current: () => {
+      const nodes = Option.getOrUndefined(
+        Effect.runSync(SubscriptionRef.get(pages)),
+      );
+      return nodes?.pageOf(nodes.current());
+    },
     subscribe: (listener) => {
       Effect.runSync(started);
-      const fiber = Effect.runFork(
-        Stream.runForEach(SubscriptionRef.changes(page), () =>
-          Effect.sync(listener),
-        ),
-      );
+      const fiber = Effect.runFork(followPages(pages, listener));
       return () => {
         Effect.runFork(Fiber.interrupt(fiber));
       };
