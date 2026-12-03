@@ -85,10 +85,12 @@ const servicesFor = (database: DatabaseSync): ParentWakeServices => ({
       }),
     claimPreparedTurnInterrupt: unexpected,
     commit: unexpected,
+    editTurn: unexpected,
     fenceTurnInterruptUnknown: unexpected,
     findCommand: (input) => read(() => findPersistedCommand(database, input)),
     prepareTurnInterrupt: unexpected,
     previewProofs: makePreviewProofs(),
+    promoteTurn: unexpected,
     readSessionIdentity: (sessionId) =>
       read(() => sessionRuntimeProfile(readSession(database, sessionId))),
     readTurnInterrupt: unexpected,
