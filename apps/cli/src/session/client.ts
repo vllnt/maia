@@ -94,6 +94,8 @@ export type CreateSessionInput = {
   readonly role?: SessionCreateParameters["role"];
   /** Otherwise the Session takes the first line of its first turn. */
   readonly title?: string;
+  /** Each ended turn of a child queues one turn on this Session naming the child, the turn and its state (SELF-3). */
+  readonly wakeOnChildSettle?: SessionCreateParameters["wakeOnChildSettle"];
   readonly workspaceId: string;
 };
 

@@ -152,7 +152,11 @@ import {
   migrationOneHundredThirteenSql,
   migrationOneHundredTwelveSql,
 } from "../migrations/v110-v119/index.js";
-import { migrationOneHundredTwentySql } from "../migrations/v120-v129/index.js";
+import {
+  migrationOneHundredTwentyOneSql,
+  migrationOneHundredTwentySql,
+  migrationOneHundredTwentyTwoSql,
+} from "../migrations/v120-v129/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1527,6 +1531,18 @@ const migrations: readonly Migration[] = [
     name: "integration-acp-executors",
     sql: migrationOneHundredTwentySql,
     version: 120,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyOneSql),
+    name: "connection-endpoint-host",
+    sql: migrationOneHundredTwentyOneSql,
+    version: 121,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyTwoSql),
+    name: "session-parent-wakes",
+    sql: migrationOneHundredTwentyTwoSql,
+    version: 122,
   },
 ];
 

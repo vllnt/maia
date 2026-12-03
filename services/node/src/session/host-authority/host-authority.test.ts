@@ -19,6 +19,7 @@ import {
   requireHostAuthorityExecutor,
   requireOperatorForHostSession,
   requirePermissionForExecutor,
+  requirePrompterForHostSession,
 } from "./index.js";
 
 const reader = (containment?: "none") => ({
@@ -83,6 +84,40 @@ describe("host-authority rules", () => {
         requireOperatorForHostSession(reader("none"), "s", "actor_other"),
       ),
     ).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+  });
+
+  it("lets the parent wake prompt a host Session a person opted in, and no one else", async () => {
+    const optedIn = {
+      ...reader("none"),
+      showSession: () =>
+        Effect.succeed({
+          session: { containment: "none", wakeOnChildSettle: true } as const,
+        }),
+    };
+    const parentWake = "actor_node-automation_parent-wake_session_child";
+    await Effect.runPromise(
+      requirePrompterForHostSession(optedIn, "s", parentWake),
+    );
+    await Effect.runPromise(
+      requirePrompterForHostSession(optedIn, "s", "actor_local_user"),
+    );
+    await Effect.runPromise(
+      requirePrompterForHostSession(reader(), "s", "actor_other"),
+    );
+    expect(
+      await Promise.all([
+        code(requirePrompterForHostSession(reader("none"), "s", parentWake)),
+        code(
+          requirePrompterForHostSession(
+            optedIn,
+            "s",
+            "actor_node-automation_pr-watcher_link_01",
+          ),
+        ),
+        code(requirePrompterForHostSession(optedIn, "s", "actor_other")),
+        code(requireOperatorForHostSession(optedIn, "s", parentWake)),
+      ]),
+    ).toEqual(Array.from({ length: 4 }, () => SESSION_ROLE_DENIED_ERROR_CODE));
   });
 
   it("denies a coordinator on a host Session or its turn only", async () => {

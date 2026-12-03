@@ -55,6 +55,9 @@ import {
   withEffort,
 } from "./executor/index.js";
 import { createSessionMailbox } from "./mailbox/index.js";
+
+/** The selection a create that names none takes (UXF-8-r1); the executor scope owns the binding it reads. */
+export { readSessionDefaults } from "./executor/index.js";
 import {
   projectPersistedSession,
   projectStoredSession,
@@ -212,10 +215,14 @@ const sessionSelection = (
   | "labels"
   | "permission"
   | "title"
+  | "wakeOnChildSettle"
 > => ({
   ...(parameters.definitionRef === undefined
     ? {}
     : { agentDefinitionRef: parameters.definitionRef }),
+  ...(parameters.wakeOnChildSettle === true
+    ? { wakeOnChildSettle: true as const }
+    : {}),
   ...(executor === undefined ? {} : { executor }),
   ...(parameters.title === undefined ? {} : { title: parameters.title }),
   ...(parameters.labels === undefined ? {} : { labels: parameters.labels }),
@@ -346,6 +353,7 @@ const sessionInsertValues = (
   host.hostAuthority === true ? 1 : 0,
   host.permission ?? "",
   session.labels === undefined ? "" : JSON.stringify(session.labels),
+  session.wakeOnChildSettle === true ? 1 : 0,
 ];
 
 const insertSession = (
@@ -358,8 +366,8 @@ const insertSession = (
       `INSERT INTO sessions(
         session_id, workspace_id, workspace_revision, runtime, profile, state,
         revision, title, created_at, updated_at, start_directory,
-        host_authority, permission_mode, labels_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''))`,
+        host_authority, permission_mode, labels_json, wake_on_child_settle
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), ?)`,
     )
     .run(...sessionInsertValues(session, host));
   markSessionActivity(database, session.id, session.createdAt);

@@ -102,6 +102,7 @@ export {
   makeBubblewrapScriptRunner,
   makeContainedScriptRunner,
   makeSessionWorktreeService,
+  readFileInside,
   readSetupScript,
   type SessionWorktreeService,
   type SessionWorktreeSetupRunner,

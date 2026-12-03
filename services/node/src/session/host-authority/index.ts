@@ -10,4 +10,5 @@ export {
   requireHostAuthorityExecutor,
   requireOperatorForHostSession,
   requirePermissionForExecutor,
+  requirePrompterForHostSession,
 } from "./host-authority.js";

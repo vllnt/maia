@@ -64,7 +64,20 @@ transcript items (`session.attach`). Each subscription asks for its own
 one-use ticket, opens the panel's observation socket, checks every frame
 against the registry's schema and, after a dropped socket or the Node's
 `resync`, tickets again and resumes after the last record it handed on; a
-`resync` item tells the page to rebuild from the records that follow. Another
+`resync` item tells the page to rebuild from the records that follow. One of
+the item kinds is `html`: a version of an HTML page the agent wrote, as the
+file's path in the Session's working directory with its size and SHA-256
+digest, and the page's text when it fits the item (32,768 bytes). A rewrite
+arrives as a new item with a new digest, which is what a preview reloads on.
+The text is untrusted: render it only in a sandboxed frame. Every reader of
+`session.attach` in this package (the change source, `attachSession` and the
+SSH bridge) skips an item of a kind it does not know, so a Node with a newer
+vocabulary keeps its stream open: the records that start or complete such an
+item and an open item of that kind are left out, a batch that held nothing
+else reads as a heartbeat, and each skip counts in the Effect metric
+`maia_sdk_session_stream_skipped_items`. An SDK from before this rule ends
+`session.attach` with `invalid_response` once a Session holds an `html` item;
+updating the client is the recovery. Another
 platform implements the same interface over its own relay with
 `makeNodeChangeSource`. The Node's panel integration test
 (`services/node/src/runtime/node-api/panel/session.integration.test.ts`)

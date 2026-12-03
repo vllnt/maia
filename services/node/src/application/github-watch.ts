@@ -9,13 +9,17 @@ import {
   startPrWatcher,
 } from "../github/index.js";
 import { nodeAutomationActorId } from "../node-automation/index.js";
+import { RepositoryInspector } from "../project-workspace/repository/index.js";
+import { startRoutineScheduler } from "../routine/runner/index.js";
 import {
   sendTurnRequest,
   type TurnRequestServices,
 } from "../session/turn/application/index.js";
 
 import type { ControlServices } from "./control-services.js";
-import { turnRequestServices } from "./feature-handlers.js";
+import { startParentWake, turnRequestServices } from "./feature-handlers.js";
+import { controlServices, type NodeApiResources } from "./node-api.js";
+import { executeRoutinePrincipalRequest } from "./routine-request.js";
 
 /** One command per Session state and event set, so a retried wake never sends the same request twice. */
 const wakeCommandId = (
@@ -86,3 +90,23 @@ export const startGithubWatcher = (services: ControlServices) => {
     });
   });
 };
+
+/** Sessions wake without a person once the Node accepts requests: Routines fire, watched PRs send events, child turns wake a parent. */
+export const startSessionWakes = (resources: NodeApiResources) =>
+  startRoutineScheduler({
+    attachSession: resources.database.attachRoutineFireSession,
+    execute: (principal, request) =>
+      executeRoutinePrincipalRequest(
+        controlServices(resources),
+        principal,
+        request,
+      ).pipe(Effect.provideService(RepositoryInspector, resources.inspector)),
+    judgeFire: resources.database.judgeRoutineFire,
+    ...(resources.routinePrecheck === undefined
+      ? {}
+      : { precheck: resources.routinePrecheck.run }),
+    store: resources.database,
+  }).pipe(
+    Effect.andThen(startGithubWatcher(controlServices(resources))),
+    Effect.andThen(startParentWake(controlServices(resources))),
+  );

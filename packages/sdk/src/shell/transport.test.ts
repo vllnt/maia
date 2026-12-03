@@ -5,7 +5,7 @@ import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
 import { Deferred, Effect } from "effect";
 
 import { createLocalNodeClient } from "../client/index.js";
-import { MaiaClientError } from "../request/index.js";
+import { classifyClientError, MaiaClientError } from "../request/index.js";
 
 import {
   createShellTransport,
@@ -229,6 +229,47 @@ REFUSALS.forEach(([reason, code, message]) => {
     assert.equal(error.code, code);
     assert.equal(error.message, message);
     assert.equal(error.cause, native);
+  });
+});
+
+/** What a mutation the shell stopped before dispatch classifies as (D-449 for the remote Node reasons). */
+const MUTATION_STOPPED = [
+  ["cancelled_before_dispatch", "cancelled"],
+  ["deadline_before_dispatch", "offline"],
+  ["credential_invalid", "denied"],
+  ["node_connecting", "offline"],
+  ["node_unreachable", "offline"],
+] as const;
+
+MUTATION_STOPPED.forEach(([reason, kind]) => {
+  void test(`a mutation the shell refuses with ${reason} is ${kind}, never an unknown outcome`, async () => {
+    const { invoke } = standIn(() => refusal(reason));
+    const error = await failure(
+      createLocalNodeClient(
+        createShellTransport(invoke, { newId: numbered() }),
+      ).respondToInteraction(
+        {
+          answer: { kind: "text", value: "Target main." },
+          commandId: "command_answer",
+          expectedRevision: "1",
+          interactionId: "interaction_01",
+        },
+        { messageId: "request_shell_mutation" },
+      ),
+    );
+    assert.deepEqual(
+      classifyClientError(error, {
+        mutation: true,
+        operationId: "interaction.respond",
+      }),
+      {
+        _tag: "MaiaError",
+        code: reason,
+        kind,
+        operationId: "interaction.respond",
+        retryable: kind !== "denied",
+      },
+    );
   });
 });
 

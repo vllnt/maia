@@ -89,6 +89,7 @@ import {
   confirmationOfSentCommand,
   executeSessionCommandRequest,
 } from "../session/command/index.js";
+import { startParentWakes } from "../session/parent-wake/application/index.js";
 import { executeSpawnCapsRequest } from "../session/spawn-caps/index.js";
 import { executeSupervisionRequest } from "../session/supervision/index.js";
 import {
@@ -219,6 +220,19 @@ export const turnRequestServices = (
     : { memoryHeadroom: services.memoryHeadroom }),
   ...(services.pi === undefined ? {} : { pi: services.pi }),
 });
+
+/**
+ * Wakes an opted-in parent Session each time a turn of one of its children
+ * ends (SELF-3), for the life of the caller's scope: through the same turn
+ * path as every client, after each journal commit.
+ */
+export const startParentWake = (services: ControlServices) =>
+  Effect.forkScoped(
+    startParentWakes(
+      { ...turnRequestServices(services), database: services.database },
+      services.database.observationCommits,
+    ),
+  );
 
 /** Session commands read the Session's reported harness version beside what a turn needs. */
 const executeSessionCommandControlRequest = (

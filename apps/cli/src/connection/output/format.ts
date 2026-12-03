@@ -118,7 +118,11 @@ export const describeConnection = (connection: RedactedConnection): string => {
     connection.gateway === undefined
       ? ""
       : ` gateway=${connection.gateway.baseUrl}${connection.gateway.keyEnv === undefined ? "" : ` key=env:${connection.gateway.keyEnv}`}`;
-  return `${connection.connectionId} ${connection.name} ${connection.executor} ${connection.state} sessions<=${String(connection.maxConcurrentSessions)} revision=${connection.revision} root=${connection.configRoot.kind}${gateway}${limited}${usage}`;
+  const endpoint =
+    connection.endpoint === undefined
+      ? ""
+      : ` endpoint=${connection.endpoint.host} key=${connection.endpoint.credential}`;
+  return `${connection.connectionId} ${connection.name} ${connection.executor} ${connection.state} sessions<=${String(connection.maxConcurrentSessions)} revision=${connection.revision} root=${connection.configRoot.kind}${endpoint}${gateway}${limited}${usage}`;
 };
 
 const describeLogin = (login: ConnectionLoginStartResult["login"]): string =>

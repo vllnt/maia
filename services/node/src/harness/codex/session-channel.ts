@@ -57,6 +57,11 @@ export const codexTurnBudget: CodexRouteBudget = {
   maximumChunks: 262_144,
   maximumRecords: 262_144,
 };
+/**
+ * A `thread/resume` answer, which carries the thread's whole history; a long
+ * thread's history outgrows one exchange's bound, so it gets a turn's.
+ */
+export const codexThreadHistoryBudget: CodexRouteBudget = codexTurnBudget;
 /** Notifications between turns; renewed for every idle period. */
 const codexIdleBudget: CodexRouteBudget = {
   maximumBytes: 1024 * 1024,

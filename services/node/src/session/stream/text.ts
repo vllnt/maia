@@ -1,13 +1,16 @@
 import {
+  MAX_SESSION_HTML_FILE_BYTES,
   MAX_SESSION_ITEM_DIFF_BYTES,
   MAX_SESSION_ITEM_EXTENSION_BYTES,
   MAX_SESSION_ITEM_FIELD_BYTES,
   MAX_SESSION_ITEM_FILE_CHANGES,
+  MAX_SESSION_ITEM_HTML_BYTES,
   MAX_SESSION_ITEM_OUTPUT_BYTES,
   MAX_SESSION_ITEM_PATH_BYTES,
   MAX_SESSION_ITEM_TEXT_BYTES,
   type SessionItem,
   type SessionItemExtension,
+  sessionItemSchema,
 } from "@maiaos/protocol";
 
 const character = (code: number): string => String.fromCodePoint(code);
@@ -235,6 +238,37 @@ const boundTextual = (
     : { kind: "reasoning", text, ...flag };
 };
 
+type HtmlItem = Extract<SessionItem, { readonly kind: "html" }>;
+
+/**
+ * The bound a refused page crossed, in the order a reader would check them:
+ * the text's size, the file's size, then the file's path and digest.
+ */
+const crossedHtmlBound = ({ file, html }: HtmlItem): string => {
+  if (html !== undefined && utf8ByteLength(html) > MAX_SESSION_ITEM_HTML_BYTES)
+    return `its text is over ${String(MAX_SESSION_ITEM_HTML_BYTES)} bytes`;
+  if (file === undefined)
+    return html === undefined
+      ? "it has neither text nor a file"
+      : "its text is not valid";
+  return file.byteLength > MAX_SESSION_HTML_FILE_BYTES
+    ? `its file is over ${String(MAX_SESSION_HTML_FILE_BYTES)} bytes`
+    : "its file's path, digest or size is not valid";
+};
+
+/**
+ * A page is whole or absent: Maia cuts and cleans no HTML, since a changed
+ * page is not the page its digest names. One outside the vocabulary's
+ * bounds leaves an error in its place, which names the bound it crossed.
+ */
+const boundHtml = (item: HtmlItem): SessionItem =>
+  sessionItemSchema.safeParse(item).success
+    ? item
+    : {
+        kind: "error",
+        message: `An HTML part was dropped: ${crossedHtmlBound(item)}.`,
+      };
+
 /**
  * Applies every vocabulary bound to an adapter's item, so a record always
  * decodes and fits one attach frame.
@@ -242,6 +276,8 @@ const boundTextual = (
 export const boundSessionItem = (item: SessionItem): SessionItem => {
   const truncation: Truncation = { truncated: false };
   switch (item.kind) {
+    case "html":
+      return boundHtml(item);
     case "command":
       return boundCommand(item, truncation);
     case "tool_call":
@@ -281,6 +317,7 @@ export const streamedText = (item: SessionItem): string => {
     case "error":
       return item.message;
     case "file_change":
+    case "html":
     case "usage":
       return "";
   }

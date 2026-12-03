@@ -21,6 +21,7 @@ import {
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 
 import type { SessionStreamDatabaseOperations } from "./database-operations.js";
+import { followHtmlPages, type SessionFileReader } from "./html.js";
 import {
   SESSION_ATTACH_QUEUE_BYTES,
   SESSION_ATTACH_QUEUE_RECORDS,
@@ -40,6 +41,11 @@ import {
 /** One active Session's writer: the scheduler reports turns, the adapter items. */
 export type SessionStreamIngest = {
   readonly items: SessionItemSink;
+  /**
+   * Ends once every item this ingest still derives from a reported one is in
+   * the stream; a turn's owner waits for it before it completes the turn.
+   */
+  readonly settled?: Effect.Effect<void>;
   readonly turnCompleted: (
     status: SessionTurnStatus,
     failure?: FailureDetail,
@@ -96,8 +102,13 @@ export type SessionStreamHub = {
   ) => Effect.Effect<SessionStreamAttachment, NodeRuntimeError, Scope.Scope>;
   /** The Node instance that assigns sequences; a new epoch means a restart. */
   readonly epoch: string;
+  /**
+   * With `worktree`, the Session's working directory, the ingest also
+   * reports the HTML pages the agent writes there.
+   */
   readonly openIngest: (
     sessionId: string,
+    worktree?: string,
   ) => Effect.Effect<SessionStreamIngest, NodeRuntimeError, Scope.Scope>;
 };
 
@@ -685,16 +696,40 @@ const recordedNow = Clock.Clock.pipe(
 );
 
 /**
+ * The ingest that also reports the HTML pages the agent writes, for a hub
+ * that reads files and a Session whose working directory the caller named.
+ */
+const openWithPages =
+  (
+    context: HubContext,
+    readFile: SessionFileReader | undefined,
+  ): SessionStreamHub["openIngest"] =>
+  (sessionId, worktree) =>
+    openIngest(context, sessionId).pipe(
+      Effect.flatMap((ingest) =>
+        readFile === undefined || worktree === undefined
+          ? Effect.succeed(ingest)
+          : followHtmlPages(ingest, { readFile, worktree }),
+      ),
+    );
+
+type HubInput = {
+  readonly epoch: string;
+  /** How the Node reads a file a Session wrote; without it no ingest follows pages. */
+  readonly readFile?: SessionFileReader;
+  readonly store: SessionStreamStore;
+};
+
+/**
  * The Node's Session item streams: one writer per Session assigns the owner
  * sequence; a live lane publishes coalesced records to bounded attachment
  * queues, and a durable lane commits finished records in batched transactions.
  * Before any Session streams, it settles what a crashed epoch left open.
  */
 export const makeSessionStreamHub = Effect.fn("SessionStream.makeHub")(
-  function* (input: {
-    readonly epoch: string;
-    readonly store: SessionStreamStore;
-  }): Effect.fn.Return<SessionStreamHub, NodeRuntimeError, Scope.Scope> {
+  function* (
+    input: HubInput,
+  ): Effect.fn.Return<SessionStreamHub, NodeRuntimeError, Scope.Scope> {
     const now = yield* recordedNow;
     yield* input.store.settleDanglingSessionStreams({
       epoch: input.epoch,
@@ -717,7 +752,7 @@ export const makeSessionStreamHub = Effect.fn("SessionStream.makeHub")(
     return {
       attach: (sessionId) => attach(context, sessionId),
       epoch: input.epoch,
-      openIngest: (sessionId) => openIngest(context, sessionId),
+      openIngest: openWithPages(context, input.readFile),
     };
   },
 );

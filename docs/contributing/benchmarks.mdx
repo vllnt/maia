@@ -527,6 +527,8 @@ pnpm bench:lint     # one line per finding: <file>: <field>: <problem>; exit 1 o
 a missing budget, a duplicate id and an unknown key. Budgets other than the
 roadmap's first targets are first guesses until AX-1c measures a baseline.
 
+The onboarding budget (ONB-K) measures today's `first-run` path, whose story budgets (3 commands, 60 s) stay the target: `scripts/benchmarks/onboarding-budget.json` holds the commands, prompts, copied values and terminals of the [quick start](../getting-started/quick-start.mdx) up to its first message, and a first-answer baseline per run kind; `onboarding-budget.test.mjs` in `pnpm test:tooling` fails, naming the count, when the flow grows or the budget rises, and fails the parse on a page format that would hide a step. Where a current Linux build exists (an older one skips, saying so), it drives the flow on a fresh home against the built Node and a stand-in Codex and checks the commands the shell ran, the questions and the terminals. The first-answer time is wall time, so it is reported, never gated, and no CI job measures it yet (ONB-K2). A run that turns the CPU headroom check off or runs `--base HEAD` as `--host-authority` is substituted: `node scripts/benchmarks/onboarding-drive.mjs --runs 5` reports it apart from a documented run and compares each kind only with its own baseline, on the same CPU count, within a margin matched to the noise of the baseline's own runs.
+
 A verifier reads the Node's own records through the public CLI with `--json`
 (`MAIA_BENCH_CLI`, `maia` by default), never an agent's claim, and prints one
 JSON line `{ story, result, reason? }`. It exits 0 for a pass, 1 for a failure

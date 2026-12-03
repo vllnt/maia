@@ -87,6 +87,7 @@ type SessionRequest = Extract<
     readonly method:
       | "session.archive"
       | "session.create"
+      | "session.defaults.show"
       | "session.diff"
       | "session.events.list"
       | "session.fork.confirm"
@@ -1519,6 +1520,7 @@ type SessionReadRequest = Extract<
   SessionRequest,
   {
     readonly method:
+      | "session.defaults.show"
       | "session.diff"
       | "session.events.list"
       | "session.git.status"
@@ -1532,6 +1534,7 @@ type SessionReadRequest = Extract<
 const isSessionReadRequest = (
   request: SessionRequest,
 ): request is SessionReadRequest =>
+  request.method === "session.defaults.show" ||
   request.method === "session.diff" ||
   request.method === "session.events.list" ||
   request.method === "session.git.status" ||
@@ -1546,11 +1549,22 @@ const withAttention = (services: SessionRequestServices) => ({
   attention: services.database.runLedger.attention,
 });
 
+/** The operator's defaults: the one person whose creates this Node remembers today. */
+const showDefaults = (
+  database: NodeDatabaseResource,
+  parameters: Extract<
+    SessionReadRequest,
+    { readonly method: "session.defaults.show" }
+  >["parameters"],
+) => database.readSessionDefaults({ actorId: LOCAL_USER_ACTOR_ID, parameters });
+
 const executeSessionRead = (
   services: SessionRequestServices,
   request: SessionReadRequest,
 ): Effect.Effect<SessionResult, NodeRuntimeError> => {
   switch (request.method) {
+    case "session.defaults.show":
+      return showDefaults(services.database, request.parameters);
     case "session.diff":
       return requireWorktrees(services).pipe(
         Effect.flatMap((worktrees) => worktrees.diff(request.parameters)),

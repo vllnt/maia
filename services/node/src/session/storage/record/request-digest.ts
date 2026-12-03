@@ -55,8 +55,9 @@ const worktreeDigestPart = (
 
 /**
  * A role, a parent the Node stamps for a Session that creates a child, a
- * worktree, a start directory, a title, labels and host authority with its
- * permission mode join the digest when present, so earlier commands keep theirs.
+ * worktree, a start directory, a title, labels, host authority with its
+ * permission mode and the parent-wake opt-in join the digest when present, so
+ * earlier commands keep theirs.
  */
 const optionalCreateDigestParts = (
   parameters: SessionCreateParameters,
@@ -80,6 +81,9 @@ const optionalCreateDigestParts = (
   ...(parameters.hostAuthority === undefined
     ? []
     : [["host-authority", parameters.permission ?? ""]]),
+  ...(parameters.wakeOnChildSettle === undefined
+    ? []
+    : [["wake-on-child-settle"]]),
 ];
 
 export const sessionCreateRequestDigest = (

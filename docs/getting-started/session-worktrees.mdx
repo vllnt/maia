@@ -97,6 +97,19 @@ A Node that finds no `bwrap` on its `PATH` refuses to run the script and fails t
 
 When a Session is archived, the Node commits its dirty and untracked files to the Session's branch and leaves them in the worktree, so the work stays reachable after the worktree is pruned. An archived worktree stays for an hour before the Node prunes it, and it never prunes a worktree with uncommitted changes.
 
+## Start in a worktree you made
+
+`session create --cwd <path>` starts a Session in a folder of its Workspace. A sandboxed Session's folder must lie inside the Workspace root, because its sandbox never grows past the root. A host-authority Session (`--host-authority`) has no Maia sandbox, so it may also start in a Git worktree of the Project's repository kept elsewhere, for example one made with `git worktree add` outside the checkout:
+
+```sh
+git worktree add ../app-feature -b feature
+maia session create --workspace <workspace-id> --connection <connection-id> --host-authority --cwd "$(realpath ../app-feature)"
+```
+
+The path must be the worktree's root, and Git must name the same common directory (the repository's `.git` folder) as the Project's checkout, compared by device and inode, not by name. The Node checks this each time the Session starts or resumes. Right before each launch it checks that the folder still has the same device and inode, so a folder swapped after the check fails the launch with `path_invalid`. Any other folder outside the root, such as another repository or a subfolder of the worktree, fails the start with `path_invalid`.
+
+A worktree is a checkout of its Project, not a new Project: `project register` refuses it with `storage_conflict`.
+
 ## Read the Git state
 
 Three reads show where a Session's work stands before you commit, push or open a pull request. Each is a read: it needs the reader role on a paired client, writes nothing and leaves no receipt. None of them contacts the network, so remote-tracking branches and upstream counts are as fresh as the last fetch.

@@ -1,5 +1,6 @@
 export {
   type CancelTurnInput,
+  type EditTurnInput,
   type InterruptTurnInput,
   makeTurnClient,
   type SendTurnInput,
@@ -10,6 +11,9 @@ export {
   runTurnCancel,
   runTurnInterrupt,
   runTurnQueue,
+  runTurnQueueEdit,
+  runTurnQueueList,
+  runTurnQueuePromote,
   runTurnSend,
   runTurnShow,
   runTurnSteer,

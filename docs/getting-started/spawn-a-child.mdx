@@ -111,6 +111,32 @@ maia session spawn-caps set --max-depth 4 --max-fan-out 16 --max-concurrency 8 -
 
 Each Node keeps its own caps. To hold a whole fleet to the same caps, set them on each Node.
 
+## Wake the parent when a child's turn ends
+
+A parent does not hear on its own that a child finished. Create the parent with `--wake-on-child-settle` and the Node tells it: each time a turn of one of its children ends, the Node queues one turn on the parent.
+
+```sh
+maia session create --harness claude-code --role orchestrator --wake-on-child-settle --workspace <workspace-id>
+```
+
+The wake turn names the child Session, the turn and how the turn ended (`completed`, `failed`, `interrupted` or `outcome-unknown`). It never carries the child's text: the parent reads the result itself, with `maia session turn show <turn-id> --include-content`. For example:
+
+```text
+[Maia parent wake] A turn of a child Session ended.
+Child Session: session_4f…
+Turn: turn_9a…
+State: completed
+Read the result with: maia session turn show turn_9a… --include-content
+```
+
+- The option is off by default and is set once, at creation. `session show` prints `wakeOnChildSettle: true` for a Session that has it.
+- Each ended turn wakes the parent once. The Node records the wake in the same transaction that ends the turn, so a Node that stops before it queues the wake queues it after its restart, and never twice.
+- A parent has at most 4 wakes waiting, recorded or queued and not yet run. A turn that ends past that is recorded as capped and queues nothing; the waiting wakes still reach the parent, which can then list its children with `maia session list --parent <session-id>`.
+- The Node queues a wake only when the parent's turn queue takes it: the parent is running, its runtime is ready and its account is not limited. A wake the queue refuses for now, such as one for a stopped parent or a limited account, stays pending. At its start and after each journal commit, which every ended turn makes, the Node tries every waiting wake at least once (at most twice), 16 at a time, each batch starting after the last wake the batch before it handled and wrapping around. So a wake the queue can take goes after that commit, however many refused wakes wait ahead of it. A refused wake is tried again only after the next commit: one whose parent becomes ready, such as when an account's limit ends, waits for the Node's next journal write. An archived parent never runs again, so its waiting wakes are recorded as refused with `parent_archived`. A refusal other than one to retry, such as a goal a person paused, is recorded with its code and queues nothing.
+- The wake goes through the same queue as `turn.send`, with its holds, goal budget and pending-turn bound. A turn the queue refuses spends none of the goal budget. Its receipt names the Node's parent-wake actor, not a person.
+- A host-authority parent takes prompts from a person alone, with one exception: the wakes of a parent a person created with this option, since only a person creates a host-authority Session.
+- Only a parent on the child's own Node is woken. A child spawned on another Node does not wake its parent.
+
 ## Stop a parent and its children
 
 ```sh

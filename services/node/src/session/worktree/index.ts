@@ -2,6 +2,7 @@ export {
   derivedCommandId,
   type SessionWorktreeServiceInput,
 } from "./context.js";
+export { type InsideFile, readFileInside } from "./files.js";
 export {
   makeSessionWorktreeService,
   type SessionWorktreeService,

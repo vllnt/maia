@@ -1764,7 +1764,9 @@ const EXACT_TURN_METHODS = [
   "turn.attachment.policy",
   "turn.cancel",
   "turn.interrupt",
+  "turn.queue.edit",
   "turn.queue.list",
+  "turn.queue.promote",
   "turn.send",
   "turn.show",
   "turn.steer.confirm",
@@ -1772,18 +1774,21 @@ const EXACT_TURN_METHODS = [
   "turn.wait",
 ];
 
-/** @param {ReadonlyArray<RegistryParityCase>} cases */
+/**
+ * A method has one case per usage that names it, so one that a shortcut leaf
+ * also reaches (`session turn queue cancel`) counts once.
+ * @param {ReadonlyArray<RegistryParityCase>} cases
+ */
 const inspectTurnInvariants = (cases) => {
   const turnCases = cases.filter(isTurnMethod);
   const wrong = turnCases.filter(isMisclassifiedTurnCase);
   return [
-    ...(turnCases
-      .map((entry) => entry.method)
+    ...([...new Set(turnCases.map((entry) => entry.method))]
       .toSorted()
       .join("\n") === EXACT_TURN_METHODS.join("\n")
       ? []
       : [
-          "public Turn inventory must contain attachment.policy, cancel, interrupt, queue.list, send, show, steer.confirm, steer.preview, and wait",
+          "public Turn inventory must contain attachment.policy, cancel, interrupt, queue.edit, queue.list, queue.promote, send, show, steer.confirm, steer.preview, and wait",
         ]),
     ...(wrong.length === 0
       ? []
