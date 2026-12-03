@@ -848,48 +848,50 @@ export const LiveShellProvider = ({
         <LiveBoot onBoot={setBoot} />
         <LiveNodes onNodes={setNodes} />
       </HostProvider>
-      <NodeSwitchProvider {...(nodes === undefined ? {} : { value: nodes })}>
-        <ShellSourceProvider
-          {...(boot === undefined ? {} : { boot })}
-          {...(parts.source === undefined
-            ? {}
-            : { source: withReconnecting(reconnecting, parts.source) })}
-          {...(parts.failure === undefined ? {} : { failure: parts.failure })}
-          status={parts.status}
-          unconfirmedSignOut={unconfirmed}
+      <ShellSourceProvider
+        {...(boot === undefined ? {} : { boot })}
+        {...(parts.source === undefined
+          ? {}
+          : { source: withReconnecting(reconnecting, parts.source) })}
+        {...(parts.failure === undefined ? {} : { failure: parts.failure })}
+        status={parts.status}
+        unconfirmedSignOut={unconfirmed}
+      >
+        <GoalSourceProvider
+          {...(parts.goals === undefined ? {} : { source: parts.goals })}
         >
-          <GoalSourceProvider
-            {...(parts.goals === undefined ? {} : { source: parts.goals })}
+          <AgentListProvider
+            {...(parts.agents === undefined ? {} : { base: parts.agents })}
+            {...(parts.now === undefined ? {} : { now: parts.now })}
           >
-            <AgentListProvider
-              {...(parts.agents === undefined ? {} : { base: parts.agents })}
-              {...(parts.now === undefined ? {} : { now: parts.now })}
+            <RoutineBoardProvider
+              {...(parts.routines === undefined
+                ? {}
+                : { base: parts.routines })}
             >
-              <RoutineBoardProvider
-                {...(parts.routines === undefined
-                  ? {}
-                  : { base: parts.routines })}
-              >
-                <LiveChanges>
-                  <SettingsSourceProvider
-                    {...(parts.settings === undefined
+              <LiveChanges>
+                <SettingsSourceProvider
+                  {...(parts.settings === undefined
+                    ? {}
+                    : { data: parts.settings })}
+                >
+                  <LiveUsageScope
+                    {...(parts.usage === undefined
                       ? {}
-                      : { data: parts.settings })}
+                      : { levels: parts.usage })}
                   >
-                    <LiveUsageScope
-                      {...(parts.usage === undefined
-                        ? {}
-                        : { levels: parts.usage })}
+                    <NodeSwitchProvider
+                      {...(nodes === undefined ? {} : { value: nodes })}
                     >
                       {children}
-                    </LiveUsageScope>
-                  </SettingsSourceProvider>
-                </LiveChanges>
-              </RoutineBoardProvider>
-            </AgentListProvider>
-          </GoalSourceProvider>
-        </ShellSourceProvider>
-      </NodeSwitchProvider>
+                    </NodeSwitchProvider>
+                  </LiveUsageScope>
+                </SettingsSourceProvider>
+              </LiveChanges>
+            </RoutineBoardProvider>
+          </AgentListProvider>
+        </GoalSourceProvider>
+      </ShellSourceProvider>
     </>
   );
 };
