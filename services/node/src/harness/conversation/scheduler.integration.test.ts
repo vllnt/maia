@@ -33,6 +33,7 @@ import {
   makeConversationRuntimeService,
   type SessionConversation,
 } from "./scheduler.js";
+import type { TurnSignalSink } from "./signal.js";
 import {
   activation,
   conversation,
@@ -52,14 +53,18 @@ const queuedTurn = (id: string): Turn => ({
   updatedAt: "2026-01-01T00:00:00.000Z",
 });
 
-const goalRecord = (revision: string, text?: string): GoalRecord => ({
+const goalRecord = (
+  revision: string,
+  text?: string,
+  dod: NonNullable<GoalRecord["goal"]>["dod"] = [],
+): GoalRecord => ({
   goal:
     text === undefined
       ? undefined
       : {
           budget: Option.getOrNull(Option.none()),
           digest: `sha256:${"a".repeat(64)}`,
-          dod: [],
+          dod,
           revision,
           sessionId: "session_executor",
           setAt: "2026-11-22T10:00:00.000Z",
@@ -142,6 +147,8 @@ type GoalRun = {
  * as an operator's goal command would between two turns.
  */
 const runTurns = (input: {
+  /** The turns, by position from 1, before which the harness ends a compaction. */
+  readonly compactBefore?: readonly number[];
   readonly executor?: "claude-code" | "codex-cli";
   readonly goal?: Ref.Ref<GoalRecord | undefined>;
   readonly hook?: TurnContextSource["read"];
@@ -167,6 +174,17 @@ const runTurns = (input: {
       );
       const pending = [...turns];
       const steps = [...input.steps];
+      const signals: { sink?: TurnSignalSink } = {};
+      const compactBefore = new Set(input.compactBefore ?? []);
+      const compactIfDue = () =>
+        Effect.sync(() => {
+          const position = turns.length - pending.length + 1;
+          if (compactBefore.has(position))
+            signals.sink?.(`turn_${String(position - 1)}`, {
+              clear: "compacting",
+              compacted: true,
+            });
+        });
       const turnContext: readonly TurnContextSource[] = input.sources ?? [
         ...(input.instructions === undefined
           ? []
@@ -195,7 +213,11 @@ const runTurns = (input: {
         yield* makeConversationRuntimeService<ExecutorSessionActivationInput>(
           {
             executableVersion: "0.153.4",
-            openConversation: () => Effect.succeed(conversation),
+            openConversation: (opened) =>
+              Effect.sync(() => {
+                signals.sink = opened.signals;
+                return conversation;
+              }),
             runtimeName: "test_executor",
           },
           { requestIdFor: (turnId) => `executor.${turnId}` },
@@ -220,6 +242,7 @@ const runTurns = (input: {
           beforeDispatch: () => Effect.void,
           claimNext: () =>
             (steps.shift() ?? Effect.void).pipe(
+              Effect.andThen(compactIfDue),
               Effect.andThen(() => {
                 const next = pending.shift();
                 return next === undefined
@@ -277,6 +300,41 @@ describe("the goal block of a turn", () => {
         expect(run.turns.map((stored) => stored.input.text)).toEqual(
           Array.from({ length: 6 }, () => "review the diff"),
         );
+      }),
+  );
+
+  effectIt.effect.each(["claude-code", "codex-cli"] as const)(
+    "leads the turn after a %s compaction again, with its definition of done",
+    (executor) =>
+      Effect.gen(function* () {
+        const goal = yield* Ref.make<GoalRecord | undefined>(
+          goalRecord("1", "Ship the slice.", [
+            {
+              done: Option.getOrNull(Option.none()),
+              line: 1,
+              text: "Tests pass.",
+            },
+          ]),
+        );
+        const instructions = yield* Ref.make<InstructionsRecord>(
+          instructionsRecord("1", "Use English."),
+        );
+        const withDod =
+          '<maia-goal revision="1">\nShip the slice.\n<maia-dod>\n1. [ ] Tests pass.\n</maia-dod>\n</maia-goal>';
+        const run = yield* runTurns({
+          compactBefore: [3],
+          executor,
+          goal,
+          instructions,
+          launched: "1",
+          steps: [Effect.void, Effect.void, Effect.void, Effect.void],
+        });
+        expect(run.messages).toEqual([
+          `${withDod}\n\nreview the diff`,
+          "review the diff",
+          `${withDod}\n\nreview the diff`,
+          "review the diff",
+        ]);
       }),
   );
 

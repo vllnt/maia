@@ -657,9 +657,25 @@ jobs:
           node-version-file: .node-version
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
-      # The browsers and their system libraries (about 40 seconds, never
-      # cached: a cache hit still downloaded them again) install while the
-      # client builds.
+      # The browsers' system libraries are about 190 packages (150 MB) on
+      # the hosted image, and a slow package mirror once held this job past
+      # its limit. apt installs them from the cache the browser-packages job
+      # saves on main, and downloads only what the cache lacks.
+      - id: packages
+        name: Point apt at the cached browser packages
+        run: |
+          echo "prefix=browser-packages-$ImageOS-" >> "$GITHUB_OUTPUT"
+          echo "key=browser-packages-$ImageOS-$ImageVersion-$(node -p "require('./apps/client/package.json').devDependencies['@playwright/test']")" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/browser-packages/partial"
+          printf 'Dir::Cache::Archives "%s";\nAPT::Sandbox::User "root";\n' "$RUNNER_TEMP/browser-packages" | sudo tee /etc/apt/apt.conf.d/90-browser-packages
+      - name: Restore the browser packages
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          key: ${{ steps.packages.outputs.key }}
+          path: ${{ runner.temp }}/browser-packages/*.deb
+          restore-keys: ${{ steps.packages.outputs.prefix }}
+      # The browsers themselves (never cached: a cache hit still downloaded
+      # them again) install while the client builds.
       - name: Build the client, install the browsers and run E2E
         run: |
           pnpm --filter @maiaos/client exec playwright install --with-deps chromium webkit &
@@ -667,6 +683,67 @@ jobs:
           pnpm exec turbo run build --filter=@maiaos/client
           wait "$BROWSERS"
           pnpm --filter @maiaos/client exec playwright test
+
+  # A cache saved by a pull request or a merge group is visible to that ref
+  # alone, and a push to main usually skips the E2E job, so this job saves
+  # the browser packages from main, where every ref can restore them. It
+  # downloads them only when no cache matches this runner image and
+  # Playwright version, starting fresh so old versions never pile up.
+  browser-packages:
+    name: Cache the browsers' system packages
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          set-safe-directory: false
+      - id: packages
+        name: Point apt at the cached browser packages
+        run: |
+          echo "prefix=browser-packages-$ImageOS-" >> "$GITHUB_OUTPUT"
+          echo "key=browser-packages-$ImageOS-$ImageVersion-$(node -p "require('./apps/client/package.json').devDependencies['@playwright/test']")" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/browser-packages/partial"
+          printf 'Dir::Cache::Archives "%s";\nAPT::Sandbox::User "root";\n' "$RUNNER_TEMP/browser-packages" | sudo tee /etc/apt/apt.conf.d/90-browser-packages
+      - id: cached
+        name: Look up the browser packages
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          key: ${{ steps.packages.outputs.key }}
+          lookup-only: true
+          path: ${{ runner.temp }}/browser-packages/*.deb
+      - name: Install pnpm
+        if: ${{ steps.cached.outputs.cache-hit != 'true' }}
+        uses: ./.github/actions/install-pnpm
+      - name: Install Node.js
+        if: ${{ steps.cached.outputs.cache-hit != 'true' }}
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          node-version-file: .node-version
+      - name: Install dependencies
+        if: ${{ steps.cached.outputs.cache-hit != 'true' }}
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      # The E2E job installs the same packages and fails if they do not
+      # install, so a download that does not finish here only warns.
+      - id: download
+        name: Download the browsers' system packages
+        if: ${{ steps.cached.outputs.cache-hit != 'true' }}
+        run: |
+          if timeout 10m pnpm --filter @maiaos/client exec playwright install-deps chromium webkit; then
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::The browsers' system packages did not download; the next push to main tries again."
+          fi
+      - name: Save the browser packages
+        if: ${{ steps.download.outputs.complete == 'true' }}
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          key: ${{ steps.packages.outputs.key }}
+          path: ${{ runner.temp }}/browser-packages/*.deb
 
   native-host-linux:
     name: Linux process host (hardened, sanitizers, lifecycle)
@@ -995,6 +1072,7 @@ jobs:
       - test-node
       - test-web
       - client-e2e
+      - browser-packages
       - native-host-linux
       - native-host-macos
       - release-tarballs
