@@ -155,6 +155,7 @@ import {
 import {
   migrationOneHundredTwentyOneSql,
   migrationOneHundredTwentySql,
+  migrationOneHundredTwentyThreeSql,
   migrationOneHundredTwentyTwoSql,
 } from "../migrations/v120-v129/index.js";
 
@@ -1543,6 +1544,12 @@ const migrations: readonly Migration[] = [
     name: "session-parent-wakes",
     sql: migrationOneHundredTwentyTwoSql,
     version: 122,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyThreeSql),
+    name: "session-child-question-approval-wakes",
+    sql: migrationOneHundredTwentyThreeSql,
+    version: 123,
   },
 ];
 

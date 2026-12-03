@@ -540,6 +540,7 @@ export const failTurnInOpenTransaction = (
   recordChildWake(database, {
     childSessionId: input.row.sessionId,
     childTurnId: input.row.id,
+    reason: "turn",
     recordedAt: input.recordedAt,
     state: input.state,
   });
@@ -593,6 +594,7 @@ const applyInterruptedTurnMutation = (
   recordChildWake(database, {
     childSessionId: row.sessionId,
     childTurnId: row.id,
+    reason: "turn",
     recordedAt,
     state: "interrupted",
   });

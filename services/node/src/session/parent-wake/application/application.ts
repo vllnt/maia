@@ -11,8 +11,9 @@ import {
 } from "../../turn/application/index.js";
 import {
   CHILD_WAKE_BATCH,
+  type ChildWake,
   type ChildWakeDatabaseOperations,
-  type PendingChildWake,
+  type PendingChildWakeBatch,
 } from "../storage/index.js";
 
 /** The turn services, and the wake rows the sender reads and settles. */
@@ -21,30 +22,57 @@ export type ParentWakeServices = TurnRequestServices & {
     TurnRequestServices["database"];
 };
 
-/** One command per child turn, so a repeated send after a restart finds the turn the first send queued. */
-export const parentWakeCommandId = (childTurnId: string): string =>
-  `parentwake_${createHash("sha256").update(childTurnId).digest("hex").slice(0, 48)}`;
+/** One command per wake batch, so a repeated send after a restart finds the turn the first send queued. */
+export const parentWakeCommandId = (batchKey: string): string =>
+  `parentwake_${createHash("sha256").update(batchKey).digest("hex").slice(0, 48)}`;
+
+/** The lines that name one event: the tools first, the CLI command second. */
+const wakeLines = (wake: ChildWake): readonly string[] => {
+  const child = `Child Session: ${wake.childSessionId}`;
+  if (wake.reason === "turn")
+    return [
+      "A turn of a child Session ended.",
+      child,
+      `Turn: ${wake.childTurnId}`,
+      `State: ${wake.state}`,
+      `Read the result with turn_show, or: maia session turn show ${wake.childTurnId} --include-content`,
+    ];
+  const show = `maia session approval show ${wake.approvalId}`;
+  return wake.reason === "question"
+    ? [
+        "A child Session asks a question.",
+        child,
+        `Question: ${wake.approvalId}`,
+        `Read it with approval_show and answer it with approval_respond, or: ${show}, then maia session approval answer ${wake.approvalId} --text <answer>`,
+      ]
+    : [
+        "A child Session waits on an approval. A person decides it; you cannot approve it.",
+        child,
+        `Approval: ${wake.approvalId}`,
+        `Read it with approval_show, or: ${show}`,
+      ];
+};
 
 /**
- * The wake turn's text: the child, its turn and how the turn ended, written
- * by the Node. Nothing the child wrote reaches the parent this way; the
- * parent reads the result itself when it wants it.
+ * The wake turn's text: each event the batch names, written by the Node.
+ * Nothing a child wrote reaches the parent this way, not even a question's
+ * text; the parent reads what it needs itself. A child's later events while
+ * this wake waits are not repeated, so the text says to read each child's
+ * current state.
  */
-export const parentWakeText = (wake: PendingChildWake): string =>
+export const parentWakeText = (wakes: readonly ChildWake[]): string =>
   [
-    "[Maia parent wake] A turn of a child Session ended.",
-    `Child Session: ${wake.childSessionId}`,
-    `Turn: ${wake.childTurnId}`,
-    `State: ${wake.state}`,
-    `Read the result with: maia session turn show ${wake.childTurnId} --include-content`,
-  ].join("\n");
+    "[Maia parent wake]",
+    ...wakes.map((wake) => wakeLines(wake).join("\n")),
+    "Later events of these children are not sent while this wake waits: read each child's current state, its turns and what it waits on, with session_list, turn_show and approval_list, or: maia session approval list --session <child-session-id>",
+  ].join("\n\n");
 
-/** Queues one wake on its parent, or finds the turn an earlier send queued. */
+/** Queues one batch's turn on its parent, or finds the turn an earlier send queued. */
 const deliver = Effect.fn("ParentWake.deliver")(function* (
   services: ParentWakeServices,
-  wake: PendingChildWake,
+  wake: PendingChildWakeBatch,
 ) {
-  const commandId = parentWakeCommandId(wake.childTurnId);
+  const commandId = parentWakeCommandId(wake.batchKey);
   const queued = yield* services.database.findChildWakeTurn({
     commandId,
     parentSessionId: wake.parentSessionId,
@@ -61,27 +89,27 @@ const deliver = Effect.fn("ParentWake.deliver")(function* (
       parameters: {
         commandId,
         expectedRevision: session.revision,
-        input: { text: parentWakeText(wake), type: "text" },
+        input: { text: parentWakeText(wake.wakes), type: "text" },
         sessionId: wake.parentSessionId,
       },
     },
-    nodeAutomationActorId("parent-wake", wake.childSessionId),
+    nodeAutomationActorId("parent-wake", wake.wakes[0]?.childSessionId ?? ""),
   );
   return sent.turn.id;
 });
 
 /**
- * Delivers one wake: delivered with its parent turn, kept pending while the
+ * Delivers one batch: delivered with its parent turn, kept pending while the
  * parent is not running or the queue asks to retry, refused with the code of
  * any other refusal (a paused goal, a hold).
  */
-const sendOne = (services: ParentWakeServices, wake: PendingChildWake) =>
+const sendOne = (services: ParentWakeServices, wake: PendingChildWakeBatch) =>
   deliver(services, wake).pipe(
     Effect.flatMap((wakeTurnId) =>
       wakeTurnId === undefined
         ? Effect.void
         : services.database.settleChildWake({
-            childTurnId: wake.childTurnId,
+            batchKey: wake.batchKey,
             wakeTurnId,
           }),
     ),
@@ -89,7 +117,7 @@ const sendOne = (services: ParentWakeServices, wake: PendingChildWake) =>
       error.retryable
         ? Effect.void
         : services.database.settleChildWake({
-            childTurnId: wake.childTurnId,
+            batchKey: wake.batchKey,
             refusalCode: error.code,
           }),
     ),
@@ -102,10 +130,10 @@ const sendOne = (services: ParentWakeServices, wake: PendingChildWake) =>
   );
 
 /**
- * One pass over a batch of pending wakes, one at a time. `cursor` holds the
+ * One pass over at most `CHILD_WAKE_BATCH` wake batches, one turn each. `cursor` holds the
  * last row the previous pass handled; this pass starts after it and wraps,
  * so wakes the queue keeps refusing for now never starve the rest. Returns
- * the wakes it listed.
+ * the batches it listed.
  */
 export const sendPendingChildWakes = Effect.fn("ParentWake.sendPending")(
   function* (services: ParentWakeServices, cursor: Ref.Ref<number>) {
