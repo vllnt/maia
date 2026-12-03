@@ -13,10 +13,10 @@ import { isPlainAbsolutePath, shellQuote } from "./quote.js";
 
 /**
  * Vendor executors a remote Node runs: the probe finds each binary without
- * changing anything, checks every directory and link on its way, and the
- * plan pins what it found. The unit's PATH then holds the pinned
- * directories, the Maia runtime and the system directories, never the
- * user's login PATH.
+ * changing anything, resolves its directory to the real path, checks every
+ * directory and link on its way, and the plan pins the real directory. The
+ * unit's PATH then holds the pinned directories, the Maia runtime and the
+ * system directories, never the user's login PATH.
  */
 export type ExecutorName = VendorExecutorId;
 
@@ -138,20 +138,37 @@ const PROBE_FUNCTIONS = [
   'w_ok() { o=$(stat -c %u -- "$1" 2>/dev/null) && m=$(stat -c %a -- "$1" 2>/dev/null) && g=$(stat -c %g -- "$1" 2>/dev/null) || return 1; user_writes_only "$o" "$g" "$m"; }',
   'safe_dir() { [ "$(readlink -f -- "$1" 2>/dev/null)" = "$1" ] || return 1; sd=$1; while :; do w_ok "$sd" || return 1; [ "$sd" = / ] && return 0; sd=$(dirname -- "$sd"); done; }',
   [
+    "real_dir() {",
+    '  rr=$1; rd=/; rn=0; why=""; at=""',
+    '  while [ -n "$rr" ]; do',
+    '    rc=${rr%%/*}; case $rr in */*) rr=${rr#*/};; *) rr="";; esac',
+    '    case $rc in ""|.) continue;; ..) rd=$(dirname -- "$rd"); continue;; esac',
+    "    rx=${rd%/}/$rc",
+    '    if [ -L "$rx" ]; then',
+    '      rn=$((rn + 1)); [ "$rn" -le 8 ] || { why=tooManyLinks; return 1; }',
+    '      safe_dir "$rd" || { why=unsafeDirectory; at=$rd; return 1; }',
+    '      rt=$(readlink -- "$rx") || { why=unreadableLink; at=$rx; return 1; }',
+    '      case $rt in /*) rd=/;; esac; rr="$rt/$rr"',
+    "    else",
+    '      [ -d "$rx" ] || { why=unresolvableLink; at=$rx; return 1; }; rd=$rx',
+    "    fi",
+    "  done",
+    "}",
+  ].join("\n"),
+  [
     "pin_file() {",
     '  pf=$1; n=0; why=""; at=""; real=""; sha=""',
     "  case $pf in /*) ;; *) why=notAbsolute; return 1;; esac",
-    '  while [ -L "$pf" ]; do',
+    "  while :; do",
+    '    real_dir "$(dirname -- "$pf")" || return 1',
+    '    pf=${rd%/}/${pf##*/}; [ -L "$pf" ] || break',
     '    n=$((n + 1)); [ "$n" -le 8 ] || { why=tooManyLinks; return 1; }',
-    '    pd=$(dirname -- "$pf")',
-    '    safe_dir "$pd" || { why=unsafeDirectory; at=$pd; return 1; }',
+    '    safe_dir "$rd" || { why=unsafeDirectory; at=$rd; return 1; }',
     '    t=$(readlink -- "$pf") || { why=unreadableLink; at=$pf; return 1; }',
-    '    case $t in /*) ;; *) t="$pd/$t";; esac',
-    '    pf=$(realpath -s -m -- "$t" 2>/dev/null) || { why=unresolvableLink; at=$t; return 1; }',
+    '    case $t in /*) pf=$t;; *) pf="$rd/$t";; esac',
     "  done",
     '  [ -f "$pf" ] && [ -x "$pf" ] || { why=notExecutable; at=$pf; return 1; }',
-    '  pd=$(dirname -- "$pf")',
-    '  safe_dir "$pd" || { why=unsafeDirectory; at=$pd; return 1; }',
+    '  safe_dir "$rd" || { why=unsafeDirectory; at=$rd; return 1; }',
     '  w_ok "$pf" || { why=unsafeFile; at=$pf; return 1; }',
     '  real=$pf; sha=$(sha256sum -- "$pf" | cut -d " " -f 1)',
     "}",
@@ -188,6 +205,7 @@ const PROBE_FUNCTIONS = [
     "  fi",
     '  if [ -z "$found" ] || [ ! -e "$found" ]; then p "exe_$key" "$source;bad;$found;;;;;notFound"; return; fi',
     '  if ! pin_file "$found"; then p "exe_$key" "$source;bad;$found;;;;;$why;$at"; return; fi',
+    '  real_dir "$(dirname -- "$found")" && found=${rd%/}/${found##*/}',
     '  fd=$(dirname -- "$found"); sb=$(shebang "$real")',
     '  p "exe_$key" "$source;ok;$found;$real;$sha;$sb;$(names_in "$fd");"',
     '  [ -f "$fd/node" ] && [ -x "$fd/node" ] && pin_line "exenode_$key" "$fd/node"',
@@ -199,10 +217,12 @@ const PROBE_FUNCTIONS = [
 /**
  * Probe lines that find and check `codex` and `claude`: the override path
  * when given and no other, else the SSH PATH, then the usual per-user and system
- * locations. Every link, directory and file on the way must belong to the
- * user or root and be writable by no one else (the user's private group
- * aside), and every directory must be
- * canonical. The lines print facts and change nothing.
+ * locations. Each directory resolves one component at a time to its real
+ * path: a link's directory must be safe before Maia follows the link, so
+ * no one but root or the user can replace it. Every directory of the real path
+ * and the file must belong to the user or root and be writable by no one
+ * else (the user's private group aside). The binary's PATH entry is its real
+ * directory. The lines print facts and change nothing.
  */
 const overrideWord = (path: string | undefined): string => {
   if (path !== undefined && !isPlainAbsolutePath(path)) {
