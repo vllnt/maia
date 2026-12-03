@@ -116,7 +116,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 338);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 341);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -158,6 +158,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "session.setup.confirm",
       "turn.send",
       "turn.steer.confirm",
+      "turn.queue.edit",
       "session.agent-permission.confirm",
       "session.spawn.confirm",
       "session.spawn-caps.confirm",
@@ -690,6 +691,7 @@ test("names the Session each coordinator tool that changes one targets", () => {
       "session.stop sessionId",
       "turn.cancel turnId",
       "turn.interrupt turnId",
+      "turn.queue.promote turnId",
       "turn.send sessionId",
     ],
   );
@@ -865,6 +867,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.adopt.preview",
       "session.archive",
       "session.create",
+      "session.defaults.show",
       "session.diff",
       "session.events.list",
       "session.fork.confirm",
@@ -907,7 +910,9 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "turn.attachment.policy",
       "turn.cancel",
       "turn.interrupt",
+      "turn.queue.edit",
       "turn.queue.list",
+      "turn.queue.promote",
       "turn.send",
       "turn.show",
       "turn.steer.confirm",

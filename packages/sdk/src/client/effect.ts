@@ -75,7 +75,9 @@ import {
   turnAttachmentPolicyResultSchema,
   turnCancelResultSchema,
   turnInterruptResultSchema,
+  turnQueueEditResultSchema,
   turnQueueListResultSchema,
+  turnQueuePromoteResultSchema,
   turnSendResultSchema,
   turnShowResultSchema,
   turnWaitResultSchema,
@@ -941,9 +943,30 @@ const makeSessionWaitOperation = (
     ),
 });
 
+const makeQueuedTurnOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "editQueuedTurn" | "promoteQueuedTurn"> => ({
+  editQueuedTurn: (parameters, options) =>
+    request(
+      { method: "turn.queue.edit", parameters },
+      turnQueueEditResultSchema,
+      options,
+    ),
+  promoteQueuedTurn: (parameters, options) =>
+    request(
+      { method: "turn.queue.promote", parameters },
+      turnQueuePromoteResultSchema,
+      options,
+    ),
+});
+
 const makeTurnQueueOperations = (
   request: LocalNodeEffectRequester,
-): Pick<LocalNodeEffectClient, "cancelTurn" | "listTurnQueue"> => ({
+): Pick<
+  LocalNodeEffectClient,
+  "cancelTurn" | "editQueuedTurn" | "listTurnQueue" | "promoteQueuedTurn"
+> => ({
+  ...makeQueuedTurnOperations(request),
   cancelTurn: (parameters, options) =>
     request(
       { method: "turn.cancel", parameters },

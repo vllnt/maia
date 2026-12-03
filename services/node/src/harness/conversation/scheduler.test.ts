@@ -883,9 +883,50 @@ describe("shared Session conversation scheduler", () => {
           ).toHaveLength(4);
           expect(trace.at(-1)).toBe("closed:4");
           expect(trace).not.toContain("unavailable:5");
-          expect(callbacks).toEqual(["activation.exhausted"]);
+          expect(callbacks).toEqual(["activation.exhausted:transport_failed"]);
         }),
       ),
+  );
+
+  effectIt.effect(
+    "logs why each try of a resume failed, by code and fixed message, and records the last code",
+    () => {
+      const logs: unknown[] = [];
+      const logger = Logger.make(({ message }) => {
+        logs.push(message);
+      });
+      return opensWith({
+        error: makeNodeRuntimeError(
+          "frame_too_large",
+          "The Codex output exceeded its bound.",
+        ),
+        exits: 99,
+        kind: "resume",
+      }).pipe(
+        Effect.provide(Logger.layer([logger])),
+        Effect.map(({ callbacks }) => {
+          const unavailable = logs.filter(
+            (entry) =>
+              Array.isArray(entry) &&
+              entry[0] === "maia.node.test_executor_activation_unavailable",
+          );
+          expect(unavailable).toHaveLength(4);
+          expect(unavailable.at(-1)).toEqual([
+            "maia.node.test_executor_activation_unavailable",
+            new Map<string, unknown>([
+              ["attempt", 4],
+              ["attempts", 4],
+              ["code", "frame_too_large"],
+              ["exhausted", true],
+              ["message", "The Codex output exceeded its bound."],
+              ["remedy", "maia session resume session_executor"],
+              ["sessionId", "session_executor"],
+            ]),
+          ]);
+          expect(callbacks).toEqual(["activation.exhausted:frame_too_large"]);
+        }),
+      );
+    },
   );
 
   effectIt.effect(
@@ -978,7 +1019,7 @@ describe("shared Session conversation scheduler", () => {
           "unavailable:3",
           "unavailable:4",
         ]);
-        expect(callbacks).toEqual(["activation.exhausted"]);
+        expect(callbacks).toEqual(["activation.exhausted:saturated"]);
       }),
     ),
   );

@@ -7,6 +7,7 @@ export {
   runNodeList,
   runNodeRegister,
   runNodeRemove,
+  runNodeStart,
 } from "./commands.js";
 export {
   makeRemoteNodeConnector,

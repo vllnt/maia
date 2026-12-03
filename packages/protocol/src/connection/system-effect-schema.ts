@@ -10,6 +10,7 @@ import { EXECUTOR_IDS } from "../executor/index.js";
 import {
   connectionAbsolutePathEffectSchema,
   connectionEffectSchema,
+  connectionEndpointHostEffectSchema as endpointHostEffectSchema,
   connectionExecutorEffectSchema,
   connectionNameEffectSchema,
   connectionSessionLimitEffectSchema,
@@ -23,10 +24,6 @@ const versionEffectSchema = Schema.String.check(
 /** The vendor status command's own sign-in method, such as `claude.ai` or `chatgpt`. */
 const accountKindEffectSchema = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/u),
-);
-/** A host and optional port: no scheme, path, query or credentials. */
-const endpointHostEffectSchema = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9.[\]:-]{1,260}$/u),
 );
 const proofEffectSchema = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u),
