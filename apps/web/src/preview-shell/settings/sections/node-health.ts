@@ -1,8 +1,9 @@
+import type { StatusTone } from "@maiaos/client-core/status-tone";
+
 import type {
   NodeLifecycle,
   NodeReach,
   NodeStatus,
-  Tone,
   UpdateCheck,
   UpdatePolicy,
 } from "..";
@@ -10,13 +11,13 @@ import { relativeText } from "..";
 
 /** The Node's word for its place in its life, as the sidebar's Node row words it. */
 export const LIFECYCLE: Readonly<
-  Record<NodeLifecycle, { readonly label: string; readonly tone: Tone }>
+  Record<NodeLifecycle, { readonly label: string; readonly tone: StatusTone }>
 > = {
   draining: { label: "Draining", tone: "needs-you" },
-  failed: { label: "Failed", tone: "failed" },
-  ready: { label: "Connected", tone: "done" },
+  failed: { label: "Failed", tone: "broken" },
+  ready: { label: "Connected", tone: "ok" },
   starting: { label: "Starting", tone: "needs-you" },
-  stopped: { label: "Stopped", tone: "failed" },
+  stopped: { label: "Stopped", tone: "broken" },
 };
 
 /** The storage check as one line: the Node's integrity answer and its schema version. */
@@ -43,7 +44,7 @@ export const POLICY_LABEL: Readonly<Record<UpdatePolicy, string>> = {
 
 export type UpdateView = {
   readonly checked: string;
-  readonly headline: { readonly label: string; readonly tone: Tone };
+  readonly headline: { readonly label: string; readonly tone: StatusTone };
 };
 
 /** What the updater found, in one headline and when it last looked. */
@@ -53,13 +54,13 @@ export const updateView = (update: UpdateCheck, now: number): UpdateView => {
       ? "Not checked yet"
       : (relativeText(update.checkedAt, now) ?? "Unknown time");
   if (update.paused)
-    return { checked, headline: { label: "Updates paused", tone: "muted" } };
+    return { checked, headline: { label: "Updates paused", tone: "off" } };
   if (update.available !== undefined && update.available !== update.current)
     return {
       checked,
       headline: { label: `${update.available} available`, tone: "needs-you" },
     };
-  return { checked, headline: { label: "Up to date", tone: "done" } };
+  return { checked, headline: { label: "Up to date", tone: "ok" } };
 };
 
 const USER_NAMESPACES = {

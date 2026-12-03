@@ -1,3 +1,5 @@
+import type { StatusTone } from "@maiaos/client-core/status-tone";
+
 import { asciiBar } from "../../ascii";
 import type { Member } from "../access";
 
@@ -9,7 +11,6 @@ import type {
   UsageRow,
 } from "./model";
 
-import type { Tone } from "..";
 import { countText, formatInstant, percentText, relativeText } from "..";
 
 const DAY = 86_400_000;
@@ -240,12 +241,12 @@ export type LimitView = {
   readonly bar: string;
   readonly figure: string;
   readonly note: string;
-  readonly tone: Tone;
+  readonly tone: StatusTone;
 };
 
-const toneOf = (ratio: number, warnAt: number): Tone => {
-  if (ratio >= 1) return "failed";
-  return ratio >= warnAt ? "needs-you" : "muted";
+const toneOf = (ratio: number, warnAt: number): StatusTone => {
+  if (ratio >= 1) return "broken";
+  return ratio >= warnAt ? "needs-you" : "off";
 };
 
 /** The limit meter for the month so far: bar, figure, and the tone it takes at the warning and at the limit. */

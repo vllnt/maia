@@ -25,8 +25,8 @@ import {
   MUTED,
   SECONDARY,
   SELECT,
-  TONE_TEXT,
 } from "../settings";
+import { TONE_TEXT } from "../settings";
 
 import { type CreatedRoutine, routineCreate } from "./actions";
 import {
@@ -471,7 +471,7 @@ const Footer = ({
 }) => (
   <>
     {problem === undefined ? null : (
-      <p className={cn(META_TEXT, TONE_TEXT.failed)} role="alert">
+      <p className={cn(META_TEXT, TONE_TEXT.broken)} role="alert">
         {problem}
       </p>
     )}

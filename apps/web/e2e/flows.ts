@@ -687,8 +687,6 @@ export const UNCOVERED: Readonly<Record<string, string>> = {
   ["host-sheet-declined"]: "host seam DW5 pending",
   ["machine-update"]:
     "settings.spec renders the Machines section; no spec opens a machine or updates its Node.",
-  ["onboarding"]:
-    "overflow.spec renders the onboarding page; no spec walks its steps.",
   ["project-settings-change"]:
     "No spec changes a Project's instructions or removes its knowledge.",
   ["review-changes"]:

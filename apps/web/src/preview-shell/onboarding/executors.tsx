@@ -1,3 +1,7 @@
+import {
+  EXECUTOR_READINESS,
+  INSTALLED_HARNESS_TONE,
+} from "@maiaos/client-core/status-tone";
 import { cn } from "@vllnt/ui";
 
 import { ExecutorIcon } from "../executor-icon";
@@ -5,7 +9,6 @@ import {
   ActionButton,
   ActionRow,
   Block,
-  Chip,
   Item,
   ItemList,
   META_TEXT,
@@ -14,8 +17,8 @@ import {
   PRIMARY,
   ROW_TEXT,
   SECONDARY,
-  type Tone,
 } from "../settings";
+import { StatusChip } from "../settings";
 
 import {
   type AccountPlan,
@@ -29,17 +32,8 @@ import {
 } from "./model";
 import { BlockedNote, Receipts, RunFailure, SkeletonRows } from "./parts";
 
-const SIGN_IN: Readonly<
-  Record<ExecutorRow["signIn"], { readonly text: string; readonly tone: Tone }>
-> = {
-  "custom-endpoint": { text: "Custom endpoint", tone: "muted" },
-  "signed-in": { text: "Signed in", tone: "done" },
-  "signed-out": { text: "Signed out", tone: "needs-you" },
-  unknown: { text: "Sign-in unknown", tone: "muted" },
-};
-
 const ExecutorItem = ({ row }: { readonly row: ExecutorRow }) => {
-  const signIn = SIGN_IN[row.signIn];
+  const status = EXECUTOR_READINESS[row.readiness];
   return (
     <Item className="flex items-start gap-x-3">
       <ExecutorIcon executorId={row.executorId} size={20} />
@@ -64,7 +58,7 @@ const ExecutorItem = ({ row }: { readonly row: ExecutorRow }) => {
           <p className={cn(META_TEXT, SECONDARY)}>{CUSTOM_ENDPOINT_WORDS}</p>
         ) : null}
       </div>
-      {row.installed ? <Chip tone={signIn.tone}>{signIn.text}</Chip> : null}
+      <StatusChip tone={status.tone}>{status.label}</StatusChip>
     </Item>
   );
 };
@@ -72,7 +66,7 @@ const ExecutorItem = ({ row }: { readonly row: ExecutorRow }) => {
 const HARNESS_WORDS: Readonly<Record<HarnessRow["status"], string>> = {
   detected: "Found",
   indeterminate: "Could not check",
-  "not-detected": "Not found",
+  ["not_detected"]: "Not found",
   unsupported: "Not supported on this machine",
 };
 
@@ -94,9 +88,9 @@ const Harnesses = ({
             key={row.id}
           >
             <span className={cn(ROW_TEXT, PRIMARY)}>{row.label}</span>
-            <span className={cn(META_TEXT, SECONDARY)}>
+            <StatusChip plain tone={INSTALLED_HARNESS_TONE[row.status]}>
               {HARNESS_WORDS[row.status]}
-            </span>
+            </StatusChip>
           </Item>
         ))}
       </ItemList>

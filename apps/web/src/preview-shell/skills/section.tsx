@@ -20,6 +20,7 @@ import {
   SECONDARY,
   shortId,
 } from "../settings";
+import { StatusChip } from "../settings";
 
 import { MISSING } from "./gaps";
 import { Matrix } from "./matrix";
@@ -33,7 +34,7 @@ import {
   type SkillStatus,
   type SyncMatrix,
 } from "./model";
-import { FlowRow, LevelTabs, MissingRow, StatusChip } from "./parts";
+import { FlowRow, LevelTabs, MissingRow } from "./parts";
 
 /** The Workspace pin as the page holds it: loading, the Node's refusal, or the pin. */
 export type PinState =
@@ -87,7 +88,7 @@ const SkillLine = ({
     >
       {row.digest === undefined ? "—" : shortId(row.digest)}
     </span>
-    <StatusChip badge={badge} />
+    <StatusChip tone={badge.tone}>{badge.text}</StatusChip>
   </Item>
 );
 
@@ -140,7 +141,9 @@ const PinFields = ({
 }) => (
   <FieldList>
     <Field label="State">
-      {badge === undefined ? null : <StatusChip badge={badge} />}
+      {badge === undefined ? null : (
+        <StatusChip tone={badge.tone}>{badge.text}</StatusChip>
+      )}
     </Field>
     {pin.kind === "pinned" ? (
       <>
