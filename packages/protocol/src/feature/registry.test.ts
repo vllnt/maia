@@ -116,7 +116,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 341);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 342);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -325,7 +325,7 @@ test("versions every Desktop feature by its identifier", () => {
 });
 
 test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(desktopOperations.length, 138);
+  assert.equal(desktopOperations.length, 139);
   assert.equal(
     desktopOperations.every(
       ({ policy, projections, sdk }) =>
@@ -815,6 +815,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "project.context.show",
       "project.create.confirm",
       "project.create.preview",
+      "project.discover",
       "project.guard.show",
       "project.instructions.change.confirm",
       "project.instructions.change.preview",

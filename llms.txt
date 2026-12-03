@@ -9,6 +9,7 @@
 ## Getting started
 
 - [Quick start](docs/getting-started/quick-start.mdx): From nothing to a running Session, with the package install. Install Maia, start a Node, set up an account and your repository, send a first message.
+- [Find the repositories on a machine](docs/getting-started/find-repositories.mdx): List the Git repositories in the code folders of a Node's machine that are no Project yet, see what Maia reads to find them, and register the ones you pick.
 - [Install Maia and start a Node](docs/getting-started/install.mdx): Install the Maia CLI and Node from the canary channel, start a Node on your machine and check that it is ready.
 - [Set a host up from a file](docs/getting-started/setup-from-a-file.mdx): Run maia setup with no person at the terminal. Declare the choices in a file, read the plan, apply it by its digest, and see what waits for a person.
 - [Schedule routines and import routine files](docs/getting-started/routines.mdx): Fire a Session once, on an interval, at a weekday time or when an event happens, read what each routine fired, and import routine files after a preview.
