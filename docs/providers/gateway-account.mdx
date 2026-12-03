@@ -22,7 +22,16 @@ maia setup --yes
 
 The account records the endpoint's host and `endpoint.credential: "cli-config"`. It never records or runs the helper, and it never stores a key: the CLI runs its own helper, as when you run the CLI yourself. A host-authority Session on the account starts the CLI with your own config.
 
-A Claude Code worker Session on the account still loads none of your settings sources, so your hooks, plugins, permissions and MCP servers stay out of it. At each launch Maia reads two values from `~/.claude/settings.json`, the base URL and the `apiKeyHelper` command, and writes them into a settings file only the Node can read (mode 0600, in the Node's private state, removed when the Session ends). Claude Code runs the helper itself. The command never appears on the worker's command line, and Maia never logs, stores or runs it. The launch fails with `configuration_invalid`, before Claude starts, when the file cannot be read, has no helper any more, or names another host than the one `maia setup` recorded; run `maia setup` again after you change the endpoint. Other `env` entries in your settings, such as model mappings, do not reach the worker: name the model on the Session.
+A Claude Code worker Session on the account still loads none of your settings sources, so your hooks, plugins, permissions and MCP servers stay out of it. At each launch Maia reads two values from `~/.claude/settings.json`, the base URL and the `apiKeyHelper` command, and writes them into a settings file only the Node can read (mode 0600, in the Node's private state, removed when the Session ends, and swept at the next Node start after a crash). Claude Code runs the helper itself. The command never appears on the worker's command line, and Maia never logs, stores or runs it. The worker's Bash sandbox does not see the base URL either.
+
+The launch fails with `configuration_invalid`, before Claude starts, when:
+
+- the settings file is missing or unreadable, or is not a regular file of at most 1 MiB (a link to such a file counts as one, as it does for `maia setup`);
+- the file has no helper any more;
+- the base URL is not in the form a gateway's base URL takes: `https://`, or `http://` to a loopback host (`localhost`, `127.0.0.0/8`, `[::1]`); no user name, password, query or fragment; no trailing slash; at most 2048 printable characters. Unlike a gateway's, it may end in `/v1`;
+- the URL names another host than the one `maia setup` recorded. Switching the recorded host from `https://` to `http://` fails the rule above.
+
+Run `maia setup` again after you change the endpoint. The error names neither the URL nor the helper. Other `env` entries in your settings, such as model mappings, do not reach the worker: name the model on the Session.
 
 A Codex `env_key` endpoint is still skipped: it names a variable that Sessions do not inherit.
 
