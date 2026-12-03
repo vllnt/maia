@@ -68,7 +68,7 @@ text works and microphone startup fails closed.
   not use yet. The SDK also names `shell_update_status` and `page_busy_set`,
   which Desktop does not offer yet; the SDK reads the host's refusal of a
   command Desktop does not list as `invalid_request`.
-  `node_request` admits only the 145 operations whose protocol feature
+  `node_request` admits only the 146 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
