@@ -16,7 +16,7 @@ export {
   type ExecutorRuntimeService,
   type ExecutorSelection,
   type ExecutorSessionActivationInput,
-  injectsWorkerTools,
+  injectsWorkerSkill,
 } from "./executor.js";
 export {
   type ConversationActivity,
