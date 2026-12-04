@@ -13,6 +13,7 @@ import { type WatchedLink, withinHostCap } from "./records.js";
 import { PULL_NUMBER, REPOSITORY } from "./testing/api-fixtures.js";
 import {
   createConnectionRequest,
+  insertSession,
   makeGithubTestStore,
   OPERATOR,
 } from "./testing/store-fixture.js";
@@ -164,6 +165,82 @@ describe("pull request change records (OBS-1)", () => {
           Effect.result(watch("command_watch_2")),
         );
         expect([stale._tag, none]).toEqual(["Failure", []]);
+      }),
+  );
+});
+
+/** Inserts a pull request link row as `pr.link` leaves it. */
+const link = (
+  { database }: Store,
+  row: readonly [string, string, string, number, string],
+) =>
+  database
+    .prepare(
+      `INSERT INTO pr_links(link_id, session_id, repository, number,
+         allowed_authors_json, watching, revision, created_at, updated_at)
+       VALUES (?, ?, ?, ?, '[]', 0, 1, ?, ?)`,
+    )
+    .run(...row, row[4]);
+
+describe("the Session linked to a pull request", () => {
+  it.effect(
+    "answers the latest link by number of the Workspace's Sessions, matching the repository without regard to case",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeGithubTestStore;
+        link(store, [
+          "link_a",
+          "session_01",
+          "Example-Org/Example-Repo",
+          7,
+          "2026-12-01T00:00:00.000Z",
+        ]);
+        link(store, [
+          "link_b",
+          "session_02",
+          "example-org/example-repo",
+          7,
+          "2026-12-02T00:00:00.000Z",
+        ]);
+        link(store, [
+          "link_c",
+          "session_03",
+          "example-org/example-repo",
+          8,
+          "2026-12-01T00:00:00.000Z",
+        ]);
+        link(store, [
+          "link_d",
+          "session_04",
+          "example-org/other",
+          9,
+          "2026-12-01T00:00:00.000Z",
+        ]);
+        ["session_02", "session_03", "session_04"].forEach((id) => {
+          insertSession(store.database, id);
+        });
+        link(store, [
+          "link_e",
+          "session_other",
+          "example-org/example-repo",
+          8,
+          "2026-12-03T00:00:00.000Z",
+        ]);
+        const query = {
+          repository: "example-org/EXAMPLE-repo",
+          workspaceId: "workspace_01",
+        };
+        const linked = yield* store.operations.linkedPrSessions({
+          ...query,
+          numbers: [7, 8, 9, 10],
+        });
+        expect([...linked]).toEqual([
+          [7, "session_02"],
+          [8, "session_03"],
+        ]);
+        expect(
+          yield* store.operations.linkedPrSessions({ ...query, numbers: [] }),
+        ).toEqual(new Map());
       }),
   );
 });

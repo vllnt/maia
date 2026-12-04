@@ -17,6 +17,9 @@ export const PROJECT_TREE: TreeFragment = {
     ["workspace", "Workspaces of a Project."],
     ["workspace branches", "A Workspace's branches."],
     ["workspace code-host", "The code host of a Workspace's repository."],
+    ["workspace code-host access", "Maia's read access."],
+    ["workspace code-host pull-requests", "Pull requests."],
+    ["workspace code-host issues", "Issues."],
     ["workspace context", "The active Workspace context."],
     ["workspace membership", "Repositories attached to a Workspace."],
     ["workspace execution", "A Workspace's execution settings."],
@@ -213,6 +216,36 @@ export const PROJECT_TREE: TreeFragment = {
       {
         route: "<workspace-id>",
         run: [project, "runWorkspaceCodeHostShow"],
+      },
+    ],
+    [
+      "workspace code-host access show <workspace-id> [--refresh]",
+      1,
+      "workspace.code-host.access.show",
+      "Show whether Maia may read the repository.",
+      {
+        route: "<workspace-id>",
+        run: [project, "runWorkspaceCodeHostAccessShow"],
+      },
+    ],
+    [
+      "workspace code-host pull-requests list --workspace <workspace-id> [--state <open|closed>] [--mine] [--draft <true|false>] [--limit <1..50>] [--after <cursor>] [--refresh]",
+      1,
+      "workspace.code-host.pull-requests.list",
+      "List the repository's pull requests.",
+      {
+        route: "--workspace",
+        run: [project, "runWorkspaceCodeHostPullRequestsList"],
+      },
+    ],
+    [
+      "workspace code-host issues list --workspace <workspace-id> [--state <open|closed>] [--mine] [--limit <1..50>] [--after <cursor>] [--refresh]",
+      1,
+      "workspace.code-host.issues.list",
+      "List the repository's issues.",
+      {
+        route: "--workspace",
+        run: [project, "runWorkspaceCodeHostIssuesList"],
       },
     ],
     [
