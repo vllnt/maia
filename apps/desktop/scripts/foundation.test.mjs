@@ -122,6 +122,7 @@ const desktopRustSources = () =>
     "src/node_bridge.rs",
     "src/native_confirmation.rs",
     "src/node_lifecycle.rs",
+    "src/node_setup.rs",
     "src/observation_bridge.rs",
     "src/session_attach.rs",
     "src/voice_bridge.rs",
@@ -320,7 +321,7 @@ void test("bundles only an unsigned local app through an explicit overlay", () =
   const desktopManifest = readJsonObject(resolve(desktopRoot, "package.json"));
   assert.equal(
     objectValue(desktopManifest.scripts)["build:app"],
-    "tauri build --bundles app --config src-tauri/tauri.bundle.conf.json",
+    "node scripts/node-bundle.mjs && tauri build --bundles app --config src-tauri/tauri.bundle.conf.json",
   );
   const bundle = objectValue(
     readJsonObject(resolve(tauriRoot, "tauri.bundle.conf.json")).bundle,
@@ -428,7 +429,7 @@ void test("a new page or a closed window releases what the page before it held",
   assert.equal(entry.match(/renderer_gone\((?:webview|window)\)/gu)?.length, 2);
 });
 
-void test("starts only the configured maia-node, reads only service show and never installs a service", () => {
+void test("starts only the configured or installed maia-node, and sets up only through the Node's own commands", () => {
   const lifecycle = readTauriSource("src/node_lifecycle.rs");
   // Exclude subprocess fixtures behind Rust's test configuration.
   const testBoundary = lifecycle.indexOf(
@@ -446,10 +447,36 @@ void test("starts only the configured maia-node, reads only service show and nev
   // The capability check reads the service state and changes nothing (D-395).
   assert.match(
     production,
-    /\.args\(\["service", "show", "--profile", profile, "--json"\]\)/u,
+    /\["service", "show", "--profile", profile, "--json"\]\.map\(OsString::from\)/u,
   );
-  assert.doesNotMatch(production, /"install"|"remove"|"start"|"uninstall"/u);
+  assert.doesNotMatch(production, /"start"|"uninstall"/u);
   assert.doesNotMatch(lifecycle, /launchctl|LaunchAgent|systemctl/u);
+});
+
+/** The lines of `src/node_setup.rs` before its tests. */
+const setupProduction = () => {
+  const setup = readTauriSource("src/node_setup.rs");
+  return setup.slice(0, setup.indexOf("#[cfg(test)]\nmod tests {"));
+};
+
+void test("sets up the bundled Node through the Node's own commands, with --yes (owner, 3 Dec)", () => {
+  const lifecycle = readTauriSource("src/node_lifecycle.rs");
+  const steps = [
+    ...lifecycle.matchAll(/service_step\([^,]+, "([a-z]+)"/gu),
+  ].map((match) => match[1]);
+  assert.deepEqual([...new Set(steps)], ["install", "remove"]);
+  const setup = setupProduction();
+  assert.doesNotMatch(setup, /Command::new|std::fs::(?:write|rename|remove)/u);
+  assert.match(setup, /"release", "install", &bundle\.version, "--from"/u);
+  assert.match(
+    setup,
+    /"release",\s*"use",\s*&bundle\.version,\s*"--profile",\s*profile,\s*"--yes"/u,
+  );
+  assert.match(
+    setup,
+    /"service", step, "--profile", profile, "--yes", "--json"/u,
+  );
+  assert.doesNotMatch(setup, /launchctl|LaunchAgent|systemctl/u);
 });
 
 void test("only tests and development builds read the descriptor-path override", () => {

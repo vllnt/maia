@@ -1,10 +1,11 @@
 import { isPlainAbsolutePath } from "@maiaos/sdk/node/effect";
-import { Context, Effect, Layer, Option } from "effect";
+import { Context, Duration, Effect, Layer, Option, Schedule } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
 import { type ProcessResult, runProcess } from "../release/index.js";
 
+import { EXIT_TIMEOUT_SECONDS } from "./definition.js";
 import { ServiceError } from "./error.js";
 
 const PROGRAM = "/bin/launchctl";
@@ -156,11 +157,26 @@ export const kickstart = (target: ServiceTarget) =>
     }
   });
 
+/**
+ * How long `unload` reads the state again after `bootout`: launchd answers
+ * before the job has ended, and gives the Node `EXIT_TIMEOUT_SECONDS` to
+ * stop before it kills it.
+ */
+const STOPPED_WITHIN = Duration.seconds(EXIT_TIMEOUT_SECONDS + 5);
+const STOPPED_POLL = Duration.millis(250);
+
 /** Stops the service and takes it out of the manager; the state check decides, not the exit code. */
 export const unload = (target: ServiceTarget) =>
   Effect.gen(function* () {
     const result = yield* run(["bootout", nameOf(target)]);
-    if ((yield* readState(target)).loaded) {
+    const stopped = yield* readState(target).pipe(
+      Effect.repeat({
+        schedule: Schedule.spaced(STOPPED_POLL),
+        until: (state) => !state.loaded,
+      }),
+      Effect.timeoutOption(STOPPED_WITHIN),
+    );
+    if (Option.isNone(stopped)) {
       return yield* Effect.fail(failed(`stop ${target.label}`, result));
     }
   });

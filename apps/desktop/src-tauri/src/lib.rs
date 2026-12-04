@@ -6,6 +6,7 @@ mod node_bridge;
 mod node_lifecycle;
 mod node_methods;
 mod node_remote;
+mod node_setup;
 mod observation_bridge;
 mod os_microphone;
 mod profile_setting;
@@ -32,6 +33,11 @@ pub fn run() {
         .manage(shell_update::ShellUpdates::default())
         .setup(|app| {
             let handle = app.handle().clone();
+            if let Ok(resources) = handle.path().resource_dir() {
+                handle
+                    .state::<node_lifecycle::NodeLifecycle>()
+                    .use_bundle(&resources.join("node-bundle"));
+            }
             tauri::async_runtime::spawn(async move {
                 handle
                     .state::<node_lifecycle::NodeLifecycle>()
