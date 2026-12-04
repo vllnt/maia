@@ -35,8 +35,8 @@ import {
 import { migrationEightySql } from "../storage/migrations/v080-v089/index.js";
 import { migrationOneHundredOneSql } from "../storage/migrations/v100-v109/index.js";
 import {
-  migrationOneHundredTwentyFiveSql,
   migrationOneHundredTwentyFourSql,
+  migrationOneHundredTwentySixSql,
   sessionWakeOnChildSettleColumnSql,
 } from "../storage/migrations/v120-v129/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
@@ -200,7 +200,7 @@ const writerRelationsSql =
   migrationOneHundredOneSql +
   sessionWakeOnChildSettleColumnSql +
   migrationOneHundredTwentyFourSql +
-  migrationOneHundredTwentyFiveSql;
+  migrationOneHundredTwentySixSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
