@@ -1,4 +1,5 @@
 import { cn } from "@vllnt/ui";
+import type { ReactNode } from "react";
 
 import { pathOf } from "../../frame";
 import { ShellLink } from "../../navigation";
@@ -69,9 +70,15 @@ const ProjectsBlock = ({ data }: { readonly data: SettingsData }) => (
  * The Workspace of the person: its name, its Projects and the Workspaces
  * they belong to, as the Node lists them (`container.index.list`). Each
  * Workspace opens its own page. Its people are not a read yet, so the page
- * shows none.
+ * shows none. `found` sits under the Projects: the repositories to add.
  */
-export const WorkspaceSection = ({ data }: { readonly data: SettingsData }) => {
+export const WorkspaceSection = ({
+  data,
+  found,
+}: {
+  readonly data: SettingsData;
+  readonly found?: ReactNode;
+}) => {
   const current = data.workspaces.find(({ id }) => id === data.workspaceId);
   return (
     <>
@@ -91,6 +98,7 @@ export const WorkspaceSection = ({ data }: { readonly data: SettingsData }) => {
         </FieldList>
       </Block>
       <ProjectsBlock data={data} />
+      {found}
       <Block count={data.workspaces.length} title="Workspaces you belong to">
         <ItemList>
           {data.workspaces.map(({ id, name }) => (
