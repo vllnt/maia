@@ -287,6 +287,53 @@ describe("Claude host-authority launch", () => {
     expect(decisions).toEqual(profiles.map(() => "admitted"));
   });
 
+  it("gives a host-authority Session Maia's worker MCP server beside the user's own and admits exactly that config", () => {
+    const workerMcp = {
+      args: ["-c", "exec maia mcp --worker", "maia-worker-mcp"],
+      command: "/bin/sh",
+    };
+    const input = activation({ hostAuthority: {} });
+    const captured: SpawnOptions[] = [];
+    const options = claudeHostOptions({
+      activation: input,
+      canUseTool: () => Promise.resolve({ behavior: "deny", message: "no" }),
+      environment: {},
+      executable: "/usr/bin/claude",
+      sessionUuid: SESSION,
+      spawn: (request) => {
+        captured.push(request);
+        throw new Error("captured");
+      },
+      workerMcp,
+    });
+    expect(options.mcpServers).toEqual({ ["maia_worker"]: workerMcp });
+    expect(options.settingSources).toEqual(["user", "project", "local"]);
+    expect("strictMcpConfig" in options).toBe(false);
+    expect(() => query({ options, prompt: "" })).toThrow("captured");
+    const [request] = captured;
+    if (request === undefined) throw new Error("No spawn was requested.");
+    const expected = {
+      activation: input,
+      executable: "/usr/bin/claude",
+      sessionUuid: SESSION,
+    };
+    const verdict = (
+      given: SpawnOptions,
+      planned: { readonly workerMcp?: typeof workerMcp },
+    ) => {
+      const decision = requireExpectedClaudeHostSpawn(given, {
+        ...expected,
+        ...planned,
+      });
+      return "code" in decision ? decision.code : "admitted";
+    };
+    expect(verdict(request, { workerMcp })).toBe("admitted");
+    expect(verdict(request, {})).toBe("configuration_invalid");
+    expect(
+      verdict(request, { workerMcp: { ...workerMcp, command: "/bin/bash" } }),
+    ).toBe("configuration_invalid");
+  });
+
   it("asks the process host for the vendor-sandbox mode with no read denials and keeps the tree's limits", () => {
     const request = claudeSessionLaunchRequest({
       activation: {

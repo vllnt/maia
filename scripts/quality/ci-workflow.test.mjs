@@ -75,8 +75,7 @@ const workflowJobs = [
   "test",
   "test-node",
   "test-web",
-  "client-e2e",
-  "browser-packages",
+  "web-e2e",
   "native-host-linux",
   "native-host-macos",
   "release-tarballs",
@@ -85,7 +84,7 @@ const workflowJobs = [
 /** The jobs that together run `pnpm check:quality`, on every change. */
 const qualityJobs = new Set(["static", "lint", "quality"]);
 /** The jobs that read the change on their own: no scope output starts or skips them. */
-const unscopedJobs = new Set(["growth", "secret-scan", "browser-packages"]);
+const unscopedJobs = new Set(["growth", "secret-scan"]);
 /** Jobs a reviewer treats as gates: a failed scope job must fail, not skip them. */
 const gateJobs = workflowJobs.filter(
   (name) => name !== "scope" && !unscopedJobs.has(name),
@@ -110,13 +109,13 @@ const testJobs = ["test", "test-node", "test-web"];
  * @type {Readonly<Record<string, string>>}
  */
 const gatedJobs = {
-  ["client-e2e"]: "client",
   ["native-host-linux"]: "native",
   ["native-host-macos"]: "node",
   ["release-tarballs"]: "node",
   ["test"]: "packages",
   ["test-node"]: "node",
   ["test-web"]: "web",
+  ["web-e2e"]: "journey",
 };
 
 /**
@@ -302,7 +301,7 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
 void test("keeps the job order, display names and runners", () => {
   assert.deepEqual(jobNames.slice(0, workflowJobs.length), workflowJobs);
   assert.deepEqual(
-    workflowJobs.slice(0, 10).map((name) => {
+    workflowJobs.slice(0, 9).map((name) => {
       const job = workflowJob(name);
       return [name, job.name, job["runs-on"]];
     }),
@@ -316,7 +315,6 @@ void test("keeps the job order, display names and runners", () => {
       ["test", "Package tests (${{ matrix.shard }})", hosted],
       ["test-node", "Package tests (${{ matrix.shard }})", hosted],
       ["test-web", "Package tests (${{ matrix.shard }})", hosted],
-      ["client-e2e", "Client renderer E2E", hosted],
     ],
   );
 });
@@ -504,7 +502,7 @@ void test("a pull request run cancels at its first failed gate and a push never 
     "cancel-after-test",
     "cancel-after-test-node",
     "cancel-after-test-web",
-    "cancel-after-client-e2e",
+    "cancel-after-web-e2e",
     "cancel-after-native-host-linux",
     "cancel-after-native-host-macos",
     "cancel-after-release-tarballs",
@@ -598,7 +596,7 @@ void test("every gate runs unless cancelled, so a failed scope job cannot skip i
     "test",
     "test-node",
     "test-web",
-    "client-e2e",
+    "web-e2e",
     "native-host-linux",
     "native-host-macos",
     "release-tarballs",
@@ -731,8 +729,19 @@ void test("the unknown-scope action warns and writes the summary on an unknown s
   assert.equal(known.summary, "");
 });
 
+/** Every output of the scope job but the base. */
+const scopeOutputs = [
+  "client",
+  "journey",
+  "native",
+  "node",
+  "packages",
+  "tested",
+  "web",
+];
+
 void test("an unknown scope treats every scope output as true: every job that reads one starts", () => {
-  const outputs = ["client", "native", "node", "packages", "tested", "web"];
+  const outputs = scopeOutputs;
   scopeDependents().forEach((name) => {
     unknownScopeResults.forEach((result) => {
       // Whatever the scope job left behind, even every output saying skip.
@@ -877,12 +886,9 @@ void test("every job that installs pnpm does it through the one local action, af
       String(step.uses ?? "").includes("pnpm"),
     ),
   );
-  // The browser-packages job reads no scope, but downloads with Playwright.
   assert.deepEqual(
     installing,
-    workflowJobs.filter(
-      (name) => !unscopedJobs.has(name) || name === "browser-packages",
-    ),
+    workflowJobs.filter((name) => !unscopedJobs.has(name)),
   );
   installing.forEach((name) => {
     const steps = workflowSteps(workflowJob(name));
@@ -1377,7 +1383,7 @@ void test("the CI result job passes when every job succeeded or was skipped, and
     ["native-host-macos"]: { outputs: {}, result: "skipped" },
     quality: { outputs: {}, result: "success" },
     scope: {
-      outputs: { client: "false", packages: "true" },
+      outputs: { packages: "true", web: "false" },
       result: "success",
     },
   });
@@ -1404,13 +1410,12 @@ void test("the CI result job fails on a failed or cancelled job, and says which"
 
 /**
  * Every job the CI result job waits for, each with one result: the scope
- * job's as given, browser-packages skipped (a pull request), the rest
- * passed, unless `results` names another.
+ * job's as given, the rest passed, unless `results` names another.
  * @param {string} scope @param {Readonly<Record<string, string>>} [results]
  */
 const allJobs = (scope, results = {}) => {
   /** @type {Record<string, string>} */
-  const defaults = { ["browser-packages"]: "skipped", scope };
+  const defaults = { scope };
   return Object.fromEntries(
     workflowJobs.map((name) => [
       name,
@@ -1443,15 +1448,14 @@ void test("the CI result job fails on an unknown scope only for a real failure o
       const skipped = runResult(allJobs(scope, { [name]: "skipped" }));
       assert.equal(skipped.status, 1, `${scope}: ${name} skipped`);
     });
-    // A job that never waits for the scope job may still skip on its own
-    // terms (browser-packages runs on a push alone).
+    // Every job with a condition of its own waits for the scope job.
     const own = workflowJobs.filter(
       (name) =>
         name !== "scope" &&
         !scopeDependents().includes(name) &&
         workflowJob(name).if !== undefined,
     );
-    assert.deepEqual(own, ["browser-packages"]);
+    assert.deepEqual(own, []);
   });
   // A known scope still lets a job skip.
   const skipped = runResult(allJobs("success", { test: "skipped" }));
@@ -1528,8 +1532,8 @@ void test("each gated job starts on exactly the scope output it needs", () => {
   assert.deepEqual(scopeStepLines(), [
     `${scopeScript} --github-output packages plan`,
     `${scopeScript} --include @maiaos/node --github-output node plan`,
-    `${scopeScript} --include @maiaos/client --github-output client plan`,
     `${scopeScript} --include @maiaos/web --github-output web plan`,
+    `${scopeScript} --include @maiaos/web --include @maiaos/node --include @maiaos/cli --github-output journey plan`,
     `${scopeScript} --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan`,
   ]);
 });
@@ -1555,13 +1559,13 @@ void test("the scope job says whether a pushed tree was already tested", () => {
 void test("exactly the test jobs carry the tested-tree condition", () => {
   const skipped = Object.keys(gatedJobs).toSorted();
   assert.deepEqual(skipped, [
-    "client-e2e",
     "native-host-linux",
     "native-host-macos",
     "release-tarballs",
     "test",
     "test-node",
     "test-web",
+    "web-e2e",
   ]);
   // The quality, growth, metrics and result jobs still run on a tested tree.
   [...workflowJobs, "result"].forEach((name) => {
@@ -1639,112 +1643,6 @@ void test("the web suite runs alone, with two workers that the job's command nam
       `VITEST_MAX_WORKERS=2 ${scopeScript} --include @maiaos/web turbo run test`,
     ],
   );
-});
-
-void test("installs the Playwright browsers while the client builds, and waits for them before E2E", () => {
-  const clientE2e = workflowJob("client-e2e");
-  const names = workflowSteps(clientE2e).map(({ name }) => name);
-  assert.deepEqual(names.slice(names.indexOf("Install dependencies")), [
-    "Install dependencies",
-    "Point apt at the cached browser packages",
-    "Restore the browser packages",
-    "Build the client, install the browsers and run E2E",
-  ]);
-  const lines = String(
-    workflowStep(
-      clientE2e,
-      "Build the client, install the browsers and run E2E",
-    ).run,
-  )
-    .trim()
-    .split("\n");
-  assert.deepEqual(lines, [
-    "pnpm --filter @maiaos/client exec playwright install --with-deps chromium webkit &",
-    "BROWSERS=$!",
-    "pnpm exec turbo run build --filter=@maiaos/client",
-    'wait "$BROWSERS"',
-    "pnpm --filter @maiaos/client exec playwright test",
-  ]);
-  assert.doesNotMatch(
-    readFileSync(`${repositoryRoot}/.github/workflows/ci.yml`, "utf8"),
-    /ms-playwright|playwright-\$\{\{/u,
-    "a browser cache hit still downloaded the browsers again",
-  );
-});
-
-/** The step that names the browser packages cache and points apt at it. */
-const browserPackagesStep = {
-  id: "packages",
-  name: "Point apt at the cached browser packages",
-  run: [
-    `echo "prefix=browser-packages-$ImageOS-" >> "$GITHUB_OUTPUT"`,
-    `echo "key=browser-packages-$ImageOS-$ImageVersion-$(node -p "require('./apps/client/package.json').devDependencies['@playwright/test']")" >> "$GITHUB_OUTPUT"`,
-    `mkdir -p "$RUNNER_TEMP/browser-packages/partial"`,
-    `printf 'Dir::Cache::Archives "%s";\\nAPT::Sandbox::User "root";\\n' "$RUNNER_TEMP/browser-packages" | sudo tee /etc/apt/apt.conf.d/90-browser-packages`,
-    "",
-  ].join("\n"),
-};
-const browserPackagesKey = "${{ steps.packages.outputs.key }}";
-const browserPackagesPath = "${{ runner.temp }}/browser-packages/*.deb";
-
-void test("the E2E job installs the browsers' system packages from the cache that a push to main saves, keyed on the runner image and Playwright version", () => {
-  const clientE2e = workflowJob("client-e2e");
-  assert.deepEqual(
-    workflowStep(clientE2e, browserPackagesStep.name),
-    browserPackagesStep,
-  );
-  assert.deepEqual(
-    cacheConfiguration(
-      clientE2e,
-      "Restore the browser packages",
-      restoreCacheAction,
-    ),
-    {
-      key: browserPackagesKey,
-      path: browserPackagesPath,
-      ["restore-keys"]: "${{ steps.packages.outputs.prefix }}",
-    },
-  );
-});
-
-// Caches of a pull request or a merge group are visible to that ref alone.
-void test("only a push to main saves the browser packages, downloaded fresh when no cache matches", () => {
-  const seed = workflowJob("browser-packages");
-  assert.equal(seed.if, "${{ github.event_name == 'push' }}");
-  assert.equal(seed.needs, undefined);
-  const steps = workflowSteps(seed);
-  assert.deepEqual(steps[1], browserPackagesStep);
-  assert.deepEqual(
-    cacheConfiguration(
-      seed,
-      "Look up the browser packages",
-      restoreCacheAction,
-    ),
-    {
-      key: browserPackagesKey,
-      ["lookup-only"]: true,
-      path: browserPackagesPath,
-    },
-  );
-  const miss = "${{ steps.cached.outputs.cache-hit != 'true' }}";
-  steps.slice(3, -1).forEach((step) => {
-    assert.equal(step.if, miss, String(step.name));
-  });
-  assert.match(
-    String(workflowStep(seed, "Download the browsers' system packages").run),
-    /^if timeout 10m pnpm --filter @maiaos\/client exec playwright install-deps chromium webkit; then\n {2}echo "complete=true" >> "\$GITHUB_OUTPUT"\n/u,
-  );
-});
-
-void test("the browser-packages job saves last, and only after a complete download", () => {
-  const save = workflowSteps(workflowJob("browser-packages")).at(-1);
-  assert.equal(save?.name, "Save the browser packages");
-  assert.equal(save?.uses, saveCacheAction);
-  assert.equal(save?.if, "${{ steps.download.outputs.complete == 'true' }}");
-  assert.deepEqual(save?.with, {
-    key: browserPackagesKey,
-    path: browserPackagesPath,
-  });
 });
 
 void test("the native path plan covers the Linux host job's own inputs", () => {
@@ -1874,16 +1772,12 @@ void test("no job but the Linux process host calls sudo, except the Node tests d
   // The Node tests take a permission away and grant none: Worker MCP refuses
   // the hosted image's world-writable /usr/local/bin.
   const removesWrite = "sudo chmod -R o-w /usr/local/bin";
-  // Playwright already installs the browsers' system packages through sudo;
-  // this line points apt at the cached packages and installs nothing.
-  const pointsApt = browserPackagesStep.run.split("\n")[3];
   workflowJobs.forEach((name) => {
     const called = jobCommands(name)
       .flatMap((command) => command.split("\n"))
       .map((line) => line.trim())
       .filter((line) => !line.startsWith("echo "))
-      .filter((line) => name !== "test-node" || line !== removesWrite)
-      .filter((line) => line !== pointsApt);
+      .filter((line) => name !== "test-node" || line !== removesWrite);
     assert.ok(
       name === "native-host-linux" || !/\bsudo\b/u.test(called.join("\n")),
       name,

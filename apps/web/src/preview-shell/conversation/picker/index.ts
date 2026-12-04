@@ -12,6 +12,7 @@ export {
   choiceOf,
   choose,
   metaOf,
+  MODEL_SHAPE,
   phaseOf,
   type PickerChange,
   type PickerChoice,

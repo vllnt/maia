@@ -132,6 +132,7 @@ export const sessionOf = (payload: unknown): ChildSession =>
 
 type ChildExtra = {
   readonly connectionId?: string;
+  readonly model?: string;
   readonly role?: "orchestrator";
   readonly worktree?: typeof CODING_WORKTREE;
 };

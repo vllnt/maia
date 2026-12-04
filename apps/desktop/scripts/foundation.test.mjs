@@ -54,33 +54,39 @@ const tauriDependencies = (dependencies) =>
     name.startsWith("@tauri-apps/"),
   );
 
+/** The main window's permissions, one per command it may call. */
+const MAIN_PERMISSIONS = [
+  "allow-node-request",
+  "allow-node-cancel",
+  "allow-node-status",
+  "allow-node-lifecycle-status",
+  "allow-node-lifecycle-start",
+  "allow-shell-capabilities",
+  "allow-observation-subscribe",
+  "allow-observation-cancel",
+  "allow-session-attach",
+  "allow-session-detach",
+  "allow-voice-realtime-token",
+  "allow-microphone-permission",
+  "allow-dictation-start",
+  "allow-dictation-finish",
+  "allow-dictation-cancel",
+  "allow-folder-pick",
+  "allow-shell-update-status",
+  "allow-page-busy-set",
+  "allow-shell-update-apply",
+  "allow-shell-ready",
+];
+
 /** @param {Record<string, unknown>} capability */
 const assertMainCapability = (capability) => {
   assert.equal(
     capability.description,
-    "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, the native folder chooser for a new Project, and the one-time ready signal a self-update follower waits for.",
+    "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, the native folder chooser for a new Project, the shell's update status, the page's busy report and an update apply the page asks for, and the one-time ready signal a self-update follower waits for.",
   );
   assert.deepEqual(stringArray(capability.windows), ["main"]);
   assert.deepEqual(stringArray(capability.platforms), ["linux", "macOS"]);
-  assert.deepEqual(capability.permissions, [
-    "allow-node-request",
-    "allow-node-cancel",
-    "allow-node-status",
-    "allow-node-lifecycle-status",
-    "allow-node-lifecycle-start",
-    "allow-shell-capabilities",
-    "allow-observation-subscribe",
-    "allow-observation-cancel",
-    "allow-session-attach",
-    "allow-session-detach",
-    "allow-voice-realtime-token",
-    "allow-microphone-permission",
-    "allow-dictation-start",
-    "allow-dictation-finish",
-    "allow-dictation-cancel",
-    "allow-folder-pick",
-    "allow-desktop-ready",
-  ]);
+  assert.deepEqual(capability.permissions, MAIN_PERMISSIONS);
   assert.equal(Object.hasOwn(capability, "remote"), false);
 };
 
@@ -101,7 +107,10 @@ const DESKTOP_COMMANDS = [
   "dictation_finish",
   "dictation_cancel",
   "folder_pick",
-  "desktop_ready",
+  "shell_update_status",
+  "page_busy_set",
+  "shell_update_apply",
+  "shell_ready",
 ];
 
 const desktopRustSources = () =>
@@ -120,6 +129,7 @@ const desktopRustSources = () =>
     "src/os_microphone.rs",
     "src/dictation_bridge.rs",
     "src/folder_picker.rs",
+    "src/shell_update.rs",
     "src/desktop_ready.rs",
   ]
     .map((path) => readFileSync(resolve(tauriRoot, path), "utf8"))
@@ -357,7 +367,7 @@ void test("registers only bounded transports and no plugin or bundled sidecar", 
   assert.deepEqual(
     [
       ...buildSource.matchAll(
-        /"((?:node|shell|observation|session|terminal|voice|microphone|dictation|folder|desktop)_[a-z_]+)"/gu,
+        /"((?:node|shell|page|observation|session|terminal|voice|microphone|dictation|folder|desktop)_[a-z_]+)"/gu,
       ),
     ].map((match) => match[1]),
     DESKTOP_COMMANDS,
@@ -621,10 +631,9 @@ void test("the web renderer touches the shell through one adapter", () => {
   assert.deepEqual(importers, ["apps/web/src/host/shell-bridge.ts"]);
 });
 
-void test("Desktop registers every shell command the SDK declares for the page, but the two update commands", () => {
+void test("Desktop registers every shell command the SDK declares for the page", () => {
   const called = sdkShellCommands();
   assert.deepEqual(called, [
-    "desktop_ready",
     "folder_pick",
     "node_cancel",
     "node_lifecycle_start",
@@ -636,13 +645,16 @@ void test("Desktop registers every shell command the SDK declares for the page, 
     "session_attach",
     "session_detach",
     "shell_capabilities",
+    "shell_pair",
+    "shell_ready",
+    "shell_update_apply",
     "shell_update_status",
   ]);
-  // The updater slices (D-416) add these two; until then the SDK reads the
-  // host's refusal of an unlisted command as `invalid_request`.
+  // `shell_pair` belongs to a shell that reaches its Node by pairing (the
+  // phone); Desktop holds its Node's credential and reports no pairing.
   assert.deepEqual(
     called.filter((command) => !DESKTOP_COMMANDS.includes(command)),
-    ["page_busy_set", "shell_update_status"],
+    ["shell_pair"],
   );
 });
 

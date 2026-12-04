@@ -97,7 +97,7 @@ import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
 import { hostSource, pickerLoadOf } from "./machines";
 import { LiveNodes, OPEN_PARAMETER } from "./nodes";
 import { missingOf, readOpened, withOpened } from "./opened";
-import { pickerSource, withThisMachineLoad } from "./picker";
+import { makePickerSource, withThisMachineLoad } from "./picker";
 import {
   makeReadCache,
   readGoalThread,
@@ -121,6 +121,7 @@ import {
   type SettingsReading,
 } from "./settings";
 import { targetOf, transcriptIdOf, transcriptSessionOf } from "./target";
+import { LiveUpdateCard } from "./update-card";
 import { levelUsageOf, LiveUsageScope, type UsageLevels } from "./usage-stats";
 
 /** How long the shell waits after an answer before it reads the Node again, while the change stream is down. */
@@ -292,14 +293,13 @@ const useSettingsReads = (open: boolean) => {
  * before the first answer, so the picker keeps the snapshot's offer.
  */
 const usePickerOffer = (signedIn: boolean) => {
+  const picker = useMemo(() => makePickerSource(), []);
   const source = useMemo(
     (): ScreenSource<Option.Option<PickerOffer>, Fault> => ({
-      ...pickerSource,
-      read: signedIn
-        ? pickerSource.read.pipe(Effect.map(Option.some))
-        : NOTHING,
+      ...picker,
+      read: signedIn ? picker.read.pipe(Effect.map(Option.some)) : NOTHING,
     }),
-    [signedIn],
+    [picker, signedIn],
   );
   const followed = useLiveSource(source);
   const offer =
@@ -918,6 +918,7 @@ export const LiveShellProvider = ({
         <LiveUnconfirmedSignOut onUnconfirmed={setUnconfirmed} />
         <LiveBoot onBoot={setBoot} />
         <LiveNodes onNodes={setNodes} />
+        <LiveUpdateCard />
       </HostProvider>
       <ShellSourceProvider
         {...(boot === undefined ? {} : { boot })}

@@ -140,6 +140,16 @@ export const FLOWS: readonly Flow[] = [
     // The rail and New Session hold the field at every width: desktop and the phone width run it (playwright.config.ts).
     viewports: ["desktop", "mobile"],
   }),
+  shell({
+    // The desktop shell alone holds a native update to apply.
+    hosts: ["desktop"],
+    id: "shell-update",
+    operations: ["node.update.status"],
+    routeKinds: ["project"],
+    title:
+      "The update card: a ready update, a restart a working Session would interrupt, Update when idle, a failed install and Later",
+    userFlow: "F1",
+  }),
   // F2 Find your way
   shell({
     id: "frame",
@@ -741,9 +751,6 @@ export const UNCOVERED: Readonly<Record<string, string>> = {
     "No spec yet: it needs a seeded Session with a linked pull request.",
   ["routine-control"]:
     "No spec pauses, resumes, runs or disables a Routine yet.",
-  ["session-fork-switch"]:
-    "No spec forks a Session or switches its executor or model yet.",
-  ["session-picker"]: "No shell spec opens the New Session picker's chips yet.",
   ["skills-sync"]: "No spec syncs Skills yet.",
   ["terminal-input"]:
     "dock.spec moves the Terminal pane but takes no control and types nothing.",

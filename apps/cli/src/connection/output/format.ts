@@ -138,7 +138,7 @@ const describeModels = (result: ConnectionModelsListResult): string => {
       : `${model.id}  ${model.displayName}`,
   );
   const notes = [
-    ...(result.truncated ? ["the gateway listed more models"] : []),
+    ...(result.truncated ? ["the list has more models"] : []),
     ...(result.omitted > 0
       ? [`${String(result.omitted)} entries without a usable id`]
       : []),
