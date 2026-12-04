@@ -64,8 +64,10 @@ const WAITING_SQL = `SELECT COUNT(*) AS waiting,
 
 const INSERT_SQL = `INSERT INTO session_child_wakes(
     wake_key, reason, child_turn_id, approval_id, child_session_id,
-    parent_session_id, turn_state, outcome, created_at, updated_at
-  ) VALUES (?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?)
+    child_node, child_detail, parent_session_id, turn_state, outcome,
+    created_at, updated_at
+  ) VALUES (?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''),
+    NULLIF(?, ''), ?, NULLIF(?, ''), ?, ?, ?)
   ON CONFLICT(wake_key) DO NOTHING`;
 
 /** The parent on this Node that opted in to the child's wakes, if any. */
@@ -84,6 +86,19 @@ const waitingOutcome = (
 ): "capped" | "coalesced" | "pending" => {
   if (sameChild > 0) return "coalesced";
   return waiting >= MAX_WAITING_CHILD_WAKES ? "capped" : "pending";
+};
+
+/** How a new event of the child stands against what already waits on the parent. */
+const outcomeFor = (
+  database: DatabaseSync,
+  input: { readonly childSessionId: string; readonly parentSessionId: string },
+) => {
+  const { sameChild, waiting } = decodeWaitingRow(
+    database
+      .prepare(WAITING_SQL)
+      .get(input.childSessionId, input.parentSessionId),
+  );
+  return waitingOutcome(sameChild, waiting);
 };
 
 const keyOf = (event: ChildWakeEvent): string =>
@@ -105,11 +120,45 @@ export const recordChildWake = (
   },
 ): void => {
   const parentSessionId = optedInParent(database, input.childSessionId);
-  if (parentSessionId === undefined) return;
-  const { sameChild, waiting } = decodeWaitingRow(
-    database.prepare(WAITING_SQL).get(input.childSessionId, parentSessionId),
-  );
-  const outcome = waitingOutcome(sameChild, waiting);
+  if (parentSessionId !== undefined)
+    insertChildWake(database, { ...input, parentSessionId });
+};
+
+/**
+ * What a child's Node reported of one event, for a parent that cannot read
+ * that Node: the turn's result or the request's text, cut to a bound.
+ */
+export type RemoteChildWakeEvent = ChildWakeEvent & {
+  readonly childDetail?: string;
+};
+
+/**
+ * Records the wake an event of a child on another Node owes its parent here,
+ * by the same rules as a local child's: the parent's Node read the event from
+ * the child's Node, and names that Node.
+ */
+export const recordRemoteChildWake = (
+  database: DatabaseSync,
+  input: RemoteChildWakeEvent & {
+    readonly childNode: string;
+    readonly childSessionId: string;
+    readonly parentSessionId: string;
+    readonly recordedAt: string;
+  },
+): void => {
+  insertChildWake(database, input);
+};
+
+const insertChildWake = (
+  database: DatabaseSync,
+  input: RemoteChildWakeEvent & {
+    readonly childNode?: string;
+    readonly childSessionId: string;
+    readonly parentSessionId: string;
+    readonly recordedAt: string;
+  },
+): void => {
+  const outcome = outcomeFor(database, input);
   database
     .prepare(INSERT_SQL)
     .run(
@@ -118,7 +167,9 @@ export const recordChildWake = (
       input.reason === "turn" ? input.childTurnId : "",
       input.reason === "turn" ? "" : input.approvalId,
       input.childSessionId,
-      parentSessionId,
+      input.childNode ?? "",
+      input.childDetail ?? "",
+      input.parentSessionId,
       input.reason === "turn" ? input.state : "",
       outcome,
       input.recordedAt,
@@ -128,6 +179,8 @@ export const recordChildWake = (
 
 const wakeRowSchema = Schema.Struct({
   approvalId: Schema.NullOr(Schema.String),
+  childDetail: Schema.NullOr(Schema.String),
+  childNode: Schema.NullOr(Schema.String),
   childSessionId: Schema.String,
   childTurnId: Schema.NullOr(Schema.String),
   reason: Schema.Literals(["approval", "question", "turn"]),
@@ -137,18 +190,27 @@ const wakeRowSchema = Schema.Struct({
 });
 const decodeWakeRow = Schema.decodeUnknownSync(wakeRowSchema);
 
-/** One event a wake turn names: the child and what it did. */
-export type ChildWake = ChildWakeEvent & { readonly childSessionId: string };
+/** One event a wake turn names: the child, the other Node that holds it if any, and what it did. */
+export type ChildWake = RemoteChildWakeEvent & {
+  readonly childNode?: string;
+  readonly childSessionId: string;
+};
 
 const wakeOf = (row: typeof wakeRowSchema.Type): ChildWake => {
+  const node = {
+    ...(row.childNode === null ? {} : { childNode: row.childNode }),
+    ...(row.childDetail === null ? {} : { childDetail: row.childDetail }),
+  };
   if (row.reason === "turn")
     return {
+      ...node,
       childSessionId: row.childSessionId,
       childTurnId: row.childTurnId ?? "",
       reason: row.reason,
       state: row.state ?? "outcome-unknown",
     };
   return {
+    ...node,
     approvalId: row.approvalId ?? "",
     childSessionId: row.childSessionId,
     reason: row.reason,
@@ -216,8 +278,9 @@ const batchWakes = (
   database
     .prepare(
       `SELECT reason, child_session_id AS childSessionId,
-        child_turn_id AS childTurnId, approval_id AS approvalId,
-        turn_state AS state
+        child_node AS childNode, child_detail AS childDetail,
+        child_turn_id AS childTurnId,
+        approval_id AS approvalId, turn_state AS state
       FROM session_child_wakes WHERE batch_key = ? AND outcome = 'pending'
       ORDER BY rowid`,
     )

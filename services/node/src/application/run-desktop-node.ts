@@ -46,9 +46,7 @@ import {
   makeConnectionUsageService,
   makeGatewayFileSecretStore,
   makeGatewayModelsService,
-  makeHarnessInstaller,
   makeUpdateAvailability,
-  makeVendorCliService,
   type UpdateAvailability,
   type VendorCliService,
 } from "../connection/index.js";
@@ -71,10 +69,6 @@ import {
   withExecutionCommandSourceCandidateTestAuthority,
 } from "../execution/index.js";
 import {
-  GithubHostClient,
-  githubHostClientLayer,
-} from "../github/host/index.js";
-import {
   authorizedAcpExecutable,
   makeAcpExecutorRegistration,
 } from "../harness/acp/index.js";
@@ -85,7 +79,6 @@ import {
 } from "../harness/claude/index.js";
 import {
   authorizedCodexExecutable,
-  CODEX_WORKER_PROMPT_ARGUMENTS,
   type CodexRuntimeProbeService,
   makeCodexExecutorRegistration,
   makeCodexRuntimeProbeServiceForManager,
@@ -143,6 +136,7 @@ import {
 } from "../provider/index.js";
 import { makeReach, type ReachService } from "../reach/index.js";
 import {
+  executorEnvironmentOf,
   installedReleaseManifest,
   releaseHttpClientLayer,
 } from "../release/index.js";
@@ -251,6 +245,12 @@ import {
 } from "../voice/index.js";
 
 import { startSessionWakes } from "./github-watch.js";
+import {
+  acquireGithubHost,
+  acquireHarnessInstaller,
+  acquireVendorCli,
+  type HostToolsInput,
+} from "./host-tools/index.js";
 import {
   announceReady,
   type Headrooms,
@@ -362,6 +362,8 @@ type RuntimeContext = {
 
 type RuntimeInput = {
   readonly context: RuntimeContext;
+  /** The Node's environment, its home's `bin/` first on PATH. */
+  readonly executorEnvironment: Readonly<NodeJS.ProcessEnv>;
   readonly lockReleaseGate: ProfileLockReleaseGate;
   readonly options: InternalRunDesktopNodeOptions;
   readonly paths: ResolvedProfilePaths;
@@ -1221,7 +1223,7 @@ const workerReadDenials = (
 ];
 
 const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => {
-  const environment = process.env;
+  const environment = input.executorEnvironment;
   return {
     approvals: base.storage.database.approvals,
     environment,
@@ -1483,54 +1485,14 @@ const acquireDiscovery = Effect.fn("DesktopNode.acquireDiscovery")(function* (
     ...(hostRoot === undefined ? {} : { hostClaudeConfigRoot: hostRoot }),
   } satisfies Omit<DiscoveryServices, "database">;
 });
-/**
- * Reads the installed Claude Code and Codex CLIs for `connection.detect` and
- * `maia setup`: their own `--version` and status commands, and Codex's prompt
- * render with and without the worker's prompt keys, run with the
- * Node's PATH and a Session's inherited variables, outside the process
- * resource manager like ssh, each bounded by a short timeout.
- */
-const acquireVendorCli = (input: RuntimeInput, base: LocalPrerequisites) =>
-  makeVendorCliService({
-    codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
-    environment: executorBase(input, base).environment,
-    maiaVersion: input.options.version ?? "0.0.0",
-  }).pipe(Effect.provide(remotePlatformLayer));
-
-/**
- * Installs and updates Claude Code and Codex for `harness.install` and
- * `harness.update`: the Node's own npm with the Node's PATH, an empty home
- * of its own and the public registry, outside the process resource manager
- * like the vendor CLI reads, each run bounded by a deadline.
- */
-const acquireHarnessInstaller = (
-  input: RuntimeInput,
-  base: LocalPrerequisites,
-) =>
-  makeHarnessInstaller(executorBase(input, base).environment).pipe(
-    Effect.provide(remotePlatformLayer),
-  );
-
-/**
- * Reads pull requests through the host's own signed-in `gh` (D-461), with
- * the Node's PATH and home, outside the process resource manager like the
- * vendor CLI reads, each command bounded by a short deadline. It refuses to
- * read while the Node's owner keeps host authority off.
- */
-const acquireGithubHost = (input: RuntimeInput, base: LocalPrerequisites) =>
-  Effect.gen(function* () {
-    return yield* GithubHostClient;
-  }).pipe(
-    Effect.provide(
-      githubHostClientLayer({
-        environment: executorBase(input, base).environment,
-        ...(input.options.hostAuthority === undefined
-          ? {}
-          : { hostAuthority: input.options.hostAuthority }),
-      }),
-    ),
-    Effect.provide(remotePlatformLayer),
-  );
+/** What the host tools run with; see `HostToolsInput`. */
+const hostToolsOf = (input: RuntimeInput): HostToolsInput => ({
+  environment: input.executorEnvironment,
+  ...(input.options.hostAuthority === undefined
+    ? {}
+    : { hostAuthority: input.options.hostAuthority }),
+  maiaVersion: input.options.version ?? "0.0.0",
+});
 
 /** The bundled `skills` CLI's listing for `agents.detect`: a registered `skills-listing` launch from the real home, under the worker read denials. */
 const acquireSkillsList = (input: RuntimeInput, base: LocalPrerequisites) =>
@@ -1557,8 +1519,8 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
     gatewayModels: makeGatewayModelsService().pipe(
       Effect.provide(gatewayHttpClientLayer),
     ),
-    githubHost: acquireGithubHost(input, base),
-    harnessInstaller: acquireHarnessInstaller(input, base),
+    githubHost: acquireGithubHost(hostToolsOf(input)),
+    harnessInstaller: acquireHarnessInstaller(hostToolsOf(input)),
     remoteNodes: acquireRemoteNodes(
       base.storage.database.remoteNodes,
       installedReleaseManifest({ version: input.options.version ?? "0.0.0" }),
@@ -1568,7 +1530,7 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
       base.storage.database,
       input.paths.stateDirectory,
     ).pipe(Effect.provide(remotePlatformLayer)),
-    vendorCli: acquireVendorCli(input, base),
+    vendorCli: acquireVendorCli(hostToolsOf(input)),
   });
 
 const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
@@ -1761,6 +1723,10 @@ const resolveRuntimeInput = Effect.fn("DesktopNode.resolveInput")(function* (
     }),
   );
   return {
+    executorEnvironment: yield* executorEnvironmentOf(
+      options.nodeExecutablePath,
+      process.env,
+    ).pipe(Effect.provide(NodeFileSystem.layer)),
     options,
     paths,
     runtimeStartedAtNanos,
