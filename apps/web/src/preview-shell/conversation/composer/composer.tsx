@@ -5,12 +5,13 @@ import type { KeyboardEvent, ReactNode } from "react";
 import type { SendMode, TurnState } from "../..";
 import { MentionMenu } from "../../mentions";
 import { ComposerSkills } from "../../skills";
+import type { ComposerAttach } from "../attachments";
 import { CommandMenu, hintOf, type Reach, resolveCommand } from "../commands";
 import { DraftChips, type MentionSource } from "../multiplayer";
 
 import { ComposerField } from "./field";
+import { FileBox } from "./files";
 import {
-  AttachButton,
   type ComposerRefusal,
   Lead,
   QueuedList,
@@ -31,13 +32,13 @@ import { pressOf } from "./use-menu";
 import { useMenus } from "./use-menus";
 
 export type ComposerProps = {
+  /** The files the next message carries and the "+" that adds them; absent leaves the "+" off. */
+  readonly attach?: ComposerAttach;
   readonly draft: string;
   /** Puts the cursor in the field when the composer first appears. */
   readonly focusOnMount?: boolean;
   /** What `@`, `#` and `~` can name, and who is looking; absent types them as plain text. */
   readonly mentions?: MentionSource;
-  /** Opens the attachment chooser; absent leaves the "+" off. */
-  readonly onAttach?: () => void;
   /** Sees each key press first, as a picker field's Alt chord; one it takes (`preventDefault`) goes no further. */
   readonly onChord?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   readonly onDraftChange: (value: string) => void;
@@ -166,10 +167,10 @@ const sendOnKey = (
  */
 export const Composer = (props: ComposerProps) => {
   const {
+    attach,
     draft,
     focusOnMount = false,
     mentions,
-    onAttach,
     onChord,
     onDraftChange,
     onLeave,
@@ -212,8 +213,7 @@ export const Composer = (props: ComposerProps) => {
       {mentions === undefined ? null : (
         <DraftChips draft={draft} source={mentions} />
       )}
-      <div className="flex min-h-[var(--shell-composer-h)] items-end gap-x-2 rounded-[var(--shell-composer-radius)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-3 focus-within:border-[oklch(var(--shell-text-muted))]">
-        <AttachButton onAttach={onAttach} />
+      <FileBox {...(attach === undefined ? {} : { attach })}>
         <ComposerField
           {...links}
           draft={draft}
@@ -230,7 +230,7 @@ export const Composer = (props: ComposerProps) => {
           mode={mode}
           running={running}
         />
-      </div>
+      </FileBox>
     </div>
   );
 };

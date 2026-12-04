@@ -275,6 +275,60 @@ it.effect(
     }),
 );
 
+it.effect(
+  "carries the source's role and parent wakes to its successor, so a worker's successor stays a worker (D-480)",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const created = Effect.fn("created")(function* (
+        commandId: string,
+        extra: { readonly role?: "worker"; readonly wakeOnChildSettle?: false },
+      ) {
+        const result = yield* executeSessionRequest(context.services, {
+          method: "session.create",
+          parameters: {
+            commandId,
+            connectionId: context.first,
+            expectedRevision: "0",
+            workspaceId: "workspace_01",
+            ...extra,
+          },
+        });
+        if (result.method !== "session.create")
+          return yield* Effect.die("A create result was expected.");
+        return result.session;
+      });
+      const sources = [
+        yield* created("command_worker", { role: "worker" }),
+        yield* created("command_quiet", { wakeOnChildSettle: false }),
+        context.source,
+      ];
+      const successors = yield* Effect.forEach(sources, (source) =>
+        Effect.gen(function* () {
+          const switched = yield* confirmed(
+            context,
+            confirmation(
+              yield* preview(
+                { ...context, source },
+                { connectionId: context.second },
+                `command_switch_${source.id}`,
+              ),
+            ),
+          );
+          const { role } = yield* context.services.database.readSessionLineage(
+            switched.session.id,
+          );
+          return [role, switched.session.wakeOnChildSettle];
+        }),
+      );
+      expect(successors).toEqual([
+        ["worker", undefined],
+        ["orchestrator", undefined],
+        ["orchestrator", true],
+      ]);
+    }),
+);
+
 it.effect("leaves the new executor's account to the Node", () =>
   Effect.gen(function* () {
     const context = yield* fixture;

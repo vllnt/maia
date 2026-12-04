@@ -27,6 +27,7 @@ import {
 import {
   invalidFrame,
   type LocalNodeRequestExecutor,
+  withWorkerRole,
 } from "../request/index.js";
 
 /** The bot a token names, as the Node's store resolves it. */
@@ -247,7 +248,11 @@ const toolHandler =
       const parsed = yield* Effect.result(parseCall(operation, payload ?? {}));
       if (parsed._tag === "Failure") return failure(parsed.failure);
       if (!readOnly)
-        return yield* checkThenPropose(input, caller, parsed.success);
+        return yield* checkThenPropose(
+          input,
+          caller,
+          withWorkerRole(parsed.success),
+        );
       return yield* operation === "receipt.get"
         ? runReceiptRead(input, caller, parsed.success)
         : runRead(input, parsed.success);
