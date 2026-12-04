@@ -25,6 +25,8 @@ import { quoted, refuse } from "./layout.js";
 
 const REPOSITORY = "vllnt/maia";
 const GITHUB_API = "https://api.github.com";
+/** The public address of a release's files: no API call, so no API rate limit. */
+const PUBLIC_DOWNLOAD = `https://github.com/${REPOSITORY}/releases/download`;
 const NPM_REGISTRY = "https://registry.npmjs.org";
 const MAX_JSON_BYTES = 1024 * 1024;
 const MAX_ASSET_BYTES = 256 * 1024 * 1024;
@@ -95,16 +97,43 @@ const readBounded = (
     Effect.map(({ chunks }) => Buffer.concat(chunks)),
   );
 
-const statusFailure = (status: number, what: string): NodeRuntimeError =>
-  status === 401 || status === 403 || status === 404
+/** How a request reached GitHub: with `GH_TOKEN` through its API, or without one at the public address. */
+type Access = "public" | "token";
+
+/** What a refused request means, by how it reached GitHub. */
+const refusalOf = (
+  access: Access,
+  status: number,
+  what: string,
+): NodeRuntimeError | undefined => {
+  const code = String(status);
+  if (access === "token" && [401, 403, 404].includes(status)) {
+    return makeNodeRuntimeError(
+      "release_failed",
+      `${what} was refused (status ${code}). Check that GH_TOKEN can read ${REPOSITORY}, or unset it to download the public release files.`,
+    );
+  }
+  if (access === "public" && status === 404) {
+    return refuse(`${what} was not found: the release has no such file.`);
+  }
+  return access === "public" && (status === 403 || status === 429)
     ? makeNodeRuntimeError(
         "release_failed",
-        `${what} was refused (status ${String(status)}). The release files of a private repository need GH_TOKEN set to a token that can read ${REPOSITORY}.`,
+        `GitHub refused ${what} (status ${code}), most likely for its download limit; try again later.`,
       )
-    : makeNodeRuntimeError(
-        "release_failed",
-        `${what} failed (status ${String(status)}).`,
-      );
+    : undefined;
+};
+
+const statusFailure = (
+  access: Access,
+  status: number,
+  what: string,
+): NodeRuntimeError =>
+  refusalOf(access, status, what) ??
+  makeNodeRuntimeError(
+    "release_failed",
+    `${what} failed (status ${String(status)}).`,
+  );
 
 type FetchBytes = (
   request: HttpClientRequest.HttpClientRequest,
@@ -134,12 +163,12 @@ const send =
       .pipe(Effect.mapError((cause) => unreachable(what, cause)));
 
 const bytesFetcher =
-  (execute: Execute): FetchBytes =>
+  (execute: Execute, access: Access): FetchBytes =>
   (request, limit, what) =>
     execute(request, what).pipe(
       Effect.filterOrElse(
         (response) => response.status >= 200 && response.status < 300,
-        (response) => Effect.fail(statusFailure(response.status, what)),
+        (response) => Effect.fail(statusFailure(access, response.status, what)),
       ),
       Effect.flatMap((response) => readBounded(response, limit, what)),
       Effect.timeoutOrElse({
@@ -152,7 +181,7 @@ const bytesFetcher =
 
 /** A size-bounded read of one public URL; it sends no credential. */
 export const publicBytesFetcher = (client: HttpClient.HttpClient): FetchBytes =>
-  bytesFetcher(send(client));
+  bytesFetcher(send(client), "public");
 
 const githubHeaders = (token: Option.Option<Redacted.Redacted>) => ({
   ...Option.match(token, {
@@ -288,27 +317,50 @@ const channelVersion = (fetchBytes: FetchBytes, channel: InstallableChannel) =>
     }),
   );
 
+/** One release file from the public address, following its one redirect to a download host. */
+const publicAsset = (
+  downloadBytes: FetchBytes,
+  version: string,
+  name: string,
+) =>
+  downloadBytes(
+    HttpClientRequest.get(
+      `${PUBLIC_DOWNLOAD}/v${version}/${encodeURIComponent(name)}`,
+      { headers: DOWNLOAD_HEADERS },
+    ),
+    MAX_ASSET_BYTES,
+    `${name} of v${version}`,
+  );
+
+/**
+ * Release files come from the public address without `GH_TOKEN`, and
+ * through the GitHub API with the token when the environment names one.
+ */
 const makeSource = (
   client: HttpClient.HttpClient,
   token: Option.Option<Redacted.Redacted>,
 ) => {
-  const fetchBytes = bytesFetcher(send(client));
-  const downloadBytes = bytesFetcher(sendFollowingDownload(client));
+  const access: Access = Option.isSome(token) ? "token" : "public";
+  const fetchBytes = bytesFetcher(send(client), access);
+  const downloadBytes = bytesFetcher(sendFollowingDownload(client), access);
   const transport = { fetchBytes, headers: githubHeaders(token) };
   return ReleaseSource.of({
     fetchAsset: (version, name) =>
-      assetUrl(transport, version, name).pipe(
-        Effect.flatMap((url) =>
-          downloadBytes(
-            HttpClientRequest.get(url, {
-              headers: { ...transport.headers, ...DOWNLOAD_HEADERS },
-            }),
-            MAX_ASSET_BYTES,
-            `${name} of v${version}`,
+      access === "public"
+        ? publicAsset(downloadBytes, version, name)
+        : assetUrl(transport, version, name).pipe(
+            Effect.flatMap((url) =>
+              downloadBytes(
+                HttpClientRequest.get(url, {
+                  headers: { ...transport.headers, ...DOWNLOAD_HEADERS },
+                }),
+                MAX_ASSET_BYTES,
+                `${name} of v${version}`,
+              ),
+            ),
           ),
-        ),
-      ),
-    resolveChannel: (channel) => channelVersion(fetchBytes, channel),
+    resolveChannel: (channel) =>
+      channelVersion(bytesFetcher(send(client), "public"), channel),
   });
 };
 
@@ -323,7 +375,7 @@ export const releaseHttpClientLayer: Layer.Layer<HttpClient.HttpClient> =
     ),
   );
 
-/** The real source: npm's registry for dist-tags, the GitHub API for release files. */
+/** The real source: npm's registry for dist-tags; release files from the public address, or the GitHub API with `GH_TOKEN`. */
 export const releaseSourceLayer: Layer.Layer<
   ReleaseSource,
   never,
