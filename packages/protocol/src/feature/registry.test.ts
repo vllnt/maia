@@ -697,6 +697,22 @@ test("names the Session each coordinator tool that changes one targets", () => {
   );
 });
 
+test("pins the exact set of paired reads a reader credential may not call", () => {
+  // A reader credential may be a bot's (D-355): a read about the host beyond
+  // the Node's own records stays with the operator role.
+  const operatorOnly = MAIA_FEATURE_OPERATIONS.filter(
+    (entry: MaiaFeatureOperationDescriptor) =>
+      entry.projections.operatorOnly === true,
+  );
+  assert.deepEqual(operatorOnly.map(({ method }) => method).toSorted(), [
+    "project.discover",
+  ]);
+  operatorOnly.forEach(({ method, policy, projections }) => {
+    assert.equal(projections.paired, true, method);
+    assert.equal(policy.risk, "read", method);
+  });
+});
+
 test("pins the exact set of methods a paired client's credential may call", () => {
   // Every method flagged `paired: true`, sorted. A flip in either direction
   // changes who may call a method with a paired credential: review it, then

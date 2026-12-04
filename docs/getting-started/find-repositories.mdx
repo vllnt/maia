@@ -29,9 +29,11 @@ The Node looks under the home folder of the user it runs as, in these folders wh
 - `$HOME/src`
 - `$HOME/Developer`
 
-Name more folders after the command, up to eight. Each must be an absolute path inside the same home folder; the Node refuses one outside it. The answer lists every folder with what happened to it: `scanned`, `partial` when a bound stopped it, `missing` or `refused`.
+Name more folders after the command, up to eight. Each must be an absolute path inside the same home folder, on the home folder's disk, and under no folder whose name starts with a dot; the Node refuses any other, such as `$HOME/.config` or a mounted disk. The answer lists every folder with what happened to it: `scanned`, `partial` when a bound stopped it, `missing` or `refused`.
 
 The discovery runs on the Node you reach. With `--node <name>`, it looks on that Node's machine, never on yours.
+
+A paired client reaches it with an operator credential only. A reader credential, a bot's included, is refused (`role_denied`): it may read the Node's records, not the folders on its disk.
 
 ## What Maia reads
 
@@ -50,6 +52,6 @@ From those it answers each repository's folder name and path, its default branch
 
 ## Bounds
 
-One discovery stops after 3 seconds, 20,000 folders or 500 repositories, whichever comes first. The answer then says `limited`, and the human output says a bound stopped the search; name a narrower folder to look further.
+One discovery stops after 3 seconds, 20,000 folders or 500 repositories, whichever comes first, and reads the first 1,000 entries of a folder, by name. The answer then says `limited`, and the human output says a bound stopped the search; name a narrower folder to look further.
 
 The paths stay on the Node's machine and in the answer you asked for: the Node stores no result, and no other Node or service receives one.

@@ -1,4 +1,4 @@
-import { join, sep } from "node:path";
+import { join, relative, sep } from "node:path";
 
 import {
   hasControlCharacter,
@@ -44,27 +44,52 @@ export type ProjectDiscoveryInput = {
   >;
 };
 
-/** A root's real path when it names a real folder inside the real home; the reason otherwise. */
+/** A root's real path when the scan may walk it; the reason otherwise. */
 type ResolvedRoot =
   | { readonly real: string; readonly state: "scanned" }
   | { readonly state: "missing" | "refused" };
 
+/** The Node user's real home folder and the disk it lies on. */
+type HomeFolder = { readonly device: number; readonly real: string };
+
+const homeFolderOf = (home: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const real = yield* fs.realPath(home);
+    const info = yield* fs.stat(real);
+    return { device: info.dev, real } satisfies HomeFolder;
+  }).pipe(Effect.option);
+
+/**
+ * Whether the scan may walk a root's real folder: inside the home folder,
+ * on the home folder's disk (no mounted disk), and under no folder whose
+ * name starts with a dot, which the scan never enters below a root either.
+ */
+const walkable = (
+  real: string,
+  info: FileSystem.File.Info,
+  home: HomeFolder,
+): boolean =>
+  info.type === "Directory" &&
+  info.dev === home.device &&
+  (real === home.real || real.startsWith(`${home.real}${sep}`)) &&
+  !relative(home.real, real)
+    .split(sep)
+    .some((segment) => segment.startsWith("."));
+
 const resolveRoot = (
   path: string,
-  home: Option.Option<string>,
+  home: Option.Option<HomeFolder>,
 ): Effect.Effect<ResolvedRoot, never, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const real = yield* fs.realPath(path).pipe(Effect.option);
     if (Option.isNone(real)) return { state: "missing" };
     const info = yield* fs.stat(real.value).pipe(Effect.option);
-    const inside = Option.exists(
-      home,
-      (folder) =>
-        real.value === folder || real.value.startsWith(`${folder}${sep}`),
+    const allowed = Option.exists(info, (stat) =>
+      Option.exists(home, (folder) => walkable(real.value, stat, folder)),
     );
-    const folder = Option.exists(info, ({ type }) => type === "Directory");
-    return inside && folder
+    return allowed
       ? { real: real.value, state: "scanned" }
       : { state: "refused" };
   });
@@ -79,7 +104,7 @@ const NOTHING_WALKED: Walked = { real: new Set(), roots: [] };
 /** Walks each root in turn; a root another one already reached adds nothing. */
 const walkRoots = (
   paths: readonly string[],
-  home: Option.Option<string>,
+  home: Option.Option<HomeFolder>,
   scan: { readonly limits: ScanLimits; readonly state: ScanState },
 ) =>
   Effect.reduce(
@@ -145,7 +170,8 @@ const unregistered = (
  * Looks for Git repositories in the default code folders under `home` and
  * in the requested roots, and answers the ones that are no Project yet.
  * The scan resolves each root to its real path first. It refuses one
- * outside the real home folder, a link that leads out of it or no folder,
+ * outside the real home folder, a link that leads out of it, no folder,
+ * one under a folder whose name starts with a dot and one on another disk,
  * and walks a root it already reached once. A folder it cannot read never
  * fails the discovery; the scan skips it.
  */
@@ -154,9 +180,8 @@ export const discoverProjects = Effect.fn("ProjectDiscovery.discover")(
     input: ProjectDiscoveryInput,
     parameters: ProjectDiscoverParameters,
   ) {
-    const fs = yield* FileSystem.FileSystem;
     const limits = input.limits ?? DEFAULT_SCAN_LIMITS;
-    const home = yield* fs.realPath(input.home).pipe(Effect.option);
+    const home = yield* homeFolderOf(input.home);
     const paths = [
       ...DEFAULT_DISCOVERY_FOLDERS.map((name) => join(input.home, name)),
       ...(parameters.roots ?? []),

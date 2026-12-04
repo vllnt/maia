@@ -69,8 +69,15 @@ const repository = async (path: string, fixture: RepositoryFixture = {}) => {
   await writeFile(join(path, "README.md"), "working tree\n");
 };
 
-/** The Node's file system, recording each file it reads. */
-const recordingFileSystem = (read: string[]) =>
+/** What the test file system records, and the folder it reports on another disk. */
+type Recorded = {
+  readonly mounted?: string;
+  readonly read: string[];
+  readonly stated: string[];
+};
+
+/** The Node's file system, recording each file it reads and each path it stats. */
+const recordingFileSystem = ({ mounted, read, stated }: Recorded) =>
   Layer.effect(
     FileSystem.FileSystem,
     Effect.map(FileSystem.FileSystem, (fs) => ({
@@ -79,15 +86,26 @@ const recordingFileSystem = (read: string[]) =>
         read.push(path);
         return fs.readFileString(path, encoding);
       },
+      stat: (path: string) => {
+        stated.push(path);
+        return Effect.map(fs.stat(path), (info) =>
+          path === mounted ? { ...info, dev: info.dev + 1 } : info,
+        );
+      },
     })),
   ).pipe(Layer.provide(NodeFileSystem.layer));
+
+/** A password that is plainly no credential, so no secret scanner flags the fixture. */
+const FAKE_PASSWORD = ["not", "a", "real", "password"].join("-");
 
 const discover = (input: {
   readonly home: string;
   readonly limits?: Partial<ScanLimits>;
+  readonly mounted?: string;
   readonly read?: string[];
   readonly registered?: readonly string[];
   readonly roots?: readonly string[];
+  readonly stated?: string[];
 }) =>
   Effect.runPromise(
     discoverProjects(
@@ -99,7 +117,15 @@ const discover = (input: {
         ),
       },
       input.roots === undefined ? {} : { roots: [...input.roots] },
-    ).pipe(Effect.provide(recordingFileSystem(input.read ?? []))),
+    ).pipe(
+      Effect.provide(
+        recordingFileSystem({
+          read: input.read ?? [],
+          stated: input.stated ?? [],
+          ...(input.mounted === undefined ? {} : { mounted: input.mounted }),
+        }),
+      ),
+    ),
   );
 
 describe("project discovery", () => {
@@ -109,7 +135,7 @@ describe("project discovery", () => {
     await repository(join(home, "code", "web"), {
       branch: "feature",
       movedAt: new Date("2026-11-01T00:00:00.000Z"),
-      origin: "https://person:secret-token@example.com/team/web.git",
+      origin: `https://example-user:${FAKE_PASSWORD}@example.com/team/web.git`,
       originDefault: "trunk",
     });
     await repository(join(home, "code", "team", "group", "api"), {
@@ -145,7 +171,7 @@ describe("project discovery", () => {
         path: join(real, "Projects", "notes"),
       },
     ]);
-    expect(JSON.stringify(result)).not.toContain("secret-token");
+    expect(JSON.stringify(result)).not.toContain(FAKE_PASSWORD);
     expect(result.roots).toEqual([
       { path: join(home, "Github"), state: "missing" },
       { path: join(home, "Projects"), state: "scanned" },
@@ -211,6 +237,56 @@ describe("project discovery", () => {
       { path: join(home, "escape"), state: "refused" },
       { path: join(home, "absent"), state: "missing" },
     ]);
+  });
+
+  it("refuses a requested root under a hidden folder of the home folder or on another disk", async () => {
+    const home = await folder("maia-discover-home-");
+    const real = await realpath(home);
+    await repository(join(home, ".config", "dotrepo"));
+    await repository(join(home, "mounted", "disk-repo"));
+    await repository(join(home, "work", "tool"));
+    const result = await discover({
+      home,
+      mounted: join(real, "mounted"),
+      roots: [
+        join(home, ".config"),
+        join(home, "work", "..", ".config"),
+        join(home, "mounted"),
+        join(home, "work"),
+      ],
+    });
+    expect(result.repositories.map(({ path }) => path)).toEqual([
+      join(real, "work", "tool"),
+    ]);
+    expect(result.roots.slice(5)).toEqual([
+      { path: join(home, ".config"), state: "refused" },
+      { path: join(home, "work", "..", ".config"), state: "refused" },
+      { path: join(home, "mounted"), state: "refused" },
+      { path: join(home, "work"), state: "scanned" },
+    ]);
+  });
+
+  it("reads a bounded number of children in one folder and says the answer is limited", async () => {
+    const home = await folder("maia-discover-home-");
+    const real = await realpath(home);
+    await Promise.all(
+      ["a", "b", "c", "d", "e"].map((name) =>
+        mkdir(join(home, "code", name), { recursive: true }),
+      ),
+    );
+    const stated: string[] = [];
+    const result = await discover({
+      home,
+      limits: { maximumChildren: 2 },
+      stated,
+    });
+    expect(result.limited).toBe(true);
+    const children = stated.filter((path) =>
+      path.startsWith(`${join(real, "code")}${sep}`),
+    );
+    expect(new Set(children)).toEqual(
+      new Set([join(real, "code", "a"), join(real, "code", "b")]),
+    );
   });
 
   it("stops at a spent bound and says the answer is limited", async () => {

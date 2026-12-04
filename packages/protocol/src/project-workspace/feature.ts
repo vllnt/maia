@@ -132,6 +132,7 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
       coordinator: false,
       desktop: "reviewed-renderer-local-node",
       mobile: false,
+      operatorOnly: true,
       paired: true,
       voice: false,
     },
