@@ -26,3 +26,4 @@ export {
   type RemoteChildWakeEvent,
   settleChildWake,
 } from "./storage.js";
+export { ensureDefaultSubscription } from "./subscriptions.js";
