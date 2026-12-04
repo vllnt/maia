@@ -105,6 +105,28 @@ describe("turnOf", () => {
     });
   });
 
+  it("names a model the provider refused from the failed turn's code, which the record leaves out", () => {
+    const refused = entryOf({
+      executor: {
+        connectionId: "connection_one",
+        kind: "codex-cli",
+        model: "gpt-unserved",
+      },
+      latestTurnState: "failed",
+      status: "error",
+    });
+    expect(
+      turnOf(refused, {
+        turnFailure: "The model provider does not serve model 'gpt-unserved'.",
+        turnFailureCode: "model_rejected",
+      }),
+    ).toEqual({
+      detail: "The model provider does not serve model 'gpt-unserved'.",
+      kind: "failed",
+      reason: "Failed: the provider does not serve model 'gpt-unserved'",
+    });
+  });
+
   it("reads a question, a failure, a usage pause, work and rest", () => {
     expect(turnOf(entryOf({ status: "question" }))).toEqual({
       kind: "question",

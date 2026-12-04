@@ -29,7 +29,7 @@ const installFailingShell = () => {
       return Promise.resolve({
         nodeService: true,
         nodeServiceInstalled: false,
-        schemaVersion: "maia.desktop-shell/capabilities/v1",
+        schemaVersion: "maia.shell/capabilities/v1",
       });
     return Promise.reject(new Error(`command ${command} not found`));
   };

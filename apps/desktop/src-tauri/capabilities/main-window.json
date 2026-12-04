@@ -24,6 +24,6 @@
     "allow-shell-update-status",
     "allow-page-busy-set",
     "allow-shell-update-apply",
-    "allow-desktop-ready"
+    "allow-shell-ready"
   ]
 }

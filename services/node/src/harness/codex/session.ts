@@ -556,8 +556,30 @@ const acceptStart = (
   Deferred.doneUnsafe(deferreds.accepted, Effect.succeed(accepted.id));
 };
 
+/**
+ * Codex answers `thread/compact/start` with an empty result and names the
+ * compaction's turn in the `turn/started` that follows it.
+ */
+const acceptCompaction = (
+  state: TurnState,
+  deferreds: TurnDeferreds,
+  record: CodexRpcRecord,
+): boolean => {
+  if (record.kind !== "notification" || record.method !== "turn/started")
+    return false;
+  const started = startedCodexTurn(record.params);
+  if (state.turnId !== undefined || started === undefined) return false;
+  state.turnId = started.id;
+  Deferred.doneUnsafe(deferreds.accepted, Effect.succeed(started.id));
+  return true;
+};
+
 const turnRouteHandler =
-  (state: TurnState, deferreds: TurnDeferreds, startId: number) =>
+  (
+    state: TurnState,
+    deferreds: TurnDeferreds,
+    start: { readonly compaction: boolean; readonly id: number },
+  ) =>
   (record: CodexRpcRecord): void => {
     const steer =
       record.kind === "response" ? deferreds.steers.get(record.id) : undefined;
@@ -565,10 +587,16 @@ const turnRouteHandler =
       Deferred.doneUnsafe(steer, steerAnswer(state, record));
       return;
     }
-    if (record.kind === "response" && record.id === startId) {
-      acceptStart(state, deferreds, record);
+    if (record.kind === "response" && record.id === start.id) {
+      if (
+        !start.compaction ||
+        record.error !== undefined ||
+        startedCodexTurn(record.result) !== undefined
+      )
+        acceptStart(state, deferreds, record);
       return;
     }
+    if (start.compaction && acceptCompaction(state, deferreds, record)) return;
     const settlement = observeTurnRecord(state, record);
     if (settlement !== undefined)
       Deferred.doneUnsafe(deferreds.settled, settlement);
@@ -759,9 +787,15 @@ const turnParameters = (context: PromptContext, input: PromptInput) => ({
  * text: a turn that carries the declared `/review` command line starts a
  * review on the thread, of the uncommitted changes or of the instructions
  * after it, and Codex answers with the turn as it does `turn/start`.
+ * `/compact` compacts the thread's history with `thread/compact/start`.
  */
 const startRequest = (context: PromptContext, input: PromptInput) => {
   const command = parseSessionCommandLine(input.message);
+  if (command?.name === "compact")
+    return {
+      method: "thread/compact/start",
+      params: { threadId: context.threadId },
+    };
   if (command?.name !== "review")
     return { method: "turn/start", params: turnParameters(context, input) };
   return {
@@ -777,22 +811,27 @@ const startRequest = (context: PromptContext, input: PromptInput) => {
   };
 };
 
+const freshDeferreds = (): TurnDeferreds => ({
+  accepted: Deferred.makeUnsafe(),
+  settled: Deferred.makeUnsafe(),
+  steers: new Map(),
+});
+
 const startTurn = (context: PromptContext, input: PromptInput) => {
   context.usage.begin();
   const state = freshTurnState(
     context.usage,
     context.activation.executor.model,
   );
-  const deferreds: TurnDeferreds = {
-    accepted: Deferred.makeUnsafe(),
-    settled: Deferred.makeUnsafe(),
-    steers: new Map(),
-  };
+  const deferreds = freshDeferreds();
   const startId = context.channel.nextId();
   const handler = reportingSignals(
     context,
     input.turnId,
-    turnRouteHandler(state, deferreds, startId),
+    turnRouteHandler(state, deferreds, {
+      compaction: isCompaction(input.message),
+      id: startId,
+    }),
   );
   const route = context.channel.route({
     budget: codexTurnBudget,
@@ -987,10 +1026,25 @@ const steerTurn = (
     );
   });
 
+const isCompaction = (message: string) =>
+  parseSessionCommandLine(message)?.name === "compact";
+
+/** Codex compacts the whole thread; it takes no instructions as Claude Code's `/compact` does. */
+const instructedCompaction = (message: string) =>
+  isCompaction(message) &&
+  parseSessionCommandLine(message)?.arguments !== undefined;
+
 const prompt = Effect.fn("CodexSession.prompt")(function* (
   context: PromptContext,
   input: PromptInput,
 ): Effect.fn.Return<ConversationPromptRun, NodeRuntimeError> {
+  if (instructedCompaction(input.message))
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "Codex compacts the whole thread and takes no instructions after /compact; send /compact alone.",
+      ),
+    );
   const turn = startTurn(context, input);
   const turnId = yield* Deferred.await(turn.deferreds.accepted).pipe(
     Effect.onError(() => endTurn(context, turn)),

@@ -50,7 +50,10 @@ import {
 import { makeMigratedTestDatabaseFile } from "../../testing/database.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
-import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import type {
+  ConversationPromptRun,
+  ExecutorSessionActivationInput,
+} from "../conversation/index.js";
 import { ownWorkerCli, WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
 import {
@@ -58,6 +61,11 @@ import {
   openCodexConversation,
 } from "./session.js";
 import { codexHostLaunch } from "./session-launch.js";
+import {
+  activation,
+  setup,
+  useSessionFixture,
+} from "./testing/session-fixture.js";
 import { acquireCodexSessionProcess } from "./transport/index.js";
 
 const fileSystem = Effect.runSync(
@@ -822,5 +830,47 @@ describe("host-authority Codex launch", () => {
         [PROCESS_HOST_FILESYSTEM_VARIABLE, "vendor-sandbox"],
       ]),
     );
+  });
+});
+
+useSessionFixture();
+
+/** The failure a turn ends with; a turn that settles fails the test. */
+const failureOf = (run: ConversationPromptRun) =>
+  Effect.flip(
+    run.settled.pipe(
+      Effect.flatMap(() => Effect.die(new Error("The turn settled."))),
+    ),
+  );
+
+describe("a Codex Session that names its model", () => {
+  it("names the model when Codex finds no provider for it", async () => {
+    const { dependencies, harness } = await setup("unknown-model");
+    const base = activation(harness.root);
+    const failure = await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: {
+            ...base,
+            executor: { ...base.executor, model: "gpt-5.5" },
+          },
+          dependencies,
+        }).pipe(
+          Effect.flatMap((conversation) =>
+            conversation.prompt({
+              message: "Reply OK.",
+              requestId: "codex.turn.model",
+              turnId: "turn_01",
+            }),
+          ),
+          Effect.flatMap(failureOf),
+        ),
+      ),
+    );
+    expect(failure.failure).toEqual({
+      code: "model_rejected",
+      message:
+        "The model provider does not serve model 'gpt-5.5'. Pick a model the account serves.",
+    });
   });
 });

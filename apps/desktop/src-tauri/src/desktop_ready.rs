@@ -81,7 +81,7 @@ fn report_ready(trusted: bool, path: Option<PathBuf>, pid: u32) -> Result<(), De
 /// Records that the renderer mounted, for the follower that launched this
 /// build. Without `MAIA_DESKTOP_READY_FILE` it does nothing.
 #[tauri::command]
-pub async fn desktop_ready(window: WebviewWindow) -> Result<(), DesktopReadyError> {
+pub async fn shell_ready(window: WebviewWindow) -> Result<(), DesktopReadyError> {
     report_ready(
         is_trusted_renderer_window(&window),
         env::var_os(READY_FILE_VARIABLE).map(PathBuf::from),
