@@ -1154,7 +1154,7 @@ pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them t
   `/tmp`, where a Claude Code Session's read denial refuses to start
   (`read_denial_shared_ancestor`). Their `PATH` starts with two folders of the lab:
   `.cache/dev/lab/bin`, whose `maia` (written at each `up`, mode 0700) runs
-  this checkout's built CLI with the Node.js that ran `up`, so a Node's worker MCP runs this checkout's CLI
+  this checkout's built CLI with the Node.js that ran `up`, so a Session's shell runs this checkout's CLI
   and never an installed `maia`; then `.cache/dev/lab/ssh/bin`, the lab's
   `ssh` (see SSH fleet). Every Node listens on loopback; `status` checks it and
   exits 1 on a listener elsewhere. On macOS, `up` refuses a `TMPDIR` so long
