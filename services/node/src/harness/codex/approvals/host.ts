@@ -1,11 +1,7 @@
 import { createHash } from "node:crypto";
 
+import type { Approval } from "@maiaos/protocol";
 import { Schema } from "effect";
-
-import type {
-  WorkerApprovalAsk,
-  WorkerApprovalOutcome,
-} from "../../conversation/index.js";
 
 /**
  * The approval requests a host-authority Session's Codex sends: it runs with
@@ -134,15 +130,32 @@ export class CodexFileChanges {
   }
 }
 
+/**
+ * The request a person reads: the fields of the conversation's worker ask
+ * this module fills, taken from the protocol so the module imports nothing
+ * of the harness's own.
+ */
+type HostApprovalAsk = Pick<
+  Approval,
+  | "executor"
+  | "forSessionOffered"
+  | "kind"
+  | "reason"
+  | "sessionId"
+  | "summary"
+  | "turnId"
+  | "workspaceId"
+>;
+
 type AskBase = Pick<
-  WorkerApprovalAsk,
+  HostApprovalAsk,
   "executor" | "sessionId" | "turnId" | "workspaceId"
 >;
 
 const commandAsk = (
   parameters: unknown,
   base: AskBase,
-): undefined | WorkerApprovalAsk => {
+): HostApprovalAsk | undefined => {
   const request = decodeCommand(parameters);
   const command = present(request?.command);
   if (request === undefined || command === undefined) return;
@@ -161,7 +174,7 @@ const fileChangeAsk = (
   parameters: unknown,
   base: AskBase,
   files: CodexFileChanges,
-): undefined | WorkerApprovalAsk => {
+): HostApprovalAsk | undefined => {
   const request = decodeFileChange(parameters);
   if (request === undefined) return;
   const changes = files.get(request.itemId);
@@ -186,7 +199,7 @@ export const codexHostApprovalAsk = (
   method: CodexHostApprovalMethod,
   parameters: unknown,
   context: { readonly base: AskBase; readonly files: CodexFileChanges },
-): undefined | WorkerApprovalAsk =>
+): HostApprovalAsk | undefined =>
   method === "item/commandExecution/requestApproval"
     ? commandAsk(parameters, context.base)
     : fileChangeAsk(parameters, context.base, context.files);
@@ -196,8 +209,8 @@ export const codexHostApprovalAsk = (
  * declines. A host-authority Session is never offered "for this Session"
  * (D-418), so an approval covers this one request.
  */
-export const codexHostApprovalResult = (
-  outcome?: WorkerApprovalOutcome,
-): { readonly decision: "accept" | "decline" } => ({
+export const codexHostApprovalResult = (outcome?: {
+  readonly decision: string;
+}): { readonly decision: "accept" | "decline" } => ({
   decision: outcome?.decision === "approve" ? "accept" : "decline",
 });
