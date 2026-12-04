@@ -4,8 +4,8 @@ import type { Machine } from "./model";
 import { UsageLine } from "./usage";
 import { machineHref, nameText, sortMachines, stateView } from "./view";
 
-import { Chip, FOCUS, META_TEXT, MUTED, PRIMARY, ROW_TEXT, TextLink } from "..";
-
+import { StatusChip } from "..";
+import { FOCUS, META_TEXT, MUTED, PRIMARY, ROW_TEXT, TextLink } from "..";
 /**
  * The Machines widget: each machine with its state and, for this one, live
  * CPU, RAM and disk. Another machine's readings wait for the stream through
@@ -33,7 +33,7 @@ export const MachinesWidget = ({
               >
                 {nameText(machine)}
               </TextLink>
-              <Chip tone={state.tone}>{state.label}</Chip>
+              <StatusChip tone={state.tone}>{state.label}</StatusChip>
             </div>
             {machine.isThis ? (
               <UsageLine machine={machine} />

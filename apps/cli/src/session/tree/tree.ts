@@ -601,7 +601,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session approval answer <approval-id> (--text <answer> | --option <option-id>) [--as-coordinator] [--command-id <id>]",
+      "session approval answer <approval-id> (--text <answer> | --option <option-id> | --answers <json>) [--as-coordinator] [--command-id <id>]",
       1,
       "approval.respond",
       "Answer a worker's question.",
@@ -649,7 +649,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "inbox answer <inbox-id> (--text <answer> | --option <option-id>) [--command-id <id>]",
+      "inbox answer <inbox-id> (--text <answer> | --option <option-id> | --answers <json>) [--command-id <id>]",
       1,
       "inbox.respond",
       "Answer the question an inbox item holds.",

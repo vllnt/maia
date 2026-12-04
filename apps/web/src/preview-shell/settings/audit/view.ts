@@ -1,8 +1,9 @@
+import type { StatusTone } from "@maiaos/client-core/status-tone";
+
 import type { Member } from "../access";
 
 import type { AuditEvent, AuditReceipt, AuditResult } from "./model";
 
-import type { Tone } from "..";
 import { countText, formatInstant, relativeText } from "..";
 
 const HOUR = 3_600_000;
@@ -123,9 +124,9 @@ export const relaxed = (filters: Filters): Filters =>
 
 export const resultView = (
   result: AuditResult,
-): { readonly label: string; readonly tone: Tone } => {
-  if (result === "done") return { label: "Done", tone: "done" };
-  if (result === "failed") return { label: "Failed", tone: "failed" };
+): { readonly label: string; readonly tone: StatusTone } => {
+  if (result === "done") return { label: "Done", tone: "ok" };
+  if (result === "failed") return { label: "Failed", tone: "broken" };
   return { label: "Refused", tone: "needs-you" };
 };
 

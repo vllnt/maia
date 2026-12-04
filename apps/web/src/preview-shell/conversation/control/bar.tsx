@@ -1,3 +1,5 @@
+import { TONE_TEXT } from "../../settings";
+
 import { type ControlView, pauseLineOf } from "./control";
 
 /** The bar with what each of its buttons does. */
@@ -95,10 +97,7 @@ export const ControlBar = (props: ControlBarProps) => {
         />
       )}
       {problem === undefined ? null : (
-        <p
-          className="m-0 w-full text-[oklch(var(--status-failed))]"
-          role="alert"
-        >
+        <p className={`m-0 w-full ${TONE_TEXT.broken}`} role="alert">
           {problem}
         </p>
       )}
