@@ -1,0 +1,357 @@
+import type { CommandReceipt } from "../command-receipt/index.js";
+import {
+  inputSchemaFor,
+  makeEffectRuntimeSchema,
+} from "../runtime-schema/effect-schema.js";
+import type {
+  InferRuntimeSchema,
+  RuntimeSchema,
+} from "../runtime-schema/index.js";
+
+import {
+  MAX_PROJECT_PAGE_BLOCKS as maximumBlocks,
+  MAX_PROJECT_PAGE_MARKDOWN_BYTES as maximumMarkdownBytes,
+  MAX_PROJECT_PAGES as maximumPages,
+  MAX_PROJECT_PAGES_TOTAL as maximumPagesTotal,
+  PAGE_BINDABLE_READS as bindableReads,
+  PROJECT_PAGE_AGGREGATE_TYPE as aggregateType,
+  PROJECT_PAGE_BLOCK_TYPES as blockTypes,
+  PROJECT_PAGE_HOME_SLUG as homeSlug,
+  PROJECT_PAGE_LIVE_VIEWS as liveViews,
+  PROJECT_PAGE_SCHEMA_VERSION as schemaVersion,
+  projectPageActorEffectSchema,
+  projectPageBlockAddOpEffectSchema,
+  projectPageBlockContentEffectSchema,
+  projectPageBlockDefinitionEffectSchema,
+  projectPageBlockEffectSchema,
+  projectPageBlockFieldsEffectSchema,
+  projectPageBlockSetFieldsEffectSchema,
+  projectPageBlockSetOpEffectSchema,
+  projectPageEffectSchema,
+  projectPageLayoutOpEffectSchema,
+  projectPagePatchOpEffectSchema,
+  projectPageSummaryEffectSchema,
+} from "./model-effect-schema.js";
+import {
+  MAX_PROJECT_PAGE_HISTORY_PAGE as maximumHistoryPage,
+  MAX_PROJECT_PAGE_PATCH_OPS as maximumPatchOps,
+  PROJECT_PAGE_REVISION_CONFLICT as revisionConflict,
+  PROJECT_PAGE_REVISION_OPERATIONS as revisionOperations,
+  projectPageArchiveParametersEffectSchema,
+  projectPageArchiveResultEffectSchema,
+  projectPageBlockConflictEffectSchema,
+  projectPageChangedEffectSchema,
+  projectPageCreateParametersEffectSchema,
+  projectPageCreateResultEffectSchema,
+  projectPageHistoryEntryEffectSchema,
+  projectPageHistoryParametersEffectSchema,
+  projectPageHistoryResultEffectSchema,
+  projectPageListParametersEffectSchema,
+  projectPageListResultEffectSchema,
+  projectPagePatchParametersEffectSchema,
+  projectPagePatchResultEffectSchema,
+  projectPageRestoreParametersEffectSchema,
+  projectPageRestoreResultEffectSchema,
+  projectPageShowParametersEffectSchema,
+  projectPageShowResultEffectSchema,
+} from "./operation-effect-schema.js";
+
+/**
+ * Typed failures a Page client can branch on. `page_revision_conflict`: the
+ * Page moved past the revision an archive or restore named (a patch answers
+ * a conflict result instead, with the current blocks). `page_archived`: a
+ * person or agent archived the Page; restore it to change it.
+ * `page_home_required`: nobody archives the Home Page or reuses its slug.
+ * `page_slug_taken`: another Page of the Project has the slug.
+ * `page_block_id_taken`: the Page holds or once held a block with that id.
+ * `page_limit_exceeded`: the Project or the Page holds its most Pages or
+ * blocks.
+ */
+export const PROJECT_PAGE_ERROR_CODES = [
+  "page_archived",
+  "page_block_id_taken",
+  "page_home_required",
+  "page_limit_exceeded",
+  "page_revision_conflict",
+  "page_slug_taken",
+] as const;
+export type ProjectPageErrorCode = (typeof PROJECT_PAGE_ERROR_CODES)[number];
+
+const make = makeEffectRuntimeSchema;
+
+/**
+ * A runtime schema typed by a named composition of this scope's types, so a
+ * declaration names a Page or a block instead of expanding the six block
+ * types again. It compiles when the composition and the schema's own
+ * type accept each other, in both directions.
+ */
+const named =
+  <TNamed>() =>
+  <TInferred extends TNamed>(
+    schema: RuntimeSchema<TInferred>,
+    ..._exact: [TNamed] extends [TInferred] ? [] : [never]
+  ): RuntimeSchema<TNamed> =>
+    schema;
+
+export const projectPageBlockContentSchema = make(
+  projectPageBlockContentEffectSchema,
+);
+/** A block's type and its body, typed per type. */
+export type ProjectPageBlockContent = InferRuntimeSchema<
+  typeof projectPageBlockContentSchema
+>;
+/** A block's id, purpose and keeper. */
+export const projectPageBlockFieldsSchema = make(
+  projectPageBlockFieldsEffectSchema,
+);
+/** The fields of a `block.set` beside the block's content. */
+export const projectPageBlockSetFieldsSchema = make(
+  projectPageBlockSetFieldsEffectSchema,
+);
+export const projectPageActorSchema = make(projectPageActorEffectSchema);
+export type ProjectPageActor = InferRuntimeSchema<
+  typeof projectPageActorSchema
+>;
+export const projectPageSummarySchema = make(projectPageSummaryEffectSchema);
+export type ProjectPageSummary = InferRuntimeSchema<
+  typeof projectPageSummarySchema
+>;
+
+export type ProjectPageBlockDefinition = ProjectPageBlockContent &
+  InferRuntimeSchema<typeof projectPageBlockFieldsSchema>;
+export const projectPageBlockDefinitionSchema =
+  named<ProjectPageBlockDefinition>()(
+    make(projectPageBlockDefinitionEffectSchema),
+  );
+export type ProjectPageBlock = ProjectPageBlockDefinition & {
+  readonly revision: string;
+};
+export const projectPageBlockSchema = named<ProjectPageBlock>()(
+  make(projectPageBlockEffectSchema),
+);
+export type ProjectPage = ProjectPageSummary & {
+  readonly blocks: readonly ProjectPageBlock[];
+};
+export const projectPageSchema = named<ProjectPage>()(
+  make(projectPageEffectSchema),
+);
+
+/** A move, an archive or a `page.set`. */
+export const projectPageLayoutOpSchema = make(projectPageLayoutOpEffectSchema);
+export type ProjectPageBlockSetOp = ProjectPageBlockContent &
+  InferRuntimeSchema<typeof projectPageBlockSetFieldsSchema>;
+export type ProjectPageBlockAddOp = {
+  readonly after?: string | undefined;
+  readonly before?: string | undefined;
+  readonly block: ProjectPageBlockDefinition;
+  readonly op: "block.add";
+};
+export type ProjectPagePatchOp =
+  | InferRuntimeSchema<typeof projectPageLayoutOpSchema>
+  | ProjectPageBlockAddOp
+  | ProjectPageBlockSetOp;
+export const projectPageBlockSetOpSchema = named<ProjectPageBlockSetOp>()(
+  make(projectPageBlockSetOpEffectSchema),
+);
+export const projectPageBlockAddOpSchema = named<ProjectPageBlockAddOp>()(
+  make(projectPageBlockAddOpEffectSchema),
+);
+export const projectPagePatchOpSchema = named<ProjectPagePatchOp>()(
+  make(projectPagePatchOpEffectSchema),
+);
+
+export type ProjectPageBlockConflict = {
+  readonly blockId: string;
+  readonly changedBy?: ProjectPageActor | undefined;
+  readonly current?: ProjectPageBlock | undefined;
+  readonly diff: readonly string[];
+  readonly expectedRevision: string;
+};
+export const projectPageBlockConflictSchema = named<ProjectPageBlockConflict>()(
+  make(projectPageBlockConflictEffectSchema),
+);
+export const projectPageHistoryEntrySchema = make(
+  projectPageHistoryEntryEffectSchema,
+);
+export type ProjectPageHistoryEntry = InferRuntimeSchema<
+  typeof projectPageHistoryEntrySchema
+>;
+
+export const projectPageListParametersSchema = make(
+  projectPageListParametersEffectSchema,
+);
+export type ProjectPageListParameters = InferRuntimeSchema<
+  typeof projectPageListParametersSchema
+>;
+export type ProjectPageListResult = {
+  readonly method: "project.page.list";
+  readonly pages: readonly ProjectPageSummary[];
+  readonly projectId: string;
+};
+export const projectPageListResultSchema = named<ProjectPageListResult>()(
+  make(projectPageListResultEffectSchema),
+);
+export const projectPageShowParametersSchema = make(
+  projectPageShowParametersEffectSchema,
+);
+export type ProjectPageShowParameters = InferRuntimeSchema<
+  typeof projectPageShowParametersSchema
+>;
+export type ProjectPageShowResult = {
+  readonly method: "project.page.show";
+  readonly page: ProjectPage;
+  readonly schema: "maia.page/v1";
+  readonly summary: string;
+};
+export const projectPageShowResultSchema = named<ProjectPageShowResult>()(
+  make(projectPageShowResultEffectSchema),
+);
+
+export type ProjectPageCreateParameters = {
+  readonly blocks?: readonly ProjectPageBlockDefinition[] | undefined;
+  readonly commandId: string;
+  readonly projectId: string;
+  readonly purpose: string;
+  readonly slug: string;
+  readonly title: string;
+};
+export const projectPageCreateParametersSchema =
+  named<ProjectPageCreateParameters>()(
+    make(projectPageCreateParametersEffectSchema),
+  );
+export type ProjectPagePatchParameters = {
+  readonly commandId: string;
+  readonly expectedStructureRevision?: string | undefined;
+  readonly ops: readonly ProjectPagePatchOp[];
+  readonly pageId: string;
+  readonly projectId: string;
+};
+export const projectPagePatchParametersSchema =
+  named<ProjectPagePatchParameters>()(
+    make(projectPagePatchParametersEffectSchema),
+  );
+export const projectPageArchiveParametersSchema = make(
+  projectPageArchiveParametersEffectSchema,
+);
+export type ProjectPageArchiveParameters = InferRuntimeSchema<
+  typeof projectPageArchiveParametersSchema
+>;
+export const projectPageRestoreParametersSchema = make(
+  projectPageRestoreParametersEffectSchema,
+);
+export type ProjectPageRestoreParameters = InferRuntimeSchema<
+  typeof projectPageRestoreParametersSchema
+>;
+export const projectPageHistoryParametersSchema = make(
+  projectPageHistoryParametersEffectSchema,
+);
+export type ProjectPageHistoryParameters = InferRuntimeSchema<
+  typeof projectPageHistoryParametersSchema
+>;
+
+/** What every write answers besides its record: the command, whether it replayed, and its receipt. */
+type Written = {
+  readonly commandId: string;
+  readonly delivery: "duplicate" | "new";
+  readonly receipt: CommandReceipt;
+};
+type PageWritten<TMethod extends string> = Written & {
+  readonly method: TMethod;
+  readonly page: ProjectPage;
+};
+export type ProjectPageCreateResult = PageWritten<"project.page.create">;
+export const projectPageCreateResultSchema = named<ProjectPageCreateResult>()(
+  make(projectPageCreateResultEffectSchema),
+);
+export type ProjectPageArchiveResult = PageWritten<"project.page.archive">;
+export const projectPageArchiveResultSchema = named<ProjectPageArchiveResult>()(
+  make(projectPageArchiveResultEffectSchema),
+);
+export type ProjectPageRestoreResult = PageWritten<"project.page.restore">;
+export const projectPageRestoreResultSchema = named<ProjectPageRestoreResult>()(
+  make(projectPageRestoreResultEffectSchema),
+);
+export type ProjectPagePatchResult =
+  | (PageWritten<"project.page.patch"> & {
+      readonly blockIds: readonly string[];
+      readonly outcome: "applied";
+    })
+  | {
+      readonly code: "page_revision_conflict";
+      readonly conflicts: readonly ProjectPageBlockConflict[];
+      readonly method: "project.page.patch";
+      readonly outcome: "conflict";
+      readonly pageId: string;
+      readonly pageRevision: string;
+      readonly structure?:
+        undefined | { readonly current: string; readonly expected: string };
+    };
+export const projectPagePatchResultSchema = named<ProjectPagePatchResult>()(
+  make(projectPagePatchResultEffectSchema),
+);
+export type ProjectPageHistoryResult = {
+  readonly entries: readonly ProjectPageHistoryEntry[];
+  readonly method: "project.page.history";
+  readonly nextBeforeRevision?: string | undefined;
+  readonly pageId: string;
+};
+export const projectPageHistoryResultSchema = named<ProjectPageHistoryResult>()(
+  make(projectPageHistoryResultEffectSchema),
+);
+export const projectPageChangedSchema = make(projectPageChangedEffectSchema);
+export type ProjectPageChanged = InferRuntimeSchema<
+  typeof projectPageChangedSchema
+>;
+
+/**
+ * The published JSON Schema (draft-07) of a `maia.page/v1` document,
+ * generated from the Page's runtime schema, so an agent or a tool outside
+ * Maia validates a Page the way the Node does.
+ */
+export const projectPageJsonSchema = (): Readonly<Record<string, unknown>> => ({
+  title: schemaVersion,
+  ...inputSchemaFor(projectPageEffectSchema),
+});
+
+export const MAX_PROJECT_PAGES: number = maximumPages;
+export const MAX_PROJECT_PAGES_TOTAL: number = maximumPagesTotal;
+export const MAX_PROJECT_PAGE_BLOCKS: number = maximumBlocks;
+export const MAX_PROJECT_PAGE_HISTORY_PAGE: number = maximumHistoryPage;
+export const MAX_PROJECT_PAGE_MARKDOWN_BYTES: number = maximumMarkdownBytes;
+export const MAX_PROJECT_PAGE_PATCH_OPS: number = maximumPatchOps;
+export const PAGE_BINDABLE_READS: readonly [
+  "goal.show",
+  "inbox.list",
+  "pr.status",
+  "routine.list",
+  "session.list",
+] = bindableReads;
+export const PROJECT_PAGE_AGGREGATE_TYPE: "project_page" = aggregateType;
+export const PROJECT_PAGE_BLOCK_TYPES: readonly [
+  "links",
+  "live",
+  "markdown",
+  "metric",
+  "status",
+  "table",
+] = blockTypes;
+export const PROJECT_PAGE_HOME_SLUG: "home" = homeSlug;
+export const PROJECT_PAGE_LIVE_VIEWS: readonly [
+  "goal",
+  "inbox",
+  "pull-requests",
+  "routines",
+  "sessions",
+  "status",
+  "table",
+] = liveViews;
+export const PROJECT_PAGE_REVISION_CONFLICT: "page_revision_conflict" =
+  revisionConflict;
+export const PROJECT_PAGE_REVISION_OPERATIONS: readonly [
+  "project.create",
+  "project.page.archive",
+  "project.page.create",
+  "project.page.patch",
+  "project.page.restore",
+] = revisionOperations;
+export const PROJECT_PAGE_SCHEMA_VERSION: "maia.page/v1" = schemaVersion;

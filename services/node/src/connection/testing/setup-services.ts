@@ -129,6 +129,7 @@ export const openSetup = (fakes: VendorFakes, options: SetupOptions = {}) =>
           ["HOME"]: fakes.home,
           ["PATH"]: options.path ?? fakes.bin,
         },
+        maiaVersion: "0.1.0",
         systemDirectories: [fakes.system],
       }).pipe(Effect.provide(platform)),
     };

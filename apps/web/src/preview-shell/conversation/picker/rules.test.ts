@@ -15,6 +15,7 @@ import {
   FIXED_NOTE,
   MACHINE_FIXED_NOTE,
   metaOf,
+  MODEL_SHAPE,
   NEW_ONLY_NOTE,
   NEW_SESSION_WITH,
   phaseOf,
@@ -1085,5 +1086,153 @@ describe("field keys", () => {
       fieldStepOf({ ...chord("KeyE"), metaKey: true }, sectionsOf(NEW_CHOICE)),
     ).toBeUndefined();
     expect(fieldStepOf(chord("KeyQ"), sectionsOf(NEW_CHOICE))).toBeUndefined();
+  });
+});
+
+/** The Model section of a started Claude Code Session on `model`, or on its Default. */
+const startedModel = (options: PickerOffer, model?: string) =>
+  section(
+    pickerSections({
+      choice: {
+        executor: "claude-code",
+        ...(model === undefined ? {} : { model }),
+      },
+      options,
+      phase: "started",
+    }),
+    "model",
+  );
+
+describe("a vendor executor's models (a CLI default and any model id)", () => {
+  const VENDOR: PickerOffer = {
+    executors: [
+      {
+        anyModel: true,
+        connectionId: "connection_claude",
+        efforts: ["low", "medium", "high"],
+        glyph: "alpha",
+        id: "claude-code",
+        label: "Claude Code",
+        models: ["opus", "sonnet", "haiku"],
+      },
+      {
+        anyModel: true,
+        connectionId: "connection_codex",
+        efforts: ["low", "medium"],
+        glyph: "beta",
+        id: "codex-cli",
+        label: "Codex CLI",
+        models: [],
+      },
+    ],
+  };
+  const modelOf = (choice: Parameters<typeof pickerSections>[0]["choice"]) =>
+    section(pickerSections({ choice, options: VENDOR, phase: "new" }), "model");
+
+  it("starts the Model section with Default, checked while the Session names no model", () => {
+    expect(
+      modelOf({ executor: "claude-code" })?.items.map(
+        ({ checked, label, value }) => [label, value, checked],
+      ),
+    ).toEqual([
+      ["Default", "", true],
+      ["opus", "opus", false],
+      ["sonnet", "sonnet", false],
+      ["haiku", "haiku", false],
+    ]);
+  });
+
+  it("shows Default for an executor that lists no models, so a typed model has a home", () => {
+    expect(
+      modelOf({ executor: "codex-cli" })?.items.map(({ label }) => label),
+    ).toEqual(["Default"]);
+    expect(
+      modelOf({ executor: "codex-cli", model: "gpt-typed" })?.items.map(
+        ({ checked, value }) => [value, checked],
+      ),
+    ).toEqual([
+      ["gpt-typed", true],
+      ["", false],
+    ]);
+  });
+
+  it("offers Other model on a new Session, holding a typed model the list lacks, and none on a started one", () => {
+    expect(modelOf({ executor: "claude-code" })?.other).toEqual({ value: "" });
+    expect(
+      modelOf({ executor: "claude-code", model: "sonnet" })?.other,
+    ).toEqual({ value: "" });
+    expect(
+      modelOf({ executor: "claude-code", model: "claude-typed-1" })?.other,
+    ).toEqual({ value: "claude-typed-1" });
+    expect(startedModel(VENDOR)?.other).toBeUndefined();
+    expect(
+      section(
+        pickerSections({
+          choice: { executor: "exec-one", model: "Model L" },
+          options: OPTIONS,
+          phase: "new",
+        }),
+        "model",
+      )?.other,
+    ).toBeUndefined();
+  });
+
+  it("holds the start while a typed model has the wrong shape, and says why", () => {
+    const typed = { executor: "claude-code", model: "two words" };
+    expect(modelOf(typed)?.other?.problem).toBe(MODEL_SHAPE);
+    expect(startProblemOf(typed, VENDOR)).toBe(`Model: ${MODEL_SHAPE}`);
+    expect(
+      startProblemOf({ executor: "claude-code", model: "opus" }, VENDOR),
+    ).toBeUndefined();
+  });
+
+  it("moves to a vendor executor on its Default, and Default drops the model", () => {
+    const moved = choose({ executor: "claude-code", model: "opus" }, VENDOR, {
+      kind: "executor",
+      value: "codex-cli",
+    });
+    expect(moved.model).toBeUndefined();
+    expect(
+      choose({ executor: "claude-code", model: "opus" }, VENDOR, {
+        kind: "model",
+        value: "",
+      }),
+    ).toEqual({ executor: "claude-code" });
+  });
+
+  it("sends a picked or typed model with the executor and its account, and none for Default", () => {
+    expect(
+      sessionCreateFieldsOf(
+        { executor: "claude-code", model: "sonnet" },
+        VENDOR,
+      ),
+    ).toEqual({
+      connectionId: "connection_claude",
+      executor: "claude-code",
+      model: "sonnet",
+    });
+    expect(sessionCreateFieldsOf({ executor: "claude-code" }, VENDOR)).toEqual({
+      connectionId: "connection_claude",
+      executor: "claude-code",
+    });
+  });
+
+  it("offers New Session with each listed model on a started Session, never Default and never the one it runs", () => {
+    const onDefault = startedModel(VENDOR);
+    expect(
+      onDefault?.items.map(({ checked, disabled, label }) => [
+        label,
+        checked,
+        disabled,
+      ]),
+    ).toEqual([["Default", true, true]]);
+    expect(onDefault?.switches?.items.map(({ value }) => value)).toEqual([
+      "opus",
+      "sonnet",
+      "haiku",
+    ]);
+    expect(
+      startedModel(VENDOR, "opus")?.switches?.items.map(({ value }) => value),
+    ).toEqual(["sonnet", "haiku"]);
   });
 });

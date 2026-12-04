@@ -26,6 +26,7 @@ import type {
   ExecutorRuntimeService,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import {
   claudeCodeRegistration,
@@ -306,10 +307,11 @@ const refusalCode = (input: HostRun) =>
   );
 
 describe("Claude Code host-authority Session", () => {
-  it("runs as the user: the allow-listed environment, the user's own Claude config and no Maia secret", async () => {
+  it("runs as the user: the allow-listed environment, the user's own Claude config, its own Session credential and Maia's worker MCP server", async () => {
     const credentialCalls: string[] = [];
     const launch = await launchHost({
       dependencies: {
+        environment: nodeEnvironment,
         sessionCredential: (sessionId) =>
           Effect.sync(() => {
             credentialCalls.push(sessionId);
@@ -318,6 +320,7 @@ describe("Claude Code host-authority Session", () => {
               ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
             ]);
           }),
+        workerCli: ownWorkerCli(process.execPath),
       },
     });
     expect(Object.keys(launch.env).toSorted()).toEqual(
@@ -325,6 +328,8 @@ describe("Claude Code host-authority Session", () => {
         "GH_TOKEN",
         "HOME",
         "LC_ALL",
+        "MAIA_NODE_ORIGIN",
+        "MAIA_SESSION_CREDENTIAL",
         "PATH",
         "SSH_AUTH_SOCK",
         "TMPDIR",
@@ -335,12 +340,15 @@ describe("Claude Code host-authority Session", () => {
       Object.fromEntries([
         ["GH_TOKEN", "gh-token"],
         ["HOME", "/home/user"],
+        ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
         ["TMPDIR", "/tmp/user"],
       ]),
     );
-    expect(JSON.stringify(launch)).not.toContain("c".repeat(43));
+    expect(JSON.stringify(launch.argv)).not.toContain("c".repeat(43));
     expect(JSON.stringify(launch)).not.toContain("operator-bearer");
-    expect(credentialCalls).toEqual([]);
+    const config = launch.argv[launch.argv.indexOf("--mcp-config") + 1];
+    expect(config).toMatch(/^\{"mcpServers":\{"maia_worker":\{/u);
+    expect(credentialCalls).toEqual(["session_claude"]);
   });
 
   it("runs on the user's own Claude config, settings endpoint included, with no key copied into Maia", async () => {
@@ -732,6 +740,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
                 ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
               ]),
             ),
+          workerCli: ownWorkerCli(process.execPath),
         },
         endpoint: recorded,
         initialization: () => Promise.resolve({ account: {} }),
@@ -974,6 +983,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
               ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
             ]),
           ),
+        workerCli: ownWorkerCli(process.execPath),
         ...dependencies,
       },
     });

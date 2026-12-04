@@ -5,7 +5,6 @@ import {
   readFile,
   realpath,
   rm,
-  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -50,33 +49,31 @@ import {
 import { makeMigratedTestDatabaseFile } from "../../testing/database.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
-import type { ExecutorSessionActivationInput } from "../conversation/index.js";
-import { WORKER_MCP_SERVER } from "../worker-mcp/index.js";
+import type {
+  ConversationPromptRun,
+  ExecutorSessionActivationInput,
+} from "../conversation/index.js";
+import { ownWorkerCli, WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
 import {
   type CodexExecutorDependencies,
   openCodexConversation,
 } from "./session.js";
 import { codexHostLaunch } from "./session-launch.js";
+import {
+  activation,
+  setup,
+  useSessionFixture,
+} from "./testing/session-fixture.js";
 import { acquireCodexSessionProcess } from "./transport/index.js";
 
 const fileSystem = Effect.runSync(
   FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
 );
 const noQueuedTurns: Turn[] = [];
-let binDirectory = "";
 let directory = "";
 
 beforeAll(async () => {
-  binDirectory = await realpath(
-    await mkdtemp(join(tmpdir(), "maia-orchestrator-bin-")),
-  );
-  await symlink(
-    fileURLToPath(
-      new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
-    ),
-    join(binDirectory, "maia"),
-  );
   directory = await realpath(
     await mkdtemp(join(tmpdir(), "maia-codex-orchestrator-")),
   );
@@ -87,7 +84,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await rm(binDirectory, { force: true, recursive: true });
   await rm(directory, { force: true, recursive: true });
 });
 
@@ -139,7 +135,7 @@ const open = (
         },
         dependencies: {
           environment: {
-            ["PATH"]: `${binDirectory}:/usr/bin:/bin`,
+            ["PATH"]: "/usr/bin:/bin",
           },
           fileSystem,
           maiaVersion: "0.0.0",
@@ -160,6 +156,7 @@ const open = (
               ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
               ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
             }),
+          workerCli: ownWorkerCli(process.execPath),
         },
         preparation: {
           skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
@@ -254,17 +251,19 @@ process.stdin.on("data", (chunk) => {
 });
 `;
 
-const hostNodeEnvironment = Object.fromEntries([
-  ["CODEX_HOME", "/home/user/other-codex"],
-  ["GH_TOKEN", "gh-token"],
-  ["HOME", "/home/user"],
-  ["MAIA_NODE_TOKEN", "operator-bearer"],
-  ["MAIA_PORTS", "41003"],
-  ["OPENAI_API_KEY", "openai-key"],
-  ["PATH", "/usr/bin:/bin"],
-  ["TMPDIR", "/tmp/user"],
-  ["USER", "user"],
-]);
+/** The Node's environment; its PATH leads to the stand-in `maia`, as an installed Node's does. */
+const hostNodeEnvironment = (): Record<string, string> =>
+  Object.fromEntries([
+    ["CODEX_HOME", "/home/user/other-codex"],
+    ["GH_TOKEN", "gh-token"],
+    ["HOME", "/home/user"],
+    ["MAIA_NODE_TOKEN", "operator-bearer"],
+    ["MAIA_PORTS", "41003"],
+    ["OPENAI_API_KEY", "openai-key"],
+    ["PATH", "/usr/bin:/bin"],
+    ["TMPDIR", "/tmp/user"],
+    ["USER", "user"],
+  ]);
 
 type HostRun = {
   readonly activation?: Partial<ExecutorSessionActivationInput>;
@@ -320,7 +319,7 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
             ...input.activation,
           },
           dependencies: {
-            environment: hostNodeEnvironment,
+            environment: hostNodeEnvironment(),
             fileSystem,
             maiaVersion: "0.0.0",
             manager: makeTestProcessResourceManager().manager,
@@ -346,8 +345,12 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
             sessionCredential: (sessionId) =>
               Effect.sync(() => {
                 hostCredentialCalls.push(sessionId);
-                return { ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43) };
+                return {
+                  ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
+                  ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+                };
               }),
+            workerCli: ownWorkerCli(process.execPath),
             ...input.dependencies,
           },
         }),
@@ -598,9 +601,14 @@ const launchedOnLinux = async (request: ProcessResourceLaunchRequest) => {
 };
 
 describe("host-authority Codex launch", () => {
-  it("starts the plain app-server with the user's configuration, a thread at full access and no Maia overrides", async () => {
+  it("starts the app-server with the user's configuration plus Maia's worker MCP server, and a thread at full access", async () => {
     const { argv, requests } = await launchHost();
-    expect(argv).toEqual(["app-server", "--stdio"]);
+    expect(argv).toEqual([
+      "app-server",
+      "--stdio",
+      "-c",
+      expect.stringMatching(/^mcp_servers\.maia_worker=\{command="\/bin\/sh"/u),
+    ]);
     expect(requests.map((request) => request.method)).not.toContain(
       "mcpServerStatus/list",
     );
@@ -612,14 +620,16 @@ describe("host-authority Codex launch", () => {
       cwd: directory,
       sandbox: "danger-full-access",
     });
-    expect(hostCredentialCalls).toEqual([]);
+    expect(hostCredentialCalls).toContain("session_codex_host");
   });
 
-  it("gives the child the allow-list only, never a Maia variable, credential or ambient account folder", async () => {
+  it("gives the child the allow-list and its own Session credential, never the operator's bearer or an ambient account folder", async () => {
     const { env } = await launchHost();
-    expect(Object.keys(env).filter((key) => key.startsWith("MAIA_"))).toEqual(
-      [],
-    );
+    expect(
+      Object.keys(env)
+        .filter((key) => key.startsWith("MAIA_"))
+        .toSorted(),
+    ).toEqual(["MAIA_NODE_ORIGIN", "MAIA_SESSION_CREDENTIAL"]);
     expect(env).toMatchObject(
       Object.fromEntries([
         ["GH_TOKEN", "gh-token"],
@@ -646,14 +656,14 @@ describe("host-authority Codex launch", () => {
     const launch = await launchHost({
       dependencies: {
         environment: Object.fromEntries([
-          ...Object.entries(hostNodeEnvironment),
+          ...Object.entries(hostNodeEnvironment()),
           ["HOME", home],
         ]),
       },
       endpoint: { credential: "cli-config", host: "proxy.example.test" },
     });
     expect(launch.config).toBe(config);
-    expect(launch.argv).toEqual(["app-server", "--stdio"]);
+    expect(launch.argv.slice(0, 2)).toEqual(["app-server", "--stdio"]);
     expect(launch.env.HOME).toBe(home);
     expect(
       Object.keys(launch.env).filter((key) =>
@@ -820,5 +830,47 @@ describe("host-authority Codex launch", () => {
         [PROCESS_HOST_FILESYSTEM_VARIABLE, "vendor-sandbox"],
       ]),
     );
+  });
+});
+
+useSessionFixture();
+
+/** The failure a turn ends with; a turn that settles fails the test. */
+const failureOf = (run: ConversationPromptRun) =>
+  Effect.flip(
+    run.settled.pipe(
+      Effect.flatMap(() => Effect.die(new Error("The turn settled."))),
+    ),
+  );
+
+describe("a Codex Session that names its model", () => {
+  it("names the model when Codex finds no provider for it", async () => {
+    const { dependencies, harness } = await setup("unknown-model");
+    const base = activation(harness.root);
+    const failure = await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: {
+            ...base,
+            executor: { ...base.executor, model: "gpt-5.5" },
+          },
+          dependencies,
+        }).pipe(
+          Effect.flatMap((conversation) =>
+            conversation.prompt({
+              message: "Reply OK.",
+              requestId: "codex.turn.model",
+              turnId: "turn_01",
+            }),
+          ),
+          Effect.flatMap(failureOf),
+        ),
+      ),
+    );
+    expect(failure.failure).toEqual({
+      code: "model_rejected",
+      message:
+        "The model provider does not serve model 'gpt-5.5'. Pick a model the account serves.",
+    });
   });
 });

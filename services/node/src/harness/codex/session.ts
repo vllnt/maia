@@ -36,7 +36,7 @@ import {
   type ConversationPromptRun,
   type ConversationSettlement,
   type ExecutorSessionActivationInput,
-  injectsWorkerTools,
+  injectsWorkerSkill,
   type SessionConversation,
   type TurnSignalSink,
   type WorkerApprovalOutcome,
@@ -44,7 +44,11 @@ import {
 } from "../conversation/index.js";
 import { resolveGatewayLaunch } from "../gateway/index.js";
 import type { ExecutorHost } from "../sandbox-host/index.js";
-import { prepareWorkerMcp, WORKER_MCP_SERVER } from "../worker-mcp/index.js";
+import {
+  prepareWorkerMcp,
+  WORKER_MCP_SERVER,
+  type WorkerCli,
+} from "../worker-mcp/index.js";
 
 import {
   CODEX_QUESTION_METHOD,
@@ -148,6 +152,8 @@ export type CodexExecutorDependencies = {
     NodeRuntimeError,
     Scope.Scope
   >;
+  /** This Node's own runtime and CLI bundle, which its worker MCP server runs. */
+  readonly workerCli?: WorkerCli;
 };
 
 type OpenInput = {
@@ -550,8 +556,30 @@ const acceptStart = (
   Deferred.doneUnsafe(deferreds.accepted, Effect.succeed(accepted.id));
 };
 
+/**
+ * Codex answers `thread/compact/start` with an empty result and names the
+ * compaction's turn in the `turn/started` that follows it.
+ */
+const acceptCompaction = (
+  state: TurnState,
+  deferreds: TurnDeferreds,
+  record: CodexRpcRecord,
+): boolean => {
+  if (record.kind !== "notification" || record.method !== "turn/started")
+    return false;
+  const started = startedCodexTurn(record.params);
+  if (state.turnId !== undefined || started === undefined) return false;
+  state.turnId = started.id;
+  Deferred.doneUnsafe(deferreds.accepted, Effect.succeed(started.id));
+  return true;
+};
+
 const turnRouteHandler =
-  (state: TurnState, deferreds: TurnDeferreds, startId: number) =>
+  (
+    state: TurnState,
+    deferreds: TurnDeferreds,
+    start: { readonly compaction: boolean; readonly id: number },
+  ) =>
   (record: CodexRpcRecord): void => {
     const steer =
       record.kind === "response" ? deferreds.steers.get(record.id) : undefined;
@@ -559,10 +587,16 @@ const turnRouteHandler =
       Deferred.doneUnsafe(steer, steerAnswer(state, record));
       return;
     }
-    if (record.kind === "response" && record.id === startId) {
-      acceptStart(state, deferreds, record);
+    if (record.kind === "response" && record.id === start.id) {
+      if (
+        !start.compaction ||
+        record.error !== undefined ||
+        startedCodexTurn(record.result) !== undefined
+      )
+        acceptStart(state, deferreds, record);
       return;
     }
+    if (start.compaction && acceptCompaction(state, deferreds, record)) return;
     const settlement = observeTurnRecord(state, record);
     if (settlement !== undefined)
       Deferred.doneUnsafe(deferreds.settled, settlement);
@@ -753,9 +787,15 @@ const turnParameters = (context: PromptContext, input: PromptInput) => ({
  * text: a turn that carries the declared `/review` command line starts a
  * review on the thread, of the uncommitted changes or of the instructions
  * after it, and Codex answers with the turn as it does `turn/start`.
+ * `/compact` compacts the thread's history with `thread/compact/start`.
  */
 const startRequest = (context: PromptContext, input: PromptInput) => {
   const command = parseSessionCommandLine(input.message);
+  if (command?.name === "compact")
+    return {
+      method: "thread/compact/start",
+      params: { threadId: context.threadId },
+    };
   if (command?.name !== "review")
     return { method: "turn/start", params: turnParameters(context, input) };
   return {
@@ -771,22 +811,27 @@ const startRequest = (context: PromptContext, input: PromptInput) => {
   };
 };
 
+const freshDeferreds = (): TurnDeferreds => ({
+  accepted: Deferred.makeUnsafe(),
+  settled: Deferred.makeUnsafe(),
+  steers: new Map(),
+});
+
 const startTurn = (context: PromptContext, input: PromptInput) => {
   context.usage.begin();
   const state = freshTurnState(
     context.usage,
     context.activation.executor.model,
   );
-  const deferreds: TurnDeferreds = {
-    accepted: Deferred.makeUnsafe(),
-    settled: Deferred.makeUnsafe(),
-    steers: new Map(),
-  };
+  const deferreds = freshDeferreds();
   const startId = context.channel.nextId();
   const handler = reportingSignals(
     context,
     input.turnId,
-    turnRouteHandler(state, deferreds, startId),
+    turnRouteHandler(state, deferreds, {
+      compaction: isCompaction(input.message),
+      id: startId,
+    }),
   );
   const route = context.channel.route({
     budget: codexTurnBudget,
@@ -981,10 +1026,25 @@ const steerTurn = (
     );
   });
 
+const isCompaction = (message: string) =>
+  parseSessionCommandLine(message)?.name === "compact";
+
+/** Codex compacts the whole thread; it takes no instructions as Claude Code's `/compact` does. */
+const instructedCompaction = (message: string) =>
+  isCompaction(message) &&
+  parseSessionCommandLine(message)?.arguments !== undefined;
+
 const prompt = Effect.fn("CodexSession.prompt")(function* (
   context: PromptContext,
   input: PromptInput,
 ): Effect.fn.Return<ConversationPromptRun, NodeRuntimeError> {
+  if (instructedCompaction(input.message))
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "Codex compacts the whole thread and takes no instructions after /compact; send /compact alone.",
+      ),
+    );
   const turn = startTurn(context, input);
   const turnId = yield* Deferred.await(turn.deferreds.accepted).pipe(
     Effect.onError(() => endTurn(context, turn)),
@@ -1028,7 +1088,7 @@ const workerInstructions = (
   input: OpenInput,
 ): Pick<CodexWorkerProfile, "instructions"> =>
   codexInstructions([
-    injectsWorkerTools(input.activation) &&
+    injectsWorkerSkill(input.activation) &&
     workerSkillInjected(input.preparation?.skills ?? [])
       ? MAIA_WORKER_SKILL.instructions
       : undefined,
@@ -1182,7 +1242,6 @@ const workerMcpFor = Effect.fn("CodexSession.workerMcp")(function* (
   credential: Readonly<Record<string, string>>,
   mcpServers: readonly string[],
 ) {
-  if (!injectsWorkerTools(input.activation)) return;
   if (mcpServers.includes(WORKER_MCP_SERVER))
     return yield* Effect.fail(
       makeNodeRuntimeError(
@@ -1192,31 +1251,55 @@ const workerMcpFor = Effect.fn("CodexSession.workerMcp")(function* (
     );
   return yield* prepareWorkerMcp({
     credential,
-    environment: input.dependencies.environment,
+    ...(input.dependencies.workerCli === undefined
+      ? {}
+      : { cli: input.dependencies.workerCli }),
     temporaryDirectory: codexSessionTemporaryDirectory(input.activation),
     worktree: input.activation.workingDirectory,
   });
 });
 
+/** A host Session's own credential and Maia's worker MCP server, when the Node issues credentials. */
+const hostWorkerTools = Effect.fn("CodexSession.hostWorkerTools")(function* (
+  input: OpenInput,
+) {
+  const issue = input.dependencies.sessionCredential;
+  if (issue === undefined) return { sessionCredential: {} };
+  const sessionCredential = yield* issue(input.activation.sessionId);
+  yield* privateDirectory(codexSessionTemporaryDirectory(input.activation));
+  return {
+    sessionCredential,
+    workerMcp: yield* workerMcpFor(input, sessionCredential, []),
+  };
+});
+
 /**
- * A host-authority launch, prepared before any Session credential, worker
- * MCP, gateway key or MCP discovery: it has none of them. The capacity gate
- * admits it first, when the Node supplies one.
+ * A host-authority launch: the Session's own credential and Maia's worker
+ * MCP server, but no gateway key or MCP discovery; the user's own
+ * configuration stays unchanged. The capacity gate admits it first, when the
+ * Node supplies one.
  */
 const launchHostProcess = Effect.fn("CodexSession.launchHost")(function* (
   input: OpenInput,
 ) {
   yield* requireCodexConnection(input);
+  const { sessionCredential, workerMcp } = yield* hostWorkerTools(input);
   const owned = yield* acquireCodexSessionProcess(
     input.dependencies.manager,
     codexHostLaunch({
       activation: input.activation,
       base: input.dependencies.environment,
       ...(yield* input.dependencies.resolveExecutable()),
+      sessionCredential,
+      ...(workerMcp === undefined ? {} : { workerMcp }),
     }),
   );
   return {
-    channel: new CodexSessionChannel(owned.transport, undefined, true),
+    channel: new CodexSessionChannel(
+      owned.transport,
+      workerMcp === undefined ? undefined : WORKER_MCP_SERVER,
+      true,
+    ),
     gateway: false,
     owned,
   };

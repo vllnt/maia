@@ -152,13 +152,23 @@ export type ShellFailure = {
 
 /**
  * The boot screen of a page a shell hosts while it has no Node: one plain
- * sentence, Try again, and the details a technical person may copy. The
- * shell installs and starts the Node itself, so no command is the action.
+ * sentence, Try again (or the pairing form), and the details a technical
+ * person may copy. No command is ever the main action.
  */
 export type ShellBoot = {
   readonly details: string;
   readonly line: string;
   readonly onRetry: () => void;
+  /** The pairing form, while the shell reaches its Node by pairing and holds no credential. */
+  readonly pairing?: {
+    /** Why the last pairing failed, in plain words. */
+    readonly failure?: string;
+    readonly onPair: (input: {
+      readonly code: string;
+      readonly origin: string;
+    }) => void;
+    readonly pending: boolean;
+  };
 };
 
 /**

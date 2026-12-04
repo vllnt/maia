@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { CODEX_DRIVER_SOURCE } from "./codex-driver.ts";
+import { CODEX_DRIVER_MODELS, CODEX_DRIVER_SOURCE } from "./codex-driver.ts";
 
 /** The JSON lines the stand-in writes back to the given messages. */
 const exchange = (messages: readonly object[]): string[] => {
@@ -31,6 +31,15 @@ describe("the Codex stand-in", () => {
     expect(
       exchange([{ id: 1, method: "thread/list", params: { limit: 50 } }]),
     ).toEqual(['{"id":1,"result":{"data":[],"nextCursor":null}}']);
+  });
+
+  it("lists its models with one hidden, as Codex's model/list does", () => {
+    const [line = ""] = exchange([{ id: 3, method: "model/list", params: {} }]);
+    CODEX_DRIVER_MODELS.forEach((model) => {
+      expect(line).toContain(`"hidden":false,"id":`);
+      expect(line).toContain(`"model":"${model}"`);
+    });
+    expect(line).toContain('"hidden":true');
   });
 
   it("refuses a method it does not know, so no request waits on it", () => {

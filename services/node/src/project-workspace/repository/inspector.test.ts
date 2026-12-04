@@ -411,6 +411,19 @@ describe("RepositoryInspector", () => {
     });
   });
 
+  it("says the Project's folder is missing when it was moved or deleted after inspection", async () => {
+    const root = await makeRepository();
+    const inspected = await inspect(root);
+    const moved = `${root}-moved`;
+    roots.push(moved);
+    await rename(root, moved);
+
+    await expect(revalidate(inspected)).rejects.toMatchObject({
+      code: "repository_invalid",
+      message: "The Project's folder is missing: it was moved or deleted.",
+    });
+  });
+
   it.runIf(process.platform !== "win32")(
     "does not execute a repository-configured filesystem monitor",
     async () => {

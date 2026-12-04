@@ -17,10 +17,12 @@ A command that changes permissions, login, the working directory or the MCP serv
 
 ## What each executor declares
 
-| Executor      | From version | Runs                 | Refused                                            |
-| ------------- | ------------ | -------------------- | -------------------------------------------------- |
-| `claude-code` | 2.1.302      | `compact` (mutating) | `add-dir`, `login`, `logout`, `mcp`, `permissions` |
-| `codex-cli`   | 0.153.0      | `review` (read-only) | `cd`, `logout`, `mcp`, `permissions`               |
+| Executor      | From version | Runs                                       | Refused                                            |
+| ------------- | ------------ | ------------------------------------------ | -------------------------------------------------- |
+| `claude-code` | 2.1.302      | `compact` (mutating)                       | `add-dir`, `login`, `logout`, `mcp`, `permissions` |
+| `codex-cli`   | 0.153.0      | `compact` (mutating), `review` (read-only) | `cd`, `logout`, `mcp`, `permissions`               |
+
+Codex's `/compact` takes no arguments: Codex compacts the whole thread. After either executor compacts, the next turn carries the Session's goal again ([what the agent receives](./session-goals.mdx#what-the-agent-receives)).
 
 A Session lists its executor's commands once it reports a harness version, which it does when its executor starts. Before that, or below the version, it lists none and runs none. Other executors declare none.
 

@@ -71,7 +71,10 @@ fn main() {
             "dictation_finish",
             "dictation_cancel",
             "folder_pick",
-            "desktop_ready",
+            "shell_update_status",
+            "page_busy_set",
+            "shell_update_apply",
+            "shell_ready",
         ]),
     ))
     .expect("failed to build the Maia Desktop Tauri context");

@@ -251,3 +251,239 @@ void test("doctor --node checks that Node and labels the checks of this machine"
     /^Maia doctor failed \(Node edge\)\n {2}cli \(this machine\): ok \(1\.0\.0\)\n/u,
   );
 });
+
+/** A doctor run whose Node reports the maia its Sessions run, with ready Codex. */
+const withSessionCli = (
+  sessionCli?: ConnectionDetectResult["sessionCli"],
+  asked: unknown[] = [],
+) =>
+  run(
+    {
+      detectConnections: (parameters) => {
+        asked.push(parameters);
+        return Effect.succeed({
+          ok: true,
+          value: {
+            ...detected(
+              codex({
+                connection: {
+                  connectionId: "connection_01",
+                  name: "codex",
+                  state: "enabled",
+                },
+              }),
+            ),
+            ...(sessionCli === undefined ? {} : { sessionCli }),
+          },
+        });
+      },
+      listConnections: () => Effect.succeed({ ok: true, value: accounts([]) }),
+      readStatus: () => Effect.succeed(NODE_STATUS),
+    },
+    ["doctor"],
+  );
+
+void test("doctor fails on a broken or missing maia a Session would run, in one sentence with the fix", async () => {
+  const asked: unknown[] = [];
+  const broken = await withSessionCli(
+    { path: "/opt/old/bin/maia", state: "broken" },
+    asked,
+  );
+  assert.deepEqual(asked, [{ sessionCli: true }]);
+  assert.equal(broken.code, 70);
+  assert.match(
+    broken.stdout,
+    /session-cli: failed \(the maia Sessions run, \/opt\/old\/bin\/maia, does not start\); next: fix or remove \/opt\/old\/bin\/maia, then restart the Node\n/u,
+  );
+  const missing = await withSessionCli({ state: "missing" });
+  assert.equal(missing.code, 70);
+  assert.match(
+    missing.stdout,
+    /session-cli: failed \(Sessions find no maia on the Node's PATH\); next: install the Maia CLI on the Node's PATH, then restart the Node\n/u,
+  );
+  const mismatched = await withSessionCli({
+    nodeVersion: "0.1.0",
+    path: "/opt/old/bin/maia",
+    state: "mismatched",
+    version: "0.0.9",
+  });
+  assert.equal(mismatched.code, 70);
+  assert.match(
+    mismatched.stdout,
+    /session-cli: failed \(the maia Sessions run, \/opt\/old\/bin\/maia, is 0\.0\.9 and this Node is 0\.1\.0\); next: put this Node's maia first on its PATH or remove \/opt\/old\/bin\/maia, then restart the Node\n/u,
+  );
+  const unnamed = await withSessionCli({
+    nodeVersion: "0.1.0",
+    path: "/opt/old/bin/maia",
+    state: "mismatched",
+  });
+  assert.match(
+    unnamed.stdout,
+    /session-cli: failed \(the maia Sessions run, \/opt\/old\/bin\/maia, names no version and this Node is 0\.1\.0\); next: put this Node's maia first/u,
+  );
+  const ok = await withSessionCli({ path: "/opt/maia/bin/maia", state: "ok" });
+  assert.equal(ok.code, 0);
+  assert.match(ok.stdout, /session-cli: ok \(\/opt\/maia\/bin\/maia\)\n/u);
+  const older = await withSessionCli();
+  assert.equal(older.code, 0);
+  assert.doesNotMatch(older.stdout, /session-cli/u);
+});
+
+const SMOKE = [
+  "--json",
+  "doctor",
+  "--smoke",
+  "--project",
+  "project_01",
+  "--harness",
+  "codex-cli",
+  "--timeout",
+  "5s",
+];
+
+/**
+ * A Node for the smoke: the start ends at `stage`, the turn at `state`,
+ * and `archived` collects the Sessions it archives.
+ */
+const smokeNode = ({
+  archived,
+  satisfied = true,
+  stage = "sent",
+  state = "completed",
+}: {
+  readonly archived: string[];
+  readonly satisfied?: boolean;
+  readonly stage?: "failed" | "sent";
+  readonly state?: "completed" | "failed";
+}): Partial<CliDependencies> => ({
+  archiveSession: ({ sessionId }) => {
+    archived.push(sessionId);
+    return Effect.succeed({ ok: true, value: {} }) as never;
+  },
+  planSessions: (input) =>
+    Effect.succeed({
+      ok: true,
+      value: {
+        items: [
+          {
+            commands: { create: "c", send: "s", start: "t" },
+            index: 0,
+            line: 1,
+          },
+        ],
+        refusals: [],
+        session: input.session,
+        workspaceId: "workspace_01",
+      },
+    }),
+  readStatus: () => Effect.succeed(NODE_STATUS),
+  runSessions: () =>
+    Effect.succeed({
+      ok: true,
+      value: [
+        {
+          index: 0,
+          receipts: {},
+          sent: {},
+          sessionId: "session_01",
+          stage,
+          ...(stage === "sent"
+            ? { turnId: "turn_01" }
+            : {
+                error: {
+                  code: "configuration_invalid",
+                  message: "Host disk headroom refused.",
+                  operationId: "session.start",
+                  retryable: false,
+                },
+              }),
+        },
+      ],
+    }) as never,
+  showSession: () =>
+    Effect.succeed({
+      ok: true,
+      value: { session: { revision: "4" } },
+    }) as never,
+  waitTurns: () =>
+    Effect.succeed({
+      ok: true,
+      value: {
+        method: "turn.wait",
+        satisfied,
+        turns: satisfied
+          ? [
+              {
+                id: "turn_01",
+                revision: "2",
+                sessionId: "session_01",
+                state,
+                updatedAt: "2026-12-04T00:00:00.000Z",
+                ...(state === "failed"
+                  ? { failureReason: "runtime_failed" }
+                  : {}),
+              },
+            ]
+          : [],
+      },
+    }) as never,
+});
+
+void test("doctor --smoke starts a throwaway Session, waits for its reply and archives it", async () => {
+  const archived: string[] = [];
+  const { code, stdout } = await run(smokeNode({ archived }), SMOKE);
+  assert.equal(code, 0);
+  assert.deepEqual(checksOf(stdout), [
+    ["cli", true],
+    ["node", true],
+    ["smoke.start", true],
+    ["smoke.reply", true],
+    ["smoke.archive", true],
+  ]);
+  assert.deepEqual(archived, ["session_01"]);
+});
+
+void test("doctor --smoke fails with the reason when the start is refused, the reply never comes or the turn fails", async () => {
+  const refused: string[] = [];
+  const start = await run(
+    smokeNode({ archived: refused, stage: "failed" }),
+    SMOKE,
+  );
+  assert.equal(start.code, 70);
+  assert.match(
+    start.stdout,
+    /"code":"smoke\.start","detail":"Host disk headroom refused\."/u,
+  );
+  // The smoke archives the Session it created even though it never ran.
+  assert.deepEqual(refused, ["session_01"]);
+
+  const late = await run(smokeNode({ archived: [], satisfied: false }), SMOKE);
+  assert.equal(late.code, 70);
+  assert.match(late.stdout, /"detail":"no reply within 5s"/u);
+  assert.match(
+    late.stdout,
+    /"code":"smoke\.archive","detail":"session_01","ok":true/u,
+  );
+
+  const broken = await run(smokeNode({ archived: [], state: "failed" }), SMOKE);
+  assert.equal(broken.code, 70);
+  assert.match(broken.stdout, /"detail":"the turn ended runtime_failed"/u);
+});
+
+void test("doctor takes the smoke's options only with --smoke, and --smoke needs a Project and an executor", async () => {
+  const node = smokeNode({ archived: [] });
+  const stray = await run(node, ["doctor", "--project", "project_01"]);
+  // 64: the usage error, as for any other wrong argument.
+  assert.equal(stray.code, 64);
+  const half = await run(node, ["doctor", "--smoke", "--project", "p"]);
+  assert.equal(half.code, 64);
+  const badExecutor = await run(node, [
+    "doctor",
+    "--smoke",
+    "--project",
+    "p",
+    "--harness",
+    "Not An Id",
+  ]);
+  assert.equal(badExecutor.code, 64);
+});

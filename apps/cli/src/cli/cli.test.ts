@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import {
   copyFile,
   mkdir,
@@ -9,7 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -28,6 +28,7 @@ import {
 } from "../command-line/index.js";
 import { createHelpTree, createTreeDigest } from "../command-tree/index.js";
 import { type CliIo, makeCli } from "../index.js";
+import { startAmbientNode } from "../testing/ambient-node.js";
 import { makeTestCli, runTestCli, testEnvironment } from "../testing/cli.js";
 import { CLI_NODE_OPERATION_INVENTORY } from "../testing/node-operation-registry.js";
 import {
@@ -636,52 +637,88 @@ void test("runs independently of package metadata and dependencies", async () =>
   }
 });
 
+/** Runs a staged CLI copy to its end without blocking, so a test's own server can answer it. */
+const runCopy = (
+  executable: string,
+  arguments_: readonly string[],
+  environment: NodeJS.ProcessEnv,
+) =>
+  new Promise<{
+    readonly status: null | number;
+    readonly stderr: string;
+    readonly stdout: string;
+  }>((resolve, reject) => {
+    execFile(
+      process.execPath,
+      [executable, ...arguments_],
+      {
+        cwd: dirname(executable),
+        env: environment,
+        maxBuffer: PROCESS_MAX_BUFFER_BYTES,
+        timeout: PROCESS_TIMEOUT_MS,
+      },
+      (error, stdout, stderr) => {
+        const code = error?.code;
+        if (error === null) resolve({ status: 0, stderr, stdout });
+        else if (typeof code === "number")
+          resolve({ status: code, stderr, stdout });
+        else reject(new Error(error.message, { cause: error }));
+      },
+    );
+  });
+
 /**
  * A managed install places the CLI bundle in a version directory that holds
  * none of its dependencies, so a Node-backed command must find everything it
  * needs inside the one file. The copy sits alone in a directory of the OS
  * temporary folder, where no `node_modules` above it can resolve a package.
+ * A Node the developer runs beside the suite stays untouched: the copy runs
+ * in a profile of its own, and a stand-in for that Node counts every request.
  */
-void test("runs a Node-backed command from a copy with nothing installed beside it", async () => {
-  const stage = await mkdtemp(join(tmpdir(), "maia-cli-artifact-"));
-  const profile = await mkdtemp(join(tmpdir(), "maia-cli-profile-"));
-  const home = join(profile, "home");
-  const runtime = join(profile, "runtime");
-  const state = join(profile, "state");
-  try {
-    await copyFile(CLI_BIN_PATH, join(stage, "maia.mjs"));
-    await Promise.all([
-      mkdir(home),
-      mkdir(runtime, { mode: 0o700 }),
-      mkdir(state),
-    ]);
-    const result = spawnSync(
-      process.execPath,
-      [join(stage, "maia.mjs"), "--json", "node", "status"],
-      {
-        cwd: stage,
-        encoding: "utf8",
-        env: {
-          ...process.env,
-          ["MAIA_HOME"]: home,
-          ["XDG_RUNTIME_DIR"]: runtime,
-          ["XDG_STATE_HOME"]: state,
-        },
-        maxBuffer: PROCESS_MAX_BUFFER_BYTES,
-        timeout: PROCESS_TIMEOUT_MS,
-      },
-    );
-    assert.equal(result.error, undefined);
-    assert.equal(result.stdout, "");
-    assert.equal(JSON.parse(result.stderr).error.code, "node_unavailable");
-    assert.equal(result.status, 69);
-  } finally {
-    await Promise.all([
-      rm(stage, { force: true, recursive: true }),
-      rm(profile, { force: true, recursive: true }),
-    ]);
-  }
-});
+void test(
+  "runs a Node-backed command from a copy with nothing installed beside it, and never reaches the Node the environment names",
+  { skip: process.platform === "win32" },
+  async () => {
+    const stage = await mkdtemp(join(tmpdir(), "maia-cli-artifact-"));
+    // Short: a Unix socket path under it must stay within its byte limit.
+    const profile = await mkdtemp("/tmp/maia-cli-");
+    const home = join(profile, "home");
+    const runtime = join(profile, "runtime");
+    const state = join(profile, "state");
+    const ambient = await startAmbientNode(join(profile, "ambient"));
+    const executable = join(stage, "maia.mjs");
+    try {
+      await copyFile(CLI_BIN_PATH, executable);
+      await Promise.all([
+        mkdir(home),
+        mkdir(runtime, { mode: 0o700 }),
+        mkdir(state),
+      ]);
+      const status = ["--json", "node", "status"];
+      await runCopy(executable, status, ambient.environment);
+      assert.ok(ambient.requests() > 0, "the stand-in Node is discoverable");
+      const before = ambient.requests();
+      const result = await runCopy(executable, status, {
+        ...ambient.environment,
+        ["MAIA_CLI_TEST_RUNTIME_ROOT"]: runtime,
+        ["MAIA_HOME"]: home,
+        ["MAIA_TEST_MODE"]: "1",
+        ["XDG_RUNTIME_DIR"]: runtime,
+        ["XDG_STATE_HOME"]: state,
+      });
+      assert.equal(ambient.requests(), before);
+      assert.equal(result.stdout, "");
+      assert.equal(JSON.parse(result.stderr).error.code, "node_unavailable");
+      assert.equal(result.status, 69);
+    } finally {
+      await ambient.close();
+      await Promise.all([
+        rm(stage, { force: true, recursive: true }),
+        rm(profile, { force: true, recursive: true }),
+      ]);
+    }
+  },
+);
 
 void test("rejects a Node runtime other than the embedded exact version", async () => {
   const stage = await mkdtemp(join(tmpdir(), "maia-cli-runtime-"));

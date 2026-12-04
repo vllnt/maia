@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   type Connection,
   type ConnectionLoginStartResult,
+  type ConnectionModelsListResult,
   type ConnectionUsage,
   connectionUsageSchema,
   EXECUTOR_IDS,
@@ -11,6 +12,8 @@ import {
 import { DateTime, Effect, Exit, Scope } from "effect";
 
 import {
+  CODEX_MODEL_LIST_REQUEST,
+  codexModelsFromResponse,
   type CodexSessionChannel,
   codexUsageFromResponses,
   openCodexReadChannel,
@@ -26,6 +29,10 @@ import { superviseCodexLogin } from "./codex-login.js";
 export type ConnectionLogin = ConnectionLoginStartResult["login"];
 
 export type ConnectionUsageService = {
+  /** Asks a Codex account's CLI which models it can pick now (`model/list`). */
+  readonly listModels: (
+    connection: Connection,
+  ) => Effect.Effect<ConnectionModelsListResult, NodeRuntimeError>;
   /** Reads the vendor now; a failed read becomes the snapshot's `unavailable`. */
   readonly refresh: (connection: Connection) => Effect.Effect<ConnectionUsage>;
   /** Starts the vendor sign-in and keeps it alive in the background until it ends. */
@@ -162,6 +169,32 @@ const probeCodex = (
     Effect.catch((error) => Effect.succeed(failedProbe(checkedAt, error))),
   );
 
+/** Codex's own list of the models this account can pick, read through a probe that starts no thread. */
+const listCodexModels = (
+  dependencies: ConnectionUsageDependencies,
+  connection: Connection,
+) =>
+  Effect.scoped(
+    openCodexChannel(dependencies, connection).pipe(
+      Effect.flatMap((channel) => channel.request(CODEX_MODEL_LIST_REQUEST)),
+    ),
+  ).pipe(
+    Effect.map((response) =>
+      codexModelsFromResponse(connection.connectionId, response),
+    ),
+    Effect.timeoutOrElse({
+      duration: PROBE_DEADLINE,
+      orElse: () =>
+        Effect.fail(
+          makeNodeRuntimeError(
+            "transport_failed",
+            "Codex did not list its models in time.",
+            true,
+          ),
+        ),
+    }),
+  );
+
 /**
  * Claude reports usage from inside the Sessions Maia launches; an idle account
  * keeps the last snapshot one of them recorded.
@@ -221,6 +254,15 @@ const startCodexLogin = Effect.fn("ConnectionUsage.startLogin")(function* (
 export const makeConnectionUsageService = (
   dependencies: ConnectionUsageDependencies,
 ): ConnectionUsageService => ({
+  listModels: (connection) =>
+    connection.executor === EXECUTOR_IDS.codex
+      ? listCodexModels(dependencies, connection)
+      : Effect.fail(
+          makeNodeRuntimeError(
+            "configuration_invalid",
+            "Only a Codex account lists its models through its CLI.",
+          ),
+        ),
   refresh: (connection) => refresh(dependencies, connection),
   startLogin: (connection, flow) =>
     connection.executor === EXECUTOR_IDS.codex

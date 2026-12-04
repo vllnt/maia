@@ -13,7 +13,7 @@ import {
   test,
 } from "@playwright/test";
 
-import { appUrl, freshCode, signInUrl, type Stack } from "../stack.ts";
+import { appUrl, freshCode, signInUrl, type StackOf } from "../stack.ts";
 
 import {
   domOf,
@@ -33,9 +33,7 @@ import {
 import { BENCH, type BenchSeeded } from "./seed.ts";
 
 /** A test stack with the benchmark's seed. */
-export type BenchStack = Omit<Stack, "seeded"> & {
-  readonly seeded: BenchSeeded;
-};
+export type BenchStack = StackOf<BenchSeeded>;
 
 /** The widths the benchmark opens each list at: a desktop window and a phone. */
 export const VIEWPORTS = {

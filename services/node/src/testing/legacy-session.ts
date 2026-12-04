@@ -34,7 +34,10 @@ import {
 } from "../storage/migrations/v070-v079/index.js";
 import { migrationEightySql } from "../storage/migrations/v080-v089/index.js";
 import { migrationOneHundredOneSql } from "../storage/migrations/v100-v109/index.js";
-import { sessionWakeOnChildSettleColumnSql } from "../storage/migrations/v120-v129/index.js";
+import {
+  migrationOneHundredTwentyFourSql,
+  sessionWakeOnChildSettleColumnSql,
+} from "../storage/migrations/v120-v129/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
 /** Removes migration 56's failure columns, for fixtures that restore an older shape. */
@@ -194,19 +197,24 @@ const writerRelationsSql =
   migrationEightySql +
   addSessionStatusColumnsSql +
   migrationOneHundredOneSql +
-  sessionWakeOnChildSettleColumnSql;
+  sessionWakeOnChildSettleColumnSql +
+  migrationOneHundredTwentyFourSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
     Effect.andThen(executeFixtureSql(path, writerRelationsSql)),
   );
 
+const dropProjectPagesSql = `DROP TABLE project_page_revisions;
+    DROP TABLE project_pages;
+    DELETE FROM aggregate_revisions WHERE aggregate_type = 'project_page';`;
+
 // Restore the historical shape so the real startup migrations remain under test.
 const restoreSessionTables = (path: string) =>
   executeFixtureSql(
     path,
     `
-    DROP TABLE session_agent_definitions;
+    ${dropProjectPagesSql} DROP TABLE session_agent_definitions;
     DROP TABLE session_executor_bindings;
     DROP TRIGGER projects_container_insert;
     DROP TRIGGER projects_container_update;

@@ -311,7 +311,6 @@ export const withThrowawayHome = (work) => {
 export const measuredPackages = Object.freeze([
   "@maiaos/agent",
   "@maiaos/cli",
-  "@maiaos/client",
   "@maiaos/node",
   "@maiaos/protocol",
   "@maiaos/sdk",

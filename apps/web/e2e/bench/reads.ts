@@ -122,7 +122,11 @@ const timedCli = async (stack: BenchStack, command: readonly string[]) => {
   try {
     const runs = await inOrder(Array.from({ length: CLI_RUNS }), async () => {
       const started = performance.now();
-      const { stdout } = await runCli(stack.node, command);
+      const { code, stdout } = await runCli(stack.node, command);
+      if (code !== 0)
+        throw new Error(
+          `exit ${String(code)}: ${stdout.trim().split("\n").at(-1) ?? ""}`,
+        );
       return {
         bytes: Buffer.byteLength(stdout),
         lines: stdout.split("\n").filter((line) => line.trim() !== "").length,

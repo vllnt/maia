@@ -67,6 +67,7 @@ const SOURCE_PATHS = {
   sdkProjectGuard: "packages/sdk/src/project-guard/project-guard.ts",
   sdkProjectKnowledge:
     "packages/sdk/src/project-knowledge/project-knowledge.ts",
+  sdkProjectPage: "packages/sdk/src/project-page/project-page.ts",
   sdkProjectWorkspace:
     "packages/sdk/src/project-workspace/project-workspace.ts",
   sdkProviderPool: "packages/sdk/src/provider-pool/provider-pool.ts",
@@ -139,6 +140,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/node-update/feature.ts",
   "packages/protocol/src/skills-sync/feature.ts",
   "packages/protocol/src/session-command/feature.ts",
+  "packages/protocol/src/project-page/feature.ts",
   "packages/protocol/src/session-tool/feature.ts",
 ];
 
@@ -234,6 +236,11 @@ const SKIP_DIRECTORY_NAMES = new Set([
   "playwright-report",
   "target",
   "test-results",
+]);
+/** The native projects `expo prebuild` generates for the iOS shell; never tracked. */
+const SKIP_DIRECTORY_RELATIVE = new Set([
+  "apps/client/android",
+  "apps/client/ios",
 ]);
 const AREA_README_RELATIVE = new Set([
   "apps/README.md",
@@ -437,6 +444,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkVoicePiRelay: RequiredSource;
  *   sdkWebhooks: RequiredSource;
  *   sdkBoard: RequiredSource;
+ *   sdkProjectPage: RequiredSource;
  *   sdkGithub: RequiredSource;
  *   sdkGoal: RequiredSource;
  *   sdkPairing: RequiredSource;
@@ -1126,7 +1134,7 @@ const buildHelpOnlyCase = (help) => ({
 const isHelpOnlyUsage = (usage) =>
   usage === "maia version" ||
   usage.startsWith("maia help") ||
-  usage === "maia doctor" ||
+  usage.startsWith("maia doctor") ||
   usage.startsWith("maia completion") ||
   usage === "maia mcp [--worker]" ||
   usage.startsWith("maia login") ||
@@ -2144,7 +2152,8 @@ const visitScanEntry = (input) => {
   const nextRelative = relative(input.root, nextPath).split(sep).join("/");
   if (input.entry.isSymbolicLink()) return input.state;
   if (input.entry.isDirectory()) {
-    return SKIP_DIRECTORY_NAMES.has(input.entry.name)
+    return SKIP_DIRECTORY_NAMES.has(input.entry.name) ||
+      SKIP_DIRECTORY_RELATIVE.has(nextRelative)
       ? input.state
       : walkScanDirectory(input.root, nextPath, input.state);
   }
@@ -2278,6 +2287,7 @@ const loadFeatureSdkSources = (read) => ({
   sdkNodeUpdate: read(SOURCE_PATHS.sdkNodeUpdate),
   sdkPairing: read(SOURCE_PATHS.sdkPairing),
   sdkPrincipal: read(SOURCE_PATHS.sdkPrincipal),
+  sdkProjectPage: read(SOURCE_PATHS.sdkProjectPage),
   sdkReach: read(SOURCE_PATHS.sdkReach),
   sdkSkillsSync: read(SOURCE_PATHS.sdkSkillsSync),
 });
@@ -2400,6 +2410,7 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkVoicePiRelay",
   "sdkWebhooks",
   "sdkBoard",
+  "sdkProjectPage",
   "sdkGithub",
   "sdkGoal",
   "sdkPairing",
@@ -2502,6 +2513,7 @@ const finishInspection = (input) => {
  */
 const featureSdkClients = (required) => [
   [required.sdkBoard, "BoardClient"],
+  [required.sdkProjectPage, "ProjectPageClient"],
   [required.sdkGithub, "GithubClient"],
   [required.sdkGoal, "GoalClient"],
   [required.sdkHarnessChange, "HarnessChangeClient"],

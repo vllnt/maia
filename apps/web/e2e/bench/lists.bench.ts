@@ -20,7 +20,7 @@ import { type Browser, expect, test } from "@playwright/test";
 
 import { CODEX_DRIVER_SOURCE } from "../codex-driver.ts";
 import { inOrder } from "../seed-steps.ts";
-import { startSeededStack, stopStack } from "../stack.ts";
+import { startSeeded, stopStack } from "../stack.ts";
 
 import { BUDGETS, overBudget } from "./budgets.ts";
 import { cliRuns, nodeReads } from "./reads.ts";
@@ -41,7 +41,7 @@ const EVIDENCE = fileURLToPath(
 const RUNS = Number(process.env.BENCH_RUNS ?? "3");
 
 const startBench = async () =>
-  startSeededStack(seedBench, { codexDriver: CODEX_DRIVER_SOURCE });
+  startSeeded(seedBench, { codexDriver: CODEX_DRIVER_SOURCE });
 
 /** Every run of one list, summed up as their medians. */
 const measureRuns = async (
