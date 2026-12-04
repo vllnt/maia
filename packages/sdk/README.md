@@ -144,10 +144,15 @@ openChannel, nextId)`, the same `NodeChangeSource` as the browser's, with
   `nativeUpdate` and `fallback`, each `null` when the shell reported none.
 - `reportShellPageBusy(invoke, busy)` tells the shell whether the page is
   busy, over `page_busy_set`, once per call with no debounce.
+- `applyShellUpdate(invoke, when)` asks the shell to apply its ready native
+  update, over `shell_update_apply`, `now` or once the page is `idle`, and
+  answers the outcome: `restarting`, `waiting_for_idle`, `busy` or
+  `nothing_ready`.
 
-Both update functions ask the shell once, with no retry and no cache, and
+The three update functions ask the shell once, with no retry and no cache, and
 reject with a `MaiaClientError`: `invalid_response` for an answer that is not
-a whole record (or, for the busy report, not `null`), `invalid_request` when
+a whole record (or, for the busy report, not `null`, and for the apply, no
+known outcome), `invalid_request` when
 the shell does not offer the command or denied the page, and
 `transport_failure` otherwise, also when the host has not answered after 6
 seconds.
