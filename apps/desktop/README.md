@@ -81,6 +81,7 @@ text works and microphone startup fails closed.
 - **Native confirmation.** A `consequential` or `destructive` request
   (`agents.change.confirm`, `approval.respond`, `connection.system.confirm`,
   `connection.upkeep.confirm`, `container.create.confirm`,
+  `harness.install.confirm`, `harness.update.confirm`,
   `interaction.respond`, `project.create.confirm`,
   `project.instructions.change.confirm`, `project.knowledge.remove.confirm`,
   `routine.create.confirm`, `routine.disable.confirm`, `routine.run.confirm`,
