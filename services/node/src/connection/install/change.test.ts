@@ -249,36 +249,56 @@ describe("harness install and update", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect("says why there is nothing to confirm", () =>
-    Effect.gen(function* () {
-      const reasons = (
-        fake: InstallerFake,
-        kind: ChangeKind,
-        executor: ConnectionExecutor = CODEX,
-      ) =>
-        Effect.gen(function* () {
-          const target = yield* machine(fake);
-          const previewed = yield* preview(target, kind, {
-            commandId: "command_blocked",
-            executor,
-          });
-          return previewed.state === "blocked"
-            ? [previewed.reason, previewed.hint]
-            : ["ready"];
+  const blocked: readonly (readonly [
+    string,
+    InstallerFake,
+    ChangeKind,
+    ConnectionExecutor,
+    readonly [string, string | undefined],
+  ])[] = [
+    [
+      "an installed CLI",
+      {},
+      "install",
+      CLAUDE,
+      ["already-installed", undefined],
+    ],
+    [
+      "a CLI installed another way",
+      {},
+      "update",
+      CLAUDE,
+      ["installed-another-way", "claude update"],
+    ],
+    ["a missing CLI", {}, "update", CODEX, ["not-installed", undefined]],
+    ["no npm", { npm: false }, "install", CODEX, ["npm-missing", undefined]],
+    [
+      "no per-user bin folder",
+      { pathDirectories: ["/usr/bin"] },
+      "install",
+      CODEX,
+      ["not-on-node-path", undefined],
+    ],
+  ];
+
+  blocked.forEach(([name, fake, kind, executor, expected]) => {
+    it.effect(`says why there is nothing to confirm: ${name}`, () =>
+      Effect.gen(function* () {
+        const previewed = yield* preview(yield* machine(fake), kind, {
+          commandId: "command_blocked",
+          executor,
         });
-      expect([
-        yield* reasons({}, "install", CLAUDE),
-        yield* reasons({}, "update", CLAUDE),
-        yield* reasons({}, "update"),
-        yield* reasons({ npm: false }, "install"),
-        yield* reasons({ pathDirectories: ["/usr/bin"] }, "install"),
-      ]).toEqual([
-        ["already-installed", undefined],
-        ["installed-another-way", "claude update"],
-        ["not-installed", undefined],
-        ["npm-missing", undefined],
-        ["not-on-node-path", undefined],
-      ]);
+        expect(
+          previewed.state === "blocked"
+            ? [previewed.reason, previewed.hint]
+            : ["ready"],
+        ).toEqual(expected);
+      }).pipe(Effect.scoped),
+    );
+  });
+
+  it.effect("says why there is nothing to confirm: no release a week old", () =>
+    Effect.gen(function* () {
       const tooNew = yield* machine();
       yield* Ref.set(tooNew.releases, { ["0.161.0"]: daysAgo(2) });
       expect(
