@@ -2,12 +2,13 @@
 
 import { ApprovalCard } from "./approval-card";
 import { AnswerCard } from "./card";
+import { QuestionsCard } from "./questions-card";
 import type { PendingRequest, RequestReply } from "./request";
 
 /**
  * The request a Session waits on, answered in the chat: an approval card,
- * or the question card with the Node's options and a row for the person's
- * own words.
+ * the question card with the Node's options and a row for the person's own
+ * words, or a card of up to four questions answered at once.
  */
 export const RequestCard = ({
   onReply,
@@ -23,7 +24,7 @@ export const RequestCard = ({
       summary={request.summary}
       {...(request.detail === undefined ? {} : { detail: request.detail })}
     />
-  ) : (
+  ) : request.questions === undefined ? (
     <AnswerCard
       onAnswer={(answer) => {
         onReply({ answer, kind: "answer" });
@@ -34,5 +35,12 @@ export const RequestCard = ({
           ? request.summary
           : `${request.summary}\n\n${request.detail}`
       }
+    />
+  ) : (
+    <QuestionsCard
+      onAnswers={(answers) => {
+        onReply({ answers, kind: "answers" });
+      }}
+      questions={request.questions}
     />
   );

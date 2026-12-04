@@ -10,6 +10,7 @@ import {
 import { sessionStreamRecordSchema } from "../session-stream/index.js";
 
 import {
+  answerTextOf,
   approvalListParametersSchema as list,
   approvalListResultSchema as listResult,
   approvalRespondParametersSchema as respond,
@@ -113,6 +114,123 @@ describe("approval records", () => {
     ].forEach((value) => {
       expect(approvalSchema.safeParse(value).success).toBe(false);
     });
+  });
+});
+
+describe("a request that asks several questions", () => {
+  const asked = {
+    ...pending,
+    forSessionOffered: false,
+    kind: "question",
+    questions: [
+      {
+        header: "Database",
+        options: [
+          { description: "A server.", label: "Postgres", optionId: "option_1" },
+          { description: "A file.", label: "SQLite", optionId: "option_2" },
+        ],
+        question: "Which database?",
+      },
+      {
+        multiSelect: true,
+        options: [
+          { label: "Lint", optionId: "option_1" },
+          { label: "Tests", optionId: "option_2" },
+        ],
+        question: "Which checks run?",
+      },
+    ],
+    summary: "Database\nWhich database?\n\nWhich checks run?",
+  } as const;
+  const answered = {
+    ...asked,
+    resolution: {
+      ...approved.resolution,
+      answer: "Which database? SQLite\nWhich checks run? Lint, Tests",
+      answers: [["SQLite"], ["Lint", "Tests"]],
+    },
+    revision: "2",
+    status: "answered",
+  } as const;
+
+  it("keeps each question, its options' descriptions and each answer", () => {
+    expect(approvalSchema.parse(asked)).toEqual(asked);
+    expect(approvalSchema.parse(answered)).toEqual(answered);
+  });
+
+  it("refuses questions on another kind, more than four, and answers that do not match them one for one", () => {
+    [
+      { ...asked, kind: "command" },
+      {
+        ...asked,
+        questions: Array.from({ length: 5 }, () => asked.questions[0]),
+      },
+      {
+        ...answered,
+        resolution: { ...answered.resolution, answers: [["SQLite"]] },
+      },
+    ].forEach((record) => {
+      expect(() => approvalSchema.parse(record)).toThrow();
+    });
+  });
+
+  it("lets a question and its header use the summary's budget, as a single question always could", () => {
+    const long = {
+      ...asked,
+      questions: [{ header: "h".repeat(1100), question: "q".repeat(1100) }],
+      summary: `${"h".repeat(1100)}\n${"q".repeat(1100)}`,
+    };
+    expect(approvalSchema.parse(long)).toEqual(long);
+    expect(() =>
+      approvalSchema.parse({
+        ...long,
+        questions: [{ question: "q".repeat(8193) }],
+      }),
+    ).toThrow();
+  });
+
+  it("takes answers with an answer alone", () => {
+    const base = {
+      answer: "SQLite",
+      approvalId: "approval_01",
+      commandId: "command_01",
+      requestDigest: pending.requestDigest,
+    };
+    expect(
+      respond.parse({ ...base, answers: [["SQLite"]], decision: "answer" }),
+    ).toMatchObject({ answers: [["SQLite"]] });
+    expect(() =>
+      respond.parse({
+        ...base,
+        answer: undefined,
+        answers: [["SQLite"]],
+        decision: "deny",
+      }),
+    ).toThrow();
+  });
+
+  it("reads several answers as one text that fits the answer budget", () => {
+    const questions = [
+      { question: "Which store?" },
+      { multiSelect: true as const, question: "Which checks run?" },
+    ];
+    expect(answerTextOf(questions, [["SQLite"], ["Lint", "Tests"]])).toBe(
+      "Which store?\nSQLite\n\nWhich checks run?\nLint, Tests",
+    );
+    const long = answerTextOf(
+      [{ question: "Q?" }],
+      [Array.from({ length: 8 }, () => "é".repeat(600))],
+    );
+    expect(new TextEncoder().encode(long).byteLength).toBeLessThanOrEqual(4096);
+    expect(
+      respond.parse({
+        answer: long,
+        approvalId: "approval_01",
+        commandId: "command_01",
+        decision: "answer",
+        requestDigest: pending.requestDigest,
+      }),
+    ).toMatchObject({ answer: long });
   });
 });
 
