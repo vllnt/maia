@@ -12,7 +12,7 @@ import {
   type LocalNodeEffectRequester,
   verifiedMutation,
 } from "../request/effect.js";
-import { MaiaClientError } from "../request/index.js";
+import { invalidRequestError, MaiaClientError } from "../request/index.js";
 
 import {
   LOCAL_NODE_CALL_ENTRIES,
@@ -95,11 +95,7 @@ const parseCallResult = <TMethod extends LocalNodeCallMethod>(
 };
 
 const invalidCall = (method: string, cause?: unknown) =>
-  new MaiaClientError(
-    "invalid_request",
-    `The Maia request for ${method} failed runtime validation.`,
-    { cause },
-  );
+  invalidRequestError(`The Maia request for ${method}`, cause);
 
 /**
  * The typed call over a requester: the protocol validates the request and
