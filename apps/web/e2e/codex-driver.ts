@@ -58,6 +58,16 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
  *   the stand-in's `-c` overrides, with the Session's own credential. It
  *   replies "Called <tool>: <the tool's text>", the text starting with
  *   "error: " when the tool refused.
+ * - `Fill: <n>` grows the thread to `<n>` items in all, counting the turn's
+ *   own message, command and reply: a long transcript of mixed items
+ *   (person and agent text, commands with output, diffs, images, web
+ *   searches and MCP calls), for the list benchmark (`e2e/bench`). It
+ *   writes the thread once and streams none of them: the benchmark reads
+ *   the transcript back, and 3,000 notifications at once ended with the
+ *   Node fencing the stand-in on macOS (cleanup unknown, 4 Dec). The
+ *   stand-in pages a filled thread as Codex pages a current one, through
+ *   `thread/turns/list`, two items a turn: one record of a whole long
+ *   thread (over 256 KiB) ends the Node's read process today.
  *
  * A turn whose input carries images keeps them on its user message, as
  * Codex does, and its reply names their media types after the words
@@ -86,6 +96,8 @@ const nextId = (prefix) => {
 const wordsOf = (params) => (params.input ?? []).map((part) => part.text ?? "").join(" ").trim();
 const open = (threadId) => ({ sandbox: { type: "readOnly" }, thread: { id: threadId } });
 const breakdown = (input, output) => ({ cachedInputTokens: Math.floor(input / 4), inputTokens: input, outputTokens: output, reasoningOutputTokens: Math.floor(output / 2), totalTokens: input + output });
+/** Items per turn of a filled thread as \`thread/turns/list\` pages it: one exchange each, so a page of 100 turns stays near 120 KB. */
+const TURN_ITEMS = 2;
 const answers = {
   "account/rateLimits/read": () => ({ rateLimits: { primary: null, secondary: null } }),
   "account/read": () => ({ account: { planType: "pro", type: "chatgpt" }, requiresOpenaiAuth: true }),
@@ -93,7 +105,14 @@ const answers = {
   "mcpServerStatus/list": () => ({ data: [], nextCursor: null }),
   "model/list": () => ({ data: ${JSON.stringify(CODEX_DRIVER_MODEL_ENTRIES)}, nextCursor: null }),
   "thread/list": () => ({ data: [], nextCursor: null }),
-  "thread/read": ({ includeTurns, threadId }) => ({ thread: { historyMode: "legacy", id: threadId, ...(includeTurns ? { turns: [{ id: "turn_web", items: stateOf(threadId).items }] } : {}) } }),
+  "thread/read": ({ includeTurns, threadId }) => ({ thread: { historyMode: stateOf(threadId).paged ? "paginated" : "legacy", id: threadId, ...(includeTurns ? { turns: [{ id: "turn_web", items: stateOf(threadId).items }] } : {}) } }),
+  "thread/turns/list": ({ cursor, limit, threadId }) => {
+    const items = stateOf(threadId).items;
+    const turns = Array.from({ length: Math.ceil(items.length / TURN_ITEMS) }, (_, index) => ({ id: "turn_page_" + String(index), items: items.slice(index * TURN_ITEMS, (index + 1) * TURN_ITEMS) }));
+    const from = Number(cursor ?? "0");
+    const next = from + limit;
+    return { data: turns.slice(from, next), nextCursor: next < turns.length ? String(next) : null };
+  },
   "thread/resume": ({ threadId }) => open(threadId),
   "thread/start": () => open(nextId("thread")),
   "turn/interrupt": () => ({}),
@@ -168,6 +187,30 @@ const reply = (threadId, turnId, text) => {
   item(threadId, turnId, { id: nextId("item"), text, type: "agentMessage" });
   send({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
 };
+const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const lines = (count, line) => Array.from({ length: count }, (_, index) => line(index)).join("\\n");
+const fillItem = (index) => {
+  const id = "item_fill_" + String(index).padStart(5, "0");
+  const label = "Item " + String(index);
+  switch (index % 10) {
+    case 0: return { content: [{ text: label + ": check the next part of the release notes and say what changed.", type: "text" }], id, type: "userMessage" };
+    case 1:
+    case 2: return { id, text: label + ": here is what I found.\\n\\n" + lines(4, (line) => "- Point " + String(line + 1) + " of the review, with enough words to wrap a line in a narrow chat column.") + "\\n\\n\`\`\`ts\\n" + lines(6, (line) => "const value" + String(line) + " = compute(" + String(line) + ");") + "\\n\`\`\`", type: "agentMessage" };
+    case 3:
+    case 4: return { aggregatedOutput: lines(40, (line) => "src/module-" + String(line) + ".ts: ok (" + String(line * 7) + " ms)"), command: "pnpm test --filter part-" + String(index), exitCode: 0, id, status: "completed", type: "commandExecution" };
+    case 5: return { changes: [{ diff: lines(40, (line) => (line % 2 === 0 ? "-" : "+") + "  return part" + String(line) + "(input);"), kind: { type: "update" }, path: "src/part-" + String(index) + ".ts" }], id, status: "completed", type: "fileChange" };
+    case 6: return { id, text: label + ": done.", type: "agentMessage" };
+    case 7: return { content: [{ text: label + ": does this screenshot look right?", type: "text" }, { type: "image", url: PIXEL }], id, type: "userMessage" };
+    case 8: return { action: { query: "release notes " + String(index), type: "search" }, id, query: "release notes " + String(index), type: "webSearch" };
+    default: return { arguments: { path: "docs/" + String(index) + ".md" }, id, result: { content: [{ text: "ok", type: "text" }] }, server: "docs", status: "completed", tool: "read", type: "mcpToolCall" };
+  }
+};
+const fill = (threadId, turnId, words) => {
+  const count = Math.max(0, Number.parseInt(words.slice(5).trim(), 10) - 3);
+  const items = Array.from({ length: count }, (_, index) => fillItem(index));
+  const state = stateOf(threadId);
+  save(threadId, { ...state, items: [...state.items, ...items], paged: true });
+};
 const imagesOf = (params) => (params.input ?? []).filter((part) => part.type === "image" && typeof part.url === "string");
 const launchModel = process.argv.slice(2).map((argument) => /^model="(.+)"$/u.exec(argument)?.[1]).find((model) => model !== undefined);
 const modelNote = launchModel === undefined ? "" : " [model: " + launchModel + "]";
@@ -223,6 +266,7 @@ const run = (turnId, { threadId, ...params }) => {
     item(threadId, turnId, command);
     reply(threadId, turnId, heardOf(words, images));
   };
+  if (words.startsWith("Fill:")) fill(threadId, turnId, words);
   if (words.startsWith("Wait:")) setTimeout(finish, 20000);
   else finish();
 };

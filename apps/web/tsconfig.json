@@ -14,6 +14,7 @@
     "next-env.d.ts",
     "next.config.ts",
     "playwright.config.ts",
+    "playwright.bench.config.ts",
     "playwright.export.config.ts",
     "playwright.primitives.config.ts",
     "postcss.config.mjs",

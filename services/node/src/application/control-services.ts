@@ -23,6 +23,7 @@ import type {
   ExecutionWorktreeGitAdapter,
 } from "../execution/index.js";
 import type { GithubHostReader } from "../github/host/index.js";
+import type { CodeHostListing } from "../github/listing/index.js";
 import type { CodexRuntimeProbeService } from "../harness/codex/index.js";
 import type { ExecutorRegistry } from "../harness/conversation/index.js";
 import type { InstalledHarnessScannerService } from "../harness/installed/index.js";
@@ -70,6 +71,8 @@ export type ControlServices = {
   readonly approvals?: ApprovalService;
   /** Newest public vendor versions; absent where the Node reaches no registry. */
   readonly availability?: UpdateAvailability;
+  /** A Workspace's code host access, pull requests and issues through the host's `gh`, cached; absent in Nodes built without vendors. */
+  readonly codeHostListing?: CodeHostListing;
   readonly codex: CodexRuntimeProbeService;
   readonly connectionUsage?: ConnectionUsageService;
   readonly database: NodeDatabaseResource;
