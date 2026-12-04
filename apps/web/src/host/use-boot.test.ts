@@ -7,9 +7,9 @@ const retry = () => {
 };
 
 const SCREEN: BootScreen = {
-  line: "No Maia Node runs on this machine yet.",
+  details: "Maia Node: missing",
+  line: "Maia is not running on this computer.",
   onRetry: retry,
-  title: "Start the Maia Node",
 };
 
 describe("the gate in front of the app", () => {

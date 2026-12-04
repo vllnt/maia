@@ -77,7 +77,6 @@ export type {
   AttachmentPolicy,
   AttachmentPort,
   AttachmentUpload,
-  BootLine,
   ControlPort,
   PausePreview,
   ReadFiles,
