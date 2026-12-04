@@ -12,6 +12,7 @@
 - [Find the repositories on a machine](docs/getting-started/find-repositories.mdx): List the Git repositories in the code folders of a Node's machine that are no Project yet, see what Maia reads to find them, and register the ones you pick.
 - [Install Maia and start a Node](docs/getting-started/install.mdx): Install the Maia CLI and Node from the canary channel, start a Node on your machine and check that it is ready.
 - [Set a host up from a file](docs/getting-started/setup-from-a-file.mdx): Run maia setup with no person at the terminal. Declare the choices in a file, read the plan, apply it by its digest, and see what waits for a person.
+- [Install and update a coding CLI](docs/getting-started/install-a-coding-cli.mdx): Let the Node install Claude Code or Codex for this user with npm, approve it, and keep it current, with a preview, one confirmation and a receipt.
 - [Schedule routines and import routine files](docs/getting-started/routines.mdx): Fire a Session once, on an interval, at a weekday time or when an event happens, read what each routine fired, and import routine files after a preview.
 - [Configure the proxy, certificates and log level](docs/getting-started/settings.mdx): Route the Maia Node's outbound calls through a proxy, trust extra certificate authorities, set the log level, and read what Maia sends off your machine.
 - [Read a status at a glance](docs/getting-started/status-colours.mdx): The four status colours Maia uses on every screen and in the CLI, what each one asks of you, and how to turn colour off in a terminal.
@@ -81,7 +82,7 @@
 
 - [apps/cli](apps/cli/README.md): `@maiaos/cli`: the `maia` command and MCP server
 - [apps/desktop](apps/desktop/README.md): Tauri desktop app hosting the shared client
-- [apps/client](apps/client/README.md): Shared Expo application for Desktop, iOS and Android
+- [apps/client](apps/client/README.md): The iOS shell: a native host for the web UI's static export
 - [apps/panel](apps/panel/README.md): `@maiaos/panel`: the local web panel a Node serves
 - [apps/web](apps/web/README.md): `@maiaos/web`: the Maia web app
 - [packages/protocol](packages/protocol/README.md): `@maiaos/protocol`: operation registry, schemas, errors, receipts

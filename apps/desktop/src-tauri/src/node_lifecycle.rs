@@ -32,7 +32,7 @@ const STOP_GRACE: Duration = Duration::from_secs(10);
 const RESTART_INTERVAL: Duration = Duration::from_secs(5);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const MAX_READY_LINE_BYTES: u64 = 8_192;
-const CAPABILITIES_SCHEMA: &str = "maia.desktop-shell/capabilities/v1";
+const CAPABILITIES_SCHEMA: &str = "maia.shell/capabilities/v1";
 const SERVICE_SHOW_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_SERVICE_SHOW_BYTES: u64 = 65_536;
 /// Each setup step: unpacking and flushing the release is the slow one.
@@ -379,13 +379,8 @@ impl NodeLifecycle {
         }
     }
 
-    /// Makes the Maia home hold a usable Node (`node_setup::prepare`). After
-    /// it installed one, it installs the per-user service, which starts the
-    /// Node now and at each login, and waits for that Node: one Node for the
-    /// profile, never a second one racing the service for its lock. A service
-    /// that fails to install, or whose Node is not ready in time, is logged
-    /// (and removed again in the second case), and the window starts the Node
-    /// as its supervised child instead.
+    /// Makes the Maia home hold a usable Node (`node_setup::prepare`), then
+    /// settles its service (`after_prepare`).
     async fn set_up(&self, bundle: NodeBundle, profile: &str, descriptor_path: &Path) -> Setup {
         let Some(home) = maia_home(std::env::var_os("MAIA_HOME"), std::env::var_os("HOME")) else {
             node_setup::log(profile, "setup failed: no absolute Maia home");
@@ -418,13 +413,79 @@ impl NodeLifecycle {
         };
         match prepared {
             Err(_) => Setup::Failed,
-            Ok(Prepared::Kept) => Setup::Start(launcher),
-            Ok(Prepared::Installed) if cfg!(target_os = "macos") => {
-                self.start_service(&launcher, profile, descriptor_path)
-                    .await
+            Ok(prepared) => {
+                self.after_prepare(
+                    prepared,
+                    &launcher,
+                    profile,
+                    descriptor_path,
+                    SERVICE_READY_TIMEOUT,
+                )
+                .await
             }
-            Ok(Prepared::Installed) => Setup::Start(launcher),
         }
+    }
+
+    /// On macOS the Node runs as the per-user service, which starts it now
+    /// and at each login: one Node for the profile, never a second one racing
+    /// the service for its lock. A Node setup just installed gets the
+    /// service. A kept Node gets it too when `service show` says it has none
+    /// and no definition Maia did not write: the app may have quit between
+    /// `release use` and `service install`, or the install failed once, and
+    /// without this every later open would run a window-bound child. Other
+    /// platforms, and a kept Node with a service or an unclear answer, start
+    /// the Node as the window's supervised child.
+    async fn after_prepare(
+        &self,
+        prepared: Prepared,
+        launcher: &Path,
+        profile: &str,
+        descriptor_path: &Path,
+        ready_within: Duration,
+    ) -> Setup {
+        let install = cfg!(target_os = "macos")
+            && match prepared {
+                Prepared::Installed => true,
+                Prepared::Kept => self.service_missing(launcher, profile).await,
+            };
+        if !install {
+            return Setup::Start(launcher.to_path_buf());
+        }
+        if prepared == Prepared::Kept {
+            node_setup::log(profile, "the kept Node has no service; installing it");
+        }
+        self.start_service(launcher, profile, descriptor_path, ready_within)
+            .await
+    }
+
+    /// Whether the launcher answers `service show` with no service and no
+    /// foreign definition; any other answer, or none, keeps things as they are.
+    async fn service_missing(&self, launcher: &Path, profile: &str) -> bool {
+        if !valid_executable(launcher) {
+            return false;
+        }
+        let (launcher, profile) = (launcher.to_path_buf(), profile.to_owned());
+        let group = Arc::clone(&self.setup_group);
+        let closing = Arc::clone(&self.closing);
+        tauri::async_runtime::spawn_blocking(move || {
+            service_show(&launcher, &profile, SERVICE_SHOW_TIMEOUT, &group, &closing)
+        })
+        .await
+        .ok()
+        .flatten()
+        .is_some_and(|stdout| service_absent(&stdout))
+    }
+
+    /// The service's Node once it is ready, within `within`; none otherwise.
+    async fn service_node(&self, descriptor_path: &Path, within: Duration) -> Option<ReadyNode> {
+        let started = Instant::now();
+        while started.elapsed() < within && !self.closing.load(Ordering::Acquire) {
+            if let Some(node) = self.detect(descriptor_path).await {
+                return Some(node);
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        None
     }
 
     async fn service_step(
@@ -445,7 +506,18 @@ impl NodeLifecycle {
         .unwrap_or_else(|_| Err("setup stopped".into()))
     }
 
-    async fn start_service(&self, launcher: &Path, profile: &str, descriptor_path: &Path) -> Setup {
+    /// Installs the service and waits for its Node. A service that fails to
+    /// install is logged and the window starts the Node as its child. A
+    /// service whose Node is not ready in time is removed first; when the
+    /// removal fails, launchd may still start that Node, so the shell waits
+    /// for it once more and otherwise fails: never a child beside a service.
+    async fn start_service(
+        &self,
+        launcher: &Path,
+        profile: &str,
+        descriptor_path: &Path,
+        ready_within: Duration,
+    ) -> Setup {
         if !valid_executable(launcher) {
             return Setup::Start(launcher.to_path_buf());
         }
@@ -457,26 +529,33 @@ impl NodeLifecycle {
             );
             return Setup::Start(launcher.to_path_buf());
         }
-        while started.elapsed() < SERVICE_READY_TIMEOUT && !self.closing.load(Ordering::Acquire) {
-            if let Some(node) = self.detect(descriptor_path).await {
-                node_setup::log(
-                    profile,
-                    &format!(
-                        "service installed; its Node was ready in {} ms",
-                        started.elapsed().as_millis()
-                    ),
-                );
-                return Setup::Ready(node);
-            }
-            tokio::time::sleep(Duration::from_millis(250)).await;
+        if let Some(node) = self.service_node(descriptor_path, ready_within).await {
+            node_setup::log(
+                profile,
+                &format!(
+                    "service installed; its Node was ready in {} ms",
+                    started.elapsed().as_millis()
+                ),
+            );
+            return Setup::Ready(node);
         }
-        let removed = self.service_step(launcher, "remove", profile).await;
+        let waited = ready_within.as_secs();
+        if let Err(why) = self.service_step(launcher, "remove", profile).await {
+            node_setup::log(
+                profile,
+                &format!("the service's Node was not ready within {waited} s and {why}; waiting for that Node instead of starting a second one"),
+            );
+            return match self.service_node(descriptor_path, ready_within).await {
+                Some(node) => Setup::Ready(node),
+                None => {
+                    node_setup::log(profile, "the service's Node never became ready");
+                    Setup::Failed
+                }
+            };
+        }
         node_setup::log(
             profile,
-            &format!(
-                "the service's Node was not ready within {} s; service removed: {removed:?}; starting the Node for this window instead",
-                SERVICE_READY_TIMEOUT.as_secs()
-            ),
+            &format!("the service's Node was not ready within {waited} s; service removed; starting the Node for this window instead"),
         );
         Setup::Start(launcher.to_path_buf())
     }
@@ -602,20 +681,29 @@ fn service_installed(stdout: &[u8]) -> Option<bool> {
     answer.get("result")?.get("installed")?.as_bool()
 }
 
+/// Whether a `service show --json` answer says the profile has no service
+/// and no definition Maia did not write (`foreign`), which an install refuses.
+fn service_absent(stdout: &[u8]) -> bool {
+    let foreign = serde_json::from_slice::<Value>(stdout)
+        .ok()
+        .and_then(|answer| answer.get("result")?.get("foreign")?.as_bool());
+    service_installed(stdout) == Some(false) && foreign != Some(true)
+}
+
 /// A short-lived check in a process group of its own, which is killed as a
 /// whole when dropped, together with the leader even if it left the group.
 /// A helper that itself left the group is not killed and can outlive the
 /// check. Its exit
 /// is only observed with `WNOWAIT`, so the leader stays unreaped, and its ID
 /// names this group alone, until the group is killed here.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 struct CheckChild {
     child: Child,
     leader: libc::pid_t,
     group: Arc<Mutex<Option<libc::pid_t>>>,
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 impl CheckChild {
     /// Whether the leader exited and with status 0, without reaping it.
     fn exited(&self) -> std::io::Result<Option<bool>> {
@@ -626,11 +714,29 @@ impl CheckChild {
         if unsafe { libc::waitid(libc::P_PID, self.leader as libc::id_t, &mut info, flags) } != 0 {
             return Err(std::io::Error::last_os_error());
         }
-        Ok((info.si_pid != 0).then_some(info.si_code == libc::CLD_EXITED && info.si_status == 0))
+        // SAFETY: waitid filled `info` for a child's exit (CLD_*), where the
+        // pid and status fields are the ones set.
+        let (pid, status) = unsafe { siginfo_child(&info) };
+        Ok((pid != 0).then_some(info.si_code == libc::CLD_EXITED && status == 0))
     }
 }
 
+/// The pid and status of a child's `siginfo_t`: fields on macOS, accessors
+/// over the union on Linux.
+///
+/// # Safety
+/// `info` must come from `waitid` for a child.
 #[cfg(target_os = "macos")]
+unsafe fn siginfo_child(info: &libc::siginfo_t) -> (libc::pid_t, libc::c_int) {
+    (info.si_pid, info.si_status)
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+unsafe fn siginfo_child(info: &libc::siginfo_t) -> (libc::pid_t, libc::c_int) {
+    (info.si_pid(), info.si_status())
+}
+
+#[cfg(unix)]
 impl Drop for CheckChild {
     fn drop(&mut self) {
         let mut slot = self.group.lock().unwrap_or_else(|error| error.into_inner());
@@ -650,7 +756,7 @@ impl Drop for CheckChild {
 
 /// Reads at most `limit + 1` bytes, so a longer answer is seen as too long
 /// without holding more of it.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 fn read_bounded(reader: impl std::io::Read, limit: u64) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
 
@@ -688,7 +794,7 @@ fn service_show(
 /// `timeout` with at most `limit` bytes on each. The group is registered
 /// for `shutdown` before `closing` is read again, so a run either sees the
 /// shell closing or is killed by it.
-#[cfg(target_os = "macos")]
+#[cfg(unix)]
 fn run_bounded(
     executable: &Path,
     arguments: &[OsString],
@@ -773,8 +879,8 @@ fn run_bounded(
     Ok((success, stdout, stderr))
 }
 
-/// The per-user Node service and the bundled Node exist on macOS alone.
-#[cfg(not(target_os = "macos"))]
+/// Process groups and bounded setup steps exist on Unix alone.
+#[cfg(not(unix))]
 fn run_bounded(
     _executable: &Path,
     _arguments: &[OsString],
@@ -1448,7 +1554,7 @@ mod tests {
             |installed| serde_json::to_value(ShellCapabilities::answered(installed)).unwrap();
         let expected = |service: bool, installed: bool| {
             serde_json::json!({
-                "schemaVersion": "maia.desktop-shell/capabilities/v1",
+                "schemaVersion": "maia.shell/capabilities/v1",
                 "folderPicker": cfg!(target_os = "macos"),
                 "nodeService": service,
                 "nodeServiceInstalled": installed,
@@ -1909,7 +2015,6 @@ mod tests {
 
     /// The Node writes a failed `--json` answer to stderr; a setup step must
     /// read it, or every refusal is logged as "not JSON" and its reason lost.
-    #[cfg(target_os = "macos")]
     #[test]
     fn a_failed_setup_step_answers_with_the_nodes_json_error() {
         let refusal = r#"{"error":{"code":"release_refused","message":"The Maia home must be private to its owner; run chmod 700 on it.","retryable":false},"ok":false}"#;
@@ -1928,8 +2033,117 @@ mod tests {
         );
     }
 
-    #[cfg(target_os = "macos")]
     fn script_ok() -> Script {
         script(r#"printf '%s\n' '{"ok":true,"result":{}}'; echo 'noise' >&2"#)
+    }
+
+    #[cfg(target_os = "macos")]
+    const SHOW_NO_SERVICE: &str = r#"printf '%s\n' '{"ok":true,"result":{"installed":false}}'"#;
+    #[cfg(target_os = "macos")]
+    const ANSWER_OK: &str = r#"printf '%s\n' '{"ok":true,"result":{}}'"#;
+    #[cfg(target_os = "macos")]
+    const REMOVE_REFUSED: &str = r#"printf '%s\n' '{"error":{"code":"service_failed","message":"the service manager refused the removal"},"ok":false}' >&2; exit 70"#;
+
+    /// A home launcher that logs each call to `calls` beside it and answers
+    /// `service show` with `show`, `service install` with ok and `service
+    /// remove` with `remove` (shell commands).
+    #[cfg(target_os = "macos")]
+    fn service_launcher(show: &str, remove: &str) -> (Script, PathBuf) {
+        let (script, home) = maia_home_with(&format!(
+            "echo \"$*\" >> \"$(dirname \"$0\")/calls\"\ncase \"$1 $2\" in\n  'service show') {show} ;;\n  'service install') {ANSWER_OK} ;;\n  'service remove') {remove} ;;\nesac"
+        ));
+        (script, home.join("bin/maia-node"))
+    }
+
+    #[cfg(target_os = "macos")]
+    fn calls(launcher: &Path) -> Vec<String> {
+        std::fs::read_to_string(launcher.with_file_name("calls"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// What a start does after `prepare`, with no Node ever ready.
+    #[cfg(target_os = "macos")]
+    fn settle(prepared: Prepared, launcher: &Path) -> Setup {
+        let missing = launcher.with_file_name("missing/connection.json");
+        let lifecycle = NodeLifecycle::with_executable(&profile(&missing), None);
+        tauri::async_runtime::block_on(lifecycle.after_prepare(
+            prepared,
+            launcher,
+            "work",
+            &missing,
+            Duration::from_millis(300),
+        ))
+    }
+
+    #[cfg(target_os = "macos")]
+    const SHOW: &str = "service show --profile work --json";
+    #[cfg(target_os = "macos")]
+    const INSTALL: &str = "service install --profile work --yes --json";
+    #[cfg(target_os = "macos")]
+    const REMOVE: &str = "service remove --profile work --yes --json";
+
+    /// The app quit between `release use` and `service install`, or the
+    /// install failed once: the next open installs the service, instead of
+    /// running a window-bound child forever.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_kept_node_without_its_service_gets_it_installed() {
+        let (_script, launcher) = service_launcher(SHOW_NO_SERVICE, ANSWER_OK);
+        let setup = settle(Prepared::Kept, &launcher);
+        assert_eq!(calls(&launcher), [SHOW, INSTALL, REMOVE]);
+        // No Node became ready and the removal worked: the window's child.
+        assert!(matches!(setup, Setup::Start(path) if path == launcher));
+    }
+
+    /// A kept Node with its service, a definition Maia did not write, or an
+    /// unclear answer installs nothing and starts the window's child.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_kept_node_installs_nothing_unless_the_service_is_plainly_missing() {
+        for show in [
+            r#"printf '%s\n' '{"ok":true,"result":{"installed":true}}'"#,
+            r#"printf '%s\n' '{"ok":true,"result":{"foreign":true,"installed":false}}'"#,
+            r#"printf '%s\n' '{"ok":false,"error":{"message":"no"}}'"#,
+            "exit 70",
+        ] {
+            let (_script, launcher) = service_launcher(show, ANSWER_OK);
+            let setup = settle(Prepared::Kept, &launcher);
+            assert_eq!(calls(&launcher), [SHOW], "{show}");
+            assert!(matches!(setup, Setup::Start(_)), "{show}");
+        }
+    }
+
+    /// launchd keeps a service it could not remove alive, so a child would
+    /// race its Node for the profile lock: the start fails instead.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_service_that_cannot_be_removed_never_gets_a_child_beside_it() {
+        let (_script, launcher) = service_launcher(SHOW_NO_SERVICE, REMOVE_REFUSED);
+        let setup = settle(Prepared::Installed, &launcher);
+        assert_eq!(calls(&launcher), [INSTALL, REMOVE]);
+        assert!(matches!(setup, Setup::Failed));
+    }
+
+    #[test]
+    fn only_a_plain_missing_service_counts_as_absent() {
+        assert!(service_absent(
+            br#"{"ok":true,"result":{"installed":false}}"#
+        ));
+        for answer in [
+            &br#"{"ok":true,"result":{"installed":true}}"#[..],
+            br#"{"ok":true,"result":{"foreign":true,"installed":false}}"#,
+            br#"{"ok":false,"result":{"installed":false}}"#,
+            br#"{"ok":true,"result":{}}"#,
+            b"not json",
+        ] {
+            assert!(
+                !service_absent(answer),
+                "{}",
+                String::from_utf8_lossy(answer)
+            );
+        }
     }
 }

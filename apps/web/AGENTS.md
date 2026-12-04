@@ -27,11 +27,11 @@ notifications, safe areas); pages, layout and interaction models do not.
 - Every layout holds phone widths with safe areas and touch targets, since
   the mobile shell hosts the same export.
 - No desktop-only or mobile-only screen tree, here or in `apps/client`;
-  `apps/client` is kept building and gets no new work.
+  `apps/client` is the iOS shell and holds no UI file (3 Dec).
 - Routes stay exportable (`build:export`), so every host can load the same
   bundle.
 - `scripts/one-ui.test.ts` enforces this: host-named screen folders, host
-  checks outside the allow-list, and new UI files in `apps/client` fail it.
+  checks outside the allow-list, and any UI file in `apps/client` fail it.
 - A pull request that adds a user-facing operation to the registry either
   places it in a screen or registers it in `src/surface/baseline.ts` as a
   known gap, with its ask ID, and raises `BASELINE_SIZE` in

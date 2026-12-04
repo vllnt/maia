@@ -1,7 +1,11 @@
 import { mkdir } from "node:fs/promises";
 
-import type { Connection } from "@maiaos/protocol";
-import { Effect, Option, Redacted } from "effect";
+import {
+  type Connection,
+  connectionModelsListResultSchema,
+  EXECUTOR_IDS,
+} from "@maiaos/protocol";
+import { Clock, Effect, Option, Redacted } from "effect";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import {
@@ -25,6 +29,14 @@ import {
   readGatewayAccess,
 } from "./gateway/index.js";
 import {
+  confirmChange,
+  type HarnessChangeServices,
+  type HarnessInstallerService,
+  previewChange,
+  startAutoUpdate,
+} from "./install/index.js";
+import {
+  approveExecutable,
   confirmSystemConnections,
   confirmUpkeep,
   detectSystemConnections,
@@ -43,6 +55,8 @@ type Services = {
   readonly executors?: ExecutorsReportServices["executors"];
   /** Gateway model lists; absent where the Node reaches no gateway. */
   readonly gatewayModels?: GatewayModelsService;
+  /** npm and the machine facts an install needs; absent where the Node installs no CLI. */
+  readonly harnessInstaller?: HarnessInstallerService;
   readonly profile: string;
   /** Gateway key custody; absent where the Node has no secret store. */
   readonly secrets?: SecretStoreService;
@@ -253,7 +267,59 @@ const createGateway = Effect.fn("Connection.createGateway")(function* (
   return { ...result, keyCustody };
 });
 
-/** A bounded read of the gateway's model list with its stored key. */
+/**
+ * The models Maia offers for a vendor CLI that cannot list its own: Claude
+ * Code's documented aliases, each following the newest model of its family.
+ * Codex lists its own (`model/list`). The list offers choices: a Session may
+ * still name any model id of the right shape.
+ */
+const DECLARED_MODELS: Readonly<
+  Record<string, readonly { displayName: string; id: string }[]>
+> = {
+  [EXECUTOR_IDS.claudeCode]: [
+    { displayName: "Opus", id: "opus" },
+    { displayName: "Sonnet", id: "sonnet" },
+    { displayName: "Haiku", id: "haiku" },
+  ],
+};
+
+/** Maia's short list for a vendor CLI that lists none (`DECLARED_MODELS`). */
+const declaredModels = (connection: Connection) => {
+  const declared = Object.hasOwn(DECLARED_MODELS, connection.executor)
+    ? DECLARED_MODELS[connection.executor]
+    : undefined;
+  return declared === undefined
+    ? undefined
+    : connectionModelsListResultSchema.parse({
+        connectionId: connection.connectionId,
+        format: "declared",
+        method: "connection.models.list",
+        models: declared,
+        omitted: 0,
+        truncated: false,
+      });
+};
+
+/** A vendor account's models: Maia's short list, or Codex's own through its CLI. */
+const listVendorModels = (services: Services, connection: Connection) => {
+  const declared = declaredModels(connection);
+  if (declared !== undefined) return Effect.succeed(declared);
+  if (connection.executor !== EXECUTOR_IDS.codex)
+    return refuse("This account's executor lists no models.");
+  return services.connectionUsage === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "This Node cannot ask Codex for its models.",
+        ),
+      )
+    : services.connectionUsage.listModels(connection);
+};
+
+/**
+ * The models an enabled account offers: a gateway's, read with its stored
+ * key; Codex's, asked of its CLI; or Maia's short list for Claude Code.
+ */
 const listModels = Effect.fn("Connection.listModels")(function* (
   services: Services,
   request: ModelsRequest,
@@ -261,14 +327,10 @@ const listModels = Effect.fn("Connection.listModels")(function* (
   const connection = yield* services.database.readConnection(
     request.parameters.connectionId,
   );
-  if (connection.executor !== "gateway")
-    return yield* refuse(
-      "A vendor account has no gateway model list; it uses the vendor's catalog.",
-    );
   if (connection.state !== "enabled")
-    return yield* refuse(
-      "Enable the gateway connection before listing models.",
-    );
+    return yield* refuse("Enable the account before listing its models.");
+  if (connection.executor !== "gateway")
+    return yield* listVendorModels(services, connection);
   const models = services.gatewayModels;
   if (models === undefined)
     return yield* Effect.fail(
@@ -351,6 +413,92 @@ const executeSystemRequest = (
   );
 };
 
+type HarnessChangeRequest = Extract<
+  ConnectionRequest,
+  { readonly method: `harness.${string}` }
+>;
+
+const isHarnessChangeRequest = (
+  request: ConnectionRequest,
+): request is HarnessChangeRequest => request.method.startsWith("harness.");
+
+const harnessChangeServices = (
+  services: Services,
+): HarnessChangeServices | undefined => {
+  const { database, harnessInstaller, systemSetup } = services;
+  if (systemSetup === undefined || harnessInstaller === undefined)
+    return undefined;
+  const setup = { ...systemSetup, database };
+  return {
+    approve: (commandId, executor) =>
+      approveExecutable(setup, commandId, executor),
+    installer: harnessInstaller,
+    now: Effect.map(Clock.currentTimeMillis, (millis) => new Date(millis)),
+    previews: {
+      claim: database.systemSetup.claimPreview,
+      issue: database.systemSetup.issuePreview,
+    },
+    store: database.harnessChange,
+    vendorCli: systemSetup.vendorCli,
+  };
+};
+
+/**
+ * Updates each CLI whose policy is `auto`, for the life of the caller's
+ * scope; a Node that installs no CLI starts nothing.
+ */
+export const startHarnessAutoUpdate = (services: Services) => {
+  const change = harnessChangeServices(services);
+  if (change === undefined) return Effect.void;
+  return startAutoUpdate({ ...change, upkeep: services.database.upkeep });
+};
+
+/** Installs or updates Claude Code or Codex: preview, then one confirmation. */
+const executeHarnessChange = (
+  services: Services,
+  actorId: string,
+  request: HarnessChangeRequest,
+): Effect.Effect<ConnectionResult, NodeRuntimeError> => {
+  const change = harnessChangeServices(services);
+  return change === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "This Node cannot install vendor CLIs.",
+        ),
+      )
+    : runHarnessChange(change, actorId, request);
+};
+
+const runHarnessChange = (
+  change: HarnessChangeServices,
+  actorId: string,
+  request: HarnessChangeRequest,
+): Effect.Effect<ConnectionResult, NodeRuntimeError> => {
+  switch (request.method) {
+    case "harness.install.confirm":
+      return confirmChange(change, actorId, {
+        kind: "install",
+        parameters: request.parameters,
+      });
+    case "harness.install.preview":
+      return previewChange(change, actorId, {
+        kind: "install",
+        parameters: request.parameters,
+      });
+    case "harness.update.confirm":
+      return confirmChange(change, actorId, {
+        kind: "update",
+        parameters: request.parameters,
+      });
+    case "harness.update.preview":
+      return previewChange(change, actorId, {
+        kind: "update",
+        parameters: request.parameters,
+      });
+  }
+};
+
 const executorsReport = (services: Services): ExecutorsReportServices => {
   const { connectionUsage: usage, database, executors } = services;
   return {
@@ -372,6 +520,8 @@ const dispatch = (
 ): Effect.Effect<ConnectionResult, NodeRuntimeError> => {
   if (isSystemRequest(request))
     return executeSystemRequest(services, actorId, request);
+  if (isHarnessChangeRequest(request))
+    return executeHarnessChange(services, actorId, request);
   if (request.method === "connection.gateway.create")
     return createGateway(services, actorId, request);
   if (request.method === "connection.executors.list")

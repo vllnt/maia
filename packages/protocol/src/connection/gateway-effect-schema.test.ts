@@ -262,6 +262,12 @@ describe("gateway results", () => {
       truncated: false,
     } as const;
     expect(modelsListResult.parse(listed)).toEqual(listed);
+    // A vendor account's list comes from its CLI or from Maia's short list.
+    expect(
+      ["declared", "executor"].map(
+        (format) => modelsListResult.safeParse({ ...listed, format }).success,
+      ),
+    ).toEqual([true, true]);
     [
       { ...listed, models: [listed.models[0], listed.models[0]] },
       { ...listed, models: [{ id: "bad model" }] },

@@ -17,6 +17,7 @@ import { Check } from "lucide-react";
 
 import type { SwitchTarget } from "../..";
 
+import { OtherModelField, WorktreeFields } from "./fields";
 import { FilterField } from "./filter-field";
 import { ItemLabel } from "./item-label";
 import type { PickerPanelProps } from "./menu";
@@ -30,7 +31,6 @@ import {
   switchOf,
 } from "./rules";
 import { PickerTrigger } from "./trigger";
-import { WorktreeFields } from "./worktree-fields";
 
 const HEADING =
   "px-1 text-[length:var(--shell-fs-caps-rail)] font-[var(--shell-fw-semibold)] uppercase tracking-[var(--shell-caps-tracking)] text-muted-foreground";
@@ -84,6 +84,9 @@ const SectionList = ({
         }}
       />
     ))}
+    {section.other === undefined ? null : (
+      <OtherModelField onChange={onChange} other={section.other} />
+    )}
     {onSwitch === undefined ||
     section.switches === undefined ||
     section.switches.items.length === 0 ? null : (

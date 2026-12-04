@@ -55,21 +55,21 @@ text works and microphone startup fails closed.
   packages it reads first); no remote document is configured. A strict content
   security policy allows only local transports and the exact Vercel AI Gateway
   WebSocket.
-- **Narrow native bridge.** Seventeen Tauri commands (`node_request`,
+- **Narrow native bridge.** Twenty Tauri commands (`node_request`,
   `node_cancel`, `node_status`, `node_lifecycle_status`,
   `node_lifecycle_start`, [`shell_capabilities`](#node-lifecycle),
   `observation_subscribe`, `observation_cancel`,
   `session_attach`, `session_detach`, `voice_realtime_token`,
   `microphone_permission`, the three [dictation](#dictation) commands,
-  [`folder_pick`](#folder-chooser), and `desktop_ready`, which only writes a
-  ready record when a self-update follower launched the app) and no plugins.
-  The web renderer calls eleven of them, all named in
-  `packages/sdk/src/shell`: everything but `node_status`,
-  `voice_realtime_token`, `microphone_permission` and dictation, which it does
-  not use yet. The SDK also names `shell_update_status` and `page_busy_set`,
-  which Desktop does not offer yet; the SDK reads the host's refusal of a
-  command Desktop does not list as `invalid_request`.
-  `node_request` admits only the 147 operations whose protocol feature
+  [`folder_pick`](#folder-chooser), the three [update](#updates) commands
+  `shell_update_status`, `page_busy_set` and `shell_update_apply`, and
+  `shell_ready`, which only writes a ready record when a self-update
+  follower launched the app) and no plugins. The web renderer calls fourteen
+  of them, all named in `packages/sdk/src/shell`: everything but
+  `node_status`, `voice_realtime_token`, `microphone_permission` and
+  dictation, which it does not use yet. The SDK also names `shell_pair`,
+  which only a shell that pairs with its Node (the phone) offers.
+  `node_request` admits only the 152 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
@@ -81,6 +81,7 @@ text works and microphone startup fails closed.
 - **Native confirmation.** A `consequential` or `destructive` request
   (`agents.change.confirm`, `approval.respond`, `connection.system.confirm`,
   `connection.upkeep.confirm`, `container.create.confirm`,
+  `harness.install.confirm`, `harness.update.confirm`,
   `interaction.respond`, `project.create.confirm`,
   `project.instructions.change.confirm`, `project.knowledge.remove.confirm`,
   `routine.create.confirm`, `routine.disable.confirm`, `routine.run.confirm`,
@@ -241,6 +242,51 @@ absolute path, or `{ path: null }` when the person cancels.
   machine. Linux has no reviewed chooser yet, answers
   `platform_unsupported`, and the page offers the path field alone.
 
+## Updates
+
+**Source candidate, with no update source yet.** The shell's own updates
+sit behind one Rust interface, `UpdateSource` in
+`src-tauri/src/shell_update.rs`, so the transport slots in later without a
+change to the commands or the page. Until D-DU chooses the transport (the
+Tauri updater plugin with signed artifacts, or a verified download of our
+own), the app runs with a source that never has an update ready, and the
+card never shows.
+
+- **A source** answers whether a newer native shell is downloaded, verified
+  and ready, and installs it for the next launch. It downloads and verifies
+  in the background, never inside a command. It installs only an updater
+  artifact whose signature verified against the public key in the app's
+  config, and refuses any other. A failed install leaves the running app
+  and its bundle as they were. An install runs on the blocking pool, never
+  on an async worker.
+- **`shell_update_status`** answers the record `readShellUpdateStatus`
+  decodes: the loaded bundle's version and the ready update. There is no
+  bundle store yet (ZU3a), so `pendingBundle` and `fallback` are `null`.
+- **`page_busy_set`** records whether the page is busy. The shell counts
+  the page as busy until it reports itself idle. The page counts as busy
+  while an update is ready and the Node's `node.update.status` (D-410)
+  reports a Session an update would interrupt (a running turn, an approval
+  it waits for, a start or a stop) or does not answer. It reads the Node
+  again right before each apply.
+- **`shell_update_apply`** takes `{ when: "now" | "idle" }` and answers
+  `{ outcome }`: `restarting` once the update is installed, `busy` for a
+  `now` on a busy page (nothing changes), `waiting_for_idle` for an `idle`
+  on a busy page, or `nothing_ready`. A shell waiting for idle installs
+  and restarts when the page next reports that it is not busy. A failed
+  install is refused as `transport_failed`, and the wait ends.
+- **Restart** goes through the app's exit path, so a child Node and the
+  remote tunnels shut down as on a quit.
+- **The card** (`apps/web/src/shell-data/update-card`) shows the version,
+  Restart to update (then Updating…) and Later. On a busy page it says a
+  Session is working and offers Update when idle instead. Later hides that
+  version until a newer one is ready; a shell waiting for idle keeps
+  waiting.
+
+Planned with the transport, not built: the source keeps the previous app
+beside the new one and restores it when the new one writes no ready record
+after a restart; and the app installs its bundled Node when the Node is
+idle, through the Node's own `release` commands, never downgrading.
+
 ## Node lifecycle
 
 The web renderer's boot screen (`apps/web/src/host/boot`) mounts its pages
@@ -308,7 +354,7 @@ time.
 
 `shell_capabilities` tells the page which of those steps the installed Node
 supports, so the page offers only those (D-395). It returns
-`{ schemaVersion: "maia.desktop-shell/capabilities/v1", folderPicker, nodeService, nodeServiceInstalled }`;
+`{ schemaVersion: "maia.shell/capabilities/v1", folderPicker, nodeService, nodeServiceInstalled }`;
 `folderPicker` is true on macOS, where the [folder chooser](#folder-chooser)
 exists, and an older shell that sends no such field reads false.
 On macOS it runs the Maia home's installed launcher (`$MAIA_HOME/bin/maia-node`,
@@ -438,7 +484,7 @@ Each pass:
    nothing. Only a build that exits with an error inside its deadline marks the
    tree bad.
 3. Starts the release directly with `MAIA_DESKTOP_READY_FILE=<state>/ready.json`.
-   The renderer calls `desktop_ready` once the boot gate has rendered, and
+   The renderer calls `shell_ready` once the boot gate has rendered, and
    Rust writes `{commit, tree, pid, readyAt}`. Only a record that matches the
    release's commit, tree and process counts.
 4. Rolls back when no record arrives within `--ready-timeout`, or the same
