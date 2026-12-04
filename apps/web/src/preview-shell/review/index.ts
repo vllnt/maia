@@ -1,4 +1,9 @@
-export { PullRequestBadge, SessionPullRequestBadge } from "./badge";
+export {
+  STATE_GLYPH as PR_STATE_GLYPH,
+  STATE_TONE as PR_STATE_TONE,
+  PullRequestBadge,
+  SessionPullRequestBadge,
+} from "./badge";
 export {
   type CodeHostConnection,
   type ReviewBook,

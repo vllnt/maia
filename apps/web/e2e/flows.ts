@@ -427,6 +427,18 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F5",
   }),
   shell({
+    id: "project-github",
+    operations: [
+      "workspace.code-host.access.show",
+      "workspace.code-host.issues.list",
+      "workspace.code-host.pull-requests.list",
+    ],
+    routeKinds: ["project"],
+    title:
+      "A Project's GitHub tab: the repository's pull requests and issues, the access state and its fix",
+    userFlow: "F5",
+  }),
+  shell({
     id: "lists-paging",
     operations: [
       "agents.list",

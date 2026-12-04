@@ -11,6 +11,10 @@ import {
 } from "../../preview-shell/dock";
 import { ProjectAddProvider } from "../../preview-shell/new-project";
 import {
+  type GithubReader,
+  GithubReaderProvider,
+} from "../../preview-shell/project-github";
+import {
   projectChange,
   ProjectReaderProvider,
 } from "../../preview-shell/project-settings";
@@ -25,6 +29,11 @@ import {
 } from "../../preview-shell/settings";
 import { useLiveAgentChange } from "../agents";
 import { useLiveProjectAdd, useLiveProjectFind } from "../new-project";
+import {
+  useLiveGithubAccess,
+  useLiveGithubList,
+  useLiveGithubNow,
+} from "../project-github";
 import { useLiveProjectChange, useLiveProjectRead } from "../project-settings";
 import {
   useLiveRoutineChange,
@@ -32,6 +41,13 @@ import {
   useLiveRoutineRead,
 } from "../routines";
 import { useLiveTerminalRead, useLiveTerminalWrite } from "../terminal";
+
+/** The GitHub tab's reads of the Node. */
+const GITHUB_READER: GithubReader = {
+  useAccess: useLiveGithubAccess,
+  useList: useLiveGithubList,
+  useNow: useLiveGithubNow,
+};
 
 /** This browser's sign-out at the Node and its keep-signed-in choice, through the page's connection. */
 const accountActionsOf = (page: PageConnection): AccountActions => ({
@@ -88,16 +104,20 @@ export const ChangesOn = ({
                       <TerminalReaderProvider
                         {...(live ? { reader: useLiveTerminalRead } : {})}
                       >
-                        <ProjectAddProvider
-                          {...(live
-                            ? {
-                                find: useLiveProjectFind,
-                                hook: useLiveProjectAdd,
-                              }
-                            : {})}
+                        <GithubReaderProvider
+                          {...(live ? { reader: GITHUB_READER } : {})}
                         >
-                          {children}
-                        </ProjectAddProvider>
+                          <ProjectAddProvider
+                            {...(live
+                              ? {
+                                  find: useLiveProjectFind,
+                                  hook: useLiveProjectAdd,
+                                }
+                              : {})}
+                          >
+                            {children}
+                          </ProjectAddProvider>
+                        </GithubReaderProvider>
                       </TerminalReaderProvider>
                     </terminalWrite.Provider>
                   </ProjectReaderProvider>
