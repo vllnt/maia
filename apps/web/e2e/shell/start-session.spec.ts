@@ -192,17 +192,21 @@ const openNewSession = async (page: Page, stack: Bare) => {
 };
 
 /**
- * Writes a first message and sends it when the page lets the person send;
- * a page that holds Send back must say why (`expectReason`).
+ * Writes a first message. `held`: the page holds Send back, and the reason
+ * shows before any send (`expectReason`); otherwise the person sends it.
  */
-const tryToSend = async (page: Page) => {
+const tryToSend = async (page: Page, held: boolean) => {
   await composer(page).fill(ownWords("Start please"));
   const button = page.getByRole("button", { name: "Send message" });
-  if (await button.isEnabled()) await button.click();
+  if (held) {
+    await expect(button).toBeDisabled();
+    return;
+  }
+  await button.click();
 };
 
 /** The page says why the start failed, in a status or alert line, and shows no reply. */
-const expectReason = async (page: Page, reason: RegExp) => {
+const expectReason = async (page: Page, reason: string) => {
   await expect(
     page
       .getByRole("alert")
@@ -224,10 +228,10 @@ test.describe(
     });
     test("names the missing folder", async ({ page }) => {
       await openNewSession(page, stackOf());
-      await tryToSend(page);
+      await tryToSend(page, false);
       await expectReason(
         page,
-        /The Project's folder is missing: it was moved or deleted\./u,
+        "The Project's folder is missing: it was moved or deleted.",
       );
     });
   },
@@ -240,10 +244,10 @@ test.describe(
     const { stackOf } = useStack({ codex: [] });
     test("says no executor can run it", async ({ page }) => {
       await openNewSession(page, stackOf());
-      await tryToSend(page);
+      await tryToSend(page, true);
       await expectReason(
         page,
-        /No account of that executor has signed in on this machine\./u,
+        "No account of that executor has signed in on this machine.",
       );
     });
   },
@@ -267,8 +271,8 @@ test.describe(
     });
     test("says the machine is short of disk", async ({ page }) => {
       await openNewSession(page, stackOf());
-      await tryToSend(page);
-      await expectReason(page, /Host disk headroom refused/u);
+      await tryToSend(page, true);
+      await expectReason(page, "Host disk headroom refused");
     });
     test("the CLI's smoke fails and says why", async () => {
       const { code, stdout } = await smoke(stackOf());
@@ -286,8 +290,11 @@ test.describe(
     test("says the Node cannot be reached", async ({ page }) => {
       await openNewSession(page, stackOf());
       await stopNode();
-      await tryToSend(page);
-      await expectReason(page, new RegExp(`${WEB} is offline`, "u"));
+      await tryToSend(page, false);
+      await expectReason(
+        page,
+        "The Node did not answer. Check that it is running.",
+      );
     });
   },
 );
