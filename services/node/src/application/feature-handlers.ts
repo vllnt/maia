@@ -19,6 +19,7 @@ import {
   connectionAccountsDirectory,
   type ConnectionRequest,
   executeConnectionRequest,
+  startHarnessAutoUpdate,
 } from "../connection/index.js";
 import {
   adoptionGuardOf,
@@ -414,6 +415,10 @@ const connectionServices = (services: ControlServices) => {
     },
   };
 };
+
+/** Keeps each CLI whose policy is `auto` current, for the life of the caller's scope. */
+export const startConnectionUpkeep = (services: ControlServices) =>
+  startHarnessAutoUpdate(connectionServices(services));
 
 export const executeConnectionControlRequest = (
   services: ControlServices,
@@ -842,6 +847,13 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       services.database,
       request,
       context.invocationCredential,
+    ),
+  sessionTools: () =>
+    Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "A Session reads its tools with its own Session credential; this Node has no operator view of them.",
+      ),
     ),
   skillsSync: (services, request, context) =>
     executeSkillsSyncRequest(services, request, context.invocationCredential),

@@ -13,6 +13,12 @@ maia --json project discover
 
 To add one, register it: `maia project register <path>`.
 
+## In the app
+
+The app shows the same list in three places: the **New Project** sheet (press **+** beside Projects in the sidebar), the Projects step of the onboarding, and **Settings → Workspace** under its Projects. Each names the machine it looked on. Type in **Search** to narrow it by name, path or remote, tick the repositories you want, and read the line beside the button: it says what one press adds. **Add** then registers each one as its own Project, with its own receipt. If the Node refuses one (its folder is gone, say), the others still go in and the refusal says why. The list reads the Node again afterwards, so an added repository leaves it.
+
+The list shows nothing when the Node found nothing new, or when the Node is older than this read.
+
 ## Where Maia looks
 
 The Node looks under the home folder of the user it runs as, in these folders when they exist:

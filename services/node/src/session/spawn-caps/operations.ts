@@ -15,6 +15,7 @@ import { wrapStoreRead, wrapStoreWrite } from "../../storage/journal/index.js";
 import type { PreviewProofs } from "../preview-proof/index.js";
 
 import {
+  capsAdmitChildAt,
   readSpawnCaps,
   readSpawnChildren,
   readSpawnDepth,
@@ -34,6 +35,14 @@ type SpawnCapsResult = Extract<
 >;
 
 export type SpawnCapsDatabaseOperations = {
+  /**
+   * Reads whether the spawn depth cap admits a child of this Session now:
+   * the Node shows child-creation tools to no Session the cap would refuse.
+   * The create transaction decides.
+   */
+  readonly capsAdmitChildOf: (
+    sessionId: string,
+  ) => Effect.Effect<boolean, NodeRuntimeError>;
   /** Reads whether the caps admit one more child a Session's credential creates under `parentSessionId` now; the create transaction decides. */
   readonly checkSessionChildCaps: (
     parentSessionId: string,
@@ -83,6 +92,10 @@ export const makeSpawnCapsDatabaseOperations = ({
   previewProofs,
   semaphore,
 }: SpawnCapsDatabaseInput): SpawnCapsDatabaseOperations => ({
+  capsAdmitChildOf: (sessionId) =>
+    wrapStoreRead(() =>
+      capsAdmitChildAt(database, readSpawnDepth(database, sessionId) ?? 0),
+    ),
   checkSessionChildCaps: (parentSessionId) =>
     wrapStoreRead(() => {
       requireSessionChildCaps(database, parentSessionId);

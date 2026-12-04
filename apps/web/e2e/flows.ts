@@ -370,6 +370,14 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F5",
   }),
   shell({
+    id: "found-projects",
+    operations: ["project.discover", "project.register"],
+    routeKinds: ["workspace", "project", "settings"],
+    title:
+      "The repositories the Node found: search, tick, one press adds each as a Project",
+    userFlow: "F5",
+  }),
+  shell({
     id: "project-home",
     operations: [
       "agents.list",
@@ -627,6 +635,15 @@ export const FLOWS: readonly Flow[] = [
     routeKinds: ["workspace"],
     title:
       "The shell's Node is starting: the UI waits, then opens the Workspace",
+    userFlow: "F13",
+  }),
+  shell({
+    ...NATIVE,
+    id: "host-node-failed",
+    operations: [],
+    routeKinds: [],
+    title:
+      "The shell could not set up or start its Node: one sentence, Try again and Copy details, no command",
     userFlow: "F13",
   }),
   shell({

@@ -1,0 +1,21 @@
+export {
+  type HarnessChangeBlockedReason,
+  type HarnessChangePreview,
+  type HarnessInstallConfirmParameters,
+  harnessInstallConfirmParametersSchema,
+  type HarnessInstallConfirmResult,
+  harnessInstallConfirmResultSchema,
+  type HarnessInstallPreviewParameters,
+  harnessInstallPreviewParametersSchema,
+  type HarnessInstallPreviewResult,
+  harnessInstallPreviewResultSchema,
+  type HarnessUpdateConfirmParameters,
+  harnessUpdateConfirmParametersSchema,
+  type HarnessUpdateConfirmResult,
+  harnessUpdateConfirmResultSchema,
+  type HarnessUpdatePreviewParameters,
+  harnessUpdatePreviewParametersSchema,
+  type HarnessUpdatePreviewResult,
+  harnessUpdatePreviewResultSchema,
+} from "./contract.js";
+export { HARNESS_INSTALL_FEATURE } from "./feature.js";

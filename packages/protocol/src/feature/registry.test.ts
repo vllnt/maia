@@ -92,6 +92,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       "pairing",
       "principal",
       "execution",
+      "harness-install",
       "harness-installed",
       "runtime",
       "hold",
@@ -107,6 +108,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       "secret",
       "session-command",
       "project-page",
+      "session-tool",
     ],
   );
   assert.equal(MAIA_FEATURE_REGISTRY[0], VOICE_FEATURE);
@@ -117,7 +119,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 349);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 354);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -203,6 +205,8 @@ test("requires native confirmation exactly for consequential and destructive ris
       "execution.command.run",
       "execution.relocation.apply",
       "execution.worktree.remove.apply",
+      "harness.install.confirm",
+      "harness.update.confirm",
       "hold.place.confirm",
       "hold.release.confirm",
       "integration.remove.claude-code",
@@ -326,7 +330,7 @@ test("versions every Desktop feature by its identifier", () => {
 });
 
 test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(desktopOperations.length, 140);
+  assert.equal(desktopOperations.length, 144);
   assert.equal(
     desktopOperations.every(
       ({ policy, projections, sdk }) =>
@@ -379,6 +383,8 @@ test("gates exactly the consequential and destructive catalog operations nativel
       ["routine.disable.confirm", "consequential"],
       ["routine.run.confirm", "consequential"],
       ["webhooks.change.confirm", "consequential"],
+      ["harness.install.confirm", "consequential"],
+      ["harness.update.confirm", "consequential"],
     ],
   );
   assert.equal(
@@ -787,7 +793,11 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "goal.show",
       "goal.transition",
       "goal.update",
+      "harness.install.confirm",
+      "harness.install.preview",
       "harness.installed.list",
+      "harness.update.confirm",
+      "harness.update.preview",
       "hold.list",
       "inbox.list",
       "inbox.show",

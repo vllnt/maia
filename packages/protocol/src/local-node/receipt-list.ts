@@ -59,6 +59,8 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "goal.set",
   "goal.transition",
   "goal.update",
+  "harness.install.confirm",
+  "harness.update.confirm",
   "hold.place.confirm",
   "hold.release.confirm",
   "inbox.respond",
