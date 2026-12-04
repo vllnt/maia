@@ -7,6 +7,7 @@ import { type Front, startFront } from "../scripts/front.ts";
 import { webPorts } from "../scripts/ports.ts";
 
 import { CODEX_DRIVER_SOURCE } from "./codex-driver.ts";
+import type { ProjectKey } from "./fixture.ts";
 import {
   type NodeOptions,
   pairingLink,
@@ -14,7 +15,7 @@ import {
   type TestNode,
 } from "./node.ts";
 import { appendRunLog } from "./run-log.ts";
-import { type Seeded, seedNode } from "./seed.ts";
+import { seedBare, type Seeded, seedNode } from "./seed.ts";
 
 /**
  * What a spec reads of a running stack: the front's origin, the test Node's
@@ -28,11 +29,15 @@ export type StackView = {
   readonly seeded: Seeded;
 };
 
-/** A stack this process started: the view plus what stops it. */
-export type Stack = StackView & {
+/** A stack this process started, with what its seed made, and what stops it. */
+export type StackOf<TSeeded> = {
   readonly front: Front;
   readonly node: TestNode;
+  readonly seeded: TSeeded;
 };
+
+/** A stack this process started: the view plus what stops it. */
+export type Stack = StackView & StackOf<Seeded>;
 
 /**
  * Where the app lives under the front, the one place a spec builds an app
@@ -81,14 +86,25 @@ const freePort = () =>
 export const startStack = async (
   options?: NodeOptions,
   appPort: number = webPorts().e2e.next,
-): Promise<Stack> => {
+): Promise<Stack> =>
+  startSeeded(
+    async (node) =>
+      seedNode(node, { codex: options?.codexDriver !== undefined }),
+    options,
+    appPort,
+  );
+
+/** A stack whose Node `seed` fills: the front starts once the seed ends. */
+const startSeeded = async <TSeeded>(
+  seed: (node: TestNode) => Promise<TSeeded>,
+  options?: NodeOptions,
+  appPort: number = webPorts().e2e.next,
+): Promise<StackOf<TSeeded>> => {
   const nextPort = appPort;
   const port = await freePort();
   const node = await startNode(`https://127.0.0.1:${String(port)}`, options);
   try {
-    const seeded = await seedNode(node, {
-      codex: options?.codexDriver !== undefined,
-    });
+    const seeded = await seed(node);
     const nodePort = Number(new URL(node.origin).port);
     const front = await startFront({
       nextPort,
@@ -108,17 +124,29 @@ export const startStack = async (
   }
 };
 
-export const stopStack = async (stack: Stack | undefined) => {
+/**
+ * A stack with the Web and Docs Projects alone (`seedBare`), for a spec that
+ * changes the Node or a Project: `codex` names the Projects the stand-in
+ * Codex runs, and needs `options.codexDriver`.
+ */
+export const startBareStack = async (
+  options: NodeOptions,
+  codex: readonly ProjectKey[] = [],
+) => startSeeded(async (node) => seedBare(node, codex), options);
+
+export const stopStack = async (
+  stack: Pick<Stack, "front" | "node"> | undefined,
+) => {
   await stack?.front.close();
   await stack?.node.stop();
 };
 
 /** A fresh sign-in link for the front, as `maia panel open` prints it. */
-export const freshLink = ({ front, node }: StackView) =>
+export const freshLink = ({ front, node }: Pick<StackView, "front" | "node">) =>
   pairingLink(node, front.origin);
 
 /** A fresh sign-in code: a code works once. */
-export const freshCode = async (view: StackView) =>
+export const freshCode = async (view: Pick<StackView, "front" | "node">) =>
   new URL(await freshLink(view)).hash.replace("#code=", "");
 
 const SHARED_FILE = fileURLToPath(
