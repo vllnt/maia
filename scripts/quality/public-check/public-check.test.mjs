@@ -19,8 +19,11 @@ import {
   runIsolatedGit,
 } from "../../lib/process.mjs";
 
-import { isPlaceholderAddress } from "./history.mjs";
-import { dependencyBotSignOff, maskAddress } from "./identity.mjs";
+import {
+  dependencyBotSignOff,
+  isPlaceholderAddress,
+  maskAddress,
+} from "./identity.mjs";
 import {
   formatReport,
   formatWorkList,

@@ -5,7 +5,7 @@ import process from "node:process";
 import { gitFixtureLocalEnvironmentVariables } from "../../lib/git-fixture-environment.mjs";
 import { runRepositoryGit } from "../../lib/process.mjs";
 
-import { splitObject } from "./identity.mjs";
+import { addressesIn, splitObject } from "./identity.mjs";
 
 /**
  * The one pass over the repository's history: every object every ref
@@ -18,40 +18,6 @@ import { splitObject } from "./identity.mjs";
 
 /** A ref the scan leaves out: the stash is local work, never pushed. */
 const localReferences = new Set(["refs/stash"]);
-
-/** An address as text holds one: a local part, `@`, a dotted domain. */
-const addressPattern = /[\w%+.-]+@(?:[a-z\d-]+\.)+[a-z]{2,}(?![\w-])/giu;
-
-/**
- * Whether an address may stay: a placeholder domain (RFC 2606 names,
- * `example.<tld>`, and the special-use `internal`, `local`, `lan` and
- * `home.arpa`), a noreply form, or text that names no mailbox.
- * @param {string} address
- */
-export const isPlaceholderAddress = (address) => {
-  const [local = "", domain = ""] = address.toLowerCase().split("@");
-  // Text shaped like an address that names no mailbox: an SSH remote
-  // (`git@host`), a systemd unit instance, an image at a pixel density, a
-  // patch, diff or tarball file name (`query-string@7.1.3.patch`).
-  const noMailbox =
-    local === "git" ||
-    /\.(?:diff|gif|jpe?g|mount|patch|png|service|slice|socket|svg|target|tgz|timer|webp)$/u.test(
-      domain,
-    );
-  return (
-    noMailbox ||
-    /(?:^|\.)(?:example|home\.arpa|internal|invalid|lan|local|localhost|test)$/u.test(
-      domain,
-    ) ||
-    /(?:^|\.)example\.[a-z]+$/u.test(domain) ||
-    domain === "users.noreply.github.com" ||
-    // GitHub's own service addresses, which the identity check allows.
-    ["noreply@github.com", "support@github.com"].includes(
-      `${local}@${domain}`,
-    ) ||
-    /^no-?reply$/u.test(local)
-  );
-};
 
 /**
  * @param {string} gitDirectory @param {ReadonlyArray<string>} arguments_
@@ -201,22 +167,6 @@ const streamObjects = (gitDirectory, visit) =>
 
 /** @param {Buffer} body */
 const decode = (body) => body.toString(body.includes(0) ? "latin1" : "utf8");
-
-/**
- * The 1-based lines of a text with an address outside placeholder domains.
- * @param {string} text
- * @returns {ReadonlyArray<Readonly<{ address: string; line: number }>>}
- */
-const addressesIn = (text) => {
-  if (!text.includes("@")) return [];
-  return text.split("\n").flatMap((line, index) => {
-    if (!line.includes("@")) return [];
-    return [...line.matchAll(addressPattern)]
-      .map(([address]) => address)
-      .filter((address) => !isPlaceholderAddress(address))
-      .map((address) => ({ address, line: index + 1 }));
-  });
-};
 
 /**
  * @typedef {Readonly<{ address: string; object: string; role: string }>} Identity

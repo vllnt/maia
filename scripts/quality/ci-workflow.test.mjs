@@ -990,6 +990,33 @@ void test("the growth job checks the addresses of the commits each event adds, a
   );
 });
 
+void test("a push's zero before-SHA (a new branch) reads the head commit alone", (context) => {
+  const step = workflowStep(workflowJob("growth"), identityStepName);
+  const bin = mkdtempSync(`${tmpdir()}/identity-step-`);
+  context.after(() => {
+    rmSync(bin, { force: true, recursive: true });
+  });
+  writeFileSync(`${bin}/node`, '#!/bin/sh\necho "$@"\n');
+  chmodSync(`${bin}/node`, 0o755);
+  const head = "b".repeat(40);
+  const argumentsFor = (/** @type {string} */ base) =>
+    spawnSync("bash", ["-e", "-c", String(step.run)], {
+      encoding: "utf8",
+      env: {
+        ["IDENTITY_BASE"]: base,
+        ["IDENTITY_HEAD"]: head,
+        ["PATH"]: `${bin}:${env.PATH ?? ""}`,
+      },
+    }).stdout.trim();
+  const command = "scripts/quality/change-guard.mjs identity";
+  assert.equal(
+    argumentsFor("0".repeat(40)),
+    `${command} --base ${head}^ --head ${head}`,
+  );
+  const base = "a0".repeat(20);
+  assert.equal(argumentsFor(base), `${command} --base ${base} --head ${head}`);
+});
+
 void test("a pull request's description repeats the acceptance trailers of its commits, read from the API with the job's token", () => {
   const step = workflowStep(workflowJob("growth"), trailersStepName);
   // A pull request has a description to read; a push and a merge group have

@@ -561,9 +561,12 @@ account's noreply address (`<id>+<login>@users.noreply.github.com`), a bot's
 noreply address, or GitHub's own `noreply` address as the committer of a web
 merge. The rules are those of the `identity` check of `pnpm public:check`
 (`scripts/quality/public-check/identity.mjs`), except that any account's
-noreply address passes, not only one `.mailmap` lists. A finding names the
-commit and the role and masks the address (`u***@e***.com`). To fix it, set
-the address once and rewrite the commits:
+noreply address passes, not only one `.mailmap` lists. The rest of each
+message, a trailer the rules do not own or a malformed one included, holds
+no address outside placeholder domains, as the `addresses` check reads it.
+A finding names the commit and the role or message line and masks the
+address (`u***@e***.com`). To fix it, set the address once and rewrite the
+commits (`git commit --amend` edits a message):
 
 ```sh
 git config user.email <id>+<login>@users.noreply.github.com
@@ -814,7 +817,7 @@ gains a check that no CI job runs, or when this table lacks one.
 | Secrets in the commits a change adds ([secret scan](#secret-scan))                                             | if installed | -                     | secret scan (ci.yml)                                                               |
 | Conventional commit subject                                                                                    | `commit-msg` | -                     | growth (pull request title)                                                        |
 | Commit signatures                                                                                              | -            | yes                   | repository ruleset                                                                 |
-| Commit addresses: author, committer and trailers are GitHub noreply ([commit identity](#commit-identity))      | -            | -                     | growth                                                                             |
+| Commit addresses: author, committer, trailers noreply, none in messages ([commit identity](#commit-identity))  | -            | -                     | growth                                                                             |
 | Deployment-specific identifiers ([genericity](#genericity-check))                                              | -            | yes                   | genericity workflow                                                                |
 | Format                                                                                                         | staged files | changed files         | static checks (whole repository)                                                   |
 | Lint policy                                                                                                    | staged files | yes                   | static checks                                                                      |

@@ -254,7 +254,7 @@ void test("fails a commit whose author is not a GitHub noreply address, masked, 
   const { lines, passed } = await identity(root, base);
   assert.equal(passed, false);
   assert.deepEqual(lines.slice(0, 2), [
-    "change-guard: Commit author, committer and trailer addresses failed",
+    "change-guard: Commit author, committer, trailer and message addresses failed",
     `  ${bad.slice(0, 8)} author u***@e***.com is not a GitHub noreply address`,
   ]);
   const text = lines.join("\n");
@@ -316,6 +316,123 @@ void test("reads the commits from the base to the head it is given, and none out
   assert.equal(await passes(identity(root, first, good)), false);
   assert.equal(await passes(identity(root, good, good)), true);
   await assert.rejects(identity(root, first, "missing"), /is not a commit/u);
+});
+
+/** A made-up mailbox outside placeholder domains, built so the tree holds none. */
+const mailbox = ["jane.doe", "corp-mail.com"].join("@");
+
+[
+  [
+    "a trailer with a space before the colon",
+    `Co-authored-by : Me <${mailbox}>`,
+  ],
+  ["an indented trailer", `  Co-authored-by: Me <${mailbox}>`],
+  ["a trailer without angle brackets", `Co-authored-by: ${mailbox}`],
+  ["a trailer the identity rules do not own", `Reported-by: Me <${mailbox}>`],
+  ["body text", `ping me at ${mailbox}`],
+].forEach(([place, line]) => {
+  void test(`fails an address in the message, masked: ${String(place)}`, async (context) => {
+    const root = createRepository(context);
+    const base = commit(root, { ["readme.md"]: "Plain notes.\n" });
+    const bad = commitAs(root, {
+      author: noreply,
+      committer: noreply,
+      message: `feat: pair\n\n${String(line)}`,
+    });
+    const { lines, passed } = await identity(root, base);
+    assert.equal(passed, false);
+    assert.deepEqual(lines.slice(1, 2), [
+      `  ${bad.slice(0, 8)} message line 3 holds the address j***@c***.com`,
+    ]);
+    assert.ok(!lines.join("\n").includes(mailbox), "never printed");
+  });
+});
+
+void test("passes a placeholder or noreply address in the message", async (context) => {
+  const root = createRepository(context);
+  const base = commit(root, { ["readme.md"]: "Plain notes.\n" });
+  commitAs(root, {
+    author: noreply,
+    committer: noreply,
+    message: `docs: notes\n\nWrite to ${personal} or ${noreply}.`,
+  });
+  const { lines, passed } = await identity(root, base);
+  assert.equal(passed, true, lines.join("\n"));
+});
+
+void test("reads both sides of a merge commit in the range", async (context) => {
+  const root = createRepository(context);
+  const base = commit(root, { ["readme.md"]: "Plain notes.\n" });
+  git(root, ["switch", "--quiet", "--create", "side"]);
+  const bad = commitAs(root, { author: personal, committer: noreply });
+  git(root, ["switch", "--quiet", "-"]);
+  git(root, [
+    "-c",
+    `user.email=${noreply}`,
+    "merge",
+    "--quiet",
+    "--no-ff",
+    "--no-edit",
+    "side",
+  ]);
+  const { lines, passed } = await identity(root, base);
+  assert.equal(passed, false);
+  assert.deepEqual(lines.slice(1, 2), [
+    `  ${bad.slice(0, 8)} author u***@e***.com is not a GitHub noreply address`,
+  ]);
+});
+
+void test("reads a domain in any case: an uppercase noreply passes, an uppercase personal address fails", async (context) => {
+  const root = createRepository(context);
+  const base = commit(root, { ["readme.md"]: "Plain notes.\n" });
+  const upper = noreply.replace(/@.*/u, "@USERS.NOREPLY.GITHUB.COM");
+  commitAs(root, { author: upper, committer: upper });
+  assert.equal(await passes(identity(root, base)), true);
+  const bad = commitAs(root, {
+    author: ["user", "EXAMPLE.COM"].join("@"),
+    committer: upper,
+  });
+  const { lines } = await identity(root, base);
+  assert.deepEqual(lines.slice(1, 2), [
+    `  ${bad.slice(0, 8)} author u***@E***.COM is not a GitHub noreply address`,
+  ]);
+});
+
+void test("fails a plus alias outside the noreply domain and an empty author address", async (context) => {
+  const root = createRepository(context);
+  const base = commit(root, { ["readme.md"]: "Plain notes.\n" });
+  const aliases = [
+    ["octo-person+github", "corp-mail.com"].join("@"),
+    ["1234567+octo-person", "noreply.github.com"].join("@"),
+  ].map((author) => commitAs(root, { author, committer: noreply }));
+  const empty = commitAs(root, { author: "", committer: noreply });
+  const { lines, passed } = await identity(root, base);
+  assert.equal(passed, false);
+  assert.deepEqual(
+    lines.slice(1, 4).toSorted(),
+    [
+      `  ${aliases[0]?.slice(0, 8) ?? ""} author o***@c***.com is not a GitHub noreply address`,
+      `  ${aliases[1]?.slice(0, 8) ?? ""} author 1***@n***.com is not a GitHub noreply address`,
+      `  ${empty.slice(0, 8)} author ***@***. is not a GitHub noreply address`,
+    ].toSorted(),
+  );
+});
+
+void test("after a force-push, reads the commits the new head adds, not the old head's", async (context) => {
+  const root = createRepository(context);
+  const first = commit(root, { ["readme.md"]: "Plain notes.\n" });
+  const oldBad = commitAs(root, { author: personal, committer: personal });
+  git(root, ["reset", "--quiet", "--hard", first]);
+  const rewritten = commitAs(root, { author: noreply, committer: noreply });
+  assert.equal(await passes(identity(root, oldBad, rewritten)), true);
+  const oldGood = rewritten;
+  git(root, ["reset", "--quiet", "--hard", first]);
+  const newBad = commitAs(root, { author: personal, committer: noreply });
+  const { lines, passed } = await identity(root, oldGood, newBad);
+  assert.equal(passed, false);
+  assert.deepEqual(lines.slice(1, 2), [
+    `  ${newBad.slice(0, 8)} author u***@e***.com is not a GitHub noreply address`,
+  ]);
 });
 
 /** The modules a file imports, by specifier. @param {string} source */

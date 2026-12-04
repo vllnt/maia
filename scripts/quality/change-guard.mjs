@@ -24,7 +24,8 @@ import {
  *   change-guard.mjs identity --base <commit> [--head <commit>]
  *       every commit from <commit> to the head names GitHub noreply
  *       addresses alone: author, committer and the trailers that name a
- *       person (the rules of the public check's identity check)
+ *       person (the rules of the public check's identity check), and its
+ *       message holds no other address outside placeholder domains
  *
  * Pull requests merge by squash, so the subject that lands on main is the
  * pull request title (the variable below); for any other event the subject
@@ -158,7 +159,7 @@ const selectCheck = ({ arguments_, environment, root }) => {
   if (positionals.length === 1 && positionals[0] === "identity" && base) {
     return {
       check: () => checkIdentities(root, base, head ?? "HEAD"),
-      name: "Commit author, committer and trailer addresses",
+      name: "Commit author, committer, trailer and message addresses",
     };
   }
   if (head !== undefined) throw new Error(usage);
