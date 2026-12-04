@@ -46,6 +46,7 @@ export {
   runWorkspaceSelect,
   runWorkspaceShow,
 } from "./commands.js";
+export { runProjectDiscover } from "./discover.js";
 export {
   runWorkspaceBranchesList,
   runWorkspaceCodeHostShow,

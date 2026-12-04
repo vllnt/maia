@@ -142,6 +142,13 @@ export type MaiaFeatureExposurePolicy = {
   readonly loopbackOnly?: true;
   readonly mobile: "sdk-client" | false;
   /**
+   * Kept from the paired reader role although it reads: an operator
+   * credential alone reaches it. A read that tells a credential about the host
+   * beyond the Node's own records (the folders on its disk) sets it, since
+   * a reader credential may be a bot's (D-355).
+   */
+  readonly operatorOnly?: true;
+  /**
    * A paired client's credential may call it, as far as its role allows: the
    * reader role holds the read operations, the operator role every one.
    * `false` keeps it away from both roles, for access setup changes and for

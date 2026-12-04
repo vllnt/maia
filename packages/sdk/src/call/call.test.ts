@@ -97,6 +97,56 @@ void test("the typed call sends a descriptor-bound read and returns its typed re
   ]);
 });
 
+const discovered = {
+  elapsedMilliseconds: 42,
+  limited: false,
+  method: "project.discover",
+  repositories: [
+    {
+      branch: "main",
+      lastActivityAt: "2026-12-01T10:00:00.000Z",
+      name: "web",
+      path: "/srv/code/web",
+      remote: { host: "example.com", repository: "team/web" },
+    },
+    { name: "notes", path: "/srv/code/notes" },
+  ],
+  roots: [
+    { path: "/srv/code", state: "scanned" },
+    { path: "/srv/src", state: "missing" },
+  ],
+} as const;
+
+void test("the typed call sends project.discover with its roots and rejects an answer with a relative path or an extra key", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(discovered, seen).call(
+      "project.discover",
+      { roots: ["/srv/work"] },
+      options,
+    ),
+    discovered,
+  );
+  assert.deepEqual(seen, [
+    { method: "project.discover", parameters: { roots: ["/srv/work"] } },
+  ]);
+  await assert.rejects(
+    clientFor({
+      ...discovered,
+      repositories: [{ name: "web", path: "code/web" }],
+    }).call("project.discover", {}, options),
+    hasCode("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor({ ...discovered, hostName: "machine" }).call(
+      "project.discover",
+      {},
+      options,
+    ),
+    hasCode("invalid_response"),
+  );
+});
+
 void test("the typed call verifies a command's receipt echoes its command ID and target", async () => {
   assert.deepEqual(
     await clientFor(renamed).call("session.rename", rename, options),
@@ -797,6 +847,7 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.spawn-caps.show",
     "session.spawn-caps.preview",
     "session.spawn-caps.confirm",
+    "project.discover",
     "workspace.branches.list",
     "workspace.code-host.show",
     "connection.executors.list",

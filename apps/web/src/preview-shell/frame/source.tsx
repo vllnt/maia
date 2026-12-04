@@ -60,6 +60,42 @@ export type WriteOutcome =
   | { readonly status: "done" }
   | { readonly status: "failed"; readonly text: string };
 
+/** Where a Session stands for Pause and Resume: stopped or not, and its open goal, which a pause holds. */
+export type SessionControl = {
+  /** Absent for a Session with no open goal: it has no Pause. */
+  readonly goal?: "active" | "blocked" | "paused";
+  readonly stopped: boolean;
+};
+
+/** What pausing a Session would stop, with its one confirmation; or why the Node will not pause it. */
+export type PausePreview =
+  | {
+      readonly confirm: (onOutcome: (outcome: WriteOutcome) => void) => void;
+      readonly status: "ready";
+      /** The open turns of the Session and the Sessions under it that the pause stops. */
+      readonly turns: number;
+    }
+  | { readonly status: "failed"; readonly text: string };
+
+/** How a page reads whether a pause holds a route's Session or it stopped, pauses it and resumes it. */
+export type ControlPort = {
+  readonly pause: (
+    route: Route,
+    onPreview: (preview: PausePreview) => void,
+  ) => void;
+  /** Hears none for a route that shows no Session yet. */
+  readonly read: (
+    route: Route,
+    onRead: (control?: SessionControl) => void,
+  ) => void;
+  readonly resume: (
+    route: Route,
+    onOutcome: (outcome: WriteOutcome) => void,
+  ) => void;
+  /** Changes each time the route's Session moves on the Node, so the page reads it again. */
+  readonly stampOf: (route: Route) => string | undefined;
+};
+
 /**
  * Where the shell stands with the Node: the page still starts, no Node signs
  * it in, the Node has not answered yet, its first read failed, or its data
@@ -129,6 +165,8 @@ export type ShellSource = {
     queued: { readonly id: string; readonly revision: string },
     onOutcome?: (outcome: WriteOutcome) => void,
   ) => void;
+  /** Pauses and resumes a route's Session; absent where nothing can. */
+  readonly control?: ControlPort;
   /**
    * A Workspace's data from the Node; the empty base for an id the Node does
    * not stand for. Without an id (a page outside a Workspace, as Settings),

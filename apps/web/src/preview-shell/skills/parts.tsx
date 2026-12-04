@@ -6,7 +6,6 @@ import type { ReactNode } from "react";
 
 import {
   ActionButton,
-  Chip,
   ConfirmDialog,
   Item,
   META_TEXT,
@@ -15,22 +14,16 @@ import {
   ROW_TEXT,
   SECONDARY,
   TAB,
-  TONE_TEXT,
 } from "../settings";
+import { TONE_TEXT } from "../settings";
 
 import {
-  type Badge,
   type FlowControls,
   type FlowState,
   type Level,
   LEVELS,
   type Missing,
 } from "./model";
-
-/** A status in words with its colour; colour never stands alone. */
-export const StatusChip = ({ badge }: { readonly badge: Badge }) => (
-  <Chip tone={badge.tone}>{badge.text}</Chip>
-);
 
 /** The words for what the Node lacks: what the part would show, not available yet. */
 export const MissingText = ({ missing }: { readonly missing: Missing }) => (
@@ -143,14 +136,14 @@ const Outcome = ({
     );
   if (state.step === "failed")
     return (
-      <p className={cn("mt-2", META_TEXT, TONE_TEXT.failed)} role="alert">
+      <p className={cn("mt-2", META_TEXT, TONE_TEXT.broken)} role="alert">
         {state.text}
       </p>
     );
   if (state.step === "review" && state.review.blocked !== undefined)
     return (
       <div className="mt-2 flex flex-col gap-y-2 sm:flex-row sm:items-center sm:gap-x-3">
-        <p className={cn("min-w-0", META_TEXT, TONE_TEXT.failed)} role="alert">
+        <p className={cn("min-w-0", META_TEXT, TONE_TEXT.broken)} role="alert">
           {state.review.blocked}
         </p>
         <ActionButton onClick={onCancel}>Dismiss</ActionButton>

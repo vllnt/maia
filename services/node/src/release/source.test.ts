@@ -17,6 +17,7 @@ const TOKEN = "ghp_secret_token_value";
 const VERSION = "0.1.0-nightly.20261023.1";
 const API = "https://api.github.com/repos/vllnt/maia";
 const ASSET_URL = `${API}/releases/assets/42`;
+const PUBLIC_SUMS_URL = `https://github.com/vllnt/maia/releases/download/v${VERSION}/SHA256SUMS`;
 
 type Answer = (
   request: HttpClientRequest.HttpClientRequest,
@@ -217,7 +218,7 @@ describe("release assets", () => {
 
   [401, 403, 404].forEach((status) => {
     it.effect(
-      `explains status ${String(status)} with the token to set, never the token itself`,
+      `explains status ${String(status)} with the token to check, never the token itself, and calls no repository private`,
       () =>
         Effect.gen(function* () {
           const { layer } = sourceWith(() => new Response("no", { status }));
@@ -225,9 +226,65 @@ describe("release assets", () => {
           expect(error).toMatchObject({ code: "release_failed" });
           expect(error.message).toContain("GH_TOKEN");
           expect(error.message).not.toContain(TOKEN);
+          expect(error.message).not.toContain("private");
         }),
     );
   });
+
+  it.effect(
+    "without a token, downloads from the public release address and asks the GitHub API nothing",
+    () =>
+      Effect.gen(function* () {
+        const target =
+          "https://release-assets.githubusercontent.com/github-production-release-asset/42?sig=abc";
+        const { layer, seen } = sourceWith(
+          (request) =>
+            request.url === PUBLIC_SUMS_URL
+              ? redirect(target)
+              : new Response("asset bytes"),
+          {},
+        );
+
+        const bytes = yield* fetchSums(layer);
+
+        expect(Buffer.from(bytes).toString()).toBe("asset bytes");
+        expect(seen.map(({ url }) => url)).toEqual([PUBLIC_SUMS_URL, target]);
+        seen.forEach((request) => {
+          expect(request.headers.authorization).toBeUndefined();
+        });
+      }),
+  );
+
+  [403, 429].forEach((status) => {
+    it.effect(
+      `without a token, reads status ${String(status)} as GitHub's limit, not a private repository`,
+      () =>
+        Effect.gen(function* () {
+          const { layer } = sourceWith(
+            () => new Response("no", { status }),
+            {},
+          );
+          const error = yield* Effect.flip(fetchSums(layer));
+          expect(error).toMatchObject({ code: "release_failed" });
+          expect(error.message).toContain("try again later");
+          expect(error.message).not.toContain("private");
+        }),
+    );
+  });
+
+  it.effect(
+    "without a token, reads status 404 as a release without the file",
+    () =>
+      Effect.gen(function* () {
+        const { layer } = sourceWith(
+          () => new Response("no", { status: 404 }),
+          {},
+        );
+        const error = yield* Effect.flip(fetchSums(layer));
+        expect(error).toMatchObject({ code: "release_refused" });
+        expect(error.message).toContain("has no");
+      }),
+  );
 
   it.effect("reports a server error with its status", () =>
     Effect.gen(function* () {

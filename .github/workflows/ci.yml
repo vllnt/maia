@@ -42,8 +42,9 @@ env:
 # A skipped job shows as skipped, and the scope job's log says why. The tests
 # start as soon as the scope job ends and build what they need themselves: they
 # do not wait for the quality jobs, so a lint failure does not skip them. A
-# failed scope job fails every job below instead of skipping it (they run
-# unless cancelled and begin by requiring the scope), so a skipped check always
+# scope job that does not succeed (it fails, is cancelled or overruns) skips
+# nothing: every job below runs every check, as if every scope output were
+# true, and says so (.github/actions/unknown-scope). So a skipped check always
 # means the change cannot affect it. A push to main whose commits passing pull
 # request or merge group runs already tested also skips the test jobs (the
 # tested output).
@@ -133,20 +134,16 @@ jobs:
     # About 2 minutes after the install.
     timeout-minutes: 10
     steps:
-      - name: Require the scope job
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-        run: |
-          if [ "$SCOPE_RESULT" != success ]; then
-            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
-            exit 1
-          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 100
           persist-credentials: false
           set-safe-directory: false
+      - name: Say whether the scope is known
+        uses: ./.github/actions/unknown-scope
+        with:
+          result: ${{ needs.scope.result }}
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
@@ -164,15 +161,18 @@ jobs:
       # file sizes. A finding stays until a commit removes it. A base older
       # than the fetched history gets a notice, not a failure: failing would
       # keep main red with no way out, and the scope then runs everything.
+      # When the scope job did not succeed, the last passing commit is
+      # unknown, so the step reads from the commit before the push instead
+      # of skipping: that is what the growth job reads too.
       - name: Check every commit since the last passing run for secrets and size
-        if: ${{ github.event_name == 'push' && needs.scope.outputs.base != '' }}
+        if: ${{ github.event_name == 'push' && (needs.scope.result != 'success' || needs.scope.outputs.base != '') }}
         env:
-          MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
+          MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.before }}
         run: |
           if git cat-file -e "$MAIA_CHANGE_BASE^{commit}" 2>/dev/null; then
             node scripts/quality/change-guard.mjs content --base "$MAIA_CHANGE_BASE"
           else
-            echo "::notice::The last passing commit $MAIA_CHANGE_BASE is older than the fetched history; the growth job read the pushed commit."
+            echo "::notice::The base commit $MAIA_CHANGE_BASE is not in the fetched history; the growth job read the pushed commit."
           fi
       - name: Run the static checks
         run: pnpm check:static
@@ -187,8 +187,14 @@ jobs:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The base the scope job found; every job that runs change-scope reads
+    # the same expression. Without it (the scope job did not succeed), a merge group
+    # reads its base commit from the event, the commit the scope job would
+    # have chosen. A push gets none, so change-scope runs every package: the
+    # commit before the push could miss what an earlier failed run left. A
+    # pull request diffs its merge commit and reads no base.
     env:
-      MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
+      MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
     strategy:
       fail-fast: false
       matrix:
@@ -198,20 +204,16 @@ jobs:
           - shard: other packages
             command: node scripts/quality/change-scope.mjs --exclude @maiaos/node turbo run lint
     steps:
-      - name: Require the scope job
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-        run: |
-          if [ "$SCOPE_RESULT" != success ]; then
-            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
-            exit 1
-          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 100
           persist-credentials: false
           set-safe-directory: false
+      - name: Say whether the scope is known
+        uses: ./.github/actions/unknown-scope
+        with:
+          result: ${{ needs.scope.result }}
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
@@ -243,20 +245,16 @@ jobs:
     # A cold Turborepo cache takes about 4 minutes on a hosted runner.
     timeout-minutes: 15
     steps:
-      - name: Require the scope job
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-        run: |
-          if [ "$SCOPE_RESULT" != success ]; then
-            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
-            exit 1
-          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 100
           persist-credentials: false
           set-safe-directory: false
+      - name: Say whether the scope is known
+        uses: ./.github/actions/unknown-scope
+        with:
+          result: ${{ needs.scope.result }}
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
@@ -280,7 +278,7 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Typecheck and build
         env:
-          MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
+          MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
         run: node scripts/quality/change-scope.mjs turbo run typecheck build
       # A pull request run tests the merge with its base, so a canary of the
       # branch head needs this record that the tested tree is the head's.
@@ -307,8 +305,9 @@ jobs:
 
   growth:
     name: Growth, secrets, file size and subject
-    # The growth budget, and the pre-commit secret and size guard and the
-    # commit-msg subject check that only Git hooks ran before. Each change on
+    # The growth budget, the pre-commit secret and size guard and the
+    # commit-msg subject check that only Git hooks ran before, and the
+    # addresses of the commits the change adds. Each change on
     # its own: a pull request against its merge commit's base parent, a merge
     # group entry against its commit's first parent, a push against the commit
     # before it. A new branch, or a force push whose previous commit this
@@ -369,6 +368,22 @@ jobs:
         env:
           GUARD_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || 'HEAD^1' }}
         run: node scripts/quality/change-guard.mjs content --base "$GUARD_BASE"
+      # Every commit the change adds names GitHub noreply addresses alone
+      # (scripts/quality/public-check/identity.mjs): its author, committer and
+      # Co-authored-by and Signed-off-by trailers. A pull request is read from
+      # its head, not the merge commit GitHub writes for the run; its commits
+      # stay on the host after a squash merge. The log masks every address.
+      - name: Check the addresses of the commits the change adds
+        if: ${{ !cancelled() }}
+        env:
+          IDENTITY_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.before }}
+          IDENTITY_HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event_name == 'merge_group' && github.event.merge_group.head_sha || github.event.after }}
+        run: |
+          case "$IDENTITY_BASE" in
+            *[!0]*) ;;
+            *) IDENTITY_BASE="$IDENTITY_HEAD^" ;;
+          esac
+          node scripts/quality/change-guard.mjs identity --base "$IDENTITY_BASE" --head "$IDENTITY_HEAD"
       # Pull requests merge by squash, so the subject that lands on main is the
       # pull request title; a merge group and a push hold it in HEAD. A title
       # edited after this run is not checked again until the next push; a
@@ -476,7 +491,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
+      MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
     strategy:
       fail-fast: false
       matrix:
@@ -484,20 +499,16 @@ jobs:
           - shard: tooling and packages
             command: pnpm test:tooling && node scripts/quality/change-scope.mjs --exclude @maiaos/node --exclude @maiaos/web turbo run test
     steps:
-      - name: Require the scope job
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-        run: |
-          if [ "$SCOPE_RESULT" != success ]; then
-            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
-            exit 1
-          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
           set-safe-directory: false
+      - name: Say whether the scope is known
+        uses: ./.github/actions/unknown-scope
+        with:
+          result: ${{ needs.scope.result }}
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
@@ -522,7 +533,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
+      MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
     strategy:
       # A pull request stops the other shards at the first failure; main runs them all.
       fail-fast: ${{ github.event_name == 'pull_request' }}
@@ -541,20 +552,16 @@ jobs:
           - shard: node 6/6
             command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=6/6
     steps:
-      - name: Require the scope job
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-        run: |
-          if [ "$SCOPE_RESULT" != success ]; then
-            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
-            exit 1
-          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 100
           persist-credentials: false
           set-safe-directory: false
+      - name: Say whether the scope is known
+        uses: ./.github/actions/unknown-scope
+        with:
+          result: ${{ needs.scope.result }}
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
@@ -592,7 +599,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base }}
+      MAIA_CHANGE_BASE: ${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}
     strategy:
       fail-fast: false
       matrix:
@@ -600,20 +607,16 @@ jobs:
           - shard: web
             command: VITEST_MAX_WORKERS=2 node scripts/quality/change-scope.mjs --include @maiaos/web turbo run test
     steps:
-      - name: Require the scope job
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-        run: |
-          if [ "$SCOPE_RESULT" != success ]; then
-            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
-            exit 1
-          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 100
           persist-credentials: false
           set-safe-directory: false
+      - name: Say whether the scope is known
+        uses: ./.github/actions/unknown-scope
+        with:
+          result: ${{ needs.scope.result }}
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
@@ -634,19 +637,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Require the scope job
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-        run: |
-          if [ "$SCOPE_RESULT" != success ]; then
-            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
-            exit 1
-          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           set-safe-directory: false
+      - name: Say whether the scope is known
+        uses: ./.github/actions/unknown-scope
+        with:
+          result: ${{ needs.scope.result }}
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
@@ -759,19 +758,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Require the scope job
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-        run: |
-          if [ "$SCOPE_RESULT" != success ]; then
-            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
-            exit 1
-          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           set-safe-directory: false
+      - name: Say whether the scope is known
+        uses: ./.github/actions/unknown-scope
+        with:
+          result: ${{ needs.scope.result }}
       # Below 6.12 the checks fall back to the helper's refusal, so a runner
       # with an older kernel fails here instead of passing with less.
       - name: Require Linux 6.12 or later
@@ -835,19 +830,15 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
-      - name: Require the scope job
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-        run: |
-          if [ "$SCOPE_RESULT" != success ]; then
-            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
-            exit 1
-          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           set-safe-directory: false
+      - name: Say whether the scope is known
+        uses: ./.github/actions/unknown-scope
+        with:
+          result: ${{ needs.scope.result }}
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
@@ -885,19 +876,15 @@ jobs:
       ARTIFACTS: ${{ github.workspace }}/.artifacts/npm
       VERSION: 0.0.0-canary.1
     steps:
-      - name: Require the scope job
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-        run: |
-          if [ "$SCOPE_RESULT" != success ]; then
-            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
-            exit 1
-          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           set-safe-directory: false
+      - name: Say whether the scope is known
+        uses: ./.github/actions/unknown-scope
+        with:
+          result: ${{ needs.scope.result }}
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
@@ -948,14 +935,6 @@ jobs:
       actions: read
       contents: read
     steps:
-      - name: Require the scope job
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-        run: |
-          if [ "$SCOPE_RESULT" != success ]; then
-            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
-            exit 1
-          fi
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -964,6 +943,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
           set-safe-directory: false
+      - name: Say whether the scope is known
+        uses: ./.github/actions/unknown-scope
+        with:
+          result: ${{ needs.scope.result }}
       - name: Install pnpm
         uses: ./.github/actions/install-pnpm
       - name: Install Node.js
@@ -1053,7 +1036,9 @@ jobs:
   # skipped. A skipped job counts as passed: the scope job decided the change
   # cannot affect it, or no macOS runner is named, or the pull request comes
   # from a fork, and the scope job says so. A
-  # failed or cancelled job does not count. A job added to this workflow must
+  # failed or cancelled job does not count. The scope job's own result does
+  # not count either: when it did not succeed, every job ran every check,
+  # and only a job that never waits for it may be skipped. A job added to this workflow must
   # be added to needs (a test fails when one is missing); the cancel-after
   # watchers are not, since they only cancel the run. It runs whatever the
   # other jobs did: after a failed job it would otherwise be skipped, and a
@@ -1094,25 +1079,38 @@ jobs:
             exit 1
           fi
           printf '%s\n' "$results"
+          # A scope job that did not succeed fails nothing by itself: every
+          # job that waits for it then ran every check and said so. Such a
+          # job must not be skipped then (the run was cancelled while the
+          # scope job ran, and nothing checked the change). browser-packages
+          # never waits for the scope job and runs on a push alone.
+          skipped='|skipped'
+          if ! grep -qx 'scope: success' <<< "$results"; then
+            echo "::warning title=Scope unknown::The scope job did not succeed, so every job ran every check; a job that waits for it fails the run if skipped."
+            skipped=''
+          fi
           # A here-string, never a pipe: grep stops at the first such line,
           # and under pipefail a writer cut off by that stop fails the
           # pipeline, which would read here as "every job passed".
-          if grep -qvE ': (success|skipped)$' <<< "$results"; then
-            echo "::error::A job neither passed nor was skipped."
+          if grep -qvE "^(scope: [a-z_]+|browser-packages: skipped|[^ ]+: (success$skipped))\$" <<< "$results"; then
+            echo "::error::A job failed, was cancelled, or was skipped while the scope was unknown."
             exit 1
           fi
 
   # A pull request run stops at its first failed gate so it frees its
   # runners; a push to main never does and runs every job to the end.
   # Each gate has its own watcher: it starts as soon as that gate ends, so the
-  # gate still reports failure, and the rest of the run reports cancelled. A
+  # gate still reports failure, and the rest of the run reports cancelled.
+  # failure() is true when any earlier job failed, the scope job too, so a
+  # watcher also reads its own gate's result: a failed scope job alone never
+  # cancels the run. A
   # fork's read-only token cannot cancel, so no watcher starts for it. The growth
   # budget by design never stops the tests, so it has no watcher.
 
   cancel-after-static:
     name: Cancel the run if Format and static checks fails
     needs: static
-    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ failure() && needs.static.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -1127,7 +1125,7 @@ jobs:
   cancel-after-lint:
     name: Cancel the run if Lint fails
     needs: lint
-    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ failure() && needs.lint.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -1142,7 +1140,7 @@ jobs:
   cancel-after-quality:
     name: Cancel the run if Typecheck and build fails
     needs: quality
-    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ failure() && needs.quality.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -1157,7 +1155,7 @@ jobs:
   cancel-after-test:
     name: Cancel the run if Package tests fails
     needs: test
-    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ failure() && needs.test.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -1172,7 +1170,7 @@ jobs:
   cancel-after-test-node:
     name: Cancel the run if Node package tests fails
     needs: test-node
-    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ failure() && needs.test-node.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -1187,7 +1185,7 @@ jobs:
   cancel-after-test-web:
     name: Cancel the run if Web package tests fails
     needs: test-web
-    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ failure() && needs.test-web.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -1202,7 +1200,7 @@ jobs:
   cancel-after-client-e2e:
     name: Cancel the run if Client renderer E2E fails
     needs: client-e2e
-    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ failure() && needs.client-e2e.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -1217,7 +1215,7 @@ jobs:
   cancel-after-native-host-linux:
     name: Cancel the run if Linux process host fails
     needs: native-host-linux
-    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ failure() && needs.native-host-linux.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -1232,7 +1230,7 @@ jobs:
   cancel-after-native-host-macos:
     name: Cancel the run if macOS process host fails
     needs: native-host-macos
-    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ failure() && needs.native-host-macos.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
@@ -1247,7 +1245,7 @@ jobs:
   cancel-after-release-tarballs:
     name: Cancel the run if Release tarballs hold no test switch fails
     needs: release-tarballs
-    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ failure() && needs.release-tarballs.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:

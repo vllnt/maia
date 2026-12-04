@@ -4,6 +4,7 @@ import * as Option from "effect/Option";
 
 /** The variables that stand in for `--node`, `--no-input` and `--profile`. */
 export type EnvironmentOptions = {
+  readonly noColor?: string;
   readonly node?: string;
   readonly noInput?: string;
   readonly profile?: string;
@@ -23,6 +24,7 @@ const readVariable = (name: string): Effect.Effect<string | undefined> =>
 export const environmentOptions: Effect.Effect<EnvironmentOptions> = Effect.gen(
   function* () {
     return {
+      noColor: yield* readVariable("NO_COLOR"),
       node: yield* readVariable("MAIA_NODE"),
       noInput: yield* readVariable("MAIA_NO_INPUT"),
       profile: yield* readVariable("MAIA_PROFILE"),

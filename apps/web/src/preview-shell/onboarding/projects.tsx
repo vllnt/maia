@@ -5,7 +5,6 @@ import { cn, Input } from "@vllnt/ui";
 import {
   ActionButton,
   Block,
-  Chip,
   INPUT,
   Item,
   ItemList,
@@ -16,6 +15,7 @@ import {
   ROW_TEXT,
   SECONDARY,
 } from "../settings";
+import { StatusChip } from "../settings";
 
 import type {
   Loadable,
@@ -139,7 +139,7 @@ const ProjectItem = ({ project }: { readonly project: ProjectRow }) => (
       </p>
     </div>
     {project.pending === true ? (
-      <Chip tone="needs-you">Registering</Chip>
+      <StatusChip tone="needs-you">Registering</StatusChip>
     ) : null}
   </Item>
 );

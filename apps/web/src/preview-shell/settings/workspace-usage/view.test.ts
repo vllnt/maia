@@ -148,9 +148,9 @@ describe("the limit", () => {
     const at = (credits: number) =>
       limitOf({ ...USAGE, limit: { ...USAGE.limit, credits } }, NOW).tone;
     const used = sum(USAGE.daily.credits.slice(-25));
-    expect(at(Math.ceil(used / 0.5))).toBe("muted");
+    expect(at(Math.ceil(used / 0.5))).toBe("off");
     expect(at(Math.ceil(used / 0.85))).toBe("needs-you");
-    expect(at(used)).toBe("failed");
+    expect(at(used)).toBe("broken");
   });
 });
 

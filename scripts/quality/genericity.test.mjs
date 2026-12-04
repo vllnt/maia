@@ -264,6 +264,35 @@ void test("finds a term in a commit message of the range and not beyond it", (co
   );
 });
 
+void test("finds a term in a file a commit of the range adds, even when a later commit removes it", (context) => {
+  const root = fixtureRepository(context, { ["a.txt"]: "a\n" });
+  /** @param {ReadonlyArray<string>} arguments_ */
+  const git = (arguments_) =>
+    runIsolatedGit({ arguments: arguments_, cwd: root }).trim();
+  writeFileSync(join(root, "notes.txt"), `fine\nsee ${term}\n`);
+  git(["add", "--all"]);
+  git(["commit", "--quiet", "--message", "docs: add notes"]);
+  const added = git(["rev-parse", "HEAD"]);
+  rmSync(join(root, "notes.txt"));
+  git(["add", "--all"]);
+  git(["commit", "--quiet", "--message", "docs: drop notes"]);
+  const environment = withTerms(term);
+  assert.equal(runGenericity({}, { environment, root }).status, "clean");
+  const verdict = runGenericity(
+    { commits: "HEAD~2..HEAD" },
+    { environment, root },
+  );
+  assert.deepEqual(verdict.lines.slice(0, -1), [
+    `commit ${added}: notes.txt:2`,
+  ]);
+  assert.equal(verdict.status, "failed");
+  assert.ok(!printed(verdict).includes(term));
+  assert.equal(
+    runGenericity({ commits: "HEAD~1..HEAD" }, { environment, root }).status,
+    "clean",
+  );
+});
+
 void test("treats an unreadable commit range as unverified, not a pass", (context) => {
   const root = fixtureRepository(context, { ["a.txt"]: "a\n" });
   const verdict = runGenericity(

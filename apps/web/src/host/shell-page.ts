@@ -1,5 +1,6 @@
+import { MaiaClientError } from "@maiaos/sdk";
 import type { SignInStatus } from "@maiaos/sdk/browser/effect";
-import type { ShellCapabilities } from "@maiaos/sdk/shell";
+import { pickShellFolder, type ShellCapabilities } from "@maiaos/sdk/shell";
 import {
   Effect,
   Fiber,
@@ -23,6 +24,7 @@ import {
   readNode,
   type ShellBridge,
   shellNodesOf,
+  type WriteFailure,
 } from "../connection";
 
 import {
@@ -58,8 +60,28 @@ export type NodeChoice = {
 export type HostPage = PageConnection & {
   /** Present where the host reaches more than one Node. */
   readonly nodes?: NodeChoice;
+  /**
+   * The host's folder chooser, on the page of the Node on the host's own
+   * machine alone: a folder chosen here means nothing to another machine's
+   * Node. `None` is a cancel.
+   */
+  readonly pickFolder?: Effect.Effect<Option.Option<string>, WriteFailure>;
   readonly shell?: ShellParts;
 };
+
+/** The shell's folder chooser as a page program; a refusal in words. */
+const folderChooserOf = (
+  bridge: ShellBridge,
+): Effect.Effect<Option.Option<string>, WriteFailure> =>
+  Effect.tryPromise({
+    catch: (error): WriteFailure => ({
+      text:
+        error instanceof MaiaClientError && error.code === "saturated"
+          ? "A folder chooser is already open."
+          : "The folder chooser did not open. Type the path instead.",
+    }),
+    try: () => pickShellFolder(bridge.command),
+  }).pipe(Effect.map(Option.fromNullishOr));
 
 /** A connection and the runtime every program of its page runs in. */
 const pageOf = (connection: ConnectionService): PageConnection => ({
@@ -107,12 +129,17 @@ const shellPagesOf = (
   const nodes: NodeSwitch<HostPage> = makeNodeSwitch(
     LOCAL_SHELL_NODE,
     (entry) => {
-      const page =
-        entry.key === LOCAL_SHELL_NODE.key
-          ? local
-          : pageOf(remoteConnectionOf(bridge, entry));
+      const own = entry.key === LOCAL_SHELL_NODE.key;
+      const page = own ? local : pageOf(remoteConnectionOf(bridge, entry));
       const choice = { current: entry, list, select: nodes.select };
-      return { ...page, nodes: choice, shell };
+      return {
+        ...page,
+        nodes: choice,
+        ...(own && shell.capabilities.folderPicker
+          ? { pickFolder: folderChooserOf(bridge) }
+          : {}),
+        shell,
+      };
     },
   );
   return nodes;

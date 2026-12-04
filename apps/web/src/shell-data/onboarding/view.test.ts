@@ -192,7 +192,7 @@ const lines = (result: ConnectionDetectResult) =>
   executorRowsOf(result, [], NOW).map(({ approveCommand }) => approveCommand);
 
 describe("the Executors step", () => {
-  it("shows each CLI with its version, sign-in and account", () => {
+  it("shows each CLI with its version, sign-in, account and readiness", () => {
     const rows = executorRowsOf(
       detection({}),
       records(
@@ -209,10 +209,15 @@ describe("the Executors step", () => {
         executorId: EXECUTOR_IDS.claudeCode,
         installed: true,
         label: "Claude Code",
+        readiness: "account-off",
         signIn: "signed-in",
         version: "2.1.0",
       },
-      expect.objectContaining({ installed: false, signIn: "signed-out" }),
+      expect.objectContaining({
+        installed: false,
+        readiness: "not-installed",
+        signIn: "signed-out",
+      }),
     ]);
   });
 
@@ -326,10 +331,10 @@ describe("the Machines step and the progress facts", () => {
         executors: ["Codex CLI"],
         name: "builder",
         state: "Ready",
-        tone: "done",
+        tone: "ok",
         version: "0.9.0",
       },
-      { executors: [], name: "fresh", state: "Install failed", tone: "failed" },
+      { executors: [], name: "fresh", state: "Install failed", tone: "broken" },
     ]);
     expect(machinesViewOf().machines).toEqual([]);
   });

@@ -198,6 +198,85 @@ describe("worker approvals", () => {
   );
 
   it.effect(
+    "takes one answer per question of a batch and hands each to the worker (TP-11)",
+    () =>
+      Effect.gen(function* () {
+        const { approvals } = yield* setup;
+        const asked = yield* Effect.forkChild(
+          approvals.ask({
+            ...question,
+            options: undefined,
+            questions: [
+              {
+                header: "Database",
+                options: [
+                  { label: "Postgres", optionId: "option_1" },
+                  { label: "SQLite", optionId: "option_2" },
+                ],
+                question: "Which one?",
+              },
+              {
+                multiSelect: true,
+                options: [
+                  { label: "Lint", optionId: "option_1" },
+                  { label: "Tests", optionId: "option_2" },
+                ],
+                question: "Which checks run?",
+              },
+            ],
+          }),
+        );
+        const pending = yield* pendingOf(approvals);
+        const answering = {
+          answer: "Which one? SQLite\nWhich checks run? Lint, Tests",
+          approvalId: pending.approvalId,
+          decision: "answer" as const,
+          requestDigest: pending.requestDigest,
+        };
+        const refused = yield* Effect.forEach(
+          [
+            { commandId: "command_text_only" },
+            { answers: [["SQLite"]], commandId: "command_one_answer" },
+            {
+              answers: [["Postgres", "SQLite"], ["Lint"]],
+              commandId: "command_two_for_one",
+            },
+          ],
+          (fields) =>
+            failureCode(
+              approvals.respond(OPERATOR, { ...answering, ...fields }),
+            ),
+        );
+        expect(refused).toEqual([
+          "frame_invalid",
+          "frame_invalid",
+          "frame_invalid",
+        ]);
+        const answered = yield* approvals.respond(OPERATOR, {
+          ...answering,
+          answers: [["SQLite"], ["Lint", "Tests"]],
+          commandId: "command_answers",
+        });
+        const recorded = "Which one?\nSQLite\n\nWhich checks run?\nLint, Tests";
+        expect(answered.approval.resolution?.answer).toBe(recorded);
+        expect(yield* Fiber.join(asked)).toEqual({
+          answer: recorded,
+          answers: [["SQLite"], ["Lint", "Tests"]],
+          decision: "answer",
+        });
+        expect(
+          yield* failureCode(
+            approvals.respond(OPERATOR, {
+              ...answering,
+              answers: [["Postgres"], ["Lint"]],
+              commandId: "command_answers",
+            }),
+          ),
+        ).toBe("storage_conflict");
+      }),
+  );
+
+  it.effect(
     "denies at expiry with a Node receipt, and a late answer is refused",
     () =>
       Effect.gen(function* () {
@@ -275,6 +354,86 @@ describe("worker approvals", () => {
         yield* Effect.forEach([...rest, admitted], (fiber) =>
           Fiber.interrupt(fiber),
         );
+      }),
+  );
+
+  it.effect(
+    "holds a question as long as one always was, and names what is too long to show",
+    () =>
+      Effect.gen(function* () {
+        const { approvals } = yield* setup;
+        const long = "q".repeat(1100);
+        const asked = yield* Effect.forkChild(
+          approvals.ask({
+            ...question,
+            options: undefined,
+            questions: [{ header: "h".repeat(1100), question: long }],
+            summary: `${"h".repeat(1100)}\n${long}`,
+          }),
+        );
+        const pending = yield* pendingOf(approvals);
+        expect(pending.questions?.[0]?.question).toBe(long);
+        yield* approvals.respond(OPERATOR, {
+          approvalId: pending.approvalId,
+          commandId: "command_deny_long",
+          decision: "deny",
+          requestDigest: pending.requestDigest,
+        });
+        yield* Fiber.join(asked);
+        const options = [
+          { label: "Postgres", optionId: "option_1" },
+          { label: "SQLite", optionId: "option_2" },
+        ];
+        const refused = yield* Effect.forEach(
+          [
+            {
+              questions: [
+                {
+                  options: options.map((option) => ({
+                    ...option,
+                    description: "d".repeat(1100),
+                  })),
+                  question: "Which one?",
+                },
+              ],
+              summary: "Which one?",
+            },
+            {
+              questions: [
+                {
+                  options: [
+                    { label: "l".repeat(241), optionId: "option_1" },
+                    { label: "SQLite", optionId: "option_2" },
+                  ],
+                  question: "Which one?",
+                },
+              ],
+              summary: "Which one?",
+            },
+            {
+              questions: [{ question: "q".repeat(8193) }],
+              summary: "q".repeat(8193),
+            },
+          ],
+          (fields) =>
+            approvals.ask({ ...question, options: undefined, ...fields }),
+        );
+        expect(refused).toEqual([
+          {
+            decision: "deny",
+            reason:
+              "An option description is too long to show a person; keep each to 1024 bytes.",
+          },
+          {
+            decision: "deny",
+            reason:
+              "An option label is too long to show a person; keep each to 240 bytes.",
+          },
+          {
+            decision: "deny",
+            reason: "The request is too long to show a person.",
+          },
+        ]);
       }),
   );
 

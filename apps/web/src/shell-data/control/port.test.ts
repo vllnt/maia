@@ -1,0 +1,109 @@
+import { Effect, Layer } from "effect";
+import { describe, expect, it } from "vitest";
+
+import { Connection, makeConnection } from "../../connection";
+import type { PausePreview, Route, SessionControl } from "../../preview-shell";
+import type { WriteOutcome } from "../../preview-shell/conversation";
+import { failedWith, fakePage } from "../../testing/fake-page";
+
+import { controlPortOf, type Fork, NO_SESSION, type SessionOf } from "./port";
+
+const ROUTE: Route = {
+  kind: "session",
+  projectId: "project_one",
+  sessionId: "session_one",
+  workspaceId: "workspace_one",
+};
+
+/** The snapshot holds no Session for the route yet. */
+const NO_ROW = undefined;
+
+const STOPPED = { id: "session_one", revision: "9", state: "stopped" };
+
+/** A Node that refuses every request with `text`. */
+const refusing = (text: string) =>
+  fakePage((sent) =>
+    failedWith(sent, { code: "storage_conflict", message: text }),
+  );
+
+/** A port over a Node, which counts the reads again it asks for. */
+const portOn = (sessionOf: SessionOf, page = refusing("No.")) => {
+  const refreshes: string[] = [];
+  const fork: Fork = (program, onDone) => {
+    void Effect.runPromise(
+      program.pipe(
+        Effect.provide(
+          Layer.succeed(Connection, makeConnection(page.platform)),
+        ),
+      ),
+    ).then(onDone);
+  };
+  const port = controlPortOf({
+    fork,
+    refresh: () => {
+      refreshes.push("refresh");
+    },
+    sessionOf,
+  });
+  return { port, refreshes };
+};
+
+const heard = <TValue>(
+  call: (onDone: (value: TValue) => void) => void,
+): Promise<TValue> =>
+  new Promise((resolve) => {
+    call(resolve);
+  });
+
+describe("controlPortOf", () => {
+  it("answers at once for a route with no Session yet", async () => {
+    const { port } = portOn(() => NO_ROW);
+    expect(port.stampOf(ROUTE)).toBeUndefined();
+    expect(
+      await heard<SessionControl | undefined>((onRead) => {
+        port.read(ROUTE, onRead);
+      }),
+    ).toBeUndefined();
+    expect(
+      await heard<PausePreview>((onPreview) => {
+        port.pause(ROUTE, onPreview);
+      }),
+    ).toEqual(NO_SESSION);
+    expect(
+      await heard<WriteOutcome>((onOutcome) => {
+        port.resume(ROUTE, onOutcome);
+      }),
+    ).toEqual(NO_SESSION);
+  });
+
+  it("stamps each read with the Session's state and revision, and reads a stopped Session as stopped", async () => {
+    const { port } = portOn(() => STOPPED);
+    expect(port.stampOf(ROUTE)).toBe("stopped:9");
+    expect(
+      await heard<SessionControl | undefined>((onRead) => {
+        port.read(ROUTE, onRead);
+      }),
+    ).toEqual({ stopped: true });
+  });
+
+  it("hears the Node's words when it refuses, and reads nothing again", async () => {
+    const { port, refreshes } = portOn(
+      () => STOPPED,
+      refusing("The Node keeps this Session as it is."),
+    );
+    expect(
+      await heard<WriteOutcome>((onOutcome) => {
+        port.resume(ROUTE, onOutcome);
+      }),
+    ).toEqual({
+      status: "failed",
+      text: "The Node did not say where the Session stands. Try again.",
+    });
+    expect(
+      await heard<PausePreview>((onPreview) => {
+        port.pause(ROUTE, onPreview);
+      }),
+    ).toMatchObject({ status: "failed" });
+    expect(refreshes).toEqual([]);
+  });
+});

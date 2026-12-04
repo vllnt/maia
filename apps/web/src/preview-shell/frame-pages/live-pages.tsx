@@ -169,7 +169,7 @@ export const ProjectRoutineForm = ({
   ) : null;
 };
 
-/** `p/<id>/routines`: the Project's Home, scrolled to its Routines. */
+/** `p/<id>/routines`: the Project's Automation, scrolled to its Routines. */
 export const ProjectRoutinesRedirect = ({
   projectId,
   workspaceId,
@@ -178,7 +178,7 @@ export const ProjectRoutinesRedirect = ({
   readonly workspaceId: string;
 }) => (
   <ShellRedirect
-    href={`${pathOf({ kind: "project", projectId, view: "home", workspaceId })}#${ROUTINES_ANCHOR}`}
+    href={`${pathOf({ kind: "project", projectId, view: "automation", workspaceId })}#${ROUTINES_ANCHOR}`}
   />
 );
 

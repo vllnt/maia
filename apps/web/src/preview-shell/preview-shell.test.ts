@@ -6,6 +6,11 @@ import { describe, expect, it } from "vitest";
 
 const APP = resolve(import.meta.dirname, "../..");
 const FORBIDDEN_PACKAGES = ["@maiaos/sdk", "@maiaos/client-core"];
+/**
+ * The status tones: plain data the web app and the CLI share, with no
+ * client, connection or Effect program behind it.
+ */
+const ALLOWED_PACKAGES = new Set(["@maiaos/client-core/status-tone"]);
 const FORBIDDEN_SCOPES = ["connection", "host", "sign-in"].map((scope) =>
   resolve(APP, "src", scope),
 );
@@ -85,11 +90,13 @@ describe("the frame and its pages", () => {
       const { files, packages } = reach(resolve(APP, entry));
       expect(files.length).toBeGreaterThan(5);
       expect(
-        packages.filter((name) =>
-          FORBIDDEN_PACKAGES.some(
-            (forbidden) =>
-              name === forbidden || name.startsWith(`${forbidden}/`),
-          ),
+        packages.filter(
+          (name) =>
+            !ALLOWED_PACKAGES.has(name) &&
+            FORBIDDEN_PACKAGES.some(
+              (forbidden) =>
+                name === forbidden || name.startsWith(`${forbidden}/`),
+            ),
         ),
       ).toEqual([]);
       expect(

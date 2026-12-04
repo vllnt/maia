@@ -46,7 +46,7 @@ import {
   PullRequestPane,
   TerminalPane,
 } from "./panes";
-import { HomePane, SettingsPane, UsagePane } from "./project";
+import { AutomationPane, HomePane, SettingsPane, UsagePane } from "./project";
 import { DockTabs, panelIdOf, tabIdOf } from "./tabs";
 
 const ICON_BUTTON =
@@ -240,7 +240,7 @@ export type DockAreaProps = {
   readonly usage?: ReactNode;
 };
 
-type ToolPane = Exclude<PaneKind, "home" | "settings" | "usage">;
+type ToolPane = Exclude<PaneKind, "automation" | "home" | "settings" | "usage">;
 type OfferedPane = Exclude<ToolPane, "terminal">;
 
 /** What the Node would need to fill each tool pane, in plain words. */
@@ -315,14 +315,13 @@ const PaneBody = ({
   tools,
   usage,
 }: BodyProps) => {
-  if (pane === "home")
+  if (pane === "home") return <HomePane goals={goals} sessions={sessions} />;
+  if (pane === "automation")
     return (
-      <HomePane
+      <AutomationPane
         agentHref={agentHref}
         agents={agents}
-        goals={goals}
         routines={routines}
-        sessions={sessions}
       />
     );
   if (pane === "settings") return <SettingsPane content={settings} />;

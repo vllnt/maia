@@ -405,6 +405,7 @@ const inventoryRows = [
   [1, "session.git.status", "call"],
   [1, "workspace.branches.list", "call"],
   [1, "workspace.code-host.show", "call"],
+  [1, "project.discover", "call"],
   [1, "turn.steer.preview", "call"],
   [1, "turn.steer.confirm", "call"],
   [1, "connection.executors.list", "call"],

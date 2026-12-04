@@ -1,7 +1,8 @@
+import type { StatusTone } from "@maiaos/client-core/status-tone";
+
 import type {
   ConnectionRecord,
   ConnectionUsage,
-  Tone,
   UsageUnavailableReason,
   UsageWindow,
 } from "..";
@@ -30,9 +31,9 @@ export const windowLabel = ({
 };
 
 /** Calm below 80%, a warning from 80%, a block at 100%. */
-export const usageTone = (percent: number): Tone => {
-  if (percent >= 100) return "failed";
-  return percent >= 80 ? "needs-you" : "muted";
+export const usageTone = (percent: number): StatusTone => {
+  if (percent >= 100) return "broken";
+  return percent >= 80 ? "needs-you" : "off";
 };
 
 export type MeterView = {
@@ -41,7 +42,7 @@ export type MeterView = {
   readonly label: string;
   readonly percent: number;
   readonly reset?: string;
-  readonly tone: Tone;
+  readonly tone: StatusTone;
 };
 
 /** One quota window as a meter row: the Node's figure, never recomputed. */
@@ -76,13 +77,13 @@ export const unavailableText = (
 export const connectionStatus = (
   { limitedUntil, state }: Pick<ConnectionRecord, "limitedUntil" | "state">,
   now: number,
-): { readonly label: string; readonly tone: Tone } => {
-  if (state === "disabled") return { label: "Disabled", tone: "muted" };
+): { readonly label: string; readonly tone: StatusTone } => {
+  if (state === "disabled") return { label: "Disabled", tone: "off" };
   const until =
     limitedUntil !== undefined && Date.parse(limitedUntil) > now
       ? relativeText(limitedUntil, now)
       : undefined;
   if (until !== undefined)
     return { label: `Limited, resumes ${until}`, tone: "needs-you" };
-  return { label: "Ready", tone: "done" };
+  return { label: "Ready", tone: "ok" };
 };

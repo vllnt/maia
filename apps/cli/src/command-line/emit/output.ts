@@ -25,6 +25,8 @@ const EXIT_OUTCOME_UNKNOWN = 76;
 const EXIT_PERMISSION = 77;
 
 export type CliIo = {
+  /** Status words take their tone's colour: see `colorOn`. */
+  readonly color?: boolean;
   /** The folder the command runs in; the process's own when absent. */
   readonly cwd?: string;
   /** A person is at the terminal and can answer prompts. */
@@ -42,6 +44,8 @@ export type CliIo = {
   /** Standard input is a terminal, whatever `--no-input` says: a command that reads it unasked would wait for a person. */
   readonly stdinIsTerminal?: boolean;
   readonly stdout: (text: string) => void;
+  /** Standard output is a terminal, not a pipe or a file. */
+  readonly stdoutIsTerminal?: boolean;
 };
 
 /** One command's output: its name and what it reports. */
