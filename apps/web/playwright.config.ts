@@ -94,7 +94,8 @@ export default defineConfig({
   ],
   testDir: "./e2e",
   // The export's specs need its static host: `playwright.export.config.ts` runs them.
-  testIgnore: "export/**",
+  // The primitives' journeys use no browser: `playwright.primitives.config.ts` runs them.
+  testIgnore: ["export/**", "primitives/**"],
   // The specs: `e2e/flows.test.ts` is a vitest check over them, not a spec.
   testMatch: "**/*.spec.ts",
   timeout: 60_000,
