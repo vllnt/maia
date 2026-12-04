@@ -10,6 +10,10 @@ import {
 } from "../envelope/effect-schema.js";
 
 import {
+  workspaceCodeHostRequestPayloadEffectSchemas,
+  workspaceCodeHostSuccessResultEffectSchemas,
+} from "./code-host-effect-schema.js";
+import {
   projectDiscoverRequestPayloadEffectSchemas,
   projectDiscoverSuccessResultEffectSchemas,
 } from "./discover-effect-schema.js";
@@ -785,6 +789,7 @@ export const projectWorkspaceRequestPayloadEffectSchema = Schema.Union([
     parameters: workspaceRepositoryAttachParametersEffectSchema,
   }),
   ...workspaceGitRequestPayloadEffectSchemas,
+  ...workspaceCodeHostRequestPayloadEffectSchemas,
   ...projectDiscoverRequestPayloadEffectSchemas,
 ]);
 
@@ -810,5 +815,6 @@ export const projectWorkspaceSuccessResultEffectSchema = Schema.Union([
   workspaceShowResultEffectSchema,
   workspaceRepositoryAttachResultEffectSchema,
   ...workspaceGitSuccessResultEffectSchemas,
+  ...workspaceCodeHostSuccessResultEffectSchemas,
   ...projectDiscoverSuccessResultEffectSchemas,
 ]);

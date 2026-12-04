@@ -33,4 +33,4 @@ export { noRoomOf, noRoomOfError, noRoomText } from "./room";
 export type { ShellBridge } from "./shell";
 export { makeShellConnection, shellNodesOf } from "./shell";
 export type { WriteCall, WriteFailure } from "./write";
-export { failureText, writeNode } from "./write";
+export { failureText, writeFailureOf, writeNode } from "./write";

@@ -402,6 +402,9 @@ import type {
   ProjectShowParameters,
   ProjectWorkspaceResult,
   WorkspaceBranchesListParameters,
+  WorkspaceCodeHostAccessShowParameters,
+  WorkspaceCodeHostIssuesListParameters,
+  WorkspaceCodeHostPullRequestsListParameters,
   WorkspaceCodeHostShowParameters,
   WorkspaceContextShowParameters,
   WorkspaceListParameters,
@@ -1362,6 +1365,18 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"webhooks.deliveries", WebhooksDeliveriesParameters>
   | LocalNodeRequest<"webhooks.list", WebhooksListParameters>
   | LocalNodeRequest<"workspace.branches.list", WorkspaceBranchesListParameters>
+  | LocalNodeRequest<
+      "workspace.code-host.access.show",
+      WorkspaceCodeHostAccessShowParameters
+    >
+  | LocalNodeRequest<
+      "workspace.code-host.issues.list",
+      WorkspaceCodeHostIssuesListParameters
+    >
+  | LocalNodeRequest<
+      "workspace.code-host.pull-requests.list",
+      WorkspaceCodeHostPullRequestsListParameters
+    >
   | LocalNodeRequest<
       "workspace.code-host.show",
       WorkspaceCodeHostShowParameters

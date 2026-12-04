@@ -148,7 +148,6 @@ export const SURFACE_BASELINE: Partial<
   ["project.rename.preview"]: "SP-R12",
   ["project.show"]: "SP-W16",
   ["provider.pool.list"]: "SP-W22",
-  ["receipt.get"]: "SP-W24",
   ["receipt.list"]: "SP-W24",
   ["reference.resolve"]: "SP-W34",
   ["routine.move.confirm"]: "SP-W39",

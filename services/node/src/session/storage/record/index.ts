@@ -31,7 +31,11 @@ export {
   sessionStartRequestDigest,
 } from "./request-digest.js";
 export { sessionRuntimeProfile } from "./runtime-profile.js";
-export { defaultSessionTitle, managerSessionTitle } from "./title.js";
+export {
+  defaultSessionTitle,
+  forkSessionTitle,
+  managerSessionTitle,
+} from "./title.js";
 export {
   inTransaction,
   markSessionStopped,

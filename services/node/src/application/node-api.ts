@@ -35,6 +35,7 @@ import type {
   ExecutionWorktreeGitAdapter,
 } from "../execution/index.js";
 import type { GithubHostReader } from "../github/host/index.js";
+import type { CodeHostListing } from "../github/listing/index.js";
 import type { CodexRuntimeProbeService } from "../harness/codex/index.js";
 import type { ExecutorRegistry } from "../harness/conversation/index.js";
 import type { InstalledHarnessScanner } from "../harness/installed/index.js";
@@ -78,6 +79,7 @@ import {
 
 export type NodeApiResources = {
   readonly availability: UpdateAvailability;
+  readonly codeHostListing?: CodeHostListing;
   readonly codex: CodexRuntimeProbeService;
   readonly connectionUsage?: ConnectionUsageService;
   readonly database: NodeDatabaseResource;
@@ -120,6 +122,12 @@ const vendorTools = (resources: NodeApiResources) => ({
   vendorCli: resources.vendorCli,
 });
 
+/** The host's `gh` reader and the code host lists over it, where the Node composes them. */
+const githubTools = ({ codeHostListing, githubHost }: NodeApiResources) => ({
+  ...(githubHost === undefined ? {} : { githubHost }),
+  ...(codeHostListing === undefined ? {} : { codeHostListing }),
+});
+
 const optionalControlServices = (resources: NodeApiResources) => ({
   approvals: resources.database.approvals,
   availability: resources.availability,
@@ -134,9 +142,7 @@ const optionalControlServices = (resources: NodeApiResources) => ({
   ...(resources.discovery === undefined
     ? {}
     : { discovery: resources.discovery }),
-  ...(resources.githubHost === undefined
-    ? {}
-    : { githubHost: resources.githubHost }),
+  ...githubTools(resources),
   ...(resources.input.options.definitions === undefined
     ? {}
     : { definitions: resources.input.options.definitions }),

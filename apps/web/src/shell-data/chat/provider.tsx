@@ -48,7 +48,6 @@ import {
   previewSwitch,
   readChangedFiles,
   readPlacementRefusals,
-  startSuccessor,
 } from "./programs";
 
 type Files = ReadonlyMap<string, readonly string[]>;
@@ -182,21 +181,13 @@ const previewOf = ({
         view: { preview: switchViewOf(preview, target), status: "ready" },
       }));
 
-/** Confirms the held preview under its own command id and starts the new Session it names. */
+/** Confirms the held preview under its own command id; the confirmation starts the new Session and hands it the conversation. */
 const confirmOf = (
   preview: Preview,
 ): Effect.Effect<ForkState, WriteFailure, Connection> =>
   "fork" in preview
-    ? confirmFork(preview.fork).pipe(
-        Effect.tap(({ session }) =>
-          startSuccessor(preview.fork.commandId, session),
-        ),
-        Effect.map((result) => forkedOf(result)),
-      )
+    ? confirmFork(preview.fork).pipe(Effect.map((result) => forkedOf(result)))
     : confirmSwitch(preview.switch).pipe(
-        Effect.tap(({ session }) =>
-          startSuccessor(preview.switch.commandId, session),
-        ),
         Effect.map((result) => forkedOf(result, preview.target)),
       );
 

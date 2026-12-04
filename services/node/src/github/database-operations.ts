@@ -4,7 +4,7 @@ import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import { Crypto, Effect, type Semaphore } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
-import { wrapStoreWrite } from "../storage/journal/index.js";
+import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import type {
@@ -15,6 +15,8 @@ import type {
 import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
 import {
   insertEvents,
+  linkedSessionsOf,
+  type LinkedSessionsQuery,
   listEventKeys,
   listWatchedLinks,
   type RecordedEvent,
@@ -37,6 +39,10 @@ export type GithubDatabaseOperations = {
   readonly knownPrEvents: (
     linkId: string,
   ) => Effect.Effect<ReadonlySet<string>, NodeRuntimeError>;
+  /** The Session linked to each of a repository's pull requests, by number. */
+  readonly linkedPrSessions: (
+    query: LinkedSessionsQuery,
+  ) => Effect.Effect<ReadonlyMap<number, string>, NodeRuntimeError>;
   readonly listWatchedPrLinks: Effect.Effect<
     readonly WatchedLink[],
     NodeRuntimeError
@@ -139,6 +145,8 @@ export const makeGithubDatabaseOperations = ({
         request,
       ),
     ),
+  linkedPrSessions: (query) =>
+    wrapStoreRead(() => linkedSessionsOf(database, query)),
   replayGithubRequest: (actorId, request) =>
     wrapStoreWrite(semaphore, Effect.void, () =>
       replayGithubStoreRequest({ actorId, database }, request),

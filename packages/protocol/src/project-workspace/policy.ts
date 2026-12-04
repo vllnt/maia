@@ -48,3 +48,8 @@ export const MAX_WORKSPACE_BRANCH_NAME_BYTES = 1024;
 export const KNOWN_CODE_HOSTS = [
   { host: "github.com", kind: "github" },
 ] as const;
+
+/** The most pull requests or issues one code host list page returns. */
+export const MAX_CODE_HOST_LIST_PAGE = 50;
+/** The most labels and the most assignees one issue shows. */
+export const MAX_CODE_HOST_LIST_LABELS = 10;

@@ -7,7 +7,13 @@ import {
   type SessionStartResult,
   type TurnSendResult,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import {
+  handOffToSuccessor,
+  SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS,
+  type SuccessorClient,
+  SuccessorNotRunning,
+} from "@maiaos/sdk/node/effect";
+import * as Crypto from "effect/Crypto";
 import * as Effect from "effect/Effect";
 
 import {
@@ -32,6 +38,7 @@ import {
 import {
   type CliNodeCall,
   type CliNodeEffect,
+  type CliNodeResult,
   commandIdentifier,
 } from "../../local-node/index.js";
 
@@ -62,6 +69,7 @@ type Fork =
   | LocalNodeCallResult<"session.fork.confirm">
   | LocalNodeCallResult<"session.switch.confirm">;
 type Preview = LocalNodeCallResult<"session.fork.preview">;
+type Receipt = ReceiptGetResult["receipt"];
 type Wired = Required<ForkDependencies>;
 
 /** The dependencies a successor Session needs, or the usage error that names the unavailable command. */
@@ -96,69 +104,108 @@ const withTurn = (
   }) as const;
 export type Forked = ReturnType<typeof withTurn>["value"];
 
-const notRunning = (session: Session, commandId: string) =>
-  ({
-    error: {
-      code: "storage_conflict",
-      message: `The new Session ${session.id} is ${session.state}, not running: retry with command ID ${commandId} once it runs.`,
-      retryable: session.state === "starting",
-    },
-    ok: false,
-  }) as const;
+type Refused = Extract<CliNodeResult<never>, { readonly ok: false }>;
 
-/** Starts the new Session and waits until it runs. */
-const startForked = (
+/** A dependency as the SDK's handoff takes it: the Node's refusal fails it. */
+const failing =
+  (crypto: Crypto.Crypto) =>
+  <TValue>(effect: CliNodeEffect<TValue>): Effect.Effect<TValue, Refused> =>
+    effect.pipe(
+      Effect.provideService(Crypto.Crypto, crypto),
+      Effect.flatMap((result) =>
+        result.ok ? Effect.succeed(result.value) : Effect.fail(result),
+      ),
+    );
+
+/** A receipt the Node does not hold reads as none; any other refusal stays. */
+const receiptOrNone = (
+  found: Effect.Effect<ReceiptGetResult, Refused>,
+): Effect.Effect<Receipt | undefined, Refused> =>
+  found.pipe(
+    Effect.map(({ receipt }): Receipt | undefined => receipt),
+    Effect.catchIf(
+      (refused) => refused.error.code === "resource_not_found",
+      () => Effect.undefined,
+    ),
+  );
+
+type Run = ReturnType<typeof failing>;
+
+/** The two writes of a handoff, the start and the send, on the CLI's dependencies. */
+const writesOf = (
   dependencies: Wired,
-  commandId: string,
-  { session }: Fork,
-): CliNodeEffect<Session> =>
-  Effect.gen(function* () {
-    const started = yield* dependencies.startSession({
-      commandId: `${commandId}.start`,
-      expectedRevision: session.revision,
-      sessionId: session.id,
-    });
-    if (!started.ok) return started;
-    const running = yield* dependencies.awaitSessionRunning({
-      deadlineMilliseconds: 120_000,
-      sessionId: session.id,
-    });
-    if (!running.ok || running.value.state === "running") return running;
-    return notRunning(running.value, commandId);
-  });
+  run: Run,
+): Pick<SuccessorClient<Refused>, "sendTurn" | "startSession"> => ({
+  sendTurn: ({ commandId, expectedRevision, input, sessionId }) =>
+    run(
+      dependencies.sendTurn({
+        commandId: commandId ?? "",
+        expectedRevision,
+        prompt: input.text,
+        sessionId,
+      }),
+    ),
+  startSession: ({ commandId, expectedRevision, sessionId }) =>
+    run(
+      dependencies.startSession({
+        commandId: commandId ?? "",
+        expectedRevision,
+        sessionId,
+      }),
+    ),
+});
 
-/** Sends the handoff as the first turn; a retry that finds the send recorded sends nothing. */
-const handOff = (
+/** The CLI's dependencies as the SDK's handoff client. */
+const successorClient = (
   dependencies: Wired,
-  forked: Fork,
-  send: Omit<Step, "sessionId">,
-): CliNodeEffect<Forked> =>
-  Effect.gen(function* () {
-    const sent = yield* dependencies.getReceipt(send.commandId);
-    if (sent.ok) return withTurn(forked, sent.value.receipt.target.id);
-    if (sent.error.code !== "resource_not_found") return sent;
-    const turn = yield* dependencies.sendTurn({
-      ...send,
-      prompt: forked.handoff,
-      sessionId: forked.session.id,
-    });
-    return turn.ok ? withTurn(forked, turn.value.turn.id) : turn;
-  });
+  crypto: Crypto.Crypto,
+): SuccessorClient<Refused> => {
+  const run = failing(crypto);
+  return {
+    awaitRunning: (sessionId) =>
+      run(
+        dependencies.awaitSessionRunning({
+          deadlineMilliseconds: SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS,
+          sessionId,
+        }),
+      ),
+    findReceipt: (commandId) =>
+      receiptOrNone(run(dependencies.getReceipt(commandId))),
+    ...writesOf(dependencies, run),
+  };
+};
 
-/** Starts the new Session and sends the handoff as its first turn; the command ID derives the IDs of both steps, so a retry repeats neither. */
+/** The SDK's word for a successor that does not run, as the CLI reports it. */
+const notRunning = ({ message, session }: SuccessorNotRunning): Refused => ({
+  error: {
+    code: "storage_conflict",
+    message,
+    retryable: session.state === "starting",
+  },
+  ok: false,
+});
+
+/** Starts the new Session and sends the handoff as its first turn: the SDK's `handOffToSuccessor`, the flow every app runs after a confirmation. */
 export const startAndHandOff = (
   dependencies: Wired,
   commandId: string,
   forked: Fork,
 ): CliNodeEffect<Forked> =>
-  Effect.gen(function* () {
-    const running = yield* startForked(dependencies, commandId, forked);
-    if (!running.ok) return running;
-    return yield* handOff(dependencies, forked, {
-      commandId: `${commandId}.send`,
-      expectedRevision: running.value.revision,
-    });
-  });
+  Effect.flatMap(Crypto.Crypto, (crypto) =>
+    handOffToSuccessor(
+      successorClient(dependencies, crypto),
+      commandId,
+      forked,
+    ).pipe(
+      Effect.match({
+        onFailure: (failure): CliNodeResult<Forked> =>
+          failure instanceof SuccessorNotRunning
+            ? notRunning(failure)
+            : failure,
+        onSuccess: ({ turnId }) => withTurn(forked, turnId),
+      }),
+    ),
+  );
 
 /** A piped preview carries what it names, so its confirmation takes no other input. */
 export const requirePipedAlone = (

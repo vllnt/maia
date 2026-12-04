@@ -312,6 +312,7 @@ export const FLOWS: readonly Flow[] = [
   shell({
     id: "session-fork-switch",
     operations: [
+      "receipt.get",
       "session.fork.confirm",
       "session.fork.preview",
       "session.switch.confirm",
@@ -423,6 +424,18 @@ export const FLOWS: readonly Flow[] = [
     ],
     routeKinds: ["project"],
     title: "Change a Project's instructions or remove its knowledge",
+    userFlow: "F5",
+  }),
+  shell({
+    id: "project-github",
+    operations: [
+      "workspace.code-host.access.show",
+      "workspace.code-host.issues.list",
+      "workspace.code-host.pull-requests.list",
+    ],
+    routeKinds: ["project"],
+    title:
+      "A Project's GitHub tab: the repository's pull requests and issues, the access state and its fix",
     userFlow: "F5",
   }),
   shell({

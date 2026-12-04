@@ -3,9 +3,9 @@ import {
   inputSchemaFor,
   makeEffectRuntimeSchema,
 } from "../runtime-schema/effect-schema.js";
-import type {
-  InferRuntimeSchema,
-  RuntimeSchema,
+import {
+  type InferRuntimeSchema,
+  namedRuntimeSchema,
 } from "../runtime-schema/index.js";
 
 import {
@@ -79,19 +79,7 @@ export type ProjectPageErrorCode = (typeof PROJECT_PAGE_ERROR_CODES)[number];
 
 const make = makeEffectRuntimeSchema;
 
-/**
- * A runtime schema typed by a named composition of this scope's types, so a
- * declaration names a Page or a block instead of expanding the six block
- * types again. It compiles when the composition and the schema's own
- * type accept each other, in both directions.
- */
-const named =
-  <TNamed>() =>
-  <TInferred extends TNamed>(
-    schema: RuntimeSchema<TInferred>,
-    ..._exact: [TNamed] extends [TInferred] ? [] : [never]
-  ): RuntimeSchema<TNamed> =>
-    schema;
+const named = namedRuntimeSchema;
 
 export const projectPageBlockContentSchema = make(
   projectPageBlockContentEffectSchema,
