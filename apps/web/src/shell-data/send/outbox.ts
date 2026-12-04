@@ -114,8 +114,6 @@ type Message = {
  */
 const steer = (message: Message) =>
   Effect.gen(function* () {
-    // A steer carries text alone: files reach the running turn as a `now` send (D-437).
-    if (message.attachments.length > 0) return yield* sendNow(message);
     const active = yield* activeTurnOf(message.sessionId);
     if (active === undefined) return yield* queue(message);
     // A steer carries text alone: files reach the running turn as a `now` send (D-437).
