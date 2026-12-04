@@ -10,14 +10,14 @@ import { Duration, Effect, FileSystem, Layer, Option, Schedule } from "effect";
 import { describe, expect } from "vitest";
 
 import { CODEX_WORKER_PROMPT_ARGUMENTS } from "../../harness/codex/index.js";
-
 import {
   type FakePrompt,
   type VendorFakes,
   vendorFakes,
   writeFake,
   writeHomeFile,
-} from "./testing/vendor-fakes.js";
+} from "../testing/vendor-fakes.js";
+
 import { makeVendorCliService } from "./vendor-cli.js";
 
 const platform = Layer.mergeAll(
