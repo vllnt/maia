@@ -307,8 +307,9 @@ jobs:
 
   growth:
     name: Growth, secrets, file size and subject
-    # The growth budget, and the pre-commit secret and size guard and the
-    # commit-msg subject check that only Git hooks ran before. Each change on
+    # The growth budget, the pre-commit secret and size guard and the
+    # commit-msg subject check that only Git hooks ran before, and the
+    # addresses of the commits the change adds. Each change on
     # its own: a pull request against its merge commit's base parent, a merge
     # group entry against its commit's first parent, a push against the commit
     # before it. A new branch, or a force push whose previous commit this
@@ -369,6 +370,22 @@ jobs:
         env:
           GUARD_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || 'HEAD^1' }}
         run: node scripts/quality/change-guard.mjs content --base "$GUARD_BASE"
+      # Every commit the change adds names GitHub noreply addresses alone
+      # (scripts/quality/public-check/identity.mjs): its author, committer and
+      # Co-authored-by and Signed-off-by trailers. A pull request is read from
+      # its head, not the merge commit GitHub writes for the run; its commits
+      # stay on the host after a squash merge. The log masks every address.
+      - name: Check the addresses of the commits the change adds
+        if: ${{ !cancelled() }}
+        env:
+          IDENTITY_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.before }}
+          IDENTITY_HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event_name == 'merge_group' && github.event.merge_group.head_sha || github.event.after }}
+        run: |
+          case "$IDENTITY_BASE" in
+            *[!0]*) ;;
+            *) IDENTITY_BASE="$IDENTITY_HEAD^" ;;
+          esac
+          node scripts/quality/change-guard.mjs identity --base "$IDENTITY_BASE" --head "$IDENTITY_HEAD"
       # Pull requests merge by squash, so the subject that lands on main is the
       # pull request title; a merge group and a push hold it in HEAD. A title
       # edited after this run is not checked again until the next push; a

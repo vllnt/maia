@@ -8,6 +8,11 @@ import { renderOutcome, timeStep } from "../hooks/hook.mjs";
 import { checkStagedGuard } from "../hooks/staged-guard.mjs";
 import { runChecked, runRepositoryGit } from "../lib/process.mjs";
 
+import {
+  changeIdentityProblems,
+  identityFix,
+} from "./public-check/identity.mjs";
+
 /**
  * The commit-time guards that Git hooks ran alone run again in CI, so a
  * skipped hook skips nothing that merging requires:
@@ -16,6 +21,11 @@ import { runChecked, runRepositoryGit } from "../lib/process.mjs";
  *       guard, over what the commits from <commit> to HEAD add
  *   change-guard.mjs subject                   the commit-msg subject check, on
  *       the subject that lands on main
+ *   change-guard.mjs identity --base <commit> [--head <commit>]
+ *       every commit from <commit> to the head names GitHub noreply
+ *       addresses alone: author, committer and the trailers that name a
+ *       person (the rules of the public check's identity check), and its
+ *       message holds no other address outside placeholder domains
  *
  * Pull requests merge by squash, so the subject that lands on main is the
  * pull request title (the variable below); for any other event the subject
@@ -30,7 +40,8 @@ export const titleVariable = "MAIA_PULL_REQUEST_TITLE";
 
 const usage = `Usage:
   change-guard.mjs content --base <commit>
-  change-guard.mjs subject`;
+  change-guard.mjs subject
+  change-guard.mjs identity --base <commit> [--head <commit>]`;
 const maximumPathListBytes = 16 * 1024 * 1024;
 
 /**
@@ -52,7 +63,7 @@ const resolveCommit = (root, reference) => {
       });
   if (result?.status !== 0) {
     throw new Error(
-      `base ${JSON.stringify(reference)} is not a commit in the fetched history; check out the full history`,
+      `${JSON.stringify(reference)} is not a commit in the fetched history; check out the full history`,
     );
   }
   return result.stdout.trim();
@@ -81,6 +92,29 @@ const changedPaths = (root, base) =>
 export const checkContent = (root, reference) => {
   const base = resolveCommit(root, reference);
   return checkStagedGuard({ base, paths: changedPaths(root, base), root });
+};
+
+/**
+ * The addresses of every commit the head adds to the base. A pull request
+ * passes its head, not the merge commit CI checks out, which GitHub writes.
+ * @param {string} root @param {string} baseReference @param {string} headReference
+ * @returns {Readonly<{ fix?: string; problems: ReadonlyArray<string> }>}
+ */
+export const checkIdentities = (root, baseReference, headReference) => {
+  const base = resolveCommit(root, baseReference);
+  const head = resolveCommit(root, headReference);
+  const records = runChecked({
+    arguments: ["rev-list", "--header", head, "--not", base],
+    command: "git",
+    cwd: root,
+    maximumBufferBytes: maximumPathListBytes,
+  })
+    .split("\0")
+    .filter((record) => record.trim() !== "");
+  const problems = changeIdentityProblems(records);
+  return problems.length === 0
+    ? { problems }
+    : { fix: identityFix(base.slice(0, 8)), problems };
 };
 
 /**
@@ -119,9 +153,16 @@ const selectCheck = ({ arguments_, environment, root }) => {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
     args: [...arguments_],
-    options: { base: { type: "string" } },
+    options: { base: { type: "string" }, head: { type: "string" } },
   });
-  const { base } = values;
+  const { base, head } = values;
+  if (positionals.length === 1 && positionals[0] === "identity" && base) {
+    return {
+      check: () => checkIdentities(root, base, head ?? "HEAD"),
+      name: "Commit author, committer, trailer and message addresses",
+    };
+  }
+  if (head !== undefined) throw new Error(usage);
   if (positionals.length === 1 && positionals[0] === "content" && base) {
     return {
       check: () => checkContent(root, base),
