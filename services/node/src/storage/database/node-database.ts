@@ -266,6 +266,7 @@ import {
   readSessionActivation,
   readSessionDefaults,
   recordSyncedSkills,
+  requireSuccessorStart,
   type SessionActivationFailureReason,
   type SessionLifecycleDatabaseOperations,
   type SessionPiProviderSelection,
@@ -274,6 +275,7 @@ import {
   setRecoveryExhausted,
   startSession,
   stopSessionForHold,
+  type SuccessorExecutor,
 } from "../../session/storage/index.js";
 import {
   makeSessionMailboxDatabaseOperations,
@@ -894,6 +896,11 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly parameters: LiveTerminalControllerRequestParameters;
       readonly requestDigest: string;
     }) => Effect.Effect<LiveTerminalControllerRequestResult, NodeRuntimeError>;
+    /** Fails with the error a fork's or switch's successor would meet at its create or start; it writes nothing. */
+    readonly requireSuccessorStart: (input: {
+      readonly executor: SuccessorExecutor;
+      readonly recordedAt: string;
+    }) => Effect.Effect<void, NodeRuntimeError>;
     /**
      * Queues a resume note behind each Session whose turn a stop cut at or
      * after `since`, within `limit` automatic resumes per Session in a rolling
@@ -1810,6 +1817,7 @@ type SessionLedgerOperations = Pick<
   | "readPlacement"
   | "readSessionDefaults"
   | "readSessionIdentity"
+  | "requireSuccessorStart"
   | "sendSessionMessage"
   | "sendTurn"
   | "showSession"
@@ -1888,6 +1896,19 @@ const makeSessionPlacementOperation =
       }),
     );
 
+const makeSuccessorStartCheck =
+  (
+    database: DatabaseSync,
+    caps: AdmissionCaps,
+  ): SessionLedgerOperations["requireSuccessorStart"] =>
+  (input) =>
+    wrapSessionRead(() => {
+      requireSuccessorStart(database, {
+        ...input,
+        maximumActiveSessions: caps.maximumActiveSessions,
+      });
+    });
+
 const makeTurnSendCheck =
   (
     database: DatabaseSync,
@@ -1921,6 +1942,7 @@ const makeSessionLedgerOperations: (
       (recordedAt) => createSession(database, input, recordedAt),
     ),
   readPlacement: makeSessionPlacementOperation(database, caps),
+  requireSuccessorStart: makeSuccessorStartCheck(database, caps),
   sendTurn: (input) =>
     withSessionWrite(
       semaphore,

@@ -7,7 +7,7 @@ import type {
   SessionWaitParameters,
 } from "@maiaos/protocol";
 import { EXECUTOR_IDS, MANAGER_EXISTS_ERROR_CODE } from "@maiaos/protocol";
-import { Effect, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 
 import { AgentDefinitionResolver } from "../../agent/index.js";
 import type {
@@ -614,6 +614,23 @@ export const forkBinding = Effect.fn("Session.forkBinding")(function* (
   };
 });
 
+/**
+ * Refuses a successor this Node would not create or start now, with the
+ * error that step would give: an account of another executor, one without a
+ * free slot, or no room under the Node's limit. A create alone would succeed
+ * and leave a Session that never takes its handoff, so a fork or switch
+ * checks at its preview and again before it creates.
+ */
+const requireSuccessorStart = Effect.fn("Session.requireSuccessorStart")(
+  function* (services: SessionRequestServices, binding: ForkBinding) {
+    const now = yield* Clock.currentTimeMillis;
+    yield* services.database.requireSuccessorStart({
+      executor: binding.executor,
+      recordedAt: new Date(now).toISOString(),
+    });
+  },
+);
+
 /** Where a fork stops: a completed turn and, for a coding Session, the commit its worktree branches from. */
 type ForkPoint = {
   readonly checkpoint?: string;
@@ -640,9 +657,10 @@ type ForkCreation = {
 
 /**
  * The create request a fork or switch sends: the successor's account and
- * executor settings, labelled with its origin, with the source's role and
- * parent wakes. A fork names its turn and branches a coding Session's new
- * worktree from the checkpoint, in the repository Workspace.
+ * executor settings, labelled with its origin (its first turn titles it
+ * after its source), with the source's role and parent wakes. A fork names its turn and
+ * branches a coding Session's new worktree from the checkpoint, in the
+ * repository Workspace.
  */
 const forkCreateRequest = (source: Session, input: ForkCreation) => {
   const { binding, commandId, fork, role } = input;
@@ -678,6 +696,18 @@ const priorCreation = (
     creator: OPERATOR_CREATOR,
     requestDigest: sessionCreateRequestDigest(create.parameters),
   });
+
+/** A fork or switch its command already created replays; a new one needs room to start. */
+const requireRoomUnlessCreated = Effect.fn("Session.requireRoomUnlessCreated")(
+  function* (
+    services: SessionRequestServices,
+    create: ReturnType<typeof forkCreateRequest>,
+    binding: ForkBinding,
+  ) {
+    if ((yield* priorCreation(services, create)) === undefined)
+      yield* requireSuccessorStart(services, binding);
+  },
+);
 
 /** The Session a create made, with `handoff`, the text of its first turn: the source's completed turns up to its creation, or up to the turn a fork stops at. */
 const successorOf = Effect.fn("Session.successor")(function* (
@@ -767,6 +797,33 @@ const forkWorkspaceId = Effect.fn("Session.forkWorkspaceId")(function* (
   return record.sourceWorkspaceId;
 });
 
+/** The create a switch sends: the source's work on the successor's binding, in the source's role. */
+const switchCreation = Effect.fn("Session.switchCreation")(function* (
+  services: SessionRequestServices,
+  source: Session,
+  input: { readonly binding: ForkBinding; readonly commandId: string },
+) {
+  return forkCreateRequest(source, {
+    ...input,
+    role: (yield* services.database.readSessionLineage(source.id)).role,
+  });
+});
+
+/** What a fork or switch preview proves: its input digest, sealed with its deadline, and the path the successor takes. */
+const sealedPreview = Effect.fn("Session.sealedPreview")(function* (
+  services: SessionRequestServices,
+  input: { readonly inputDigest: string; readonly path: ForkBinding["path"] },
+) {
+  const validUntil = yield* previewDeadline;
+  return {
+    ...input,
+    proof: services.database.previewProofs.seal(
+      previewProofBinding(input.inputDigest, validUntil),
+    ),
+    validUntil,
+  };
+});
+
 /** What a switch will do, refused here when the target's executor lacks a capability; nothing persists until the confirmation. */
 const switchPreviewRequest = Effect.fn("Session.switchPreview")(function* (
   services: SessionRequestServices,
@@ -778,39 +835,47 @@ const switchPreviewRequest = Effect.fn("Session.switchPreview")(function* (
   const { commandId, sessionId, target } = request.parameters;
   const { session: source } = yield* services.database.showSession(sessionId);
   const binding = yield* forkBinding(services.executors, source, target);
-  const validUntil = yield* previewDeadline;
+  const create = yield* switchCreation(services, source, {
+    binding,
+    commandId,
+  });
+  yield* requireRoomUnlessCreated(services, create, binding);
   const bound = {
     commandId,
     expectedRevision: source.revision,
     sessionId,
     target,
   };
-  const inputDigest = switchDigest(LOCAL_USER_ACTOR_ID, bound);
   return {
     ...bound,
-    inputDigest,
+    ...(yield* sealedPreview(services, {
+      inputDigest: switchDigest(LOCAL_USER_ACTOR_ID, bound),
+      path: binding.path,
+    })),
     method: "session.switch.preview" as const,
-    path: binding.path,
-    proof: services.database.previewProofs.seal(
-      previewProofBinding(inputDigest, validUntil),
-    ),
-    validUntil,
   };
 });
 
+/** A new switch confirmation is one this Node minted, for a successor it has room to start. */
 const requireSwitchConfirmation = (
   services: SessionRequestServices,
   source: Session,
-  parameters: Extract<
-    SessionRequest,
-    { readonly method: "session.switch.confirm" }
-  >["parameters"],
+  {
+    binding,
+    parameters,
+  }: {
+    readonly binding: ForkBinding;
+    readonly parameters: Extract<
+      SessionRequest,
+      { readonly method: "session.switch.confirm" }
+    >["parameters"];
+  },
 ) =>
   requireConfirmation(services, source, {
     digest: switchDigest(LOCAL_USER_ACTOR_ID, parameters),
     operation: "switch",
     parameters,
-  });
+  }).pipe(Effect.andThen(requireSuccessorStart(services, binding)));
 
 /**
  * A switch moves a Session's work to a successor Session on the target, since a
@@ -834,14 +899,13 @@ const switchConfirmRequest = Effect.fn("Session.switchConfirm")(function* (
     source,
     parameters.target,
   );
-  const create = forkCreateRequest(source, {
+  const create = yield* switchCreation(services, source, {
     binding,
     commandId: parameters.commandId,
-    role: (yield* services.database.readSessionLineage(source.id)).role,
   });
   const prior = yield* priorCreation(services, create);
   if (prior === undefined)
-    yield* requireSwitchConfirmation(services, source, parameters);
+    yield* requireSwitchConfirmation(services, source, { binding, parameters });
   const created = prior ?? (yield* createSessionRequest(services, create));
   return {
     ...(yield* successorOf(services, source, { binding, created })),
@@ -858,23 +922,24 @@ const forkPreviewRequest = Effect.fn("Session.forkPreview")(function* (
   const { session: source } = yield* services.database.showSession(sessionId);
   const binding = yield* forkBinding(services.executors, source);
   const point = yield* forkPoint(services, source, turnId);
-  const validUntil = yield* previewDeadline;
+  const create = yield* forkCreation(services, source, {
+    binding,
+    parameters: { ...point, commandId },
+  });
+  yield* requireRoomUnlessCreated(services, create, binding);
   const bound = {
     ...point,
     commandId,
     expectedRevision: source.revision,
     sessionId,
   };
-  const inputDigest = forkDigest(LOCAL_USER_ACTOR_ID, bound);
   return {
     ...bound,
-    inputDigest,
+    ...(yield* sealedPreview(services, {
+      inputDigest: forkDigest(LOCAL_USER_ACTOR_ID, bound),
+      path: binding.path,
+    })),
     method: "session.fork.preview" as const,
-    path: binding.path,
-    proof: services.database.previewProofs.seal(
-      previewProofBinding(inputDigest, validUntil),
-    ),
-    validUntil,
   };
 });
 
@@ -883,12 +948,15 @@ type ForkConfirmation = Extract<
   { readonly method: "session.fork.confirm" }
 >["parameters"];
 
-/** A new fork confirmation is one this Node minted, for the checkpoint the Session's worktree still holds. */
+/** A new fork confirmation is one this Node minted, for the checkpoint the Session's worktree still holds and a successor it has room to start. */
 const requireForkConfirmation = Effect.fn("Session.requireForkConfirmation")(
   function* (
     services: SessionRequestServices,
     source: Session,
-    parameters: ForkConfirmation,
+    {
+      binding,
+      parameters,
+    }: { readonly binding: ForkBinding; readonly parameters: ForkConfirmation },
   ) {
     yield* requireConfirmation(services, source, {
       digest: forkDigest(LOCAL_USER_ACTOR_ID, parameters),
@@ -901,6 +969,7 @@ const requireForkConfirmation = Effect.fn("Session.requireForkConfirmation")(
         "The Session's worktree changed since the fork preview.",
         true,
       );
+    yield* requireSuccessorStart(services, binding);
   },
 );
 
@@ -910,7 +979,10 @@ const forkCreation = Effect.fn("Session.forkCreation")(function* (
   source: Session,
   input: {
     readonly binding: ForkBinding;
-    readonly parameters: ForkConfirmation;
+    readonly parameters: Pick<
+      ForkConfirmation,
+      "checkpoint" | "commandId" | "turnId"
+    >;
   },
 ) {
   const { binding, parameters } = input;
@@ -946,7 +1018,7 @@ const forkConfirmRequest = Effect.fn("Session.forkConfirm")(function* (
   const create = yield* forkCreation(services, source, { binding, parameters });
   const prior = yield* priorCreation(services, create);
   if (prior === undefined)
-    yield* requireForkConfirmation(services, source, parameters);
+    yield* requireForkConfirmation(services, source, { binding, parameters });
   const created = prior ?? (yield* createSessionRequest(services, create));
   const successor = yield* successorOf(services, source, {
     binding,

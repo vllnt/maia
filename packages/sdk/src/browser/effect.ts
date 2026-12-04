@@ -8,6 +8,15 @@ export {
   type NodeChangeSource,
 } from "../node-changes/effect.js";
 export {
+  type HandedOff,
+  handOffToSuccessor,
+  type Successor,
+  SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS,
+  type SuccessorClient,
+  successorClientOf,
+  SuccessorNotRunning,
+} from "../session-creation/effect.js";
+export {
   createBrowserNodeChangeSource,
   createBrowserStreamRelay,
 } from "./observation.js";

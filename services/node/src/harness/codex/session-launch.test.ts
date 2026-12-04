@@ -104,11 +104,11 @@ describe("Codex worker instructions", () => {
         ...extra,
       });
     const served = launch({ sessionCredential, workerMcp });
-    expect(
-      served.arguments_.filter((value) =>
-        value.startsWith("mcp_servers.maia_worker="),
-      ),
-    ).toHaveLength(1);
+    const servers = served.arguments_.filter((value) =>
+      value.startsWith("mcp_servers.maia_worker="),
+    );
+    expect(servers).toHaveLength(1);
+    expect(servers[0]).toContain('default_tools_approval_mode="approve"');
     expect(served.environment).toEqual({
       ["HOME"]: "/home/user",
       ["PATH"]: "/usr/bin",
