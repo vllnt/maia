@@ -105,6 +105,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       "skills-sync",
       "secret",
       "session-command",
+      "browser",
     ],
   );
   assert.equal(MAIA_FEATURE_REGISTRY[0], VOICE_FEATURE);
@@ -115,7 +116,7 @@ test("registers the reviewed feature slices as static compile-time metadata", ()
       operations.map(({ method }) => method),
     ),
   );
-  assert.equal(MAIA_FEATURE_OPERATIONS.length, 338);
+  assert.equal(MAIA_FEATURE_OPERATIONS.length, 344);
   assert.equal(
     new Set(MAIA_FEATURE_OPERATIONS.map(({ method }) => method)).size,
     MAIA_FEATURE_OPERATIONS.length,
@@ -224,6 +225,8 @@ test("requires native confirmation exactly for consequential and destructive ris
       "secret.set.confirm",
       "session.command.send",
       "session.command.confirm",
+      "browser.navigate",
+      "browser.act",
     ],
   );
 });
@@ -638,6 +641,11 @@ test("names the Session each coordinator tool that changes one targets", () => {
       .map(({ entry, tool }) => `${entry.method} ${tool.target ?? ""}`)
       .toSorted(),
     [
+      "browser.act sessionId",
+      "browser.close sessionId",
+      "browser.navigate sessionId",
+      "browser.open sessionId",
+      "browser.screenshot sessionId",
       "port.lease.acquire sessionId",
       "run.ledger.task.dispatch sessionId",
       "run.ledger.task.settle sessionId",
@@ -689,6 +697,12 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "board.task.reopen",
       "board.task.show",
       "board.thread.show",
+      "browser.act",
+      "browser.close",
+      "browser.navigate",
+      "browser.open",
+      "browser.screenshot",
+      "browser.snapshot",
       "connection.detect",
       "connection.executors.list",
       "connection.executors.show",

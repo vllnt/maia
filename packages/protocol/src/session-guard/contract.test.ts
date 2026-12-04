@@ -19,6 +19,7 @@ import { sessionCreateParametersSchema } from "../session/index.js";
 import {
   approvalGrantsSchema,
   DEFAULT_APPROVAL_GRANTS,
+  DEFAULT_BROWSER_NETWORK,
   DEFAULT_SESSION_GUARD_LIMITS,
   projectGuardConfirmParametersSchema,
   projectGuardConfirmResultSchema,
@@ -43,6 +44,7 @@ const limits = {
 } as const;
 const setGuard = {
   approvalGrants: { coordinator: "answer" },
+  browserNetwork: "private",
   limits,
   projectId: "project_01",
   revision: "1",
@@ -157,10 +159,39 @@ describe("approval grants", () => {
   });
 });
 
+describe("Project guard browser network", () => {
+  it("lets a change name public or private, or keep the current one", () => {
+    const parameters = {
+      commandId: "command_01",
+      expectedRevision: "0",
+      limits,
+      projectId: "project_01",
+    } as const;
+    [undefined, "public", "private"].forEach((browserNetwork) => {
+      expect(
+        projectGuardPreviewParametersSchema.safeParse({
+          ...parameters,
+          ...(browserNetwork === undefined ? {} : { browserNetwork }),
+        }).success,
+      ).toBe(true);
+    });
+    ["all", "loopback", ""].forEach((browserNetwork) => {
+      expect(
+        projectGuardPreviewParametersSchema.safeParse({
+          ...parameters,
+          browserNetwork,
+        }).success,
+      ).toBe(false);
+    });
+    expect(DEFAULT_BROWSER_NETWORK).toBe("public");
+  });
+});
+
 describe("Project guard records", () => {
   it("separates defaults at revision 0 from guards a person set", () => {
     const defaults = {
       approvalGrants: DEFAULT_APPROVAL_GRANTS,
+      browserNetwork: DEFAULT_BROWSER_NETWORK,
       limits: DEFAULT_SESSION_GUARD_LIMITS,
       projectId: "project_01",
       revision: "0",
@@ -247,8 +278,10 @@ describe("Project guard records", () => {
       ...confirmation,
       actorId: "actor_local_user",
       approvalGrants: DEFAULT_APPROVAL_GRANTS,
+      browserNetwork: "public",
       current: {
         approvalGrants: DEFAULT_APPROVAL_GRANTS,
+        browserNetwork: DEFAULT_BROWSER_NETWORK,
         limits: DEFAULT_SESSION_GUARD_LIMITS,
         projectId: "project_01",
         revision: "0",

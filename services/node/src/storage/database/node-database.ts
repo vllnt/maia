@@ -69,7 +69,15 @@ import type {
   TurnShowResult,
   TurnTokenUsage,
 } from "@maiaos/protocol";
-import { Context, DateTime, Effect, Layer, Option, Semaphore } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  type Scope,
+  Semaphore,
+} from "effect";
 
 import {
   type AgentPermissionDatabaseOperations,
@@ -164,6 +172,11 @@ import {
   makePairingDatabaseOperations,
   type PairingDatabaseOperations,
 } from "../../pairing/index.js";
+import {
+  type BrowserService,
+  type BrowserServiceInput,
+  makeBrowserService,
+} from "../../browser/index.js";
 import {
   makePortLeaseStore,
   type PortLeaseStore,
@@ -711,6 +724,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly listTerminals: (
       input: TerminalListParameters,
     ) => Effect.Effect<TerminalListResult, NodeRuntimeError>;
+    /** The Node's browsers for the life of the caller's scope, receipted in this database. */
+    readonly makeBrowserService: (
+      input: Omit<BrowserServiceInput, "database" | "semaphore">,
+    ) => Effect.Effect<BrowserService, never, Scope.Scope>;
     readonly makePortLeaseStore: (nodeEpoch: string) => PortLeaseStore;
     readonly makeProviderCredentialLeaseAuthority: (
       store: ProviderPoolStore,
@@ -2433,6 +2450,14 @@ const resourceStores = (input: ResourceCoreInput) => ({
     ...(input.stopping === undefined ? {} : { stopping: input.stopping }),
   }),
   board: boardStore(input),
+  makeBrowserService: (
+    browser: Omit<BrowserServiceInput, "database" | "semaphore">,
+  ) =>
+    makeBrowserService({
+      ...browser,
+      database: input.database,
+      semaphore: input.semaphore,
+    }),
   makePortLeaseStore: (nodeEpoch: string) =>
     makePortLeaseStore({
       database: input.database,

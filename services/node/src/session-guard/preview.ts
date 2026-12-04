@@ -29,6 +29,12 @@ export const approvalGrantsDigestPart = (
 ): readonly (string | undefined)[] =>
   grants === undefined ? [] : [grants.coordinator];
 
+/** The browser network a digest binds; a change that names none digests as before it existed. */
+export const browserNetworkDigestPart = (
+  browserNetwork: ProjectGuard["browserNetwork"] | undefined,
+): readonly string[] =>
+  browserNetwork === undefined ? [] : [`browserNetwork:${browserNetwork}`];
+
 /** The exact change a preview shows and its confirmation must repeat. */
 export const projectGuardInputDigest = (
   actorId: string,
@@ -49,6 +55,7 @@ export const projectGuardInputDigest = (
       ...approvalGrantsDigestPart(
         movedApprovalGrants(current, parameters.approvalGrants),
       ),
+      ...browserNetworkDigestPart(parameters.browserNetwork),
     ]),
   );
 
@@ -169,6 +176,7 @@ export const previewProjectGuard = (
       current.approvalGrants,
       parameters.approvalGrants,
     ),
+    browserNetwork: parameters.browserNetwork ?? current.browserNetwork,
     current,
     issuedAt: recordedAt,
     method: "project.guard.preview",

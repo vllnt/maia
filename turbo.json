@@ -165,6 +165,7 @@
       "cache": false,
       "dependsOn": ["build"],
       "env": [
+        "MAIA_BROWSER_TESTS",
         "MAIA_CLI_BUNDLE_*",
         "MAIA_DARWIN_G2_*",
         "MAIA_NODE_BUNDLE_*",

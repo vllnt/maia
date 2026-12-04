@@ -30,6 +30,7 @@ import type {
   InvocationAttachmentContextResolver,
   InvocationAttachmentResolver,
 } from "../invocation-context/index.js";
+import type { BrowserService } from "../browser/index.js";
 import type { PortLeaseService } from "../port-lease/index.js";
 import type { ProviderPoolService } from "../provider/index.js";
 import type { ReachService } from "../reach/index.js";
@@ -69,6 +70,7 @@ export type ControlServices = {
   readonly approvals?: ApprovalService;
   /** Newest public vendor versions; absent where the Node reaches no registry. */
   readonly availability?: UpdateAvailability;
+  readonly browser?: BrowserService;
   readonly codex: CodexRuntimeProbeService;
   readonly connectionUsage?: ConnectionUsageService;
   readonly database: NodeDatabaseResource;

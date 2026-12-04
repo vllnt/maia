@@ -366,6 +366,11 @@ const sessionTool = (tool: WorkerToolDefinition): WorkerToolDefinition => {
       description:
         "List what one of your child Sessions waits on: pass its sessionId (required). Answer its questions with approval_respond; approvals of commands, patches and tool calls stay with a person. Reaches your own child Sessions only.",
     };
+  if (tool.operation.startsWith("browser."))
+    return {
+      ...tool,
+      description: `${tool.description} Drives your own Session's browser only: omit sessionId.`,
+    };
   return CHILD_SCOPED_OPERATIONS.has(tool.operation)
     ? {
         ...tool,

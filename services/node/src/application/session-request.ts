@@ -20,6 +20,11 @@ import {
   isBoardRequest,
 } from "../board/index.js";
 import {
+  type BrowserRequest,
+  type BrowserService,
+  isBrowserRequest,
+} from "../browser/index.js";
+import {
   type GoalDatabaseOperations,
   type GoalRequest,
   isGoalRequest,
@@ -73,6 +78,7 @@ const isChildDriveRequest = (
 export type SessionPrincipalServices = {
   readonly approvals: ApprovalService;
   readonly board: BoardStore;
+  readonly browser?: BrowserService;
   readonly createChild: (
     request: ChildCreateRequest,
     creator: SessionCreator,
@@ -151,6 +157,24 @@ const showContext = (
         schemaVersion: INVOCATION_CONTEXT_SCHEMA_VERSION,
       }),
   });
+
+/** A Session drives its own browser; receipts name the Session. */
+const executeOwnBrowser = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: BrowserRequest,
+) =>
+  services.browser === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "browser_not_installed",
+          "This Node runs no browser.",
+        ),
+      )
+    : services.browser.execute(
+        { actorId: sessionActorId(principal), sessionId: principal.sessionId },
+        request,
+      );
 
 const executePortLease = (
   services: SessionPrincipalServices,
@@ -458,6 +482,8 @@ export const executeSessionPrincipalRequest = (
     return executeOwnMailbox(services, principal, request);
   if (isPortLeaseRequest(request))
     return executePortLease(services, principal, request);
+  if (isBrowserRequest(request))
+    return executeOwnBrowser(services, principal, request);
   if (isBoardRequest(request))
     return executeSessionBoardRequest(
       services.board,

@@ -137,6 +137,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/node-update/feature.ts",
   "packages/protocol/src/skills-sync/feature.ts",
   "packages/protocol/src/session-command/feature.ts",
+  "packages/protocol/src/browser/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [

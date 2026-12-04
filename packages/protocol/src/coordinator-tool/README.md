@@ -4,7 +4,7 @@
 coordinator (Claude Code or Codex acting as the brain) may call as MCP tools.
 Each is a feature descriptor whose `projections.coordinator` names the tool
 ([D-102](https://maia-os.vllnt.com/en/docs/decisions#d-102)), in registry order.
-There are 54 tools, and the reviewed allowlist in `registry.test.ts` names each
+There are 65 tools, and the reviewed allowlist in `registry.test.ts` names each
 one with its `readOnly` and `destructive` hints.
 `COORDINATOR_TOOL_OPERATIONS` is the same list as method IDs and the
 coordinator principal's whole allowlist at the Node.

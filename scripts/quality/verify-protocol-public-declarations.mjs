@@ -8,7 +8,12 @@ import ts from "typescript";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 const maximumDeclarationBytes = 256 * 1024;
-const maximumGraphBytes = 2 * 1024 * 1024;
+/**
+ * Bytes of the declaration graph any one export reaches. The package entry
+ * measured 2,116,775 bytes with the browser scope (BROWSER-1), past the 2 MiB
+ * it had held since the foundation; the ceiling moved to 2.125 MiB with it.
+ */
+const maximumGraphBytes = 2.125 * 1024 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -103,17 +108,19 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * The webhooks policy, the signing-variable rule that the schema, the Node
  * and the environment-variable lint share, adds one more to both, measured
  * (223 and 191).
+ * The browser scope (entry, contract, policy and descriptor) adds four more
+ * to both, measured (227 and 195).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 223,
+      ["."]: 227,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 191,
+      ["./feature-registry"]: 195,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

@@ -38,6 +38,7 @@ import type { CodexRuntimeProbeService } from "../harness/codex/index.js";
 import type { ExecutorRegistry } from "../harness/conversation/index.js";
 import type { InstalledHarnessScanner } from "../harness/installed/index.js";
 import type { PiManagedRuntimeService } from "../harness/pi-managed/index.js";
+import type { BrowserService } from "../browser/index.js";
 import type { PortLeaseService } from "../port-lease/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import type { ProviderPoolService } from "../provider/index.js";
@@ -96,6 +97,7 @@ export type NodeApiResources = {
   readonly monitor: AdminMonitorService;
   readonly pi: PiManagedRuntimeService;
   readonly portLeases: PortLeaseService;
+  readonly browser?: BrowserService;
   readonly providerPools: ProviderPoolService;
   readonly reach: ReachService;
   readonly remoteNodes: RemoteNodeJobs;
@@ -158,6 +160,7 @@ export const controlServices = (resources: NodeApiResources) =>
     monitor: resources.monitor,
     pi: resources.pi,
     portLeases: resources.portLeases,
+    ...(resources.browser === undefined ? {} : { browser: resources.browser }),
     profile: resources.input.paths.profile,
     providerPools: resources.providerPools,
     remoteNodes: resources.remoteNodes,
@@ -204,6 +207,7 @@ const sessionPrincipalServices = (
     ),
   goals: resources.database,
   mailbox: resources.database,
+  ...(resources.browser === undefined ? {} : { browser: resources.browser }),
   portLeases: resources.portLeases,
   readLineage: resources.database.readSessionLineage,
   searchProjectKnowledge: resources.database.searchProjectKnowledge,

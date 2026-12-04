@@ -19,11 +19,13 @@ const attach = () =>
   }));
 const command = () => import("../command/index.js");
 const goal = () => import("../../goal/index.js");
+const browser = () => import("../browser/index.js");
 
 /** Sessions with their turns, approvals and questions, the inbox over them, and session import. */
 export const SESSION_TREE: TreeFragment = {
   groups: [
     ["session", "Sessions: workers that run in a Workspace."],
+    ["session browser", "A Session's headless browser, owned by the Node."],
     ["session events", "A Session's events."],
     ["session git", "A coding Session's Git state."],
     ["session history", "Session transcripts."],
@@ -180,6 +182,63 @@ export const SESSION_TREE: TreeFragment = {
         route: "<session-id>",
         run: [session, "runSessionReconcile"],
       },
+    ],
+    [
+      "session browser open <session-id> [--command-id <id>]",
+      1,
+      "browser.open",
+      "Open the Session's headless browser.",
+      {
+        example:
+          "maia --json session browser open session_01 --command-id open-1",
+        route: "<session-id>",
+        run: [browser, "runSessionBrowserOpen"],
+      },
+    ],
+    [
+      "session browser navigate <session-id> <url> [--command-id <id>]",
+      1,
+      "browser.navigate",
+      "Load an http or https URL in the Session's browser.",
+      {
+        example:
+          "maia --json session browser navigate session_01 https://example.com/ --command-id nav-1",
+        route: "<session-id>",
+        run: [browser, "runSessionBrowserNavigate"],
+      },
+    ],
+    [
+      "session browser snapshot <session-id> [--max-bytes <1024..65536>]",
+      1,
+      "browser.snapshot",
+      "Print the page's accessibility tree with element refs.",
+      { route: "<session-id>", run: [browser, "runSessionBrowserSnapshot"] },
+    ],
+    [
+      "session browser act <session-id> <click|type|press|select> <ref> [--text <text> [--submit]] [--key <key>] [--value <value>...] [--command-id <id>]",
+      1,
+      "browser.act",
+      "Click, type, press a key or select by element ref.",
+      {
+        example:
+          "maia --json session browser act session_01 click e12 --command-id act-1",
+        route: "<session-id>",
+        run: [browser, "runSessionBrowserAct"],
+      },
+    ],
+    [
+      "session browser screenshot <session-id> [--full-page] [--out <path>] [--command-id <id>]",
+      1,
+      "browser.screenshot",
+      "Capture a PNG the Node keeps as the Session's artifact.",
+      { route: "<session-id>", run: [browser, "runSessionBrowserScreenshot"] },
+    ],
+    [
+      "session browser close <session-id> [--command-id <id>]",
+      1,
+      "browser.close",
+      "Close the Session's browser.",
+      { route: "<session-id>", run: [browser, "runSessionBrowserClose"] },
     ],
     [
       "session spawn-caps show",

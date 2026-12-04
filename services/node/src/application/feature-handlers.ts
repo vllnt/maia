@@ -52,6 +52,7 @@ import {
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import { executeOrchestrationRequest } from "../orchestration/index.js";
 import { executePairingRequest } from "../pairing/index.js";
+import { executeBrowserRequest } from "../browser/index.js";
 import { executePortLeaseRequest } from "../port-lease/index.js";
 import { executePresentationRequest } from "../presentation/index.js";
 import { executePrincipalRequest } from "../principal/index.js";
@@ -701,6 +702,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
       context.invocationCredential,
     ),
+  browser: (services, request, context) =>
+    executeBrowserRequest(services, request, context.invocationCredential),
   connection: executeConnectionControlRequest,
   container: (services, request) =>
     executeProjectWorkspaceContainerRequest(services.database, request),

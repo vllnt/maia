@@ -57,6 +57,20 @@ import type {
   BoardThreadShowResult,
 } from "../board/index.js";
 import type {
+  BrowserActParameters,
+  BrowserActResult,
+  BrowserCloseParameters,
+  BrowserCloseResult,
+  BrowserNavigateParameters,
+  BrowserNavigateResult,
+  BrowserOpenParameters,
+  BrowserOpenResult,
+  BrowserScreenshotParameters,
+  BrowserScreenshotResult,
+  BrowserSnapshotParameters,
+  BrowserSnapshotResult,
+} from "../browser/index.js";
+import type {
   ReceiptGetParameters,
   ReceiptGetResult,
   ReceiptListResult,
@@ -698,6 +712,12 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"board.task.reopen", BoardTaskReopenParameters>
   | LocalNodeRequest<"board.task.show", BoardTaskShowParameters>
   | LocalNodeRequest<"board.thread.show", BoardThreadShowParameters>
+  | LocalNodeRequest<"browser.act", BrowserActParameters>
+  | LocalNodeRequest<"browser.close", BrowserCloseParameters>
+  | LocalNodeRequest<"browser.navigate", BrowserNavigateParameters>
+  | LocalNodeRequest<"browser.open", BrowserOpenParameters>
+  | LocalNodeRequest<"browser.screenshot", BrowserScreenshotParameters>
+  | LocalNodeRequest<"browser.snapshot", BrowserSnapshotParameters>
   | LocalNodeRequest<"connection.capacity.set", ConnectionCapacitySetParameters>
   | LocalNodeRequest<"connection.create", ConnectionCreateParameters>
   | LocalNodeRequest<"connection.detect", ConnectionDetectParameters>
@@ -1444,6 +1464,12 @@ export type LocalNodeSuccessResult =
   | BoardTaskReopenResult
   | BoardTaskShowResult
   | BoardThreadShowResult
+  | BrowserActResult
+  | BrowserCloseResult
+  | BrowserNavigateResult
+  | BrowserOpenResult
+  | BrowserScreenshotResult
+  | BrowserSnapshotResult
   | ConnectionCapacitySetResult
   | ConnectionCreateResult
   | ConnectionDetectResult

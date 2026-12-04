@@ -475,7 +475,14 @@ jobs:
             sudo chmod -R o-w /usr/local/bin
           fi
           if [ -e /usr/local/bin/node ]; then namei -l /usr/local/bin/node; fi
+      # The headless Chromium build the Node's playwright-core runs, for the
+      # Session browser tests; the hosted image already has its libraries.
+      - name: Install the Session browser
+        run: pnpm --filter @maiaos/node exec playwright-core install chromium-headless-shell
       - name: Run package tests
+        # The Session browser tests fail instead of skipping without Chromium.
+        env:
+          MAIA_BROWSER_TESTS: required
         run: ${{ matrix.command }}
 
   # The web suite has a job of its own, so a change that leaves the web app

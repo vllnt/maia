@@ -328,6 +328,13 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   ["approval_pending_limit", 429],
   ["approval_request_changed", 409],
   ["authentication_failed", 401],
+  ["browser_action_failed", 422],
+  ["browser_limit_reached", 429],
+  ["browser_navigation_blocked", 403],
+  ["browser_not_installed", 503],
+  ["browser_not_open", 409],
+  ["browser_ref_not_found", 409],
+  ["browser_unavailable", 503],
   ["command_not_implemented", 404],
   // A request the Node understood and refuses for the state of its target,
   // such as a diff of a Session that has no worktree: never a server fault.

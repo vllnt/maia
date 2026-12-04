@@ -1240,6 +1240,10 @@ export type {
   WorkerToolDefinition,
 } from "@maiaos/protocol";
 export {
+  BROWSER_ACTIONS,
+  BROWSER_NETWORK_SCOPES,
+  type BrowserAction,
+  type BrowserNetworkScope,
   capabilityDescriptorSchema,
   capabilityListSchema,
   capabilityNameSchema,
@@ -1359,6 +1363,7 @@ export {
   localNodeShutdownResultSchema,
   localNodeStatusResultSchema,
   MAIA_PROTOCOL_VERSION,
+  MAX_BROWSER_SNAPSHOT_BYTES,
   MAX_NODE_API_OBSERVATION_BATCH_RECORDS,
   MAX_NODE_API_OBSERVATION_FRAME_BYTES,
   MAX_ORCHESTRATION_CHECK_PAGE_SIZE,
@@ -1385,6 +1390,7 @@ export {
   MAX_TURN_INPUT_BYTES,
   MAX_TURN_WAIT_IDS,
   MAX_TURN_WAIT_MILLISECONDS,
+  MIN_BROWSER_SNAPSHOT_BYTES,
   MIN_SESSION_STALL_AFTER_SECONDS,
   MIN_TERMINAL_COLUMNS,
   MIN_TERMINAL_CONTROLLER_LEASE_MS,

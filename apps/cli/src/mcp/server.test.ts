@@ -173,7 +173,7 @@ void test("the MCP server lists coordinator tools and answers calls over stdio",
     const names = tools.map((tool: unknown) =>
       Predicate.hasProperty(tool, "name") ? tool.name : undefined,
     );
-    assert.equal(names.length, 59);
+    assert.equal(names.length, 65);
     assert.deepEqual(
       names.map(String).toSorted(),
       coordinatorToolDefinitions()
@@ -463,6 +463,31 @@ void test("a failed call reports the Node error and the command id to reconcile"
   ]);
 });
 
+void test("a screenshot answers its PNG as image content and the rest as text", () => {
+  const value = {
+    image: { artifactId: "artifact_01", bytes: 3, data: "iVBO", sha256: "a" },
+    method: "browser.screenshot",
+  };
+  assert.deepEqual(toolResult({ ok: true, value }).content, [
+    {
+      text: JSON.stringify({
+        image: { artifactId: "artifact_01", bytes: 3, sha256: "a" },
+        method: "browser.screenshot",
+      }),
+      type: "text",
+    },
+    {
+      data: new Uint8Array(Buffer.from("iVBO", "base64")),
+      mimeType: "image/png",
+      type: "image",
+    },
+  ]);
+  const replayed = { ...value, image: { artifactId: "artifact_01" } };
+  assert.deepEqual(toolResult({ ok: true, value: replayed }).content, [
+    { text: JSON.stringify(replayed), type: "text" },
+  ]);
+});
+
 void test("a server that cannot start exits with code 1", () =>
   runWithCliServices(
     serveCoordinatorMcp(node, "0.0.0-test", {
@@ -567,7 +592,7 @@ void test("the built maia mcp serves over real stdio, reports a missing Node and
           : undefined,
         "maia",
       );
-      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 59);
+      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 65);
       assert.equal(status.isError, true);
       assert.match(JSON.stringify(status.content), /node_unavailable/u);
       assert.equal(code, 0);
