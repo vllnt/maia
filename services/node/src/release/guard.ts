@@ -89,6 +89,43 @@ const managedInstallOf = (modulePath: string) =>
     return chosen;
   });
 
+/** PATH with `bin` first and nowhere else. */
+const binFirst = (path: string | undefined, bin: string): string =>
+  [
+    bin,
+    ...(path ?? "").split(":").filter((entry) => entry !== "" && entry !== bin),
+  ].join(":");
+
+/**
+ * The environment a Node gives the executors it launches. A Node in a managed
+ * home puts that home's `bin/` first on PATH, as its service definition does,
+ * so every Session and its worker MCP resolve this Node's own `maia` before
+ * any other on the caller's PATH. A Node outside a managed home, with no known
+ * module path, or whose home `guardManagedStart` will refuse, keeps the
+ * environment it started with.
+ */
+export const executorEnvironmentOf = (
+  modulePath: string | undefined,
+  environment: Readonly<NodeJS.ProcessEnv>,
+): Effect.Effect<Readonly<NodeJS.ProcessEnv>, never, FileSystem.FileSystem> =>
+  (modulePath === undefined
+    ? Effect.undefined
+    : managedInstallOf(modulePath)
+  ).pipe(
+    Effect.map((managed) =>
+      managed === undefined
+        ? environment
+        : {
+            ...environment,
+            ["PATH"]: binFirst(
+              environment.PATH,
+              layoutOf(managed.root).binDirectory,
+            ),
+          },
+    ),
+    Effect.orElseSucceed(() => environment),
+  );
+
 /**
  * Run by every Node after it holds the profile's instance lock. A Node that
  * runs from a managed `versions/<v>` tree must be the version `current` names,

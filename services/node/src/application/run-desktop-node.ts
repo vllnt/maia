@@ -142,6 +142,7 @@ import {
 } from "../provider/index.js";
 import { makeReach, type ReachService } from "../reach/index.js";
 import {
+  executorEnvironmentOf,
   installedReleaseManifest,
   releaseHttpClientLayer,
 } from "../release/index.js";
@@ -360,6 +361,8 @@ type RuntimeContext = {
 
 type RuntimeInput = {
   readonly context: RuntimeContext;
+  /** The Node's environment, its home's `bin/` first on PATH. */
+  readonly executorEnvironment: Readonly<NodeJS.ProcessEnv>;
   readonly lockReleaseGate: ProfileLockReleaseGate;
   readonly options: InternalRunDesktopNodeOptions;
   readonly paths: ResolvedProfilePaths;
@@ -1219,7 +1222,7 @@ const workerReadDenials = (
 ];
 
 const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => {
-  const environment = process.env;
+  const environment = input.executorEnvironment;
   return {
     approvals: base.storage.database.approvals,
     environment,
@@ -1756,6 +1759,10 @@ const resolveRuntimeInput = Effect.fn("DesktopNode.resolveInput")(function* (
     }),
   );
   return {
+    executorEnvironment: yield* executorEnvironmentOf(
+      options.nodeExecutablePath,
+      process.env,
+    ).pipe(Effect.provide(NodeFileSystem.layer)),
     options,
     paths,
     runtimeStartedAtNanos,

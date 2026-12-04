@@ -3,7 +3,7 @@ title: The tools a Session starts with
 description: Which Maia tools a Session sees at start, how it loads a group, how the list follows the Session's facts, and how to add a tool.
 ---
 
-Maia gives each Claude Code and Codex Session its tools through one MCP server, `maia mcp --worker`. Every tool in the list costs the Session context on every turn, so the Node shows each Session a small starting list and offers the rest in groups. The Node computes the list from facts it already owns. Nobody picks tools per Session. This is a source candidate: built and tested, but not release-qualified.
+Maia gives each Claude Code and Codex Session its tools through one MCP server, `maia mcp --worker`. A Node started from an installed Maia home puts that home's `bin/` first on the PATH its Sessions get, so the server and the Session's own `maia` commands run the Node's own `maia`, never another one earlier on the PATH the Node started with. Every tool in the list costs the Session context on every turn, so the Node shows each Session a small starting list and offers the rest in groups. The Node computes the list from facts it already owns. Nobody picks tools per Session. This is a source candidate: built and tested, but not release-qualified.
 
 ## Showing is not granting
 

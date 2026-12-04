@@ -1,6 +1,10 @@
 export { type ProcessResult, runProcess } from "./child-process.js";
 export { FreeSpace, freeSpaceLayer } from "./disk/index.js";
-export { guardManagedStart, updatesSelectingThisNode } from "./guard.js";
+export {
+  executorEnvironmentOf,
+  guardManagedStart,
+  updatesSelectingThisNode,
+} from "./guard.js";
 export {
   installRelease,
   installReleaseFromArchive,
