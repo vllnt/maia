@@ -201,7 +201,9 @@ export type SuccessorExecutor = {
  * read without writing: the account it names serves that executor and has a
  * free slot, or, naming none, some account can take it; and the Node runs
  * fewer Sessions than its limit. Throws the error the create or the start
- * would fail with, so a fork or switch refuses before its Session exists.
+ * would fail with, in their order, so a fork or switch refuses before its
+ * Session exists. The create and start check again, so this is a best
+ * effort against a race.
  */
 export const requireSuccessorStart = (
   database: DatabaseSync,
@@ -218,16 +220,17 @@ export const requireSuccessorStart = (
       recordedAt: input.recordedAt,
     });
     if (refusal !== undefined) throw refusal;
-  } else {
-    const bound = requireBindableConnection(database, {
-      connectionId,
-      executor: kind,
-      ...(effort === undefined ? {} : { effort }),
-      ...(model === undefined ? {} : { model }),
-    });
-    requireExecutorCapacity(database, bound, input.recordedAt);
+    requireActivationCapacity(database, input.maximumActiveSessions);
+    return;
   }
+  const bound = requireBindableConnection(database, {
+    connectionId,
+    executor: kind,
+    ...(effort === undefined ? {} : { effort }),
+    ...(model === undefined ? {} : { model }),
+  });
   requireActivationCapacity(database, input.maximumActiveSessions);
+  requireExecutorCapacity(database, bound, input.recordedAt);
 };
 
 type ActivationInsert = {

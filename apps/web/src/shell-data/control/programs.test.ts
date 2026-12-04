@@ -10,7 +10,13 @@ import {
   succeeded,
 } from "../../testing/fake-page";
 
-import { NO_GOAL, previewPause, readControl, resumeControl } from "./programs";
+import {
+  NO_GOAL,
+  previewPause,
+  readControl,
+  resumeControl,
+  retryControl,
+} from "./programs";
 
 const AT = "2026-12-03T08:00:00.000Z";
 /** JSON's null: the Node's word for a Session with no goal. */
@@ -167,9 +173,9 @@ describe("resumeControl", () => {
     ]);
   });
 
-  it("starts a failed Session again at its revision, as a Retry asks", async () => {
-    const page = nodeWith(undefined, "failed");
-    await run(page, resumeControl(SESSION));
+  it("starts a failed Session again at its revision, as a Retry asks, and leaves its paused goal paused", async () => {
+    const page = nodeWith("paused", "failed");
+    await run(page, retryControl(SESSION));
     expect(writesOf(page)).toEqual([
       expect.objectContaining({
         expectedRevision: SESSION_REVISION,

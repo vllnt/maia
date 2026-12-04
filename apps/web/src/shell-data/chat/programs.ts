@@ -121,7 +121,7 @@ const lifted =
 const handOffFailureOf = (error: unknown): WriteFailure =>
   error instanceof SuccessorNotRunning
     ? {
-        text: `The new Session is ${error.session.state}, so it did not take the conversation. Open it to see why.`,
+        text: `The new Session ${error.session.id} is ${error.session.state}, so it did not take the conversation; it stays in the Session list.`,
       }
     : writeFailureOf(error);
 

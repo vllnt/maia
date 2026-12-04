@@ -169,3 +169,17 @@ export const resumeControl = (
       Effect.andThen(liftPause(sessionId, goal), startAgain(session)),
     ),
   );
+
+/**
+ * Retry on a Session whose runtime failed: `session.resume` at its revision.
+ * Unlike Resume it never lifts a pause: the goal keeps its state.
+ */
+export const retryControl = (
+  sessionId: string,
+): Effect.Effect<void, WriteFailure, Connection> =>
+  readNode((client, options) =>
+    client.showSession({ sessionId }, options),
+  ).pipe(
+    Effect.mapError(() => UNREAD),
+    Effect.flatMap(({ session }) => startAgain(session)),
+  );

@@ -369,4 +369,27 @@ describe("a confirmed fork or switch", () => {
     expect(forked.session.id).toBe("session_new");
     expect(switched.session.id).toBe("session_new");
   });
+
+  it("says the new Session did not take the conversation when it fails to run, and sends no handoff", async () => {
+    const page = fakePage((sent) =>
+      methodOf(sent) === "session.show"
+        ? succeeded(sent, {
+            method: "session.show",
+            session: sessionRecord("session_new", {
+              revision: "3",
+              state: "failed",
+            }),
+          })
+        : successorNode(sent),
+    );
+    const failure = await Effect.runPromise(
+      Effect.flip(confirmFork(PREVIEW)).pipe(Effect.provide(layerOf(page))),
+    );
+    expect(failure.text).toBe(
+      "The new Session session_new is failed, so it did not take the conversation; it stays in the Session list.",
+    );
+    expect(stepsOf(page)).toEqual([
+      ["session.start", "command_one.start", "1", undefined],
+    ]);
+  });
 });

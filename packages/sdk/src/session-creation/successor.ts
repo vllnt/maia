@@ -53,7 +53,7 @@ export class SuccessorNotRunning extends Data.TaggedError(
 const notRunning = (commandId: string, session: Session) =>
   new SuccessorNotRunning({
     commandId,
-    message: `The new Session ${session.id} is ${session.state}, not running: retry with command ID ${commandId} once it runs.`,
+    message: `The new Session ${session.id} is ${session.state}, not running: once it runs (resume it if it failed or stopped), retry with command ID ${commandId}.`,
     session,
   });
 

@@ -794,7 +794,6 @@ const forkWorkspaceId = Effect.fn("Session.forkWorkspaceId")(function* (
   return record.sourceWorkspaceId;
 });
 
-/** What a switch will do, refused here when the target's executor lacks a capability; nothing persists until the confirmation. */
 /** The create a switch sends: the source's work on the successor's binding, in the source's role. */
 const switchCreation = Effect.fn("Session.switchCreation")(function* (
   services: SessionRequestServices,
@@ -822,6 +821,7 @@ const sealedPreview = Effect.fn("Session.sealedPreview")(function* (
   };
 });
 
+/** What a switch will do, refused here when the target's executor lacks a capability; nothing persists until the confirmation. */
 const switchPreviewRequest = Effect.fn("Session.switchPreview")(function* (
   services: SessionRequestServices,
   request: Extract<
