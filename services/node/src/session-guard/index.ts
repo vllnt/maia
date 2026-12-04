@@ -1,4 +1,5 @@
 export {
+  createsWritingSession,
   guardAdmitsChildOf,
   insertSessionLineage,
   readSessionLineage,

@@ -25,6 +25,7 @@ import {
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
+  createsWritingSession,
   guardAdmitsChildOf,
   insertSessionLineage,
   MANAGER_OWNER_LABEL,
@@ -416,6 +417,7 @@ const admitChild = (
     parentSessionId,
     role: parameters.role ?? readSessionLineage(database, parentSessionId).role,
     workspaceId: parameters.workspaceId,
+    writes: createsWritingSession(parameters),
   });
   return parameters.role !== undefined ||
     (capsAdmitChildAt(database, spawnDepth) &&
@@ -450,6 +452,27 @@ const impliedTopLevelRole = (
   parameters.hostAuthority !== true
     ? "orchestrator"
     : undefined;
+
+/**
+ * Whether a create claims a manager slot (D-201): a top-level orchestrator
+ * that names the role, or one that takes it by the Node's default and has an
+ * `owner` label (D-480). The application checks it before it makes a
+ * checkout; the create transaction decides.
+ */
+export const claimsManagerSlot = (
+  input: Pick<
+    CreateSessionInput,
+    "actorId" | "delegation" | "parameters" | "parentSessionId"
+  >,
+): boolean => {
+  const { parameters, parentSessionId } = input;
+  if (parentSessionId !== undefined) return false;
+  if (parameters.role !== undefined) return parameters.role === "orchestrator";
+  return (
+    impliedTopLevelRole(input, parameters) === "orchestrator" &&
+    parameters.labels?.[MANAGER_OWNER_LABEL] !== undefined
+  );
+};
 
 type Creation = {
   readonly input: CreateSessionInput;

@@ -8,6 +8,7 @@ import {
   type ApprovalGrants,
   DEFAULT_APPROVAL_GRANTS,
   DEFAULT_SESSION_GUARD_LIMITS,
+  DEFAULT_SESSION_SPAWN_CAPS,
   type SessionGuardLimits,
   type SessionRole,
 } from "@maiaos/protocol";
@@ -28,7 +29,7 @@ import {
   sessionTestRecordedAt,
 } from "../testing/database.js";
 
-import { readSessionLineage } from "./admission.js";
+import { readSessionLineage, requireChildAdmission } from "./admission.js";
 import { readProjectGuard, sessionProjectGuard } from "./limits.js";
 import { previewProjectGuard } from "./preview.js";
 import { confirmProjectGuard } from "./project-guard.js";
@@ -560,6 +561,75 @@ describe("fan-out guards", () => {
         parentSessionId: parent.session.id,
       }),
     ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+  });
+});
+
+describe("a child's access and a tree's size at the defaults (D-480)", () => {
+  let database: DatabaseSync;
+  beforeEach(() => {
+    database = makeSessionTestDatabase();
+  });
+  afterEach(() => {
+    database.close();
+  });
+
+  it("refuses a writing child of a Session that only reads, in the create transaction, and admits a reading one", () => {
+    const parent = create(database, "command_reading_parent");
+    const child = {
+      parentSessionId: parent.session.id,
+      role: "worker" as const,
+      workspaceId: "workspace_01",
+    };
+    expect(() =>
+      requireChildAdmission(database, { ...child, writes: true }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "session_spawn_wider",
+        message: expect.stringContaining("person can start a coding Session"),
+      }),
+    );
+    expect(
+      requireChildAdmission(database, { ...child, writes: false }),
+    ).toEqual({ depth: 2, parentSessionId: parent.session.id, role: "worker" });
+  });
+
+  it("bounds a person's tree at the default caps and guard: 585 Sessions ever and 293 live, since a parent's end leaves its children live", () => {
+    const caps = DEFAULT_SESSION_SPAWN_CAPS;
+    const guard = DEFAULT_SESSION_GUARD_LIMITS;
+    const levels = Math.min(caps.depth, guard.maxDepth - 1);
+    const liveChildren = Math.min(caps.concurrency, guard.maxLiveChildren);
+    const generations = Array.from({ length: levels }, (_, n) => n + 1);
+    const total = generations.reduce(
+      (sum, level) => sum + caps.fanOut ** level,
+      1,
+    );
+    const live = generations.reduce(
+      (sum, level) => sum + liveChildren * caps.fanOut ** (level - 1),
+      1,
+    );
+    expect({ live, total }).toEqual({ live: 293, total: 585 });
+    const root = create(database, "command_root");
+    Array.from({ length: caps.fanOut }, (_, n) => n).forEach((n) => {
+      const child = create(database, `command_child_${String(n)}`, {
+        parentSessionId: root.session.id,
+      });
+      Array.from({ length: liveChildren }, (_, m) => m).forEach((m) =>
+        create(database, `command_grandchild_${String(n)}_${String(m)}`, {
+          parentSessionId: child.session.id,
+        }),
+      );
+      database
+        .prepare("UPDATE sessions SET state = 'stopped' WHERE session_id = ?")
+        .run(child.session.id);
+    });
+    expect(
+      count(
+        database,
+        `SELECT COUNT(*) AS count FROM session_lineage AS lineage
+         JOIN sessions ON sessions.session_id = lineage.session_id
+         WHERE lineage.depth = 3 AND sessions.state NOT IN ('failed', 'stopped')`,
+      ),
+    ).toBe(liveChildren * caps.fanOut);
   });
 });
 

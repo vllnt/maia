@@ -18,6 +18,7 @@ import {
   errorOf,
   type Fixture,
   launched,
+  launchedCodingLead,
   sessionOf,
   setGuards,
 } from "./testing/orchestrator.js";
@@ -696,12 +697,17 @@ describe("an orchestrator Session's own children", () => {
       const fixture = yield* sessionPrincipalFixture;
       yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
       const connectionId = yield* fixture.connection(3);
-      const lead = yield* launched(fixture, "command_lead", "orchestrator");
+      const lead = yield* launchedCodingLead(
+        fixture,
+        "command_lead",
+        connectionId,
+      );
       yield* driver(fixture, lead).create("command_coding_child", {
         connectionId,
         worktree: CODING_WORKTREE,
       });
       expect(fixture.worktrees.created).toEqual([
+        { actorId: "actor_local_user", commandId: "command_lead" },
         {
           actorId: `actor_${lead.sessionId}`,
           commandId: "command_coding_child",
@@ -714,7 +720,11 @@ describe("an orchestrator Session's own children", () => {
     Effect.gen(function* () {
       const fixture = yield* sessionPrincipalFixture;
       const connectionId = yield* fixture.connection(3);
-      const lead = yield* launched(fixture, "command_lead", "orchestrator");
+      const lead = yield* launchedCodingLead(
+        fixture,
+        "command_lead",
+        connectionId,
+      );
       const drive = driver(fixture, lead);
       const coding = (commandId: string) =>
         drive.create(commandId, { connectionId, worktree: CODING_WORKTREE });
@@ -729,7 +739,7 @@ describe("an orchestrator Session's own children", () => {
       );
       expect(
         fixture.worktrees.created.map(({ commandId }) => commandId),
-      ).toEqual(["command_first"]);
+      ).toEqual(["command_lead", "command_first"]);
     }).pipe(Effect.scoped),
   );
 
@@ -740,7 +750,11 @@ describe("an orchestrator Session's own children", () => {
         const fixture = yield* sessionPrincipalFixture;
         yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 2 });
         const connectionId = yield* fixture.connection(8);
-        const lead = yield* launched(fixture, "command_lead", "orchestrator");
+        const lead = yield* launchedCodingLead(
+          fixture,
+          "command_lead",
+          connectionId,
+        );
         const drive = driver(fixture, lead);
         const outcomes = yield* Effect.forEach(
           [1, 2, 3, 4, 5],
@@ -866,7 +880,11 @@ describe("an orchestrator Session's own children", () => {
         const fixture = yield* sessionPrincipalFixture;
         yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 1 });
         const connectionId = yield* fixture.connection(3);
-        const lead = yield* launched(fixture, "command_lead", "orchestrator");
+        const lead = yield* launchedCodingLead(
+          fixture,
+          "command_lead",
+          connectionId,
+        );
         const drive = driver(fixture, lead);
         const outcomes = yield* Effect.forEach(
           [1, 2],
@@ -884,7 +902,7 @@ describe("an orchestrator Session's own children", () => {
         );
         expect(new Set(outcomes).size).toBe(1);
         expect(outcomes[0]).toMatch(/^session_/u);
-        expect(fixture.worktrees.created).toHaveLength(1);
+        expect(fixture.worktrees.created).toHaveLength(2);
       }).pipe(Effect.scoped),
   );
 
@@ -895,15 +913,15 @@ describe("an orchestrator Session's own children", () => {
         const fixture = yield* sessionPrincipalFixture;
         yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
         const connectionId = yield* fixture.connection(8);
-        const slow = yield* launched(
+        const slow = yield* launchedCodingLead(
           fixture,
           "command_slow_lead",
-          "orchestrator",
+          connectionId,
         );
-        const fast = yield* launched(
+        const fast = yield* launchedCodingLead(
           fixture,
           "command_fast_lead",
-          "orchestrator",
+          connectionId,
         );
         const gate = yield* Deferred.make<true>();
         fixture.worktrees.holds.set("command_slow", Deferred.await(gate));
