@@ -13,6 +13,7 @@ import { useDock } from "../dock";
 import {
   type CentreChat,
   centreChatOf,
+  type ControlPort,
   conversationDataOf,
   draftRouteOf,
   NO_PROJECT_ID,
@@ -216,12 +217,41 @@ const useArchiveOpen = (chat: CentreChat | undefined, route: Route) => {
 
 type NodeActions = Pick<
   ConversationProps,
-  "attachments" | "onCancelQueued" | "onReload" | "onSend" | "onStop"
+  | "attachments"
+  | "control"
+  | "onCancelQueued"
+  | "onReload"
+  | "onSend"
+  | "onStop"
 >;
+
+/** A Session's Pause and Resume, bound to `route`; none where the source has none. */
+const controlOn = (
+  control: ControlPort | undefined,
+  route: Route,
+): Pick<ConversationProps, "control"> => {
+  if (control === undefined) return {};
+  const stamp = control.stampOf(route);
+  return {
+    control: {
+      pause: (onPreview) => {
+        control.pause(route, onPreview);
+      },
+      read: (onRead) => {
+        control.read(route, onRead);
+      },
+      resume: (onOutcome) => {
+        control.resume(route, onOutcome);
+      },
+      ...(stamp === undefined ? {} : { stamp }),
+    },
+  };
+};
 
 /** The conversation's Node actions on `route`: send, stop, remove a queued message, and read again after a failed read. */
 const useNodeActions = (route: Route): NodeActions => {
-  const { attachments, cancelQueued, reload, send, stop } = usePreviewStore();
+  const { attachments, cancelQueued, control, reload, send, stop } =
+    usePreviewStore();
   return {
     ...(attachments === undefined
       ? {}
@@ -233,6 +263,7 @@ const useNodeActions = (route: Route): NodeActions => {
             read: attachments.read,
           },
         }),
+    ...controlOn(control, route),
     ...(cancelQueued === undefined
       ? {}
       : {

@@ -116,15 +116,16 @@ describe("resolveCommand", () => {
   });
   const text: Outcome = { kind: "text" };
   const home: Outcome = { kind: "panel", tab: "home" };
+  const automation: Outcome = { kind: "panel", tab: "automation" };
 
   it.each([
     ["hello", BOTH, text],
     ["/new", BOTH, command("new", "")],
     ["/new fix the login", BOTH, command("new", "fix the login")],
     ["/goal ship v1", BOTH, command("goal", "ship v1")],
-    ["/agent", BOTH, home],
+    ["/agent", BOTH, automation],
     ["/agent Reviewer", BOTH, command("agent", "Reviewer")],
-    ["/routine", BOTH, home],
+    ["/routine", BOTH, automation],
     ["/routine Nightly", BOTH, command("routine", "Nightly")],
     ["/sessions", BOTH, home],
     ["/settings", BOTH, { kind: "panel", tab: "settings" }],
@@ -141,7 +142,7 @@ describe("resolveCommand", () => {
   });
 
   it("falls back when only one way is available", () => {
-    expect(resolveCommand("/agent Reviewer", PANEL_ONLY)).toEqual(home);
+    expect(resolveCommand("/agent Reviewer", PANEL_ONLY)).toEqual(automation);
     expect(resolveCommand("/agent", COMMAND_ONLY)).toEqual(
       command("agent", ""),
     );

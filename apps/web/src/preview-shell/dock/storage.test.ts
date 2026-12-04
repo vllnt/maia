@@ -15,7 +15,7 @@ const STORED: DockLayout = {
   right: {
     active: "files",
     collapsed: false,
-    panes: ["home", "settings", "files"],
+    panes: ["home", "automation", "settings", "files"],
   },
 };
 
@@ -54,7 +54,19 @@ describe("layoutFrom", () => {
     expect(layout.right).toEqual({
       active: "settings",
       collapsed: false,
-      panes: ["settings", "home"],
+      panes: ["settings", "home", "automation"],
+    });
+  });
+
+  it("adds Automation to a layout stored before it existed, after the other tabs", () => {
+    const layout = layoutFrom({
+      bottom: { panes: ["terminal", "logs"] },
+      right: { active: "home", collapsed: false, panes: ["home", "settings"] },
+    });
+    expect(layout.right).toEqual({
+      active: "home",
+      collapsed: false,
+      panes: ["home", "settings", "automation"],
     });
   });
 
@@ -84,7 +96,12 @@ describe("layoutFrom", () => {
         panes: ["home", "files", "files"],
       },
     });
-    expect(layout.right.panes).toEqual(["home", "files", "settings"]);
+    expect(layout.right.panes).toEqual([
+      "home",
+      "files",
+      "automation",
+      "settings",
+    ]);
     expect(layout.bottom).toEqual({
       active: "logs",
       collapsed: false,
@@ -107,13 +124,13 @@ describe("layoutFrom", () => {
       bottom: { panes: ["terminal", "settings"] },
       right: { active: "files", collapsed: false, panes: ["files"] },
     });
-    expect(layout.right.panes).toEqual(["files", "home"]);
+    expect(layout.right.panes).toEqual(["files", "home", "automation"]);
     expect(layout.bottom.panes).toEqual(["terminal", "settings"]);
     const empty = layoutFrom({ bottom: { panes: [] }, right: { panes: [] } });
     expect(empty.right).toEqual({
       active: "home",
       collapsed: false,
-      panes: ["home", "settings"],
+      panes: ["home", "automation", "settings"],
     });
   });
 

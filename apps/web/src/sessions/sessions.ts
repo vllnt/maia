@@ -1,8 +1,29 @@
+import {
+  APPROVAL_AGGREGATE_TYPE,
+  SESSION_STATUS_SUBJECT_TYPE,
+} from "@maiaos/protocol";
 import type { SessionListResult } from "@maiaos/sdk";
 import { Clock, Effect } from "effect";
 
-import { readEveryPage, readNode } from "../connection";
+import { type Interest, readEveryPage, readNode } from "../connection";
 import type { SessionEntry } from "../session-state";
+
+/**
+ * The records the Sessions tree reads again at: a Project or a Session
+ * changed, or what a Session's status and attention mark come from. A
+ * question or an approval raised or answered in a running turn commits the
+ * request and the Session's re-announced status, and no `session` record; a
+ * question kept as a record commits an `interaction` and nothing else.
+ */
+export const TREE_INTEREST: Interest = {
+  types: [
+    "project",
+    "session",
+    SESSION_STATUS_SUBJECT_TYPE,
+    APPROVAL_AGGREGATE_TYPE,
+    "interaction",
+  ],
+};
 
 /** The largest page the Node serves for a list: a shorter page holds the whole list. */
 export const SESSION_PAGE_SIZE = 100;

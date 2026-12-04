@@ -1,6 +1,7 @@
 import { ImageIcon, Plus, X } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { TONE_TEXT } from "../../settings";
 import type { ComposerAttach } from "../attachments";
 
 const SIDE =
@@ -88,7 +89,7 @@ const FileChips = ({ attach }: { readonly attach?: ComposerAttach }) =>
 /** Why the last add left a file out, in plain words. */
 const FileProblem = ({ attach }: { readonly attach?: ComposerAttach }) =>
   attach?.problem === undefined ? null : (
-    <p className={`${LINE} text-[oklch(var(--status-failed))]`} role="alert">
+    <p className={`${LINE} ${TONE_TEXT.broken}`} role="alert">
       {attach.problem}
     </p>
   );

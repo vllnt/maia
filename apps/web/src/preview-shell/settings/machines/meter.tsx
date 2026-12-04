@@ -2,8 +2,8 @@ import { cn } from "@vllnt/ui";
 
 import type { MeterView } from "./view";
 
-import { META_TEXT, PRIMARY, TONE_TEXT } from "..";
-
+import { TONE_TEXT } from "..";
+import { META_TEXT, PRIMARY } from "..";
 /** A text bar in the tone's colour with its figure beside it, for a screen reader a meter with a name. */
 export const HealthMeter = ({
   label,

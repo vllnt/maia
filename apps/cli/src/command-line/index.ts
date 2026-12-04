@@ -18,6 +18,7 @@ export {
   writeNodeResult,
   writeSuccess,
 } from "./emit/index.js";
+export { colorOn, toneText } from "./emit/index.js";
 export {
   block,
   cell,

@@ -29,6 +29,8 @@ export type PreviewStore = {
   readonly attachments?: ShellSource["attachments"];
   /** Removes a queued message on `route`; absent where nothing can. */
   readonly cancelQueued?: ShellSource["cancelQueued"];
+  /** Pauses and resumes a route's Session; absent where nothing can. */
+  readonly control?: ShellSource["control"];
   readonly data: PreviewData;
   /** Unsent text per conversation, kept while the page stays open. */
   readonly drafts: DraftStore;

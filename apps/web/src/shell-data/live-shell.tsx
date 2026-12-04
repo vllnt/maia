@@ -92,6 +92,7 @@ import { NO_SESSION_YET, readAttachmentPolicy, readFiles } from "./attachments";
 import { executorOf } from "./catalog";
 import { LiveChanges } from "./changes";
 import { startGoal, stopTurn } from "./commands";
+import { controlPortOf, type Fork } from "./control";
 import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
 import { hostSource, pickerLoadOf } from "./machines";
 import { LiveNodes, OPEN_PARAMETER } from "./nodes";
@@ -113,7 +114,12 @@ import {
   type Sent,
   tellingFailure,
 } from "./send";
-import { readSettings, settingsDataOf, type SettingsReading } from "./settings";
+import {
+  readSettings,
+  SETTINGS_PACE,
+  settingsDataOf,
+  type SettingsReading,
+} from "./settings";
 import { targetOf, transcriptIdOf, transcriptSessionOf } from "./target";
 import { levelUsageOf, LiveUsageScope, type UsageLevels } from "./usage-stats";
 
@@ -138,9 +144,6 @@ const transcriptPaceOf = (sessionId: string | undefined) =>
 /** A transcript the Node held back (busy, or failed): the read goes again every 3 seconds until it gives one. */
 const heldBack = (shown: Option.Option<{ readonly fault?: Fault }>) =>
   Option.exists(shown, ({ fault }) => fault !== undefined);
-
-/** How long Settings waits before it reads the Node's settings again. */
-const SETTINGS_EVERY = "30 seconds";
 
 /** A read that has nothing to read: the opened record or the transcript of no Session. */
 const NOTHING = Effect.succeed(Option.none());
@@ -271,7 +274,7 @@ const useLiveReads = (
 const useSettingsReads = (open: boolean) => {
   const source = useMemo(
     (): ScreenSource<Option.Option<SettingsReading>, Fault> => ({
-      every: SETTINGS_EVERY,
+      ...SETTINGS_PACE,
       onDefect: "offline",
       read: open ? readSettings.pipe(Effect.map(Option.some)) : NOTHING,
     }),
@@ -449,12 +452,6 @@ const goalSourceOf = ({
   };
 };
 
-/** Runs a program that never fails in the page's runtime and hands its value on. */
-type Fork = <TValue>(
-  program: Effect.Effect<TValue, never, Connection>,
-  onDone: (value: TValue) => void,
-) => void;
-
 type SourceParts = {
   readonly command: Command<unknown>;
   readonly fork: Fork;
@@ -563,30 +560,6 @@ const attachmentPortOf = (fork: Fork, live: LiveSnapshot): AttachmentPort => ({
   },
 });
 
-/**
- * The page's command, and a fork that runs never-failing programs in the
- * page's runtime, one fiber each, so no read drops another's answer.
- */
-const useCommands = () => {
-  const command = useCommand<unknown>();
-  const { runtime } = useHost();
-  const fork = useCallback<Fork>(
-    (program, onDone) => {
-      runtime.runFork(
-        program.pipe(
-          Effect.flatMap((value) =>
-            Effect.sync(() => {
-              onDone(value);
-            }),
-          ),
-        ),
-      );
-    },
-    [runtime],
-  );
-  return { command, fork };
-};
-
 /** The shell's source over one snapshot, with the reader of files a message carries. */
 const sourceWithFiles = (parts: SourceParts): ShellSource => ({
   ...sourceOf(parts),
@@ -594,8 +567,33 @@ const sourceWithFiles = (parts: SourceParts): ShellSource => ({
 });
 
 /** The shell's source over one snapshot: each Workspace's data from the Node, and the commands. */
+/** Stops the running turn of the conversation a route shows (`stopTurn`). */
+const stopOf =
+  ({
+    command,
+    live,
+    refresh,
+  }: Pick<SourceParts, "command" | "live" | "refresh">): ShellSource["stop"] =>
+  (on, onOutcome) => {
+    const id = transcriptIdOf(targetOf(on, live));
+    if (id === undefined) {
+      onOutcome?.({ status: "failed", text: "Nothing runs here to stop." });
+      return;
+    }
+    command.run(
+      tellingFailure(stopTurn(id), ({ text }) => {
+        onOutcome?.({ status: "failed", text });
+      }),
+      () => {
+        onOutcome?.({ status: "done" });
+        refresh();
+      },
+    );
+  };
+
 const sourceOf = ({
   command,
+  fork,
   live,
   offer,
   refresh,
@@ -621,6 +619,11 @@ const sourceOf = ({
     cancelQueued: (_on, queued, onOutcome) => {
       removeQueued({ command, refresh }, queued, onOutcome);
     },
+    control: controlPortOf({
+      fork,
+      refresh,
+      sessionOf: (route) => transcriptSessionOf(targetOf(route, live)),
+    }),
     dataOf: (workspaceId) => ({
       ...shellDataOf(
         live,
@@ -646,23 +649,32 @@ const sourceOf = ({
     ...(started.value === undefined
       ? {}
       : { started: { ...started.value, dismiss: started.clear } }),
-    stop: (on, onOutcome) => {
-      const id = transcriptIdOf(targetOf(on, live));
-      if (id === undefined) {
-        onOutcome?.({ status: "failed", text: "Nothing runs here to stop." });
-        return;
-      }
-      command.run(
-        tellingFailure(stopTurn(id), ({ text }) => {
-          onOutcome?.({ status: "failed", text });
-        }),
-        () => {
-          onOutcome?.({ status: "done" });
-          refresh();
-        },
+    stop: stopOf({ command, live, refresh }),
+  };
+};
+
+/**
+ * The page's command, and a fork that runs never-failing programs in the
+ * page's runtime, one fiber each, so no read drops another's answer.
+ */
+const useCommands = () => {
+  const command = useCommand<unknown>();
+  const { runtime } = useHost();
+  const fork = useCallback<Fork>(
+    (program, onDone) => {
+      runtime.runFork(
+        program.pipe(
+          Effect.flatMap((value) =>
+            Effect.sync(() => {
+              onDone(value);
+            }),
+          ),
+        ),
       );
     },
-  };
+    [runtime],
+  );
+  return { command, fork };
 };
 
 type BackgroundStart = Omit<StartedSession, "dismiss">;

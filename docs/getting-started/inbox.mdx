@@ -30,6 +30,21 @@ The command finds the Node that holds the item, shows you the exact request, ask
 
 Every answer has a command ID. Pass `--command-id` to choose it. Retrying with the same command ID returns the first receipt and does nothing twice. Answering a request that is already answered, with a new command ID, is refused and writes no second receipt. The one receipt lives on the Node that holds the item, and no other Node gets one.
 
+## Answer several questions at once
+
+A Claude Code or Codex worker can ask up to four questions in one request. Each question has its own text, an optional header, and either a free answer or 2 to 8 options with the worker's description of each. A question may allow more than one option. `maia inbox show` prints every question. `--answers` takes one JSON list per question, in order. Each entry is an option ID or your own words:
+
+```sh
+maia inbox answer inbox_0123456789abcdef0123456789abcdef \
+  --answers '[["option_2"], ["Lint", "Tests"]]'
+```
+
+Option IDs become their labels, and every question needs an answer. An option ID the question does not offer, such as `option_9`, is refused before anything is sent. A single-choice question takes exactly one entry, and the Node refuses a wrong count. The worker gets each answer under its own question. The Node also stores all the answers as one text it builds from them, so a reader of that one text sees the same reply. `--text` and `--option` still answer a request that asks a single question.
+
+The questions and their headers share the 8 KiB a request shows, as a single question always did. An empty header is dropped. Each option label holds up to 240 bytes and each description up to 1024. A request over any of these is not shown: the worker is told which part is too long, so it can shorten it.
+
+In the app, the same request appears as a card in the Session's conversation and in the inbox. The card lists the questions and their options with descriptions. You pick one option, or several where the question allows it, or type your own answer under **Other**. The card sends every answer at once. A request takes one answer, from whichever place answers it first. The other place then shows it as answered.
+
 ## Confirm a bot's proposal
 
 A bot you added proposes a change instead of making it ([give a bot access over MCP](./bots.mdx)). Its `confirmation` item shows the operation, the bot and the exact input. `maia inbox approve` asks you, then runs the operation as you; `maia inbox deny` runs nothing. Both receipts name you and the bot. A proposal takes approve or deny, never an answer, and expires after 24 hours.
@@ -51,3 +66,7 @@ maia inbox settle inbox_0123456789abcdef0123456789abcdef --expected-revision 1
 A settled item leaves the open list. A snoozed item leaves it until the time you gave, then reads `open` again. A request settles when it is answered, and when it expires or its Session stops: you cannot settle it by hand, but you can snooze it.
 
 `session inbox` and `run inbox` are different: they are mailboxes that agents use to message each other.
+
+## Fold the Sessions groups in the app
+
+A Project's Home lists its Sessions in groups: Needs you, Working, Ready and Finished, or one group per Agent. Press a group's heading, or focus it and press Enter or Space, to fold its rows away; its count stays in view, and another press opens it again. Every group starts open. The app remembers what you folded in this browser alone, for you on this device: no other person, device or Node sees it.

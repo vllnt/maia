@@ -1,3 +1,7 @@
+import {
+  PAIRING_AGGREGATE_TYPE,
+  WEBHOOK_AGGREGATE_TYPE,
+} from "@maiaos/protocol";
 import type {
   ConnectionListResult,
   ConnectionUsageShowResult,
@@ -11,7 +15,13 @@ import type {
 } from "@maiaos/sdk";
 import { Effect, Option } from "effect";
 
-import { readNode } from "../connection";
+import {
+  concerns,
+  followChanges,
+  type Interest,
+  readNode,
+} from "../connection";
+import type { LiveSource } from "../host";
 import type {
   ConnectionRecord,
   ConnectionUsage,
@@ -26,6 +36,29 @@ import { glyphOf } from "./rows";
 
 /** The largest page the Node serves for a list. */
 const PAGE_SIZE = 100;
+
+/**
+ * The records Settings shows: the Node's own (updater policy and pause, the
+ * private listener), paired devices, provider accounts and webhooks.
+ */
+export const SETTINGS_INTEREST: Interest = {
+  types: ["node", PAIRING_AGGREGATE_TYPE, "connection", WEBHOOK_AGGREGATE_TYPE],
+};
+
+const { every, wake } = followChanges(SETTINGS_INTEREST, "30 seconds");
+
+/**
+ * How Settings follows the Node while a Settings page is open: again at each
+ * change of what it shows, and every 30 seconds besides, which also catches
+ * what no record announces (the Node's status, a release found).
+ */
+export const SETTINGS_PACE: Pick<
+  LiveSource<unknown, unknown>,
+  "every" | "wake"
+> = { every, wake };
+
+/** Whether a change concerns Settings. */
+export const concernsSettings = concerns(SETTINGS_INTEREST);
 
 /**
  * What one read of the Node's settings gave. Each answer the Node refused or

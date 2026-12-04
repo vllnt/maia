@@ -11,6 +11,7 @@ import {
   type HeldFile,
   useAttachments,
 } from "./attachments";
+import { type ConversationControl, useControl } from "./control";
 import type { DraftStore } from "./drafts";
 import { Header } from "./header";
 import {
@@ -68,6 +69,7 @@ type Passthrough = Omit<
   ConversationViewProps,
   | "attach"
   | "choice"
+  | "control"
   | "draft"
   | "mentions"
   | "onAnswer"
@@ -96,6 +98,8 @@ type CancelQueued = (
 export type ConversationProps = Passthrough & {
   /** What the Session takes and a reader for picked files; absent leaves the "+" off. */
   readonly attachments?: ConversationAttachments;
+  /** Reads, pauses and resumes the Session; absent shows no state bar. */
+  readonly control?: ConversationControl;
   readonly data: PreviewData;
   /** Keeps unsent text per conversation beyond this component's life; absent keeps it while mounted. */
   readonly drafts?: DraftStore;
@@ -119,6 +123,7 @@ export type ConversationProps = Passthrough & {
 
 type LiveProps = Passthrough & {
   readonly attachments?: ConversationAttachments;
+  readonly control?: ConversationControl;
   readonly data: PreviewData;
   readonly drafts?: DraftStore;
   readonly onCancelQueued?: CancelQueued;
@@ -605,6 +610,7 @@ const useTurn = (turn: TurnState, onStop: ConversationProps["onStop"]) => {
 const Live = (props: LiveProps) => {
   const {
     attachments,
+    control: port,
     data,
     drafts: _drafts,
     onCancelQueued: _onCancelQueued,
@@ -621,6 +627,7 @@ const Live = (props: LiveProps) => {
   const files = useAttachments(attachments);
   const sending = useSending(props, picked, files);
   const { answer, stop, turn } = useTurn(subject.turn, onStop);
+  const control = useControl(port, turn.kind === "working");
   // A new chat's first message starts a Session per executor: ask the Node for room first.
   const refusal = usePlacementRefusal(
     subject.kind === "new"
@@ -633,6 +640,7 @@ const Live = (props: LiveProps) => {
       {...sending.props}
       {...(files === undefined ? {} : { attach: files.attach })}
       choice={choice}
+      {...(control === undefined ? {} : { control })}
       {...(refusal === undefined ? {} : { refusal })}
       {...(sending.answer === undefined
         ? {}

@@ -10,7 +10,10 @@ import {
   approvalRespondParametersEffectSchema,
   approvalShowParametersEffectSchema,
   MAX_APPROVAL_ANSWER_BYTES as maximumAnswerBytes,
+  MAX_APPROVAL_OPTION_LABEL_BYTES as maximumOptionLabelBytes,
   MAX_APPROVAL_PAGE_SIZE as maximumPageSize,
+  MAX_APPROVAL_QUESTION_BYTES as maximumQuestionBytes,
+  MAX_APPROVAL_QUESTIONS as maximumQuestions,
   MAX_APPROVAL_REASON_BYTES as maximumReasonBytes,
   MAX_APPROVAL_SUMMARY_BYTES as maximumSummaryBytes,
 } from "./request-effect-schema.js";
@@ -33,6 +36,8 @@ export type ApprovalErrorCode = (typeof APPROVAL_ERROR_CODES)[number];
 
 export const approvalSchema = makeEffectRuntimeSchema(approvalEffectSchema);
 export type Approval = InferRuntimeSchema<typeof approvalSchema>;
+/** One question of a request that asks up to four at once. */
+export type ApprovalQuestion = NonNullable<Approval["questions"]>[number];
 
 export const approvalPromptSchema = makeEffectRuntimeSchema(
   approvalPromptEffectSchema,
@@ -85,3 +90,41 @@ export const MAX_APPROVAL_PAGE_SIZE: number = maximumPageSize;
 export const MAX_APPROVAL_SUMMARY_BYTES: number = maximumSummaryBytes;
 export const MAX_APPROVAL_REASON_BYTES: number = maximumReasonBytes;
 export const MAX_APPROVAL_ANSWER_BYTES: number = maximumAnswerBytes;
+export const MAX_APPROVAL_QUESTIONS: number = maximumQuestions;
+export const MAX_APPROVAL_QUESTION_BYTES: number = maximumQuestionBytes;
+export const MAX_APPROVAL_OPTION_LABEL_BYTES: number = maximumOptionLabelBytes;
+
+const answerBytes = new TextEncoder();
+
+const graphemes = new Intl.Segmenter();
+
+/** The longest leading part of `text` that fits in `limit` UTF-8 bytes, cut between characters. */
+const fitBytes = (text: string, limit: number): string =>
+  [...graphemes.segment(text)].reduce(
+    (kept, { segment }) => {
+      const bytes = kept.bytes + answerBytes.encode(segment).byteLength;
+      return kept.full || bytes > limit
+        ? { ...kept, full: true }
+        : { bytes, full: false, text: kept.text + segment };
+    },
+    { bytes: 0, full: false, text: "" },
+  ).text;
+
+/**
+ * The one answer text a reply to more than one question reads as: each question,
+ * then the answers a person gave it, cut to the answer budget. Every client
+ * sends it with `answers`, so a reader of `answer` alone sees the same reply.
+ */
+export const answerTextOf = (
+  questions: readonly Pick<ApprovalQuestion, "question">[],
+  answers: readonly (readonly string[])[],
+): string =>
+  fitBytes(
+    questions
+      .map(
+        (question, index) =>
+          `${question.question}\n${(answers[index] ?? []).join(", ")}`,
+      )
+      .join("\n\n"),
+    maximumAnswerBytes,
+  );

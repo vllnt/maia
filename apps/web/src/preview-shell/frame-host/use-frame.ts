@@ -98,6 +98,7 @@ export const useLocalData = (route: Route | undefined) => {
     ...(source?.cancelQueued === undefined
       ? {}
       : { cancelQueued: source.cancelQueued }),
+    ...(source?.control === undefined ? {} : { control: source.control }),
     ...(source?.refresh === undefined ? {} : { reload: source.refresh }),
     ...(source === undefined ? {} : { stop: source.stop }),
   };

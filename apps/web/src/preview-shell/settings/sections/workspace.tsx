@@ -3,9 +3,9 @@ import { cn } from "@vllnt/ui";
 import { pathOf } from "../../frame";
 import { ShellLink } from "../../navigation";
 
+import { StatusChip } from "..";
 import {
   Block,
-  Chip,
   countText,
   Field,
   FieldList,
@@ -20,7 +20,6 @@ import {
   SECONDARY,
   type SettingsData,
 } from "..";
-
 const ROW_LINK = cn(
   "-mx-2 flex min-w-0 items-center gap-x-3 rounded-[var(--radius-control)] px-2 py-1 hover:bg-[oklch(var(--shell-row-hover))]",
   FOCUS,
@@ -112,7 +111,7 @@ export const WorkspaceSection = ({ data }: { readonly data: SettingsData }) => {
                   {name}
                 </span>
                 {id === data.workspaceId ? (
-                  <Chip tone="muted">Current</Chip>
+                  <StatusChip tone="off">Current</StatusChip>
                 ) : null}
               </ShellLink>
             </Item>
