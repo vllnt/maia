@@ -838,9 +838,11 @@ describe("Claude worker Skill plugin", () => {
       Effect.runPromise(
         FileSystem.FileSystem.pipe(
           Effect.flatMap((files) =>
-            claudeWorkerPlugin(files, root, {
-              skills: [{ digest, name: MAIA_WORKER_SKILL.name }],
-            }),
+            claudeWorkerPlugin(
+              files,
+              { skills: [{ digest, name: MAIA_WORKER_SKILL.name }] },
+              { host: false, nodePrivateRoot: root, sessionId: "session_a" },
+            ),
           ),
           Effect.provide(NodeFileSystem.layer),
         ),
