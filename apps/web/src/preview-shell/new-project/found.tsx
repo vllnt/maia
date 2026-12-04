@@ -67,7 +67,7 @@ const Outcome = ({ result }: { readonly result: AddedMany }) => (
       </p>
     )}
     {result.refused.map(({ name, text }) => (
-      <p className={TONE_TEXT.failed} key={name}>
+      <p className={TONE_TEXT.broken} key={name}>
         {name}: {text}
       </p>
     ))}
