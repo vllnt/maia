@@ -51,11 +51,9 @@ export default class PrimitivesReport implements Reporter {
     const rows = [...this.#rows.values()].toSorted((left, right) =>
       left.primitive.localeCompare(right.primitive),
     );
-    const report = `${JSON.stringify(
-      { ok: rows.every(({ result }) => result === "pass"), rows },
-      undefined,
-      1,
-    )}\n`;
+    const ok = rows.every(({ result }) => result === "pass");
+    const lines = rows.map((row) => JSON.stringify(row)).join(",\n  ");
+    const report = `{\n "ok": ${String(ok)},\n "rows": [\n  ${lines}\n ]\n}\n`;
     const file = resolve(this.#folder, this.#outputFile);
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, report);

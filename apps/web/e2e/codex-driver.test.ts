@@ -25,6 +25,9 @@ const exchange = (messages: readonly object[]): string[] => {
   }
 };
 
+/** A turn input of one text part. */
+const text = (words: string) => [{ text: words, type: "text" }];
+
 describe("the Codex stand-in", () => {
   it("answers a thread listing with an empty page", () => {
     expect(
@@ -42,5 +45,39 @@ describe("the Codex stand-in", () => {
 
   it("does not answer a reply to a request it never sent", () => {
     expect(exchange([{ id: 3, result: {} }])).toEqual([]);
+  });
+
+  it("holds a Hold: turn until a steer ends it with the steer's words", () => {
+    const lines = exchange([
+      {
+        id: 4,
+        method: "turn/start",
+        params: { input: text("Hold: long task"), threadId: "thread_hold" },
+      },
+      {
+        id: 5,
+        method: "turn/steer",
+        params: {
+          expectedTurnId: "turn_0001",
+          input: text("change of plan"),
+          threadId: "thread_hold",
+        },
+      },
+    ]);
+    const settled = lines.filter((line) => line.includes('"turn/completed"'));
+    expect(lines).toContain('{"id":5,"result":{"turnId":"turn_0001"}}');
+    expect(lines.join("\n")).toContain('"text":"Steered: change of plan"');
+    expect(settled).toHaveLength(1);
+    expect(settled[0]).toContain('"status":"completed"');
+  });
+
+  it("refuses a steer when no turn is held", () => {
+    expect(
+      exchange([
+        { id: 6, method: "turn/steer", params: { expectedTurnId: "turn_9" } },
+      ]),
+    ).toEqual([
+      '{"error":{"code":-32600,"message":"No running turn to steer."},"id":6}',
+    ]);
   });
 });
