@@ -108,7 +108,7 @@ export type ConversationSettlement = {
 export type ConversationPromptRun = {
   /** Optional runtime cancellation, sent before waiting for settlement. */
   readonly interrupt?: Effect.Effect<void, NodeRuntimeError>;
-  /** The executor's own ID of the turn, when it names one (Codex), which the Node keeps so a history read can name the Maia turn of a native message. */
+  /** The executor's own key of the turn (the turn ID Codex gives, the UUID of the person message Claude Code keeps), which the Node keeps so a history read can name the Maia turn of a native message. */
   readonly nativeTurnId?: string;
   readonly requestId: string;
   readonly settled: Effect.Effect<ConversationSettlement, NodeRuntimeError>;

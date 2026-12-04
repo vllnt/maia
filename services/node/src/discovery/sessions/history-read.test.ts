@@ -3,7 +3,6 @@ import type { SessionHistoryReadParameters } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
-import { claudeTurnMessageId } from "../../harness/claude/index.js";
 import type { CodexThreadItem } from "../sources/index.js";
 import type { SessionTurnKey } from "../storage/index.js";
 
@@ -55,7 +54,7 @@ const session = { kind: "session" as const, sessionId: "session_1" };
 
 describe("the Maia turn of a history message", () => {
   it.effect(
-    "names a Claude person message by the UUID its turn derives, and leaves a steer and a reply unnamed",
+    "names a Claude person message by the UUID the Node kept for its turn, and leaves a steer and a reply unnamed",
     () =>
       Effect.gen(function* () {
         const node = services("claude-code", {
@@ -63,7 +62,7 @@ describe("the Maia turn of a history message", () => {
             {
               message: text("ask"),
               type: "user",
-              uuid: claudeTurnMessageId("turn_1"),
+              uuid: "8b9f0c55-0000-4000-8000-000000000000",
             },
             {
               message: { content: "answer", role: "assistant" },
@@ -76,7 +75,13 @@ describe("the Maia turn of a history message", () => {
               uuid: "8b9f0c55-0000-4000-8000-000000000002",
             },
           ],
-          turns: [{ turnId: "turn_1" }],
+          turns: [
+            {
+              nativeTurnId: "8b9f0c55-0000-4000-8000-000000000000",
+              turnId: "turn_1",
+            },
+            { turnId: "turn_2" },
+          ],
         });
 
         expect(yield* read(session, node)).toEqual([

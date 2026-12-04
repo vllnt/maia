@@ -6,7 +6,6 @@ export {
   makeClaudeExecutorRuntime,
 } from "./executor-runtime.js";
 export { ClaudeItemStream } from "./items.js";
-export { claudeTurnMessageId } from "./prompt-queue.js";
 export { makeExecutableVersionReader } from "./sandbox/index.js";
 export {
   type ClaudeExecutorDependencies,

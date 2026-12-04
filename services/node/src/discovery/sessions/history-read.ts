@@ -6,7 +6,6 @@ import type {
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { claudeTurnMessageId } from "../../harness/claude/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -40,20 +39,17 @@ type Target = {
 type Page = { readonly limit: number; readonly offset: number };
 
 /**
- * The Maia turn of each native key a transcript carries: the UUID of the
- * person message that started the turn for Claude Code, the ID Codex gave
- * the turn for Codex.
+ * The Maia turn of each native key a transcript carries, as the Node kept it
+ * when the turn started: the UUID of the person message that started the
+ * turn for Claude Code, the ID Codex gave the turn for Codex.
  */
 const turnsByKey = (
-  executor: NativeExecutor,
   keys: readonly SessionTurnKey[],
 ): ReadonlyMap<string, string> =>
   new Map(
-    keys.flatMap(({ nativeTurnId, turnId }): [string, string][] => {
-      if (executor === EXECUTOR_IDS.claudeCode)
-        return [[claudeTurnMessageId(turnId), turnId]];
-      return nativeTurnId === undefined ? [] : [[nativeTurnId, turnId]];
-    }),
+    keys.flatMap(({ nativeTurnId, turnId }): [string, string][] =>
+      nativeTurnId === undefined ? [] : [[nativeTurnId, turnId]],
+    ),
   );
 
 const sessionTarget = Effect.fn("Discovery.sessionHistoryTarget")(function* (
@@ -80,7 +76,7 @@ const sessionTarget = Effect.fn("Discovery.sessionHistoryTarget")(function* (
   return {
     executor: identity.executor,
     nativeId: identity.nativeId,
-    turns: turnsByKey(identity.executor, keys),
+    turns: turnsByKey(keys),
   };
 });
 
