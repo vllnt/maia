@@ -206,6 +206,7 @@ const sessionPrincipalServices = (
   mailbox: resources.database,
   portLeases: resources.portLeases,
   readLineage: resources.database.readSessionLineage,
+  readSubtree: resources.database.readSessionSubtree,
   searchProjectKnowledge: resources.database.searchProjectKnowledge,
   secretRecords: resources.database.secretRecords,
   sessions: sessionListServices(resources),

@@ -148,6 +148,40 @@ const requireRoleWithin = (child: SessionRole, parent: SessionRole): void => {
     );
 };
 
+/** The deepest a child may sit: the Project's depth guard, within the tree's own bound. */
+const maxChildDepth = (limits: SessionGuardLimits): number =>
+  Math.min(limits.maxDepth, MAX_SESSION_TREE_DEPTH);
+
+/** A Session's place in its tree, which decides the tools the Node shows it. */
+export type SessionSubtree = {
+  /** The depth guard admits a child of this Session; its role is a separate question. */
+  readonly childDepthAdmitted: boolean;
+  /** Every child it created, ended ones included. */
+  readonly children: number;
+  readonly liveChildren: number;
+};
+
+/**
+ * Reads what `requireChildAdmission` would decide on depth, and the
+ * Session's children. A read for display: the create transaction decides.
+ */
+export const readSessionSubtree = (
+  database: DatabaseSync,
+  sessionId: string,
+): SessionSubtree => ({
+  childDepthAdmitted:
+    readSessionLineage(database, sessionId).depth + 1 <=
+    maxChildDepth(sessionGuardLimits(database, sessionId)),
+  children: decodeCount(
+    database
+      .prepare(
+        "SELECT COUNT(*) AS count FROM session_lineage WHERE parent_session_id = ?",
+      )
+      .get(sessionId),
+  ),
+  liveChildren: liveChildren(database, sessionId),
+});
+
 /**
  * The role, depth and live-children guards of a new child, read in the same write
  * transaction that inserts it, so concurrent creates never pass together.
@@ -165,7 +199,7 @@ export const requireChildAdmission = (
   requireRoleWithin(input.role, parent.role);
   const limits = sessionGuardLimits(database, input.parentSessionId);
   const depth = parent.depth + 1;
-  const maxDepth = Math.min(limits.maxDepth, MAX_SESSION_TREE_DEPTH);
+  const maxDepth = maxChildDepth(limits);
   if (depth > maxDepth)
     throw guardTripped(
       "maxDepth",

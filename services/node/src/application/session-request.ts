@@ -1,4 +1,5 @@
 import {
+  EXECUTOR_IDS,
   INVOCATION_CONTEXT_SCHEMA_VERSION,
   type InvocationContextShowResult,
   invocationContextShowResultSchema,
@@ -9,6 +10,9 @@ import {
   SESSION_ROLE_OPERATIONS,
   type SessionCreateResult,
   type SessionListResult,
+  type SessionToolsShowParameters,
+  type SessionToolsShowResult,
+  showSessionTools,
   type TurnShowResult,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
@@ -45,7 +49,11 @@ import {
 } from "../session/application/index.js";
 import type { SessionMailboxDatabaseOperations } from "../session/index.js";
 import type { SessionPrincipal } from "../session-credential/index.js";
-import type { SessionLineage } from "../session-guard/index.js";
+import {
+  isManagerLineage,
+  type SessionLineage,
+  type SessionSubtree,
+} from "../session-guard/index.js";
 
 type ChildCreateRequest = Extract<
   SessionControlRequest,
@@ -89,6 +97,10 @@ export type SessionPrincipalServices = {
   readonly readLineage: (
     sessionId: string,
   ) => Effect.Effect<SessionLineage, NodeRuntimeError>;
+  /** The Session's children and whether the depth guard admits another. */
+  readonly readSubtree: (
+    sessionId: string,
+  ) => Effect.Effect<SessionSubtree, NodeRuntimeError>;
   readonly searchProjectKnowledge: (
     projectId: string,
     parameters: { readonly limit?: number; readonly query: string },
@@ -100,10 +112,13 @@ export type SessionPrincipalServices = {
     projectId: string,
   ) => Effect.Effect<ProjectGuardShowResult, NodeRuntimeError>;
   /** A Session's parent, through any link: lineage, a Node spawn or a delegation (A7). */
-  readonly showSession: (
-    sessionId: string,
-  ) => Effect.Effect<
-    { readonly session: { readonly parentSessionId?: string } },
+  readonly showSession: (sessionId: string) => Effect.Effect<
+    {
+      readonly session: {
+        readonly executor?: { readonly kind: string };
+        readonly parentSessionId?: string;
+      };
+    },
     NodeRuntimeError
   >;
   readonly showTurn: (
@@ -442,6 +457,62 @@ const requestOwnSecret = (
   );
 
 /**
+ * The executors that list tools again when Maia's server says its list
+ * changed, observed by running each one. Every other executor gets the
+ * offered groups at once, since it could never load one later.
+ */
+const RELISTING_EXECUTORS: ReadonlySet<string> = new Set([
+  EXECUTOR_IDS.claudeCode,
+]);
+
+/**
+ * The tools the Node shows this Session now, from facts it owns: the role,
+ * the Project, the place in the Session tree, the children and the
+ * executor. Nobody picks any of it per Session, and none of it grants: the
+ * role gate still answers every call.
+ */
+const showOwnTools = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  parameters: SessionToolsShowParameters,
+): Effect.Effect<SessionToolsShowResult, NodeRuntimeError> =>
+  Effect.all([
+    services.readLineage(principal.sessionId),
+    services.readSubtree(principal.sessionId),
+    services.showSession(principal.sessionId),
+  ]).pipe(
+    Effect.map(([lineage, subtree, { session }]) =>
+      showSessionTools(
+        {
+          canCreateChild:
+            principal.role === "orchestrator" && subtree.childDepthAdmitted,
+          children: subtree.children,
+          liveChildren: subtree.liveChildren,
+          manager: isManagerLineage(lineage),
+          project: principal.projectId.length > 0,
+          relists:
+            session.executor !== undefined &&
+            RELISTING_EXECUTORS.has(session.executor.kind),
+          role: principal.role,
+        },
+        parameters.load,
+      ),
+    ),
+  );
+
+/** A board call as the Session, under its own actor. */
+const executeOwnBoard = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Parameters<typeof executeSessionBoardRequest>[2],
+) =>
+  executeSessionBoardRequest(
+    services.board,
+    { ...principal, actorId: sessionActorId(principal) },
+    request,
+  );
+
+/**
  * Runs one operation the role gate admitted, as the Session: its own
  * context, its own leases, its own Project's Sessions and guards, and
  * children in its own Workspace. The gate already checked the role's operations.
@@ -454,16 +525,14 @@ export const executeSessionPrincipalRequest = (
   if (request.method === "session.list")
     return listProjectSessions(services, principal, request);
   if (request.method === "context.show") return showContext(principal);
+  if (request.method === "session.tools.show")
+    return showOwnTools(services, principal, request.parameters);
   if (isSessionMailboxRequest(request))
     return executeOwnMailbox(services, principal, request);
   if (isPortLeaseRequest(request))
     return executePortLease(services, principal, request);
   if (isBoardRequest(request))
-    return executeSessionBoardRequest(
-      services.board,
-      { ...principal, actorId: sessionActorId(principal) },
-      request,
-    );
+    return executeOwnBoard(services, principal, request);
   if (request.method === "secret.request")
     return requestOwnSecret(services, principal, request.parameters);
   if (request.method === "project.guard.show")

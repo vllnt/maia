@@ -821,6 +821,7 @@ describe("a Session principal's Project list", () => {
             goals: {} as never,
             mailbox: {} as never,
             readLineage: unused,
+            readSubtree: unused,
             searchProjectKnowledge: unused,
             secretRecords: {} as never,
             sessions: {

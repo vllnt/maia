@@ -287,6 +287,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "session.stop",
   "session.switch.confirm",
   "session.switch.preview",
+  "session.tools.show",
   "session.wait",
   "skills.sync.confirm",
   "skills.sync.preview",

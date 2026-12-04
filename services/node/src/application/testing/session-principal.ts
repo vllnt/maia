@@ -416,6 +416,7 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   mailbox: input.database,
   portLeases: input.portLeases,
   readLineage: input.database.readSessionLineage,
+  readSubtree: input.database.readSessionSubtree,
   searchProjectKnowledge: input.database.searchProjectKnowledge,
   secretRecords: input.database.secretRecords,
   sessions: sessionListReads(input.database),

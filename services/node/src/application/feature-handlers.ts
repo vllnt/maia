@@ -822,6 +822,13 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
       context.invocationCredential,
     ),
+  sessionTools: () =>
+    Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "A Session reads its tools with its own Session credential; this Node has no operator view of them.",
+      ),
+    ),
   skillsSync: (services, request, context) =>
     executeSkillsSyncRequest(services, request, context.invocationCredential),
   teamWorkspace: (services, request) =>

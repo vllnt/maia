@@ -64,6 +64,7 @@ export const LOCAL_NODE_CALL_ENTRIES = [
   ["session.command.send", "command-id"],
   ["session.command.preview", "none"],
   ["session.command.confirm", "command-id"],
+  ["session.tools.show", "none"],
 ] as const satisfies readonly LocalNodeCallEntry[];
 
 /** Every call-bound operation, in registry order. */

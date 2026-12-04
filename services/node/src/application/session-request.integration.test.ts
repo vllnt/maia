@@ -1229,15 +1229,19 @@ const WORKER_MCP_HANG_GUARD_MS = 20_000;
 
 (["worker", "orchestrator"] as const).forEach((role) => {
   it.effect(
-    `the built worker MCP lists the ${role} role's tools, goal and child tools for an orchestrator alone`,
+    `the built worker MCP lists the ${role} role's tools, child tools for an orchestrator the guard admits a child of`,
     () =>
       workerMcpTest(
         Effect.gen(function* () {
-          const { environment, start } = yield* workerMcpFixture(role);
+          const { environment, fixture, start } = yield* workerMcpFixture(role);
           const mcp = yield* start(environment);
-          const names = (
-            (yield* mcp.listTools).tools as readonly { name: string }[]
-          ).map(({ name }) => name);
+          const listed = Effect.map(mcp.listTools, ({ tools }) =>
+            (tools as readonly { name: string }[]).map(({ name }) => name),
+          );
+          expect(yield* listed).not.toContain("session_create");
+          yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
+          yield* mcp.call("context_show");
+          const names = yield* listed;
           const projected = workerToolDefinitions(role).map(({ name }) => name);
           expect(names.toSorted()).toEqual(projected.toSorted());
           expect(
