@@ -96,19 +96,23 @@ export const connectionGatewayCreateResultEffectSchema = gatewayCreation.check(
       value.connection.executor === "gateway",
   ),
 );
-/** One model a gateway lists; the id is what `session create --model` takes. */
+/** One model a Connection lists; the id is what `session create --model` takes. */
 const connectionModelEffectSchema = Schema.Struct({
   displayName: Schema.optional(connectionModelDisplayNameEffectSchema),
   id: connectionModelIdEffectSchema,
 });
 /**
- * A bounded read of the gateway's `/v1/models`, in OpenAI or Anthropic form.
- * `omitted` counts entries Maia could not use as a model id; `truncated`
- * says the gateway listed more than Maia keeps, or has another page.
+ * A bounded read of the models a Connection offers. `format` says where the
+ * list came from: a gateway's `/v1/models` in `anthropic` or `openai` form,
+ * the vendor CLI itself (`executor`, Codex's app-server `model/list`), or
+ * Maia's short list for a CLI that lists none (`declared`,
+ * `SESSION_DECLARED_MODELS`). `omitted` counts entries Maia could not use as
+ * a model id; `truncated` says the source listed more than Maia keeps, or
+ * has another page.
  */
 export const connectionModelsListResultEffectSchema = Schema.Struct({
   connectionId: id,
-  format: Schema.Literals(["anthropic", "openai"]),
+  format: Schema.Literals(["anthropic", "declared", "executor", "openai"]),
   method: Schema.Literal("connection.models.list"),
   models: Schema.Array(connectionModelEffectSchema).check(
     Schema.isMaxLength(MAX_CONNECTION_MODELS),

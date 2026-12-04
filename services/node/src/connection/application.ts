@@ -1,6 +1,11 @@
 import { mkdir } from "node:fs/promises";
 
-import type { Connection } from "@maiaos/protocol";
+import {
+  type Connection,
+  connectionModelsListResultSchema,
+  EXECUTOR_IDS,
+  SESSION_DECLARED_MODELS,
+} from "@maiaos/protocol";
 import { Effect, Option, Redacted } from "effect";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
@@ -253,7 +258,43 @@ const createGateway = Effect.fn("Connection.createGateway")(function* (
   return { ...result, keyCustody };
 });
 
-/** A bounded read of the gateway's model list with its stored key. */
+/** Maia's short list for a vendor CLI that lists none (`SESSION_DECLARED_MODELS`). */
+const declaredModels = (connection: Connection) => {
+  const declared = Object.hasOwn(SESSION_DECLARED_MODELS, connection.executor)
+    ? SESSION_DECLARED_MODELS[connection.executor]
+    : undefined;
+  return declared === undefined
+    ? undefined
+    : connectionModelsListResultSchema.parse({
+        connectionId: connection.connectionId,
+        format: "declared",
+        method: "connection.models.list",
+        models: declared,
+        omitted: 0,
+        truncated: false,
+      });
+};
+
+/** A vendor account's models: Maia's short list, or Codex's own through its CLI. */
+const listVendorModels = (services: Services, connection: Connection) => {
+  const declared = declaredModels(connection);
+  if (declared !== undefined) return Effect.succeed(declared);
+  if (connection.executor !== EXECUTOR_IDS.codex)
+    return refuse("This account's executor lists no models.");
+  return services.connectionUsage === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "This Node cannot ask Codex for its models.",
+        ),
+      )
+    : services.connectionUsage.listModels(connection);
+};
+
+/**
+ * The models an enabled account offers: a gateway's, read with its stored
+ * key; Codex's, asked of its CLI; or Maia's short list for Claude Code.
+ */
 const listModels = Effect.fn("Connection.listModels")(function* (
   services: Services,
   request: ModelsRequest,
@@ -261,14 +302,10 @@ const listModels = Effect.fn("Connection.listModels")(function* (
   const connection = yield* services.database.readConnection(
     request.parameters.connectionId,
   );
-  if (connection.executor !== "gateway")
-    return yield* refuse(
-      "A vendor account has no gateway model list; it uses the vendor's catalog.",
-    );
   if (connection.state !== "enabled")
-    return yield* refuse(
-      "Enable the gateway connection before listing models.",
-    );
+    return yield* refuse("Enable the account before listing its models.");
+  if (connection.executor !== "gateway")
+    return yield* listVendorModels(services, connection);
   const models = services.gatewayModels;
   if (models === undefined)
     return yield* Effect.fail(
