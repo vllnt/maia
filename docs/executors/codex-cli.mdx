@@ -23,7 +23,7 @@ Compaction: when Codex completes a context compaction item, the next turn carrie
 
 Questions: a coding Session's `item/tool/requestUserInput` request waits for a person as one question request with up to four questions. Each question keeps its header and its options with their descriptions. Codex questions take a single answer. The person answers each one, in the app or with `maia inbox answer --answers`, and Codex gets each answer under the question's id. Maia declines a request that holds a secret question or more than four questions, and answers nothing. See [Answer several questions at once](../getting-started/inbox.mdx#answer-several-questions-at-once).
 
-Native commands: `/review` runs as a review of the uncommitted changes, or of the instructions its arguments give; `/cd`, `/logout`, `/mcp` and `/permissions` are refused, from Codex 0.153.0 on. See [Send a Session a native command](../getting-started/session-commands.mdx).
+Native commands: `/compact` compacts the thread with Codex's own compaction (`thread/compact/start`), as Codex does when the context fills, and takes no instructions; `/review` runs as a review of the uncommitted changes, or of the instructions its arguments give; `/cd`, `/logout`, `/mcp` and `/permissions` are refused, from Codex 0.153.0 on. See [Send a Session a native command](../getting-started/session-commands.mdx).
 
 ## Where it is registered
 

@@ -122,6 +122,14 @@ process.stdin.on("data", (chunk) => {
       send({ id: message.id, result: { reviewThreadId: message.params.threadId, turn: { id: turnId(), status: "inProgress" } } });
       send({ method: "item/completed", params: { item: { id: "item_review", text: "no findings", type: "agentMessage" } } });
       send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "completed" } } });
+    } else if (message.method === "thread/compact/start") {
+      // Codex answers an empty result and runs the compaction as a turn of its own.
+      const compaction = { id: "item_compaction", type: "contextCompaction" };
+      send({ id: message.id, result: {} });
+      send({ method: "turn/started", params: { threadId: message.params.threadId, turn: { id: "turn_compaction", status: "inProgress" } } });
+      send({ method: "item/started", params: { item: compaction, threadId: message.params.threadId, turnId: "turn_compaction" } });
+      send({ method: "item/completed", params: { item: compaction, threadId: message.params.threadId, turnId: "turn_compaction" } });
+      send({ method: "turn/completed", params: { threadId: message.params.threadId, turn: { id: "turn_compaction", status: "completed" } } });
     } else if (message.method === "turn/interrupt") {
       if (mode === "dying-auth") process.exit(1);
       send({ id: message.id, result: {} });
