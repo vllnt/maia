@@ -606,6 +606,8 @@ describe("host-authority Codex launch", () => {
     expect(argv).toEqual([
       "app-server",
       "--stdio",
+      "--enable",
+      "default_mode_request_user_input",
       "-c",
       expect.stringMatching(/^mcp_servers\.maia_worker=\{command="\/bin\/sh"/u),
     ]);
@@ -812,9 +814,11 @@ describe("host-authority Codex launch", () => {
     expect(launches).toHaveLength(1);
     expect(launch?.request).not.toHaveProperty("readDenials");
     expect(launch?.request).not.toHaveProperty("filesystem");
-    expect(launch?.request.arguments_.slice(-2)).toEqual([
+    expect(launch?.request.arguments_.slice(-4)).toEqual([
       "app-server",
       "--stdio",
+      "--enable",
+      "default_mode_request_user_input",
     ]);
     expect(launch?.request.owner).toMatchObject({ kind: "codex-session" });
     expect(

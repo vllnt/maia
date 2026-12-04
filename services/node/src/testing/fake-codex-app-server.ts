@@ -48,7 +48,7 @@ process.stdin.on("data", (chunk) => {
         : "unexpected failure\\u0007 with sk-test-1234 and " + "x".repeat(3000);
       send({ id: message.id, error: { code: -32603, message: text, data: { secret: "sk-data-9999" } } });
     } else if (message.method === "thread/start" || message.method === "thread/resume") {
-      send({ id: message.id, result: { sandbox: { type: { "external-thread": "externalSandbox", "future-thread": "futureSandbox", "unconfined-thread": "dangerFullAccess" }[mode] ?? "readOnly" }, thread: { id: message.params.threadId ?? "thread_01", ...(mode === "long-history" ? { turns: [{ id: "turn_old", items: [{ type: "agentMessage", text: "h".repeat(600 * 1024) }] }] } : {}) } } });
+      send({ id: message.id, result: { ...(message.params.approvalPolicy === undefined ? {} : { approvalPolicy: message.params.approvalPolicy }), sandbox: { type: message.params.sandbox === "danger-full-access" ? "dangerFullAccess" : { "external-thread": "externalSandbox", "future-thread": "futureSandbox", "unconfined-thread": "dangerFullAccess" }[mode] ?? "readOnly" }, thread: { id: message.params.threadId ?? "thread_01", ...(mode === "long-history" ? { turns: [{ id: "turn_old", items: [{ type: "agentMessage", text: "h".repeat(600 * 1024) }] }] } : {}) } } });
       if (mode === "mcp-worker") send({ method: "mcpServer/startupStatus/updated", params: { name: "maia_worker", status: "ready" } });
       if (mode === "mcp-leak") send({ method: "mcpServer/startupStatus/updated", params: { name: "railway", status: "starting" } });
     } else if (message.method === "turn/start" && mode === "reject-turn") {
