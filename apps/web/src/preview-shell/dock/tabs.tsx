@@ -32,7 +32,14 @@ import {
   tabStatusOf,
 } from "./catalog";
 import type { PanelTools } from "./data";
-import { dropIndexOf, isDrag, overflowOf, tabKeyOf, tabWidthOf } from "./drag";
+import {
+  dropIndexOf,
+  isDrag,
+  stripFitOf,
+  tabIconWidthOf,
+  tabKeyOf,
+  tabWidthOf,
+} from "./drag";
 import { type DragState, useDock } from "./host";
 import { type DockId, isPinned, type PaneKind } from "./layout";
 import { StatusGlyph } from "./panes";
@@ -192,6 +199,8 @@ const StatusMark = ({ status }: { readonly status: TabStatus }) => {
 
 type TabProps = {
   readonly active: boolean;
+  /** Whether an inactive tab shows its icon alone; its label stays its name. */
+  readonly compact: boolean;
   readonly dock: DockId;
   readonly drag: TabDrag;
   readonly index: number;
@@ -257,7 +266,7 @@ const CloseButton = ({
 };
 
 const Tab = (props: TabProps) => {
-  const { active, dock, drag, index, pane, status } = props;
+  const { active, compact, dock, drag, index, pane, status } = props;
   const api = useDock();
   const handleKeyDown = useTabKeys(props);
   const { icon: Icon, label } = PANE_INFO[pane];
@@ -297,6 +306,7 @@ const Tab = (props: TabProps) => {
             onPointerUp={drag.handlePointerUp}
             role="tab"
             tabIndex={active ? 0 : -1}
+            title={compact && !active ? label : undefined}
             type="button"
           >
             <Icon
@@ -309,7 +319,11 @@ const Tab = (props: TabProps) => {
               )}
               strokeWidth={1.5}
             />
-            {label}
+            {compact && !active ? (
+              <span className="sr-only">{label}</span>
+            ) : (
+              label
+            )}
             {status === undefined ? null : <StatusMark status={status} />}
           </button>
         </ContextMenuTrigger>
@@ -375,12 +389,34 @@ const useWidth = () => {
   return [ref, width] as const;
 };
 
+/** Each tab's width with its label, and the inactive ones' with their icon alone. */
+const widthsOf = (
+  panes: readonly PaneKind[],
+  tools: PanelTools | undefined,
+  active: number,
+) => {
+  const statusOf = (pane: PaneKind) => statusWidthOf(tabStatusOf(pane, tools));
+  const full = panes.map(
+    (pane) =>
+      tabWidthOf(PANE_INFO[pane].label, !isPinned(pane)) + statusOf(pane),
+  );
+  return {
+    compact: panes.map((pane, index) =>
+      index === active
+        ? (full[index] ?? 0)
+        : tabIconWidthOf(!isPinned(pane)) + statusOf(pane),
+    ),
+    full,
+  };
+};
+
 /**
  * A dock's tabs, in the reference header's look (icon and label). Drag a tab
  * with the mouse onto either dock's strip to move or reorder it;
  * right-click, Shift+F10 or the menu key opens its actions; the arrows move
  * between tabs, Alt+Shift with an arrow moves the tab, Delete closes it.
- * Tabs that do not fit go behind a "more" button; the active one always shows.
+ * When they do not all fit, the inactive tabs show their icon alone; what
+ * still does not fit goes behind a "more" button. The active one always shows.
  */
 export const DockTabs = ({
   dock,
@@ -393,14 +429,11 @@ export const DockTabs = ({
   const drag = useTabDrag();
   const [ref, width] = useWidth();
   const { active, panes } = api.layout[dock];
-  const fit = overflowOf(
-    panes.map(
-      (pane) =>
-        tabWidthOf(PANE_INFO[pane].label, !isPinned(pane)) +
-        statusWidthOf(tabStatusOf(pane, tools)),
-    ),
+  const activeIndex = active === undefined ? -1 : panes.indexOf(active);
+  const fit = stripFitOf(
+    widthsOf(panes, tools, activeIndex),
     width,
-    active === undefined ? -1 : panes.indexOf(active),
+    activeIndex,
   );
   const shown = fit.shown.flatMap((index) => panes[index] ?? []);
   const hidden = fit.hidden.flatMap((index) => panes[index] ?? []);
@@ -422,6 +455,7 @@ export const DockTabs = ({
         {shown.map((pane) => (
           <Tab
             active={pane === active}
+            compact={fit.compact}
             dock={dock}
             drag={drag}
             index={panes.indexOf(pane)}

@@ -893,6 +893,8 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.history.read",
       "session.list",
       "session.observe",
+      "session.pause.confirm",
+      "session.pause.preview",
       "session.placement.show",
       "session.rename",
       "session.resume",

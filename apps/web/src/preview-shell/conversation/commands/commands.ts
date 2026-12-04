@@ -1,5 +1,5 @@
 /** The right-panel tabs a command opens. Home lists the Sessions, Agents and Routines. */
-export type PanelTab = "home" | "settings";
+export type PanelTab = "automation" | "home" | "settings";
 
 export type CommandName =
   "agent" | "goal" | "new" | "routine" | "sessions" | "settings";
@@ -66,7 +66,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     args: "optional",
     argsHint: "name",
     name: "agent",
-    opens: "home",
+    opens: "automation",
     summary: "Open or create an Agent",
   },
   {
@@ -74,7 +74,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     args: "optional",
     argsHint: "name",
     name: "routine",
-    opens: "home",
+    opens: "automation",
     summary: "Open or create a Routine",
   },
   {

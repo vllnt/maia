@@ -51,3 +51,7 @@ maia inbox settle inbox_0123456789abcdef0123456789abcdef --expected-revision 1
 A settled item leaves the open list. A snoozed item leaves it until the time you gave, then reads `open` again. A request settles when it is answered, and when it expires or its Session stops: you cannot settle it by hand, but you can snooze it.
 
 `session inbox` and `run inbox` are different: they are mailboxes that agents use to message each other.
+
+## Fold the Sessions groups in the app
+
+A Project's Home lists its Sessions in groups: Needs you, Working, Ready and Finished, or one group per Agent. Press a group's heading, or focus it and press Enter or Space, to fold its rows away; its count stays in view, and another press opens it again. Every group starts open. The app remembers what you folded in this browser alone, for you on this device: no other person, device or Node sees it.
