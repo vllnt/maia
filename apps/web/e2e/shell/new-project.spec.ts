@@ -51,7 +51,10 @@ test.describe(
       await openNewProject(page);
       const dialog = newProjectDialog(page);
       const folder = dialog.getByRole("textbox", { name: "Folder" });
-      const add = dialog.getByRole("button", { name: "Add Project" });
+      const add = dialog.getByRole("button", {
+        exact: true,
+        name: "Add Project",
+      });
       // A browser has no folder chooser: the path field alone.
       await expect(dialog.getByRole("button", { name: "Choose…" })).toHaveCount(
         0,
@@ -90,7 +93,9 @@ test.describe(
       await openNewProject(page);
       const dialog = newProjectDialog(page);
       await dialog.getByRole("textbox", { name: "Folder" }).fill(missing);
-      await dialog.getByRole("button", { name: "Add Project" }).click();
+      await dialog
+        .getByRole("button", { exact: true, name: "Add Project" })
+        .click();
 
       await expect(dialog.getByRole("alert")).toBeVisible();
       await expect(dialog).toBeVisible();
@@ -98,7 +103,7 @@ test.describe(
         missing,
       );
       await expect(
-        dialog.getByRole("button", { name: "Add Project" }),
+        dialog.getByRole("button", { exact: true, name: "Add Project" }),
       ).toBeEnabled();
       // The browser logs the refused request; the page itself logs nothing.
       expect(
@@ -123,7 +128,9 @@ test.describe(
         path,
       );
       await expect(dialog.getByText(`Adds ${path} as ${name}.`)).toBeVisible();
-      await dialog.getByRole("button", { name: "Add Project" }).click();
+      await dialog
+        .getByRole("button", { exact: true, name: "Add Project" })
+        .click();
 
       await expect(dialog).toBeHidden();
       await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();

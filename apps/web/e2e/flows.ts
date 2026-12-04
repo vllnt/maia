@@ -370,6 +370,14 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F5",
   }),
   shell({
+    id: "found-projects",
+    operations: ["project.discover", "project.register"],
+    routeKinds: ["workspace", "project", "settings"],
+    title:
+      "The repositories the Node found: search, tick, one press adds each as a Project",
+    userFlow: "F5",
+  }),
+  shell({
     id: "project-home",
     operations: [
       "agents.list",

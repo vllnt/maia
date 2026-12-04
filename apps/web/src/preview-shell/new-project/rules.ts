@@ -42,3 +42,37 @@ export const draftOf = (
   const shown = name.trim() === "" ? nameOfPath(trimmed) : name.trim();
   return shown === "" ? undefined : { name: shown, path: trimmed };
 };
+
+/** The found repositories whose name, path or remote holds `query`, ignoring case; every one for an empty query. */
+export const matchingRepositories = <
+  TRepository extends {
+    readonly name: string;
+    readonly path: string;
+    readonly remote?: { readonly host: string; readonly repository: string };
+  },
+>(
+  repositories: readonly TRepository[],
+  query: string,
+): readonly TRepository[] => {
+  const wanted = query.trim().toLowerCase();
+  if (wanted === "") return repositories;
+  return repositories.filter(({ name, path, remote }) =>
+    [
+      name,
+      path,
+      remote === undefined ? "" : `${remote.host}/${remote.repository}`,
+    ]
+      .join("\n")
+      .toLowerCase()
+      .includes(wanted),
+  );
+};
+
+/** What adding the picked repositories does, in words: none, one, or the count and the first three names. */
+export const addManyPreviewOf = (names: readonly string[]): string => {
+  if (names.length === 0) return "Pick the repositories to add.";
+  if (names.length === 1) return `Adds ${names[0] ?? ""} as a Project.`;
+  const shown = names.slice(0, 3).join(", ");
+  const more = names.length > 3 ? ` and ${String(names.length - 3)} more` : "";
+  return `Adds ${String(names.length)} Projects: ${shown}${more}.`;
+};
