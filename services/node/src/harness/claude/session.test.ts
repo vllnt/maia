@@ -214,24 +214,26 @@ describe("Claude Code Session conversation", () => {
     expect(Object.keys(launch.env)).not.toContain("PORT");
   });
 
-  it("hands the launch the Session's own credential in its environment, never in argv", async () => {
+  it("hands the worker MCP entry the Session's credential file, and the process no MAIA_ variable (G1)", async () => {
     const context = await setup({ subscriptionType: "Claude Max" });
-    const credential = "k".repeat(43);
+    const credentialFile = join(
+      context.root,
+      "state",
+      "session-credentials",
+      "session_claude",
+      "credential",
+    );
     await Effect.runPromise(
       Effect.scoped(
         openClaudeConversation({
           activation: activation(context.root),
           dependencies: {
             ...context.dependencies,
-            sessionCredential: (sessionId) =>
-              Effect.succeed(
-                sessionId === "session_claude"
-                  ? Object.fromEntries([
-                      ["MAIA_NODE_ORIGIN", "http://127.0.0.1:41999"],
-                      ["MAIA_SESSION_CREDENTIAL", credential],
-                    ])
-                  : {},
-              ),
+            sessionCredential: () =>
+              Effect.succeed({
+                credentialFile,
+                origin: "http://127.0.0.1:41999",
+              }),
           },
         }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
       ),
@@ -240,18 +242,19 @@ describe("Claude Code Session conversation", () => {
       readonly argv: readonly string[];
       readonly env: Record<string, string>;
     };
-    expect(launch.env).toMatchObject(
-      Object.fromEntries([
-        ["MAIA_NODE_ORIGIN", "http://127.0.0.1:41999"],
-        ["MAIA_SESSION_CREDENTIAL", credential],
-      ]),
+    expect(launch.argv.join(" ")).toContain(
+      JSON.stringify([
+        "mcp",
+        "--worker",
+        "--credential-file",
+        credentialFile,
+        "--origin",
+        "http://127.0.0.1:41999",
+      ]).slice(1, -1),
     );
-    expect(launch.argv.join(" ")).not.toContain(credential);
     expect(
-      Object.keys(launch.env)
-        .filter((key) => key.startsWith("MAIA_"))
-        .sort(),
-    ).toEqual(["MAIA_NODE_ORIGIN", "MAIA_SESSION_CREDENTIAL"]);
+      Object.keys(launch.env).filter((key) => key.startsWith("MAIA_")),
+    ).toEqual([]);
   });
 
   it("asks the process host to deny the Session tree reads of the runtime directory and auth file", async () => {
@@ -525,6 +528,10 @@ describe("Claude Code Session conversation", () => {
           ),
           "mcp",
           "--worker",
+          "--credential-file",
+          join(context.root, "state", "session_claude", "credential"),
+          "--origin",
+          "http://127.0.0.1:41999",
         ],
         command: "/bin/sh",
       },
@@ -950,11 +957,6 @@ const gatewaySetup = async (
   };
   const usage: unknown[] = [];
   const dependencies: ClaudeExecutorDependencies = {
-    sessionCredential: () =>
-      Effect.succeed({
-        ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-        ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
-      }),
     ...context.dependencies,
     readConnection: () => Effect.succeed(record),
     recordUsage: (...input) =>
@@ -1161,8 +1163,6 @@ describe("Claude Code Session on a gateway Connection", () => {
           "CLAUDE_CONFIG_DIR",
           "DISABLE_AUTOUPDATER",
           "HOME",
-          "MAIA_NODE_ORIGIN",
-          "MAIA_SESSION_CREDENTIAL",
           "PATH",
           "TMPDIR",
         ].toSorted(),
@@ -1345,13 +1345,10 @@ describe("Claude worker MCP boundary", () => {
       ],
       command: expected.executable,
       cwd: expected.workingDirectory,
-      env: { ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43) },
+      env: {},
       signal: new AbortController().signal,
     };
     expect(requireExpectedClaudeSpawn(request, expected)).toBe(request);
-    expect(request.args.join(" ")).not.toContain(
-      request.env.MAIA_SESSION_CREDENTIAL,
-    );
     [
       ["--mcp-config", config, "--setting-sources=", ...identity],
       [...request.args, "--mcp-config", config],

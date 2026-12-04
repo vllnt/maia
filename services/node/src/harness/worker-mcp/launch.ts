@@ -8,11 +8,7 @@ import {
 } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import {
-  SESSION_CREDENTIAL_VARIABLE,
-  SESSION_NODE_ORIGIN_VARIABLE,
-  workerToolDefinitions,
-} from "@maiaos/protocol";
+import { workerToolDefinitions } from "@maiaos/protocol";
 import { Effect, FileSystem, Option, type PlatformError } from "effect";
 
 import {
@@ -28,10 +24,15 @@ export const WORKER_MCP_SERVER = "maia_worker";
 export const WORKER_MCP_TOOLS = workerToolDefinitions("orchestrator").map(
   ({ name }) => name,
 );
-export const WORKER_MCP_ENVIRONMENT = [
-  SESSION_CREDENTIAL_VARIABLE,
-  SESSION_NODE_ORIGIN_VARIABLE,
-] as const;
+
+/**
+ * Where the worker server reads its Session's credential, per request, and
+ * the Node's loopback origin: a path and an address, never the secret.
+ */
+export type WorkerMcpCredential = {
+  readonly credentialFile: string;
+  readonly origin: string;
+};
 
 export type WorkerMcpLaunch = {
   readonly args: readonly string[];
@@ -70,27 +71,35 @@ const outside = (root: string, path: string): boolean => {
 };
 
 type LaunchInput = {
-  readonly credential: Readonly<Record<string, string>>;
+  /** None when the Node minted no credential: the launch fails. */
+  readonly credential?: undefined | WorkerMcpCredential;
   readonly environment: Readonly<NodeJS.ProcessEnv>;
-  readonly temporaryDirectory: string;
+  /** The Session's private temp folder; a host-authority Session has none. */
+  readonly temporaryDirectory?: string;
   readonly worktree: string;
 };
 
-const credentialPresent = (credential: LaunchInput["credential"]) =>
-  /^[A-Za-z0-9_-]{43}$/u.test(credential[SESSION_CREDENTIAL_VARIABLE] ?? "") &&
-  /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(
-    credential[SESSION_NODE_ORIGIN_VARIABLE] ?? "",
-  );
+const credentialPresent = (
+  credential: LaunchInput["credential"],
+): credential is WorkerMcpCredential =>
+  credential !== undefined &&
+  isAbsolute(credential.credentialFile) &&
+  /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(credential.origin);
+
+const requireCredential = (
+  credential: LaunchInput["credential"],
+): Effect.Effect<WorkerMcpCredential, NodeRuntimeError> =>
+  credentialPresent(credential)
+    ? Effect.succeed(credential)
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          "Worker MCP needs its Session credential file and loopback origin.",
+        ),
+      );
 
 const launchDirectories = (input: LaunchInput) =>
   Effect.gen(function* () {
-    if (!credentialPresent(input.credential))
-      return yield* Effect.fail(
-        makeNodeRuntimeError(
-          "configuration_invalid",
-          "Worker MCP needs its Session credential and loopback origin.",
-        ),
-      );
     const directories = (input.environment.PATH ?? "").split(delimiter);
     if (directories.length > 128)
       return yield* Effect.fail(
@@ -279,7 +288,9 @@ const trustedDirectories = Effect.fn("WorkerMcp.trustedDirectories")(function* (
   const files = yield* FileSystem.FileSystem;
   const directories = yield* launchDirectories(input);
   const roots = yield* Effect.forEach(
-    [input.worktree, input.temporaryDirectory],
+    input.temporaryDirectory === undefined
+      ? [input.worktree]
+      : [input.worktree, input.temporaryDirectory],
     (path) => files.realPath(path),
   ).pipe(
     Effect.mapError(() =>
@@ -402,6 +413,7 @@ const logBypassed = (
 const resolveCommand = Effect.fn("WorkerMcp.resolveCommand")(function* (
   input: LaunchInput,
 ) {
+  const credential = yield* requireCredential(input.credential);
   const { entries, trust } = yield* trustedDirectories(input);
   const directories = entries.flatMap(({ kept }) => Option.toArray(kept));
   const search = yield* firstMaia(directories, []);
@@ -417,7 +429,7 @@ const resolveCommand = Effect.fn("WorkerMcp.resolveCommand")(function* (
       ),
     );
   yield* logBypassed(entries, search, found);
-  return { command: found.path, directories };
+  return { command: found.path, credential, directories };
 });
 
 /**
@@ -427,9 +439,11 @@ const resolveCommand = Effect.fn("WorkerMcp.resolveCommand")(function* (
  * checked directories, and a development launcher cannot select code from
  * the worker's checkout. The shell never interprets input as source.
  */
-export const prepareWorkerMcp = (input: LaunchInput) =>
+export const prepareWorkerMcp = (
+  input: LaunchInput,
+): Effect.Effect<WorkerMcpLaunch, NodeRuntimeError> =>
   resolveCommand(input).pipe(
-    Effect.map(({ command, directories }): WorkerMcpLaunch => ({
+    Effect.map(({ command, credential, directories }): WorkerMcpLaunch => ({
       args: [
         "-c",
         'cd / && PATH="$1" && export PATH && shift && exec "$@"',
@@ -438,6 +452,10 @@ export const prepareWorkerMcp = (input: LaunchInput) =>
         command,
         "mcp",
         "--worker",
+        "--credential-file",
+        credential.credentialFile,
+        "--origin",
+        credential.origin,
       ],
       command: "/bin/sh",
     })),

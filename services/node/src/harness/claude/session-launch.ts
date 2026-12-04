@@ -160,12 +160,9 @@ export const claudeSessionEnvironment = (input: {
   readonly gateway?: GatewayLaunch;
   /** Ports the Session already leases, announced as `MAIA_PORTS`. */
   readonly leasedPorts?: readonly number[];
-  /** The Session's own credential and the Node origin; never the operator's bearer. */
-  readonly sessionCredential?: Readonly<Record<string, string>>;
 }): Record<string, string> =>
   Object.fromEntries([
     ...Object.entries(leasedPortsEnvironment(input.leasedPorts ?? [])),
-    ...Object.entries(input.sessionCredential ?? {}),
     ...inheritedKeys.flatMap((key) => {
       const value = input.base[key];
       return value === undefined ? [] : [[key, value] as const];
@@ -942,9 +939,10 @@ export const claudeWorkerPlugin = (
 
 /**
  * A host-authority Claude Session runs as the user: the user's own Claude
- * settings sources and config folder, no Maia sandbox, hook guard, tool
- * allow-list, MCP server or plugin, and no Session credential. The caller's
- * permission mode is the sole policy Maia passes.
+ * settings sources and config folder, no Maia sandbox, hook guard or plugin.
+ * Maia adds its worker MCP server, beside the user's own, with the
+ * Session's credential file (G1), and allows that server's tools alone; the
+ * caller's permission mode decides every other tool.
  */
 export const claudeHostPermission = (
   permission: string | undefined,
@@ -963,6 +961,31 @@ export const hostPermissionValid = (
 
 const HOST_SETTING_SOURCES = ["user", "project", "local"] as const;
 
+const WORKER_MCP_TOOL_NAMES = WORKER_MCP_TOOLS.map(
+  (name) => `mcp__${WORKER_MCP_SERVER}__${name}`,
+);
+
+/** The worker server and its tools, never strict: the user's own MCP servers still load. */
+const hostWorkerMcp = (
+  workerMcp: undefined | WorkerMcpLaunch,
+): Pick<Options, "allowedTools" | "mcpServers"> =>
+  workerMcp === undefined
+    ? {}
+    : {
+        allowedTools: [...WORKER_MCP_TOOL_NAMES],
+        mcpServers: workerMcpServers(workerMcp),
+      };
+
+/** The stored permission mode; a bypass also needs the SDK's explicit opt-in. */
+const hostPermissionOptions = (
+  permission: Options["permissionMode"],
+): Pick<Options, "allowDangerouslySkipPermissions" | "permissionMode"> => ({
+  ...(permission === undefined ? {} : { permissionMode: permission }),
+  ...(permission === "bypassPermissions"
+    ? { allowDangerouslySkipPermissions: true }
+    : {}),
+});
+
 export const claudeHostOptions = (input: {
   readonly activation: ExecutorSessionActivationInput;
   readonly canUseTool: CanUseTool;
@@ -970,6 +993,7 @@ export const claudeHostOptions = (input: {
   readonly executable: string;
   readonly sessionUuid: string;
   readonly spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
+  readonly workerMcp?: WorkerMcpLaunch;
 }): Options => {
   const permission = claudeHostPermission(
     input.activation.hostAuthority?.permission,
@@ -980,11 +1004,9 @@ export const claudeHostOptions = (input: {
     ...executorOptions(input.activation),
     env: input.environment,
     ...streamOptions,
+    ...hostWorkerMcp(input.workerMcp),
     pathToClaudeCodeExecutable: input.executable,
-    ...(permission === undefined ? {} : { permissionMode: permission }),
-    ...(permission === "bypassPermissions"
-      ? { allowDangerouslySkipPermissions: true }
-      : {}),
+    ...hostPermissionOptions(permission),
     settingSources: [...HOST_SETTING_SOURCES],
     spawnClaudeCodeProcess: input.spawn,
     ...(input.activation.request.kind === "resume"
@@ -995,9 +1017,11 @@ export const claudeHostOptions = (input: {
 
 const HOST_FLAGS = new Map<string, "inline" | "next" | "none">([
   ["--allow-dangerously-skip-permissions", "none"],
+  ["--allowedTools", "next"],
   ["--effort", "next"],
   ["--include-partial-messages", "none"],
   ["--input-format", "next"],
+  ["--mcp-config", "next"],
   ["--model", "next"],
   ["--output-format", "next"],
   ["--permission-mode", "next"],
@@ -1013,12 +1037,23 @@ const HOST_FLAGS = new Map<string, "inline" | "next" | "none">([
  * Every flag the SDK writes for the host options, as `name` or `name value`.
  * Without a permission mode the SDK passes `default` explicitly, as the
  * installed SDK does. The permission callback adds `--permission-prompt-tool
- * stdio`, which answers through Maia's approval path.
+ * stdio`, which answers through Maia's approval path. The worker server
+ * adds the exact generated MCP config and its tools' allow-list.
  */
-const plannedHostFlags = (input: {
-  readonly activation: ExecutorSessionActivationInput;
-  readonly sessionUuid: string;
-}): readonly string[] => {
+/** The worker server's flags the SDK writes: its tools' allow-list and the exact generated MCP config. */
+const hostWorkerFlags = (
+  workerMcp: undefined | WorkerMcpLaunch,
+): readonly string[] =>
+  workerMcp === undefined
+    ? []
+    : [
+        `--allowedTools ${WORKER_MCP_TOOL_NAMES.join(",")}`,
+        `--mcp-config ${JSON.stringify({ mcpServers: workerMcpServers(workerMcp) })}`,
+      ];
+
+const plannedHostFlags = (
+  input: ExpectedClaudeHostSpawn,
+): readonly string[] => {
   const permission = claudeHostPermission(
     input.activation.hostAuthority?.permission,
   );
@@ -1041,6 +1076,7 @@ const plannedHostFlags = (input: {
     ...(permission === "bypassPermissions"
       ? ["--allow-dangerously-skip-permissions"]
       : []),
+    ...hostWorkerFlags(input.workerMcp),
   ];
 };
 
@@ -1048,12 +1084,13 @@ const plannedHostFlags = (input: {
  * What the host launch expects: the approved executable in the Session's
  * start directory, and a command line of the planned flags,
  * each once. A flag the host profile does not name, such as a settings
- * override, MCP config, tool list or plugin, fails the launch.
+ * override, another MCP config, tool list or plugin, fails the launch.
  */
 export type ExpectedClaudeHostSpawn = {
   readonly activation: ExecutorSessionActivationInput;
   readonly executable: string;
   readonly sessionUuid: string;
+  readonly workerMcp?: WorkerMcpLaunch;
 };
 
 export const requireExpectedClaudeHostSpawn = (

@@ -142,7 +142,7 @@ export const LOCAL_TREE: TreeFragment = {
       { run: [presentation, "runSessionListShow"] },
     ],
     [
-      "mcp [--worker]",
+      "mcp [--worker [--credential-file <path> --origin <url>]]",
       1,
       "",
       "Serve coordinator or worker tools over MCP stdio.",

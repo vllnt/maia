@@ -16,6 +16,7 @@ import { sessionTemporaryDirectory } from "../../runtime/session-temporary/index
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import type { GatewayLaunch } from "../gateway/index.js";
+import { WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
 import {
   CLAUDE_WORKER_SKILL,
@@ -285,6 +286,76 @@ describe("Claude host-authority launch", () => {
       });
     });
     expect(decisions).toEqual(profiles.map(() => "admitted"));
+  });
+
+  it("adds the maia_worker server with its credential file, and admits only that entry (G1)", () => {
+    const workerMcp = {
+      args: [
+        "-c",
+        "cd / && exec maia",
+        "maia-worker-mcp",
+        "mcp",
+        "--worker",
+        "--credential-file",
+        "/state/session-credentials/session_claude/credential",
+        "--origin",
+        "http://127.0.0.1:41999",
+      ],
+      command: "/bin/sh",
+    };
+    const input = activation();
+    const captured: SpawnOptions[] = [];
+    expect(() =>
+      query({
+        options: claudeHostOptions({
+          activation: input,
+          canUseTool: () =>
+            Promise.resolve({ behavior: "deny", message: "no" }),
+          environment: {},
+          executable: "/usr/bin/claude",
+          sessionUuid: SESSION,
+          spawn: (request) => {
+            captured.push(request);
+            throw new Error("captured");
+          },
+          workerMcp,
+        }),
+        prompt: "",
+      }),
+    ).toThrow("captured");
+    const [request] = captured;
+    if (request === undefined) throw new Error("No spawn was captured.");
+    const configAt = request.args.indexOf("--mcp-config") + 1;
+    expect(JSON.parse(request.args[configAt] ?? "{}")).toEqual({
+      mcpServers: { [WORKER_MCP_SERVER]: workerMcp },
+    });
+    expect(request.args).not.toContain("--strict-mcp-config");
+    const bare = {
+      activation: input,
+      executable: "/usr/bin/claude",
+      sessionUuid: SESSION,
+    };
+    const expected = { ...bare, workerMcp };
+    const decision = (arguments_: readonly string[]) => {
+      const outcome = requireExpectedClaudeHostSpawn(
+        { ...request, args: [...arguments_] },
+        expected,
+      );
+      return "code" in outcome ? outcome.code : "admitted";
+    };
+    expect(decision(request.args)).toBe("admitted");
+    expect(
+      decision(
+        request.args.map((argument, index) =>
+          index === configAt
+            ? argument.replace("--credential-file", "--other")
+            : argument,
+        ),
+      ),
+    ).toBe("configuration_invalid");
+    expect(requireExpectedClaudeHostSpawn(request, bare)).toMatchObject({
+      code: "configuration_invalid",
+    });
   });
 
   it("asks the process host for the vendor-sandbox mode with no read denials and keeps the tree's limits", () => {

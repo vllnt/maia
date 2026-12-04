@@ -273,8 +273,8 @@ const codexOnPath =
             }),
           sessionCredential: () =>
             Effect.succeed({
-              ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-              ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+              credentialFile: "/state/session-credentials/session/credential",
+              origin: "http://127.0.0.1:41999",
             }),
         },
         { admission },
@@ -366,7 +366,7 @@ it.live.skipIf(!nativeHost)(
         "/bin",
       ].join(":");
       expect(yield* workerMcpConfig(root, path)).toContain(
-        `${JSON.stringify(join(yield* fs.realPath(bin), "maia"))},"mcp","--worker"]`,
+        `${JSON.stringify(join(yield* fs.realPath(bin), "maia"))},"mcp","--worker","--credential-file",`,
       );
     }).pipe(Effect.provide(interactionTestPlatform)),
   90_000,
@@ -408,7 +408,7 @@ it.live.skipIf(!nativeHost)(
         "/bin",
       ]);
       expect(yield* workerMcpConfig(root, path)).toContain(
-        `${JSON.stringify(join(yield* fs.realPath(release), "maia"))},"mcp","--worker"]`,
+        `${JSON.stringify(join(yield* fs.realPath(release), "maia"))},"mcp","--worker","--credential-file",`,
       );
     }).pipe(Effect.provide(interactionTestPlatform)),
   90_000,

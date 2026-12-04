@@ -519,16 +519,13 @@ describe("remote install steps on a local host", () => {
     await mkdir(join(worktree, "tmp"), { recursive: true });
     const workerLaunch = await Effect.runPromise(
       prepareWorkerMcp({
-        credential: {
-          ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-          ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
-        },
+        credential: { credentialFile: "/c", origin: "http://127.0.0.1:1" },
         environment: { ["PATH"]: path },
         temporaryDirectory: join(worktree, "tmp"),
         worktree,
       }),
     );
-    expect(workerLaunch.args.slice(3)).toEqual([
+    expect(workerLaunch.args.slice(3, 7)).toEqual([
       await canonicalPathList(path),
       await realpath(first.release.cli.path),
       "mcp",

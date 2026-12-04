@@ -91,6 +91,15 @@ Each executor Session runs in one process tree: the executor and every command i
 
 On Linux the Node's process helper puts the tree in its own control group with that memory limit and no swap, and the kernel ends the whole tree when it reaches it. The [free-memory headroom](#what-a-headroom-refusal-says) still applies before a Session starts. When the tree starts, the Node's log records `maia.node.process_resource_session_tree_registered` with the Session, the tree and `maximumMemoryBytes`, the cap that applies, so a tree that ended at its cap can be traced to it.
 
+## A Session's credential
+
+Every Codex and Claude Code Session, sandboxed or with host authority, gets Maia's `maia_worker` tools ([D-478](https://maia-os.vllnt.com/en/docs/decisions#d-478)). They act with the Session's own credential, which reaches the operations of the Session's role on itself and its own children and nothing else. No setting turns this on or off.
+
+- **Where it lives.** When the Session's runtime starts, the Node mints the credential and writes it to `session-credentials/<session-id>/credential` under the Node's private state folder: the folder is readable by the Node's user alone (mode 0700) and so is the file (0600).
+- **Who reads it.** The executor starts the tools as `maia mcp --worker --credential-file <path> --origin <url>`. The command line names the file and the Node's loopback address, never the credential, and no executor's environment holds it, so the agent's own commands never inherit it. `maia mcp --worker` reads the file again for every request and refuses one that another user owns or can read.
+- **How long it lasts.** The Node writes a new credential every 12 hours, renaming it over the old file, and the old one stops working at once. A request that read the old one at that very moment fails `authentication_failed` once; the next one reads the new file. The credential stops working, and the Node removes its file, when the Session's runtime ends. A Node start revokes every credential and removes the folder.
+- **What a sandbox sees.** A sandboxed Session's commands cannot read the Node's private state folder, so they cannot read the file. A host-authority Session already runs as the Node's user and could read it; the credential gives it nothing it could not already do, only a narrower path that receipts name.
+
 ## Reach the panel from another machine
 
 The local web panel (`/panel/`) answers on the Node's loopback address alone. To use it from a browser on another machine of your private network, put an HTTPS reverse proxy in front of the loopback listener and name the address the browser uses in `panel_origin`:

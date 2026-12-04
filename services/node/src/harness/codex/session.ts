@@ -36,7 +36,6 @@ import {
   type ConversationPromptRun,
   type ConversationSettlement,
   type ExecutorSessionActivationInput,
-  injectsWorkerTools,
   type SessionConversation,
   type TurnSignalSink,
   type WorkerApprovalOutcome,
@@ -44,7 +43,11 @@ import {
 } from "../conversation/index.js";
 import { resolveGatewayLaunch } from "../gateway/index.js";
 import type { ExecutorHost } from "../sandbox-host/index.js";
-import { prepareWorkerMcp, WORKER_MCP_SERVER } from "../worker-mcp/index.js";
+import {
+  prepareWorkerMcp,
+  WORKER_MCP_SERVER,
+  type WorkerMcpCredential,
+} from "../worker-mcp/index.js";
 
 import {
   CODEX_QUESTION_METHOD,
@@ -138,16 +141,13 @@ export type CodexExecutorDependencies = {
   /** Where a launch finds a gateway Connection's key; a gateway Session fails closed without it. */
   readonly secrets?: SecretStoreService;
   /**
-   * The Session-bound credential a launch mints, as launch variables; a
-   * failure fails the launch, so no worker starts without its own.
+   * The Session-bound credential a launch mints, as the file its worker MCP
+   * server reads and the Node's origin; a failure fails the launch, so no
+   * Session starts without its own.
    */
   readonly sessionCredential?: (
     sessionId: string,
-  ) => Effect.Effect<
-    Readonly<Record<string, string>>,
-    NodeRuntimeError,
-    Scope.Scope
-  >;
+  ) => Effect.Effect<WorkerMcpCredential, NodeRuntimeError, Scope.Scope>;
 };
 
 type OpenInput = {
@@ -1028,7 +1028,6 @@ const workerInstructions = (
   input: OpenInput,
 ): Pick<CodexWorkerProfile, "instructions"> =>
   codexInstructions([
-    injectsWorkerTools(input.activation) &&
     workerSkillInjected(input.preparation?.skills ?? [])
       ? MAIA_WORKER_SKILL.instructions
       : undefined,
@@ -1177,12 +1176,16 @@ const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
   };
 });
 
+/** The launch's credential file and origin; none when the Node composes no credentials. */
+const launchCredential = (input: OpenInput) =>
+  input.dependencies.sessionCredential?.(input.activation.sessionId) ??
+  Effect.undefined;
+
 const workerMcpFor = Effect.fn("CodexSession.workerMcp")(function* (
   input: OpenInput,
-  credential: Readonly<Record<string, string>>,
+  credential: undefined | WorkerMcpCredential,
   mcpServers: readonly string[],
 ) {
-  if (!injectsWorkerTools(input.activation)) return;
   if (mcpServers.includes(WORKER_MCP_SERVER))
     return yield* Effect.fail(
       makeNodeRuntimeError(
@@ -1199,24 +1202,31 @@ const workerMcpFor = Effect.fn("CodexSession.workerMcp")(function* (
 });
 
 /**
- * A host-authority launch, prepared before any Session credential, worker
- * MCP, gateway key or MCP discovery: it has none of them. The capacity gate
- * admits it first, when the Node supplies one.
+ * A host-authority launch: no gateway key, MCP discovery or temp folder, and
+ * the worker MCP server with the Session's own credential file (G1). Its
+ * shell keeps the host environment, which never carries the credential. The
+ * capacity gate admits it first, when the Node supplies one.
  */
 const launchHostProcess = Effect.fn("CodexSession.launchHost")(function* (
   input: OpenInput,
 ) {
   yield* requireCodexConnection(input);
+  const workerMcp = yield* prepareWorkerMcp({
+    credential: yield* launchCredential(input),
+    environment: input.dependencies.environment,
+    worktree: input.activation.workingDirectory,
+  });
   const owned = yield* acquireCodexSessionProcess(
     input.dependencies.manager,
     codexHostLaunch({
       activation: input.activation,
       base: input.dependencies.environment,
       ...(yield* input.dependencies.resolveExecutable()),
+      workerMcp,
     }),
   );
   return {
-    channel: new CodexSessionChannel(owned.transport, undefined, true),
+    channel: new CodexSessionChannel(owned.transport, WORKER_MCP_SERVER, true),
     gateway: false,
     owned,
   };
@@ -1231,24 +1241,18 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
   yield* acquireSessionFiles(input.dependencies.fileSystem, launch.profile);
   const mcpServers = yield* discoverMcpServers(input, launch);
   // Discovery starts no thread and gets no credential.
-  const credential = yield* input.dependencies.sessionCredential?.(
-    input.activation.sessionId,
-  ) ?? Effect.succeed({});
+  const credential = yield* launchCredential(input);
   const workerMcp = yield* workerMcpFor(input, credential, mcpServers);
   const owned = yield* acquireCodexSessionProcess(
     input.dependencies.manager,
     codexSessionLaunch({
       ...launch,
       disabledMcpServers: mcpServers,
-      sessionCredential: credential,
-      ...(workerMcp === undefined ? {} : { workerMcp }),
+      workerMcp,
     }),
   );
   return {
-    channel: new CodexSessionChannel(
-      owned.transport,
-      workerMcp === undefined ? undefined : WORKER_MCP_SERVER,
-    ),
+    channel: new CodexSessionChannel(owned.transport, WORKER_MCP_SERVER),
     gateway: launch.gateway !== undefined,
     owned,
   };

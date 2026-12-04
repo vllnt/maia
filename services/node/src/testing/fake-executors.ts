@@ -1,4 +1,11 @@
-import { EXECUTOR_IDS, type VendorExecutorId } from "@maiaos/protocol";
+import { readFileSync } from "node:fs";
+
+import {
+  EXECUTOR_IDS,
+  SESSION_CREDENTIAL_VARIABLE,
+  SESSION_NODE_ORIGIN_VARIABLE,
+  type VendorExecutorId,
+} from "@maiaos/protocol";
 import { Duration, Effect } from "effect";
 
 import type {
@@ -160,11 +167,28 @@ const conversation = (session: FakeSession): SessionConversation => ({
   prompt: (input) => promptRun(session, input),
 });
 
-/** Launch credentials of the Sessions that opened a conversation, by Session. */
+/**
+ * Launch credentials of the Sessions that opened a conversation, by Session:
+ * the credential the Node wrote to the launch's file, as the two variables a
+ * CLI reads, and `credentialFile`, the path `maia mcp --worker` reads.
+ */
 export type FakeLaunchCredentials = Map<
   string,
   Readonly<Record<string, string>>
 >;
+
+/** The launch's credential file and origin, as a CLI's two variables plus the file's path. */
+const launchRecord = (launched: {
+  readonly credentialFile: string;
+  readonly origin: string;
+}): Readonly<Record<string, string>> => ({
+  credentialFile: launched.credentialFile,
+  [SESSION_CREDENTIAL_VARIABLE]: readFileSync(
+    launched.credentialFile,
+    "utf8",
+  ).trim(),
+  [SESSION_NODE_ORIGIN_VARIABLE]: launched.origin,
+});
 
 type FakeRuntimeInput = {
   readonly admission: SessionRuntimeAdmission;
@@ -187,7 +211,9 @@ const fakeRuntime = ({
           if (credentials !== undefined)
             credentials.set(
               activation.sessionId,
-              yield* services.sessionCredential(activation.sessionId),
+              launchRecord(
+                yield* services.sessionCredential(activation.sessionId),
+              ),
             );
           return conversation({
             kind,

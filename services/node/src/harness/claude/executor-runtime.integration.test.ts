@@ -209,10 +209,10 @@ const setup = async (received: string[]) => {
     readConnection: () => Effect.succeed(connection(root)),
     recordLimit: () => Effect.void,
     resolveExecutable: () => Effect.succeed({ executable: claude }),
-    sessionCredential: () =>
+    sessionCredential: (sessionId) =>
       Effect.succeed({
-        ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-        ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+        credentialFile: join(root, "state", sessionId, "credential"),
+        origin: "http://127.0.0.1:41999",
       }),
   };
   return { dependencies, root };

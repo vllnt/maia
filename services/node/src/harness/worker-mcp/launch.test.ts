@@ -9,8 +9,8 @@ import { expect } from "vitest";
 import { prepareWorkerMcp } from "./launch.js";
 
 const credential = {
-  ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-  ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+  credentialFile: "/state/session-credentials/session_worker/credential",
+  origin: "http://127.0.0.1:41999",
 };
 
 /** A Node-installed `bin/maia` beside a worker's worktree and temporary directory. */
@@ -59,7 +59,7 @@ const withFiles = <TValue, TError>(
 ) => effect.pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer));
 
 it.effect(
-  "resolves only a Node-installed CLI and keeps Session secrets out of its arguments",
+  "resolves only a Node-installed CLI and names the Session's credential file, never the credential (G1)",
   () =>
     withFiles(
       Effect.gen(function* () {
@@ -73,18 +73,19 @@ it.effect(
             join(bin, "maia"),
             "mcp",
             "--worker",
+            "--credential-file",
+            credential.credentialFile,
+            "--origin",
+            credential.origin,
           ],
           command: "/bin/sh",
         });
-        expect(JSON.stringify(yield* launch(bin))).not.toContain(
-          credential.MAIA_SESSION_CREDENTIAL,
-        );
         yield* Effect.forEach(
           [
-            {},
-            { ["MAIA_NODE_ORIGIN"]: credential.MAIA_NODE_ORIGIN },
-            { ...credential, ["MAIA_NODE_ORIGIN"]: "https://example.com" },
-          ] as readonly Readonly<Record<string, string>>[],
+            undefined,
+            { ...credential, credentialFile: "session-credentials/credential" },
+            { ...credential, origin: "https://example.com" },
+          ],
           (bad) =>
             Effect.gen(function* () {
               const error = yield* prepareWorkerMcp({

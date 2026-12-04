@@ -29,6 +29,10 @@ const fileSystem = Effect.runSync(
 
 const DRIVER_FILE = "driver.mjs";
 
+/** The credential file a fixture Session's worker MCP entry names; the fake Codex never reads it. */
+export const CREDENTIAL_FILE =
+  "/state/session-credentials/session_codex/credential";
+
 /** The folder with the `maia` link, once `useSessionFixture` has made it; a live binding. */
 export let mcpBinDirectory = "";
 
@@ -180,8 +184,8 @@ export const setup = async (mode: string, driverFile = DRIVER_FILE) => {
       }),
     sessionCredential: () =>
       Effect.succeed({
-        ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-        ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+        credentialFile: CREDENTIAL_FILE,
+        origin: "http://127.0.0.1:41999",
       }),
   };
   return { dependencies, harness };
