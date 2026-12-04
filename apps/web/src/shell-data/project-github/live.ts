@@ -83,7 +83,11 @@ export const useLiveGithubAccess = (workspaceId: string): GithubAccessRead => {
   if (state.status === "ready")
     return { answer: state.value, refresh, status: "ready" };
   if (state.status === "failed")
-    return { status: "failed", text: FAULT_MESSAGES[state.fault] };
+    return {
+      retry: refresh,
+      status: "failed",
+      text: FAULT_MESSAGES[state.fault],
+    };
   return { status: "loading" };
 };
 
@@ -113,16 +117,24 @@ const withPage =
     scope,
   });
 
-/** The pages "Load more" added after the first, for the list `scope` names; another scope holds none. */
+/**
+ * The pages "Load more" added after the first, for the list `scope` names.
+ * Another scope starts with none, and coming back to a scope starts it again
+ * too: the tab reads its first page anew, and pages after an older
+ * first page would not follow it.
+ */
 const useMorePages = (workspaceId: string, query: GithubQuery) => {
   const scope = `${workspaceId}:${queryKeyOf(query)}`;
   const [held, setHeld] = useState<Held>({ pages: NO_PAGES, scope });
+  if (held.scope !== scope) setHeld({ pages: NO_PAGES, scope });
   const { reset, run, state } = useCommand<GithubList>();
   useEffect(() => {
     reset();
   }, [reset, scope]);
   return {
+    /** Drops the held pages and any page still loading, whose cursor follows the old first page. */
     clear: () => {
+      reset();
       setHeld({ pages: NO_PAGES, scope });
     },
     loadMore: (afterCursor: string) => {
@@ -167,7 +179,11 @@ export const useLiveGithubList = (
   const { refresh, state: first } = useFirstPage(workspaceId, query);
   const more = useMorePages(workspaceId, query);
   if (first.status === "failed")
-    return { status: "failed", text: FAULT_MESSAGES[first.fault] };
+    return {
+      retry: refresh,
+      status: "failed",
+      text: FAULT_MESSAGES[first.fault],
+    };
   if (first.status === "loading") return { status: "loading" };
   const list = more.pages.reduce(appendPage, first.value);
   const { nextCursor } = list;

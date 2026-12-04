@@ -23,6 +23,7 @@ import { GithubFilters } from "./filters";
 import {
   agoText,
   DEFAULT_QUERY,
+  type Failed,
   type GithubAccessAnswer,
   type GithubListRead,
   type GithubQuery,
@@ -33,10 +34,13 @@ import { useGithubReader } from "./slot";
 
 type Connected = Extract<CodeHostAccess, { readonly state: "connected" }>;
 
-/** A read that failed, in the page's words. */
-const Failure = ({ text }: { readonly text: string }) => (
-  <div className={cn(PAD_X, "py-3")}>
+/** A read that failed, in the page's words, and the control that reads it again now. */
+const Failure = ({ retry, text }: Pick<Failed, "retry" | "text">) => (
+  <div className={cn(PAD_X, "space-y-2 py-3")}>
     <Notice live>{text}</Notice>
+    {retry === undefined ? null : (
+      <ActionButton onClick={retry}>Try again</ActionButton>
+    )}
   </div>
 );
 
@@ -120,7 +124,8 @@ const Body = ({
   readonly sessionHref: (sessionId: string) => string | undefined;
 }) => {
   if (read.status === "loading") return <SkeletonRows />;
-  if (read.status === "failed") return <Failure text={read.text} />;
+  if (read.status === "failed")
+    return <Failure retry={read.retry} text={read.text} />;
   const { list, loadMore, more } = read;
   const title = query.kind === "issues" ? "Issues" : "Pull requests";
   return (
@@ -226,7 +231,8 @@ export const ProjectGithub = ({
   const access = useGithubReader().useAccess(workspaceId);
   const [query, setQuery] = useState<GithubQuery>(DEFAULT_QUERY);
   if (access.status === "loading") return <SkeletonRows />;
-  if (access.status === "failed") return <Failure text={access.text} />;
+  if (access.status === "failed")
+    return <Failure retry={access.retry} text={access.text} />;
   const { answer, refresh } = access;
   if (answer.access.state !== "connected")
     return <AccessRefused access={answer.access} onCheckAgain={refresh} />;
