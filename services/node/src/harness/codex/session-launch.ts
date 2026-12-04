@@ -272,7 +272,9 @@ export const codexInstructions = (
 };
 
 /** The profile's instructions as developer instructions, replacing the user's own. */
-const instructionArguments = (profile: CodexWorkerProfile) =>
+const instructionArguments = (
+  profile: Pick<CodexWorkerProfile, "instructions">,
+) =>
   profile.instructions === undefined
     ? []
     : ["-c", `developer_instructions=${JSON.stringify(profile.instructions)}`];
@@ -513,15 +515,7 @@ export const codexHostApprovalPolicy = (
     : SESSION_PERMISSION_MODES["codex-cli"].find((mode) => mode === permission);
 };
 
-/**
- * A host-authority app-server: no profile, feature, prompt or worker
- * override, so Codex runs with the user's own configuration plus the model
- * the Session names and, when the launch has them, Maia's worker MCP server
- * and the Session's own credential, as a sandboxed Session gets them. The
- * thread's sandbox and approval policy ride `thread/start` and
- * `thread/resume`.
- */
-export const codexHostLaunch = (input: {
+type CodexHostLaunchInput = {
   readonly activation: ExecutorSessionActivationInput;
   readonly base: Readonly<NodeJS.ProcessEnv>;
   readonly executable: string;
@@ -529,14 +523,36 @@ export const codexHostLaunch = (input: {
   /** The Session's own credential and the Node origin; never the operator's bearer. */
   readonly sessionCredential?: Readonly<Record<string, string>>;
   readonly workerMcp?: WorkerMcpLaunch;
-}): CodexSessionLaunch => ({
-  arguments_: [
-    ...input.prefixArguments,
-    "app-server",
-    "--stdio",
-    ...codexModelArguments(input.activation.executor.model),
-    ...workerMcpArguments(input.workerMcp),
-  ],
+};
+
+const codexHostArguments = (input: CodexHostLaunchInput): string[] => [
+  ...input.prefixArguments,
+  "app-server",
+  "--stdio",
+  ...codexModelArguments(input.activation.executor.model),
+  ...instructionArguments(
+    codexInstructions([
+      input.activation.projectInstructions,
+      input.activation.executor.instruction,
+    ]),
+  ),
+  ...workerMcpArguments(input.workerMcp),
+];
+
+/**
+ * A host-authority app-server: no profile, feature, prompt or worker
+ * override, so Codex runs with the user's own configuration plus the model
+ * the Session names; as developer instructions, its Project's instructions
+ * ahead of its Agent's, as every Codex Session gets them; and, when the
+ * launch has them, Maia's worker MCP server and the Session's own
+ * credential, as a sandboxed Session gets them. The
+ * thread's sandbox and approval policy ride `thread/start` and
+ * `thread/resume`.
+ */
+export const codexHostLaunch = (
+  input: CodexHostLaunchInput,
+): CodexSessionLaunch => ({
+  arguments_: codexHostArguments(input),
   environment: {
     ...hostAuthorityEnvironment(input.base),
     ...input.sessionCredential,

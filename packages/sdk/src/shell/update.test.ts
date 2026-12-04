@@ -7,6 +7,7 @@ import { TestClock } from "effect/testing";
 import { MaiaClientError } from "../request/index.js";
 
 import {
+  applyShellUpdate,
   readShellUpdateStatus,
   reportShellPageBusy,
   shellBridgePolicy,
@@ -45,13 +46,14 @@ const failure = async (call: Promise<unknown>): Promise<MaiaClientError> => {
   return error;
 };
 
-/** The errors the status read and the busy report reject with over one `invoke`. */
+/** The errors the status read, the busy report and the apply reject with over one `invoke`. */
 const failures = (
   invoke: ShellUpdateInvoke,
 ): Promise<readonly MaiaClientError[]> =>
   Promise.all([
     failure(readShellUpdateStatus(invoke)),
     failure(reportShellPageBusy(invoke, true)),
+    failure(applyShellUpdate(invoke, "idle")),
   ]);
 
 /** A status record with every part present. */
@@ -262,6 +264,52 @@ void test("the busy report rejects any answer but null as an invalid response", 
   );
 });
 
+void test("an apply goes to shell_update_apply once with its when, and answers the shell's outcome", async () => {
+  const outcomes = ["restarting", "waiting_for_idle", "busy", "nothing_ready"];
+  const answers = outcomes.map((outcome) => ({ outcome }));
+  const { invoke, sent } = scriptedCommands(() =>
+    Promise.resolve(answers.shift()),
+  );
+  assert.deepEqual(
+    [
+      await applyShellUpdate(invoke, "now"),
+      await applyShellUpdate(invoke, "idle"),
+      await applyShellUpdate(invoke, "now"),
+      await applyShellUpdate(invoke, "idle"),
+    ],
+    outcomes,
+  );
+  assert.deepEqual(sent, [
+    ["shell_update_apply", { when: "now" }],
+    ["shell_update_apply", { when: "idle" }],
+    ["shell_update_apply", { when: "now" }],
+    ["shell_update_apply", { when: "idle" }],
+  ]);
+});
+
+void test("an apply answered with no known outcome rejects as an invalid response", async () => {
+  const answers = [
+    undefined,
+    NOTHING,
+    "restarting",
+    {},
+    { outcome: "updated" },
+    { outcome: 1 },
+  ];
+  const errors = await Promise.all(
+    answers.map((answer) =>
+      failure(applyShellUpdate(answering(answer).invoke, "now")),
+    ),
+  );
+  assert.deepEqual(
+    errors.map(({ code, message }) => ({ code, message })),
+    answers.map(() => ({
+      code: "invalid_response",
+      message: "The shell answered the update apply with no outcome.",
+    })),
+  );
+});
+
 void test("a shell without the command rejects as an invalid request the caller can tell from a transport failure, with the host's text as the cause", async () => {
   const hostTexts = [
     "Command shell_update_status not allowed by ACL",
@@ -281,10 +329,10 @@ void test("a shell without the command rejects as an invalid request the caller 
         code: "invalid_request",
         message: "The shell does not offer the update command.",
       };
-      return [expected, expected];
+      return [expected, expected, expected];
     }),
   );
-  assert.equal(errors.flat().length, 6);
+  assert.equal(errors.flat().length, 9);
 });
 
 void test("a call the shell denied rejects as an invalid request, with the shell's record as the cause", async () => {
@@ -292,7 +340,7 @@ void test("a call the shell denied rejects as an invalid request, with the shell
   const errors = await failures(scriptedCommands(() => refusal(denied)).invoke);
   assert.deepEqual(
     errors.map(({ cause, code, message }) => ({ cause, code, message })),
-    [1, 2].map(() => ({
+    [1, 2, 3].map(() => ({
       cause: denied,
       code: "invalid_request",
       message: "The shell request was denied before dispatch.",
@@ -322,7 +370,7 @@ void test("a rejection that is a record with no declared reason, or an error, is
       message: "The shell request transport failed.",
     })),
   );
-  assert.equal(errors.flat().length, 14);
+  assert.equal(errors.flat().length, 21);
 });
 
 const brokenInvoke: ShellUpdateInvoke = () => {
@@ -333,7 +381,7 @@ void test("an invoke that throws before it answers is a transport failure", asyn
   const errors = await failures(brokenInvoke);
   assert.deepEqual(
     errors.map(({ code }) => code),
-    ["transport_failure", "transport_failure"],
+    ["transport_failure", "transport_failure", "transport_failure"],
   );
 });
 
@@ -380,13 +428,16 @@ void test("a status read and a busy report the host never settles fail as a tran
   };
   const busy = (invoke: ShellUpdateInvoke) =>
     shellUpdate.pageBusy(invoke, true);
+  const apply = (invoke: ShellUpdateInvoke) => shellUpdate.apply(invoke, "now");
   assert.deepEqual(
     [
       await afterSilence(shellUpdate.status, "5999 millis"),
       await afterSilence(shellUpdate.status, "6 seconds"),
       await afterSilence(busy, "5999 millis"),
       await afterSilence(busy, "6 seconds"),
+      await afterSilence(apply, "5999 millis"),
+      await afterSilence(apply, "6 seconds"),
     ],
-    ["pending", unanswered, "pending", unanswered],
+    ["pending", unanswered, "pending", unanswered, "pending", unanswered],
   );
 });
