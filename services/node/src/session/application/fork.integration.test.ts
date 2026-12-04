@@ -532,24 +532,23 @@ it.effect(
     }),
 );
 
-it.effect("refuses to reuse a command ID for a fork at another turn", () =>
-  Effect.gen(function* () {
-    const context = yield* fixture;
-    yield* confirmed(
-      context,
-      confirmation(yield* preview(context, { turnId: context.turns[0] })),
-    );
-
-    const refused = yield* Effect.flip(
-      confirm(
+it.effect(
+  "refuses at the preview to reuse a command ID for a fork at another turn",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      yield* confirmed(
         context,
-        confirmation(yield* preview(context, { turnId: context.turns[1] })),
-      ),
-    );
+        confirmation(yield* preview(context, { turnId: context.turns[0] })),
+      );
 
-    expect(refused.code).toBe("storage_conflict");
-    expect(yield* sessionCount(context)).toBe(2);
-  }),
+      const refused = yield* Effect.flip(
+        preview(context, { turnId: context.turns[1] }),
+      );
+
+      expect(refused.code).toBe("storage_conflict");
+      expect(yield* sessionCount(context)).toBe(2);
+    }),
 );
 
 /** A Node whose one active Session, the source, fills its limit. */
@@ -591,7 +590,7 @@ it.effect(
 );
 
 it.effect(
-  "refuses a confirmation once the Node filled up after the preview, creating nothing",
+  "refuses a confirmation once the Node filled up after the preview, creating nothing, and a retry of a created fork still replays",
   () =>
     Effect.gen(function* () {
       const context = yield* fixture;
@@ -620,9 +619,13 @@ it.effect(
       };
 
       const refused = yield* Effect.flip(confirm(full, minted));
+      const previewedAgain = yield* preview(full, {
+        commandId: "command_filler",
+      });
       const replayed = yield* confirmed(full, fillerParameters);
 
       expect(refused.code).toBe("saturated");
+      expect(previewedAgain.commandId).toBe("command_filler");
       expect(replayed.session.id).toBe(filler.session.id);
       expect(yield* sessionCount(context)).toBe(2);
     }),

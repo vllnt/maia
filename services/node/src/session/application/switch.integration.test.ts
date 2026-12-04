@@ -11,6 +11,7 @@ import { expect } from "vitest";
 import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
 import { makeExecutorRegistry } from "../../harness/registry/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { nodeDatabaseInternals } from "../../storage/database/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../storage/schema/index.js";
 import { grantConnectionToProject } from "../../testing/connection-access.js";
@@ -364,6 +365,47 @@ it.effect("replays a confirmed switch after its preview expires", () =>
     expect(retried.session.id).toBe(first.session.id);
     expect(yield* sessionCount(context)).toBe(2);
   }),
+);
+
+it.effect(
+  "previews a switch this command already created again on a full Node, so its retry replays",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const target = { connectionId: context.second };
+      const first = yield* confirmed(
+        context,
+        confirmation(yield* preview(context, target)),
+      );
+      const full = {
+        ...context,
+        services: {
+          ...context.services,
+          database: {
+            ...context.services.database,
+            requireSuccessorStart: () =>
+              Effect.fail(
+                makeNodeRuntimeError(
+                  "saturated",
+                  "The active session capacity is exhausted.",
+                  true,
+                ),
+              ),
+          },
+        },
+      };
+
+      const retried = yield* confirmed(
+        full,
+        confirmation(yield* preview(full, target)),
+      );
+      const other = yield* Effect.flip(preview(full, target, "command_other"));
+
+      expect(retried.session.id).toBe(first.session.id);
+      expect(retried.delivery).toBe("duplicate");
+      expect(other.code).toBe("saturated");
+      expect(yield* sessionCount(context)).toBe(2);
+    }),
 );
 
 it.effect("refuses an expired preview and creates nothing", () =>

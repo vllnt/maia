@@ -702,6 +702,18 @@ const priorCreation = (
     requestDigest: sessionCreateRequestDigest(create.parameters),
   });
 
+/** A fork or switch its command already created replays; a new one needs room to start. */
+const requireRoomUnlessCreated = Effect.fn("Session.requireRoomUnlessCreated")(
+  function* (
+    services: SessionRequestServices,
+    create: ReturnType<typeof forkCreateRequest>,
+    binding: ForkBinding,
+  ) {
+    if ((yield* priorCreation(services, create)) === undefined)
+      yield* requireSuccessorStart(services, binding);
+  },
+);
+
 /** The Session a create made, with `handoff`, the text of its first turn: the source's completed turns up to its creation, or up to the turn a fork stops at. */
 const successorOf = Effect.fn("Session.successor")(function* (
   services: SessionRequestServices,
@@ -791,6 +803,33 @@ const forkWorkspaceId = Effect.fn("Session.forkWorkspaceId")(function* (
 });
 
 /** What a switch will do, refused here when the target's executor lacks a capability; nothing persists until the confirmation. */
+/** The create a switch sends: the source's work on the successor's binding, in the source's role. */
+const switchCreation = Effect.fn("Session.switchCreation")(function* (
+  services: SessionRequestServices,
+  source: Session,
+  input: { readonly binding: ForkBinding; readonly commandId: string },
+) {
+  return forkCreateRequest(source, {
+    ...input,
+    role: (yield* services.database.readSessionLineage(source.id)).role,
+  });
+});
+
+/** What a fork or switch preview proves: its input digest, sealed with its deadline, and the path the successor takes. */
+const sealedPreview = Effect.fn("Session.sealedPreview")(function* (
+  services: SessionRequestServices,
+  input: { readonly inputDigest: string; readonly path: ForkBinding["path"] },
+) {
+  const validUntil = yield* previewDeadline;
+  return {
+    ...input,
+    proof: services.database.previewProofs.seal(
+      previewProofBinding(input.inputDigest, validUntil),
+    ),
+    validUntil,
+  };
+});
+
 const switchPreviewRequest = Effect.fn("Session.switchPreview")(function* (
   services: SessionRequestServices,
   request: Extract<
@@ -801,24 +840,24 @@ const switchPreviewRequest = Effect.fn("Session.switchPreview")(function* (
   const { commandId, sessionId, target } = request.parameters;
   const { session: source } = yield* services.database.showSession(sessionId);
   const binding = yield* forkBinding(services.executors, source, target);
-  yield* requireSuccessorStart(services, binding);
-  const validUntil = yield* previewDeadline;
+  const create = yield* switchCreation(services, source, {
+    binding,
+    commandId,
+  });
+  yield* requireRoomUnlessCreated(services, create, binding);
   const bound = {
     commandId,
     expectedRevision: source.revision,
     sessionId,
     target,
   };
-  const inputDigest = switchDigest(LOCAL_USER_ACTOR_ID, bound);
   return {
     ...bound,
-    inputDigest,
+    ...(yield* sealedPreview(services, {
+      inputDigest: switchDigest(LOCAL_USER_ACTOR_ID, bound),
+      path: binding.path,
+    })),
     method: "session.switch.preview" as const,
-    path: binding.path,
-    proof: services.database.previewProofs.seal(
-      previewProofBinding(inputDigest, validUntil),
-    ),
-    validUntil,
   };
 });
 
@@ -865,10 +904,9 @@ const switchConfirmRequest = Effect.fn("Session.switchConfirm")(function* (
     source,
     parameters.target,
   );
-  const create = forkCreateRequest(source, {
+  const create = yield* switchCreation(services, source, {
     binding,
     commandId: parameters.commandId,
-    role: (yield* services.database.readSessionLineage(source.id)).role,
   });
   const prior = yield* priorCreation(services, create);
   if (prior === undefined)
@@ -888,25 +926,25 @@ const forkPreviewRequest = Effect.fn("Session.forkPreview")(function* (
   const { commandId, sessionId, turnId } = request.parameters;
   const { session: source } = yield* services.database.showSession(sessionId);
   const binding = yield* forkBinding(services.executors, source);
-  yield* requireSuccessorStart(services, binding);
   const point = yield* forkPoint(services, source, turnId);
-  const validUntil = yield* previewDeadline;
+  const create = yield* forkCreation(services, source, {
+    binding,
+    parameters: { ...point, commandId },
+  });
+  yield* requireRoomUnlessCreated(services, create, binding);
   const bound = {
     ...point,
     commandId,
     expectedRevision: source.revision,
     sessionId,
   };
-  const inputDigest = forkDigest(LOCAL_USER_ACTOR_ID, bound);
   return {
     ...bound,
-    inputDigest,
+    ...(yield* sealedPreview(services, {
+      inputDigest: forkDigest(LOCAL_USER_ACTOR_ID, bound),
+      path: binding.path,
+    })),
     method: "session.fork.preview" as const,
-    path: binding.path,
-    proof: services.database.previewProofs.seal(
-      previewProofBinding(inputDigest, validUntil),
-    ),
-    validUntil,
   };
 });
 
@@ -946,7 +984,10 @@ const forkCreation = Effect.fn("Session.forkCreation")(function* (
   source: Session,
   input: {
     readonly binding: ForkBinding;
-    readonly parameters: ForkConfirmation;
+    readonly parameters: Pick<
+      ForkConfirmation,
+      "checkpoint" | "commandId" | "turnId"
+    >;
   },
 ) {
   const { binding, parameters } = input;
