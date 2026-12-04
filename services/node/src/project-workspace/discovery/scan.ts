@@ -4,10 +4,11 @@ import { Clock, Effect, FileSystem, Option, Ref } from "effect";
 
 import { type DiscoveredRepository, readRepository } from "./git-metadata.js";
 
-/** The bounds of one discovery: its depth, folder count, time and repository count. */
+/** The bounds of one discovery: its depth, folder count, children per folder, time and repository count. */
 export type ScanLimits = {
   readonly concurrency: number;
   readonly deadlineMilliseconds: number;
+  readonly maximumChildren: number;
   readonly maximumDepth: number;
   readonly maximumFolders: number;
   readonly maximumRepositories: number;
@@ -15,12 +16,14 @@ export type ScanLimits = {
 
 /**
  * Depth 4 reaches `$HOME/code/team/group/repository`; 20,000 folders and
- * 3 seconds keep one look short on a large disk; 500 is the protocol's
- * bound on an answer.
+ * 3 seconds keep one look short on a large disk; 1,000 children bound
+ * what one folder costs, since the scan checks the time between folders;
+ * 500 is the protocol's bound on an answer.
  */
 export const DEFAULT_SCAN_LIMITS: ScanLimits = {
   concurrency: 16,
   deadlineMilliseconds: 3000,
+  maximumChildren: 1000,
   maximumDepth: 4,
   maximumFolders: 20_000,
   maximumRepositories: 500,
@@ -106,6 +109,21 @@ const record = (folder: string, walk: Walk) =>
   });
 
 /**
+ * The children of a folder the scan looks at: the ones it may enter, by
+ * name, cut to the bound; a cut marks the answer limited.
+ */
+const childrenOf = (folder: Folder, names: readonly string[], walk: Walk) =>
+  Effect.gen(function* () {
+    const named = names.filter(entered).toSorted();
+    const { maximumChildren } = walk.limits;
+    if (named.length > maximumChildren)
+      yield* Ref.set(walk.state.limited, true);
+    return named
+      .slice(0, maximumChildren)
+      .map((name) => join(folder.path, name));
+  });
+
+/**
  * Looks in one folder. The scan keeps a repository and does not enter it
  * (its folders are its own); otherwise it answers the children to enter.
  */
@@ -123,7 +141,7 @@ const visit = (folder: Folder, walk: Walk) =>
     }
     if (folder.depth >= walk.limits.maximumDepth) return [];
     const children = yield* Effect.filter(
-      names.filter(entered).map((name) => join(folder.path, name)),
+      yield* childrenOf(folder, names, walk),
       (path) => enterable(path, walk),
       { concurrency: walk.limits.concurrency },
     );
