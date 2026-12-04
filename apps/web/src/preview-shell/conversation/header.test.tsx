@@ -73,4 +73,15 @@ describe("Header buttons", () => {
       }),
     ).toContain('aria-label="Archive"');
   });
+
+  it("offers Rename on the name where the page can rename, and a plain name elsewhere", () => {
+    expect(html()).not.toContain('aria-label="Rename');
+    const renamable = html({
+      onRename: () => {
+        // The page renames through session.rename.
+      },
+    });
+    expect(renamable).toContain('aria-label="Rename');
+    expect(renamable).toContain('aria-keyshortcuts="F2"');
+  });
 });

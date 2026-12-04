@@ -42,8 +42,8 @@ export type UndoFailure = {
 };
 
 type Undo = {
-  /** Puts back the Session an action hid, and says why the Node refused it. */
-  readonly failed: (hides: string, failure: UndoFailure) => void;
+  /** Puts back what an action hid (if anything), and says why the Node refused it. */
+  readonly failed: (hides: string | undefined, failure: UndoFailure) => void;
   /** The Sessions held or archived on this page: the frame leaves them out. */
   readonly hidden: ReadonlySet<string>;
   readonly offer: (offer: UndoOffer) => void;
@@ -122,7 +122,7 @@ const useHolds = () => {
     Effect.runFork(Fiber.interrupt(entry.fiber));
     entry.onUndo?.();
   }, []);
-  const failed = useCallback((hides: string, next: UndoFailure) => {
+  const failed = useCallback((hides: string | undefined, next: UndoFailure) => {
     setHidden((set) => without(set, hides));
     setFailure(next);
   }, []);
@@ -217,6 +217,16 @@ export const UndoToast = () => {
   );
 };
 
+/** The frame's source, and a ref to its latest value for a call that goes out after the Undo window. */
+const useLatestSource = () => {
+  const source = useShellSource();
+  const latest = useRef(source);
+  useEffect(() => {
+    latest.current = source;
+  }, [source]);
+  return { latest, source };
+};
+
 /**
  * Archive with Undo for a Session the Node lists: the row leaves at once,
  * and `session.archive` goes out when the toast ends, through the source of
@@ -224,12 +234,8 @@ export const UndoToast = () => {
  * Try again. None where the source cannot archive.
  */
 export const useArchiveSession = () => {
-  const source = useShellSource();
+  const { latest, source } = useLatestSource();
   const undo = useUndo();
-  const latest = useRef(source);
-  useEffect(() => {
-    latest.current = source;
-  }, [source]);
   if (source?.archive === undefined || undo === undefined) return;
   const archive = (session: {
     readonly id: string;
@@ -252,4 +258,126 @@ export const useArchiveSession = () => {
     });
   };
   return archive;
+};
+
+/** A Node Inbox item a person marks Done or snoozes, with the title its toast names. */
+export type HeldItem = {
+  readonly id: string;
+  readonly revision: string;
+  readonly title: string;
+};
+
+/**
+ * Done (`inbox.settle`) and Snooze (`inbox.snooze`) with Undo, like
+ * Archive: the item leaves every list at once and the call goes out when
+ * the toast ends. A refusal puts it back with the Node's words and Try
+ * again. None where the source cannot change an item.
+ */
+export const useInboxActions = () => {
+  const { latest, source } = useLatestSource();
+  const undo = useUndo();
+  if (source?.inbox === undefined || undo === undefined) return;
+  type Inbox = NonNullable<typeof source.inbox>;
+  const hold = (
+    item: HeldItem,
+    words: { readonly done: string; readonly refused: string },
+    send: (inbox: Inbox, onFailed: (text: string) => void) => void,
+  ) => {
+    undo.offer({
+      commit: Effect.sync(() => {
+        const inbox = latest.current?.inbox;
+        if (inbox === undefined) return;
+        send(inbox, (text) => {
+          undo.failed(item.id, {
+            label: words.refused,
+            retry: () => {
+              hold(item, words, send);
+            },
+            text,
+          });
+        });
+      }),
+      hides: item.id,
+      label: words.done,
+    });
+  };
+  return {
+    settle: (item: HeldItem) => {
+      hold(
+        item,
+        {
+          done: `Done: “${item.title}”`,
+          refused: `“${item.title}” was not marked done`,
+        },
+        (inbox, onFailed) => {
+          inbox.settle(item, onFailed);
+        },
+      );
+    },
+    snooze: (item: HeldItem, until: string) => {
+      hold(
+        item,
+        {
+          done: `Snoozed “${item.title}” until tomorrow`,
+          refused: `“${item.title}” was not snoozed`,
+        },
+        (inbox, onFailed) => {
+          inbox.snooze(item, until, onFailed);
+        },
+      );
+    },
+  };
+};
+
+/**
+ * Rename and Pin for a listed Session, sent at once (both undo with the
+ * same action again). A refusal tells `onFailed`, so the caller can put its
+ * row back, and shows the Node's words with Try again. None where the
+ * source cannot.
+ */
+export const useSessionEdits = () => {
+  const sessions = useShellSource()?.sessions;
+  const undo = useUndo();
+  if (sessions === undefined) return;
+  const refused =
+    (label: string, retry: () => void, onFailed?: () => void) =>
+    (text: string) => {
+      onFailed?.();
+      undo?.failed(undefined, { label, retry, text });
+    };
+  const edits = {
+    pin: (
+      session: { readonly id: string; readonly title: string },
+      pinned: boolean,
+    ) => {
+      sessions.pin(
+        session.id,
+        pinned,
+        refused(
+          `“${session.title}” was not ${pinned ? "pinned" : "unpinned"}`,
+          () => {
+            edits.pin(session, pinned);
+          },
+        ),
+      );
+    },
+    rename: (
+      session: { readonly id: string; readonly title: string },
+      title: string,
+      onFailed?: () => void,
+    ) => {
+      sessions.rename(
+        session.id,
+        title,
+        refused(
+          `“${session.title}” was not renamed`,
+          () => {
+            edits.rename(session, title, onFailed);
+          },
+          onFailed,
+        ),
+      );
+    },
+  };
+  return edits;
 };

@@ -146,13 +146,38 @@ export const encodeSeen = (seen: Seen): string => JSON.stringify(seen);
 export const decodeStoredSeen = (text?: string): Seen | undefined =>
   text === undefined ? undefined : Option.getOrUndefined(decodeSeen(text));
 
-/** The data without the Sessions an action holds or archived on this page: the rail, the panel and the counts leave them out at once. */
-export const withoutSessions = <
-  TData extends Pick<
-    PreviewData,
-    "inboxUnread" | "looseSessions" | "projects" | "workspaceId" | "workspaces"
-  >,
->(
+/** The Inbox items left once the held ones and those of held Sessions go, as a spread; none for no list. */
+const inboxWithout = (
+  inbox: PreviewData["inbox"],
+  hidden: ReadonlySet<string>,
+): Pick<PreviewData, "inbox"> =>
+  inbox === undefined
+    ? {}
+    : {
+        inbox: inbox.filter(
+          ({ id, sessionId }) =>
+            !hidden.has(id) &&
+            (sessionId === undefined || !hidden.has(sessionId)),
+        ),
+      };
+
+/** The parts of the data an action can hide, and the counts they change. */
+type Hideable = Pick<
+  PreviewData,
+  | "inbox"
+  | "inboxUnread"
+  | "looseSessions"
+  | "projects"
+  | "workspaceId"
+  | "workspaces"
+>;
+
+/**
+ * The data without the Sessions and Inbox items an action holds or archived
+ * on this page (an archived Session's items with it): the rail, the panel,
+ * the Inbox and the counts leave them out at once.
+ */
+export const withoutSessions = <TData extends Hideable>(
   data: TData,
   hidden: ReadonlySet<string>,
 ): TData =>
@@ -160,6 +185,7 @@ export const withoutSessions = <
     ? data
     : withWaitingCounts({
         ...data,
+        ...inboxWithout(data.inbox, hidden),
         ...(data.looseSessions === undefined
           ? {}
           : {

@@ -238,6 +238,8 @@ export const sessionEffectSchema = Schema.Struct({
   /** What the Session is doing; present on `session.list` and `session.show`. */
   activity: Schema.optional(sessionActivityEffectSchema),
   agentDefinitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
+  /** When `session.archive` finished; absent while the Session is not archived. */
+  archivedAt: Schema.optional(recordedAtEffectSchema),
   /**
    * `none` for a host-authority Session: the vendor harness runs as the
    * Node's user with no Maia sandbox ([D-198](https://maia-os.vllnt.com/en/docs/decisions#d-198)).
@@ -270,6 +272,8 @@ export const sessionEffectSchema = Schema.Struct({
   parentSessionId: Schema.optional(protocolIdentifierEffectSchema),
   /** The permission mode a host-authority Session passes to its vendor CLI, fixed at creation; none is the vendor default. */
   permission: Schema.optional(sessionPermissionEffectSchema),
+  /** When `session.pin` pinned the Session; absent for an unpinned one. Every reader of the Session sees the same pin. */
+  pinnedAt: Schema.optional(recordedAtEffectSchema),
   /**
    * The prompt a `question` or `approval` Session waits on, with its text and
    * options. `session.list` and `session.show` return it while `status` is
@@ -449,6 +453,12 @@ const sessionRenamedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   Schema.Struct({ title: sessionTitleEffectSchema }),
 );
 
+/** A person pinned or unpinned the Session. */
+const sessionPinnedEventEffectSchema = sessionEventWithPayloadEffectSchema(
+  "session.pinned",
+  Schema.Struct({ pinned: Schema.Boolean }),
+);
+
 /** The Node pruned an archived coding Session's worktree with a cleanup proof. */
 const sessionWorktreeRemovedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
@@ -468,6 +478,7 @@ export const sessionEventEffectSchema = Schema.Union([
   sessionResumeRequestedEventEffectSchema,
   sessionArchivedEventEffectSchema,
   sessionRenamedEventEffectSchema,
+  sessionPinnedEventEffectSchema,
   sessionWorktreeRemovedEventEffectSchema,
   sessionTurnEventEffectSchema,
 ]);
@@ -1001,6 +1012,14 @@ export const sessionRenameParametersEffectSchema = Schema.Struct({
   title: sessionTitleEffectSchema,
 });
 
+/** Pins (`pinned: true`) or unpins the Session at its current revision. */
+export const sessionPinParametersEffectSchema = Schema.Struct({
+  commandId: protocolIdentifierEffectSchema,
+  expectedRevision: revisionEffectSchema,
+  pinned: Schema.Boolean,
+  sessionId: protocolIdentifierEffectSchema,
+});
+
 /** Stop takes the same compare-and-set input as start. */
 export const sessionStopParametersEffectSchema =
   sessionStartParametersEffectSchema;
@@ -1465,6 +1484,21 @@ export const sessionRenameResultEffectSchema = Schema.Struct({
   ),
 );
 
+export const sessionPinResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.pin"),
+  receipt: commandReceiptEffectSchema,
+  session: sessionEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (result) =>
+      result.receipt.method === result.method &&
+      result.receipt.target.type === "session" &&
+      result.receipt.target.id === result.session.id,
+    { expected: "a Session matching its pin receipt" },
+  ),
+);
+
 /**
  * A coding Session's archive keeps its work on the branch (`archive`). A
  * Session without a worktree has nothing to keep: archiving retires it,
@@ -1562,6 +1596,10 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     parameters: sessionRenameParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("session.pin"),
+    parameters: sessionPinParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("session.fork.preview"),
     parameters: sessionForkPreviewParametersEffectSchema,
   }),
@@ -1612,6 +1650,7 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionGitStatusResultEffectSchema,
   sessionArchiveResultEffectSchema,
   sessionRenameResultEffectSchema,
+  sessionPinResultEffectSchema,
   sessionForkPreviewResultEffectSchema,
   sessionForkConfirmResultEffectSchema,
   sessionSwitchPreviewResultEffectSchema,

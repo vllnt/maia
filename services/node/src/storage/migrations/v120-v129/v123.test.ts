@@ -14,6 +14,8 @@ import { seedSessionTestWorkspace } from "../../../testing/database.js";
 import { makeReadySession } from "../../../testing/ready-session.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
+import { migrationOneHundredTwentySixSql } from "./v126.js";
+
 /** This migration's number; the schema it upgrades is one below. */
 const VERSION = 123;
 const now = "2026-12-03T10:00:00.000Z";
@@ -232,6 +234,8 @@ describe(`migration ${String(VERSION)} parent wakes for questions and approvals`
     const database = new DatabaseSync(":memory:");
     configureDatabase(database);
     applyMigrations(database, VERSION - 1, now);
+    // Today's Session code reads `pinned_at` (v126); v123 leaves that column alone.
+    database.exec(migrationOneHundredTwentySixSql);
     seedSessionTestWorkspace(database, {
       projectId: "project_01",
       revision: 2n,

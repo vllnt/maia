@@ -283,6 +283,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "session.observe",
   "session.pause.confirm",
   "session.pause.preview",
+  "session.pin",
   "session.placement.show",
   "session.rename",
   "session.resume",

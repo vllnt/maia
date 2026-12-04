@@ -26,6 +26,7 @@ export {
   sessionArchiveRequestDigest,
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
+  sessionPinRequestDigest,
   sessionRenameRequestDigest,
   sessionStartRequestDigest,
 } from "./request-digest.js";
