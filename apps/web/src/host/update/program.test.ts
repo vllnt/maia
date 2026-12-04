@@ -42,17 +42,26 @@ const fakes = Effect.gen(function* () {
   const idle = yield* Ref.make<Answer<boolean>>(true);
   const busyReports = yield* Ref.make<readonly boolean[]>([]);
   const applies = yield* Ref.make<readonly ShellUpdateWhen[]>([]);
+  const sent = yield* Ref.make<readonly string[]>([]);
   const calls: ShellUpdateCalls = {
     apply: (when) =>
-      Ref.update(applies, (sent) => [...sent, when]).pipe(
+      Ref.update(applies, (before) => [...before, when]).pipe(
+        Effect.andThen(
+          Ref.update(sent, (before) => [...before, `apply ${when}`]),
+        ),
         Effect.andThen(Ref.get(applied)),
         Effect.flatMap(answer),
       ),
-    pageBusy: (busy) => Ref.update(busyReports, (sent) => [...sent, busy]),
+    pageBusy: (busy) =>
+      Ref.update(busyReports, (before) => [...before, busy]).pipe(
+        Effect.andThen(
+          Ref.update(sent, (before) => [...before, `busy ${busy}`]),
+        ),
+      ),
     status: Ref.get(status).pipe(Effect.flatMap(answer)),
   };
   const nodeIdle = Ref.get(idle).pipe(Effect.flatMap(answer));
-  return { applied, applies, busyReports, calls, idle, nodeIdle, status };
+  return { applied, applies, busyReports, calls, idle, nodeIdle, sent, status };
 });
 
 const settle = TestClock.withLive(Effect.sleep("10 millis"));
@@ -95,8 +104,8 @@ describe("the update card's program", () => {
     ]);
   });
 
-  it("tells the shell each change of the Node's idle state, once, and a Node that does not answer changes nothing", async () => {
-    const [reports, card] = await run(
+  it("tells the shell each change of the Node's idle state, once", async () => {
+    const reports = await run(
       Effect.gen(function* () {
         const shell = yield* fakes;
         yield* Ref.set(shell.status, readyStatus("2.0.0"));
@@ -105,20 +114,54 @@ describe("the update card's program", () => {
         const fiber = yield* Effect.forkChild(update.follow);
         yield* settle;
         yield* nextRead;
+        yield* Ref.set(shell.idle, true);
+        yield* nextRead;
+        yield* nextRead;
+        yield* Fiber.interrupt(fiber);
+        return yield* Ref.get(shell.busyReports);
+      }),
+    );
+    expect(reports).toEqual([true, false]);
+  });
+
+  it("counts a Node that does not answer as busy and tells the shell", async () => {
+    const [reports, card] = await run(
+      Effect.gen(function* () {
+        const shell = yield* fakes;
+        yield* Ref.set(shell.status, readyStatus("2.0.0"));
+        const update = yield* makeShellUpdate(shell.calls, shell.nodeIdle);
+        const fiber = yield* Effect.forkChild(update.follow);
+        yield* settle;
         yield* Ref.set(
           shell.idle,
           new MaiaClientError("transport_failure", "gone"),
         );
         yield* nextRead;
         const busyCard = yield* cardOf(update);
-        yield* Ref.set(shell.idle, true);
-        yield* nextRead;
         yield* Fiber.interrupt(fiber);
         return [yield* Ref.get(shell.busyReports), busyCard] as const;
       }),
     );
-    expect(reports).toEqual([true, false]);
+    expect(reports).toEqual([false, true]);
     expect(card).toEqual({ busy: true, kind: "offer", version: "2.0.0" });
+  });
+
+  it("reads the Node again right before an apply, so a turn started since the last read is not cut", async () => {
+    const sent = await run(
+      Effect.gen(function* () {
+        const shell = yield* fakes;
+        yield* Ref.set(shell.status, readyStatus("2.0.0"));
+        const update = yield* makeShellUpdate(shell.calls, shell.nodeIdle);
+        const fiber = yield* Effect.forkChild(update.follow);
+        yield* settle;
+        yield* Ref.set(shell.idle, false);
+        yield* Ref.set(shell.applied, "busy");
+        yield* update.apply("now");
+        yield* Fiber.interrupt(fiber);
+        return yield* Ref.get(shell.sent);
+      }),
+    );
+    expect(sent).toEqual(["busy false", "busy true", "apply now"]);
   });
 
   it("stops reading once the shell turns out to lack the update commands", async () => {

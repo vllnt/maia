@@ -253,15 +253,20 @@ card never shows.
 
 - **A source** answers whether a newer native shell is downloaded, verified
   and ready, and installs it for the next launch. It downloads and verifies
-  in the background, never inside a command. A failed install leaves the
-  running app and its bundle as they were.
+  in the background, never inside a command. It installs only an updater
+  artifact whose signature verified against the public key in the app's
+  config, and refuses any other. A failed install leaves the running app
+  and its bundle as they were. An install runs on the blocking pool, never
+  on an async worker.
 - **`shell_update_status`** answers the record `readShellUpdateStatus`
   decodes: the loaded bundle's version and the ready update. There is no
   bundle store yet (ZU3a), so `pendingBundle` and `fallback` are `null`.
-- **`page_busy_set`** records whether the page is busy. The page counts as
-  busy while an update is ready and the Node's `node.update.status` (D-410)
-  reports a Session an update would interrupt: a running turn, an approval
-  it waits for, a start or a stop.
+- **`page_busy_set`** records whether the page is busy. The shell counts
+  the page as busy until it reports itself idle. The page counts as busy
+  while an update is ready and the Node's `node.update.status` (D-410)
+  reports a Session an update would interrupt (a running turn, an approval
+  it waits for, a start or a stop) or does not answer. It reads the Node
+  again right before each apply.
 - **`shell_update_apply`** takes `{ when: "now" | "idle" }` and answers
   `{ outcome }`: `restarting` once the update is installed, `busy` for a
   `now` on a busy page (nothing changes), `waiting_for_idle` for an `idle`

@@ -12,7 +12,7 @@
 //! the app runs with `NoSource` and answers that no update is ready.
 
 use serde::{Deserialize, Serialize};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::{Manager, State, WebviewWindow};
 
 use crate::node_bridge::{validate_window, BridgeError, BridgeErrorReason};
@@ -31,9 +31,11 @@ pub(crate) struct ReadyUpdate {
 pub(crate) trait UpdateSource: Send + Sync {
     /// The update ready to install, if one is.
     fn ready(&self) -> Option<ReadyUpdate>;
-    /// Installs `update` for the next launch. On failure the running app
+    /// Installs `update` for the next launch. A source installs only an
+    /// updater artifact whose signature verified against the public key in
+    /// the app's config, and refuses any other. On failure the running app
     /// and its bundle stay as they were, so the next launch is the same
-    /// version.
+    /// version. An install may take seconds and blocks its thread.
     fn install(&self, update: &ReadyUpdate) -> Result<(), &'static str>;
 }
 
@@ -93,16 +95,27 @@ pub struct UpdateStatus {
     pending_bundle: Option<()>,
 }
 
-#[derive(Default)]
 struct PageState {
     busy: bool,
     waiting_for_idle: bool,
 }
 
+/// A page counts as busy until it reports itself idle, so an update never
+/// interrupts a turn the shell has not heard about.
+impl Default for PageState {
+    fn default() -> Self {
+        Self {
+            busy: true,
+            waiting_for_idle: false,
+        }
+    }
+}
+
 /// Process-wide update state: the source and what the page last reported.
+#[derive(Clone)]
 pub struct ShellUpdates {
-    source: Box<dyn UpdateSource>,
-    page: Mutex<PageState>,
+    source: Arc<dyn UpdateSource>,
+    page: Arc<Mutex<PageState>>,
 }
 
 impl Default for ShellUpdates {
@@ -126,9 +139,22 @@ fn unavailable() -> BridgeError {
 impl ShellUpdates {
     pub(crate) fn with_source(source: Box<dyn UpdateSource>) -> Self {
         Self {
-            source,
-            page: Mutex::new(PageState::default()),
+            source: Arc::from(source),
+            page: Arc::new(Mutex::new(PageState::default())),
         }
+    }
+
+    /// Runs `work` on the blocking pool: an install swaps the app bundle on
+    /// disk while it holds the page's lock, which must not stall an async
+    /// worker of the runtime.
+    async fn off_the_runtime<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Self) -> Result<T, BridgeError> + Send + 'static,
+    ) -> Result<T, BridgeError> {
+        let updates = self.clone();
+        tauri::async_runtime::spawn_blocking(move || work(&updates))
+            .await
+            .map_err(|_| unavailable())?
     }
 
     /// A ready update whose version the page can read; any other is none.
@@ -221,7 +247,10 @@ pub async fn page_busy_set(
     busy: bool,
 ) -> Result<(), BridgeError> {
     validate_window(&window)?;
-    if updates.page_busy(busy)? {
+    let restart_now = updates
+        .off_the_runtime(move |updates| updates.page_busy(busy))
+        .await?;
+    if restart_now {
         restart(&window);
     }
     Ok(())
@@ -235,7 +264,9 @@ pub async fn shell_update_apply(
     when: ApplyWhen,
 ) -> Result<ApplyAnswer, BridgeError> {
     validate_window(&window)?;
-    let outcome = updates.apply(when)?;
+    let outcome = updates
+        .off_the_runtime(move |updates| updates.apply(when))
+        .await?;
     if outcome == Applied::Restarting {
         restart(&window);
     }
@@ -252,6 +283,7 @@ mod tests {
     struct ScriptedSource {
         ready: Mutex<Option<ReadyUpdate>>,
         installs: Mutex<Vec<String>>,
+        install_threads: Mutex<Vec<std::thread::ThreadId>>,
         fails: bool,
     }
 
@@ -261,6 +293,10 @@ mod tests {
         }
 
         fn install(&self, update: &ReadyUpdate) -> Result<(), &'static str> {
+            self.install_threads
+                .lock()
+                .expect("threads")
+                .push(std::thread::current().id());
             if self.fails {
                 return Err("bad signature");
             }
@@ -332,12 +368,38 @@ mod tests {
     }
 
     #[test]
-    fn an_idle_page_applies_now_or_on_idle_at_once() {
+    fn a_page_that_has_not_reported_idle_counts_as_busy() {
+        let (updates, source) = scripted(Some("2.0.0"), false);
+        assert_eq!(updates.apply(ApplyWhen::Now).expect("apply"), Applied::Busy);
+        assert_eq!(
+            updates.apply(ApplyWhen::Idle).expect("apply"),
+            Applied::WaitingForIdle
+        );
+        assert!(installs(&source).is_empty());
+    }
+
+    #[test]
+    fn a_page_that_reported_idle_applies_now_or_on_idle_at_once() {
         for when in [ApplyWhen::Now, ApplyWhen::Idle] {
             let (updates, source) = scripted(Some("2.0.0"), false);
+            assert!(!updates.page_busy(false).expect("idle"));
             assert_eq!(updates.apply(when).expect("apply"), Applied::Restarting);
             assert_eq!(installs(&source), ["2.0.0"]);
         }
+    }
+
+    #[test]
+    fn an_install_runs_off_the_thread_that_awaits_it() {
+        let (updates, source) = scripted(Some("2.0.0"), false);
+        updates.page_busy(false).expect("idle");
+        let outcome = tauri::async_runtime::block_on(
+            updates.off_the_runtime(|updates| updates.apply(ApplyWhen::Now)),
+        )
+        .expect("apply");
+        assert_eq!(outcome, Applied::Restarting);
+        let threads = source.install_threads.lock().expect("threads").clone();
+        assert_eq!(threads.len(), 1);
+        assert_ne!(threads[0], std::thread::current().id());
     }
 
     #[test]
@@ -361,6 +423,7 @@ mod tests {
     #[test]
     fn a_failed_install_keeps_the_version_restarts_nothing_and_ends_the_wait() {
         let (updates, source) = scripted(Some("2.0.0"), true);
+        updates.page_busy(false).expect("idle");
         let refused = updates.apply(ApplyWhen::Now).expect_err("a refusal");
         assert!(matches!(refused.reason, BridgeErrorReason::TransportFailed));
         updates.page_busy(true).expect("busy");

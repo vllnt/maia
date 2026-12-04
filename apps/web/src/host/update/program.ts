@@ -126,13 +126,15 @@ type Held = {
   readonly state: SubscriptionRef.SubscriptionRef<UpdateCard>;
 };
 
-/** Reads the Node's idle state and tells the shell a change; a Node that does not answer keeps the last report. */
+/** Reads the Node's idle state and tells the shell a change; a Node that does not answer counts as busy. */
 const reportBusy = ({ calls, nodeIdle, reported }: Held) =>
   Effect.gen(function* () {
     const idle = yield* Effect.option(nodeIdle);
     const last = yield* Ref.get(reported);
-    if (Option.isNone(idle)) return Option.getOrElse(last, () => false);
-    const busy = !idle.value;
+    const busy = Option.match(idle, {
+      onNone: () => true,
+      onSome: (value) => !value,
+    });
     if (!Option.contains(last, busy)) {
       yield* calls
         .pageBusy(busy)
@@ -173,23 +175,27 @@ const check = (held: Held) =>
     );
   });
 
-/** Applies the offered update `when`; a failed apply shows the app keeps its version. */
-const applyOf =
-  ({ calls, state }: Held) =>
-  (when: ShellUpdateWhen) =>
-    Effect.gen(function* () {
-      const card = yield* SubscriptionRef.get(state);
-      if (card.kind !== "offer") return;
-      const { version } = card;
-      if (when === "now") {
-        yield* SubscriptionRef.set(state, { kind: "updating", version });
-      }
-      const next = yield* calls.apply(when).pipe(
-        Effect.map((outcome) => cardAfterApply(outcome, version)),
-        Effect.orElseSucceed((): UpdateCard => ({ kind: "failed", version })),
-      );
-      yield* SubscriptionRef.set(state, next);
-    });
+/**
+ * Applies the offered update `when`, after a fresh read of the Node's
+ * idle state, so a turn that started since the last read is not cut; a
+ * failed apply shows the app keeps its version.
+ */
+const applyOf = (held: Held) => (when: ShellUpdateWhen) =>
+  Effect.gen(function* () {
+    const { calls, state } = held;
+    const card = yield* SubscriptionRef.get(state);
+    if (card.kind !== "offer") return;
+    const { version } = card;
+    if (when === "now") {
+      yield* SubscriptionRef.set(state, { kind: "updating", version });
+    }
+    yield* reportBusy(held);
+    const next = yield* calls.apply(when).pipe(
+      Effect.map((outcome) => cardAfterApply(outcome, version)),
+      Effect.orElseSucceed((): UpdateCard => ({ kind: "failed", version })),
+    );
+    yield* SubscriptionRef.set(state, next);
+  });
 
 /** Hides the card's version until another is ready. */
 const laterOf = ({ dismissed, state }: Held) =>
@@ -204,8 +210,8 @@ const laterOf = ({ dismissed, state }: Held) =>
  * Makes the update card's program over the shell's calls and the Node's
  * idle read. While an update is ready, the page counts as busy when the
  * Node reports a Session that an update would interrupt (a turn, an
- * approval it waits for, a start or a stop), and the page tells the shell
- * each change.
+ * approval it waits for, a start or a stop) or does not answer, and the
+ * page tells the shell each change.
  */
 export const makeShellUpdate = (
   calls: ShellUpdateCalls,
