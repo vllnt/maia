@@ -277,6 +277,55 @@ describe(`migration ${String(VERSION)} event subscriptions`, () => {
     database.close();
   });
 
+  it("subscribes an opted-in parent to its linked child on another Node, and keeps that child's wake with its Node and detail", () => {
+    const database = openBelow();
+    const { parent } = seedOldWakes(database);
+    database
+      .prepare(
+        `INSERT INTO session_remote_children(child_session_id,
+          parent_session_id, node, state, linked_at, updated_at)
+          VALUES ('session_remote', ?, 'node-b', 'linked', ?, ?)`,
+      )
+      .run(parent, now, now);
+    database
+      .prepare(
+        `INSERT INTO session_child_wakes(wake_key, reason, child_turn_id,
+          child_session_id, child_node, child_detail, parent_session_id,
+          turn_state, outcome, created_at, updated_at)
+          VALUES ('turn_remote', 'turn', 'turn_remote', 'session_remote',
+            'node-b', 'Done.', ?, 'completed', 'pending', ?, ?)`,
+      )
+      .run(parent, now, now);
+
+    applyMigrations(database, VERSION, now);
+
+    expect(
+      database
+        .prepare(
+          `SELECT subscriber_session_id AS subscriber FROM subscriptions
+          WHERE subscription_id = 'subscription_default_session_remote'`,
+        )
+        .all(),
+    ).toEqual([{ subscriber: parent }]);
+    expect(
+      database
+        .prepare(
+          `SELECT subscription_id AS subscriptionId, child_node AS node,
+            child_detail AS detail
+          FROM subscription_wakes WHERE wake_key = 'turn_remote'`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        detail: "Done.",
+        node: "node-b",
+        subscriptionId: "subscription_default_session_remote",
+      },
+    ]);
+    expect(database.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    database.close();
+  });
+
   it("refuses a subscription outside the closed sets and a wake whose topic does not match its reason", () => {
     const database = openBelow();
     const { a, parent, turns } = seedOldWakes(database);
