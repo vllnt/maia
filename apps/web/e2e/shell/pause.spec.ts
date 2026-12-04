@@ -99,7 +99,7 @@ const calledMethods = (page: Page) => {
 
 test.describe(
   "Pause and Resume on a Session",
-  { tag: "@flow:session-interrupt" },
+  { tag: "@flow:session-pause" },
   () => {
     test("a Session with a goal pauses through one confirm and resumes", async ({
       page,
