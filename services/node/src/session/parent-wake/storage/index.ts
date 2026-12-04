@@ -19,3 +19,4 @@ export {
   refuseSettledApprovalWakes,
   settleChildWake,
 } from "./storage.js";
+export { ensureDefaultSubscription } from "./subscriptions.js";

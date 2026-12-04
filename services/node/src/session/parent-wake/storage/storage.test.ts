@@ -143,7 +143,7 @@ const outcomes = (database: DatabaseSync) =>
   database
     .prepare(
       `SELECT reason, outcome, COALESCE(refusal_code, '') AS refusalCode
-      FROM session_child_wakes ORDER BY rowid`,
+      FROM subscription_wakes ORDER BY rowid`,
     )
     .all()
     .map((row) => Schema.decodeUnknownSync(outcomeRow)(row));
