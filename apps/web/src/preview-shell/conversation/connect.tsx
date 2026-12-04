@@ -6,6 +6,7 @@ import { runInBrowser, useStoredText, writeKey } from "../../browser-store";
 import { usePlacementRefusal } from "../chat-tools";
 
 import type { Answer } from "./answer";
+import { type ConversationControl, useControl } from "./control";
 import type { DraftStore } from "./drafts";
 import { Header } from "./header";
 import {
@@ -62,6 +63,7 @@ import type {
 type Passthrough = Omit<
   ConversationViewProps,
   | "choice"
+  | "control"
   | "draft"
   | "mentions"
   | "onAnswer"
@@ -88,6 +90,8 @@ type CancelQueued = (
 ) => void;
 
 export type ConversationProps = Passthrough & {
+  /** Reads, pauses and resumes the Session; absent shows no state bar. */
+  readonly control?: ConversationControl;
   readonly data: PreviewData;
   /** Keeps unsent text per conversation beyond this component's life; absent keeps it while mounted. */
   readonly drafts?: DraftStore;
@@ -110,6 +114,7 @@ export type ConversationProps = Passthrough & {
 };
 
 type LiveProps = Passthrough & {
+  readonly control?: ConversationControl;
   readonly data: PreviewData;
   readonly drafts?: DraftStore;
   readonly onCancelQueued?: CancelQueued;
@@ -575,6 +580,7 @@ const useTurn = (turn: TurnState, onStop: ConversationProps["onStop"]) => {
  */
 const Live = (props: LiveProps) => {
   const {
+    control: port,
     data,
     drafts: _drafts,
     onCancelQueued: _onCancelQueued,
@@ -590,6 +596,7 @@ const Live = (props: LiveProps) => {
   const { change, choice } = picked;
   const sending = useSending(props, picked);
   const { answer, stop, turn } = useTurn(subject.turn, onStop);
+  const control = useControl(port, turn.kind === "working");
   // A new chat's first message starts a Session per executor: ask the Node for room first.
   const refusal = usePlacementRefusal(
     subject.kind === "new"
@@ -601,6 +608,7 @@ const Live = (props: LiveProps) => {
       {...rest}
       {...sending.props}
       choice={choice}
+      {...(control === undefined ? {} : { control })}
       {...(refusal === undefined ? {} : { refusal })}
       {...(sending.answer === undefined
         ? {}

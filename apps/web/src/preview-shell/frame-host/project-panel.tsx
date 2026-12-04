@@ -14,7 +14,7 @@ import {
 } from "../frame";
 
 const isProjectView = (pane: PaneKind | undefined): pane is ProjectView =>
-  pane === "home" || pane === "settings";
+  pane === "home" || pane === "automation" || pane === "settings";
 
 /**
  * Keeps a Project page's `?panel=` and the dock's Project tab in step: the
