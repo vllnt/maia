@@ -81,6 +81,10 @@ const isChildDriveRequest = (
 export type SessionPrincipalServices = {
   readonly approvals: ApprovalService;
   readonly board: BoardStore;
+  /** The spawn depth cap admits a child of this Session (D-338). */
+  readonly capsAdmitChild: (
+    sessionId: string,
+  ) => Effect.Effect<boolean, NodeRuntimeError>;
   readonly createChild: (
     request: ChildCreateRequest,
     creator: SessionCreator,
@@ -97,7 +101,7 @@ export type SessionPrincipalServices = {
   readonly readLineage: (
     sessionId: string,
   ) => Effect.Effect<SessionLineage, NodeRuntimeError>;
-  /** The Session's children and whether the depth guard admits another. */
+  /** The Session's children and whether the Project's depth guard admits another. */
   readonly readSubtree: (
     sessionId: string,
   ) => Effect.Effect<SessionSubtree, NodeRuntimeError>;
@@ -466,6 +470,25 @@ const RELISTING_EXECUTORS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The Session's children and whether it may create one: its role, its
+ * Project's depth guard and the Node's spawn depth cap all admit a child, as
+ * the create transaction would decide.
+ */
+const readChildFacts = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+) =>
+  Effect.zipWith(
+    services.readSubtree(principal.sessionId),
+    services.capsAdmitChild(principal.sessionId),
+    ({ childDepthAdmitted, ...children }, capsAdmit) => ({
+      ...children,
+      canCreateChild:
+        principal.role === "orchestrator" && childDepthAdmitted && capsAdmit,
+    }),
+  );
+
+/**
  * The tools the Node shows this Session now, from facts it owns: the role,
  * the Project, the place in the Session tree, the children and the
  * executor. Nobody picks any of it per Session, and none of it grants: the
@@ -478,16 +501,13 @@ const showOwnTools = (
 ): Effect.Effect<SessionToolsShowResult, NodeRuntimeError> =>
   Effect.all([
     services.readLineage(principal.sessionId),
-    services.readSubtree(principal.sessionId),
+    readChildFacts(services, principal),
     services.showSession(principal.sessionId),
   ]).pipe(
-    Effect.map(([lineage, subtree, { session }]) =>
+    Effect.map(([lineage, childFacts, { session }]) =>
       showSessionTools(
         {
-          canCreateChild:
-            principal.role === "orchestrator" && subtree.childDepthAdmitted,
-          children: subtree.children,
-          liveChildren: subtree.liveChildren,
+          ...childFacts,
           manager: isManagerLineage(lineage),
           project: principal.projectId.length > 0,
           relists:

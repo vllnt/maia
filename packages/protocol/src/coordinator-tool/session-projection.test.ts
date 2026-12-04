@@ -27,12 +27,13 @@ const manager: SessionToolFacts = {
 
 const CORE = ["context_show", "session_tools_show"];
 const PROJECT = ["project_knowledge_search", "session_list"];
-const SPAWN = ["session_create", "session_start"];
+const SPAWN = ["session_create"];
 const CHILDREN = [
   "approval_list",
   "approval_respond",
   "approval_show",
   "session_show",
+  "session_start",
   "session_stop",
   "turn_send",
   "turn_show",
@@ -142,11 +143,10 @@ describe("loading a group", () => {
     );
   });
 
-  it("names each offered group's tools, scope and summary", () => {
+  it("names each offered group's tools and summary", () => {
     const { offered: groups } = showSessionTools(worker);
     expect(groups.find(({ group }) => group === "mailbox")).toEqual({
       group: "mailbox",
-      scope: "workspace",
       summary: "Messages to and from the Sessions of your Workspace.",
       tools: [
         "session_inbox_ack",

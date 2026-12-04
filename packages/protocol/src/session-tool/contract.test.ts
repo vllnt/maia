@@ -26,7 +26,6 @@ const shown = {
   offered: [
     {
       group: "secrets",
-      scope: "session",
       summary: SESSION_TOOL_GROUPS.secrets.summary,
       tools: ["secret_request"],
     },
@@ -80,7 +79,6 @@ describe("session.tools.show result", () => {
       withoutTools,
       { ...shown, tools: [...tools, "Session.Create"] },
       { ...shown, loaded: ["everything"] },
-      { ...shown, offered: [{ ...shown.offered[0], scope: "organisation" }] },
       { ...shown, offered: [{ ...shown.offered[0], summary: "" }] },
     ].forEach((value) => {
       expect(result.safeParse(value).success).toBe(false);
@@ -134,7 +132,7 @@ describe("the Session tool descriptor", () => {
 });
 
 describe("the tool groups", () => {
-  it("lists every group once, each with a scope and a one-line summary", () => {
+  it("lists every group once, each with a one-line summary", () => {
     expect([...SESSION_TOOL_GROUP_IDS]).toEqual(
       Object.keys(SESSION_TOOL_GROUPS).toSorted(),
     );

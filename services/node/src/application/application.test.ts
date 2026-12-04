@@ -924,6 +924,7 @@ describe("a Session principal's Project list", () => {
           {
             approvals: {} as never,
             board: {} as never,
+            capsAdmitChild: unused,
             createChild: unused,
             driveChild: unused,
             goals: {} as never,

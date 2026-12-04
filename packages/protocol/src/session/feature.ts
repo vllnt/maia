@@ -300,7 +300,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       mobile: false,
       paired: true,
       session: {
-        group: "spawn",
+        group: "children",
         reach: "children",
       },
       voice: false,

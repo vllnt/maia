@@ -16,7 +16,7 @@ import { coordinatorToolName, sessionToolGroup } from "./registry.js";
  * Every field is a fact the Node already owns; nobody picks one per Session.
  */
 export type SessionToolFacts = {
-  /** Its role and depth admit a child under its Project's depth guard. */
+  /** Its role admits a child, and so do its Project's depth guard and the spawn depth cap. */
   readonly canCreateChild: boolean;
   /** The children it ever created, ended ones included. */
   readonly children: number;

@@ -1988,7 +1988,6 @@ export {
   SESSION_TOOL_GROUP_IDS,
   SESSION_TOOL_GROUPS,
   type SessionToolGroup,
-  type SessionToolScope,
   type SessionToolsShowParameters,
   sessionToolsShowParametersSchema,
   type SessionToolsShowResult,

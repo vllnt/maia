@@ -1981,7 +1981,6 @@
     "sessionSwitchConfirmParametersSchema": "value",
     "SessionToolFacts": "type",
     "SessionToolGroup": "type",
-    "SessionToolScope": "type",
     "SessionToolsShowParameters": "type",
     "sessionToolsShowParametersSchema": "value",
     "SessionToolsShowResult": "type",

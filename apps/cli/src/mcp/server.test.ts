@@ -483,12 +483,13 @@ const PROJECT = [
   "project_knowledge_search",
   "session_list",
 ];
-const SPAWN = ["session_create", "session_start"];
+const SPAWN = ["session_create"];
 const CHILDREN = [
   "approval_list",
   "approval_respond",
   "approval_show",
   "session_show",
+  "session_start",
   "session_stop",
   "turn_send",
   "turn_show",
@@ -520,9 +521,9 @@ const STARTING_TOOLS: readonly (readonly [
     "an orchestrator with no Project",
     { ...MAIN, project: false },
     [...CORE, ...SPAWN],
-    5120,
+    4352,
   ],
-  ["a Project's main Session", MAIN, [...CORE, ...PROJECT, ...SPAWN], 8192],
+  ["a Project's main Session", MAIN, [...CORE, ...PROJECT, ...SPAWN], 7168],
   [
     "a main Session with a live child",
     { ...MAIN, children: 1, liveChildren: 1 },

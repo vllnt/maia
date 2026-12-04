@@ -29,7 +29,6 @@ export const sessionToolsShowResultEffectSchema = Schema.Struct({
   offered: Schema.Array(
     Schema.Struct({
       group,
-      scope: Schema.Literals(["project", "session", "workspace"]),
       summary: Schema.String.check(Schema.isBetweenLength(1, 160)),
       tools: toolNames,
     }),

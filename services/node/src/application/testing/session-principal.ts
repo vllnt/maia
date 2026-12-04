@@ -404,6 +404,7 @@ type ExecutorInput = {
 const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   approvals: input.database.approvals,
   board: input.database.board,
+  capsAdmitChild: input.database.capsAdmitChildOf,
   createChild: (child, creator) =>
     executeChildSessionCreate(input.services, child, creator).pipe(
       Effect.provideService(RepositoryInspector, inspector),

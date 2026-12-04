@@ -13,41 +13,41 @@ The MCP server serves the tools its list names. A call to a tool the list hides 
 
 ## Groups
 
-| Group      | Reaches   | Tools                                                                                                          |
-| ---------- | --------- | -------------------------------------------------------------------------------------------------------------- |
-| `core`     | Session   | `context_show`, `session_tools_show`                                                                           |
-| `board`    | Workspace | The 12 `board_*` tools: tasks and threads                                                                      |
-| `mailbox`  | Workspace | `session_inbox_check`, `session_inbox_ack`, `session_message_send`                                             |
-| `project`  | Project   | `session_list`, `project_knowledge_search`; for an orchestrator also `project_guard_show`                      |
-| `runtime`  | Session   | `node_status` and the four `port_lease_*` tools                                                                |
-| `secrets`  | Session   | `secret_request`                                                                                               |
-| `spawn`    | Session   | `session_create`, `session_start`                                                                              |
-| `children` | Session   | `session_show`, `session_stop`, `turn_send`, `turn_show`, `approval_list`, `approval_show`, `approval_respond` |
-| `goals`    | Session   | The six `goal_*` tools, for a child's goal                                                                     |
+| Group      | Tools                                                                                                                           |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `core`     | `context_show`, `session_tools_show`                                                                                            |
+| `board`    | The 12 `board_*` tools: tasks and threads                                                                                       |
+| `mailbox`  | `session_inbox_check`, `session_inbox_ack`, `session_message_send`                                                              |
+| `project`  | `session_list`, `project_knowledge_search`; for an orchestrator also `project_guard_show`                                       |
+| `runtime`  | `node_status` and the four `port_lease_*` tools                                                                                 |
+| `secrets`  | `secret_request`                                                                                                                |
+| `spawn`    | `session_create`                                                                                                                |
+| `children` | `session_start`, `session_show`, `session_stop`, `turn_send`, `turn_show`, `approval_list`, `approval_show`, `approval_respond` |
+| `goals`    | The six `goal_*` tools, for a child's goal                                                                                      |
 
-No Session credential reaches an organisation today, so no group has that scope yet.
+`session_start` sits with `children`, not `spawn`: it acts on a child that exists, so it stays listed while a child lives, even for a Session that may create no more.
 
 ## From facts to the list
 
 Each group is **shown** (in the list from the start), **offered** (loaded on request) or **withheld** (not for this Session now).
 
-| Fact the Node owns                                               | Effect                                                                     |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Every Session                                                    | `core` is shown. `board`, `mailbox`, `runtime` and `secrets` are offered.  |
-| The Session belongs to a Project                                 | `project` is offered. With no Project it is withheld.                      |
-| It is a top-level orchestrator, its Project's main Session       | `project` is shown.                                                        |
-| Its role and depth admit a child under the Project's depth guard | `spawn` is shown. Otherwise it is withheld, always.                        |
-| At least one of its children has not ended                       | `children` is shown and `goals` is offered.                                |
-| It created children and all of them ended                        | `children` and `goals` are offered.                                        |
-| It never created a child                                         | `children` and `goals` are withheld.                                       |
-| Its role holds no tool of a group                                | The group is withheld. A worker never sees `spawn`, `children` or `goals`. |
-| Its executor lists tools once                                    | Every offered group is loaded at start. See below.                         |
+| Fact the Node owns                                                        | Effect                                                                     |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Every Session                                                             | `core` is shown. `board`, `mailbox`, `runtime` and `secrets` are offered.  |
+| The Session belongs to a Project                                          | `project` is offered. With no Project it is withheld.                      |
+| It is a top-level orchestrator, its Project's main Session                | `project` is shown.                                                        |
+| Its role, the Project's depth guard and the spawn depth cap admit a child | `spawn` is shown. Otherwise it is withheld, always.                        |
+| At least one of its children has not ended                                | `children` is shown and `goals` is offered.                                |
+| It created children and all of them ended                                 | `children` and `goals` are offered.                                        |
+| It never created a child                                                  | `children` and `goals` are withheld.                                       |
+| Its role holds no tool of a group                                         | The group is withheld. A worker never sees `spawn`, `children` or `goals`. |
+| Its executor lists tools once                                             | Every offered group is loaded at start. See below.                         |
 
-A Session at the depth limit never sees child-creation tools, loaded or not: `session_tools_show` answers that `spawn` is unavailable. The default depth guard of 1 admits no child, so an orchestrator sees `spawn` once its Project's guard allows a depth of 2.
+A Session at either depth limit never sees child-creation tools, loaded or not: `session_tools_show` answers that `spawn` is unavailable. Two limits apply, and the lower one wins: the Project's depth guard (4 levels by default) and the Node's spawn depth cap (3 generations below a person's Session by default). Under the defaults a person's Session and the two generations below it see `spawn` when they are orchestrators; the third generation does not.
 
 ## Load a group
 
-`session_tools_show` with no argument returns the groups the Session is offered, each with its scope, a one-line summary and its tool names. With `load`, those groups join the list:
+`session_tools_show` with no argument returns the groups the Session is offered, each with a one-line summary and its tool names. With `load`, those groups join the list:
 
 ```json
 { "load": ["board", "secrets"] }
@@ -57,7 +57,7 @@ The answer names the whole list now (`tools`), the groups loaded (`loaded`), the
 
 ## The list follows the facts
 
-After every tool call, the MCP server asks the Node for the list again. When the names changed, it sends the standard MCP `notifications/tools/list_changed` notification before the tool's result. A Session that creates its first child therefore gets the `children` tools with the result of `session_create`, and loses them from the list once every child ended.
+After every tool call, the MCP server asks the Node for the list again. When the names changed, it sends the standard MCP `notifications/tools/list_changed` notification before the tool's result. A Session that creates its first child therefore gets the `children` tools, `session_start` among them, with the result of `session_create`, and loses them from the list once every child ended.
 
 `claude-code` lists tools again on that notification. A Session on any other executor starts with every group it is offered, and with `children` and `goals` when it may create a child, because it could not load them later. The fixed facts still apply to it: no `spawn` at the depth limit and no `project` tools without a Project.
 
@@ -65,18 +65,18 @@ When the Node does not answer `session.tools.show`, the server lists every tool 
 
 ## What a Session starts with
 
-Bytes of the `tools` array a `tools/list` returns, measured by the tests of `apps/cli/src/mcp/server.test.ts`. Before this change a worker listed 24 tools (21,575 bytes) and an orchestrator 40 (36,783 bytes), whatever their facts.
+Bytes of the `tools` array a `tools/list` returns, measured by the tests of `apps/cli/src/mcp/server.test.ts`. Before this change, measured on the commit it started from, a worker listed 24 tools (21,575 bytes) and an orchestrator 40 (36,639 bytes), whatever their facts.
 
 | Session                                        | Tools | Bytes  | Budget |
 | ---------------------------------------------- | ----- | ------ | ------ |
 | A Session of a Project                         | 2     | 1,086  | 1,280  |
 | A Session with no Project                      | 2     | 1,086  | 1,280  |
 | An orchestrator at the depth limit             | 2     | 1,086  | 1,280  |
-| An orchestrator with no Project                | 4     | 4,783  | 5,120  |
-| A Project's main Session                       | 7     | 7,344  | 8,192  |
-| A main Session with a live child               | 14    | 13,114 | 14,336 |
+| An orchestrator with no Project                | 3     | 3,879  | 4,352  |
+| A Project's main Session                       | 6     | 6,440  | 7,168  |
+| A main Session with a live child               | 14    | 13,100 | 14,336 |
 | A worker whose executor lists tools once       | 25    | 22,361 | 23,552 |
-| A main Session whose executor lists tools once | 41    | 37,569 | 38,912 |
+| A main Session whose executor lists tools once | 41    | 37,555 | 38,912 |
 
 A test per row pins the exact tools and fails above the budget. One tool with its schema stays within 3,072 bytes and its description within 768.
 
