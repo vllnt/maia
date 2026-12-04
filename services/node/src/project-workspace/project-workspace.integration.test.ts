@@ -48,7 +48,10 @@ const platform = Layer.mergeAll(
     Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
   ),
 );
-const environment = (root: string) =>
+const environment = (
+  root: string,
+  extra: readonly (readonly [string, string])[] = [],
+) =>
   Object.fromEntries([
     ["HOME", root],
     ["USERPROFILE", root],
@@ -58,8 +61,16 @@ const environment = (root: string) =>
     ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`)),
     ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
     ["PATH", `${dirname(process.execPath)}:/usr/bin:/bin`],
+    ...extra,
   ]);
-const startNode = (root: string) =>
+/** The test process fixture runs the Node's Git inspection on a machine with no qualified native process host. */
+const COOPERATIVE_PROCESSES = [
+  ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"],
+] as const;
+const startNode = (
+  root: string,
+  extra: readonly (readonly [string, string])[] = [],
+) =>
   Effect.gen(function* () {
     const ready = yield* Deferred.make<true>();
     const handle = yield* ChildProcess.make(
@@ -67,7 +78,7 @@ const startNode = (root: string) =>
       [nodeBin, "--desktop", "--profile", profile, "--json"],
       {
         cwd: root,
-        env: environment(root),
+        env: environment(root, extra),
         extendEnv: false,
         forceKillAfter: "1 second",
         stderr: "pipe",
@@ -457,7 +468,7 @@ it.live(
       yield* fs.makeDirectory(`${root}/code/app/node_modules/dependency/.git`, {
         recursive: true,
       });
-      const node = yield* startNode(root);
+      const node = yield* startNode(root, COOPERATIVE_PROCESSES);
       const connection = yield* Effect.tryPromise((signal) =>
         connectNodeApi({ profile, runtimeRootOverride: root, signal }),
       );
