@@ -7,7 +7,7 @@ workers) on the same Maia Node state that the CLI uses.
 
 > **Status:** source candidate, macOS first and Linux second. It is not
 > signed or release-qualified. An unsigned local `.app` can be built for
-> dogfooding, and a development build can start and supervise its own Maia Node.
+> dogfooding; it carries a Maia Node and installs and starts it on first open.
 
 Desktop is a projection: it renders Node state and submits operations through
 `@maiaos/sdk` and a narrow native bridge; it never owns Projects, Sessions,
@@ -245,12 +245,17 @@ absolute path, or `{ path: null }` when the person cancels.
 ## Node lifecycle
 
 The web renderer's boot screen (`apps/web/src/host/boot`) mounts its pages
-only after `node_lifecycle_status` reports a ready Node, and offers
-`node_lifecycle_start` when none runs.
+only after `node_lifecycle_status` reports a ready Node. While it waits it
+shows the app's shape; when the Node cannot start it shows one plain
+sentence, a **Try again** button (`node_lifecycle_start`) and **Copy
+details**. The details (Node state, reason, profile, service state and the
+terminal commands to check or start the Node) stay folded below; the screen
+never asks you to run a command.
 
 At launch, and on `node_lifecycle_start`, Desktop uses the profile's ready
 Node if its descriptor and an authenticated `node.status` agree (`owner:
-"external"`; Desktop never stops it). Otherwise, in a development build only
+"external"`; Desktop never stops it). Otherwise a release build sets up and
+starts its [bundled Node](#the-bundled-node-macos). In a development build only
 (`pnpm dev:desktop`), if `MAIA_DESKTOP_NODE_EXECUTABLE` names an absolute
 executable owned by you (or root) and writable by nobody else, Desktop runs it
 as
@@ -260,13 +265,47 @@ process and instance, and supervises it (`owner: "desktop"`). On quit it sends
 SIGTERM, then SIGKILL after 10 seconds. A failed start is reported as
 `failed` with a reason (`spawn_failed`, `exited_before_ready`,
 `readiness_invalid`, `readiness_timeout`, `identity_mismatch`,
-`exited_after_ready`) and is not retried within 5 seconds. Without a Node or
-an executable, which is always the case in a release build, the state is
-`unavailable` (`node_not_running`). Both `failed` and `unavailable` also name
+`exited_after_ready`, `install_failed`) and is not retried within 5 seconds.
+Without a Node, an executable or a bundled Node, the state is `unavailable`
+(`node_not_running`). Both `failed` and `unavailable` also name
 the shell's `profile` whenever it holds a valid one, which is every reason
-except `profile_invalid`; otherwise the key is absent. Desktop never
-installs a LaunchAgent or service; that is the CLI's job (RL3): on macOS,
-`maia-node service install` (MAC-SVC, D-385).
+except `profile_invalid`; otherwise the key is absent.
+
+### The bundled Node (macOS)
+
+A release build carries a Node in `Maia.app/Contents/Resources/node-bundle`:
+`manifest.json`, the installed `@maiaos/node` release tree as
+`release.tar.gz` (with the Node.js that runs it at `runtime/bin/node` inside
+the tree), a Node.js `runtime/node` and the `maia-node` program that installs
+it. When no ready Node answers, the shell sets the Node up itself, per user,
+with no prompt and no administrator rights (owner, 3 Dec; amends D-450). Each
+step is a run of the Node's own commands, in a process group the shell kills
+when it quits, with at most 5 minutes and 1 MiB of answer per step:
+
+1. `maia-node release status --json` with the bundled program. A Maia home
+   that serves another profile stops here (`install_failed`); one whose
+   selected Node is the same version or newer in the same channel is kept,
+   never downgraded.
+2. `maia-node release install <version> --from <archive> --json`: the same
+   install lock, staging, record and digest checks, durability flush and
+   layout as `release install`, without a download or `pnpm`.
+3. `maia-node release use <version> --profile <profile> --yes --json`, run
+   by the installed tree's own Node.js, so the selection never points into
+   the app.
+4. `maia-node service install --profile <profile> --yes --json`: the
+   per-user LaunchAgent that starts the Node now and at each login
+   (`maia-node service remove` undoes it). The shell waits up to 30 seconds
+   for that Node. If the service fails to install, or its Node is not ready
+   in time (the shell then removes the service again), the shell starts the
+   installed `maia-node` as its supervised child instead, so one Node serves
+   the profile either way.
+
+The service is installed before the first start, not after it: a child Node
+started first would hold the profile's lock against the service's Node. A
+failed step reports `install_failed`; the Node's own answer (it writes a
+failed `--json` answer to stderr, which the shell reads) goes to the setup
+log, `~/Library/Logs/Maia/desktop-<profile>.log`, one line per step with its
+time.
 
 `shell_capabilities` tells the page which of those steps the installed Node
 supports, so the page offers only those (D-395). It returns
@@ -336,12 +375,19 @@ pnpm --filter @maiaos/desktop build:app
 The first command also builds the packages the Node depends on, so it works
 on a fresh clone.
 
+`build:app` first writes the [bundled Node](#the-bundled-node-macos): it
+installs the release `MAIA_DESKTOP_NODE_RELEASE` names (default `canary`)
+into `src-tauri/target/node-bundle-work` with this checkout's `maia-node`,
+so a rebuild of the same release downloads nothing, and packs it with the
+Node.js that runs the build (it must be the `.node-version` one) into
+`src-tauri/target/node-bundle`. Run it through `pnpm`, which it uses for the
+install.
+
 The app is written to
 `apps/desktop/src-tauri/target/release/bundle/macos/Maia.app`. It is unsigned
 (ad hoc), has no updater and is for your own Mac only; Gatekeeper may ask you
-to open it from Finder's context menu the first time. Apps opened from Finder
-do not inherit your shell environment, and a release build starts no Node, so
-start a Node first (`maia-node --desktop`) and then open it:
+to open it from Finder's context menu the first time. Open it; it installs and
+starts its Node when the profile has none:
 
 ```sh
 open apps/desktop/src-tauri/target/release/bundle/macos/Maia.app
@@ -434,6 +480,14 @@ The real runs did not exercise a build timeout, a cancel, a retry, a sleep or
 macOS is still pending.
 
 ## Status and direction
+
+The bundled Node, measured on one Apple silicon Mac with an unsigned
+build of `0.1.0-canary.90` (3 Dec 2026): the app is 321 MB (release
+archive 194 MB, Node.js 117 MB) and an installed home 653 MB. A first open
+with no Node reached a ready Node in 27.6 to 35.6 s over four runs, with no
+click; installing from the archive took 26 to 33 s of it, about half
+unpacking some 25,000 files and half the install's per-file durability
+flush. A later open with the service running mounted the page in 1.3 s.
 
 Implemented as source candidates: the descriptor-derived `node_request`
 bridge, native confirmation, Node detection and supervision, the unsigned local

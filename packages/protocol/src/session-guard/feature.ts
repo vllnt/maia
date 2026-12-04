@@ -35,6 +35,9 @@ export const PROJECT_GUARD_FEATURE_OPERATIONS = [
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        group: "project",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "showProjectGuard" },

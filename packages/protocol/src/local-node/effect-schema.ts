@@ -181,6 +181,10 @@ import {
   projectGuardResultEffectSchema,
 } from "../session-guard/effect-schema.js";
 import {
+  sessionToolsRequestPayloadEffectSchema,
+  sessionToolsShowResultEffectSchema,
+} from "../session-tool/effect-schema.js";
+import {
   skillsSyncRequestEffectSchema,
   skillsSyncResultEffectSchema,
 } from "../skills-sync/effect-schema.js";
@@ -294,6 +298,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   providerRequestPayloadEffectSchema,
   runtimeRequestPayloadEffectSchema,
   secretOperationRequestEffectSchema,
+  sessionToolsRequestPayloadEffectSchema,
   sessionRequestPayloadEffectSchema,
   sessionPlacementShowRequestEffectSchema,
   sessionDefaultsShowRequestEffectSchema,
@@ -655,6 +660,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof providerPoolListResultEffectSchema,
   typeof runtimeProbeResultEffectSchema,
   typeof secretOperationResultEffectSchema,
+  typeof sessionToolsShowResultEffectSchema,
   typeof sessionSuccessResultEffectSchema,
   typeof sessionPlacementShowResultEffectSchema,
   typeof sessionDefaultsShowResultEffectSchema,
@@ -715,6 +721,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     providerPoolListResultEffectSchema,
     runtimeProbeResultEffectSchema,
     secretOperationResultEffectSchema,
+    sessionToolsShowResultEffectSchema,
     sessionSuccessResultEffectSchema,
     sessionPlacementShowResultEffectSchema,
     sessionDefaultsShowResultEffectSchema,

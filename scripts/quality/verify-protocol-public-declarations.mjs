@@ -8,7 +8,12 @@ import ts from "typescript";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 const maximumDeclarationBytes = 256 * 1024;
-const maximumGraphBytes = 2 * 1024 * 1024;
+/**
+ * 2.25 MiB since the harness install scope took the root export's graph to
+ * 2,111,451 B, past 2 MiB, when main without it already stood within about
+ * 1 KiB of that limit (4 Dec).
+ */
+const maximumGraphBytes = 2.25 * 1024 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -105,19 +110,22 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * (223 and 191).
  * The Session defaults scope (entry and contract) adds two more to both,
  * measured (225 and 193).
- * The harness install scope (entry, contract and descriptor) adds three more
- * to both, measured (228 and 196).
+ * The Session tool scope (entry, contract, groups and descriptor) adds four
+ * files to both, since every feature descriptor names a tool group, and the
+ * Session tool projection adds one more to the package entry, measured (230
+ * and 197). The harness install scope (entry, contract and descriptor) adds
+ * three more to both, measured (233 and 200).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 228,
+      ["."]: 233,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 196,
+      ["./feature-registry"]: 200,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

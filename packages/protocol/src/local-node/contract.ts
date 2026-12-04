@@ -554,6 +554,10 @@ import type {
   ProjectGuardShowResult,
 } from "../session-guard/index.js";
 import type {
+  SessionToolsShowParameters,
+  SessionToolsShowResult,
+} from "../session-tool/index.js";
+import type {
   SkillsSyncConfirmParameters,
   SkillsSyncConfirmResult,
   SkillsSyncPreviewParameters,
@@ -1231,6 +1235,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.stop", SessionStopParameters>
   | LocalNodeRequest<"session.switch.confirm", SessionSwitchConfirmParameters>
   | LocalNodeRequest<"session.switch.preview", SessionSwitchPreviewParameters>
+  | LocalNodeRequest<"session.tools.show", SessionToolsShowParameters>
   | LocalNodeRequest<"session.wait", SessionWaitParameters>
   | LocalNodeRequest<"skills.sync.confirm", SkillsSyncConfirmParameters>
   | LocalNodeRequest<"skills.sync.preview", SkillsSyncPreviewParameters>
@@ -1632,6 +1637,7 @@ export type LocalNodeSuccessResult =
   | SessionSpawnCapsPreviewResult
   | SessionSpawnCapsShowResult
   | SessionSpawnRecordResult
+  | SessionToolsShowResult
   | SkillsSyncConfirmResult
   | SkillsSyncPreviewResult
   | SkillsSyncShowResult

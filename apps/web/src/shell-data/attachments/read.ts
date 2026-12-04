@@ -1,3 +1,4 @@
+import { MAX_TURN_ATTACHMENT_BYTES } from "@maiaos/protocol";
 import { detectTurnAttachmentMediaType } from "@maiaos/sdk";
 import { Effect } from "effect";
 import { Base64 } from "effect/encoding";
@@ -41,12 +42,12 @@ export const readAttachmentPolicy = (
     ),
   );
 
-/**
- * One file as a turn carries it. The type is the one its bytes show, so a
- * renamed file counts as what it holds; a file whose bytes show no type
- * the Node knows keeps the browser's type, which the policy then refuses.
- */
-const readOne = (file: File) =>
+/** The browser's type for a file, or a generic one when it gave none. */
+const claimedType = (file: File): string =>
+  file.type === "" ? "application/octet-stream" : file.type;
+
+/** A file's bytes, read and encoded. */
+const readBytes = (file: File) =>
   Effect.tryPromise({
     catch: () => file.name,
     try: () => file.arrayBuffer(),
@@ -56,14 +57,30 @@ const readOne = (file: File) =>
       return {
         byteLength: bytes.byteLength,
         data: Base64.encode(bytes),
-        mediaType:
-          detectTurnAttachmentMediaType(bytes) ??
-          (file.type === "" ? "application/octet-stream" : file.type),
+        mediaType: detectTurnAttachmentMediaType(bytes) ?? claimedType(file),
         name: file.name,
       };
     }),
     Effect.result,
   );
+
+/**
+ * One file as a turn carries it. The type is the one its bytes show, so a
+ * renamed file counts as what it holds; a file whose bytes show no type
+ * the Node knows keeps the browser's type, which the policy then refuses.
+ * A file over the most any Node takes stays unread, so a pick over that never
+ * holds up the page: it keeps its size and no bytes, and the policy's size
+ * cap, never above that most, refuses it.
+ */
+const readOne = (file: File) =>
+  file.size > MAX_TURN_ATTACHMENT_BYTES
+    ? Effect.succeed<AttachmentUpload>({
+        byteLength: file.size,
+        data: "",
+        mediaType: claimedType(file),
+        name: file.name,
+      }).pipe(Effect.result)
+    : readBytes(file);
 
 /**
  * Reads the files a person picked, one at a time, in their order. A file
