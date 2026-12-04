@@ -65,7 +65,6 @@ jobs:
       pull-requests: read
     outputs:
       base: ${{ steps.base.outputs.base }}
-      client: ${{ steps.scope.outputs.client }}
       journey: ${{ steps.scope.outputs.journey }}
       native: ${{ steps.scope.outputs.native }}
       node: ${{ steps.scope.outputs.node }}
@@ -114,7 +113,6 @@ jobs:
         run: |
           node scripts/quality/change-scope.mjs --github-output packages plan
           node scripts/quality/change-scope.mjs --include @maiaos/node --github-output node plan
-          node scripts/quality/change-scope.mjs --include @maiaos/client --github-output client plan
           node scripts/quality/change-scope.mjs --include @maiaos/web --github-output web plan
           node scripts/quality/change-scope.mjs --include @maiaos/web --include @maiaos/node --include @maiaos/cli --github-output journey plan
           node scripts/quality/change-scope.mjs --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan
@@ -632,59 +630,6 @@ jobs:
       - name: Run package tests
         run: ${{ matrix.command }}
 
-  client-e2e:
-    name: Client renderer E2E
-    needs: scope
-    if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.client != 'false' && needs.scope.outputs.tested != 'true')) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          set-safe-directory: false
-      - name: Say whether the scope is known
-        uses: ./.github/actions/unknown-scope
-        with:
-          result: ${{ needs.scope.result }}
-      - name: Install pnpm
-        uses: ./.github/actions/install-pnpm
-      - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-          node-version-file: .node-version
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-      # The browsers' system libraries are about 190 packages (150 MB) on
-      # the hosted image, and a slow package mirror once held this job past
-      # its limit. apt installs them from the cache the browser-packages job
-      # saves on main, and downloads only what the cache lacks.
-      - id: packages
-        name: Point apt at the cached browser packages
-        run: |
-          echo "prefix=browser-packages-$ImageOS-" >> "$GITHUB_OUTPUT"
-          echo "key=browser-packages-$ImageOS-$ImageVersion-$(node -p "require('./apps/client/package.json').devDependencies['@playwright/test']")" >> "$GITHUB_OUTPUT"
-          mkdir -p "$RUNNER_TEMP/browser-packages/partial"
-          printf 'Dir::Cache::Archives "%s";\nAPT::Sandbox::User "root";\n' "$RUNNER_TEMP/browser-packages" | sudo tee /etc/apt/apt.conf.d/90-browser-packages
-      - name: Restore the browser packages
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-        with:
-          key: ${{ steps.packages.outputs.key }}
-          path: ${{ runner.temp }}/browser-packages/*.deb
-          restore-keys: ${{ steps.packages.outputs.prefix }}
-      # The browsers themselves (never cached: a cache hit still downloaded
-      # them again) install while the client builds.
-      - name: Build the client, install the browsers and run E2E
-        run: |
-          pnpm --filter @maiaos/client exec playwright install --with-deps chromium webkit &
-          BROWSERS=$!
-          pnpm exec turbo run build --filter=@maiaos/client
-          wait "$BROWSERS"
-          pnpm --filter @maiaos/client exec playwright test
-
   # The owner's top journey, a person starting a Session and getting
   # replies, and the reasons a start that cannot run shows, at desktop and
   # phone widths in a real browser against the built Node with a stand-in
@@ -731,67 +676,6 @@ jobs:
           name: web-e2e-traces
           path: .artifacts/playwright/web
           retention-days: 7
-
-  # A cache saved by a pull request or a merge group is visible to that ref
-  # alone, and a push to main usually skips the E2E job, so this job saves
-  # the browser packages from main, where every ref can restore them. It
-  # downloads them only when no cache matches this runner image and
-  # Playwright version, starting fresh so old versions never pile up.
-  browser-packages:
-    name: Cache the browsers' system packages
-    if: ${{ github.event_name == 'push' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          set-safe-directory: false
-      - id: packages
-        name: Point apt at the cached browser packages
-        run: |
-          echo "prefix=browser-packages-$ImageOS-" >> "$GITHUB_OUTPUT"
-          echo "key=browser-packages-$ImageOS-$ImageVersion-$(node -p "require('./apps/client/package.json').devDependencies['@playwright/test']")" >> "$GITHUB_OUTPUT"
-          mkdir -p "$RUNNER_TEMP/browser-packages/partial"
-          printf 'Dir::Cache::Archives "%s";\nAPT::Sandbox::User "root";\n' "$RUNNER_TEMP/browser-packages" | sudo tee /etc/apt/apt.conf.d/90-browser-packages
-      - id: cached
-        name: Look up the browser packages
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-        with:
-          key: ${{ steps.packages.outputs.key }}
-          lookup-only: true
-          path: ${{ runner.temp }}/browser-packages/*.deb
-      - name: Install pnpm
-        if: ${{ steps.cached.outputs.cache-hit != 'true' }}
-        uses: ./.github/actions/install-pnpm
-      - name: Install Node.js
-        if: ${{ steps.cached.outputs.cache-hit != 'true' }}
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-          node-version-file: .node-version
-      - name: Install dependencies
-        if: ${{ steps.cached.outputs.cache-hit != 'true' }}
-        run: pnpm install --frozen-lockfile --ignore-scripts
-      # The E2E job installs the same packages and fails if they do not
-      # install, so a download that does not finish here only warns.
-      - id: download
-        name: Download the browsers' system packages
-        if: ${{ steps.cached.outputs.cache-hit != 'true' }}
-        run: |
-          if timeout 10m pnpm --filter @maiaos/client exec playwright install-deps chromium webkit; then
-            echo "complete=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::The browsers' system packages did not download; the next push to main tries again."
-          fi
-      - name: Save the browser packages
-        if: ${{ steps.download.outputs.complete == 'true' }}
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-        with:
-          key: ${{ steps.packages.outputs.key }}
-          path: ${{ runner.temp }}/browser-packages/*.deb
 
   native-host-linux:
     name: Linux process host (hardened, sanitizers, lifecycle)
@@ -1015,7 +899,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Build the measured packages
-        run: pnpm exec turbo run build --filter=@maiaos/agent --filter=@maiaos/cli --filter=@maiaos/client --filter=@maiaos/node --filter=@maiaos/protocol --filter=@maiaos/sdk --output-logs=errors-only
+        run: pnpm exec turbo run build --filter=@maiaos/agent --filter=@maiaos/cli --filter=@maiaos/node --filter=@maiaos/protocol --filter=@maiaos/sdk --output-logs=errors-only
       - name: Find the metrics baseline
         id: baseline
         env:
@@ -1105,9 +989,7 @@ jobs:
       - test
       - test-node
       - test-web
-      - client-e2e
       - web-e2e
-      - browser-packages
       - native-host-linux
       - native-host-macos
       - release-tarballs
@@ -1132,8 +1014,7 @@ jobs:
           # A scope job that did not succeed fails nothing by itself: every
           # job that waits for it then ran every check and said so. Such a
           # job must not be skipped then (the run was cancelled while the
-          # scope job ran, and nothing checked the change). browser-packages
-          # never waits for the scope job and runs on a push alone.
+          # scope job ran, and nothing checked the change).
           skipped='|skipped'
           if ! grep -qx 'scope: success' <<< "$results"; then
             echo "::warning title=Scope unknown::The scope job did not succeed, so every job ran every check; a job that waits for it fails the run if skipped."
@@ -1142,7 +1023,7 @@ jobs:
           # A here-string, never a pipe: grep stops at the first such line,
           # and under pipefail a writer cut off by that stop fails the
           # pipeline, which would read here as "every job passed".
-          if grep -qvE "^(scope: [a-z_]+|browser-packages: skipped|[^ ]+: (success$skipped))\$" <<< "$results"; then
+          if grep -qvE "^(scope: [a-z_]+|[^ ]+: (success$skipped))\$" <<< "$results"; then
             echo "::error::A job failed, was cancelled, or was skipped while the scope was unknown."
             exit 1
           fi
@@ -1236,21 +1117,6 @@ jobs:
     name: Cancel the run if Web package tests fails
     needs: test-web
     if: ${{ failure() && needs.test-web.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" || echo "::notice::The run was not cancelled; the token cannot cancel it."
-
-  cancel-after-client-e2e:
-    name: Cancel the run if Client renderer E2E fails
-    needs: client-e2e
-    if: ${{ failure() && needs.client-e2e.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:

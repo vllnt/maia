@@ -137,9 +137,17 @@ export const inputKindOf = (
  * says so, any other says it stopped. The Node's own words, which can be a
  * raw error, go to `failureDetailOf` for a tooltip or a details view.
  */
-const failureLineOf = ({ attention, session }: SessionEntry): string => {
-  if (session.failure?.code === "saturated")
-    return `${STATE_WORDS.failed}: the Node was busy`;
+const failureLineOf = (
+  { attention, session }: SessionEntry,
+  code = session.failure?.code,
+): string => {
+  if (code === "saturated") return `${STATE_WORDS.failed}: the Node was busy`;
+  if (code === "model_rejected")
+    return `${STATE_WORDS.failed}: the provider does not serve ${
+      session.executor?.model === undefined
+        ? "this model"
+        : `model '${session.executor.model}'`
+    }`;
   return attention === "stalled"
     ? "Stalled without progress"
     : STATE_WORDS.failed;
@@ -149,12 +157,20 @@ const failureLineOf = ({ attention, session }: SessionEntry): string => {
 export const failureDetailOf = (entry: SessionEntry): string | undefined =>
   markOf(entry) === "blocked" ? entry.session.failure?.message : undefined;
 
-/** Why a Session needs you, in the person's words; `undefined` for a Session that does not. */
-export const reasonOf = (entry: SessionEntry): string | undefined => {
+/**
+ * Why a Session needs you, in the person's words; `undefined` for a Session
+ * that does not. A failed turn's code, when the page read it, names the
+ * cause the record leaves out.
+ */
+export const reasonOf = (
+  entry: SessionEntry,
+  turnFailureCode?: string,
+): string | undefined => {
   const mark = markOf(entry);
   const input = inputKindOf(entry);
   if (input !== undefined) return INPUT_REASONS[input];
-  if (mark === "blocked") return failureLineOf(entry);
+  if (mark === "blocked")
+    return failureLineOf(entry, entry.session.failure?.code ?? turnFailureCode);
   return undefined;
 };
 

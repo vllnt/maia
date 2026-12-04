@@ -235,6 +235,11 @@ const SKIP_DIRECTORY_NAMES = new Set([
   "target",
   "test-results",
 ]);
+/** The native projects `expo prebuild` generates for the iOS shell; never tracked. */
+const SKIP_DIRECTORY_RELATIVE = new Set([
+  "apps/client/android",
+  "apps/client/ios",
+]);
 const AREA_README_RELATIVE = new Set([
   "apps/README.md",
   "packages/README.md",
@@ -2144,7 +2149,8 @@ const visitScanEntry = (input) => {
   const nextRelative = relative(input.root, nextPath).split(sep).join("/");
   if (input.entry.isSymbolicLink()) return input.state;
   if (input.entry.isDirectory()) {
-    return SKIP_DIRECTORY_NAMES.has(input.entry.name)
+    return SKIP_DIRECTORY_NAMES.has(input.entry.name) ||
+      SKIP_DIRECTORY_RELATIVE.has(nextRelative)
       ? input.state
       : walkScanDirectory(input.root, nextPath, input.state);
   }

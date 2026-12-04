@@ -11,8 +11,8 @@ only when at least two real consumers need it.
 | [`client-core`](./client-core/README.md) | private            | Platform-neutral client use cases between renderers and the SDK        |
 | [`web-ui`](./web-ui/README.md)           | private            | Shared web screens over client-core records for a host's SDK transport |
 
-Desktop platform adapters live with their only consumer in
-[`apps/client/src/platform/desktop`](../apps/client/src/platform/desktop/README.md).
+Shell adapters live with the one web UI in
+[`apps/web/src/host`](../apps/web/src/host).
 Effect is the default runtime for application logic. See
 [architecture](https://maia-os.vllnt.com/en/docs/architecture).
 

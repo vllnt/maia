@@ -65,7 +65,12 @@ describe("the boot screen's words", () => {
   it("keeps the commands for technical people in the details", () => {
     const details = bootScreenOf(
       { reason: "spawn_failed", step: "failed" },
-      { folderPicker: false, nodeService: true, nodeServiceInstalled: true },
+      {
+        folderPicker: false,
+        nodeService: true,
+        nodeServiceInstalled: true,
+        pairing: false,
+      },
       "work",
     )?.details;
     expect(details).toBe(
@@ -83,5 +88,25 @@ describe("the boot screen's words", () => {
     expect(
       bootScreenOf({ step: "missing" }, NO_CAPABILITIES)?.details,
     ).toContain("Node service: not confirmed");
+  });
+
+  it("offers pairing while the shell pairs, with the command folded into the details", () => {
+    const screen = bootScreenOf({ step: "pairing" }, NO_CAPABILITIES);
+    expect(screen?.line).toBe(
+      "Pair this device with your Maia Node: type its address and a one-time pairing code.",
+    );
+    expect(screen?.line).not.toContain("maia node pair");
+    expect(screen?.details).toContain("maia node pair --role operator");
+    expect(screen?.pairing).toEqual({ pending: false });
+    expect(
+      bootScreenOf(
+        { failure: "The pairing code expired.", step: "pairing" },
+        NO_CAPABILITIES,
+      )?.pairing,
+    ).toEqual({ failure: "The pairing code expired.", pending: false });
+    expect(
+      bootScreenOf({ pending: true, step: "pairing" }, NO_CAPABILITIES)
+        ?.pairing,
+    ).toEqual({ pending: true });
   });
 });

@@ -136,3 +136,25 @@ export const confirmSwitch = (preview: SwitchPreview) =>
       ),
     preview.commandId,
   );
+
+/**
+ * Starts the Session a fork or switch created (`session.start`), which the
+ * Node leaves idle, so it takes the next message. Its command id derives
+ * from the confirm's, so a retry reconciles with the first start.
+ */
+export const startSuccessor = (
+  confirmCommandId: string,
+  session: { readonly id: string; readonly revision: string },
+) =>
+  writeNode(
+    (client, { commandId, options }) =>
+      client.startSession(
+        {
+          commandId,
+          expectedRevision: session.revision,
+          sessionId: session.id,
+        },
+        options,
+      ),
+    `${confirmCommandId}.start`,
+  );

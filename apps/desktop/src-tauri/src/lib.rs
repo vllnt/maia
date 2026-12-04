@@ -76,7 +76,7 @@ pub fn run() {
             shell_update::shell_update_status,
             shell_update::page_busy_set,
             shell_update::shell_update_apply,
-            desktop_ready::desktop_ready
+            desktop_ready::shell_ready
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Maia Desktop")

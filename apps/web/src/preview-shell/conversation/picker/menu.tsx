@@ -13,6 +13,7 @@ import {
 import type { SwitchTarget } from "../..";
 
 import { fieldLetterOf } from "./field-keys";
+import { OtherModelField, WorktreeFields } from "./fields";
 import { FilterField } from "./filter-field";
 import { ItemLabel } from "./item-label";
 import {
@@ -29,7 +30,6 @@ import {
 } from "./rules";
 import { PickerTrigger } from "./trigger";
 import type { WorktreeChoice } from "./worktree";
-import { WorktreeFields } from "./worktree-fields";
 
 export type PickerActions = {
   readonly onChange: (change: PickerChange) => void;
@@ -158,6 +158,9 @@ const Sections = ({
         <DropdownMenuLabel className={NOTE}>{section.note}</DropdownMenuLabel>
       )}
       <SectionItems onChange={onChange} section={section} />
+      {section.other === undefined ? null : (
+        <OtherModelField onChange={onChange} other={section.other} />
+      )}
       <SwitchItems onSwitch={onSwitch} section={section} />
     </Fragment>
   ));
