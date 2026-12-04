@@ -1,7 +1,11 @@
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { capabilitiesAtBoot, hostKindOf } from "./capabilities";
+import {
+  capabilitiesAtBoot,
+  hostKindOf,
+  NO_CAPABILITIES,
+} from "./capabilities";
 
 /** A shell whose `shell_capabilities` gives `answer`, counting the calls. */
 const fakeInvoke = (answer: () => Promise<unknown>) => {
@@ -42,6 +46,7 @@ describe("the shell's capabilities at boot", () => {
       await expect(readOf(reportOf(service, installed))).resolves.toEqual({
         calls: ["shell_capabilities"],
         capabilities: {
+          folderPicker: false,
           nodeService: service,
           nodeServiceInstalled: installed,
         },
@@ -56,7 +61,7 @@ describe("the shell's capabilities at boot", () => {
       ),
     ).resolves.toEqual({
       calls: ["shell_capabilities"],
-      capabilities: { nodeService: false, nodeServiceInstalled: false },
+      capabilities: NO_CAPABILITIES,
     });
   });
 });

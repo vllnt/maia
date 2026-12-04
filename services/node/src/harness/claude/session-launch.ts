@@ -20,9 +20,10 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
-import type {
-  ProcessResourceLaunchRequest,
-  ProcessResourceOwner,
+import {
+  type ProcessResourceLaunchRequest,
+  type ProcessResourceOwner,
+  processResourcePolicy,
 } from "../../runtime/process/resource/contract/index.js";
 import {
   sandboxSocketBytes,
@@ -790,7 +791,7 @@ const claudeSessionResourceLimits = {
 const claudeStreamLimits = {
   maximumDataChunkBytes: 16 * 1024,
   maximumPendingInputBytes: 64 * 1024,
-  maximumPendingOutputBytes: 256 * 1024,
+  maximumPendingOutputBytes: processResourcePolicy.maximumPendingOutputBytes,
 } as const;
 
 export type ClaudeSessionOwner = ProcessResourceOwner & {

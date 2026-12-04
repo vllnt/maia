@@ -1,0 +1,47 @@
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
+
+import { validateProcessLaunch } from "../../runtime/process/resource/index.js";
+import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import { ACP_ENTRIES } from "../registry/index.js";
+
+import { acpLaunchRequest } from "./launch.js";
+
+const activation: ExecutorSessionActivationInput = {
+  access: "read",
+  activationAttemptId: "launching:attempt",
+  commandId: "command_acp_launch",
+  executor: { connectionId: "connection_acp", kind: "maia-agent" },
+  nodePrivateRoot: "/state/private",
+  onFailed: () => Effect.void,
+  onStarted: () => Effect.void,
+  request: { kind: "start" },
+  runtimeDirectory: "/state/run/0",
+  sessionId: "session_acp",
+  turns: {
+    beforeDispatch: () => Effect.void,
+    claimNext: () => Effect.undefined,
+    onCompleted: () => Effect.void,
+    onFailed: () => Effect.void,
+    onInterrupted: () => Effect.void,
+    onStarted: () => Effect.void,
+  },
+  workingDirectory: "/work/tree",
+  workspaceId: "workspace_acp",
+};
+
+describe("an ACP launch request", () => {
+  it.each(ACP_ENTRIES.map((entry) => [entry.id, entry] as const))(
+    "passes the process policy for %s, so the host accepts its stream limits (P1-1)",
+    (_id, entry) => {
+      const request = acpLaunchRequest({
+        activation,
+        base: { ["HOME"]: "/home/person", ["PATH"]: "/usr/bin" },
+        entry,
+        executable: "/opt/acp/bin/server",
+        temporary: "/state/private/harness/acp/session_acp/tmp",
+      });
+      expect(validateProcessLaunch(request)).toBeUndefined();
+    },
+  );
+});

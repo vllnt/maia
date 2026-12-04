@@ -73,7 +73,7 @@ describe("managed Pi worker launch", () => {
       standardInput: "pipe",
       streamLimits: {
         maximumPendingInputBytes: 64 * 1024,
-        maximumPendingOutputBytes: 1024 * 1024,
+        maximumPendingOutputBytes: 256 * 1024,
       },
     });
     expect(validateProcessLaunch(request)).toBeUndefined();

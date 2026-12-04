@@ -1,0 +1,29 @@
+name: Question
+description: How to do something with Maia, when the documentation does not say
+title: "Question: "
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Do not report a vulnerability or paste a secret here: report a
+        vulnerability privately as SECURITY.md describes.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What you want to do
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you tried
+      description: The commands you ran and what they printed, with secrets removed.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `maia --version`, and your operating system.
+    validations:
+      required: true

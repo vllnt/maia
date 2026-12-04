@@ -50,6 +50,7 @@ export const LOCAL_NODE_CALL_ENTRIES = [
   ["session.spawn-caps.show", "none"],
   ["session.spawn-caps.preview", "none"],
   ["session.spawn-caps.confirm", "command-id"],
+  ["project.discover", "none"],
   ["workspace.branches.list", "none"],
   ["workspace.code-host.show", "none"],
   ["connection.executors.list", "none"],

@@ -74,8 +74,11 @@ export {
   sidebarContextOf,
 } from "./sidebar";
 export type {
+  ControlPort,
+  PausePreview,
   SendOptions,
   SendOutcome,
+  SessionControl,
   SessionCreateFields,
   SessionStart,
   ShellBoot,

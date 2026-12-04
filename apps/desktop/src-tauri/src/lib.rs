@@ -1,5 +1,6 @@
 mod desktop_ready;
 mod dictation_bridge;
+mod folder_picker;
 mod native_confirmation;
 mod node_bridge;
 mod node_lifecycle;
@@ -27,6 +28,7 @@ pub fn run() {
         .manage(session_attach::AttachRegistry::default())
         .manage(native_confirmation::NativeConfirmationGate::default())
         .manage(dictation_bridge::DictationGate::default())
+        .manage(folder_picker::FolderPickerGate::default())
         .setup(|app| {
             let handle = app.handle().clone();
             if let Ok(resources) = handle.path().resource_dir() {
@@ -68,6 +70,7 @@ pub fn run() {
             dictation_bridge::dictation_start,
             dictation_bridge::dictation_finish,
             dictation_bridge::dictation_cancel,
+            folder_picker::folder_pick,
             desktop_ready::desktop_ready
         ])
         .build(tauri::generate_context!())

@@ -39,10 +39,14 @@ describe("respondTo", () => {
   it("sends the decision bound to the digest the person read, and fails with the Node's words", async () => {
     const page = fakePage(refused);
     const failure = await Effect.runPromise(
-      respondTo("approval_one", DIGEST, {
-        forSession: true,
-        kind: "approve",
-      }).pipe(Effect.flip, Effect.provide(layerOf(page))),
+      respondTo(
+        "approval_one",
+        { digest: DIGEST },
+        {
+          forSession: true,
+          kind: "approve",
+        },
+      ).pipe(Effect.flip, Effect.provide(layerOf(page))),
     );
     expect(failure.text).not.toBe("");
     const [sent] = page.sent;

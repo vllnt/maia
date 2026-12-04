@@ -7,7 +7,6 @@ import {
   ActionButton,
   ActionRow,
   Block,
-  Chip,
   Item,
   ItemList,
   META_TEXT,
@@ -17,6 +16,7 @@ import {
   ROW_TEXT,
   SECONDARY,
 } from "../settings";
+import { StatusChip } from "../settings";
 
 import type {
   ImportGroup,
@@ -105,9 +105,9 @@ const GroupItem = ({
         </p>
       </div>
       {group.kind === "repository" ? (
-        <Chip tone={group.projectId === undefined ? "muted" : "done"}>
+        <StatusChip tone={group.projectId === undefined ? "off" : "ok"}>
           {group.projectId === undefined ? "New Project" : "Project"}
-        </Chip>
+        </StatusChip>
       ) : null}
     </Item>
   );
@@ -136,19 +136,19 @@ const PreviewLines = ({
           <p className={cn("break-words", META_TEXT, SECONDARY)}>{line.text}</p>
         </div>
         {importing && line.outcome === "ready" ? (
-          <Chip tone="needs-you">Importing</Chip>
+          <StatusChip tone="needs-you">Importing</StatusChip>
         ) : (
-          <Chip
+          <StatusChip
             tone={
               line.outcome === "ready"
-                ? "done"
+                ? "ok"
                 : line.outcome === "refused"
-                  ? "failed"
-                  : "muted"
+                  ? "broken"
+                  : "off"
             }
           >
             {OUTCOME[line.outcome]}
-          </Chip>
+          </StatusChip>
         )}
       </Item>
     ))}

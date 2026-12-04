@@ -1,9 +1,9 @@
 import { cn } from "@vllnt/ui";
 
 import { PrincipalAvatar } from "../../../people";
+import { StatusChip } from "../..";
 import {
   ActionButton,
-  Chip,
   Item,
   MEDIUM,
   META_TEXT,
@@ -100,7 +100,7 @@ export const MemberRow = ({
               <span className={cn(META_TEXT, MUTED)}>You</span>
             ) : null}
             {chip === undefined ? null : (
-              <Chip tone={chip.tone}>{chip.label}</Chip>
+              <StatusChip tone={chip.tone}>{chip.label}</StatusChip>
             )}
           </p>
           <p className={cn("break-words", META_TEXT, SECONDARY)}>

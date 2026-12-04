@@ -450,6 +450,7 @@ describe("Waiting", () => {
             id: "session_busy",
             line: "Failed: the Node was busy",
             title: "Untitled session",
+            tone: "failed",
           },
         ]}
       />,
@@ -457,6 +458,36 @@ describe("Waiting", () => {
     expect(html).toContain(
       'title="Failed: the Node was busy\nThe local Maia node is saturated."',
     );
+  });
+
+  it("says why at every width, red for a broken Session and yellow for one that asks", () => {
+    const html = renderToStaticMarkup(
+      <Waiting
+        sessions={[
+          {
+            executor: "alpha",
+            id: "session_broken",
+            line: "Failed",
+            title: "Fix the flaky test",
+            tone: "failed",
+          },
+          {
+            executor: "alpha",
+            id: "session_question",
+            line: "Asked you a question",
+            title: "Answer the question",
+            tone: "needs-you",
+          },
+        ]}
+      />,
+    );
+    const reason = (line: string) =>
+      new RegExp(`class="([^"]*)" title="${line}">${line}<`, "u").exec(
+        html,
+      )?.[1];
+    expect(reason("Failed")).toContain("--destructive");
+    expect(reason("Asked you a question")).toContain("--warning");
+    expect(reason("Failed")).not.toMatch(/\bhidden\b/u);
   });
 });
 

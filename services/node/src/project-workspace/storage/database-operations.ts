@@ -50,6 +50,7 @@ import { executeProjectMetadataStoreRequest } from "./project-metadata-store.js"
 import {
   attachWorkspaceRepository,
   listProjects,
+  listRepositoryRootKeys,
   listWorkspaces,
   registerProject,
   showProject,
@@ -83,6 +84,11 @@ export type ProjectWorkspaceDatabaseOperations = {
   readonly listProjects: (
     input: ProjectListParameters,
   ) => Effect.Effect<ProjectListResult, NodeRuntimeError>;
+  /** The path key of every registered repository's root. */
+  readonly listRepositoryRootKeys: () => Effect.Effect<
+    ReadonlySet<string>,
+    NodeRuntimeError
+  >;
   readonly listWorkspaces: (
     input: WorkspaceListParameters,
   ) => Effect.Effect<WorkspaceListResult, NodeRuntimeError>;
@@ -140,12 +146,15 @@ const makeProjectReadDatabaseOperations = (
 ): Pick<
   ProjectWorkspaceDatabaseOperations,
   | "listProjects"
+  | "listRepositoryRootKeys"
   | "listWorkspaces"
   | "showActiveWorkspaceContext"
   | "showProject"
   | "showWorkspace"
 > => ({
   listProjects: (input) => wrapStoreRead(() => listProjects(database, input)),
+  listRepositoryRootKeys: () =>
+    wrapStoreRead(() => listRepositoryRootKeys(database)),
   listWorkspaces: (input) =>
     wrapStoreRead(() => listWorkspaces(database, input)),
   showActiveWorkspaceContext: () =>

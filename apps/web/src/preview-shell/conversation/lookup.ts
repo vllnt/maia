@@ -27,6 +27,8 @@ export type WaitingSession = {
   readonly id: string;
   readonly line: string;
   readonly title: string;
+  /** Red once the Session broke, yellow while it waits on the person. */
+  readonly tone: "failed" | "needs-you";
 };
 
 /** Everything the conversation view shows about one conversation, read from the view model. */
@@ -150,12 +152,13 @@ const waitingIn = (project: Project): readonly WaitingSession[] =>
   project.sessions
     .filter(waitsOnYou)
     .slice(0, WAITING_SHOWN)
-    .map(({ detail, executor, id, statusLine, title }) => ({
+    .map(({ detail, executor, id, status, statusLine, title }) => ({
       ...(detail === undefined ? {} : { detail }),
       executor,
       id,
       line: statusLine,
       title,
+      tone: status === "failed" ? "failed" : "needs-you",
     }));
 
 /** A Session is running when its row says so and its turn is not paused for limits. */

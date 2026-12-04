@@ -125,7 +125,12 @@ describe("Codex signals", () => {
       undefined,
     ],
     ["compaction starts", "item/started", compaction, { set: "compacting" }],
-    ["compaction ends", "item/completed", compaction, { clear: "compacting" }],
+    [
+      "compaction ends",
+      "item/completed",
+      compaction,
+      { clear: "compacting", compacted: true },
+    ],
     [
       "a message item",
       "item/completed",

@@ -504,6 +504,58 @@ describe("helper lease policy", () => {
   });
 });
 
+/** A `#define NAME 16U` or `#define NAME (256U * 1024U)` from the host's protocol header. */
+const hostDefinition = (name: string): number => {
+  const header = readFileSync(
+    new URL("../../../../../native/process-host/protocol.h", import.meta.url),
+    "utf8",
+  );
+  const value = new RegExp(`^#define ${name} (.+)$`, "mu").exec(header)?.[1];
+  if (value === undefined) throw new Error(`${name} is not defined`);
+  return value
+    .replaceAll(/[()]/gu, "")
+    .split("*")
+    .map((factor) => Number(/^\s*(\d+)U\s*$/u.exec(factor)?.[1]))
+    .reduce((product, factor) => product * factor, 1);
+};
+
+describe("stream limit policy", () => {
+  // The host refuses a launch above its own stream limits (P1-1), so the
+  // Node's policy holds the same values and refuses such a launch first.
+  it("holds the stream limits the process host enforces", () => {
+    expect({
+      dataChunk: processResourcePolicy.maximumDataChunkBytes,
+      interactiveDataChunk:
+        processResourcePolicy.maximumInteractiveDataChunkBytes,
+      pendingInput: processResourcePolicy.maximumPendingInputBytes,
+      pendingOutput: processResourcePolicy.maximumPendingOutputBytes,
+      pendingOutputChunks: processResourcePolicy.maximumPendingOutputChunks,
+    }).toEqual({
+      dataChunk: hostDefinition("MAIA_MAX_LEGACY_DATA_BYTES"),
+      interactiveDataChunk: hostDefinition("MAIA_MAX_DATA_BYTES"),
+      pendingInput: hostDefinition("MAIA_MAX_PENDING_INPUT_BYTES"),
+      pendingOutput: hostDefinition("MAIA_MAX_PENDING_OUTPUT_BYTES"),
+      pendingOutputChunks: hostDefinition("MAIA_MAX_PENDING_OUTPUT_CHUNKS"),
+    });
+  });
+
+  it("refuses pending output above the host's limit, naming the limit", () => {
+    expect(
+      validateProcessLaunch({
+        ...request(),
+        streamLimits: {
+          ...request().streamLimits,
+          maximumPendingOutputBytes: 1024 * 1024,
+        },
+      }),
+    ).toMatchObject({
+      code: "transport_failed",
+      message:
+        "The managed process pending output limit 1048576 exceeds the process host's 262144 bytes.",
+    });
+  });
+});
+
 describe("worker read denials", () => {
   it("keeps a Claude Code tree's exact absolute read denials in a frozen copy", () => {
     const readDenials = ["/run/user/1000/maia/abc", "/home/u/.maia/auth.json"];

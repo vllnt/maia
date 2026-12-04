@@ -1,135 +1,16 @@
-import {
-  NODE_API_PANEL_OPERATION_PATH,
-  NODE_API_PANEL_SESSION_HEADER,
-} from "@maiaos/protocol";
 import { expect, type Page, test } from "@playwright/test";
 
-import { remoteNodeRecord } from "../../src/testing/remote-node-fixtures.ts";
 import { stopSession } from "../node.ts";
 
-import {
-  composer,
-  inProject,
-  openRail,
-  sidebar,
-  signIn,
-  stackOf,
-  whenHydrated,
-} from "./shell.ts";
+import { composer, inProject, openRail, sidebar, stackOf } from "./shell.ts";
+import { openAsShell, sentOf } from "./shell-host.ts";
 
 /**
  * The one UI in a shell that reaches more than one Node (D-381): the page
- * runs as a shell's window (the mark a shell sets, and a bridge that
- * answers its commands), so it lists the Nodes the local Node registered
- * and opens each through the bridge with its own target. The bridge here
- * sends every request to the run's test Node with the tab's sign-in: the
- * local Node and `node-b`, a stand-in for a second Node, answer from it;
- * `node-c` answers as a remote Node the shell cannot reach. Each request
- * the page sends lands in `__shellSent` with the Node it named.
+ * runs as a shell's window (`shell-host.ts`), so it lists the Nodes the
+ * local Node registered and opens each through the bridge with its own
+ * target.
  */
-const REGISTRY = {
-  method: "node.remote.list",
-  nodes: [
-    remoteNodeRecord("node-b", "ready"),
-    remoteNodeRecord("node-c", "ready"),
-  ],
-};
-
-type Sent = { readonly method: string; readonly target: string };
-
-type ShellSetup = {
-  readonly header: string;
-  readonly path: string;
-  readonly registry: typeof REGISTRY;
-  readonly sessionKey: string;
-};
-
-/** Runs in the page before its own scripts: the shell's mark and bridge. */
-const installShell = ({ header, path, registry, sessionKey }: ShellSetup) => {
-  const sent: Sent[] = [];
-  Reflect.set(globalThis, "__shellSent", sent);
-  const field = (value: unknown, key: string): unknown =>
-    typeof value === "object" && value !== null
-      ? Reflect.get(value, key)
-      : undefined;
-  const forward = async (envelope: unknown): Promise<unknown> => {
-    const session = sessionStorage.getItem(sessionKey);
-    const response = await fetch(path, {
-      body: JSON.stringify(envelope),
-      credentials: "same-origin",
-      headers: {
-        "content-type": "application/json",
-        ...(session === null ? {} : { [header]: session }),
-      },
-      method: "POST",
-    });
-    return response.json();
-  };
-  const nodeRequest = async (parameters: unknown): Promise<unknown> => {
-    const envelope = field(parameters, "envelope");
-    const method = String(field(field(envelope, "payload"), "method"));
-    const target = field(parameters, "target");
-    sent.push({
-      method,
-      target: typeof target === "string" ? target : "local",
-    });
-    if (target === "remote:node-c")
-      throw Object.assign(new Error("unreachable"), {
-        reason: "node_unreachable",
-      });
-    if (target === undefined && method === "node.remote.list")
-      return {
-        correlationId: field(envelope, "messageId"),
-        kind: "response",
-        messageId: "response_shell_e2e",
-        payload: { ok: true, result: registry },
-        protocolVersion: field(envelope, "protocolVersion"),
-      };
-    return forward(envelope);
-  };
-  const invoke = async (command: string, parameters: unknown) => {
-    if (command === "node_request") return nodeRequest(parameters);
-    if (command === "node_lifecycle_status")
-      return {
-        instanceId: "instance_shell_e2e",
-        owner: "external",
-        pid: 1,
-        profile: "default",
-        state: "ready",
-      };
-    // The shell answers the ready report with JSON `null`.
-    if (command === "desktop_ready") return JSON.parse("null") as unknown;
-    if (command === "node_cancel") return false;
-    throw new Error(`command ${command} not found`);
-  };
-  const callbacks = { next: 0 };
-  Reflect.set(globalThis, "__TAURI_INTERNALS__", {
-    invoke,
-    transformCallback: () => {
-      callbacks.next += 1;
-      return callbacks.next;
-    },
-  });
-};
-
-/** Signs the tab in, then loads `url` as a shell's window over that sign-in. */
-const openAsShell = async (page: Page, url: string) => {
-  await signIn(page);
-  await page.addInitScript(installShell, {
-    header: NODE_API_PANEL_SESSION_HEADER,
-    path: NODE_API_PANEL_OPERATION_PATH,
-    registry: REGISTRY,
-    sessionKey: "maia.panel.session",
-  });
-  await page.goto(url);
-  await whenHydrated(page);
-};
-
-const sentOf = (page: Page) =>
-  page.evaluate(() => {
-    const sent: unknown = Reflect.get(globalThis, "__shellSent");
-    return Array.isArray(sent) ? (sent as Sent[]) : [];
-  });
 
 /** The rail's Node field; below 768 px the rail is a drawer. */
 const railNode = async (page: Page) => {

@@ -6,7 +6,6 @@ import { LoaderCircle } from "lucide-react";
 import {
   ActionButton,
   Block,
-  Chip,
   INPUT,
   Item,
   ItemList,
@@ -17,6 +16,7 @@ import {
   ROW_TEXT,
   SECONDARY,
 } from "../settings";
+import { StatusChip } from "../settings";
 
 import type { Blocked, Loadable, MachineRow, MachinesView } from "./model";
 import { BlockedNote, SkeletonRows } from "./parts";
@@ -50,7 +50,7 @@ const Waiting = ({
   if (wait.status === "arrived")
     return (
       <p className="flex items-center gap-x-2" role="status">
-        <Chip tone="done">Ready</Chip>
+        <StatusChip tone="ok">Ready</StatusChip>
         <span className={cn(ROW_TEXT, PRIMARY)}>{wait.name} is ready.</span>
       </p>
     );
@@ -91,7 +91,7 @@ const MachineItem = ({ machine }: { readonly machine: MachineRow }) => (
           .join(" · ")}
       </p>
     </div>
-    <Chip tone={machine.tone}>{machine.state}</Chip>
+    <StatusChip tone={machine.tone}>{machine.state}</StatusChip>
   </Item>
 );
 

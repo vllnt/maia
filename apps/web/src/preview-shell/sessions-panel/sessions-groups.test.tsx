@@ -42,6 +42,19 @@ describe("SessionsGroups", () => {
     expect(html).not.toContain("<h2");
   });
 
+  it("makes each group's heading a button that folds it, every group open at first", () => {
+    const html = renderToStaticMarkup(<SessionsGroups groups={GROUPS} />);
+    const headings = [...html.matchAll(/<h3[^>]*><button([^>]*)>/gu)].map(
+      ([, attributes]) => attributes ?? "",
+    );
+    expect(headings).toHaveLength(2);
+    headings.forEach((attributes) => {
+      expect(attributes).toContain('aria-expanded="true"');
+      expect(attributes).toMatch(/aria-controls="[^"]+"/u);
+    });
+    expect(html).toContain("Title of rest");
+  });
+
   it("puts the Needs you chip and the view menu at the top, ahead of the groups", () => {
     const html = renderToStaticMarkup(<SessionsGroups groups={GROUPS} />);
     const chip = html.search(

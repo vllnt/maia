@@ -65,7 +65,7 @@ describe("the boot screen's words", () => {
   it("keeps the commands for technical people in the details", () => {
     const details = bootScreenOf(
       { reason: "spawn_failed", step: "failed" },
-      { nodeService: true, nodeServiceInstalled: true },
+      { folderPicker: false, nodeService: true, nodeServiceInstalled: true },
       "work",
     )?.details;
     expect(details).toBe(

@@ -58,7 +58,7 @@ const tauriDependencies = (dependencies) =>
 const assertMainCapability = (capability) => {
   assert.equal(
     capability.description,
-    "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, and the one-time ready signal a self-update follower waits for.",
+    "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, the native folder chooser for a new Project, and the one-time ready signal a self-update follower waits for.",
   );
   assert.deepEqual(stringArray(capability.windows), ["main"]);
   assert.deepEqual(stringArray(capability.platforms), ["linux", "macOS"]);
@@ -78,6 +78,7 @@ const assertMainCapability = (capability) => {
     "allow-dictation-start",
     "allow-dictation-finish",
     "allow-dictation-cancel",
+    "allow-folder-pick",
     "allow-desktop-ready",
   ]);
   assert.equal(Object.hasOwn(capability, "remote"), false);
@@ -99,6 +100,7 @@ const DESKTOP_COMMANDS = [
   "dictation_start",
   "dictation_finish",
   "dictation_cancel",
+  "folder_pick",
   "desktop_ready",
 ];
 
@@ -117,6 +119,7 @@ const desktopRustSources = () =>
     "src/voice_bridge.rs",
     "src/os_microphone.rs",
     "src/dictation_bridge.rs",
+    "src/folder_picker.rs",
     "src/desktop_ready.rs",
   ]
     .map((path) => readFileSync(resolve(tauriRoot, path), "utf8"))
@@ -354,7 +357,7 @@ void test("registers only bounded transports and no plugin or bundled sidecar", 
   assert.deepEqual(
     [
       ...buildSource.matchAll(
-        /"((?:node|shell|observation|session|terminal|voice|microphone|dictation|desktop)_[a-z_]+)"/gu,
+        /"((?:node|shell|observation|session|terminal|voice|microphone|dictation|folder|desktop)_[a-z_]+)"/gu,
       ),
     ].map((match) => match[1]),
     DESKTOP_COMMANDS,
@@ -622,6 +625,7 @@ void test("Desktop registers every shell command the SDK declares for the page, 
   const called = sdkShellCommands();
   assert.deepEqual(called, [
     "desktop_ready",
+    "folder_pick",
     "node_cancel",
     "node_lifecycle_start",
     "node_lifecycle_status",

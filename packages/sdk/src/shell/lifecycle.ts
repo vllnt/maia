@@ -129,15 +129,19 @@ const lifecycleOf = (answer: unknown): ShellNodeLifecycle =>
  * when the shell ran the Node's own service check and got a whole answer;
  * `nodeServiceInstalled` is that answer, and false whenever `nodeService`
  * is. False means "not known to be available now", not "no service": the
- * shell also answers false while another check runs.
+ * shell also answers false while another check runs. `folderPicker` is
+ * true when the shell offers its folder chooser (`folder_pick`); an older
+ * shell sends no such field, which reads false.
  */
 export type ShellCapabilities = {
+  readonly folderPicker: boolean;
   readonly nodeService: boolean;
   readonly nodeServiceInstalled: boolean;
 };
 
 /** The shell's capabilities record, version 1. Decoding drops a field it does not list, so a newer shell may add one. */
 const capabilitiesSchema = Schema.Struct({
+  folderPicker: Schema.optional(Schema.Boolean),
   nodeService: Schema.Boolean,
   nodeServiceInstalled: Schema.Boolean,
   schemaVersion: Schema.Literal(HOST.capabilitiesVersion),
@@ -152,8 +156,13 @@ const decodeCapabilities = Schema.decodeUnknownOption(capabilitiesSchema);
  */
 const capabilitiesOf = (answer: unknown): ShellCapabilities =>
   Option.match(decodeCapabilities(answer), {
-    onNone: () => ({ nodeService: false, nodeServiceInstalled: false }),
-    onSome: ({ nodeService, nodeServiceInstalled }) => ({
+    onNone: () => ({
+      folderPicker: false,
+      nodeService: false,
+      nodeServiceInstalled: false,
+    }),
+    onSome: ({ folderPicker, nodeService, nodeServiceInstalled }) => ({
+      folderPicker: folderPicker === true,
       nodeService,
       nodeServiceInstalled: nodeService && nodeServiceInstalled,
     }),

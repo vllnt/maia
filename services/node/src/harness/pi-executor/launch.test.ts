@@ -5,6 +5,7 @@ import { it } from "@effect/vitest";
 import { Effect, FileSystem, Redacted } from "effect";
 import { describe, expect } from "vitest";
 
+import { validateProcessLaunch } from "../../runtime/process/resource/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import {
@@ -116,6 +117,13 @@ const piLaunch = (kind: "resume" | "start") => {
     piExtension: "/opt/maia/agent/rpc-extension.js",
   });
 };
+
+describe("a Pi executor launch request", () => {
+  it("passes the process policy, so the host accepts its stream limits (P1-1)", () => {
+    expect(validateProcessLaunch(launch("start"))).toBeUndefined();
+    expect(validateProcessLaunch(piLaunch("resume"))).toBeUndefined();
+  });
+});
 
 describe("a Pi executor tree's memory cap", () => {
   it("stays at 4 GiB for the Maia agent and pi, which never run with host authority (SELF-FU12)", () => {
