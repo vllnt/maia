@@ -8,6 +8,8 @@ import {
 
 import {
   sessionCreateParametersSchema,
+  sessionForkConfirmParametersSchema,
+  sessionForkPreviewParametersSchema,
   sessionSchema,
   sessionSpawnCapsConfirmParametersSchema,
   sessionSpawnCapsPreviewParametersSchema,
@@ -261,5 +263,53 @@ describe("parent wake opt-in (SELF-3)", () => {
     expect(
       sessionSchema.safeParse({ ...session, wakeOnChildSettle: false }).success,
     ).toBe(false);
+  });
+});
+
+const previews = (values: readonly unknown[]) =>
+  values.map(
+    (value) => sessionForkPreviewParametersSchema.safeParse(value).success,
+  );
+
+describe("session.fork resend contract", () => {
+  const preview = {
+    commandId: "command_fork",
+    sessionId: "session_source",
+    turnId: "turn_02",
+  } as const;
+  const confirmation = {
+    ...preview,
+    expectedRevision: "3",
+    inputDigest: "a".repeat(64),
+    proof: "B".repeat(43),
+    validUntil: "2026-10-03T12:00:00.000Z",
+  } as const;
+  it("previews a resend of a named turn, its prompt again or an edited one", () => {
+    expect(
+      previews([
+        { ...preview, resend: {} },
+        { ...preview, resend: { text: "Ask it shorter" } },
+      ]),
+    ).toEqual([true, true]);
+  });
+
+  it("refuses a resend without its turn, with empty text or with another field", () => {
+    const { turnId: _turn, ...unnamed } = preview;
+    expect(
+      previews([
+        { ...unnamed, resend: {} },
+        { ...preview, resend: { text: "" } },
+        { ...preview, resend: { extra: true } },
+      ]),
+    ).toEqual([false, false, false]);
+  });
+
+  it("binds the resend into the confirmation", () => {
+    expect(
+      sessionForkConfirmParametersSchema.safeParse({
+        ...confirmation,
+        resend: { text: "Ask it shorter" },
+      }).success,
+    ).toBe(true);
   });
 });

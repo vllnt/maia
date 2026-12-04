@@ -26,7 +26,10 @@ import { EXECUTOR_IDS } from "../executor/index.js";
 import { holdIdentifierEffectSchema } from "../hold/effect-schema.js";
 import { remoteNodeNameEffectSchema } from "../remote-node/effect-schema.js";
 import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
-import { turnStateEffectSchema } from "../turn/effect-schema.js";
+import {
+  turnInputTextEffectSchema,
+  turnStateEffectSchema,
+} from "../turn/effect-schema.js";
 
 import {
   sessionExecutorKindEffectSchema,
@@ -688,21 +691,39 @@ const sessionPreviewProof = {
  * bound to the Session revision it saw, the turn the fork stops at and, for a
  * coding Session, the commit its new worktree starts from.
  */
+/**
+ * A resend of the fork's turn: the fork stops before it, and its first
+ * turn ends with that turn's prompt again (a retry) or with `text` (an edit).
+ */
+const sessionForkResendEffectSchema = Schema.Struct({
+  text: Schema.optional(turnInputTextEffectSchema),
+});
+
 const sessionForkConfirmation = {
   checkpoint: Schema.optional(gitRevisionEffectSchema),
   commandId: sessionSuccessorCommandIdEffectSchema,
   expectedRevision: revisionEffectSchema,
   ...sessionPreviewProof,
+  resend: Schema.optional(sessionForkResendEffectSchema),
   sessionId: protocolIdentifierEffectSchema,
   turnId: protocolIdentifierEffectSchema,
 };
 
-/** A fork stops at a completed turn of the Session; without `turnId` it takes the newest one. */
+/**
+ * A fork stops at a completed turn of the Session; without `turnId` it takes
+ * the newest one. A resend names the turn it sends again.
+ */
 export const sessionForkPreviewParametersEffectSchema = Schema.Struct({
   commandId: sessionSuccessorCommandIdEffectSchema,
+  resend: Schema.optional(sessionForkResendEffectSchema),
   sessionId: protocolIdentifierEffectSchema,
   turnId: Schema.optional(protocolIdentifierEffectSchema),
-});
+}).check(
+  Schema.makeFilter(
+    (value) => value.resend === undefined || value.turnId !== undefined,
+    { expected: "a resend that names its turn" },
+  ),
+);
 export const sessionForkConfirmParametersEffectSchema = Schema.Struct(
   sessionForkConfirmation,
 );
