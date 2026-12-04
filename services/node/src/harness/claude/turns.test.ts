@@ -256,6 +256,52 @@ describe("Claude coding worker approvals", () => {
     });
   });
 
+  it("shows the option Claude recommends first and marked, and answers in the same turn", async () => {
+    const { approvals, call, pending } = setup();
+    const input = {
+      questions: [
+        {
+          header: "Database",
+          multiSelect: false,
+          options: [
+            { description: "A file.", label: "SQLite" },
+            { description: "A server.", label: "Postgres (Recommended)" },
+          ],
+          question: "Which one?",
+        },
+      ],
+    };
+    const decided = call("AskUserQuestion", input);
+    const approval = await pending();
+    expect(approval.questions?.[0]?.options).toEqual([
+      {
+        description: "A server.",
+        label: "Postgres",
+        optionId: "option_1",
+        recommended: true,
+      },
+      { description: "A file.", label: "SQLite", optionId: "option_2" },
+    ]);
+    await Effect.runPromise(
+      approvals.respond("actor_local_user", {
+        answer: "Which one? Postgres",
+        answers: [["Postgres"]],
+        approvalId: approval.approvalId,
+        commandId: "command_answer_recommended",
+        decision: "answer",
+        requestDigest: approval.requestDigest,
+      }),
+    );
+    expect(await decided).toMatchObject({
+      hookSpecificOutput: {
+        permissionDecision: "allow",
+        updatedInput: {
+          answers: Object.fromEntries([["Which one?", "Postgres"]]),
+        },
+      },
+    });
+  });
+
   it("denies and cancels the request when Claude abandons the call", async () => {
     const { approvals, call, pending } = setup();
     const aborted = new AbortController();
