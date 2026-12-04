@@ -3,7 +3,7 @@ title: Answer what waits for you
 description: Read your inbox, approve or deny a worker's request, answer its question, and settle or snooze results across every Node you connect.
 ---
 
-Your **inbox** holds what waits for you. A worker that asks to run a command, a worker that asks a question, a worker that asks for a secret by name, a bot that proposes a change, a Session that finished and a turn that failed each put one item in your inbox on the Node that holds them. The inbox is a source candidate: built and tested, but not release-qualified.
+Your **inbox** holds what waits for you. A worker that asks to run a command, a worker that asks a question, a worker that asks for a secret by name, a bot that proposes a change, a Session that finished and a turn that failed each put one item in your inbox on the Node that holds them. The inbox is a source candidate: built and tested, but not release-qualified. When the worker is a child Session whose parent was created with `--wake-on-child-settle`, its question or approval also wakes the parent: the parent may answer a question, and an approval stays yours. See [Wake the parent when a child needs it](./spawn-a-child.mdx#wake-the-parent-when-a-child-needs-it).
 
 An item names its source by ID and holds no text. `maia inbox show` reads the request itself from the Node.
 
@@ -15,6 +15,8 @@ maia inbox show inbox_0123456789abcdef0123456789abcdef
 ```
 
 `inbox list` asks every Node you connect and prints one list, newest first, with a `NODE` column. A Node that does not answer within 12 seconds is named on its own line, and the other Nodes' items are still listed. `--state snoozed` and `--state settled` list the other states. Only your own items appear: no one else's item is listed, shown or changed through your inbox.
+
+In the app, a Project's page shows the same state where you work. Under the Project chat, **Needs you** lists its Sessions that wait on you, each with why in a few words: "Asked you a question", "Approval needed", or the failure. On the Project's Home, an Agent whose chat waits on you says why the same way, and its **Chat** link reads **Answer**. Yellow means it waits on you; red means it failed and needs you to decide what happens next. One press opens the Session where you answer.
 
 ## Answer a request
 
@@ -49,3 +51,7 @@ maia inbox settle inbox_0123456789abcdef0123456789abcdef --expected-revision 1
 A settled item leaves the open list. A snoozed item leaves it until the time you gave, then reads `open` again. A request settles when it is answered, and when it expires or its Session stops: you cannot settle it by hand, but you can snooze it.
 
 `session inbox` and `run inbox` are different: they are mailboxes that agents use to message each other.
+
+## Fold the Sessions groups in the app
+
+A Project's Home lists its Sessions in groups: Needs you, Working, Ready and Finished, or one group per Agent. Press a group's heading, or focus it and press Enter or Space, to fold its rows away; its count stays in view, and another press opens it again. Every group starts open. The app remembers what you folded in this browser alone, for you on this device: no other person, device or Node sees it.

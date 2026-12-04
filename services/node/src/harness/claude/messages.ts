@@ -85,7 +85,8 @@ const unreadable = (name: string): TurnSignalReport => ({
 const systemSignal = (
   message: Extract<SDKMessage, { type: "system" }>,
 ): TurnSignalReport | undefined => {
-  if (message.subtype === "compact_boundary") return { clear: "compacting" };
+  if (message.subtype === "compact_boundary")
+    return { clear: "compacting", compacted: true };
   if (message.subtype === "api_retry")
     return message.error_status === 429 ? { set: "rate_limited" } : undefined;
   if (message.subtype !== "status") return undefined;

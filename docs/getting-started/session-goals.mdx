@@ -69,7 +69,7 @@ Each change prints a receipt. Repeat a command with the same `--command-id` and 
 
 ## What the agent receives
 
-Claude Code and Codex Sessions receive the goal ahead of the next turn's text, once after each change and again after the Node restarts:
+Claude Code and Codex Sessions receive the goal ahead of the next turn's text, once after each change, again after the Node restarts and again on the first turn after the executor compacts its context:
 
 ```text
 <maia-goal revision="3">
@@ -81,7 +81,7 @@ Claude Code and Codex Sessions receive the goal ahead of the next turn's text, o
 </maia-goal>
 ```
 
-The `<maia-dod>` block appears when the goal has a definition of done, and a `state` attribute when the goal is not `active`. The stored turn stays as you wrote it. Each change also emits a `goal.changed` event with the revision and digest, never the text. A client reads the text with `maia goal show` or the SDK's `showGoal`.
+The `<maia-dod>` block appears when the goal has a definition of done, and a `state` attribute when the goal is not `active`. A compaction replaces the conversation's earlier turns with a summary, so the Node treats the goal as not yet delivered once the executor reports a compaction ended (Claude Code's compact boundary, also after a confirmed `/compact`; the end of a Codex context compaction). The same holds for the Project knowledge block and for Project instructions sent with a turn; instructions the launch carries stay in the conversation. A compaction in the middle of a turn lets that turn finish without the block, and the next turn carries it. The stored turn stays as you wrote it. Each change also emits a `goal.changed` event with the revision and digest, never the text. A client reads the text with `maia goal show` or the SDK's `showGoal`.
 
 ## Drift, stalls and waits
 
@@ -123,6 +123,8 @@ maia session pause <session-id> --yes
 A pause stops a Session and every Session under it. Without `--expected-revision` the command reads the goal's revision before the preview; to pause the goal exactly as you read it, pass the revision from `maia goal show` as `--expected-revision`. The preview names the goal and each open turn (queued, dispatching or running) of the Session and its children, up to 64; with more, the Node refuses the pause. `--yes` confirms the preview it just read, and `--confirm-stdin` confirms one piped from `--dry-run --json`. Only a person confirms, and only that exact preview: if the goal or the open turns changed since, or the preview expired after 30 seconds, the Node refuses, and a changed goal exits 75. Run the preview again.
 
 The confirmation moves the goal to `paused`, stops each open turn once and prints one receipt. A retry with the same `--command-id` returns that receipt and stops nothing twice.
+
+In the app, a Session's chat says over its composer whether it is Running, Paused or Stopped. A Session with an open goal has a Pause button: the app asks the Node for the preview and shows it in place, with the number of open turns it stops, and Pause Session confirms that exact preview. That one confirm is the only one; no dialog opens over it. Resume lifts the pause (`goal.transition` to `active`) and, for a Session the Node stopped, starts it again (`session.resume` on its own thread), so the next message runs at once. A Session with no goal has no Pause; Stop ends its running turn. The Desktop app shows the same state and Resume for a stopped Session; it does not yet pause a Session, since its renderer may not call `goal.show` or `session.pause.*`.
 
 While the pause holds, an agent's new turn, steer or child on the Session or under it is refused with `session_paused`. Your own turns still run, and every read stays open. Only a person lifts it: `maia goal transition <session-id> active` resumes the Session and its agents, and nothing an agent does changes the goal meanwhile: a parent's attempt to update, mark, resume or clear it is refused with `session_paused`. A refused turn spends none of the goal's budget, and no turn counts while the pause holds, so the goal never moves to `budget` under a pause. A goal moved to `paused` with `goal transition` is a plain state and refuses no one.
 

@@ -1,0 +1,67 @@
+name: Bug report
+description: Something Maia does differs from what its documentation or help says
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        Do not report a vulnerability or paste a secret, token, transcript or
+        private address here: report a vulnerability privately as SECURITY.md
+        describes.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you saw, with the exact error text and secrets removed.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: What the documentation or help says should happen, and where it says so.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The exact commands or clicks, from a fresh start where you can.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Revision or version
+      description: The output of `maia --version`, or the commit you built.
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - CLI
+        - Node
+        - SDK
+        - Agent
+        - Desktop
+        - Web
+        - Mobile
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating system, Node.js and pnpm versions
+    validations:
+      required: true
+  - type: textarea
+    id: not-observed
+    attributes:
+      label: Not observed
+      description: What you did not check, so nobody assumes it was.

@@ -170,6 +170,7 @@ const applyTurnEventMutation = (
     recordChildWake(database, {
       childSessionId: input.row.sessionId,
       childTurnId: input.row.id,
+      reason: "turn",
       recordedAt: input.recordedAt,
       state: input.settled,
     });

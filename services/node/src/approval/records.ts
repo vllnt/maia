@@ -17,6 +17,7 @@ import {
 } from "../inbox/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { markSessionActivity } from "../session/activity/index.js";
+import { recordChildWake } from "../session/parent-wake/storage/index.js";
 import {
   commitCommandWithMutation,
   type PersistedCommandResult,
@@ -215,6 +216,16 @@ export const writeApprovalRecord = (
   markSessionActivity(database, approval.sessionId, at);
 };
 
+/** Records the wake a new request owes the Session's opted-in parent, if it has one. */
+const wakeParentOf = (database: DatabaseSync, approval: Approval): void => {
+  recordChildWake(database, {
+    approvalId: approval.approvalId,
+    childSessionId: approval.sessionId,
+    reason: approval.kind === "question" ? "question" : "approval",
+    recordedAt: approval.createdAt,
+  });
+};
+
 const insertApproval = (database: DatabaseSync, approval: Approval): void => {
   database
     .prepare(
@@ -242,6 +253,7 @@ const insertApproval = (database: DatabaseSync, approval: Approval): void => {
     approval.createdAt,
   );
   markSessionActivity(database, approval.sessionId, approval.createdAt);
+  wakeParentOf(database, approval);
 };
 
 const pendingCount = Schema.decodeUnknownSync(

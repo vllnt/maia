@@ -19,6 +19,8 @@ A Session picks its model and effort when it is created, with `maia session crea
 
 The executor declares a native `steer`: the Node hands the new input to the running turn, which keeps its in-flight work and settles once. It declares no native `fork`, `contextHandoff` or `planMode` capability. The registry's declared fallback stands in for a fork: it starts from a handoff of the source Session's turns.
 
+Compaction: when Codex completes a context compaction item, the next turn carries the Session's goal and Project knowledge again. See [What the agent receives](../getting-started/session-goals.mdx#what-the-agent-receives).
+
 Native commands: `/review` runs as a review of the uncommitted changes, or of the instructions its arguments give; `/cd`, `/logout`, `/mcp` and `/permissions` are refused, from Codex 0.153.0 on. See [Send a Session a native command](../getting-started/session-commands.mdx).
 
 ## Where it is registered

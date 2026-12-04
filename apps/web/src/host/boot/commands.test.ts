@@ -11,7 +11,7 @@ const commandsOf = (action: ReturnType<typeof bootActionOf>) => ({
 describe("the boot screen's action for a Node that does not run", () => {
   it("checks the service when the shell reports it installed", () => {
     const action = bootActionOf(
-      { nodeService: true, nodeServiceInstalled: true },
+      { folderPicker: false, nodeService: true, nodeServiceInstalled: true },
       "work",
     );
     expect(action.kind).toBe("installed");
@@ -24,7 +24,7 @@ describe("the boot screen's action for a Node that does not run", () => {
 
   it("gives the service steps when the shell can run the service", () => {
     const action = bootActionOf(
-      { nodeService: true, nodeServiceInstalled: false },
+      { folderPicker: false, nodeService: true, nodeServiceInstalled: false },
       "work",
     );
     expect(action.kind).toBe("service");
@@ -59,6 +59,7 @@ describe("the boot screen's action for a Node that does not run", () => {
     ]);
     expect(action.note).toBe("Use the profile this app was opened with.");
     const service = bootActionOf({
+      folderPicker: false,
       nodeService: true,
       nodeServiceInstalled: false,
     });
