@@ -36,6 +36,7 @@ import {
   throwIfInterrupted,
   withInterruptCleanup,
 } from "./interrupt.mjs";
+import { listsSamples } from "./lists.mjs";
 import {
   cliStartSamples,
   developerLoopSamples,
@@ -93,6 +94,7 @@ export const suiteCollectors = Object.freeze({
     },
   ],
   lab: [],
+  lists: [{ runs: 1, sample: listsSamples, warmup: false }],
   node: [
     { runs: 1, sample: nodeStartupSamples, warmup: false },
     { runs: 1, sample: portLeaseSamples, warmup: false },

@@ -81,14 +81,25 @@ const freePort = () =>
 export const startStack = async (
   options?: NodeOptions,
   appPort: number = webPorts().e2e.next,
-): Promise<Stack> => {
+): Promise<Stack> =>
+  startSeededStack(
+    async (node) =>
+      seedNode(node, { codex: options?.codexDriver !== undefined }),
+    options,
+    appPort,
+  );
+
+/** A stack as `startStack` starts it, seeded by `seed` instead of the specs' fixture (the list benchmark seeds its own). */
+export const startSeededStack = async <TSeeded>(
+  seed: (node: TestNode) => Promise<TSeeded>,
+  options?: NodeOptions,
+  appPort: number = webPorts().e2e.next,
+): Promise<Omit<Stack, "seeded"> & { readonly seeded: TSeeded }> => {
   const nextPort = appPort;
   const port = await freePort();
   const node = await startNode(`https://127.0.0.1:${String(port)}`, options);
   try {
-    const seeded = await seedNode(node, {
-      codex: options?.codexDriver !== undefined,
-    });
+    const seeded = await seed(node);
     const nodePort = Number(new URL(node.origin).port);
     const front = await startFront({
       nextPort,
@@ -108,17 +119,19 @@ export const startStack = async (
   }
 };
 
-export const stopStack = async (stack: Stack | undefined) => {
+export const stopStack = async (
+  stack: Pick<Stack, "front" | "node"> | undefined,
+) => {
   await stack?.front.close();
   await stack?.node.stop();
 };
 
 /** A fresh sign-in link for the front, as `maia panel open` prints it. */
-export const freshLink = ({ front, node }: StackView) =>
+export const freshLink = ({ front, node }: Pick<StackView, "front" | "node">) =>
   pairingLink(node, front.origin);
 
 /** A fresh sign-in code: a code works once. */
-export const freshCode = async (view: StackView) =>
+export const freshCode = async (view: Pick<StackView, "front" | "node">) =>
   new URL(await freshLink(view)).hash.replace("#code=", "");
 
 const SHARED_FILE = fileURLToPath(

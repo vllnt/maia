@@ -347,6 +347,16 @@ const runAdmitted = async (
   }
 };
 
+/** Runs the built CLI against the test Node, as a person at its terminal does, and gives what it printed. */
+export const runCli = async (
+  node: Pick<TestNode, "environment" | "root">,
+  cliArguments: readonly string[],
+): Promise<{ readonly stdout: string }> =>
+  runAdmitted([CLI_BIN, "--profile", PROFILE, ...cliArguments], {
+    cwd: node.root,
+    env: { ...node.environment },
+  });
+
 /**
  * The sign-in link that `maia panel open --json` prints for the front, run
  * with the built CLI as a person does at the terminal. A code works once, so

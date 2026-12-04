@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { CODEX_DRIVER_SOURCE } from "./codex-driver.ts";
@@ -38,6 +39,80 @@ describe("the Codex stand-in", () => {
         '{"error":{"code":-32601,"message":"Method not found: thread/unknown"},"id":2}',
       ],
     );
+  });
+
+  it("grows a thread to the count a Fill turn names, with every item kind", () => {
+    const lines = exchange([
+      {
+        id: 4,
+        method: "turn/start",
+        params: { input: [{ text: "Fill: 40", type: "text" }], threadId: "t" },
+      },
+      {
+        id: 5,
+        method: "thread/read",
+        params: { includeTurns: true, threadId: "t" },
+      },
+    ]);
+    const items = Schema.decodeUnknownSync(
+      Schema.fromJsonString(
+        Schema.Struct({
+          result: Schema.Struct({
+            thread: Schema.Struct({
+              turns: Schema.Array(
+                Schema.Struct({
+                  items: Schema.Array(Schema.Struct({ type: Schema.String })),
+                }),
+              ),
+            }),
+          }),
+        }),
+      ),
+    )(lines.at(-1)).result.thread.turns[0]?.items;
+    expect(items).toHaveLength(40);
+    expect(new Set(items?.map(({ type }) => type))).toEqual(
+      new Set([
+        "agentMessage",
+        "commandExecution",
+        "fileChange",
+        "mcpToolCall",
+        "userMessage",
+        "webSearch",
+      ]),
+    );
+  });
+
+  it("pages a filled thread two items a turn through thread/turns/list", () => {
+    const lines = exchange([
+      {
+        id: 6,
+        method: "turn/start",
+        params: { input: [{ text: "Fill: 10", type: "text" }], threadId: "p" },
+      },
+      { id: 7, method: "thread/read", params: { threadId: "p" } },
+      {
+        id: 8,
+        method: "thread/turns/list",
+        params: { cursor: "2", limit: 2, threadId: "p" },
+      },
+    ]);
+    const page = Schema.decodeUnknownSync(
+      Schema.fromJsonString(
+        Schema.Struct({
+          result: Schema.Struct({
+            data: Schema.Array(
+              Schema.Struct({ items: Schema.Array(Schema.Unknown) }),
+            ),
+            nextCursor: Schema.NullOr(Schema.String),
+          }),
+        }),
+      ),
+    )(lines.at(-1)).result;
+    expect(
+      lines.some((line) => line.includes('"historyMode":"paginated"')),
+    ).toBe(true);
+    expect(page.data.map(({ items }) => items.length)).toEqual([2, 2]);
+    expect(page.nextCursor).toBe("4");
   });
 
   it("does not answer a reply to a request it never sent", () => {
