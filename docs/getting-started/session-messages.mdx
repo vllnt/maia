@@ -26,6 +26,15 @@ The Node decides this in one step and writes one receipt. It asks for no confirm
 
 A script that retries passes `--command-id` and `--expected-revision`. The same command ID returns the first receipt and sends nothing twice. With `--now` a command ID holds at most 118 characters.
 
+## Attach images
+
+A message can carry up to 4 images (PNG, JPEG, GIF or WebP) of at most 512 KB together by default; the [Node settings](./node-settings.mdx) `turn_attachment_max_bytes` and `turn_attachment_types` narrow this. The Codex and Claude Code executors take them as native image input; a Session on another executor takes no files.
+
+- In the app, press **+** in the composer, paste an image, or drop files on the composer. Each file shows as a chip with **Remove**. The app reads what the Session takes first (`turn.attachment.policy`) and says in plain words why a file stays out (a type the Session does not take, a fifth file, or more than the size cap) before anything is sent.
+- From the command line, name each file with `--attach <path>`; the option repeats.
+
+A message with files never steers the running turn: chosen as a steer, it goes as a `now` send, which interrupts the running turn and runs next. The transcript shows how many images each of your messages carried.
+
 ## List what waits
 
 ```sh

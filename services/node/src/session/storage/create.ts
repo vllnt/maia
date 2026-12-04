@@ -9,6 +9,7 @@ import {
   sessionCreateParametersSchema,
   type SessionCreateResult,
   sessionCreateResultSchema,
+  type SessionRole,
   sessionSchema,
 } from "@maiaos/protocol";
 import {
@@ -18,15 +19,19 @@ import {
 import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
-import { requirePersonWhilePaused } from "../../goal/index.js";
+import { PERSON_ACTOR_ID, requirePersonWhilePaused } from "../../goal/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
+  createsWritingSession,
+  guardAdmitsChildOf,
   insertSessionLineage,
   MANAGER_OWNER_LABEL,
+  readSessionLineage,
   requireChildAdmission,
+  requireLiveParent,
   requireManagerSlot,
   type SessionLineage,
 } from "../../session-guard/index.js";
@@ -38,6 +43,7 @@ import {
 } from "../../storage/journal/index.js";
 import { markSessionActivity } from "../activity/index.js";
 import {
+  capsAdmitChildAt,
   requireSessionChildCaps,
   requireSpawnCaps,
   type SpawnClaim,
@@ -394,23 +400,110 @@ const decodePersistedSessionCreate = (
 };
 
 /**
- * A child a Session's credential creates passes its parent's Session guard
- * (D-151) and the spawn caps (D-338) inside the create transaction, so the
- * lower limit wins; an operator's Session starts a lineage at depth 1.
+ * A child a Session's credential creates passes the spawn caps (D-338) and
+ * its parent's Session guard (D-151) inside the create transaction, so the
+ * lower limit wins; the caps name a refusal first when both trip. A child
+ * that names no role takes its parent's while both depth limits admit a
+ * child of its own, and is a worker at either limit (D-480).
  */
+const admitChild = (
+  database: DatabaseSync,
+  parameters: SessionCreateParameters,
+  parentSessionId: string,
+): SessionLineage => {
+  requireLiveParent(database, parentSessionId, parameters.workspaceId);
+  const spawnDepth = requireSessionChildCaps(database, parentSessionId);
+  const lineage = requireChildAdmission(database, {
+    parentSessionId,
+    role: parameters.role ?? readSessionLineage(database, parentSessionId).role,
+    workspaceId: parameters.workspaceId,
+    writes: createsWritingSession(parameters),
+  });
+  return parameters.role !== undefined ||
+    (capsAdmitChildAt(database, spawnDepth) &&
+      guardAdmitsChildOf(database, { ...lineage, parentSessionId }))
+    ? lineage
+    : { ...lineage, role: "worker" };
+};
+
+/** An operator's Session starts a lineage at depth 1. */
 const admitLineage = (
   database: DatabaseSync,
   input: Pick<CreateSessionInput, "parameters" | "parentSessionId">,
-): SessionLineage => {
-  const role = input.parameters.role ?? "worker";
-  if (input.parentSessionId === undefined) return { depth: 1, role };
-  const lineage = requireChildAdmission(database, {
-    parentSessionId: input.parentSessionId,
-    role,
-    workspaceId: input.parameters.workspaceId,
-  });
-  requireSessionChildCaps(database, input.parentSessionId);
-  return lineage;
+): SessionLineage =>
+  input.parentSessionId === undefined
+    ? { depth: 1, role: input.parameters.role ?? "worker" }
+    : admitChild(database, input.parameters, input.parentSessionId);
+
+/**
+ * The role a top-level create that names none takes (D-480): a person's
+ * sandboxed Session is an orchestrator; a host-authority Session, a spawn, a
+ * routine and every other actor's create stay workers, so a host-authority
+ * parent still spawns children on other Nodes (D-346). The coordinator and a
+ * bot's confirmed proposal name `worker` before they reach the Node's create.
+ */
+const impliedTopLevelRole = (
+  input: Pick<CreateSessionInput, "actorId" | "delegation" | "parentSessionId">,
+  parameters: SessionCreateParameters,
+): SessionRole | undefined =>
+  input.actorId === PERSON_ACTOR_ID &&
+  input.delegation === undefined &&
+  input.parentSessionId === undefined &&
+  parameters.hostAuthority !== true
+    ? "orchestrator"
+    : undefined;
+
+/**
+ * Whether a create claims a manager slot (D-201): a top-level orchestrator
+ * that names the role, or one that takes it by the Node's default and has an
+ * `owner` label (D-480). The application checks it before it makes a
+ * checkout; the create transaction decides.
+ */
+export const claimsManagerSlot = (
+  input: Pick<
+    CreateSessionInput,
+    "actorId" | "delegation" | "parameters" | "parentSessionId"
+  >,
+): boolean => {
+  const { parameters, parentSessionId } = input;
+  if (parentSessionId !== undefined) return false;
+  if (parameters.role !== undefined) return parameters.role === "orchestrator";
+  return (
+    impliedTopLevelRole(input, parameters) === "orchestrator" &&
+    parameters.labels?.[MANAGER_OWNER_LABEL] !== undefined
+  );
+};
+
+type Creation = {
+  readonly input: CreateSessionInput;
+  readonly parameters: SessionCreateParameters;
+  readonly recordedAt: string;
+};
+
+/**
+ * The create with the Node's defaults (D-480): the implied top-level role,
+ * and parent wakes on for an orchestrator unless the caller turned them off.
+ * It admits the lineage first, so a tripped guard names its limit before
+ * account selection can fail. The request digest stays the caller's, so a
+ * retry replays its receipt.
+ */
+const withCreateDefaults = (
+  database: DatabaseSync,
+  { input, parameters: requested, recordedAt }: Creation,
+) => {
+  const role = requested.role ?? impliedTopLevelRole(input, requested);
+  const parameters = { ...requested, ...(role === undefined ? {} : { role }) };
+  const lineage = admitLineage(database, { ...input, parameters });
+  return {
+    ...input,
+    impliedRole: requested.role === undefined,
+    parameters: {
+      ...parameters,
+      wakeOnChildSettle:
+        parameters.wakeOnChildSettle ?? lineage.role === "orchestrator",
+    },
+    recordedAt,
+  };
 };
 
 /** The deferred foreign key lets the binding admit the reserved runtime pair. */
@@ -469,6 +562,8 @@ type PersistInput = Pick<
   CreateSessionInput,
   "actorId" | "delegation" | "parameters" | "parentSessionId"
 > & {
+  /** The Node chose the role: a top-level orchestrator without an owner label then holds no manager slot. */
+  readonly impliedRole?: boolean;
   readonly recordedAt: string;
   readonly session: StoredSession;
   readonly worktree?: CreateSessionWorktree;
@@ -488,6 +583,27 @@ const requireChildUnderPause = (
     requirePersonWhilePaused(database, { actorId, sessionId: parent });
 };
 
+/**
+ * A top-level orchestrator claims its manager slot (D-201); one that took the
+ * role by the Node's default holds a slot when it has an `owner` label (D-480).
+ */
+const requireManagerSlotIfClaimed = (
+  database: DatabaseSync,
+  { impliedRole, session }: Pick<PersistInput, "impliedRole" | "session">,
+  lineage: SessionLineage,
+): void => {
+  if (
+    impliedRole === true &&
+    session.labels?.[MANAGER_OWNER_LABEL] === undefined
+  )
+    return;
+  requireManagerSlot(database, {
+    labels: session.labels,
+    lineage,
+    projectId: session.projectId,
+  });
+};
+
 export const persistSessionAndMailbox = (
   database: DatabaseSync,
   input: PersistInput,
@@ -497,11 +613,7 @@ export const persistSessionAndMailbox = (
   requireUnchangedWorkspace(database, session);
   requireSessionAdmission(database, session);
   const lineage = admitLineage(database, input);
-  requireManagerSlot(database, {
-    labels: session.labels,
-    lineage,
-    projectId: session.projectId,
-  });
+  requireManagerSlotIfClaimed(database, input, lineage);
   insertExecutorBindingIfAny(database, session, recordedAt);
   insertSession(database, session, parameters);
   insertSessionLineage(database, session.id, lineage);
@@ -767,17 +879,12 @@ const prepareSession = (
 
 const commitSessionCreation = (
   database: DatabaseSync,
-  creation: {
-    readonly input: CreateSessionInput;
-    readonly parameters: SessionCreateParameters;
-    readonly recordedAt: string;
-  },
+  creation: Creation,
 ): PersistedCommandResult => {
-  const { input, parameters, recordedAt } = creation;
-  const snapshot = requireDefinitionSnapshot(input, parameters);
-  const creating = { ...input, parameters, recordedAt };
-  // A tripped guard names its limit before account selection can fail first.
-  admitLineage(database, creating);
+  const { input, recordedAt } = creation;
+  const snapshot = requireDefinitionSnapshot(input, creation.parameters);
+  const creating = withCreateDefaults(database, creation);
+  const { parameters } = creating;
   const { agent, session } = prepareSession(database, creating);
   const cwd = hostLaunchDirectory(database, session, parameters);
   return commitCommandWithMutation({

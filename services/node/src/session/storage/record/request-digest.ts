@@ -83,7 +83,11 @@ const optionalCreateDigestParts = (
     : [["host-authority", parameters.permission ?? ""]]),
   ...(parameters.wakeOnChildSettle === undefined
     ? []
-    : [["wake-on-child-settle"]]),
+    : [
+        parameters.wakeOnChildSettle
+          ? ["wake-on-child-settle"]
+          : ["wake-on-child-settle", "off"],
+      ]),
 ];
 
 export const sessionCreateRequestDigest = (

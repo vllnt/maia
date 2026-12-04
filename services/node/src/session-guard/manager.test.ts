@@ -234,8 +234,10 @@ describe("a manager's default title", () => {
       }).session.title,
     ).toBe("Bo's lane");
     expect(
-      create(database, "command_worker_1", { labels: { owner: "ana" } }).session
-        .title,
+      create(database, "command_worker_1", {
+        labels: { owner: "ana" },
+        role: "worker",
+      }).session.title,
     ).toBeUndefined();
   });
 });

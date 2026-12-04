@@ -517,8 +517,12 @@ const hostAuthorityAllowed = (value: HostAuthorityFields): boolean =>
  * an Agent definition. A gateway Connection serves any executor, so it takes
  * both `connectionId` and `executor`, and optionally the `model`. An Agent
  * (`agentId`) supplies the harness, Connection, model and effort itself, so it
- * excludes every one of them. `role` (default `worker`) bounds what the
- * Session's own credential reaches. `hostAuthority` opts one executor Session
+ * excludes every one of them. `role` bounds what the Session's own
+ * credential reaches. Without one, the Node picks it (D-480): a top-level
+ * sandboxed Session a person creates is an `orchestrator`; a child a Session creates
+ * takes its parent's role while it may still create children under the depth
+ * limits, else `worker`; a spawned child, and a Session a routine, the
+ * coordinator or a bot creates, is a `worker`. `hostAuthority` opts one executor Session
  * out of the Maia sandbox ([D-198](https://maia-os.vllnt.com/en/docs/decisions#d-198)): it
  * runs in an existing `cwd` as the Node's user, takes no worktree, Agent or
  * role, and passes `permission` to its vendor CLI unchanged. A vendor
@@ -542,12 +546,13 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
   role: Schema.optional(sessionRoleEffectSchema),
   title: Schema.optional(sessionTitleEffectSchema),
   /**
-   * Opts this Session in to parent wakes (SELF-3): each time a turn of one of
-   * its children ends (completed, failed, interrupted or outcome unknown), the
-   * Node queues one turn here with the child's Session ID, the turn ID and
-   * that state, never the child's text. Off by default.
+   * Parent wakes (SELF-3): each time a turn of one of its children ends
+   * (completed, failed, interrupted or outcome unknown), the Node queues one
+   * turn here with the child's Session ID, the turn ID and that state, never
+   * the child's text. On by default for an orchestrator (D-480), off for a
+   * worker; `false` turns it off.
    */
-  wakeOnChildSettle: Schema.optional(Schema.Literal(true)),
+  wakeOnChildSettle: Schema.optional(Schema.Boolean),
   worktree: Schema.optional(sessionWorktreeRequestEffectSchema),
 }).check(
   Schema.makeFilter(

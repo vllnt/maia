@@ -8,8 +8,12 @@ export {
   workspaceOf,
 } from "./data";
 export type {
+  AttachmentPolicy,
+  AttachmentPort,
+  AttachmentUpload,
   ControlPort,
   PausePreview,
+  ReadFiles,
   Route,
   SessionControl,
   ShellBoot,

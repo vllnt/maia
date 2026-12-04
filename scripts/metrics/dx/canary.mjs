@@ -396,12 +396,26 @@ export const suiteRun = (run, staged) => {
       ["HOME"]: home,
       ["MAIA_NODE_SHIP_RESULT"]: join(run.evidence, "ship-result.json"),
       [suite.plan]: JSON.stringify(plan),
+      ["XDG_CONFIG_HOME"]: join(home, ".config"),
       ["XDG_RUNTIME_DIR"]: runtime,
     },
     home,
     runtime,
   };
 };
+
+/**
+ * How `systemd-run` starts the run's own user service manager: a unit that
+ * carries the run's ID, under the scratch home and runtime folder. A manager
+ * finds user units in `$XDG_CONFIG_HOME/systemd/user`, and a unit started by
+ * the account's manager inherits that manager's variables; the hosted Ubuntu
+ * image sets `XDG_CONFIG_HOME` to the account's own folder. The manager is
+ * given the scratch home's, the folder the installer writes its units to.
+ * @param {Run} run @param {string} home @param {string} runtime
+ */
+export const managerArguments = (run, home, runtime) =>
+  // prettier-ignore
+  ["--user", "--quiet", `--unit=${unitOf(run.id)}`, "--collect", "-p", "Delegate=yes", "-p", "KillMode=mixed", "-p", "TimeoutStopSec=30", "-p", "Type=notify", `--setenv=HOME=${home}`, `--setenv=XDG_CONFIG_HOME=${join(home, ".config")}`, `--setenv=XDG_RUNTIME_DIR=${runtime}`, `--setenv=PATH=${process.env.PATH ?? ""}`, "--", "/usr/lib/systemd/systemd", "--user"];
 
 /**
  * Starts the run's own user service manager under the scratch home, as a unit
@@ -416,9 +430,7 @@ const update = async (run, staged) => {
   mkdirSync(home);
   mkdirSync(runtime, { mode: 0o700 });
   // prettier-ignore
-  const manager = ["--user", "--quiet", `--unit=${unitOf(run.id)}`, "--collect", "-p", "Delegate=yes", "-p", "KillMode=mixed", "-p", "TimeoutStopSec=30", "-p", "Type=notify", `--setenv=HOME=${home}`, `--setenv=XDG_RUNTIME_DIR=${runtime}`, `--setenv=PATH=${process.env.PATH ?? ""}`, "--", "/usr/lib/systemd/systemd", "--user"];
-  // prettier-ignore
-  await logged(run, "service-manager", { arguments: manager, command: "systemd-run" });
+  await logged(run, "service-manager", { arguments: managerArguments(run, home, runtime), command: "systemd-run" });
   return logged(run, "suite", packedCase).then(() => [], suiteFailure);
 };
 

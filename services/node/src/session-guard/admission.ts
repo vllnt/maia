@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   SESSION_GUARD_ERROR_CODES,
   SESSION_SPAWN_WIDER_ERROR_CODE,
+  type SessionCreateParameters,
   sessionGrantWithin,
   type SessionGuardLimits,
   type SessionRole,
@@ -15,9 +16,6 @@ import { sessionGuardLimits } from "./limits.js";
 
 /** States in which a Session is over and no longer counts as a live child. */
 const ENDED_STATES = "('failed', 'stopped')";
-
-/** D-151: a Session tree is two levels deep at most, whatever a Project's depth guard allows. */
-const MAX_SESSION_TREE_DEPTH = 2;
 
 export type SessionLineage = {
   readonly depth: number;
@@ -101,7 +99,8 @@ const parentRowSchema = Schema.Struct({
   workspaceId: Schema.String,
 });
 
-const requireLiveParent = (
+/** A child's parent exists in the child's Workspace and has not ended. */
+export const requireLiveParent = (
   database: DatabaseSync,
   parentSessionId: string,
   workspaceId: string,
@@ -148,9 +147,41 @@ const requireRoleWithin = (child: SessionRole, parent: SessionRole): void => {
     );
 };
 
+/** Whether a create makes a Session that writes: a coding Session in its own worktree, or one with host authority. */
+export const createsWritingSession = (
+  parameters: Pick<SessionCreateParameters, "hostAuthority" | "worktree">,
+): boolean =>
+  parameters.worktree !== undefined || parameters.hostAuthority === true;
+
+const writesRowSchema = Schema.Struct({ writes: Schema.Number });
+
 /**
- * The role, depth and live-children guards of a new child, read in the same write
- * transaction that inserts it, so concurrent creates never pass together.
+ * A child's access never exceeds its parent's (D-480): the children of a
+ * Session without a worktree or host authority read too, so a person decides
+ * where code changes start.
+ */
+const requireAccessWithin = (
+  database: DatabaseSync,
+  parentSessionId: string,
+): void => {
+  const row = database
+    .prepare(
+      `SELECT (host_authority = 1 OR EXISTS (
+         SELECT 1 FROM session_worktrees WHERE session_id = sessions.session_id
+       )) AS writes FROM sessions WHERE session_id = ?`,
+    )
+    .get(parentSessionId);
+  if (Schema.decodeUnknownSync(writesRowSchema)(row).writes === 1) return;
+  throw makeNodeRuntimeError(
+    SESSION_SPAWN_WIDER_ERROR_CODE,
+    "This Session only reads, so it cannot create a child that writes. Next: create a child without a worktree, or a person can start a coding Session with `maia session create --base <ref>`.",
+  );
+};
+
+/**
+ * The role, access, depth and live-children guards of a new child, read in
+ * the same write transaction that inserts it, so concurrent creates never
+ * pass together.
  */
 export const requireChildAdmission = (
   database: DatabaseSync,
@@ -158,18 +189,20 @@ export const requireChildAdmission = (
     readonly parentSessionId: string;
     readonly role: SessionRole;
     readonly workspaceId: string;
+    /** The child writes: see `createsWritingSession`. */
+    readonly writes: boolean;
   },
 ): SessionLineage => {
   requireLiveParent(database, input.parentSessionId, input.workspaceId);
   const parent = readSessionLineage(database, input.parentSessionId);
   requireRoleWithin(input.role, parent.role);
+  if (input.writes) requireAccessWithin(database, input.parentSessionId);
   const limits = sessionGuardLimits(database, input.parentSessionId);
   const depth = parent.depth + 1;
-  const maxDepth = Math.min(limits.maxDepth, MAX_SESSION_TREE_DEPTH);
-  if (depth > maxDepth)
+  if (depth > limits.maxDepth)
     throw guardTripped(
       "maxDepth",
-      `The Session depth limit is ${String(maxDepth)}; a child of this Session would have depth ${String(depth)}.`,
+      `The Session depth limit is ${String(limits.maxDepth)}; a child of this Session would have depth ${String(depth)}.`,
       false,
     );
   const live = liveChildren(database, input.parentSessionId);
@@ -181,6 +214,14 @@ export const requireChildAdmission = (
     );
   return { depth, parentSessionId: input.parentSessionId, role: input.role };
 };
+
+/** Whether the Project's depth guard admits a child of a Session at this lineage. */
+export const guardAdmitsChildOf = (
+  database: DatabaseSync,
+  lineage: SessionLineage & { readonly parentSessionId: string },
+): boolean =>
+  lineage.depth <
+  sessionGuardLimits(database, lineage.parentSessionId).maxDepth;
 
 /** The leases-per-Session guard, read in the write transaction that grants a lease. */
 export const requireLeaseAdmission = (

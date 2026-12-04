@@ -61,18 +61,14 @@ export type ExecutorSessionActivationInput = ConversationActivation & {
 };
 
 /**
- * Maia's worker MCP server and Skill go to a coding Session and to an
- * orchestrator, whatever its access; the sandbox still follows `access`. A
- * host-authority Session gets none: it holds no Session credential for them.
+ * Maia's worker MCP server and Skill go to every sandboxed Session, whatever
+ * its access or role (D-480): the role table bounds the tools it lists and
+ * the sandbox still follows `access`. A host-authority Session gets none: it
+ * holds no Session credential for them.
  */
 export const injectsWorkerTools = (
-  activation: Pick<
-    ExecutorSessionActivationInput,
-    "access" | "hostAuthority" | "role"
-  >,
-): boolean =>
-  activation.hostAuthority === undefined &&
-  (activation.access === "write" || activation.role === "orchestrator");
+  activation: Pick<ExecutorSessionActivationInput, "hostAuthority">,
+): boolean => activation.hostAuthority === undefined;
 
 export type ExecutorRuntimeService =
   ConversationRuntimeService<ExecutorSessionActivationInput>;
