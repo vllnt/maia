@@ -445,7 +445,9 @@ type ChildCreation = CreationCommand & {
 
 /**
  * A child's worktree is work its guards may still refuse. Under its parent's
- * lock, a racing duplicate takes the receipt, then the guards decide.
+ * lock, a racing duplicate takes the receipt, then the caps and guards decide
+ * in the order the create transaction checks them. A worker, the narrowest
+ * role, stands in for a child that names none: the transaction picks its role.
  */
 const createChild = Effect.fn("Session.createChild")(function* (
   services: SessionRequestServices,
@@ -454,12 +456,12 @@ const createChild = Effect.fn("Session.createChild")(function* (
 ) {
   const receipted = yield* receiptedCreation(services, request, child);
   if (receipted !== undefined) return receipted;
+  yield* services.database.checkSessionChildCaps(child.parentSessionId);
   yield* services.database.checkChildAdmission({
     parentSessionId: child.parentSessionId,
     role: request.parameters.role ?? "worker",
     workspaceId: request.parameters.workspaceId,
   });
-  yield* services.database.checkSessionChildCaps(child.parentSessionId);
   return yield* child.create;
 });
 

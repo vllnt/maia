@@ -1,8 +1,10 @@
 export {
+  guardAdmitsChildOf,
   insertSessionLineage,
   readSessionLineage,
   requireChildAdmission,
   requireLeaseAdmission,
+  requireLiveParent,
   requireMessageAdmission,
   type SessionLineage,
 } from "./admission.js";

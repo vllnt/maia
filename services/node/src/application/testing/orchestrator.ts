@@ -11,10 +11,11 @@ export { errorOf } from "./board-session.js";
 /** What the Session principal tests share: an operator's Sessions, the Project guard and an orchestrator's driver. */
 export type Fixture = Effect.Success<typeof sessionPrincipalFixture>;
 
+/** A worker unless the test asks for an orchestrator, which holds its own manager slot. */
 export const createSession = (
   fixture: Fixture,
   commandId: string,
-  role?: "orchestrator",
+  role: "orchestrator" | "worker" = "worker",
 ) =>
   fixture
     .operator({
@@ -22,7 +23,9 @@ export const createSession = (
       parameters: {
         commandId,
         expectedRevision: "0",
-        ...(role === undefined ? {} : { labels: { owner: commandId }, role }),
+        ...(role === "worker"
+          ? { role }
+          : { labels: { owner: commandId }, role }),
         workspaceId: fixture.workspaceId,
       },
     })
@@ -38,7 +41,7 @@ export const createSession = (
 export const launched = (
   fixture: Fixture,
   commandId: string,
-  role?: "orchestrator",
+  role: "orchestrator" | "worker" = "worker",
 ) =>
   Effect.gen(function* () {
     const sessionId = yield* createSession(fixture, commandId, role);

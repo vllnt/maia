@@ -16,9 +16,6 @@ import { sessionGuardLimits } from "./limits.js";
 /** States in which a Session is over and no longer counts as a live child. */
 const ENDED_STATES = "('failed', 'stopped')";
 
-/** D-151: a Session tree is two levels deep at most, whatever a Project's depth guard allows. */
-const MAX_SESSION_TREE_DEPTH = 2;
-
 export type SessionLineage = {
   readonly depth: number;
   readonly parentSessionId?: string;
@@ -101,7 +98,8 @@ const parentRowSchema = Schema.Struct({
   workspaceId: Schema.String,
 });
 
-const requireLiveParent = (
+/** A child's parent exists in the child's Workspace and has not ended. */
+export const requireLiveParent = (
   database: DatabaseSync,
   parentSessionId: string,
   workspaceId: string,
@@ -165,11 +163,10 @@ export const requireChildAdmission = (
   requireRoleWithin(input.role, parent.role);
   const limits = sessionGuardLimits(database, input.parentSessionId);
   const depth = parent.depth + 1;
-  const maxDepth = Math.min(limits.maxDepth, MAX_SESSION_TREE_DEPTH);
-  if (depth > maxDepth)
+  if (depth > limits.maxDepth)
     throw guardTripped(
       "maxDepth",
-      `The Session depth limit is ${String(maxDepth)}; a child of this Session would have depth ${String(depth)}.`,
+      `The Session depth limit is ${String(limits.maxDepth)}; a child of this Session would have depth ${String(depth)}.`,
       false,
     );
   const live = liveChildren(database, input.parentSessionId);
@@ -181,6 +178,14 @@ export const requireChildAdmission = (
     );
   return { depth, parentSessionId: input.parentSessionId, role: input.role };
 };
+
+/** Whether the Project's depth guard admits a child of a Session at this lineage. */
+export const guardAdmitsChildOf = (
+  database: DatabaseSync,
+  lineage: SessionLineage & { readonly parentSessionId: string },
+): boolean =>
+  lineage.depth <
+  sessionGuardLimits(database, lineage.parentSessionId).maxDepth;
 
 /** The leases-per-Session guard, read in the write transaction that grants a lease. */
 export const requireLeaseAdmission = (

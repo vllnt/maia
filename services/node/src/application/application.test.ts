@@ -521,6 +521,7 @@ const launchedWorker = (fixture: Fixture, commandId: string) =>
       parameters: {
         commandId,
         expectedRevision: "0",
+        role: "worker",
         workspaceId: fixture.workspaceId,
       },
     });

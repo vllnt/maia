@@ -19,7 +19,7 @@ import {
 const actorId = "actor_local_user";
 
 /** What a test Session takes at creation beyond the defaults. */
-type ReadySessionOptions = { readonly wakeOnChildSettle?: true };
+type ReadySessionOptions = { readonly wakeOnChildSettle?: boolean };
 
 const createTestSession = (
   database: DatabaseSync,

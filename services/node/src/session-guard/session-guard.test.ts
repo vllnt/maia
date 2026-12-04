@@ -9,6 +9,7 @@ import {
   DEFAULT_APPROVAL_GRANTS,
   DEFAULT_SESSION_GUARD_LIMITS,
   type SessionGuardLimits,
+  type SessionRole,
 } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -82,8 +83,10 @@ const create = (
   database: DatabaseSync,
   commandId: string,
   creator: {
+    readonly actorId?: string;
     readonly parentSessionId?: string;
-    readonly role?: "orchestrator";
+    readonly role?: SessionRole;
+    readonly wakeOnChildSettle?: boolean;
   } = {},
 ) => {
   const parameters = {
@@ -93,15 +96,19 @@ const create = (
       ? { labels: { owner: commandId } }
       : {}),
     ...(creator.role === undefined ? {} : { role: creator.role }),
+    ...(creator.wakeOnChildSettle === undefined
+      ? {}
+      : { wakeOnChildSettle: creator.wakeOnChildSettle }),
     workspaceId: "workspace_01",
   };
   return createSession(
     database,
     {
       actorId:
-        creator.parentSessionId === undefined
+        creator.actorId ??
+        (creator.parentSessionId === undefined
           ? operator
-          : `actor_${creator.parentSessionId}`,
+          : `actor_${creator.parentSessionId}`),
       parameters,
       ...(creator.parentSessionId === undefined
         ? {}
@@ -374,7 +381,8 @@ describe("fan-out guards", () => {
     database.close();
   });
 
-  it("records an operator's Session at depth 1 and refuses its child at the default depth limit", () => {
+  it("records an operator's Session at depth 1 and refuses its child at a depth limit of 1", () => {
+    setGuard(database, { maxDepth: 1 });
     const parent = create(database, "command_parent", { role: "orchestrator" });
     expect(readSessionLineage(database, parent.session.id)).toEqual({
       depth: 1,
@@ -427,7 +435,7 @@ describe("fan-out guards", () => {
 
   it("refuses a child role with operations its parent's role lacks, before it records anything (D-363)", () => {
     setGuard(database, { maxDepth: 2 });
-    const worker = create(database, "command_worker");
+    const worker = create(database, "command_worker", { role: "worker" });
     const orchestrator = create(database, "command_parent", {
       role: "orchestrator",
     });
@@ -455,6 +463,90 @@ describe("fan-out guards", () => {
         role: "orchestrator",
       }).delivery,
     ).toBe("new");
+  });
+
+  it("makes a person's Session without a role an orchestrator with parent wakes on, holding no manager slot (D-480)", () => {
+    const first = create(database, "command_first");
+    const second = create(database, "command_second");
+    [first, second].forEach(({ session }) => {
+      expect(readSessionLineage(database, session.id)).toEqual({
+        depth: 1,
+        role: "orchestrator",
+      });
+      expect(session.wakeOnChildSettle).toBe(true);
+    });
+    const quiet = create(database, "command_quiet", {
+      wakeOnChildSettle: false,
+    });
+    expect(readSessionLineage(database, quiet.session.id).role).toBe(
+      "orchestrator",
+    );
+    expect(quiet.session.wakeOnChildSettle).toBeUndefined();
+    const worker = create(database, "command_worker", { role: "worker" });
+    expect(readSessionLineage(database, worker.session.id).role).toBe("worker");
+    expect(worker.session.wakeOnChildSettle).toBeUndefined();
+    const routine = create(database, "command_routine", {
+      actorId: "actor_routine_01",
+    });
+    expect(readSessionLineage(database, routine.session.id).role).toBe(
+      "worker",
+    );
+    expect(routine.session.wakeOnChildSettle).toBeUndefined();
+  });
+
+  it("gives a child its parent's role while the depth limits admit its own child, then a worker, and refuses the next generation at the spawn depth cap (D-480)", () => {
+    const root = create(database, "command_root");
+    const child = create(database, "command_child", {
+      parentSessionId: root.session.id,
+    });
+    const grandchild = create(database, "command_grandchild", {
+      parentSessionId: child.session.id,
+    });
+    const leaf = create(database, "command_leaf", {
+      parentSessionId: grandchild.session.id,
+    });
+    expect(
+      [child, grandchild, leaf].map(({ session }) => [
+        readSessionLineage(database, session.id),
+        session.wakeOnChildSettle,
+      ]),
+    ).toEqual([
+      [
+        { depth: 2, parentSessionId: root.session.id, role: "orchestrator" },
+        true,
+      ],
+      [
+        { depth: 3, parentSessionId: child.session.id, role: "orchestrator" },
+        true,
+      ],
+      [
+        { depth: 4, parentSessionId: grandchild.session.id, role: "worker" },
+        undefined,
+      ],
+    ]);
+    expect(() =>
+      create(database, "command_too_deep", {
+        parentSessionId: leaf.session.id,
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "spawn_depth_exceeded",
+        message: expect.stringContaining("spawn depth cap is 3"),
+      }),
+    );
+    expect(
+      count(database, "SELECT COUNT(*) AS count FROM session_lineage"),
+    ).toBe(4);
+  });
+
+  it("makes a child a worker at a lower Project depth limit", () => {
+    setGuard(database, { maxDepth: 2 });
+    const root = create(database, "command_root");
+    const child = create(database, "command_child", {
+      parentSessionId: root.session.id,
+    });
+    expect(readSessionLineage(database, child.session.id).role).toBe("worker");
+    expect(child.session.wakeOnChildSettle).toBeUndefined();
   });
 
   it("refuses a child in another Workspace or of an ended parent", () => {

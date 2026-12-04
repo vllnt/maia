@@ -123,11 +123,9 @@ const linkChild = (database: DatabaseSync, child: string, parent: string) =>
 /** A parent, opted in or not, and one child linked to it by a delegation. */
 const makeFamily = (options: { readonly optIn: boolean }) => {
   const database = makeSessionTestDatabase();
-  const parent = makeReadySession(
-    database,
-    "",
-    options.optIn ? { wakeOnChildSettle: true } : {},
-  );
+  const parent = makeReadySession(database, "", {
+    wakeOnChildSettle: options.optIn,
+  });
   const child = makeReadySession(database, "_child");
   linkChild(database, child, parent);
   return { child, database, parent };
@@ -309,7 +307,7 @@ describe("parent wake (SELF-3)", () => {
       }),
   );
 
-  it.effect("wakes no parent that did not opt in", () =>
+  it.effect("wakes no parent that opted out", () =>
     Effect.gen(function* () {
       const { child, database, parent } = makeFamily({ optIn: false });
       expect(

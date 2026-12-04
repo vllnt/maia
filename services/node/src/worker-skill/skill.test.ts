@@ -16,7 +16,7 @@ const reviewedCopy = fileURLToPath(
 
 /** Changing the Skill means reviewing it again and pinning its new digest. */
 const REVIEWED_DIGEST =
-  "fe46d352918d19ec385393f03ea8a0c9e054fa30a11a16be3040902410b65326";
+  "ac7ce677583f420ae55a27e8fe8c0b1caa7f75635d0ed9c7a6924a58b47d52ba";
 
 /** The 4 board rules: each with the phrase of the Skill that carries it. */
 const BOARD_RULES: readonly (readonly [rule: string, phrase: string])[] = [
@@ -74,7 +74,10 @@ describe("the maia-worker Skill", () => {
       expect(markdown).toContain(`\`${tool}\``);
     });
     expect(markdown).toMatch(/Orchestrator only/u);
-    expect(markdown).toMatch(/own\s+children, 2 levels deep at most/u);
+    expect(markdown).toMatch(
+      /own\s+children, within the depth and child caps/u,
+    );
+    expect(markdown).toContain("`goal_set`");
     expect(markdown).toMatch(/`saturated`, wait; do not loop/u);
     expect(markdown).toMatch(/A worker does not create or steer Sessions/u);
   });

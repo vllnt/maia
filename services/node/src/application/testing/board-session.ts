@@ -19,6 +19,7 @@ export const launchedWorker = (
       parameters: {
         commandId,
         expectedRevision: "0",
+        role: "worker",
         workspaceId: fixture.workspaceId,
         ...from,
       },

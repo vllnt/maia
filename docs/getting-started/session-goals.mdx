@@ -43,7 +43,7 @@ A goal starts `active`. `goal transition <session-id> <state>` moves it:
 
 ## A parent and its children
 
-A parent Session reaches the goals of its own child Sessions through its own credential: an orchestrator may set, show, update, mark, move and clear them, and nothing else's. A child spawned on another Node gets its goal from a person on that Node with `maia goal set`, since the parent's credential reaches its own Node alone.
+A parent Session reaches the goals of its own child Sessions through its own credential: an orchestrator may set, show, update, mark, move and clear them, and nothing else's. A child that is itself an orchestrator sets the goals of its own children the same way, so a goal passes down the tree one level at a time, within the depth limits ([D-480](https://maia-os.vllnt.com/en/docs/decisions#d-480)); [Spawn a child Session](./spawn-a-child.mdx#children-a-session-creates) says which Sessions are orchestrators. A child spawned on another Node gets its goal from a person on that Node with `maia goal set`, since the parent's credential reaches its own Node alone.
 
 ## Update in place
 

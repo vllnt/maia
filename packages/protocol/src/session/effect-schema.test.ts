@@ -235,8 +235,9 @@ describe("parent wake opt-in (SELF-3)", () => {
     workspaceId: "workspace_01",
   } as const;
 
-  it("opts a Session in at creation with the literal true alone", () => {
+  it("takes a boolean at creation, so a person can turn the default off (D-480)", () => {
     expect(accepts({ ...parameters, wakeOnChildSettle: true })).toBe(true);
+    expect(accepts({ ...parameters, wakeOnChildSettle: false })).toBe(true);
     expect(
       accepts({
         ...parameters,
@@ -247,10 +248,10 @@ describe("parent wake opt-in (SELF-3)", () => {
       }),
     ).toBe(true);
     expect(
-      [false, "true", 1, "yes"].map((wakeOnChildSettle) =>
+      ["true", 1, "yes"].map((wakeOnChildSettle) =>
         accepts({ ...parameters, wakeOnChildSettle }),
       ),
-    ).toEqual([false, false, false, false]);
+    ).toEqual([false, false, false]);
   });
 
   it("projects the opt-in on a Session and nothing else", () => {

@@ -1,4 +1,5 @@
 export {
+  capsAdmitChildAt,
   requireResumeSlot,
   requireSessionChildCaps,
   requireSpawnCaps,

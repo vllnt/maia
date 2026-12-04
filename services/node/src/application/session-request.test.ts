@@ -32,11 +32,7 @@ describe("a worker Session's own credential", () => {
     (role) =>
       Effect.gen(function* () {
         const fixture = yield* sessionPrincipalFixture;
-        const worker = yield* launched(
-          fixture,
-          "command_worker",
-          role === "worker" ? undefined : role,
-        );
+        const worker = yield* launched(fixture, "command_worker", role);
         const shown = yield* fixture.asSession(worker.credential, {
           method: "context.show",
           parameters: {},
@@ -139,11 +135,7 @@ describe("a worker Session's own credential", () => {
     (role) =>
       Effect.gen(function* () {
         const fixture = yield* sessionPrincipalFixture;
-        const own = yield* launched(
-          fixture,
-          "command_own",
-          role === "worker" ? undefined : role,
-        );
+        const own = yield* launched(fixture, "command_own", role);
         expect(
           SESSION_ROLE_OPERATIONS[role].filter((method) =>
             method.startsWith("session.spawn."),
@@ -574,7 +566,7 @@ describe("an orchestrator Session's own children", () => {
   );
 
   it.effect(
-    "refuses a child's own children at depth 3, even at guard depth 4",
+    "lets an orchestrator child create its own children at guard depth 4 (D-480)",
     () =>
       Effect.gen(function* () {
         const fixture = yield* sessionPrincipalFixture;
@@ -586,17 +578,15 @@ describe("an orchestrator Session's own children", () => {
         fixture.run(middle.id);
         const inner = yield* fixture.launch(middle.id);
         expect(
-          yield* errorOf(
-            fixture.asSession(inner.credential, {
-              method: "session.create",
-              parameters: {
-                commandId: "command_grandchild",
-                expectedRevision: "0",
-                workspaceId: fixture.workspaceId,
-              },
-            }),
-          ),
-        ).toBe("guard_depth_exceeded");
+          yield* fixture.asSession(inner.credential, {
+            method: "session.create",
+            parameters: {
+              commandId: "command_grandchild",
+              expectedRevision: "0",
+              workspaceId: fixture.workspaceId,
+            },
+          }),
+        ).toMatchObject({ ok: true, result: { method: "session.create" } });
       }).pipe(Effect.scoped),
   );
 
@@ -675,7 +665,7 @@ describe("an orchestrator Session's own children", () => {
   );
 
   it.effect(
-    "launches an orchestrator child with its role and the worker Skill though it only reads, and a worker with neither",
+    "launches every child with its role and the worker Skill though it only reads (D-480)",
     () =>
       Effect.gen(function* () {
         const fixture = yield* sessionPrincipalFixture;
@@ -696,7 +686,7 @@ describe("an orchestrator Session's own children", () => {
             sessionId: inner.id,
             skills: ["maia-worker"],
           },
-          { role: "worker", sessionId: worker.id, skills: [] },
+          { role: "worker", sessionId: worker.id, skills: ["maia-worker"] },
         ]);
       }).pipe(Effect.scoped),
   );
@@ -728,10 +718,11 @@ describe("an orchestrator Session's own children", () => {
       const drive = driver(fixture, lead);
       const coding = (commandId: string) =>
         drive.create(commandId, { connectionId, worktree: CODING_WORKTREE });
+      yield* setGuards(fixture, { maxDepth: 1 });
       expect(yield* errorOf(coding("command_too_deep"))).toBe(
         "guard_depth_exceeded",
       );
-      yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 1 });
+      yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 1 }, "1");
       yield* coding("command_first");
       expect(yield* errorOf(coding("command_second"))).toBe(
         "guard_live_children_exceeded",
@@ -982,9 +973,10 @@ describe("an orchestrator Session's own children", () => {
 });
 
 describe("an orchestrator Session's fan-out", () => {
-  it.effect("cannot create a child at the default depth limit of 1", () =>
+  it.effect("cannot create a child at a Project depth limit of 1", () =>
     Effect.gen(function* () {
       const fixture = yield* sessionPrincipalFixture;
+      yield* setGuards(fixture, { maxDepth: 1 });
       const lead = yield* launched(fixture, "command_lead", "orchestrator");
       expect(
         yield* errorOf(

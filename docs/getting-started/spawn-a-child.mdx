@@ -76,11 +76,13 @@ The next child past a cap is refused with an error that names the cap:
 | `spawn_fan_out_exceeded`     | 70        | Raise the fan-out cap; ended children still count.               |
 | `spawn_concurrency_exceeded` | 75        | Retry when a child stops or fails, or raise the concurrency cap. |
 
-### Children an orchestrator creates
+### Children a Session creates
 
-An orchestrator Session can also create children with its own credential, for example through its `maia` tools. Those children go through the same caps, in the transaction that creates them, beside the Project's Session guard ([D-151](https://maia-os.vllnt.com/en/docs/decisions#d-151)), and the lower limit wins ([D-338](https://maia-os.vllnt.com/en/docs/decisions#d-338)). The Session guard allows 8 live children by default and the concurrency cap 4, so an orchestrator has at most 4 live children by default. Its fifth is refused with `spawn_concurrency_exceeded`. A guard you set below the cap names its own limit, `guard_live_children_exceeded`.
+A sandboxed Session you start yourself, from the CLI, the SDK, the web app or Desktop, is an orchestrator unless you pass `--role worker` ([D-480](https://maia-os.vllnt.com/en/docs/decisions#d-480)). It creates children with its own credential, for example through its `maia` tools, and sets their goals. A child it creates without naming a role takes its parent's role while it can still create a child of its own, so it hands work further down and sets its own children's goals the same way. A child at the depth cap, or at the Project's depth guard, is a worker. A host-authority Session you start, and a Session that `session spawn`, a routine, the coordinator or a bot creates, is a worker unless the request names a role, so a host-authority parent still spawns children on other Nodes. A Session that takes the orchestrator role this way holds no manager slot unless it has an `owner` label ([D-201](https://maia-os.vllnt.com/en/docs/decisions#d-201)); `--role orchestrator` without an `owner` label is still refused.
 
-Every child of an orchestrator lives on its own Node ([D-346](https://maia-os.vllnt.com/en/docs/decisions#d-346)). The Node that holds a Session reports its role in `session spawn-caps show`, and `maia session spawn` carries that role in the request. A Node that does not hold an orchestrator parent refuses its child with `storage_conflict`: spawn the child on the parent's own Node instead, without `--to-node` or with `--to-node` naming that Node. That Node then counts every child the orchestrator has, whichever way each was made, so the children its credential creates need no count from other Nodes. A worker parent can still have children on any Node.
+Those children go through the same caps, in the transaction that creates them, beside the Project's Session guard ([D-151](https://maia-os.vllnt.com/en/docs/decisions#d-151)), and the lower limit wins ([D-338](https://maia-os.vllnt.com/en/docs/decisions#d-338)). The guard's default depth of 4 leaves the depth cap to decide, so with the defaults your Session's children and grandchildren are orchestrators and its great-grandchildren are workers. A great-grandchild created as an orchestrator still cannot create a child: that generation is refused with `spawn_depth_exceeded`. A Project guard you set lower makes children workers sooner and names its own limit, `guard_depth_exceeded`. The Session guard allows 8 live children by default and the concurrency cap 4, so an orchestrator has at most 4 live children by default. Its fifth is refused with `spawn_concurrency_exceeded`. A guard you set below the cap names its own limit, `guard_live_children_exceeded`.
+
+Every child of an orchestrator lives on its own Node ([D-346](https://maia-os.vllnt.com/en/docs/decisions#d-346)). The Node that holds a Session reports its role in `session spawn-caps show`, and `maia session spawn` carries that role in the request. A Node that does not hold an orchestrator parent refuses its child with `storage_conflict`: spawn the child on the parent's own Node instead, without `--to-node` or with `--to-node` naming that Node. That Node then counts every child the orchestrator has, whichever way each was made, so the children its credential creates need no count from other Nodes. A worker parent can still have children on any Node. A sandboxed Session you start is an orchestrator by default, so to spawn its children on other Nodes, create it with `--role worker`.
 
 For example, with the defaults: an orchestrator on `main` creates 2 children, then `maia session spawn <orchestrator> --to-node worker` is refused, then the orchestrator creates 2 more, and its fifth is refused with `spawn_concurrency_exceeded`.
 
@@ -113,11 +115,13 @@ Each Node keeps its own caps. To hold a whole fleet to the same caps, set them o
 
 ## Wake the parent when a child's turn ends
 
-A parent does not hear on its own that a child finished. Create the parent with `--wake-on-child-settle` and the Node tells it: each time a turn of one of its children ends, the Node queues one turn on the parent.
+The Node tells an orchestrator when its children finish: each time a turn of one of its children ends, the Node queues one turn on the parent. This is on for every orchestrator, which includes a Session you start and the orchestrator children below it ([D-480](https://maia-os.vllnt.com/en/docs/decisions#d-480)). Turn it off when you create the Session:
 
 ```sh
-maia session create --harness claude-code --role orchestrator --wake-on-child-settle --workspace <workspace-id>
+maia session create --harness claude-code --no-wake-on-child-settle --workspace <workspace-id>
 ```
+
+A worker has it off; `--wake-on-child-settle` turns it on for one.
 
 The wake turn names the child Session, the turn and how the turn ended (`completed`, `failed`, `interrupted` or `outcome-unknown`). It never carries the child's text: the parent reads the result itself, with `maia session turn show <turn-id> --include-content`. For example:
 
@@ -129,7 +133,7 @@ State: completed
 Read the result with: maia session turn show turn_9a… --include-content
 ```
 
-- The option is off by default and is set once, at creation. `session show` prints `wakeOnChildSettle: true` for a Session that has it.
+- The option is set once, at creation: on for an orchestrator and off for a worker unless the create names it. `session show` prints `wakeOnChildSettle: true` for a Session that has it.
 - Each ended turn wakes the parent once. The Node records the wake in the same transaction that ends the turn, so a Node that stops before it queues the wake queues it after its restart, and never twice.
 - A parent has at most 4 wakes waiting, recorded or queued and not yet run. A turn that ends past that is recorded as capped and queues nothing; the waiting wakes still reach the parent, which can then list its children with `maia session list --parent <session-id>`.
 - The Node queues a wake only when the parent's turn queue takes it: the parent is running, its runtime is ready and its account is not limited. A wake the queue refuses for now, such as one for a stopped parent or a limited account, stays pending. At its start and after each journal commit, which every ended turn makes, the Node tries every waiting wake at least once (at most twice), 16 at a time, each batch starting after the last wake the batch before it handled and wrapping around. So a wake the queue can take goes after that commit, however many refused wakes wait ahead of it. A refused wake is tried again only after the next commit: one whose parent becomes ready, such as when an account's limit ends, waits for the Node's next journal write. An archived parent never runs again, so its waiting wakes are recorded as refused with `parent_archived`. A refusal other than one to retry, such as a goal a person paused, is recorded with its code and queues nothing.
