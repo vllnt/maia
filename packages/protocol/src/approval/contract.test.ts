@@ -174,6 +174,21 @@ describe("a request that asks several questions", () => {
     });
   });
 
+  it("lets a question and its header use the summary's budget, as a single question always could", () => {
+    const long = {
+      ...asked,
+      questions: [{ header: "h".repeat(1100), question: "q".repeat(1100) }],
+      summary: `${"h".repeat(1100)}\n${"q".repeat(1100)}`,
+    };
+    expect(approvalSchema.parse(long)).toEqual(long);
+    expect(() =>
+      approvalSchema.parse({
+        ...long,
+        questions: [{ question: "q".repeat(8193) }],
+      }),
+    ).toThrow();
+  });
+
   it("takes answers with an answer alone", () => {
     const base = {
       answer: "SQLite",

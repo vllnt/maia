@@ -252,16 +252,27 @@ describe("worker approvals", () => {
           "frame_invalid",
           "frame_invalid",
         ]);
-        yield* approvals.respond(OPERATOR, {
+        const answered = yield* approvals.respond(OPERATOR, {
           ...answering,
           answers: [["SQLite"], ["Lint", "Tests"]],
           commandId: "command_answers",
         });
+        const recorded = "Which one?\nSQLite\n\nWhich checks run?\nLint, Tests";
+        expect(answered.approval.resolution?.answer).toBe(recorded);
         expect(yield* Fiber.join(asked)).toEqual({
-          answer: answering.answer,
+          answer: recorded,
           answers: [["SQLite"], ["Lint", "Tests"]],
           decision: "answer",
         });
+        expect(
+          yield* failureCode(
+            approvals.respond(OPERATOR, {
+              ...answering,
+              answers: [["Postgres"], ["Lint"]],
+              commandId: "command_answers",
+            }),
+          ),
+        ).toBe("storage_conflict");
       }),
   );
 
@@ -343,6 +354,86 @@ describe("worker approvals", () => {
         yield* Effect.forEach([...rest, admitted], (fiber) =>
           Fiber.interrupt(fiber),
         );
+      }),
+  );
+
+  it.effect(
+    "holds a question as long as one always was, and names what is too long to show",
+    () =>
+      Effect.gen(function* () {
+        const { approvals } = yield* setup;
+        const long = "q".repeat(1100);
+        const asked = yield* Effect.forkChild(
+          approvals.ask({
+            ...question,
+            options: undefined,
+            questions: [{ header: "h".repeat(1100), question: long }],
+            summary: `${"h".repeat(1100)}\n${long}`,
+          }),
+        );
+        const pending = yield* pendingOf(approvals);
+        expect(pending.questions?.[0]?.question).toBe(long);
+        yield* approvals.respond(OPERATOR, {
+          approvalId: pending.approvalId,
+          commandId: "command_deny_long",
+          decision: "deny",
+          requestDigest: pending.requestDigest,
+        });
+        yield* Fiber.join(asked);
+        const options = [
+          { label: "Postgres", optionId: "option_1" },
+          { label: "SQLite", optionId: "option_2" },
+        ];
+        const refused = yield* Effect.forEach(
+          [
+            {
+              questions: [
+                {
+                  options: options.map((option) => ({
+                    ...option,
+                    description: "d".repeat(1100),
+                  })),
+                  question: "Which one?",
+                },
+              ],
+              summary: "Which one?",
+            },
+            {
+              questions: [
+                {
+                  options: [
+                    { label: "l".repeat(241), optionId: "option_1" },
+                    { label: "SQLite", optionId: "option_2" },
+                  ],
+                  question: "Which one?",
+                },
+              ],
+              summary: "Which one?",
+            },
+            {
+              questions: [{ question: "q".repeat(8193) }],
+              summary: "q".repeat(8193),
+            },
+          ],
+          (fields) =>
+            approvals.ask({ ...question, options: undefined, ...fields }),
+        );
+        expect(refused).toEqual([
+          {
+            decision: "deny",
+            reason:
+              "An option description is too long to show a person; keep each to 1024 bytes.",
+          },
+          {
+            decision: "deny",
+            reason:
+              "An option label is too long to show a person; keep each to 240 bytes.",
+          },
+          {
+            decision: "deny",
+            reason: "The request is too long to show a person.",
+          },
+        ]);
       }),
   );
 

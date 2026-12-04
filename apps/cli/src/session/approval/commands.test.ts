@@ -433,6 +433,27 @@ void test("answer --answers sends each question's labels with the one text they 
     }),
   ));
 
+void test("answer --answers refuses an option ID the question does not offer", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const answered = yield* fixture(
+        { show: { approval: batch, method: "approval.show" } },
+        { reply: "" },
+      );
+      assert.equal(
+        yield* answered.run(
+          answerArgv("approval_01", '[["option_9"],["option_1"]]'),
+        ),
+        64,
+      );
+      assert.equal((yield* Ref.get(answered.requests)).length, 1);
+      assert.match(
+        (yield* Ref.get(answered.stderr)).join(""),
+        /Question 1 offers no option 'option_9'/u,
+      );
+    }),
+  ));
+
 const SESSION_ENVIRONMENT = [
   ["MAIA_SESSION_CREDENTIAL", "session-credential"],
   ["MAIA_NODE_ORIGIN", "http://127.0.0.1:1"],

@@ -2,6 +2,7 @@ import {
   answerTextOf,
   type Approval,
   type ApprovalListResult,
+  type ApprovalQuestion,
   type ApprovalRespondParameters,
   type InboxListParameters,
   type InboxListResult,
@@ -198,6 +199,25 @@ const readDecision = (
   return { answer: text ?? option ?? "", decision: "answer" };
 };
 
+const OPTION_ID = /^option_\d+$/u;
+
+/** An option ID's label, or the person's own words; the CLI refuses an ID the question does not offer. */
+const labelOf = (
+  question: ApprovalQuestion | undefined,
+  entry: string,
+  index: number,
+): string => {
+  const label = question?.options?.find(
+    ({ optionId }) => optionId === entry,
+  )?.label;
+  if (label !== undefined) return label;
+  if (OPTION_ID.test(entry))
+    throw new CliArgumentError(
+      `Question ${String(index + 1)} offers no option '${entry}'.`,
+    );
+  return entry;
+};
+
 /** Each question's option IDs as their labels, with the one text they read as. */
 const resolveAnswers = (
   approval: Approval,
@@ -209,11 +229,7 @@ const resolveAnswers = (
       "This request asks one question: answer with '--text' or '--option'.",
     );
   const labels = answers.map((entries, index) =>
-    entries.map(
-      (entry) =>
-        questions[index]?.options?.find(({ optionId }) => optionId === entry)
-          ?.label ?? entry,
-    ),
+    entries.map((entry) => labelOf(questions[index], entry, index)),
   );
   return {
     answer: answerTextOf(questions, labels),

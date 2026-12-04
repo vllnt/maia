@@ -17,6 +17,7 @@ import {
   type ConversationAttachment,
   type ConversationSettlement,
   firstQuestionFields,
+  questionHeaderOf,
   questionOptionsOf,
   type TurnSignalSink,
   type WorkerApprovalAsk,
@@ -99,7 +100,7 @@ export const claudeQuestionAsk = (
   const asked = decoded.value.questions;
   if (asked.length === 0 || asked.length > MAX_APPROVAL_QUESTIONS) return;
   const questions = asked.map((question) => ({
-    header: question.header,
+    ...questionHeaderOf(question.header),
     ...(question.multiSelect === true ? { multiSelect: true as const } : {}),
     ...questionOptionsOf(question.options),
     question: question.question,

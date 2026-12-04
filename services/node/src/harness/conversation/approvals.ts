@@ -64,6 +64,11 @@ export const questionOptionsOf = (
       }
     : {};
 
+/** A question's header as a request names it; none for an empty one, as `questionOptionsOf` drops an empty description. */
+export const questionHeaderOf = (
+  header: string,
+): Pick<ApprovalQuestion, "header"> => (header.trim() === "" ? {} : { header });
+
 /**
  * The request's `options` and `summary` for a client that reads one
  * question: the sole question's options, without descriptions, when it

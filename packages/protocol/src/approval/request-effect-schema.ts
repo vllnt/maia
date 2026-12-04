@@ -17,8 +17,10 @@ export const MAX_APPROVAL_REASON_BYTES = 1024;
 export const MAX_APPROVAL_ANSWER_BYTES = 4096;
 /** The most questions one request asks at once, as Claude Code's AskUserQuestion does. */
 export const MAX_APPROVAL_QUESTIONS = 4;
-/** The longest question, option label, description or header a request shows. */
+/** The longest option description a question shows, and each answer a person gives it. */
 export const MAX_APPROVAL_QUESTION_BYTES = 1024;
+/** The longest option label a request shows. */
+export const MAX_APPROVAL_OPTION_LABEL_BYTES = 240;
 
 const utf8 = new TextEncoder();
 const TAB = 9;
@@ -80,7 +82,7 @@ export const approvalDecisionEffectSchema = Schema.Literals([
   "deny",
 ]);
 export const approvalOptionEffectSchema = Schema.Struct({
-  label: text(240),
+  label: text(MAX_APPROVAL_OPTION_LABEL_BYTES),
   optionId: Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_-]{0,31}$/u)),
 });
 const optionsEffectSchema = Schema.optional(
@@ -90,24 +92,26 @@ const optionsEffectSchema = Schema.optional(
 /** One answer a question offers, with the worker's own description of it. */
 export const approvalQuestionOptionEffectSchema = Schema.Struct({
   description: Schema.optional(text(MAX_APPROVAL_QUESTION_BYTES)),
-  label: text(240),
+  label: text(MAX_APPROVAL_OPTION_LABEL_BYTES),
   optionId: approvalOptionEffectSchema.fields.optionId,
 });
 
 /**
  * One question of a request that asks up to four at once: a short header, the
  * question, its options and whether a person may pick more than one. A
- * person may always answer in their own words instead.
+ * person may always answer in their own words instead. A header and question
+ * share the summary's budget, as a single question always did: the summary
+ * holds every one of them.
  */
 export const approvalQuestionEffectSchema = Schema.Struct({
-  header: Schema.optional(text(MAX_APPROVAL_QUESTION_BYTES)),
+  header: Schema.optional(text(MAX_APPROVAL_SUMMARY_BYTES)),
   multiSelect: Schema.optional(Schema.Literal(true)),
   options: Schema.optional(
     Schema.Array(approvalQuestionOptionEffectSchema).check(
       Schema.isBetweenLength(2, 8),
     ),
   ),
-  question: text(MAX_APPROVAL_QUESTION_BYTES),
+  question: text(MAX_APPROVAL_SUMMARY_BYTES),
 });
 
 const questionsEffectSchema = Schema.optional(

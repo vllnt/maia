@@ -10,7 +10,9 @@ import {
   approvalRespondParametersEffectSchema,
   approvalShowParametersEffectSchema,
   MAX_APPROVAL_ANSWER_BYTES as maximumAnswerBytes,
+  MAX_APPROVAL_OPTION_LABEL_BYTES as maximumOptionLabelBytes,
   MAX_APPROVAL_PAGE_SIZE as maximumPageSize,
+  MAX_APPROVAL_QUESTION_BYTES as maximumQuestionBytes,
   MAX_APPROVAL_QUESTIONS as maximumQuestions,
   MAX_APPROVAL_REASON_BYTES as maximumReasonBytes,
   MAX_APPROVAL_SUMMARY_BYTES as maximumSummaryBytes,
@@ -89,6 +91,8 @@ export const MAX_APPROVAL_SUMMARY_BYTES: number = maximumSummaryBytes;
 export const MAX_APPROVAL_REASON_BYTES: number = maximumReasonBytes;
 export const MAX_APPROVAL_ANSWER_BYTES: number = maximumAnswerBytes;
 export const MAX_APPROVAL_QUESTIONS: number = maximumQuestions;
+export const MAX_APPROVAL_QUESTION_BYTES: number = maximumQuestionBytes;
+export const MAX_APPROVAL_OPTION_LABEL_BYTES: number = maximumOptionLabelBytes;
 
 const answerBytes = new TextEncoder();
 

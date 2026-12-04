@@ -43,6 +43,21 @@ describe("Codex worker questions", () => {
     expect(codexQuestionAsk({ ...ids }, base)).toBeUndefined();
   });
 
+  it("drops an empty header, as it drops an empty description", () => {
+    expect(
+      codexQuestionAsk(
+        { ...ids, questions: [{ ...question, header: "" }] },
+        base,
+      ),
+    ).toMatchObject({ questions: [{ question: "Q?" }], summary: "Q?" });
+    expect(
+      codexQuestionAsk(
+        { ...ids, questions: [{ ...question, header: "" }] },
+        base,
+      )?.questions?.[0],
+    ).not.toHaveProperty("header");
+  });
+
   it("asks a batch of up to four questions with their options' descriptions (TP-11)", () => {
     expect(
       codexQuestionAsk({ ...ids, questions: [question, second] }, base),

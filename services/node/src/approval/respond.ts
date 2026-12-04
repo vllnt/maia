@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  answerTextOf,
   type Approval,
   type ApprovalRespondParameters,
   approvalSchema,
@@ -115,12 +116,26 @@ const unmatchedAnswers = (
     : `Question ${String(single + 1)} takes one answer.`;
 };
 
+/**
+ * The answer text the inbox and history keep: with answers to named
+ * questions, the Node's own reading of them, so it never differs from what
+ * the worker gets.
+ */
+const recordedAnswer = (
+  { questions }: Approval,
+  { answer, answers }: ApprovalRespondParameters,
+): string | undefined =>
+  answers === undefined || questions === undefined
+    ? answer
+    : answerTextOf(questions, answers);
+
 const resolved = (
   current: Approval,
   { actorId, now, parameters }: RespondInput,
   guardRevision: string | undefined,
 ): Approval => {
-  const { answer, answers, decision, reason } = parameters;
+  const { answers, decision, reason } = parameters;
+  const answer = recordedAnswer(current, parameters);
   return approvalSchema.parse({
     ...current,
     resolution: {
@@ -159,6 +174,10 @@ type RespondInput = {
   readonly unreadable?: (error: NodeRuntimeError) => void;
 };
 
+/**
+ * What a command ID binds: a retry with other answers is a conflict. A
+ * decision without `answers` keeps the digest it always had.
+ */
 const respondDigest = (parameters: ApprovalRespondParameters): string =>
   hashApprovalInput([
     parameters.approvalId,
@@ -166,6 +185,7 @@ const respondDigest = (parameters: ApprovalRespondParameters): string =>
     parameters.decision,
     parameters.reason,
     parameters.answer,
+    ...(parameters.answers === undefined ? [] : [parameters.answers]),
   ]);
 
 export type ApprovalResolution = {

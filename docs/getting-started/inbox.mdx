@@ -37,7 +37,9 @@ maia inbox answer inbox_0123456789abcdef0123456789abcdef \
   --answers '[["option_2"], ["Lint", "Tests"]]'
 ```
 
-Option IDs become their labels, and every question needs an answer. A single-choice question takes exactly one entry, and the Node refuses a wrong count. The worker gets each answer under its own question. The Node also stores all the answers as one text, so a reader of that one text sees the same reply. `--text` and `--option` still answer a request that asks a single question.
+Option IDs become their labels, and every question needs an answer. An option ID the question does not offer, such as `option_9`, is refused before anything is sent. A single-choice question takes exactly one entry, and the Node refuses a wrong count. The worker gets each answer under its own question. The Node also stores all the answers as one text it builds from them, so a reader of that one text sees the same reply. `--text` and `--option` still answer a request that asks a single question.
+
+The questions and their headers share the 8 KiB a request shows, as a single question always did. An empty header is dropped. Each option label holds up to 240 bytes and each description up to 1024. A request over any of these is not shown: the worker is told which part is too long, so it can shorten it.
 
 In the app, the same request appears as a card in the Session's conversation and in the inbox. The card lists the questions and their options with descriptions. You pick one option, or several where the question allows it, or type your own answer under **Other**. The card sends every answer at once. A request takes one answer, from whichever place answers it first. The other place then shows it as answered.
 

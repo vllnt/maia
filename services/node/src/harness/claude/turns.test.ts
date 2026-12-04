@@ -309,6 +309,23 @@ describe("Claude approval requests", () => {
     expect(claudeQuestionAsk("not a question", askBase)).toBeUndefined();
   });
 
+  it("drops an empty header, as it drops an empty description", () => {
+    const asked = claudeQuestionAsk(
+      { questions: [{ ...question, header: " " }] },
+      askBase,
+    );
+    expect(asked?.ask.questions).toEqual([
+      {
+        options: [
+          { label: "Postgres", optionId: "option_1" },
+          { label: "SQLite", optionId: "option_2" },
+        ],
+        question: "Which one?",
+      },
+    ]);
+    expect(asked?.ask.summary).toBe("Which one?");
+  });
+
   it("asks up to four questions at once, with descriptions and multi-select (TP-11)", () => {
     const checks = {
       header: "Checks",

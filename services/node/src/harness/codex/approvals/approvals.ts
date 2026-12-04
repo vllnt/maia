@@ -3,6 +3,7 @@ import { Schema } from "effect";
 
 import {
   firstQuestionFields,
+  questionHeaderOf,
   questionOptionsOf,
   type WorkerApprovalAsk,
   type WorkerApprovalOutcome,
@@ -76,7 +77,7 @@ export const codexQuestionAsk = (
   )
     return;
   const questions = asked.map((question) => ({
-    header: question.header,
+    ...questionHeaderOf(question.header),
     ...questionOptionsOf(question.options ?? []),
     question: question.question,
   }));

@@ -10,6 +10,8 @@ import {
   approvalRespondResultSchema,
   type ApprovalShowResult,
   type CommandReceipt,
+  MAX_APPROVAL_OPTION_LABEL_BYTES,
+  MAX_APPROVAL_QUESTION_BYTES,
   MAX_APPROVAL_SUMMARY_BYTES,
 } from "@maiaos/protocol";
 import {
@@ -354,13 +356,34 @@ const hold = Effect.fn("Approval.hold")(function* (
 
 const HOLD_FAILED = "Maia could not hold the request for a person.";
 
+const longerThan = (text: string | undefined, limit: number): boolean =>
+  text !== undefined && utf8.encode(text).byteLength > limit;
+
+/** Why a person could not read the request in full, so the worker can shorten it. */
+const tooLong = ({ questions, summary }: WorkerApprovalAsk) => {
+  if (longerThan(summary, MAX_APPROVAL_SUMMARY_BYTES))
+    return "The request is too long to show a person.";
+  const options = (questions ?? []).flatMap(({ options }) => options ?? []);
+  if (
+    options.some(({ label }) =>
+      longerThan(label, MAX_APPROVAL_OPTION_LABEL_BYTES),
+    )
+  )
+    return `An option label is too long to show a person; keep each to ${String(MAX_APPROVAL_OPTION_LABEL_BYTES)} bytes.`;
+  return options.some(({ description }) =>
+    longerThan(description, MAX_APPROVAL_QUESTION_BYTES),
+  )
+    ? `An option description is too long to show a person; keep each to ${String(MAX_APPROVAL_QUESTION_BYTES)} bytes.`
+    : undefined;
+};
+
 /** A request nobody can read in full, or any failure, denies. */
 const ask =
   (context: Context): WorkerApprovals["ask"] =>
-  (request, items) =>
-    utf8.encode(request.summary).byteLength > MAX_APPROVAL_SUMMARY_BYTES
-      ? Effect.succeed(deny("The request is too long to show a person."))
-      : Effect.scoped(hold(context, request, items)).pipe(
+  (request, items) => {
+    const unshown = tooLong(request);
+    return unshown === undefined
+      ? Effect.scoped(hold(context, request, items)).pipe(
           Effect.catch((error) =>
             Effect.logWarning(
               "maia.node.approval_hold_failed",
@@ -379,7 +402,9 @@ const ask =
             ),
           ),
           Effect.catchDefect(() => Effect.succeed(deny(HOLD_FAILED))),
-        );
+        )
+      : Effect.succeed(deny(unshown));
+  };
 
 const answerOf = (
   parameters: ApprovalRespondParameters,
