@@ -172,10 +172,17 @@ type Hideable = Pick<
   | "workspaces"
 >;
 
+/** A Session row stays unless an action hides it and the Node does not list it archived yet. */
+const kept =
+  (hidden: ReadonlySet<string>) =>
+  ({ archived, id }: SessionRow): boolean =>
+    archived === true || !hidden.has(id);
+
 /**
  * The data without the Sessions and Inbox items an action holds or archived
  * on this page (an archived Session's items with it): the rail, the panel,
- * the Inbox and the counts leave them out at once.
+ * the Inbox and the counts leave them out at once. A Session the Node lists
+ * archived comes back, in the panel's ARCHIVED group.
  */
 export const withoutSessions = <TData extends Hideable>(
   data: TData,
@@ -189,12 +196,10 @@ export const withoutSessions = <TData extends Hideable>(
         ...(data.looseSessions === undefined
           ? {}
           : {
-              looseSessions: data.looseSessions.filter(
-                ({ id }) => !hidden.has(id),
-              ),
+              looseSessions: data.looseSessions.filter(kept(hidden)),
             }),
         projects: data.projects.map((project) => ({
           ...project,
-          sessions: project.sessions.filter(({ id }) => !hidden.has(id)),
+          sessions: project.sessions.filter(kept(hidden)),
         })),
       });

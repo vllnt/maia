@@ -12,8 +12,9 @@ import {
 } from "react";
 
 import { Deferred, Effect, Fiber } from "effect";
+import { createPortal } from "react-dom";
 
-import { useShellSource } from "../frame";
+import { useShellSource, useToastSlot } from "../frame";
 
 import { holdThenCommit } from "./undo";
 
@@ -162,8 +163,19 @@ export const UndoProvider = ({
 /** The frame's Undo; none outside the frame. */
 export const useUndo = () => use(UndoContext);
 
+/**
+ * Puts a toast in the browser's top layer, above the page and an open
+ * drawer, so it never hides behind either. A browser without popovers keeps
+ * it as a plain fixed toast.
+ */
+const showOnTop = (element: HTMLDivElement | null) => {
+  if (element === null) return;
+  if (typeof element.showPopover === "function") element.showPopover();
+  else element.removeAttribute("popover");
+};
+
 const TOAST =
-  "fixed bottom-4 left-1/2 z-50 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-x-3 rounded-[var(--radius-control)] border border-[oklch(var(--shell-divider))] bg-[oklch(var(--shell-composer-bg))] px-3 py-2 text-[length:var(--shell-fs-row)] text-[oklch(var(--shell-text-primary))] shadow-lg";
+  "fixed top-auto right-auto bottom-4 left-1/2 z-50 m-0 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-x-3 rounded-[var(--radius-control)] border border-[oklch(var(--shell-divider))] bg-[oklch(var(--shell-composer-bg))] px-3 py-2 text-[length:var(--shell-fs-row)] text-[oklch(var(--shell-text-primary))] shadow-lg";
 const TOAST_BUTTON =
   "shrink-0 rounded-[var(--radius-control)] px-1.5 font-[var(--shell-fw-medium)] underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]";
 
@@ -180,7 +192,7 @@ const FailureToast = ({
     failure.retry();
   };
   return (
-    <div className={TOAST} role="alert">
+    <div className={TOAST} popover="manual" ref={showOnTop} role="alert">
       <span className="min-w-0">
         {failure.label}: {failure.text}
       </span>
@@ -194,27 +206,42 @@ const FailureToast = ({
   );
 };
 
+/** The held action's toast: what happened and Undo. */
+const HeldToast = ({
+  held,
+  onUndo,
+}: {
+  readonly held: Held;
+  readonly onUndo: () => void;
+}) => (
+  <div className={TOAST} popover="manual" ref={showOnTop} role="status">
+    <span className="min-w-0 truncate">{held.label}</span>
+    <button className={TOAST_BUTTON} onClick={onUndo} type="button">
+      Undo
+    </button>
+  </div>
+);
+
 /**
  * The toast of the held action, at the foot of the window: what happened
  * and Undo. It shows for the 5 s the action waits; a refusal after the
- * window shows in its place.
+ * window shows in its place. While a drawer is open the toast renders in
+ * it, since a modal drawer takes no press outside itself.
  */
 export const UndoToast = () => {
   const toast = use(ToastContext);
+  const slot = useToastSlot();
   if (toast === undefined) return null;
-  const { dismiss: handleDismiss, failure, held, undo: handleUndo } = toast;
-  if (held === undefined)
-    return failure === undefined ? null : (
-      <FailureToast failure={failure} onDismiss={handleDismiss} />
+  const { dismiss, failure, held, undo } = toast;
+  const shown =
+    held === undefined ? (
+      failure === undefined ? null : (
+        <FailureToast failure={failure} onDismiss={dismiss} />
+      )
+    ) : (
+      <HeldToast held={held} onUndo={undo} />
     );
-  return (
-    <div className={TOAST} role="status">
-      <span className="min-w-0 truncate">{held.label}</span>
-      <button className={TOAST_BUTTON} onClick={handleUndo} type="button">
-        Undo
-      </button>
-    </div>
-  );
+  return shown === null || slot === null ? shown : createPortal(shown, slot);
 };
 
 /** The frame's source, and a ref to its latest value for a call that goes out after the Undo window. */

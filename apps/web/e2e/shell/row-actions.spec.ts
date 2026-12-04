@@ -341,8 +341,11 @@ test.describe("Session row actions on a fresh Node", () => {
         `/p/${stack.seeded.web.projectId}/s/${made.finished[1]}`,
       );
       const steps = stepsOf(page);
+      // The header's name, not the row's own Rename in the panel.
       await steps.click(
-        page.getByRole("button", { name: "Rename Bump the lockfile" }),
+        page
+          .getByRole("button", { name: "Rename Bump the lockfile" })
+          .and(page.locator('[aria-keyshortcuts="F2"]')),
       );
       await steps.fill("Bump the lockfile to the new resolver");
       await steps.press("Enter");
@@ -390,7 +393,9 @@ test.describe("Session row actions on a fresh Node", () => {
 
       const snooze = stepsOf(page);
       if (isMobile(page))
-        await snooze.click(page.getByRole("button", { name: "Inbox" }));
+        await snooze.click(
+          page.getByRole("button", { exact: true, name: "Inbox" }),
+        );
       await snooze.click(item("Bump the lockfile"));
       await snooze.click(page.getByRole("button", { name: "Snooze" }));
       await expect(item("Bump the lockfile")).toHaveCount(0);

@@ -10,7 +10,7 @@ export {
   viewportWidth,
   writeStored,
 } from "./browser";
-export { FrameDrawer } from "./drawer";
+export { FrameDrawer, ToastSlotProvider, useToastSlot } from "./drawer";
 export type {
   CommandKeys,
   KeyBindings,

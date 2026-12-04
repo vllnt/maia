@@ -28,6 +28,7 @@ import {
   rowPanesOf,
   type SidebarContext,
   sidebarContextOf,
+  ToastSlotProvider,
   useDockSync,
   usePaneGroup,
   useShellBoot,
@@ -484,8 +485,10 @@ export const PreviewFrame = ({
   readonly children: ReactNode;
 }) => (
   <DockHost>
-    <UndoProvider>
-      <FrameBody>{children}</FrameBody>
-    </UndoProvider>
+    <ToastSlotProvider>
+      <UndoProvider>
+        <FrameBody>{children}</FrameBody>
+      </UndoProvider>
+    </ToastSlotProvider>
   </DockHost>
 );
