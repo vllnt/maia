@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import {
   Tooltip,
@@ -13,6 +13,7 @@ import { Archive, UserRound } from "lucide-react";
 import { isTextField, onWindowKeyDown } from "../frame";
 
 import { type HeaderMark, HeaderTile } from "./marks";
+import { NameField } from "./name-field";
 
 export type HeaderProps = {
   /** Set for an Agent's chat: adds a Profile button that stays inert until `onOpen` arrives. */
@@ -89,58 +90,6 @@ const MetaLine = ({
 const NAME =
   "m-0 min-w-0 truncate text-[length:var(--shell-fs-body)] font-[var(--shell-fw-medium)] leading-[var(--shell-lh-body)] text-[oklch(var(--shell-text-primary))]";
 
-/** The longest title the Node takes (`session.rename`). */
-const MAX_TITLE = 80;
-
-/** The name as a field: Enter or leaving it keeps the name, Escape keeps the old one. */
-const NameField = ({
-  name,
-  onDone,
-}: {
-  readonly name: string;
-  readonly onDone: (title?: string) => void;
-}) => {
-  const field = useRef<HTMLInputElement>(null);
-  const done = useRef(false);
-  useEffect(() => {
-    field.current?.focus();
-  }, []);
-  const finish = (value?: string) => {
-    if (done.current) return;
-    done.current = true;
-    const title = value?.trim();
-    onDone(
-      title === undefined || title === "" || title === name ? undefined : title,
-    );
-  };
-  return (
-    <input
-      aria-label={`Rename ${name}`}
-      className={`${NAME} min-w-[12rem] flex-1 rounded-[var(--radius-control)] border border-[oklch(var(--shell-divider))] bg-transparent px-1 outline-none focus-visible:border-[oklch(var(--shell-text-secondary))]`}
-      defaultValue={name}
-      maxLength={MAX_TITLE}
-      onBlur={(event) => {
-        finish(event.currentTarget.value);
-      }}
-      onFocus={(event) => {
-        event.currentTarget.select();
-      }}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === "Enter") {
-          event.preventDefault();
-          finish(event.currentTarget.value);
-        }
-        if (event.key === "Escape") {
-          event.preventDefault();
-          finish();
-        }
-      }}
-      ref={field}
-    />
-  );
-};
-
 /**
  * The name, and Rename where the page can: a click on the name or F2
  * (outside a field) turns it into a field, and the new name shows until
@@ -173,6 +122,7 @@ const Name = ({ name, onRename }: Pick<HeaderProps, "name" | "onRename">) => {
   if (editing)
     return (
       <NameField
+        className={`${NAME} min-w-[12rem] flex-1`}
         name={shown}
         onDone={(title) => {
           setEditing(false);

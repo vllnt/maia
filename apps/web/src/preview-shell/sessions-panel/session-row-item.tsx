@@ -17,7 +17,7 @@ import {
   useInboxActions,
   useSessionEdits,
 } from "../attention";
-import type { Answer } from "../conversation";
+import { type Answer, NameField } from "../conversation";
 import { ExecutorIcon } from "../executor-icon";
 import { useFrameData, useShellNow } from "../frame";
 import { snoozeUntilOf } from "../inbox";
@@ -345,16 +345,9 @@ const MenuSlot = ({
 );
 
 const FIELD =
-  "min-w-0 flex-1 rounded-[var(--radius-control)] border border-[oklch(var(--shell-divider))] bg-transparent px-1 text-[length:var(--shell-fs-row)] font-[var(--shell-fw-medium)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))] outline-none focus-visible:border-[oklch(var(--shell-text-secondary))]";
+  "min-w-0 flex-1 text-[length:var(--shell-fs-row)] font-[var(--shell-fw-medium)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]";
 
-/** The longest title the Node takes (`session.rename`). */
-const MAX_TITLE = 80;
-
-/**
- * The name field the row turns into for Rename: Enter or leaving the field
- * keeps the title, Escape keeps the old one. It hands back the new title,
- * or nothing when the title did not change.
- */
+/** The row as a name field for Rename, keeping its dot and executor mark. */
 const RenameField = ({
   compact,
   onDone,
@@ -363,58 +356,18 @@ const RenameField = ({
   readonly compact: boolean;
   readonly onDone: (title?: string) => void;
   readonly session: SessionRowData;
-}) => {
-  const field = useRef<HTMLInputElement>(null);
-  const done = useRef(false);
-  useEffect(() => {
-    field.current?.focus();
-  }, []);
-  const finish = (value?: string) => {
-    if (done.current) return;
-    done.current = true;
-    const title = value?.trim();
-    onDone(
-      title === undefined || title === "" || title === session.title
-        ? undefined
-        : title,
-    );
-  };
-  return (
-    <div className={cn(ROW, compact ? COMPACT : COMFORTABLE, "items-center")}>
-      <StatusDot dot={dotOf(session.status)} />
-      <ExecutorIcon
-        className="h-[var(--shell-thread-icon)] w-[var(--shell-thread-icon)]"
-        decorative
-        executorId={session.executorId ?? ""}
-        size={14}
-      />
-      <input
-        aria-label={`Rename ${session.title}`}
-        className={FIELD}
-        defaultValue={session.title}
-        maxLength={MAX_TITLE}
-        onBlur={(event) => {
-          finish(event.currentTarget.value);
-        }}
-        onFocus={(event) => {
-          event.currentTarget.select();
-        }}
-        onKeyDown={(event) => {
-          event.stopPropagation();
-          if (event.key === "Enter") {
-            event.preventDefault();
-            finish(event.currentTarget.value);
-          }
-          if (event.key === "Escape") {
-            event.preventDefault();
-            finish();
-          }
-        }}
-        ref={field}
-      />
-    </div>
-  );
-};
+}) => (
+  <div className={cn(ROW, compact ? COMPACT : COMFORTABLE, "items-center")}>
+    <StatusDot dot={dotOf(session.status)} />
+    <ExecutorIcon
+      className="h-[var(--shell-thread-icon)] w-[var(--shell-thread-icon)]"
+      decorative
+      executorId={session.executorId ?? ""}
+      size={14}
+    />
+    <NameField className={FIELD} name={session.title} onDone={onDone} />
+  </div>
+);
 
 /** Gives focus back to the row after the name field closes. */
 const focusRow = (sessionId: string) => {
