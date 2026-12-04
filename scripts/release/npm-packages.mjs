@@ -858,6 +858,7 @@ const clientCoreEntryPoints = Object.freeze(
     ["./session-attach", importEntryPoint("session-attach/index")],
     ["./workspace-scope", importEntryPoint("workspace-scope/index")],
     ["./session-view", importEntryPoint("session-view/index")],
+    ["./status-tone", importEntryPoint("status-tone/index")],
   ]),
 );
 
