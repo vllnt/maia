@@ -20,7 +20,8 @@ the policy that fails or warns is the same locally and in CI.
 pnpm metrics                                # size, health, startup -> .artifacts/metrics/<sha>.json
 pnpm metrics --suite node,observation       # the existing Node benchmarks (minutes)
 pnpm coverage                               # line and branch coverage per package (minutes)
-pnpm metrics --suite all --build            # every suite but terminal, after building
+pnpm metrics --suite all --build            # every suite but lists and terminal, after building
+pnpm metrics --suite lists                  # long lists in the web app, the SDK and the CLI on a seeded test Node (minutes, web build included)
 pnpm metrics --suite terminal [--quick]     # the reference terminal multiplexer (MAIA_TERMINAL_REFERENCE) and GNU screen, Linux (10 minutes; --quick under one)
 pnpm metrics:compare                        # HEAD against its merge base with origin/main, same machine
 pnpm metrics:compare --base origin/main~3 --runs 20
@@ -291,6 +292,83 @@ comes from their launch options. Token totals and reported model-call counts com
 runs it; `trend` values compare only with a run of the same task set, models,
 reasoning settings and harness versions, recorded in its manifest, and never
 fail.
+
+### Suite `lists`
+
+Source candidate. How long lists load in every client. The benchmark
+(`apps/web/e2e/bench`, `pnpm --filter @maiaos/web test:lists-benchmark`)
+starts a test Node with the stand-in Codex, seeds it through public
+operations, and measures the same seed every run:
+
+- 100 Projects and 500 Sessions, 300 of them in the first Project;
+- a 2,000-item chat of mixed items: person and agent text, commands with
+  output, diffs, images, web searches and MCP calls;
+- about 1,000 inbox items, one per finished turn.
+
+Each list opens in a fresh headless Chromium context: the Session list and
+the chat at 1440 by 900 and at a 390 by 844 phone, the Projects tree at
+1440 by 900. On a phone the benchmark opens the Sessions panel from its
+button as soon as the button shows. Then the benchmark reads each
+list's first page straight through the SDK, 10 times after one warm-up, and
+runs the matching CLI command, plain and `--json`, 3 times. It writes
+`.artifacts/benchmarks/web-lists.json` (`maia.web-lists/v1`) and fails when
+a value misses the owner's budgets:
+
+- a chat shows its newest messages within 500 ms of the end of the read that
+  brought them, and scrolls at 55 fps or more (60 Hz, less timer jitter);
+- a list's first page takes under 200 ms at the Node, p95;
+- the DOM holds at most three viewports of rows and 30 more;
+- a list or read that fails misses every budget.
+
+The suite only runs when named: it builds the web app and takes minutes.
+Every row is `timing` noise with subject `scenario`, so the snapshot warns
+and never fails; the budgets fail the benchmark itself.
+
+| Metric                     | Measures                                                                                  | Owner    | Unit  | Better | Noise  | Warn            | Fail |
+| -------------------------- | ----------------------------------------------------------------------------------------- | -------- | ----- | ------ | ------ | --------------- | ---- |
+| `lists.web.first_row.ms`   | Navigation start to the list's target row in the DOM (a chat: its newest message), median | apps/web | ms    | lower  | timing | +5 ms and +10%  |      |
+| `lists.web.after_read.ms`  | The target row in the DOM after the end of the last read that feeds it                    | apps/web | ms    | lower  | timing | +5 ms and +10%  |      |
+| `lists.web.interactive.ms` | Navigation start to the end of the last long task before a second free of them            | apps/web | ms    | lower  | timing | +5 ms and +10%  |      |
+| `lists.web.script.ms`      | Renderer script time from navigation to interactive                                       | apps/web | ms    | lower  | timing | +5 ms and +10%  |      |
+| `lists.web.layout.ms`      | Renderer layout and style time from navigation to interactive                             | apps/web | ms    | lower  | timing | +5 ms and +10%  |      |
+| `lists.web.long_tasks.ms`  | Long tasks summed from navigation to interactive                                          | apps/web | ms    | lower  | timing | +5 ms and +10%  |      |
+| `lists.web.heap.bytes`     | JavaScript heap in use once interactive, after a collection                               | apps/web | bytes | lower  | timing | +1 MiB and +10% |      |
+| `lists.web.dom.elements`   | Elements in the document once interactive                                                 | apps/web | count | lower  | timing | +50 and +10%    |      |
+| `lists.web.dom.rows`       | The list's rows in the DOM once interactive                                               | apps/web | count | lower  | timing | +10 and +10%    |      |
+| `lists.web.reads`          | Node operations the page sent from navigation to interactive                              | apps/web | count | lower  | timing | +2 and +10%     |      |
+| `lists.web.read.bytes`     | Response bytes of those operations                                                        | apps/web | bytes | lower  | timing | +4 KiB and +10% |      |
+| `lists.web.scroll.fps`     | Mean frames per second of a 2 s scroll from one end of the list to the other              | apps/web | count | higher | timing | -3 and -5%      |      |
+| `lists.web.scroll.dropped` | Frames longer than 25 ms during that scroll                                               | apps/web | count | lower  | timing | +2 and +10%     |      |
+| `lists.node.read.p95.ms`   | A list read's first page through the SDK on loopback, p95 of 10                           | apps/web | ms    | lower  | timing | +5 ms and +10%  |      |
+| `lists.node.read.bytes`    | The JSON bytes of that page                                                               | apps/web | bytes | lower  | timing | +1 KiB and +5%  |      |
+| `lists.cli.ms`             | A CLI list command, process start to exit, median of 3                                    | apps/web | ms    | lower  | timing | +10 ms and +10% |      |
+| `lists.cli.bytes`          | The bytes that command printed                                                            | apps/web | bytes | lower  | timing | +256 B and +5%  |      |
+
+How it measures:
+
+- **First row:** a script installed before the page's own stamps the moment
+  the target row first appears; it checks the last five matching rows only.
+- **After read:** that stamp minus the end of the last read the list depends
+  on (`session.list` for Sessions, `session.history.read` for a chat).
+- **Interactive:** the end of the last long task before a second with none.
+  Script, layout, heap and DOM are read at that point; the heap after a
+  collection.
+- **Reads:** every request the page sends to the Node, by operation, with
+  bytes and timing.
+- **Scroll:** one animation-frame-driven scroll from end to end in 2 s; a
+  chat scrolls from its newest message up.
+
+Caveats, as of 4 Dec 2026:
+
+- The stand-in Codex pages the chat as Codex pages a current thread
+  (`thread/turns/list`), two items a turn, so each page stays near 120 KB.
+  One record over 256 KiB ends the Node's Codex read process (the process
+  host's pending output bound), and the cleanup that follows can fence
+  Codex on the Node; a 1,000-item thread read as one record failed every
+  time. Whether real Codex pages reach that size is unverified. The chat
+  runs last, as its reads alone reach Codex.
+- Wall time on a loaded machine is noisy; the evidence records the load
+  average. Compare runs on one machine only.
 
 ### Suite `terminal`
 
