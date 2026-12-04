@@ -88,6 +88,50 @@ test.describe(
       await expect(rowOf(page, titleOf("question"))).toHaveCount(0);
     });
 
+    test("a status group folds and opens from its heading, by mouse or keyboard, and this browser remembers it", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await openIn(page, await projectUrl("web"));
+      await showPanel(page);
+      const group = (name: string) =>
+        sessionsOf(page).getByRole("region", { exact: true, name });
+      const heading = (name: string) =>
+        group(name).getByRole("button", {
+          name: new RegExp(`^${name} \\d+$`, "u"),
+        });
+      // Every group starts open, Needs you included.
+      await expect(heading("NEEDS YOU")).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+      await expect(heading("READY")).toHaveAttribute("aria-expanded", "true");
+      const ready = await group("READY").getByRole("link").count();
+      expect(ready).toBeGreaterThan(0);
+      // The keyboard folds READY: its rows go, its heading and count stay.
+      await heading("READY").focus();
+      await page.keyboard.press("Enter");
+      await expect(heading("READY")).toHaveAttribute("aria-expanded", "false");
+      await expect(heading("READY")).toContainText(String(ready));
+      await expect(group("READY").getByRole("link")).toHaveCount(0);
+      await expect(group("NEEDS YOU").getByRole("link")).not.toHaveCount(0);
+      // A reload keeps the fold: this browser stores it, not the Node.
+      await page.reload();
+      await showPanel(page);
+      await expect(heading("READY")).toHaveAttribute("aria-expanded", "false");
+      await expect(group("READY").getByRole("link")).toHaveCount(0);
+      await expect(heading("NEEDS YOU")).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+      // A press opens it again.
+      await heading("READY").click();
+      await expect(heading("READY")).toHaveAttribute("aria-expanded", "true");
+      await expect(group("READY").getByRole("link")).toHaveCount(ready);
+      await expectLayoutHolds(page);
+      expectQuiet(watched);
+    });
+
     test("each row's status line says where the Session stands", async ({
       page,
     }) => {
