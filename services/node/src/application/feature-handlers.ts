@@ -57,6 +57,7 @@ import { executePresentationRequest } from "../presentation/index.js";
 import { executePrincipalRequest } from "../principal/index.js";
 import { executeProjectInstructionsRequest } from "../project-instructions/index.js";
 import { executeProjectKnowledgeRequest } from "../project-knowledge/index.js";
+import { executeProjectPageRequest } from "../project-page/index.js";
 import {
   executeProjectMetadataRequest,
   executeProjectWorkspaceContainerRequest,
@@ -783,6 +784,15 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     ),
   projectMetadata: (services, request) =>
     executeProjectMetadataRequest(services.database, request),
+  projectPage: (services, request, context) =>
+    executeProjectPageRequest(
+      {
+        client: showAuthenticatedClientContext(services.profile),
+        database: services.database,
+      },
+      request,
+      context.invocationCredential,
+    ),
   projectWorkspace: (services, request) =>
     executeProjectWorkspaceRequest(services.database, request),
   provider: executeProviderControlRequest,

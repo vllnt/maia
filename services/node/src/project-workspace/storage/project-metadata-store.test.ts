@@ -559,3 +559,39 @@ it.effect("rejects revision overflow without mutation", () =>
     expect(rows(database, "project_metadata_previews")).toEqual([]);
   }),
 );
+
+it.effect("starts a created Project with its Home Page at revision 1", () =>
+  withDatabase((database) => {
+    const created = create(database);
+    const pages = database
+      .prepare(
+        "SELECT page_id AS pageId, slug, revision, state FROM project_pages WHERE project_id = ?",
+      )
+      .all(created.project.id);
+    expect(pages).toEqual([
+      {
+        pageId: `page_home_${created.project.id}`,
+        revision: 1,
+        slug: "home",
+        state: "active",
+      },
+    ]);
+    const revision = database
+      .prepare(
+        "SELECT operation, actor_json AS actor, snapshot_json AS snapshot FROM project_page_revisions",
+      )
+      .get();
+    expect(revision?.operation).toBe("project.create");
+    expect(JSON.parse(String(revision?.actor))).toEqual({
+      principal: { id: "node", kind: "node" },
+    });
+    expect(JSON.parse(String(revision?.snapshot)).blocks).toHaveLength(6);
+    expect(
+      database
+        .prepare(
+          "SELECT revision FROM aggregate_revisions WHERE aggregate_type = 'project_page'",
+        )
+        .all(),
+    ).toEqual([{ revision: 1 }]);
+  }),
+);

@@ -38,6 +38,7 @@ import {
 import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { insertHomePage } from "../../project-page/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
@@ -361,6 +362,7 @@ const insertRegisteredProject = (
   insertProjectRow(database, project, containerId);
 };
 
+/** A Project row and its Home Page, in the caller's transaction. */
 export const insertProjectRow = (
   database: DatabaseSync,
   raw: Project,
@@ -380,6 +382,7 @@ export const insertProjectRow = (
       project.updatedAt,
       containerId,
     );
+  insertHomePage(database, project.id, project.createdAt);
 };
 
 const repositoryLocationValues = (inspected: InspectedRepository) =>

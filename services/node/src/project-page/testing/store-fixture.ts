@@ -1,0 +1,149 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import type { ProjectPagePatchOp } from "@maiaos/protocol";
+import { Effect, Semaphore } from "effect";
+
+import {
+  makeSessionTestDatabase,
+  seedSessionTestProject,
+  sessionTestRecordedAt,
+} from "../../testing/database.js";
+import { sessionPageCaller } from "../application.js";
+import { makeProjectPageDatabaseOperations } from "../database-operations.js";
+import { homePageId, insertHomePage } from "../home.js";
+import type {
+  ProjectPageCaller,
+  ProjectPageRequest,
+  ProjectPageResult,
+} from "../stored/index.js";
+
+export const OPERATOR: ProjectPageCaller = {
+  actor: { principal: { id: "actor_local_user", kind: "person" } },
+  actorId: "actor_local_user",
+};
+
+/** A Session of `project_01`, spawned by `session_parent`. */
+export const SESSION_OF_PROJECT_01 = sessionPageCaller({
+  actorId: "actor_local_user",
+  agent: "builder",
+  parentChain: ["session_parent"],
+  projectId: "project_01",
+  sessionId: "session_child",
+});
+
+export const HOME_01 = homePageId("project_01");
+
+export type PageTestStore = {
+  readonly database: DatabaseSync;
+  readonly run: (
+    request: ProjectPageRequest,
+    caller?: ProjectPageCaller,
+  ) => Effect.Effect<ProjectPageResult, unknown>;
+};
+
+/**
+ * The Node's migrated database with `project_01` and `project_02`, each with
+ * the Home the migration gives an existing Project, and the Page operations
+ * with deterministic Page ids.
+ */
+export const makePageTestStore = Effect.gen(function* () {
+  const database = makeSessionTestDatabase();
+  seedSessionTestProject(database, "project_02");
+  insertHomePage(database, "project_01", sessionTestRecordedAt);
+  insertHomePage(database, "project_02", sessionTestRecordedAt);
+  const ids = { next: 0 };
+  const operations = makeProjectPageDatabaseOperations({
+    database,
+    makeId: Effect.sync(() => {
+      ids.next += 1;
+      return `test_${String(ids.next)}`;
+    }),
+    semaphore: yield* Semaphore.make(1),
+  });
+  return {
+    database,
+    run: (request, caller = OPERATOR) =>
+      operations.executeProjectPageRequest(caller, request),
+  } satisfies PageTestStore;
+});
+
+/** A `block.set` of a markdown block to `text`, expecting `expectedRevision`. */
+export const setText = (
+  blockId: string,
+  text: string,
+  expectedRevision = "1",
+): ProjectPagePatchOp => ({
+  blockId,
+  body: { text },
+  expectedRevision,
+  op: "block.set",
+  type: "markdown",
+});
+
+export const patch = (
+  commandId: string,
+  ops: readonly ProjectPagePatchOp[],
+  extra: {
+    readonly expectedStructureRevision?: string;
+    readonly pageId?: string;
+  } = {},
+): ProjectPageRequest => ({
+  method: "project.page.patch",
+  parameters: {
+    commandId,
+    ops,
+    pageId: extra.pageId ?? HOME_01,
+    projectId: "project_01",
+    ...(extra.expectedStructureRevision === undefined
+      ? {}
+      : { expectedStructureRevision: extra.expectedStructureRevision }),
+  },
+});
+
+export const showHome = (revision?: string): ProjectPageRequest => ({
+  method: "project.page.show",
+  parameters: {
+    projectId: "project_01",
+    slug: "home",
+    ...(revision === undefined ? {} : { revision }),
+  },
+});
+
+export const createRelease = (
+  commandId = "command_create",
+): ProjectPageRequest => ({
+  method: "project.page.create",
+  parameters: {
+    blocks: [
+      {
+        body: {
+          measuredAt: "2026-12-03T09:00:00.000Z",
+          unit: "min",
+          value: 12,
+        },
+        id: "blk_ci",
+        keeper: "agent:orchestrator",
+        purpose: "How long CI takes.",
+        type: "metric",
+      },
+    ],
+    commandId,
+    projectId: "project_01",
+    purpose: "What this release contains.",
+    slug: "release",
+    title: "Release",
+  },
+});
+
+/** The kind and payload of each Page event, oldest first. */
+export const pageEvents = (database: DatabaseSync) =>
+  database
+    .prepare(
+      `SELECT event_type AS kind, payload_json AS payload FROM domain_events
+       WHERE event_type LIKE 'project.page.%' ORDER BY rowid`,
+    )
+    .all()
+    .map((row) => {
+      const payload: unknown = JSON.parse(String(row.payload));
+      return { kind: String(row.kind), payload };
+    });
