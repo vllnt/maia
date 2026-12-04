@@ -115,30 +115,6 @@ jobs:
             echo "::error::Lingering is '$after' for the account after it was turned on; the installer refuses such an account (linger_disabled)."
             exit 1
           fi
-      - name: "TEMP diagnose: enable a unit in a nested user manager"
-        run: |
-          set -x
-          systemctl --version | head -2
-          uname -r
-          id
-          systemctl --user show-environment || true
-          d=/tmp/mc-diag; h=$d/h; r=$d/r
-          mkdir -p "$h/.config/systemd/user"; mkdir -m 700 "$r"
-          printf '[Unit]\nDescription=diag\n[Service]\nExecStart=/usr/bin/sleep 600\n[Install]\nWantedBy=default.target\n' > "$h/.config/systemd/user/diag.service"
-          systemd-run --user --quiet --unit=mc-diag-manager --collect -p Delegate=yes -p KillMode=mixed -p Type=notify --setenv=HOME=$h --setenv=XDG_RUNTIME_DIR=$r --setenv=PATH="$PATH" -- /usr/lib/systemd/systemd --user || true
-          systemctl --user status mc-diag-manager --no-pager || true
-          ls -la "$r" "$r/systemd" || true
-          export HOME=$h XDG_RUNTIME_DIR=$r; unset DBUS_SESSION_BUS_ADDRESS
-          systemctl --user is-system-running || true
-          systemctl --user show-environment || true
-          systemctl --user show -p UnitPath --no-pager || true
-          systemctl --user daemon-reload; echo reload=$?
-          systemctl --user enable diag.service; echo enable=$?
-          SYSTEMD_LOG_LEVEL=debug systemctl --user enable diag.service; echo enable2=$?
-          systemctl --user start diag.service; echo start=$?
-          journalctl --user -u mc-diag-manager --no-pager -n 50 || true
-          export HOME=/home/runner XDG_RUNTIME_DIR=/run/user/$(id -u)
-          systemctl --user stop mc-diag-manager || true
       # The input of the report's CI metrics, as the development guide builds
       # it: the pull request runs of the window, and for each rerun the jobs
       # that failed in its earlier attempts. The file stays outside the
