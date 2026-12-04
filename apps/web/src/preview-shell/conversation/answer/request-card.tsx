@@ -5,6 +5,14 @@ import { AnswerCard } from "./card";
 import { QuestionsCard } from "./questions-card";
 import type { PendingRequest, RequestReply } from "./request";
 
+/** The card's `recommended` prop: the id of the option the worker recommends, when it named one. */
+const recommendedOf = (
+  options: readonly { readonly id: string; readonly recommended?: true }[],
+): { readonly recommended?: string } => {
+  const recommended = options.find((option) => option.recommended === true);
+  return recommended === undefined ? {} : { recommended: recommended.id };
+};
+
 /**
  * The request a Session waits on, answered in the chat: an approval card,
  * the question card with the Node's options and a row for the person's own
@@ -30,6 +38,7 @@ export const RequestCard = ({
         onReply({ answer, kind: "answer" });
       }}
       options={request.options}
+      {...recommendedOf(request.options)}
       question={
         request.detail === undefined
           ? request.summary
