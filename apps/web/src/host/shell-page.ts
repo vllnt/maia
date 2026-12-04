@@ -33,6 +33,11 @@ import {
   makeBoot,
   shellLifecycleOf,
 } from "./boot";
+import {
+  makeShellUpdate,
+  type ShellUpdate,
+  shellUpdateCallsOf,
+} from "./update";
 
 /** What a page a shell hosts has beside its connection: the boot screen's program and what the shell offers. */
 export type ShellParts = {
@@ -41,6 +46,8 @@ export type ShellParts = {
   readonly capabilities: ShellCapabilities;
   /** Tells the shell the page mounted: the first run reports, every later run does nothing. */
   readonly reportReady: Effect.Effect<void>;
+  /** The update card's program, which runs for the window's life. */
+  readonly update: ShellUpdate;
 };
 
 /**
@@ -89,10 +96,29 @@ const pageOf = (connection: ConnectionService): PageConnection => ({
   runtime: ManagedRuntime.make(Layer.succeed(Connection, connection)),
 });
 
-/** The Nodes a shell lists, read through its own Node's registry. */
-const shellNodeList = (local: ConnectionService) =>
-  readNode((client, options) => client.listRemoteNodes({}, options)).pipe(
-    Effect.map(shellNodesOf),
+/** Passes once the boot screen finds the Node ready: at once when it already is. */
+const whenReady = (boot: Boot) =>
+  SubscriptionRef.changes(boot.state).pipe(
+    Stream.filter((state) => state.step === "ready"),
+    Stream.take(1),
+    Stream.runDrain,
+  );
+
+/**
+ * The Nodes a shell lists, read through its own Node's registry once that
+ * Node is ready: a read while the shell still sets it up or starts it would
+ * find no Node and show it as offline until the next read.
+ */
+const shellNodeList = (local: ConnectionService, boot: Boot) =>
+  Effect.andThen(
+    whenReady(boot),
+    readNode((client, options) => client.listRemoteNodes({}, options)),
+  ).pipe(Effect.map(shellNodesOf), Effect.provideService(Connection, local));
+
+/** Whether the local Node reports that an update would interrupt nothing (D-410). */
+const nodeIdleOf = (local: ConnectionService) =>
+  readNode((client, options) => client.showNodeUpdateStatus(options)).pipe(
+    Effect.map((status) => status.idle),
     Effect.provideService(Connection, local),
   );
 
@@ -125,7 +151,7 @@ const shellPagesOf = (
   shell: ShellParts,
   local: PageConnection,
 ): NodeSwitch<HostPage> => {
-  const list = shellNodeList(local.connection);
+  const list = shellNodeList(local.connection, shell.boot);
   const nodes: NodeSwitch<HostPage> = makeNodeSwitch(
     LOCAL_SHELL_NODE,
     (entry) => {
@@ -161,15 +187,25 @@ export const makeShellPage = (
     const boot = yield* makeBoot(lifecycle);
     const reportReady = yield* Effect.cached(Effect.ignore(lifecycle.ready));
     const local = pageOf(makeShellConnection(bridge));
+    const update = yield* makeShellUpdate(
+      shellUpdateCallsOf(bridge.command),
+      nodeIdleOf(local.connection),
+    );
     local.runtime.runFork(
       Effect.all(
-        [boot.run, signedInWhileReady(boot, local.connection.status)],
-        {
-          concurrency: "unbounded",
-        },
+        [
+          boot.run,
+          signedInWhileReady(boot, local.connection.status),
+          update.follow,
+        ],
+        { concurrency: "unbounded" },
       ),
     );
-    return shellPagesOf(bridge, { boot, capabilities, reportReady }, local);
+    return shellPagesOf(
+      bridge,
+      { boot, capabilities, reportReady, update },
+      local,
+    );
   });
 
 /** The shell's page of this window, which React reads through `useSyncExternalStore`. */

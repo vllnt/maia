@@ -28,7 +28,12 @@ import {
 import { makeWebhooksDatabaseOperations } from "../webhooks/index.js";
 
 import { executeSessionPrincipalRequest } from "./session-request.js";
-import { driver, launchedCodingLead } from "./testing/orchestrator.js";
+import {
+  driver,
+  launched,
+  launchedCodingLead,
+  setGuards,
+} from "./testing/orchestrator.js";
 import {
   sessionPrincipalFixture,
   sessionPrincipalFixtureWithHeadroom,
@@ -924,11 +929,13 @@ describe("a Session principal's Project list", () => {
           {
             approvals: {} as never,
             board: {} as never,
+            capsAdmitChild: unused,
             createChild: unused,
             driveChild: unused,
             goals: {} as never,
             mailbox: {} as never,
             readLineage: unused,
+            readSubtree: unused,
             searchProjectKnowledge: unused,
             secretRecords: {} as never,
             sessions: {
@@ -972,5 +979,45 @@ describe("a Session principal's Project list", () => {
           ["session_sibling", undefined, undefined],
         ]);
       }),
+  );
+});
+
+/** Each child an orchestrator creates, with the account and model it names. */
+const CHILDREN = [
+  ["command_codex_child", "codex-cli", "gpt-5.5"],
+  ["command_claude_child", "claude-code", "sonnet"],
+] as const;
+
+describe("an orchestrator Session's children that name a model", () => {
+  it.effect(
+    "creates a Codex and a Claude Code child that each run the model it names",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
+        const lead = yield* launched(fixture, "command_lead", "orchestrator");
+        yield* Effect.forEach(CHILDREN, ([commandId, executor, model]) =>
+          Effect.gen(function* () {
+            const connectionId = yield* fixture.connection(3, { executor });
+            const child = yield* driver(fixture, lead).create(commandId, {
+              connectionId,
+              model,
+            });
+            const shown = yield* fixture.asSession(lead.credential, {
+              method: "session.show",
+              parameters: { sessionId: child.id },
+            });
+            expect(shown).toMatchObject({
+              ok: true,
+              result: {
+                session: {
+                  executor: { connectionId, kind: executor, model },
+                  parentSessionId: lead.sessionId,
+                },
+              },
+            });
+          }),
+        );
+      }).pipe(Effect.scoped),
   );
 });

@@ -1,4 +1,5 @@
 import {
+  MAX_HISTORY_MESSAGE_IMAGES,
   MAX_HISTORY_TEXT_CHARACTERS,
   type SessionHistoryMessage,
 } from "@maiaos/protocol";
@@ -13,9 +14,6 @@ const TOOL_SUMMARY_CHARACTERS = 200;
 type Entry = Omit<SessionHistoryMessage, "index" | "text" | "truncated"> & {
   readonly text: string;
 };
-
-/** The most images one message counts, as the history schema bounds it. */
-const MOST_IMAGES = 999;
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -39,7 +37,7 @@ const finish = (
   return {
     ...(entry.images === undefined || entry.images === 0
       ? {}
-      : { images: Math.min(entry.images, MOST_IMAGES) }),
+      : { images: Math.min(entry.images, MAX_HISTORY_MESSAGE_IMAGES) }),
     index,
     role: entry.role,
     text: truncated

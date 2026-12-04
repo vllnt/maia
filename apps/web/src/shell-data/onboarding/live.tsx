@@ -324,7 +324,9 @@ const Onboarding = () => {
         <ExecutorsStep {...accounts} view={executorsOf(reading)} />
       ) : null}
       {step === "import" ? <ImportStep {...imports} /> : null}
-      {step === "projects" ? <ProjectsStep {...projects} /> : null}
+      {step === "projects" ? (
+        <ProjectsStep {...projects} onFound={refresh} />
+      ) : null}
       {step === "machines" ? (
         <MachinesStep {...machines} view={machinesOf(reading)} />
       ) : null}

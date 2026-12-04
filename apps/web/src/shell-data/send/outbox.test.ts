@@ -326,6 +326,27 @@ describe("deliver", () => {
     });
     expect(node.methods()).toEqual(["turn.queue.list", "turn.send"]);
   });
+
+  it("says a steer with files started a turn when nothing runs, and sends it now when one does", async () => {
+    const attachments = [
+      { data: "iVBORw0KGgo=", mediaType: "image/png", name: "a.png" },
+    ];
+    const idle = makeNode();
+    expect(
+      await runOn(
+        idle,
+        deliver(SESSION, { attachments, mode: "steer", text: "Look" }),
+      ),
+    ).toMatchObject({ success: "started" });
+    expect(idle.sent("turn.send")[0]?.delivery).toBeUndefined();
+    const busy = makeNode({ running: true });
+    await runOn(
+      busy,
+      deliver(SESSION, { attachments, mode: "steer", text: "Look" }),
+    );
+    expect(busy.methods()).toEqual(["turn.queue.list", "turn.send"]);
+    expect(busy.sent("turn.send")[0]).toMatchObject({ delivery: "now" });
+  });
 });
 
 describe("cancelQueued", () => {

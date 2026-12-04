@@ -17,7 +17,11 @@ import {
 } from "../session/turn/application/index.js";
 
 import type { ControlServices } from "./control-services.js";
-import { startParentWake, turnRequestServices } from "./feature-handlers.js";
+import {
+  startConnectionUpkeep,
+  startParentWake,
+  turnRequestServices,
+} from "./feature-handlers.js";
 import { controlServices, type NodeApiResources } from "./node-api.js";
 import { executeRoutinePrincipalRequest } from "./routine-request.js";
 
@@ -109,4 +113,5 @@ export const startSessionWakes = (resources: NodeApiResources) =>
   }).pipe(
     Effect.andThen(startGithubWatcher(controlServices(resources))),
     Effect.andThen(startParentWake(controlServices(resources))),
+    Effect.andThen(startConnectionUpkeep(controlServices(resources))),
   );

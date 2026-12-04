@@ -9,6 +9,8 @@ export {
   type MaiaFeaturePrimitive,
   type MaiaFeatureRiskPolicy,
   type MaiaFeatureSdkBinding,
+  type MaiaFeatureSessionTool,
+  type MaiaFeatureSessionToolGroup,
   type MaiaFeatureSourceReference,
   type MaiaFeatureVoiceActionBinding,
   type MaiaOperationsFeature,

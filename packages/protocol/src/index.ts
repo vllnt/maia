@@ -373,6 +373,8 @@ export {
   coordinatorToolName,
   type CoordinatorToolOperation,
   operationParametersJsonSchemas,
+  type SessionToolFacts,
+  showSessionTools,
   type WorkerToolDefinition,
   workerToolDefinitions,
 } from "./coordinator-tool/index.js";
@@ -392,6 +394,7 @@ export {
   MAX_DISCOVERY_PAGE_SIZE,
   MAX_DISCOVERY_ROOTS,
   MAX_DISCOVERY_WINDOW_DAYS,
+  MAX_HISTORY_MESSAGE_IMAGES,
   MAX_HISTORY_PAGE_SIZE,
   MAX_HISTORY_TEXT_CHARACTERS,
   SESSION_DETACHED_ERROR_CODE,
@@ -620,6 +623,26 @@ export {
   type SessionPausePreviewResult,
   sessionPausePreviewResultSchema,
 } from "./goal/index.js";
+export {
+  type HarnessChangeBlockedReason,
+  type HarnessChangePreview,
+  type HarnessInstallConfirmParameters,
+  harnessInstallConfirmParametersSchema,
+  type HarnessInstallConfirmResult,
+  harnessInstallConfirmResultSchema,
+  type HarnessInstallPreviewParameters,
+  harnessInstallPreviewParametersSchema,
+  type HarnessInstallPreviewResult,
+  harnessInstallPreviewResultSchema,
+  type HarnessUpdateConfirmParameters,
+  harnessUpdateConfirmParametersSchema,
+  type HarnessUpdateConfirmResult,
+  harnessUpdateConfirmResultSchema,
+  type HarnessUpdatePreviewParameters,
+  harnessUpdatePreviewParametersSchema,
+  type HarnessUpdatePreviewResult,
+  harnessUpdatePreviewResultSchema,
+} from "./harness/install/index.js";
 export {
   INSTALLED_HARNESS_LIST_SCHEMA_VERSION,
   type InstalledHarnessDisplayName,
@@ -1983,6 +2006,15 @@ export {
   sessionTurnStatusSchema,
 } from "./session-stream/index.js";
 export {
+  SESSION_TOOL_GROUP_IDS,
+  SESSION_TOOL_GROUPS,
+  type SessionToolGroup,
+  type SessionToolsShowParameters,
+  sessionToolsShowParametersSchema,
+  type SessionToolsShowResult,
+  sessionToolsShowResultSchema,
+} from "./session-tool/index.js";
+export {
   SKILLS_SYNC_AGGREGATE_TYPE,
   SKILLS_SYNC_LIMITS,
   type SkillsSyncConfirmParameters,
@@ -2202,8 +2234,10 @@ export {
 export {
   base64ByteLength,
   detectTurnAttachmentMediaType,
+  isPlainTurnAttachmentName,
   MAX_SESSION_PENDING_TURNS,
   MAX_TURN_ATTACHMENT_BYTES,
+  MAX_TURN_ATTACHMENT_NAME_LENGTH,
   MAX_TURN_ATTACHMENTS,
   MAX_TURN_INPUT_BYTES,
   MAX_TURN_QUEUE_PREVIEW_BYTES,

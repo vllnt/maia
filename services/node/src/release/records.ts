@@ -164,6 +164,28 @@ const hasRequiredPackages = (tarballs: readonly ReleaseTarball[]): boolean =>
   );
 
 /**
+ * The tarballs an install record lists, with the package each one holds. A
+ * record that names a file that is not a package tarball of its version, or
+ * lacks a required package, describes no tree this build installed.
+ */
+export const tarballsOfRecord = (
+  record: InstallRecord,
+): Effect.Effect<readonly ReleaseTarball[], NodeRuntimeError> => {
+  const tarballs = record.tarballs.flatMap(({ name, sha256 }) => {
+    const packageId = tarballPackage(name, record.version);
+    return packageId === undefined ? [] : [{ name, packageId, sha256 }];
+  });
+  return tarballs.length === record.tarballs.length &&
+    hasRequiredPackages(tarballs)
+    ? Effect.succeed(tarballs)
+    : Effect.fail(
+        refuse(
+          `The install record of ${record.version} lists a file that is not one of its package tarballs, or misses a package.`,
+        ),
+      );
+};
+
+/**
  * Reads a release's `SHA256SUMS`: the install project and one tarball per package at
  * this version, and nothing else. A file the build did not list, a name
  * listed twice or a missing package marks a different release.

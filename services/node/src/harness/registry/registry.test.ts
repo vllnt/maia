@@ -422,6 +422,7 @@ it.effect(
         "permissions:refused:permissions",
       ]);
       expect(at("codex-cli", codex?.from)).toEqual([
+        "compact:mutating",
         "goal:mutating",
         "review:read-only",
         "cd:refused:working-directory",

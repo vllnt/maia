@@ -64,6 +64,10 @@ import {
   goalResultEffectSchema,
 } from "../goal/effect-schema.js";
 import {
+  harnessInstallRequestEffectSchema,
+  harnessInstallResultEffectSchema,
+} from "../harness/install/effect-schema.js";
+import {
   installedHarnessListResultEffectSchema,
   installedHarnessRequestPayloadEffectSchema,
 } from "../harness/installed/effect-schema.js";
@@ -177,6 +181,10 @@ import {
   projectGuardResultEffectSchema,
 } from "../session-guard/effect-schema.js";
 import {
+  sessionToolsRequestPayloadEffectSchema,
+  sessionToolsShowResultEffectSchema,
+} from "../session-tool/effect-schema.js";
+import {
   skillsSyncRequestEffectSchema,
   skillsSyncResultEffectSchema,
 } from "../skills-sync/effect-schema.js";
@@ -246,6 +254,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   approvalRequestEffectSchema,
   invocationContextRequestPayloadEffectSchema,
   installedHarnessRequestPayloadEffectSchema,
+  harnessInstallRequestEffectSchema,
   Schema.Struct({
     method: Schema.Literal("node.status"),
     parameters: emptyParametersEffectSchema,
@@ -289,6 +298,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   providerRequestPayloadEffectSchema,
   runtimeRequestPayloadEffectSchema,
   secretOperationRequestEffectSchema,
+  sessionToolsRequestPayloadEffectSchema,
   sessionRequestPayloadEffectSchema,
   sessionPlacementShowRequestEffectSchema,
   sessionDefaultsShowRequestEffectSchema,
@@ -621,6 +631,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof approvalResultEffectSchema,
   typeof invocationContextSuccessResultEffectSchema,
   typeof installedHarnessListResultEffectSchema,
+  typeof harnessInstallResultEffectSchema,
   typeof localNodeStatusResultEffectSchema,
   typeof localNodeShutdownResultEffectSchema,
   typeof monitorBootstrapCreateResultEffectSchema,
@@ -649,6 +660,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof providerPoolListResultEffectSchema,
   typeof runtimeProbeResultEffectSchema,
   typeof secretOperationResultEffectSchema,
+  typeof sessionToolsShowResultEffectSchema,
   typeof sessionSuccessResultEffectSchema,
   typeof sessionPlacementShowResultEffectSchema,
   typeof sessionDefaultsShowResultEffectSchema,
@@ -680,6 +692,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     approvalResultEffectSchema,
     invocationContextSuccessResultEffectSchema,
     installedHarnessListResultEffectSchema,
+    harnessInstallResultEffectSchema,
     localNodeStatusResultEffectSchema,
     localNodeShutdownResultEffectSchema,
     monitorBootstrapCreateResultEffectSchema,
@@ -708,6 +721,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     providerPoolListResultEffectSchema,
     runtimeProbeResultEffectSchema,
     secretOperationResultEffectSchema,
+    sessionToolsShowResultEffectSchema,
     sessionSuccessResultEffectSchema,
     sessionPlacementShowResultEffectSchema,
     sessionDefaultsShowResultEffectSchema,

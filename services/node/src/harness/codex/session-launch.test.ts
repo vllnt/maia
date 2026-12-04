@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { codexInstructions, codexWorkerArguments } from "./session-launch.js";
+import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+
+import {
+  codexHostLaunch,
+  codexInstructions,
+  codexWorkerArguments,
+} from "./session-launch.js";
 
 const sandbox = { denials: [], reads: [] };
 const grants = {
@@ -52,5 +58,44 @@ describe("Codex worker instructions", () => {
         codexWorkerArguments([], { access: "read", sandbox }),
       ),
     ).toEqual([]);
+  });
+
+  it("gives a host-authority app-server the Project's instructions ahead of the Agent's as developer instructions", () => {
+    const project =
+      '<maia-project-instructions project="project_01" revision="2">\nRun the tests.\n</maia-project-instructions>';
+    const base = {
+      access: "read",
+      commandId: "command_codex_host",
+      executor: { connectionId: "connection_codex", kind: "codex-cli" },
+      hostAuthority: {},
+      nodePrivateRoot: "/state",
+      request: { kind: "start" },
+      sessionId: "session_codex_host",
+      workingDirectory: "/home/user/checkout",
+      workspaceId: "workspace_codex",
+    } as ExecutorSessionActivationInput;
+    const host = (activation: ExecutorSessionActivationInput) =>
+      developerInstructions(
+        codexHostLaunch({
+          activation,
+          base: {},
+          executable: "/usr/bin/codex",
+          prefixArguments: [],
+          workerMcp: { args: ["mcp", "--worker"], command: "/bin/sh" },
+        }).arguments_,
+      );
+    expect(
+      host({
+        ...base,
+        executor: { ...base.executor, instruction: "Report only defects." },
+        projectInstructions: project,
+      }),
+    ).toEqual([
+      `developer_instructions=${JSON.stringify(`${project}\n\nReport only defects.`)}`,
+    ]);
+    expect(host({ ...base, projectInstructions: project })).toEqual([
+      `developer_instructions=${JSON.stringify(project)}`,
+    ]);
+    expect(host(base)).toEqual([]);
   });
 });
