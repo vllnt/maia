@@ -123,22 +123,50 @@ test.describe(
           message: words,
         });
         await openIn(page, await projectUrl("web"));
-        // Below 640 px the Needs you list drops the line and keeps the title.
-        if (!isMobile(page)) {
-          const waiting = page
-            .getByRole("region", { name: /^Needs you/u })
-            .getByRole("listitem")
-            .filter({ hasText: titleOf("broken") });
-          await expect(waiting.getByText(busy)).toHaveAttribute(
-            "title",
-            `${busy}\n${words}`,
-          );
-        }
+        // The Needs you list says why at every width, in red for a failure.
+        const waiting = page
+          .getByRole("region", { name: /^Needs you/u })
+          .getByRole("listitem")
+          .filter({ hasText: titleOf("broken") });
+        await expect(waiting.getByText(busy)).toHaveAttribute(
+          "title",
+          `${busy}\n${words}`,
+        );
+        await expect(waiting.getByText(busy)).toHaveClass(
+          /--status-failed-text/u,
+        );
         await showPanel(page);
         await expect(
           rowOf(page, titleOf("broken")).getByText(busy),
         ).toHaveAttribute("title", `${busy}\n${words}`);
         await expectLayoutHolds(page);
+      },
+    );
+
+    test(
+      "the Project page says why a Session waits on the person, and one press opens it to answer",
+      { tag: "@flow:session-question" },
+      async ({ page }) => {
+        const watched = watchPage(page);
+        await openQuestion();
+        await openIn(page, await projectUrl("docs"));
+        const waiting = page
+          .getByRole("region", { name: /^Needs you/u })
+          .getByRole("listitem")
+          .filter({ hasText: titleOf("question") });
+        const reason = waiting.getByText("Asked you a question", {
+          exact: true,
+        });
+        await expect(reason).toBeVisible();
+        await expect(reason).toHaveClass(/--status-needs-you/u);
+        await waiting.getByRole("link").or(waiting.getByRole("button")).click();
+        await expect(page).toHaveURL(
+          new RegExp(`/s/${idOf(await seededOf(), "question")}`, "u"),
+        );
+        await expect(
+          page.getByText("Ship the docs today?").first(),
+        ).toBeVisible();
+        expectQuiet(watched);
       },
     );
 

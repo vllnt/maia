@@ -41,6 +41,43 @@ describe("the dock's Automation", () => {
     const html = renderToStaticMarkup(<AutomationPane agents={[]} />);
     expect(html).toContain("No Agents in this Project yet.");
   });
+
+  it("says why an Agent waits on the person, in its tone, and turns its Chat link into Answer", () => {
+    const html = renderToStaticMarkup(
+      <HomePane
+        agentHref={(id) => `/preview/w/home/a/${id}`}
+        agents={[
+          {
+            id: "asks",
+            name: "Asks",
+            scope: { kind: "project" },
+            state: "needs-you",
+            waiting: { line: "Asked you a question", tone: "needs-you" },
+          },
+          {
+            id: "broke",
+            name: "Broke",
+            scope: { kind: "project" },
+            state: "needs-you",
+            waiting: { line: "Failed", tone: "failed" },
+          },
+          { id: "calm", name: "Calm", scope: { kind: "project" } },
+        ]}
+        sessions={null}
+      />,
+    );
+    expect(html).toMatch(
+      /class="[^"]*--status-needs-you[^"]*" title="Asked you a question">Asked you a question</u,
+    );
+    expect(html).toMatch(
+      /class="[^"]*--status-failed-text[^"]*" title="Failed">Failed</u,
+    );
+    expect(html).toContain('aria-label="Answer Asks" class=');
+    expect(html).toContain('href="/preview/w/home/a/asks"');
+    expect(html).toContain('aria-label="Answer Broke"');
+    expect(html).toContain('aria-label="Chat with Calm"');
+    expect(html).toContain("This Project");
+  });
 });
 
 describe("the Routines on a Project's Automation", () => {

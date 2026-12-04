@@ -47,6 +47,7 @@ import { formatShortcut, newSessionKeysOf } from "../topbar";
 import { UsageOf } from "../usage-slot";
 
 import { useRailAgents } from "./rail-agents";
+import { useRailNewProject } from "./rail-new-project";
 import { usageLevelOf } from "./usage-level";
 import { useIsDesktopApp, useIsMac, workspaceIdOf } from "./use-frame";
 
@@ -68,6 +69,7 @@ export const RailRegion = ({ store }: { readonly store: PreviewStore }) => {
   // A first read that failed leaves no Projects to count: the rail says "—", never "0".
   const failed = useShellStatus() === "failed";
   const agents = useRailAgents(store);
+  const newProject = useRailNewProject(store);
   const custom = useRailCustom((path) => {
     navigate(path);
   });
@@ -102,6 +104,7 @@ export const RailRegion = ({ store }: { readonly store: PreviewStore }) => {
             onNavigate={(target) => {
               navigate(hrefOf(target));
             }}
+            onNewProject={newProject.handleOpen}
             onSearch={() => {
               store.openLauncher();
             }}
@@ -114,6 +117,7 @@ export const RailRegion = ({ store }: { readonly store: PreviewStore }) => {
         </RailActionsProvider>
       </div>
       {agents.dialogs}
+      {newProject.sheet}
     </div>
   );
 };
