@@ -130,27 +130,14 @@ export class CodexFileChanges {
   }
 }
 
-/**
- * The request a person reads: the fields of the conversation's worker ask
- * this module fills, taken from the protocol so the module imports nothing
- * of the harness's own.
- */
-type HostApprovalAsk = Pick<
-  Approval,
-  | "executor"
-  | "forSessionOffered"
-  | "kind"
-  | "reason"
-  | "sessionId"
-  | "summary"
-  | "turnId"
-  | "workspaceId"
->;
-
 type AskBase = Pick<
-  HostApprovalAsk,
+  Approval,
   "executor" | "sessionId" | "turnId" | "workspaceId"
 >;
+
+/** The worker ask this module fills, from the protocol, outside the harness's type cycle. */
+type HostApprovalAsk = AskBase &
+  Pick<Approval, "forSessionOffered" | "kind" | "reason" | "summary">;
 
 const commandAsk = (
   parameters: unknown,
