@@ -62,6 +62,7 @@ process.stdin.on("data", (chunk) => {
       if (mode === "ask-patch") send({ id: "server_1", method: "item/fileChange/requestApproval", params: { ...ids, grantRoot: "/outside", itemId: "call_patch", startedAtMs: 1 } });
       const question = { header: "Database", id: "db", options: [{ description: "", label: "Postgres" }, { description: "", label: "SQLite" }], question: "Which one?" };
       if (mode === "ask-question") send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question] } });
+      if (mode === "ask-questions") send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question, { header: "Port", id: "port", isOther: true, options: [{ description: "", label: "3000" }, { description: "", label: "4000" }], question: "Which port?" }] } });
       // Codex 0.160 outside Plan mode: the blocking tool only with its feature on, else a non-blocking message.
       if (mode === "ask-question-default") {
         if (argv.includes("default_mode_request_user_input")) send({ id: "server_1", method: "item/tool/requestUserInput", params: { ...ids, isBlocking: true, itemId: "call_q", questions: [question] } });
