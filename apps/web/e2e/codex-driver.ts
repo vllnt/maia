@@ -4,6 +4,33 @@
  */
 export const CODEX_DRIVER_VERSION = "0.153.4";
 
+/** The models the stand-in lists, in its order; it hides a third, as Codex hides some. */
+export const CODEX_DRIVER_MODELS = ["gpt-stand-in-large", "gpt-stand-in-small"];
+
+const CODEX_DRIVER_MODEL_ENTRIES = [
+  {
+    displayName: "Stand-in large",
+    hidden: false,
+    id: "large",
+    isDefault: true,
+    model: "gpt-stand-in-large",
+  },
+  {
+    displayName: "Stand-in small",
+    hidden: false,
+    id: "small",
+    isDefault: false,
+    model: "gpt-stand-in-small",
+  },
+  {
+    displayName: "Stand-in hidden",
+    hidden: true,
+    id: "hidden",
+    isDefault: false,
+    model: "gpt-stand-in-hidden",
+  },
+];
+
 /**
  * TEST INFRASTRUCTURE. The source of a stand-in for the Codex app-server: the
  * JSON lines the Node exchanges with it to start a Session, run a turn and
@@ -28,6 +55,12 @@ export const CODEX_DRIVER_VERSION = "0.153.4";
  * A turn whose input carries images keeps them on its user message, as
  * Codex does, and its reply names their media types after the words
  * ("Heard: <words> [images: image/png]"), so a test sees what reached it.
+ *
+ * It lists two models and a hidden one (`model/list`, {@link
+ * CODEX_DRIVER_MODELS}). Launched with a model (`-c model="<id>"`), its
+ * replies end with that model ("Heard: <words> [model: <id>]"), so a test
+ * sees which model reached the CLI. A launch model named `unserved-…` fails
+ * every turn the way Codex refuses a model its provider does not serve.
  */
 export const CODEX_DRIVER_SOURCE = `
 const { existsSync, readFileSync, writeFileSync } = require("node:fs");
@@ -50,6 +83,7 @@ const answers = {
   "account/read": () => ({ account: { planType: "pro", type: "chatgpt" }, requiresOpenaiAuth: true }),
   initialize: () => ({ codexHome: "/private/codex", platformFamily: "unix", platformOs: "linux", userAgent: "maia_node/${CODEX_DRIVER_VERSION} (test)" }),
   "mcpServerStatus/list": () => ({ data: [], nextCursor: null }),
+  "model/list": () => ({ data: ${JSON.stringify(CODEX_DRIVER_MODEL_ENTRIES)}, nextCursor: null }),
   "thread/list": () => ({ data: [], nextCursor: null }),
   "thread/read": ({ includeTurns, threadId }) => ({ thread: { historyMode: "legacy", id: threadId, ...(includeTurns ? { turns: [{ id: "turn_web", items: stateOf(threadId).items }] } : {}) } }),
   "thread/resume": ({ threadId }) => open(threadId),
@@ -81,13 +115,21 @@ const reply = (threadId, turnId, text) => {
   send({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
 };
 const imagesOf = (params) => (params.input ?? []).filter((part) => part.type === "image" && typeof part.url === "string");
-const heardOf = (words, images) => images.length === 0 ? "Heard: " + words : "Heard: " + words + " [images: " + images.map((part) => part.url.slice(5, part.url.indexOf(";"))).join(", ") + "]";
+const launchModel = process.argv.slice(2).map((argument) => /^model="(.+)"$/u.exec(argument)?.[1]).find((model) => model !== undefined);
+const modelNote = launchModel === undefined ? "" : " [model: " + launchModel + "]";
+const heardOf = (words, images) => (images.length === 0 ? "Heard: " + words : "Heard: " + words + " [images: " + images.map((part) => part.url.slice(5, part.url.indexOf(";"))).join(", ") + "]") + modelNote;
 const run = (turnId, { threadId, ...params }) => {
   const words = wordsOf(params);
   const images = imagesOf(params);
   const state = stateOf(threadId);
   save(threadId, { ...state, items: [...state.items, { content: [{ text: words, type: "text" }, ...images.map(({ url }) => ({ type: "image", url }))], id: nextId("item"), type: "userMessage" }] });
   usage(threadId, turnId, words);
+  if (launchModel?.startsWith("unserved-")) {
+    const refusal = { message: "The model '" + launchModel + "' does not exist or you do not have access to it." };
+    send({ method: "error", params: { error: refusal, threadId, turnId, willRetry: false } });
+    send({ method: "turn/completed", params: { threadId, turn: { error: refusal, id: turnId, status: "failed" } } });
+    return;
+  }
   if (words.startsWith("Fail:")) {
     send({ method: "error", params: { error: { message: "The stand-in failed the turn." }, threadId, turnId, willRetry: false } });
     send({ method: "turn/completed", params: { threadId, turn: { error: { message: "The stand-in failed the turn." }, id: turnId, status: "failed" } } });
