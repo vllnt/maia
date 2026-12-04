@@ -28,15 +28,18 @@ export type LaunchedNode = {
 /**
  * Starts this machine's Node for a profile in the background: through its
  * service manager when the profile has a background service, otherwise as a
- * process that outlives the command. Closing the scope never stops it.
+ * process that outlives the command, once that `maia-node` reports
+ * `version`, this CLI's own. Closing the scope never stops it.
  */
 export type StartLocalNode = (
-  profile?: string,
+  profile: string | undefined,
+  version: string,
 ) => Effect.Effect<LaunchedNode, LocalNodeLaunchError, Scope.Scope>;
 
 const NODE_EXECUTABLE = "maia-node";
 /** `launchctl` and `systemctl` each get 30 s from `maia-node service start`. */
 const SERVICE_DEADLINE = "35 seconds";
+const VERSION_DEADLINE = "10 seconds";
 const EXIT_USAGE = 64;
 
 const profileArguments = (profile?: string): readonly string[] =>
@@ -184,6 +187,43 @@ const startedService = (profile: string | undefined) =>
     }),
   );
 
+/** The version `maia-node --version` prints, or none when it fails. */
+const nodeVersion = Effect.gen(function* () {
+  const handle = yield* ChildProcess.make(NODE_EXECUTABLE, ["--version"], {
+    extendEnv: true,
+    stderr: "ignore",
+    stdin: "ignore",
+    stdout: "pipe",
+  });
+  const [stdout, code] = yield* Effect.all(
+    [text(handle.stdout), Effect.map(handle.exitCode, Number)],
+    { concurrency: "unbounded" },
+  );
+  return code === 0 ? stdout.trim() : undefined;
+}).pipe(
+  Effect.scoped,
+  Effect.mapError(launchFailed),
+  Effect.timeoutOrElse({
+    duration: VERSION_DEADLINE,
+    orElse: () => Effect.void,
+  }),
+);
+
+/**
+ * The first `maia-node` on the `PATH` may belong to another install, such as
+ * an older global one, so a start refuses any version but this CLI's own.
+ */
+const matchingNode = (version: string) =>
+  Effect.flatMap(nodeVersion, (found) =>
+    found === version
+      ? Effect.void
+      : Effect.fail(
+          failure(
+            `The '${NODE_EXECUTABLE}' first on the PATH is ${found === undefined || found === "" ? "of an unknown version" : `version ${found}`}, not ${version} like this maia, so this command starts no Node. Install the matching Node with 'pnpm add -g @maiaos/node@${version}', or put the folder of the matching ${NODE_EXECUTABLE} first on the PATH.`,
+          ),
+        ),
+  );
+
 /** Starts `maia-node` detached, with no standard streams, and lets it go. */
 const spawnNode = (profile: string | undefined) =>
   Effect.gen(function* () {
@@ -204,15 +244,16 @@ const spawnNode = (profile: string | undefined) =>
 /**
  * Starts the Node through its background service when the profile has one, so
  * the Node keeps the service's pinned release, entry and environment, and
- * the manager restarts it. Without one it launches `maia-node` detached: the
- * Node writes its own log, and its profile lock refuses a second Node.
+ * the manager restarts it. Without one it launches `maia-node` detached, once
+ * it reports this CLI's version: the Node writes its own log, and its profile
+ * lock refuses a second Node.
  */
-export const startLocalNode: StartLocalNode = (profile) =>
+export const startLocalNode: StartLocalNode = (profile, version) =>
   startedService(profile).pipe(
     Effect.flatMap((installed) =>
       installed
         ? Effect.succeed<LaunchedNode>({ exited: Effect.never, via: "service" })
-        : spawnNode(profile),
+        : Effect.andThen(matchingNode(version), spawnNode(profile)),
     ),
     Effect.provide(spawner),
   );

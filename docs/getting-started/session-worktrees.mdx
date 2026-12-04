@@ -5,6 +5,16 @@ description: A coding Session works in its own Git worktree. Its setup script ru
 
 A coding Session works in its own Git worktree on its own branch, so two Sessions of one Project never write to the same files. The Project can name a setup script that prepares each new worktree (install dependencies, generate files). These commands are a source candidate: built and tested, but not release-qualified.
 
+## Ask for a worktree with `--base`
+
+Only a Session created with `--base` gets a worktree and may write. Without it, a sandboxed executor Session is a reading Session: it reads its Workspace and changes nothing, and a turn that asked for an edit still completes, with the agent saying it cannot write.
+
+```sh
+maia session create --harness codex-cli --base HEAD --text 'Fix the build'
+```
+
+`maia session create` and `maia session show` print the difference on the `access` line: `write (own worktree)` for a coding Session, `read-only (no worktree: create with --base to write)` for a reading one. In JSON, a reading Session's record has no `worktree`. A host-authority Session (`--host-authority`) has no `access` line: it runs outside the Maia sandbox in the folder you name.
+
 ## Name a setup script
 
 Put a `setup` command in the Project's `.maia/worktree.json`:
@@ -95,7 +105,7 @@ A Node that finds no `bwrap` on its `PATH` refuses to run the script and fails t
 
 ## Keep unsaved work
 
-When a Session is archived, the Node commits its dirty and untracked files to the Session's branch and leaves them in the worktree, so the work stays reachable after the worktree is pruned. An archived worktree stays for an hour before the Node prunes it, and it never prunes a worktree with uncommitted changes.
+When a Session is archived, the Node commits its dirty and untracked files to the Session's branch and leaves them in the worktree, so the work stays reachable after the worktree is pruned. The worker itself cannot commit: the Git directory is read-only inside its sandbox, and the `maia-worker` Skill tells it to leave its changes uncommitted for the archive. An archived worktree stays for an hour before the Node prunes it, and it never prunes a worktree with uncommitted changes.
 
 ## Start in a worktree you made
 

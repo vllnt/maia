@@ -113,9 +113,9 @@ maia session spawn-caps set --max-depth 4 --max-fan-out 16 --max-concurrency 8 -
 
 Each Node keeps its own caps. To hold a whole fleet to the same caps, set them on each Node.
 
-## Wake the parent when a child's turn ends
+## Wake the parent when a child needs it
 
-The Node tells an orchestrator when its children finish: each time a turn of one of its children ends, the Node queues one turn on the parent. This is on for every orchestrator, which includes a Session you start and the orchestrator children below it ([D-480](https://maia-os.vllnt.com/en/docs/decisions#d-480)). Turn it off when you create the Session:
+A parent does not hear on its own that a child finished or is stuck, so the Node tells an orchestrator: when a turn of one of its children ends, when a child asks a question and when a child waits on an approval, the Node queues a turn on the parent. This is on for every orchestrator, which includes a sandboxed Session you start and the orchestrator children below it ([D-480](https://maia-os.vllnt.com/en/docs/decisions#d-480)). Turn it off when you create the Session:
 
 ```sh
 maia session create --harness claude-code --no-wake-on-child-settle --workspace <workspace-id>
@@ -123,21 +123,35 @@ maia session create --harness claude-code --no-wake-on-child-settle --workspace 
 
 A worker has it off; `--wake-on-child-settle` turns it on for one.
 
-The wake turn names the child Session, the turn and how the turn ended (`completed`, `failed`, `interrupted` or `outcome-unknown`). It never carries the child's text: the parent reads the result itself, with `maia session turn show <turn-id> --include-content`. For example:
+The wake turn names each event: for an ended turn, the child Session, the turn and how it ended (`completed`, `failed`, `interrupted` or `outcome-unknown`); for a question or an approval, the child Session and the request's ID. It never carries the child's text, not even a question's: the parent reads what it needs itself. Each event names the worker tools first and the CLI command second. For example:
 
 ```text
-[Maia parent wake] A turn of a child Session ended.
+[Maia parent wake]
+
+A turn of a child Session ended.
 Child Session: session_4f…
 Turn: turn_9a…
 State: completed
-Read the result with: maia session turn show turn_9a… --include-content
+Read the result with turn_show, or: maia session turn show turn_9a… --include-content
+
+A child Session asks a question.
+Child Session: session_7c…
+Question: approval_2b…
+Read it with approval_show and answer it with approval_respond, or: maia session approval show approval_2b…, then maia session approval answer approval_2b… --text <answer>
+
+Later events of these children are not sent while this wake waits: read each child's current state, its turns and what it waits on, with session_list, turn_show and approval_list, or: maia session approval list --session <child-session-id>
 ```
 
+A parent may answer its child's question (D-186). An approval of a command, a patch or a tool call stays a person's: its wake says so, and the inbox item a person answers is the same as without the option.
+
 - The option is set once, at creation: on for an orchestrator and off for a worker unless the create names it. `session show` prints `wakeOnChildSettle: true` for a Session that has it.
-- Each ended turn wakes the parent once. The Node records the wake in the same transaction that ends the turn, so a Node that stops before it queues the wake queues it after its restart, and never twice.
-- A parent has at most 4 wakes waiting, recorded or queued and not yet run. A turn that ends past that is recorded as capped and queues nothing; the waiting wakes still reach the parent, which can then list its children with `maia session list --parent <session-id>`.
+- Each ended turn, question and approval wakes the parent at most once. The Node records the wake in the same transaction that ends the turn or opens the request, keyed by the turn or the request, so a Node that stops before it queues the wake queues it after its restart, and never twice.
+- A parent's waiting wakes go out together, in one turn. Before it sends, the Node fixes which wakes that turn names and keys its command by them, so a retry after a restart finds the turn the first send queued; a wake recorded meanwhile goes in the next turn.
+- While a wake of a child waits on its parent, recorded or queued and not yet run, the child's next events are recorded as coalesced and queue nothing; the waiting wake tells the parent to read the child's current state.
+- A parent has at most 4 wakes waiting, of every kind together, recorded or queued and not yet run. An event past that is recorded as capped and queues nothing; the waiting wakes still reach the parent, which can then list its children with `maia session list --parent <session-id>`.
+- A question or approval answered, cancelled or expired before its wake goes is recorded as refused with `approval_settled` and queues nothing.
 - The Node queues a wake only when the parent's turn queue takes it: the parent is running, its runtime is ready and its account is not limited. A wake the queue refuses for now, such as one for a stopped parent or a limited account, stays pending. At its start and after each journal commit, which every ended turn makes, the Node tries every waiting wake at least once (at most twice), 16 at a time, each batch starting after the last wake the batch before it handled and wrapping around. So a wake the queue can take goes after that commit, however many refused wakes wait ahead of it. A refused wake is tried again only after the next commit: one whose parent becomes ready, such as when an account's limit ends, waits for the Node's next journal write. An archived parent never runs again, so its waiting wakes are recorded as refused with `parent_archived`. A refusal other than one to retry, such as a goal a person paused, is recorded with its code and queues nothing.
-- The wake goes through the same queue as `turn.send`, with its holds, goal budget and pending-turn bound. A turn the queue refuses spends none of the goal budget. Its receipt names the Node's parent-wake actor, not a person.
+- The wake goes through the same queue as `turn.send`, with its holds, goal budget and pending-turn bound. A turn the queue refuses spends none of the goal budget. Its receipt names the Node's parent-wake actor, not a person. The Node never sends a turn of its own for the parent's goal: a goal block that is due goes ahead of the wake turn's text, as on any turn.
 - A host-authority parent takes prompts from a person alone, with one exception: the wakes of a parent a person created with this option, since only a person creates a host-authority Session.
 - Only a parent on the child's own Node is woken. A child spawned on another Node does not wake its parent.
 
@@ -222,7 +236,3 @@ A spawn request takes no budget or caps of its own: the spawn caps and the Sessi
 - The parent's grant that `maia` carries to another Node is a claim from the client. The destination Node cannot check it against the parent's own Node, because Nodes hold no credentials to each other ([D-236](https://maia-os.vllnt.com/en/docs/decisions#d-236)). A claim never yields more than the caller could create on that Node with no parent at all: the child is created under the caller's own grant, and the claim can only narrow it.
 - A person is not capped by a parent's budget: a goal you set on a child takes any budget the goal allows ([D-363](https://maia-os.vllnt.com/en/docs/decisions#d-363)).
 - The budget check is per child, so the budgets of several children together can exceed the turns their parent has left ([D-363](https://maia-os.vllnt.com/en/docs/decisions#d-363)).
-
-## Not yet built
-
-A child's approvals do not yet surface in its parent's approvals; that is a planned follow-up to the caps.

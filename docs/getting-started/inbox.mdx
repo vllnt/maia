@@ -3,7 +3,7 @@ title: Answer what waits for you
 description: Read your inbox, approve or deny a worker's request, answer its question, and settle or snooze results across every Node you connect.
 ---
 
-Your **inbox** holds what waits for you. A worker that asks to run a command, a worker that asks a question, a worker that asks for a secret by name, a bot that proposes a change, a Session that finished and a turn that failed each put one item in your inbox on the Node that holds them. The inbox is a source candidate: built and tested, but not release-qualified.
+Your **inbox** holds what waits for you. A worker that asks to run a command, a worker that asks a question, a worker that asks for a secret by name, a bot that proposes a change, a Session that finished and a turn that failed each put one item in your inbox on the Node that holds them. The inbox is a source candidate: built and tested, but not release-qualified. When the worker is a child Session whose parent has parent wakes on, as an orchestrator has by default, its question or approval also wakes the parent: the parent may answer a question, and an approval stays yours. See [Wake the parent when a child needs it](./spawn-a-child.mdx#wake-the-parent-when-a-child-needs-it).
 
 An item names its source by ID and holds no text. `maia inbox show` reads the request itself from the Node.
 

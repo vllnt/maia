@@ -16,7 +16,7 @@ const reviewedCopy = fileURLToPath(
 
 /** Changing the Skill means reviewing it again and pinning its new digest. */
 const REVIEWED_DIGEST =
-  "ac7ce677583f420ae55a27e8fe8c0b1caa7f75635d0ed9c7a6924a58b47d52ba";
+  "15be99adf5f5c87c6f21443dd6db892cddaa2a80b9ad52b8921dab07ae0de81f";
 
 /** The 4 board rules: each with the phrase of the Skill that carries it. */
 const BOARD_RULES: readonly (readonly [rule: string, phrase: string])[] = [
@@ -89,6 +89,13 @@ describe("the maia-worker Skill", () => {
       missing.map(([rule]) => rule),
       "board rules missing from the Skill",
     ).toEqual([]);
+  });
+
+  it("tells a coding worker the Git directory is read-only and archive commits", () => {
+    const text = MAIA_WORKER_SKILL.instructions.replaceAll(/\s+/gu, " ");
+    expect(text).toContain(
+      "in a coding Session the worktree's Git directory is read-only, so `git commit` fails. Leave changes uncommitted: `session archive` commits them to the Session's branch. Never fail a task or ask for Git access for it.",
+    );
   });
 
   it("names only board tools the worker MCP registers, and a stray one is named", () => {

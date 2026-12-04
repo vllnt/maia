@@ -1196,9 +1196,9 @@ const makeDefaultCliDependencies = (
     (module, node) => module.makeStatusClient(node),
     { ...binding, names: ["createMonitorBootstrap", "readStatus"] },
   ),
-  startLocalNode: (profile) =>
+  startLocalNode: (profile, version) =>
     Effect.flatMap(Effect.promise(loadLaunch), (module) =>
-      module.startLocalNode(profile),
+      module.startLocalNode(profile, version),
     ),
 });
 

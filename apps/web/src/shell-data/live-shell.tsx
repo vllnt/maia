@@ -28,6 +28,7 @@ import {
   useReconnecting,
   useSignInState,
   useUnconfirmedSignOut,
+  windowFocus,
 } from "../host";
 import {
   pathOf,
@@ -113,10 +114,7 @@ const SNAPSHOT_EVERY = "10 seconds";
 const EVERY_CHANGE = followChanges({}, SNAPSHOT_EVERY);
 
 /** The snapshot also reads again when the window regains focus; the stream reaches for the window once a read runs, never before. */
-const SNAPSHOT_WAKE = Stream.merge(
-  Stream.suspend(() => Stream.fromEventListener(window, "focus")),
-  EVERY_CHANGE.wake,
-);
+const SNAPSHOT_WAKE = Stream.merge(windowFocus, EVERY_CHANGE.wake);
 
 /** How long the shell waits before it reads the open conversation's transcript again, while its stream is down. */
 const TRANSCRIPT_EVERY = "3 seconds";

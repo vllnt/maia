@@ -152,3 +152,38 @@ void test("shows the status, and the prompt with its options while the Session w
     /status|prompt/u,
   );
 });
+
+void test("names a sandboxed executor Session without a worktree read-only in create and show", () => {
+  const session = {
+    executor: { kind: "codex-cli" },
+    id: "session_01",
+    revision: "3",
+    state: "idle",
+    updatedAt: "2026-08-10T08:00:00.000Z",
+    workspaceId: "workspace_01",
+  } as const;
+  const show = (extra: object) =>
+    formatSessionShow({ session: { ...session, ...extra } } as never);
+  const create = (extra: object) =>
+    formatSessionResult({
+      command: "session.create",
+      result: {
+        executor: session.executor,
+        revision: "1",
+        sessionId: "session_01",
+        state: "created",
+        workspaceId: "workspace_01",
+        workspaceRevision: "1",
+        ...extra,
+      },
+    } as never);
+  const readOnly =
+    /access: +read-only \(no worktree: create with --base to write\)\n/u;
+  assert.match(show({}), readOnly);
+  assert.match(create({}), readOnly);
+  const worktree = { worktree: { baseRef: "HEAD", branch: "maia/w1" } };
+  assert.match(show(worktree), /access: +write \(own worktree\)\n/u);
+  assert.match(create(worktree), /access: +write \(own worktree\)\n/u);
+  assert.doesNotMatch(show({ containment: "none" }), /access/u);
+  assert.doesNotMatch(show({ executor: undefined }), /access/u);
+});

@@ -209,6 +209,7 @@ it("gives every read-only Session the worker MCP and Skill, whatever its role (D
   expect(
     JSON.parse(launched?.slice("developer_instructions=".length) ?? "null"),
   ).toBe(reviewed.toString("utf8").split("\n---\n")[1]?.trim());
+  expect(launched).toContain("Git directory is read-only");
   expect(worker.find((value) => value.startsWith(server))).toContain(
     ',"mcp","--worker"]',
   );

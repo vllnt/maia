@@ -20,6 +20,7 @@ import {
   type ManagedProcessInput,
   type ProcessResourceManagerService,
   type ProcessResourceOwner,
+  processResourcePolicy,
 } from "../../../runtime/process/resource/contract/index.js";
 
 import { codexProbePolicy } from "./policy.js";
@@ -46,7 +47,7 @@ const codexResourceLimits = {
 const codexStreamLimits = {
   maximumDataChunkBytes: 16 * 1024,
   maximumPendingInputBytes: 64 * 1024,
-  maximumPendingOutputBytes: 256 * 1024,
+  maximumPendingOutputBytes: processResourcePolicy.maximumPendingOutputBytes,
 } as const;
 
 export type CodexProbeFailureReason =
