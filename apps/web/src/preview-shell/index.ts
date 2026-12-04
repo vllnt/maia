@@ -8,7 +8,10 @@ export {
   workspaceOf,
 } from "./data";
 export type {
+  ControlPort,
+  PausePreview,
   Route,
+  SessionControl,
   ShellBoot,
   ShellFailure,
   ShellSource,

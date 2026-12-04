@@ -42,6 +42,8 @@
     "container.index.list": ["shell-data/read.ts"],
     "context.show": ["shell-data/agents/commands.ts", "shell-data/settings.ts"],
     "discovery.sessions.list": ["shell-data/onboarding/reads.ts"],
+    "goal.show": ["shell-data/control/programs.ts"],
+    "goal.transition": ["shell-data/control/programs.ts"],
     "harness.installed.list": [
       "shell-data/onboarding/reads.ts",
       "shell-data/skills/reads.ts"
@@ -124,11 +126,15 @@
       "stream/history.ts"
     ],
     "session.list": ["sessions/sessions.ts"],
+    "session.pause.confirm": ["shell-data/control/programs.ts"],
+    "session.pause.preview": ["shell-data/control/programs.ts"],
     "session.placement.show": ["shell-data/machines/reads.ts"],
     "session.rename": ["threads/session-commands.ts"],
+    "session.resume": ["shell-data/control/programs.ts"],
     "session.show": [
       "new-session/commands.ts",
       "shell-data/commands.ts",
+      "shell-data/control/programs.ts",
       "shell-data/opened/opened.ts",
       "shell-data/review/programs.ts",
       "shell-data/send/outbox.ts",
