@@ -9,17 +9,18 @@ import {
 import { Effect } from "effect";
 import { describe, expect, vi } from "vitest";
 
+import { ACTOR, openSetup, signedIn } from "../testing/setup-services.js";
+import {
+  vendorFakes,
+  writeFake,
+  writeHomeFile,
+} from "../testing/vendor-fakes.js";
+
 import {
   confirmSystemConnections,
   detectSystemConnections,
   previewSystemConnections,
 } from "./setup.js";
-import { ACTOR, openSetup, signedIn } from "./testing/setup-services.js";
-import {
-  vendorFakes,
-  writeFake,
-  writeHomeFile,
-} from "./testing/vendor-fakes.js";
 
 // A hang guard: each test runs fake vendor CLIs as real processes and opens
 // SQLite; 1.2-2.4 s at load 12-15 on 12 CPUs, past 5 s at load 30.

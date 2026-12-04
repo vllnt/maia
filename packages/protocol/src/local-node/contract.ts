@@ -206,6 +206,16 @@ import type {
   SessionPausePreviewResult,
 } from "../goal/index.js";
 import type {
+  HarnessInstallConfirmParameters,
+  HarnessInstallConfirmResult,
+  HarnessInstallPreviewParameters,
+  HarnessInstallPreviewResult,
+  HarnessUpdateConfirmParameters,
+  HarnessUpdateConfirmResult,
+  HarnessUpdatePreviewParameters,
+  HarnessUpdatePreviewResult,
+} from "../harness/install/index.js";
+import type {
   InstalledHarnessListParameters,
   InstalledHarnessListResult,
 } from "../harness/installed/index.js";
@@ -861,7 +871,11 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"goal.show", GoalShowParameters>
   | LocalNodeRequest<"goal.transition", GoalTransitionParameters>
   | LocalNodeRequest<"goal.update", GoalUpdateParameters>
+  | LocalNodeRequest<"harness.install.confirm", HarnessInstallConfirmParameters>
+  | LocalNodeRequest<"harness.install.preview", HarnessInstallPreviewParameters>
   | LocalNodeRequest<"harness.installed.list", InstalledHarnessListParameters>
+  | LocalNodeRequest<"harness.update.confirm", HarnessUpdateConfirmParameters>
+  | LocalNodeRequest<"harness.update.preview", HarnessUpdatePreviewParameters>
   | LocalNodeRequest<"hold.list", HoldListParameters>
   | LocalNodeRequest<"hold.place.confirm", HoldPlaceConfirmParameters>
   | LocalNodeRequest<"hold.place.preview", HoldPlacePreviewParameters>
@@ -1504,6 +1518,10 @@ export type LocalNodeSuccessResult =
   | GoalShowResult
   | GoalTransitionResult
   | GoalUpdateResult
+  | HarnessInstallConfirmResult
+  | HarnessInstallPreviewResult
+  | HarnessUpdateConfirmResult
+  | HarnessUpdatePreviewResult
   | HoldListResult
   | HoldPlaceConfirmResult
   | HoldPlacePreviewResult

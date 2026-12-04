@@ -50,9 +50,9 @@ import type {
 } from "../request/index.js";
 
 import { makeConnectionOperations } from "./effect.js";
+import type { HarnessChangeClient } from "./harness-change.js";
 
-export type ConnectionClient = {
-  /** Applies a previewed grant or revoke of one Connection to a Workspace or Project. */
+export type ConnectionClient = HarnessChangeClient & {
   readonly confirmConnectionGrant: (
     parameters: ConnectionGrantSetConfirmParameters,
     options: LocalNodeRequestOptions,
@@ -67,6 +67,7 @@ export type ConnectionClient = {
     parameters: ConnectionUpkeepConfirmParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ConnectionUpkeepConfirmResult>;
+  /** Applies a previewed grant or revoke of one Connection to a Workspace or Project. */
   /** Creates the confirmed system-default Connections and approves their executables. */
   readonly confirmSystemConnections: (
     parameters: ConnectionSystemConfirmParameters,
