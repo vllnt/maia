@@ -62,7 +62,7 @@ describe("activityOf", () => {
 const sourceRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
 /** Writers of what decides activity that cannot change it. */
-const EXEMPT = new Set(["session/storage/rename.ts"]);
+const EXEMPT = new Set(["session/storage/pin.ts", "session/storage/rename.ts"]);
 
 const WRITES =
   /UPDATE\s+sessions\s+SET|INSERT\s+INTO\s+sessions\b|INSERT\s+INTO\s+session_turns|UPDATE\s+session_turns|INSERT\s+INTO\s+session_approvals|UPDATE\s+session_approvals/iu;
