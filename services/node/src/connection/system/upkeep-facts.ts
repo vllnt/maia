@@ -137,8 +137,9 @@ const proposalOf = (facts: UpkeepFacts): Upkeep["proposal"] => {
  */
 export const upkeepOf = (facts: UpkeepFacts): undefined | Upkeep => {
   if (!facts.binary.found) return undefined;
-  const policy = facts.state?.policy === "off" ? "off" : "notify";
-  const proposal = policy === "notify" ? proposalOf(facts) : undefined;
+  const stored = facts.state?.policy;
+  const policy = stored === "auto" || stored === "off" ? stored : "notify";
+  const proposal = policy === "off" ? undefined : proposalOf(facts);
   const available = facts.available[facts.executor];
   return {
     ...(facts.state === undefined ? {} : { approved: approvedOf(facts) }),

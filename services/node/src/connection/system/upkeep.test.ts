@@ -4,6 +4,8 @@ import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { ACTOR, openSetup, signedIn } from "../testing/setup-services.js";
+import { writeFake } from "../testing/vendor-fakes.js";
 
 import type { Availability, UpdateAvailability } from "./availability.js";
 import {
@@ -12,8 +14,6 @@ import {
   previewSystemConnections,
   type SystemSetupServices,
 } from "./setup.js";
-import { ACTOR, openSetup, signedIn } from "./testing/setup-services.js";
-import { writeFake } from "./testing/vendor-fakes.js";
 import {
   confirmUpkeep,
   previewUpkeep,
@@ -82,7 +82,7 @@ const OLDER_READER_FIELDS = new Set([
 
 const policyChange = (
   commandId: string,
-  policy: "notify" | "off",
+  policy: "auto" | "notify" | "off",
   executor: ConnectionExecutor = CODEX,
 ) => ({ commandId, executor, policy });
 
@@ -305,6 +305,26 @@ describe("harness upkeep", () => {
           }),
         ).toEqual({ ...confirmed, delivery: "duplicate" });
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("reports the auto policy and keeps proposing the update", () =>
+    Effect.gen(function* () {
+      const { services } = yield* approvedServices(found("0.164.0"));
+      const preview = yield* previewUpkeep(
+        services,
+        ACTOR,
+        policyChange("command_auto", "auto"),
+      );
+      yield* confirmUpkeep(services, ACTOR, {
+        ...policyChange("command_auto", "auto"),
+        inputDigest: preview.inputDigest,
+        proof: preview.proof,
+      });
+      expect(yield* codexUpkeep(services)).toMatchObject({
+        policy: "auto",
+        proposal: { kind: "update-available" },
+      });
+    }).pipe(Effect.scoped),
   );
 
   it.effect(

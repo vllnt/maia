@@ -123,6 +123,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/pairing/feature.ts",
   "packages/protocol/src/principal/feature.ts",
   "packages/protocol/src/execution/feature.ts",
+  "packages/protocol/src/harness/install/feature.ts",
   "packages/protocol/src/harness/installed/feature.ts",
   "packages/protocol/src/runtime/feature.ts",
   "packages/protocol/src/hold/feature.ts",

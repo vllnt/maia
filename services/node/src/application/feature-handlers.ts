@@ -17,6 +17,7 @@ import {
   connectionAccountsDirectory,
   type ConnectionRequest,
   executeConnectionRequest,
+  startHarnessAutoUpdate,
 } from "../connection/index.js";
 import {
   adoptionGuardOf,
@@ -410,6 +411,10 @@ const connectionServices = (services: ControlServices) => {
     },
   };
 };
+
+/** Keeps each CLI whose policy is `auto` current, for the life of the caller's scope. */
+export const startConnectionUpkeep = (services: ControlServices) =>
+  startHarnessAutoUpdate(connectionServices(services));
 
 export const executeConnectionControlRequest = (
   services: ControlServices,

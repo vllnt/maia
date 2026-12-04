@@ -41,6 +41,14 @@ import type {
   ConnectionUpkeepRefreshResult,
   ConnectionUsageShowParameters,
   ConnectionUsageShowResult,
+  HarnessInstallConfirmParameters,
+  HarnessInstallConfirmResult,
+  HarnessInstallPreviewParameters,
+  HarnessInstallPreviewResult,
+  HarnessUpdateConfirmParameters,
+  HarnessUpdateConfirmResult,
+  HarnessUpdatePreviewParameters,
+  HarnessUpdatePreviewResult,
 } from "@maiaos/protocol";
 
 import { fromPromiseRequester, toPromiseClient } from "../request/effect.js";
@@ -52,7 +60,6 @@ import type {
 import { makeConnectionOperations } from "./effect.js";
 
 export type ConnectionClient = {
-  /** Applies a previewed grant or revoke of one Connection to a Workspace or Project. */
   readonly confirmConnectionGrant: (
     parameters: ConnectionGrantSetConfirmParameters,
     options: LocalNodeRequestOptions,
@@ -67,6 +74,17 @@ export type ConnectionClient = {
     parameters: ConnectionUpkeepConfirmParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ConnectionUpkeepConfirmResult>;
+  /** Applies a previewed grant or revoke of one Connection to a Workspace or Project. */
+  /** Runs a previewed CLI install, then approves the installed binary. */
+  readonly confirmHarnessInstall: (
+    parameters: HarnessInstallConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<HarnessInstallConfirmResult>;
+  /** Runs a previewed CLI update, then approves the updated binary. */
+  readonly confirmHarnessUpdate: (
+    parameters: HarnessUpdateConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<HarnessUpdateConfirmResult>;
   /** Creates the confirmed system-default Connections and approves their executables. */
   readonly confirmSystemConnections: (
     parameters: ConnectionSystemConfirmParameters,
@@ -117,6 +135,16 @@ export type ConnectionClient = {
     parameters: ConnectionUpkeepPreviewParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ConnectionUpkeepPreviewResult>;
+  /** The exact release and folder an install would use, or why there is none. */
+  readonly previewHarnessInstall: (
+    parameters: HarnessInstallPreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<HarnessInstallPreviewResult>;
+  /** The exact release an update would install, or why there is none. */
+  readonly previewHarnessUpdate: (
+    parameters: HarnessUpdatePreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<HarnessUpdatePreviewResult>;
   /** What setup would create or reuse, bound to a short-lived proof. */
   readonly previewSystemConnections: (
     parameters: ConnectionSystemPreviewParameters,

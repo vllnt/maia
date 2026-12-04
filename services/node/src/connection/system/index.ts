@@ -10,8 +10,10 @@ export {
   readClaudeEndpointLaunch,
 } from "./parse.js";
 export {
+  approve as approveExecutable,
   confirmSystemConnections,
   detectSystemConnections,
+  parsed as parsedAnswer,
   previewSystemConnections,
   type SystemIntegration,
   type SystemSetupServices,
@@ -30,6 +32,7 @@ export {
   refreshUpkeep,
   type UpkeepServices,
 } from "./upkeep.js";
+export { integrationOf, isNewer } from "./upkeep-facts.js";
 export { commitUpkeep, readUpkeepState, replayUpkeep } from "./upkeep-store.js";
 export {
   locateVendorCli,

@@ -1,0 +1,367 @@
+import { mkdir, realpath, rm, symlink } from "node:fs/promises";
+import { join } from "node:path";
+
+import { it } from "@effect/vitest";
+import type { ConnectionExecutor } from "@maiaos/protocol";
+import { Effect, Option, Ref } from "effect";
+import { describe, expect } from "vitest";
+
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
+import {
+  approveExecutable,
+  type SystemSetupServices,
+} from "../system/index.js";
+import { ACTOR, openSetup } from "../testing/setup-services.js";
+import {
+  type VendorFakes,
+  vendorFakes,
+  writeFake,
+} from "../testing/vendor-fakes.js";
+
+import { autoUpdatePass } from "./auto-update.js";
+import type { HarnessChangeServices } from "./change.js";
+import { confirmChange, previewChange } from "./change.js";
+import type { HarnessInstallerService, NpmInstall } from "./npm.js";
+import type { ChangeKind } from "./plan.js";
+
+const CODEX: ConnectionExecutor = "codex-cli";
+const CLAUDE: ConnectionExecutor = "claude-code";
+const NOW = new Date("2026-12-04T10:00:00.000Z");
+const daysAgo = (days: number) =>
+  new Date(NOW.getTime() - days * 86_400_000).toISOString();
+/** 0.160.0 is three weeks old; 0.161.0 is two days old, too new to install. */
+const RELEASES = {
+  ["0.150.0"]: daysAgo(60),
+  ["0.160.0"]: daysAgo(21),
+  ["0.161.0"]: daysAgo(2),
+  ["0.162.0-alpha.1"]: daysAgo(30),
+  created: daysAgo(400),
+};
+
+type InstallerFake = {
+  /** The release the installed CLI reports; the planned one when absent. */
+  readonly answers?: string;
+  readonly fails?: true;
+  readonly npm?: false;
+  readonly pathDirectories?: readonly string[];
+};
+
+type Machine = {
+  readonly fakes: VendorFakes;
+  readonly installs: Ref.Ref<readonly NpmInstall[]>;
+  readonly releases: Ref.Ref<Readonly<Record<string, string>>>;
+  readonly services: HarnessChangeServices;
+};
+
+const userPrefix = (fakes: VendorFakes) => join(fakes.home, ".local");
+const packageBin = (fakes: VendorFakes) =>
+  join(userPrefix(fakes), "lib", "node_modules", "@openai", "codex", "bin");
+
+/** Lays the Codex fake out as `npm install --global --prefix` does: a link in `bin` to the package. */
+const npmLayout = (fakes: VendorFakes, version: string) =>
+  Effect.gen(function* () {
+    const target = yield* writeFake(fakes, "codex", {
+      directory: packageBin(fakes),
+      state: "signed-in",
+      version: `codex-cli ${version}`,
+    });
+    yield* Effect.promise(async () => {
+      const bin = join(userPrefix(fakes), "bin");
+      await mkdir(bin, { recursive: true });
+      await rm(join(bin, "codex"), { force: true });
+      await symlink(target, join(bin, "codex"));
+    });
+  });
+
+const fakeInstaller = (
+  fakes: VendorFakes,
+  { installs, releases }: Pick<Machine, "installs" | "releases">,
+  fake: InstallerFake,
+): HarnessInstallerService => ({
+  home: fakes.home,
+  install: (input) =>
+    fake.fails === true
+      ? Effect.fail(
+          makeNodeRuntimeError("outcome_unknown", "npm could not install."),
+        )
+      : Effect.andThen(
+          Ref.update(installs, (all) => [...all, input]),
+          npmLayout(fakes, fake.answers ?? input.version),
+        ),
+  npm: Effect.succeed(
+    fake.npm === false ? Option.none() : Option.some("/usr/bin/npm"),
+  ),
+  pathDirectories: fake.pathDirectories ?? [
+    join(userPrefix(fakes), "bin"),
+    fakes.bin,
+  ],
+  realPath: (path) =>
+    Effect.promise(() =>
+      realpath(path).then(Option.some, () => Option.none<string>()),
+    ),
+  releaseTimes: () => Ref.get(releases),
+  writable: () => Effect.succeed(true),
+});
+
+const changeServices = (
+  setup: SystemSetupServices,
+  installer: HarnessInstallerService,
+): HarnessChangeServices => ({
+  approve: (commandId, executor) =>
+    approveExecutable(setup, commandId, executor),
+  installer,
+  now: Effect.succeed(NOW),
+  previews: {
+    claim: setup.database.systemSetup.claimPreview,
+    issue: setup.database.systemSetup.issuePreview,
+  },
+  store: setup.database.harnessChange,
+  vendorCli: setup.vendorCli,
+});
+
+/** A machine with Claude Code on the Node's PATH and no Codex yet. */
+const machine = (fake: InstallerFake = {}) =>
+  Effect.gen(function* () {
+    const fakes = yield* vendorFakes;
+    yield* writeFake(fakes, "claude", { state: "signed-in" });
+    const setup = yield* openSetup(fakes, {
+      path: `${join(userPrefix(fakes), "bin")}:${fakes.bin}`,
+    });
+    const installs = yield* Ref.make<readonly NpmInstall[]>([]);
+    const releases =
+      yield* Ref.make<Readonly<Record<string, string>>>(RELEASES);
+    const installer = fakeInstaller(fakes, { installs, releases }, fake);
+    const result: Machine = {
+      fakes,
+      installs,
+      releases,
+      services: changeServices(setup, installer),
+    };
+    return result;
+  });
+
+const preview = (
+  { services }: Machine,
+  kind: ChangeKind,
+  input: { readonly commandId: string; readonly executor: ConnectionExecutor },
+) => previewChange(services, ACTOR, { kind, parameters: input });
+
+/** Previews a Codex change and returns the confirmation it offers. */
+const change = (target: Machine, kind: ChangeKind, commandId: string) =>
+  Effect.gen(function* () {
+    const executor = CODEX;
+    const previewed = yield* preview(target, kind, { commandId, executor });
+    if (previewed.state !== "ready")
+      return yield* Effect.die(`blocked: ${previewed.reason}`);
+    const parameters = {
+      commandId,
+      executor,
+      inputDigest: previewed.inputDigest,
+      proof: previewed.proof,
+    };
+    return { parameters, previewed };
+  });
+
+const confirm = (
+  target: Machine,
+  kind: ChangeKind,
+  parameters: Parameters<typeof confirmChange>[2]["parameters"],
+) => confirmChange(target.services, ACTOR, { kind, parameters });
+
+const refusal = <TValue>(effect: Effect.Effect<TValue, NodeRuntimeError>) =>
+  Effect.map(Effect.flip(effect), (error) => error.code);
+
+/** What a failed install answers, and the receipt it leaves. */
+const failedInstall = (fake: InstallerFake) =>
+  Effect.gen(function* () {
+    const target = yield* machine(fake);
+    const { parameters } = yield* change(target, "install", "command_fails");
+    const code = yield* refusal(confirm(target, "install", parameters));
+    const replay = yield* target.services.store.replay(ACTOR, {
+      kind: "install",
+      parameters,
+    });
+    return [code, replay];
+  });
+
+describe("harness install and update", () => {
+  it.effect(
+    "installs a missing CLI at the newest release a week old, approves it and replays the receipt",
+    () =>
+      Effect.gen(function* () {
+        const target = yield* machine();
+        const { parameters, previewed } = yield* change(
+          target,
+          "install",
+          "command_install",
+        );
+        expect(previewed).toMatchObject({
+          method: "harness.install.preview",
+          plan: {
+            package: "@openai/codex",
+            prefix: userPrefix(target.fakes),
+            publishedAt: RELEASES["0.160.0"],
+            version: "0.160.0",
+          },
+        });
+        expect(previewed.state === "ready" && previewed.plan.command).toContain(
+          "--registry https://registry.npmjs.org",
+        );
+        const confirmed = yield* confirm(target, "install", parameters);
+        expect(confirmed).toMatchObject({
+          approval: { method: "integration.apply.codex", state: "succeeded" },
+          delivery: "new",
+          installed: { version: "0.160.0" },
+          receipt: { method: "harness.install.confirm", state: "succeeded" },
+        });
+        const again = yield* confirm(target, "install", parameters);
+        expect(again.delivery).toBe("duplicate");
+        expect(again.receipt).toEqual(confirmed.receipt);
+        expect(yield* Ref.get(target.installs)).toEqual([
+          {
+            package: "@openai/codex",
+            prefix: userPrefix(target.fakes),
+            version: "0.160.0",
+          },
+        ]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("says why there is nothing to confirm", () =>
+    Effect.gen(function* () {
+      const reasons = (
+        fake: InstallerFake,
+        kind: ChangeKind,
+        executor: ConnectionExecutor = CODEX,
+      ) =>
+        Effect.gen(function* () {
+          const target = yield* machine(fake);
+          const previewed = yield* preview(target, kind, {
+            commandId: "command_blocked",
+            executor,
+          });
+          return previewed.state === "blocked"
+            ? [previewed.reason, previewed.hint]
+            : ["ready"];
+        });
+      expect([
+        yield* reasons({}, "install", CLAUDE),
+        yield* reasons({}, "update", CLAUDE),
+        yield* reasons({}, "update"),
+        yield* reasons({ npm: false }, "install"),
+        yield* reasons({ pathDirectories: ["/usr/bin"] }, "install"),
+      ]).toEqual([
+        ["already-installed", undefined],
+        ["installed-another-way", "claude update"],
+        ["not-installed", undefined],
+        ["npm-missing", undefined],
+        ["not-on-node-path", undefined],
+      ]);
+      const tooNew = yield* machine();
+      yield* Ref.set(tooNew.releases, { ["0.161.0"]: daysAgo(2) });
+      expect(
+        yield* preview(tooNew, "install", {
+          commandId: "command_too_new",
+          executor: CODEX,
+        }),
+      ).toMatchObject({ reason: "no-eligible-version", state: "blocked" });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "updates a CLI npm installed for this user, then has nothing newer",
+    () =>
+      Effect.gen(function* () {
+        const target = yield* machine();
+        yield* npmLayout(target.fakes, "0.150.0");
+        const { parameters, previewed } = yield* change(
+          target,
+          "update",
+          "command_update",
+        );
+        expect(previewed).toMatchObject({
+          plan: { from: "0.150.0", version: "0.160.0" },
+        });
+        expect(yield* confirm(target, "update", parameters)).toMatchObject({
+          installed: { version: "0.160.0" },
+          receipt: { method: "harness.update.confirm" },
+        });
+        expect(
+          yield* preview(target, "update", {
+            commandId: "command_update_again",
+            executor: CODEX,
+          }),
+        ).toMatchObject({ reason: "no-eligible-version", state: "blocked" });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses a confirmation once the eligible release changed, and installs nothing",
+    () =>
+      Effect.gen(function* () {
+        const target = yield* machine();
+        const { parameters } = yield* change(
+          target,
+          "install",
+          "command_moved",
+        );
+        yield* Ref.update(target.releases, (times) => ({
+          ...times,
+          ["0.160.5"]: daysAgo(10),
+        }));
+        expect(yield* refusal(confirm(target, "install", parameters))).toBe(
+          "storage_conflict",
+        );
+        expect(yield* Ref.get(target.installs)).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "records no receipt when npm fails or the CLI answers with another release",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* failedInstall({ fails: true })).toEqual([
+          "outcome_unknown",
+          undefined,
+        ]);
+        expect(yield* failedInstall({ answers: "0.150.0" })).toEqual([
+          "outcome_unknown",
+          undefined,
+        ]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "updates on its own only under the auto policy, once per release",
+    () =>
+      Effect.gen(function* () {
+        const target = yield* machine();
+        yield* npmLayout(target.fakes, "0.150.0");
+        const policy = yield* Ref.make<string | undefined>("notify");
+        const services = {
+          ...target.services,
+          policy: (executor: ConnectionExecutor) =>
+            Ref.get(policy).pipe(
+              Effect.map((value) => (executor === CODEX ? value : undefined)),
+            ),
+        };
+        expect(yield* autoUpdatePass(services)).toEqual([
+          "not-auto",
+          "not-auto",
+        ]);
+        yield* Ref.set(policy, "auto");
+        expect(yield* autoUpdatePass(services)).toEqual([
+          "not-auto",
+          "updated",
+        ]);
+        expect(yield* autoUpdatePass(services)).toEqual([
+          "not-auto",
+          "unchanged",
+        ]);
+        expect(yield* Ref.get(target.installs)).toHaveLength(1);
+      }).pipe(Effect.scoped),
+  );
+});

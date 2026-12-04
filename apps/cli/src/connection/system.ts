@@ -550,12 +550,15 @@ const readPolicyChange = (parsed: ParsedOptions) => {
   const [executor, policy] = parsed.positionals;
   if (executor !== EXECUTOR_IDS.claudeCode && executor !== EXECUTOR_IDS.codex)
     throw new CliArgumentError("The CLI must be claude-code or codex-cli.");
-  if (policy !== "off" && policy !== "notify")
-    throw new CliArgumentError("The update policy must be off or notify.");
+  if (policy !== "auto" && policy !== "off" && policy !== "notify")
+    throw new CliArgumentError(
+      "The update policy must be auto, notify or off.",
+    );
   return { executor, policy } as const;
 };
 
 const POLICY_EFFECT = {
+  auto: "Maia updates a CLI npm installed for this user to each release at least 7 days old, and approves it.",
   notify: "Maia proposes updates in 'maia connection detect'.",
   off: "Maia stops proposing updates; detection still shows the facts.",
 } as const;
@@ -692,24 +695,25 @@ export const runConnectionUpdatePolicySet = (
     return writePolicySet(context, yield* confirmPolicy(context, plan), plan);
   }).pipe(Effect.catch(reportSetupFailure(context)));
 
-const reportSetupFailure = (context: CommandContext) => (error: unknown) =>
-  Effect.sync(() =>
-    reportError(
-      error instanceof SetupNodeError
-        ? error.error
-        : {
-            code:
-              error instanceof CliArgumentError
-                ? "invalid_argument"
-                : "internal_error",
-            message:
-              error instanceof CliArgumentError
-                ? error.message
-                : "The setup command failed.",
-            retryable: false,
-          },
-      error instanceof SetupNodeError && error.hint !== undefined
-        ? { ...context, hint: error.hint }
-        : context,
-    ),
-  );
+export const reportSetupFailure =
+  (context: CommandContext) => (error: unknown) =>
+    Effect.sync(() =>
+      reportError(
+        error instanceof SetupNodeError
+          ? error.error
+          : {
+              code:
+                error instanceof CliArgumentError
+                  ? "invalid_argument"
+                  : "internal_error",
+              message:
+                error instanceof CliArgumentError
+                  ? error.message
+                  : "The setup command failed.",
+              retryable: false,
+            },
+        error instanceof SetupNodeError && error.hint !== undefined
+          ? { ...context, hint: error.hint }
+          : context,
+      ),
+    );

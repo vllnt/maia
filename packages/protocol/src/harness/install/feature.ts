@@ -13,7 +13,7 @@ import {
 export const HARNESS_INSTALL_FEATURE_OPERATIONS = [
   {
     method: "harness.install.preview",
-    nodeHandler: "harness",
+    nodeHandler: "connection",
     policy: {
       confirmation: "none",
       effectClass: "none",
@@ -42,7 +42,7 @@ export const HARNESS_INSTALL_FEATURE_OPERATIONS = [
   },
   {
     method: "harness.install.confirm",
-    nodeHandler: "harness",
+    nodeHandler: "connection",
     policy: {
       confirmation: "trusted-client-required",
       effectClass: "external-uncertain",
@@ -70,7 +70,7 @@ export const HARNESS_INSTALL_FEATURE_OPERATIONS = [
   },
   {
     method: "harness.update.preview",
-    nodeHandler: "harness",
+    nodeHandler: "connection",
     policy: {
       confirmation: "none",
       effectClass: "none",
@@ -99,7 +99,7 @@ export const HARNESS_INSTALL_FEATURE_OPERATIONS = [
   },
   {
     method: "harness.update.confirm",
-    nodeHandler: "harness",
+    nodeHandler: "connection",
     policy: {
       confirmation: "trusted-client-required",
       effectClass: "external-uncertain",
