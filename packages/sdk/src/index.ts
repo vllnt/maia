@@ -1243,6 +1243,10 @@ export type {
 export type {
   CoordinatorToolDefinition,
   CoordinatorToolOperation,
+  SessionToolFacts,
+  SessionToolGroup,
+  SessionToolsShowParameters,
+  SessionToolsShowResult,
   WorkerToolDefinition,
 } from "@maiaos/protocol";
 export {
@@ -1518,6 +1522,7 @@ export {
   sessionSwitchConfirmParametersSchema,
   sessionWaitParametersSchema,
   sessionWaitResultSchema,
+  showSessionTools,
   terminalChunkSchema,
   terminalCreateParametersSchema,
   terminalCreateResultSchema,

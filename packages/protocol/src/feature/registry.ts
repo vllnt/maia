@@ -37,6 +37,7 @@ import { SECRET_FEATURE } from "../secret/index.js";
 import { SESSION_FEATURE } from "../session/index.js";
 import { SESSION_COMMAND_FEATURE } from "../session-command/index.js";
 import { PROJECT_GUARD_FEATURE } from "../session-guard/index.js";
+import { SESSION_TOOL_FEATURE } from "../session-tool/index.js";
 import { SKILLS_SYNC_FEATURE } from "../skills-sync/index.js";
 import { TEAM_WORKSPACE_FEATURE } from "../team-workspace/index.js";
 import { TERMINAL_FEATURE } from "../terminal/index.js";
@@ -65,6 +66,7 @@ export {
   type MaiaFeaturePrimitive,
   type MaiaFeatureRiskPolicy,
   type MaiaFeatureSdkBinding,
+  type MaiaFeatureSessionTool,
   type MaiaFeatureSourceReference,
   type MaiaFeatureVoiceActionBinding,
 } from "./descriptor/index.js";
@@ -116,6 +118,7 @@ type RegisteredFeatures = readonly [
   typeof SKILLS_SYNC_FEATURE,
   typeof SECRET_FEATURE,
   typeof SESSION_COMMAND_FEATURE,
+  typeof SESSION_TOOL_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -160,6 +163,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   SKILLS_SYNC_FEATURE,
   SECRET_FEATURE,
   SESSION_COMMAND_FEATURE,
+  SESSION_TOOL_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

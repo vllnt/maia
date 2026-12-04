@@ -373,6 +373,8 @@ export {
   coordinatorToolName,
   type CoordinatorToolOperation,
   operationParametersJsonSchemas,
+  type SessionToolFacts,
+  showSessionTools,
   type WorkerToolDefinition,
   workerToolDefinitions,
 } from "./coordinator-tool/index.js";
@@ -1983,6 +1985,15 @@ export {
   type SessionTurnStatus,
   sessionTurnStatusSchema,
 } from "./session-stream/index.js";
+export {
+  SESSION_TOOL_GROUP_IDS,
+  SESSION_TOOL_GROUPS,
+  type SessionToolGroup,
+  type SessionToolsShowParameters,
+  sessionToolsShowParametersSchema,
+  type SessionToolsShowResult,
+  sessionToolsShowResultSchema,
+} from "./session-tool/index.js";
 export {
   SKILLS_SYNC_AGGREGATE_TYPE,
   SKILLS_SYNC_LIMITS,

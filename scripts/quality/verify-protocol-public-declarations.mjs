@@ -105,17 +105,21 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * (223 and 191).
  * The Session defaults scope (entry and contract) adds two more to both,
  * measured (225 and 193).
+ * The Session tool scope (entry, contract, groups and descriptor) adds four
+ * files to both, since every feature descriptor names a tool group, and the
+ * Session tool projection adds one more to the package entry, measured (230
+ * and 197).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 225,
+      ["."]: 230,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 193,
+      ["./feature-registry"]: 197,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

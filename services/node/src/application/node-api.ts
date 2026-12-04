@@ -194,6 +194,7 @@ const sessionPrincipalServices = (
 ): SessionPrincipalServices => ({
   approvals: resources.database.approvals,
   board: resources.database.board,
+  capsAdmitChild: resources.database.capsAdmitChildOf,
   createChild: (child, creator) =>
     executeChildSessionCreate(controlServices(resources), child, creator).pipe(
       Effect.provideService(RepositoryInspector, resources.inspector),
@@ -206,6 +207,7 @@ const sessionPrincipalServices = (
   mailbox: resources.database,
   portLeases: resources.portLeases,
   readLineage: resources.database.readSessionLineage,
+  readSubtree: resources.database.readSessionSubtree,
   searchProjectKnowledge: resources.database.searchProjectKnowledge,
   secretRecords: resources.database.secretRecords,
   sessions: sessionListServices(resources),
