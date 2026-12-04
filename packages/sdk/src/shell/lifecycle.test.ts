@@ -95,6 +95,7 @@ const KNOWN_REASONS: readonly ShellNodeLifecycleReason[] = [
   "exited_after_ready",
   "exited_before_ready",
   "identity_mismatch",
+  "install_failed",
   "node_not_running",
   "not_paired",
   "platform_unsupported",
@@ -135,7 +136,7 @@ void test("each known reason of an unavailable or failed record is kept", async 
     { reason, state: "unavailable" },
     { reason, state: "failed" },
   ]);
-  assert.equal(records.length, 22);
+  assert.equal(records.length, 24);
   assert.deepEqual(await decodedEach(records), records);
 });
 

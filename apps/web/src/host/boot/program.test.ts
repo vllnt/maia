@@ -5,7 +5,7 @@ import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
 import { NO_CAPABILITIES } from "./capabilities";
-import { PROFILE_NOTE, PROFILE_PLACEHOLDER } from "./commands";
+import { PROFILE_PLACEHOLDER } from "./details";
 import {
   BOOT_DEADLINE_MS,
   type BootLifecycle,
@@ -200,7 +200,7 @@ describe("the boot screen's program", () => {
   });
 });
 
-/** The boot screen's action, and the profile the boot keeps, after the shell answers `record` to every read and start. */
+/** The boot screen's details, and the profile the boot keeps, after the shell answers `record` to every read and start. */
 const bootAfter = (record: ShellNodeLifecycle) =>
   run(
     Effect.gen(function* () {
@@ -212,22 +212,20 @@ const bootAfter = (record: ShellNodeLifecycle) =>
       const profile = yield* boot.profile;
       yield* Fiber.interrupt(fiber);
       return {
-        action: bootScreenOf(state, NO_CAPABILITIES, profile)?.action,
+        details: bootScreenOf(state, NO_CAPABILITIES, profile)?.details,
         profile,
       };
     }),
   );
 
-describe("the profile in the boot lines", () => {
+describe("the profile in the boot details", () => {
   it("prints the profile an unavailable record names", async () => {
-    const { action } = await bootAfter({ ...MISSING, profile: "work" });
-    expect(action?.steps[0]?.command).toBe(
-      "maia-node --desktop --profile work",
-    );
-    expect(action?.note).toBeUndefined();
+    const { details } = await bootAfter({ ...MISSING, profile: "work" });
+    expect(details).toContain("maia-node --desktop --profile work");
+    expect(details).toContain("Profile: work");
   });
 
-  it("keeps the profile a failed record names, for the lines a Retry shows", async () => {
+  it("keeps the profile a failed record names, for the details a Try again shows", async () => {
     const { profile } = await bootAfter({
       profile: "work",
       reason: "spawn_failed",
@@ -237,11 +235,11 @@ describe("the profile in the boot lines", () => {
   });
 
   it("keeps the placeholder when the record names none", async () => {
-    const { action } = await bootAfter(MISSING);
-    expect(action?.steps[0]?.command).toBe(
+    const { details } = await bootAfter(MISSING);
+    expect(details).toContain(
       `maia-node --desktop --profile ${PROFILE_PLACEHOLDER}`,
     );
-    expect(action?.note).toBe(PROFILE_NOTE);
+    expect(details).toContain("Profile: not named by the app");
   });
 });
 

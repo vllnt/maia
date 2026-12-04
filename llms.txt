@@ -21,6 +21,7 @@
 - [Give a Session a goal](docs/getting-started/session-goals.mdx): Set, show, mark, move and clear a Session's goal, its definition of done and its budget, from the maia command or the SDK.
 - [Send a Session a message now or queue it](docs/getting-started/session-messages.mdx): Queue a message behind the running turn or send it now, then list, promote, edit or cancel what waits, from the maia command, the SDK or the Node API.
 - [Send a Session a native command](docs/getting-started/session-commands.mdx): List the slash commands a Session's executor declares, send one from the maia command or a coordinator tool, and what the Node refuses.
+- [The tools a Session starts with](docs/getting-started/session-tools.mdx): Which Maia tools a Session sees at start, how it loads a group, how the list follows the Session's facts, and how to add a tool.
 - [Spawn a child Session](docs/getting-started/spawn-a-child.mdx): Start a child Session on another executor and another Node, bound by its parent's permissions and the Node's spawn caps, and stop the children with the parent.
 - [Give a Project instructions](docs/getting-started/project-instructions.mdx): Set and show the one instructions document every Session of a Project receives ahead of the Agent's prompt, from the maia command or the SDK.
 - [Give a Project knowledge files](docs/getting-started/project-knowledge.mdx): Add, list and remove the text files a Project keeps on the Node, and how a Session of that Project reads and searches them.

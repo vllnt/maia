@@ -87,14 +87,14 @@ describe("route states and placeholders", () => {
 describe("the boot panel of a shell that pairs", () => {
   const pairing = { onPair: ignore, pending: false };
 
-  it("asks for the Node's address and a hidden code instead of Retry", () => {
+  it("asks for the Node's address and a hidden code instead of Try again", () => {
     const html = renderToStaticMarkup(
       <BootPanel
         boot={{
+          details: "On the Node's computer, run: maia node pair",
           line: "Pair first.",
           onRetry: ignore,
           pairing,
-          title: "Pair with a Maia Node",
         }}
       />,
     );
@@ -102,17 +102,18 @@ describe("the boot panel of a shell that pairs", () => {
     expect(html).toContain("Node address");
     expect(html).toContain('type="password"');
     expect(html).toContain(">Pair<");
-    expect(html).not.toContain("Retry");
+    expect(html).not.toContain("Try again");
+    expect(html).toContain("maia node pair");
   });
 
   it("says why the last pairing failed, and holds the button while one runs", () => {
     const failed = renderToStaticMarkup(
       <BootPanel
         boot={{
+          details: "On the Node's computer, run: maia node pair",
           line: "Pair first.",
           onRetry: ignore,
           pairing: { ...pairing, failure: "The pairing code expired." },
-          title: "Pair with a Maia Node",
         }}
       />,
     );
@@ -121,10 +122,10 @@ describe("the boot panel of a shell that pairs", () => {
     const pending = renderToStaticMarkup(
       <BootPanel
         boot={{
+          details: "On the Node's computer, run: maia node pair",
           line: "Pair first.",
           onRetry: ignore,
           pairing: { ...pairing, pending: true },
-          title: "Pair with a Maia Node",
         }}
       />,
     );

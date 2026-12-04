@@ -38,6 +38,7 @@ export type ShellNodeLifecycleReason =
   | "exited_after_ready"
   | "exited_before_ready"
   | "identity_mismatch"
+  | "install_failed"
   | "invalid_response"
   | "node_not_running"
   | "not_paired"

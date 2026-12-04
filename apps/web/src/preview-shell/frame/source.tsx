@@ -150,25 +150,13 @@ export type ShellFailure = {
   readonly text: string;
 };
 
-/** A command line the boot screen offers to copy, and what it does. */
-export type BootLine = { readonly command: string; readonly does: string };
-
 /**
- * The boot screen of a page a shell hosts while it has no Node: a heading,
- * why, the lines that start a Node (a line to read first, the lines to
- * copy, more folded under them) and Retry.
+ * The boot screen of a page a shell hosts while it has no Node: one plain
+ * sentence, Try again (or the pairing form), and the details a technical
+ * person may copy. No command is ever the main action.
  */
 export type ShellBoot = {
-  readonly action?: {
-    readonly fold?: {
-      readonly label: string;
-      readonly steps: readonly BootLine[];
-    };
-    readonly lead?: string;
-    /** A line under the steps, such as which profile to type. */
-    readonly note?: string;
-    readonly steps: readonly BootLine[];
-  };
+  readonly details: string;
   readonly line: string;
   readonly onRetry: () => void;
   /** The pairing form, while the shell reaches its Node by pairing and holds no credential. */
@@ -181,7 +169,6 @@ export type ShellBoot = {
     }) => void;
     readonly pending: boolean;
   };
-  readonly title: string;
 };
 
 /**

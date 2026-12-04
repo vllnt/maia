@@ -619,6 +619,7 @@ const repositoryTurbo = readFileSync(
 
 /** MAIA_ names the repository's turbo.json passes through and a stamp leaves unbound. */
 const unboundOnPurpose = new Set([
+  "MAIA_DESKTOP_NODE_RELEASE", // the release build:app bundles; no test reads it
   "MAIA_GATE_CONCURRENCY", // the Turborepo task limit, not which tasks run
   "MAIA_GATE_LOCKED", // the gate holds the host lock
   "MAIA_GIT_MANAGER_MIGRATION_EVIDENCE", // feeds a script helper, no test
