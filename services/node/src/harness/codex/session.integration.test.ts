@@ -22,7 +22,16 @@ import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { openCodexConversation } from "./session.js";
 import {
+  askedTurn,
+  askingConversation,
+  declinedRequest,
+  hostAsking,
+  pendingIn,
+  replyTo,
+} from "./testing/approval-fixture.js";
+import {
   activation,
+  directory,
   received,
   receivedMethods,
   settledCode,
@@ -434,5 +443,223 @@ describe("Codex native commands", () => {
         params: { input: [{ text: "/tmp is full", type: "text" }] },
       },
     ]);
+  });
+});
+
+describe("Codex worker approvals", () => {
+  it("lets a coding worker ask questions alone, so Codex refuses escalations itself", async () => {
+    const asking = await askingConversation("happy");
+    await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: asking.activation,
+          dependencies: asking.dependencies,
+        }),
+      ),
+    );
+    const sent = await received(asking.harness.log);
+    expect(
+      sent.find((message) => message.method === "thread/start")?.params,
+    ).toEqual({ cwd: directory });
+    const launch = JSON.parse(
+      await readFile(`${asking.harness.log}.launch`, "utf8"),
+    ) as { argv: string[] };
+    expect(launch.argv).toContain(
+      "approval_policy={granular={mcp_elicitations=false,request_permissions=false,rules=false,sandbox_approval=false,skill_approval=false}}",
+    );
+    expect(launch.argv).not.toContain('approval_policy="never"');
+    expect(
+      launch.argv[launch.argv.indexOf("default_mode_request_user_input") - 1],
+    ).toBe("--enable");
+  });
+
+  it("declines every request of a reading worker without asking anyone", async () => {
+    const asking = await askingConversation("ask-question");
+    const settled = await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: { ...asking.activation, access: "read" },
+          dependencies: asking.dependencies,
+        }).pipe(
+          Effect.flatMap((conversation) =>
+            conversation.prompt({
+              message: "do it",
+              requestId: "codex.turn.read",
+              turnId: "turn_read",
+            }),
+          ),
+          Effect.flatMap((run) => run.settled),
+        ),
+      ),
+    );
+    expect(settled.responseText).toBe("final answer");
+    expect(await replyTo(asking)).toMatchObject({
+      error: { code: -32_000 },
+      id: "server_1",
+    });
+    const listed = await Effect.runPromise(
+      asking.approvals.list({ limit: 10, pendingOnly: false }),
+    );
+    expect(listed.items).toEqual([]);
+  });
+
+  it("declines a command or patch request without asking anyone", async () => {
+    const outcomes = await Promise.all(
+      ["ask-command", "ask-patch"].map(declinedRequest),
+    );
+    const declined = {
+      held: 0,
+      reply: expect.objectContaining({
+        error: expect.objectContaining({ code: -32_000 }),
+        id: "server_1",
+      }),
+      text: "final answer",
+    };
+    expect(outcomes).toEqual([declined, declined]);
+  });
+
+  it("brings a coding worker's question outside Plan mode to a person and the answer back", async () => {
+    const asking = await askingConversation("ask-question-default");
+    const { approval } = await askedTurn(asking, (pending) =>
+      asking.approvals.respond("actor_local_user", {
+        answer: "Postgres",
+        approvalId: pending.approvalId,
+        commandId: "command_answer_default",
+        decision: "answer",
+        requestDigest: pending.requestDigest,
+      }),
+    );
+    expect(approval).toMatchObject({
+      kind: "question",
+      summary: "Database\nWhich one?",
+    });
+    expect(await replyTo(asking)).toEqual({
+      id: "server_1",
+      result: { answers: { db: { answers: ["Postgres"] } } },
+    });
+  });
+
+  it("answers a worker's question with a person's reply", async () => {
+    const asking = await askingConversation("ask-question");
+    const { approval } = await askedTurn(asking, (pending) =>
+      asking.approvals.respond("actor_local_user", {
+        answer: "SQLite",
+        approvalId: pending.approvalId,
+        commandId: "command_answer",
+        decision: "answer",
+        requestDigest: pending.requestDigest,
+      }),
+    );
+    expect(approval).toMatchObject({
+      kind: "question",
+      options: [
+        { label: "Postgres", optionId: "option_1" },
+        { label: "SQLite", optionId: "option_2" },
+      ],
+      summary: "Database\nWhich one?",
+    });
+    expect(await replyTo(asking)).toEqual({
+      id: "server_1",
+      result: { answers: { db: { answers: ["SQLite"] } } },
+    });
+  });
+
+  it("denies a pending request when its turn is interrupted", async () => {
+    const asking = await askingConversation("ask-question");
+    const { approval, settled } = await askedTurn(asking, () => Effect.void, {
+      interrupt: true,
+    });
+    expect(settled).toBe("Failure");
+    const shown = await Effect.runPromise(
+      asking.approvals.show(approval.approvalId),
+    );
+    expect(shown.approval).toMatchObject({
+      resolution: { actorId: "node" },
+      status: "cancelled",
+    });
+  });
+
+  it("denies a pending request when its Session stops", async () => {
+    const stopped = await askingConversation("ask-question");
+    const approvalId = await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const conversation = yield* openCodexConversation({
+            activation: stopped.activation,
+            dependencies: stopped.dependencies,
+          });
+          yield* conversation.prompt({
+            message: "do it",
+            requestId: "codex.turn.stop",
+            turnId: "turn_stop",
+          });
+          return (yield* pendingIn(stopped)).approvalId;
+        }),
+      ),
+    );
+    const shown = await Effect.runPromise(stopped.approvals.show(approvalId));
+    expect(shown.approval).toMatchObject({
+      resolution: { actorId: "node" },
+      status: "cancelled",
+    });
+  });
+});
+
+describe("Codex host-authority approvals", () => {
+  it("holds a command request for a person and gives Codex the decision", async () => {
+    const asking = await hostAsking("ask-command");
+    const { approval } = await askedTurn(asking, (pending) =>
+      asking.approvals.respond("actor_local_user", {
+        approvalId: pending.approvalId,
+        commandId: "command_approve_host",
+        decision: "approve",
+        requestDigest: pending.requestDigest,
+      }),
+    );
+    expect(approval).toMatchObject({
+      executor: "codex-cli",
+      forSessionOffered: false,
+      kind: "command",
+      reason: "Writes outside the worktree.",
+      summary: "touch /tmp/outside\n(in /work)",
+    });
+    expect(await replyTo(asking)).toEqual({
+      id: "server_1",
+      result: { decision: "accept" },
+    });
+  });
+
+  it("answers Codex with a decline when a person denies the command", async () => {
+    const asking = await hostAsking("ask-command");
+    await askedTurn(asking, (pending) =>
+      asking.approvals.respond("actor_local_user", {
+        approvalId: pending.approvalId,
+        commandId: "command_deny_host",
+        decision: "deny",
+        requestDigest: pending.requestDigest,
+      }),
+    );
+    expect(await replyTo(asking)).toEqual({
+      id: "server_1",
+      result: { decision: "decline" },
+    });
+  });
+
+  it("brings its question to a person, its launch turning the question tool on", async () => {
+    const asking = await hostAsking("ask-question-default");
+    const { approval } = await askedTurn(asking, (pending) =>
+      asking.approvals.respond("actor_local_user", {
+        answer: "SQLite",
+        approvalId: pending.approvalId,
+        commandId: "command_answer_host",
+        decision: "answer",
+        requestDigest: pending.requestDigest,
+      }),
+    );
+    expect(approval).toMatchObject({ kind: "question" });
+    expect(await replyTo(asking)).toEqual({
+      id: "server_1",
+      result: { answers: { db: { answers: ["SQLite"] } } },
+    });
   });
 });
