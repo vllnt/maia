@@ -861,7 +861,7 @@ describe("parent wake (SELF-3)", () => {
 });
 
 /** The schema before event subscriptions (SUB-1): its wakes sit in `session_child_wakes`. */
-const PRE_SUBSCRIPTION_VERSION = 124;
+const PRE_SUBSCRIPTION_VERSION = 125;
 
 /**
  * A store at the schema before subscriptions, as a Node stopped on it left

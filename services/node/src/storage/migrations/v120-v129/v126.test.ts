@@ -17,7 +17,7 @@ import { applyMigrations, configureDatabase } from "../../schema/index.js";
 vi.setConfig({ testTimeout: 15_000 });
 
 /** This migration's number; the schema it upgrades is one below. */
-const VERSION = 125;
+const VERSION = 126;
 const now = "2026-12-04T10:00:00.000Z";
 
 /** A store one below this migration, with a Workspace for real Sessions; foreign keys stay on. */
@@ -47,7 +47,7 @@ let turnCount = 0;
 const queueTurn = (database: DatabaseSync, sessionId: string): string => {
   turnCount += 1;
   const parameters = {
-    commandId: `command_v125_${String(turnCount)}`,
+    commandId: `command_v126_${String(turnCount)}`,
     expectedRevision: readSession(database, sessionId).revision,
     input: { text: "Work", type: "text" },
     sessionId,
@@ -114,7 +114,7 @@ const seedOldWakes = (database: DatabaseSync) => {
   openApproval(
     database,
     {
-      approvalId: "approval_v125",
+      approvalId: "approval_v126",
       executor: "codex-cli",
       forSessionOffered: false,
       kind: "question",
@@ -144,9 +144,9 @@ const seedOldWakes = (database: DatabaseSync) => {
     turnId: turns.a1,
   });
   insertOldWake(database, {
-    approvalId: "approval_v125",
+    approvalId: "approval_v126",
     child: b,
-    key: "approval_v125",
+    key: "approval_v126",
     outcome: "pending",
     parent,
     reason: "question",

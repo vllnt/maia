@@ -153,9 +153,9 @@ import {
   migrationOneHundredTwelveSql,
 } from "../migrations/v110-v119/index.js";
 import {
-  migrationOneHundredTwentyFiveSql,
   migrationOneHundredTwentyFourSql,
   migrationOneHundredTwentyOneSql,
+  migrationOneHundredTwentySixSql,
   migrationOneHundredTwentySql,
   migrationOneHundredTwentyThreeSql,
   migrationOneHundredTwentyTwoSql,
@@ -1560,10 +1560,10 @@ const migrations: readonly Migration[] = [
     version: 124,
   },
   {
-    checksum: migrationChecksum(migrationOneHundredTwentyFiveSql),
+    checksum: migrationChecksum(migrationOneHundredTwentySixSql),
     name: "event-subscriptions",
-    sql: migrationOneHundredTwentyFiveSql,
-    version: 125,
+    sql: migrationOneHundredTwentySixSql,
+    version: 126,
   },
 ];
 

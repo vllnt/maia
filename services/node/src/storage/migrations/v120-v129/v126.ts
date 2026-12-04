@@ -16,7 +16,7 @@
  * outcome and its `batch_key`, so a batch a send queued before the upgrade
  * retries with the same command and finds the turn it queued.
  */
-export const migrationOneHundredTwentyFiveSql = `
+export const migrationOneHundredTwentySixSql = `
 CREATE TABLE subscriptions (
   subscription_id TEXT PRIMARY KEY NOT NULL
     CHECK (length(subscription_id) BETWEEN 1 AND 160),
