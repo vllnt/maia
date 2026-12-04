@@ -22,9 +22,13 @@ type SpecTest = {
   readonly runnable: boolean;
 };
 
+/** The primitives' journeys drive the CLI, not a screen, so they name no flow. */
+const NOT_SCREENS = join(E2E, "primitives");
+
 const specFiles = (directory: string): readonly string[] =>
   readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
+    if (path === NOT_SCREENS) return [];
     if (entry.isDirectory()) return specFiles(path);
     return entry.name.endsWith(".spec.ts") ? [path] : [];
   });
