@@ -31,7 +31,7 @@ import { useChatCommands } from "./chat-commands";
 import { ViewPlaceholder } from "./placeholders";
 import { NotFoundPanel } from "./states";
 
-import type { PreviewData, SwitchTarget } from "..";
+import type { ForkPoint, PreviewData, SwitchTarget } from "..";
 
 const ICON_LINK =
   "grid size-7 place-items-center rounded-[var(--radius-control)] text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))]";
@@ -104,8 +104,8 @@ const useSessionTools = (sessionId?: string) => {
     ...(tools === undefined || sessionId === undefined
       ? {}
       : {
-          onFork: () => {
-            tools.startFork(sessionId);
+          onFork: (point: ForkPoint) => {
+            tools.startFork(sessionId, point);
           },
           onSwitch: (target: SwitchTarget) => {
             tools.startSwitch(sessionId, target);

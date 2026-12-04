@@ -26,6 +26,13 @@ const exchange = (messages: readonly object[]): string[] => {
   }
 };
 
+/** A `turn/start` request of thread `t` with `text`. */
+const start = (id: number, text: string) => ({
+  id,
+  method: "turn/start",
+  params: { input: [{ text, type: "text" }], threadId: "t" },
+});
+
 describe("the Codex stand-in", () => {
   it("answers a thread listing with an empty page", () => {
     expect(
@@ -48,6 +55,46 @@ describe("the Codex stand-in", () => {
         '{"error":{"code":-32601,"message":"Method not found: thread/unknown"},"id":2}',
       ],
     );
+  });
+
+  it("reads a thread back with each item under the turn that made it", () => {
+    const lines = exchange([
+      start(1, "first"),
+      start(2, "second"),
+      {
+        id: 3,
+        method: "thread/read",
+        params: { includeTurns: true, threadId: "t" },
+      },
+    ]);
+    const started = lines
+      .map(
+        (line) =>
+          /^\{"id":[12],"result":\{"turn":\{"id":"([^"]+)"/u.exec(line)?.[1],
+      )
+      .filter((id) => id !== undefined);
+    const turns = Schema.decodeUnknownSync(
+      Schema.fromJsonString(
+        Schema.Struct({
+          result: Schema.Struct({
+            thread: Schema.Struct({
+              turns: Schema.Array(
+                Schema.Struct({
+                  id: Schema.String,
+                  items: Schema.Array(Schema.Struct({ type: Schema.String })),
+                }),
+              ),
+            }),
+          }),
+        }),
+      ),
+    )(lines.at(-1)).result.thread.turns;
+
+    expect(turns.map(({ id }) => id)).toEqual(started);
+    expect(turns.map(({ items }) => items.map(({ type }) => type))).toEqual([
+      ["userMessage", "commandExecution", "agentMessage"],
+      ["userMessage", "commandExecution", "agentMessage"],
+    ]);
   });
 
   it("grows a thread to the count a Fill turn names, with every item kind", () => {

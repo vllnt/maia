@@ -36,6 +36,7 @@ export type {
   ChildSessionRef,
   ConversationMessage,
   ExecutorKind,
+  ForkPoint,
   Machine,
   Picker,
   PickerExecutor,

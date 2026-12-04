@@ -1,4 +1,4 @@
-import type { ConversationMessage } from "../..";
+import type { ConversationMessage, ForkPoint } from "../..";
 
 import { codeBlocksOf } from "./blocks";
 
@@ -11,12 +11,14 @@ export type ActionId =
   | "permalink"
   | "retry";
 
-/** One action of a message: its label and, while the Node lacks it, what it needs. */
+/** One action of a message: its label, where a fork it starts begins and, while it cannot run, why. */
 export type MessageAction = {
   readonly id: ActionId;
   readonly label: string;
   /** Absent: the action runs. Present: it shows disabled and says what is missing. */
   readonly missing?: string;
+  /** Where Fork and Retry start a new Session, and the turn Edit sends again with the person's new text. */
+  readonly point?: ForkPoint;
 };
 
 /** The messages an action bar sits on: what a person or an Agent wrote. */
@@ -27,15 +29,16 @@ export type TextMessage = Extract<
 
 /** What the conversation can do beyond copying: absent leaves the action out or disabled. */
 export type ActionReach = {
-  /** Forks the Session from its newest completed turn (`session.fork.preview`, then `.confirm`). */
+  /** Starts a new Session at a turn (`session.fork.preview`, then `.confirm`). */
   readonly fork: boolean;
 };
 
-/** Why each action a browser cannot do yet is off, in the person's words (the turn ids it needs are gap G03). */
+/** Why Fork, Retry or Edit is off, in the person's words. */
 export const MISSING = {
-  edit: "Editing a message from the browser isn't available yet.",
-  fork: "Forking from this message isn't available yet; fork from the newest reply.",
-  retry: "Retrying a reply from the browser isn't available yet.",
+  offline:
+    "Forking, retrying and editing need this page's connection to the Node.",
+  unnamed:
+    "The Node can't name this message's turn, so no new Session can start from it.",
 } as const;
 
 const isText = (message: ConversationMessage): message is TextMessage =>
@@ -53,19 +56,62 @@ export const promptOf = (
         message.kind === "person",
     )?.text;
 
-/** Whether the message is the conversation's newest reply: a fork starts there. */
-const isNewestReply = (
+/**
+ * The Maia turn a message belongs to: its own, or, for a reply that names
+ * none (Claude Code names the person's message alone), the turn of the
+ * nearest person's message above that names one, past any steer. A person's
+ * message that names none (a steer, or one from before Maia) has none.
+ */
+export const turnOf = (
   messages: readonly ConversationMessage[],
   index: number,
-) =>
-  messages[index]?.kind === "assistant" &&
-  !messages.slice(index + 1).some(isText);
+): string | undefined => {
+  const message = messages[index];
+  if (message === undefined || !isText(message)) return undefined;
+  if (message.turnId !== undefined || message.kind === "person")
+    return message.turnId;
+  return messages
+    .slice(0, index)
+    .findLast(
+      (above): above is Extract<TextMessage, { kind: "person" }> =>
+        above.kind === "person" && above.turnId !== undefined,
+    )?.turnId;
+};
+
+/** An action that starts a new Session at `point`, or says why it cannot. */
+const started = (
+  action: Pick<MessageAction, "id" | "label">,
+  reach: ActionReach,
+  point: ForkPoint | undefined,
+): MessageAction => {
+  if (!reach.fork) return { ...action, missing: MISSING.offline };
+  return point === undefined
+    ? { ...action, missing: MISSING.unnamed }
+    : { ...action, point };
+};
+
+/** Fork at the message's turn, then Retry of a reply's turn or Edit of a person's prompt. */
+const turnActions = (
+  message: TextMessage,
+  turnId: string | undefined,
+  reach: ActionReach,
+): readonly MessageAction[] => {
+  const at = turnId === undefined ? undefined : { turnId };
+  const fork = started({ id: "fork", label: "Fork from here" }, reach, at);
+  if (message.kind === "person")
+    return [
+      fork,
+      started({ id: "edit", label: "Edit and send again" }, reach, at),
+    ];
+  const again = at === undefined ? undefined : { ...at, resend: {} };
+  return [fork, started({ id: "retry", label: "Retry" }, reach, again)];
+};
 
 /**
  * The actions of one message, in the bar's order. Copying always works; a
- * reply adds its prompt and, when it holds code, the code. Fork, retry and
- * edit stay disabled with what they need until the SDK can do them; Fork on
- * the newest reply runs when the conversation can fork.
+ * reply adds its prompt and, when it holds code, the code. Fork, and Retry
+ * on a reply or Edit on a person's message, start a new Session at the
+ * message's turn when the Node names it.
  */
 export const actionsOf = (
   messages: readonly ConversationMessage[],
@@ -74,9 +120,8 @@ export const actionsOf = (
 ): readonly MessageAction[] => {
   const message = messages[index];
   if (message === undefined || !isText(message)) return [];
-  const reply = message.kind === "assistant";
-  const prompt = reply ? promptOf(messages, index) : undefined;
-  const forkHere = reply && reach.fork && isNewestReply(messages, index);
+  const prompt =
+    message.kind === "assistant" ? promptOf(messages, index) : undefined;
   return [
     { id: "copy", label: "Copy message" },
     ...(prompt === undefined
@@ -86,12 +131,7 @@ export const actionsOf = (
       ? []
       : [{ id: "copy-code" as const, label: "Copy code" }]),
     { id: "permalink", label: "Copy link to message" },
-    forkHere
-      ? { id: "fork", label: "Fork from here" }
-      : { id: "fork", label: "Fork from here", missing: MISSING.fork },
-    reply
-      ? { id: "retry", label: "Retry", missing: MISSING.retry }
-      : { id: "edit", label: "Edit and send again", missing: MISSING.edit },
+    ...turnActions(message, turnOf(messages, index), reach),
   ];
 };
 

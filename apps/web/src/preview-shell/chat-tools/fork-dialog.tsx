@@ -79,15 +79,24 @@ const destinationOf = (target: SwitchTarget) =>
     ? `the executor ${target.executor}`
     : `the model ${target.model}`;
 
-/** What the ready dialog says the Node will do. */
-const readyTextOf = (
-  preview: Extract<ForkState, { status: "ready" }>["preview"],
-) => {
-  const until = `The Node holds this offer until ${timeOf(preview.validUntil)}.`;
-  return preview.target === undefined
-    ? `A new Session starts with this conversation up to its newest turn (${preview.turnId ?? "unknown"}), handed over as context. This Session keeps its history and worktree. ${until}`
-    : `A new Session starts on ${destinationOf(preview.target)} with this conversation handed over as context. This Session keeps its history and worktree. ${until}`;
+type ReadyPreview = Extract<ForkState, { status: "ready" }>["preview"];
+
+/** Where the new Session starts in this conversation, and what it sends first. */
+const startOf = ({ resend, target, turnId = "unknown" }: ReadyPreview) => {
+  if (target !== undefined)
+    return `A new Session starts on ${destinationOf(target)} with this conversation handed over as context.`;
+  if (resend === undefined)
+    return `A new Session starts with this conversation up to turn ${turnId}, handed over as context.`;
+  const sent =
+    resend === "retry"
+      ? "that turn's prompt again"
+      : "your edited prompt in place of that turn's";
+  return `A new Session starts with this conversation before turn ${turnId}, handed over as context, and sends ${sent}.`;
 };
+
+/** What the ready dialog says the Node will do. */
+const readyTextOf = (preview: ReadyPreview) =>
+  `${startOf(preview)} This Session keeps its history and worktree. The Node holds this offer until ${timeOf(preview.validUntil)}.`;
 
 /** What the dialog says at each step of a fork or a switch. */
 export const forkTextOf = (fork: ForkState): string => {
@@ -181,8 +190,8 @@ export const ForkActions = ({
 };
 
 /**
- * Forks a Session from its newest turn, or switches it to another executor
- * or model, in three steps the person sees: the Node's preview, an explicit
+ * Forks a Session at a turn (its prompt again or edited for a retry or an
+ * edit), or switches it to another executor or model, in three steps the person sees: the Node's preview, an explicit
  * "Fork Session" or "Switch Session", then the receipt and a way to the new
  * Session. Nothing changes before the person confirms.
  */

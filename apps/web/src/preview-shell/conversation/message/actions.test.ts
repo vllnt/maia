@@ -2,25 +2,41 @@ import { describe, expect, it } from "vitest";
 
 import type { ConversationMessage } from "../..";
 
-import { actionsOf, copiedTextOf, MISSING, promptOf } from "./actions";
+import { actionsOf, copiedTextOf, MISSING, promptOf, turnOf } from "./actions";
 
+/** A Claude Code reply names no turn; a Codex one does; a steer names none. */
 const MESSAGES: readonly ConversationMessage[] = [
-  { id: "msg-0", kind: "person", text: "Fix the login" },
+  { id: "msg-0", kind: "person", text: "Fix the login", turnId: "turn_1" },
   { id: "msg-1", kind: "assistant", text: "Done:\n```ts\nlogin()\n```" },
   { id: "msg-2", kind: "receipt", text: "Moved" },
-  { id: "msg-3", kind: "person", text: "Now the tests" },
-  { id: "msg-4", kind: "assistant", text: "Tests pass." },
+  { id: "msg-3", kind: "person", text: "Now the tests", turnId: "turn_2" },
+  { id: "msg-4", kind: "person", text: "and the lint" },
+  { id: "msg-5", kind: "assistant", text: "Tests pass.", turnId: "turn_2" },
 ];
 
-const ids = (index: number, fork = false) =>
-  actionsOf(MESSAGES, index, { fork }).map(({ id, missing }) => [
+/** A native session from before Maia held it: no message names a turn. */
+const UNNAMED: readonly ConversationMessage[] = [
+  { id: "msg-0", kind: "person", text: "Hello" },
+  { id: "msg-1", kind: "assistant", text: "Hi" },
+];
+
+const ids = (
+  index: number,
+  fork = true,
+  messages: readonly ConversationMessage[] = MESSAGES,
+) =>
+  actionsOf(messages, index, { fork }).map(({ id, missing }) => [
     id,
     missing === undefined,
   ]);
 
+const pointOf = (index: number, id: "fork" | "retry") =>
+  actionsOf(MESSAGES, index, { fork: true }).find((action) => action.id === id)
+    ?.point;
+
 describe("promptOf", () => {
   it("finds the person's message above a reply", () => {
-    expect(promptOf(MESSAGES, 4)).toBe("Now the tests");
+    expect(promptOf(MESSAGES, 5)).toBe("and the lint");
     expect(promptOf(MESSAGES, 1)).toBe("Fix the login");
   });
 
@@ -29,34 +45,55 @@ describe("promptOf", () => {
   });
 });
 
+describe("turnOf", () => {
+  it("names a message's own turn, and a reply that names none the turn of its prompt", () => {
+    expect(turnOf(MESSAGES, 0)).toBe("turn_1");
+    expect(turnOf(MESSAGES, 1)).toBe("turn_1");
+    expect(turnOf(MESSAGES, 5)).toBe("turn_2");
+  });
+
+  it("names no turn of a steer or of a session from before Maia", () => {
+    expect(turnOf(MESSAGES, 4)).toBeUndefined();
+    expect(turnOf(UNNAMED, 1)).toBeUndefined();
+  });
+});
+
 describe("actionsOf", () => {
-  it("gives a person's message copy, link, and edit disabled with what it needs", () => {
+  it("gives a person's message copy, link, Fork and Edit at its turn", () => {
     expect(ids(0)).toEqual([
       ["copy", true],
       ["permalink", true],
-      ["fork", false],
-      ["edit", false],
+      ["fork", true],
+      ["edit", true],
     ]);
-    expect(actionsOf(MESSAGES, 0, { fork: false }).at(-1)?.missing).toBe(
-      MISSING.edit,
-    );
+    expect(pointOf(0, "fork")).toEqual({ turnId: "turn_1" });
   });
 
-  it("gives a reply its prompt and its code, and retry disabled", () => {
+  it("gives any reply its prompt, its code, Fork at its turn and Retry of its turn", () => {
     expect(ids(1)).toEqual([
       ["copy", true],
       ["copy-prompt", true],
       ["copy-code", true],
       ["permalink", true],
-      ["fork", false],
-      ["retry", false],
+      ["fork", true],
+      ["retry", true],
     ]);
+    expect(pointOf(1, "fork")).toEqual({ turnId: "turn_1" });
+    expect(pointOf(1, "retry")).toEqual({ resend: {}, turnId: "turn_1" });
+    expect(pointOf(5, "retry")).toEqual({ resend: {}, turnId: "turn_2" });
   });
 
-  it("runs Fork on the newest reply only, when the conversation can fork", () => {
-    expect(ids(4, true)).toContainEqual(["fork", true]);
-    expect(ids(1, true)).toContainEqual(["fork", false]);
-    expect(ids(4, false)).toContainEqual(["fork", false]);
+  it("leaves Fork, Retry and Edit off, saying why, where no turn is named or the page cannot fork", () => {
+    const steer = actionsOf(MESSAGES, 4, { fork: true });
+    expect(ids(4)).toContainEqual(["edit", false]);
+    expect(steer.find(({ id }) => id === "fork")?.missing).toBe(
+      MISSING.unnamed,
+    );
+    expect(ids(1, true, UNNAMED)).toContainEqual(["retry", false]);
+    const offline = actionsOf(MESSAGES, 5, { fork: false });
+    expect(offline.find(({ id }) => id === "retry")?.missing).toBe(
+      MISSING.offline,
+    );
   });
 
   it("gives nothing to a receipt or a missing index", () => {
@@ -67,13 +104,13 @@ describe("actionsOf", () => {
 
 describe("copiedTextOf", () => {
   it("copies the message, its prompt and its code", () => {
-    expect(copiedTextOf("copy", MESSAGES, 4)).toBe("Tests pass.");
-    expect(copiedTextOf("copy-prompt", MESSAGES, 4)).toBe("Now the tests");
+    expect(copiedTextOf("copy", MESSAGES, 5)).toBe("Tests pass.");
+    expect(copiedTextOf("copy-prompt", MESSAGES, 1)).toBe("Fix the login");
     expect(copiedTextOf("copy-code", MESSAGES, 1)).toBe("login()");
   });
 
   it("copies nothing for the actions that are not copies", () => {
-    expect(copiedTextOf("fork", MESSAGES, 4)).toBeUndefined();
-    expect(copiedTextOf("permalink", MESSAGES, 4)).toBeUndefined();
+    expect(copiedTextOf("fork", MESSAGES, 5)).toBeUndefined();
+    expect(copiedTextOf("permalink", MESSAGES, 5)).toBeUndefined();
   });
 });
