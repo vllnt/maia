@@ -8,6 +8,7 @@ import {
   type MaiaKnowledge,
   nativeKey,
   type SessionNativeIdentity,
+  type SessionTurnKey,
   type SystemDefaultConnection,
 } from "./model.js";
 
@@ -205,6 +206,28 @@ export const readNativeIdentity = (
     systemDefault: decoded.rootKind === "system-default",
   };
 };
+
+const turnKeySchema = Schema.Struct({
+  nativeTurnId: Schema.NullOr(Schema.String),
+  turnId: Schema.String,
+});
+
+/** Each turn of a Session, oldest first, with the executor's own ID of it when it named one. */
+export const readTurnKeys = (
+  database: DatabaseSync,
+  sessionId: string,
+): readonly SessionTurnKey[] =>
+  decodeRows(
+    turnKeySchema,
+    database
+      .prepare(
+        `SELECT turn_id AS turnId, native_turn_id AS nativeTurnId
+         FROM session_turns WHERE session_id = ? ORDER BY sequence`,
+      )
+      .all(sessionId),
+  ).map(({ nativeTurnId, turnId }) =>
+    nativeTurnId === null ? { turnId } : { nativeTurnId, turnId },
+  );
 
 const adoptionSchema = Schema.Struct({
   executor: executorSchema,

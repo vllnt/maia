@@ -745,6 +745,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       input: LiveTerminalMutationIdentity,
     ) => Effect.Effect<LiveTerminalMutationRecord, NodeRuntimeError>;
     readonly markTurnRunning: (input: {
+      readonly nativeTurnId?: string;
       readonly runtimeTurnId: string;
       readonly turnId: string;
     }) => Effect.Effect<Turn, NodeRuntimeError>;

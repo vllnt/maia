@@ -1059,6 +1059,17 @@ const instructedCompaction = (message: string) =>
   isCompaction(message) &&
   parseSessionCommandLine(message)?.arguments !== undefined;
 
+/** Asks Codex to stop its turn `turnId`, whose settlement then reads as stopped. */
+const interruptTurn = (context: PromptContext, turnId: string) =>
+  Effect.sync(() => {
+    context.stoppedTurns.add(turnId);
+    context.channel.send({
+      id: context.channel.nextId(),
+      method: "turn/interrupt",
+      params: { threadId: context.threadId, turnId },
+    });
+  });
+
 const prompt = Effect.fn("CodexSession.prompt")(function* (
   context: PromptContext,
   input: PromptInput,
@@ -1074,16 +1085,10 @@ const prompt = Effect.fn("CodexSession.prompt")(function* (
   const turnId = yield* Deferred.await(turn.deferreds.accepted).pipe(
     Effect.onError(() => endTurn(context, turn)),
   );
-  const interrupt = Effect.sync(() => {
-    context.stoppedTurns.add(turnId);
-    context.channel.send({
-      id: context.channel.nextId(),
-      method: "turn/interrupt",
-      params: { threadId: context.threadId, turnId },
-    });
-  });
+  const interrupt = interruptTurn(context, turnId);
   return {
     interrupt,
+    nativeTurnId: turnId,
     requestId: input.requestId,
     settled: turnSettled(context, turn, interrupt),
     steer: steerTurn(context, turn, turnId),

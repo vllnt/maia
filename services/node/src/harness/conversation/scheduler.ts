@@ -108,6 +108,8 @@ export type ConversationSettlement = {
 export type ConversationPromptRun = {
   /** Optional runtime cancellation, sent before waiting for settlement. */
   readonly interrupt?: Effect.Effect<void, NodeRuntimeError>;
+  /** The executor's own ID of the turn, when it names one (Codex), which the Node keeps so a history read can name the Maia turn of a native message. */
+  readonly nativeTurnId?: string;
   readonly requestId: string;
   readonly settled: Effect.Effect<ConversationSettlement, NodeRuntimeError>;
   /**
@@ -397,6 +399,9 @@ const registerLiveTurn = Effect.fn("Conversation.registerLiveTurn")(function* (
   };
   context.state.liveTurns.set(context.activation.sessionId, live);
   yield* context.activation.turns.onStarted({
+    ...(prompt.nativeTurnId === undefined
+      ? {}
+      : { nativeTurnId: prompt.nativeTurnId }),
     runtimeTurnId: prompt.requestId,
     turnId: turn.id,
   });
