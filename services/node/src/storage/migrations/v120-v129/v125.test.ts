@@ -107,7 +107,9 @@ const seedOldWakes = (database: DatabaseSync) => {
   const parent = makeReadySession(database, "", { wakeOnChildSettle: true });
   const a = makeReadySession(database, "_a");
   const b = makeReadySession(database, "_b");
-  const other = makeReadySession(database, "_other");
+  const other = makeReadySession(database, "_other", {
+    wakeOnChildSettle: false,
+  });
   const c = makeReadySession(database, "_c");
   openApproval(
     database,

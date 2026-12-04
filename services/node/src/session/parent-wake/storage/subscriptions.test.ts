@@ -51,7 +51,7 @@ const create = (
   commandId: string,
   options: {
     readonly parentSessionId?: string;
-    readonly wakeOnChildSettle?: true;
+    readonly wakeOnChildSettle?: boolean;
   } = {},
 ) => {
   const parameters = {
@@ -143,7 +143,9 @@ describe("default subscription on child create (SUB-1)", () => {
   });
 
   it("gives none to a top-level Session or to the child of a parent that did not opt in", () => {
-    const parent = create(database, "command_parent");
+    const parent = create(database, "command_parent", {
+      wakeOnChildSettle: false,
+    });
     create(database, "command_child", { parentSessionId: parent });
     create(database, "command_top", { wakeOnChildSettle: true });
 
