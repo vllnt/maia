@@ -168,18 +168,30 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     request.setValue("\(Self.pairingScheme) \(credential)", forHTTPHeaderField: "authorization")
     request.httpBody = body
     do {
-      let (data, response) = try await session.data(for: request)
+      let (bytes, response) = try await session.bytes(for: request)
       guard let http = response as? HTTPURLResponse else {
         return .failure(Refusal(reason: "outcome_unknown", message: "The Node's answer was not HTTP."))
       }
       if http.statusCode == 401 {
         return .failure(Refusal(reason: "credential_invalid", message: "The Node refused this device's credential."))
       }
-      guard data.count <= Self.maximumResponseBytes,
-        let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
-      else {
-        return .failure(Refusal(reason: "outcome_unknown", message: "The Node's answer was unreadable."))
+      let unreadable = Refusal(reason: "outcome_unknown", message: "The Node's answer was unreadable.")
+      // The limit holds before and while reading: a declared length over it
+      // reads nothing, and a longer body stops at the first byte past it.
+      guard http.expectedContentLength <= Int64(Self.maximumResponseBytes) else {
+        bytes.task.cancel()
+        return .failure(unreadable)
       }
+      var data = Data()
+      for try await byte in bytes {
+        guard data.count < Self.maximumResponseBytes else {
+          bytes.task.cancel()
+          return .failure(unreadable)
+        }
+        data.append(byte)
+      }
+      guard let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+      else { return .failure(unreadable) }
       return .success(value)
     } catch let error as URLError {
       switch error.code {
@@ -206,8 +218,16 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
       parts.path.isEmpty || parts.path == "/", parts.query == nil, parts.fragment == nil,
       parts.user == nil, parts.password == nil
     else { return nil }
-    let octets = host.split(separator: ".").compactMap { UInt8($0) }
-    guard octets.count == 4, host.split(separator: ".").count == 4 else { return nil }
+    // Dotted decimal as the protocol reads it: four parts of ASCII digits,
+    // no sign and no leading zero.
+    let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+    let octets = labels.compactMap { label -> UInt8? in
+      guard !label.isEmpty, label.allSatisfy({ $0.isASCII && $0.isNumber }),
+        label.count == 1 || label.first != "0"
+      else { return nil }
+      return UInt8(label)
+    }
+    guard labels.count == 4, octets.count == 4 else { return nil }
     let (a, b) = (octets[0], octets[1])
     let reachable =
       a == 127 || a == 10 || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168)

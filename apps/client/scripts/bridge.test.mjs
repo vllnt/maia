@@ -102,3 +102,30 @@ void test("the one transport exception is local networking, never arbitrary load
     "no transport that sidesteps ATS",
   );
 });
+
+const handler = readFileSync(join(SWIFT, "ExportSchemeHandler.swift"), "utf8");
+
+void test("the HTML preview's frame document goes out with apps/web's own frame policy", async () => {
+  const { FRAME_POLICY } = await import("../../web/src/html-preview/policy.ts");
+  assert.ok(
+    handler.includes(`static let framePolicy =\n    "${FRAME_POLICY}"`),
+    "ExportSchemeHandler.swift must send FRAME_POLICY as apps/web declares it",
+  );
+});
+
+void test("a page's policy runs only this origin's scripts and its own inline scripts by digest", () => {
+  assert.match(handler, /"script-src 'self'"\] \+ scriptHashes/u);
+  assert.match(handler, /'sha256-/u);
+  assert.doesNotMatch(
+    handler,
+    /script-src[^"]*'unsafe-(?:inline|eval)'[^"]*"\][^\n]*scriptHashes/u,
+  );
+  assert.match(handler, /"frame-ancestors 'none'"/u);
+  assert.match(handler, /"object-src 'none'"/u);
+  assert.match(handler, /"base-uri 'none'"/u);
+});
+
+void test("the Node's address is dotted decimal without a sign or a leading zero, as the protocol reads it", () => {
+  assert.match(bridge, /label\.count == 1 \|\| label\.first != "0"/u);
+  assert.match(bridge, /\$0\.isASCII && \$0\.isNumber/u);
+});

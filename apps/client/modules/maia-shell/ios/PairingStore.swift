@@ -34,13 +34,17 @@ enum PairingStore {
     return try? JSONDecoder().decode(Pairing.self, from: data)
   }
 
-  /// Replaces the pairing; false when the Keychain refused it.
+  /// Replaces the pairing in place, or adds it when none is kept; false when
+  /// the Keychain refused it. A refused update leaves the old pairing whole.
   static func save(_ pairing: Pairing) -> Bool {
     guard let data = try? JSONEncoder().encode(pairing) else { return false }
-    SecItemDelete(query as CFDictionary)
-    var item = query
-    item[kSecValueData as String] = data
-    item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    let attributes: [String: Any] = [
+      kSecValueData as String: data,
+      kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+    ]
+    let updated = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+    guard updated == errSecItemNotFound else { return updated == errSecSuccess }
+    let item = query.merging(attributes) { _, new in new }
     return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
   }
 }
