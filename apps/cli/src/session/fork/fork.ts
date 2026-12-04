@@ -209,36 +209,61 @@ export const startAndHandOff = (
 
 /** A piped preview carries what it names, so its confirmation takes no other input. */
 export const requirePipedAlone = (
-  { options, positionals }: ParsedOptions,
+  { flags, options, positionals }: ParsedOptions,
   carries: string,
 ): void => {
-  if (positionals.length > 0 || options.size > 0)
+  const other = [...flags].some((flag) => !TWO_PHASE_FLAGS.includes(flag));
+  if (positionals.length > 0 || options.size > 0 || other)
     throw new CliArgumentError(
       `A piped preview carries its ${carries}: give '--confirm-stdin' alone.`,
     );
 };
 
 const FORK_OPTIONS: OptionSpec = {
-  allowed: new Set(["--command-id", "--turn"]),
-  allowedFlags: new Set(TWO_PHASE_FLAGS),
+  allowed: new Set(["--command-id", "--text", "--turn"]),
+  allowedFlags: new Set([...TWO_PHASE_FLAGS, "--resend"]),
   repeatable: new Set(),
+};
+
+/** What `--resend` and `--text` ask: no resend, a retry of the turn's prompt, or an edit with `--text`. */
+const resendOf = ({ flags, options }: ParsedOptions) => {
+  const text = options.get("--text");
+  if (!flags.has("--resend")) {
+    if (text !== undefined)
+      throw new CliArgumentError(
+        "--text edits a resent turn: give --resend with it.",
+      );
+    return {};
+  }
+  if (!options.has("--turn"))
+    throw new CliArgumentError("--resend names its turn: give --turn with it.");
+  return { resend: text === undefined ? {} : { text } };
 };
 
 const previewFork = (
   dependencies: Wired,
-  { options, positionals }: ParsedOptions,
+  parsed: ParsedOptions,
 ): CliNodeEffect<Preview> => {
+  const { options, positionals } = parsed;
   requirePositionals(positionals, 1);
   const turnId = options.get("--turn");
+  const resend = resendOf(parsed);
   return Effect.flatMap(
     commandIdentifier(options.get("--command-id")),
     (commandId) =>
       dependencies.call("session.fork.preview", {
         commandId,
+        ...resend,
         sessionId: positionals[0] ?? "",
         ...(turnId === undefined ? {} : { turnId }),
       }),
   );
+};
+
+/** How a preview resends its turn, as a person reads it. */
+const resendText = ({ resend }: Preview): string | undefined => {
+  if (resend === undefined) return undefined;
+  return resend.text === undefined ? "retry" : "edit";
 };
 
 /** Creates the new Session under its receipt, starts it and hands the source's turns over. */
@@ -264,6 +289,7 @@ const previewText = (preview: Preview): string =>
   fields([
     ["Session", preview.sessionId],
     ["Turn", preview.turnId],
+    ["Resend", resendText(preview)],
     ["Checkpoint", preview.checkpoint],
     ["Path", preview.path],
     ["Command", preview.commandId],
@@ -288,10 +314,12 @@ const confirmed: NodeResultPresenter<
 };
 
 /**
- * `maia session fork <session-id> [--turn <turn-id>] [--command-id <id>]`: a
- * preview, then a confirmation that creates a new Session whose first turn
- * carries the source's turns up to the turn, in its own worktree when the
- * source is a coding Session. The source Session keeps its tree and history.
+ * `maia session fork <session-id> [--turn <turn-id> [--resend [--text <text>]]]
+ * [--command-id <id>]`: a preview, then a confirmation that creates a new
+ * Session whose first turn carries the source's turns up to the turn, in its
+ * own worktree when the source is a coding Session. With `--resend` the fork
+ * stops before the turn and its first turn ends with the turn's prompt again,
+ * or with `--text` in its place. The source Session keeps its tree and history.
  */
 export const runSessionFork = (
   tokens: readonly string[],
