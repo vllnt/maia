@@ -676,6 +676,17 @@ const checkoutSelect = `SELECT checkout_id AS id, workspace_id AS workspaceId,
   creation_receipt_id AS creationReceiptId, state, revision,
   created_at AS createdAt, updated_at AS updatedAt FROM workspace_checkouts`;
 
+/** The path key of every registered repository's root, as `repositoryPathKey` makes it. */
+export const listRepositoryRootKeys = (
+  database: DatabaseSync,
+): ReadonlySet<string> =>
+  new Set(
+    database
+      .prepare("SELECT root_path_key AS rootPathKey FROM repositories")
+      .all()
+      .map(({ rootPathKey }) => String(rootPathKey)),
+  );
+
 export const listProjects = (
   database: DatabaseSync,
   rawParameters: ProjectListParameters,
@@ -1049,6 +1060,7 @@ export const attachWorkspaceRepository = (
 export const projectWorkspaceStoreInternals = {
   attachWorkspaceRepository,
   listProjects,
+  listRepositoryRootKeys,
   listWorkspaces,
   registerProject,
   showProject,

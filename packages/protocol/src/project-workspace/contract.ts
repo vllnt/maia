@@ -2,6 +2,10 @@ import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
+  projectDiscoverParametersEffectSchema,
+  projectDiscoverResultEffectSchema,
+} from "./discover-effect-schema.js";
+import {
   projectContextListParametersEffectSchema,
   projectContextListResultEffectSchema,
   projectContextNoteEffectSchema,
@@ -521,6 +525,19 @@ export type WorkspaceCodeHostShowResult = InferRuntimeSchema<
   typeof workspaceCodeHostShowResultSchema
 >;
 
+export const projectDiscoverParametersSchema = makeEffectRuntimeSchema(
+  projectDiscoverParametersEffectSchema,
+);
+export type ProjectDiscoverParameters = InferRuntimeSchema<
+  typeof projectDiscoverParametersSchema
+>;
+export const projectDiscoverResultSchema = makeEffectRuntimeSchema(
+  projectDiscoverResultEffectSchema,
+);
+export type ProjectDiscoverResult = InferRuntimeSchema<
+  typeof projectDiscoverResultSchema
+>;
+
 export type WorkspaceContextOperationResult =
   | WorkspaceContextShowResult
   | WorkspaceMembershipAttachResult
@@ -532,6 +549,7 @@ export type ProjectWorkspaceResult =
   | ProjectContextShowResult
   | ProjectCreateConfirmResult
   | ProjectCreatePreviewResult
+  | ProjectDiscoverResult
   | ProjectInstructionsChangeConfirmResult
   | ProjectInstructionsChangePreviewResult
   | ProjectInstructionsShowResult
