@@ -3,6 +3,11 @@ export {
   makeChildWakeDatabaseOperations,
 } from "./database-operations.js";
 export {
+  listRemoteChildWatches,
+  recordRemoteChildRead,
+  type RemoteChildWatch,
+} from "./remote.js";
+export {
   APPROVAL_SETTLED_CODE,
   assignChildWakeBatches,
   CHILD_WAKE_BATCH,
@@ -15,7 +20,9 @@ export {
   PARENT_ARCHIVED_CODE,
   type PendingChildWakeBatch,
   recordChildWake,
+  recordRemoteChildWake,
   refuseArchivedParentWakes,
   refuseSettledApprovalWakes,
+  type RemoteChildWakeEvent,
   settleChildWake,
 } from "./storage.js";
