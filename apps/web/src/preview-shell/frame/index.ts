@@ -75,8 +75,11 @@ export {
 } from "./sidebar";
 export type {
   BootLine,
+  ControlPort,
+  PausePreview,
   SendOptions,
   SendOutcome,
+  SessionControl,
   SessionCreateFields,
   SessionStart,
   ShellBoot,

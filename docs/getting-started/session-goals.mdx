@@ -124,6 +124,8 @@ A pause stops a Session and every Session under it. Without `--expected-revision
 
 The confirmation moves the goal to `paused`, stops each open turn once and prints one receipt. A retry with the same `--command-id` returns that receipt and stops nothing twice.
 
+In the app, a Session's chat says over its composer whether it is Running, Paused or Stopped. A Session with an open goal has a Pause button: the app asks the Node for the preview and shows it in place, with the number of open turns it stops, and Pause Session confirms that exact preview. That one confirm is the only one; no dialog opens over it. Resume lifts the pause (`goal.transition` to `active`) and, for a Session the Node stopped, starts it again (`session.resume` on its own thread), so the next message runs at once. A Session with no goal has no Pause; Stop ends its running turn. The Desktop app shows the same state and Resume for a stopped Session; it does not yet pause a Session, since its renderer may not call `goal.show` or `session.pause.*`.
+
 While the pause holds, an agent's new turn, steer or child on the Session or under it is refused with `session_paused`. Your own turns still run, and every read stays open. Only a person lifts it: `maia goal transition <session-id> active` resumes the Session and its agents, and nothing an agent does changes the goal meanwhile: a parent's attempt to update, mark, resume or clear it is refused with `session_paused`. A refused turn spends none of the goal's budget, and no turn counts while the pause holds, so the goal never moves to `budget` under a pause. A goal moved to `paused` with `goal transition` is a plain state and refuses no one.
 
 ## Native goal commands
