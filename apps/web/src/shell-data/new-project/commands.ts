@@ -1,7 +1,11 @@
-import { Effect, Option } from "effect";
+import { Effect, Option, Result } from "effect";
 
 import { readNode, writeNode } from "../../connection";
-import type { AddedProject } from "../../preview-shell/new-project";
+import type {
+  AddedMany,
+  AddedProject,
+  ProjectDraft,
+} from "../../preview-shell/new-project";
 
 /** Registers a Git repository as a Project (`project.register`); the Node answers with its receipt and primary Workspace. */
 export const registerRepository = (input: {
@@ -60,4 +64,30 @@ export const addProject = (input: {
         }),
       ),
     ),
+  );
+
+/** The Git repositories the Node finds on its machine that are no Project yet (`project.discover`). */
+export const discoverRepositories = readNode((client, options) =>
+  client.call("project.discover", {}, options),
+);
+
+/**
+ * Adds each picked repository as its own Project, one after another, each
+ * with its own command and receipt. A refusal names the repository and
+ * keeps the Node's words; the others still go ahead.
+ */
+export const addProjects = (drafts: readonly ProjectDraft[]) =>
+  Effect.forEach(drafts, (draft) => Effect.result(addProject(draft)), {
+    concurrency: 1,
+  }).pipe(
+    Effect.map((results): AddedMany => ({
+      added: results.flatMap((result) =>
+        Result.isSuccess(result) ? [result.success] : [],
+      ),
+      refused: results.flatMap((result, index) =>
+        Result.isFailure(result)
+          ? [{ name: drafts[index]?.name ?? "", text: result.failure.text }]
+          : [],
+      ),
+    })),
   );
