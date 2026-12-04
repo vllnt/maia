@@ -64,7 +64,6 @@ jobs:
       pull-requests: read
     outputs:
       base: ${{ steps.base.outputs.base }}
-      client: ${{ steps.scope.outputs.client }}
       native: ${{ steps.scope.outputs.native }}
       node: ${{ steps.scope.outputs.node }}
       packages: ${{ steps.scope.outputs.packages }}
@@ -112,7 +111,6 @@ jobs:
         run: |
           node scripts/quality/change-scope.mjs --github-output packages plan
           node scripts/quality/change-scope.mjs --include @maiaos/node --github-output node plan
-          node scripts/quality/change-scope.mjs --include @maiaos/client --github-output client plan
           node scripts/quality/change-scope.mjs --include @maiaos/web --github-output web plan
           node scripts/quality/change-scope.mjs --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan
       - name: Say what a pull request from a fork does not run
@@ -524,47 +522,6 @@ jobs:
       - name: Run package tests
         run: ${{ matrix.command }}
 
-  client-e2e:
-    name: Client renderer E2E
-    needs: scope
-    if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.client != 'false' && needs.scope.outputs.tested != 'true')) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - name: Require the scope job
-        env:
-          SCOPE_RESULT: ${{ needs.scope.result }}
-        run: |
-          if [ "$SCOPE_RESULT" != success ]; then
-            echo "::error::The scope job ended $SCOPE_RESULT, so what to run is unknown."
-            exit 1
-          fi
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          set-safe-directory: false
-      - name: Install pnpm
-        uses: ./.github/actions/install-pnpm
-      - name: Install Node.js
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-          node-version-file: .node-version
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
-      # The browsers and their system libraries (about 40 seconds, never
-      # cached: a cache hit still downloaded them again) install while the
-      # client builds.
-      - name: Build the client, install the browsers and run E2E
-        run: |
-          pnpm --filter @maiaos/client exec playwright install --with-deps chromium webkit &
-          BROWSERS=$!
-          pnpm exec turbo run build --filter=@maiaos/client
-          wait "$BROWSERS"
-          pnpm --filter @maiaos/client exec playwright test
-
   native-host-linux:
     name: Linux process host (hardened, sanitizers, lifecycle)
     # Its inputs are the native sources, their test scripts, the Skills listing,
@@ -742,7 +699,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Build the measured packages
-        run: pnpm exec turbo run build --filter=@maiaos/agent --filter=@maiaos/cli --filter=@maiaos/client --filter=@maiaos/node --filter=@maiaos/protocol --filter=@maiaos/sdk --output-logs=errors-only
+        run: pnpm exec turbo run build --filter=@maiaos/agent --filter=@maiaos/cli --filter=@maiaos/node --filter=@maiaos/protocol --filter=@maiaos/sdk --output-logs=errors-only
       - name: Find the metrics baseline
         id: baseline
         env:
@@ -828,7 +785,6 @@ jobs:
       - test
       - test-node
       - test-web
-      - client-e2e
       - native-host-linux
       - native-host-macos
       - metrics
@@ -912,21 +868,6 @@ jobs:
   cancel-after-test-web:
     name: Cancel the run if Web package tests fails
     needs: test-web
-    if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Cancel the run
-        env:
-          GH_REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: gh run cancel "$GITHUB_RUN_ID" || echo "::notice::The run was not cancelled; the token cannot cancel it."
-
-  cancel-after-client-e2e:
-    name: Cancel the run if Client renderer E2E fails
-    needs: client-e2e
     if: ${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 2

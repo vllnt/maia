@@ -337,7 +337,6 @@ const gates = [
   "Package tests (node 3/4)",
   "Package tests (node 4/4)",
   "Package tests (web)",
-  "Client renderer E2E",
   "Linux process host (hardened, sanitizers, lifecycle)",
   "Metrics",
 ];

@@ -1,0 +1,217 @@
+import Foundation
+import WebKit
+
+/// A refusal the page's SDK reads by its reason (`@maiaos/sdk/shell`).
+struct Refusal: Error {
+  let reason: String
+  let message: String
+}
+
+/// The shell side of the page's bridge: the commands `@maiaos/sdk/shell`
+/// names, answered over the `maiaShell` message handler. The shell reaches
+/// one Node, the one it paired with, and holds its credential; the page only
+/// ever sees the Node's answers. It decides nothing about operations: it
+/// sends each envelope the SDK built and passes the Node's answer back.
+@MainActor
+final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
+  static let handlerName = "maiaShell"
+
+  /// The names the SDK reads (`packages/sdk/src/shell/lifecycle.ts`).
+  private static let capabilitiesVersion = "maia.shell/capabilities/v1"
+  private static let operationPath = "/api/v1/operations"
+  private static let pairingScheme = "Maia-Pairing"
+  /// The shell keeps 4 requests in flight and refuses the next as `saturated`, as Desktop does.
+  private static let requestsAtOnce = 4
+  private static let maximumRequestBytes = 512 * 1024
+  private static let maximumResponseBytes = 4 * 1024 * 1024
+  private static let secret = try! NSRegularExpression(pattern: "^[A-Za-z0-9_-]{43}$")
+
+  private let session: URLSession = {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.httpCookieStorage = nil
+    configuration.urlCache = nil
+    configuration.waitsForConnectivity = false
+    return URLSession(configuration: configuration)
+  }()
+  private var requests: [String: Task<Result<Any, Refusal>, Never>] = [:]
+
+  func userContentController(
+    _ controller: WKUserContentController,
+    didReceive message: WKScriptMessage,
+    replyHandler: @escaping @MainActor (Any?, String?) -> Void
+  ) {
+    guard message.frameInfo.isMainFrame,
+      message.frameInfo.securityOrigin.protocol == ExportSchemeHandler.scheme,
+      let body = message.body as? [String: Any], let command = body["command"] as? String
+    else {
+      replyHandler(Self.reply(.failure(Refusal(reason: "request_denied", message: "The shell refused this page."))), nil)
+      return
+    }
+    let parameters = body["parameters"] as? [String: Any] ?? [:]
+    Task { @MainActor in
+      replyHandler(Self.reply(await self.answer(command, parameters)), nil)
+    }
+  }
+
+  private static func reply(_ outcome: Result<Any, Refusal>) -> [String: Any] {
+    switch outcome {
+    case .success(let value): return ["ok": true, "value": value]
+    case .failure(let refusal):
+      return ["ok": false, "error": ["reason": refusal.reason, "message": refusal.message]]
+    }
+  }
+
+  private func answer(_ command: String, _ parameters: [String: Any]) async -> Result<Any, Refusal> {
+    switch command {
+    case "node_lifecycle_status", "node_lifecycle_start": return .success(lifecycle())
+    case "shell_capabilities":
+      return .success([
+        "nodeService": false, "nodeServiceInstalled": false, "pairing": true,
+        "schemaVersion": Self.capabilitiesVersion,
+      ])
+    case "shell_ready": return .success(NSNull())
+    case "shell_pair": return await pair(parameters)
+    case "node_request": return await request(parameters)
+    case "node_cancel": return .success(cancel(parameters))
+    default:
+      return .failure(Refusal(reason: "request_denied", message: "This shell does not offer \(command)."))
+    }
+  }
+
+  /// `ready` once the shell holds a credential; the Node it names is the paired one.
+  private func lifecycle() -> [String: Any] {
+    guard let pairing = PairingStore.load() else {
+      return ["state": "unavailable", "reason": "not_paired"]
+    }
+    return [
+      "state": "ready", "instanceId": pairing.pairingId, "owner": "external", "pid": 0,
+      "profile": "paired",
+    ]
+  }
+
+  /// Redeems a one-time code: sends the SDK's envelope with the code, keeps
+  /// the credential the Node returns, and answers without it.
+  private func pair(_ parameters: [String: Any]) async -> Result<Any, Refusal> {
+    guard let code = parameters["code"] as? String, Self.isSecret(code),
+      let originText = parameters["origin"] as? String, let origin = Self.nodeOrigin(originText),
+      let envelope = parameters["envelope"]
+    else {
+      return .failure(Refusal(reason: "request_denied", message: "The pairing request was not valid."))
+    }
+    let answer = await send(envelope, to: origin, credential: code, deadline: parameters["deadlineMs"])
+    guard case .success(let response) = answer else { return answer }
+    guard var root = response as? [String: Any], var payload = root["payload"] as? [String: Any],
+      payload["ok"] as? Bool == true, var result = payload["result"] as? [String: Any],
+      let credential = result["credential"] as? String
+    else { return .success(response) }
+    result.removeValue(forKey: "credential")
+    guard Self.isSecret(credential), let pairingId = result["pairingId"] as? String,
+      PairingStore.save(Pairing(origin: originText, credential: credential, pairingId: pairingId))
+    else {
+      return .failure(Refusal(
+        reason: "outcome_unknown",
+        message: "The Node paired this device but the shell could not keep the credential; pair again with a new code."))
+    }
+    payload["result"] = result
+    root["payload"] = payload
+    return .success(root)
+  }
+
+  /// One request to the paired Node, which the page may cancel by its ID.
+  private func request(_ parameters: [String: Any]) async -> Result<Any, Refusal> {
+    if parameters["target"] != nil {
+      return .failure(Refusal(reason: "request_denied", message: "This shell reaches its paired Node alone."))
+    }
+    guard let requestId = parameters["requestId"] as? String, let envelope = parameters["envelope"] else {
+      return .failure(Refusal(reason: "request_denied", message: "The request was not valid."))
+    }
+    guard let pairing = PairingStore.load(), let origin = Self.nodeOrigin(pairing.origin) else {
+      return .failure(Refusal(reason: "credential_invalid", message: "This shell holds no pairing."))
+    }
+    guard requests.count < Self.requestsAtOnce, requests[requestId] == nil else {
+      return .failure(Refusal(reason: "saturated", message: "The shell has too many requests in flight."))
+    }
+    let deadline = parameters["deadlineMs"]
+    let task = Task { await self.send(envelope, to: origin, credential: pairing.credential, deadline: deadline) }
+    requests[requestId] = task
+    let outcome = await task.value
+    requests.removeValue(forKey: requestId)
+    return outcome
+  }
+
+  private func cancel(_ parameters: [String: Any]) -> Bool {
+    guard let requestId = parameters["requestId"] as? String, let task = requests[requestId] else { return false }
+    task.cancel()
+    return true
+  }
+
+  /// POSTs one envelope to the Node's operation path with a `Maia-Pairing`
+  /// credential. A Node that refuses the credential is `credential_invalid`;
+  /// one that cannot be reached is `node_unreachable`, since nothing arrived;
+  /// any other failure leaves the outcome unknown.
+  private func send(_ envelope: Any, to origin: URL, credential: String, deadline: Any?) async
+    -> Result<Any, Refusal>
+  {
+    guard JSONSerialization.isValidJSONObject(envelope),
+      let body = try? JSONSerialization.data(withJSONObject: envelope),
+      body.count <= Self.maximumRequestBytes
+    else {
+      return .failure(Refusal(reason: "request_denied", message: "The request could not be sent."))
+    }
+    let milliseconds = min(max((deadline as? NSNumber)?.intValue ?? 5000, 100), 30000)
+    var request = URLRequest(
+      url: origin.appendingPathComponent(Self.operationPath),
+      timeoutInterval: Double(milliseconds) / 1000)
+    request.httpMethod = "POST"
+    request.setValue("application/json", forHTTPHeaderField: "content-type")
+    request.setValue("application/json", forHTTPHeaderField: "accept")
+    request.setValue("\(Self.pairingScheme) \(credential)", forHTTPHeaderField: "authorization")
+    request.httpBody = body
+    do {
+      let (data, response) = try await session.data(for: request)
+      guard let http = response as? HTTPURLResponse else {
+        return .failure(Refusal(reason: "outcome_unknown", message: "The Node's answer was not HTTP."))
+      }
+      if http.statusCode == 401 {
+        return .failure(Refusal(reason: "credential_invalid", message: "The Node refused this device's credential."))
+      }
+      guard data.count <= Self.maximumResponseBytes,
+        let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+      else {
+        return .failure(Refusal(reason: "outcome_unknown", message: "The Node's answer was unreadable."))
+      }
+      return .success(value)
+    } catch let error as URLError {
+      switch error.code {
+      case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet,
+        .appTransportSecurityRequiresSecureConnection:
+        return .failure(Refusal(reason: "node_unreachable", message: "The paired Node is unreachable."))
+      default:
+        return .failure(Refusal(reason: "outcome_unknown", message: "The Node did not answer in time."))
+      }
+    } catch {
+      return .failure(Refusal(reason: "outcome_unknown", message: "The request to the Node failed."))
+    }
+  }
+
+  private static func isSecret(_ text: String) -> Bool {
+    secret.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+  }
+
+  /// An HTTP origin on loopback or a private IPv4 address with an explicit
+  /// port, the origins the Node API admits (`nodeApiEndpointSchema`).
+  static func nodeOrigin(_ text: String) -> URL? {
+    guard let parts = URLComponents(string: text), parts.scheme == "http",
+      let host = parts.host, let port = parts.port, (1024...65535).contains(port),
+      parts.path.isEmpty || parts.path == "/", parts.query == nil, parts.fragment == nil,
+      parts.user == nil, parts.password == nil
+    else { return nil }
+    let octets = host.split(separator: ".").compactMap { UInt8($0) }
+    guard octets.count == 4, host.split(separator: ".").count == 4 else { return nil }
+    let (a, b) = (octets[0], octets[1])
+    let reachable =
+      a == 127 || a == 10 || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168)
+      || (a == 100 && (64...127).contains(b))
+    return reachable ? URL(string: "http://\(host):\(port)") : nil
+  }
+}

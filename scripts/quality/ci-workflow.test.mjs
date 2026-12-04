@@ -62,7 +62,6 @@ const workflowJobs = [
   "test",
   "test-node",
   "test-web",
-  "client-e2e",
   "native-host-linux",
   "native-host-macos",
   "metrics",
@@ -92,7 +91,6 @@ const testJobs = ["test", "test-node", "test-web"];
  * @type {Readonly<Record<string, string>>}
  */
 const gatedJobs = {
-  ["client-e2e"]: "client",
   ["native-host-linux"]: "native",
   ["native-host-macos"]: "node",
   ["test"]: "packages",
@@ -274,7 +272,7 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
 void test("keeps the job order, display names and runners", () => {
   assert.deepEqual(jobNames.slice(0, workflowJobs.length), workflowJobs);
   assert.deepEqual(
-    workflowJobs.slice(0, 8).map((name) => {
+    workflowJobs.slice(0, 7).map((name) => {
       const job = workflowJob(name);
       return [name, job.name, job["runs-on"]];
     }),
@@ -286,7 +284,6 @@ void test("keeps the job order, display names and runners", () => {
       ["test", "Package tests (${{ matrix.shard }})", hosted],
       ["test-node", "Package tests (${{ matrix.shard }})", hosted],
       ["test-web", "Package tests (${{ matrix.shard }})", hosted],
-      ["client-e2e", "Client renderer E2E", hosted],
     ],
   );
 });
@@ -450,7 +447,6 @@ void test("a pull request run cancels at its first failed gate and a push never 
     "cancel-after-test",
     "cancel-after-test-node",
     "cancel-after-test-web",
-    "cancel-after-client-e2e",
     "cancel-after-native-host-linux",
     "cancel-after-native-host-macos",
   ]);
@@ -539,7 +535,6 @@ void test("every gate runs unless cancelled, so a failed scope job cannot skip i
     "test",
     "test-node",
     "test-web",
-    "client-e2e",
     "native-host-linux",
     "native-host-macos",
     "metrics",
@@ -1041,7 +1036,7 @@ void test("the CI result job passes when every job succeeded or was skipped, and
     ["native-host-macos"]: { outputs: {}, result: "skipped" },
     quality: { outputs: {}, result: "success" },
     scope: {
-      outputs: { client: "false", packages: "true" },
+      outputs: { packages: "true", web: "false" },
       result: "success",
     },
   });
@@ -1136,7 +1131,6 @@ void test("each gated job starts on exactly the scope output it needs", () => {
   assert.deepEqual(scopeStepLines(), [
     `${scopeScript} --github-output packages plan`,
     `${scopeScript} --include @maiaos/node --github-output node plan`,
-    `${scopeScript} --include @maiaos/client --github-output client plan`,
     `${scopeScript} --include @maiaos/web --github-output web plan`,
     `${scopeScript} --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan`,
   ]);
@@ -1163,7 +1157,6 @@ void test("the scope job says whether a pushed tree was already tested", () => {
 void test("exactly the test jobs carry the tested-tree condition", () => {
   const skipped = Object.keys(gatedJobs).toSorted();
   assert.deepEqual(skipped, [
-    "client-e2e",
     "native-host-linux",
     "native-host-macos",
     "test",
@@ -1245,35 +1238,6 @@ void test("the web suite runs alone, with two workers that the job's command nam
     [
       `VITEST_MAX_WORKERS=2 ${scopeScript} --include @maiaos/web turbo run test`,
     ],
-  );
-});
-
-void test("installs the Playwright browsers while the client builds, and waits for them before E2E", () => {
-  const clientE2e = workflowJob("client-e2e");
-  const names = workflowSteps(clientE2e).map(({ name }) => name);
-  assert.deepEqual(names.slice(names.indexOf("Install dependencies")), [
-    "Install dependencies",
-    "Build the client, install the browsers and run E2E",
-  ]);
-  const lines = String(
-    workflowStep(
-      clientE2e,
-      "Build the client, install the browsers and run E2E",
-    ).run,
-  )
-    .trim()
-    .split("\n");
-  assert.deepEqual(lines, [
-    "pnpm --filter @maiaos/client exec playwright install --with-deps chromium webkit &",
-    "BROWSERS=$!",
-    "pnpm exec turbo run build --filter=@maiaos/client",
-    'wait "$BROWSERS"',
-    "pnpm --filter @maiaos/client exec playwright test",
-  ]);
-  assert.doesNotMatch(
-    readFileSync(`${repositoryRoot}/.github/workflows/ci.yml`, "utf8"),
-    /ms-playwright|playwright-\$\{\{/u,
-    "a browser cache hit still downloaded the browsers again",
   );
 });
 
