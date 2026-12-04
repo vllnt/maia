@@ -167,3 +167,68 @@ describe("pull request change records (OBS-1)", () => {
       }),
   );
 });
+
+/** Inserts a pull request link row as `pr.link` leaves it. */
+const link = (
+  { database }: Store,
+  row: readonly [string, string, string, number, string],
+) =>
+  database
+    .prepare(
+      `INSERT INTO pr_links(link_id, session_id, repository, number,
+         allowed_authors_json, watching, revision, created_at, updated_at)
+       VALUES (?, ?, ?, ?, '[]', 0, 1, ?, ?)`,
+    )
+    .run(...row, row[4]);
+
+describe("the Session linked to a pull request", () => {
+  it.effect(
+    "answers the latest link by number, matching the repository without regard to case",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makeGithubTestStore;
+        link(store, [
+          "link_a",
+          "session_01",
+          "Example-Org/Example-Repo",
+          7,
+          "2026-12-01T00:00:00.000Z",
+        ]);
+        link(store, [
+          "link_b",
+          "session_02",
+          "example-org/example-repo",
+          7,
+          "2026-12-02T00:00:00.000Z",
+        ]);
+        link(store, [
+          "link_c",
+          "session_03",
+          "example-org/example-repo",
+          8,
+          "2026-12-01T00:00:00.000Z",
+        ]);
+        link(store, [
+          "link_d",
+          "session_04",
+          "example-org/other",
+          9,
+          "2026-12-01T00:00:00.000Z",
+        ]);
+        const linked = yield* store.operations.linkedPrSessions(
+          "example-org/EXAMPLE-repo",
+          [7, 8, 9, 10],
+        );
+        expect([...linked]).toEqual([
+          [7, "session_02"],
+          [8, "session_03"],
+        ]);
+        expect(
+          yield* store.operations.linkedPrSessions(
+            "example-org/example-repo",
+            [],
+          ),
+        ).toEqual(new Map());
+      }),
+  );
+});

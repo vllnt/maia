@@ -6,6 +6,7 @@ import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { it } from "@effect/vitest";
 import { HOST_AUTHORITY_DISABLED_ERROR_CODE } from "@maiaos/protocol";
 import { Duration, Effect, FileSystem, Layer, Schedule } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import type { GithubReadFailure } from "../index.js";
@@ -20,6 +21,7 @@ import { makeFakeGh } from "../testing/fake-gh.js";
 
 import {
   failureOfGhExit,
+  failureOfGraphql,
   GithubHostClient,
   githubHostClientLayer,
   type GithubHostInput,
@@ -318,6 +320,182 @@ describe("why gh api refused", () => {
   cases.forEach(([name, exitCode, stderr, reason]) => {
     it(`reads ${name} as ${reason}`, () => {
       expect(failureOfGhExit(exitCode, stderr).reason).toBe(reason);
+    });
+  });
+});
+
+const ACCESS =
+  '{"data":{"viewer":{"login":"octo"},"repository":{"viewerPermission":"READ"}}}';
+const LIMITED = {
+  exitCode: 1,
+  stderr: "gh: You have exceeded a secondary rate limit. (HTTP 403)\n",
+};
+
+describe("a GraphQL read through gh", () => {
+  it.effect("passes text raw with -f and numbers with -F, and no token", () =>
+    Effect.gen(function* () {
+      const { client, gh } = yield* setup();
+      gh.state.graphql = () => ({ exitCode: 0, stdout: ACCESS });
+      const body = yield* client.graphql("query{viewer{login}}", {
+        first: 25,
+        owner: "@etc/passwd",
+      });
+      expect(body).toBe(ACCESS);
+      const run = gh.runs.at(-1);
+      expect(run?.args).toEqual([
+        "api",
+        "graphql",
+        "-f",
+        "query=query{viewer{login}}",
+        "-F",
+        "first=25",
+        "-f",
+        "owner=@etc/passwd",
+      ]);
+      expect(Object.keys(run?.env ?? {})).not.toContain("GH_TOKEN");
+    }),
+  );
+
+  it.effect(
+    "names a missing gh, a missing sign-in and host authority off",
+    () =>
+      Effect.gen(function* () {
+        const missing = yield* setup();
+        missing.gh.state.missing = true;
+        const signedOut = yield* setup();
+        signedOut.gh.state.graphql = () => ({
+          exitCode: 4,
+          stderr: "gh auth login",
+        });
+        const off = yield* setup({ hostAuthority: "disabled" });
+        const reasons = yield* Effect.forEach(
+          [missing, signedOut, off],
+          ({ client }) =>
+            Effect.map(
+              Effect.flip(client.graphql("query{}", {})),
+              ({ reason }) => reason,
+            ),
+        );
+        expect(reasons).toEqual([
+          "gh_missing",
+          "signed_out",
+          "host_authority_off",
+        ]);
+        expect(off.gh.runs).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "rests every read through gh after a rate limit, the watcher's too, until the rest ends",
+    () =>
+      Effect.gen(function* () {
+        const { client, gh } = yield* setup();
+        gh.state.graphql = () => LIMITED;
+        const first = yield* Effect.flip(client.graphql("query{}", {}));
+        const runs = gh.runs.length;
+        gh.state.graphql = () => ({ exitCode: 0, stdout: ACCESS });
+        const resting = yield* Effect.flip(client.graphql("query{}", {}));
+        const watcher = yield* Effect.flip(client.readPullRequest(target));
+        expect([first.reason, resting.reason, watcher.reason]).toEqual([
+          "rate_limited",
+          "rate_limited",
+          "rate_limited",
+        ]);
+        expect(gh.runs).toHaveLength(runs);
+        yield* TestClock.adjust("119 seconds");
+        expect((yield* Effect.flip(client.graphql("query{}", {}))).reason).toBe(
+          "rate_limited",
+        );
+        yield* TestClock.adjust("1 second");
+        expect(yield* client.graphql("query{}", {})).toBe(ACCESS);
+      }),
+  );
+
+  it.effect("doubles the rest on each limit in a row, up to the bound", () =>
+    Effect.gen(function* () {
+      const { client, gh } = yield* setup();
+      gh.state.graphql = () => LIMITED;
+      const restOf = (waited: number): Effect.Effect<number, string> =>
+        Effect.gen(function* () {
+          const before = gh.runs.length;
+          yield* TestClock.adjust("60 seconds");
+          yield* Effect.flip(client.graphql("query{}", {}));
+          return gh.runs.length === before
+            ? yield* restOf(waited + 60)
+            : waited + 60;
+        });
+      const rests = yield* Effect.forEach([1, 2, 3, 4, 5], () =>
+        Effect.flatMap(Effect.flip(client.graphql("query{}", {})), () =>
+          restOf(0),
+        ),
+      );
+      expect(rests).toEqual([120, 240, 480, 960, 960]);
+    }),
+  );
+
+  it.effect(
+    "rests the GraphQL reads after the watcher meets a rate limit",
+    () =>
+      Effect.gen(function* () {
+        const { client, gh } = yield* setup();
+        gh.state.apiFailure = {
+          exitCode: 1,
+          stderr: "gh: API rate limit exceeded for user ID 1. (HTTP 403)",
+        };
+        yield* Effect.flip(client.readPullRequest(target));
+        gh.state.graphql = () => ({ exitCode: 0, stdout: ACCESS });
+        const runs = gh.runs.length;
+        expect((yield* Effect.flip(client.graphql("query{}", {}))).reason).toBe(
+          "rate_limited",
+        );
+        expect(gh.runs).toHaveLength(runs);
+      }),
+  );
+});
+
+describe("why gh api graphql refused", () => {
+  const notFound =
+    '{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","message":"Could not resolve"}]}';
+  const cases: readonly (readonly [string, number, string, string, string])[] =
+    [
+      ["a missing sign-in", 4, "", "gh auth login", "signed_out"],
+      [
+        "a repository it cannot see",
+        1,
+        notFound,
+        "gh: Could not resolve",
+        "not_found",
+      ],
+      [
+        "a forbidden repository",
+        1,
+        '{"errors":[{"type":"FORBIDDEN"}]}',
+        "gh: forbidden",
+        "forbidden",
+      ],
+      [
+        "a typed rate limit",
+        1,
+        '{"errors":[{"type":"RATE_LIMITED"}]}',
+        "",
+        "rate_limited",
+      ],
+      ["a secondary rate limit", 1, "", LIMITED.stderr, "rate_limited"],
+      [
+        "bad credentials",
+        1,
+        "",
+        "gh: Bad credentials (HTTP 401)",
+        "signed_out",
+      ],
+      ["a 403", 1, "", "gh: Forbidden (HTTP 403)", "forbidden"],
+      ["a server error", 1, "", "gh: Server Error (HTTP 502)", "unavailable"],
+      ["a body that is not JSON", 1, "<html>", "", "unavailable"],
+    ];
+
+  cases.forEach(([name, exitCode, body, stderr, reason]) => {
+    it(`reads ${name} as ${reason}`, () => {
+      expect(failureOfGraphql(exitCode, body, stderr).reason).toBe(reason);
     });
   });
 });

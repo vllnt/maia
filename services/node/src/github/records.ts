@@ -325,3 +325,31 @@ export const writeObservation = (
   if (sessionId !== undefined)
     signalPrStatus(database, { linkId, recordedAt, sessionId });
 };
+
+/**
+ * The Session that linked each of a repository's pull requests by number,
+ * the latest link when more than one Session did; the repository name
+ * matches without regard to case, as GitHub's does.
+ */
+export const linkedSessionsOf = (
+  database: DatabaseSync,
+  repository: string,
+  numbers: readonly number[],
+): ReadonlyMap<number, string> => {
+  if (numbers.length === 0) return new Map();
+  const rows = database
+    .prepare(
+      `SELECT number, session_id AS sessionId FROM pr_links
+       WHERE repository = ? COLLATE NOCASE
+         AND number IN (SELECT value FROM json_each(?))
+       ORDER BY created_at, link_id`,
+    )
+    .all(repository, JSON.stringify(numbers));
+  return new Map(
+    rows.flatMap((row) =>
+      typeof row.number === "number" && typeof row.sessionId === "string"
+        ? [[row.number, row.sessionId] as const]
+        : [],
+    ),
+  );
+};

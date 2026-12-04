@@ -70,10 +70,8 @@ import {
   makeExecutionWorktreeGitAdapter,
   withExecutionCommandSourceCandidateTestAuthority,
 } from "../execution/index.js";
-import {
-  GithubHostClient,
-  githubHostClientLayer,
-} from "../github/host/index.js";
+import { makeGithubHostClient } from "../github/host/index.js";
+import { makeCodeHostListing } from "../github/listing/index.js";
 import {
   authorizedAcpExecutable,
   makeAcpExecutorRegistration,
@@ -1517,19 +1515,12 @@ const acquireHarnessInstaller = (
  * read while the Node's owner keeps host authority off.
  */
 const acquireGithubHost = (input: RuntimeInput, base: LocalPrerequisites) =>
-  Effect.gen(function* () {
-    return yield* GithubHostClient;
-  }).pipe(
-    Effect.provide(
-      githubHostClientLayer({
-        environment: executorBase(input, base).environment,
-        ...(input.options.hostAuthority === undefined
-          ? {}
-          : { hostAuthority: input.options.hostAuthority }),
-      }),
-    ),
-    Effect.provide(remotePlatformLayer),
-  );
+  makeGithubHostClient({
+    environment: executorBase(input, base).environment,
+    ...(input.options.hostAuthority === undefined
+      ? {}
+      : { hostAuthority: input.options.hostAuthority }),
+  }).pipe(Effect.provide(remotePlatformLayer));
 
 /** The bundled `skills` CLI's listing for `agents.detect`: a registered `skills-listing` launch from the real home, under the worker read denials. */
 const acquireSkillsList = (input: RuntimeInput, base: LocalPrerequisites) =>
@@ -1613,6 +1604,11 @@ const acquireLocalResources = Effect.fn("DesktopNode.acquireResources")(
       ...base.runtime,
       ...base.storage,
       ...extensions,
+      codeHostListing: yield* makeCodeHostListing({
+        codeHost: extensions.sessionWorktrees.codeHost,
+        linkedSessions: base.storage.database.linkedPrSessions,
+        reader: extensions.githubHost,
+      }),
       execution: base.execution,
       headrooms: base.headrooms,
       portLeases: base.portLeases,
