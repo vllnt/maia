@@ -22,4 +22,9 @@ export type { ConfirmLatch, FlowControls, FlowState } from "./use-flow";
 export { makeConfirmLatch, useFlow } from "./use-flow";
 export type { Followed } from "./use-resource";
 export { useFollowed, useResource } from "./use-resource";
-export { shownAgain, visibilityChanges, whenShown } from "./visible";
+export {
+  shownAgain,
+  visibilityChanges,
+  whenShown,
+  windowFocus,
+} from "./visible";

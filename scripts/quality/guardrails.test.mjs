@@ -134,6 +134,7 @@ void test("CI runs the checks that only the pre-commit and commit-msg hooks ran"
   assert.match(read("scripts/quality/change-guard.mjs"), /checkCommitMessage/u);
   assert.match(runs("growth"), /change-guard\.mjs content --base/u);
   assert.match(runs("growth"), /change-guard\.mjs subject/u);
+  assert.match(runs("growth"), /change-guard\.mjs identity --base/u);
 });
 
 /** The secret scan job of ci.yml, which the CI result job waits on. */

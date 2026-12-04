@@ -11,6 +11,7 @@ import type {
   ImportPreviewLine,
   ReceiptLine,
 } from "../../preview-shell/onboarding";
+import { registerRepository } from "../new-project";
 
 import { importable, sessionsIn } from "./view";
 
@@ -69,23 +70,6 @@ export const confirmAccounts = (preview: ConnectionSystemPreviewResult) =>
   confirmCall(preview).pipe(
     Effect.map(({ items }): readonly ReceiptLine[] =>
       items.flatMap(receiptLinesOf),
-    ),
-  );
-
-/** Registers a Git repository as a Project (`project.register`); the Node answers with its receipt and primary Workspace. */
-export const registerRepository = (input: {
-  readonly name: string;
-  readonly path: string;
-}) =>
-  writeNode((client, call) =>
-    client.registerProject(
-      {
-        commandId: call.commandId,
-        expectedRevision: "0",
-        name: input.name,
-        rootPath: input.path,
-      },
-      call.options,
     ),
   );
 

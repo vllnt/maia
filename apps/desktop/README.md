@@ -55,15 +55,16 @@ text works and microphone startup fails closed.
   packages it reads first); no remote document is configured. A strict content
   security policy allows only local transports and the exact Vercel AI Gateway
   WebSocket.
-- **Narrow native bridge.** Sixteen Tauri commands (`node_request`,
+- **Narrow native bridge.** Seventeen Tauri commands (`node_request`,
   `node_cancel`, `node_status`, `node_lifecycle_status`,
   `node_lifecycle_start`, [`shell_capabilities`](#node-lifecycle),
   `observation_subscribe`, `observation_cancel`,
   `session_attach`, `session_detach`, `voice_realtime_token`,
-  `microphone_permission`, the three [dictation](#dictation) commands, and
-  `desktop_ready`, which only writes a ready record when a self-update
-  follower launched the app) and no plugins. The web renderer calls ten of
-  them, all named in `packages/sdk/src/shell`: everything but `node_status`,
+  `microphone_permission`, the three [dictation](#dictation) commands,
+  [`folder_pick`](#folder-chooser), and `desktop_ready`, which only writes a
+  ready record when a self-update follower launched the app) and no plugins.
+  The web renderer calls eleven of them, all named in
+  `packages/sdk/src/shell`: everything but `node_status`,
   `voice_realtime_token`, `microphone_permission` and dictation, which it does
   not use yet. The SDK also names `shell_update_status` and `page_busy_set`,
   which Desktop does not offer yet; the SDK reads the host's refusal of a
@@ -220,6 +221,26 @@ events)`, `dictation_finish` and `dictation_cancel` from the trusted main
   tccutil reset SpeechRecognition dev.maia.desktop.dictation-fixture
   ```
 
+## Folder chooser
+
+The sidebar's New Project sheet adds a Git repository by its folder. On
+the local Node's page, Desktop offers **Choose…** beside the path field:
+`folder_pick` shows the system folder chooser (`NSOpenPanel`) as a sheet on
+the trusted main window and answers `{ path }` with the chosen folder's
+absolute path, or `{ path: null }` when the person cancels.
+
+- **Folders only, no content.** The panel offers folders alone and Desktop
+  reads nothing in them; the path goes to the page, which sends it to the
+  Node in `project.register` after the person presses Add Project.
+- **Bounded.** One chooser is open at a time (a second call is refused as
+  `saturated`), it closes itself as a cancel after 5 minutes, and a path
+  that is not absolute, has a control character or runs past the Node's
+  4,096 characters is refused as `response_invalid`.
+- **The local Node alone.** The page offers the chooser only on the page of
+  the Node on this machine: a remote Node's page types the path on that
+  machine. Linux has no reviewed chooser yet, answers
+  `platform_unsupported`, and the page offers the path field alone.
+
 ## Node lifecycle
 
 The web renderer's boot screen (`apps/web/src/host/boot`) mounts its pages
@@ -248,7 +269,9 @@ installs a LaunchAgent or service; that is the CLI's job (RL3): on macOS,
 
 `shell_capabilities` tells the page which of those steps the installed Node
 supports, so the page offers only those (D-395). It returns
-`{ schemaVersion: "maia.desktop-shell/capabilities/v1", nodeService, nodeServiceInstalled }`.
+`{ schemaVersion: "maia.desktop-shell/capabilities/v1", folderPicker, nodeService, nodeServiceInstalled }`;
+`folderPicker` is true on macOS, where the [folder chooser](#folder-chooser)
+exists, and an older shell that sends no such field reads false.
 On macOS it runs the Maia home's installed launcher (`$MAIA_HOME/bin/maia-node`,
 else `~/.maia/bin/maia-node`, held to the same ownership rule as
 `MAIA_DESKTOP_NODE_EXECUTABLE`) as

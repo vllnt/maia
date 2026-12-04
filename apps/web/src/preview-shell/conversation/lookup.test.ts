@@ -62,6 +62,7 @@ describe("subjectOf a Project", () => {
         id: "pantry-sync",
         line: "Asked you a question",
         title: "Fix the sync retry on slow networks",
+        tone: "needs-you",
       },
     ]);
   });

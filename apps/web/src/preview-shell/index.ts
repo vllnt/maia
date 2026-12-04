@@ -23,6 +23,7 @@ export type {
   AgentRow,
   AgentScope,
   AgentState,
+  AgentWaiting,
   AnswerOption,
   AvatarTone,
   ChildSessionRef,
