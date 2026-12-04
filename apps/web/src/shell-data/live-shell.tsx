@@ -121,6 +121,7 @@ import {
   type SettingsReading,
 } from "./settings";
 import { targetOf, transcriptIdOf, transcriptSessionOf } from "./target";
+import { LiveUpdateCard } from "./update-card";
 import { levelUsageOf, LiveUsageScope, type UsageLevels } from "./usage-stats";
 
 /** How long the shell waits after an answer before it reads the Node again, while the change stream is down. */
@@ -918,6 +919,7 @@ export const LiveShellProvider = ({
         <LiveUnconfirmedSignOut onUnconfirmed={setUnconfirmed} />
         <LiveBoot onBoot={setBoot} />
         <LiveNodes onNodes={setNodes} />
+        <LiveUpdateCard />
       </HostProvider>
       <ShellSourceProvider
         {...(boot === undefined ? {} : { boot })}

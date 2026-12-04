@@ -330,7 +330,7 @@ test("versions every Desktop feature by its identifier", () => {
 });
 
 test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(desktopOperations.length, 144);
+  assert.equal(desktopOperations.length, 145);
   assert.equal(
     desktopOperations.every(
       ({ policy, projections, sdk }) =>
