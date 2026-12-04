@@ -54,33 +54,39 @@ const tauriDependencies = (dependencies) =>
     name.startsWith("@tauri-apps/"),
   );
 
+/** The main window's permissions, one per command it may call. */
+const MAIN_PERMISSIONS = [
+  "allow-node-request",
+  "allow-node-cancel",
+  "allow-node-status",
+  "allow-node-lifecycle-status",
+  "allow-node-lifecycle-start",
+  "allow-shell-capabilities",
+  "allow-observation-subscribe",
+  "allow-observation-cancel",
+  "allow-session-attach",
+  "allow-session-detach",
+  "allow-voice-realtime-token",
+  "allow-microphone-permission",
+  "allow-dictation-start",
+  "allow-dictation-finish",
+  "allow-dictation-cancel",
+  "allow-folder-pick",
+  "allow-shell-update-status",
+  "allow-page-busy-set",
+  "allow-shell-update-apply",
+  "allow-desktop-ready",
+];
+
 /** @param {Record<string, unknown>} capability */
 const assertMainCapability = (capability) => {
   assert.equal(
     capability.description,
-    "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, the native folder chooser for a new Project, and the one-time ready signal a self-update follower waits for.",
+    "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, the native folder chooser for a new Project, the shell's update status, the page's busy report and an update apply the page asks for, and the one-time ready signal a self-update follower waits for.",
   );
   assert.deepEqual(stringArray(capability.windows), ["main"]);
   assert.deepEqual(stringArray(capability.platforms), ["linux", "macOS"]);
-  assert.deepEqual(capability.permissions, [
-    "allow-node-request",
-    "allow-node-cancel",
-    "allow-node-status",
-    "allow-node-lifecycle-status",
-    "allow-node-lifecycle-start",
-    "allow-shell-capabilities",
-    "allow-observation-subscribe",
-    "allow-observation-cancel",
-    "allow-session-attach",
-    "allow-session-detach",
-    "allow-voice-realtime-token",
-    "allow-microphone-permission",
-    "allow-dictation-start",
-    "allow-dictation-finish",
-    "allow-dictation-cancel",
-    "allow-folder-pick",
-    "allow-desktop-ready",
-  ]);
+  assert.deepEqual(capability.permissions, MAIN_PERMISSIONS);
   assert.equal(Object.hasOwn(capability, "remote"), false);
 };
 
@@ -101,6 +107,9 @@ const DESKTOP_COMMANDS = [
   "dictation_finish",
   "dictation_cancel",
   "folder_pick",
+  "shell_update_status",
+  "page_busy_set",
+  "shell_update_apply",
   "desktop_ready",
 ];
 
@@ -113,12 +122,14 @@ const desktopRustSources = () =>
     "src/node_bridge.rs",
     "src/native_confirmation.rs",
     "src/node_lifecycle.rs",
+    "src/node_setup.rs",
     "src/observation_bridge.rs",
     "src/session_attach.rs",
     "src/voice_bridge.rs",
     "src/os_microphone.rs",
     "src/dictation_bridge.rs",
     "src/folder_picker.rs",
+    "src/shell_update.rs",
     "src/desktop_ready.rs",
   ]
     .map((path) => readFileSync(resolve(tauriRoot, path), "utf8"))
@@ -310,7 +321,7 @@ void test("bundles only an unsigned local app through an explicit overlay", () =
   const desktopManifest = readJsonObject(resolve(desktopRoot, "package.json"));
   assert.equal(
     objectValue(desktopManifest.scripts)["build:app"],
-    "tauri build --bundles app --config src-tauri/tauri.bundle.conf.json",
+    "node scripts/node-bundle.mjs && tauri build --bundles app --config src-tauri/tauri.bundle.conf.json",
   );
   const bundle = objectValue(
     readJsonObject(resolve(tauriRoot, "tauri.bundle.conf.json")).bundle,
@@ -356,7 +367,7 @@ void test("registers only bounded transports and no plugin or bundled sidecar", 
   assert.deepEqual(
     [
       ...buildSource.matchAll(
-        /"((?:node|shell|observation|session|terminal|voice|microphone|dictation|folder|desktop)_[a-z_]+)"/gu,
+        /"((?:node|shell|page|observation|session|terminal|voice|microphone|dictation|folder|desktop)_[a-z_]+)"/gu,
       ),
     ].map((match) => match[1]),
     DESKTOP_COMMANDS,
@@ -418,7 +429,7 @@ void test("a new page or a closed window releases what the page before it held",
   assert.equal(entry.match(/renderer_gone\((?:webview|window)\)/gu)?.length, 2);
 });
 
-void test("starts only the configured maia-node, reads only service show and never installs a service", () => {
+void test("starts only the configured or installed maia-node, and sets up only through the Node's own commands", () => {
   const lifecycle = readTauriSource("src/node_lifecycle.rs");
   // Exclude subprocess fixtures behind Rust's test configuration.
   const testBoundary = lifecycle.indexOf(
@@ -436,10 +447,36 @@ void test("starts only the configured maia-node, reads only service show and nev
   // The capability check reads the service state and changes nothing (D-395).
   assert.match(
     production,
-    /\.args\(\["service", "show", "--profile", profile, "--json"\]\)/u,
+    /\["service", "show", "--profile", profile, "--json"\]\.map\(OsString::from\)/u,
   );
-  assert.doesNotMatch(production, /"install"|"remove"|"start"|"uninstall"/u);
+  assert.doesNotMatch(production, /"start"|"uninstall"/u);
   assert.doesNotMatch(lifecycle, /launchctl|LaunchAgent|systemctl/u);
+});
+
+/** The lines of `src/node_setup.rs` before its tests. */
+const setupProduction = () => {
+  const setup = readTauriSource("src/node_setup.rs");
+  return setup.slice(0, setup.indexOf("#[cfg(test)]\nmod tests {"));
+};
+
+void test("sets up the bundled Node through the Node's own commands, with --yes (owner, 3 Dec)", () => {
+  const lifecycle = readTauriSource("src/node_lifecycle.rs");
+  const steps = [
+    ...lifecycle.matchAll(/service_step\([^,]+, "([a-z]+)"/gu),
+  ].map((match) => match[1]);
+  assert.deepEqual([...new Set(steps)], ["install", "remove"]);
+  const setup = setupProduction();
+  assert.doesNotMatch(setup, /Command::new|std::fs::(?:write|rename|remove)/u);
+  assert.match(setup, /"release", "install", &bundle\.version, "--from"/u);
+  assert.match(
+    setup,
+    /"release",\s*"use",\s*&bundle\.version,\s*"--profile",\s*profile,\s*"--yes"/u,
+  );
+  assert.match(
+    setup,
+    /"service", step, "--profile", profile, "--yes", "--json"/u,
+  );
+  assert.doesNotMatch(setup, /launchctl|LaunchAgent|systemctl/u);
 });
 
 void test("only tests and development builds read the descriptor-path override", () => {
@@ -594,7 +631,7 @@ void test("the web renderer touches the shell through one adapter", () => {
   assert.deepEqual(importers, ["apps/web/src/host/shell-bridge.ts"]);
 });
 
-void test("Desktop registers every shell command the SDK declares for the page, but the two update commands", () => {
+void test("Desktop registers every shell command the SDK declares for the page", () => {
   const called = sdkShellCommands();
   assert.deepEqual(called, [
     "desktop_ready",
@@ -609,13 +646,12 @@ void test("Desktop registers every shell command the SDK declares for the page, 
     "session_attach",
     "session_detach",
     "shell_capabilities",
+    "shell_update_apply",
     "shell_update_status",
   ]);
-  // The updater slices (D-416) add these two; until then the SDK reads the
-  // host's refusal of an unlisted command as `invalid_request`.
   assert.deepEqual(
     called.filter((command) => !DESKTOP_COMMANDS.includes(command)),
-    ["page_busy_set", "shell_update_status"],
+    [],
   );
 });
 

@@ -1,38 +1,42 @@
 import type { ShellCapabilities } from "@maiaos/sdk/shell";
 
-import { type BootAction, bootActionOf } from "./commands";
+import { bootDetailsOf } from "./details";
 import type { BootState } from "./program";
 
-/** What the boot screen says while the page has no Node: a heading, why, and the way to start one when none runs. */
+/**
+ * What the boot screen says while the page has no Node: one plain sentence,
+ * and the details a technical person may copy. The screen adds Try again.
+ */
 export type BootScreenText = {
-  readonly action?: BootAction;
+  readonly details: string;
   readonly line: string;
-  readonly title: string;
 };
 
 /** The shell's reasons in plain words; a reason a newer shell adds reads as the generic line. */
 const REASONS: Readonly<Record<string, string>> = {
-  ["executable_invalid"]: "The Maia Node program on this machine is not valid.",
-  ["exited_after_ready"]: "The Maia Node stopped.",
-  ["exited_before_ready"]: "The Maia Node stopped before it was ready.",
-  ["identity_mismatch"]:
-    "The Node that answered is not the one this window expected.",
+  ["executable_invalid"]: "Maia's program on this computer is damaged.",
+  ["exited_after_ready"]: "Maia stopped unexpectedly.",
+  ["exited_before_ready"]: "Maia stopped while it was starting.",
+  ["identity_mismatch"]: "Maia started, but this window could not reach it.",
+  ["install_failed"]: "Maia could not finish setting up on this computer.",
   ["invalid_request"]: "The app refused this window's request.",
   ["invalid_response"]: "The app's answer could not be read.",
-  ["platform_unsupported"]: "This machine cannot run the Maia Node.",
-  ["profile_invalid"]: "The profile name is not valid.",
-  ["readiness_invalid"]: "The Maia Node's readiness report was not valid.",
-  ["readiness_timeout"]: "The Maia Node did not get ready within a minute.",
-  ["spawn_failed"]: "The Maia Node program could not start.",
+  ["node_not_running"]: "Maia is not running on this computer.",
+  ["platform_unsupported"]: "Maia cannot run on this computer.",
+  ["profile_invalid"]: "The profile this app was opened with is not valid.",
+  ["readiness_invalid"]: "Maia did not start correctly.",
+  ["readiness_timeout"]: "Maia took too long to start.",
+  ["spawn_failed"]: "Maia could not start on this computer.",
   ["transport_failure"]: "The app did not answer.",
 };
 
 const reasonText = (reason: string) =>
-  REASONS[reason] ?? "Something stopped the Maia Node from starting.";
+  REASONS[reason] ?? "Maia could not start.";
 
 /**
  * The boot screen's words for a state. None while the Node is ready, or while
- * the shell still looks for it or starts it: the page shows its shape then.
+ * the shell still looks for it, installs or starts it: the page shows its
+ * shape then. Never a command as the main action.
  */
 export const bootScreenOf = (
   state: BootState,
@@ -41,21 +45,15 @@ export const bootScreenOf = (
 ): BootScreenText | undefined => {
   switch (state.step) {
     case "failed":
+    case "unavailable":
       return {
+        details: bootDetailsOf(state, capabilities, profile),
         line: reasonText(state.reason),
-        title: "The Maia Node could not start",
       };
     case "missing":
       return {
-        action: bootActionOf(capabilities, profile),
-        line: "No Maia Node runs on this machine yet.",
-        title: "Start the Maia Node",
-      };
-    case "unavailable":
-      return {
-        action: bootActionOf(capabilities, profile),
-        line: reasonText(state.reason),
-        title: "The Maia Node is not available",
+        details: bootDetailsOf(state, capabilities, profile),
+        line: reasonText("node_not_running"),
       };
     case "looking":
     case "ready":

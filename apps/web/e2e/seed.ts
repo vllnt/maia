@@ -84,12 +84,13 @@ const gitIn =
       },
     });
 
-/** A one-commit repository the Node can register as a Project. */
+/** A one-commit repository the Node can register as a Project, in `folder` under `root`. */
 export const createRepository = async (
   root: string,
   name: string,
+  folder = "repositories",
 ): Promise<string> => {
-  const repository = join(root, "repositories", name);
+  const repository = join(root, folder, name);
   await mkdir(repository, { recursive: true });
   await writeFile(join(repository, "README.md"), `# ${name}\n`);
   const git = gitIn(repository, root);

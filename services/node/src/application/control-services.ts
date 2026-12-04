@@ -11,6 +11,7 @@ import type { ApprovalService } from "../approval/index.js";
 import type {
   ConnectionUsageService,
   GatewayModelsService,
+  HarnessInstallerService,
   UpdateAvailability,
   VendorCliService,
 } from "../connection/index.js";
@@ -83,6 +84,8 @@ export type ControlServices = {
   readonly gatewayModels?: GatewayModelsService;
   /** Reads pull requests through the host's own signed-in `gh` (D-461); absent in Nodes built without vendors. */
   readonly githubHost?: GithubHostReader;
+  /** npm for installing and updating the vendor CLIs; absent in Nodes built without vendors. */
+  readonly harnessInstaller?: HarnessInstallerService;
   readonly headroom?: Effect.Effect<void, NodeRuntimeError>;
   /** The Node's kill switch for host-authority Sessions; absent means disabled. */
   readonly hostAuthority?: HostAuthoritySetting;

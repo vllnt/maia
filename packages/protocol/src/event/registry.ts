@@ -137,6 +137,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
   ],
   ["drift", ["raised", "settled"]],
   ["goal", ["changed"]],
+  ["harness", ["installed", "updated"]],
   ["hold", ["placed", "released"]],
   ["inbox", ["posted", "settled", "snoozed"]],
   [

@@ -50,6 +50,7 @@ import {
 import { MaiaClientError } from "../request/index.js";
 
 import type { ConnectionClient } from "./connection.js";
+import { makeHarnessChangeOperations } from "./harness-change.js";
 
 const requireMatch = (matches: boolean): void => {
   if (!matches)
@@ -532,5 +533,6 @@ export const makeConnectionOperations = <TError>(
     ...makeGatewayOperations<MaiaClientError | TError>(request, verified),
     ...makeSystemOperations<MaiaClientError | TError>(request, verified),
     ...makeUpkeepOperations<MaiaClientError | TError>(request, verified),
+    ...makeHarnessChangeOperations<MaiaClientError | TError>(request, verified),
   };
 };
