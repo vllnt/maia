@@ -42,9 +42,11 @@ import { defaultAdmissionCaps } from "../configuration/index.js";
 import {
   connectionAccountsDirectory,
   gatewayHttpClientLayer,
+  type HarnessInstallerService,
   makeConnectionUsageService,
   makeGatewayFileSecretStore,
   makeGatewayModelsService,
+  makeHarnessInstaller,
   makeUpdateAvailability,
   makeVendorCliService,
   type UpdateAvailability,
@@ -379,6 +381,7 @@ type LocalRuntimeResources = {
   readonly discovery?: Omit<DiscoveryServices, "database">;
   readonly execution: ExecutionSelection["Service"];
   readonly executors: ExecutorRegistry;
+  readonly harnessInstaller: HarnessInstallerService;
   readonly headrooms: Headrooms;
   readonly inspector: RepositoryInspector["Service"];
   readonly installedHarnesses: InstalledHarnessScanner["Service"];
@@ -1491,6 +1494,20 @@ const acquireVendorCli = (input: RuntimeInput, base: LocalPrerequisites) =>
   }).pipe(Effect.provide(remotePlatformLayer));
 
 /**
+ * Installs and updates Claude Code and Codex for `harness.install` and
+ * `harness.update`: the Node's own npm with the Node's PATH, an empty home
+ * of its own and the public registry, outside the process resource manager
+ * like the vendor CLI reads, each run bounded by a deadline.
+ */
+const acquireHarnessInstaller = (
+  input: RuntimeInput,
+  base: LocalPrerequisites,
+) =>
+  makeHarnessInstaller(executorBase(input, base).environment).pipe(
+    Effect.provide(remotePlatformLayer),
+  );
+
+/**
  * Reads pull requests through the host's own signed-in `gh` (D-461), with
  * the Node's PATH and home, outside the process resource manager like the
  * vendor CLI reads, each command bounded by a short deadline. It refuses to
@@ -1537,6 +1554,7 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
       Effect.provide(gatewayHttpClientLayer),
     ),
     githubHost: acquireGithubHost(input, base),
+    harnessInstaller: acquireHarnessInstaller(input, base),
     remoteNodes: acquireRemoteNodes(
       base.storage.database.remoteNodes,
       installedReleaseManifest({ version: input.options.version ?? "0.0.0" }),

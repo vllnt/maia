@@ -1,7 +1,7 @@
 import { mkdir } from "node:fs/promises";
 
 import type { Connection } from "@maiaos/protocol";
-import { Effect, Option, Redacted } from "effect";
+import { Clock, Effect, Option, Redacted } from "effect";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import {
@@ -25,6 +25,14 @@ import {
   readGatewayAccess,
 } from "./gateway/index.js";
 import {
+  confirmChange,
+  type HarnessChangeServices,
+  type HarnessInstallerService,
+  previewChange,
+  startAutoUpdate,
+} from "./install/index.js";
+import {
+  approveExecutable,
   confirmSystemConnections,
   confirmUpkeep,
   detectSystemConnections,
@@ -43,6 +51,8 @@ type Services = {
   readonly executors?: ExecutorsReportServices["executors"];
   /** Gateway model lists; absent where the Node reaches no gateway. */
   readonly gatewayModels?: GatewayModelsService;
+  /** npm and the machine facts an install needs; absent where the Node installs no CLI. */
+  readonly harnessInstaller?: HarnessInstallerService;
   readonly profile: string;
   /** Gateway key custody; absent where the Node has no secret store. */
   readonly secrets?: SecretStoreService;
@@ -351,6 +361,92 @@ const executeSystemRequest = (
   );
 };
 
+type HarnessChangeRequest = Extract<
+  ConnectionRequest,
+  { readonly method: `harness.${string}` }
+>;
+
+const isHarnessChangeRequest = (
+  request: ConnectionRequest,
+): request is HarnessChangeRequest => request.method.startsWith("harness.");
+
+const harnessChangeServices = (
+  services: Services,
+): HarnessChangeServices | undefined => {
+  const { database, harnessInstaller, systemSetup } = services;
+  if (systemSetup === undefined || harnessInstaller === undefined)
+    return undefined;
+  const setup = { ...systemSetup, database };
+  return {
+    approve: (commandId, executor) =>
+      approveExecutable(setup, commandId, executor),
+    installer: harnessInstaller,
+    now: Effect.map(Clock.currentTimeMillis, (millis) => new Date(millis)),
+    previews: {
+      claim: database.systemSetup.claimPreview,
+      issue: database.systemSetup.issuePreview,
+    },
+    store: database.harnessChange,
+    vendorCli: systemSetup.vendorCli,
+  };
+};
+
+/**
+ * Updates each CLI whose policy is `auto`, for the life of the caller's
+ * scope; a Node that installs no CLI starts nothing.
+ */
+export const startHarnessAutoUpdate = (services: Services) => {
+  const change = harnessChangeServices(services);
+  if (change === undefined) return Effect.void;
+  return startAutoUpdate({ ...change, upkeep: services.database.upkeep });
+};
+
+/** Installs or updates Claude Code or Codex: preview, then one confirmation. */
+const executeHarnessChange = (
+  services: Services,
+  actorId: string,
+  request: HarnessChangeRequest,
+): Effect.Effect<ConnectionResult, NodeRuntimeError> => {
+  const change = harnessChangeServices(services);
+  return change === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "command_not_implemented",
+          "This Node cannot install vendor CLIs.",
+        ),
+      )
+    : runHarnessChange(change, actorId, request);
+};
+
+const runHarnessChange = (
+  change: HarnessChangeServices,
+  actorId: string,
+  request: HarnessChangeRequest,
+): Effect.Effect<ConnectionResult, NodeRuntimeError> => {
+  switch (request.method) {
+    case "harness.install.confirm":
+      return confirmChange(change, actorId, {
+        kind: "install",
+        parameters: request.parameters,
+      });
+    case "harness.install.preview":
+      return previewChange(change, actorId, {
+        kind: "install",
+        parameters: request.parameters,
+      });
+    case "harness.update.confirm":
+      return confirmChange(change, actorId, {
+        kind: "update",
+        parameters: request.parameters,
+      });
+    case "harness.update.preview":
+      return previewChange(change, actorId, {
+        kind: "update",
+        parameters: request.parameters,
+      });
+  }
+};
+
 const executorsReport = (services: Services): ExecutorsReportServices => {
   const { connectionUsage: usage, database, executors } = services;
   return {
@@ -372,6 +468,8 @@ const dispatch = (
 ): Effect.Effect<ConnectionResult, NodeRuntimeError> => {
   if (isSystemRequest(request))
     return executeSystemRequest(services, actorId, request);
+  if (isHarnessChangeRequest(request))
+    return executeHarnessChange(services, actorId, request);
   if (request.method === "connection.gateway.create")
     return createGateway(services, actorId, request);
   if (request.method === "connection.executors.list")

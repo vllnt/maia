@@ -16,6 +16,15 @@ import {
 } from "./system-effect-schema.js";
 
 export { connectionModelIdEffectSchema } from "./gateway-effect-schema.js";
+export {
+  connectionAbsolutePathEffectSchema,
+  connectionExecutorEffectSchema,
+} from "./request-effect-schema.js";
+export {
+  digestEffectSchema as connectionDigestEffectSchema,
+  proofEffectSchema as connectionProofEffectSchema,
+  versionEffectSchema as connectionVersionEffectSchema,
+} from "./system-effect-schema.js";
 export const connectionRequestEffectSchema = Schema.Union([
   ...vendorAccountRequests.members,
   ...connectionSystemRequestEffectSchema.members,
