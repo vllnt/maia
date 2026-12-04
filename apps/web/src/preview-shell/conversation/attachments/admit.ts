@@ -1,4 +1,8 @@
-import { MAX_TURN_ATTACHMENTS } from "@maiaos/protocol";
+import {
+  isPlainTurnAttachmentName,
+  MAX_TURN_ATTACHMENT_NAME_LENGTH,
+  MAX_TURN_ATTACHMENTS,
+} from "@maiaos/protocol";
 
 import type {
   AttachmentPolicy,
@@ -93,6 +97,10 @@ const refusalOf = (
   held: readonly HeldFile[],
   { maxBytes, mediaTypes }: { maxBytes: number; mediaTypes: readonly string[] },
 ): string | undefined => {
+  if (file.name.length > MAX_TURN_ATTACHMENT_NAME_LENGTH)
+    return `"${file.name}" has a name longer than ${String(MAX_TURN_ATTACHMENT_NAME_LENGTH)} characters. Rename it, then add it again.`;
+  if (file.name === "" || !isPlainTurnAttachmentName(file.name))
+    return `"${file.name}" has a name a message cannot carry: no path separator or control character. Rename it, then add it again.`;
   if (!mediaTypes.includes(file.mediaType))
     return `"${file.name}" is not a file this Session takes. It takes ${typesText(mediaTypes)} images.`;
   if (held.length >= MAX_TURN_ATTACHMENTS)
