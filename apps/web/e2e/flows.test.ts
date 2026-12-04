@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { FLOWS, UNCOVERED } from "./flows.ts";
 
 /** `UNCOVERED`'s entry count; lower it as flows get a test, never raise it. */
-const BASELINE_SIZE = 18;
+const BASELINE_SIZE = 16;
 
 const E2E = import.meta.dirname;
 const ROUTES_FILE = join(E2E, "../src/preview-shell/frame/routes.ts");

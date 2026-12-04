@@ -21,13 +21,13 @@ type Call = {
 /** A stand-in for the host's `invoke`: records each call and answers it with `answer`. */
 const standIn = (answer: (call: Call) => Promise<unknown>) => {
   const calls: Call[] = [];
-  const invoke: ShellInvoke = <T>(
+  const invoke: ShellInvoke = (
     command: Call["command"],
     parameters: Call["parameters"],
   ) => {
     const call = { command, parameters };
     calls.push(call);
-    return answer(call) as Promise<T>;
+    return answer(call);
   };
   return { calls, invoke };
 };

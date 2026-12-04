@@ -79,6 +79,7 @@ describe("pickerOfferOf", () => {
       EXECUTOR_IDS.codex,
     ]);
     expect(offer.executors[0]).toMatchObject({
+      anyModel: true,
       connectionId: "conn_claude",
       efforts: sessionEffortLevels(EXECUTOR_IDS.claudeCode),
       label: "Claude Code",
@@ -88,6 +89,27 @@ describe("pickerOfferOf", () => {
     expect(offer.executors[0]?.unavailable).toBeUndefined();
     expect(offer.worktrees).toBe(true);
     expect(offer.machines).toBeUndefined();
+  });
+
+  it("offers the models each vendor account listed, through that account", () => {
+    const offer = pickerOfferOf(
+      sourcesOf({
+        models: new Map([
+          ["conn_claude", ["opus", "sonnet", "haiku"]],
+          ["conn_codex", ["gpt-5.5"]],
+        ]),
+      }),
+    );
+    expect(
+      offer.executors.map(({ anyModel, connectionId, models }) => [
+        connectionId,
+        anyModel,
+        models,
+      ]),
+    ).toEqual([
+      ["conn_claude", true, ["opus", "sonnet", "haiku"]],
+      ["conn_codex", true, ["gpt-5.5"]],
+    ]);
   });
 
   it("says why an executor cannot start: signed out, not approved, no account, disabled, usage limit", () => {

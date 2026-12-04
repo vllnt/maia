@@ -48,7 +48,7 @@ Clearing keeps counting revisions, so a revision is never reused. Sessions are t
 
 A Session receives the instructions in two ways, so a change reaches it without waiting for a new Session.
 
-**When the Session opens.** A Claude Code Session gets the instructions in its system instructions and a Codex Session in its developer instructions, ahead of the Agent's prompt. A Session whose Agent has no instruction gets the instructions alone, added to the engine's default prompt, which stays in place; an Agent's instruction replaces that default, as it does without Project instructions. That counts as delivery, so the first turn does not repeat them. A Pi Session takes no system prompt from the Node, so its first turn leads with the instructions instead.
+**When the Session opens.** A Claude Code Session gets the instructions in its system instructions and a Codex Session in its developer instructions, ahead of the Agent's prompt. A Session whose Agent has no instruction gets the instructions alone, added to the engine's default prompt, which stays in place; an Agent's instruction replaces that default, as it does without Project instructions. A host-authority Codex Session gets them the same way, so they replace any `developer_instructions` its user configuration sets for that Session. That counts as delivery, so the first turn does not repeat them. A Pi Session takes no system prompt from the Node, so its first turn leads with the instructions instead.
 
 **After a change.** The next turn after an edit leads with one labelled block, once. The block carries the revision it stands for:
 

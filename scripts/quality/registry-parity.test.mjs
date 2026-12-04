@@ -1492,6 +1492,25 @@ void test("skips the build output of a web app, its static export and the task r
   });
 });
 
+void test("skips the iOS shell's generated native projects, not its module", () => {
+  withTemporary((root) => {
+    ["ios/Pods", "android", "modules/maia-shell/ios"].forEach((folder) => {
+      mkdirSync(join(root, "apps", "client", folder), { recursive: true });
+      writeFileSync(
+        join(root, "apps", "client", folder, "generated.yml"),
+        `${"x".repeat(MAXIMUM_SCAN_FILE_BYTES + 8)}\n`,
+      );
+    });
+    const { findings } = inspectRegistryParity({ root });
+    assert.deepEqual(
+      findings.filter((finding) => finding.includes("apps/client/")),
+      [
+        "apps/client/modules/maia-shell/ios/generated.yml: scanned file exceeds the per-file bound",
+      ],
+    );
+  });
+});
+
 void test("inspects oversized area READMEs instead of skipping them", () => {
   withTemporary((root) => {
     mkdirSync(join(root, "apps"), { recursive: true });

@@ -401,3 +401,30 @@ void test("connection models prints one model id per line and what it left out",
       );
     }),
   ));
+
+void test("connection models prints a vendor account's list and says when it has more", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture({
+        ...modelsListed,
+        format: "executor",
+        models: [{ displayName: "GPT-5.5", id: "gpt-5.5" }],
+        omitted: 0,
+        truncated: true,
+      });
+      assert.equal(
+        yield* output.run([
+          "connection",
+          "models",
+          "list",
+          "--connection",
+          "connection_01",
+        ]),
+        0,
+      );
+      assert.equal(
+        (yield* Ref.get(output.stdout)).join(""),
+        "gpt-5.5  GPT-5.5\n(the list has more models)\n",
+      );
+    }),
+  ));
