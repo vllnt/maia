@@ -10,7 +10,7 @@ import {
   type MaiaFeatureNodeHandler,
   type MaiaFeatureNodeHandlerMethod,
 } from "@maiaos/protocol/feature-registry";
-import { Effect } from "effect";
+import { Effect, Queue } from "effect";
 
 import { executeAgentsRequest } from "../agents/index.js";
 import { executeApprovalRequest } from "../approval/index.js";
@@ -71,6 +71,8 @@ import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import { executeProviderRequest } from "../provider/index.js";
 import { executeReachRequest } from "../reach/index.js";
 import { executeReferenceRequest } from "../reference/index.js";
+import { sshRemoteCommand } from "../remote/command/index.js";
+import { remotePlatformLayer } from "../remote/index.js";
 import {
   executeRemoteNodeRequest,
   type RemoteNodeRequest,
@@ -95,6 +97,11 @@ import {
   executeSessionCommandRequest,
 } from "../session/command/index.js";
 import { startParentWakes } from "../session/parent-wake/application/index.js";
+import {
+  makeBridgeChildReader,
+  startRemoteChildWakes,
+} from "../session/parent-wake/remote/index.js";
+import { queueSelfWake } from "../session/self-wake/index.js";
 import { executeSpawnCapsRequest } from "../session/spawn-caps/index.js";
 import { executeSupervisionRequest } from "../session/supervision/index.js";
 import {
@@ -183,6 +190,7 @@ export const sessionRequestServices = (
   ...(services.providerPools === undefined
     ? {}
     : { providerPools: services.providerPools }),
+  queueWake: (sessionId) => queueSelfWake(services, sessionId),
   ...(services.sessionWorktrees === undefined
     ? {}
     : { worktrees: services.sessionWorktrees }),
@@ -229,15 +237,32 @@ export const turnRequestServices = (
 /**
  * Wakes an opted-in parent Session each time a turn of one of its children
  * ends (SELF-3), for the life of the caller's scope: through the same turn
- * path as every client, after each journal commit.
+ * path as every client, after each journal commit. The Node reads a child
+ * on another Node over the bridge its registered Node opens (row 15), and a
+ * read that finds a wake nudges the sender.
  */
 export const startParentWake = (services: ControlServices) =>
-  Effect.forkScoped(
-    startParentWakes(
-      { ...turnRequestServices(services), database: services.database },
-      services.database.observationCommits,
-    ),
-  );
+  Effect.gen(function* () {
+    const nudges = yield* Queue.dropping<true>(1);
+    const reader = yield* makeBridgeChildReader({
+      hostLayer: sshRemoteCommand,
+      platform: remotePlatformLayer,
+      store: services.database.remoteNodes,
+    });
+    yield* Effect.forkScoped(
+      startParentWakes(
+        { ...turnRequestServices(services), database: services.database },
+        services.database.observationCommits,
+        Queue.take(nudges),
+      ),
+    );
+    yield* Effect.forkScoped(
+      startRemoteChildWakes(
+        { database: services.database, reader },
+        Queue.offer(nudges, true).pipe(Effect.asVoid),
+      ),
+    );
+  });
 
 /** Session commands read the Session's reported harness version beside what a turn needs. */
 const executeSessionCommandControlRequest = (

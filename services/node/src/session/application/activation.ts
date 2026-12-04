@@ -10,6 +10,7 @@ import { goalDeliveryFor } from "../../goal/index.js";
 import type {
   ActivationPreparation,
   ExecutorRegistry,
+  QueueConversationWake,
 } from "../../harness/conversation/index.js";
 import type {
   PiManagedRuntimeService,
@@ -76,6 +77,8 @@ export type SessionActivationServices = {
   readonly hostAuthority?: HostAuthoritySetting;
   readonly inspector: RepositoryInspector["Service"];
   readonly pi?: PiManagedRuntimeService;
+  /** How a Session's own background work queues its wake turn; absent means it takes none. */
+  readonly queueWake?: (sessionId: string) => QueueConversationWake;
   readonly runtime: SessionActivationRuntime;
   readonly worktrees?: SessionWorktreePreparation;
 };
@@ -593,6 +596,15 @@ const executorInstructionsInput = Effect.fn(
   };
 });
 
+/** The Session's own wake sender, when the Node gives one. */
+const queueWakeField = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+) =>
+  services.queueWake === undefined
+    ? {}
+    : { queueWake: services.queueWake(activation.sessionId) };
+
 const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
   function* (
     services: SessionActivationServices,
@@ -614,6 +626,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
       ...activationCallbacks(services, activation),
       ...(yield* launchPreparation(services, activation)),
       ...(yield* executorInstructionsInput(services, activation, request)),
+      ...queueWakeField(services, activation),
       request,
       sessionId: activation.sessionId,
       ...(startDirectory === undefined ? {} : { startDirectory }),

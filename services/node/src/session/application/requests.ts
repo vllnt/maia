@@ -132,6 +132,7 @@ export type SessionRequestServices = {
   readonly inspector: RepositoryInspector["Service"];
   readonly pi?: PiManagedRuntimeService;
   readonly providerPools?: ProviderPoolService;
+  readonly queueWake?: SessionActivationServices["queueWake"];
   readonly runtime: {
     readonly maiaVersion: string;
     readonly runtimeDirectory: string;
@@ -1308,6 +1309,9 @@ const activationServices = (services: SessionRequestServices) => ({
     : { hostAuthority: services.hostAuthority }),
   inspector: services.inspector,
   ...(services.pi === undefined ? {} : { pi: services.pi }),
+  ...(services.queueWake === undefined
+    ? {}
+    : { queueWake: services.queueWake }),
   runtime: services.runtime,
   ...(services.worktrees === undefined
     ? {}
