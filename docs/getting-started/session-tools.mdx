@@ -11,6 +11,8 @@ The list decides what a Session sees, never what it may do. The Node checks ever
 
 The MCP server serves the tools its list names. A call to a tool the list hides answers that the tool is not found; the Session loads the tool's group and calls it again.
 
+The Node starts that server from its own runtime and its own CLI bundle, by absolute path: the `maia.mjs` beside the Node's bundle, else the `@maiaos/cli` package installed beside `@maiaos/node`. It never looks up `maia` or `node` on `PATH`, so a stale `maia` there cannot break a Session's tools. When the Node finds no CLI of its own, or a file the Session or another user can write, the Session fails to start and names the file and the fix.
+
 ## Groups
 
 | Group      | Tools                                                                                                                           |

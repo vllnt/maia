@@ -17,11 +17,11 @@ import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { openCodexConversation } from "./session.js";
 import {
   activation,
-  mcpBinDirectory,
   received,
   receivedMethods,
   settledCode,
@@ -85,9 +85,7 @@ const open = async (
         workspaceId: "workspace_codex",
       },
       dependencies: {
-        environment: Object.fromEntries([
-          ["PATH", `${mcpBinDirectory}:/usr/bin:/bin`],
-        ]),
+        environment: Object.fromEntries([["PATH", "/usr/bin:/bin"]]),
         fileSystem: Effect.runSync(
           FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
         ),
@@ -118,6 +116,7 @@ const open = async (
             ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
             ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
           }),
+        workerCli: ownWorkerCli(process.execPath),
       },
     }),
   );

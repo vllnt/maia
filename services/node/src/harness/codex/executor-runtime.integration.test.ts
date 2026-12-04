@@ -12,10 +12,10 @@ import { projectInstructionsDeliveryFor } from "../../project-instructions/index
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { makeCodexExecutorRuntime } from "./executor-runtime.js";
 import type { CodexExecutorDependencies } from "./session.js";
-import { makeMcpBinDirectory } from "./testing/session-fixture.js";
 
 const fileSystem = Effect.runSync(
   FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
@@ -23,7 +23,6 @@ const fileSystem = Effect.runSync(
 
 let directory = "";
 let driverPath = "";
-let mcpBin = "";
 
 beforeAll(async () => {
   directory = await realpath(await mkdtemp(join(tmpdir(), "maia-codex-goal-")));
@@ -32,12 +31,10 @@ beforeAll(async () => {
     encoding: "utf8",
     mode: 0o600,
   });
-  mcpBin = await makeMcpBinDirectory();
 });
 
 afterAll(async () => {
   await rm(directory, { force: true, recursive: true });
-  await rm(mcpBin, { force: true, recursive: true });
 });
 
 const connection = (root: string): Connection => ({
@@ -109,7 +106,7 @@ const setup = async () => {
     environment: Object.fromEntries([
       ...Object.entries(process.env),
       ["CODEX_HOME", "/must/not/leak"],
-      ["PATH", `${mcpBin}:/usr/bin:/bin`],
+      ["PATH", "/usr/bin:/bin"],
     ]),
     fileSystem,
     maiaVersion: "0.0.0",
@@ -126,6 +123,7 @@ const setup = async () => {
         ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
         ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
       }),
+    workerCli: ownWorkerCli(process.execPath),
   };
   return { dependencies, log, root };
 };

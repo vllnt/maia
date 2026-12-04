@@ -26,6 +26,7 @@ import type {
   ExecutorRuntimeService,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import {
   claudeCodeRegistration,
@@ -318,6 +319,7 @@ describe("Claude Code host-authority Session", () => {
               ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
             ]);
           }),
+        workerCli: ownWorkerCli(process.execPath),
       },
     });
     expect(Object.keys(launch.env).toSorted()).toEqual(
@@ -732,6 +734,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
                 ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
               ]),
             ),
+          workerCli: ownWorkerCli(process.execPath),
         },
         endpoint: recorded,
         initialization: () => Promise.resolve({ account: {} }),
@@ -974,6 +977,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
               ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
             ]),
           ),
+        workerCli: ownWorkerCli(process.execPath),
         ...dependencies,
       },
     });

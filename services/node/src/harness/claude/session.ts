@@ -55,6 +55,7 @@ import {
   prepareWorkerMcp,
   WORKER_MCP_SERVER,
   WORKER_MCP_TOOLS,
+  type WorkerCli,
   type WorkerMcpLaunch,
 } from "../worker-mcp/index.js";
 
@@ -163,6 +164,8 @@ export type ClaudeExecutorDependencies = {
     NodeRuntimeError,
     Scope.Scope
   >;
+  /** This Node's own runtime and CLI bundle, which its worker MCP server runs. */
+  readonly workerCli?: WorkerCli;
 };
 
 type OpenInput = {
@@ -742,7 +745,9 @@ const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
     const workerMcp = injectsWorkerTools(input.activation)
       ? yield* prepareWorkerMcp({
           credential: launch.environment,
-          environment: input.dependencies.environment,
+          ...(input.dependencies.workerCli === undefined
+            ? {}
+            : { cli: input.dependencies.workerCli }),
           temporaryDirectory: claudeSessionTemporaryDirectory(input.activation),
           worktree: input.activation.workingDirectory,
         })

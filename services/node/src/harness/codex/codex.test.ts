@@ -51,7 +51,7 @@ import { makeMigratedTestDatabaseFile } from "../../testing/database.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
-import { WORKER_MCP_SERVER } from "../worker-mcp/index.js";
+import { ownWorkerCli, WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
 import {
   type CodexExecutorDependencies,
@@ -160,6 +160,7 @@ const open = (
               ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
               ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
             }),
+          workerCli: ownWorkerCli(process.execPath),
         },
         preparation: {
           skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
@@ -348,6 +349,7 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
                 hostCredentialCalls.push(sessionId);
                 return { ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43) };
               }),
+            workerCli: ownWorkerCli(process.execPath),
             ...input.dependencies,
           },
         }),
