@@ -133,7 +133,6 @@ export const SURFACE_BASELINE: Partial<
   ["project.context.show"]: "SP-W20",
   ["project.create.confirm"]: "SP-W16",
   ["project.create.preview"]: "SP-W16",
-  ["project.discover"]: "SP-W43",
   ["project.guard.confirm"]: "SP-R13",
   ["project.guard.preview"]: "SP-R13",
   ["project.knowledge.add.confirm"]: "SP-W18",
