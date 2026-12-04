@@ -44,7 +44,7 @@ describe("the dock's Automation", () => {
 
   it("says why an Agent waits on the person, in its tone, and turns its Chat link into Answer", () => {
     const html = renderToStaticMarkup(
-      <HomePane
+      <AutomationPane
         agentHref={(id) => `/preview/w/home/a/${id}`}
         agents={[
           {
@@ -63,7 +63,6 @@ describe("the dock's Automation", () => {
           },
           { id: "calm", name: "Calm", scope: { kind: "project" } },
         ]}
-        sessions={null}
       />,
     );
     expect(html).toMatch(
