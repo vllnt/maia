@@ -25,6 +25,7 @@ import {
   railRouteOf,
   railTargetOf,
   readStored,
+  type Route,
   sessionRouteOf,
   useDockSync,
   usePaneGroup,
@@ -183,10 +184,18 @@ const homeRoutinesOf = (
         ? more?.routines === true
         : (more?.routinesIn ?? []).includes(projectId),
     ...(route !== undefined && "projectId" in route
-      ? { newHref: newRoutinePathOf(pathOf(route)) }
+      ? { newHref: newRoutinePathOf(pathOf(onAutomation(route))) }
       : {}),
   };
 };
+
+/**
+ * A Project's page with its Automation tab open, where its Routines live:
+ * the store's route keeps the tab the page opened on, since switching tabs
+ * replaces the address in place.
+ */
+const onAutomation = (route: Route): Route =>
+  route.kind === "project" ? { ...route, view: "automation" } : route;
 
 /** One dock with the frame's content for the Project panes (Home and Settings) and Usage. */
 export const FrameDock = ({

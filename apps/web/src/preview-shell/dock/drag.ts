@@ -104,3 +104,27 @@ export const overflowOf = (
     shown: visible,
   };
 };
+
+/** A tab drawn as its icon alone: its padding, its icon and any close button. */
+export const tabIconWidthOf = (closable: boolean) =>
+  16 + 14 + (closable ? 22 : 0);
+
+/**
+ * Which tabs a strip shows in `available` px, and whether the inactive ones
+ * show their icon alone. Every tab keeps its label while they all fit;
+ * past that, the inactive tabs drop their labels (`compact` widths), and
+ * what still does not fit goes behind the "more" button.
+ */
+export const stripFitOf = (
+  widths: {
+    readonly compact: readonly number[];
+    readonly full: readonly number[];
+  },
+  available: number,
+  active: number,
+) => {
+  const full = overflowOf(widths.full, available, active);
+  return full.hidden.length === 0
+    ? { ...full, compact: false }
+    : { ...overflowOf(widths.compact, available, active), compact: true };
+};
