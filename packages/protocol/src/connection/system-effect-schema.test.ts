@@ -452,8 +452,11 @@ describe("connection.detect upkeep facts", () => {
     expect(() =>
       parseUpkeep({ ...upkeepClaude.upkeep, policy: "off" }),
     ).toThrow();
-    expect(() =>
+    expect(
       parseUpkeep({ ...upkeepClaude.upkeep, policy: "auto" }),
+    ).toBeDefined();
+    expect(() =>
+      parseUpkeep({ ...upkeepClaude.upkeep, policy: "always" }),
     ).toThrow();
   });
 });
@@ -527,13 +530,16 @@ describe("connection.upkeep preview and confirm", () => {
     proof,
   } as const;
 
-  it("sets only notify or off, for the two executors", () => {
+  it("sets only auto, notify or off, for the two executors", () => {
     expect(upkeepPreviewParameters.parse(input)).toEqual(input);
+    expect(
+      upkeepPreviewParameters.parse({ ...input, policy: "auto" }),
+    ).toBeDefined();
     expect(
       upkeepConfirmParameters.parse({ ...input, inputDigest, proof }),
     ).toBeDefined();
     expect(() =>
-      upkeepPreviewParameters.parse({ ...input, policy: "auto" }),
+      upkeepPreviewParameters.parse({ ...input, policy: "always" }),
     ).toThrow();
     expect(() =>
       upkeepPreviewParameters.parse({ ...input, executor: "pi" }),

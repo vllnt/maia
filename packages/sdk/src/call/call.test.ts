@@ -862,6 +862,7 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.command.send",
     "session.command.preview",
     "session.command.confirm",
+    "session.tools.show",
   ]);
   assert.deepEqual(
     LOCAL_NODE_CALL_ENTRIES,

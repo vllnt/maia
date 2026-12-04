@@ -445,7 +445,7 @@ const approveClaudeCode = Effect.fn("Connection.approveSystemClaudeCode")(
 );
 
 /** Plans and applies the executable approval, as `maia integration apply <vendor>` would. */
-const approve = (
+export const approve = (
   services: SystemSetupServices,
   commandId: string,
   executor: ConnectionExecutor,

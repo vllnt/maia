@@ -373,6 +373,8 @@ export {
   coordinatorToolName,
   type CoordinatorToolOperation,
   operationParametersJsonSchemas,
+  type SessionToolFacts,
+  showSessionTools,
   type WorkerToolDefinition,
   workerToolDefinitions,
 } from "./coordinator-tool/index.js";
@@ -621,6 +623,26 @@ export {
   type SessionPausePreviewResult,
   sessionPausePreviewResultSchema,
 } from "./goal/index.js";
+export {
+  type HarnessChangeBlockedReason,
+  type HarnessChangePreview,
+  type HarnessInstallConfirmParameters,
+  harnessInstallConfirmParametersSchema,
+  type HarnessInstallConfirmResult,
+  harnessInstallConfirmResultSchema,
+  type HarnessInstallPreviewParameters,
+  harnessInstallPreviewParametersSchema,
+  type HarnessInstallPreviewResult,
+  harnessInstallPreviewResultSchema,
+  type HarnessUpdateConfirmParameters,
+  harnessUpdateConfirmParametersSchema,
+  type HarnessUpdateConfirmResult,
+  harnessUpdateConfirmResultSchema,
+  type HarnessUpdatePreviewParameters,
+  harnessUpdatePreviewParametersSchema,
+  type HarnessUpdatePreviewResult,
+  harnessUpdatePreviewResultSchema,
+} from "./harness/install/index.js";
 export {
   INSTALLED_HARNESS_LIST_SCHEMA_VERSION,
   type InstalledHarnessDisplayName,
@@ -1983,6 +2005,15 @@ export {
   type SessionTurnStatus,
   sessionTurnStatusSchema,
 } from "./session-stream/index.js";
+export {
+  SESSION_TOOL_GROUP_IDS,
+  SESSION_TOOL_GROUPS,
+  type SessionToolGroup,
+  type SessionToolsShowParameters,
+  sessionToolsShowParametersSchema,
+  type SessionToolsShowResult,
+  sessionToolsShowResultSchema,
+} from "./session-tool/index.js";
 export {
   SKILLS_SYNC_AGGREGATE_TYPE,
   SKILLS_SYNC_LIMITS,

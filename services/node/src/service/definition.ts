@@ -170,6 +170,9 @@ const HEADER = [
 
 const NO_CORE_FILE = dictionary(entry("Core", "<integer>0</integer>", "    "));
 
+/** How long the manager gives the Node to stop before it kills it (`ExitTimeOut`). */
+export const EXIT_TIMEOUT_SECONDS = 30;
+
 /**
  * The run policy, as the Linux unit states it: start at login, start again
  * after a failed exit and never after a clean stop, at least 5 seconds
@@ -182,7 +185,7 @@ const POLICY = [
     dictionary(entry("SuccessfulExit", "<false/>", "    ")),
   ),
   ...entry("ThrottleInterval", "<integer>5</integer>"),
-  ...entry("ExitTimeOut", "<integer>30</integer>"),
+  ...entry("ExitTimeOut", `<integer>${String(EXIT_TIMEOUT_SECONDS)}</integer>`),
   ...entry("Umask", "<integer>63</integer>"),
   ...entry("SoftResourceLimits", NO_CORE_FILE),
   ...entry("HardResourceLimits", NO_CORE_FILE),
