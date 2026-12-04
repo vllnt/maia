@@ -18,9 +18,16 @@ export const CODEX_DRIVER_VERSION = "0.153.4";
  *
  * - `Ask: <question>` asks a person `<question>` with the options Yes and
  *   No, and replies with the answer once the person answers.
+ * - `Ask twice: <words>` asks two questions at once, each with two options
+ *   and their descriptions, and replies with each question's answers once
+ *   the person answers.
  * - `Fail: <words>` ends the turn as failed.
  * - `Wait: <words>` keeps its command running for 20 seconds before it
  *   ends, so a page can show a Session at work.
+ *
+ * A turn whose input carries images keeps them on its user message, as
+ * Codex does, and its reply names their media types after the words
+ * ("Heard: <words> [images: image/png]"), so a test sees what reached it.
  */
 export const CODEX_DRIVER_SOURCE = `
 const { existsSync, readFileSync, writeFileSync } = require("node:fs");
@@ -49,6 +56,10 @@ const answers = {
   "thread/start": () => open(nextId("thread")),
   "turn/interrupt": () => ({}),
 };
+const TWO_QUESTIONS = [
+  { header: "Store", id: "store", options: [{ description: "A server the team runs.", label: "Postgres" }, { description: "One file beside the app.", label: "SQLite" }], question: "Which store should the release use?" },
+  { header: "Checks", id: "checks", options: [{ description: "Static rules only.", label: "Lint" }, { description: "Unit and end-to-end suites.", label: "Tests" }], question: "Which checks must pass first?" },
+];
 /** Questions waiting on a person, by the request id the stand-in sent. */
 const asked = new Map();
 const usage = (threadId, turnId, words) => {
@@ -69,14 +80,23 @@ const reply = (threadId, turnId, text) => {
   item(threadId, turnId, { id: nextId("item"), text, type: "agentMessage" });
   send({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
 };
+const imagesOf = (params) => (params.input ?? []).filter((part) => part.type === "image" && typeof part.url === "string");
+const heardOf = (words, images) => images.length === 0 ? "Heard: " + words : "Heard: " + words + " [images: " + images.map((part) => part.url.slice(5, part.url.indexOf(";"))).join(", ") + "]";
 const run = (turnId, { threadId, ...params }) => {
   const words = wordsOf(params);
+  const images = imagesOf(params);
   const state = stateOf(threadId);
-  save(threadId, { ...state, items: [...state.items, { content: [{ text: words, type: "text" }], id: nextId("item"), type: "userMessage" }] });
+  save(threadId, { ...state, items: [...state.items, { content: [{ text: words, type: "text" }, ...images.map(({ url }) => ({ type: "image", url }))], id: nextId("item"), type: "userMessage" }] });
   usage(threadId, turnId, words);
   if (words.startsWith("Fail:")) {
     send({ method: "error", params: { error: { message: "The stand-in failed the turn." }, threadId, turnId, willRetry: false } });
     send({ method: "turn/completed", params: { threadId, turn: { error: { message: "The stand-in failed the turn." }, id: turnId, status: "failed" } } });
+    return;
+  }
+  if (words.startsWith("Ask twice:")) {
+    const id = nextId("ask");
+    asked.set(id, { threadId, turnId });
+    send({ id, method: "item/tool/requestUserInput", params: { itemId: nextId("item"), questions: TWO_QUESTIONS, threadId, turnId } });
     return;
   }
   if (words.startsWith("Ask:")) {
@@ -89,15 +109,14 @@ const run = (turnId, { threadId, ...params }) => {
   send({ method: "item/started", params: { item: { ...command, aggregatedOutput: null, exitCode: null, status: "inProgress" }, threadId, turnId } });
   const finish = () => {
     item(threadId, turnId, command);
-    reply(threadId, turnId, "Heard: " + words);
+    reply(threadId, turnId, heardOf(words, images));
   };
   if (words.startsWith("Wait:")) setTimeout(finish, 20000);
   else finish();
 };
 const answerOf = (result) => {
-  const answers = result?.answers ?? {};
-  const first = Object.values(answers)[0];
-  return (first?.answers ?? [])[0] ?? "no answer";
+  const answers = Object.values(result?.answers ?? {}).map((answer) => (answer?.answers ?? []).join(" + "));
+  return answers.length === 0 ? "no answer" : answers.join(" | ");
 };
 const take = (message) => {
   if (message.method === undefined && asked.has(message.id)) {

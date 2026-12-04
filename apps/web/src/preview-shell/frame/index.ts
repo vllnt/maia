@@ -74,9 +74,16 @@ export {
   sidebarContextOf,
 } from "./sidebar";
 export type {
+  AttachmentPolicy,
+  AttachmentPort,
+  AttachmentUpload,
   BootLine,
+  ControlPort,
+  PausePreview,
+  ReadFiles,
   SendOptions,
   SendOutcome,
+  SessionControl,
   SessionCreateFields,
   SessionStart,
   ShellBoot,

@@ -6,9 +6,6 @@ import type { ExecutorKind } from "..";
  * fields the page shows, so a section never learns where its data came from.
  */
 
-/** The colour a status chip or a bar takes; the words beside it always say the same. */
-export type Tone = "done" | "failed" | "muted" | "needs-you";
-
 export type PrincipalKind = "client" | "machine" | "person" | "session";
 
 /** `context.show`: who the Node takes the caller to be, and until when. */

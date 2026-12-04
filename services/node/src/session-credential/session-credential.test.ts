@@ -19,15 +19,16 @@ import { makeSessionCredentials } from "./service.js";
 
 const origin = "http://127.0.0.1:41999";
 
+/** A worker unless asked: a person's Session that names no role is an orchestrator (D-480). */
 const createRunning = (
   database: DatabaseSync,
   commandId: string,
-  role?: "orchestrator",
+  role: "orchestrator" | "worker" = "worker",
 ): string => {
   const parameters = {
     commandId,
     expectedRevision: "0" as const,
-    ...(role === undefined ? {} : { labels: { owner: commandId }, role }),
+    ...(role === "worker" ? { role } : { labels: { owner: commandId }, role }),
     workspaceId: "workspace_01",
   };
   const { session } = createSession(

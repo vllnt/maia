@@ -7,6 +7,7 @@ import { cn } from "@vllnt/ui";
 import type { Answer } from "../conversation";
 import { laneOf, useRowPullRequests } from "../review";
 
+import { useCollapsedGroups } from "./collapsed";
 import { GROUP_PAD, GroupSection } from "./group-section";
 import { nextRowIndex, tabStopOf } from "./session-row";
 import {
@@ -112,6 +113,20 @@ const Toolbar = ({
   </div>
 );
 
+/** What the list says when its filters leave no Session, with the press that clears them. */
+const NoMatch = ({ onShowAll }: { readonly onShowAll: () => void }) => (
+  <p className={cn(GROUP_PAD, "flex gap-x-1 pt-2", QUIET)}>
+    <span>No Sessions match.</span>
+    <button
+      className="rounded-[var(--radius-control)] underline underline-offset-2 outline-none hover:text-[oklch(var(--shell-text-primary))] focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={onShowAll}
+      type="button"
+    >
+      Show all
+    </button>
+  </p>
+);
+
 /**
  * The review lane of each row from its pull requests, once the Node reads
  * them. A Session without its own worktree has no branch, so no pull request.
@@ -131,7 +146,8 @@ const useLaneOf = (groups: readonly SessionGroup[]) => {
  * The Sessions groups without a header, so a tab can hold them: a small
  * toolbar (the Needs you chip and the Group / Filter / Compact menu), then the
  * selected Project's Sessions in NEEDS YOU, WORKING, IDLE and DONE (a group
- * with no Session does not show), or one section per Agent. It does not
+ * with no Session does not show), or one section per Agent. A press on a
+ * group's heading folds its rows, and this browser remembers it. It does not
  * scroll; the page around it does. A row opens its Session. Tab reaches the
  * list once, the arrows, Home and End walk the rows and Enter opens the
  * focused one.
@@ -147,8 +163,11 @@ export const SessionsGroups = ({
   const [view, setView] = useState<PanelView>(DEFAULT_VIEW);
   const [focused, setFocused] = useState<string>();
   const shown = groupsOf(groups, view, useLaneOf(groups));
+  const { collapsed, toggle } = useCollapsedGroups();
   const tabStopId = tabStopOf(
-    shown.flatMap(({ sessions }) => sessions.map(({ id }) => id)),
+    shown
+      .filter(({ id }) => !collapsed.has(id))
+      .flatMap(({ sessions }) => sessions.map(({ id }) => id)),
     focused,
     selectedSessionId,
   );
@@ -170,21 +189,15 @@ export const SessionsGroups = ({
           </p>
         ) : null}
         {groups.length > 0 && shown.length === 0 ? (
-          <p className={cn(GROUP_PAD, "flex gap-x-1 pt-2", QUIET)}>
-            <span>No Sessions match.</span>
-            <button
-              className="rounded-[var(--radius-control)] underline underline-offset-2 outline-none hover:text-[oklch(var(--shell-text-primary))] focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => {
-                setView({ ...view, executor: "all", needsYou: false });
-              }}
-              type="button"
-            >
-              Show all
-            </button>
-          </p>
+          <NoMatch
+            onShowAll={() => {
+              setView({ ...view, executor: "all", needsYou: false });
+            }}
+          />
         ) : null}
         {shown.map((group) => (
           <GroupSection
+            collapsed={collapsed.has(group.id)}
             compact={view.compact}
             group={group}
             key={group.id}
@@ -195,6 +208,9 @@ export const SessionsGroups = ({
             onFocus={setFocused}
             onSelect={(id) => {
               onSelectSession?.(id);
+            }}
+            onToggle={() => {
+              toggle(group.id);
             }}
             selectedId={selectedSessionId}
             tabStopId={tabStopId}

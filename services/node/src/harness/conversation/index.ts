@@ -4,6 +4,11 @@ export type {
   WorkerApprovals,
 } from "./approvals.js";
 export {
+  firstQuestionFields,
+  questionHeaderOf,
+  questionOptionsOf,
+} from "./approvals.js";
+export {
   type ExecutorEffort,
   type ExecutorKind,
   type ExecutorRegistration,

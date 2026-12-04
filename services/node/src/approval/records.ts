@@ -31,6 +31,7 @@ export type ApprovalOpening = Pick<
   | "forSessionOffered"
   | "kind"
   | "options"
+  | "questions"
   | "reason"
   | "sessionId"
   | "summary"
@@ -58,6 +59,8 @@ export const approvalRequestDigest = (opening: ApprovalOpening): string =>
     opening.reason,
     opening.options?.map((option) => [option.optionId, option.label]),
     opening.forSessionOffered,
+    // A request that names its questions binds them too; any other keeps the digest it always had.
+    ...(opening.questions === undefined ? [] : [opening.questions]),
   ])}`;
 
 const decodeRecord = Schema.decodeUnknownSync(

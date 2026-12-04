@@ -1,12 +1,16 @@
-import type {
-  Approval,
-  ApprovalListResult,
-  ApprovalRespondParameters,
-  InboxListParameters,
-  InboxListResult,
-  InboxShowResult,
+import {
+  answerTextOf,
+  type Approval,
+  type ApprovalListResult,
+  type ApprovalQuestion,
+  type ApprovalRespondParameters,
+  type InboxListParameters,
+  type InboxListResult,
+  type InboxShowResult,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import { listEach, writeMerged } from "../../address-space/index.js";
 import {
@@ -152,8 +156,22 @@ const requirePerson = (
 
 type Decision = Pick<
   ApprovalRespondParameters,
-  "answer" | "decision" | "reason"
+  "answer" | "answers" | "decision" | "reason"
 >;
+
+/** `--answers '[["option_1"],["Lint","Tests"]]'`: per question, option IDs or a person's own words. */
+const decodeAnswers = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.Array(Schema.String))),
+);
+
+const readAnswers = (value: string): Decision => {
+  const answers = Option.getOrUndefined(decodeAnswers(value));
+  if (answers === undefined)
+    throw new CliArgumentError(
+      "Option '--answers' takes a JSON list with one list of answers per question.",
+    );
+  return { answer: "", answers, decision: "answer" };
+};
 
 const readDecision = (
   verb: ApprovalVerb,
@@ -170,13 +188,60 @@ const readDecision = (
   }
   const text = options.get("--text");
   const option = options.get("--option");
-  if ((text === undefined) === (option === undefined))
-    throw new CliArgumentError("Answer with one of '--text' or '--option'.");
+  const answers = options.get("--answers");
+  if (
+    [text, option, answers].filter((given) => given !== undefined).length !== 1
+  )
+    throw new CliArgumentError(
+      "Answer with one of '--text', '--option' or '--answers'.",
+    );
+  if (answers !== undefined) return readAnswers(answers);
   return { answer: text ?? option ?? "", decision: "answer" };
+};
+
+const OPTION_ID = /^option_\d+$/u;
+
+/** An option ID's label, or the person's own words; the CLI refuses an ID the question does not offer. */
+const labelOf = (
+  question: ApprovalQuestion | undefined,
+  entry: string,
+  index: number,
+): string => {
+  const label = question?.options?.find(
+    ({ optionId }) => optionId === entry,
+  )?.label;
+  if (label !== undefined) return label;
+  if (OPTION_ID.test(entry))
+    throw new CliArgumentError(
+      `Question ${String(index + 1)} offers no option '${entry}'.`,
+    );
+  return entry;
+};
+
+/** Each question's option IDs as their labels, with the one text they read as. */
+const resolveAnswers = (
+  approval: Approval,
+  answers: readonly (readonly string[])[],
+): Decision => {
+  const { questions } = approval;
+  if (questions === undefined)
+    throw new CliArgumentError(
+      "This request asks one question: answer with '--text' or '--option'.",
+    );
+  const labels = answers.map((entries, index) =>
+    entries.map((entry) => labelOf(questions[index], entry, index)),
+  );
+  return {
+    answer: answerTextOf(questions, labels),
+    answers: labels,
+    decision: "answer",
+  };
 };
 
 /** An option id answers with its label, the text the worker reads. */
 const resolveAnswer = (approval: Approval, decision: Decision): Decision => {
+  if (decision.answers !== undefined)
+    return resolveAnswers(approval, decision.answers);
   if (decision.decision !== "answer" || approval.options === undefined)
     return decision;
   const chosen = approval.options.find(
@@ -188,7 +253,7 @@ const resolveAnswer = (approval: Approval, decision: Decision): Decision => {
 };
 
 const OPTIONS = {
-  answer: new Set(["--command-id", "--option", "--text"]),
+  answer: new Set(["--answers", "--command-id", "--option", "--text"]),
   approve: new Set(["--command-id"]),
   deny: new Set(["--command-id", "--reason"]),
 } as const;

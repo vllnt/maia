@@ -244,7 +244,12 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     id: "session-send",
-    operations: ["turn.cancel", "turn.queue.list", "turn.send"],
+    operations: [
+      "turn.attachment.policy",
+      "turn.cancel",
+      "turn.queue.list",
+      "turn.send",
+    ],
     routeKinds: ["session"],
     title:
       "The composer sends a turn; a refused send keeps its words and retries",
@@ -278,6 +283,20 @@ export const FLOWS: readonly Flow[] = [
     operations: ["turn.interrupt"],
     routeKinds: ["session"],
     title: "A person interrupts a running turn",
+    userFlow: "F4",
+  }),
+  shell({
+    id: "session-pause",
+    operations: [
+      "goal.show",
+      "goal.transition",
+      "session.pause.confirm",
+      "session.pause.preview",
+      "session.resume",
+    ],
+    routeKinds: ["session"],
+    title:
+      "A person pauses a Session through one confirm, sees its state and resumes it",
     userFlow: "F4",
   }),
   shell({
@@ -695,8 +714,6 @@ export const UNCOVERED: Readonly<Record<string, string>> = {
   ["host-sheet-declined"]: "host seam DW5 pending",
   ["machine-update"]:
     "settings.spec renders the Machines section; no spec opens a machine or updates its Node.",
-  ["onboarding"]:
-    "overflow.spec renders the onboarding page; no spec walks its steps.",
   ["project-settings-change"]:
     "No spec changes a Project's instructions or removes its knowledge.",
   ["review-changes"]:

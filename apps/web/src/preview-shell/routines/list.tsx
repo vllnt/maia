@@ -1,13 +1,14 @@
 "use client";
 
+import type { StatusTone } from "@maiaos/client-core/status-tone";
 import { cn } from "@vllnt/ui";
 import { Pause, Play, Zap } from "lucide-react";
 
-import { AsciiSpinner } from "../ascii";
 import { AgentFace, ageOf } from "../goals";
 import { ShellLink as Link } from "../navigation";
 import { FlowDialog, FlowOutcome } from "../node-flow";
 import { ActionButton } from "../settings";
+import { StatusChip } from "../settings";
 
 import { routineChange, type RoutineRequest } from "./actions";
 import type { RoutineBoard, RoutineEntry, RoutineRun } from "./model";
@@ -42,21 +43,13 @@ const BUTTON = cn(
   FOCUS,
 );
 
-/**
- * A status pill shows its colour in the text and a tinted border on the
- * row's own fill: status text on a tint of itself fell under 4.5:1 in the
- * light theme (green on its 14% tint read 4.1:1).
- */
-const STATUS_TONES: Readonly<Record<RoutineRun["status"], string>> = {
-  done: "border-[oklch(var(--status-done)/0.45)] text-[oklch(var(--status-done))]",
-  failed:
-    "border-[oklch(var(--status-failed)/0.45)] text-[oklch(var(--status-failed))]",
-  "needs-you":
-    "border-[oklch(var(--status-needs-you)/0.45)] text-[oklch(var(--status-needs-you))]",
-  running:
-    "border-transparent bg-[oklch(var(--shell-bubble-bg))] text-[oklch(var(--shell-text-primary))]",
-  skipped:
-    "border-transparent bg-[oklch(var(--shell-bubble-bg))] text-[oklch(var(--shell-text-muted))]",
+/** A run's status as the shared status tones read it. */
+const RUN_TONE: Readonly<Record<RoutineRun["status"], StatusTone>> = {
+  done: "ok",
+  failed: "broken",
+  "needs-you": "needs-you",
+  running: "busy",
+  skipped: "off",
 };
 
 export const RunStatusPill = ({
@@ -64,19 +57,7 @@ export const RunStatusPill = ({
 }: {
   readonly status: RoutineRun["status"];
 }) => (
-  <span
-    className={cn(
-      "inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-[length:var(--shell-fs-meta)] leading-none",
-      STATUS_TONES[status],
-    )}
-  >
-    {status === "running" ? (
-      <span aria-hidden="true" className="mr-1.5">
-        <AsciiSpinner label="Running" motion="run" />
-      </span>
-    ) : null}
-    {runStatusLabelOf(status)}
-  </span>
+  <StatusChip tone={RUN_TONE[status]}>{runStatusLabelOf(status)}</StatusChip>
 );
 
 type Names = {
@@ -238,14 +219,8 @@ export const RoutineControls = ({
 
 /** What to look at on a Routine (failing runs, firing too often), in the status colour. */
 export const AlarmPill = ({ text }: { readonly text: string }) => (
-  <span
-    className={cn(
-      "inline-flex h-5 shrink-0 items-center rounded-full border px-2 text-[length:var(--shell-fs-meta)] leading-none",
-      STATUS_TONES.failed,
-    )}
-    role="status"
-  >
-    {text}
+  <span role="status">
+    <StatusChip tone="broken">{text}</StatusChip>
   </span>
 );
 

@@ -1,3 +1,8 @@
+import type {
+  ExecutorReadiness,
+  StatusTone,
+} from "@maiaos/client-core/status-tone";
+
 /**
  * What the onboarding screens show. Every value comes from the Node through
  * the adapter (`shell-data/onboarding`); a part the Node cannot give says so
@@ -46,6 +51,8 @@ export type ExecutorRow = {
   readonly executorId: string;
   readonly installed: boolean;
   readonly label: string;
+  /** Where the CLI stands with Maia: the status its row shows. */
+  readonly readiness: ExecutorReadiness;
   readonly signIn: SignIn;
   readonly version?: string;
 };
@@ -55,7 +62,7 @@ export type HarnessRow = {
   readonly id: string;
   readonly label: string;
   readonly status:
-    "detected" | "indeterminate" | "not-detected" | "unsupported";
+    "detected" | "indeterminate" | "not_detected" | "unsupported";
 };
 
 /** One line of the Node's account setup preview (`connection.system.preview`). */
@@ -164,7 +171,7 @@ export type MachineRow = {
   readonly executors: readonly string[];
   readonly name: string;
   readonly state: string;
-  readonly tone: "done" | "failed" | "muted" | "needs-you";
+  readonly tone: StatusTone;
   readonly version?: string;
 };
 

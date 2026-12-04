@@ -6,6 +6,12 @@ import { runInBrowser, useStoredText, writeKey } from "../../browser-store";
 import { usePlacementRefusal } from "../chat-tools";
 
 import type { Answer } from "./answer";
+import {
+  type ConversationAttachments,
+  type HeldFile,
+  useAttachments,
+} from "./attachments";
+import { type ConversationControl, useControl } from "./control";
 import type { DraftStore } from "./drafts";
 import { Header } from "./header";
 import {
@@ -61,7 +67,9 @@ import type {
 
 type Passthrough = Omit<
   ConversationViewProps,
+  | "attach"
   | "choice"
+  | "control"
   | "draft"
   | "mentions"
   | "onAnswer"
@@ -88,6 +96,10 @@ type CancelQueued = (
 ) => void;
 
 export type ConversationProps = Passthrough & {
+  /** What the Session takes and a reader for picked files; absent leaves the "+" off. */
+  readonly attachments?: ConversationAttachments;
+  /** Reads, pauses and resumes the Session; absent shows no state bar. */
+  readonly control?: ConversationControl;
   readonly data: PreviewData;
   /** Keeps unsent text per conversation beyond this component's life; absent keeps it while mounted. */
   readonly drafts?: DraftStore;
@@ -110,6 +122,8 @@ export type ConversationProps = Passthrough & {
 };
 
 type LiveProps = Passthrough & {
+  readonly attachments?: ConversationAttachments;
+  readonly control?: ConversationControl;
   readonly data: PreviewData;
   readonly drafts?: DraftStore;
   readonly onCancelQueued?: CancelQueued;
@@ -383,7 +397,14 @@ type Picked = {
   readonly setChoice: (choice: PickerChoice) => void;
 };
 
+/** The files the next message carries, and how to empty the composer of them once the Node took it. */
+type Carried = {
+  readonly clear: () => void;
+  readonly files: readonly HeldFile[];
+};
+
 type Outgoing = Picked & {
+  readonly carried?: Carried;
   readonly onSend: ConversationProps["onSend"];
   readonly post: ReturnType<typeof useOutbox>["post"];
   readonly settle: ReturnType<typeof useDraft>["settle"];
@@ -406,10 +427,14 @@ export const sendOut = (
     mode,
   }: { readonly background: boolean; readonly mode: SendMode },
 ) => {
-  const { choice, onSend, post, setChoice, settle, subject } = out;
+  const { carried, choice, onSend, post, setChoice, settle, subject } = out;
   if (heldBy(subject, out) !== undefined || onSend === undefined) return;
   const start = startOf(subject, out, background);
-  const after = (outcome: SendOutcome) => settle(text, outcome);
+  const files = start === undefined ? (carried?.files ?? []) : [];
+  const after = (outcome: SendOutcome) => {
+    if (outcome.status === "accepted" && files.length > 0) carried?.clear();
+    return settle(text, outcome);
+  };
   const { permission: _consented, ...kept } = choice;
   if (start?.background === true) {
     const { branch: _taken, ...next } = kept;
@@ -422,6 +447,7 @@ export const sendOut = (
     after,
     deliver: (onOutcome) => {
       onSend(text, {
+        ...(files.length === 0 ? {} : { attachments: files }),
         mode,
         onOutcome,
         ...(start === undefined ? {} : { start }),
@@ -500,12 +526,20 @@ const useSending = (
     subject,
   }: Pick<LiveProps, "drafts" | "onCancelQueued" | "onSend" | "subject">,
   picked: Picked,
+  carried?: Carried,
 ) => {
   const { changeDraft, draft, settle } = useDraft(drafts, subject.key);
   const { items, post, retry } = useOutbox(subject.key);
   const { mode, toggle } = useSendMode();
   const { remove, rows } = useQueue(subject.queue, onCancelQueued);
-  const out = { ...picked, onSend, post, settle, subject };
+  const out = {
+    ...picked,
+    ...(carried === undefined ? {} : { carried }),
+    onSend,
+    post,
+    settle,
+    subject,
+  };
   return {
     ...(onSend === undefined
       ? {}
@@ -575,6 +609,8 @@ const useTurn = (turn: TurnState, onStop: ConversationProps["onStop"]) => {
  */
 const Live = (props: LiveProps) => {
   const {
+    attachments,
+    control: port,
     data,
     drafts: _drafts,
     onCancelQueued: _onCancelQueued,
@@ -588,8 +624,10 @@ const Live = (props: LiveProps) => {
   const offer = offerFor(subject, data.pickerOptions);
   const picked = useChoice(subject, offer, onPickerChange);
   const { change, choice } = picked;
-  const sending = useSending(props, picked);
+  const files = useAttachments(attachments);
+  const sending = useSending(props, picked, files);
   const { answer, stop, turn } = useTurn(subject.turn, onStop);
+  const control = useControl(port, turn.kind === "working");
   // A new chat's first message starts a Session per executor: ask the Node for room first.
   const refusal = usePlacementRefusal(
     subject.kind === "new"
@@ -600,7 +638,9 @@ const Live = (props: LiveProps) => {
     <ConversationView
       {...rest}
       {...sending.props}
+      {...(files === undefined ? {} : { attach: files.attach })}
       choice={choice}
+      {...(control === undefined ? {} : { control })}
       {...(refusal === undefined ? {} : { refusal })}
       {...(sending.answer === undefined
         ? {}

@@ -12,9 +12,9 @@ import {
   ROW_TEXT,
   SECONDARY,
 } from "../settings";
+import { StatusChip } from "../settings";
 
 import type { SyncMatrix } from "./model";
-import { StatusChip } from "./parts";
 
 /** A CLI cell the Node does not read yet. */
 const NOT_READ = "Not read yet";
@@ -50,7 +50,7 @@ const MatrixTable = ({ matrix }: { readonly matrix: SyncMatrix }) => (
               {row.name}
             </th>
             <td className="px-4 py-2">
-              <StatusChip badge={row.set} />
+              <StatusChip tone={row.set.tone}>{row.set.text}</StatusChip>
             </td>
             {row.cells.map((cell, index) => (
               <td
@@ -58,7 +58,9 @@ const MatrixTable = ({ matrix }: { readonly matrix: SyncMatrix }) => (
                 key={matrix.columns[index]?.id ?? index}
               >
                 {cell.kind === "known" ? (
-                  <StatusChip badge={cell.badge} />
+                  <StatusChip tone={cell.badge.tone}>
+                    {cell.badge.text}
+                  </StatusChip>
                 ) : (
                   NOT_READ
                 )}
@@ -88,7 +90,7 @@ const MatrixCards = ({ matrix }: { readonly matrix: SyncMatrix }) => (
               {first?.kind === "unknown" ? NOT_READ : "read"}
             </span>
           </span>
-          <StatusChip badge={row.set} />
+          <StatusChip tone={row.set.tone}>{row.set.text}</StatusChip>
         </li>
       );
     })}

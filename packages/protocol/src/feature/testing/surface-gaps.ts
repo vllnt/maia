@@ -147,8 +147,6 @@ export const MAIA_SURFACE_GAPS = [
   ["session.inbox.ack", "node-internal"],
   ["session.inbox.check", "node-internal"],
   ["session.message.send", "pending-ask", "SP-R38"],
-  ["session.pause.confirm", "pending-ask", "SP-R38"],
-  ["session.pause.preview", "pending-ask", "SP-R38"],
   ["session.setup.confirm", "pending-ask", "SP-R38"],
   ["session.setup.preview", "pending-ask", "SP-R38"],
   ["session.spawn-caps.confirm", "pending-ask", "SP-R38"],

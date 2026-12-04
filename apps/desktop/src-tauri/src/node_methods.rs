@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 147] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -91,6 +91,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
     ("presentation.workspace-directory.show", DesktopRisk::Read),
     ("project.create.confirm", DesktopRisk::Consequential),
     ("project.create.preview", DesktopRisk::Reversible),
+    ("project.discover", DesktopRisk::Read),
     ("project.guard.show", DesktopRisk::Read),
     (
         "project.instructions.change.confirm",
@@ -159,6 +160,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
     ("terminal.session.resize", DesktopRisk::Reversible),
     ("terminal.session.signal", DesktopRisk::Destructive),
     ("terminal.show", DesktopRisk::Read),
+    ("turn.attachment.policy", DesktopRisk::Read),
     ("turn.cancel", DesktopRisk::Reversible),
     ("turn.interrupt", DesktopRisk::Reversible),
     ("turn.queue.list", DesktopRisk::Read),

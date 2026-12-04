@@ -35,6 +35,7 @@ export {
   MAX_AGENT_PAGE_SIZE,
 } from "./agents/index.js";
 export {
+  answerTextOf,
   type Approval,
   APPROVAL_ERROR_CODES,
   APPROVAL_SCHEMA_VERSION,
@@ -45,6 +46,7 @@ export {
   approvalListParametersSchema,
   type ApprovalListResult,
   approvalListResultSchema,
+  type ApprovalQuestion,
   type ApprovalRespondParameters,
   approvalRespondParametersSchema,
   type ApprovalRespondResult,

@@ -1,4 +1,5 @@
 import {
+  MAX_HISTORY_MESSAGE_IMAGES,
   MAX_HISTORY_TEXT_CHARACTERS,
   type SessionHistoryMessage,
 } from "@maiaos/protocol";
@@ -34,6 +35,9 @@ const finish = (
   if (entry === undefined) return undefined;
   const truncated = entry.text.length > MAX_HISTORY_TEXT_CHARACTERS;
   return {
+    ...(entry.images === undefined || entry.images === 0
+      ? {}
+      : { images: Math.min(entry.images, MAX_HISTORY_MESSAGE_IMAGES) }),
     index,
     role: entry.role,
     text: truncated
@@ -111,10 +115,25 @@ export const claudeHistoryMessage = (
   if (!isRecord(entry.message)) return undefined;
   const blocks = claudeBlocks(entry.message.content);
   if (entry.type === "user")
-    return finish(index, textEntry("user", blockText(blocks)));
+    return finish(index, userEntry(blockText(blocks), imagesOf(blocks)));
   return entry.type === "assistant"
     ? finish(index, claudeAssistant(blocks))
     : undefined;
+};
+
+/** The image parts of a message: Claude's `image` blocks, Codex's `image` and `localImage` inputs. */
+const IMAGE_PARTS: ReadonlySet<string> = new Set(["image", "localImage"]);
+
+const imagesOf = (parts: unknown): number =>
+  Array.isArray(parts)
+    ? parts.filter((part) => IMAGE_PARTS.has(stringField(part, "type") ?? ""))
+        .length
+    : 0;
+
+/** A person's message: its text, and the count of images it carried. */
+const userEntry = (text: string, images: number): Entry | undefined => {
+  const entry = textEntry("user", text);
+  return entry === undefined || images === 0 ? entry : { ...entry, images };
 };
 
 const userText = (content: unknown): string =>
@@ -155,7 +174,8 @@ const CODEX_ITEMS: Readonly<
     toolName: "file_change",
   }),
   mcpToolCall: toolCall,
-  userMessage: (item) => textEntry("user", userText(item.content)),
+  userMessage: (item) =>
+    userEntry(userText(item.content), imagesOf(item.content)),
   webSearch: (item) => ({
     role: "tool",
     text: summary(stringField(item, "query")),

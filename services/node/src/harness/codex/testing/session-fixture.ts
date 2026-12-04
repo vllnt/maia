@@ -29,7 +29,8 @@ const fileSystem = Effect.runSync(
 
 const DRIVER_FILE = "driver.mjs";
 
-let mcpBinDirectory = "";
+/** The folder with the `maia` link, once `useSessionFixture` has made it; a live binding. */
+export let mcpBinDirectory = "";
 
 /**
  * The folder every Session of a test file runs in and keeps its drivers and
@@ -42,7 +43,7 @@ export let directory = "";
 export const driverPath = (file: string): string => join(directory, file);
 
 /** A folder with a `maia` link to the built CLI, which the fake Codex finds on its PATH. */
-const makeMcpBinDirectory = async (): Promise<string> => {
+export const makeMcpBinDirectory = async (): Promise<string> => {
   const bin = await realpath(await mkdtemp(join(tmpdir(), "maia-mcp-bin-")));
   await symlink(
     fileURLToPath(

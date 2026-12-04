@@ -47,24 +47,25 @@ type CommandInput = {
 };
 
 const HOME: CommandStep = { kind: "panel", tab: "home" };
+const AUTOMATION: CommandStep = { kind: "panel", tab: "automation" };
 const SETTINGS: CommandStep = { kind: "panel", tab: "settings" };
 
-/** The page of the Agent the text names, or Home, which lists Agents and creates new ones. */
+/** The page of the Agent the text names, or Automation, which lists Agents and creates new ones. */
 const agentPageOf = ({ data, text, workspaceId }: CommandInput) => {
   const agent = agentsOf(data).find((row) => sameName(row.name, text));
   return agent === undefined
-    ? HOME
+    ? AUTOMATION
     : {
         href: pathOf({ agentId: agent.id, kind: "agent", workspaceId }),
         kind: "open" as const,
       };
 };
 
-/** The page of the Routine the text names, or Home, which lists Routines and creates new ones. */
+/** The page of the Routine the text names, or Automation, which lists Routines and creates new ones. */
 const routinePageOf = ({ data, text, workspaceId }: CommandInput) => {
   const routine = (data.routines ?? []).find((row) => sameName(row.name, text));
   return routine === undefined
-    ? HOME
+    ? AUTOMATION
     : {
         href: pathOf({ kind: "routine", routineId: routine.id, workspaceId }),
         kind: "open" as const,

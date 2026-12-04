@@ -55,8 +55,10 @@ export {
 export {
   base64ByteLength,
   detectTurnAttachmentMediaType,
+  isPlainTurnAttachmentName,
   MAX_SESSION_PENDING_TURNS,
   MAX_TURN_ATTACHMENT_BYTES,
+  MAX_TURN_ATTACHMENT_NAME_LENGTH,
   MAX_TURN_ATTACHMENTS,
   MAX_TURN_INPUT_BYTES,
   MAX_TURN_QUEUE_PREVIEW_BYTES,

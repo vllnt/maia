@@ -135,6 +135,8 @@ export type ConversationMessage =
           }
         | { readonly status: "sending" };
       readonly id: string;
+      /** The images the message carried, such as files sent with it; absent when none. */
+      readonly images?: number;
       readonly kind: "person";
       readonly text: string;
       /** The Node cut the text short. */

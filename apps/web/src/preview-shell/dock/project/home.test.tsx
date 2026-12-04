@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { HomePane } from "./home";
+import { AutomationPane, HomePane } from "./home";
 import { ROUTINES_FOLD } from "./routines";
 
 import type { RoutineView } from "..";
@@ -20,19 +20,31 @@ const LIST = Array.from({ length: ROUTINES_FOLD + 2 }, (_, index) =>
 const NEW_HREF = "/preview/w/home/p/pantry?new=1";
 
 describe("the dock's Home", () => {
+  it("holds the Sessions and the goals line, and leaves the Agents and Routines to Automation", () => {
+    const html = renderToStaticMarkup(
+      <HomePane goals={<p>Goals line</p>} sessions={<p>Sessions list</p>} />,
+    );
+    expect(html).toContain("Sessions list");
+    expect(html).toContain("Goals line");
+    expect(html).not.toContain("Agents");
+    expect(html).not.toContain("Routines");
+  });
+});
+
+describe("the dock's Automation", () => {
   it("leaves the Agents section out on a page of no Project", () => {
-    const html = renderToStaticMarkup(<HomePane sessions={null} />);
+    const html = renderToStaticMarkup(<AutomationPane />);
     expect(html).not.toContain("No Agents in this Project yet.");
   });
 
   it("says a Project has no Agents when its list is empty", () => {
-    const html = renderToStaticMarkup(<HomePane agents={[]} sessions={null} />);
+    const html = renderToStaticMarkup(<AutomationPane agents={[]} />);
     expect(html).toContain("No Agents in this Project yet.");
   });
 
   it("says why an Agent waits on the person, in its tone, and turns its Chat link into Answer", () => {
     const html = renderToStaticMarkup(
-      <HomePane
+      <AutomationPane
         agentHref={(id) => `/preview/w/home/a/${id}`}
         agents={[
           {
@@ -51,14 +63,13 @@ describe("the dock's Home", () => {
           },
           { id: "calm", name: "Calm", scope: { kind: "project" } },
         ]}
-        sessions={null}
       />,
     );
     expect(html).toMatch(
-      /class="[^"]*--status-needs-you[^"]*" title="Asked you a question">Asked you a question</u,
+      /class="[^"]*--warning[^"]*" title="Asked you a question">Asked you a question</u,
     );
     expect(html).toMatch(
-      /class="[^"]*--status-failed-text[^"]*" title="Failed">Failed</u,
+      /class="[^"]*--destructive[^"]*" title="Failed">Failed</u,
     );
     expect(html).toContain('aria-label="Answer Asks" class=');
     expect(html).toContain('href="/preview/w/home/a/asks"');
@@ -68,9 +79,9 @@ describe("the dock's Home", () => {
   });
 });
 
-describe("the Routines on a Project's Home", () => {
-  const homeOf = (routines: Parameters<typeof HomePane>[0]["routines"]) =>
-    renderToStaticMarkup(<HomePane routines={routines} sessions={null} />);
+describe("the Routines on a Project's Automation", () => {
+  const homeOf = (routines: Parameters<typeof AutomationPane>[0]["routines"]) =>
+    renderToStaticMarkup(<AutomationPane routines={routines} />);
 
   it("counts every Routine, links each to its page and folds the list past the first rows", () => {
     const html = homeOf({

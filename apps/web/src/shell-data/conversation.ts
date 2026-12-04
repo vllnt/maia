@@ -13,6 +13,7 @@ import { glyphOf, viewStatusOf, waitOf } from "./rows";
 
 /** One history message as the conversation shows it: the person's, a reply, or a tool the agent ran with its output. */
 const messageOf = ({
+  images,
   index,
   role,
   text,
@@ -21,9 +22,10 @@ const messageOf = ({
 }: SessionHistoryMessage): ConversationMessage => {
   const id = `msg-${String(index)}`;
   const cut = truncated ? { truncated } : {};
+  const withImages = images === undefined ? cut : { ...cut, images };
   switch (role) {
     case "user":
-      return { id, kind: "person", text, ...cut };
+      return { id, kind: "person", text, ...withImages };
     case "assistant":
       return { id, kind: "assistant", text, ...cut };
     case "tool":
