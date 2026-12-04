@@ -158,6 +158,16 @@ const sessionRuntime = (services: ControlServices) => ({
     : { stateDirectory: services.stateDirectory }),
 });
 
+/** What a Session's launch writes: its worktree and the synced Skills it gets. */
+const sessionFilesOf = (services: ControlServices) => ({
+  ...(services.sessionWorktrees === undefined
+    ? {}
+    : { worktrees: services.sessionWorktrees }),
+  ...(services.skillsSync === undefined
+    ? {}
+    : { syncedSkills: services.skillsSync.sessionSkills }),
+});
+
 export const sessionRequestServices = (
   services: ControlServices,
   inspector: RepositoryInspector["Service"],
@@ -183,9 +193,7 @@ export const sessionRequestServices = (
   ...(services.providerPools === undefined
     ? {}
     : { providerPools: services.providerPools }),
-  ...(services.sessionWorktrees === undefined
-    ? {}
-    : { worktrees: services.sessionWorktrees }),
+  ...sessionFilesOf(services),
 });
 
 type SessionControlRequest = Parameters<typeof executeSessionRequest>[1];

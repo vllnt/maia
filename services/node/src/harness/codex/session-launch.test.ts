@@ -60,6 +60,20 @@ describe("Codex worker instructions", () => {
     ).toEqual([]);
   });
 
+  it("keeps Codex's Skills list for a coding worker whose worktree holds synced Skills, and cuts it otherwise (D-234)", () => {
+    const coding = { access: "write", asks: false, grants, sandbox } as const;
+    const listed = codexWorkerArguments([], { ...coding, skillsListed: true });
+    expect(listed).not.toContain("skills.include_instructions=false");
+    expect(listed).toContain("skills.bundled.enabled=false");
+    expect(listed).toContain("agents.enabled=false");
+    expect(codexWorkerArguments([], coding)).toContain(
+      "skills.include_instructions=false",
+    );
+    expect(codexWorkerArguments([], { access: "read", sandbox })).toContain(
+      "skills.include_instructions=false",
+    );
+  });
+
   it("gives a host-authority app-server Maia's worker MCP server and its own Session credential, and none without them", () => {
     const activation = {
       commandId: "command_codex_host",

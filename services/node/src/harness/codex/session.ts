@@ -1122,6 +1122,9 @@ const workerProfile = (
         },
         ...workerInstructions(input),
         sandbox,
+        ...((input.preparation?.syncedSkills ?? []).length === 0
+          ? {}
+          : { skillsListed: true }),
       }
     : { access: "read", ...workerInstructions(input), sandbox };
 };

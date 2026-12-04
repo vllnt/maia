@@ -153,6 +153,7 @@ import {
   migrationOneHundredTwelveSql,
 } from "../migrations/v110-v119/index.js";
 import {
+  migrationOneHundredTwentyFiveSql,
   migrationOneHundredTwentyFourSql,
   migrationOneHundredTwentyOneSql,
   migrationOneHundredTwentySql,
@@ -1557,6 +1558,12 @@ const migrations: readonly Migration[] = [
     name: "project-pages",
     sql: migrationOneHundredTwentyFourSql,
     version: 124,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyFiveSql),
+    name: "session-synced-skills",
+    sql: migrationOneHundredTwentyFiveSql,
+    version: 125,
   },
 ];
 

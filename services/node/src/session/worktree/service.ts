@@ -12,6 +12,7 @@ import type {
 import { Duration, Effect, Schedule } from "effect";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type { SessionSkill, SessionSkills } from "../../skills-sync/index.js";
 import type {
   CreateSessionWorktree,
   InjectedSkill,
@@ -84,17 +85,22 @@ export type SessionWorktreeService = {
     parameters: SessionGitStatusParameters,
   ) => Effect.Effect<SessionGitStatusResult, NodeRuntimeError>;
   /**
-   * Before each launch: the one-time Project setup, then the worker Skills,
-   * answering the Skills injected and the Git directories the worker may
-   * read, absent when the Node withholds them.
+   * Before each launch: the one-time Project setup, then the worker Skills
+   * and any synced Skills, answering the Skills injected, the synced Skills
+   * written and kept out, and the Git directories the worker may read,
+   * absent when the Node withholds them.
    */
-  readonly prepare: (sessionId: string) => Effect.Effect<
+  readonly prepare: (
+    sessionId: string,
+    syncedSkills?: readonly SessionSkill[],
+  ) => Effect.Effect<
     {
       readonly gitRead?: {
         readonly commonDirectory: string;
         readonly gitDirectory: string;
       };
       readonly skills: readonly InjectedSkill[];
+      readonly synced?: SessionSkills;
     },
     NodeRuntimeError
   >;
@@ -126,6 +132,23 @@ const runPruning = (input: SessionWorktreeServiceInput): Effect.Effect<never> =>
     Effect.andThen(Effect.never),
   );
 
+/** Discards an unowned worktree; a failure stays in the log. */
+const discardLogged = (
+  input: SessionWorktreeServiceInput,
+  workspaceId: string,
+): Effect.Effect<void> =>
+  discardUnownedWorktree(input, workspaceId).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning(
+        "maia.node.session_worktree_discard_failed",
+        new Map<string, unknown>([
+          ["code", error.code],
+          ["workspaceId", workspaceId],
+        ]),
+      ),
+    ),
+  );
+
 export const makeSessionWorktreeService = (
   input: SessionWorktreeServiceInput,
 ): SessionWorktreeService => ({
@@ -136,20 +159,10 @@ export const makeSessionWorktreeService = (
   create: (parameters, actorId) =>
     createSessionWorktree(input, parameters, actorId),
   diff: (parameters) => diffSessionWorktree(input, parameters),
-  discard: (workspaceId) =>
-    discardUnownedWorktree(input, workspaceId).pipe(
-      Effect.catch((error) =>
-        Effect.logWarning(
-          "maia.node.session_worktree_discard_failed",
-          new Map<string, unknown>([
-            ["code", error.code],
-            ["workspaceId", workspaceId],
-          ]),
-        ),
-      ),
-    ),
+  discard: (workspaceId) => discardLogged(input, workspaceId),
   gitStatus: (parameters) => sessionGitStatus(input, parameters),
-  prepare: (sessionId) => prepareSessionWorktree(input, sessionId),
+  prepare: (sessionId, syncedSkills) =>
+    prepareSessionWorktree(input, sessionId, syncedSkills),
   pruneAfter: pruneAfter(input),
   pruneDue: pruneDue(input),
   reviewSetup: (sessionId) => reviewSessionSetup(input, sessionId),
