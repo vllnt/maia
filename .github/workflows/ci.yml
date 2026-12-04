@@ -72,9 +72,6 @@ jobs:
       tested: ${{ steps.tested.outputs.tested }}
       web: ${{ steps.scope.outputs.web }}
     steps:
-      # TEMPORARY: fail the scope job to prove every job runs without it.
-      - name: Fail the scope job on purpose (temporary)
-        run: exit 1
       # Depth 100 reaches a merge group's base commit: the group's commit sits
       # a few commits above it, one per queued pull request. A base the history
       # lacks runs everything.
