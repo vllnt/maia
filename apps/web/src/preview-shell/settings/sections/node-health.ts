@@ -3,19 +3,11 @@ import {
   type StatusTone,
 } from "@maiaos/client-core/status-tone";
 
-import type {
-  NodeLifecycle,
-  NodeReach,
-  NodeStatus,
-  UpdateCheck,
-  UpdatePolicy,
-} from "..";
+import type { NodeReach, NodeStatus, UpdateCheck, UpdatePolicy } from "..";
 import { relativeText } from "..";
 
 /** The Node's word for its place in its life, as the sidebar's Node row words it. */
-export const LIFECYCLE: Readonly<
-  Record<NodeLifecycle, { readonly label: string; readonly tone: StatusTone }>
-> = {
+export const LIFECYCLE = {
   draining: { label: "Draining", tone: NODE_LIFECYCLE_TONE.draining },
   failed: { label: "Failed", tone: NODE_LIFECYCLE_TONE.failed },
   ready: { label: "Connected", tone: NODE_LIFECYCLE_TONE.ready },

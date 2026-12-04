@@ -40,10 +40,7 @@ export const STATUS_TONES = [
 
 export type StatusTone = (typeof STATUS_TONES)[number];
 
-/** One tone for each status a protocol field can take. */
-export type ToneOf<TStatus extends string> = Readonly<
-  Record<TStatus, StatusTone>
->;
+type ToneOf<TStatus extends string> = Readonly<Record<TStatus, StatusTone>>;
 
 /** A status's short label and its tone. */
 export type StatusWords = { readonly label: string; readonly tone: StatusTone };
