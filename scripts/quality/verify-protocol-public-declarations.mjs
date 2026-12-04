@@ -9,11 +9,13 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 const maximumDeclarationBytes = 256 * 1024;
 /**
- * 2.25 MiB since the harness install scope took the root export's graph to
- * 2,111,451 B, past 2 MiB, when main without it already stood within about
- * 1 KiB of that limit (4 Dec).
+ * Bytes of declarations one package export may reach: the package entry
+ * measured 2,141,225 B with the harness install and Project page scopes, plus
+ * 8 KiB. The Project page contract names its Page and block types instead of
+ * expanding them in every result (73 KB down to 15 KB). Raise it with the
+ * measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2.25 * 1024 * 1024;
+const maximumGraphBytes = 2_141_225 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -114,18 +116,21 @@ const maximumGraphBytes = 2.25 * 1024 * 1024;
  * files to both, since every feature descriptor names a tool group, and the
  * Session tool projection adds one more to the package entry, measured (230
  * and 197). The harness install scope (entry, contract and descriptor) adds
- * three more to both, measured (233 and 200).
+ * three more to both, measured (233 and 200). The Project page scope (entry,
+ * contract and descriptor) adds three more to both (236 and 203); its contract
+ * names a Page and a block in every result instead of expanding the six block
+ * types again.
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 233,
+      ["."]: 236,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 200,
+      ["./feature-registry"]: 203,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

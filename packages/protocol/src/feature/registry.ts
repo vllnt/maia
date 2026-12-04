@@ -26,6 +26,7 @@ import { PAIRING_FEATURE } from "../pairing/index.js";
 import { PORT_LEASE_FEATURE } from "../port-lease/index.js";
 import { PRESENTATION_FEATURE } from "../presentation/index.js";
 import { PRINCIPAL_FEATURE } from "../principal/index.js";
+import { PROJECT_PAGE_FEATURE } from "../project-page/index.js";
 import { PROJECT_WORKSPACE_FEATURE } from "../project-workspace/index.js";
 import { PROVIDER_FEATURE } from "../provider/index.js";
 import { REACH_FEATURE } from "../reach/index.js";
@@ -120,6 +121,7 @@ type RegisteredFeatures = readonly [
   typeof SKILLS_SYNC_FEATURE,
   typeof SECRET_FEATURE,
   typeof SESSION_COMMAND_FEATURE,
+  typeof PROJECT_PAGE_FEATURE,
   typeof SESSION_TOOL_FEATURE,
 ];
 
@@ -166,6 +168,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   SKILLS_SYNC_FEATURE,
   SECRET_FEATURE,
   SESSION_COMMAND_FEATURE,
+  PROJECT_PAGE_FEATURE,
   SESSION_TOOL_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 

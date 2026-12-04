@@ -943,8 +943,9 @@ export const claudeWorkerPlugin = (
 /**
  * A host-authority Claude Session runs as the user: the user's own Claude
  * settings sources and config folder, no Maia sandbox, hook guard, tool
- * allow-list, MCP server or plugin, and no Session credential. The caller's
- * permission mode is the sole policy Maia passes.
+ * allow-list or plugin. It gets Maia's worker MCP server beside the user's
+ * own, with its own Session credential. The caller's permission mode is the
+ * sole policy Maia passes.
  */
 export const claudeHostPermission = (
   permission: string | undefined,
@@ -963,6 +964,28 @@ export const hostPermissionValid = (
 
 const HOST_SETTING_SOURCES = ["user", "project", "local"] as const;
 
+/** Maia's worker MCP server as SDK options, beside the user's own servers. */
+const hostMcpOptions = (workerMcp: undefined | WorkerMcpLaunch) =>
+  workerMcp === undefined ? {} : { mcpServers: workerMcpServers(workerMcp) };
+
+/** The flag the SDK writes for {@link hostMcpOptions}. */
+const hostMcpFlags = (
+  workerMcp: undefined | WorkerMcpLaunch,
+): readonly string[] =>
+  workerMcp === undefined
+    ? []
+    : [`--mcp-config ${JSON.stringify(hostMcpOptions(workerMcp))}`];
+
+/** The permission mode a host Session asked for, with bypass acknowledged for that mode alone. */
+const hostPermissionOptions = (
+  permission: ReturnType<typeof claudeHostPermission>,
+) => ({
+  ...(permission === undefined ? {} : { permissionMode: permission }),
+  ...(permission === "bypassPermissions"
+    ? { allowDangerouslySkipPermissions: true }
+    : {}),
+});
+
 export const claudeHostOptions = (input: {
   readonly activation: ExecutorSessionActivationInput;
   readonly canUseTool: CanUseTool;
@@ -970,6 +993,8 @@ export const claudeHostOptions = (input: {
   readonly executable: string;
   readonly sessionUuid: string;
   readonly spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
+  /** Maia's worker MCP server, added beside the user's own servers. */
+  readonly workerMcp?: WorkerMcpLaunch;
 }): Options => {
   const permission = claudeHostPermission(
     input.activation.hostAuthority?.permission,
@@ -979,12 +1004,10 @@ export const claudeHostOptions = (input: {
     cwd: launchDirectory(input.activation),
     ...executorOptions(input.activation),
     env: input.environment,
+    ...hostMcpOptions(input.workerMcp),
     ...streamOptions,
     pathToClaudeCodeExecutable: input.executable,
-    ...(permission === undefined ? {} : { permissionMode: permission }),
-    ...(permission === "bypassPermissions"
-      ? { allowDangerouslySkipPermissions: true }
-      : {}),
+    ...hostPermissionOptions(permission),
     settingSources: [...HOST_SETTING_SOURCES],
     spawnClaudeCodeProcess: input.spawn,
     ...(input.activation.request.kind === "resume"
@@ -998,6 +1021,7 @@ const HOST_FLAGS = new Map<string, "inline" | "next" | "none">([
   ["--effort", "next"],
   ["--include-partial-messages", "none"],
   ["--input-format", "next"],
+  ["--mcp-config", "next"],
   ["--model", "next"],
   ["--output-format", "next"],
   ["--permission-mode", "next"],
@@ -1018,6 +1042,7 @@ const HOST_FLAGS = new Map<string, "inline" | "next" | "none">([
 const plannedHostFlags = (input: {
   readonly activation: ExecutorSessionActivationInput;
   readonly sessionUuid: string;
+  readonly workerMcp?: WorkerMcpLaunch;
 }): readonly string[] => {
   const permission = claudeHostPermission(
     input.activation.hostAuthority?.permission,
@@ -1041,6 +1066,7 @@ const plannedHostFlags = (input: {
     ...(permission === "bypassPermissions"
       ? ["--allow-dangerously-skip-permissions"]
       : []),
+    ...hostMcpFlags(input.workerMcp),
   ];
 };
 
@@ -1048,12 +1074,14 @@ const plannedHostFlags = (input: {
  * What the host launch expects: the approved executable in the Session's
  * start directory, and a command line of the planned flags,
  * each once. A flag the host profile does not name, such as a settings
- * override, MCP config, tool list or plugin, fails the launch.
+ * override, tool list or plugin, or an MCP config other than Maia's worker
+ * server, fails the launch.
  */
 export type ExpectedClaudeHostSpawn = {
   readonly activation: ExecutorSessionActivationInput;
   readonly executable: string;
   readonly sessionUuid: string;
+  readonly workerMcp?: WorkerMcpLaunch;
 };
 
 export const requireExpectedClaudeHostSpawn = (

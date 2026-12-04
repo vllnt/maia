@@ -42,7 +42,6 @@ import {
   type ConversationPromptRun,
   type ExecutorEffort,
   type ExecutorSessionActivationInput,
-  injectsWorkerTools,
   type SessionConversation,
   type TurnSignalSink,
   type WorkerApprovalOutcome,
@@ -621,6 +620,7 @@ const optionsFor = (
         executable: launch.executable,
         sessionUuid: launch.sessionUuid,
         spawn: (request) => launch.bridge.capture(request),
+        ...withMcp(launch.workerMcp),
       });
 
 /**
@@ -669,21 +669,52 @@ const turnsFor = (input: OpenInput) =>
 const withMcp = (workerMcp: undefined | WorkerMcpLaunch) =>
   workerMcp === undefined ? {} : { workerMcp };
 
+/** Maia's worker MCP server, launched with the Session's own credential. */
+const workerMcpOf = (input: OpenInput, credential: Record<string, string>) =>
+  prepareWorkerMcp({
+    credential,
+    ...(input.dependencies.workerCli === undefined
+      ? {}
+      : { cli: input.dependencies.workerCli }),
+    temporaryDirectory: claudeSessionTemporaryDirectory(input.activation),
+    worktree: input.activation.workingDirectory,
+  });
+
+/** A host Session's own credential and Maia's worker MCP server, when the Node issues credentials. */
+const hostWorkerTools = Effect.fn("ClaudeSession.hostWorkerTools")(function* (
+  input: OpenInput,
+) {
+  const issue = input.dependencies.sessionCredential;
+  if (issue === undefined) return { credential: {} };
+  const credential = yield* issue(input.activation.sessionId);
+  yield* sessionTemporaryFolder(
+    claudeSessionTemporaryDirectory(input.activation),
+  );
+  return { credential, workerMcp: yield* workerMcpOf(input, credential) };
+});
+
 /**
- * A host-authority launch, prepared before any Session credential, worker
- * MCP, gateway key or worker plugin: it has none of them. The request path
- * already passed the shared headroom gate before this launch.
+ * A host-authority launch: the Session's own credential and Maia's worker
+ * MCP server beside the user's own settings, but no gateway key or worker
+ * plugin. The request path already passed the shared headroom gate before
+ * this launch.
  */
 const prepareHostQuery = Effect.fn("ClaudeSession.prepareHostQuery")(function* (
   input: OpenInput,
 ): Effect.fn.Return<PreparedQuery, NodeRuntimeError, Scope.Scope> {
   const { connection } = yield* requireClaudeConnection(input);
   const approvals = yield* personApprovals(input);
+  const { credential, workerMcp } = yield* hostWorkerTools(input);
   return {
     ...(approvals === undefined ? {} : { approvals }),
     bridge: new ClaudeProcessBridge(),
     connection,
-    environment: hostAuthorityEnvironment(input.dependencies.environment),
+    environment: {
+      ...hostAuthorityEnvironment(input.dependencies.environment),
+      ...credential,
+    },
+    hostCredential: credential,
+    ...withMcp(workerMcp),
     executable: (yield* input.dependencies.resolveExecutable()).executable,
     files: yield* fileSystem,
     readDenials: [],
@@ -696,6 +727,8 @@ type PreparedQuery = QueryLaunch & {
   readonly connection: Connection;
   /** A `cli-config` account's base URL and key helper, held for this launch. */
   readonly endpoint?: ClaudeWorkerEndpoint;
+  /** A host Session's own credential, which the host allow-list never passes by itself. */
+  readonly hostCredential?: Readonly<Record<string, string>>;
 };
 
 /** The approved executable and file system, with the sandbox mitigation a coding launch carries. */
@@ -742,16 +775,7 @@ const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
       sessionUuid: sessionUuidFor(input.activation),
       turns: turnsFor(input),
     };
-    const workerMcp = injectsWorkerTools(input.activation)
-      ? yield* prepareWorkerMcp({
-          credential: launch.environment,
-          ...(input.dependencies.workerCli === undefined
-            ? {}
-            : { cli: input.dependencies.workerCli }),
-          temporaryDirectory: claudeSessionTemporaryDirectory(input.activation),
-          worktree: input.activation.workingDirectory,
-        })
-      : undefined;
+    const workerMcp = yield* workerMcpOf(input, launch.environment);
     return { ...launch, ...account, ...withMcp(workerMcp) };
   },
 );
@@ -971,6 +995,7 @@ const approvedSpawn = Effect.fn("ClaudeSession.approvedSpawn")(function* (
           activation: input.activation,
           executable: started.executable,
           sessionUuid: started.sessionUuid,
+          ...withMcp(started.workerMcp),
         });
   if ("code" in spawn) return yield* Effect.fail(spawn);
   yield* confirmLaunchDirectory(input.activation);
@@ -988,7 +1013,12 @@ const launchEnvironment = (
         spawn.env,
         started.options.env as Record<string, string>,
       )
-    : hostAuthorityEnvironment(started.options.env as Record<string, string>);
+    : {
+        ...hostAuthorityEnvironment(
+          started.options.env as Record<string, string>,
+        ),
+        ...started.hostCredential,
+      };
 
 /** Launches the exact approved `claude` through the process manager. */
 const launchClaude = Effect.fn("ClaudeSession.launch")(function* (
