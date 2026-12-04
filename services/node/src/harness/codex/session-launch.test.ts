@@ -63,7 +63,7 @@ describe("Codex worker instructions", () => {
   it("gives a host-authority app-server the Project's instructions ahead of the Agent's as developer instructions", () => {
     const project =
       '<maia-project-instructions project="project_01" revision="2">\nRun the tests.\n</maia-project-instructions>';
-    const base: ExecutorSessionActivationInput = {
+    const base = {
       access: "read",
       commandId: "command_codex_host",
       executor: { connectionId: "connection_codex", kind: "codex-cli" },
@@ -73,7 +73,7 @@ describe("Codex worker instructions", () => {
       sessionId: "session_codex_host",
       workingDirectory: "/home/user/checkout",
       workspaceId: "workspace_codex",
-    };
+    } as ExecutorSessionActivationInput;
     const host = (activation: ExecutorSessionActivationInput) =>
       developerInstructions(
         codexHostLaunch({
