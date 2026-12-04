@@ -272,7 +272,9 @@ export const codexInstructions = (
 };
 
 /** The profile's instructions as developer instructions, replacing the user's own. */
-const instructionArguments = (profile: CodexWorkerProfile) =>
+const instructionArguments = (
+  profile: Pick<CodexWorkerProfile, "instructions">,
+) =>
   profile.instructions === undefined
     ? []
     : ["-c", `developer_instructions=${JSON.stringify(profile.instructions)}`];
@@ -510,8 +512,10 @@ export const codexHostApprovalPolicy = (
 /**
  * A host-authority app-server: no profile, feature, MCP, prompt or worker
  * override, so Codex runs with the user's own configuration plus the model
- * the Session names. The thread's sandbox and approval policy ride
- * `thread/start` and `thread/resume`.
+ * the Session names and, as developer instructions, its Project's
+ * instructions ahead of its Agent's, as every Codex Session gets them. The
+ * thread's sandbox and approval policy ride `thread/start` and
+ * `thread/resume`.
  */
 export const codexHostLaunch = (input: {
   readonly activation: ExecutorSessionActivationInput;
@@ -524,6 +528,12 @@ export const codexHostLaunch = (input: {
     "app-server",
     "--stdio",
     ...codexModelArguments(input.activation.executor.model),
+    ...instructionArguments(
+      codexInstructions([
+        input.activation.projectInstructions,
+        input.activation.executor.instruction,
+      ]),
+    ),
   ],
   environment: hostAuthorityEnvironment(input.base),
   executable: input.executable,
