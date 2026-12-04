@@ -7,7 +7,13 @@ import { wrapStoreWrite } from "../../../storage/journal/index.js";
 import { inImmediateTransaction } from "../../../storage/transaction/index.js";
 
 import {
+  listRemoteChildWatches,
+  recordRemoteChildRead,
+  type RemoteChildWatch,
+} from "./remote.js";
+import {
   assignChildWakeBatches,
+  type ChildWakeEvent,
   findChildWakeTurn,
   listPendingChildWakes,
   type PendingChildWakeBatch,
@@ -32,12 +38,46 @@ export type ChildWakeDatabaseOperations = {
   readonly listPendingChildWakes: (
     afterRowId: number,
   ) => Effect.Effect<readonly PendingChildWakeBatch[], NodeRuntimeError>;
+  /** The children on other Nodes whose parents here take their wakes. */
+  readonly listRemoteChildWatches: () => Effect.Effect<
+    readonly RemoteChildWatch[],
+    NodeRuntimeError
+  >;
+  /** Records the wakes one read of a child on another Node found, and its cursor. */
+  readonly recordRemoteChildRead: (input: {
+    readonly cursor: string;
+    readonly events: readonly ChildWakeEvent[];
+    readonly watch: RemoteChildWatch;
+  }) => Effect.Effect<void, NodeRuntimeError>;
   readonly settleChildWake: (
     input: { readonly batchKey: string } & (
       { readonly refusalCode: string } | { readonly wakeTurnId: string }
     ),
   ) => Effect.Effect<void, NodeRuntimeError>;
 };
+
+/** The reads and writes of children on other Nodes. */
+const remoteChildOperations = ({
+  database,
+  semaphore,
+}: {
+  readonly database: DatabaseSync;
+  readonly semaphore: Semaphore.Semaphore;
+}): Pick<
+  ChildWakeDatabaseOperations,
+  "listRemoteChildWatches" | "recordRemoteChildRead"
+> => ({
+  listRemoteChildWatches: () =>
+    wrapStoreWrite(semaphore, Effect.void, () =>
+      listRemoteChildWatches(database),
+    ),
+  recordRemoteChildRead: (input) =>
+    wrapStoreWrite(semaphore, Effect.void, (recordedAt) => {
+      inImmediateTransaction(database, () => {
+        recordRemoteChildRead(database, { ...input, recordedAt });
+      });
+    }),
+});
 
 /** Parent-wake storage over the Node's one connection; the wake rows are the Node's own state and carry no receipt. */
 export const makeChildWakeDatabaseOperations = ({
@@ -61,6 +101,7 @@ export const makeChildWakeDatabaseOperations = ({
         return listPendingChildWakes(database, afterRowId);
       }),
     ),
+  ...remoteChildOperations({ database, semaphore }),
   settleChildWake: (input) =>
     wrapStoreWrite(semaphore, Effect.void, (recordedAt) => {
       inImmediateTransaction(database, () => {
