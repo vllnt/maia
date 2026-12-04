@@ -11,6 +11,11 @@ import { expect } from "vitest";
 import type { ExecutorRuntimeService } from "../../harness/conversation/index.js";
 import { makeExecutorRegistry } from "../../harness/registry/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  CurrentNodeSettings,
+  defaultNodeSettings,
+} from "../../settings/index.js";
 import {
   nodeDatabaseInternals,
   type NodeDatabaseResource,
@@ -527,22 +532,178 @@ it.effect(
     }),
 );
 
-it.effect("refuses to reuse a command ID for a fork at another turn", () =>
-  Effect.gen(function* () {
-    const context = yield* fixture;
-    yield* confirmed(
-      context,
-      confirmation(yield* preview(context, { turnId: context.turns[0] })),
-    );
-
-    const refused = yield* Effect.flip(
-      confirm(
+it.effect(
+  "refuses at the preview to reuse a command ID for a fork at another turn",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      yield* confirmed(
         context,
-        confirmation(yield* preview(context, { turnId: context.turns[1] })),
-      ),
-    );
+        confirmation(yield* preview(context, { turnId: context.turns[0] })),
+      );
 
-    expect(refused.code).toBe("storage_conflict");
-    expect(yield* sessionCount(context)).toBe(2);
+      const refused = yield* Effect.flip(
+        preview(context, { turnId: context.turns[1] }),
+      );
+
+      expect(refused.code).toBe("storage_conflict");
+      expect(yield* sessionCount(context)).toBe(2);
+    }),
+);
+
+/** A Node whose one active Session, the source, fills its limit. */
+const fullNode = fixture.pipe(
+  Effect.provideService(CurrentNodeSettings, {
+    ...defaultNodeSettings,
+    maxActiveSessions: 1,
   }),
+);
+
+it.effect(
+  "refuses a fork or switch the Node has no room to start, creating nothing on any retry",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fullNode;
+      const switchPreview = executeSessionRequest(context.services, {
+        method: "session.switch.preview",
+        parameters: {
+          commandId: "command_switch",
+          sessionId: context.session.id,
+          target: { model: "model-b" },
+        },
+      });
+
+      const refusals = [
+        yield* Effect.flip(preview(context)),
+        yield* Effect.flip(preview(context, { commandId: "command_retry" })),
+        yield* Effect.flip(switchPreview),
+      ];
+
+      expect(refusals.map(({ code, message }) => [code, message])).toEqual(
+        Array.from({ length: 3 }, () => [
+          "saturated",
+          "The active session capacity is exhausted.",
+        ]),
+      );
+      expect(yield* sessionCount(context)).toBe(1);
+    }),
+);
+
+it.effect(
+  "refuses a confirmation once the Node filled up after the preview, creating nothing, and a retry of a created fork still replays",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const { database } = context.services;
+      const minted = confirmation(yield* preview(context));
+      const fillerParameters = confirmation(
+        yield* preview(context, { commandId: "command_filler" }),
+      );
+      const filler = yield* confirmed(context, fillerParameters);
+      const full = {
+        ...context,
+        services: {
+          ...context.services,
+          database: {
+            ...database,
+            requireSuccessorStart: () =>
+              Effect.fail(
+                makeNodeRuntimeError(
+                  "saturated",
+                  "The active session capacity is exhausted.",
+                  true,
+                ),
+              ),
+          },
+        },
+      };
+
+      const refused = yield* Effect.flip(confirm(full, minted));
+      const previewedAgain = yield* preview(full, {
+        commandId: "command_filler",
+      });
+      const replayed = yield* confirmed(full, fillerParameters);
+
+      expect(refused.code).toBe("saturated");
+      expect(previewedAgain.commandId).toBe("command_filler");
+      expect(replayed.session.id).toBe(filler.session.id);
+      expect(yield* sessionCount(context)).toBe(2);
+    }),
+);
+
+/** The title a successor takes once its first turn lands; the handoff's own first line would title it "Context handoff from Session …". */
+const titledByHandoff = Effect.fn("titledByHandoff")(function* (
+  database: NodeDatabaseResource,
+  successor: {
+    readonly session: { readonly id: string; readonly revision: string };
+  },
+  label: string,
+) {
+  yield* startedSession(database, successor.session, label);
+  yield* completedTurn(
+    database,
+    successor.session.id,
+    `Context handoff from Session ${label}`,
+  );
+  return (yield* database.showSession(successor.session.id)).session.title;
+});
+
+it.effect(
+  "titles a fork after its source once its handoff lands, so its title never names the handoff, and a renamed source still replays",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const { database } = context.services;
+      const forkParameters = confirmation(yield* preview(context));
+      const forked = yield* confirmed(context, forkParameters);
+      const switched = yield* executeSessionRequest(context.services, {
+        method: "session.switch.preview",
+        parameters: {
+          commandId: "command_switch",
+          sessionId: context.session.id,
+          target: { model: "model-b" },
+        },
+      }).pipe(
+        Effect.flatMap((minted) =>
+          minted.method === "session.switch.preview"
+            ? executeSessionRequest(context.services, {
+                method: "session.switch.confirm",
+                parameters: {
+                  commandId: minted.commandId,
+                  expectedRevision: minted.expectedRevision,
+                  inputDigest: minted.inputDigest,
+                  proof: minted.proof,
+                  sessionId: minted.sessionId,
+                  target: minted.target,
+                  validUntil: minted.validUntil,
+                },
+              })
+            : Effect.die("A preview was expected."),
+        ),
+      );
+      if (switched.method !== "session.switch.confirm")
+        return yield* Effect.die("A switch was expected.");
+      const { session: source } = yield* database.showSession(
+        context.session.id,
+      );
+      yield* executeSessionRequest(context.services, {
+        method: "session.rename",
+        parameters: {
+          commandId: "command_rename",
+          expectedRevision: source.revision,
+          sessionId: source.id,
+          title: "ask renamed",
+        },
+      });
+
+      const replayed = yield* confirmed(context, forkParameters);
+
+      expect(replayed.session.id).toBe(forked.session.id);
+      expect(yield* titledByHandoff(database, forked, "fork")).toBe(
+        "ask renamed (fork)",
+      );
+      expect(yield* titledByHandoff(database, switched, "switch")).toBe(
+        "ask renamed",
+      );
+    }),
 );

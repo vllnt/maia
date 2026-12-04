@@ -9,6 +9,7 @@ import {
   previewPause,
   readControl,
   resumeControl,
+  retryControl,
 } from "./programs";
 
 /** Runs a program that never fails in the page's runtime and hands its value on. */
@@ -88,7 +89,7 @@ const pauseOf =
   };
 
 /**
- * Pause and Resume of the Session each route shows. The Session's state and
+ * Pause, Resume and Retry of the Session each route shows. The Session's state and
  * revision stamp each read, so the page reads the goal again whenever the
  * Session moves.
  */
@@ -104,6 +105,11 @@ export const controlPortOf = (parts: Parts): ControlPort => ({
     const session = parts.sessionOf(route);
     if (session === undefined) onOutcome(NO_SESSION);
     else write(parts, resumeControl(session.id), onOutcome);
+  },
+  retry: (route, onOutcome) => {
+    const session = parts.sessionOf(route);
+    if (session === undefined) onOutcome(NO_SESSION);
+    else write(parts, retryControl(session.id), onOutcome);
   },
   stampOf: (route) => {
     const session = parts.sessionOf(route);
