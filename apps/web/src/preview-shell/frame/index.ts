@@ -103,4 +103,4 @@ export {
   withWorkspaceSuggestions,
 } from "./state";
 export type { DraftStore, PreviewStore } from "./store";
-export { PreviewStoreProvider, usePreviewStore } from "./store";
+export { PreviewStoreProvider, useFrameReload, usePreviewStore } from "./store";

@@ -20,6 +20,7 @@ import {
   TONE_TEXT,
 } from "../settings";
 
+import { FoundRepositories } from "./found";
 import { draftOf, nameOfPath, pathProblemOf } from "./rules";
 import {
   type AddedProject,
@@ -184,12 +185,14 @@ const NewProjectForm = ({
 };
 
 /**
- * The New Project sheet: the folder of a Git repository on the Node's
+ * The New Project sheet: the repositories the Node found on its machine,
+ * to tick and add in one press, then the folder of a Git repository on the Node's
  * machine (typed, or chosen with the host's folder chooser), the Project's
  * name (the folder's unless the person types one), the preview of what one
  * press adds, and Add Project. The Node registers the repository; once it
  * answers, the sheet closes and `onAdded` gets the new Project and its
- * Workspace. A refusal keeps the form and says why.
+ * Workspace. A refusal keeps the form and says why; after adding found
+ * repositories, the sheet closes unless the Node refused one.
  */
 export const NewProjectSheet = ({
   onAdded,
@@ -214,6 +217,13 @@ export const NewProjectSheet = ({
           work in it.
         </SheetDescription>
       </div>
+      <FoundRepositories
+        onAdded={({ added, refused }) => {
+          const [first] = added;
+          if (refused.length === 0) onOpenChange(false);
+          if (first !== undefined) onAdded(first);
+        }}
+      />
       <NewProjectForm
         onAdded={(added) => {
           onOpenChange(false);
