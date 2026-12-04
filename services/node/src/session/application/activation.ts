@@ -42,6 +42,7 @@ import {
   requireHostAuthorityExecutor,
 } from "../host-authority/index.js";
 import { RESUME_ATTEMPTS, sessionRuntimePolicy } from "../runtime/index.js";
+import { queueSelfWake } from "../self-wake/index.js";
 import type { SessionRuntimeActivation } from "../storage/index.js";
 
 import { planAutoResume, resumeSessionsCut } from "./resume.js";
@@ -614,6 +615,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
       ...activationCallbacks(services, activation),
       ...(yield* launchPreparation(services, activation)),
       ...(yield* executorInstructionsInput(services, activation, request)),
+      queueWake: queueSelfWake(services, activation.sessionId),
       request,
       sessionId: activation.sessionId,
       ...(startDirectory === undefined ? {} : { startDirectory }),

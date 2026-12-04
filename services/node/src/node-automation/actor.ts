@@ -1,6 +1,6 @@
 /** What the Node does on its own, not at a client's request. */
 export type NodeAutomationPurpose =
-  "parent-wake" | "pr-watcher" | "routine-scheduler";
+  "parent-wake" | "pr-watcher" | "routine-scheduler" | "self-wake";
 
 /**
  * The actor of work the Node starts itself. It acts for no client and holds

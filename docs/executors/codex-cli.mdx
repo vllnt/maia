@@ -25,6 +25,8 @@ Questions: a coding Session's `item/tool/requestUserInput` request waits for a p
 
 Native commands: `/review` runs as a review of the uncommitted changes, or of the instructions its arguments give; `/cd`, `/logout`, `/mcp` and `/permissions` are refused, from Codex 0.153.0 on. See [Send a Session a native command](../getting-started/session-commands.mdx).
 
+Background commands: a command the agent starts in the background can end after its turn. Codex reports that end with the turn that started it, and tells its model nothing. The Node queues one turn on the Session, through `turn.send` as the Node acting for that Session, whose text names the command, its exit code and the end of its output, marked as data and cut to fit one turn's input. A command of a turn a person interrupted wakes nothing.
+
 ## Where it is registered
 
 - Adapter: [`services/node/src/harness/codex`](https://github.com/vllnt/maia/tree/main/services/node/src/harness/codex).

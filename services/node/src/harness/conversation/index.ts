@@ -37,3 +37,8 @@ export {
   type SessionConversation,
 } from "./scheduler.js";
 export { type TurnSignalReport, type TurnSignalSink } from "./signal.js";
+export {
+  type ConversationWake,
+  type ConversationWakeSink,
+  type QueueConversationWake,
+} from "./wake.js";

@@ -35,6 +35,7 @@ import {
   conversationProcessUsage,
   type ConversationPromptRun,
   type ConversationSettlement,
+  type ConversationWakeSink,
   type ExecutorSessionActivationInput,
   injectsWorkerTools,
   type SessionConversation,
@@ -51,6 +52,7 @@ import {
   codexQuestionAsk,
   codexQuestionResult,
 } from "./approvals/index.js";
+import { codexBackgroundWake } from "./background-wake/index.js";
 import { CodexItemStream, CodexTurnUsage } from "./items.js";
 import { codexRejection } from "./rejection/index.js";
 import {
@@ -158,6 +160,8 @@ type OpenInput = {
   readonly preparation?: ActivationPreparation;
   /** Where the conversation reports what Codex says about the running turn. */
   readonly signals?: TurnSignalSink;
+  /** Where the conversation reports a background command that ended after its turn. */
+  readonly wakes?: ConversationWakeSink;
 };
 
 const privateDirectory = (path: string) =>
@@ -586,8 +590,24 @@ type PromptContext = {
   readonly signals?: TurnSignalSink;
   /** Where the Session's stream shows approval requests, when it streams. */
   readonly sink?: OpenInput["items"];
+  /** The ended turns Maia asked Codex to stop; their commands' late ends wake nothing. */
+  readonly stoppedTurns: Set<string>;
   readonly threadId: string;
   readonly usage: CodexTurnUsage;
+  readonly wakes?: ConversationWakeSink;
+};
+
+/** Reports the wake a background command's end owes the Session, if any. */
+const reportBackgroundEnd = (
+  context: PromptContext,
+  record: CodexRpcRecord,
+): void => {
+  if (record.kind !== "notification") return;
+  const wake = codexBackgroundWake(record, {
+    ended: context.endedTurns,
+    stopped: context.stoppedTurns,
+  });
+  if (wake !== undefined) context.wakes?.(wake);
 };
 
 const recordAccountLimit = (context: PromptContext) =>
@@ -654,7 +674,10 @@ const observedBy =
     handler: (record: CodexRpcRecord) => void,
   ) =>
   (record: CodexRpcRecord): void => {
-    if (isStaleRecord(context, state, record)) return;
+    if (isStaleRecord(context, state, record)) {
+      reportBackgroundEnd(context, record);
+      return;
+    }
     context.usage.observe(record);
     context.items?.observe(record);
     handler(record);
@@ -808,8 +831,10 @@ const rememberEnded = (context: PromptContext, turnId: string | undefined) => {
   if (turnId === undefined) return;
   context.endedTurns.add(turnId);
   const [oldest] = context.endedTurns;
-  if (context.endedTurns.size > ENDED_TURNS_KEPT && oldest !== undefined)
+  if (context.endedTurns.size > ENDED_TURNS_KEPT && oldest !== undefined) {
     context.endedTurns.delete(oldest);
+    context.stoppedTurns.delete(oldest);
+  }
 };
 
 /** A turn's end denies the requests it left open. */
@@ -990,6 +1015,7 @@ const prompt = Effect.fn("CodexSession.prompt")(function* (
     Effect.onError(() => endTurn(context, turn)),
   );
   const interrupt = Effect.sync(() => {
+    context.stoppedTurns.add(turnId);
     context.channel.send({
       id: context.channel.nextId(),
       method: "turn/interrupt",
@@ -1277,6 +1303,7 @@ const promptContext = ({
       ? {}
       : { items: new CodexItemStream(items, usage), sink: items }),
     requests,
+    stoppedTurns: new Set(),
     threadId,
     usage,
   };
@@ -1320,6 +1347,9 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
     input,
     requests: yield* requestWaits(),
     threadId,
+  });
+  channel.observeIdle((record) => {
+    reportBackgroundEnd(context, record);
   });
   return {
     binding: { runtimeSessionId: threadId, runtimeThreadId: threadId },
