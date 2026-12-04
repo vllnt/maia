@@ -131,6 +131,7 @@ import {
   type ParsedRequest,
   protocolIncompatibleResponse,
   type SessionCredentialRequestExecutor,
+  withWorkerRole,
 } from "./request/index.js";
 import { makeNodeApiWorkers } from "./workers.js";
 
@@ -730,13 +731,15 @@ const executeCoordinatorTool = (
   )
     return Effect.fail(coordinatorDenied(payload.method));
   const driven = coordinatorDrivenTarget(payload);
-  if (driven === undefined) return context.input.executeRequest(request, token);
+  const run = () =>
+    context.input.executeRequest(withWorkerRole(request), token);
+  if (driven === undefined) return run();
   const { guardCoordinatedSession } = context.input;
   return (
     guardCoordinatedSession === undefined
       ? Effect.fail(coordinatorDenied(payload.method))
       : guardCoordinatedSession(driven)
-  ).pipe(Effect.flatMap(() => context.input.executeRequest(request, token)));
+  ).pipe(Effect.flatMap(run));
 };
 
 /** A coordinator's answer to an approval runs under its Project's grant, never as a person's. */

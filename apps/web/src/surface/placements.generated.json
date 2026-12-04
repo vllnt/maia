@@ -158,6 +158,7 @@
     "terminal.list": ["shell-data/terminal/programs.ts"],
     "terminal.read": ["shell-data/terminal/programs.ts"],
     "terminal.show": ["shell-data/terminal/programs.ts"],
+    "turn.attachment.policy": ["shell-data/attachments/read.ts"],
     "turn.cancel": ["shell-data/send/outbox.ts"],
     "turn.interrupt": ["shell-data/commands.ts"],
     "turn.queue.list": [
