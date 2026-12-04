@@ -156,6 +156,7 @@ import {
   migrationOneHundredTwentyFiveSql,
   migrationOneHundredTwentyFourSql,
   migrationOneHundredTwentyOneSql,
+  migrationOneHundredTwentySixSql,
   migrationOneHundredTwentySql,
   migrationOneHundredTwentyThreeSql,
   migrationOneHundredTwentyTwoSql,
@@ -1564,6 +1565,12 @@ const migrations: readonly Migration[] = [
     name: "session-remote-child-wakes",
     sql: migrationOneHundredTwentyFiveSql,
     version: 125,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentySixSql),
+    name: "event-subscriptions",
+    sql: migrationOneHundredTwentySixSql,
+    version: 126,
   },
 ];
 
