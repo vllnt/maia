@@ -1,3 +1,4 @@
+import { MAX_TURN_ATTACHMENT_NAME_LENGTH } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
 import type { AttachmentUpload } from "../../frame";
@@ -68,6 +69,24 @@ describe("attachments a message carries", () => {
     expect(big.files.map(({ name }) => name)).toStrictEqual(["a.png"]);
     expect(big.problem).toBe(
       '"b.png" would bring this message to 2 KB. A message takes at most 1000 bytes of files.',
+    );
+  });
+
+  it("leaves out a name the Node would refuse and says why", () => {
+    const long = `${"a".repeat(MAX_TURN_ATTACHMENT_NAME_LENGTH - 3)}png`;
+    const tooLong = `a${long}`;
+    const held = admit(READY, {
+      files: [file(tooLong), file("a\u0007.png"), file(".."), file(long)],
+      unreadable: [],
+    });
+    expect(held.files.map(({ name }) => name)).toStrictEqual([long]);
+    expect(held.problem).toBe(
+      `"${tooLong}" has a name longer than ${String(MAX_TURN_ATTACHMENT_NAME_LENGTH)} characters. Rename it, then add it again.`,
+    );
+    expect(
+      admit(READY, { files: [file("a\u0007.png")], unreadable: [] }).problem,
+    ).toBe(
+      '"a\u0007.png" has a name a message cannot carry: no path separator or control character. Rename it, then add it again.',
     );
   });
 

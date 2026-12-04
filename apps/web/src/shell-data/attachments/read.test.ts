@@ -1,3 +1,4 @@
+import { MAX_TURN_ATTACHMENT_BYTES } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -29,5 +30,29 @@ describe("reading picked files", () => {
         name: "a.pdf",
       },
     ]);
+  });
+
+  it("leaves a file over any Node's size cap unread, with its size for the refusal", async () => {
+    const huge = new File([new Uint8Array(PNG_HEAD)], "huge.png", {
+      type: "image/png",
+    });
+    Object.defineProperty(huge, "size", {
+      value: MAX_TURN_ATTACHMENT_BYTES + 1,
+    });
+    Object.defineProperty(huge, "arrayBuffer", {
+      value: () => Promise.reject(new Error("The file was read.")),
+    });
+    const read = await Effect.runPromise(readFiles([huge]));
+    expect(read).toStrictEqual({
+      files: [
+        {
+          byteLength: MAX_TURN_ATTACHMENT_BYTES + 1,
+          data: "",
+          mediaType: "image/png",
+          name: "huge.png",
+        },
+      ],
+      unreadable: [],
+    });
   });
 });

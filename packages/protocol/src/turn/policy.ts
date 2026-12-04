@@ -43,7 +43,11 @@ export const MAX_TURN_ATTACHMENTS = 4;
  * of their own.
  */
 export const MAX_TURN_ATTACHMENT_BYTES = 512 * 1024;
+/** The most characters an attachment's file name holds. */
 export const MAX_TURN_ATTACHMENT_NAME_LENGTH = 128;
+/** A name the Node shows but never opens as a path: no `.` or `..`, path separator or control character. */
+export const isPlainTurnAttachmentName = (name: string): boolean =>
+  name !== "." && name !== ".." && !/[/\\]|\p{Cc}/u.test(name);
 /** The `[node]` keys of `config.toml` that bound attachments, named in every refusal. */
 export const TURN_ATTACHMENT_SETTINGS = {
   maxBytes: "node.turn_attachment_max_bytes",
