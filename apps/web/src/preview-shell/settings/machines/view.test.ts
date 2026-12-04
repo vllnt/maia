@@ -60,12 +60,12 @@ describe("sortMachines", () => {
 
 describe("stateView", () => {
   it("names each state with a status tone", () => {
-    expect(stateView(THIS)).toEqual({ label: "Online", tone: "done" });
+    expect(stateView(THIS)).toEqual({ label: "Online", tone: "ok" });
     expect(stateView(machine("lab"))).toEqual({
       label: "Install failed",
-      tone: "failed",
+      tone: "broken",
     });
-    expect(stateView(machine("old-box")).tone).toBe("muted");
+    expect(stateView(machine("old-box")).tone).toBe("off");
   });
 });
 
@@ -78,14 +78,14 @@ describe("readings", () => {
         meter.tone,
       ]),
     ).toEqual([
-      ["CPU", "42%", "muted"],
+      ["CPU", "42%", "off"],
       ["RAM", "85%", "needs-you"],
-      ["Disk", "38%", "muted"],
+      ["Disk", "38%", "off"],
     ]);
   });
 
   it("caps a load over one per core at a full meter", () => {
-    expect(meterOf(1.7)).toMatchObject({ figure: "100%", tone: "failed" });
+    expect(meterOf(1.7)).toMatchObject({ figure: "100%", tone: "broken" });
     expect(meterOf(Number.NaN).figure).toBe("0%");
   });
 
@@ -170,7 +170,7 @@ describe("sessionView", () => {
     expect(sessionView(running, NOW)).toMatchObject({
       meta: "Claude Code · started 1h ago",
       motion: "run",
-      state: { label: "Running", tone: "muted" },
+      state: { label: "Running", tone: "busy" },
     });
     expect(sessionView(waiting, NOW).state).toEqual({
       label: "Waiting for you",

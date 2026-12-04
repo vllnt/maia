@@ -37,6 +37,16 @@ export const PROJECT_TREE: TreeFragment = {
       },
     ],
     [
+      "project discover [<folder>...]",
+      1,
+      "project.discover",
+      "Find Git repositories on the Node's machine that are no Project yet.",
+      {
+        example: "maia --json project discover",
+        run: [project, "runProjectDiscover"],
+      },
+    ],
+    [
       "project list [--limit <1..100>] [--after <cursor>]",
       0,
       "project.list",

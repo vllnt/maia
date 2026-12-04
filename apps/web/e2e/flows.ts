@@ -281,6 +281,20 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-pause",
+    operations: [
+      "goal.show",
+      "goal.transition",
+      "session.pause.confirm",
+      "session.pause.preview",
+      "session.resume",
+    ],
+    routeKinds: ["session"],
+    title:
+      "A person pauses a Session through one confirm, sees its state and resumes it",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-fork-switch",
     operations: [
       "session.fork.confirm",
@@ -342,6 +356,14 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   // F5 Run a Project's Sessions
+  shell({
+    id: "new-project",
+    operations: ["container.index.list", "project.list", "project.register"],
+    routeKinds: ["workspace", "project"],
+    title:
+      "New Project from the sidebar: a repository's folder, its preview, one press to add",
+    userFlow: "F5",
+  }),
   shell({
     id: "project-home",
     operations: [
@@ -687,8 +709,6 @@ export const UNCOVERED: Readonly<Record<string, string>> = {
   ["host-sheet-declined"]: "host seam DW5 pending",
   ["machine-update"]:
     "settings.spec renders the Machines section; no spec opens a machine or updates its Node.",
-  ["onboarding"]:
-    "overflow.spec renders the onboarding page; no spec walks its steps.",
   ["project-settings-change"]:
     "No spec changes a Project's instructions or removes its knowledge.",
   ["review-changes"]:

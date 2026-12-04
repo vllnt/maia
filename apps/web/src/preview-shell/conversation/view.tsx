@@ -24,6 +24,7 @@ import {
   TargetChip,
   type TargetOption,
 } from "./composer";
+import { ControlBar, type ControlBarProps } from "./control";
 import { EmptyState } from "./empty-state";
 import { mayTakeFocus, openFocusOf } from "./focus";
 import { GoalBar, type SessionGoal } from "./goal-bar";
@@ -50,6 +51,8 @@ import type { PickerOptions, SwitchTarget } from "..";
 export type ConversationViewProps = {
   /** What the picker has selected now; it starts from `subject.picker`. */
   readonly choice: PickerChoice;
+  /** Whether the Session runs, holds under a pause or stopped, with its Pause or Resume, over the composer; absent shows no bar. */
+  readonly control?: ControlBarProps;
   /** The unsent text. The caller owns it, so it can outlive the view. */
   readonly draft: string;
   /** The file paths the Node listed for this conversation (a Session's changed files): the transcript links them. */
@@ -216,7 +219,7 @@ const Foot = ({
   onLeave,
   ...props
 }: ConversationViewProps & { readonly onLeave: () => void }) => {
-  const { choice, draft, mentions, onChoose, onDraftChange } = props;
+  const { choice, control, draft, mentions, onChoose, onDraftChange } = props;
   const { onOpenPanel, onSend, onStop, onSwitch } = props;
   const { onRemoveQueued, onTargetChange, onToggleMode, pickerOptions } = props;
   const { queued, refusal, sending, sendMode, subject, targets } = props;
@@ -235,6 +238,7 @@ const Foot = ({
   const inBackground = inBackgroundOf(props, reach, send);
   return (
     <footer className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-composer-inset-x)] pb-[max(var(--shell-chat-foot-pad-b),env(safe-area-inset-bottom))]">
+      {control === undefined ? null : <ControlBar {...control} />}
       <Composer
         draft={draft}
         focusOnMount={openFocusOf(subject.kind) === "composer"}

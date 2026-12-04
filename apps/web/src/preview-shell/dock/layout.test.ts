@@ -35,9 +35,13 @@ const SESSIONS_ONLY: DockLayout = {
 };
 
 describe("the default layout", () => {
-  it("shows Home and Settings on the right and folds Terminal and Logs at the bottom", () => {
+  it("shows Home, Automation and Settings on the right and folds Terminal and Logs at the bottom", () => {
     expect(isOpen(DEFAULT_LAYOUT, "right")).toBe(true);
-    expect(DEFAULT_LAYOUT.right.panes).toEqual(["home", "settings"]);
+    expect(DEFAULT_LAYOUT.right.panes).toEqual([
+      "home",
+      "automation",
+      "settings",
+    ]);
     expect(isOpen(DEFAULT_LAYOUT, "bottom")).toBe(false);
     expect(DEFAULT_LAYOUT.right.active).toBe("home");
     expect(DEFAULT_LAYOUT.bottom.panes).toEqual(["terminal", "logs"]);
@@ -71,6 +75,7 @@ describe("openPane", () => {
     });
     expect(openPane(DEFAULT_LAYOUT, "pullRequest").right.panes).toEqual([
       "home",
+      "automation",
       "settings",
       "pullRequest",
     ]);
@@ -89,7 +94,12 @@ describe("openPane", () => {
       panes: ["terminal", "logs"],
     });
     const moved = openPane(DEFAULT_LAYOUT, "logs", "right");
-    expect(moved.right.panes).toEqual(["home", "settings", "logs"]);
+    expect(moved.right.panes).toEqual([
+      "home",
+      "automation",
+      "settings",
+      "logs",
+    ]);
     expect(moved.bottom.panes).toEqual(["terminal"]);
   });
 });

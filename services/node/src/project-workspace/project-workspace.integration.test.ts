@@ -48,7 +48,10 @@ const platform = Layer.mergeAll(
     Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
   ),
 );
-const environment = (root: string) =>
+const environment = (
+  root: string,
+  extra: readonly (readonly [string, string])[] = [],
+) =>
   Object.fromEntries([
     ["HOME", root],
     ["USERPROFILE", root],
@@ -58,8 +61,16 @@ const environment = (root: string) =>
     ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`)),
     ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
     ["PATH", `${dirname(process.execPath)}:/usr/bin:/bin`],
+    ...extra,
   ]);
-const startNode = (root: string) =>
+/** The test process fixture runs the Node's Git inspection on a machine with no qualified native process host. */
+const COOPERATIVE_PROCESSES = [
+  ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"],
+] as const;
+const startNode = (
+  root: string,
+  extra: readonly (readonly [string, string])[] = [],
+) =>
   Effect.gen(function* () {
     const ready = yield* Deferred.make<true>();
     const handle = yield* ChildProcess.make(
@@ -67,7 +78,7 @@ const startNode = (root: string) =>
       [nodeBin, "--desktop", "--profile", profile, "--json"],
       {
         cwd: root,
-        env: environment(root),
+        env: environment(root, extra),
         extendEnv: false,
         forceKillAfter: "1 second",
         stderr: "pipe",
@@ -381,6 +392,135 @@ it.live(
           stalePreview.proof,
         ]),
       );
+    }).pipe(Effect.scoped, Effect.provide(platform)),
+  90_000,
+);
+
+/** Runs `command` with the test's environment and answers its exit code and standard output. */
+const runIn = (
+  root: string,
+  command: string,
+  commandArguments: readonly string[],
+) =>
+  Effect.gen(function* () {
+    const handle = yield* ChildProcess.make(command, commandArguments, {
+      cwd: root,
+      env: environment(root),
+      extendEnv: false,
+      forceKillAfter: "1 second",
+      stderr: "pipe",
+      stdin: "ignore",
+      stdout: "pipe",
+    });
+    const [stdout, , code] = yield* Effect.all(
+      [
+        captureCliOutput(handle.stdout, `${command} stdout`),
+        captureCliOutput(handle.stderr, `${command} stderr`),
+        handle.exitCode,
+      ],
+      { concurrency: "unbounded" },
+    );
+    return { code: Number(code), stdout };
+  }).pipe(Effect.scoped, Effect.timeout("8 seconds"));
+
+/** A Git repository with one empty commit, made by the machine's own Git. */
+const gitRepository = (root: string, path: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    yield* fs.makeDirectory(path, { recursive: true });
+    const init = yield* runIn(root, "git", [
+      "-C",
+      path,
+      "init",
+      "-q",
+      "-b",
+      "main",
+    ]);
+    expect(init.code).toBe(0);
+    const commit = yield* runIn(root, "git", [
+      "-C",
+      path,
+      "-c",
+      "user.name=Maia Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "First",
+    ]);
+    expect(commit.code).toBe(0);
+    return yield* fs.realPath(path);
+  });
+
+it.live(
+  "a built Node discovers the repositories of its home code folders over the API and the CLI, and leaves out a registered one",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "m-bpd-",
+      });
+      const app = yield* gitRepository(root, `${root}/code/app`);
+      const notes = yield* gitRepository(root, `${root}/Projects/team/notes`);
+      yield* fs.makeDirectory(`${root}/code/app/node_modules/dependency/.git`, {
+        recursive: true,
+      });
+      const node = yield* startNode(root, COOPERATIVE_PROCESSES);
+      const connection = yield* Effect.tryPromise((signal) =>
+        connectNodeApi({ profile, runtimeRootOverride: root, signal }),
+      );
+      const sdk = connection.client;
+      const options = { messageId: "request_built_discover" };
+      const before = yield* Effect.tryPromise(() =>
+        sdk.call("project.discover", {}, options),
+      );
+      expect(before.repositories.map(({ path }) => path).toSorted()).toEqual(
+        [app, notes].toSorted(),
+      );
+      expect(before.repositories[0]?.branch).toBe("main");
+      expect(before.roots).toContainEqual({
+        path: `${root}/code`,
+        state: "scanned",
+      });
+      expect(before.roots).toContainEqual({
+        path: `${root}/Github`,
+        state: "missing",
+      });
+      yield* Effect.tryPromise(() =>
+        sdk.registerProject(
+          {
+            commandId: "command_built_discover",
+            expectedRevision: "0",
+            name: "app",
+            rootPath: app,
+          },
+          options,
+        ),
+      );
+      const cli = yield* runIn(root, process.execPath, [
+        cliBin,
+        "--profile",
+        profile,
+        "--json",
+        "project",
+        "discover",
+      ]);
+      expect(cli.code).toBe(0);
+      const after = (
+        JSON.parse(cli.stdout) as {
+          result: { result: { repositories: { path: string }[] } };
+        }
+      ).result.result;
+      expect(after.repositories.map(({ path }) => path)).toEqual([notes]);
+      yield* Effect.tryPromise((signal) =>
+        sdk.shutdown({ ...options, signal }),
+      );
+      expect(
+        Number(yield* node.handle.exitCode.pipe(Effect.timeout("8 seconds"))),
+      ).toBe(0);
     }).pipe(Effect.scoped, Effect.provide(platform)),
   90_000,
 );

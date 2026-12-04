@@ -60,15 +60,25 @@ test.describe(
       ).toBeVisible();
       await expect(composer(page)).toBeVisible();
       await showPanel(page);
-      // Owner decision 17: the right panel has two tabs, Home and Settings.
+      // Owner decision 17, then the owner's Automation tab: Home, Automation, Settings.
       await expect(
         rightPanel(page)
           .getByRole("tablist", { name: "Right panel tabs" })
           .getByRole("tab"),
-      ).toHaveText(["Home", "Settings"]);
+      ).toHaveText(["Home", "Automation", "Settings"]);
       await expect(
         rightPanel(page).getByRole("tab", { exact: true, name: "Home" }),
       ).toHaveAttribute("aria-selected", "true");
+      // A narrow panel shows the inactive tabs as icons, never behind "more".
+      await expect(
+        rightPanel(page).getByRole("button", { name: /more tabs$/u }),
+      ).toHaveCount(0);
+      await expect(
+        rightPanel(page).getByRole("tab", { exact: true, name: "Automation" }),
+      ).toBeVisible();
+      await expect(
+        rightPanel(page).getByRole("tab", { exact: true, name: "Settings" }),
+      ).toBeVisible();
       await expectLayoutHolds(page);
       expectQuiet(watched);
     });
@@ -86,6 +96,50 @@ test.describe(
       );
       // The Docs Project's Sessions belong to its own page.
       await expect(rowOf(page, titleOf("question"))).toHaveCount(0);
+    });
+
+    test("a status group folds and opens from its heading, by mouse or keyboard, and this browser remembers it", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await openIn(page, await projectUrl("web"));
+      await showPanel(page);
+      const group = (name: string) =>
+        sessionsOf(page).getByRole("region", { exact: true, name });
+      const heading = (name: string) =>
+        group(name).getByRole("button", {
+          name: new RegExp(`^${name} \\d+$`, "u"),
+        });
+      // Every group starts open, Needs you included.
+      await expect(heading("NEEDS YOU")).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+      await expect(heading("READY")).toHaveAttribute("aria-expanded", "true");
+      const ready = await group("READY").getByRole("link").count();
+      expect(ready).toBeGreaterThan(0);
+      // The keyboard folds READY: its rows go, its heading and count stay.
+      await heading("READY").focus();
+      await page.keyboard.press("Enter");
+      await expect(heading("READY")).toHaveAttribute("aria-expanded", "false");
+      await expect(heading("READY")).toContainText(String(ready));
+      await expect(group("READY").getByRole("link")).toHaveCount(0);
+      await expect(group("NEEDS YOU").getByRole("link")).not.toHaveCount(0);
+      // A reload keeps the fold: this browser stores it, not the Node.
+      await page.reload();
+      await showPanel(page);
+      await expect(heading("READY")).toHaveAttribute("aria-expanded", "false");
+      await expect(group("READY").getByRole("link")).toHaveCount(0);
+      await expect(heading("NEEDS YOU")).toHaveAttribute(
+        "aria-expanded",
+        "true",
+      );
+      // A press opens it again.
+      await heading("READY").click();
+      await expect(heading("READY")).toHaveAttribute("aria-expanded", "true");
+      await expect(group("READY").getByRole("link")).toHaveCount(ready);
+      await expectLayoutHolds(page);
+      expectQuiet(watched);
     });
 
     test("each row's status line says where the Session stands", async ({
@@ -113,22 +167,50 @@ test.describe(
           message: words,
         });
         await openIn(page, await projectUrl("web"));
-        // Below 640 px the Needs you list drops the line and keeps the title.
-        if (!isMobile(page)) {
-          const waiting = page
-            .getByRole("region", { name: /^Needs you/u })
-            .getByRole("listitem")
-            .filter({ hasText: titleOf("broken") });
-          await expect(waiting.getByText(busy)).toHaveAttribute(
-            "title",
-            `${busy}\n${words}`,
-          );
-        }
+        // The Needs you list says why at every width, in red for a failure.
+        const waiting = page
+          .getByRole("region", { name: /^Needs you/u })
+          .getByRole("listitem")
+          .filter({ hasText: titleOf("broken") });
+        await expect(waiting.getByText(busy)).toHaveAttribute(
+          "title",
+          `${busy}\n${words}`,
+        );
+        await expect(waiting.getByText(busy)).toHaveClass(
+          /--status-failed-text/u,
+        );
         await showPanel(page);
         await expect(
           rowOf(page, titleOf("broken")).getByText(busy),
         ).toHaveAttribute("title", `${busy}\n${words}`);
         await expectLayoutHolds(page);
+      },
+    );
+
+    test(
+      "the Project page says why a Session waits on the person, and one press opens it to answer",
+      { tag: "@flow:session-question" },
+      async ({ page }) => {
+        const watched = watchPage(page);
+        await openQuestion();
+        await openIn(page, await projectUrl("docs"));
+        const waiting = page
+          .getByRole("region", { name: /^Needs you/u })
+          .getByRole("listitem")
+          .filter({ hasText: titleOf("question") });
+        const reason = waiting.getByText("Asked you a question", {
+          exact: true,
+        });
+        await expect(reason).toBeVisible();
+        await expect(reason).toHaveClass(/--status-needs-you/u);
+        await waiting.getByRole("link").or(waiting.getByRole("button")).click();
+        await expect(page).toHaveURL(
+          new RegExp(`/s/${idOf(await seededOf(), "question")}`, "u"),
+        );
+        await expect(
+          page.getByText("Ship the docs today?").first(),
+        ).toBeVisible();
+        expectQuiet(watched);
       },
     );
 
@@ -150,18 +232,41 @@ test.describe(
       },
     );
 
-    test("Home lists the Project's seeded Agents and Routines", async ({
+    test("the Automation tab lists the Project's seeded Agents and Routines, and Home no longer does", async ({
       page,
     }) => {
+      const watched = watchPage(page);
       await openIn(page, await projectUrl("web"));
       await showPanel(page);
       const panel = rightPanel(page).getByRole("tabpanel");
+      await expect(sessionsOf(page)).toBeVisible();
+      await expect(panel.getByRole("region", { name: "Agents" })).toHaveCount(
+        0,
+      );
+      await expect(panel.getByRole("region", { name: "Routines" })).toHaveCount(
+        0,
+      );
+      await openAutomation(page);
+      await expect(page).toHaveURL(/\?panel=automation$/u);
       const agents = panel.getByRole("region", { name: "Agents" });
       const routines = panel.getByRole("region", { name: "Routines" });
       await expect(agents.getByText(AGENTS.reviewer.name)).toBeVisible();
       await expect(agents.getByText(AGENTS.triager.name)).toBeVisible();
       await expect(routines.getByText(ROUTINES.triage.name)).toBeVisible();
       await expect(routines.getByText(ROUTINES.digest.name)).toBeVisible();
+      // The address keeps the tab: a reload opens Automation again.
+      await page.reload();
+      await showPanel(page);
+      await expect(
+        rightPanel(page).getByRole("tab", { name: /Automation/u }),
+      ).toHaveAttribute("aria-selected", "true");
+      await expect(
+        rightPanel(page)
+          .getByRole("tabpanel")
+          .getByRole("region", { name: "Agents" })
+          .getByText(AGENTS.reviewer.name),
+      ).toBeVisible();
+      expectQuiet(watched);
     });
 
     test(
@@ -218,6 +323,7 @@ test.describe(
       await expect(sessionsOf(page)).toContainText(
         "No Sessions yet. Describe a task to start one.",
       );
+      await openAutomation(page);
       const panel = rightPanel(page).getByRole("tabpanel");
       await expect(panel.getByRole("region", { name: "Agents" })).toContainText(
         "No Agents in this Project yet.",
@@ -239,11 +345,18 @@ const homeRoutinesOf = (page: Page) =>
     .getByRole("tabpanel")
     .getByRole("region", { name: "Routines" });
 
+/** Shows the right panel's Automation tab, which holds the Agents and the Routines. */
+const openAutomation = async (page: Page) => {
+  await rightPanel(page)
+    .getByRole("tab", { name: /Automation/u })
+    .click();
+};
+
 test.describe(
-  "a Project's Routines live on its Home",
+  "a Project's Routines live on its Automation tab",
   { tag: "@flow:routine-create" },
   () => {
-    test("New Routine on Home previews, confirms and opens the new Routine under its Project, then Home lists it", async ({
+    test("New Routine on Automation previews, confirms and opens the new Routine under its Project, then Automation lists it", async ({
       page,
     }) => {
       const watched = watchPage(page);
@@ -252,11 +365,12 @@ test.describe(
       const name = ownWords("Weekday check");
       await openIn(page, await projectUrl("web"));
       await showPanel(page);
+      await openAutomation(page);
       await homeRoutinesOf(page)
         .getByRole("link", { name: "New Routine" })
         .first()
         .click();
-      await expect(page).toHaveURL(/\?new=1$/u);
+      await expect(page).toHaveURL(/\?panel=automation&new=1$/u);
       const form = page.getByRole("form", { name: "New Routine" });
       await expect(form.getByLabel("Project")).toHaveValue(projects.web);
       await form.getByLabel("Name").fill(name);
@@ -282,11 +396,12 @@ test.describe(
       ).toBeVisible();
       await openIn(page, await projectUrl("web"));
       await showPanel(page);
+      await openAutomation(page);
       const routines = homeRoutinesOf(page);
       await expect(
         routines.getByRole("heading", { name: /^Routines \d+$/u }),
       ).toBeVisible();
-      // Home shows the first 5; each viewport adds one Routine, so a later run
+      // Automation shows the first 5; each viewport adds one Routine, so a later run
       // opens the rest. The list may read again after the first look, so open
       // it whenever it folds, until the new Routine shows.
       const showAll = routines.getByRole("button", { name: /^Show all \d+$/u });
@@ -312,12 +427,14 @@ test.describe(
       expectQuiet(watched);
     });
 
-    test("a Project's Routines address opens its Home, and a Routine under the wrong Project moves to its own", async ({
+    test("a Project's Routines address opens its Automation tab, and a Routine under the wrong Project moves to its own", async ({
       page,
     }) => {
       const { projects, routines } = await seededOf();
       await openIn(page, await projectUrl("web", "/routines"));
-      await expect(page).toHaveURL(`${await projectUrl("web")}#routines`);
+      await expect(page).toHaveURL(
+        `${await projectUrl("web")}?panel=automation#routines`,
+      );
       await showPanel(page);
       await expect(
         homeRoutinesOf(page).getByText(ROUTINES.triage.name),
