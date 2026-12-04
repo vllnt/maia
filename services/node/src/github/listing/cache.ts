@@ -42,6 +42,8 @@ export type CacheRequest<TValue> = {
 };
 
 export type CodeHostCache<TValue> = {
+  /** Drops the answers whose keys match; a read in flight still settles its own key. */
+  readonly forget: (matches: (key: string) => boolean) => Effect.Effect<void>;
   /**
    * The cached value while fresh. Past that, while younger than the stale
    * bound, the cached value at once and one read in the background. Without
@@ -124,7 +126,10 @@ const settle = <TValue>(
     return bounded(new Map(known).set(key, entry));
   });
 
-/** One read within the budget, stamped with the time it answered. */
+/**
+ * One read within the budget, stamped with the time it answered. A defect
+ * fails it as unavailable, so the key's waiters always get an answer.
+ */
 const budgeted = <TValue>(
   admit: ReadBudget,
   read: Effect.Effect<TValue, TransientFailure>,
@@ -134,7 +139,7 @@ const budgeted = <TValue>(
     if (!admitted) return yield* Effect.fail("rate_limited" as const);
     const value = yield* read;
     return { observedAtMilliseconds: yield* Clock.currentTimeMillis, value };
-  });
+  }).pipe(Effect.catchDefect(() => Effect.fail("unavailable" as const)));
 
 const runRead = <TValue>(
   state: State<TValue>,
@@ -149,7 +154,11 @@ const runRead = <TValue>(
       : Deferred.fail(deferred, outcome.failure);
   });
 
-/** The read in flight for the key, started now in the background when there is none. */
+/**
+ * The read in flight for the key, started now in the background when there
+ * is none. No interruption separates claiming the key from starting its
+ * read, so a claimed key always has a read that settles it.
+ */
 const readingOf = <TValue>(
   state: State<TValue>,
   request: CacheRequest<TValue>,
@@ -168,7 +177,7 @@ const readingOf = <TValue>(
     if (current === mine)
       yield* FiberSet.run(state.background, runRead(state, request, mine));
     return current;
-  });
+  }).pipe(Effect.uninterruptible);
 
 type Status = {
   readonly error?: TransientFailure | undefined;
@@ -231,6 +240,22 @@ const getFrom =
       return answerOf(cached, now, { error: lastError, refreshing: true });
     });
 
+const forgetFrom =
+  <TValue>({ entries }: State<TValue>): CodeHostCache<TValue>["forget"] =>
+  (matches) =>
+    Ref.update(
+      entries,
+      (known) =>
+        new Map(
+          [...known].flatMap(([key, entry]): [string, Entry<TValue>][] => {
+            if (!matches(key)) return [[key, entry]];
+            return entry.reading === undefined
+              ? []
+              : [[key, { reading: entry.reading }]];
+          }),
+        ),
+    );
+
 /**
  * The Node's code host answers in memory, never durable: one entry per
  * repository and query, a fresh bound, a stale bound and the read budget
@@ -245,5 +270,5 @@ export const makeCodeHostCache = <TValue>(
       background: yield* FiberSet.make(),
       entries: yield* Ref.make<Entries<TValue>>(new Map()),
     };
-    return { get: getFrom(state) };
+    return { forget: forgetFrom(state), get: getFrom(state) };
   });

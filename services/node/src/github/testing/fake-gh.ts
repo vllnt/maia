@@ -36,6 +36,8 @@ export type FakeGhState = {
     readonly query: string;
     readonly variables: Readonly<Record<string, string>>;
   }) => GhAnswer;
+  /** Runs before each `gh api graphql` answers, so a test can hold reads in flight together. */
+  hold?: Effect.Effect<void>;
   /** The pull request, checks, comments and reviews `gh api` reads. */
   readonly host: FakeHostState;
   /** No `gh` on the PATH: every spawn fails as a missing file does. */
@@ -124,10 +126,10 @@ const spawnerOver = (state: FakeGhState, runs: GhRun[]) =>
       if (state.missing) return Effect.fail(missingGh());
       if (command.args[0] === "auth")
         return Effect.succeed(finished(state.signedIn ? 0 : 1, "", ""));
-      return Effect.succeed(
-        command.args[1] === "graphql"
-          ? graphqlRun(state, command.args)
-          : apiRun(state, command.args.at(-1) ?? ""),
+      if (command.args[1] !== "graphql")
+        return Effect.succeed(apiRun(state, command.args.at(-1) ?? ""));
+      return Effect.map(state.hold ?? Effect.void, () =>
+        graphqlRun(state, command.args),
       );
     }),
   );

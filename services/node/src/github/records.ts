@@ -326,15 +326,21 @@ export const writeObservation = (
     signalPrStatus(database, { linkId, recordedAt, sessionId });
 };
 
+/** Which pull requests of which repository, as the Sessions of which Workspace linked them. */
+export type LinkedSessionsQuery = {
+  readonly numbers: readonly number[];
+  readonly repository: string;
+  readonly workspaceId: string;
+};
+
 /**
- * The Session that linked each of a repository's pull requests by number,
- * the latest link when more than one Session did; the repository name
- * matches without regard to case, as GitHub's does.
+ * The Session of the Workspace that linked each of a repository's pull
+ * requests by number, the latest link when more than one Session did; the
+ * repository name matches without regard to case, as GitHub's does.
  */
 export const linkedSessionsOf = (
   database: DatabaseSync,
-  repository: string,
-  numbers: readonly number[],
+  { numbers, repository, workspaceId }: LinkedSessionsQuery,
 ): ReadonlyMap<number, string> => {
   if (numbers.length === 0) return new Map();
   const rows = database
@@ -342,9 +348,10 @@ export const linkedSessionsOf = (
       `SELECT number, session_id AS sessionId FROM pr_links
        WHERE repository = ? COLLATE NOCASE
          AND number IN (SELECT value FROM json_each(?))
+         AND session_id IN (SELECT session_id FROM sessions WHERE workspace_id = ?)
        ORDER BY created_at, link_id`,
     )
-    .all(repository, JSON.stringify(numbers));
+    .all(repository, JSON.stringify(numbers), workspaceId);
   return new Map(
     rows.flatMap((row) =>
       typeof row.number === "number" && typeof row.sessionId === "string"

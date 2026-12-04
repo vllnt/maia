@@ -98,15 +98,17 @@ const listBody = Schema.fromJsonString(
   }),
 );
 
-const PERMISSIONS: Readonly<
-  Record<string, Extract<CodeHostAccess, { state: "connected" }>["permission"]>
-> = {
-  ["ADMIN"]: "admin",
-  ["MAINTAIN"]: "maintain",
-  ["READ"]: "read",
-  ["TRIAGE"]: "triage",
-  ["WRITE"]: "write",
-};
+/** Maps, so a value GitHub sends never reads an object's own members. */
+const PERMISSIONS: ReadonlyMap<
+  string,
+  Extract<CodeHostAccess, { state: "connected" }>["permission"]
+> = new Map([
+  ["ADMIN", "admin"],
+  ["MAINTAIN", "maintain"],
+  ["READ", "read"],
+  ["TRIAGE", "triage"],
+  ["WRITE", "write"],
+]);
 
 type Viewer = Schema.Schema.Type<Schema.Struct<typeof viewerFields>>;
 
@@ -116,7 +118,7 @@ const accessOfViewer = (
   repository: string,
   { repository: found, viewer }: Viewer,
 ): CodeHostAccess => {
-  const permission = PERMISSIONS[found?.viewerPermission ?? ""];
+  const permission = PERMISSIONS.get(found?.viewerPermission ?? "");
   return permission === undefined
     ? refusedAccess("no_access", host, repository)
     : {
@@ -192,22 +194,23 @@ const issueNode = Schema.Struct({
   state: Schema.String,
 });
 
-const CHECKS: Readonly<Record<string, CodeHostPullRequest["checks"]>> = {
-  ["ERROR"]: "failing",
-  ["EXPECTED"]: "pending",
-  ["FAILURE"]: "failing",
-  ["PENDING"]: "pending",
-  ["SUCCESS"]: "passing",
-};
-const REVIEWS: Readonly<Record<string, CodeHostPullRequest["review"]>> = {
-  ["APPROVED"]: "approved",
-  ["CHANGES_REQUESTED"]: "changes_requested",
-  ["REVIEW_REQUIRED"]: "review_required",
-};
-const MERGEABLE: Readonly<Record<string, CodeHostPullRequest["mergeable"]>> = {
-  ["CONFLICTING"]: "conflicting",
-  ["MERGEABLE"]: "mergeable",
-};
+const CHECKS: ReadonlyMap<string, CodeHostPullRequest["checks"]> = new Map([
+  ["ERROR", "failing"],
+  ["EXPECTED", "pending"],
+  ["FAILURE", "failing"],
+  ["PENDING", "pending"],
+  ["SUCCESS", "passing"],
+]);
+const REVIEWS: ReadonlyMap<string, CodeHostPullRequest["review"]> = new Map([
+  ["APPROVED", "approved"],
+  ["CHANGES_REQUESTED", "changes_requested"],
+  ["REVIEW_REQUIRED", "review_required"],
+]);
+const MERGEABLE: ReadonlyMap<string, CodeHostPullRequest["mergeable"]> =
+  new Map([
+    ["CONFLICTING", "conflicting"],
+    ["MERGEABLE", "mergeable"],
+  ]);
 
 const commonOf = (node: Schema.Schema.Type<Schema.Struct<typeof common>>) => ({
   ...(node.author === null ? {} : { author: node.author.login }),
@@ -222,9 +225,9 @@ const pullRequestOf = (node: unknown): CodeHostPullRequest | undefined =>
   Option.getOrUndefined(
     Option.flatMap(Schema.decodeUnknownOption(pullNode)(node), (pull) => {
       const rollup = pull.commits.nodes[0]?.commit.statusCheckRollup?.state;
-      const checks = CHECKS[rollup ?? ""];
-      const mergeable = MERGEABLE[pull.mergeable];
-      const review = REVIEWS[pull.reviewDecision ?? ""];
+      const checks = CHECKS.get(rollup ?? "");
+      const mergeable = MERGEABLE.get(pull.mergeable);
+      const review = REVIEWS.get(pull.reviewDecision ?? "");
       const parsed = codeHostPullRequestSchema.safeParse({
         ...commonOf(pull),
         ...(checks === undefined ? {} : { checks }),

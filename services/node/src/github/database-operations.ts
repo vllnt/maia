@@ -16,6 +16,7 @@ import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
 import {
   insertEvents,
   linkedSessionsOf,
+  type LinkedSessionsQuery,
   listEventKeys,
   listWatchedLinks,
   type RecordedEvent,
@@ -40,8 +41,7 @@ export type GithubDatabaseOperations = {
   ) => Effect.Effect<ReadonlySet<string>, NodeRuntimeError>;
   /** The Session linked to each of a repository's pull requests, by number. */
   readonly linkedPrSessions: (
-    repository: string,
-    numbers: readonly number[],
+    query: LinkedSessionsQuery,
   ) => Effect.Effect<ReadonlyMap<number, string>, NodeRuntimeError>;
   readonly listWatchedPrLinks: Effect.Effect<
     readonly WatchedLink[],
@@ -145,8 +145,8 @@ export const makeGithubDatabaseOperations = ({
         request,
       ),
     ),
-  linkedPrSessions: (repository, numbers) =>
-    wrapStoreRead(() => linkedSessionsOf(database, repository, numbers)),
+  linkedPrSessions: (query) =>
+    wrapStoreRead(() => linkedSessionsOf(database, query)),
   replayGithubRequest: (actorId, request) =>
     wrapStoreWrite(semaphore, Effect.void, () =>
       replayGithubStoreRequest({ actorId, database }, request),

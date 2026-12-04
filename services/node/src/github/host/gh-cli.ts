@@ -316,17 +316,18 @@ const graphqlErrorTypes = (body: string): readonly string[] =>
       errors.flatMap(({ type }) => (type === undefined ? [] : [type])),
   });
 
-const BY_ERROR_TYPE: Readonly<Record<string, GhReadReason>> = {
-  ["FORBIDDEN"]: "forbidden",
-  ["NOT_FOUND"]: "not_found",
-  ["RATE_LIMITED"]: "rate_limited",
-};
-const BY_STATUS: Readonly<Record<string, GhReadReason>> = {
-  ["401"]: "signed_out",
-  ["403"]: "forbidden",
-  ["404"]: "not_found",
-  ["429"]: "rate_limited",
-};
+/** Maps, so a type or status GitHub sends never reads an object's own members. */
+const BY_ERROR_TYPE: ReadonlyMap<string, GhReadReason> = new Map([
+  ["FORBIDDEN", "forbidden"],
+  ["NOT_FOUND", "not_found"],
+  ["RATE_LIMITED", "rate_limited"],
+]);
+const BY_STATUS: ReadonlyMap<string, GhReadReason> = new Map([
+  ["401", "signed_out"],
+  ["403", "forbidden"],
+  ["404", "not_found"],
+  ["429", "rate_limited"],
+]);
 
 /**
  * Why `gh api graphql` refused: exit 4 is a missing sign-in; then the error
@@ -342,9 +343,9 @@ export const failureOfGraphql = (
   const types = graphqlErrorTypes(body);
   if (types.includes("RATE_LIMITED") || /rate limit/iu.test(stderr))
     return ghRead("rate_limited");
-  const typed = types.map((type) => BY_ERROR_TYPE[type]).find(Boolean);
+  const typed = types.map((type) => BY_ERROR_TYPE.get(type)).find(Boolean);
   const status = /\(HTTP (\d{3})\)/u.exec(stderr)?.[1] ?? "";
-  return ghRead(typed ?? BY_STATUS[status] ?? "unavailable");
+  return ghRead(typed ?? BY_STATUS.get(status) ?? "unavailable");
 };
 
 const graphqlArguments = (query: string, variables: GhVariables) => [
@@ -415,18 +416,52 @@ const graphqlText = (
     Effect.flatMap(graphqlBodyOf),
   );
 
-/** How long `gh`'s sign-in rests after a rate limit, and the limits GitHub set in a row. */
-type Rest = { readonly strikes: number; readonly untilMilliseconds: number };
+/**
+ * How long `gh`'s sign-in rests after a rate limit, the limits GitHub set in a
+ * row, and a count of every change, so a read that started before another
+ * read moved the rest leaves it unchanged.
+ */
+type Rest = {
+  readonly changes: number;
+  readonly strikes: number;
+  readonly untilMilliseconds: number;
+};
+
+const restAfterLimit =
+  (started: number, now: number) =>
+  (rest: Rest): Rest =>
+    rest.changes === started
+      ? {
+          changes: rest.changes + 1,
+          strikes: rest.strikes + 1,
+          untilMilliseconds:
+            now +
+            Math.min(2 ** (rest.strikes + 1), MAX_BACKOFF_INTERVALS) *
+              POLL_INTERVAL_SECONDS *
+              1000,
+        }
+      : rest;
+
+const restAfterAnswer =
+  (started: number) =>
+  (rest: Rest): Rest =>
+    rest.changes === started && rest.strikes > 0
+      ? { changes: rest.changes + 1, strikes: 0, untilMilliseconds: 0 }
+      : rest;
 
 /**
  * One rest for every read through `gh`, the watcher's and the code host
  * lists', since they spend the same sign-in's rate limit. While it rests a
  * read fails at once as rate limited and runs no `gh`; a limited read doubles
  * the rest (2, 4, 8 and at most 16 poll intervals), and a read that answers
- * ends it.
+ * ends it. Reads that ran together count as one limit.
  */
 const makeRateGate = Effect.gen(function* () {
-  const rest = yield* Ref.make<Rest>({ strikes: 0, untilMilliseconds: 0 });
+  const rest = yield* Ref.make<Rest>({
+    changes: 0,
+    strikes: 0,
+    untilMilliseconds: 0,
+  });
   return <TValue, TError>(
     read: Effect.Effect<TValue, TError>,
     limited: () => TError,
@@ -434,20 +469,15 @@ const makeRateGate = Effect.gen(function* () {
   ): Effect.Effect<TValue, TError> =>
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
-      if (now < (yield* Ref.get(rest)).untilMilliseconds)
-        return yield* Effect.fail(limited());
+      const { changes, untilMilliseconds } = yield* Ref.get(rest);
+      if (now < untilMilliseconds) return yield* Effect.fail(limited());
       return yield* read.pipe(
-        Effect.tap(() => Ref.set(rest, { strikes: 0, untilMilliseconds: 0 })),
+        Effect.tap(() => Ref.update(rest, restAfterAnswer(changes))),
         Effect.tapError((error) =>
           isLimited(error)
-            ? Ref.update(rest, ({ strikes }) => ({
-                strikes: strikes + 1,
-                untilMilliseconds:
-                  now +
-                  Math.min(2 ** (strikes + 1), MAX_BACKOFF_INTERVALS) *
-                    POLL_INTERVAL_SECONDS *
-                    1000,
-              }))
+            ? Effect.flatMap(Clock.currentTimeMillis, (at) =>
+                Ref.update(rest, restAfterLimit(changes, at)),
+              )
             : Effect.void,
         ),
       );

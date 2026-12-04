@@ -5,7 +5,15 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { it } from "@effect/vitest";
 import { HOST_AUTHORITY_DISABLED_ERROR_CODE } from "@maiaos/protocol";
-import { Duration, Effect, FileSystem, Layer, Schedule } from "effect";
+import {
+  Deferred,
+  Duration,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Schedule,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -99,6 +107,15 @@ const setup = (input: Pick<GithubHostInput, "hostAuthority"> = ENABLED) =>
     );
     return { client, gh };
   });
+
+/** Waits until the fake `gh` has seen the given number of runs. */
+const untilRuns = (
+  gh: ReturnType<typeof makeFakeGh>,
+  count: number,
+): Effect.Effect<void> =>
+  gh.runs.length >= count
+    ? Effect.void
+    : Effect.flatMap(Effect.yieldNow, () => untilRuns(gh, count));
 
 describe("whether the Node may read through the host's gh", () => {
   it.effect("is ready when host authority is on and gh is signed in", () =>
@@ -411,6 +428,44 @@ describe("a GraphQL read through gh", () => {
       }),
   );
 
+  it.effect("counts reads limited together as one limit", () =>
+    Effect.gen(function* () {
+      const { client, gh } = yield* setup();
+      const release = yield* Deferred.make<boolean>();
+      gh.state.hold = Effect.asVoid(Deferred.await(release));
+      gh.state.graphql = () => LIMITED;
+      const reads = yield* Effect.forkChild(
+        Effect.all(
+          [1, 2, 3].map(() => Effect.flip(client.graphql("query{}", {}))),
+          { concurrency: "unbounded" },
+        ),
+      );
+      yield* untilRuns(gh, 3);
+      yield* Deferred.succeed(release, true);
+      yield* Fiber.join(reads);
+      gh.state.hold = undefined;
+      gh.state.graphql = () => ({ exitCode: 0, stdout: ACCESS });
+      yield* TestClock.adjust("120 seconds");
+      expect(yield* client.graphql("query{}", {})).toBe(ACCESS);
+    }),
+  );
+
+  it.effect("starts the doubling again after a read answers", () =>
+    Effect.gen(function* () {
+      const { client, gh } = yield* setup();
+      gh.state.graphql = () => LIMITED;
+      yield* Effect.flip(client.graphql("query{}", {}));
+      yield* TestClock.adjust("120 seconds");
+      gh.state.graphql = () => ({ exitCode: 0, stdout: ACCESS });
+      yield* client.graphql("query{}", {});
+      gh.state.graphql = () => LIMITED;
+      yield* Effect.flip(client.graphql("query{}", {}));
+      gh.state.graphql = () => ({ exitCode: 0, stdout: ACCESS });
+      yield* TestClock.adjust("120 seconds");
+      expect(yield* client.graphql("query{}", {})).toBe(ACCESS);
+    }),
+  );
+
   it.effect("doubles the rest on each limit in a row, up to the bound", () =>
     Effect.gen(function* () {
       const { client, gh } = yield* setup();
@@ -491,6 +546,13 @@ describe("why gh api graphql refused", () => {
       ["a 403", 1, "", "gh: Forbidden (HTTP 403)", "forbidden"],
       ["a server error", 1, "", "gh: Server Error (HTTP 502)", "unavailable"],
       ["a body that is not JSON", 1, "<html>", "", "unavailable"],
+      [
+        "an error type named like an object member",
+        1,
+        '{"errors":[{"type":"constructor"}]}',
+        "",
+        "unavailable",
+      ],
     ];
 
   cases.forEach(([name, exitCode, body, stderr, reason]) => {

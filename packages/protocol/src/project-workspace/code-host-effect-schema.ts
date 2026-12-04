@@ -31,9 +31,9 @@ const repositoryPath = boundedText(
   "a repository path of up to 1024 bytes",
 );
 const sentence = boundedText(1024, "a sentence of up to 1024 bytes");
-/** A code host account's login; a bot's may end in `[bot]`. */
+/** A code host account's login; a managed user's has `_shortcode`, a bot's ends in `[bot]`. */
 const login = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/u),
+  Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_-]{0,62}(?:\[bot\])?$/u),
 );
 const count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const itemNumber = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));

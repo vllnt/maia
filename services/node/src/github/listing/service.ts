@@ -1,6 +1,5 @@
 import type {
   CodeHostAccess,
-  CodeHostIssue,
   CodeHostPullRequest,
   WorkspaceCodeHostAccessShowParameters,
   WorkspaceCodeHostAccessShowResult,
@@ -83,9 +82,15 @@ type Decode<TValue> = (
 
 /** One kind of answer: the cache it keeps, the query that reads it, and the answer a refusal gives. */
 type Kind<TValue> = {
+  readonly accessOf: (value: TValue) => CodeHostAccess;
   readonly cache: CodeHostCache<TValue>;
   readonly decode: Decode<TValue>;
   readonly refused: (access: CodeHostAccess) => TValue;
+};
+
+/** The input, and a way to drop every answer the caches hold for a repository. */
+type Listing = CodeHostListingInput & {
+  readonly forget: (target: CodeHostTarget) => Effect.Effect<void>;
 };
 
 type ListParameters = ListFilter & {
@@ -120,37 +125,49 @@ const answeredNow = (workspaceId: string) =>
     }),
   );
 
+/** A body decoded into an answer; a body that does not decode reads as unavailable. */
+const decodedBody =
+  <TValue>(decode: Decode<TValue>, target: CodeHostTarget) =>
+  (body: string) => {
+    const value = decode(target, body);
+    return value === undefined
+      ? Effect.fail(new GhReadFailure({ reason: "unavailable" }))
+      : Effect.succeed(value);
+  };
+
 /**
  * One GraphQL read decoded into an answer. A refusal a retry may lift fails
  * the read, so an older answer may stand; any other refusal is the answer,
- * and caches like one.
+ * caches like one, and drops every other answer held for the repository, so
+ * no list outlives the access that let the Node read it.
  */
 const readThrough = <TValue>(
-  reader: CodeHostListingInput["githubHost"],
+  listing: Listing,
   target: CodeHostTarget,
   {
+    accessOf,
     decode,
     query,
     refused,
     variables,
-  }: Pick<Kind<TValue>, "decode" | "refused"> & {
+  }: Pick<Kind<TValue>, "accessOf" | "decode" | "refused"> & {
     readonly query: string;
     readonly variables: GhVariables;
   },
 ): Effect.Effect<TValue, TransientFailure> =>
-  reader.graphql(query, variables).pipe(
-    Effect.flatMap((body) => {
-      const value = decode(target, body);
-      return value === undefined
-        ? Effect.fail(new GhReadFailure({ reason: "unavailable" }))
-        : Effect.succeed(value);
-    }),
+  listing.githubHost.graphql(query, variables).pipe(
+    Effect.flatMap(decodedBody(decode, target)),
     Effect.catchTag("GhReadFailure", ({ reason }) =>
       isTransient(reason)
         ? Effect.fail(reason)
         : Effect.succeed(
             refused(accessOfRead(reason, target.host, target.repository)),
           ),
+    ),
+    Effect.tap((value) =>
+      accessOf(value).state === "connected"
+        ? Effect.void
+        : listing.forget(target),
     ),
   );
 
@@ -176,6 +193,12 @@ const cachedAnswer = <TValue>(
 const keyOf = (target: CodeHostTarget, parts: readonly unknown[]) =>
   JSON.stringify([target.repository.toLowerCase(), ...parts]);
 
+/** Whether a key is one of the repository's: every key starts with its JSON-quoted name. */
+const isKeyOf = (target: CodeHostTarget) => {
+  const prefix = `${keyOf(target, []).slice(0, -1)},`;
+  return (key: string) => key.startsWith(prefix);
+};
+
 const listKey = (target: CodeHostTarget, kind: string, filter: ListFilter) =>
   keyOf(target, [
     kind,
@@ -188,7 +211,7 @@ const listKey = (target: CodeHostTarget, kind: string, filter: ListFilter) =>
 
 /** One page of a list: from detection alone when GitHub need not answer, else from the cache. */
 const listPage = <TItem>(
-  input: CodeHostListingInput,
+  input: Listing,
   kind: Kind<ListPage<TItem>> & { readonly search: "issue" | "pr" },
   { refresh, workspaceId, ...filter }: ListParameters,
 ) =>
@@ -205,7 +228,7 @@ const listPage = <TItem>(
     const search = searchQueryOf(kind.search, target.repository, filter);
     const { answer, value } = yield* cachedAnswer(kind, target, {
       key: listKey(target, kind.search, filter),
-      read: readThrough(input.githubHost, target, {
+      read: readThrough(input, target, {
         ...kind,
         query: kind.search === "pr" ? PULL_REQUESTS_QUERY : ISSUES_QUERY,
         variables: listVariables(target.name, search, filter),
@@ -221,14 +244,16 @@ const withSessions = (
   page: {
     readonly access: CodeHostAccess;
     readonly items: readonly CodeHostPullRequest[];
+    readonly workspaceId: string;
   },
 ) =>
   page.access.state === "connected"
     ? Effect.map(
-        input.database.linkedPrSessions(
-          page.access.repository,
-          page.items.map(({ number }) => number),
-        ),
+        input.database.linkedPrSessions({
+          numbers: page.items.map(({ number }) => number),
+          repository: page.access.repository,
+          workspaceId: page.workspaceId,
+        }),
         (linked) =>
           page.items.map((item) => {
             const sessionId = linked.get(item.number);
@@ -238,7 +263,7 @@ const withSessions = (
     : Effect.succeed(page.items);
 
 const accessShow = (
-  input: CodeHostListingInput,
+  input: Listing,
   kind: Kind<CodeHostAccess>,
   { refresh, workspaceId }: WorkspaceCodeHostAccessShowParameters,
 ) =>
@@ -251,7 +276,7 @@ const accessShow = (
       return { ...(yield* answeredNow(workspaceId)), access: target, method };
     const { answer, value } = yield* cachedAnswer(kind, target, {
       key: keyOf(target, ["access"]),
-      read: readThrough(input.githubHost, target, {
+      read: readThrough(input, target, {
         ...kind,
         query: ACCESS_QUERY,
         variables: target.name,
@@ -260,6 +285,8 @@ const accessShow = (
     });
     return { ...freshnessOf(workspaceId, answer), access: value, method };
   });
+
+const pageAccess = ({ access }: ListPage<unknown>) => access;
 
 const emptyPage =
   <TItem>() =>
@@ -276,36 +303,43 @@ const decodedWith =
   ({ host, repository }, body) =>
     decode(host, repository, body);
 
+/** A list's kind: its own cache over the shared budget, and the search it runs. */
+const listKind = <TItem, TSearch extends "issue" | "pr">(
+  budget: ReadBudget,
+  decode: Decode<ListPage<TItem>>,
+  search: TSearch,
+) =>
+  Effect.map(makeCodeHostCache<ListPage<TItem>>(budget), (cache) => ({
+    accessOf: pageAccess,
+    cache,
+    decode,
+    refused: emptyPage<TItem>(),
+    search,
+  }));
+
 /** The three kinds of answer, each with its own cache over the one read budget. */
 const kindsOf = (budget: ReadBudget) =>
   Effect.all({
     access: Effect.map(
       makeCodeHostCache<CodeHostAccess>(budget),
       (cache): Kind<CodeHostAccess> => ({
+        accessOf: (access) => access,
         cache,
         decode: decodedWith(accessOfBody),
         refused: (refusal) => refusal,
       }),
     ),
-    issues: Effect.map(
-      makeCodeHostCache<ListPage<CodeHostIssue>>(budget),
-      (cache) => ({
-        cache,
-        decode: decodedWith(issuePageOf),
-        refused: emptyPage<CodeHostIssue>(),
-        search: "issue" as const,
-      }),
-    ),
-    pulls: Effect.map(
-      makeCodeHostCache<ListPage<CodeHostPullRequest>>(budget),
-      (cache) => ({
-        cache,
-        decode: decodedWith(pullRequestPageOf),
-        refused: emptyPage<CodeHostPullRequest>(),
-        search: "pr" as const,
-      }),
-    ),
+    issues: listKind(budget, decodedWith(issuePageOf), "issue"),
+    pulls: listKind(budget, decodedWith(pullRequestPageOf), "pr"),
   });
+
+/** Drops every answer the caches hold for a repository. */
+const forgetIn =
+  (caches: readonly Pick<CodeHostCache<unknown>, "forget">[]) =>
+  (target: CodeHostTarget) =>
+    Effect.forEach(caches, (cache) => cache.forget(isKeyOf(target)), {
+      discard: true,
+    });
 
 /**
  * Reads a Workspace's repository on GitHub through the host's `gh`, behind
@@ -317,20 +351,26 @@ export const makeCodeHostListing = (
 ): Effect.Effect<CodeHostListing, never, Scope.Scope> =>
   Effect.map(
     Effect.flatMap(makeReadBudget, kindsOf),
-    ({ access, issues, pulls }) => ({
-      accessShow: (parameters) => accessShow(input, access, parameters),
-      issues: (parameters) =>
-        Effect.map(listPage(input, issues, parameters), (page) => ({
-          ...page,
-          method: "workspace.code-host.issues.list" as const,
-        })),
-      pullRequests: (parameters) =>
-        Effect.flatMap(listPage(input, pulls, parameters), (page) =>
-          Effect.map(withSessions(input, page), (items) => ({
+    ({ access, issues, pulls }) => {
+      const listing: Listing = {
+        ...input,
+        forget: forgetIn([access.cache, issues.cache, pulls.cache]),
+      };
+      return {
+        accessShow: (parameters) => accessShow(listing, access, parameters),
+        issues: (parameters) =>
+          Effect.map(listPage(listing, issues, parameters), (page) => ({
             ...page,
-            items,
-            method: "workspace.code-host.pull-requests.list" as const,
+            method: "workspace.code-host.issues.list" as const,
           })),
-        ),
-    }),
+        pullRequests: (parameters) =>
+          Effect.flatMap(listPage(listing, pulls, parameters), (page) =>
+            Effect.map(withSessions(listing, page), (items) => ({
+              ...page,
+              items,
+              method: "workspace.code-host.pull-requests.list" as const,
+            })),
+          ),
+      };
+    },
   );

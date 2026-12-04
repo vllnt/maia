@@ -31,6 +31,11 @@ const viewer = (permission: unknown = "WRITE") => ({
   viewer: { login: "octo" },
 });
 
+const EMPTY_SEARCH = {
+  nodes: [],
+  pageInfo: { endCursor: NULL, hasNextPage: false },
+};
+
 const pullNode = (number: number, extra: Record<string, unknown> = {}) => ({
   author: { login: "octo" },
   commits: { nodes: [{ commit: { statusCheckRollup: { state: "FAILURE" } } }] },
@@ -87,12 +92,12 @@ const setup = ({
       environment: { ["HOME"]: "/home/operator", ["PATH"]: "/usr/bin" },
       hostAuthority,
     }).pipe(Effect.provide(gh.layer));
-    const lookups: (readonly number[])[] = [];
+    const lookups: (readonly (number | string)[])[] = [];
     const listing = yield* makeCodeHostListing({
       database: {
-        linkedPrSessions: (_repository, numbers) =>
+        linkedPrSessions: ({ numbers, workspaceId }) =>
           Effect.sync(() => {
-            lookups.push(numbers);
+            lookups.push([workspaceId, ...numbers]);
             return linked;
           }),
       },
@@ -204,14 +209,24 @@ describe("code host access", () => {
             JSON.stringify({
               data: {
                 ...viewer(NULL),
-                ...(query.includes("search")
-                  ? {
-                      search: {
-                        nodes: [],
-                        pageInfo: { endCursor: NULL, hasNextPage: false },
-                      },
-                    }
-                  : {}),
+                ...(query.includes("search") ? { search: EMPTY_SEARCH } : {}),
+              },
+            }),
+          );
+      },
+      {},
+      "no_access",
+      "gh auth status",
+    ],
+    [
+      "GitHub names a permission like an object member",
+      (gh) => {
+        gh.state.graphql = ({ query }) =>
+          ok(
+            JSON.stringify({
+              data: {
+                ...viewer("constructor"),
+                ...(query.includes("search") ? { search: EMPTY_SEARCH } : {}),
               },
             }),
           );
@@ -349,7 +364,7 @@ describe("code host lists", () => {
       });
       expect(listed.items[0]).not.toHaveProperty("mergeable");
       expect(listed.items[0]).not.toHaveProperty("review");
-      expect(lookups).toEqual([[1, 2]]);
+      expect(lookups).toEqual([[WORKSPACE, 1, 2]]);
     }),
   );
 
@@ -531,6 +546,32 @@ describe("the code host cache", () => {
           "rate_limited",
         ]);
       }),
+  );
+
+  it.effect("drops every list of the repository once any read is refused", () =>
+    Effect.gen(function* () {
+      const { gh, listing } = yield* setup();
+      gh.state.graphql = ({ query }) =>
+        ok(
+          query.includes("search")
+            ? page([pullNode(1)])
+            : JSON.stringify({ data: viewer() }),
+        );
+      yield* listing.pullRequests(pulls);
+      yield* listing.pullRequests({ ...pulls, state: "closed" });
+      gh.state.graphql = () => ({ exitCode: 4, stderr: "gh auth login" });
+      yield* listing.accessShow({ refresh: true, workspaceId: WORKSPACE });
+      const lists = yield* Effect.all([
+        listing.pullRequests(pulls),
+        listing.pullRequests({ ...pulls, state: "closed" }),
+      ]);
+      expect(
+        lists.map(({ access, items }) => [access.state, items.length]),
+      ).toEqual([
+        ["gh_signed_out", 0],
+        ["gh_signed_out", 0],
+      ]);
+    }),
   );
 
   it.effect(

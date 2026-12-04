@@ -13,6 +13,7 @@ import { type WatchedLink, withinHostCap } from "./records.js";
 import { PULL_NUMBER, REPOSITORY } from "./testing/api-fixtures.js";
 import {
   createConnectionRequest,
+  insertSession,
   makeGithubTestStore,
   OPERATOR,
 } from "./testing/store-fixture.js";
@@ -183,7 +184,7 @@ const link = (
 
 describe("the Session linked to a pull request", () => {
   it.effect(
-    "answers the latest link by number, matching the repository without regard to case",
+    "answers the latest link by number of the Workspace's Sessions, matching the repository without regard to case",
     () =>
       Effect.gen(function* () {
         const store = yield* makeGithubTestStore;
@@ -215,19 +216,30 @@ describe("the Session linked to a pull request", () => {
           9,
           "2026-12-01T00:00:00.000Z",
         ]);
-        const linked = yield* store.operations.linkedPrSessions(
-          "example-org/EXAMPLE-repo",
-          [7, 8, 9, 10],
-        );
+        ["session_02", "session_03", "session_04"].forEach((id) => {
+          insertSession(store.database, id);
+        });
+        link(store, [
+          "link_e",
+          "session_other",
+          "example-org/example-repo",
+          8,
+          "2026-12-03T00:00:00.000Z",
+        ]);
+        const query = {
+          repository: "example-org/EXAMPLE-repo",
+          workspaceId: "workspace_01",
+        };
+        const linked = yield* store.operations.linkedPrSessions({
+          ...query,
+          numbers: [7, 8, 9, 10],
+        });
         expect([...linked]).toEqual([
           [7, "session_02"],
           [8, "session_03"],
         ]);
         expect(
-          yield* store.operations.linkedPrSessions(
-            "example-org/example-repo",
-            [],
-          ),
+          yield* store.operations.linkedPrSessions({ ...query, numbers: [] }),
         ).toEqual(new Map());
       }),
   );

@@ -90,6 +90,7 @@ describe("code host access", () => {
         { ...signedOut, state: "unavailable" },
         { reason: "No remote.", remote: "origin", state: "not_supported" },
         { reason: "No remote.", state: "no_remote" },
+        { ...connected, viewer: "octo_acme" },
         { ...connected, permission: "owner" },
         { ...connected, viewer: "not a login" },
         { ...signedOut, reason: undefined },
@@ -98,6 +99,7 @@ describe("code host access", () => {
         { state: "no_remote" },
       ]),
     ).toEqual([
+      true,
       true,
       true,
       true,

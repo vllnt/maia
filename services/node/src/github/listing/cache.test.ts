@@ -52,3 +52,21 @@ it.effect("says a read runs while a stale answer stands", () =>
     ]);
   }),
 );
+
+it.effect("answers unavailable when a read dies, and reads the key again", () =>
+  Effect.gen(function* () {
+    const { cache } = yield* setup;
+    const died = yield* cache.get({
+      key: "k",
+      read: Effect.die("a defect"),
+      refresh: false,
+    });
+    expect([died.value, died.refreshError]).toEqual([undefined, "unavailable"]);
+    const next = yield* cache.get({
+      key: "k",
+      read: Effect.succeed("answer"),
+      refresh: false,
+    });
+    expect(next.value).toBe("answer");
+  }),
+);
