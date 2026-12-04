@@ -51,6 +51,13 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
  * - `Fail: <words>` ends the turn as failed.
  * - `Wait: <words>` keeps its command running for 20 seconds before it
  *   ends, so a page can show a Session at work.
+ * - `Hold: <words>` keeps the turn running until a steer ends it, which
+ *   it answers "Steered: <steer's words>", or an interrupt.
+ * - `Call: <tool> <JSON arguments>` calls one of Maia's worker tools, as
+ *   a model would: through the `maia_worker` MCP server the Node names in
+ *   the stand-in's `-c` overrides, with the Session's own credential. It
+ *   replies "Called <tool>: <the tool's text>", the text starting with
+ *   "error: " when the tool refused.
  * - `Fill: <n>` grows the thread to `<n>` items in all, counting the turn's
  *   own message, command and reply: a long transcript of mixed items
  *   (person and agent text, commands with output, diffs, images, web
@@ -116,6 +123,52 @@ const TWO_QUESTIONS = [
 ];
 /** Questions waiting on a person, by the request id the stand-in sent. */
 const asked = new Map();
+/** Held turns, by turn id: the thread each runs on. */
+const held = new Map();
+/** The worker MCP server's override, as the Node passes it after a "-c". */
+const workerConfig = process.argv.find((argument) => argument.startsWith("mcp_servers.maia_worker="));
+/** Starts the worker server once and returns its tool call, or nothing when the Node named none. */
+const startWorker = () => {
+  if (workerConfig === undefined) return undefined;
+  const command = JSON.parse(/command=("(?:[^"\\\\]|\\\\.)*")/u.exec(workerConfig)[1]);
+  const args = JSON.parse(/,args=(\\[.*?\\]),env_vars=/u.exec(workerConfig)[1]);
+  const server = require("node:child_process").spawn(command, args, { stdio: ["pipe", "pipe", "ignore"] });
+  const pending = new Map();
+  let rest = "";
+  let last = 0;
+  server.stdout.setEncoding("utf8");
+  server.stdout.on("data", (chunk) => {
+    rest += chunk;
+    const lines = rest.split("\\n");
+    rest = lines.pop() ?? "";
+    for (const line of lines) {
+      if (line.trim() === "") continue;
+      const message = JSON.parse(line);
+      pending.get(message.id)?.(message);
+      pending.delete(message.id);
+    }
+  });
+  server.on("exit", () => {
+    for (const settle of pending.values()) settle({ error: { message: "The worker server exited." } });
+    pending.clear();
+  });
+  const request = (method, params) => new Promise((settle) => {
+    last += 1;
+    pending.set(last, settle);
+    server.stdin.write(JSON.stringify({ id: last, jsonrpc: "2.0", method, params }) + "\\n");
+  });
+  const ready = request("initialize", { capabilities: {}, clientInfo: { name: "codex-stand-in", version: "0.0.0" }, protocolVersion: "2025-06-18" })
+    .then(() => server.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\\n"));
+  return (name, input) => ready.then(() => request("tools/call", { arguments: input, name }));
+};
+let worker;
+const callTool = (name, input) => {
+  worker ??= startWorker();
+  return worker === undefined ? Promise.resolve({ error: { message: "The Node named no worker server." } }) : worker(name, input);
+};
+const outcomeOf = (message) => message.error !== undefined
+  ? "error: " + message.error.message
+  : (message.result?.isError ? "error: " : "") + (message.result?.content ?? []).map((part) => part.text ?? "").join("");
 const usage = (threadId, turnId, words) => {
   const state = stateOf(threadId);
   const input = 1200 + words.length * 10;
@@ -179,6 +232,22 @@ const run = (turnId, { threadId, ...params }) => {
     send({ method: "turn/completed", params: { threadId, turn: { error: { message: "The stand-in failed the turn." }, id: turnId, status: "failed" } } });
     return;
   }
+  if (words.startsWith("Call:")) {
+    const [, name = "", json = ""] = /^Call:\\s*(\\S*)\\s*(.*)$/su.exec(words) ?? [];
+    let input;
+    try {
+      input = json === "" ? {} : JSON.parse(json);
+    } catch {
+      reply(threadId, turnId, "Called " + name + ": error: the arguments are not JSON.");
+      return;
+    }
+    callTool(name, input).then((message) => reply(threadId, turnId, "Called " + name + ": " + outcomeOf(message)));
+    return;
+  }
+  if (words.startsWith("Hold:")) {
+    held.set(turnId, threadId);
+    return;
+  }
   if (words.startsWith("Ask twice:")) {
     const id = nextId("ask");
     asked.set(id, { threadId, turnId });
@@ -213,6 +282,25 @@ const take = (message) => {
     return;
   }
   if (message.id === undefined || message.method === undefined) return;
+  const heldTurn = message.params?.expectedTurnId ?? message.params?.turnId;
+  if ((message.method === "turn/steer" || message.method === "turn/interrupt") && held.has(heldTurn)) {
+    const threadId = held.get(heldTurn);
+    held.delete(heldTurn);
+    if (message.method === "turn/interrupt") {
+      send({ id: message.id, result: {} });
+      send({ method: "turn/completed", params: { threadId, turn: { id: heldTurn, status: "interrupted" } } });
+      return;
+    }
+    const words = wordsOf(message.params);
+    send({ id: message.id, result: { turnId: heldTurn } });
+    item(threadId, heldTurn, { content: [{ text: words, type: "text" }], id: nextId("item"), type: "userMessage" });
+    reply(threadId, heldTurn, "Steered: " + words);
+    return;
+  }
+  if (message.method === "turn/steer") {
+    send({ error: { code: -32600, message: "No running turn to steer." }, id: message.id });
+    return;
+  }
   if (message.method === "turn/start") {
     const turnId = nextId("turn");
     send({ id: message.id, result: { turn: { id: turnId, status: "inProgress" } } });
