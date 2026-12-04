@@ -140,6 +140,16 @@ export const FLOWS: readonly Flow[] = [
     // The rail and New Session hold the field at every width: desktop and the phone width run it (playwright.config.ts).
     viewports: ["desktop", "mobile"],
   }),
+  shell({
+    // The desktop shell alone holds a native update to apply.
+    hosts: ["desktop"],
+    id: "shell-update",
+    operations: ["node.update.status"],
+    routeKinds: ["project"],
+    title:
+      "The update card: a ready update, a restart a working Session would interrupt, Update when idle, a failed install and Later",
+    userFlow: "F1",
+  }),
   // F2 Find your way
   shell({
     id: "frame",
@@ -367,6 +377,14 @@ export const FLOWS: readonly Flow[] = [
     routeKinds: ["workspace", "project"],
     title:
       "New Project from the sidebar: a repository's folder, its preview, one press to add",
+    userFlow: "F5",
+  }),
+  shell({
+    id: "found-projects",
+    operations: ["project.discover", "project.register"],
+    routeKinds: ["workspace", "project", "settings"],
+    title:
+      "The repositories the Node found: search, tick, one press adds each as a Project",
     userFlow: "F5",
   }),
   shell({

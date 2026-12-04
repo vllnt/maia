@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  addManyPreviewOf,
   draftOf,
+  matchingRepositories,
   MAX_PROJECT_PATH_CHARACTERS,
   nameOfPath,
   pathProblemOf,
@@ -49,5 +51,35 @@ describe("a New Project's folder and name", () => {
     expect(draftOf("", "Web")).toBeUndefined();
     expect(draftOf("code/web", "Web")).toBeUndefined();
     expect(draftOf("/", "")).toBeUndefined();
+  });
+});
+
+describe("found repositories", () => {
+  const found = [
+    {
+      name: "web",
+      path: "/srv/code/web",
+      remote: { host: "example.com", repository: "team/web" },
+    },
+    { name: "notes", path: "/srv/code/notes" },
+  ];
+
+  it("keeps the repositories whose name, path or remote holds the query, ignoring case", () => {
+    expect(matchingRepositories(found, "")).toEqual(found);
+    expect(
+      matchingRepositories(found, "TEAM/").map(({ name }) => name),
+    ).toEqual(["web"]);
+    expect(
+      matchingRepositories(found, "notes").map(({ name }) => name),
+    ).toEqual(["notes"]);
+    expect(matchingRepositories(found, "absent")).toEqual([]);
+  });
+
+  it("says what one press adds", () => {
+    expect(addManyPreviewOf([])).toBe("Pick the repositories to add.");
+    expect(addManyPreviewOf(["web"])).toBe("Adds web as a Project.");
+    expect(addManyPreviewOf(["a", "b", "c", "d", "e"])).toBe(
+      "Adds 5 Projects: a, b, c and 2 more.",
+    );
   });
 });

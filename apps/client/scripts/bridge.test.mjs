@@ -48,7 +48,9 @@ const swiftCommands = [
 
 /**
  * The SDK's commands this shell refuses for now: the folder chooser (a
- * phone reports `folderPicker` false), live streams and the updater's two.
+ * phone reports `folderPicker` false), live streams and the updater's
+ * three. The shell refuses them as `request_denied`, which the SDK reads
+ * as `invalid_request`, so the page stops asking for updates.
  */
 const NOT_YET = [
   "folder_pick",
@@ -57,6 +59,7 @@ const NOT_YET = [
   "page_busy_set",
   "session_attach",
   "session_detach",
+  "shell_update_apply",
   "shell_update_status",
 ];
 

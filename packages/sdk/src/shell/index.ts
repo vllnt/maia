@@ -28,8 +28,11 @@ export {
   type ShellTransportOptions,
 } from "./transport.js";
 export {
+  applyShellUpdate,
   readShellUpdateStatus,
   reportShellPageBusy,
+  type ShellUpdateApplied,
   type ShellUpdateInvoke,
   type ShellUpdateStatus,
+  type ShellUpdateWhen,
 } from "./update.js";

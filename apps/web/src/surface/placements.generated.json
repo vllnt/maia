@@ -76,9 +76,11 @@
     "node.update.rollback.confirm": ["updater/commands.ts"],
     "node.update.rollback.preview": ["updater/commands.ts"],
     "node.update.show": ["updater/follow.ts"],
+    "node.update.status": ["host/shell-page.ts"],
     "pr.link": ["shell-data/review/programs.ts"],
     "pr.status": ["shell-data/review/programs.ts"],
     "pr.watch": ["shell-data/review/programs.ts"],
+    "project.discover": ["shell-data/new-project/commands.ts"],
     "project.guard.show": ["shell-data/project-settings/commands.ts"],
     "project.instructions.change.confirm": [
       "shell-data/project-settings/commands.ts"

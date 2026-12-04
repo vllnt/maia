@@ -16,6 +16,9 @@ import { signIn, whenHydrated } from "./shell.ts";
  * shell cannot reach. Each request the page sends lands in `__shellSent`
  * with the Node it named. With `folder`, the shell offers its folder
  * chooser (`folder_pick`), which answers that folder as the person's pick.
+ * With `update`, the shell holds that native update ready and answers an
+ * apply with its outcome, or refuses it when the outcome is `refused`;
+ * every update command lands in `__shellUpdates`.
  */
 export const REGISTRY = {
   method: "node.remote.list",
@@ -106,12 +109,20 @@ const installNodeRequest = () => {
 
 /** Runs in the page last: the shell's mark and `invoke`, which answers each command from `answers` or sends a Node request. */
 const installBridge = (answers: Readonly<Record<string, unknown>>) => {
+  const updates: unknown[] = [];
+  Reflect.set(globalThis, "__shellUpdates", updates);
   const invoke = (command: string, parameters: unknown): Promise<unknown> => {
     const request: unknown = Reflect.get(globalThis, "__shellNodeRequest");
     if (command === "node_request" && typeof request === "function") {
       const answer: unknown = Reflect.apply(request, undefined, [parameters]);
       return Promise.resolve(answer);
     }
+    if (command === "shell_update_apply" || command === "page_busy_set")
+      updates.push([command, parameters]);
+    if (answers[command] === "refused")
+      return Promise.reject(
+        Object.assign(new Error("refused"), { reason: "transport_failed" }),
+      );
     if (Object.hasOwn(answers, command))
       return Promise.resolve(answers[command]);
     return Promise.reject(new Error(`command ${command} not found`));
@@ -126,8 +137,34 @@ const installBridge = (answers: Readonly<Record<string, unknown>>) => {
   });
 };
 
+/** A native update the shell holds ready, and what it answers an apply. */
+export type ReadyUpdate = {
+  readonly applied: "refused" | "restarting" | "waiting_for_idle";
+  readonly version: string;
+};
+
+/** The update commands' answers, when the shell holds `update` ready. */
+const updateAnswersOf = (update?: ReadyUpdate) =>
+  update === undefined
+    ? {}
+    : {
+        ["page_busy_set"]: JSON.parse("null") as unknown,
+        ["shell_update_apply"]:
+          update.applied === "refused"
+            ? "refused"
+            : { outcome: update.applied },
+        ["shell_update_status"]: {
+          bundleVersion: "0.0.0",
+          nativeUpdate: { ready: true, version: update.version },
+        },
+      };
+
 /** What the shell answers to each command but a Node request; with `folder`, its folder chooser picks that folder. */
-const answersOf = (folder?: string): Readonly<Record<string, unknown>> => ({
+const answersOf = (
+  folder?: string,
+  update?: ReadyUpdate,
+): Readonly<Record<string, unknown>> => ({
+  ...updateAnswersOf(update),
   ["node_cancel"]: false,
   ["node_lifecycle_status"]: {
     instanceId: "instance_shell_e2e",
@@ -155,7 +192,10 @@ const answersOf = (folder?: string): Readonly<Record<string, unknown>> => ({
 export const openAsShell = async (
   page: Page,
   url: string,
-  { folder }: { readonly folder?: string } = {},
+  {
+    folder,
+    update,
+  }: { readonly folder?: string; readonly update?: ReadyUpdate } = {},
 ) => {
   await signIn(page);
   await page.addInitScript(installForward, {
@@ -165,7 +205,7 @@ export const openAsShell = async (
   });
   await page.addInitScript(installRegistry, REGISTRY);
   await page.addInitScript(installNodeRequest);
-  await page.addInitScript(installBridge, answersOf(folder));
+  await page.addInitScript(installBridge, answersOf(folder, update));
   await page.goto(url);
   await whenHydrated(page);
 };
@@ -174,4 +214,11 @@ export const sentOf = (page: Page) =>
   page.evaluate(() => {
     const sent: unknown = Reflect.get(globalThis, "__shellSent");
     return Array.isArray(sent) ? (sent as Sent[]) : [];
+  });
+
+/** The update commands the page sent the shell, in order. */
+export const updatesOf = (page: Page) =>
+  page.evaluate(() => {
+    const sent: unknown = Reflect.get(globalThis, "__shellUpdates");
+    return Array.isArray(sent) ? (sent as unknown[]) : [];
   });
