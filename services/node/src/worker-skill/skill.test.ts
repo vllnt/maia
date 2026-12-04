@@ -16,7 +16,7 @@ const reviewedCopy = fileURLToPath(
 
 /** Changing the Skill means reviewing it again and pinning its new digest. */
 const REVIEWED_DIGEST =
-  "73395bf5b68ff806f58fc1fa4db59c1e85fb0d1a2e88090a3ee5680243379db5";
+  "d5794c3b53cb1088d4380021301e6a92b824ddd41b55d0501dceba2808a0446f";
 
 /** The 4 board rules: each with the phrase of the Skill that carries it. */
 const BOARD_RULES: readonly (readonly [rule: string, phrase: string])[] = [
@@ -101,7 +101,7 @@ describe("the maia-worker Skill", () => {
   it("tells a Session its tools load in groups and how to load one", () => {
     const text = MAIA_WORKER_SKILL.instructions.replaceAll(/\s+/gu, " ");
     expect(text).toContain(
-      "Tools below load by group: `session_tools_show` names the groups, and `load: [group]` adds one.",
+      "Tools below load by group. - `session_tools_show`: names the groups; `load: [group]` adds one.",
     );
     expect(workerToolDefinitions().map(({ name }) => name)).toContain(
       "session_tools_show",

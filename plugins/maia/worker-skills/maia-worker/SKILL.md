@@ -10,9 +10,9 @@ prefix `mcp__maia_worker__`. The harness starts it outside your tool sandbox
 with this Session's credential. Do not run the CLI from the sandbox, seek the
 owner's credential, print credentials or change the server configuration.
 
-Tools below load by group: `session_tools_show` names the groups, and
-`load: [group]` adds one.
+Tools below load by group.
 
+- `session_tools_show`: names the groups; `load: [group]` adds one.
 - `context_show`: your ids and allowed actions, when needed.
 - `session_list`: the Sessions in your Project.
 - `node_status`: whether the Node is ready.
