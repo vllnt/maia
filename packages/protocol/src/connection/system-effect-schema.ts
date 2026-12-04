@@ -167,11 +167,32 @@ export const connectionDetectParametersEffectSchema = Schema.Struct({
    * detection strictly and would refuse a response that carries them, so the
    * Node adds them when the request asks.
    */
+  sessionCli: Schema.optional(Schema.Boolean),
   upkeep: Schema.optional(Schema.Boolean),
 });
+/**
+ * The maia a Session runs, which a request asks for the same way as the
+ * upkeep facts: the first one on the Node's PATH, `broken` when
+ * `maia --version` fails and `mismatched` when the version it prints, if
+ * any, differs from the Node's own.
+ */
+const sessionCliEffectSchema = Schema.Union([
+  Schema.Struct({ state: Schema.Literal("missing") }),
+  Schema.Struct({
+    path: connectionAbsolutePathEffectSchema,
+    state: Schema.Literals(["broken", "ok"]),
+  }),
+  Schema.Struct({
+    nodeVersion: versionEffectSchema,
+    path: connectionAbsolutePathEffectSchema,
+    state: Schema.Literal("mismatched"),
+    version: Schema.optional(versionEffectSchema),
+  }),
+]);
 export const connectionDetectResultEffectSchema = Schema.Struct({
   executors: executorPair(detectedExecutorEffectSchema),
   method: Schema.Literal("connection.detect"),
+  sessionCli: Schema.optional(sessionCliEffectSchema),
 }).check(Schema.makeFilter(orderedExecutors));
 
 /** Why setup leaves an executor alone. */

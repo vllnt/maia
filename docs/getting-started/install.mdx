@@ -71,7 +71,7 @@ If the answer starts with `The local Maia node is unavailable`, it goes on to sa
 maia --profile node-a doctor
 ```
 
-`maia doctor` checks the installation, the Node and the accounts, and names the next command for each failure. A new Node has no worker account yet, so it reports `Maia doctor failed`. Work through the commands it prints, such as `maia setup` to use a coding-agent CLI already installed on this machine ([from a file](./setup-from-a-file.mdx) when no person is at the terminal), `maia connection install` to [install Claude Code or Codex](./install-a-coding-cli.mdx) when none is, or `maia login` to pick a worker account from its menu and sign in.
+`maia doctor` checks the installation, the Node and the accounts, and names the next command for each failure. It also checks the `maia` the Node's Sessions run, the first one on the Node's PATH: a missing one, one whose `maia --version` fails, or one that prints another version than the Node's fails the check with its path and the fix. Development builds all print `0.0.0`, so the check cannot tell two development builds apart. A new Node has no worker account yet, so it reports `Maia doctor failed`. Work through the commands it prints, such as `maia setup` to use a coding-agent CLI already installed on this machine ([from a file](./setup-from-a-file.mdx) when no person is at the terminal), `maia connection install` to [install Claude Code or Codex](./install-a-coding-cli.mdx) when none is, or `maia login` to pick a worker account from its menu and sign in.
 
 ## 6. On macOS, run the Node in the background
 

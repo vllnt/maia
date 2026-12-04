@@ -124,6 +124,45 @@ const vendorChecks = (
   );
 };
 
+/** A failed `session-cli` check: why, in one sentence, and the fix. */
+const sessionCliFailed = (detail: string, next: string): DoctorCheck => ({
+  code: "session-cli",
+  detail,
+  next,
+  ok: false,
+});
+
+/** The maia a Session runs as one check. */
+const sessionCliCheck = (
+  sessionCli: NonNullable<ConnectionDetectResult["sessionCli"]>,
+): DoctorCheck => {
+  switch (sessionCli.state) {
+    case "missing":
+      return sessionCliFailed(
+        "Sessions find no maia on the Node's PATH",
+        "install the Maia CLI on the Node's PATH, then restart the Node",
+      );
+    case "broken":
+      return sessionCliFailed(
+        `the maia Sessions run, ${sessionCli.path}, does not start`,
+        `fix or remove ${sessionCli.path}, then restart the Node`,
+      );
+    case "mismatched":
+      return sessionCliFailed(
+        `the maia Sessions run, ${sessionCli.path}, ${sessionCli.version === undefined ? "names no version" : `is ${sessionCli.version}`} and this Node is ${sessionCli.nodeVersion}`,
+        `put this Node's maia first on its PATH or remove ${sessionCli.path}, then restart the Node`,
+      );
+    case "ok":
+      return { code: "session-cli", detail: sessionCli.path, ok: true };
+  }
+};
+
+/** The maia a Session runs; a Node too old to report it adds no check. */
+const sessionCliChecks = (
+  sessionCli: ConnectionDetectResult["sessionCli"],
+): readonly DoctorCheck[] =>
+  sessionCli === undefined ? [] : [sessionCliCheck(sessionCli)];
+
 const nodeChecks = (
   detected: ConnectionDetectResult | undefined,
   connections: ConnectionListResult | undefined,
@@ -141,6 +180,7 @@ const nodeChecks = (
   );
   return [
     ...checks,
+    ...sessionCliChecks(detected.sessionCli),
     ...(usable
       ? []
       : [
@@ -372,7 +412,9 @@ const readChecks = (
     if (lifecycle === undefined) return base;
     if (smoke !== undefined)
       return [...base, ...(yield* runSmoke(context, smoke))];
-    const detected = yield* answer(dependencies.detectConnections?.({}));
+    const detected =
+      (yield* answer(dependencies.detectConnections?.({ sessionCli: true }))) ??
+      (yield* answer(dependencies.detectConnections?.({})));
     const connections = yield* answer(
       dependencies.listConnections?.({ limit: 100 }),
     );
