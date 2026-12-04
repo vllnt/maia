@@ -954,6 +954,7 @@ void test("scans the commits for secrets on every event, in a job only the CI re
 const contentStepName =
   "Check the added lines for secrets and the files for size";
 const subjectStepName = "Check the subject that lands on main";
+const identityStepName = "Check the addresses of the commits the change adds";
 const trailersStepName =
   "Check the acceptance trailers in the pull request description";
 
@@ -967,6 +968,7 @@ void test("the growth job also guards secrets and file sizes, from the base of e
       "Check the growth budget",
       trailersStepName,
       contentStepName,
+      identityStepName,
       subjectStepName,
     ],
   );
@@ -981,6 +983,48 @@ void test("the growth job also guards secrets and file sizes, from the base of e
     content.run,
     'node scripts/quality/change-guard.mjs content --base "$GUARD_BASE"',
   );
+});
+
+void test("the growth job checks the addresses of the commits each event adds, a pull request from its head", () => {
+  const step = workflowStep(workflowJob("growth"), identityStepName);
+  assert.equal(step.if, "${{ !cancelled() }}");
+  assert.deepEqual(step.env, {
+    ["IDENTITY_BASE"]:
+      "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.before }}",
+    ["IDENTITY_HEAD"]:
+      "${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event_name == 'merge_group' && github.event.merge_group.head_sha || github.event.after }}",
+  });
+  assert.match(
+    String(step.run),
+    /node scripts\/quality\/change-guard\.mjs identity --base "\$IDENTITY_BASE" --head "\$IDENTITY_HEAD"/u,
+  );
+});
+
+void test("a push's zero before-SHA (a new branch) reads the head commit alone", (context) => {
+  const step = workflowStep(workflowJob("growth"), identityStepName);
+  const bin = mkdtempSync(`${tmpdir()}/identity-step-`);
+  context.after(() => {
+    rmSync(bin, { force: true, recursive: true });
+  });
+  writeFileSync(`${bin}/node`, '#!/bin/sh\necho "$@"\n');
+  chmodSync(`${bin}/node`, 0o755);
+  const head = "b".repeat(40);
+  const argumentsFor = (/** @type {string} */ base) =>
+    spawnSync("bash", ["-e", "-c", String(step.run)], {
+      encoding: "utf8",
+      env: {
+        ["IDENTITY_BASE"]: base,
+        ["IDENTITY_HEAD"]: head,
+        ["PATH"]: `${bin}:${env.PATH ?? ""}`,
+      },
+    }).stdout.trim();
+  const command = "scripts/quality/change-guard.mjs identity";
+  assert.equal(
+    argumentsFor("0".repeat(40)),
+    `${command} --base ${head}^ --head ${head}`,
+  );
+  const base = "a0".repeat(20);
+  assert.equal(argumentsFor(base), `${command} --base ${base} --head ${head}`);
 });
 
 void test("a pull request's description repeats the acceptance trailers of its commits, read from the API with the job's token", () => {

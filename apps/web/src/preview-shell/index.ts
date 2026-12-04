@@ -8,7 +8,10 @@ export {
   workspaceOf,
 } from "./data";
 export type {
+  ControlPort,
+  PausePreview,
   Route,
+  SessionControl,
   ShellBoot,
   ShellFailure,
   ShellSource,
@@ -23,6 +26,7 @@ export type {
   AgentRow,
   AgentScope,
   AgentState,
+  AgentWaiting,
   AnswerOption,
   AvatarTone,
   ChildSessionRef,

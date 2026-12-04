@@ -1,0 +1,114 @@
+import { Effect } from "effect";
+
+import type { Connection, WriteFailure } from "../../connection";
+import type { ControlPort, PausePreview, Route } from "../../preview-shell";
+import type { WriteOutcome } from "../../preview-shell/conversation";
+
+import {
+  confirmPause,
+  previewPause,
+  readControl,
+  resumeControl,
+} from "./programs";
+
+/** Runs a program that never fails in the page's runtime and hands its value on. */
+export type Fork = <TValue>(
+  program: Effect.Effect<TValue, never, Connection>,
+  onDone: (value: TValue) => void,
+) => void;
+
+/** The Session a route shows, as the page's last read holds it; none for a route with no Session yet. */
+export type SessionOf = (route: Route) =>
+  | undefined
+  | {
+      readonly id: string;
+      readonly revision: string;
+      readonly state: string;
+    };
+
+type Parts = {
+  readonly fork: Fork;
+  /** Reads the Node again after a write it did. */
+  readonly refresh: () => void;
+  readonly sessionOf: SessionOf;
+};
+
+export const NO_SESSION: WriteOutcome = {
+  status: "failed",
+  text: "This conversation has no Session yet.",
+};
+
+/** A write's end as an outcome: done, or the Node's words. */
+const outcomeOf = (
+  program: Effect.Effect<unknown, WriteFailure, Connection>,
+): Effect.Effect<WriteOutcome, never, Connection> =>
+  program.pipe(
+    Effect.match({
+      onFailure: ({ text }): WriteOutcome => ({ status: "failed", text }),
+      onSuccess: (): WriteOutcome => ({ status: "done" }),
+    }),
+  );
+
+/** Runs a write, hands its outcome on, and reads the Node again when it did something. */
+const write = (
+  { fork, refresh }: Parts,
+  program: Effect.Effect<unknown, WriteFailure, Connection>,
+  onOutcome: (outcome: WriteOutcome) => void,
+) => {
+  fork(outcomeOf(program), (outcome) => {
+    onOutcome(outcome);
+    if (outcome.status === "done") refresh();
+  });
+};
+
+/** The preview of a pause, and its one confirmation, which repeats what the preview sealed. */
+const pauseOf =
+  (parts: Parts): ControlPort["pause"] =>
+  (route, onPreview) => {
+    const session = parts.sessionOf(route);
+    if (session === undefined) {
+      onPreview(NO_SESSION);
+      return;
+    }
+    parts.fork(
+      previewPause(session.id).pipe(
+        Effect.match({
+          onFailure: ({ text }): PausePreview => ({ status: "failed", text }),
+          onSuccess: (sealed): PausePreview => ({
+            confirm: (onOutcome) => {
+              write(parts, confirmPause(sealed), onOutcome);
+            },
+            status: "ready",
+            turns: sealed.turns.length,
+          }),
+        }),
+      ),
+      onPreview,
+    );
+  };
+
+/**
+ * Pause and Resume of the Session each route shows. The Session's state and
+ * revision stamp each read, so the page reads the goal again whenever the
+ * Session moves.
+ */
+export const controlPortOf = (parts: Parts): ControlPort => ({
+  pause: pauseOf(parts),
+  read: (route, onRead) => {
+    const session = parts.sessionOf(route);
+    if (session === undefined) onRead();
+    else
+      parts.fork(readControl(session.id, session.state === "stopped"), onRead);
+  },
+  resume: (route, onOutcome) => {
+    const session = parts.sessionOf(route);
+    if (session === undefined) onOutcome(NO_SESSION);
+    else write(parts, resumeControl(session.id), onOutcome);
+  },
+  stampOf: (route) => {
+    const session = parts.sessionOf(route);
+    return session === undefined
+      ? undefined
+      : `${session.state}:${session.revision}`;
+  },
+});

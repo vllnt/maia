@@ -3,6 +3,7 @@
     "id": "getting-started",
     "pages": [
       "getting-started/quick-start",
+      "getting-started/find-repositories",
       "getting-started/install",
       "getting-started/setup-from-a-file",
       "getting-started/routines",

@@ -1,5 +1,5 @@
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { readNode, type ShellBridge } from "../connection";
@@ -7,7 +7,14 @@ import { remoteNodeRecord } from "../testing/remote-node-fixtures";
 
 import { type HostPage, makeShellPageStore } from "./shell-page";
 
-const NO_CAPABILITIES = { nodeService: false, nodeServiceInstalled: false };
+const NO_CAPABILITIES = {
+  folderPicker: false,
+  nodeService: false,
+  nodeServiceInstalled: false,
+};
+
+/** The folder chooser's answer to a cancel, as the shell sends it. */
+const CANCELLED: unknown = JSON.parse('{"path":null}');
 
 /** The shell's answer to the ready report: JSON `null`, as the shell sends it. */
 const READY_ANSWER: unknown = JSON.parse("null");
@@ -61,8 +68,14 @@ const answerRequest =
     );
   };
 
-/** A shell without `shell_capabilities` (it rejects, as before desktop ships it) whose Node is ready. */
-const fakeShell = () => {
+/** What a fake shell answers to a command beyond the boot ones. */
+type Answers = Readonly<Record<string, () => Promise<unknown>>>;
+
+/**
+ * A shell whose Node is ready. Without `answers`, it has no
+ * `shell_capabilities` (it rejects, as before desktop ships it).
+ */
+const fakeShell = (answers: Answers = {}) => {
   const calls: string[] = [];
   const sent: Sent[] = [];
   const request = answerRequest(sent);
@@ -78,6 +91,8 @@ const fakeShell = () => {
           state: "ready",
         });
       if (command === "desktop_ready") return Promise.resolve(READY_ANSWER);
+      const answer = answers[command];
+      if (answer !== undefined) return answer();
       return Promise.reject(new Error(`command ${command} not found`));
     },
     openChannel: () => ({}),
@@ -199,6 +214,64 @@ describe("the page of a window a shell hosts", () => {
     expect(await listOf(local)).toHaveLength(3);
     await unreachable?.runtime.dispose();
     await local.runtime.dispose();
+  });
+
+  it("offers the shell's folder chooser on the local Node's page alone", async () => {
+    const chosen: unknown[] = [{ path: "/code/web" }, CANCELLED];
+    const shell = fakeShell({
+      ["folder_pick"]: () => Promise.resolve(chosen.shift() ?? CANCELLED),
+      ["shell_capabilities"]: () =>
+        Promise.resolve({
+          folderPicker: true,
+          nodeService: false,
+          nodeServiceInstalled: false,
+          schemaVersion: "maia.desktop-shell/capabilities/v1",
+        }),
+    });
+    const store = makeShellPageStore(Effect.succeed(shell.bridge));
+    const local = await pageOf(store);
+    const pick = local.pickFolder ?? Effect.die("no chooser");
+    expect(await Effect.runPromise(pick)).toStrictEqual(
+      Option.some("/code/web"),
+    );
+    // A cancel is no folder, never a failure.
+    expect(await Effect.runPromise(pick)).toStrictEqual(Option.none());
+    const listed = await listOf(local);
+    const nodeB = listed.find(({ key }) => key === "remote:node-b");
+    if (nodeB !== undefined) local.nodes?.select(nodeB);
+    // A folder on this machine means nothing to another machine's Node.
+    expect(store.current()?.nodes?.current.key).toBe("remote:node-b");
+    expect(store.current()?.pickFolder).toBeUndefined();
+    await store.current()?.runtime.dispose();
+    await local.runtime.dispose();
+  });
+
+  it("offers no folder chooser when the shell does not, and says so when one is already open", async () => {
+    const without = await pageOf(
+      makeShellPageStore(Effect.succeed(fakeShell().bridge)),
+    );
+    expect(without.pickFolder).toBeUndefined();
+    await without.runtime.dispose();
+    const busy = fakeShell({
+      ["folder_pick"]: () =>
+        Promise.reject(
+          Object.assign(new Error("busy"), { reason: "saturated" }),
+        ),
+      ["shell_capabilities"]: () =>
+        Promise.resolve({
+          folderPicker: true,
+          nodeService: false,
+          nodeServiceInstalled: false,
+          schemaVersion: "maia.desktop-shell/capabilities/v1",
+        }),
+    });
+    const page = await pageOf(makeShellPageStore(Effect.succeed(busy.bridge)));
+    expect(
+      await Effect.runPromise(
+        Effect.flip(page.pickFolder ?? Effect.die("no chooser")),
+      ),
+    ).toStrictEqual({ text: "A folder chooser is already open." });
+    await page.runtime.dispose();
   });
 
   it("tells the shell once that the page mounted, however often it is asked", async () => {

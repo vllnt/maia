@@ -12,12 +12,20 @@ export type WaitingProps = {
   readonly sessions: readonly WaitingSession[];
 };
 
+/** A reason's colour: yellow while the Session waits on the person, red once it broke. */
+const TONE_TEXT: Readonly<Record<WaitingSession["tone"], string>> = {
+  failed: "text-[oklch(var(--status-failed-text))]",
+  "needs-you": "text-[oklch(var(--status-needs-you))]",
+};
+
 const ROW =
   "flex h-10 w-full items-center gap-x-3 rounded-lg px-3 text-left text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]";
 
 /**
  * The Sessions that wait on the person, under an empty chat: the empty chat
- * doubles as a short inbox. Nothing renders when none waits.
+ * doubles as a short inbox. Each row says why at every width, yellow while
+ * it waits and red once it broke, and opens the Session to answer it.
+ * Nothing renders when none waits.
  */
 export const Waiting = ({ hrefOf, onOpenSession, sessions }: WaitingProps) => {
   if (sessions.length === 0) return null;
@@ -30,7 +38,7 @@ export const Waiting = ({ hrefOf, onOpenSession, sessions }: WaitingProps) => {
         Needs you ({sessions.length})
       </h3>
       <ul className="m-0 list-none p-0">
-        {sessions.map(({ detail, executor, id, line, title }) => {
+        {sessions.map(({ detail, executor, id, line, title, tone }) => {
           // The title keeps its room: the line is short and cut, and its tooltip holds the whole line, then the Node's own words.
           const content = (
             <>
@@ -42,7 +50,7 @@ export const Waiting = ({ hrefOf, onOpenSession, sessions }: WaitingProps) => {
                 {title}
               </span>
               <span
-                className="hidden min-w-0 max-w-[45%] truncate text-[oklch(var(--status-needs-you))] sm:inline"
+                className={`min-w-0 max-w-[45%] truncate ${TONE_TEXT[tone]}`}
                 title={hoverTextOf(line, detail)}
               >
                 {line}

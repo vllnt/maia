@@ -85,7 +85,7 @@ const gitIn =
     });
 
 /** A one-commit repository the Node can register as a Project. */
-const createRepository = async (
+export const createRepository = async (
   root: string,
   name: string,
 ): Promise<string> => {
