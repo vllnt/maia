@@ -27,7 +27,7 @@ export const KIND_WORD: Readonly<Record<MentionKind, string>> = {
 };
 
 const CHIP =
-  "inline-flex max-w-[16rem] items-center gap-x-1 rounded-[var(--radius-control)] border border-[oklch(var(--shell-frame-border))] bg-[oklch(var(--shell-bubble-bg))] px-1.5 align-baseline text-[length:var(--shell-fs-meta)] leading-[1.125rem] text-[oklch(var(--shell-text-primary))]";
+  "inline-flex max-w-[min(16rem,100%)] items-center gap-x-1 rounded-[var(--radius-control)] border border-[oklch(var(--shell-frame-border))] bg-[oklch(var(--shell-bubble-bg))] px-1.5 align-baseline text-[length:var(--shell-fs-meta)] leading-[1.125rem] text-[oklch(var(--shell-text-primary))]";
 
 /** What a chip says: its label, or "Restricted" once the viewer has lost access. */
 export const chipTextOf = (target: MentionTarget, viewer: Viewer) =>
@@ -60,7 +60,7 @@ export const MentionChip = ({
         title="You no longer have access"
       >
         {glyph}
-        <span className="truncate italic">{label}</span>
+        <span className="min-w-0 truncate italic">{label}</span>
       </span>
     );
   return (
@@ -73,7 +73,7 @@ export const MentionChip = ({
       href={target.href}
     >
       {glyph}
-      <span className="truncate">{label}</span>
+      <span className="min-w-0 truncate">{label}</span>
     </Link>
   );
 };

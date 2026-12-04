@@ -35,6 +35,7 @@ import { sessionRuntimePolicy } from "../../runtime/index.js";
 import type { StoredSession } from "../../storage/projection/index.js";
 import {
   defaultSessionTitle,
+  forkSessionTitle,
   readSession,
   requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
@@ -234,9 +235,47 @@ const makeSendCommand = (input: {
   targetType: "turn",
 });
 
-/** An untitled Session takes its title from its first turn; this runs before the turn row exists. */
+const decodeSource = Schema.decodeUnknownSync(
+  Schema.UndefinedOr(
+    Schema.Struct({
+      forkTurn: Schema.NullOr(Schema.String),
+      title: Schema.NullOr(Schema.String),
+    }),
+  ),
+);
+
+/**
+ * A fork or switch successor's title, read from its source when its first
+ * turn lands, so a rename between the confirmation and a retry changes no
+ * create: a switch keeps the source's title, a fork marks it "(fork)".
+ */
+const successorTitle = (
+  database: DatabaseSync,
+  sessionId: string,
+): string | undefined => {
+  const source = decodeSource(
+    database
+      .prepare(
+        `SELECT source.title AS title,
+           json_extract(successor.labels_json, '$."fork-turn"') AS forkTurn
+         FROM sessions AS successor
+         JOIN sessions AS source
+           ON source.session_id = json_extract(successor.labels_json, '$."fork-of"')
+         WHERE successor.session_id = ?`,
+      )
+      .get(sessionId),
+  );
+  if (source?.title === undefined || source.title === null) return undefined;
+  return source.forkTurn === null
+    ? source.title
+    : forkSessionTitle(source.title);
+};
+
+/** An untitled Session takes its title from its source or its first turn; this runs before the turn row exists. */
 const titleFromFirstTurn = (database: DatabaseSync, turn: Turn): void => {
-  const title = defaultSessionTitle(turn.input.text);
+  const title =
+    successorTitle(database, turn.sessionId) ??
+    defaultSessionTitle(turn.input.text);
   if (title === undefined) return;
   database
     .prepare(

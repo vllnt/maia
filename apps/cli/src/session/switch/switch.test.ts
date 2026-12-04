@@ -371,7 +371,6 @@ void test("an allowed switch of executor and model starts the successor and send
       },
     ],
     ["await", successor.id],
-    ["receipt", "switch_1.send"],
     [
       "send",
       {
@@ -406,7 +405,6 @@ void test("a person at a terminal sees the preview and confirms with y; any othe
     "session.switch.confirm",
     "start",
     "await",
-    "receipt",
     "send",
   ]);
   const no = await run([...SWITCH, "--model", "model-b"], { prompt: "n" });

@@ -1,7 +1,11 @@
 import { MAX_SESSION_TITLE_LENGTH, sessionSchema } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
-import { defaultSessionTitle, managerSessionTitle } from "./title.js";
+import {
+  defaultSessionTitle,
+  forkSessionTitle,
+  managerSessionTitle,
+} from "./title.js";
 
 const session = {
   createdAt: "2026-10-03T10:00:00.000Z",
@@ -72,5 +76,24 @@ describe("a manager's default title", () => {
     expect(title.startsWith("PPPP")).toBe(true);
     expect(title).toContain("…");
     expect(managerSessionTitle("P".repeat(200), owner)).toBe(title);
+  });
+});
+
+describe("a fork's title", () => {
+  it("is its source's title marked as a fork", () => {
+    expect(forkSessionTitle("Fix the build")).toBe("Fix the build (fork)");
+  });
+
+  it("stays its source's title for a fork of a fork", () => {
+    expect(forkSessionTitle("Fix the build (fork)")).toBe(
+      "Fix the build (fork)",
+    );
+  });
+
+  it("cuts a long source title so the mark stays within the bound", () => {
+    const title = forkSessionTitle("T".repeat(MAX_SESSION_TITLE_LENGTH));
+    expect(title).toHaveLength(MAX_SESSION_TITLE_LENGTH);
+    expect(title.endsWith("… (fork)")).toBe(true);
+    expect(sessionSchema.safeParse({ ...session, title }).success).toBe(true);
   });
 });

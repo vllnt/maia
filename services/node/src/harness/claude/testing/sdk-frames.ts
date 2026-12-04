@@ -63,3 +63,31 @@ export const interruptedResult: SDKMessage = frame([
   ["subtype", "error_during_execution"],
   ["type", "result"],
 ]);
+
+/** Claude's report that a background task ended, which it writes before it answers it. */
+export const taskNotification = (
+  taskId: string,
+  options: { readonly ambient?: boolean } = {},
+): SDKMessage =>
+  frame([
+    ...(options.ambient === undefined
+      ? []
+      : ([["ambient", options.ambient]] as const)),
+    ["output_file", `/tmp/tasks/${taskId}.output`],
+    ["session_id", "session_fixture"],
+    ["status", "completed"],
+    ["subtype", "task_notification"],
+    ["summary", "Background command completed (exit code 0)"],
+    ["task_id", taskId],
+    ["type", "system"],
+    ["uuid", "00000000-0000-4000-8000-000000000002"],
+  ]);
+
+/** The frame that opens each loop Claude runs, named by its message ID. */
+export const loopInit = (uuid: string): SDKMessage =>
+  frame([
+    ["session_id", "session_fixture"],
+    ["subtype", "init"],
+    ["type", "system"],
+    ["uuid", uuid],
+  ]);
