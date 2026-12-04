@@ -231,7 +231,8 @@ export const GithubRow = ({
             )}
             href={session}
           >
-            Session
+            <span aria-hidden="true">Session</span>
+            <span className="sr-only">{`Session of #${String(item.number)}`}</span>
           </TextLink>
         )}
       </div>

@@ -71,6 +71,10 @@ const issue = (number: number, fields: Json = {}): Json => ({
 /** What the code host answers, which a test changes between reads. */
 type Host = {
   access: Json;
+  /** List reads that answer a body the page cannot read, before the good ones. */
+  brokenLists: number;
+  /** Holds the second page until it settles. */
+  heldMore?: Promise<unknown>;
   /** Reads that answer `refreshing`, then the settled answer. */
   refreshingReads: number;
   sessionId?: string;
@@ -78,13 +82,23 @@ type Host = {
 
 const answerOf =
   (host: Host) =>
-  ({ method, parameters }: { method: string; parameters: Json }): Json => {
+  async ({
+    method,
+    parameters,
+  }: {
+    method: string;
+    parameters: Json;
+  }): Promise<Json> => {
     const base = {
       access: host.access,
       observedAt: OBSERVED_AT(),
       refreshing: false,
     };
     if (method === "workspace.code-host.access.show") return base;
+    if (host.brokenLists > 0) {
+      host.brokenLists -= 1;
+      return { ...base, items: "not a list" };
+    }
     const connected = host.access.state === "connected";
     const refreshing = host.refreshingReads > 0;
     if (refreshing) host.refreshingReads -= 1;
@@ -95,8 +109,10 @@ const answerOf =
         refreshing,
       };
     if (!connected) return { ...base, items: [] };
-    if (parameters.afterCursor === MORE)
+    if (parameters.afterCursor === MORE) {
+      await host.heldMore;
       return { ...base, items: [pullRequest(10)] };
+    }
     if (parameters.state === "closed")
       return {
         ...base,
@@ -151,6 +167,7 @@ const connected = async (page: Page, host?: Partial<Host>) => {
   const seeded = await seededOf();
   const state: Host = {
     access: CONNECTED,
+    brokenLists: 0,
     refreshingReads: 0,
     sessionId: seeded.sessions.review,
     ...host,
@@ -293,6 +310,50 @@ test.describe("a Project's GitHub tab", { tag: "@flow:project-github" }, () => {
     expect(lastList(fake)?.parameters).toMatchObject({ afterCursor: MORE });
     await expect(more).toHaveCount(0);
     expectQuiet(watched);
+  });
+
+  test("pages Load more added stay with their filter, and a Refresh drops one still loading", async ({
+    page,
+  }) => {
+    const watched = watchPage(page);
+    const held = Promise.withResolvers<boolean>();
+    const { state } = await connected(page);
+    await openGithub(page);
+    const panel = panelOf(page);
+    const rows = panel
+      .getByRole("list", { name: "Pull requests" })
+      .getByRole("listitem");
+    await panel.getByRole("button", { name: "Load more" }).click();
+    await expect(rows).toHaveCount(3);
+    await choice(page, "State", "Closed").click();
+    await expect(rows).toHaveCount(1);
+    await choice(page, "State", "Open").click();
+    await expect(rows).toHaveCount(2);
+    state.heldMore = held.promise;
+    await panel.getByRole("button", { name: "Load more" }).click();
+    await panel.getByRole("button", { name: "Refresh" }).click();
+    held.resolve(true);
+    await expect(
+      panel.getByRole("button", { name: "Load more" }),
+    ).toBeEnabled();
+    await expect(rows).toHaveCount(2);
+    expectQuiet(watched);
+  });
+
+  test("a list that could not be read offers Try again, which reads it now", async ({
+    page,
+  }) => {
+    const { fake } = await connected(page, { brokenLists: 1 });
+    await openGithub(page);
+    const panel = panelOf(page);
+    const again = panel.getByRole("button", { name: "Try again" });
+    await expect(again).toBeVisible();
+    const reads = callsOf(fake).length;
+    await again.click();
+    await expect(
+      panel.getByRole("list", { name: "Pull requests" }).getByRole("listitem"),
+    ).toHaveCount(2);
+    expect(callsOf(fake).length).toBeGreaterThan(reads);
   });
 
   test("Refresh reads the host now, and a read that is still refreshing is read again until it settles", async ({

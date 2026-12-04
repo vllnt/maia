@@ -63,13 +63,20 @@ export type GithubList = GithubAccessAnswer & {
 
 /** The access read: the Node's answer, and a call that asks the host again now. */
 export type GithubAccessRead =
+  | Failed
   | {
       readonly answer: GithubAccessAnswer;
       readonly refresh: () => void;
       readonly status: "ready";
     }
-  | { readonly status: "failed"; readonly text: string }
   | { readonly status: "loading" };
+
+/** A read that failed: why, and the control that reads it again now; none where no Node could answer it. */
+export type Failed = {
+  readonly retry?: () => void;
+  readonly status: "failed";
+  readonly text: string;
+};
 
 /** Where "Load more" stands. */
 export type MoreState =
@@ -79,6 +86,7 @@ export type MoreState =
 
 /** One list read: the items so far, "Load more" for the next page, and a refresh that asks the host now. */
 export type GithubListRead =
+  | Failed
   | {
       readonly list: GithubList;
       readonly loadMore: () => void;
@@ -86,7 +94,6 @@ export type GithubListRead =
       readonly refresh: () => void;
       readonly status: "ready";
     }
-  | { readonly status: "failed"; readonly text: string }
   | { readonly status: "loading" };
 
 /**
