@@ -343,6 +343,14 @@ export const FLOWS: readonly Flow[] = [
   }),
   // F5 Run a Project's Sessions
   shell({
+    id: "new-project",
+    operations: ["container.index.list", "project.list", "project.register"],
+    routeKinds: ["workspace", "project"],
+    title:
+      "New Project from the sidebar: a repository's folder, its preview, one press to add",
+    userFlow: "F5",
+  }),
+  shell({
     id: "project-home",
     operations: [
       "agents.list",
