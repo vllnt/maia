@@ -95,7 +95,8 @@ export const requireOperatorForHostSession = (
  * Node's parent wake when a person created the Session with
  * `wakeOnChildSettle` (SELF-3). A person alone creates a host-authority
  * Session, so that opt-in is the person's consent; the wake's text is the
- * Node's own, naming a child, a turn and a state and nothing a child wrote.
+ * Node's own, naming children, their turns, states and request IDs and
+ * nothing a child wrote.
  */
 export const requirePrompterForHostSession = (
   database: SessionReader,

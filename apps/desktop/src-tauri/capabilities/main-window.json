@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-window",
-  "description": "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, and the one-time ready signal a self-update follower waits for.",
+  "description": "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, the native folder chooser for a new Project, and the one-time ready signal a self-update follower waits for.",
   "windows": ["main"],
   "platforms": ["linux", "macOS"],
   "permissions": [
@@ -20,6 +20,7 @@
     "allow-dictation-start",
     "allow-dictation-finish",
     "allow-dictation-cancel",
+    "allow-folder-pick",
     "allow-shell-ready"
   ]
 }

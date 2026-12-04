@@ -29,6 +29,7 @@ fn compile_macos_helpers() {
     compile_macos_helper("macos_microphone", &["AVFoundation", "Foundation"]);
     compile_macos_helper("macos_confirmation", &["AppKit", "Foundation"]);
     compile_macos_helper("macos_dictation", &["AVFoundation", "Foundation", "Speech"]);
+    compile_macos_helper("macos_folder_picker", &["AppKit", "Foundation"]);
 }
 
 /// Passes a self-update build identity through to `option_env!`. An absent
@@ -69,6 +70,7 @@ fn main() {
             "dictation_start",
             "dictation_finish",
             "dictation_cancel",
+            "folder_pick",
             "shell_ready",
         ]),
     ))

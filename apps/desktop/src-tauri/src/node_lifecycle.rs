@@ -384,6 +384,8 @@ impl NodeLifecycle {
 #[serde(rename_all = "camelCase")]
 pub struct ShellCapabilities {
     schema_version: &'static str,
+    /// The shell shows its native folder chooser (`folder_pick`).
+    folder_picker: bool,
     /// The installed Node answered `service show` now: it has the per-user service.
     node_service: bool,
     /// That answer's `installed`; false whenever `node_service` is false.
@@ -394,6 +396,7 @@ impl ShellCapabilities {
     fn answered(installed: Option<bool>) -> Self {
         Self {
             schema_version: CAPABILITIES_SCHEMA,
+            folder_picker: crate::folder_picker::offered(),
             node_service: installed.is_some(),
             node_service_installed: installed == Some(true),
         }
@@ -1209,12 +1212,13 @@ mod tests {
     }
 
     #[test]
-    fn the_report_has_three_keys_and_is_never_installed_without_the_service() {
+    fn the_report_has_four_keys_and_is_never_installed_without_the_service() {
         let report =
             |installed| serde_json::to_value(ShellCapabilities::answered(installed)).unwrap();
         let expected = |service: bool, installed: bool| {
             serde_json::json!({
                 "schemaVersion": "maia.shell/capabilities/v1",
+                "folderPicker": cfg!(target_os = "macos"),
                 "nodeService": service,
                 "nodeServiceInstalled": installed,
             })

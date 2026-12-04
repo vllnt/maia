@@ -27,8 +27,8 @@ const controls = (state: FlowState): FlowControls => ({
 
 const BADGES: Readonly<Record<SkillStatus, Badge>> = {
   added: { text: "added here", tone: "needs-you" },
-  current: { text: "current", tone: "done" },
-  missing: { text: "missing", tone: "failed" },
+  current: { text: "current", tone: "ok" },
+  missing: { text: "missing", tone: "broken" },
   modified: { text: "modified", tone: "needs-you" },
   shadowed: { text: "shadowed", tone: "needs-you" },
 };

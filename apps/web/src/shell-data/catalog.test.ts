@@ -13,6 +13,10 @@ import {
 } from "./catalog";
 import { agentRecordOf, FIXTURE_AT, routineOf } from "./testing/records";
 
+/** Why an Agent whose home Session is `entry` waits on the person. */
+const waitingOf = (entry?: Parameters<typeof agentRowOf>[1]) =>
+  agentRowOf(agentRecordOf(), entry).waiting;
+
 describe("agentRowOf", () => {
   it("lists a Project Agent with its first instruction line and its home Session", () => {
     expect(
@@ -36,6 +40,31 @@ describe("agentRowOf", () => {
     expect(
       agentRowOf(agentRecordOf(), entryOf({ status: "question" })).state,
     ).toBe("needs-you");
+  });
+
+  it("says why its home Session waits on the person: a question or an approval in yellow, a failure in red", () => {
+    expect(waitingOf(entryOf({ status: "question" }))).toEqual({
+      line: "Asked you a question",
+      tone: "needs-you",
+    });
+    expect(waitingOf(entryOf({ status: "approval" }))).toEqual({
+      line: "Approval needed",
+      tone: "needs-you",
+    });
+    expect(
+      waitingOf(
+        entryOf({
+          failure: {
+            code: "worker_start_failed",
+            message: "The harness crashed.",
+          },
+          state: "failed",
+          status: "error",
+        }),
+      ),
+    ).toEqual({ line: "Failed", tone: "failed" });
+    expect(waitingOf(entryOf({ status: "working" }))).toBeUndefined();
+    expect(waitingOf()).toBeUndefined();
   });
 });
 

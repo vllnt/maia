@@ -70,7 +70,9 @@ expose a Node outside `127.0.0.1` except through that reach.
   a revoked pairing fail with `authentication_failed` and the reason before any
   request runs. `maia node pair revoke <pairing-id>` revokes one pairing by its
   exact ID after a preview and confirmation. The reader role holds `node.status`
-  and the read operations the protocol registry marks `paired`; the operator
+  and the read operations the protocol registry marks `paired`, except a read
+  it marks `operatorOnly` (`project.discover`, which lists folders on the
+  Node's disk), since a reader credential may be a bot's; the operator
   role holds every operation so marked, never pairing and reach changes, which
   come from loopback or over SSH. A paired credential does not open the
   observation stream, and an operation the registry does not mark `paired`

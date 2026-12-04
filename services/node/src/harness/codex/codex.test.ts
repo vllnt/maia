@@ -209,6 +209,7 @@ it("gives a read-only orchestrator the worker MCP and Skill, and a read-only wor
   expect(
     JSON.parse(launched?.slice("developer_instructions=".length) ?? "null"),
   ).toBe(reviewed.toString("utf8").split("\n---\n")[1]?.trim());
+  expect(launched).toContain("Git directory is read-only");
   expect(worker.join(" ")).not.toContain(server);
   expect(worker.join(" ")).not.toContain("developer_instructions=");
 });

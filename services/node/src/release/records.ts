@@ -127,12 +127,20 @@ export type ReleaseChecksums = {
 
 const REQUIRED_PACKAGES = ["cli", "node"] as const;
 
+/**
+ * A published package name: lowercase words joined by single hyphens, such
+ * as `node` or `client-core`. The shape stays open to packages a later
+ * release adds, so this build can install it; the install then requires every
+ * listed package in the tree at this version.
+ */
+const packageName = /^[a-z]+(?:-[a-z]+)*$/u;
+
 const tarballPackage = (name: string, version: string): string | undefined => {
   const prefix = "maiaos-";
   const suffix = `-${version}.tgz`;
   if (!name.startsWith(prefix) || !name.endsWith(suffix)) return undefined;
   const middle = name.slice(prefix.length, name.length - suffix.length);
-  return /^[a-z]+$/u.test(middle) ? `@maiaos/${middle}` : undefined;
+  return packageName.test(middle) ? `@maiaos/${middle}` : undefined;
 };
 
 const checksumLine = /^([0-9a-f]{64}) [ *]([A-Za-z0-9._-]+)$/u;

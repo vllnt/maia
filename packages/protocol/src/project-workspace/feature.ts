@@ -9,6 +9,11 @@ import {
  * instructions (PRJ-1a): the one document every Session of the Project
  * receives ahead of the Agent prompt. A person changes it in two phases, and
  * an agent never changes it, so every instructions operation needs a person.
+ *
+ * Discovery lists the Git repositories in the code folders of the Node's
+ * machine that are no Project yet. It reads `.git` metadata alone and keeps
+ * nothing; a person then registers the ones they pick. No coordinator or
+ * agent reads it: the folders of a machine are the person's to show.
  */
 export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
   {
@@ -103,6 +108,35 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "registerProject" },
+  },
+  {
+    method: "project.discover",
+    nodeHandler: "projectDiscovery",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not look for repositories on a machine.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      operatorOnly: true,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
   },
   {
     method: "project.create.preview",

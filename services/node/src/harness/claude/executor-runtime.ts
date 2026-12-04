@@ -23,6 +23,7 @@ import { requireExecutorHost } from "../sandbox-host/index.js";
 import {
   type ClaudeExecutorDependencies,
   openClaudeConversation,
+  sweepClaudeSettingsFiles,
 } from "./session.js";
 
 const turnRequestId = (turnId: string): string =>
@@ -87,16 +88,15 @@ const usableAt =
         ),
       );
 
-/**
- * Claude Code vendor executor: one Agent SDK session per durable Session, its
- * items streamed to attached viewers when the Node passes its streams.
- */
-export const makeClaudeExecutorRuntime = (
+type ClaudeRuntimeOptions = {
+  readonly admission?: SessionRuntimeAdmission;
+  readonly streams?: Pick<SessionStreamHub, "openIngest">;
+};
+
+/** One Agent SDK session per durable Session, its items streamed to attached viewers when the Node passes its streams. */
+const claudeConversations = (
   dependencies: ClaudeExecutorDependencies,
-  options: {
-    readonly admission?: SessionRuntimeAdmission;
-    readonly streams?: Pick<SessionStreamHub, "openIngest">;
-  } = {},
+  options: ClaudeRuntimeOptions,
 ): Effect.Effect<ExecutorRuntimeService, never, Scope.Scope> =>
   makeConversationRuntimeService<ExecutorSessionActivationInput>(
     {
@@ -119,6 +119,21 @@ export const makeClaudeExecutorRuntime = (
       requestIdFor: turnRequestId,
       ...(options.streams === undefined ? {} : { streams: options.streams }),
     },
+  );
+
+/**
+ * Claude Code vendor executor. It first sweeps the settings files a crashed
+ * Node left in the private state the Node names, before it admits a Session.
+ */
+export const makeClaudeExecutorRuntime = (
+  dependencies: ClaudeExecutorDependencies,
+  options: ClaudeRuntimeOptions = {},
+): Effect.Effect<ExecutorRuntimeService, never, Scope.Scope> =>
+  Effect.andThen(
+    dependencies.nodePrivateRoot === undefined
+      ? Effect.void
+      : sweepClaudeSettingsFiles(dependencies.nodePrivateRoot),
+    claudeConversations(dependencies, options),
   );
 
 /**

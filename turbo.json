@@ -130,7 +130,7 @@
       "outputs": ["dist/**"]
     },
     "lint": {
-      "dependsOn": ["^build", "^lint"],
+      "dependsOn": ["^build"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/eslint.config.mjs",
@@ -139,7 +139,7 @@
       ]
     },
     "@maiaos/node#lint": {
-      "dependsOn": ["build", "^lint"],
+      "dependsOn": ["build"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/eslint.config.mjs",

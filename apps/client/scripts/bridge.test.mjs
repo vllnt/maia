@@ -46,8 +46,12 @@ const swiftCommands = [
   ),
 ].toSorted();
 
-/** The SDK's commands this shell refuses for now: live streams and the updater's two. */
+/**
+ * The SDK's commands this shell refuses for now: the folder chooser (a
+ * phone reports `folderPicker` false), live streams and the updater's two.
+ */
 const NOT_YET = [
+  "folder_pick",
   "observation_cancel",
   "observation_subscribe",
   "page_busy_set",

@@ -1,7 +1,10 @@
 import { Effect } from "effect";
 
 import { FAULT_MESSAGES, readNode, writeNode } from "../../connection";
-import type { RequestReply } from "../../preview-shell/conversation/answer";
+import type {
+  PendingRequest,
+  RequestReply,
+} from "../../preview-shell/conversation/answer";
 
 import { decisionOf, heldOf, type ReadRequest } from "./map";
 
@@ -30,12 +33,17 @@ export const readRequests = (ids: readonly string[]) =>
 /** Sends the person's reply to the request they read (`approval.respond`), bound to its digest. */
 export const respondTo = (
   approvalId: string,
-  digest: string,
+  read: { readonly digest: string; readonly request?: PendingRequest },
   reply: RequestReply,
 ) =>
   writeNode((client, { commandId, options }) =>
     client.respondToApproval(
-      { approvalId, commandId, requestDigest: digest, ...decisionOf(reply) },
+      {
+        approvalId,
+        commandId,
+        requestDigest: read.digest,
+        ...decisionOf(reply, read.request),
+      },
       options,
     ),
   );

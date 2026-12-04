@@ -6,11 +6,12 @@ type TurnSignal = "compacting" | "rate_limited" | "unknown";
 /**
  * What one harness frame says about the running turn. `set` records a signal;
  * `clear` removes that signal alone, so a frame that ends compaction never
- * clears a rate limit. `name` is the frame's own status text, which an
- * unreadable value carries.
+ * clears a rate limit. `compacted` marks the frame that ends a compaction:
+ * the conversation's earlier context is now a summary. `name` is the frame's
+ * own status text, which an unreadable value carries.
  */
 export type TurnSignalReport =
-  | { readonly clear: TurnSignal }
+  | { readonly clear: TurnSignal; readonly compacted?: true }
   | { readonly name?: string; readonly set: TurnSignal };
 
 /** Where an adapter reports a frame's signal for a turn; a runtime without signals gets none. */
@@ -88,3 +89,15 @@ export const makeTurnSignalSink = (
     };
   });
 };
+
+/**
+ * The sink an adapter gets: it calls `onCompacted` when a frame ends a
+ * compaction, then hands the report to `sink`, when the runtime records
+ * signals.
+ */
+export const noticeCompaction =
+  (sink: TurnSignalSink | undefined, onCompacted: () => void): TurnSignalSink =>
+  (turnId, report) => {
+    if ("compacted" in report) onCompacted();
+    sink?.(turnId, report);
+  };

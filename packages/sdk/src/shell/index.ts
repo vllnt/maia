@@ -1,3 +1,4 @@
+export { pickShellFolder, type ShellFolderInvoke } from "./folder.js";
 export {
   readShellCapabilities,
   readShellNodeLifecycle,

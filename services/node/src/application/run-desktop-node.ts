@@ -1243,6 +1243,7 @@ const claudeDependencies = Effect.fn("DesktopNode.claudeDependencies")(
     return {
       ...executorBase(input, base),
       executableVersion: yield* makeExecutableVersionReader(fileSystem),
+      nodePrivateRoot: input.paths.stateDirectory,
       query: (request: Parameters<typeof claudeQuery>[0]) =>
         claudeQuery(request),
       resolveExecutable: authorizedClaudeExecutable(() =>

@@ -110,6 +110,7 @@ export {
   connectionUsageShowResultSchema,
   type DetectedExecutor,
   detectedExecutorSchema,
+  isEndpointBaseUrl,
   MAX_CONNECTION_MODELS,
   MAX_CONNECTION_PAGE_SIZE,
   MAX_CONNECTION_POOL_MEMBERS,

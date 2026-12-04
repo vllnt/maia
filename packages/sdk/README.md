@@ -135,6 +135,15 @@ openChannel, nextId)`, the same `NodeChangeSource` as the browser's, with
   The SDK asks once, with no retry and no cache: read it at boot and after a
   service step, never in a loop. A shell without the command rejects, which
   a caller treats like every capability false.
+  The record also says `folderPicker`: true when the shell offers its folder
+  chooser; an older shell sends no such field, which reads false.
+- `pickShellFolder(invoke)` shows the shell's folder chooser, over
+  `folder_pick`, and answers the absolute path the person chose, or
+  `undefined` when they cancelled. The page sets it no deadline: the shell
+  closes its chooser after its own bound. One chooser opens at a time (a
+  second call rejects with `saturated`); a shell without the command, or
+  one that denied the page, rejects with `invalid_request`, and an answer
+  that is not a whole record with `invalid_response`.
 - `pairShellNode(invoke, pairing)` pairs a shell with a Node by the one-time
   code `maia node pair` printed, over `shell_pair`. The SDK checks the origin
   (loopback or a private IPv4 reach origin) and the code's form before the

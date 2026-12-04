@@ -6,6 +6,7 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import { processResourcePolicy } from "../../runtime/process/resource/contract/index.js";
 import type { ProcessResourceLaunchRequest } from "../../runtime/process/resource/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import {
@@ -44,7 +45,7 @@ const limits = {
 const streamLimits = {
   maximumDataChunkBytes: 16 * 1024,
   maximumPendingInputBytes: 64 * 1024,
-  maximumPendingOutputBytes: 1024 * 1024,
+  maximumPendingOutputBytes: processResourcePolicy.maximumPendingOutputBytes,
 } as const;
 
 /** The Session's own folders under the Node's private root, kept across resumes. */

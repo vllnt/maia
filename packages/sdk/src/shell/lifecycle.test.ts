@@ -390,6 +390,7 @@ const CAPABLE = {
 
 /** What the SDK reads from anything but the whole version 1 record. */
 const INCAPABLE = {
+  folderPicker: false,
   nodeService: false,
   nodeServiceInstalled: false,
   pairing: false,
@@ -413,8 +414,18 @@ void test("a whole capabilities record reads as its two answers, without the she
       { ...CAPABLE, nodeService: false, nodeServiceInstalled: false },
     ]),
     [
-      { nodeService: true, nodeServiceInstalled: true, pairing: false },
-      { nodeService: true, nodeServiceInstalled: false, pairing: false },
+      {
+        folderPicker: false,
+        nodeService: true,
+        nodeServiceInstalled: true,
+        pairing: false,
+      },
+      {
+        folderPicker: false,
+        nodeService: true,
+        nodeServiceInstalled: false,
+        pairing: false,
+      },
       INCAPABLE,
     ],
   );
@@ -501,9 +512,39 @@ void test("a capabilities field the record does not list is dropped, so a newer 
       { ...CAPABLE, nodeServiceInstalled: false, nodeUpdate: true },
     ]),
     [
-      { nodeService: true, nodeServiceInstalled: true, pairing: false },
-      { nodeService: true, nodeServiceInstalled: false, pairing: false },
+      {
+        folderPicker: false,
+        nodeService: true,
+        nodeServiceInstalled: true,
+        pairing: false,
+      },
+      {
+        folderPicker: false,
+        nodeService: true,
+        nodeServiceInstalled: false,
+        pairing: false,
+      },
     ],
+  );
+});
+
+void test("a folder chooser reads true only when the record says true, and an older shell's record reads false", async () => {
+  const answers = [
+    { ...CAPABLE, folderPicker: true },
+    { ...CAPABLE, folderPicker: false },
+    CAPABLE,
+  ];
+  const read = await capabilitiesEach(answers);
+  assert.deepEqual(
+    read.map(({ folderPicker }) => folderPicker),
+    [true, false, false],
+  );
+  assert.deepEqual(
+    await capabilitiesEach([
+      { ...CAPABLE, folderPicker: "true" },
+      { ...CAPABLE, folderPicker: 1 },
+    ]),
+    [INCAPABLE, INCAPABLE],
   );
 });
 
@@ -518,6 +559,7 @@ void test("a capabilities read goes to shell_capabilities once with no parameter
   assert.deepEqual(await readShellCapabilities(invoke), INCAPABLE);
   assert.deepEqual(sent, [["shell_capabilities"]]);
   assert.deepEqual(await readShellCapabilities(invoke), {
+    folderPicker: false,
     nodeService: true,
     nodeServiceInstalled: true,
     pairing: false,

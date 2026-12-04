@@ -9,10 +9,10 @@ import {
   updateView,
 } from "./node-health";
 
+import { StatusChip } from "..";
 import {
   ActionRow,
   Block,
-  Chip,
   Field,
   FieldList,
   formatInstant,
@@ -23,7 +23,6 @@ import {
   shortId,
   type WithParts,
 } from "..";
-
 /** The Node behind this page: its state and its private network listener. */
 export const NodeSection = ({
   data,
@@ -37,7 +36,7 @@ export const NodeSection = ({
     <Block title="Node">
       <FieldList>
         <Field label="Status">
-          <Chip tone={lifecycle.tone}>{lifecycle.label}</Chip>
+          <StatusChip tone={lifecycle.tone}>{lifecycle.label}</StatusChip>
         </Field>
         {node.version === undefined ? (
           <GapField
@@ -97,7 +96,9 @@ export const UpdatesSection = ({
     <Block title="Updates">
       <FieldList>
         <Field label="Status">
-          <Chip tone={found.headline.tone}>{found.headline.label}</Chip>
+          <StatusChip tone={found.headline.tone}>
+            {found.headline.label}
+          </StatusChip>
         </Field>
         <Field label="Running">{update.current}</Field>
         <Field label="Channel">{update.channel}</Field>

@@ -135,11 +135,14 @@ const lifecycleOf = (answer: unknown): ShellNodeLifecycle =>
  * when the shell ran the Node's own service check and got a whole answer;
  * `nodeServiceInstalled` is that answer, and false whenever `nodeService`
  * is. False means "not known to be available now", not "no service": the
- * shell also answers false while another check runs. `pairing` is true when
- * the shell reaches a Node by a paired credential it keeps itself, and
- * pairs with `shell_pair` (`pairShellNode`).
+ * shell also answers false while another check runs. `folderPicker` is
+ * true when the shell offers its folder chooser (`folder_pick`); an older
+ * shell sends no such field, which reads false. `pairing` is true when the
+ * shell reaches a Node by a paired credential it keeps itself, and pairs
+ * with `shell_pair` (`pairShellNode`).
  */
 export type ShellCapabilities = {
+  readonly folderPicker: boolean;
   readonly nodeService: boolean;
   readonly nodeServiceInstalled: boolean;
   readonly pairing: boolean;
@@ -147,17 +150,19 @@ export type ShellCapabilities = {
 
 /** Every capability absent: what a refused or unreadable answer reads as. */
 const NONE: ShellCapabilities = {
+  folderPicker: false,
   nodeService: false,
   nodeServiceInstalled: false,
   pairing: false,
 };
 
 /**
- * The shell's capabilities record, version 1. `pairing` is optional, absent
- * meaning false. Decoding drops a field it does not list, so a newer shell
- * may add one.
+ * The shell's capabilities record, version 1. `folderPicker` and `pairing`
+ * are optional, absent meaning false. Decoding drops a field it does not
+ * list, so a newer shell may add one.
  */
 const capabilitiesSchema = Schema.Struct({
+  folderPicker: Schema.optional(Schema.Boolean),
   nodeService: Schema.Boolean,
   nodeServiceInstalled: Schema.Boolean,
   pairing: Schema.optional(Schema.Boolean),
@@ -175,7 +180,8 @@ const decodeCapabilities = Schema.decodeUnknownOption(capabilitiesSchema);
 const capabilitiesOf = (answer: unknown): ShellCapabilities =>
   Option.match(decodeCapabilities(answer), {
     onNone: () => NONE,
-    onSome: ({ nodeService, nodeServiceInstalled, pairing }) => ({
+    onSome: ({ folderPicker, nodeService, nodeServiceInstalled, pairing }) => ({
+      folderPicker: folderPicker === true,
       nodeService,
       nodeServiceInstalled: nodeService && nodeServiceInstalled,
       pairing: pairing === true,

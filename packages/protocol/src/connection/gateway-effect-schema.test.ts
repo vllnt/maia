@@ -16,6 +16,7 @@ import {
   connectionModelIdSchema as modelId,
   connectionModelsListParametersSchema as modelsList,
   connectionModelsListResultSchema as modelsListResult,
+  isEndpointBaseUrl,
   MAX_CONNECTION_MODELS,
 } from "./contract.js";
 
@@ -104,6 +105,36 @@ describe("gateway base URLs", () => {
       `https://gateway.example.com/${"a".repeat(2048)}`,
     ].forEach((baseUrl) => {
       expect(acceptsBaseUrl(baseUrl)).toBe(false);
+    });
+  });
+});
+
+describe("endpoint base URLs", () => {
+  it("shares the gateway rule and accepts a trailing /v1 the gateway refuses", () => {
+    [
+      "https://proxy.example.test:8317/v1",
+      "https://openrouter.ai/api/v1",
+      "http://127.0.0.1:8317/v1",
+    ].forEach((baseUrl) => {
+      expect([isEndpointBaseUrl(baseUrl), acceptsBaseUrl(baseUrl)]).toEqual([
+        true,
+        false,
+      ]);
+    });
+    expect(isEndpointBaseUrl("https://proxy.example.test")).toBe(true);
+  });
+
+  it("refuses everything else the gateway refuses", () => {
+    [
+      "http://proxy.example.test",
+      "https://user:secret@proxy.example.test",
+      "https://proxy.example.test/?key=secret",
+      "https://proxy.example.test/#fragment",
+      "https://proxy.example.test/v1/",
+      "https://proxy.example.test\u0000",
+      `https://proxy.example.test/${"a".repeat(2048)}`,
+    ].forEach((baseUrl) => {
+      expect(isEndpointBaseUrl(baseUrl)).toBe(false);
     });
   });
 });

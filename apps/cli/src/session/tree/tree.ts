@@ -48,7 +48,8 @@ export const SESSION_TREE: TreeFragment = {
       "session.create",
       "Create a Session, optionally starting it with a first message.",
       {
-        example: "maia --json session create --text 'Fix the build'",
+        example:
+          "maia --json session create --harness codex-cli --base HEAD --text 'Fix the build'",
         route: ["--project", "--workspace"],
         run: [session, "runSessionCreate"],
       },
@@ -600,7 +601,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session approval answer <approval-id> (--text <answer> | --option <option-id>) [--as-coordinator] [--command-id <id>]",
+      "session approval answer <approval-id> (--text <answer> | --option <option-id> | --answers <json>) [--as-coordinator] [--command-id <id>]",
       1,
       "approval.respond",
       "Answer a worker's question.",
@@ -648,7 +649,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "inbox answer <inbox-id> (--text <answer> | --option <option-id>) [--command-id <id>]",
+      "inbox answer <inbox-id> (--text <answer> | --option <option-id> | --answers <json>) [--command-id <id>]",
       1,
       "inbox.respond",
       "Answer the question an inbox item holds.",

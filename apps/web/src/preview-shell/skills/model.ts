@@ -1,6 +1,5 @@
+import type { StatusTone } from "@maiaos/client-core/status-tone";
 import type { MaiaFeatureOperationMethod } from "@maiaos/protocol/feature-registry";
-
-import type { Tone } from "../settings";
 
 /**
  * The levels Skills and instructions live at, broad to specific: a later
@@ -67,7 +66,7 @@ export type PinView =
     }
   | { readonly kind: "unpinned"; readonly rows: readonly SkillRow[] };
 
-export type Badge = { readonly text: string; readonly tone: Tone };
+export type Badge = { readonly text: string; readonly tone: StatusTone };
 
 /** A CLI the Node found on this machine: one column of the sync matrix. */
 export type ExecutorColumn = {

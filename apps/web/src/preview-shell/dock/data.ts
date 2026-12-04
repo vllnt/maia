@@ -173,6 +173,11 @@ export type AgentView = {
   readonly scope: { readonly kind: "project" | "workspace" };
   /** Absent reads as idle. */
   readonly state?: "idle" | "needs-you" | "working";
+  /** Why its home Session waits on the person; the row says it and its link answers. */
+  readonly waiting?: {
+    readonly line: string;
+    readonly tone: "failed" | "needs-you";
+  };
 };
 
 /** What the tool panes render for the Session in view: Files, Changes, Pull request, Checks, Terminal, Logs and Browser. */

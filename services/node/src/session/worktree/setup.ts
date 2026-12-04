@@ -17,11 +17,12 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
-import type {
-  ManagedProcess,
-  ManagedProcessExit,
-  ProcessResourceLaunchRequest,
-  ProcessResourceManagerService,
+import {
+  type ManagedProcess,
+  type ManagedProcessExit,
+  type ProcessResourceLaunchRequest,
+  type ProcessResourceManagerService,
+  processResourcePolicy,
 } from "../../runtime/process/resource/contract/index.js";
 
 import {
@@ -238,7 +239,7 @@ const setupLimits = (input: SessionWorktreeSetupInput) =>
 const setupStreamLimits = {
   maximumDataChunkBytes: 16 * 1024,
   maximumPendingInputBytes: 1024,
-  maximumPendingOutputBytes: 256 * 1024,
+  maximumPendingOutputBytes: processResourcePolicy.maximumPendingOutputBytes,
 } as const;
 
 /** The verified worktree identity the process manager checks before launch. */

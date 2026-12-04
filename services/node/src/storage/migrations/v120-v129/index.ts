@@ -4,3 +4,4 @@ export {
   migrationOneHundredTwentyTwoSql,
   sessionWakeOnChildSettleColumnSql,
 } from "./v122.js";
+export { migrationOneHundredTwentyThreeSql } from "./v123.js";

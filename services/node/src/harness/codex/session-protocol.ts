@@ -420,7 +420,10 @@ const itemTypeSchema = Schema.Struct({
 
 /** What a Codex frame says about the running turn's signal; the conversation module's report has the same shape. */
 type TurnSignalReport =
-  | { readonly clear: "compacting" | "rate_limited" | "unknown" }
+  | {
+      readonly clear: "compacting" | "rate_limited" | "unknown";
+      readonly compacted?: true;
+    }
   | {
       readonly name?: string;
       readonly set: "compacting" | "rate_limited" | "unknown";
@@ -453,10 +456,12 @@ const itemSignal = (
   parameters: unknown,
 ): TurnSignalReport | undefined => {
   const type = decodeWith(itemTypeSchema)(parameters)?.item.type;
-  if (type === "contextCompaction")
-    return method === "item/started"
-      ? { set: "compacting" }
+  if (type === "contextCompaction") {
+    if (method === "item/started") return { set: "compacting" };
+    return method === "item/completed"
+      ? { clear: "compacting", compacted: true }
       : { clear: "compacting" };
+  }
   return type !== undefined && ACTIVITY_ITEM_TYPES.has(type)
     ? { clear: "rate_limited" }
     : undefined;
@@ -464,7 +469,8 @@ const itemSignal = (
 
 /**
  * What a turn notification says about the running turn's signal, or nothing.
- * Codex starts and ends a `contextCompaction` item around a compaction, and
+ * Codex starts and ends a `contextCompaction` item around a compaction (its
+ * end marks the conversation compacted), and
  * reports a retried 429 as an `error` that will retry; a recognized item after
  * that means the limit passed. A usage limit stays a terminal error. A thread
  * status this version knows ends an unreadable signal and one it does not know

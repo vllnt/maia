@@ -321,12 +321,19 @@ void test("the session create help example runs", async () => {
     "--json",
     "session",
     "create",
+    "--harness",
+    "codex-cli",
+    "--base",
+    "HEAD",
     "--text",
     "Fix the build",
   ]);
   assert.equal(result.code, 0);
   assert.equal(result.planned[0]?.text, "Fix the build");
-  assert.equal(result.planned[0]?.defaults, true);
+  assert.deepEqual(result.planned[0]?.session, {
+    executor: "codex-cli",
+    worktree: { baseRef: "HEAD" },
+  });
 });
 
 void test("--from-file makes one Session per line in the Project's default Workspace, one compact line each", async () => {
