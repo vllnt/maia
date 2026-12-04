@@ -252,6 +252,12 @@ export const requireSessionChildCaps = (
     sessionId: parentSessionId,
   });
 
+/** Whether the spawn depth cap admits a child of a Session at this spawn depth. */
+export const capsAdmitChildAt = (
+  database: DatabaseSync,
+  depth: number,
+): boolean => depth < readSpawnCaps(database).caps.depth;
+
 /** What a resumed child claims of its parent: the parent, and its children on every Node but this one. */
 export type ResumeClaim = Pick<SpawnClaim, "children" | "sessionId">;
 

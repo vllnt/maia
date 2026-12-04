@@ -2,7 +2,6 @@ import {
   EXECUTOR_IDS,
   type FailureDetail,
   HOLD_ADMISSION_ERROR_CODE,
-  type SessionRole,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
@@ -384,19 +383,17 @@ const workerSkillOnly: ActivationPreparation = {
 /**
  * A coding Session prepares its own worktree inside the activation fiber; a
  * Node without the worktree service fails it closed rather than launching a
- * writer on an unprepared tree.
+ * writer on an unprepared tree. A reading Session of either role gets the
+ * worker Skill alone (D-480); a host-authority launch ignores it.
  */
 const worktreePreparation = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
-  role: SessionRole,
 ): {
   readonly prepare?: Effect.Effect<ActivationPreparation, NodeRuntimeError>;
 } => {
   if (activation.access === "read")
-    return role === "orchestrator"
-      ? { prepare: Effect.succeed(workerSkillOnly) }
-      : {};
+    return { prepare: Effect.succeed(workerSkillOnly) };
   return {
     prepare:
       services.worktrees?.prepare(activation.sessionId) ??
@@ -417,7 +414,7 @@ const launchPreparation = Effect.fn("Session.launchPreparation")(function* (
   const { role } = yield* services.database.readSessionLineage(
     activation.sessionId,
   );
-  return { role, ...worktreePreparation(services, activation, role) };
+  return { role, ...worktreePreparation(services, activation) };
 });
 
 /**

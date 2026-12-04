@@ -291,11 +291,23 @@ const readAgentId = (
   return { agentId };
 };
 
-/** `--wake-on-child-settle`: each ended turn of a child queues one turn on this Session (SELF-3). */
+/**
+ * `--wake-on-child-settle` / `--no-wake-on-child-settle`: whether each ended
+ * turn of a child queues one turn on this Session (SELF-3). Without either,
+ * the Node turns it on for an orchestrator (D-480).
+ */
 const readWakeOnChildSettle = (
   flags: ParsedOptions["flags"],
-): Pick<CreateSessionInput, "wakeOnChildSettle"> =>
-  flags.has("--wake-on-child-settle") ? { wakeOnChildSettle: true } : {};
+): Pick<CreateSessionInput, "wakeOnChildSettle"> => {
+  const on = flags.has("--wake-on-child-settle");
+  const off = flags.has("--no-wake-on-child-settle");
+  if (on && off)
+    throw new CliArgumentError(
+      "Pass '--wake-on-child-settle' or '--no-wake-on-child-settle', not both.",
+    );
+  if (on) return { wakeOnChildSettle: true };
+  return off ? { wakeOnChildSettle: false } : {};
+};
 
 /** The command, account or executor kind, model, role, base ref and branch a create names. */
 const readSessionSelection = (
@@ -588,6 +600,7 @@ export const runSessionCreate = (
     allowed: TASK_OPTIONS,
     allowedFlags: new Set([
       "--host-authority",
+      "--no-wake-on-child-settle",
       "--prompt-stdin",
       "--wake-on-child-settle",
     ]),

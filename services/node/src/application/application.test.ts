@@ -28,6 +28,7 @@ import {
 import { makeWebhooksDatabaseOperations } from "../webhooks/index.js";
 
 import { executeSessionPrincipalRequest } from "./session-request.js";
+import { driver, launchedCodingLead } from "./testing/orchestrator.js";
 import {
   sessionPrincipalFixture,
   sessionPrincipalFixtureWithHeadroom,
@@ -149,6 +150,112 @@ describe("a manager Session's worktree", () => {
         expect(fixture.worktrees.created).toHaveLength(2);
         expect(outcomes.toSorted()).toEqual(["created", "manager_exists"]);
         expect(fixture.worktrees.discarded).toEqual([fixture.workspaceId]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "is not provisioned for a Session that takes the manager role by default, with an owner label, when the slot is taken (D-480)",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const connectionId = yield* fixture.connection(3);
+        yield* createManager(fixture, {
+          commandId: "command_manager_1",
+          connectionId,
+        });
+        const code = yield* errorOf(
+          fixture.operator({
+            method: "session.create",
+            parameters: {
+              commandId: "command_implied_manager",
+              connectionId,
+              expectedRevision: "0",
+              labels: { owner: "ana" },
+              workspaceId: fixture.workspaceId,
+              worktree: CODING_WORKTREE,
+            },
+          }),
+        );
+        expect(code).toBe("manager_exists");
+        expect(
+          fixture.worktrees.created.map(({ commandId }) => commandId),
+        ).toEqual(["command_manager_1"]);
+        expect(fixture.worktrees.discarded).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+});
+
+/** A person's Session with no role or worktree: an orchestrator that reads (D-480), running with its own credential. */
+const readingOrchestrator = (fixture: Fixture, connectionId: string) =>
+  Effect.gen(function* () {
+    const created = yield* fixture.operator({
+      method: "session.create",
+      parameters: {
+        commandId: "command_reading_lead",
+        connectionId,
+        expectedRevision: "0",
+        workspaceId: fixture.workspaceId,
+      },
+    });
+    if (created.method !== "session.create")
+      return yield* Effect.die("Expected creation.");
+    fixture.run(created.session.id);
+    return yield* fixture.launch(created.session.id);
+  });
+
+describe("a child's access never exceeds its parent's (D-480)", () => {
+  it.effect(
+    "refuses a reading orchestrator's coding child before any worktree, naming the next step, and admits its reading child",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const connectionId = yield* fixture.connection(3);
+        const lead = yield* readingOrchestrator(fixture, connectionId);
+        const drive = driver(fixture, lead);
+        const refused = yield* Effect.flip(
+          drive.create("command_coding_child", {
+            connectionId,
+            worktree: CODING_WORKTREE,
+          }),
+        );
+        expect(refused).toMatchObject({
+          code: "session_spawn_wider",
+          message: expect.stringMatching(
+            /only reads.*cannot create a child that writes.*person can start a coding Session/su,
+          ),
+          retryable: false,
+        });
+        expect(fixture.worktrees.created).toEqual([]);
+        expect(count(fixture, "SELECT COUNT(*) AS count FROM sessions")).toBe(
+          1,
+        );
+        const reading = yield* drive.create("command_reading_child", {
+          connectionId,
+        });
+        expect(reading.id).toMatch(/^session_/u);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "lets a coding orchestrator create coding and reading children",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const connectionId = yield* fixture.connection(3);
+        const lead = yield* launchedCodingLead(
+          fixture,
+          "command_lead",
+          connectionId,
+        );
+        const drive = driver(fixture, lead);
+        yield* drive.create("command_coding_child", {
+          connectionId,
+          worktree: CODING_WORKTREE,
+        });
+        yield* drive.create("command_reading_child", { connectionId });
+        expect(
+          fixture.worktrees.created.map(({ commandId }) => commandId),
+        ).toEqual(["command_lead", "command_coding_child"]);
       }).pipe(Effect.scoped),
   );
 });
@@ -521,6 +628,7 @@ const launchedWorker = (fixture: Fixture, commandId: string) =>
       parameters: {
         commandId,
         expectedRevision: "0",
+        role: "worker",
         workspaceId: fixture.workspaceId,
       },
     });

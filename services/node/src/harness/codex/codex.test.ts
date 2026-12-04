@@ -178,7 +178,7 @@ const launchArguments = async (
   return (JSON.parse(await readFile(log, "utf8")) as { argv: string[] }).argv;
 };
 
-it("gives a read-only orchestrator the worker MCP and Skill, and a read-only worker neither", async () => {
+it("gives every read-only Session the worker MCP and Skill, whatever its role (D-480)", async () => {
   const [orchestrator, worker] = await Promise.all([
     launchArguments("orchestrator", "orchestrator"),
     launchArguments("worker"),
@@ -210,8 +210,11 @@ it("gives a read-only orchestrator the worker MCP and Skill, and a read-only wor
     JSON.parse(launched?.slice("developer_instructions=".length) ?? "null"),
   ).toBe(reviewed.toString("utf8").split("\n---\n")[1]?.trim());
   expect(launched).toContain("Git directory is read-only");
-  expect(worker.join(" ")).not.toContain(server);
-  expect(worker.join(" ")).not.toContain("developer_instructions=");
+  expect(worker.find((value) => value.startsWith(server))).toContain(
+    ',"mcp","--worker"]',
+  );
+  expect(worker).toContain('default_permissions="maia-read"');
+  expect(worker).toContain(launched);
 });
 
 it("says how the app-server ended when it exits before it answers", async () => {

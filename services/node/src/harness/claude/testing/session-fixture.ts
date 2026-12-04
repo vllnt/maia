@@ -49,16 +49,20 @@ const writeDriver = async (name: string, source: string): Promise<string> => {
   return path;
 };
 
-const createFolders = async (): Promise<void> => {
-  mcpBinDirectory = await realpath(
-    await mkdtemp(join(tmpdir(), "maia-mcp-bin-")),
-  );
+/** A folder with a `maia` link to the built CLI, which the worker MCP launch finds on its PATH. */
+export const makeMcpBinDirectory = async (): Promise<string> => {
+  const bin = await realpath(await mkdtemp(join(tmpdir(), "maia-mcp-bin-")));
   await symlink(
     fileURLToPath(
       new URL("../../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
     ),
-    join(mcpBinDirectory, "maia"),
+    join(bin, "maia"),
   );
+  return bin;
+};
+
+const createFolders = async (): Promise<void> => {
+  mcpBinDirectory = await makeMcpBinDirectory();
   directory = await realpath(await mkdtemp(join(tmpdir(), "maia-claude-")));
 };
 
@@ -283,6 +287,13 @@ const sessionArguments = (options: QueryOptions): string[] => [
   ),
 ];
 
+/** Every flag the Agent SDK writes from its options, after the leading ones. */
+export const sdkArguments = (options: QueryOptions): string[] => [
+  ...toolingArguments(options),
+  ...settingsArguments(options),
+  ...sessionArguments(options),
+];
+
 /** Asks for the Claude process synchronously, as the Agent SDK does. */
 const spawnScripted = (script: Script, options: QueryOptions) => {
   const spawn = options.spawnClaudeCodeProcess;
@@ -290,9 +301,7 @@ const spawnScripted = (script: Script, options: QueryOptions) => {
   return spawn({
     args: [
       ...(script.args ?? ["--strict-mcp-config"]),
-      ...toolingArguments(options),
-      ...settingsArguments(options),
-      ...sessionArguments(options),
+      ...sdkArguments(options),
     ],
     command: options.pathToClaudeCodeExecutable ?? "",
     cwd: options.cwd,
