@@ -8,7 +8,14 @@ import ts from "typescript";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 const maximumDeclarationBytes = 256 * 1024;
-const maximumGraphBytes = 2 * 1024 * 1024;
+/**
+ * Bytes of declarations one package export may reach: the package entry
+ * measured 2,105,383 B with the Project page scope, plus 8 KiB. That scope's
+ * contract names its Page and block types instead of expanding them in every
+ * result (73 KB down to 15 KB). Raise it with the measured value and the
+ * reason, as the file ceilings below.
+ */
+const maximumGraphBytes = 2_105_383 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -105,17 +112,20 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * (223 and 191).
  * The Session defaults scope (entry and contract) adds two more to both,
  * measured (225 and 193).
+ * The Project page scope (entry, contract and descriptor) adds three more to
+ * both (228 and 196); its contract names a Page and a block in every result
+ * instead of expanding the six block types again.
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 225,
+      ["."]: 228,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 193,
+      ["./feature-registry"]: 196,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

@@ -66,6 +66,7 @@ const SOURCE_PATHS = {
   sdkProjectGuard: "packages/sdk/src/project-guard/project-guard.ts",
   sdkProjectKnowledge:
     "packages/sdk/src/project-knowledge/project-knowledge.ts",
+  sdkProjectPage: "packages/sdk/src/project-page/project-page.ts",
   sdkProjectWorkspace:
     "packages/sdk/src/project-workspace/project-workspace.ts",
   sdkProviderPool: "packages/sdk/src/provider-pool/provider-pool.ts",
@@ -137,6 +138,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/node-update/feature.ts",
   "packages/protocol/src/skills-sync/feature.ts",
   "packages/protocol/src/session-command/feature.ts",
+  "packages/protocol/src/project-page/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [
@@ -433,6 +435,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkVoicePiRelay: RequiredSource;
  *   sdkWebhooks: RequiredSource;
  *   sdkBoard: RequiredSource;
+ *   sdkProjectPage: RequiredSource;
  *   sdkGithub: RequiredSource;
  *   sdkGoal: RequiredSource;
  *   sdkPairing: RequiredSource;
@@ -2273,6 +2276,7 @@ const loadFeatureSdkSources = (read) => ({
   sdkNodeUpdate: read(SOURCE_PATHS.sdkNodeUpdate),
   sdkPairing: read(SOURCE_PATHS.sdkPairing),
   sdkPrincipal: read(SOURCE_PATHS.sdkPrincipal),
+  sdkProjectPage: read(SOURCE_PATHS.sdkProjectPage),
   sdkReach: read(SOURCE_PATHS.sdkReach),
   sdkSkillsSync: read(SOURCE_PATHS.sdkSkillsSync),
 });
@@ -2394,6 +2398,7 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkVoicePiRelay",
   "sdkWebhooks",
   "sdkBoard",
+  "sdkProjectPage",
   "sdkGithub",
   "sdkGoal",
   "sdkPairing",
@@ -2496,6 +2501,7 @@ const finishInspection = (input) => {
  */
 const featureSdkClients = (required) => [
   [required.sdkBoard, "BoardClient"],
+  [required.sdkProjectPage, "ProjectPageClient"],
   [required.sdkGithub, "GithubClient"],
   [required.sdkGoal, "GoalClient"],
   [required.sdkPairing, "PairingClient"],
