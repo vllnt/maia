@@ -10,6 +10,7 @@ export {
   readClaudeEndpointLaunch,
 } from "./parse.js";
 export {
+  approve as approveExecutable,
   confirmSystemConnections,
   detectSystemConnections,
   previewSystemConnections,

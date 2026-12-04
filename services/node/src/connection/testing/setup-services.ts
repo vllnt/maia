@@ -6,17 +6,19 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { Effect, Layer } from "effect";
 
-import { CODEX_WORKER_PROMPT_ARGUMENTS } from "../../../harness/codex/index.js";
-import { InstalledHarnessScanner } from "../../../harness/installed/index.js";
+import { CODEX_WORKER_PROMPT_ARGUMENTS } from "../../harness/codex/index.js";
+import { InstalledHarnessScanner } from "../../harness/installed/index.js";
 import {
   executeIntegrationAuthorizationRequest,
   type IntegrationAuthorizationApplication,
-} from "../../../integration-authorization/index.js";
-import type { ResolvedProfilePaths } from "../../../runtime/index.js";
-import { unavailableProcessResourceManagerHealth } from "../../../runtime/process/resource/index.js";
-import { nodeDatabaseInternals } from "../../../storage/database/index.js";
-import type { SystemSetupServices } from "../setup.js";
-import { makeVendorCliService } from "../vendor-cli.js";
+} from "../../integration-authorization/index.js";
+import type { ResolvedProfilePaths } from "../../runtime/index.js";
+import { unavailableProcessResourceManagerHealth } from "../../runtime/process/resource/index.js";
+import { nodeDatabaseInternals } from "../../storage/database/index.js";
+import {
+  makeVendorCliService,
+  type SystemSetupServices,
+} from "../system/index.js";
 
 import { type VendorFakes, vendorFakes, writeFake } from "./vendor-fakes.js";
 
@@ -73,10 +75,21 @@ const openDatabase = (fakes: VendorFakes) =>
 
 type Database = Effect.Success<ReturnType<typeof openDatabase>>;
 
+type SetupOptions = {
+  readonly claude?: false;
+  /** The Node's PATH; the fakes' `bin` when absent. */
+  readonly path?: string;
+};
+
+const scannerOver = (path: string) =>
+  InstalledHarnessScanner.pipe(
+    Effect.provide(InstalledHarnessScanner.layerFromStartupPath(path)),
+  );
+
 const integrationOver = (
   fakes: VendorFakes,
   database: Database,
-  options: { readonly claude?: false },
+  options: SetupOptions,
 ) =>
   Effect.gen(function* () {
     const application: IntegrationAuthorizationApplication = {
@@ -89,9 +102,7 @@ const integrationOver = (
             },
           }),
       database,
-      installedHarnesses: yield* InstalledHarnessScanner.pipe(
-        Effect.provide(InstalledHarnessScanner.layerFromStartupPath(fakes.bin)),
-      ),
+      installedHarnesses: yield* scannerOver(options.path ?? fakes.bin),
       manager: neverSpawns,
     };
     return (
@@ -106,10 +117,7 @@ const integrationOver = (
  * the fakes. Claude approval snapshots a native fake (`claude: false` leaves
  * it out); Codex approval resolves the fake detection runs.
  */
-export const openSetup = (
-  fakes: VendorFakes,
-  options: { readonly claude?: false } = {},
-) =>
+export const openSetup = (fakes: VendorFakes, options: SetupOptions = {}) =>
   Effect.gen(function* () {
     const database = yield* openDatabase(fakes);
     const services: SystemSetupServices = {
@@ -119,7 +127,7 @@ export const openSetup = (
         codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
         environment: {
           ["HOME"]: fakes.home,
-          ["PATH"]: fakes.bin,
+          ["PATH"]: options.path ?? fakes.bin,
         },
         systemDirectories: [fakes.system],
       }).pipe(Effect.provide(platform)),

@@ -7,6 +7,7 @@ export {
 export {
   ensureConnectionConfigRoot,
   executeConnectionRequest,
+  startHarnessAutoUpdate,
 } from "./application.js";
 export {
   type ConnectionRequest,
@@ -29,6 +30,10 @@ export {
   makeGatewayModelsService,
   readGatewayAccess,
 } from "./gateway/index.js";
+export {
+  type HarnessInstallerService,
+  makeHarnessInstaller,
+} from "./install/index.js";
 export {
   findStoredConnection,
   listStoredExecutorConnections,
