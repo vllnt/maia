@@ -212,6 +212,7 @@ import type { PresentationClient } from "../presentation/index.js";
 import type { PrincipalClient } from "../principal/index.js";
 import type { ProjectGuardClient } from "../project-guard/index.js";
 import type { ProjectKnowledgeClient } from "../project-knowledge/index.js";
+import type { ProjectPageClient } from "../project-page/index.js";
 import type { ProjectWorkspaceClient } from "../project-workspace/index.js";
 import type { ProviderPoolClient } from "../provider-pool/index.js";
 import type { ReachClient } from "../reach/index.js";
@@ -265,6 +266,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   RunLedgerClient &
   ProjectGuardClient &
   ProjectKnowledgeClient &
+  ProjectPageClient &
   SessionMailboxClient &
   TeamWorkspaceClient &
   VoicePiRelayClient &
