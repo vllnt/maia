@@ -143,7 +143,7 @@ export const CONNECTION_TREE: TreeFragment = {
       },
     ],
     [
-      "connection update-policy set <claude-code|codex-cli> <off|notify> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
+      "connection update-policy set <claude-code|codex-cli> <auto|notify|off> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       ["connection.upkeep.preview", "connection.upkeep.confirm"],
       "Set a vendor CLI's update policy.",
@@ -151,6 +151,28 @@ export const CONNECTION_TREE: TreeFragment = {
         example: "maia connection update-policy set codex-cli off",
         kind: "two-phase",
         run: [connection, "runConnectionUpdatePolicySet"],
+      },
+    ],
+    [
+      "connection install <claude-code|codex-cli> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
+      1,
+      ["harness.install.preview", "harness.install.confirm"],
+      "Install a vendor CLI for this user with npm, then approve it.",
+      {
+        example: "maia connection install codex-cli",
+        kind: "two-phase",
+        run: [connection, "runConnectionInstall"],
+      },
+    ],
+    [
+      "connection update <claude-code|codex-cli> [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
+      1,
+      ["harness.update.preview", "harness.update.confirm"],
+      "Update a vendor CLI npm installed for this user, then approve it.",
+      {
+        example: "maia connection update claude-code --dry-run",
+        kind: "two-phase",
+        run: [connection, "runConnectionUpdate"],
       },
     ],
     [

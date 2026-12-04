@@ -165,8 +165,10 @@ const NODE_HELP_BUDGET_BYTES = 5056;
  * +1 KiB per slice of D-460: DLV-1 adds 1,462 B with its summaries and
  * examples already cut, taking tree help from 123,513 B to 124,975 B, 47 B
  * past 122 KiB; fitting it would take dropping a leaf.
+ * 4 Dec: +1 KiB for the `connection install` and `connection update` leaves
+ * (tree help 126,147 B).
  */
-const TREE_HELP_BUDGET_BYTES = 123 * 1024;
+const TREE_HELP_BUDGET_BYTES = 124 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

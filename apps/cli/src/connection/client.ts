@@ -29,6 +29,12 @@ import {
   connectionUpkeepRefreshParametersSchema,
   type ConnectionUsageShowParameters,
   connectionUsageShowParametersSchema,
+  type HarnessInstallConfirmParameters,
+  harnessInstallConfirmParametersSchema,
+  type HarnessInstallPreviewParameters,
+  harnessInstallPreviewParametersSchema,
+  harnessUpdateConfirmParametersSchema,
+  harnessUpdatePreviewParametersSchema,
   type InstalledHarnessListResult,
 } from "@maiaos/sdk";
 
@@ -170,6 +176,44 @@ const upkeepClient = (node: CliNodeOperations) => ({
     ),
 });
 
+/** Plan, then install Claude Code or Codex with npm. */
+const harnessInstallClient = (node: CliNodeOperations) => ({
+  confirmHarnessInstall: (input: HarnessInstallConfirmParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      harnessInstallConfirmParametersSchema,
+      (client, parameters, options) =>
+        client.confirmHarnessInstall(parameters, options),
+      { commandId: input.commandId },
+    ),
+  previewHarnessInstall: (input: HarnessInstallPreviewParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      harnessInstallPreviewParametersSchema,
+      (client, parameters, options) =>
+        client.previewHarnessInstall(parameters, options),
+    ),
+});
+
+/** Plan, then update a Claude Code or Codex that npm installed for this user. */
+const harnessUpdateClient = (node: CliNodeOperations) => ({
+  confirmHarnessUpdate: (input: HarnessInstallConfirmParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      harnessUpdateConfirmParametersSchema,
+      (client, parameters, options) =>
+        client.confirmHarnessUpdate(parameters, options),
+      { commandId: input.commandId },
+    ),
+  previewHarnessUpdate: (input: HarnessInstallPreviewParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      harnessUpdatePreviewParametersSchema,
+      (client, parameters, options) =>
+        client.previewHarnessUpdate(parameters, options),
+    ),
+});
+
 // Extends the invocation-owned CliNodeDiscovery Effect layer and SDK boundary.
 export const makeConnectionClient = (node: CliNodeOperations) => ({
   ...makeConnectionAccessClient(node),
@@ -178,5 +222,7 @@ export const makeConnectionClient = (node: CliNodeOperations) => ({
   ...signInClient(node),
   ...systemClient(node),
   ...upkeepClient(node),
+  ...harnessInstallClient(node),
+  ...harnessUpdateClient(node),
 });
 export type ConnectionCliDependencies = ReturnType<typeof makeConnectionClient>;

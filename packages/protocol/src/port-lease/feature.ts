@@ -36,6 +36,9 @@ export const PORT_LEASE_FEATURE_OPERATIONS = [
       desktop: false,
       mobile: false,
       paired: true,
+      session: {
+        group: "runtime",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "acquirePortLease" },
@@ -69,6 +72,9 @@ export const PORT_LEASE_FEATURE_OPERATIONS = [
       desktop: false,
       mobile: false,
       paired: true,
+      session: {
+        group: "runtime",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "renewPortLease" },
@@ -102,6 +108,9 @@ export const PORT_LEASE_FEATURE_OPERATIONS = [
       desktop: false,
       mobile: false,
       paired: true,
+      session: {
+        group: "runtime",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "releasePortLease" },
@@ -135,6 +144,9 @@ export const PORT_LEASE_FEATURE_OPERATIONS = [
       desktop: false,
       mobile: false,
       paired: true,
+      session: {
+        group: "runtime",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "listPortLeases" },

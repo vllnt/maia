@@ -924,11 +924,13 @@ describe("a Session principal's Project list", () => {
           {
             approvals: {} as never,
             board: {} as never,
+            capsAdmitChild: unused,
             createChild: unused,
             driveChild: unused,
             goals: {} as never,
             mailbox: {} as never,
             readLineage: unused,
+            readSubtree: unused,
             searchProjectKnowledge: unused,
             secretRecords: {} as never,
             sessions: {

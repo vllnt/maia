@@ -36,7 +36,7 @@ const decodeRequest = (request: ConnectionRequest): ConnectionRequest => {
   );
 };
 
-/** Requests the application answers from a gateway, a vendor CLI, the integration authorization or the executor registry. */
+/** Requests the application answers from a gateway, a vendor CLI, npm, the integration authorization or the executor registry. */
 const readsVendor = (
   request: ConnectionRequest,
 ): request is Extract<
@@ -51,14 +51,16 @@ const readsVendor = (
       | "connection.system.preview"
       | "connection.upkeep.confirm"
       | "connection.upkeep.preview"
-      | "connection.upkeep.refresh";
+      | "connection.upkeep.refresh"
+      | `harness.${string}`;
   }
 > =>
   request.method === "connection.models.list" ||
   request.method === "connection.detect" ||
   request.method.startsWith("connection.executors.") ||
   request.method.startsWith("connection.system.") ||
-  request.method.startsWith("connection.upkeep.");
+  request.method.startsWith("connection.upkeep.") ||
+  request.method.startsWith("harness.");
 
 export const executeConnectionStoreRequest = (
   context: ConnectionStoreContext,

@@ -69,7 +69,7 @@ text works and microphone startup fails closed.
   not use yet. The SDK also names `shell_update_status` and `page_busy_set`,
   which Desktop does not offer yet; the SDK reads the host's refusal of a
   command Desktop does not list as `invalid_request`.
-  `node_request` admits only the 147 operations whose protocol feature
+  `node_request` admits only the 151 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
@@ -81,6 +81,7 @@ text works and microphone startup fails closed.
 - **Native confirmation.** A `consequential` or `destructive` request
   (`agents.change.confirm`, `approval.respond`, `connection.system.confirm`,
   `connection.upkeep.confirm`, `container.create.confirm`,
+  `harness.install.confirm`, `harness.update.confirm`,
   `interaction.respond`, `project.create.confirm`,
   `project.instructions.change.confirm`, `project.knowledge.remove.confirm`,
   `routine.create.confirm`, `routine.disable.confirm`, `routine.run.confirm`,

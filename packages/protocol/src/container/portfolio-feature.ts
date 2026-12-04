@@ -120,6 +120,10 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        description: `List Sessions in this worker's Project only. First page: omit afterCursor; next page: afterCursor set to the result nextCursor. limit defaults to ${String(DEFAULT_SESSION_LIST_PAGE_SIZE)}.`,
+        group: "project",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "listSessions" },
@@ -150,6 +154,10 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        group: "children",
+        reach: "children",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "showSession" },

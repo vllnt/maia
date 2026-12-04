@@ -37,6 +37,11 @@ export const SECRET_FEATURE_OPERATIONS = [
       desktop: false,
       mobile: false,
       paired: false,
+      session: {
+        description:
+          "Ask your user for a secret by name only: name (a letter first, then letters, digits, _ . -, up to 64) and a unique commandId reused only to retry. Your user finds one inbox card and sets the value in this Node's secret store; never put a value in a message, answer or tool call. 16 open requests a Session.",
+        group: "secrets",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "requestSecret" },
