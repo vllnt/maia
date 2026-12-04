@@ -22,12 +22,6 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { PersistedCommandResult } from "../../storage/journal/index.js";
-import type {
-  IssuedSetupPreview,
-  SetupBinding,
-  SetupPreviewState,
-} from "../system/index.js";
-import { parsedAnswer } from "../system/index.js";
 
 import type { ChangeKind, PlanServices } from "./plan.js";
 import { planChange } from "./plan.js";
@@ -46,6 +40,12 @@ export type HarnessChangeStore = {
   ) => Effect.Effect<PersistedCommandResult | undefined, NodeRuntimeError>;
 };
 
+type PreviewBinding = {
+  readonly actorId: string;
+  readonly commandId: string;
+  readonly inputDigest: string;
+};
+
 /** What an install or update needs of a Node. */
 export type HarnessChangeServices = PlanServices & {
   /** Plans and applies the approval of the installed binary. */
@@ -53,13 +53,20 @@ export type HarnessChangeServices = PlanServices & {
     commandId: string,
     executor: ConnectionExecutor,
   ) => Effect.Effect<CommandReceipt, NodeRuntimeError>;
+  /** The Node's short-lived preview proofs, shared with `maia setup`. */
   readonly previews: {
+    /** Fails unless the proof is fresh and bound to this actor, command and digest. */
     readonly claim: (
-      check: SetupBinding & { readonly proof: string },
-    ) => Effect.Effect<SetupPreviewState, NodeRuntimeError>;
-    readonly issue: (
-      binding: SetupBinding,
-    ) => Effect.Effect<IssuedSetupPreview, NodeRuntimeError>;
+      check: PreviewBinding & { readonly proof: string },
+    ) => Effect.Effect<unknown, NodeRuntimeError>;
+    readonly issue: (binding: PreviewBinding) => Effect.Effect<
+      {
+        readonly expiresAt: string;
+        readonly issuedAt: string;
+        readonly proof: string;
+      },
+      NodeRuntimeError
+    >;
   };
   readonly store: HarnessChangeStore;
 };
@@ -68,6 +75,20 @@ type PreviewResult = HarnessInstallPreviewResult | HarnessUpdatePreviewResult;
 type ConfirmResult = HarnessInstallConfirmResult | HarnessUpdateConfirmResult;
 
 type Parser<TValue> = { readonly parse: (value: unknown) => TValue };
+
+/** An answer the Node builds must match its own result schema. */
+const parsedAnswer = <TValue>(
+  schema: Parser<TValue>,
+  value: unknown,
+): Effect.Effect<TValue, NodeRuntimeError> =>
+  Effect.try({
+    catch: () =>
+      makeNodeRuntimeError(
+        "internal_error",
+        "The Node built a CLI install answer its own schema rejects.",
+      ),
+    try: () => schema.parse(value),
+  });
 
 const PREVIEW: Record<
   ChangeKind,

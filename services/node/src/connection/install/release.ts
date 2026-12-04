@@ -1,4 +1,4 @@
-import { isNewer } from "../system/index.js";
+import { isNewer } from "../version/index.js";
 
 /** How old a release must be before the Node installs it. */
 export const MINIMUM_RELEASE_AGE_DAYS = 7;

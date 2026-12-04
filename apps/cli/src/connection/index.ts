@@ -25,7 +25,6 @@ export {
   runExecutorsList,
   runExecutorsShow,
 } from "./executors/index.js";
-export { runConnectionInstall, runConnectionUpdate } from "./harness-change.js";
 export { runVendorLogin } from "./login.js";
 export {
   describeConnection,
@@ -40,6 +39,8 @@ export {
 } from "./resolve.js";
 export {
   runConnectionDetect,
+  runConnectionInstall,
+  runConnectionUpdate,
   runConnectionUpdatePolicySet,
   runSetup,
 } from "./system.js";

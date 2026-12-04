@@ -55,6 +55,7 @@ const SOURCE_PATHS = {
   sdkDiscovery: "packages/sdk/src/discovery/discovery.ts",
   sdkGithub: "packages/sdk/src/github/github.ts",
   sdkGoal: "packages/sdk/src/goal/goal.ts",
+  sdkHarnessChange: "packages/sdk/src/connection/harness-change.ts",
   sdkHold: "packages/sdk/src/hold/hold.ts",
   sdkInbox: "packages/sdk/src/inbox/inbox.ts",
   sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
@@ -412,6 +413,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkCall: RequiredSource;
  *   sdkContainer: RequiredSource;
  *   sdkConnection: RequiredSource;
+ *   sdkHarnessChange: RequiredSource;
  *   sdkDiscovery: RequiredSource;
  *   sdkHold: RequiredSource;
  *   sdkInbox: RequiredSource;
@@ -2271,6 +2273,7 @@ const loadFeatureSdkSources = (read) => ({
   sdkBoard: read(SOURCE_PATHS.sdkBoard),
   sdkGithub: read(SOURCE_PATHS.sdkGithub),
   sdkGoal: read(SOURCE_PATHS.sdkGoal),
+  sdkHarnessChange: read(SOURCE_PATHS.sdkHarnessChange),
   sdkNodeUpdate: read(SOURCE_PATHS.sdkNodeUpdate),
   sdkPairing: read(SOURCE_PATHS.sdkPairing),
   sdkPrincipal: read(SOURCE_PATHS.sdkPrincipal),
@@ -2372,6 +2375,7 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkApproval",
   "sdkCall",
   "sdkConnection",
+  "sdkHarnessChange",
   "sdkContainer",
   "sdkDiscovery",
   "sdkHold",
@@ -2499,6 +2503,7 @@ const featureSdkClients = (required) => [
   [required.sdkBoard, "BoardClient"],
   [required.sdkGithub, "GithubClient"],
   [required.sdkGoal, "GoalClient"],
+  [required.sdkHarnessChange, "HarnessChangeClient"],
   [required.sdkPairing, "PairingClient"],
   [required.sdkPrincipal, "PrincipalClient"],
   [required.sdkReach, "ReachClient"],

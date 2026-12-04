@@ -2,13 +2,13 @@ import { dirname, join, sep } from "node:path";
 
 import type {
   ConnectionExecutor,
+  DetectedExecutor,
   HarnessChangeBlockedReason,
 } from "@maiaos/protocol";
 import { Effect, Option } from "effect";
 
 import { VENDOR_FACTS } from "../../harness/registry/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
-import type { VendorCliService } from "../system/index.js";
 
 import type { HarnessInstallerService } from "./npm.js";
 import { npmInstallArguments } from "./npm.js";
@@ -33,10 +33,18 @@ export type PlanOutcome =
     }
   | { readonly plan: ChangePlan; readonly state: "ready" };
 
+/** Finds a CLI and reads its `--version` alone, as the Node's vendor CLI reader does. */
+export type VersionProbe = {
+  readonly detect: (
+    executor: ConnectionExecutor,
+    options: { readonly versionOnly: true },
+  ) => Effect.Effect<Pick<DetectedExecutor, "binary">>;
+};
+
 export type PlanServices = {
   readonly installer: HarnessInstallerService;
   readonly now: Effect.Effect<Date>;
-  readonly vendorCli: VendorCliService;
+  readonly vendorCli: VersionProbe;
 };
 
 /** The per-user bin folders npm can own, as the Node's lookup also searches them. */

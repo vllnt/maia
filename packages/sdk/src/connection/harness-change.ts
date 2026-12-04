@@ -1,10 +1,16 @@
 import {
   type ConnectionExecutor,
   type HarnessInstallConfirmParameters,
+  type HarnessInstallConfirmResult,
   harnessInstallConfirmResultSchema,
   type HarnessInstallPreviewParameters,
+  type HarnessInstallPreviewResult,
   harnessInstallPreviewResultSchema,
+  type HarnessUpdateConfirmParameters,
+  type HarnessUpdateConfirmResult,
   harnessUpdateConfirmResultSchema,
+  type HarnessUpdatePreviewParameters,
+  type HarnessUpdatePreviewResult,
   harnessUpdatePreviewResultSchema,
 } from "@maiaos/protocol";
 
@@ -12,9 +18,34 @@ import type {
   EffectClient,
   LocalNodeEffectRequester,
 } from "../request/effect.js";
-import { MaiaClientError } from "../request/index.js";
+import {
+  type LocalNodeRequestOptions,
+  MaiaClientError,
+} from "../request/index.js";
 
-import type { ConnectionClient } from "./connection.js";
+/** Plan, then install or update Claude Code or Codex with npm. */
+export type HarnessChangeClient = {
+  /** Runs a previewed CLI install, then approves the installed binary. */
+  readonly confirmHarnessInstall: (
+    parameters: HarnessInstallConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<HarnessInstallConfirmResult>;
+  /** Runs a previewed CLI update, then approves the updated binary. */
+  readonly confirmHarnessUpdate: (
+    parameters: HarnessUpdateConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<HarnessUpdateConfirmResult>;
+  /** The exact release and folder an install would use, or why there is none. */
+  readonly previewHarnessInstall: (
+    parameters: HarnessInstallPreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<HarnessInstallPreviewResult>;
+  /** The exact release an update would install, or why there is none. */
+  readonly previewHarnessUpdate: (
+    parameters: HarnessUpdatePreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<HarnessUpdatePreviewResult>;
+};
 
 type Echo = {
   readonly commandId: string;
@@ -43,8 +74,8 @@ const echoing = <TResult extends Echo>(
   },
 });
 
-type Operations<TError, TKey extends keyof ConnectionClient> = Pick<
-  EffectClient<ConnectionClient, TError>,
+type Operations<TError, TKey extends keyof HarnessChangeClient> = Pick<
+  EffectClient<HarnessChangeClient, TError>,
   TKey
 >;
 
