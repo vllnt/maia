@@ -12,10 +12,11 @@ import {
   type CommandContext,
   type CommandEffect,
   LOCAL_NODE,
-  requireNoArguments,
   writeSuccess,
 } from "../command-line/index.js";
 import type { CliNodeEffect } from "../local-node/index.js";
+
+import { readSmokeRequest, runSmoke, type SmokeRequest } from "./smoke.js";
 
 /** One check that changes nothing; a failed one names the next command to run. */
 export type DoctorCheck = {
@@ -181,9 +182,10 @@ const nodeCheck = (lifecycle: string | undefined): DoctorCheck =>
       }
     : { code: "node", detail: lifecycle, ok: true };
 
-/** Every check; the vendor checks need a Node that answers. */
+/** Every check; the vendor checks, or the smoke when asked, need a Node that answers. */
 const readChecks = (
   context: CommandContext,
+  smoke: SmokeRequest | undefined,
 ): Effect.Effect<readonly DoctorCheck[], never, CliServices> =>
   Effect.gen(function* () {
     const { dependencies, version } = context;
@@ -193,6 +195,8 @@ const readChecks = (
       nodeCheck(lifecycle),
     ];
     if (lifecycle === undefined) return base;
+    if (smoke !== undefined)
+      return [...base, ...(yield* runSmoke(context, smoke))];
     const detected = yield* answer(dependencies.detectConnections?.({}));
     const connections = yield* answer(
       dependencies.listConnections?.({ limit: 100 }),
@@ -203,14 +207,17 @@ const readChecks = (
 /**
  * `maia doctor`: checks, changing nothing, of this CLI, the Node, the vendor CLIs,
  * their accounts and approved executables. Doctor calls no model.
+ * `maia doctor --smoke --project <id> --executor <id>` instead starts a
+ * throwaway Session there, waits for its first reply and archives it
+ * (`runSmoke`): the one check that a Session starts and answers.
  */
 export const runDoctor = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    requireNoArguments(tokens, "Doctor");
-    const checks = yield* readChecks(context);
+    const smoke = readSmokeRequest(tokens);
+    const checks = yield* readChecks(context, smoke);
     const ok = checks.every((check) => check.ok);
     const result: CliDoctorResult = {
       checks: checks.map((check) => ({

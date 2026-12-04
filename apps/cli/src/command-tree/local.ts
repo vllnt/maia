@@ -58,12 +58,13 @@ export const LOCAL_TREE: TreeFragment = {
       },
     ],
     [
-      "doctor",
+      "doctor [--smoke --project <id> --executor <id> [--timeout <duration>]]",
       0,
       "",
-      "Check this installation, the Node and accounts; name each fix.",
+      "Check this installation, the Node and accounts; name each fix. --smoke starts a throwaway Session, waits for its first reply and archives it.",
       {
-        example: "maia doctor",
+        example:
+          "maia doctor --smoke --project <id> --executor codex-cli --timeout 2m",
         kind: "local",
         node: true,
         run: [doctor, "runDoctor"],

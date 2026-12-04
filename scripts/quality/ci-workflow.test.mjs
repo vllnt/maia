@@ -76,6 +76,7 @@ const workflowJobs = [
   "test-node",
   "test-web",
   "client-e2e",
+  "web-e2e",
   "browser-packages",
   "native-host-linux",
   "native-host-macos",
@@ -117,6 +118,7 @@ const gatedJobs = {
   ["test"]: "packages",
   ["test-node"]: "node",
   ["test-web"]: "web",
+  ["web-e2e"]: "journey",
 };
 
 /**
@@ -505,6 +507,7 @@ void test("a pull request run cancels at its first failed gate and a push never 
     "cancel-after-test-node",
     "cancel-after-test-web",
     "cancel-after-client-e2e",
+    "cancel-after-web-e2e",
     "cancel-after-native-host-linux",
     "cancel-after-native-host-macos",
     "cancel-after-release-tarballs",
@@ -599,6 +602,7 @@ void test("every gate runs unless cancelled, so a failed scope job cannot skip i
     "test-node",
     "test-web",
     "client-e2e",
+    "web-e2e",
     "native-host-linux",
     "native-host-macos",
     "release-tarballs",
@@ -731,8 +735,19 @@ void test("the unknown-scope action warns and writes the summary on an unknown s
   assert.equal(known.summary, "");
 });
 
+/** Every output of the scope job but the base. */
+const scopeOutputs = [
+  "client",
+  "journey",
+  "native",
+  "node",
+  "packages",
+  "tested",
+  "web",
+];
+
 void test("an unknown scope treats every scope output as true: every job that reads one starts", () => {
-  const outputs = ["client", "native", "node", "packages", "tested", "web"];
+  const outputs = scopeOutputs;
   scopeDependents().forEach((name) => {
     unknownScopeResults.forEach((result) => {
       // Whatever the scope job left behind, even every output saying skip.
@@ -1530,6 +1545,7 @@ void test("each gated job starts on exactly the scope output it needs", () => {
     `${scopeScript} --include @maiaos/node --github-output node plan`,
     `${scopeScript} --include @maiaos/client --github-output client plan`,
     `${scopeScript} --include @maiaos/web --github-output web plan`,
+    `${scopeScript} --include @maiaos/web --include @maiaos/node --include @maiaos/cli --github-output journey plan`,
     `${scopeScript} --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan`,
   ]);
 });
@@ -1562,6 +1578,7 @@ void test("exactly the test jobs carry the tested-tree condition", () => {
     "test",
     "test-node",
     "test-web",
+    "web-e2e",
   ]);
   // The quality, growth, metrics and result jobs still run on a tested tree.
   [...workflowJobs, "result"].forEach((name) => {
