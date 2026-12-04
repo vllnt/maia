@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
+import type { Turn } from "@maiaos/protocol";
 import { Effect, Exit, Ref } from "effect";
 import { expect } from "vitest";
 
@@ -28,6 +29,7 @@ import { sessionGrantFixture } from "../../testing/session-grants.js";
 import {
   reconcileSessionActivations,
   scheduleNewSessionActivation,
+  startSessionRequest,
 } from "./index.js";
 
 const inspector = RepositoryInspector.of({
@@ -293,6 +295,41 @@ const firstLaunch = (launches: readonly ExecutorSessionActivationInput[]) => {
   if (launch === undefined) throw new Error("No launch was recorded.");
   return launch;
 };
+
+it.effect(
+  "a start a person requests launches with the Node's wake sender for that Session",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* instructionsFixture;
+      const woken: string[] = [];
+      yield* startSessionRequest(
+        {
+          ...fixture.services,
+          queueWake: (sessionId) => (wake) =>
+            Effect.sync((): Turn | undefined => {
+              woken.push(`${sessionId} ${wake.key}`);
+              return;
+            }),
+        },
+        {
+          method: "session.start",
+          parameters: {
+            commandId: "command_start_wake",
+            expectedRevision: "1",
+            sessionId: fixture.sessionId,
+          },
+        },
+      );
+      const { queueWake } = firstLaunch(yield* fixture.launches);
+      if (queueWake === undefined) throw new Error("No wake sender.");
+      yield* queueWake({
+        adopted: false,
+        key: "codex:turn_1:item_1",
+        text: "",
+      });
+      expect(woken).toEqual([`${fixture.sessionId} codex:turn_1:item_1`]);
+    }).pipe(Effect.scoped),
+);
 
 const labelledAt = (projectId: string, revision: string, text: string) =>
   `<maia-project-instructions project="${projectId}" revision="${revision}">\n${text}\n</maia-project-instructions>`;
