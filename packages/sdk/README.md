@@ -117,19 +117,24 @@ openChannel, nextId)`, the same `NodeChangeSource` as the browser's, with
   that is not a whole record reads as `unavailable` with the reason
   `invalid_response` and no `profile`, never as `ready`. The shell sends no
   event: the page calls the read again, and owns the pause and the deadline.
-- `reportShellReady(invoke)` tells the shell that the page mounted. It
-  resolves on the shell's `null` answer and rejects any other.
+  A shell that reaches its Node by pairing (the phone) and holds no
+  credential answers `unavailable` with the reason `not_paired`.
+- `reportShellReady(invoke)` tells the shell that the page mounted, over
+  `shell_ready`. It resolves on the shell's `null` answer and rejects any
+  other.
 - `readShellCapabilities(invoke)` reads which Node service steps the shell
   can offer now, over `shell_capabilities`. It answers a `ShellCapabilities`:
   `nodeService` (the shell ran the Node's own service check and got a whole
-  answer) and `nodeServiceInstalled` (that answer). False means "not known to
-  be available now", not "no service": the shell answers false, false
-  whenever it could not finish its check, also while another read runs. Any
-  answer that is not the whole version 1 record reads false, false, and so
-  does one that says installed without a service the shell could check. The
-  SDK asks once, with no retry and no cache: read it at boot and after a
+  answer), `nodeServiceInstalled` (that answer) and `pairing` (the shell
+  pairs by code and keeps the credential itself; absent reads false). The
+  record's version is `maia.shell/capabilities/v1`. False means "not known
+  to be available now", not "no service": the shell answers false whenever
+  it could not finish its check, also while another read runs. Any answer
+  that is not the whole version 1 record reads every capability false, and
+  so does one that says installed without a service the shell could check.
+  The SDK asks once, with no retry and no cache: read it at boot and after a
   service step, never in a loop. A shell without the command rejects, which
-  a caller treats like false, false.
+  a caller treats like every capability false.
   The record also says `folderPicker`: true when the shell offers its folder
   chooser; an older shell sends no such field, which reads false.
 - `pickShellFolder(invoke)` shows the shell's folder chooser, over
@@ -139,6 +144,14 @@ openChannel, nextId)`, the same `NodeChangeSource` as the browser's, with
   second call rejects with `saturated`); a shell without the command, or
   one that denied the page, rejects with `invalid_request`, and an answer
   that is not a whole record with `invalid_response`.
+- `pairShellNode(invoke, pairing)` pairs a shell with a Node by the one-time
+  code `maia node pair` printed, over `shell_pair`. The SDK checks the origin
+  (loopback or a private IPv4 reach origin) and the code's form before the
+  shell sees them, builds the `node.pairing.redeem` request, and checks the
+  answer; the shell sends it with the code, keeps the credential the Node
+  returns, and answers without it. The SDK drops a credential a shell passes
+  on anyway. A shell that does not answer within 6 seconds rejects with
+  `outcome_unknown`.
 - `readShellUpdateStatus(invoke)` reads what the shell knows about updates,
   over `shell_update_status`: `bundleVersion`, and `pendingBundle`,
   `nativeUpdate` and `fallback`, each `null` when the shell reported none.

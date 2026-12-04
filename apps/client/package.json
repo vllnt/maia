@@ -2,16 +2,14 @@
   "name": "@maiaos/client",
   "version": "0.0.0",
   "private": true,
-  "description": "The shared Expo application for Maia OS: one React Native codebase that renders Maia Node state for the Tauri desktop app today and native iOS and Android builds later.",
+  "description": "The iOS shell of Maia OS: a native host that loads the one web UI (apps/web's static export) and reaches a paired Maia Node over the shell bridge.",
   "keywords": [
     "maia",
     "maiaos",
     "ai-agents",
     "coding-agents",
     "expo",
-    "react-native",
-    "effect",
-    "typescript"
+    "ios"
   ],
   "homepage": "https://github.com/vllnt/maia/tree/main/apps/client#readme",
   "repository": {
@@ -21,47 +19,24 @@
   },
   "license": "MIT",
   "type": "module",
-  "main": "expo-router/entry",
+  "main": "index.ts",
   "engines": {
     "node": "24.22.1"
   },
   "scripts": {
-    "build": "EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1 EXPO_UNSTABLE_TREE_SHAKING=1 expo export --platform web --output-dir dist && node scripts/voice-export-architecture.test.mjs",
-    "dev": "expo start --web",
+    "ios": "expo run:ios",
     "lint": "eslint . --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
-    "test": "node --import ../../scripts/lib/test-environment.mjs --test --test-concurrency=2 scripts/design-system-architecture.test.mjs scripts/serve-export.test.mjs scripts/effect-context-transform.test.ts \"src/**/*.test.ts\"",
-    "test:e2e": "pnpm build && playwright test",
-    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo && tsc --project scripts/tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/scripts.tsbuildinfo"
+    "test": "node --import ../../scripts/lib/test-environment.mjs --test --test-concurrency=2 \"scripts/*.test.mjs\"",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo"
   },
   "dependencies": {
-    "@ai-sdk/gateway": "4.0.64",
-    "@expo/metro-runtime": "57.0.18",
-    "@maiaos/client-core": "workspace:*",
-    "@maiaos/sdk": "workspace:*",
-    "@tamagui/core": "catalog:",
-    "@tauri-apps/api": "2.11.1",
-    "@vllnt/ui-core": "0.1.0-canary.82.shaa49b9bebb928",
-    "@xterm/xterm": "6.0.0",
-    "ai": "7.0.79",
-    "effect": "catalog:",
     "expo": "57.0.32",
-    "expo-linking": "57.0.13",
-    "expo-router": "57.0.30",
     "react": "19.2.3",
     "react-dom": "19.2.3",
-    "react-native": "0.86.3",
-    "react-native-gesture-handler": "2.32.0",
-    "react-native-reanimated": "4.5.1",
-    "react-native-safe-area-context": "5.7.0",
-    "react-native-svg": "15.15.4",
-    "react-native-web": "0.21.2",
-    "react-native-worklets": "0.10.1"
+    "react-native": "0.86.3"
   },
   "devDependencies": {
-    "@axe-core/playwright": "4.12.1",
     "@babel/core": "7.29.7",
-    "@playwright/test": "1.62.1",
-    "@react-native/metro-config": "0.86.3",
     "@types/node": "catalog:",
     "@types/react": "19.2.18",
     "@typescript/native": "catalog:",

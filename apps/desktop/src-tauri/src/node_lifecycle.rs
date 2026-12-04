@@ -32,7 +32,7 @@ const STOP_GRACE: Duration = Duration::from_secs(10);
 const RESTART_INTERVAL: Duration = Duration::from_secs(5);
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const MAX_READY_LINE_BYTES: u64 = 8_192;
-const CAPABILITIES_SCHEMA: &str = "maia.desktop-shell/capabilities/v1";
+const CAPABILITIES_SCHEMA: &str = "maia.shell/capabilities/v1";
 const SERVICE_SHOW_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_SERVICE_SHOW_BYTES: u64 = 65_536;
 /// Each setup step: unpacking and flushing the release is the slow one.
@@ -1554,7 +1554,7 @@ mod tests {
             |installed| serde_json::to_value(ShellCapabilities::answered(installed)).unwrap();
         let expected = |service: bool, installed: bool| {
             serde_json::json!({
-                "schemaVersion": "maia.desktop-shell/capabilities/v1",
+                "schemaVersion": "maia.shell/capabilities/v1",
                 "folderPicker": cfg!(target_os = "macos"),
                 "nodeService": service,
                 "nodeServiceInstalled": installed,

@@ -1,1 +1,0 @@
-export { WorkspaceScopeBoundary } from "./scope";

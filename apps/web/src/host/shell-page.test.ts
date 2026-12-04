@@ -11,6 +11,7 @@ const NO_CAPABILITIES = {
   folderPicker: false,
   nodeService: false,
   nodeServiceInstalled: false,
+  pairing: false,
 };
 
 /** The folder chooser's answer to a cancel, as the shell sends it. */
@@ -96,14 +97,14 @@ const fakeShell = (
           profile: "default",
           state: "ready",
         });
-      if (command === "desktop_ready") return Promise.resolve(READY_ANSWER);
+      if (command === "shell_ready") return Promise.resolve(READY_ANSWER);
       const answer = answers[command];
       if (answer !== undefined) return answer();
       return Promise.reject(new Error(`command ${command} not found`));
     },
     openChannel: () => ({}),
-    request: <T>(_command: string, parameters: Record<string, unknown>) =>
-      request(parameters) as Promise<T>,
+    request: (_command: string, parameters: Record<string, unknown>) =>
+      request(parameters),
   };
   return { bridge, calls, sent };
 };
@@ -247,7 +248,7 @@ describe("the page of a window a shell hosts", () => {
           folderPicker: true,
           nodeService: false,
           nodeServiceInstalled: false,
-          schemaVersion: "maia.desktop-shell/capabilities/v1",
+          schemaVersion: "maia.shell/capabilities/v1",
         }),
     });
     const store = makeShellPageStore(Effect.succeed(shell.bridge));
@@ -284,7 +285,7 @@ describe("the page of a window a shell hosts", () => {
           folderPicker: true,
           nodeService: false,
           nodeServiceInstalled: false,
-          schemaVersion: "maia.desktop-shell/capabilities/v1",
+          schemaVersion: "maia.shell/capabilities/v1",
         }),
     });
     const page = await pageOf(makeShellPageStore(Effect.succeed(busy.bridge)));
@@ -301,8 +302,8 @@ describe("the page of a window a shell hosts", () => {
     const page = await pageOf(makeShellPageStore(Effect.succeed(shell.bridge)));
     const report = page.shell?.reportReady ?? Effect.void;
     await Effect.runPromise(Effect.all([report, report]));
-    expect(shell.calls.filter((call) => call === "desktop_ready")).toEqual([
-      "desktop_ready",
+    expect(shell.calls.filter((call) => call === "shell_ready")).toEqual([
+      "shell_ready",
     ]);
     await page.runtime.dispose();
   });
