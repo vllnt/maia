@@ -20,14 +20,17 @@ export type ConversationRef =
 
 /**
  * The right panel's tab on a Project's page (`?panel=`): Home (its Sessions
- * and goals) by default, Automation (its Agents and Routines), or its
- * Settings. The centre always shows the Project's chat.
+ * and goals) by default, Automation (its Agents and Routines), GitHub (its
+ * repository's pull requests and issues), or its Settings. The centre always
+ * shows the Project's chat.
  */
-export type ProjectView = "automation" | "home" | "settings";
+export type ProjectView = "automation" | "github" | "home" | "settings";
 
 /** The tab a `?panel=` value names; Home for anything else. */
 export const projectViewOf = (panel?: string): ProjectView =>
-  panel === "settings" || panel === "automation" ? panel : "home";
+  panel === "settings" || panel === "automation" || panel === "github"
+    ? panel
+    : "home";
 
 type InWorkspace = { readonly workspaceId: string };
 
