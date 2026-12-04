@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 
-import type { ConnectionExecutor, DetectedExecutor } from "@maiaos/protocol";
+import type {
+  ConnectionDetectResult,
+  ConnectionExecutor,
+  DetectedExecutor,
+} from "@maiaos/protocol";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 import {
   Duration,
@@ -62,8 +66,12 @@ export type VendorCliService = {
    * by file identity, so the service reads an unchanged binary once. None when
    * it cannot read the file.
    */
+  /** The maia a Session runs; never fails, like `detect`. */
+  readonly sessionCli: () => Effect.Effect<SessionCli>;
   readonly sha256: (path: string) => Effect.Effect<Option.Option<string>>;
 };
+
+export type SessionCli = NonNullable<ConnectionDetectResult["sessionCli"]>;
 
 export type VendorCliInput = {
   /** The `-c` overrides every Codex worker launches with to cut its prompt (D-105). */
@@ -450,6 +458,24 @@ const detectWith = (context: Context) =>
     });
   });
 
+/**
+ * The first maia on the Node's PATH, the one a Session's shell and its worker
+ * MCP server run, and whether `maia --version` succeeds with a Session's
+ * variables.
+ */
+const sessionCliWith = (context: Context) =>
+  Effect.fn("VendorCli.sessionCli")(function* () {
+    const found = yield* onNodePath(context, "maia");
+    if (Option.isNone(found)) return { state: "missing" } satisfies SessionCli;
+    const version = yield* run(context, found.value, ["--version"]);
+    return {
+      path: found.value,
+      state: Option.exists(version, ({ exitCode }) => exitCode === 0)
+        ? "ok"
+        : "broken",
+    } satisfies SessionCli;
+  });
+
 const inheritedEnvironment = (
   environment: VendorCliInput["environment"],
 ): Readonly<Record<string, string>> =>
@@ -518,10 +544,12 @@ export const makeVendorCliService = (
     };
     const readers = yield* Semaphore.make(2);
     const detect = detectWith(context);
+    const sessionCli = sessionCliWith(context);
     const cache = yield* Ref.make<ReadonlyMap<string, CachedDigest>>(new Map());
     return {
       detect: (executor, options) =>
         readers.withPermits(1)(detect(executor, options)),
+      sessionCli: () => readers.withPermits(1)(sessionCli()),
       sha256: sha256With(context, cache),
     };
   });

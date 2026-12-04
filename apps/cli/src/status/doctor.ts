@@ -120,6 +120,37 @@ const vendorChecks = (
   );
 };
 
+/** The maia a Session runs; a Node too old to report it adds no check. */
+const sessionCliChecks = (
+  sessionCli: ConnectionDetectResult["sessionCli"],
+): readonly DoctorCheck[] => {
+  const code = "session-cli";
+  switch (sessionCli?.state) {
+    case undefined:
+      return [];
+    case "missing":
+      return [
+        {
+          code,
+          detail: "Sessions find no maia on the Node's PATH",
+          next: "install the Maia CLI on the Node's PATH, then restart the Node",
+          ok: false,
+        },
+      ];
+    case "broken":
+      return [
+        {
+          code,
+          detail: `the maia Sessions run, ${sessionCli.path}, does not start`,
+          next: `fix or remove ${sessionCli.path}, then restart the Node`,
+          ok: false,
+        },
+      ];
+    case "ok":
+      return [{ code, detail: sessionCli.path, ok: true }];
+  }
+};
+
 const nodeChecks = (
   detected: ConnectionDetectResult | undefined,
   connections: ConnectionListResult | undefined,
@@ -137,6 +168,7 @@ const nodeChecks = (
   );
   return [
     ...checks,
+    ...sessionCliChecks(detected.sessionCli),
     ...(usable
       ? []
       : [
@@ -193,7 +225,9 @@ const readChecks = (
       nodeCheck(lifecycle),
     ];
     if (lifecycle === undefined) return base;
-    const detected = yield* answer(dependencies.detectConnections?.({}));
+    const detected =
+      (yield* answer(dependencies.detectConnections?.({ sessionCli: true }))) ??
+      (yield* answer(dependencies.detectConnections?.({})));
     const connections = yield* answer(
       dependencies.listConnections?.({ limit: 100 }),
     );

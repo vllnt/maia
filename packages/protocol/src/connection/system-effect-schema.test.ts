@@ -185,6 +185,50 @@ describe("connection.detect", () => {
     ).toThrow();
   });
 
+  it("lets a client ask for the maia a Session runs, and carries its state", () => {
+    expect(
+      localNodeRequestPayloadSchema.parse({
+        method: "connection.detect",
+        parameters: { sessionCli: true },
+      }),
+    ).toEqual({
+      method: "connection.detect",
+      parameters: { sessionCli: true },
+    });
+    const executors = [
+      {
+        auth: "unknown",
+        binary: { found: false },
+        executableApproved: false,
+        executor: "claude-code",
+      },
+      {
+        auth: "unknown",
+        binary: { found: false },
+        executableApproved: false,
+        executor: "codex-cli",
+      },
+    ];
+    const parse = (sessionCli: unknown) =>
+      detectResult.parse({
+        executors,
+        method: "connection.detect",
+        sessionCli,
+      });
+    expect(
+      parse({ path: "/usr/local/bin/maia", state: "broken" }).sessionCli,
+    ).toEqual({
+      path: "/usr/local/bin/maia",
+      state: "broken",
+    });
+    expect(parse({ state: "missing" }).sessionCli).toEqual({
+      state: "missing",
+    });
+    expect(() => parse({ state: "fine" })).toThrow();
+    expect(() => parse({ path: "/x/maia", state: "missing" })).toThrow();
+    expect(() => parse({ state: "ok" })).toThrow();
+  });
+
   it("is a read the coordinator may call; setup is for a person", () => {
     expect(
       localNodeRequestPayloadSchema.parse({

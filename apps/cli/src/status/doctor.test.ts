@@ -251,3 +251,60 @@ void test("doctor --node checks that Node and labels the checks of this machine"
     /^Maia doctor failed \(Node edge\)\n {2}cli \(this machine\): ok \(1\.0\.0\)\n/u,
   );
 });
+
+/** A doctor run whose Node reports the maia its Sessions run, with ready Codex. */
+const withSessionCli = (
+  sessionCli?: ConnectionDetectResult["sessionCli"],
+  asked: unknown[] = [],
+) =>
+  run(
+    {
+      detectConnections: (parameters) => {
+        asked.push(parameters);
+        return Effect.succeed({
+          ok: true,
+          value: {
+            ...detected(
+              codex({
+                connection: {
+                  connectionId: "connection_01",
+                  name: "codex",
+                  state: "enabled",
+                },
+              }),
+            ),
+            ...(sessionCli === undefined ? {} : { sessionCli }),
+          },
+        });
+      },
+      listConnections: () => Effect.succeed({ ok: true, value: accounts([]) }),
+      readStatus: () => Effect.succeed(NODE_STATUS),
+    },
+    ["doctor"],
+  );
+
+void test("doctor fails on a broken or missing maia a Session would run, in one sentence with the fix", async () => {
+  const asked: unknown[] = [];
+  const broken = await withSessionCli(
+    { path: "/opt/old/bin/maia", state: "broken" },
+    asked,
+  );
+  assert.deepEqual(asked, [{ sessionCli: true }]);
+  assert.equal(broken.code, 70);
+  assert.match(
+    broken.stdout,
+    /session-cli: failed \(the maia Sessions run, \/opt\/old\/bin\/maia, does not start\); next: fix or remove \/opt\/old\/bin\/maia, then restart the Node\n/u,
+  );
+  const missing = await withSessionCli({ state: "missing" });
+  assert.equal(missing.code, 70);
+  assert.match(
+    missing.stdout,
+    /session-cli: failed \(Sessions find no maia on the Node's PATH\); next: install the Maia CLI on the Node's PATH, then restart the Node\n/u,
+  );
+  const ok = await withSessionCli({ path: "/opt/maia/bin/maia", state: "ok" });
+  assert.equal(ok.code, 0);
+  assert.match(ok.stdout, /session-cli: ok \(\/opt\/maia\/bin\/maia\)\n/u);
+  const older = await withSessionCli();
+  assert.equal(older.code, 0);
+  assert.doesNotMatch(older.stdout, /session-cli/u);
+});

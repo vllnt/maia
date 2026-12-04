@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { access, readdir, readFile } from "node:fs/promises";
+import { access, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
@@ -74,6 +74,30 @@ const SHELL_KEYS = new Set([
   "_",
   "__CF_USER_TEXT_ENCODING",
 ]);
+
+describe("the maia a Session runs", () => {
+  it.effect(
+    "is the first maia on the Node's PATH, ok when it starts and broken when it does not",
+    () =>
+      Effect.gen(function* () {
+        const fakes = yield* vendorFakes;
+        const cli = yield* detector(fakes);
+        expect(yield* cli.sessionCli()).toEqual({ state: "missing" });
+        const maia = join(fakes.bin, "maia");
+        yield* Effect.promise(() =>
+          writeFile(maia, "#!/bin/sh\necho 0.1.0\n", { mode: 0o755 }),
+        );
+        expect(yield* cli.sessionCli()).toEqual({ path: maia, state: "ok" });
+        yield* Effect.promise(() =>
+          writeFile(maia, "#!/bin/sh\nexit 126\n", { mode: 0o755 }),
+        );
+        expect(yield* cli.sessionCli()).toEqual({
+          path: maia,
+          state: "broken",
+        });
+      }).pipe(Effect.scoped),
+  );
+});
 
 describe("installed vendor CLI detection", () => {
   it.effect(
