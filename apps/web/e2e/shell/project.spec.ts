@@ -60,12 +60,12 @@ test.describe(
       ).toBeVisible();
       await expect(composer(page)).toBeVisible();
       await showPanel(page);
-      // Owner decision 17, then the owner's Automation tab: Home, Automation, Settings.
+      // Owner decision 17, then the owner's Automation tab and the GitHub tab: Home, Automation, GitHub, Settings.
       await expect(
         rightPanel(page)
           .getByRole("tablist", { name: "Right panel tabs" })
           .getByRole("tab"),
-      ).toHaveText(["Home", "Automation", "Settings"]);
+      ).toHaveText(["Home", "Automation", "GitHub", "Settings"]);
       await expect(
         rightPanel(page).getByRole("tab", { exact: true, name: "Home" }),
       ).toHaveAttribute("aria-selected", "true");

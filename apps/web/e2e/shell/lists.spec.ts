@@ -60,9 +60,57 @@ const linkTexts = (scope: Locator) =>
       ),
     );
 
-const expectEachOnce = async (scope: Locator, names: readonly string[]) => {
+/**
+ * In the page: the text of every link of a windowed list, which renders the
+ * rows near its viewport. It scrolls the list's scroller from the top to the
+ * end, half a screen at a time, and keeps each link once by its address; a
+ * link twice on one screen counts twice.
+ */
+const readWindowed = async (root: Element) => {
+  const scrollerOf = (element: Element | null): Element | undefined => {
+    if (element === null) return undefined;
+    return /auto|scroll/u.test(getComputedStyle(element).overflowY)
+      ? element
+      : scrollerOf(element.parentElement);
+  };
+  const scroller = scrollerOf(root.parentElement) ?? root;
+  const seen = new Map<string, string>();
+  const twice: string[] = [];
+  const read = () => {
+    const hrefs = new Set<string>();
+    root.querySelectorAll("a").forEach((link) => {
+      const href = link.getAttribute("href") ?? "";
+      const text = `${link.textContent ?? ""} ${link.getAttribute("title") ?? ""}`;
+      if (hrefs.has(href)) twice.push(text);
+      hrefs.add(href);
+      seen.set(href, text);
+    });
+  };
+  const step = async (): Promise<void> => {
+    await new Promise((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+    });
+    read();
+    if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1)
+      return;
+    scroller.scrollTop += scroller.clientHeight / 2;
+    return step();
+  };
+  scroller.scrollTop = 0;
+  await step();
+  return [...seen.values(), ...twice];
+};
+
+const expectEachOnce = async (
+  scope: Locator,
+  names: readonly string[],
+  windowed = false,
+) => {
   // A row that holds a number padded to three digits never contains another.
-  const { missing, twice } = tally(await linkTexts(scope), names);
+  const texts = windowed
+    ? await scope.evaluate(readWindowed)
+    : await linkTexts(scope);
+  const { missing, twice } = tally(texts, names);
   expect(
     {
       missing: missing.slice(0, 10),
@@ -85,7 +133,7 @@ test.describe(
         name: "Sessions",
       });
       await expect(sessions.getByRole("link").first()).toBeVisible();
-      await expectEachOnce(sessions, loadNames("Session", LONG_TITLE));
+      await expectEachOnce(sessions, loadNames("Session", LONG_TITLE), true);
       expectQuiet(watched);
     });
 

@@ -64,3 +64,4 @@ export {
   useTerminalRead,
   webLinkOf,
 } from "./panes";
+export { HomeSection } from "./project";

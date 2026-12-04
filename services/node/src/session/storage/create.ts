@@ -42,6 +42,7 @@ import {
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
 import { markSessionActivity } from "../activity/index.js";
+import { ensureDefaultSubscription } from "../parent-wake/storage/index.js";
 import {
   capsAdmitChildAt,
   requireSessionChildCaps,
@@ -569,6 +570,24 @@ type PersistInput = Pick<
   readonly worktree?: CreateSessionWorktree;
 };
 
+/**
+ * Links a new Session to its parent, if any: its lineage, its delegation, and
+ * the default subscription a parent that opted in to its children's wakes
+ * holds on it (SUB-1), all in the create transaction.
+ */
+const linkSessionParent = (
+  database: DatabaseSync,
+  input: Pick<PersistInput, "delegation" | "recordedAt" | "session">,
+  lineage: SessionLineage,
+): void => {
+  insertSessionLineage(database, input.session.id, lineage);
+  insertSessionDelegation(database, input.session, input.delegation);
+  ensureDefaultSubscription(database, {
+    childSessionId: input.session.id,
+    recordedAt: input.recordedAt,
+  });
+};
+
 /** A child is work under its parent: a person's pause there admits that person alone (D-364). */
 const requireChildUnderPause = (
   database: DatabaseSync,
@@ -608,7 +627,7 @@ export const persistSessionAndMailbox = (
   database: DatabaseSync,
   input: PersistInput,
 ): void => {
-  const { delegation, parameters, recordedAt, session, worktree } = input;
+  const { parameters, recordedAt, session, worktree } = input;
   requireChildUnderPause(database, input);
   requireUnchangedWorkspace(database, session);
   requireSessionAdmission(database, session);
@@ -616,8 +635,7 @@ export const persistSessionAndMailbox = (
   requireManagerSlotIfClaimed(database, input, lineage);
   insertExecutorBindingIfAny(database, session, recordedAt);
   insertSession(database, session, parameters);
-  insertSessionLineage(database, session.id, lineage);
-  insertSessionDelegation(database, session, delegation);
+  linkSessionParent(database, input, lineage);
   if (worktree !== undefined)
     insertSessionWorktree(database, {
       recordedAt,
