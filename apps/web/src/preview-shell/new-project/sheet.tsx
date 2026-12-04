@@ -54,7 +54,7 @@ const Field = ({
         {aside}
       </div>
       {problem === undefined ? null : (
-        <p className={cn(META_TEXT, TONE_TEXT.failed)}>{problem}</p>
+        <p className={cn(META_TEXT, TONE_TEXT.broken)}>{problem}</p>
       )}
     </div>
   );

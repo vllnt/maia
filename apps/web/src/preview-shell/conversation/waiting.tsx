@@ -1,5 +1,6 @@
 import { hoverTextOf } from "../../words";
 import { ShellLink as Link } from "../navigation";
+import { TONE_TEXT } from "../settings";
 
 import type { WaitingSession } from "./lookup";
 import { ExecutorMark } from "./marks";
@@ -13,9 +14,9 @@ export type WaitingProps = {
 };
 
 /** A reason's colour: yellow while the Session waits on the person, red once it broke. */
-const TONE_TEXT: Readonly<Record<WaitingSession["tone"], string>> = {
-  failed: "text-[oklch(var(--status-failed-text))]",
-  "needs-you": "text-[oklch(var(--status-needs-you))]",
+const REASON_TEXT: Readonly<Record<WaitingSession["tone"], string>> = {
+  failed: TONE_TEXT.broken,
+  "needs-you": TONE_TEXT["needs-you"],
 };
 
 const ROW =
@@ -50,7 +51,7 @@ export const Waiting = ({ hrefOf, onOpenSession, sessions }: WaitingProps) => {
                 {title}
               </span>
               <span
-                className={`min-w-0 max-w-[45%] truncate ${TONE_TEXT[tone]}`}
+                className={`min-w-0 max-w-[45%] truncate ${REASON_TEXT[tone]}`}
                 title={hoverTextOf(line, detail)}
               >
                 {line}

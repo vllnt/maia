@@ -96,3 +96,7 @@ export const terminalIsInteractive = (): boolean =>
 
 /** Standard input is a terminal, so reading it would wait for a person to type. */
 export const standardInputIsTerminal = (): boolean => isTerminal(process.stdin);
+
+/** Standard output is a terminal, so status words may take colour. */
+export const standardOutputIsTerminal = (): boolean =>
+  isTerminal(process.stdout);

@@ -2,13 +2,8 @@
 
 import { cn } from "@vllnt/ui";
 
-import {
-  ActionButton,
-  ConfirmDialog,
-  META_TEXT,
-  SECONDARY,
-  TONE_TEXT,
-} from "../settings";
+import { ActionButton, ConfirmDialog, META_TEXT, SECONDARY } from "../settings";
+import { TONE_TEXT } from "../settings";
 import type { FlowControls, FlowState } from "../skills";
 
 const BUSY: Partial<Record<FlowState["step"], string>> = {
@@ -33,7 +28,7 @@ export const FlowOutcome = ({
   if (state.step === "failed")
     return (
       <div className={cn(META_TEXT, className)} role="alert">
-        <p className={TONE_TEXT.failed}>{state.text}</p>
+        <p className={TONE_TEXT.broken}>{state.text}</p>
         {state.detail === undefined ? null : (
           <details className={cn("mt-1", SECONDARY)}>
             <summary className="cursor-pointer select-none">
@@ -48,7 +43,7 @@ export const FlowOutcome = ({
     );
   if (state.step === "review" && state.review.blocked !== undefined)
     return (
-      <p className={cn(META_TEXT, TONE_TEXT.failed, className)} role="alert">
+      <p className={cn(META_TEXT, TONE_TEXT.broken, className)} role="alert">
         {state.review.blocked}
       </p>
     );

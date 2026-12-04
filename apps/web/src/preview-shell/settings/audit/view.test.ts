@@ -128,8 +128,8 @@ describe("an empty list", () => {
 
 describe("a row", () => {
   it("names the result in words with a tone", () => {
-    expect(resultView("done")).toEqual({ label: "Done", tone: "done" });
-    expect(resultView("failed").tone).toBe("failed");
+    expect(resultView("done")).toEqual({ label: "Done", tone: "ok" });
+    expect(resultView("failed").tone).toBe("broken");
     expect(resultView("refused").label).toBe("Refused");
   });
 

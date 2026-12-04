@@ -1,5 +1,6 @@
 import { STATE_WORDS } from "../../words";
 import { AsciiSpinner } from "../ascii";
+import { TONE_TEXT } from "../settings";
 
 import type { RowDot } from "./session-row";
 
@@ -18,7 +19,7 @@ export const StatusDot = ({ dot }: { readonly dot: RowDot }) => {
       return (
         <span
           aria-hidden="true"
-          className={`${DOT} rounded-full bg-[oklch(var(--status-needs-you))]`}
+          className={`${DOT} rounded-full bg-current ${TONE_TEXT["needs-you"]}`}
         />
       );
 
@@ -26,7 +27,7 @@ export const StatusDot = ({ dot }: { readonly dot: RowDot }) => {
       return (
         <span
           aria-hidden="true"
-          className={`${DOT} rounded-full bg-[oklch(var(--status-done))]`}
+          className={`${DOT} rounded-full bg-current ${TONE_TEXT.ok}`}
         />
       );
 
@@ -34,7 +35,7 @@ export const StatusDot = ({ dot }: { readonly dot: RowDot }) => {
       return (
         <svg
           aria-hidden="true"
-          className={`${DOT} text-[oklch(var(--status-failed))]`}
+          className={`${DOT} ${TONE_TEXT.broken}`}
           fill="currentColor"
           stroke="currentColor"
           strokeLinejoin="round"
@@ -59,7 +60,7 @@ export const StatusDot = ({ dot }: { readonly dot: RowDot }) => {
       return (
         <span
           aria-hidden="true"
-          className={`${DOT} rounded-full border-[1.5px] border-[oklch(var(--status-ring))]`}
+          className={`${DOT} rounded-full border-[1.5px] border-current ${TONE_TEXT.off}`}
         />
       );
   }
