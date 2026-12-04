@@ -197,7 +197,7 @@ const MAX_TIMEOUT_SECONDS = 3600;
 const SMOKE_PROMPT = "Reply with the single word: ok.";
 const SMOKE_TITLE = "maia doctor smoke";
 const USAGE =
-  "Doctor takes no arguments, or --smoke --project <id> --executor <id> [--timeout <duration>].";
+  "Doctor takes no arguments, or --smoke --project <id> --harness <executor-id> [--timeout <duration>].";
 
 const readTimeout = (value: string | undefined): number =>
   value === undefined
@@ -205,7 +205,7 @@ const readTimeout = (value: string | undefined): number =>
     : readDuration(value, "--timeout", { max: MAX_TIMEOUT_SECONDS, min: 1 });
 
 /**
- * `--smoke --project <id> --executor <id> [--timeout <duration>]`, or
+ * `--smoke --project <id> --harness <executor-id> [--timeout <duration>]`, or
  * nothing for the plain checks. An option of the smoke without `--smoke`
  * fails, so a typo never runs the plain checks in its place.
  */
@@ -215,20 +215,20 @@ const readSmokeRequest = (
   if (tokens.length === 0) return undefined;
   const parsed = parseOptions(
     tokens,
-    new Set(["--executor", "--project", "--timeout"]),
+    new Set(["--harness", "--project", "--timeout"]),
     new Set(["--smoke"]),
   );
   if (parsed.positionals.length > 0 || !parsed.flags.has("--smoke"))
     throw new CliArgumentError(USAGE);
   const projectId = parsed.options.get("--project");
-  const executor = parsed.options.get("--executor");
+  const executor = parsed.options.get("--harness");
   if (projectId === undefined || executor === undefined)
     throw new CliArgumentError(
-      "Option '--smoke' needs '--project' and '--executor'.",
+      "Option '--smoke' needs '--project' and '--harness'.",
     );
   if (!sessionExecutorKindSchema.safeParse(executor).success)
     throw new CliArgumentError(
-      "Option '--executor' must be an executor id, such as codex-cli or claude-code.",
+      "Option '--harness' must be an executor id, such as codex-cli or claude-code.",
     );
   const timeoutSeconds = readTimeout(parsed.options.get("--timeout"));
   return { executor, projectId, timeoutSeconds };
@@ -382,7 +382,7 @@ const readChecks = (
 /**
  * `maia doctor`: checks, changing nothing, of this CLI, the Node, the vendor CLIs,
  * their accounts and approved executables. Doctor calls no model.
- * `maia doctor --smoke --project <id> --executor <id>` instead starts a
+ * `maia doctor --smoke --project <id> --harness <executor-id>` instead starts a
  * throwaway Session there, waits for its first reply and archives it
  * (`runSmoke`): the one check that a Session starts and answers.
  */

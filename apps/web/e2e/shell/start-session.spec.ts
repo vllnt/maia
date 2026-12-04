@@ -131,7 +131,7 @@ const smoke = async (stack: Bare) =>
     "--smoke",
     "--project",
     stack.seeded.web.projectId,
-    "--executor",
+    "--harness",
     EXECUTOR_IDS.codex,
     "--timeout",
     "60s",

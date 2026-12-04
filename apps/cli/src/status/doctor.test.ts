@@ -258,7 +258,7 @@ const SMOKE = [
   "--smoke",
   "--project",
   "project_01",
-  "--executor",
+  "--harness",
   "codex-cli",
   "--timeout",
   "5s",
@@ -405,7 +405,7 @@ void test("doctor takes the smoke's options only with --smoke, and --smoke needs
     "--smoke",
     "--project",
     "p",
-    "--executor",
+    "--harness",
     "Not An Id",
   ]);
   assert.equal(badExecutor.code, 64);
