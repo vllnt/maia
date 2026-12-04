@@ -2042,7 +2042,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     const ANSWER_OK: &str = r#"printf '%s\n' '{"ok":true,"result":{}}'"#;
     #[cfg(target_os = "macos")]
-    const REMOVE_REFUSED: &str = r#"printf '%s\n' '{"error":{"code":"service_failed","message":"launchctl bootout failed"},"ok":false}' >&2; exit 70"#;
+    const REMOVE_REFUSED: &str = r#"printf '%s\n' '{"error":{"code":"service_failed","message":"the service manager refused the removal"},"ok":false}' >&2; exit 70"#;
 
     /// A home launcher that logs each call to `calls` beside it and answers
     /// `service show` with `show`, `service install` with ok and `service
