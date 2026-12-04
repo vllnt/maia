@@ -64,6 +64,10 @@ import {
   goalResultEffectSchema,
 } from "../goal/effect-schema.js";
 import {
+  harnessInstallRequestEffectSchema,
+  harnessInstallResultEffectSchema,
+} from "../harness/install/effect-schema.js";
+import {
   installedHarnessListResultEffectSchema,
   installedHarnessRequestPayloadEffectSchema,
 } from "../harness/installed/effect-schema.js";
@@ -111,6 +115,10 @@ import {
   principalRequestEffectSchema,
   principalResultEffectSchema,
 } from "../principal/effect-schema.js";
+import {
+  projectPageRequestEffectSchema,
+  projectPageResultEffectSchema,
+} from "../project-page/effect-schema.js";
 import {
   projectWorkspaceRequestPayloadEffectSchema,
   projectWorkspaceSuccessResultEffectSchema,
@@ -176,6 +184,10 @@ import {
   projectGuardRequestEffectSchema,
   projectGuardResultEffectSchema,
 } from "../session-guard/effect-schema.js";
+import {
+  sessionToolsRequestPayloadEffectSchema,
+  sessionToolsShowResultEffectSchema,
+} from "../session-tool/effect-schema.js";
 import {
   skillsSyncRequestEffectSchema,
   skillsSyncResultEffectSchema,
@@ -246,6 +258,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   approvalRequestEffectSchema,
   invocationContextRequestPayloadEffectSchema,
   installedHarnessRequestPayloadEffectSchema,
+  harnessInstallRequestEffectSchema,
   Schema.Struct({
     method: Schema.Literal("node.status"),
     parameters: emptyParametersEffectSchema,
@@ -286,9 +299,11 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   runLedgerRequestEffectSchema,
   projectGuardRequestEffectSchema,
   projectWorkspaceRequestPayloadEffectSchema,
+  projectPageRequestEffectSchema,
   providerRequestPayloadEffectSchema,
   runtimeRequestPayloadEffectSchema,
   secretOperationRequestEffectSchema,
+  sessionToolsRequestPayloadEffectSchema,
   sessionRequestPayloadEffectSchema,
   sessionPlacementShowRequestEffectSchema,
   sessionDefaultsShowRequestEffectSchema,
@@ -621,6 +636,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof approvalResultEffectSchema,
   typeof invocationContextSuccessResultEffectSchema,
   typeof installedHarnessListResultEffectSchema,
+  typeof harnessInstallResultEffectSchema,
   typeof localNodeStatusResultEffectSchema,
   typeof localNodeShutdownResultEffectSchema,
   typeof monitorBootstrapCreateResultEffectSchema,
@@ -646,9 +662,11 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof runLedgerResultEffectSchema,
   typeof projectGuardResultEffectSchema,
   typeof projectWorkspaceSuccessResultEffectSchema,
+  typeof projectPageResultEffectSchema,
   typeof providerPoolListResultEffectSchema,
   typeof runtimeProbeResultEffectSchema,
   typeof secretOperationResultEffectSchema,
+  typeof sessionToolsShowResultEffectSchema,
   typeof sessionSuccessResultEffectSchema,
   typeof sessionPlacementShowResultEffectSchema,
   typeof sessionDefaultsShowResultEffectSchema,
@@ -680,6 +698,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     approvalResultEffectSchema,
     invocationContextSuccessResultEffectSchema,
     installedHarnessListResultEffectSchema,
+    harnessInstallResultEffectSchema,
     localNodeStatusResultEffectSchema,
     localNodeShutdownResultEffectSchema,
     monitorBootstrapCreateResultEffectSchema,
@@ -705,9 +724,11 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     runLedgerResultEffectSchema,
     projectGuardResultEffectSchema,
     projectWorkspaceSuccessResultEffectSchema,
+    projectPageResultEffectSchema,
     providerPoolListResultEffectSchema,
     runtimeProbeResultEffectSchema,
     secretOperationResultEffectSchema,
+    sessionToolsShowResultEffectSchema,
     sessionSuccessResultEffectSchema,
     sessionPlacementShowResultEffectSchema,
     sessionDefaultsShowResultEffectSchema,

@@ -30,7 +30,7 @@ import { conversationOf, turnOf } from "./conversation";
 import { agentEntryOf, routineBoardOf } from "./entries";
 import type { ProjectBoard } from "./goals";
 import { type ModelLists, pickerOptionsOf } from "./models";
-import { managerOf, projectOf } from "./project";
+import { managerOf, projectOf, type TurnWords } from "./project";
 import { sessionRowOf } from "./rows";
 
 /** One Workspace of the Node (`container.index.list`) and the Projects it groups. */
@@ -69,7 +69,7 @@ export type LiveSnapshot = {
   /** The clock at the read, in milliseconds: ages count from it. */
   readonly readAt: number;
   /** The first line of each completed turn's answer the page read, by turn id. */
-  readonly results?: ReadonlyMap<string, string>;
+  readonly results?: ReadonlyMap<string, TurnWords>;
   readonly routines?: readonly Routine[];
   /** The newest page of every Routine's fires (`routine.runs`), newest first; absent when the Node refused it. */
   readonly runs?: readonly RoutineFire[];
@@ -186,13 +186,16 @@ const transcriptStates = (transcripts: readonly LiveTranscript[]) => {
 /** Why the Session's latest turn failed, when the page read it. */
 const failedTurnOf = (
   { session }: SessionEntry,
-  results: ReadonlyMap<string, string>,
+  results: ReadonlyMap<string, TurnWords>,
 ) => {
   const words =
     session.latestTurnState === "failed" && session.latestTurnId !== undefined
       ? results.get(session.latestTurnId)
       : undefined;
-  return words === undefined ? {} : { turnFailure: words };
+  if (words === undefined) return {};
+  return typeof words === "string"
+    ? { turnFailure: words }
+    : { turnFailure: words.message, turnFailureCode: words.code };
 };
 
 const turnIdOf = (turnId: string | undefined) =>
@@ -202,7 +205,7 @@ const turnIdOf = (turnId: string | undefined) =>
 const sessionStates = (
   entries: readonly SessionEntry[],
   transcripts: readonly LiveTranscript[],
-  results: ReadonlyMap<string, string> = new Map(),
+  results: ReadonlyMap<string, TurnWords> = new Map(),
 ) => {
   const running = new Map(
     transcripts

@@ -21,25 +21,61 @@ export const SERVICE_TEMPORARY =
 const answer = (exitCode: number, stdout = "", stderr = "") =>
   Effect.succeed({ exitCode, stderr, stdout });
 
+/** The manager's services: those it holds, and the reads left before it drops each one it stops. */
+type Held = {
+  readonly loaded: Set<string>;
+  readonly refuseLoad: boolean;
+  readonly stopping: Map<string, number>;
+  readonly stopReads: number;
+};
+
+/** One read of a stopping service's state: the last one finds it gone. */
+const readStopping = ({ loaded, stopping }: Held, label: string) => {
+  const left = stopping.get(label);
+  if (left === undefined) return;
+  if (left > 1) {
+    stopping.set(label, left - 1);
+    return;
+  }
+  stopping.delete(label);
+  loaded.delete(label);
+};
+
+/** A `bootout`: at once, or after `stopReads` reads, as launchd answers before the job has ended. */
+const bootOut = ({ loaded, stopping, stopReads }: Held, label: string) => {
+  if (stopReads > 0) stopping.set(label, stopReads);
+  else loaded.delete(label);
+};
+
 /** What the manager answers to one request, and the services it then holds. */
 const respond = (
-  loaded: Set<string>,
-  refuseLoad: boolean,
+  held: Held,
   [verb, target = "", path = ""]: readonly string[],
 ) => {
   const label = basename(target);
   if (verb === "print") {
-    return loaded.has(label)
+    readStopping(held, label);
+    return held.loaded.has(label)
       ? answer(0, `${target} = {\n\tstate = running\n\n\tpid = 4242\n}\n`)
       : answer(113, "", "Could not find service.\n");
   }
-  if (verb === "bootstrap" && refuseLoad) {
+  if (verb === "bootstrap" && held.refuseLoad) {
     return answer(5, "", "Bootstrap failed: 5: Input/output error\n");
   }
-  if (verb === "bootstrap") loaded.add(basename(path, ".plist"));
-  if (verb === "bootout") loaded.delete(label);
+  if (verb === "bootstrap") held.loaded.add(basename(path, ".plist"));
+  if (verb === "bootout") bootOut(held, label);
   return answer(0);
 };
+
+const heldOf = (options: {
+  readonly refuseLoad?: true;
+  readonly stopReads?: number;
+}): Held => ({
+  loaded: new Set<string>(),
+  refuseLoad: options.refuseLoad === true,
+  stopping: new Map<string, number>(),
+  stopReads: options.stopReads ?? 0,
+});
 
 /**
  * A service manager that holds its services in memory. It answers the four
@@ -50,15 +86,17 @@ const respond = (
 export const fakeServiceManager = (
   options: {
     readonly refuseLoad?: true;
+    /** Reads of its state for which a stopped service still shows as loaded. */
+    readonly stopReads?: number;
     readonly temporaryAnswer?: { exitCode: number; stdout: string };
     readonly temporaryDirectory?: string;
   } = {},
 ) => {
   const calls: string[][] = [];
-  const loaded = new Set<string>();
+  const held = heldOf(options);
   const run = (arguments_: readonly string[]) => {
     calls.push([...arguments_]);
-    return respond(loaded, options.refuseLoad === true, arguments_);
+    return respond(held, arguments_);
   };
   const { exitCode, stdout } = options.temporaryAnswer ?? {
     exitCode: 0,
@@ -70,7 +108,7 @@ export const fakeServiceManager = (
       ServiceManager,
       ServiceManager.of({ run, temporaryDirectory: answer(exitCode, stdout) }),
     ),
-    loaded,
+    loaded: held.loaded,
     /** The requests that change something. */
     writes: () => calls.filter(([verb]) => verb !== "print"),
   };

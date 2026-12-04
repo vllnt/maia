@@ -14,6 +14,7 @@ export { useLiveSource } from "./live-source";
 export type { Loaded, Put, Resource } from "./resource";
 export { LOADING, makeResource, readsOf, stepOf, store } from "./resource";
 export type { HostPage, NodeChoice } from "./shell-page";
+export type { UpdateCard } from "./update";
 export type { BootScreen, SessionGate } from "./use-boot";
 export { useBootScreen, useSessionGate } from "./use-boot";
 export type { Command, CommandState } from "./use-command";

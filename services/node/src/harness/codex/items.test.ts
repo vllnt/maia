@@ -22,6 +22,7 @@ import {
 import { makeSessionTestDatabase } from "../../testing/database.js";
 import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { CodexItemStream, CodexTurnUsage } from "./items.js";
 import { openCodexConversation } from "./session.js";
@@ -492,7 +493,7 @@ const throughAppServer = (name: string, interrupt: boolean) =>
       const conversation = yield* openCodexConversation({
         activation: activation(root),
         dependencies: {
-          environment: Object.fromEntries([["PATH", process.env.PATH ?? ""]]),
+          environment: Object.fromEntries([["PATH", "/usr/bin:/bin"]]),
           fileSystem,
           maiaVersion: "0.0.0",
           manager: makeTestProcessResourceManager().manager,
@@ -507,6 +508,12 @@ const throughAppServer = (name: string, interrupt: boolean) =>
               executable: process.execPath,
               prefixArguments: [driverPath, join(FIXTURES, `${name}.jsonl`)],
             }),
+          sessionCredential: () =>
+            Effect.succeed({
+              ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
+              ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+            }),
+          workerCli: ownWorkerCli(process.execPath),
         },
         items,
       });

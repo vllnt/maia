@@ -70,7 +70,12 @@ process.stdin.on("data", (chunk) => {
       const fail = (error, willRetry, id = turnId()) => send({ method: "error", params: { error, threadId: "thread_01", turnId: id, willRetry } });
       const refusedRetry = { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } }, message: "Reconnecting... 1/5" };
       const lostRetry = { codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" };
-      if (mode === "unauthorized") {
+      if (mode === "unknown-model") {
+        // Codex 0.170's words for a model no provider in its configuration serves.
+        const unknown = { codexErrorInfo: "modelNotFound", message: "unknown provider for model gpt-5.5" };
+        fail(unknown, false);
+        send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: unknown, id: "turn_native", status: "failed" } } });
+      } else if (mode === "unauthorized") {
         const refused = { codexErrorInfo: "other", message: "unexpected status 401 Unauthorized: Incorrect API key provided: sk-test-1234" };
         fail(refused, false);
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: refused, id: "turn_native", status: "failed" } } });
@@ -117,6 +122,14 @@ process.stdin.on("data", (chunk) => {
       send({ id: message.id, result: { reviewThreadId: message.params.threadId, turn: { id: turnId(), status: "inProgress" } } });
       send({ method: "item/completed", params: { item: { id: "item_review", text: "no findings", type: "agentMessage" } } });
       send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "completed" } } });
+    } else if (message.method === "thread/compact/start") {
+      // Codex answers an empty result and runs the compaction as a turn of its own.
+      const compaction = { id: "item_compaction", type: "contextCompaction" };
+      send({ id: message.id, result: {} });
+      send({ method: "turn/started", params: { threadId: message.params.threadId, turn: { id: "turn_compaction", status: "inProgress" } } });
+      send({ method: "item/started", params: { item: compaction, threadId: message.params.threadId, turnId: "turn_compaction" } });
+      send({ method: "item/completed", params: { item: compaction, threadId: message.params.threadId, turnId: "turn_compaction" } });
+      send({ method: "turn/completed", params: { threadId: message.params.threadId, turn: { id: "turn_compaction", status: "completed" } } });
     } else if (message.method === "turn/interrupt") {
       if (mode === "dying-auth") process.exit(1);
       send({ id: message.id, result: {} });

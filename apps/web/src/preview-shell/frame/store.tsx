@@ -25,6 +25,8 @@ export type DraftStore = {
  * right panel).
  */
 export type PreviewStore = {
+  /** Reads what a Session takes and the files a person picks; absent where no message can carry files. */
+  readonly attachments?: ShellSource["attachments"];
   /** Removes a queued message on `route`; absent where nothing can. */
   readonly cancelQueued?: ShellSource["cancelQueued"];
   /** Pauses and resumes a route's Session; absent where nothing can. */
@@ -61,6 +63,10 @@ export const PreviewStoreProvider = ({
   readonly children: ReactNode;
   readonly store: PreviewStore;
 }) => <StoreContext value={store}>{children}</StoreContext>;
+
+/** The frame's read of the Node again, for a view that sits in the frame or alone; none outside it. */
+export const useFrameReload = (): (() => void) | undefined =>
+  useContext(StoreContext)?.reload;
 
 /** The frame's store; a page outside the frame is a wiring mistake. */
 export const usePreviewStore = (): PreviewStore => {

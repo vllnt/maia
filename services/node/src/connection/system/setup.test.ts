@@ -1,4 +1,4 @@
-import { chmod, readFile } from "node:fs/promises";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { it } from "@effect/vitest";
@@ -9,17 +9,18 @@ import {
 import { Effect } from "effect";
 import { describe, expect, vi } from "vitest";
 
+import { ACTOR, openSetup, signedIn } from "../testing/setup-services.js";
+import {
+  vendorFakes,
+  writeFake,
+  writeHomeFile,
+} from "../testing/vendor-fakes.js";
+
 import {
   confirmSystemConnections,
   detectSystemConnections,
   previewSystemConnections,
 } from "./setup.js";
-import { ACTOR, openSetup, signedIn } from "./testing/setup-services.js";
-import {
-  vendorFakes,
-  writeFake,
-  writeHomeFile,
-} from "./testing/vendor-fakes.js";
 
 // A hang guard: each test runs fake vendor CLIs as real processes and opens
 // SQLite; 1.2-2.4 s at load 12-15 on 12 CPUs, past 5 s at load 30.
@@ -38,6 +39,27 @@ const confirmationOf = (preview: {
     ? {}
     : { maxConcurrentSessions: preview.maxConcurrentSessions }),
   proof: preview.proof,
+});
+
+describe("detection of the maia a Session runs", () => {
+  it.effect("rides along only when the request asks", () =>
+    Effect.gen(function* () {
+      const fakes = yield* signedIn("signed-in");
+      const services = yield* openSetup(fakes);
+      const maia = join(fakes.bin, "maia");
+      yield* Effect.promise(() =>
+        writeFile(maia, "#!/bin/sh\nexit 126\n", { mode: 0o755 }),
+      );
+      expect(yield* detectSystemConnections(services)).not.toHaveProperty(
+        "sessionCli",
+      );
+      const detected = yield* detectSystemConnections(services, {
+        sessionCli: true,
+      });
+      expect(detected.sessionCli).toEqual({ path: maia, state: "broken" });
+      expect(connectionDetectResultSchema.parse(detected)).toEqual(detected);
+    }).pipe(Effect.scoped),
+  );
 });
 
 describe("maia setup", () => {

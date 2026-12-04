@@ -73,11 +73,11 @@ const brokenInvoke: ShellLifecycleInvoke = () => {
 /** The shell's answer to a command that returns nothing. */
 const NOTHING: unknown = JSON.parse("null");
 
-/** The first host's three native names, as its native side spells them. */
+/** The native names every shell spells, and the owner tag of a shell that starts its Node. */
 const NATIVE = {
-  capabilitiesVersion: "maia.desktop-shell/capabilities/v1",
+  capabilitiesVersion: "maia.shell/capabilities/v1",
   owner: "desktop",
-  readyCommand: "desktop_ready",
+  readyCommand: "shell_ready",
 } as const;
 
 const READY = {
@@ -95,7 +95,9 @@ const KNOWN_REASONS: readonly ShellNodeLifecycleReason[] = [
   "exited_after_ready",
   "exited_before_ready",
   "identity_mismatch",
+  "install_failed",
   "node_not_running",
+  "not_paired",
   "platform_unsupported",
   "profile_invalid",
   "readiness_invalid",
@@ -134,7 +136,7 @@ void test("each known reason of an unavailable or failed record is kept", async 
     { reason, state: "unavailable" },
     { reason, state: "failed" },
   ]);
-  assert.equal(records.length, 20);
+  assert.equal(records.length, 24);
   assert.deepEqual(await decodedEach(records), records);
 });
 
@@ -392,6 +394,7 @@ const INCAPABLE = {
   folderPicker: false,
   nodeService: false,
   nodeServiceInstalled: false,
+  pairing: false,
 } as const;
 
 /** What a capabilities read decodes for each of the shell's `answers`, in order. */
@@ -412,8 +415,18 @@ void test("a whole capabilities record reads as its two answers, without the she
       { ...CAPABLE, nodeService: false, nodeServiceInstalled: false },
     ]),
     [
-      { folderPicker: false, nodeService: true, nodeServiceInstalled: true },
-      { folderPicker: false, nodeService: true, nodeServiceInstalled: false },
+      {
+        folderPicker: false,
+        nodeService: true,
+        nodeServiceInstalled: true,
+        pairing: false,
+      },
+      {
+        folderPicker: false,
+        nodeService: true,
+        nodeServiceInstalled: false,
+        pairing: false,
+      },
       INCAPABLE,
     ],
   );
@@ -450,9 +463,10 @@ void test("a capabilities record with a field that is no boolean reads false, fa
 
 void test("a capabilities record of another schema version reads false, false", async () => {
   const versions = [
-    "maia.desktop-shell/capabilities/v2",
-    "maia.desktop-shell/capabilities/v10",
-    "maia.desktop-shell/capabilities/V1",
+    "maia.shell/capabilities/v2",
+    "maia.desktop-shell/capabilities/v1",
+    "maia.shell/capabilities/v10",
+    "maia.shell/capabilities/V1",
     `${NATIVE.capabilitiesVersion} `,
     "",
     1,
@@ -499,8 +513,18 @@ void test("a capabilities field the record does not list is dropped, so a newer 
       { ...CAPABLE, nodeServiceInstalled: false, nodeUpdate: true },
     ]),
     [
-      { folderPicker: false, nodeService: true, nodeServiceInstalled: true },
-      { folderPicker: false, nodeService: true, nodeServiceInstalled: false },
+      {
+        folderPicker: false,
+        nodeService: true,
+        nodeServiceInstalled: true,
+        pairing: false,
+      },
+      {
+        folderPicker: false,
+        nodeService: true,
+        nodeServiceInstalled: false,
+        pairing: false,
+      },
     ],
   );
 });
@@ -539,6 +563,7 @@ void test("a capabilities read goes to shell_capabilities once with no parameter
     folderPicker: false,
     nodeService: true,
     nodeServiceInstalled: true,
+    pairing: false,
   });
   assert.deepEqual(sent, [["shell_capabilities"], ["shell_capabilities"]]);
 });
@@ -668,5 +693,22 @@ void test("the ready report rejects any answer but null as an invalid response",
       code: "invalid_response",
       message: "The shell answered the ready report with a value.",
     })),
+  );
+});
+
+void test("a shell that pairs says so in its record, and a pairing field that is no boolean reads every capability false", async () => {
+  const paired = {
+    ...CAPABLE,
+    nodeService: false,
+    nodeServiceInstalled: false,
+  };
+  assert.deepEqual(
+    await capabilitiesEach([
+      { ...paired, pairing: true },
+      { ...paired, pairing: false },
+      { ...paired, pairing: "true" },
+      { ...paired, pairing: 1 },
+    ]),
+    [{ ...INCAPABLE, pairing: true }, INCAPABLE, INCAPABLE, INCAPABLE],
   );
 });

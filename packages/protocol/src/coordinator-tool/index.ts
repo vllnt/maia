@@ -13,3 +13,7 @@ export {
   type WorkerToolDefinition,
   workerToolDefinitions,
 } from "./registry.js";
+export {
+  type SessionToolFacts,
+  showSessionTools,
+} from "./session-projection.js";

@@ -65,9 +65,9 @@ const receipt = {
 } as const;
 
 describe("session guard limits", () => {
-  it("defaults to depth 1, so an operator's Session cannot create children", () => {
+  it("defaults to depth 4, so the spawn depth cap bounds a person's tree (D-480)", () => {
     expect(DEFAULT_SESSION_GUARD_LIMITS).toEqual({
-      maxDepth: 1,
+      maxDepth: 4,
       maxLeasesPerSession: 8,
       maxLiveChildren: 8,
       maxMessagesPerMinute: 60,

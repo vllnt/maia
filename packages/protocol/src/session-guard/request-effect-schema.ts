@@ -25,11 +25,12 @@ export const SESSION_GUARD_BOUNDS = {
 } as const;
 
 /**
- * Defaults of a Project that set none: Sessions an operator creates sit at
- * depth 1 and cannot create children until a person raises `maxDepth`.
+ * Defaults of a Project that set none. A person's Session sits at depth 1, and
+ * the default depth of 4 leaves the Node's spawn depth cap (3) to bound its
+ * tree (D-480); a person lowers `maxDepth` to allow fewer levels.
  */
 export const DEFAULT_SESSION_GUARD_LIMITS = {
-  maxDepth: 1,
+  maxDepth: 4,
   maxLeasesPerSession: 8,
   maxLiveChildren: 8,
   maxMessagesPerMinute: 60,

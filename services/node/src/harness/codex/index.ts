@@ -6,6 +6,10 @@ export {
   makeCodexExecutorRuntime,
 } from "./executor-runtime.js";
 export {
+  CODEX_MODEL_LIST_REQUEST,
+  codexModelsFromResponse,
+} from "./models/index.js";
+export {
   type CodexReadChannelInput,
   openCodexReadChannel,
 } from "./read-channel.js";

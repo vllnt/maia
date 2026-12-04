@@ -16,7 +16,7 @@ const reviewedCopy = fileURLToPath(
 
 /** Changing the Skill means reviewing it again and pinning its new digest. */
 const REVIEWED_DIGEST =
-  "817ecaeb89357aeb86806352073500ab188eff6720b9a68e3e36eb2a97116385";
+  "d5794c3b53cb1088d4380021301e6a92b824ddd41b55d0501dceba2808a0446f";
 
 /** The 4 board rules: each with the phrase of the Skill that carries it. */
 const BOARD_RULES: readonly (readonly [rule: string, phrase: string])[] = [
@@ -74,7 +74,10 @@ describe("the maia-worker Skill", () => {
       expect(markdown).toContain(`\`${tool}\``);
     });
     expect(markdown).toMatch(/Orchestrator only/u);
-    expect(markdown).toMatch(/own\s+children, 2 levels deep at most/u);
+    expect(markdown).toMatch(
+      /own\s+children, within the depth and child caps/u,
+    );
+    expect(markdown).toContain("`goal_set`");
     expect(markdown).toMatch(/`saturated`, wait; do not loop/u);
     expect(markdown).toMatch(/A worker does not create or steer Sessions/u);
   });
@@ -92,6 +95,16 @@ describe("the maia-worker Skill", () => {
     const text = MAIA_WORKER_SKILL.instructions.replaceAll(/\s+/gu, " ");
     expect(text).toContain(
       "in a coding Session the worktree's Git directory is read-only, so `git commit` fails. Leave changes uncommitted: `session archive` commits them to the Session's branch. Never fail a task or ask for Git access for it.",
+    );
+  });
+
+  it("tells a Session its tools load in groups and how to load one", () => {
+    const text = MAIA_WORKER_SKILL.instructions.replaceAll(/\s+/gu, " ");
+    expect(text).toContain(
+      "Tools below load by group. - `session_tools_show`: names the groups; `load: [group]` adds one.",
+    );
+    expect(workerToolDefinitions().map(({ name }) => name)).toContain(
+      "session_tools_show",
     );
   });
 

@@ -135,6 +135,8 @@ export type ConversationMessage =
           }
         | { readonly status: "sending" };
       readonly id: string;
+      /** The images the message carried, such as files sent with it; absent when none. */
+      readonly images?: number;
       readonly kind: "person";
       readonly text: string;
       /** The Node cut the text short. */
@@ -198,6 +200,12 @@ export type Picker = {
 
 /** One executor the picker offers, named by its protocol id. */
 export type PickerExecutor = {
+  /**
+   * A vendor CLI that runs its own default model when a Session names none
+   * and takes any model id of the right shape: the Model section starts with
+   * Default and offers Other model.
+   */
+  readonly anyModel?: true;
   /** The effort levels the protocol defines for this executor; empty hides the Effort section. */
   readonly efforts: readonly string[];
   /** The neutral glyph that stands for this executor. */

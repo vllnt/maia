@@ -34,7 +34,7 @@ import {
 const REMOTE_LEAVES = treeNodes().filter(
   (node) => isNodeBacked(node) && node.remote !== false,
 );
-const REMOTE_LEAF_COUNT = 289;
+const REMOTE_LEAF_COUNT = 291;
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, a file to read, or a cross-field rule. */
 const GATED_LEAVES = {
   confirmation: 20,
@@ -133,7 +133,7 @@ const NO_NODE_CONNECTOR = scriptedConnector(
   ),
 );
 const BODY_FROM_STDIN = () => Effect.succeed("body");
-const REACHING_LEAF_COUNT = 228;
+const REACHING_LEAF_COUNT = 230;
 
 const VERSION = "0.1.0-nightly.20261023.1";
 
@@ -770,6 +770,8 @@ const ONE_OF = /Use one of '--confirm-stdin', '--dry-run', '--yes'\./u;
 const UNKNOWN_OPTION = /unknown option/iu;
 /** These preview before they refuse, because no change or an unreachable host needs no confirmation; their own tests hold the refusal. */
 const PREVIEWS_FIRST = new Set([
+  "connection install",
+  "connection update",
   "connection update-policy set",
   "node install",
   "node remove",

@@ -43,11 +43,9 @@ const makeFamily = (options: {
   readonly optIn: boolean;
 }) => {
   const database = makeSessionTestDatabase();
-  const parent = makeReadySession(
-    database,
-    "",
-    options.optIn ? { wakeOnChildSettle: true } : {},
-  );
+  const parent = makeReadySession(database, "", {
+    wakeOnChildSettle: options.optIn,
+  });
   const child = makeReadySession(database, "_child");
   if (options.linked) linkChild(database, child, parent);
   return { child, database, parent };

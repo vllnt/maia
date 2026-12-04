@@ -24,7 +24,17 @@ import { nodeDatabaseInternals } from "../storage/database/index.js";
 
 import { runDesktopNode } from "./run-desktop-node.js";
 import { errorOf } from "./testing/board-session.js";
-import { sessionPrincipalFixtureWithHeadroom } from "./testing/session-principal.js";
+import {
+  CODING_WORKTREE,
+  count,
+  driver,
+  launched,
+  setGuards,
+} from "./testing/orchestrator.js";
+import {
+  sessionPrincipalFixture,
+  sessionPrincipalFixtureWithHeadroom,
+} from "./testing/session-principal.js";
 
 vi.setConfig({ testTimeout: 15_000 });
 
@@ -1196,5 +1206,162 @@ describe("a Claude Code parent's goal on the Codex child it spawned", () => {
         expect(after).toEqual(before);
       }).pipe(Effect.scoped),
     GOAL_TEST_TIMEOUT_MS,
+  );
+});
+
+describe("a person's Session and its children create their own children (D-480)", () => {
+  it.effect(
+    "lets a child create a grandchild and set its goal, and refuses the generation past the spawn depth cap",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const connectionId = yield* fixture.connection(8);
+        const created = yield* fixture.operator({
+          method: "session.create",
+          parameters: {
+            commandId: "command_root",
+            expectedRevision: "0",
+            workspaceId: fixture.workspaceId,
+          },
+        });
+        if (created.method !== "session.create")
+          return yield* Effect.die("A create result was expected.");
+        fixture.run(created.session.id);
+        const root = {
+          ...(yield* fixture.launch(created.session.id)),
+          sessionId: created.session.id,
+        };
+        const lineageOf = (sessionId: string) =>
+          fixture.raw
+            .prepare(
+              "SELECT role, depth FROM session_lineage WHERE session_id = ?",
+            )
+            .get(sessionId);
+        expect(lineageOf(root.sessionId)).toEqual({
+          depth: 1,
+          role: "orchestrator",
+        });
+        const child = yield* driver(fixture, root).create("command_child", {
+          connectionId,
+        });
+        fixture.run(child.id);
+        const childLaunch = yield* fixture.launch(child.id);
+        const grandchild = yield* driver(fixture, childLaunch).create(
+          "command_grandchild",
+          { connectionId },
+        );
+        const goal = yield* fixture.asSession(childLaunch.credential, {
+          method: "goal.set",
+          parameters: {
+            commandId: "command_grandchild_goal",
+            sessionId: grandchild.id,
+            text: "Review the slice.",
+          },
+        });
+        expect(goal).toMatchObject({
+          ok: true,
+          result: { goal: { text: "Review the slice." }, method: "goal.set" },
+        });
+        expect(lineageOf(grandchild.id)).toEqual({
+          depth: 3,
+          role: "orchestrator",
+        });
+        fixture.run(grandchild.id);
+        const grandchildLaunch = yield* fixture.launch(grandchild.id);
+        const leaf = yield* driver(fixture, grandchildLaunch).create(
+          "command_leaf",
+          { connectionId, role: "orchestrator" },
+        );
+        fixture.run(leaf.id);
+        const refused = yield* driver(fixture, yield* fixture.launch(leaf.id))
+          .create("command_too_deep", { connectionId })
+          .pipe(Effect.flip);
+        expect(refused).toMatchObject({ code: "spawn_depth_exceeded" });
+        expect(refused.message).toMatch(/depth cap is 3; .* depth 4/u);
+      }).pipe(Effect.scoped),
+  );
+});
+
+describe("the spawn caps on an orchestrator's own children (D-338)", () => {
+  it.effect(
+    "refuses a 5th live child at the spawn concurrency cap, below the Session guard's 8 (D-338)",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
+        const connectionId = yield* fixture.connection(8);
+        const lead = yield* launched(fixture, "command_lead", "orchestrator");
+        const drive = driver(fixture, lead);
+        yield* Effect.forEach(
+          [1, 2, 3, 4],
+          (index) =>
+            drive.create(`command_child_${String(index)}`, { connectionId }),
+          { discard: true },
+        );
+        const refused = yield* drive
+          .create("command_child_5", { connectionId })
+          .pipe(Effect.flip);
+        expect(refused).toMatchObject({ code: "spawn_concurrency_exceeded" });
+        expect(refused.message).toMatch(/concurrency cap is 4/u);
+        // The Node refuses a coding child before it provisions the worktree.
+        expect(
+          yield* errorOf(
+            drive.create("command_child_coding", {
+              connectionId,
+              worktree: CODING_WORKTREE,
+            }),
+          ),
+        ).toBe("spawn_concurrency_exceeded");
+        expect(fixture.worktrees.created).toEqual([]);
+        expect(
+          count(
+            fixture,
+            "SELECT COUNT(*) AS count FROM session_lineage WHERE parent_session_id = ?",
+            lead.sessionId,
+          ),
+        ).toBe(4);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "lets the lower limit win: a Session guard below the cap names its own limit",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 2 });
+        const connectionId = yield* fixture.connection(8);
+        const lead = yield* launched(fixture, "command_lead", "orchestrator");
+        const drive = driver(fixture, lead);
+        yield* drive.create("command_child_1", { connectionId });
+        yield* drive.create("command_child_2", { connectionId });
+        expect(
+          yield* errorOf(drive.create("command_child_3", { connectionId })),
+        ).toBe("guard_live_children_exceeded");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses a child at spawn depth 4 through the Session path, naming the depth cap",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
+        const connectionId = yield* fixture.connection(8);
+        const lead = yield* launched(fixture, "command_lead", "orchestrator");
+        // The orchestrator sits at spawn depth 3, as a delegation records it.
+        fixture.raw
+          .prepare(
+            `INSERT INTO session_delegations(
+              child_session_id, parent_session_id, bound_host_authority,
+              created_at, depth
+            ) VALUES (?, 'session_elsewhere', 0, '2026-11-26T00:00:00.000Z', 3)`,
+          )
+          .run(lead.sessionId);
+        const refused = yield* driver(fixture, lead)
+          .create("command_grandchild", { connectionId })
+          .pipe(Effect.flip);
+        expect(refused).toMatchObject({ code: "spawn_depth_exceeded" });
+        expect(refused.message).toMatch(/depth cap is 3; .* depth 4/u);
+      }).pipe(Effect.scoped),
   );
 });

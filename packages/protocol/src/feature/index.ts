@@ -16,6 +16,7 @@ export {
   type MaiaFeatureRiskPolicy,
   type MaiaFeatureSdkBinding,
   type MaiaFeatureSdkBindingCatalog,
+  type MaiaFeatureSessionTool,
   type MaiaFeatureSourceReference,
   type MaiaFeatureVoiceActionBinding,
   type MaiaRegisteredFeature,

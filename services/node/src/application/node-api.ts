@@ -23,6 +23,7 @@ import type { SkillsListService } from "../agents/index.js";
 import type {
   ConnectionUsageService,
   GatewayModelsService,
+  HarnessInstallerService,
   UpdateAvailability,
   VendorCliService,
 } from "../connection/index.js";
@@ -88,6 +89,7 @@ export type NodeApiResources = {
   readonly executors: ExecutorRegistry;
   readonly gatewayModels?: GatewayModelsService;
   readonly githubHost?: GithubHostReader;
+  readonly harnessInstaller: HarnessInstallerService;
   readonly headrooms: Headrooms;
   readonly input: NodeApiInput;
   readonly inspector: RepositoryInspector["Service"];
@@ -112,6 +114,12 @@ export type NodeApiResources = {
   readonly voiceOrchestrator: VoiceOrchestratorService;
 };
 
+/** The installed vendor CLIs and the npm that installs and updates them. */
+const vendorTools = (resources: NodeApiResources) => ({
+  harnessInstaller: resources.harnessInstaller,
+  vendorCli: resources.vendorCli,
+});
+
 const optionalControlServices = (resources: NodeApiResources) => ({
   approvals: resources.database.approvals,
   availability: resources.availability,
@@ -122,7 +130,7 @@ const optionalControlServices = (resources: NodeApiResources) => ({
   skillsList: resources.skillsList,
   skillsSync: resources.skillsSync,
   teamWorkspace: resources.teamWorkspace,
-  vendorCli: resources.vendorCli,
+  ...vendorTools(resources),
   ...(resources.discovery === undefined
     ? {}
     : { discovery: resources.discovery }),
@@ -194,6 +202,7 @@ const sessionPrincipalServices = (
 ): SessionPrincipalServices => ({
   approvals: resources.database.approvals,
   board: resources.database.board,
+  capsAdmitChild: resources.database.capsAdmitChildOf,
   createChild: (child, creator) =>
     executeChildSessionCreate(controlServices(resources), child, creator).pipe(
       Effect.provideService(RepositoryInspector, resources.inspector),
@@ -206,6 +215,7 @@ const sessionPrincipalServices = (
   mailbox: resources.database,
   portLeases: resources.portLeases,
   readLineage: resources.database.readSessionLineage,
+  readSubtree: resources.database.readSessionSubtree,
   searchProjectKnowledge: resources.database.searchProjectKnowledge,
   secretRecords: resources.database.secretRecords,
   sessions: sessionListServices(resources),

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-page-busy-set"
+description = "Enables the page_busy_set command without any pre-configured scope."
+commands.allow = ["page_busy_set"]
+
+[[permission]]
+identifier = "deny-page-busy-set"
+description = "Denies the page_busy_set command without any pre-configured scope."
+commands.deny = ["page_busy_set"]

@@ -39,6 +39,7 @@ import {
   windowFocus,
 } from "../host";
 import {
+  type AttachmentPort,
   pathOf,
   type Route,
   routeOfSegments,
@@ -87,6 +88,7 @@ import {
   shellDataOf,
   workspacesOf,
 } from "./assemble";
+import { NO_SESSION_YET, readAttachmentPolicy, readFiles } from "./attachments";
 import { executorOf } from "./catalog";
 import { LiveChanges } from "./changes";
 import { startGoal, stopTurn } from "./commands";
@@ -95,7 +97,7 @@ import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
 import { hostSource, pickerLoadOf } from "./machines";
 import { LiveNodes, OPEN_PARAMETER } from "./nodes";
 import { missingOf, readOpened, withOpened } from "./opened";
-import { pickerSource, withThisMachineLoad } from "./picker";
+import { makePickerSource, withThisMachineLoad } from "./picker";
 import {
   makeReadCache,
   readGoalThread,
@@ -119,6 +121,7 @@ import {
   type SettingsReading,
 } from "./settings";
 import { targetOf, transcriptIdOf, transcriptSessionOf } from "./target";
+import { LiveUpdateCard } from "./update-card";
 import { levelUsageOf, LiveUsageScope, type UsageLevels } from "./usage-stats";
 
 /** How long the shell waits after an answer before it reads the Node again, while the change stream is down. */
@@ -290,14 +293,13 @@ const useSettingsReads = (open: boolean) => {
  * before the first answer, so the picker keeps the snapshot's offer.
  */
 const usePickerOffer = (signedIn: boolean) => {
+  const picker = useMemo(() => makePickerSource(), []);
   const source = useMemo(
     (): ScreenSource<Option.Option<PickerOffer>, Fault> => ({
-      ...pickerSource,
-      read: signedIn
-        ? pickerSource.read.pipe(Effect.map(Option.some))
-        : NOTHING,
+      ...picker,
+      read: signedIn ? picker.read.pipe(Effect.map(Option.some)) : NOTHING,
     }),
-    [signedIn],
+    [picker, signedIn],
   );
   const followed = useLiveSource(source);
   const offer =
@@ -503,7 +505,7 @@ const sendWith =
   (
     on: Route,
     text: string,
-    { mode = "queue", onOutcome, start }: SendOptions = {},
+    { attachments = [], mode = "queue", onOutcome, start }: SendOptions = {},
   ): boolean => {
     const reached = targetOf(on, live);
     if (reached === undefined || text.trim() === "") return false;
@@ -538,12 +540,31 @@ const sendWith =
     };
     run(
       messageTo(reached, text, {
+        attachments,
         mode,
         starts: start?.starts ?? [executor === undefined ? {} : { executor }],
       }),
     );
     return true;
   };
+
+/** What a route's Session takes, and a reader for the files a person picks. */
+const attachmentPortOf = (fork: Fork, live: LiveSnapshot): AttachmentPort => ({
+  policy: (on, onPolicy) => {
+    const id = transcriptIdOf(targetOf(on, live));
+    if (id === undefined) onPolicy({ status: "failed", text: NO_SESSION_YET });
+    else fork(readAttachmentPolicy(id), onPolicy);
+  },
+  read: (files, onRead) => {
+    fork(readFiles(files), onRead);
+  },
+});
+
+/** The shell's source over one snapshot, with the reader of files a message carries. */
+const sourceWithFiles = (parts: SourceParts): ShellSource => ({
+  ...sourceOf(parts),
+  attachments: attachmentPortOf(parts.fork, parts.live),
+});
 
 /** The shell's source over one snapshot: each Workspace's data from the Node, and the commands. */
 /** Stops the running turn of the conversation a route shows (`stopTurn`). */
@@ -848,7 +869,7 @@ const LiveSource = memo(function LiveSource({
                   workspaceId,
                 }),
               }),
-          source: sourceOf({
+          source: sourceWithFiles({
             command,
             fork,
             live: ready,
@@ -897,6 +918,7 @@ export const LiveShellProvider = ({
         <LiveUnconfirmedSignOut onUnconfirmed={setUnconfirmed} />
         <LiveBoot onBoot={setBoot} />
         <LiveNodes onNodes={setNodes} />
+        <LiveUpdateCard />
       </HostProvider>
       <ShellSourceProvider
         {...(boot === undefined ? {} : { boot })}

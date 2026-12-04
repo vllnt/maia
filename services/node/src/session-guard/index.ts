@@ -1,10 +1,14 @@
 export {
+  createsWritingSession,
+  guardAdmitsChildOf,
   insertSessionLineage,
   readSessionLineage,
   requireChildAdmission,
   requireLeaseAdmission,
+  requireLiveParent,
   requireMessageAdmission,
   type SessionLineage,
+  type SessionSubtree,
 } from "./admission.js";
 export {
   executeProjectGuardRequest,

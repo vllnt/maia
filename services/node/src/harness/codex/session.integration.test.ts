@@ -16,7 +16,9 @@ import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-serve
 import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,
+  TurnSignalReport,
 } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { openCodexConversation } from "./session.js";
 import {
@@ -115,6 +117,7 @@ const open = async (
             ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
             ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
           }),
+        workerCli: ownWorkerCli(process.execPath),
       },
     }),
   );
@@ -326,14 +329,21 @@ describe("Codex native steer", () => {
   });
 });
 
-/** Runs one prompt on the shared fake and returns its settlement and the requests the fake received. */
-const promptOnce = (message: string) =>
-  setup("happy").then(({ dependencies, harness }) =>
+/**
+ * Runs one prompt on the shared fake and returns its settlement, the
+ * requests the fake received and the signals the turn reported.
+ */
+const promptOnce = (message: string) => {
+  const signals: TurnSignalReport[] = [];
+  return setup("happy").then(({ dependencies, harness }) =>
     Effect.runPromise(
       Effect.scoped(
         openCodexConversation({
           activation: activation(harness.root),
           dependencies,
+          signals: (_turnId, report) => {
+            signals.push(report);
+          },
         }).pipe(
           Effect.flatMap((conversation) =>
             conversation.prompt({
@@ -345,13 +355,22 @@ const promptOnce = (message: string) =>
           Effect.flatMap((run) => run.settled),
         ),
       ),
-    ).then(async (settled) => ({ sent: await received(harness.log), settled })),
+    ).then(async (settled) => ({
+      sent: await received(harness.log),
+      settled,
+      signals,
+    })),
   );
+};
+
+const START_METHODS: ReadonlySet<string> = new Set([
+  "review/start",
+  "thread/compact/start",
+  "turn/start",
+]);
 
 const starts = (sent: Awaited<ReturnType<typeof received>>) =>
-  sent.filter(
-    ({ method }) => method === "turn/start" || method === "review/start",
-  );
+  sent.filter(({ method }) => START_METHODS.has(method ?? ""));
 
 describe("Codex native commands", () => {
   it("starts the declared /review command line with review/start, not as text", async () => {
@@ -377,6 +396,34 @@ describe("Codex native commands", () => {
         },
       },
     ]);
+  });
+
+  it("compacts the thread on the declared /compact with thread/compact/start, not as text", async () => {
+    const compacted = await promptOnce("/compact");
+    expect(compacted.settled).toMatchObject({ responseText: "" });
+    expect(starts(compacted.sent)).toEqual([
+      {
+        id: expect.any(Number),
+        method: "thread/compact/start",
+        params: { threadId: "thread_01" },
+      },
+    ]);
+    expect(compacted.signals).toContainEqual({
+      clear: "compacting",
+      compacted: true,
+    });
+  });
+
+  it("refuses instructions after /compact, which Codex does not take, and starts nothing", async () => {
+    const refused = await Effect.runPromise(
+      Effect.flip(
+        Effect.tryPromise({
+          catch: (error) => error,
+          try: () => promptOnce("/compact keep the tests"),
+        }),
+      ),
+    );
+    expect(String(refused)).toContain("Codex compacts the whole thread");
   });
 
   it("sends any other text, a slash word included, as a turn", async () => {

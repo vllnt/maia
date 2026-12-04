@@ -230,7 +230,16 @@ export const sessionHistoryReadParametersEffectSchema = Schema.Struct({
   ]),
 });
 
+/** The most images one history message counts; a native transcript may hold more than a turn sends. */
+export const MAX_HISTORY_MESSAGE_IMAGES = 999;
+
 export const sessionHistoryMessageEffectSchema = Schema.Struct({
+  /** The images a user message carried, such as a turn's attachments; absent when it carried none. */
+  images: Schema.optional(
+    Schema.Int.check(
+      Schema.isBetween({ maximum: MAX_HISTORY_MESSAGE_IMAGES, minimum: 1 }),
+    ),
+  ),
   index: count,
   role: Schema.Literals(["user", "assistant", "tool"]),
   text: text(MAX_HISTORY_TEXT_CHARACTERS),

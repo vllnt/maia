@@ -217,7 +217,12 @@ const useArchiveOpen = (chat: CentreChat | undefined, route: Route) => {
 
 type NodeActions = Pick<
   ConversationProps,
-  "control" | "onCancelQueued" | "onReload" | "onSend" | "onStop"
+  | "attachments"
+  | "control"
+  | "onCancelQueued"
+  | "onReload"
+  | "onSend"
+  | "onStop"
 >;
 
 /** A Session's Pause and Resume, bound to `route`; none where the source has none. */
@@ -245,8 +250,19 @@ const controlOn = (
 
 /** The conversation's Node actions on `route`: send, stop, remove a queued message, and read again after a failed read. */
 const useNodeActions = (route: Route): NodeActions => {
-  const { cancelQueued, control, reload, send, stop } = usePreviewStore();
+  const { attachments, cancelQueued, control, reload, send, stop } =
+    usePreviewStore();
   return {
+    ...(attachments === undefined
+      ? {}
+      : {
+          attachments: {
+            policy: (onPolicy) => {
+              attachments.policy(route, onPolicy);
+            },
+            read: attachments.read,
+          },
+        }),
     ...controlOn(control, route),
     ...(cancelQueued === undefined
       ? {}

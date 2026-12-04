@@ -35,6 +35,12 @@ export const APPROVAL_FEATURE_OPERATIONS = [
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "List what one of your child Sessions waits on: pass its sessionId (required). Answer its questions with approval_respond; approvals of commands, patches and tool calls stay with a person.",
+        group: "children",
+        reach: "children",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "listApprovals" },
@@ -68,6 +74,10 @@ export const APPROVAL_FEATURE_OPERATIONS = [
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        group: "children",
+        reach: "children",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "showApproval" },
@@ -101,6 +111,13 @@ export const APPROVAL_FEATURE_OPERATIONS = [
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "Answer a question one of your child Sessions asks, with decision answer, your answer text, the requestDigest from approval_show and a unique commandId. Refused for an approval, a denial and any Session that is not your child; the receipt names you.",
+        destructive: false,
+        group: "children",
+        reach: "children",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "respondToApproval" },

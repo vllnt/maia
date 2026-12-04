@@ -19,6 +19,7 @@ import {
   connectionAccountsDirectory,
   type ConnectionRequest,
   executeConnectionRequest,
+  startHarnessAutoUpdate,
 } from "../connection/index.js";
 import {
   adoptionGuardOf,
@@ -59,6 +60,7 @@ import { executePresentationRequest } from "../presentation/index.js";
 import { executePrincipalRequest } from "../principal/index.js";
 import { executeProjectInstructionsRequest } from "../project-instructions/index.js";
 import { executeProjectKnowledgeRequest } from "../project-knowledge/index.js";
+import { executeProjectPageRequest } from "../project-page/index.js";
 import {
   executeProjectMetadataRequest,
   executeProjectWorkspaceContainerRequest,
@@ -413,6 +415,10 @@ const connectionServices = (services: ControlServices) => {
     },
   };
 };
+
+/** Keeps each CLI whose policy is `auto` current, for the life of the caller's scope. */
+export const startConnectionUpkeep = (services: ControlServices) =>
+  startHarnessAutoUpdate(connectionServices(services));
 
 export const executeConnectionControlRequest = (
   services: ControlServices,
@@ -794,6 +800,15 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     ),
   projectMetadata: (services, request) =>
     executeProjectMetadataRequest(services.database, request),
+  projectPage: (services, request, context) =>
+    executeProjectPageRequest(
+      {
+        client: showAuthenticatedClientContext(services.profile),
+        database: services.database,
+      },
+      request,
+      context.invocationCredential,
+    ),
   projectWorkspace: (services, request) =>
     executeProjectWorkspaceRequest(services.database, request),
   provider: executeProviderControlRequest,
@@ -832,6 +847,13 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       services.database,
       request,
       context.invocationCredential,
+    ),
+  sessionTools: () =>
+    Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "A Session reads its tools with its own Session credential; this Node has no operator view of them.",
+      ),
     ),
   skillsSync: (services, request, context) =>
     executeSkillsSyncRequest(services, request, context.invocationCredential),

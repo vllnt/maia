@@ -10,6 +10,7 @@ import {
 
 import {
   base64Length,
+  isPlainTurnAttachmentName,
   MAX_SESSION_PENDING_TURNS,
   MAX_TURN_ATTACHMENT_BYTES,
   MAX_TURN_ATTACHMENT_NAME_LENGTH,
@@ -76,10 +77,9 @@ export const turnInputEffectSchema = Schema.Struct({
 /** A file name for display: the Node never opens a path from it, so it holds no separator or control character. */
 export const turnAttachmentNameEffectSchema = Schema.String.check(
   Schema.isBetweenLength(1, MAX_TURN_ATTACHMENT_NAME_LENGTH),
-  Schema.makeFilter(
-    (value) => value !== "." && value !== ".." && !/[/\\]|\p{Cc}/u.test(value),
-    { expected: "a file name with no path separator or control character" },
-  ),
+  Schema.makeFilter(isPlainTurnAttachmentName, {
+    expected: "a file name with no path separator or control character",
+  }),
 );
 
 const turnAttachmentSizeEffectSchema = Schema.Int.check(

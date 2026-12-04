@@ -1,5 +1,6 @@
 import {
   type ConnectionUsageShowResult,
+  sessionAcceptsModel,
   sessionEffortLevels,
 } from "@maiaos/sdk";
 
@@ -8,28 +9,34 @@ import { executorNameOf } from "../preview-shell/executor-icon";
 
 import { glyphOf } from "./rows";
 
-/** The executor id of an AI gateway account: the one kind whose models the Node lists (`connection.models.list`). */
+/** The executor id of an AI gateway account. */
 export const GATEWAY_EXECUTOR = "gateway";
 
-/** The model ids each gateway account listed, by connection id; an account that listed none is absent. */
+/** The model ids each account listed, by connection id; an account that listed none is absent. */
 export type ModelLists = ReadonlyMap<string, readonly string[]>;
 
 /**
- * Whether the Node lists this account's models: an enabled gateway. The Node
- * refuses `connection.models.list` for a vendor account and for a disabled
- * gateway (`configuration_invalid`, an HTTP 500 today), so the page never asks.
+ * Whether the Node lists this account's models (`connection.models.list`):
+ * an enabled gateway, or an enabled account of a vendor CLI that takes a
+ * model (Claude Code, Codex). The Node refuses a disabled account
+ * (`configuration_invalid`), so the page never asks for one.
  */
 export const listsModels = (connection: {
   readonly executor: string;
   readonly state: string;
 }): boolean =>
-  connection.executor === GATEWAY_EXECUTOR && connection.state === "enabled";
+  connection.state === "enabled" &&
+  (connection.executor === GATEWAY_EXECUTOR ||
+    sessionAcceptsModel(connection.executor));
 
-/** The enabled gateway accounts of the Node, whose models the page reads. */
+/** The enabled gateway accounts of the Node, whose models the page snapshot reads. */
 export const gatewaysOf = (usage: readonly ConnectionUsageShowResult[] = []) =>
   usage
     .map(({ connection }) => connection)
-    .filter(listsModels)
+    .filter(
+      (connection) =>
+        connection.executor === GATEWAY_EXECUTOR && listsModels(connection),
+    )
     .map(({ connectionId }) => connectionId);
 
 /** The model ids the Node's accounts listed for each executor, in the order the accounts list them, each once. */
@@ -66,6 +73,7 @@ export const pickerOptionsOf = (
   if (ids.length === 0) return undefined;
   return {
     executors: ids.map((id): PickerExecutor => ({
+      ...(sessionAcceptsModel(id) ? { anyModel: true as const } : {}),
       efforts: sessionEffortLevels(id),
       glyph: glyphOf(id),
       id,

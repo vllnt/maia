@@ -50,9 +50,49 @@ export type SessionStart = {
  * it, and, on a conversation with no message yet, the Sessions it starts.
  */
 export type SendOptions = {
+  /** Files for the turn, read and checked against the Session's policy; absent or empty sends none. */
+  readonly attachments?: readonly AttachmentUpload[];
   readonly mode?: SendMode;
   readonly onOutcome?: (outcome: SendOutcome) => void;
   readonly start?: SessionStart;
+};
+
+/** A file read for a turn, as `turn.send` carries it, with its size in bytes. */
+export type AttachmentUpload = {
+  readonly byteLength: number;
+  /** The file's bytes in base64. */
+  readonly data: string;
+  readonly mediaType: string;
+  readonly name: string;
+};
+
+/** What a Session's next message may carry (`turn.attachment.policy`), or why the page cannot say. */
+export type AttachmentPolicy =
+  | {
+      /** False when the Session's agent takes no files at all. */
+      readonly accepted: boolean;
+      readonly maxBytes: number;
+      readonly mediaTypes: readonly string[];
+      readonly status: "ready";
+    }
+  | { readonly status: "failed"; readonly text: string };
+
+/** The files a person picked: each file's bytes, and the names of any the browser could not read. */
+export type ReadFiles = {
+  readonly files: readonly AttachmentUpload[];
+  readonly unreadable: readonly string[];
+};
+
+/** How a page reads what a Session takes and reads the files a person picks. */
+export type AttachmentPort = {
+  readonly policy: (
+    route: Route,
+    onPolicy: (policy: AttachmentPolicy) => void,
+  ) => void;
+  readonly read: (
+    files: readonly File[],
+    onRead: (read: ReadFiles) => void,
+  ) => void;
 };
 
 /** How a Stop or a removal went: done, or refused with the Node's words. */
@@ -110,28 +150,25 @@ export type ShellFailure = {
   readonly text: string;
 };
 
-/** A command line the boot screen offers to copy, and what it does. */
-export type BootLine = { readonly command: string; readonly does: string };
-
 /**
- * The boot screen of a page a shell hosts while it has no Node: a heading,
- * why, the lines that start a Node (a line to read first, the lines to
- * copy, more folded under them) and Retry.
+ * The boot screen of a page a shell hosts while it has no Node: one plain
+ * sentence, Try again (or the pairing form), and the details a technical
+ * person may copy. No command is ever the main action.
  */
 export type ShellBoot = {
-  readonly action?: {
-    readonly fold?: {
-      readonly label: string;
-      readonly steps: readonly BootLine[];
-    };
-    readonly lead?: string;
-    /** A line under the steps, such as which profile to type. */
-    readonly note?: string;
-    readonly steps: readonly BootLine[];
-  };
+  readonly details: string;
   readonly line: string;
   readonly onRetry: () => void;
-  readonly title: string;
+  /** The pairing form, while the shell reaches its Node by pairing and holds no credential. */
+  readonly pairing?: {
+    /** Why the last pairing failed, in plain words. */
+    readonly failure?: string;
+    readonly onPair: (input: {
+      readonly code: string;
+      readonly origin: string;
+    }) => void;
+    readonly pending: boolean;
+  };
 };
 
 /**
@@ -159,6 +196,8 @@ export type ShellSource = {
     sessionId: string,
     onFailed: (text: string) => void,
   ) => void;
+  /** Reads what a Session takes and the files a person picks; absent where no message can carry files. */
+  readonly attachments?: AttachmentPort;
   /** Removes a message waiting behind the running turn (`turn.cancel`); `onOutcome` hears whether the Node removed it. */
   readonly cancelQueued?: (
     route: Route,

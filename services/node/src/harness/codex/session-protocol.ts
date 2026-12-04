@@ -253,6 +253,8 @@ const unitFailureCodes = new Map<string, CodexFailureCode>([
   ["cyberPolicy", "policy_refused"],
   ["internalServerError", "provider_unavailable"],
   ["misalignmentPolicyViolation", "policy_refused"],
+  // Codex 0.170 names a model no provider in its configuration serves.
+  ["modelNotFound", "model_rejected"],
   ["rateLimitExceeded", "rate_limited"],
   ["serverOverloaded", "provider_unavailable"],
   ["unauthorized", "authentication_failed"],

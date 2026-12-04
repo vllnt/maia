@@ -15,6 +15,7 @@ import type { Principal } from "../people";
 import { HereNowStrip } from "../presence";
 
 import type { Answer } from "./answer";
+import type { ComposerAttach } from "./attachments";
 import type { CommandName, PanelTab, Reach } from "./commands";
 import { resolveCommand } from "./commands";
 import {
@@ -49,6 +50,8 @@ import { Transcript, TurnFooter } from "./transcript";
 import type { PickerOptions, SwitchTarget } from "..";
 
 export type ConversationViewProps = {
+  /** The files the next message carries and the "+" that adds them; absent leaves the "+" off. */
+  readonly attach?: ComposerAttach;
   /** What the picker has selected now; it starts from `subject.picker`. */
   readonly choice: PickerChoice;
   /** Whether the Session runs, holds under a pause or stopped, with its Pause or Resume, over the composer; absent shows no bar. */
@@ -219,8 +222,8 @@ const Foot = ({
   onLeave,
   ...props
 }: ConversationViewProps & { readonly onLeave: () => void }) => {
-  const { choice, control, draft, mentions, onChoose, onDraftChange } = props;
-  const { onOpenPanel, onSend, onStop, onSwitch } = props;
+  const { attach, choice, control, draft, mentions, onChoose } = props;
+  const { onDraftChange, onOpenPanel, onSend, onStop, onSwitch } = props;
   const { onRemoveQueued, onTargetChange, onToggleMode, pickerOptions } = props;
   const { queued, refusal, sending, sendMode, subject, targets } = props;
   const reach = reachOf(props);
@@ -240,6 +243,7 @@ const Foot = ({
     <footer className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-composer-inset-x)] pb-[max(var(--shell-chat-foot-pad-b),env(safe-area-inset-bottom))]">
       {control === undefined ? null : <ControlBar {...control} />}
       <Composer
+        {...(attach === undefined ? {} : { attach })}
         draft={draft}
         focusOnMount={openFocusOf(subject.kind) === "composer"}
         mentions={mentions}

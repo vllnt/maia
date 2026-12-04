@@ -19,6 +19,7 @@ import {
   previewSwitch,
   readChangedFiles,
   readPlacementRefusals,
+  startSuccessor,
 } from "./programs";
 
 const layerOf = (page: ReturnType<typeof fakePage>) =>
@@ -192,6 +193,24 @@ describe("previewSwitch and confirmSwitch", () => {
     expect(confirm).toContain('"target":{"model":"model-two"}');
     expect(confirm).toContain(`"proof":"${"d".repeat(43)}"`);
     expect(confirm).toContain('"expectedRevision":"4"');
+  });
+});
+
+describe("startSuccessor", () => {
+  it("starts the new Session at its revision under a command id drawn from the confirm's", async () => {
+    const page = fakePage(refused);
+    await Effect.runPromise(
+      Effect.flip(
+        startSuccessor("command_two", { id: "session_new", revision: "1" }),
+      ).pipe(Effect.provide(layerOf(page))),
+    );
+    const start = page.sent
+      .map(({ body }) => body)
+      .find((body) => body.includes('"method":"session.start"'));
+    expect(start).toContain('"method":"session.start"');
+    expect(start).toContain('"commandId":"command_two.start"');
+    expect(start).toContain('"sessionId":"session_new"');
+    expect(start).toContain('"expectedRevision":"1"');
   });
 });
 
