@@ -15,6 +15,10 @@ maia session create --harness codex-cli --base HEAD --text 'Fix the build'
 
 `maia session create` and `maia session show` print the difference on the `access` line: `write (own worktree)` for a coding Session, `read-only (no worktree: create with --base to write)` for a reading one. In JSON, a reading Session's record has no `worktree`. A host-authority Session (`--host-authority`) has no `access` line: it runs outside the Maia sandbox in the folder you name.
 
+A child never gets more access than its parent ([D-480](https://maia-os.vllnt.com/en/docs/decisions#d-480)). A reading Session creates reading children; when it asks for a child with a worktree, the Node refuses with `session_spawn_wider` and names the next step. To have children that write, start a coding Session yourself with `--base` and let it create them. A coding or host-authority Session may create both kinds.
+
+Every sandboxed Session, reading or coding, gets Maia's worker tools, so it needs `maia` on the Node's `PATH`, and that `PATH` must pass the worker tools' checks: no relative or world-writable entry, and no `maia` or `node` that another user could replace. Otherwise the Node refuses the Session with `configuration_invalid` and a message that names the entry and the fix. Before D-480 this applied to coding Sessions and orchestrators only.
+
 ## Name a setup script
 
 Put a `setup` command in the Project's `.maia/worktree.json`:

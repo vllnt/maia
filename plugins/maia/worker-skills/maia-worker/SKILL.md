@@ -68,9 +68,10 @@ acknowledge acknowledgements.
 Retry a mutation with the same command ID and input after an uncertain
 result. A worker does not create or steer Sessions.
 
-Orchestrator only: your own children, 2 levels deep at most: `session_create`,
-`session_start`, `turn_send`, `turn_show`; `session_stop` each when done. On
-`saturated`, wait; do not loop.
+Orchestrator only: your own children, within the depth and child caps:
+`session_create`, `session_start`, `turn_send`, `turn_show`; `goal_set` gives a
+child its goal; `session_stop` each when done. A child you create without a
+role may create its own. On `saturated`, wait; do not loop.
 
 A `guard_` error names a Project limit: report it, do not retry. Authentication
 or permission errors: stop and report. If the MCP server is unavailable, say

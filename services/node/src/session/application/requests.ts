@@ -3,6 +3,7 @@ import type {
   LocalNodeRequestPayload,
   Session,
   SessionResult,
+  SessionRole,
   SessionWaitParameters,
 } from "@maiaos/protocol";
 import { EXECUTOR_IDS, MANAGER_EXISTS_ERROR_CODE } from "@maiaos/protocol";
@@ -21,6 +22,7 @@ import {
   makeNodeRuntimeError,
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import { createsWritingSession } from "../../session-guard/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import {
   hostAuthorityDeniedToSessions,
@@ -39,6 +41,7 @@ import {
   requireMintedPreview,
 } from "../preview-proof/index.js";
 import {
+  claimsManagerSlot,
   type CreateSessionWorktree,
   sessionCreateResultFromCommand,
   type SessionDelegation,
@@ -298,19 +301,18 @@ const requireUsableExecutor = Effect.fn("Session.requireUsableExecutor")(
 
 /**
  * Refuses a manager create that finds its slot taken before it provisions a
- * checkout. The create transaction repeats the check, so a racing create
- * finds the slot taken there.
+ * checkout, whether it names the orchestrator role or takes it by default.
+ * The create transaction repeats the check, so a racing create finds the
+ * slot taken there.
  */
 const requireFreeManagerSlot = (
   services: SessionRequestServices,
   input: Pick<
     Parameters<NodeDatabaseResource["createSession"]>[0],
-    "parameters" | "parentSessionId"
+    "actorId" | "delegation" | "parameters" | "parentSessionId"
   >,
 ) =>
-  input.parameters.worktree === undefined ||
-  input.parameters.role !== "orchestrator" ||
-  input.parentSessionId !== undefined
+  input.parameters.worktree === undefined || !claimsManagerSlot(input)
     ? Effect.void
     : services.database.checkManagerAdmission({
         ...(input.parameters.labels === undefined
@@ -445,7 +447,9 @@ type ChildCreation = CreationCommand & {
 
 /**
  * A child's worktree is work its guards may still refuse. Under its parent's
- * lock, a racing duplicate takes the receipt, then the guards decide.
+ * lock, a racing duplicate takes the receipt, then the caps and guards decide
+ * in the order the create transaction checks them. A worker, the narrowest
+ * role, stands in for a child that names none: the transaction picks its role.
  */
 const createChild = Effect.fn("Session.createChild")(function* (
   services: SessionRequestServices,
@@ -454,12 +458,13 @@ const createChild = Effect.fn("Session.createChild")(function* (
 ) {
   const receipted = yield* receiptedCreation(services, request, child);
   if (receipted !== undefined) return receipted;
+  yield* services.database.checkSessionChildCaps(child.parentSessionId);
   yield* services.database.checkChildAdmission({
     parentSessionId: child.parentSessionId,
     role: request.parameters.role ?? "worker",
     workspaceId: request.parameters.workspaceId,
+    writes: createsWritingSession(request.parameters),
   });
-  yield* services.database.checkSessionChildCaps(child.parentSessionId);
   return yield* child.create;
 });
 
@@ -613,20 +618,31 @@ type ForkPoint = {
 };
 
 /**
- * The create request a fork or switch sends: the successor's account and
- * executor settings, labelled with its origin. A fork names its turn and
- * branches a coding Session's new worktree from the checkpoint, in the
- * repository Workspace.
+ * A successor's role and parent wakes, the source's: a worker's successor
+ * names the worker role; an orchestrator's takes the role by the Node's
+ * default (D-480), so it claims no manager slot.
  */
-const forkCreateRequest = (
-  source: Session,
-  input: {
-    readonly binding: ForkBinding;
-    readonly commandId: string;
-    readonly fork?: ForkPoint & { readonly workspaceId: string };
-  },
-) => {
-  const { binding, commandId, fork } = input;
+const successorRole = (source: Session, role: SessionRole) => ({
+  ...(role === "worker" ? { role } : {}),
+  wakeOnChildSettle: source.wakeOnChildSettle === true,
+});
+
+/** What a fork or switch creates its successor from, beyond the source Session. */
+type ForkCreation = {
+  readonly binding: ForkBinding;
+  readonly commandId: string;
+  readonly fork?: ForkPoint & { readonly workspaceId: string };
+  readonly role: SessionRole;
+};
+
+/**
+ * The create request a fork or switch sends: the successor's account and
+ * executor settings, labelled with its origin, with the source's role and
+ * parent wakes. A fork names its turn and branches a coding Session's new
+ * worktree from the checkpoint, in the repository Workspace.
+ */
+const forkCreateRequest = (source: Session, input: ForkCreation) => {
+  const { binding, commandId, fork, role } = input;
   const { kind, ...settings } = binding.executor;
   const { path } = binding;
   return {
@@ -641,6 +657,7 @@ const forkCreateRequest = (
         ["fork-path"]: path,
         ...(fork === undefined ? {} : { ["fork-turn"]: fork.turnId }),
       },
+      ...successorRole(source, role),
       workspaceId: fork?.workspaceId ?? source.workspaceId,
       ...(fork?.checkpoint === undefined
         ? {}
@@ -817,6 +834,7 @@ const switchConfirmRequest = Effect.fn("Session.switchConfirm")(function* (
   const create = forkCreateRequest(source, {
     binding,
     commandId: parameters.commandId,
+    role: (yield* services.database.readSessionLineage(source.id)).role,
   });
   const prior = yield* priorCreation(services, create);
   if (prior === undefined)
@@ -903,6 +921,7 @@ const forkCreation = Effect.fn("Session.forkCreation")(function* (
       turnId: parameters.turnId,
       workspaceId: yield* forkWorkspaceId(services, source),
     },
+    role: (yield* services.database.readSessionLineage(source.id)).role,
   });
 });
 
