@@ -3,7 +3,8 @@ import { join } from "node:path";
 
 import { it } from "@effect/vitest";
 import type { ConnectionExecutor } from "@maiaos/protocol";
-import { Effect, Option, Ref } from "effect";
+import { Deferred, Effect, Fiber, Option, Ref } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import {
@@ -25,6 +26,7 @@ import { autoUpdatePass } from "./auto-update.js";
 import type { HarnessChangeServices } from "./change.js";
 import { confirmChange, previewChange } from "./change.js";
 import type { HarnessInstallerService, NpmInstall } from "./npm.js";
+import { makeChangeLock, npmEnvironment } from "./npm.js";
 import type { ChangeKind } from "./plan.js";
 
 const CODEX: ConnectionExecutor = "codex-cli";
@@ -44,6 +46,8 @@ const RELEASES = {
 type InstallerFake = {
   /** The release the installed CLI reports; the planned one when absent. */
   readonly answers?: string;
+  /** Runs as npm starts, before it writes anything. */
+  readonly before?: Effect.Effect<void>;
   readonly fails?: true;
   readonly npm?: false;
   readonly pathDirectories?: readonly string[];
@@ -54,6 +58,7 @@ type Machine = {
   readonly installs: Ref.Ref<readonly NpmInstall[]>;
   readonly releases: Ref.Ref<Readonly<Record<string, string>>>;
   readonly services: HarnessChangeServices;
+  readonly setup: SystemSetupServices;
 };
 
 const userPrefix = (fakes: VendorFakes) => join(fakes.home, ".local");
@@ -76,35 +81,48 @@ const npmLayout = (fakes: VendorFakes, version: string) =>
     });
   });
 
+const fakeInstall =
+  (
+    fakes: VendorFakes,
+    installs: Machine["installs"],
+    fake: InstallerFake,
+  ): HarnessInstallerService["install"] =>
+  (input) =>
+    Effect.andThen(
+      fake.before ?? Effect.void,
+      fake.fails === true
+        ? Effect.fail(
+            makeNodeRuntimeError("outcome_unknown", "npm could not install."),
+          )
+        : Effect.andThen(
+            Ref.update(installs, (all) => [...all, input]),
+            npmLayout(fakes, fake.answers ?? input.version),
+          ),
+    );
+
 const fakeInstaller = (
   fakes: VendorFakes,
   { installs, releases }: Pick<Machine, "installs" | "releases">,
   fake: InstallerFake,
-): HarnessInstallerService => ({
-  home: fakes.home,
-  install: (input) =>
-    fake.fails === true
-      ? Effect.fail(
-          makeNodeRuntimeError("outcome_unknown", "npm could not install."),
-        )
-      : Effect.andThen(
-          Ref.update(installs, (all) => [...all, input]),
-          npmLayout(fakes, fake.answers ?? input.version),
-        ),
-  npm: Effect.succeed(
-    fake.npm === false ? Option.none() : Option.some("/usr/bin/npm"),
-  ),
-  pathDirectories: fake.pathDirectories ?? [
-    join(userPrefix(fakes), "bin"),
-    fakes.bin,
-  ],
-  realPath: (path) =>
-    Effect.promise(() =>
-      realpath(path).then(Option.some, () => Option.none<string>()),
+): Effect.Effect<HarnessInstallerService> =>
+  Effect.map(makeChangeLock, (exclusive) => ({
+    exclusive,
+    home: fakes.home,
+    install: fakeInstall(fakes, installs, fake),
+    npm: Effect.succeed(
+      fake.npm === false ? Option.none() : Option.some("/usr/bin/npm"),
     ),
-  releaseTimes: () => Ref.get(releases),
-  writable: () => Effect.succeed(true),
-});
+    pathDirectories: fake.pathDirectories ?? [
+      join(userPrefix(fakes), "bin"),
+      fakes.bin,
+    ],
+    realPath: (path) =>
+      Effect.promise(() =>
+        realpath(path).then(Option.some, () => Option.none<string>()),
+      ),
+    releaseTimes: () => Ref.get(releases),
+    writable: () => Effect.succeed(true),
+  }));
 
 const changeServices = (
   setup: SystemSetupServices,
@@ -133,12 +151,13 @@ const machine = (fake: InstallerFake = {}) =>
     const installs = yield* Ref.make<readonly NpmInstall[]>([]);
     const releases =
       yield* Ref.make<Readonly<Record<string, string>>>(RELEASES);
-    const installer = fakeInstaller(fakes, { installs, releases }, fake);
+    const installer = yield* fakeInstaller(fakes, { installs, releases }, fake);
     const result: Machine = {
       fakes,
       installs,
       releases,
       services: changeServices(setup, installer),
+      setup,
     };
     return result;
   });
@@ -340,13 +359,17 @@ describe("harness install and update", () => {
       Effect.gen(function* () {
         const target = yield* machine();
         yield* npmLayout(target.fakes, "0.150.0");
-        const policy = yield* Ref.make<string | undefined>("notify");
+        const policy = yield* Ref.make("notify");
         const services = {
           ...target.services,
-          policy: (executor: ConnectionExecutor) =>
-            Ref.get(policy).pipe(
-              Effect.map((value) => (executor === CODEX ? value : undefined)),
-            ),
+          upkeep: {
+            state: (executor: ConnectionExecutor) =>
+              Ref.get(policy).pipe(
+                Effect.map((value) =>
+                  executor === CODEX ? { policy: value } : undefined,
+                ),
+              ),
+          },
         };
         expect(yield* autoUpdatePass(services)).toEqual([
           "not-auto",
@@ -364,4 +387,94 @@ describe("harness install and update", () => {
         expect(yield* Ref.get(target.installs)).toHaveLength(1);
       }).pipe(Effect.scoped),
   );
+
+  it.live(
+    "runs one change of a CLI at a time, so two confirmations run npm once",
+    () =>
+      Effect.gen(function* () {
+        const entered = yield* Deferred.make<true>();
+        const gate = yield* Deferred.make<true>();
+        const target = yield* machine({
+          before: Effect.andThen(
+            Deferred.succeed(entered, true),
+            Deferred.await(gate),
+          ),
+        });
+        const person = yield* change(target, "install", "command_person");
+        const automation = yield* change(target, "install", "command_auto");
+        const first = yield* Effect.forkChild(
+          confirm(target, "install", person.parameters),
+        );
+        yield* Deferred.await(entered);
+        const second = yield* Effect.forkChild(
+          refusal(confirm(target, "install", automation.parameters)),
+        );
+        yield* Effect.sleep("500 millis");
+        yield* Deferred.succeed(gate, true);
+        expect((yield* Fiber.join(first)).installed.version).toBe("0.160.0");
+        expect(yield* Fiber.join(second)).toBe("storage_conflict");
+        expect(yield* Ref.get(target.installs)).toHaveLength(1);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "updates again under a fresh command after the CLI went back to an older release",
+    () =>
+      Effect.gen(function* () {
+        const target = yield* machine();
+        yield* npmLayout(target.fakes, "0.150.0");
+        const services = {
+          ...target.services,
+          upkeep: {
+            state: (executor: ConnectionExecutor) =>
+              Effect.succeed(
+                executor === CODEX ? { policy: "auto" } : undefined,
+              ),
+          },
+        };
+        expect(yield* autoUpdatePass(services)).toEqual([
+          "not-auto",
+          "updated",
+        ]);
+        yield* npmLayout(target.fakes, "0.150.0");
+        yield* TestClock.adjust("6 hours");
+        expect(yield* autoUpdatePass(services)).toEqual([
+          "not-auto",
+          "updated",
+        ]);
+        expect(yield* Ref.get(target.installs)).toHaveLength(2);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("leaves automatic updates off until the person turns them on", () =>
+    Effect.gen(function* () {
+      const target = yield* machine();
+      const { parameters } = yield* change(target, "install", "command_on");
+      yield* confirm(target, "install", parameters);
+      yield* npmLayout(target.fakes, "0.150.0");
+      expect(yield* target.setup.database.upkeep.state(CODEX)).toMatchObject({
+        policy: "notify",
+      });
+      expect(
+        yield* autoUpdatePass({
+          ...target.services,
+          upkeep: target.setup.database.upkeep,
+        }),
+      ).toEqual(["not-auto", "not-auto"]);
+      expect(yield* Ref.get(target.installs)).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("npm environment", () => {
+  it("reads no npm config outside the empty home it gets", () => {
+    const environment = npmEnvironment("/usr/bin:/bin", "/tmp/npm-home");
+    const configs = Object.entries(environment).filter(([key]) =>
+      key.endsWith("config"),
+    );
+    expect(Object.fromEntries(configs)).toEqual({
+      ["npm_config_globalconfig"]: "/tmp/npm-home/npm-globalrc",
+      ["npm_config_userconfig"]: "/tmp/npm-home/npmrc",
+    });
+  });
 });

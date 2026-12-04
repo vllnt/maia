@@ -114,7 +114,8 @@ export const HARNESS_INSTALL_FEATURE_OPERATIONS = [
     projections: {
       agent: {
         access: "human-only",
-        reason: "Only a person confirms a CLI install or update.",
+        reason:
+          "Only a person confirms, or the Node's automation actor for a CLI whose person turned automatic updates on.",
       },
       cli: true,
       coordinator: false,

@@ -398,12 +398,7 @@ const harnessChangeServices = (
 export const startHarnessAutoUpdate = (services: Services) => {
   const change = harnessChangeServices(services);
   if (change === undefined) return Effect.void;
-  const { upkeep } = services.database;
-  return startAutoUpdate({
-    ...change,
-    policy: (executor) =>
-      Effect.map(upkeep.state(executor), (state) => state?.policy),
-  });
+  return startAutoUpdate({ ...change, upkeep: services.database.upkeep });
 };
 
 /** Installs or updates Claude Code or Codex: preview, then one confirmation. */

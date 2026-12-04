@@ -1,5 +1,5 @@
 import { type ConnectionExecutor, EXECUTOR_IDS } from "@maiaos/protocol";
-import { Duration, Effect, Schedule } from "effect";
+import { Clock, Duration, Effect, Schedule } from "effect";
 
 import { nodeAutomationActorId } from "../../node-automation/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
@@ -15,18 +15,30 @@ import { planChange } from "./plan.js";
 export const AUTO_UPDATE_INTERVAL = Duration.hours(6);
 
 export type AutoUpdateServices = HarnessChangeServices & {
-  /** The update policy of the CLI's approval; none while it has no approval. */
-  readonly policy: (
-    executor: ConnectionExecutor,
-  ) => Effect.Effect<string | undefined, NodeRuntimeError>;
+  readonly upkeep: {
+    /** The update policy of the CLI's approval; none while it has no approval. */
+    readonly state: (
+      executor: ConnectionExecutor,
+    ) => Effect.Effect<
+      undefined | { readonly policy: string },
+      NodeRuntimeError
+    >;
+  };
 };
 
 /** What one automatic pass did for one CLI. */
 export type AutoUpdateOutcome = "not-auto" | "unchanged" | "updated";
 
-/** One command per CLI and release, so a retry replays its receipt. */
-const autoCommandId = (executor: ConnectionExecutor, version: string) =>
-  `harness_auto_update_${executor}_${version}`;
+/**
+ * A fresh command for each pass, named by the time it starts. The plan check
+ * already keeps a pass from installing a release twice, and a reused id
+ * would replay an old receipt or conflict with it.
+ */
+const autoCommandId = (
+  executor: ConnectionExecutor,
+  version: string,
+  startedAt: number,
+) => `harness_auto_update_${executor}_${version}_${String(startedAt)}`;
 
 /**
  * Updates one CLI whose policy is `auto` to the newest release that is at
@@ -38,11 +50,16 @@ export const autoUpdate = Effect.fn("HarnessChange.autoUpdate")(function* (
   services: AutoUpdateServices,
   executor: ConnectionExecutor,
 ): Effect.fn.Return<AutoUpdateOutcome, NodeRuntimeError> {
-  if ((yield* services.policy(executor)) !== "auto") return "not-auto";
+  const state = yield* services.upkeep.state(executor);
+  if (state?.policy !== "auto") return "not-auto";
   const planned = yield* planChange(services, "update", executor);
   if (planned.state !== "ready") return "unchanged";
   const actorId = nodeAutomationActorId("harness-updater", executor);
-  const commandId = autoCommandId(executor, planned.plan.version);
+  const commandId = autoCommandId(
+    executor,
+    planned.plan.version,
+    yield* Clock.currentTimeMillis,
+  );
   const kind = "update";
   const previewed = yield* previewChange(services, actorId, {
     kind,

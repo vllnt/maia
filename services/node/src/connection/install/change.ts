@@ -239,9 +239,19 @@ const runPlan = Effect.fn("HarnessChange.run")(function* (
  * Confirms a preview. A command id that already holds a receipt replays it;
  * otherwise the proof must still be fresh and the plan unchanged. The Node
  * installs the release, checks that the CLI answers with it, approves the
- * binary and records one receipt for the whole change.
+ * binary and records one receipt for the whole change, holding the CLI's
+ * one permit from the replay to the receipt.
  */
-export const confirmChange = Effect.fn("HarnessChange.confirm")(function* (
+export const confirmChange = (
+  services: HarnessChangeServices,
+  actorId: string,
+  change: ChangeRequest,
+): Effect.Effect<ConfirmResult, NodeRuntimeError> =>
+  services.installer.exclusive(change.parameters.executor)(
+    confirmExclusive(services, actorId, change),
+  );
+
+const confirmExclusive = Effect.fn("HarnessChange.confirm")(function* (
   services: HarnessChangeServices,
   actorId: string,
   change: ChangeRequest,

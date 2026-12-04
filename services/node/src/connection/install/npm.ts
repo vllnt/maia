@@ -1,6 +1,15 @@
 import { join } from "node:path";
 
-import { Duration, Effect, FileSystem, Option, Schema, Stream } from "effect";
+import { type ConnectionExecutor, EXECUTOR_IDS } from "@maiaos/protocol";
+import {
+  Duration,
+  Effect,
+  FileSystem,
+  Option,
+  Schema,
+  Semaphore,
+  Stream,
+} from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
@@ -24,6 +33,26 @@ export type NpmInstall = {
   readonly version: string;
 };
 
+/** Holds the CLI's one permit while the effect runs. */
+export type ChangeLock = (
+  executor: ConnectionExecutor,
+) => <TValue, TError, TContext>(
+  effect: Effect.Effect<TValue, TError, TContext>,
+) => Effect.Effect<TValue, TError, TContext>;
+
+/**
+ * One permit per CLI, made once for each Node, so a person's confirmation
+ * and the automatic update never run npm into one folder at once.
+ */
+export const makeChangeLock: Effect.Effect<ChangeLock> = Effect.gen(
+  function* () {
+    const claude = yield* Semaphore.make(1);
+    const codex = yield* Semaphore.make(1);
+    return (executor) =>
+      (executor === EXECUTOR_IDS.claudeCode ? claude : codex).withPermit;
+  },
+);
+
 /**
  * The machine facts an install or update needs, and the two npm commands
  * the Node runs. Each npm run gets a fresh, empty home of its own, so no
@@ -31,6 +60,8 @@ export type NpmInstall = {
  * configs included.
  */
 export type HarnessInstallerService = {
+  /** Runs one change of a CLI at a time on this machine. */
+  readonly exclusive: ChangeLock;
   /** The Node's own home; none where the Node runs without one. */
   readonly home?: string;
   readonly install: (
@@ -110,13 +141,18 @@ const failed = ({ install, what }: Pick<NpmRun, "install" | "what">) =>
         true,
       );
 
-/** npm's whole environment: the Node's PATH and an empty home of its own. */
-const npmEnvironment = (context: Context, home: string) => ({
+/**
+ * npm's whole environment: the Node's PATH and an empty home of its own.
+ * Both npm config files sit in that home; npm would otherwise read the
+ * global one from the install prefix, the person's own folder.
+ */
+export const npmEnvironment = (path: string, home: string) => ({
   ["HOME"]: home,
   ["npm_config_cache"]: join(home, "npm-cache"),
+  ["npm_config_globalconfig"]: join(home, "npm-globalrc"),
   ["npm_config_update_notifier"]: "false",
   ["npm_config_userconfig"]: join(home, "npmrc"),
-  ["PATH"]: context.path,
+  ["PATH"]: path,
   ["XDG_CACHE_HOME"]: join(home, "cache"),
   ["XDG_CONFIG_HOME"]: join(home, "config"),
   ["XDG_DATA_HOME"]: join(home, "data"),
@@ -130,7 +166,7 @@ const spawnNpm = (context: Context, run: NpmRun) =>
     const handle = yield* context.spawner.spawn(
       ChildProcess.make(run.npm, [...run.argv], {
         cwd: home,
-        env: npmEnvironment(context, home),
+        env: npmEnvironment(context.path, home),
         extendEnv: false,
         forceKillAfter: Duration.seconds(2),
         stderr: "pipe",
@@ -253,6 +289,7 @@ export const makeHarnessInstaller = (
     const npm = findNpm(context, pathDirectories);
     const home = environment.HOME;
     return {
+      exclusive: yield* makeChangeLock,
       ...(home === undefined || home === "" ? {} : { home }),
       ...npmCommands(withNpm(context, npm)),
       ...fileFacts(fileSystem),
