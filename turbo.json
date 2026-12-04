@@ -114,11 +114,7 @@
     },
     "@maiaos/web#test": {
       "dependsOn": ["^build"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/apps/client/*.ts",
-        "$TURBO_ROOT$/apps/client/modules/**"
-      ]
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/client/**"]
     },
     "@maiaos/protocol#build": {
       "dependsOn": ["^build"],
