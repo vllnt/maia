@@ -117,7 +117,7 @@ export type PausePreview =
     }
   | { readonly status: "failed"; readonly text: string };
 
-/** How a page reads whether a pause holds a route's Session or it stopped, pauses it and resumes it. */
+/** How a page reads whether a pause holds a route's Session or it stopped, pauses it, resumes it and retries it. */
 export type ControlPort = {
   readonly pause: (
     route: Route,
@@ -129,6 +129,11 @@ export type ControlPort = {
     onRead: (control?: SessionControl) => void,
   ) => void;
   readonly resume: (
+    route: Route,
+    onOutcome: (outcome: WriteOutcome) => void,
+  ) => void;
+  /** Starts a Session whose runtime failed again; its goal keeps its state. */
+  readonly retry: (
     route: Route,
     onOutcome: (outcome: WriteOutcome) => void,
   ) => void;

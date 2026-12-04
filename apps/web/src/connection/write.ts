@@ -88,7 +88,7 @@ const roomFailureOf = (error: unknown): undefined | WriteFailure => {
 };
 
 /** A failed command as the page shows it: its words, and whether the Node never answered. */
-const writeFailureOf = (error: unknown): WriteFailure => {
+export const writeFailureOf = (error: unknown): WriteFailure => {
   const full = roomFailureOf(error);
   if (full !== undefined) return full;
   const text = failureText(error);
