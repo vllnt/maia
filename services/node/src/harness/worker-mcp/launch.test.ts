@@ -157,6 +157,33 @@ it.effect(
 );
 
 it.effect(
+  "runs a Node.js runtime another user could replace, as the Node itself does, but refuses a CLI bundle there or a runtime the Session can reach",
+  () =>
+    withFiles(
+      Effect.gen(function* () {
+        const { cli, entry, files, launch, refusal, root, worktree } =
+          yield* layout;
+        // A shared tool cache, as on a CI runner: writable by all, not sticky.
+        const cache = join(root, "toolcache");
+        yield* files.makeDirectory(join(cache, "bin"), { recursive: true });
+        yield* files.chmod(cache, 0o777);
+        const node = join(cache, "bin", "node");
+        yield* files.writeFileString(node, "#!/bin/sh\n", { mode: 0o755 });
+        expect((yield* launch({ ...cli, node })).args.slice(3, 5)).toEqual([
+          node,
+          entry,
+        ]);
+        const shared = join(cache, "maia.mjs");
+        yield* files.writeFileString(shared, "export {};\n", { mode: 0o600 });
+        expect(yield* refusal({ ...cli, entries: [shared] })).toContain(shared);
+        const linked = join(worktree, "node");
+        yield* files.symlink(cli.node, linked);
+        expect(yield* refusal({ ...cli, node: linked })).toContain(linked);
+      }),
+    ),
+);
+
+it.effect(
   "refuses a CLI bundle whose link hops someone else can replace, and runs a linked one's target",
   () =>
     withFiles(

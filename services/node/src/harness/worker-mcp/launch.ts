@@ -195,8 +195,37 @@ const replaceableFile = (trust: Trust, found: Found) =>
     return yield* worldWritable(found.path);
   }).pipe(Effect.mapError(inspectionFailure(found.path)));
 
-/** The canonical path of one of the Node's own files, refused when anyone else could change it. */
-const trustedFile = (trust: Trust, path: string) =>
+/** The coding Session could write a found file, or a directory on the way to it. */
+const sessionWritable = (trust: Trust, found: Found): boolean =>
+  workerWritable(trust, found.path) ||
+  found.via.some((hop) => workerWritable(trust, dirname(hop.path)));
+
+/**
+ * Nobody but the Node's owner may change a Maia file. The Node.js runtime
+ * belongs to another install: the Node itself runs on it wherever it sits, a
+ * shared tool cache included, so the rule for it keeps it out of the
+ * Session's reach and no more.
+ */
+const FILE_RULES = {
+  maia: {
+    fix: "Reinstall Maia in a directory only its owner can write",
+    refuses: replaceableFile,
+    what: "a Maia file the coding Session or another user can write",
+  },
+  runtime: {
+    fix: "Run the Node from a Node.js outside the Session's worktree and temporary directory",
+    refuses: (trust: Trust, found: Found) =>
+      Effect.succeed(sessionWritable(trust, found)),
+    what: "a Node.js runtime the coding Session can write",
+  },
+} as const;
+
+/** The canonical path of one of the Node's own files, refused when its rule says someone else could change it. */
+const trustedFile = (
+  trust: Trust,
+  path: string,
+  rule: (typeof FILE_RULES)[keyof typeof FILE_RULES],
+) =>
   Effect.gen(function* () {
     const location = yield* locate(path);
     if (location.state !== "found")
@@ -206,14 +235,8 @@ const trustedFile = (trust: Trust, path: string) =>
           `Worker MCP cannot find this Node's own ${path}; reinstall Maia ${RESTART}.`,
         ),
       );
-    if (yield* replaceableFile(trust, location))
-      return yield* Effect.fail(
-        refused(
-          "a Maia file the coding Session or another user can write",
-          path,
-          "Reinstall Maia in a directory only its owner can write",
-        ),
-      );
+    if (yield* rule.refuses(trust, location))
+      return yield* Effect.fail(refused(rule.what, path, rule.fix));
     return location.path;
   }).pipe(Effect.mapError(inspectionFailure(path)));
 
@@ -253,8 +276,8 @@ const checkedCli = Effect.fn("WorkerMcp.checkedCli")(function* (
     );
   const trust = yield* trustOf(input);
   return {
-    entry: yield* trustedFile(trust, entry),
-    node: yield* trustedFile(trust, input.cli.node),
+    entry: yield* trustedFile(trust, entry, FILE_RULES.maia),
+    node: yield* trustedFile(trust, input.cli.node, FILE_RULES.runtime),
   };
 });
 
