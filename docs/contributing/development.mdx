@@ -1759,9 +1759,12 @@ Each job runs only when the change can affect it.
 `scripts/quality/change-scope.mjs` decides once, in the scope job, and logs
 the reason; a skipped job shows as skipped. The jobs start together when it
 ends, and each builds what it needs: the tests do not wait for the quality
-jobs, so a lint failure does not skip them. A failed scope job fails every job
-below it instead of skipping them, so a skipped check always means the change
-cannot affect it. The change is the diff from a base:
+jobs, so a lint failure does not skip them. A scope job that does not succeed
+(it fails, is cancelled or overruns its limit) skips nothing: every job below
+it runs every check, as if every scope were true, and says so in a warning and
+its summary. The CI result job then fails only on a real failure, or on a job
+that waited for the scope job and was skipped. So a skipped check always means
+the change cannot affect it. The change is the diff from a base:
 
 - **Pull request:** the merge commit's first parent, so the diff is the pull
   request.
@@ -1772,6 +1775,9 @@ cannot affect it. The change is the diff from a base:
 - **Merge group:** the group's base commit, so the diff is everything the
   group adds to its base. The checkout holds the last 100 commits, which
   covers a base that is the tip of main; a base outside them runs everything.
+- **Unknown scope:** a merge group reads its base commit from the event, the
+  base the scope job would have chosen; a push runs every package; a pull
+  request needs no base.
 
 A new push to a pull request cancels that pull request's older run, in this
 workflow and in the genericity workflow; a tooling test fails when a workflow
