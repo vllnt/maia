@@ -1,7 +1,15 @@
 import { MAX_TURN_INPUT_BYTES } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import type { ConversationWake } from "../../conversation/index.js";
+/**
+ * The wake a command's end owes the Session, in the shape the conversation
+ * scheduler takes: Codex runs no turn of its own for it, so Maia sends `text`.
+ */
+export type CodexBackgroundWake = {
+  readonly adopted: false;
+  readonly key: string;
+  readonly text: string;
+};
 
 const completedCommandSchema = Schema.Struct({
   item: Schema.Struct({
@@ -84,7 +92,7 @@ export const codexBackgroundWake = (
     readonly ended: ReadonlySet<string>;
     readonly stopped: ReadonlySet<string>;
   },
-): ConversationWake | undefined => {
+): CodexBackgroundWake | undefined => {
   if (record.method !== "item/completed") return;
   const decoded = decodeCompletedCommand(record.params);
   if (decoded._tag === "None") return;

@@ -94,6 +94,7 @@ import {
   executeSessionCommandRequest,
 } from "../session/command/index.js";
 import { startParentWakes } from "../session/parent-wake/application/index.js";
+import { queueSelfWake } from "../session/self-wake/index.js";
 import { executeSpawnCapsRequest } from "../session/spawn-caps/index.js";
 import { executeSupervisionRequest } from "../session/supervision/index.js";
 import {
@@ -182,6 +183,7 @@ export const sessionRequestServices = (
   ...(services.providerPools === undefined
     ? {}
     : { providerPools: services.providerPools }),
+  queueWake: (sessionId) => queueSelfWake(services, sessionId),
   ...(services.sessionWorktrees === undefined
     ? {}
     : { worktrees: services.sessionWorktrees }),
