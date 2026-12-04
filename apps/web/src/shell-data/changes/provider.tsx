@@ -24,7 +24,7 @@ import {
   AccountActionsProvider,
 } from "../../preview-shell/settings";
 import { useLiveAgentChange } from "../agents";
-import { useLiveProjectAdd } from "../new-project";
+import { useLiveProjectAdd, useLiveProjectFind } from "../new-project";
 import { useLiveProjectChange, useLiveProjectRead } from "../project-settings";
 import {
   useLiveRoutineChange,
@@ -89,7 +89,12 @@ export const ChangesOn = ({
                         {...(live ? { reader: useLiveTerminalRead } : {})}
                       >
                         <ProjectAddProvider
-                          {...(live ? { hook: useLiveProjectAdd } : {})}
+                          {...(live
+                            ? {
+                                find: useLiveProjectFind,
+                                hook: useLiveProjectAdd,
+                              }
+                            : {})}
                         >
                           {children}
                         </ProjectAddProvider>

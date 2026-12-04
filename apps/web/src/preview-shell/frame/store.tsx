@@ -64,6 +64,10 @@ export const PreviewStoreProvider = ({
   readonly store: PreviewStore;
 }) => <StoreContext value={store}>{children}</StoreContext>;
 
+/** The frame's read of the Node again, for a view that sits in the frame or alone; none outside it. */
+export const useFrameReload = (): (() => void) | undefined =>
+  useContext(StoreContext)?.reload;
+
 /** The frame's store; a page outside the frame is a wiring mistake. */
 export const usePreviewStore = (): PreviewStore => {
   const store = useContext(StoreContext);
