@@ -222,6 +222,7 @@ import {
   readPreviouslyAdmittedSessions,
   type SessionRuntimeAdmission,
 } from "../session/runtime/index.js";
+import { queueSelfWake } from "../session/self-wake/index.js";
 import {
   makeSessionStreamHub,
   type SessionStreamHub,
@@ -1674,6 +1675,7 @@ const sessionActivationServices = (
   hostAuthority: input.options.hostAuthority,
   inspector: resources.inspector,
   pi: resources.pi,
+  queueWake: (sessionId) => queueSelfWake(resources, sessionId),
   runtime: {
     maiaVersion: input.options.version ?? "0.0.0",
     runtimeDirectory: input.paths.runtimeDirectory,
