@@ -237,7 +237,10 @@ const SESSION = { id: "session_one", revision: "4" };
 describe("deliver", () => {
   it("sends a message as turn.send and says the turn started", async () => {
     const node = makeNode();
-    const result = await runOn(node, deliver(SESSION, "Fix it", "queue"));
+    const result = await runOn(
+      node,
+      deliver(SESSION, { mode: "queue", text: "Fix it" }),
+    );
     expect(result).toMatchObject({ _tag: "Success", success: "started" });
     expect(node.sent("turn.send")[0]).toMatchObject({
       expectedRevision: "4",
@@ -248,7 +251,10 @@ describe("deliver", () => {
   it("retries a refused send under the same command id, at the revision the Node holds now", async () => {
     const node = makeNode();
     node.refuse("turn.send");
-    const failure = await failureOf(node, deliver(SESSION, "Fix it", "queue"));
+    const failure = await failureOf(
+      node,
+      deliver(SESSION, { mode: "queue", text: "Fix it" }),
+    );
     expect(failure.text).toBe("The Node is busy.");
     const result = await runOn(node, failure.again);
     expect(result._tag).toBe("Success");
@@ -260,16 +266,19 @@ describe("deliver", () => {
 
   it("says a message to a running turn queued behind it", async () => {
     const node = makeNode({ running: true });
-    expect(await runOn(node, deliver(SESSION, "Later", "queue"))).toMatchObject(
-      {
-        success: "queued",
-      },
-    );
+    expect(
+      await runOn(node, deliver(SESSION, { mode: "queue", text: "Later" })),
+    ).toMatchObject({
+      success: "queued",
+    });
   });
 
   it("steers the running turn with no confirm step for the person: preview, then confirm at once", async () => {
     const node = makeNode({ running: true });
-    const result = await runOn(node, deliver(SESSION, "Use pnpm", "steer"));
+    const result = await runOn(
+      node,
+      deliver(SESSION, { mode: "steer", text: "Use pnpm" }),
+    );
     expect(result).toMatchObject({ success: "steered" });
     expect(node.methods()).toEqual([
       "turn.queue.list",
@@ -290,7 +299,7 @@ describe("deliver", () => {
       node.refuse(method, 1, TURN_ENDED);
       const failure = await failureOf(
         node,
-        deliver(SESSION, "Use pnpm", "steer"),
+        deliver(SESSION, { mode: "steer", text: "Use pnpm" }),
       );
       expect(failure.text).toBe(TURN_ENDED.message);
       node.endTurn();
@@ -310,10 +319,33 @@ describe("deliver", () => {
 
   it("sends a steer as a new turn when nothing runs", async () => {
     const node = makeNode();
-    expect(await runOn(node, deliver(SESSION, "Go", "steer"))).toMatchObject({
+    expect(
+      await runOn(node, deliver(SESSION, { mode: "steer", text: "Go" })),
+    ).toMatchObject({
       success: "started",
     });
     expect(node.methods()).toEqual(["turn.queue.list", "turn.send"]);
+  });
+
+  it("says a steer with files started a turn when nothing runs, and sends it now when one does", async () => {
+    const attachments = [
+      { data: "iVBORw0KGgo=", mediaType: "image/png", name: "a.png" },
+    ];
+    const idle = makeNode();
+    expect(
+      await runOn(
+        idle,
+        deliver(SESSION, { attachments, mode: "steer", text: "Look" }),
+      ),
+    ).toMatchObject({ success: "started" });
+    expect(idle.sent("turn.send")[0]?.delivery).toBeUndefined();
+    const busy = makeNode({ running: true });
+    await runOn(
+      busy,
+      deliver(SESSION, { attachments, mode: "steer", text: "Look" }),
+    );
+    expect(busy.methods()).toEqual(["turn.queue.list", "turn.send"]);
+    expect(busy.sent("turn.send")[0]).toMatchObject({ delivery: "now" });
   });
 });
 

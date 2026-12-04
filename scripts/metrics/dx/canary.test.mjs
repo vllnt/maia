@@ -19,6 +19,7 @@ import { runCommand } from "../../lib/process.mjs";
 import {
   clean,
   main,
+  managerArguments,
   packageFolders,
   refusal,
   removeUpdaterFolders,
@@ -369,10 +370,26 @@ void test("the command hands the upgrade suite the plan that switches its packed
     runtime: "/tmp/mc-t0abc/r",
   });
   assert.equal(others.HOME, "/tmp/mc-t0abc/h");
+  assert.equal(others.XDG_CONFIG_HOME, "/tmp/mc-t0abc/h/.config");
   assert.equal(
     others.MAIA_NODE_SHIP_RESULT,
     "/tmp/maia-canary-t0abc/ship-result.json",
   );
+});
+
+void test("the run's service manager looks for user units in the scratch home, not in a configuration folder the account's manager names (the hosted Ubuntu image names the account's own)", () => {
+  // prettier-ignore
+  const run_ = { evidence: "/tmp/maia-canary-t0abc", id: "t0abc", runs: "", scratch: "/tmp/mc-t0abc", sha: commit, window: "" };
+  const started = managerArguments(run_, "/tmp/mc-t0abc/h", "/tmp/mc-t0abc/r");
+  const set = new Set(started.filter((word) => word.startsWith("--setenv=")));
+  assert.ok(set.has("--setenv=HOME=/tmp/mc-t0abc/h"));
+  assert.ok(set.has("--setenv=XDG_CONFIG_HOME=/tmp/mc-t0abc/h/.config"));
+  assert.ok(set.has("--setenv=XDG_RUNTIME_DIR=/tmp/mc-t0abc/r"));
+  assert.deepEqual(started.slice(-3), [
+    "--",
+    "/usr/lib/systemd/systemd",
+    "--user",
+  ]);
 });
 
 void test("cleaning takes a run ID and nothing that could name another folder or unit", () => {

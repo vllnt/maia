@@ -39,6 +39,7 @@ import {
   windowFocus,
 } from "../host";
 import {
+  type AttachmentPort,
   pathOf,
   type Route,
   routeOfSegments,
@@ -87,6 +88,7 @@ import {
   shellDataOf,
   workspacesOf,
 } from "./assemble";
+import { NO_SESSION_YET, readAttachmentPolicy, readFiles } from "./attachments";
 import { executorOf } from "./catalog";
 import { LiveChanges } from "./changes";
 import { startGoal, stopTurn } from "./commands";
@@ -504,7 +506,7 @@ const sendWith =
   (
     on: Route,
     text: string,
-    { mode = "queue", onOutcome, start }: SendOptions = {},
+    { attachments = [], mode = "queue", onOutcome, start }: SendOptions = {},
   ): boolean => {
     const reached = targetOf(on, live);
     if (reached === undefined || text.trim() === "") return false;
@@ -539,12 +541,31 @@ const sendWith =
     };
     run(
       messageTo(reached, text, {
+        attachments,
         mode,
         starts: start?.starts ?? [executor === undefined ? {} : { executor }],
       }),
     );
     return true;
   };
+
+/** What a route's Session takes, and a reader for the files a person picks. */
+const attachmentPortOf = (fork: Fork, live: LiveSnapshot): AttachmentPort => ({
+  policy: (on, onPolicy) => {
+    const id = transcriptIdOf(targetOf(on, live));
+    if (id === undefined) onPolicy({ status: "failed", text: NO_SESSION_YET });
+    else fork(readAttachmentPolicy(id), onPolicy);
+  },
+  read: (files, onRead) => {
+    fork(readFiles(files), onRead);
+  },
+});
+
+/** The shell's source over one snapshot, with the reader of files a message carries. */
+const sourceWithFiles = (parts: SourceParts): ShellSource => ({
+  ...sourceOf(parts),
+  attachments: attachmentPortOf(parts.fork, parts.live),
+});
 
 /** The shell's source over one snapshot: each Workspace's data from the Node, and the commands. */
 /** Stops the running turn of the conversation a route shows (`stopTurn`). */
@@ -849,7 +870,7 @@ const LiveSource = memo(function LiveSource({
                   workspaceId,
                 }),
               }),
-          source: sourceOf({
+          source: sourceWithFiles({
             command,
             fork,
             live: ready,

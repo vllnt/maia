@@ -1,6 +1,7 @@
 export {
   type CoordinatorApprovalRequestExecutor,
   makeCoordinatorApprovalRequestExecutor,
+  withWorkerRole,
 } from "./coordinator-executor.js";
 export {
   answeredIn,

@@ -68,7 +68,7 @@ text works and microphone startup fails closed.
   of them, all named in `packages/sdk/src/shell`: everything but
   `node_status`, `voice_realtime_token`, `microphone_permission` and
   dictation, which it does not use yet.
-  `node_request` admits only the 147 operations whose protocol feature
+  `node_request` admits only the 148 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
