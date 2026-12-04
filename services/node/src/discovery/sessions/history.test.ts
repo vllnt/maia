@@ -1,3 +1,4 @@
+import { MAX_HISTORY_MESSAGE_IMAGES } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
 import { claudeHistoryMessage, codexHistoryMessage } from "./history.js";
@@ -92,6 +93,26 @@ describe("native history mapping", () => {
         type: "userMessage",
       }),
     ).toEqual({ index: 2, role: "user", text: "Plain", truncated: false });
+  });
+
+  it("counts images up to the bound the history schema sets", () => {
+    const image = { type: "image", url: "data:image/png;base64,iVBORw0KGgo=" };
+    const images = Array.from(
+      { length: MAX_HISTORY_MESSAGE_IMAGES + 1 },
+      () => image,
+    );
+    expect(
+      codexHistoryMessage(0, {
+        content: [{ text: "Look", type: "text" }, ...images],
+        type: "userMessage",
+      }),
+    ).toStrictEqual({
+      images: MAX_HISTORY_MESSAGE_IMAGES,
+      index: 0,
+      role: "user",
+      text: "Look",
+      truncated: false,
+    });
   });
 
   it("bounds long text and marks it", () => {
