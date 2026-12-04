@@ -113,6 +113,14 @@ maia doctor
 
 `maia doctor` checks this installation, the Node and the accounts, and names the next command for each failure.
 
+To check that a Session really starts and answers, run the smoke on a Project and an executor:
+
+```sh
+maia doctor --smoke --project <project-id> --harness codex-cli --timeout 2m --json
+```
+
+It starts a throwaway Session there with one short message, waits for the first reply within the timeout (2 minutes by default), then archives the Session. It exits 0 when every step passed. Otherwise it exits 70, and the failed check (`smoke.start`, `smoke.reply` or `smoke.archive`) says why, for example the Node's refusal for disk headroom or `no reply within 120s`.
+
 ## Next
 
 - [Install Maia and start a Node](./install.mdx): profiles, running the Node in the background on macOS, and troubleshooting.
