@@ -40,6 +40,7 @@ import {
   type ConversationAttachment,
   conversationProcessUsage,
   type ConversationPromptRun,
+  type ConversationWakeSink,
   type ExecutorEffort,
   type ExecutorSessionActivationInput,
   type SessionConversation,
@@ -176,6 +177,8 @@ type OpenInput = {
   readonly preparation?: ActivationPreparation;
   /** Where the conversation reports what Claude says about the running turn. */
   readonly signals?: TurnSignalSink;
+  /** Where the conversation reports a loop Claude started on its own after its background work ended. */
+  readonly wakes?: ConversationWakeSink;
 };
 
 const INITIALIZE_TIMEOUT = "60 seconds";
@@ -664,6 +667,7 @@ const turnsFor = (input: OpenInput) =>
       ? undefined
       : new ClaudeItemStream(input.items, input.activation.executor.model),
     input.signals,
+    input.wakes,
   );
 
 const withMcp = (workerMcp: undefined | WorkerMcpLaunch) =>
@@ -1203,6 +1207,7 @@ const interruptTurn = (context: PromptContext, requestId: string) =>
   );
 
 type PromptRequest = {
+  readonly adopt?: string;
   readonly attachments?: readonly ConversationAttachment[];
   readonly message: string;
   readonly requestId: string;
@@ -1211,9 +1216,10 @@ type PromptRequest = {
 
 const startClaudeTurn = (
   started: Started,
-  { attachments, message: text, requestId, turnId }: PromptRequest,
+  { adopt, attachments, message: text, requestId, turnId }: PromptRequest,
 ) =>
   started.turns.start({
+    ...(adopt === undefined ? {} : { adopt }),
     ...(attachments === undefined ? {} : { attachments }),
     requestId,
     text,
@@ -1238,11 +1244,19 @@ const steerTurn = (
         ),
   );
 
+/**
+ * Runs one turn. A loop Claude started itself runs to its end before another
+ * prompt: its own wake turn adopts it, and Claude takes this prompt after
+ * it.
+ */
 const prompt = Effect.fn("ClaudeSession.prompt")(function* (
   context: PromptContext,
   request: PromptRequest,
 ): Effect.fn.Return<ConversationPromptRun, NodeRuntimeError> {
-  const { requestId } = request;
+  const { adopt, requestId } = request;
+  const unadopted = context.started.turns.unadoptedLoop();
+  if (adopt === undefined && unadopted !== undefined)
+    yield* Deferred.await(unadopted).pipe(Effect.ignore);
   const deferred = startClaudeTurn(context.started, request);
   if (deferred === undefined)
     return yield* Effect.fail(

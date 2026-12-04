@@ -2,8 +2,10 @@
  * A module that emulates the subset of `codex app-server` Maia drives. Run it
  * with Node as `driver.mjs <log> <mode>`: it logs each request to `<log>`,
  * its launch to `<log>.launch` and every launch to `<log>.launches`; `mode`
- * selects a scenario such as `mcp-worker`, or `long-history`, which answers a
- * thread request with more than 512 KiB of earlier turns.
+ * selects a scenario such as `mcp-worker`, `long-history`, which answers a
+ * thread request with more than 512 KiB of earlier turns, or `background`,
+ * which reports a command's end after its turn ended, as Codex does for a
+ * command its model left running.
  */
 export const FAKE_CODEX_APP_SERVER_SOURCE = `
 import { appendFileSync, writeFileSync } from "node:fs";
@@ -14,6 +16,7 @@ const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 let buffer = "";
 let turns = 0;
 const turnId = () => mode === "stale" ? "turn_" + turns : "turn_native";
+const backgroundCommand = (status, exitCode) => ({ aggregatedOutput: "BACKGROUND-DONE\\n", command: "sleep 1; echo BACKGROUND-DONE", exitCode, id: "exec_background", source: "unifiedExecStartup", status, type: "commandExecution" });
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => {
   buffer += chunk;
@@ -115,7 +118,10 @@ process.stdin.on("data", (chunk) => {
       } else if (mode === "limit") {
         send({ method: "error", params: { error: { codexErrorInfo: "usageLimitExceeded", message: "limit" }, threadId: "thread_01", turnId: "turn_native", willRetry: false } });
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "failed" } } });
-      } else if (mode !== "interrupt" && mode !== "approval" && !mode.startsWith("ask-") && mode !== "retry-ask") {
+      } else if (mode === "background") {
+        complete();
+        setTimeout(() => send({ method: "item/completed", params: { item: backgroundCommand("completed", 0), threadId: "thread_01", turnId: "turn_native" } }), 50);
+      } else if (mode !== "interrupt" && mode !== "approval" && !mode.startsWith("ask-") && mode !== "retry-ask" && mode !== "background-interrupt") {
         complete();
       }
     } else if (message.method === "review/start") {
@@ -134,6 +140,7 @@ process.stdin.on("data", (chunk) => {
       if (mode === "dying-auth") process.exit(1);
       send({ id: message.id, result: {} });
       if (mode !== "deaf-auth" && mode !== "deaf-reconnect") send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "interrupted" } } });
+      if (mode === "background-interrupt") setTimeout(() => send({ method: "item/completed", params: { item: backgroundCommand("failed", 130), threadId: "thread_01", turnId: "turn_native" } }), 50);
     } else if (message.method === "account/rateLimits/read") {
       send({ id: message.id, result: { rateLimits: { primary: { resetsAt: 1791046697, usedPercent: 100, windowDurationMins: 10080 }, secondary: null } } });
     }

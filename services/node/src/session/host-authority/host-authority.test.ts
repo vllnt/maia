@@ -120,6 +120,25 @@ describe("host-authority rules", () => {
     ).toEqual(Array.from({ length: 4 }, () => SESSION_ROLE_DENIED_ERROR_CODE));
   });
 
+  it("lets a host Session's own wake prompt it, and no other Session's", async () => {
+    const own = "actor_node-automation_self-wake_s";
+    await Effect.runPromise(
+      requirePrompterForHostSession(reader("none"), "s", own),
+    );
+    expect(
+      await Promise.all([
+        code(
+          requirePrompterForHostSession(
+            reader("none"),
+            "s",
+            "actor_node-automation_self-wake_other",
+          ),
+        ),
+        code(requireOperatorForHostSession(reader("none"), "s", own)),
+      ]),
+    ).toEqual([SESSION_ROLE_DENIED_ERROR_CODE, SESSION_ROLE_DENIED_ERROR_CODE]);
+  });
+
   it("denies a coordinator on a host Session or its turn only", async () => {
     expect(await code(denyHostSession(reader("none"), "s"))).toBe(
       SESSION_ROLE_DENIED_ERROR_CODE,
