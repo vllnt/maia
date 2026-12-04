@@ -36,7 +36,7 @@ import { migrationEightySql } from "../storage/migrations/v080-v089/index.js";
 import { migrationOneHundredOneSql } from "../storage/migrations/v100-v109/index.js";
 import {
   migrationOneHundredTwentyFourSql,
-  migrationOneHundredTwentySixSql,
+  migrationOneHundredTwentySevenSql,
   sessionWakeOnChildSettleColumnSql,
 } from "../storage/migrations/v120-v129/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
@@ -103,7 +103,7 @@ export const dropSessionArchivedAtSql =
 export const dropSessionWakeOptInSql =
   "ALTER TABLE sessions DROP COLUMN wake_on_child_settle;";
 
-/** Removes migration 126's pin time, for fixtures that restore an older shape. */
+/** Removes migration 127's pin time, for fixtures that restore an older shape. */
 export const dropSessionPinnedAtSql =
   "ALTER TABLE sessions DROP COLUMN pinned_at;";
 
@@ -204,7 +204,7 @@ const writerRelationsSql =
   migrationOneHundredOneSql +
   sessionWakeOnChildSettleColumnSql +
   migrationOneHundredTwentyFourSql +
-  migrationOneHundredTwentySixSql;
+  migrationOneHundredTwentySevenSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(

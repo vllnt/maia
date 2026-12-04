@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
 import { Effect, Ref, Schema, Semaphore } from "effect";
@@ -15,11 +15,21 @@ import {
   findPersistedCommand,
   makeObservationCommitSignal,
 } from "../../../storage/journal/index.js";
+import { migrationOneHundredTwentySevenSql } from "../../../storage/migrations/v120-v129/index.js";
+import {
+  applyMigrations,
+  configureDatabase,
+  LATEST_SCHEMA_VERSION,
+} from "../../../storage/schema/index.js";
 import {
   grantTestConnection,
   seedTestConnection,
 } from "../../../testing/connection-access.js";
-import { makeSessionTestDatabase } from "../../../testing/database.js";
+import {
+  makeSessionTestDatabase,
+  seedSessionTestWorkspace,
+} from "../../../testing/database.js";
+import { dropSessionPinnedAtSql } from "../../../testing/legacy-session.js";
 import { makeReadySession } from "../../../testing/ready-session.js";
 import { makePreviewProofs } from "../../preview-proof/index.js";
 import { insertSessionExecutorBinding } from "../../storage/executor/index.js";
@@ -297,7 +307,7 @@ const wakesOf = (database: DatabaseSync, parent: string) =>
   database
     .prepare(
       `SELECT outcome, COALESCE(turn_state, '') AS turnState, wake_turn_id AS wakeTurnId
-      FROM session_child_wakes WHERE parent_session_id = ? ORDER BY rowid`,
+      FROM subscription_wakes WHERE parent_session_id = ? ORDER BY rowid`,
     )
     .all(parent)
     .map((row) => Schema.decodeUnknownSync(wakeRow)(row));
@@ -543,7 +553,7 @@ describe("parent wake (SELF-3)", () => {
         // The mark the stopped Node never wrote.
         database
           .prepare(
-            "UPDATE session_child_wakes SET outcome = 'pending', wake_turn_id = NULL",
+            "UPDATE subscription_wakes SET outcome = 'pending', wake_turn_id = NULL",
           )
           .run();
 
@@ -573,7 +583,7 @@ describe("parent wake (SELF-3)", () => {
         const [first] = turnsOf(database, parent);
         database
           .prepare(
-            "UPDATE session_child_wakes SET outcome = 'pending', wake_turn_id = NULL",
+            "UPDATE subscription_wakes SET outcome = 'pending', wake_turn_id = NULL",
           )
           .run();
         ask(database, addChild(database, parent, "_late"), "question");
@@ -849,5 +859,104 @@ describe("parent wake (SELF-3)", () => {
           expect(turnsOf(database, sessionId)).toEqual([]);
         });
       }).pipe(Effect.scoped),
+  );
+});
+
+/** The schema before event subscriptions (SUB-1): its wakes sit in `session_child_wakes`. */
+const PRE_SUBSCRIPTION_VERSION = 125;
+
+/**
+ * A store at the schema before subscriptions, as a Node stopped on it left
+ * it: an opted-in parent with two children; the wake of child A was in a
+ * batch whose turn the send queued before the stop, and the wake of child B
+ * was pending behind it. The test writes the rows as that schema's Node
+ * wrote them.
+ */
+const makeStoppedPreSubscriptionStore = () => {
+  const database = new DatabaseSync(":memory:");
+  configureDatabase(database);
+  applyMigrations(database, PRE_SUBSCRIPTION_VERSION, AT);
+  // Today's Session code reads `pinned_at`; the upgrade drops it again before
+  // v127 adds it.
+  database.exec(migrationOneHundredTwentySevenSql);
+  seedSessionTestWorkspace(database, {
+    projectId: "project_01",
+    revision: 2n,
+    workspaceId: "workspace_01",
+  });
+  const parent = makeReadySession(database, "", { wakeOnChildSettle: true });
+  const a = addChild(database, parent, "_upgrade_a");
+  const b = addChild(database, parent, "_upgrade_b");
+  const queue = (sessionId: string, commandId: string, text: string) => {
+    const parameters = {
+      commandId,
+      expectedRevision: readSession(database, sessionId).revision,
+      input: { text, type: "text" },
+      sessionId,
+    } as const;
+    return sendTurn(
+      database,
+      {
+        actorId: "actor_local_user",
+        parameters,
+        requestDigest: turnSendRequestDigest(parameters),
+      },
+      AT,
+    ).turn.id;
+  };
+  const turnA = queue(a, "command_upgrade_a", "Work");
+  const turnB = queue(b, "command_upgrade_b", "Work");
+  const insert = database.prepare(
+    `INSERT INTO session_child_wakes(wake_key, reason, child_turn_id,
+      child_session_id, parent_session_id, turn_state, outcome, batch_key,
+      created_at, updated_at)
+      VALUES (?, 'turn', ?, ?, ?, 'completed', 'pending', NULLIF(?, ''), ?, ?)`,
+  );
+  insert.run(turnA, turnA, a, parent, turnA, AT, AT);
+  insert.run(turnB, turnB, b, parent, "", AT, AT);
+  const inFlight = queue(
+    parent,
+    parentWakeCommandId(turnA),
+    "[Maia parent wake]",
+  );
+  return { database, inFlight, parent, turnA, turnB };
+};
+
+describe("parent wakes across the upgrade to subscriptions (SUB-1)", () => {
+  it.effect(
+    "delivers each wake a stopped Node left once: the in-flight batch keeps the turn it queued, the pending one gets one new turn",
+    () =>
+      Effect.gen(function* () {
+        const { database, inFlight, parent, turnA, turnB } =
+          makeStoppedPreSubscriptionStore();
+
+        database.exec(dropSessionPinnedAtSql);
+        applyMigrations(database, LATEST_SCHEMA_VERSION, AT);
+        yield* sender(database);
+        yield* sender(database);
+        yield* sender(database);
+
+        const turns = turnsOf(database, parent);
+        expect(turns.map(({ commandId }) => commandId)).toEqual([
+          parentWakeCommandId(turnA),
+          parentWakeCommandId(turnB),
+        ]);
+        expect(turns[0]?.turnId).toBe(inFlight);
+        expect(turns[1]?.text).toContain(`Turn: ${turnB}`);
+        expect(turns[1]?.text).not.toContain(turnA);
+        expect(wakesOf(database, parent)).toEqual([
+          {
+            outcome: "delivered",
+            turnState: "completed",
+            wakeTurnId: inFlight,
+          },
+          {
+            outcome: "delivered",
+            turnState: "completed",
+            wakeTurnId: turns[1]?.turnId,
+          },
+        ]);
+        database.close();
+      }),
   );
 });

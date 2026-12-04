@@ -156,6 +156,7 @@ import {
   migrationOneHundredTwentyFiveSql,
   migrationOneHundredTwentyFourSql,
   migrationOneHundredTwentyOneSql,
+  migrationOneHundredTwentySevenSql,
   migrationOneHundredTwentySixSql,
   migrationOneHundredTwentySql,
   migrationOneHundredTwentyThreeSql,
@@ -1568,9 +1569,15 @@ const migrations: readonly Migration[] = [
   },
   {
     checksum: migrationChecksum(migrationOneHundredTwentySixSql),
-    name: "session-pins",
+    name: "event-subscriptions",
     sql: migrationOneHundredTwentySixSql,
     version: 126,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentySevenSql),
+    name: "session-pins",
+    sql: migrationOneHundredTwentySevenSql,
+    version: 127,
   },
 ];
 

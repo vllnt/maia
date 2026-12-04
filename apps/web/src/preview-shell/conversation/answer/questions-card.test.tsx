@@ -13,7 +13,12 @@ const QUESTIONS: readonly AskedQuestion[] = [
     header: "Store",
     multiSelect: false,
     options: [
-      { hint: "A server the team runs.", id: "option_1", label: "Postgres" },
+      {
+        hint: "A server the team runs.",
+        id: "option_1",
+        label: "Postgres",
+        recommended: true,
+      },
       { id: "option_2", label: "SQLite" },
     ],
     question: "Which store?",
@@ -30,7 +35,7 @@ const QUESTIONS: readonly AskedQuestion[] = [
 ];
 
 describe("QuestionsCard", () => {
-  it("shows each question with its header, options, descriptions and own-words row", () => {
+  it("shows each question with its header, options, descriptions, the recommended tag and own-words row", () => {
     const html = renderToStaticMarkup(
       <QuestionsCard onAnswers={ignore} questions={QUESTIONS} />,
     );
@@ -39,6 +44,7 @@ describe("QuestionsCard", () => {
     expect(html.match(/<fieldset/gu)?.length).toBe(3);
     expect(html).toContain("Store");
     expect(html).toContain("A server the team runs.");
+    expect(html.match(/>Recommended</gu)?.length).toBe(1);
     expect(html).toContain("Pick one or more");
     expect(html.match(/type="radio"/gu)?.length).toBe(4);
     expect(html.match(/type="checkbox"/gu)?.length).toBe(3);
