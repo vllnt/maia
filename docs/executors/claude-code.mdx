@@ -25,6 +25,8 @@ Questions: an `AskUserQuestion` call waits for a person as one question request 
 
 Native commands: `/compact` runs after a person confirms it; `/add-dir`, `/login`, `/logout`, `/mcp` and `/permissions` are refused, from Claude Code 2.1.302 on. See [Send a Session a native command](../getting-started/session-commands.mdx).
 
+Background tasks: when a background task the agent started ends between turns, Claude Code answers its own task notification. The Node records that answer as a turn, through `turn.send` as the Node acting for that Session, so it has its events, its receipt and its parent's wake. A prompt that arrives while that answer runs waits for it to end.
+
 ## Where it is registered
 
 - Adapter: [`services/node/src/harness/claude`](https://github.com/vllnt/maia/tree/main/services/node/src/harness/claude).
