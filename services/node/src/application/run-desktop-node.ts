@@ -117,6 +117,7 @@ import {
   ACP_ENTRIES,
   makeExecutorRegistry,
 } from "../harness/registry/index.js";
+import { ownWorkerCli } from "../harness/worker-mcp/index.js";
 import {
   type PiRpcIntegration,
   resolvePiRpcExecutable,
@@ -1233,6 +1234,7 @@ const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => {
     recordUsage: base.storage.database.recordConnectionUsage,
     secrets: base.secrets,
     sessionCredential: base.sessionCredentials.launchEnvironment,
+    workerCli: ownWorkerCli(process.execPath),
   };
 };
 

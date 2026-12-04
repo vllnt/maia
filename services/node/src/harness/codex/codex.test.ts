@@ -5,7 +5,6 @@ import {
   readFile,
   realpath,
   rm,
-  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -54,7 +53,7 @@ import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
-import { WORKER_MCP_SERVER } from "../worker-mcp/index.js";
+import { ownWorkerCli, WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
 import {
   type CodexExecutorDependencies,
@@ -72,19 +71,9 @@ const fileSystem = Effect.runSync(
   FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
 );
 const noQueuedTurns: Turn[] = [];
-let binDirectory = "";
 let directory = "";
 
 beforeAll(async () => {
-  binDirectory = await realpath(
-    await mkdtemp(join(tmpdir(), "maia-orchestrator-bin-")),
-  );
-  await symlink(
-    fileURLToPath(
-      new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
-    ),
-    join(binDirectory, "maia"),
-  );
   directory = await realpath(
     await mkdtemp(join(tmpdir(), "maia-codex-orchestrator-")),
   );
@@ -95,7 +84,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await rm(binDirectory, { force: true, recursive: true });
   await rm(directory, { force: true, recursive: true });
 });
 
@@ -147,7 +135,7 @@ const open = (
         },
         dependencies: {
           environment: {
-            ["PATH"]: `${binDirectory}:/usr/bin:/bin`,
+            ["PATH"]: "/usr/bin:/bin",
           },
           fileSystem,
           maiaVersion: "0.0.0",
@@ -168,6 +156,7 @@ const open = (
               ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
               ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
             }),
+          workerCli: ownWorkerCli(process.execPath),
         },
         preparation: {
           skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
@@ -271,7 +260,7 @@ const hostNodeEnvironment = (): Record<string, string> =>
     ["MAIA_NODE_TOKEN", "operator-bearer"],
     ["MAIA_PORTS", "41003"],
     ["OPENAI_API_KEY", "openai-key"],
-    ["PATH", `${binDirectory}:/usr/bin:/bin`],
+    ["PATH", "/usr/bin:/bin"],
     ["TMPDIR", "/tmp/user"],
     ["USER", "user"],
   ]);
@@ -361,6 +350,7 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
                   ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
                 };
               }),
+            workerCli: ownWorkerCli(process.execPath),
             ...input.dependencies,
           },
         }),
@@ -644,7 +634,7 @@ describe("host-authority Codex launch", () => {
       Object.fromEntries([
         ["GH_TOKEN", "gh-token"],
         ["HOME", "/home/user"],
-        ["PATH", `${binDirectory}:/usr/bin:/bin`],
+        ["PATH", "/usr/bin:/bin"],
         ["TMPDIR", "/tmp/user"],
         ["USER", "user"],
       ]),

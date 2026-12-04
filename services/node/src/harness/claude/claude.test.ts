@@ -26,6 +26,7 @@ import type {
   ExecutorRuntimeService,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import {
   claudeCodeRegistration,
@@ -307,16 +308,10 @@ const refusalCode = (input: HostRun) =>
 
 describe("Claude Code host-authority Session", () => {
   it("runs as the user: the allow-listed environment, the user's own Claude config, its own Session credential and Maia's worker MCP server", async () => {
-    // Outside the Session's working directory, which it could rewrite.
-    const bin = await mkdtemp(join(tmpdir(), "maia-bin-"));
-    await writeFile(join(bin, "maia"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
     const credentialCalls: string[] = [];
     const launch = await launchHost({
       dependencies: {
-        environment: Object.fromEntries([
-          ...Object.entries(nodeEnvironment),
-          ["PATH", `${bin}:/usr/bin:/bin`],
-        ]),
+        environment: nodeEnvironment,
         sessionCredential: (sessionId) =>
           Effect.sync(() => {
             credentialCalls.push(sessionId);
@@ -325,6 +320,7 @@ describe("Claude Code host-authority Session", () => {
               ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
             ]);
           }),
+        workerCli: ownWorkerCli(process.execPath),
       },
     });
     expect(Object.keys(launch.env).toSorted()).toEqual(
@@ -744,6 +740,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
                 ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
               ]),
             ),
+          workerCli: ownWorkerCli(process.execPath),
         },
         endpoint: recorded,
         initialization: () => Promise.resolve({ account: {} }),
@@ -986,6 +983,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
               ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
             ]),
           ),
+        workerCli: ownWorkerCli(process.execPath),
         ...dependencies,
       },
     });
