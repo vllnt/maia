@@ -1606,9 +1606,8 @@ const acquireLocalResources = Effect.fn("DesktopNode.acquireResources")(
       ...base.storage,
       ...extensions,
       codeHostListing: yield* makeCodeHostListing({
-        codeHost: extensions.sessionWorktrees.codeHost,
-        linkedSessions: base.storage.database.linkedPrSessions,
-        reader: extensions.githubHost,
+        ...extensions,
+        database: base.storage.database,
       }),
       execution: base.execution,
       headrooms: base.headrooms,

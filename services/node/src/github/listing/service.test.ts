@@ -89,13 +89,15 @@ const setup = ({
     }).pipe(Effect.provide(gh.layer));
     const lookups: (readonly number[])[] = [];
     const listing = yield* makeCodeHostListing({
-      codeHost: () => Effect.succeed(codeHost),
-      linkedSessions: (_repository, numbers) =>
-        Effect.sync(() => {
-          lookups.push(numbers);
-          return linked;
-        }),
-      reader,
+      database: {
+        linkedPrSessions: (_repository, numbers) =>
+          Effect.sync(() => {
+            lookups.push(numbers);
+            return linked;
+          }),
+      },
+      githubHost: reader,
+      sessionWorktrees: { codeHost: () => Effect.succeed(codeHost) },
     });
     const graphqlRuns = () =>
       gh.runs.filter(({ args }) => args[1] === "graphql");

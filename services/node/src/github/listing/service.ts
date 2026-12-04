@@ -62,15 +62,18 @@ export type CodeHostListing = {
   ) => Effect.Effect<WorkspaceCodeHostPullRequestsListResult, NodeRuntimeError>;
 };
 
+/** The Node services the lists read through, under the Node's own names. */
 export type CodeHostListingInput = {
-  /** The checkout's code host, detected from its remote without the network. */
-  readonly codeHost: (
-    parameters: WorkspaceCodeHostShowParameters,
-  ) => Effect.Effect<WorkspaceCodeHostShowResult, NodeRuntimeError>;
   /** The Session linked to each of a repository's pull requests. */
-  readonly linkedSessions: GithubDatabaseOperations["linkedPrSessions"];
+  readonly database: Pick<GithubDatabaseOperations, "linkedPrSessions">;
   /** The host's `gh`, which every read goes through (D-461). */
-  readonly reader: Pick<GithubHostReader, "graphql">;
+  readonly githubHost: Pick<GithubHostReader, "graphql">;
+  readonly sessionWorktrees: {
+    /** The checkout's code host, detected from its remote without the network. */
+    readonly codeHost: (
+      parameters: WorkspaceCodeHostShowParameters,
+    ) => Effect.Effect<WorkspaceCodeHostShowResult, NodeRuntimeError>;
+  };
 };
 
 type Decode<TValue> = (
@@ -123,7 +126,7 @@ const answeredNow = (workspaceId: string) =>
  * and caches like one.
  */
 const readThrough = <TValue>(
-  reader: CodeHostListingInput["reader"],
+  reader: CodeHostListingInput["githubHost"],
   target: CodeHostTarget,
   {
     decode,
@@ -190,7 +193,9 @@ const listPage = <TItem>(
   { refresh, workspaceId, ...filter }: ListParameters,
 ) =>
   Effect.gen(function* () {
-    const target = targetOf(yield* input.codeHost({ workspaceId }));
+    const target = targetOf(
+      yield* input.sessionWorktrees.codeHost({ workspaceId }),
+    );
     if (!("name" in target))
       return {
         ...(yield* answeredNow(workspaceId)),
@@ -200,7 +205,7 @@ const listPage = <TItem>(
     const search = searchQueryOf(kind.search, target.repository, filter);
     const { answer, value } = yield* cachedAnswer(kind, target, {
       key: listKey(target, kind.search, filter),
-      read: readThrough(input.reader, target, {
+      read: readThrough(input.githubHost, target, {
         ...kind,
         query: kind.search === "pr" ? PULL_REQUESTS_QUERY : ISSUES_QUERY,
         variables: listVariables(target.name, search, filter),
@@ -220,7 +225,7 @@ const withSessions = (
 ) =>
   page.access.state === "connected"
     ? Effect.map(
-        input.linkedSessions(
+        input.database.linkedPrSessions(
           page.access.repository,
           page.items.map(({ number }) => number),
         ),
@@ -239,12 +244,14 @@ const accessShow = (
 ) =>
   Effect.gen(function* () {
     const method = "workspace.code-host.access.show" as const;
-    const target = targetOf(yield* input.codeHost({ workspaceId }));
+    const target = targetOf(
+      yield* input.sessionWorktrees.codeHost({ workspaceId }),
+    );
     if (!("name" in target))
       return { ...(yield* answeredNow(workspaceId)), access: target, method };
     const { answer, value } = yield* cachedAnswer(kind, target, {
       key: keyOf(target, ["access"]),
-      read: readThrough(input.reader, target, {
+      read: readThrough(input.githubHost, target, {
         ...kind,
         query: ACCESS_QUERY,
         variables: target.name,
