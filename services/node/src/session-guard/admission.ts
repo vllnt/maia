@@ -223,6 +223,40 @@ export const guardAdmitsChildOf = (
   lineage.depth <
   sessionGuardLimits(database, lineage.parentSessionId).maxDepth;
 
+/** A Session's place in its tree, which decides the tools the Node shows it. */
+export type SessionSubtree = {
+  /**
+   * The Project's depth guard admits a child of this Session. The spawn
+   * depth cap and the Session's role are separate questions.
+   */
+  readonly childDepthAdmitted: boolean;
+  /** Every child it created, ended ones included. */
+  readonly children: number;
+  readonly liveChildren: number;
+};
+
+/**
+ * Reads what the depth guard would decide for a child of this Session, and
+ * the Session's children. A read for display: the create transaction decides.
+ */
+export const readSessionSubtree = (
+  database: DatabaseSync,
+  sessionId: string,
+): SessionSubtree => ({
+  childDepthAdmitted: guardAdmitsChildOf(database, {
+    ...readSessionLineage(database, sessionId),
+    parentSessionId: sessionId,
+  }),
+  children: decodeCount(
+    database
+      .prepare(
+        "SELECT COUNT(*) AS count FROM session_lineage WHERE parent_session_id = ?",
+      )
+      .get(sessionId),
+  ),
+  liveChildren: liveChildren(database, sessionId),
+});
+
 /** The leases-per-Session guard, read in the write transaction that grants a lease. */
 export const requireLeaseAdmission = (
   database: DatabaseSync,

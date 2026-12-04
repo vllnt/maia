@@ -5,14 +5,18 @@ import { join } from "node:path";
 import { it } from "@effect/vitest";
 import {
   botConfirmationRequiredSchema,
+  DEFAULT_SESSION_SPAWN_CAPS,
   NODE_API_MCP_PATH,
   NODE_API_OBSERVATION_PATH,
   NODE_API_OPERATION_PATH,
+  SESSION_ROLE_OPERATIONS,
+  type SessionToolsShowResult,
+  workerToolDefinitions,
 } from "@maiaos/protocol";
 import type { MaiaClientError } from "@maiaos/sdk";
 import { createNodeApiClient } from "@maiaos/sdk/node";
 import { Deferred, Effect, Fiber, Redacted, Schema } from "effect";
-import { expect } from "vitest";
+import { describe, expect } from "vitest";
 
 import { makeBotMcp, NodeApiServer } from "../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
@@ -29,6 +33,7 @@ import {
 } from "../webhooks/index.js";
 
 import { errorOf, launchedWorker } from "./testing/board-session.js";
+import { driver, sessionOf, setGuards } from "./testing/orchestrator.js";
 import { sessionPrincipalFixture } from "./testing/session-principal.js";
 
 const actorId = "actor_local_user";
@@ -1103,3 +1108,322 @@ it.effect(
     }).pipe(Effect.scoped),
   HANG_GUARD_MS,
 );
+
+const CORE = ["context_show", "session_tools_show"];
+const CHILD_TOOLS = [
+  "session_show",
+  "session_start",
+  "session_stop",
+  "turn_send",
+  "turn_show",
+];
+
+type Launch = {
+  readonly connectionId: string;
+  readonly role?: "orchestrator";
+};
+
+/** A launched Session bound to a Connection of the executor, created by the operator: a worker unless it names the orchestrator role. */
+const launchedOn = (
+  fixture: Fixture,
+  commandId: string,
+  { connectionId, role }: Launch,
+) =>
+  Effect.gen(function* () {
+    const created = yield* fixture.operator({
+      method: "session.create",
+      parameters: {
+        commandId,
+        connectionId,
+        expectedRevision: "0",
+        ...(role === undefined
+          ? { role: "worker" as const }
+          : { labels: { owner: commandId }, role }),
+        workspaceId: fixture.workspaceId,
+      },
+    });
+    const sessionId = sessionOf({ result: created }).id;
+    fixture.run(sessionId);
+    return { ...(yield* fixture.launch(sessionId)), connectionId, sessionId };
+  });
+
+const tools = (
+  fixture: Fixture,
+  session: { readonly credential: Uint8Array },
+  load?: SessionToolsShowResult["loaded"],
+) =>
+  fixture
+    .asSession(session.credential, {
+      method: "session.tools.show",
+      parameters: load === undefined ? {} : { load },
+    })
+    .pipe(
+      Effect.flatMap((answer) =>
+        answer.ok && answer.result.method === "session.tools.show"
+          ? Effect.succeed(answer.result)
+          : Effect.die("Expected the Session's tools."),
+      ),
+    );
+
+const groups = (shown: SessionToolsShowResult) =>
+  shown.offered.map(({ group }) => group);
+
+type Credentialed = Parameters<typeof driver>[1];
+
+/** An orchestrator child of `parent` on the same Connection, created with the parent's credential, running, with its own credential. */
+const childOf = (
+  fixture: Fixture,
+  parent: Credentialed & { readonly connectionId: string },
+  commandId: string,
+) =>
+  Effect.gen(function* () {
+    const { connectionId } = parent;
+    const child = yield* driver(fixture, parent).create(commandId, {
+      connectionId,
+      role: "orchestrator",
+    });
+    fixture.run(child.id);
+    return { ...(yield* fixture.launch(child.id)), connectionId };
+  });
+
+/** The error code of a child the Session asks for and the Node refuses. */
+const refusedChild = (fixture: Fixture, session: Credentialed) =>
+  errorOf(
+    fixture.asSession(session.credential, {
+      method: "session.create",
+      parameters: {
+        commandId: "command_refused",
+        expectedRevision: "0",
+        workspaceId: fixture.workspaceId,
+      },
+    }),
+  );
+
+/** A person lowers the Node's spawn depth cap: preview, then confirmation of that preview. */
+const setSpawnDepthCap = (fixture: Fixture, depth: number) =>
+  Effect.gen(function* () {
+    const minted = yield* fixture.operator({
+      method: "session.spawn-caps.preview",
+      parameters: {
+        caps: { ...DEFAULT_SESSION_SPAWN_CAPS, depth },
+        commandId: "command_caps",
+        expectedRevision: "0",
+      },
+    });
+    if (minted.method !== "session.spawn-caps.preview")
+      return yield* Effect.die("Expected a spawn caps preview.");
+    const { current: _current, method: _method, ...parameters } = minted;
+    return yield* fixture.operator({
+      method: "session.spawn-caps.confirm",
+      parameters,
+    });
+  });
+
+describe("the tools the Node shows a Session", () => {
+  it.effect(
+    "starts a worker with its core tools, offers the rest in groups and loads one on request",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const connectionId = yield* fixture.connection(3, {
+          executor: "claude-code",
+        });
+        const worker = yield* launchedOn(fixture, "command_w", {
+          connectionId,
+        });
+        const start = yield* tools(fixture, worker);
+        expect(start.tools).toEqual(CORE);
+        expect(groups(start)).toEqual([
+          "board",
+          "mailbox",
+          "project",
+          "runtime",
+          "secrets",
+        ]);
+        const loaded = yield* tools(fixture, worker, ["board", "spawn"]);
+        expect(loaded.loaded).toEqual(["board"]);
+        expect(loaded.unavailable).toEqual(["spawn"]);
+        expect(loaded.tools).toHaveLength(CORE.length + 12);
+        expect(loaded.tools).toContain("board_task_claim");
+        expect(loaded.tools).not.toContain("session_create");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "shows every tool of the role to a Session whose executor lists tools once",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const connectionId = yield* fixture.connection(3);
+        const worker = yield* launchedOn(fixture, "command_w", {
+          connectionId,
+        });
+        const shown = yield* tools(fixture, worker);
+        expect(shown.tools).toEqual(
+          workerToolDefinitions().map(({ name }) => name),
+        );
+        expect(shown.offered).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "shows child creation to an orchestrator under the default guard, and never once the depth guard stops it",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const connectionId = yield* fixture.connection(3, {
+          executor: "claude-code",
+        });
+        const lead = yield* launchedOn(fixture, "command_lead", {
+          connectionId,
+          role: "orchestrator",
+        });
+        const admitted = yield* tools(fixture, lead);
+        expect(admitted.tools).toContain("session_create");
+        expect(admitted.tools).toEqual(expect.not.arrayContaining(CHILD_TOOLS));
+        expect(groups(admitted)).not.toContain("children");
+        yield* setGuards(fixture, { maxDepth: 1 });
+        const stopped = yield* tools(fixture, lead, ["spawn"]);
+        expect(stopped.tools).not.toContain("session_create");
+        expect(stopped.unavailable).toEqual(["spawn"]);
+        expect(yield* refusedChild(fixture, lead)).toBe("guard_depth_exceeded");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "never shows child creation to a Session the spawn depth cap stops, though the depth guard admits a child",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* setSpawnDepthCap(fixture, 1);
+        const connectionId = yield* fixture.connection(3, {
+          executor: "claude-code",
+        });
+        const lead = yield* launchedOn(fixture, "command_lead", {
+          connectionId,
+          role: "orchestrator",
+        });
+        expect((yield* tools(fixture, lead)).tools).toContain("session_create");
+        const child = yield* childOf(fixture, lead, "command_child");
+        const capped = yield* tools(fixture, child, ["spawn"]);
+        expect(capped.tools).not.toContain("session_create");
+        expect(capped.unavailable).toEqual(["spawn"]);
+        expect(yield* refusedChild(fixture, child)).toBe(
+          "spawn_depth_exceeded",
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "shows child creation down to spawn depth 2 under the defaults and never at spawn depth 3",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const connectionId = yield* fixture.connection(4, {
+          executor: "claude-code",
+        });
+        const lead = yield* launchedOn(fixture, "command_lead", {
+          connectionId,
+          role: "orchestrator",
+        });
+        const first = yield* childOf(fixture, lead, "command_first");
+        const second = yield* childOf(fixture, first, "command_second");
+        expect((yield* tools(fixture, second)).tools).toContain(
+          "session_create",
+        );
+        const third = yield* childOf(fixture, second, "command_third");
+        const deepest = yield* tools(fixture, third, ["spawn"]);
+        expect(deepest.tools).toEqual(CORE);
+        expect(deepest.unavailable).toEqual(["spawn"]);
+        expect(yield* refusedChild(fixture, third)).toBe(
+          "spawn_depth_exceeded",
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "shows the tools that drive a child while one lives and offers them once it stopped",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
+        const connectionId = yield* fixture.connection(3, {
+          executor: "claude-code",
+        });
+        const lead = yield* launchedOn(fixture, "command_lead", {
+          connectionId,
+          role: "orchestrator",
+        });
+        const child = yield* driver(fixture, lead).create("command_child", {
+          connectionId,
+          role: "orchestrator",
+        });
+        const live = yield* tools(fixture, lead);
+        expect(live.tools).toEqual(expect.arrayContaining(CHILD_TOOLS));
+        expect(groups(live)).toContain("goals");
+
+        fixture.run(child.id);
+        const inner = yield* fixture.launch(child.id);
+        const leaf = yield* tools(fixture, inner, ["spawn"]);
+        expect(leaf.tools).toEqual(CORE);
+        expect(leaf.unavailable).toEqual(["spawn"]);
+
+        const current = sessionOf(
+          yield* fixture.asSession(lead.credential, {
+            method: "session.show",
+            parameters: { sessionId: child.id },
+          }),
+        );
+        yield* fixture.asSession(lead.credential, {
+          method: "session.stop",
+          parameters: {
+            commandId: "command_child_stop",
+            expectedRevision: current.revision,
+            sessionId: child.id,
+          },
+        });
+        const after = yield* tools(fixture, lead);
+        expect(after.tools).toEqual(expect.not.arrayContaining(CHILD_TOOLS));
+        expect(groups(after)).toEqual(
+          expect.arrayContaining(["children", "goals"]),
+        );
+        const again = yield* tools(fixture, lead, ["children"]);
+        expect(again.tools).toEqual(expect.arrayContaining(CHILD_TOOLS));
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "leaves the role gate to answer a call to a tool the list does not show",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const connectionId = yield* fixture.connection(3, {
+          executor: "claude-code",
+        });
+        const worker = yield* launchedOn(fixture, "command_w", {
+          connectionId,
+        });
+        expect((yield* tools(fixture, worker)).tools).not.toContain(
+          "session_list",
+        );
+        expect(SESSION_ROLE_OPERATIONS.worker).toContain("session.list");
+        expect(
+          yield* fixture.asSession(worker.credential, {
+            method: "session.list",
+            parameters: {},
+          }),
+        ).toMatchObject({ ok: true, result: { method: "session.list" } });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("has no operator view: a Session reads its own tools", () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      expect(
+        yield* Effect.flip(
+          fixture.operator({ method: "session.tools.show", parameters: {} }),
+        ).pipe(Effect.map(({ code }) => code)),
+      ).toBe("command_not_implemented");
+    }).pipe(Effect.scoped),
+  );
+});

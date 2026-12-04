@@ -546,3 +546,85 @@ void test("connection SDK maps upkeep refresh, preview and confirm and checks th
       error instanceof MaiaClientError && error.code === "outcome_unknown",
   );
 });
+
+const harnessInput = {
+  commandId: "command_install",
+  executor: "codex-cli",
+} as const;
+const harnessPreview = {
+  actorId: "actor_01",
+  ...harnessInput,
+  expiresAt: "2026-09-29T20:01:00.000Z",
+  inputDigest: digest,
+  issuedAt: at,
+  method: "harness.install.preview",
+  plan: {
+    command:
+      "npm install --global --prefix /Users/example/.local @openai/codex@0.160.0",
+    package: "@openai/codex",
+    prefix: "/Users/example/.local",
+    publishedAt: "2026-09-20T10:00:00.000Z",
+    version: "0.160.0",
+  },
+  proof: "a".repeat(43),
+  state: "ready",
+} as const;
+const harnessConfirmation = {
+  ...harnessInput,
+  inputDigest: digest,
+  proof: harnessPreview.proof,
+};
+const harnessInstalled = {
+  actorId: "actor_01",
+  approval: {
+    ...receipt("command_install-approve", "integration.apply.codex", "1"),
+    target: { id: "codex", type: "integration-authorization" },
+  },
+  ...harnessInput,
+  delivery: "new",
+  inputDigest: digest,
+  installed: { binary: "/Users/example/.local/bin/codex", version: "0.160.0" },
+  method: "harness.install.confirm",
+  receipt: {
+    ...receipt(harnessInput.commandId, "harness.install.confirm", "1"),
+    target: { id: "codex-cli", type: "harness" },
+  },
+} as const;
+
+void test("connection SDK maps CLI install preview and confirm and checks their echoes", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(harnessPreview, seen).previewHarnessInstall(
+      harnessInput,
+      options,
+    ),
+    harnessPreview,
+  );
+  assert.deepEqual(
+    await clientFor(harnessInstalled, seen).confirmHarnessInstall(
+      harnessConfirmation,
+      options,
+    ),
+    harnessInstalled,
+  );
+  assert.deepEqual(seen, [
+    { method: "harness.install.preview", parameters: harnessInput },
+    { method: "harness.install.confirm", parameters: harnessConfirmation },
+  ]);
+  await assert.rejects(
+    clientFor({
+      ...harnessPreview,
+      executor: "claude-code",
+    }).previewHarnessInstall(harnessInput, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "invalid_response",
+  );
+  await assert.rejects(
+    clientFor({
+      ...harnessInstalled,
+      inputDigest: `sha256:${"c".repeat(64)}`,
+    }).confirmHarnessInstall(harnessConfirmation, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "outcome_unknown",
+  );
+});

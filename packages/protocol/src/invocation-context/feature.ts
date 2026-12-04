@@ -30,6 +30,12 @@ export const INVOCATION_CONTEXT_FEATURE_OPERATIONS = [
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "Show this Session's identity, Workspace and allowed operations. Never returns its credential.",
+        group: "core",
+        readOnly: true,
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "showCurrentContext" },

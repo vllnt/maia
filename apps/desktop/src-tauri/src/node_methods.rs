@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 147] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 151] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -64,7 +64,11 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 147] = [
     ("goal.set", DesktopRisk::Reversible),
     ("goal.show", DesktopRisk::Read),
     ("goal.update", DesktopRisk::Reversible),
+    ("harness.install.confirm", DesktopRisk::Consequential),
+    ("harness.install.preview", DesktopRisk::Reversible),
     ("harness.installed.list", DesktopRisk::Read),
+    ("harness.update.confirm", DesktopRisk::Consequential),
+    ("harness.update.preview", DesktopRisk::Reversible),
     ("interaction.cancel", DesktopRisk::Reversible),
     ("interaction.list", DesktopRisk::Read),
     ("interaction.respond", DesktopRisk::Consequential),
@@ -228,6 +232,8 @@ mod tests {
                 "connection.system.confirm",
                 "connection.upkeep.confirm",
                 "container.create.confirm",
+                "harness.install.confirm",
+                "harness.update.confirm",
                 "interaction.respond",
                 "project.create.confirm",
                 "project.instructions.change.confirm",
@@ -279,6 +285,8 @@ mod tests {
                 "connection.system.confirm",
                 "connection.upkeep.confirm",
                 "container.create.confirm",
+                "harness.install.confirm",
+                "harness.update.confirm",
                 "interaction.respond",
                 "project.create.confirm",
                 "project.instructions.change.confirm",

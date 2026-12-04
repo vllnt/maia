@@ -19,7 +19,9 @@ const DEFAULT_DEADLINE_MS = 5000;
  * while the Node finishes. For the Codex launch paths the 15 s is a client
  * cutoff, not a Node bound. The executors reads are the exception: with
  * `refresh` they open `codex app-server` per account, and the Node ends the
- * pass at the 12 s fleet ask deadline, so 15 s lets it answer first. Methods
+ * pass at the 12 s fleet ask deadline, so 15 s lets it answer first. A CLI
+ * install or update preview reads the npm registry, which the Node bounds at
+ * 10 s, and checks the installed CLI's version. Methods
  * that sometimes skip the slow step stay in the map: the key is the method
  * alone.
  */
@@ -32,6 +34,8 @@ const HASHING_METHODS: ReadonlySet<LocalNodeRequestMethod> = new Set([
   "connection.system.confirm",
   "connection.system.preview",
   "discovery.sessions.list",
+  "harness.install.preview",
+  "harness.update.preview",
   "integration.apply.antigravity",
   "integration.apply.claude-code",
   "integration.apply.codex",
@@ -58,6 +62,18 @@ const HASHING_METHODS: ReadonlySet<LocalNodeRequestMethod> = new Set([
  */
 export const USAGE_DEADLINE_MS = 50_000;
 
+/**
+ * A CLI install or update runs npm, which the Node bounds at 5 min
+ * (`services/node/src/connection/install/npm.ts`, `INSTALL_TIMEOUT`), then
+ * approves the new binary. The client outlasts both so the Node answers
+ * first. The SDK cannot import that constant: keep this above it.
+ */
+export const HARNESS_CHANGE_DEADLINE_MS = 360_000;
+const HARNESS_CHANGE_METHODS: ReadonlySet<LocalNodeRequestMethod> = new Set([
+  "harness.install.confirm",
+  "harness.update.confirm",
+] satisfies readonly LocalNodeRequestMethod[]);
+
 /** The time one Node API request may take, by its method. */
 export const requestDeadlineMs = (
   envelope: ProtocolRequestEnvelope<unknown>,
@@ -69,6 +85,8 @@ export const requestDeadlineMs = (
       : undefined;
   if (method === ("connection.usage.show" satisfies LocalNodeRequestMethod))
     return USAGE_DEADLINE_MS;
+  if (HARNESS_CHANGE_METHODS.has(method as LocalNodeRequestMethod))
+    return HARNESS_CHANGE_DEADLINE_MS;
   return HASHING_METHODS.has(method as LocalNodeRequestMethod)
     ? HASHING_DEADLINE_MS
     : DEFAULT_DEADLINE_MS;
