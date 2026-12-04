@@ -169,7 +169,7 @@ describe("a rejection", () => {
 
   it("names Maia's worker MCP server when Codex could not start it, with what to check", async () => {
     const worker =
-      "Codex rejected thread/start because Maia's worker MCP server did not start. The maia it runs, the first one on the Node's PATH, may be broken: run 'maia doctor' to check it.";
+      "Codex rejected thread/start because Maia's worker MCP server did not start: run 'maia doctor' to check this Maia install.";
     expect(
       await hintFor(
         "error creating thread: Fatal error: Failed to initialize session: required MCP servers failed to initialize: maia_worker: handshaking with MCP server failed: connection closed: initialize response",

@@ -75,7 +75,7 @@ const rejectionFailure = (
   message: {
     ["sandbox_helper"]: `Codex rejected ${method}. Its sandbox helper (bubblewrap) failed on this host: check that bwrap is installed and allowed to create user namespaces, and that Maia is up to date.`,
     ["unrecognised"]: `Codex rejected ${method} for a reason Maia does not recognise, and Maia keeps no copy of Codex's message: run 'maia doctor' to check Codex's account, executable and worker.`,
-    ["worker_mcp"]: `Codex rejected ${method} because Maia's worker MCP server did not start. The maia it runs, the first one on the Node's PATH, may be broken: run 'maia doctor' to check it.`,
+    ["worker_mcp"]: `Codex rejected ${method} because Maia's worker MCP server did not start: run 'maia doctor' to check this Maia install.`,
   }[cause],
 });
 
