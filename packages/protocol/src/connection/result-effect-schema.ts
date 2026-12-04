@@ -105,10 +105,10 @@ const connectionModelEffectSchema = Schema.Struct({
  * A bounded read of the models a Connection offers. `format` says where the
  * list came from: a gateway's `/v1/models` in `anthropic` or `openai` form,
  * the vendor CLI itself (`executor`, Codex's app-server `model/list`), or
- * Maia's short list for a CLI that lists none (`declared`,
- * `SESSION_DECLARED_MODELS`). `omitted` counts entries Maia could not use as
- * a model id; `truncated` says the source listed more than Maia keeps, or
- * has another page.
+ * Maia's short list for a CLI that lists none (`declared`, kept by the
+ * Node). `omitted` counts entries Maia could not use as a model id;
+ * `truncated` says the source listed more than Maia keeps, or has another
+ * page.
  */
 export const connectionModelsListResultEffectSchema = Schema.Struct({
   connectionId: id,

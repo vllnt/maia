@@ -4,7 +4,6 @@ import {
   type Connection,
   connectionModelsListResultSchema,
   EXECUTOR_IDS,
-  SESSION_DECLARED_MODELS,
 } from "@maiaos/protocol";
 import { Clock, Effect, Option, Redacted } from "effect";
 
@@ -268,10 +267,26 @@ const createGateway = Effect.fn("Connection.createGateway")(function* (
   return { ...result, keyCustody };
 });
 
-/** Maia's short list for a vendor CLI that lists none (`SESSION_DECLARED_MODELS`). */
+/**
+ * The models Maia offers for a vendor CLI that cannot list its own: Claude
+ * Code's documented aliases, each following the newest model of its family.
+ * Codex lists its own (`model/list`). The list offers choices: a Session may
+ * still name any model id of the right shape.
+ */
+const DECLARED_MODELS: Readonly<
+  Record<string, readonly { displayName: string; id: string }[]>
+> = {
+  [EXECUTOR_IDS.claudeCode]: [
+    { displayName: "Opus", id: "opus" },
+    { displayName: "Sonnet", id: "sonnet" },
+    { displayName: "Haiku", id: "haiku" },
+  ],
+};
+
+/** Maia's short list for a vendor CLI that lists none (`DECLARED_MODELS`). */
 const declaredModels = (connection: Connection) => {
-  const declared = Object.hasOwn(SESSION_DECLARED_MODELS, connection.executor)
-    ? SESSION_DECLARED_MODELS[connection.executor]
+  const declared = Object.hasOwn(DECLARED_MODELS, connection.executor)
+    ? DECLARED_MODELS[connection.executor]
     : undefined;
   return declared === undefined
     ? undefined

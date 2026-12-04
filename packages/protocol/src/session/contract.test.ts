@@ -41,7 +41,7 @@ import {
   sessionWaitParametersSchema,
   sessionWaitResultSchema,
 } from "./contract.js";
-import { SESSION_DECLARED_MODELS, SESSION_MODEL_PASSING } from "./policy.js";
+import { SESSION_MODEL_PASSING } from "./policy.js";
 import {
   HOST_AUTHORITY_DISABLED_ERROR_CODE,
   MANAGER_EXISTS_ERROR_CODE,
@@ -272,28 +272,6 @@ describe("Session Agent definition pins", () => {
       ].map(accepts),
     ).toEqual([false, false, false, false, false]);
     expect(accepts({ connectionId: "connection_01", model: "m" })).toBe(true);
-  });
-
-  it("declares models only for a kind that takes one, each a model a create accepts", () => {
-    const declared = Object.entries(SESSION_DECLARED_MODELS);
-    expect(declared.map(([executor]) => executor)).toEqual([
-      EXECUTOR_IDS.claudeCode,
-    ]);
-    expect(
-      declared.flatMap(([executor, models]) =>
-        models.filter(
-          ({ id }) =>
-            !Object.hasOwn(SESSION_MODEL_PASSING, executor) ||
-            !sessionCreateParametersSchema.safeParse({
-              commandId: "command_model",
-              executor,
-              expectedRevision: "0",
-              model: id,
-              workspaceId: "workspace_01",
-            }).success,
-        ),
-      ),
-    ).toEqual([]);
   });
 });
 

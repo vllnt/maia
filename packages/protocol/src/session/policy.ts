@@ -284,26 +284,6 @@ export const SESSION_MODEL_PASSING: Readonly<
   [EXECUTOR_IDS.codex]: "launch-flag",
 };
 
-/**
- * The models Maia offers for an executor whose CLI cannot list its own:
- * Claude Code's documented model aliases, each of which follows the newest
- * model of its family. Codex lists its models through its app-server
- * (`model/list`), so it has no entry. The list offers choices: a Session
- * may still name any model id of the right shape.
- */
-export const SESSION_DECLARED_MODELS: Readonly<
-  Record<
-    string,
-    readonly { readonly displayName: string; readonly id: string }[]
-  >
-> = {
-  [EXECUTOR_IDS.claudeCode]: [
-    { displayName: "Opus", id: "opus" },
-    { displayName: "Sonnet", id: "sonnet" },
-    { displayName: "Haiku", id: "haiku" },
-  ],
-};
-
 /** Whether a Session of this executor kind may name its own model. */
 export const sessionAcceptsModel = (kind: string): boolean =>
   Object.hasOwn(SESSION_MODEL_PASSING, kind);
