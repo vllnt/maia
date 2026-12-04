@@ -751,7 +751,6 @@ export const UNCOVERED: Readonly<Record<string, string>> = {
     "No spec yet: it needs a seeded Session with a linked pull request.",
   ["routine-control"]:
     "No spec pauses, resumes, runs or disables a Routine yet.",
-  ["session-picker"]: "No shell spec opens the New Session picker's chips yet.",
   ["skills-sync"]: "No spec syncs Skills yet.",
   ["terminal-input"]:
     "dock.spec moves the Terminal pane but takes no control and types nothing.",

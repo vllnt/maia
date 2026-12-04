@@ -182,6 +182,10 @@ import {
   type ProjectKnowledgeDatabaseOperations,
 } from "../../project-knowledge/index.js";
 import {
+  makeProjectPageDatabaseOperations,
+  type ProjectPageDatabaseOperations,
+} from "../../project-page/index.js";
+import {
   makeProjectWorkspaceDatabaseOperations,
   type ProjectWorkspaceDatabaseOperations,
 } from "../../project-workspace/storage/index.js";
@@ -476,6 +480,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   GithubDatabaseOperations &
   GoalDatabaseOperations &
   ProjectKnowledgeDatabaseOperations &
+  ProjectPageDatabaseOperations &
   PairingDatabaseOperations &
   PrincipalDatabaseOperations &
   NodeUpdateDatabaseOperations &
@@ -2638,6 +2643,7 @@ const makeProjectPolicyOperations = (
   ...makeGithubDatabaseOperations({ database, semaphore }),
   ...makeDriftDatabaseOperations({ database, semaphore }),
   ...makeProjectKnowledgeDatabaseOperations({ database, semaphore }),
+  ...makeProjectPageDatabaseOperations({ database, semaphore }),
   ...makePairingDatabaseOperations(database, semaphore),
   ...makePrincipalDatabaseOperations(database, semaphore),
   ...makeReachDatabaseOperations(database, semaphore),

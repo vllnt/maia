@@ -165,8 +165,6 @@ const answersOf = (
   update?: ReadyUpdate,
 ): Readonly<Record<string, unknown>> => ({
   ...updateAnswersOf(update),
-  // The shell answers the ready report with JSON `null`.
-  ["desktop_ready"]: JSON.parse("null") as unknown,
   ["node_cancel"]: false,
   ["node_lifecycle_status"]: {
     instanceId: "instance_shell_e2e",
@@ -175,6 +173,8 @@ const answersOf = (
     profile: "default",
     state: "ready",
   },
+  // The shell answers the ready report with JSON `null`.
+  ["shell_ready"]: JSON.parse("null") as unknown,
   ...(folder === undefined
     ? {}
     : {
@@ -183,7 +183,7 @@ const answersOf = (
           folderPicker: true,
           nodeService: false,
           nodeServiceInstalled: false,
-          schemaVersion: "maia.desktop-shell/capabilities/v1",
+          schemaVersion: "maia.shell/capabilities/v1",
         },
       }),
 });

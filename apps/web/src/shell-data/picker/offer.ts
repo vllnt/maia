@@ -1,4 +1,5 @@
 import {
+  sessionAcceptsModel,
   sessionEffortLevels,
   sessionPermissionModes,
   VENDOR_EXECUTOR_IDS,
@@ -97,6 +98,7 @@ const vendorOffer = (
       ? "No account set up"
       : connectionBlock(connection, sources.now));
   return {
+    ...(sessionAcceptsModel(id) ? { anyModel: true as const } : {}),
     efforts: sessionEffortLevels(id),
     glyph: glyphOf(id),
     id,

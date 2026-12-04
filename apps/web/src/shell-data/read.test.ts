@@ -253,7 +253,10 @@ describe("readSnapshot's turn words", () => {
         ),
       ),
     );
-    expect(live.results.get("turn_one")).toBe("The worker failed the turn.");
+    expect(live.results.get("turn_one")).toEqual({
+      code: "worker_start_failed",
+      message: "The worker failed the turn.",
+    });
   });
 });
 
