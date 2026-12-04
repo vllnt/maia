@@ -8,13 +8,15 @@ import type { sessionPrincipalFixture } from "./session-principal.js";
 
 export { errorOf } from "./board-session.js";
 
+export const CODING_WORKTREE = { baseRef: "main" } as const;
+
 /** What the Session principal tests share: an operator's Sessions, the Project guard and an orchestrator's driver. */
 export type Fixture = Effect.Success<typeof sessionPrincipalFixture>;
 
-export const createSession = (
+const createWith = (
   fixture: Fixture,
   commandId: string,
-  role?: "orchestrator",
+  extra: Readonly<Record<string, unknown>>,
 ) =>
   fixture
     .operator({
@@ -22,7 +24,7 @@ export const createSession = (
       parameters: {
         commandId,
         expectedRevision: "0",
-        ...(role === undefined ? {} : { labels: { owner: commandId }, role }),
+        ...extra,
         workspaceId: fixture.workspaceId,
       },
     })
@@ -34,17 +36,47 @@ export const createSession = (
       ),
     );
 
+/** A worker unless the test asks for an orchestrator, which holds its own manager slot. */
+export const createSession = (
+  fixture: Fixture,
+  commandId: string,
+  role: "orchestrator" | "worker" = "worker",
+) =>
+  createWith(
+    fixture,
+    commandId,
+    role === "worker" ? { role } : { labels: { owner: commandId }, role },
+  );
+
+const running = (fixture: Fixture, created: Effect.Effect<string, unknown>) =>
+  Effect.gen(function* () {
+    const sessionId = yield* created;
+    fixture.run(sessionId);
+    return { ...(yield* fixture.launch(sessionId)), sessionId };
+  });
+
 /** A Session created by the operator, running, with the credential its launch got. */
 export const launched = (
   fixture: Fixture,
   commandId: string,
-  role?: "orchestrator",
+  role: "orchestrator" | "worker" = "worker",
+) => running(fixture, createSession(fixture, commandId, role));
+
+/** An orchestrator that writes in its own worktree on `connectionId`, running, with its credential. */
+export const launchedCodingLead = (
+  fixture: Fixture,
+  commandId: string,
+  connectionId: string,
 ) =>
-  Effect.gen(function* () {
-    const sessionId = yield* createSession(fixture, commandId, role);
-    fixture.run(sessionId);
-    return { ...(yield* fixture.launch(sessionId)), sessionId };
-  });
+  running(
+    fixture,
+    createWith(fixture, commandId, {
+      connectionId,
+      labels: { owner: commandId },
+      role: "orchestrator",
+      worktree: CODING_WORKTREE,
+    }),
+  );
 
 /** The operator previews the change and confirms that same preview. */
 export const setGuards = (
@@ -97,8 +129,6 @@ export type ChildSession = {
 export const sessionOf = (payload: unknown): ChildSession =>
   (payload as { readonly result: { readonly session: ChildSession } }).result
     .session;
-
-export const CODING_WORKTREE = { baseRef: "main" } as const;
 
 type ChildExtra = {
   readonly connectionId?: string;

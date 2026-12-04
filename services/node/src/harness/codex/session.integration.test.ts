@@ -21,6 +21,7 @@ import type {
 import { openCodexConversation } from "./session.js";
 import {
   activation,
+  mcpBinDirectory,
   received,
   receivedMethods,
   settledCode,
@@ -84,7 +85,9 @@ const open = async (
         workspaceId: "workspace_codex",
       },
       dependencies: {
-        environment: Object.fromEntries([["PATH", "/usr/bin:/bin"]]),
+        environment: Object.fromEntries([
+          ["PATH", `${mcpBinDirectory}:/usr/bin:/bin`],
+        ]),
         fileSystem: Effect.runSync(
           FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
         ),
