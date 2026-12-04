@@ -35,6 +35,7 @@ import {
 import { migrationEightySql } from "../storage/migrations/v080-v089/index.js";
 import { migrationOneHundredOneSql } from "../storage/migrations/v100-v109/index.js";
 import {
+  migrationOneHundredTwentyEightSql,
   migrationOneHundredTwentyFourSql,
   migrationOneHundredTwentySevenSql,
   sessionWakeOnChildSettleColumnSql,
@@ -103,7 +104,7 @@ export const dropSessionArchivedAtSql =
 export const dropSessionWakeOptInSql =
   "ALTER TABLE sessions DROP COLUMN wake_on_child_settle;";
 
-/** Removes migration 127's pin time, for fixtures that restore an older shape. */
+/** Removes migration 128's pin time, for fixtures that restore an older shape. */
 export const dropSessionPinnedAtSql =
   "ALTER TABLE sessions DROP COLUMN pinned_at;";
 
@@ -204,7 +205,8 @@ const writerRelationsSql =
   migrationOneHundredOneSql +
   sessionWakeOnChildSettleColumnSql +
   migrationOneHundredTwentyFourSql +
-  migrationOneHundredTwentySevenSql;
+  migrationOneHundredTwentySevenSql +
+  migrationOneHundredTwentyEightSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -220,7 +222,7 @@ const restoreSessionTables = (path: string) =>
   executeFixtureSql(
     path,
     `
-    ${dropProjectPagesSql} DROP TABLE session_agent_definitions;
+    DROP TABLE session_synced_skills; ${dropProjectPagesSql} DROP TABLE session_agent_definitions;
     DROP TABLE session_executor_bindings;
     DROP TRIGGER projects_container_insert;
     DROP TRIGGER projects_container_update;

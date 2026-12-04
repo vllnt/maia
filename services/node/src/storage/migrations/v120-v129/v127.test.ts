@@ -8,7 +8,7 @@ import { applyMigrations, configureDatabase } from "../../schema/index.js";
 const VERSION = 127;
 const now = "2026-12-04T10:00:00.000Z";
 
-/** A store at `version`, foreign keys off so a Session row needs no Workspace. */
+/** A store at `version`, foreign keys off so a row needs no Session. */
 const openAt = (version: number): DatabaseSync => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
@@ -17,43 +17,29 @@ const openAt = (version: number): DatabaseSync => {
   return database;
 };
 
-const columns = (database: DatabaseSync): readonly string[] =>
+const tables = (database: DatabaseSync): readonly string[] =>
   database
-    .prepare("SELECT name FROM pragma_table_info('sessions')")
+    .prepare("SELECT name FROM sqlite_schema WHERE type = 'table'")
     .all()
     .map((row) => String(row.name));
 
-const insertSession = (database: DatabaseSync) =>
+const insert = (database: DatabaseSync, skillsJson: string) => () =>
   database
     .prepare(
-      `INSERT INTO sessions(session_id, workspace_id, workspace_revision,
-        runtime, profile, state, revision, created_at, updated_at)
-      VALUES ('session_x', 'workspace_x', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?)`,
+      `INSERT INTO session_synced_skills(session_id, skills_json, recorded_at)
+       VALUES ('session_a', ?, ?)`,
     )
-    .run(now, now);
+    .run(skillsJson, now);
 
-describe(`migration ${String(VERSION)} Session pins`, () => {
-  it("had no pin column before it", () => {
+describe(`migration ${String(VERSION)} session synced Skills`, () => {
+  it("adds one row of a Session's synced Skills, valid JSON alone", () => {
     const database = openAt(VERSION - 1);
-    expect(columns(database)).not.toContain("pinned_at");
-    database.close();
-  });
-
-  it("leaves every earlier Session unpinned and keeps a pin time once set", () => {
-    const database = openAt(VERSION - 1);
-    insertSession(database);
+    expect(tables(database)).not.toContain("session_synced_skills");
     applyMigrations(database, VERSION, now);
-    const read = () =>
-      database.prepare("SELECT pinned_at AS pinnedAt FROM sessions").get()
-        ?.pinnedAt;
-    expect(read()).toBeNull();
-    database
-      .prepare("UPDATE sessions SET pinned_at = ? WHERE session_id = ?")
-      .run(now, "session_x");
-    expect(read()).toBe(now);
-    expect(database.prepare("PRAGMA user_version").get()?.user_version).toBe(
-      VERSION,
-    );
+    expect(tables(database)).toContain("session_synced_skills");
+    expect(insert(database, "{ not json")).toThrow(/constraint failed/u);
+    insert(database, '{"delivered":[],"skipped":[]}')();
+    expect(insert(database, "{}")).toThrow(/constraint failed/u);
     database.close();
   });
 });

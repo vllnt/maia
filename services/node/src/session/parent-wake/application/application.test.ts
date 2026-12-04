@@ -15,7 +15,7 @@ import {
   findPersistedCommand,
   makeObservationCommitSignal,
 } from "../../../storage/journal/index.js";
-import { migrationOneHundredTwentySevenSql } from "../../../storage/migrations/v120-v129/index.js";
+import { migrationOneHundredTwentyEightSql } from "../../../storage/migrations/v120-v129/index.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -877,8 +877,8 @@ const makeStoppedPreSubscriptionStore = () => {
   configureDatabase(database);
   applyMigrations(database, PRE_SUBSCRIPTION_VERSION, AT);
   // Today's Session code reads `pinned_at`; the upgrade drops it again before
-  // v127 adds it.
-  database.exec(migrationOneHundredTwentySevenSql);
+  // v128 adds it.
+  database.exec(migrationOneHundredTwentyEightSql);
   seedSessionTestWorkspace(database, {
     projectId: "project_01",
     revision: 2n,

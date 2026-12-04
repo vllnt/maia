@@ -97,6 +97,35 @@ export const skillsSyncChangeEffectSchema = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("rollback") }),
 ]);
 
+/** Why a Session did not get a synced Skill. */
+export const SESSION_SKILL_SKIP_REASONS = [
+  "name_taken",
+  "no_worktree",
+  "over_limit",
+  "repository_path",
+  "unreadable",
+] as const;
+
+/**
+ * The synced Skills a Session's latest launch got, and each one it did not
+ * get with the reason. Sets count in ascending key order: the first set
+ * holding a name wins, and `winner` names it for a later Skill of that name.
+ * Without `winner`, Maia's own Skill holds the name.
+ */
+export const sessionSyncedSkillsEffectSchema = Schema.Struct({
+  delivered: Schema.Array(
+    Schema.Struct({ digest, key: slug, name: slug }),
+  ).check(Schema.isMaxLength(LIMITS.skills)),
+  skipped: Schema.Array(
+    Schema.Struct({
+      key: slug,
+      name: slug,
+      reason: Schema.Literals(SESSION_SKILL_SKIP_REASONS),
+      winner: Schema.optional(slug),
+    }),
+  ).check(Schema.isMaxLength(LIMITS.skills)),
+});
+
 const workspace = { workspace: slug };
 
 /** `edited` and `added` are local changes a person may propose upstream; `missing` is a pinned skill gone from this Node. */
