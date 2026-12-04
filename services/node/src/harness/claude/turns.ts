@@ -4,6 +4,7 @@ import type {
   PermissionResult,
   SDKMessage,
 } from "@anthropic-ai/claude-agent-sdk";
+import { MAX_APPROVAL_QUESTIONS } from "@maiaos/protocol";
 import { Deferred, Effect, Predicate, Schema } from "effect";
 
 import {
@@ -15,6 +16,8 @@ import {
   ConversationActivityTracker,
   type ConversationAttachment,
   type ConversationSettlement,
+  firstQuestionFields,
+  questionOptionsOf,
   type TurnSignalSink,
   type WorkerApprovalAsk,
   type WorkerApprovalOutcome,
@@ -63,7 +66,12 @@ const decodeQuestion = Schema.decodeUnknownOption(
       Schema.Struct({
         header: Schema.String,
         multiSelect: Schema.optional(Schema.Boolean),
-        options: Schema.Array(Schema.Struct({ label: Schema.String })),
+        options: Schema.Array(
+          Schema.Struct({
+            description: Schema.optional(Schema.String),
+            label: Schema.String,
+          }),
+        ),
         question: Schema.String,
       }),
     ),
@@ -75,33 +83,36 @@ type Base = Pick<
   "executor" | "sessionId" | "turnId" | "workspaceId"
 >;
 
-/** One single-choice question; Maia refuses a call that asks two or more. */
+/**
+ * Claude's questions as one request: each question with its header, its
+ * options and their descriptions, and whether it takes more than one
+ * answer, up to four. Maia refuses a call that asks none or more than four.
+ */
 export const claudeQuestionAsk = (
   toolInput: unknown,
   base: Base,
-): undefined | { readonly ask: WorkerApprovalAsk; readonly text: string } => {
+):
+  | undefined
+  | { readonly ask: WorkerApprovalAsk; readonly texts: readonly string[] } => {
   const decoded = decodeQuestion(toolInput);
   if (decoded._tag === "None") return;
-  const [question, ...rest] = decoded.value.questions;
-  if (
-    question === undefined ||
-    rest.length > 0 ||
-    question.multiSelect === true
-  )
-    return;
-  const options = question.options.map((option, index) => ({
-    label: option.label,
-    optionId: `option_${String(index + 1)}`,
+  const asked = decoded.value.questions;
+  if (asked.length === 0 || asked.length > MAX_APPROVAL_QUESTIONS) return;
+  const questions = asked.map((question) => ({
+    header: question.header,
+    ...(question.multiSelect === true ? { multiSelect: true as const } : {}),
+    ...questionOptionsOf(question.options),
+    question: question.question,
   }));
   return {
     ask: {
       ...base,
       forSessionOffered: false,
       kind: "question",
-      ...(options.length >= 2 && options.length <= 8 ? { options } : {}),
-      summary: `${question.header}\n${question.question}`,
+      ...firstQuestionFields(questions),
+      questions,
     },
-    text: question.question,
+    texts: asked.map(({ question }) => question),
   };
 };
 
@@ -125,15 +136,29 @@ export const claudeToolAsk = (
   summary: `${call.tool} on ${call.target}\n${JSON.stringify(call.toolInput, undefined, 2)}`,
 });
 
-/** Claude's tool input with the person's answer, keyed by the question text. */
+/**
+ * Claude's tool input with the person's answers, keyed by each question's
+ * text; a question with more than one answer joins them with commas, as Claude
+ * reads a multi-select answer. A reply with the answer text alone answers
+ * the sole question.
+ */
 export const answeredQuestionInput = (
   toolInput: unknown,
-  question: string,
+  questions: readonly string[],
   outcome: WorkerApprovalOutcome,
-): Readonly<Record<string, unknown>> | undefined =>
-  outcome.decision === "answer" && Predicate.isObject(toolInput)
-    ? { ...toolInput, answers: { [question]: outcome.answer } }
-    : undefined;
+): Readonly<Record<string, unknown>> | undefined => {
+  if (outcome.decision !== "answer" || !Predicate.isObject(toolInput)) return;
+  const answers = outcome.answers ?? [[outcome.answer]];
+  return {
+    ...toolInput,
+    answers: Object.fromEntries(
+      questions.map((question, index) => [
+        question,
+        (answers[index] ?? []).join(", "),
+      ]),
+    ),
+  };
+};
 
 export type ClaudeGuardInput = {
   readonly access: "read" | "write";
@@ -274,14 +299,14 @@ const turnFailure = (reason: "error" | "interrupted" | "limited") => {
 const hostDecision = (
   outcome: WorkerApprovalOutcome,
   toolInput: Record<string, unknown>,
-  question?: string,
+  questions?: readonly string[],
 ): PermissionResult => {
   const answered =
-    question === undefined
+    questions === undefined
       ? undefined
-      : answeredQuestionInput(toolInput, question, outcome);
+      : answeredQuestionInput(toolInput, questions, outcome);
   if (answered !== undefined) return permission(answered);
-  return question === undefined && outcome.decision === "approve"
+  return questions === undefined && outcome.decision === "approve"
     ? permission(toolInput)
     : refusal(denial(outcome));
 };
@@ -385,7 +410,7 @@ export class ClaudeTurns {
           person.base,
         );
       return person.approvals.ask(ask, signal).then(
-        (outcome) => hostDecision(outcome, toolInput, asked?.text),
+        (outcome) => hostDecision(outcome, toolInput, asked?.texts),
         () => refusal(GUARD_FAILED),
       );
     };
@@ -463,7 +488,7 @@ export class ClaudeTurns {
       return Promise.resolve(this.unanswered(toolUseId, QUESTION_REFUSED));
     return person.approvals.ask(asked.ask, signal).then(
       (outcome) => {
-        const answered = answeredQuestionInput(toolInput, asked.text, outcome);
+        const answered = answeredQuestionInput(toolInput, asked.texts, outcome);
         if (answered !== undefined) return allowedWith(answered);
         return this.unanswered(toolUseId, denial(outcome));
       },

@@ -72,6 +72,47 @@ const requireOpen = (
         ? "A question takes an answer or a denial."
         : "This request takes approve, deny or, where offered, approve_for_session.",
     );
+  requireMatchedAnswers(approval, parameters);
+};
+
+/** Refuses answers that do not fit the questions the request names. */
+const requireMatchedAnswers = (
+  approval: Approval,
+  parameters: ApprovalRespondParameters,
+): void => {
+  const unmatched = unmatchedAnswers(approval, parameters);
+  if (unmatched !== undefined)
+    throw makeNodeRuntimeError("frame_invalid", unmatched);
+};
+
+/**
+ * Why the answers do not fit the questions a request names, if they do not:
+ * one answer per question, one entry for a single-select question, and none
+ * for a request that names no questions. A request of more than one
+ * question takes answers; a single question may take the answer text alone.
+ */
+const unmatchedAnswers = (
+  { questions }: Approval,
+  { answers, decision }: ApprovalRespondParameters,
+): string | undefined => {
+  if (decision !== "answer") return undefined;
+  if (questions === undefined)
+    return answers === undefined
+      ? undefined
+      : "This request names no questions; send the answer text alone.";
+  if (answers === undefined)
+    return questions.length > 1
+      ? `This request asks ${String(questions.length)} questions; answer each one.`
+      : undefined;
+  if (answers.length !== questions.length)
+    return `This request asks ${String(questions.length)} questions; send one answer for each.`;
+  const single = questions.findIndex(
+    (question, index) =>
+      question.multiSelect !== true && (answers[index]?.length ?? 0) > 1,
+  );
+  return single === -1
+    ? undefined
+    : `Question ${String(single + 1)} takes one answer.`;
 };
 
 const resolved = (
@@ -79,12 +120,13 @@ const resolved = (
   { actorId, now, parameters }: RespondInput,
   guardRevision: string | undefined,
 ): Approval => {
-  const { answer, decision, reason } = parameters;
+  const { answer, answers, decision, reason } = parameters;
   return approvalSchema.parse({
     ...current,
     resolution: {
       actorId,
       ...(answer === undefined ? {} : { answer }),
+      ...(answers === undefined ? {} : { answers }),
       ...(decision === "approve_for_session" ? { forSession: true } : {}),
       ...(guardRevision === undefined ? {} : { guardRevision }),
       ...(reason === undefined ? {} : { reason }),

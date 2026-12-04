@@ -173,7 +173,13 @@ const outcomeOf = (approval: Approval): WorkerApprovalOutcome => {
   if (status === "approved")
     return { decision: "approve", forSession: resolution?.forSession === true };
   if (status === "answered" && resolution?.answer !== undefined)
-    return { answer: resolution.answer, decision: "answer" };
+    return {
+      answer: resolution.answer,
+      ...(resolution.answers === undefined
+        ? {}
+        : { answers: resolution.answers }),
+      decision: "answer",
+    };
   if (resolution?.reason !== undefined) return deny(resolution.reason);
   return deny(
     status === "denied"

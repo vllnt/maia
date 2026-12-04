@@ -53,6 +53,38 @@ void test("approval text shows the question, its options and who answered", () =
   );
 });
 
+void test("approval text lists each question of a batch with the option IDs --answers takes", () => {
+  const { options: _single, resolution: _answer, ...rest } = answered;
+  assert.equal(
+    formatApprovalResult({
+      command: "approval.show",
+      result: {
+        approval: {
+          ...rest,
+          questions: [
+            {
+              options: [
+                {
+                  description: "A server.",
+                  label: "Postgres",
+                  optionId: "option_1",
+                },
+                { label: "SQLite", optionId: "option_2" },
+              ],
+              question: "Which store?",
+            },
+            { multiSelect: true, question: "Which checks run?" },
+          ],
+          status: "pending",
+          summary: "Which store?\n\nWhich checks run?",
+        },
+        method: "approval.show",
+      },
+    }),
+    "approval_02\tquestion\tpending\tsession=session_02\tturn=turn_02\texpires=2026-10-03T12:10:00.000Z\n    Which store?\n    \n    Which checks run?\n  question 1: Which store?\n    option_1\tPostgres\tA server.\n    option_2\tSQLite\n  question 2 (one or more): Which checks run?\n",
+  );
+});
+
 const at = "2026-10-03T12:00:00.000Z";
 const item = {
   approvalId: "approval_01",

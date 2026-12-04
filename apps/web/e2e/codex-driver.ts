@@ -18,6 +18,9 @@ export const CODEX_DRIVER_VERSION = "0.153.4";
  *
  * - `Ask: <question>` asks a person `<question>` with the options Yes and
  *   No, and replies with the answer once the person answers.
+ * - `Ask twice: <words>` asks two questions at once, each with two options
+ *   and their descriptions, and replies with each question's answers once
+ *   the person answers.
  * - `Fail: <words>` ends the turn as failed.
  * - `Wait: <words>` keeps its command running for 20 seconds before it
  *   ends, so a page can show a Session at work.
@@ -49,6 +52,10 @@ const answers = {
   "thread/start": () => open(nextId("thread")),
   "turn/interrupt": () => ({}),
 };
+const TWO_QUESTIONS = [
+  { header: "Store", id: "store", options: [{ description: "A server the team runs.", label: "Postgres" }, { description: "One file beside the app.", label: "SQLite" }], question: "Which store should the release use?" },
+  { header: "Checks", id: "checks", options: [{ description: "Static rules only.", label: "Lint" }, { description: "Unit and end-to-end suites.", label: "Tests" }], question: "Which checks must pass first?" },
+];
 /** Questions waiting on a person, by the request id the stand-in sent. */
 const asked = new Map();
 const usage = (threadId, turnId, words) => {
@@ -79,6 +86,12 @@ const run = (turnId, { threadId, ...params }) => {
     send({ method: "turn/completed", params: { threadId, turn: { error: { message: "The stand-in failed the turn." }, id: turnId, status: "failed" } } });
     return;
   }
+  if (words.startsWith("Ask twice:")) {
+    const id = nextId("ask");
+    asked.set(id, { threadId, turnId });
+    send({ id, method: "item/tool/requestUserInput", params: { itemId: nextId("item"), questions: TWO_QUESTIONS, threadId, turnId } });
+    return;
+  }
   if (words.startsWith("Ask:")) {
     const id = nextId("ask");
     asked.set(id, { threadId, turnId });
@@ -95,9 +108,8 @@ const run = (turnId, { threadId, ...params }) => {
   else finish();
 };
 const answerOf = (result) => {
-  const answers = result?.answers ?? {};
-  const first = Object.values(answers)[0];
-  return (first?.answers ?? [])[0] ?? "no answer";
+  const answers = Object.values(result?.answers ?? {}).map((answer) => (answer?.answers ?? []).join(" + "));
+  return answers.length === 0 ? "no answer" : answers.join(" | ");
 };
 const take = (message) => {
   if (message.method === undefined && asked.has(message.id)) {

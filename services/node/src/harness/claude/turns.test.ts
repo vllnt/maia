@@ -282,7 +282,7 @@ const question = {
 };
 
 describe("Claude approval requests", () => {
-  it("asks one single-choice question and refuses batches and multi-select", () => {
+  it("asks one single-choice question, with its options for a client that reads one", () => {
     expect(claudeQuestionAsk({ questions: [question] }, askBase)).toEqual({
       ask: {
         ...askBase,
@@ -292,20 +292,72 @@ describe("Claude approval requests", () => {
           { label: "Postgres", optionId: "option_1" },
           { label: "SQLite", optionId: "option_2" },
         ],
+        questions: [
+          {
+            header: "Database",
+            options: [
+              { label: "Postgres", optionId: "option_1" },
+              { label: "SQLite", optionId: "option_2" },
+            ],
+            question: "Which one?",
+          },
+        ],
         summary: "Database\nWhich one?",
       },
-      text: "Which one?",
+      texts: ["Which one?"],
     });
-    expect(
-      claudeQuestionAsk({ questions: [question, question] }, askBase),
-    ).toBeUndefined();
+    expect(claudeQuestionAsk("not a question", askBase)).toBeUndefined();
+  });
+
+  it("asks up to four questions at once, with descriptions and multi-select (TP-11)", () => {
+    const checks = {
+      header: "Checks",
+      multiSelect: true,
+      options: [
+        { description: "Static rules.", label: "Lint" },
+        { description: "Unit and e2e.", label: "Tests" },
+      ],
+      question: "Which checks run?",
+    };
+    const asked = claudeQuestionAsk({ questions: [question, checks] }, askBase);
+    expect(asked?.texts).toEqual(["Which one?", "Which checks run?"]);
+    expect(asked?.ask.options).toBeUndefined();
+    expect(asked?.ask.questions?.[1]).toEqual({
+      header: "Checks",
+      multiSelect: true,
+      options: [
+        { description: "Static rules.", label: "Lint", optionId: "option_1" },
+        { description: "Unit and e2e.", label: "Tests", optionId: "option_2" },
+      ],
+      question: "Which checks run?",
+    });
+    expect(asked?.ask.summary).toBe(
+      "Database\nWhich one?\n\nChecks\nWhich checks run?",
+    );
     expect(
       claudeQuestionAsk(
-        { questions: [{ ...question, multiSelect: true }] },
+        { questions: Array.from({ length: 5 }, () => question) },
         askBase,
       ),
     ).toBeUndefined();
-    expect(claudeQuestionAsk("not a question", askBase)).toBeUndefined();
+    expect(claudeQuestionAsk({ questions: [] }, askBase)).toBeUndefined();
+    expect(
+      answeredQuestionInput(
+        { questions: [] },
+        ["Which one?", "Which checks run?"],
+        {
+          answer: "Which one? SQLite\nWhich checks run? Lint, Tests",
+          answers: [["SQLite"], ["Lint", "Tests"]],
+          decision: "answer",
+        },
+      ),
+    ).toEqual({
+      answers: Object.fromEntries([
+        ["Which one?", "SQLite"],
+        ["Which checks run?", "Lint, Tests"],
+      ]),
+      questions: [],
+    });
   });
 
   it("shows a tool call whole and answers only with a person's answer", () => {
@@ -321,13 +373,13 @@ describe("Claude approval requests", () => {
       ).summary,
     ).toBe('Write on /tmp/real/x\n{\n  "content": "x"\n}');
     expect(
-      answeredQuestionInput({ questions: [] }, "Which one?", {
+      answeredQuestionInput({ questions: [] }, ["Which one?"], {
         decision: "deny",
         reason: "No.",
       }),
     ).toBeUndefined();
     expect(
-      answeredQuestionInput({ questions: [] }, "Which one?", {
+      answeredQuestionInput({ questions: [] }, ["Which one?"], {
         answer: "SQLite",
         decision: "answer",
       }),

@@ -1,8 +1,11 @@
+import { MAX_APPROVAL_QUESTIONS } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import type {
-  WorkerApprovalAsk,
-  WorkerApprovalOutcome,
+import {
+  firstQuestionFields,
+  questionOptionsOf,
+  type WorkerApprovalAsk,
+  type WorkerApprovalOutcome,
 } from "../../conversation/index.js";
 
 /**
@@ -34,7 +37,12 @@ const decodeQuestions = (value: unknown) => {
           isSecret: Schema.optional(Schema.Boolean),
           options: Schema.optional(
             Schema.NullOr(
-              Schema.Array(Schema.Struct({ label: Schema.String })),
+              Schema.Array(
+                Schema.Struct({
+                  description: Schema.optional(Schema.String),
+                  label: Schema.String,
+                }),
+              ),
             ),
           ),
           question: Schema.String,
@@ -51,31 +59,33 @@ type AskBase = Pick<
 >;
 
 /**
- * What Maia asks a person for a worker's question: one plain question, or
- * nothing to decline a secret question or a batch of them.
+ * What Maia asks a person for a worker's questions: up to four, each with
+ * its header, options and their descriptions; nothing, to decline a batch
+ * that holds a secret question or more than four.
  */
 export const codexQuestionAsk = (
   parameters: unknown,
   base: AskBase,
 ): undefined | WorkerApprovalAsk => {
-  const questions = decodeQuestions(parameters);
-  const question = questions?.[0];
+  const asked = decodeQuestions(parameters);
   if (
-    questions?.length !== 1 ||
-    question === undefined ||
-    question.isSecret === true
+    asked === undefined ||
+    asked.length === 0 ||
+    asked.length > MAX_APPROVAL_QUESTIONS ||
+    asked.some(({ isSecret }) => isSecret === true)
   )
     return;
-  const options = (question.options ?? []).map((option, index) => ({
-    label: option.label,
-    optionId: `option_${String(index + 1)}`,
+  const questions = asked.map((question) => ({
+    header: question.header,
+    ...questionOptionsOf(question.options ?? []),
+    question: question.question,
   }));
   return {
     ...base,
     forSessionOffered: false,
     kind: "question",
-    ...(options.length >= 2 && options.length <= 8 ? { options } : {}),
-    summary: `${question.header}\n${question.question}`,
+    ...firstQuestionFields(questions),
+    questions,
   };
 };
 
@@ -84,8 +94,15 @@ export const codexQuestionResult = (
   parameters: unknown,
   outcome?: WorkerApprovalOutcome,
 ): unknown => {
-  const id = decodeQuestions(parameters)?.[0]?.id;
-  return outcome?.decision === "answer" && id !== undefined
-    ? { answers: { [id]: { answers: [outcome.answer] } } }
-    : { answers: {} };
+  const ids = decodeQuestions(parameters)?.map(({ id }) => id) ?? [];
+  if (outcome?.decision !== "answer") return { answers: {} };
+  const answers = outcome.answers ?? [[outcome.answer]];
+  return {
+    answers: Object.fromEntries(
+      ids.flatMap((id, index) => {
+        const answer = answers[index];
+        return answer === undefined ? [] : [[id, { answers: answer }]];
+      }),
+    ),
+  };
 };

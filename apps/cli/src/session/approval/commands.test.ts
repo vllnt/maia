@@ -60,7 +60,7 @@ const sessionShown = (status: string) => ({
 });
 
 const resolved = (input: {
-  readonly approval: typeof pending | typeof question;
+  readonly approval: typeof batch | typeof pending | typeof question;
   readonly commandId: string;
   readonly resolution: Record<string, unknown> & { readonly actorId?: string };
   readonly status: string;
@@ -356,6 +356,80 @@ void test("deny sends the reason and answer sends an option's label", () =>
           requestDigest: digest,
         },
       });
+    }),
+  ));
+
+const batch = {
+  ...pending,
+  forSessionOffered: false,
+  kind: "question",
+  questions: [
+    {
+      options: [
+        { description: "A server.", label: "Postgres", optionId: "option_1" },
+        { description: "A file.", label: "SQLite", optionId: "option_2" },
+      ],
+      question: "Which store?",
+    },
+    { multiSelect: true, question: "Which checks run?" },
+  ],
+  summary: "Which store?\n\nWhich checks run?",
+} as const;
+
+const answerArgv = (approval: string, answers: string) => [
+  "--json",
+  "session",
+  "approval",
+  "answer",
+  approval,
+  "--answers",
+  answers,
+  "--command-id",
+  "command_batch",
+];
+
+void test("answer --answers sends each question's labels with the one text they read as (TP-11)", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const answered = yield* fixture(
+        {
+          respond: resolved({
+            approval: batch,
+            commandId: "command_batch",
+            resolution: { answer: "x", answers: [["SQLite"], ["Lint", "e2e"]] },
+            status: "answered",
+          }),
+          show: { approval: batch, method: "approval.show" },
+        },
+        { reply: "" },
+      );
+      assert.equal(
+        yield* answered.run(
+          answerArgv("approval_01", '[["option_2"],["Lint","e2e"]]'),
+        ),
+        0,
+      );
+      assert.deepEqual((yield* Ref.get(answered.requests))[1], {
+        method: "approval.respond",
+        parameters: {
+          answer: "Which store?\nSQLite\n\nWhich checks run?\nLint, e2e",
+          answers: [["SQLite"], ["Lint", "e2e"]],
+          approvalId: "approval_01",
+          commandId: "command_batch",
+          decision: "answer",
+          requestDigest: digest,
+        },
+      });
+      assert.equal(yield* answered.run(answerArgv("approval_01", "Lint")), 64);
+      const single = yield* fixture(
+        { show: { approval: question, method: "approval.show" } },
+        { reply: "" },
+      );
+      assert.equal(
+        yield* single.run(answerArgv("approval_01", '[["yes"]]')),
+        64,
+      );
+      assert.equal((yield* Ref.get(single.requests)).length, 1);
     }),
   ));
 

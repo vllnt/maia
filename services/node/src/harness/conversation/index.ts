@@ -3,6 +3,7 @@ export type {
   WorkerApprovalOutcome,
   WorkerApprovals,
 } from "./approvals.js";
+export { firstQuestionFields, questionOptionsOf } from "./approvals.js";
 export {
   type ExecutorEffort,
   type ExecutorKind,

@@ -198,6 +198,74 @@ describe("worker approvals", () => {
   );
 
   it.effect(
+    "takes one answer per question of a batch and hands each to the worker (TP-11)",
+    () =>
+      Effect.gen(function* () {
+        const { approvals } = yield* setup;
+        const asked = yield* Effect.forkChild(
+          approvals.ask({
+            ...question,
+            options: undefined,
+            questions: [
+              {
+                header: "Database",
+                options: [
+                  { label: "Postgres", optionId: "option_1" },
+                  { label: "SQLite", optionId: "option_2" },
+                ],
+                question: "Which one?",
+              },
+              {
+                multiSelect: true,
+                options: [
+                  { label: "Lint", optionId: "option_1" },
+                  { label: "Tests", optionId: "option_2" },
+                ],
+                question: "Which checks run?",
+              },
+            ],
+          }),
+        );
+        const pending = yield* pendingOf(approvals);
+        const answering = {
+          answer: "Which one? SQLite\nWhich checks run? Lint, Tests",
+          approvalId: pending.approvalId,
+          decision: "answer" as const,
+          requestDigest: pending.requestDigest,
+        };
+        const refused = yield* Effect.forEach(
+          [
+            { commandId: "command_text_only" },
+            { answers: [["SQLite"]], commandId: "command_one_answer" },
+            {
+              answers: [["Postgres", "SQLite"], ["Lint"]],
+              commandId: "command_two_for_one",
+            },
+          ],
+          (fields) =>
+            failureCode(
+              approvals.respond(OPERATOR, { ...answering, ...fields }),
+            ),
+        );
+        expect(refused).toEqual([
+          "frame_invalid",
+          "frame_invalid",
+          "frame_invalid",
+        ]);
+        yield* approvals.respond(OPERATOR, {
+          ...answering,
+          answers: [["SQLite"], ["Lint", "Tests"]],
+          commandId: "command_answers",
+        });
+        expect(yield* Fiber.join(asked)).toEqual({
+          answer: answering.answer,
+          answers: [["SQLite"], ["Lint", "Tests"]],
+          decision: "answer",
+        });
+      }),
+  );
+
+  it.effect(
     "denies at expiry with a Node receipt, and a late answer is refused",
     () =>
       Effect.gen(function* () {

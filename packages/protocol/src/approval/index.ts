@@ -1,4 +1,5 @@
 export {
+  answerTextOf,
   type Approval,
   APPROVAL_AGGREGATE_TYPE,
   APPROVAL_ERROR_CODES,
@@ -11,6 +12,7 @@ export {
   approvalListResultSchema,
   type ApprovalPrompt,
   approvalPromptSchema,
+  type ApprovalQuestion,
   type ApprovalRespondParameters,
   approvalRespondParametersSchema,
   type ApprovalRespondResult,
@@ -22,6 +24,7 @@ export {
   approvalShowResultSchema,
   MAX_APPROVAL_ANSWER_BYTES,
   MAX_APPROVAL_PAGE_SIZE,
+  MAX_APPROVAL_QUESTIONS,
   MAX_APPROVAL_REASON_BYTES,
   MAX_APPROVAL_SUMMARY_BYTES,
 } from "./contract.js";
