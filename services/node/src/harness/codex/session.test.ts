@@ -329,7 +329,7 @@ describe("Codex app-server Session conversation", () => {
     expect(coding[coding.indexOf(instructions) - 1]).toBe("-c");
     expect(MAIA_WORKER_SKILL.instructions).toMatch(/^# Maia worker\n/u);
     expect(
-      [reading, optedOut, stale].flatMap((argv) =>
+      [optedOut, stale].flatMap((argv) =>
         argv.filter((value) => value.startsWith("developer_instructions=")),
       ),
     ).toEqual([]);

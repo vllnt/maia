@@ -26,6 +26,7 @@ import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import { CodexItemStream, CodexTurnUsage } from "./items.js";
 import { openCodexConversation } from "./session.js";
 import { classifyCodexRecord } from "./session-channel.js";
+import { makeMcpBinDirectory } from "./testing/session-fixture.js";
 
 const fileSystem = Effect.runSync(
   FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
@@ -430,6 +431,7 @@ process.stdin.on("data", (chunk) => {
 
 let directory = "";
 let driverPath = "";
+let mcpBinDirectory = "";
 
 beforeAll(async () => {
   directory = await realpath(
@@ -437,10 +439,12 @@ beforeAll(async () => {
   );
   driverPath = join(directory, "replay.mjs");
   await writeFile(driverPath, REPLAY_DRIVER, { encoding: "utf8", mode: 0o600 });
+  mcpBinDirectory = await makeMcpBinDirectory();
 });
 
 afterAll(async () => {
   await rm(directory, { force: true, recursive: true });
+  await rm(mcpBinDirectory, { force: true, recursive: true });
 });
 
 const connection: Connection = {
@@ -492,7 +496,9 @@ const throughAppServer = (name: string, interrupt: boolean) =>
       const conversation = yield* openCodexConversation({
         activation: activation(root),
         dependencies: {
-          environment: Object.fromEntries([["PATH", process.env.PATH ?? ""]]),
+          environment: Object.fromEntries([
+            ["PATH", `${mcpBinDirectory}:/usr/bin:/bin`],
+          ]),
           fileSystem,
           maiaVersion: "0.0.0",
           manager: makeTestProcessResourceManager().manager,
@@ -506,6 +512,11 @@ const throughAppServer = (name: string, interrupt: boolean) =>
             Effect.succeed({
               executable: process.execPath,
               prefixArguments: [driverPath, join(FIXTURES, `${name}.jsonl`)],
+            }),
+          sessionCredential: () =>
+            Effect.succeed({
+              ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
+              ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
             }),
         },
         items,

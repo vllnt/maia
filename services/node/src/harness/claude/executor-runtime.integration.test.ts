@@ -22,9 +22,14 @@ import type {
   ClaudeQueryFunction,
 } from "./session.js";
 import { DRIVER_SOURCE } from "./testing/driver-sources.js";
+import {
+  makeMcpBinDirectory,
+  sdkArguments,
+} from "./testing/session-fixture.js";
 
 let directory = "";
 let driverPath = "";
+let mcpBin = "";
 
 beforeAll(async () => {
   directory = await realpath(
@@ -32,10 +37,12 @@ beforeAll(async () => {
   );
   driverPath = join(directory, "claude-driver.mjs");
   await writeFile(driverPath, DRIVER_SOURCE, { encoding: "utf8", mode: 0o600 });
+  mcpBin = await makeMcpBinDirectory();
 });
 
 afterAll(async () => {
   await rm(directory, { force: true, recursive: true });
+  await rm(mcpBin, { force: true, recursive: true });
 });
 
 /** SDK messages use snake_case fields, so these fixtures come from entries. */
@@ -102,22 +109,7 @@ const recordingQuery =
     const spawn = options.spawnClaudeCodeProcess;
     if (spawn === undefined) throw new Error("Maia must supply the spawner.");
     const spawned = spawn({
-      args: [
-        "--strict-mcp-config",
-        `--setting-sources=${(options.settingSources ?? []).join(",")}`,
-        ...(options.permissionMode === undefined
-          ? []
-          : ["--permission-mode", options.permissionMode]),
-        ...(options.canUseTool === undefined
-          ? []
-          : ["--permission-prompt-tool", "stdio"]),
-        ...(options.sessionId === undefined
-          ? []
-          : [`--session-id=${options.sessionId}`]),
-        ...(options.disallowedTools === undefined
-          ? []
-          : ["--disallowedTools", options.disallowedTools.join(",")]),
-      ],
+      args: ["--strict-mcp-config", ...sdkArguments(options)],
       command: options.pathToClaudeCodeExecutable ?? "",
       cwd: options.cwd,
       env: Object.fromEntries([
@@ -209,7 +201,7 @@ const setup = async (received: string[]) => {
     environment: Object.fromEntries([
       ["ANTHROPIC_API_KEY", "ambient-key"],
       ["HOME", "/home/maia"],
-      ["PATH", "/usr/bin:/bin"],
+      ["PATH", `${mcpBin}:/usr/bin:/bin`],
     ]),
     maiaVersion: "0.0.0",
     manager: makeTestProcessResourceManager().manager,

@@ -40,13 +40,6 @@ import {
   rootAuthorOf,
   workerWithTask,
 } from "./testing/board-session.js";
-import {
-  CODING_WORKTREE,
-  count,
-  driver,
-  launched,
-  setGuards,
-} from "./testing/orchestrator.js";
 import { sessionPrincipalFixture } from "./testing/session-principal.js";
 
 const operatorToken = randomBytes(32).toString("base64url");
@@ -203,6 +196,7 @@ it.effect(
           parameters: {
             commandId: "command_http_worker",
             expectedRevision: "0",
+            role: "worker",
             workspaceId: fixture.workspaceId,
           },
         })
@@ -271,6 +265,7 @@ it.effect(
           parameters: {
             commandId: "command_http_worker",
             expectedRevision: "0",
+            role: "worker",
             workspaceId: fixture.workspaceId,
           },
         })
@@ -1178,7 +1173,7 @@ const workerMcpFixture = Effect.fnUntraced(function* (
       expectedRevision: "0",
       ...(role === "orchestrator"
         ? { labels: { owner: "command_mcp_worker" }, role }
-        : {}),
+        : { role }),
       workspaceId: fixture.workspaceId,
     },
   });
@@ -1229,19 +1224,15 @@ const WORKER_MCP_HANG_GUARD_MS = 20_000;
 
 (["worker", "orchestrator"] as const).forEach((role) => {
   it.effect(
-    `the built worker MCP lists the ${role} role's tools, child tools for an orchestrator the guard admits a child of`,
+    `the built worker MCP lists the ${role} role's tools, goal and child tools for an orchestrator alone`,
     () =>
       workerMcpTest(
         Effect.gen(function* () {
-          const { environment, fixture, start } = yield* workerMcpFixture(role);
+          const { environment, start } = yield* workerMcpFixture(role);
           const mcp = yield* start(environment);
-          const listed = Effect.map(mcp.listTools, ({ tools }) =>
-            (tools as readonly { name: string }[]).map(({ name }) => name),
-          );
-          expect(yield* listed).not.toContain("session_create");
-          yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
-          yield* mcp.call("context_show");
-          const names = yield* listed;
+          const names = (
+            (yield* mcp.listTools).tools as readonly { name: string }[]
+          ).map(({ name }) => name);
           const projected = workerToolDefinitions(role).map(({ name }) => name);
           expect(names.toSorted()).toEqual(projected.toSorted());
           expect(
@@ -1827,86 +1818,36 @@ describe("board messages through a Session's own credential", () => {
   );
 });
 
-describe("the spawn caps on an orchestrator's own children (D-338)", () => {
-  it.effect(
-    "refuses a 5th live child at the spawn concurrency cap, below the Session guard's 8 (D-338)",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* sessionPrincipalFixture;
-        yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
-        const connectionId = yield* fixture.connection(8);
-        const lead = yield* launched(fixture, "command_lead", "orchestrator");
-        const drive = driver(fixture, lead);
-        yield* Effect.forEach(
-          [1, 2, 3, 4],
-          (index) =>
-            drive.create(`command_child_${String(index)}`, { connectionId }),
-          { discard: true },
-        );
-        const refused = yield* drive
-          .create("command_child_5", { connectionId })
-          .pipe(Effect.flip);
-        expect(refused).toMatchObject({ code: "spawn_concurrency_exceeded" });
-        expect(refused.message).toMatch(/concurrency cap is 4/u);
-        // The Node refuses a coding child before it provisions the worktree.
-        expect(
-          yield* errorOf(
-            drive.create("command_child_coding", {
-              connectionId,
-              worktree: CODING_WORKTREE,
-            }),
-          ),
-        ).toBe("spawn_concurrency_exceeded");
-        expect(fixture.worktrees.created).toEqual([]);
-        expect(
-          count(
-            fixture,
-            "SELECT COUNT(*) AS count FROM session_lineage WHERE parent_session_id = ?",
-            lead.sessionId,
-          ),
-        ).toBe(4);
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "lets the lower limit win: a Session guard below the cap names its own limit",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* sessionPrincipalFixture;
-        yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 2 });
-        const connectionId = yield* fixture.connection(8);
-        const lead = yield* launched(fixture, "command_lead", "orchestrator");
-        const drive = driver(fixture, lead);
-        yield* drive.create("command_child_1", { connectionId });
-        yield* drive.create("command_child_2", { connectionId });
-        expect(
-          yield* errorOf(drive.create("command_child_3", { connectionId })),
-        ).toBe("guard_live_children_exceeded");
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "refuses a child at spawn depth 4 through the Session path, naming the depth cap",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* sessionPrincipalFixture;
-        yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
-        const connectionId = yield* fixture.connection(8);
-        const lead = yield* launched(fixture, "command_lead", "orchestrator");
-        // The orchestrator sits at spawn depth 3, as a delegation records it.
+it.effect(
+  "keeps a Session the coordinator creates a worker, while a person's is an orchestrator with parent wakes (D-480)",
+  () =>
+    Effect.gen(function* () {
+      const { fixture, origin } = yield* serveCounting;
+      const create = (commandId: string) => ({
+        method: "session.create",
+        parameters: {
+          commandId,
+          expectedRevision: "0",
+          workspaceId: fixture.workspaceId,
+        },
+      });
+      const created = () =>
         fixture.raw
           .prepare(
-            `INSERT INTO session_delegations(
-              child_session_id, parent_session_id, bound_host_authority,
-              created_at, depth
-            ) VALUES (?, 'session_elsewhere', 0, '2026-11-26T00:00:00.000Z', 3)`,
+            `SELECT lineage.role AS role, sessions.wake_on_child_settle AS wake
+             FROM session_lineage AS lineage
+             JOIN sessions ON sessions.session_id = lineage.session_id
+             ORDER BY sessions.created_at, lineage.role DESC`,
           )
-          .run(lead.sessionId);
-        const refused = yield* driver(fixture, lead)
-          .create("command_grandchild", { connectionId })
-          .pipe(Effect.flip);
-        expect(refused).toMatchObject({ code: "spawn_depth_exceeded" });
-        expect(refused.message).toMatch(/depth cap is 3; .* depth 4/u);
-      }).pipe(Effect.scoped),
-  );
-});
+          .all();
+      expect(
+        (yield* postFor(origin, [bearer, coordinator], create("command_c")))
+          .status,
+      ).toBe(200);
+      expect(created()).toEqual([{ role: "worker", wake: 0 }]);
+      expect(
+        (yield* postFor(origin, [bearer], create("command_p"))).status,
+      ).toBe(200);
+      expect(created()).toContainEqual({ role: "orchestrator", wake: 1 });
+    }).pipe(Effect.scoped),
+);

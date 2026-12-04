@@ -10,9 +10,8 @@ prefix `mcp__maia_worker__`. The harness starts it outside your tool sandbox
 with this Session's credential. Do not run the CLI from the sandbox, seek the
 owner's credential, print credentials or change the server configuration.
 
-Your tool list starts small: `session_tools_show` names the groups you can
-load, and `load: [group]` adds one. A tool below that your list lacks is in
-a group you have not loaded.
+Tools below load by group: `session_tools_show` names the groups, and
+`load: [group]` adds one.
 
 - `context_show`: your ids and allowed actions, when needed.
 - `session_list`: the Sessions in your Project.
@@ -71,9 +70,10 @@ acknowledge acknowledgements.
 Retry a mutation with the same command ID and input after an uncertain
 result. A worker does not create or steer Sessions.
 
-Orchestrator only: your own children, 2 levels deep at most: `session_create`,
-`session_start`, `turn_send`, `turn_show`; `session_stop` each when done. On
-`saturated`, wait; do not loop.
+Orchestrator only: your own children, within the depth and child caps:
+`session_create`, `session_start`, `turn_send`, `turn_show`; `goal_set` gives a
+child its goal; `session_stop` each when done. A child you create without a
+role may create its own. On `saturated`, wait; do not loop.
 
 A `guard_` error names a Project limit: report it, do not retry. Authentication
 or permission errors: stop and report. If the MCP server is unavailable, say

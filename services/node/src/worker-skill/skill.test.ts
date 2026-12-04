@@ -16,7 +16,7 @@ const reviewedCopy = fileURLToPath(
 
 /** Changing the Skill means reviewing it again and pinning its new digest. */
 const REVIEWED_DIGEST =
-  "96f61bcb018ca76727d16ccb05b784799f5ff18a025adf553286015b330f251a";
+  "73395bf5b68ff806f58fc1fa4db59c1e85fb0d1a2e88090a3ee5680243379db5";
 
 /** The 4 board rules: each with the phrase of the Skill that carries it. */
 const BOARD_RULES: readonly (readonly [rule: string, phrase: string])[] = [
@@ -74,7 +74,10 @@ describe("the maia-worker Skill", () => {
       expect(markdown).toContain(`\`${tool}\``);
     });
     expect(markdown).toMatch(/Orchestrator only/u);
-    expect(markdown).toMatch(/own\s+children, 2 levels deep at most/u);
+    expect(markdown).toMatch(
+      /own\s+children, within the depth and child caps/u,
+    );
+    expect(markdown).toContain("`goal_set`");
     expect(markdown).toMatch(/`saturated`, wait; do not loop/u);
     expect(markdown).toMatch(/A worker does not create or steer Sessions/u);
   });
@@ -98,7 +101,7 @@ describe("the maia-worker Skill", () => {
   it("tells a Session its tools load in groups and how to load one", () => {
     const text = MAIA_WORKER_SKILL.instructions.replaceAll(/\s+/gu, " ");
     expect(text).toContain(
-      "`session_tools_show` names the groups you can load, and `load: [group]` adds one.",
+      "Tools below load by group: `session_tools_show` names the groups, and `load: [group]` adds one.",
     );
     expect(workerToolDefinitions().map(({ name }) => name)).toContain(
       "session_tools_show",
