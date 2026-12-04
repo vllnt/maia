@@ -103,7 +103,12 @@ import {
   type Sent,
   tellingFailure,
 } from "./send";
-import { readSettings, settingsDataOf, type SettingsReading } from "./settings";
+import {
+  readSettings,
+  SETTINGS_PACE,
+  settingsDataOf,
+  type SettingsReading,
+} from "./settings";
 import { targetOf, transcriptIdOf, transcriptSessionOf } from "./target";
 import { levelUsageOf, LiveUsageScope, type UsageLevels } from "./usage-stats";
 
@@ -128,9 +133,6 @@ const transcriptPaceOf = (sessionId: string | undefined) =>
 /** A transcript the Node held back (busy, or failed): the read goes again every 3 seconds until it gives one. */
 const heldBack = (shown: Option.Option<{ readonly fault?: Fault }>) =>
   Option.exists(shown, ({ fault }) => fault !== undefined);
-
-/** How long Settings waits before it reads the Node's settings again. */
-const SETTINGS_EVERY = "30 seconds";
 
 /** A read that has nothing to read: the opened record or the transcript of no Session. */
 const NOTHING = Effect.succeed(Option.none());
@@ -261,7 +263,7 @@ const useLiveReads = (
 const useSettingsReads = (open: boolean) => {
   const source = useMemo(
     (): ScreenSource<Option.Option<SettingsReading>, Fault> => ({
-      every: SETTINGS_EVERY,
+      ...SETTINGS_PACE,
       onDefect: "offline",
       read: open ? readSettings.pipe(Effect.map(Option.some)) : NOTHING,
     }),
