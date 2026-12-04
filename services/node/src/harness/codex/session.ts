@@ -40,6 +40,7 @@ import {
   injectsWorkerSkill,
   type SessionConversation,
   type TurnSignalSink,
+  type WorkerApprovalAsk,
   type WorkerApprovalOutcome,
   type WorkerApprovals,
 } from "../conversation/index.js";
@@ -53,8 +54,12 @@ import {
 
 import {
   CODEX_QUESTION_METHOD,
+  CodexFileChanges,
+  codexHostApprovalAsk,
+  codexHostApprovalResult,
   codexQuestionAsk,
   codexQuestionResult,
+  isCodexHostApprovalMethod,
 } from "./approvals/index.js";
 import { codexBackgroundWake } from "./background-wake/index.js";
 import { CodexItemStream, CodexTurnUsage } from "./items.js";
@@ -612,6 +617,8 @@ type PromptContext = {
   readonly dependencies: CodexExecutorDependencies;
   /** The Codex turns this conversation already ended, newest last. */
   readonly endedTurns: Set<string>;
+  /** The running turn's patches, so a host Session's patch approval shows its patch. */
+  readonly files: CodexFileChanges;
   /** A gateway keeps its own quotas, so its Connection records no limit. */
   readonly gateway: boolean;
   readonly items?: CodexItemStream;
@@ -714,6 +721,8 @@ const observedBy =
     }
     context.usage.observe(record);
     context.items?.observe(record);
+    if (record.kind === "notification")
+      context.files.observe(record.method, record.params);
     handler(record);
   };
 
@@ -736,6 +745,49 @@ export const whileHeld = (state: TurnState, wait: Effect.Effect<void>) =>
       }),
   );
 
+type HeldRequest = {
+  /** What a person reads; none declines the request without asking. */
+  readonly ask?: WorkerApprovalAsk;
+  readonly result: (outcome?: WorkerApprovalOutcome) => unknown;
+};
+
+const held = (
+  ask: undefined | WorkerApprovalAsk,
+  result: HeldRequest["result"],
+): HeldRequest => (ask === undefined ? { result } : { ask, result });
+
+/**
+ * What Maia holds of one app-server request: a question, or on a
+ * host-authority Session a command or patch approval; nothing for any other
+ * request, which the channel declines.
+ */
+const heldRequest = (
+  context: PromptContext,
+  turnId: string,
+  { method, params }: CodexServerRequest,
+): HeldRequest | undefined => {
+  const { activation, files } = context;
+  const base = {
+    executor: "codex-cli" as const,
+    sessionId: activation.sessionId,
+    turnId,
+    workspaceId: activation.workspaceId,
+  };
+  if (method === CODEX_QUESTION_METHOD)
+    return held(codexQuestionAsk(params, base), (outcome) =>
+      codexQuestionResult(params, outcome),
+    );
+  if (
+    activation.hostAuthority === undefined ||
+    !isCodexHostApprovalMethod(method)
+  )
+    return undefined;
+  return held(
+    codexHostApprovalAsk(method, params, { base, files }),
+    codexHostApprovalResult,
+  );
+};
+
 /**
  * Holds one approval request or question of the running turn for a person
  * and answers the app-server with the decision. A request no person can
@@ -743,31 +795,26 @@ export const whileHeld = (state: TurnState, wait: Effect.Effect<void>) =>
  */
 const holdRequest =
   (context: PromptContext, state: TurnState, turnId: string) =>
-  ({ id, method, params }: CodexServerRequest): boolean => {
+  (request: CodexServerRequest): boolean => {
     const { activation, channel, dependencies, requests, sink } = context;
     // A reading worker never asks: whatever it requests, the channel declines.
+    // A host-authority Session runs with full access, whatever its access.
     const approvals =
-      activation.access === "write" ? dependencies.approvals : undefined;
-    if (approvals === undefined || method !== CODEX_QUESTION_METHOD)
-      return false;
-    const { sessionId, workspaceId } = activation;
-    const base = {
-      executor: "codex-cli" as const,
-      sessionId,
-      turnId,
-      workspaceId,
-    };
-    const ask = codexQuestionAsk(params, base);
+      activation.access === "write" || activation.hostAuthority !== undefined
+        ? dependencies.approvals
+        : undefined;
+    const held = heldRequest(context, turnId, request);
+    if (approvals === undefined || held === undefined) return false;
     const answer = (outcome?: WorkerApprovalOutcome) =>
       Effect.sync(() => {
-        channel.respond(id, codexQuestionResult(params, outcome));
+        channel.respond(request.id, held.result(outcome));
       });
     requests.run(
       whileHeld(
         state,
-        ask === undefined
+        held.ask === undefined
           ? answer()
-          : approvals.ask(ask, sink).pipe(Effect.flatMap(answer)),
+          : approvals.ask(held.ask, sink).pipe(Effect.flatMap(answer)),
       ),
     );
     return true;
@@ -890,7 +937,14 @@ const endTurn = (
   Effect.sync(() => {
     turn.route.release();
     rememberEnded(context, turn.state.turnId);
-  }).pipe(Effect.andThen(context.requests.clear));
+  }).pipe(
+    Effect.andThen(context.requests.clear),
+    Effect.andThen(
+      Effect.sync(() => {
+        context.files.clear();
+      }),
+    ),
+  );
 
 /**
  * The rest of the one stop window: a person's interrupt while Maia already
@@ -1386,6 +1440,7 @@ const promptContext = ({
     ...input,
     channel,
     endedTurns: new Set(),
+    files: new CodexFileChanges(),
     gateway,
     ...(items === undefined
       ? {}

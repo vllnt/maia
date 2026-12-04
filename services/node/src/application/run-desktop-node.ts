@@ -68,6 +68,7 @@ import {
   makeExecutionWorktreeGitAdapter,
   withExecutionCommandSourceCandidateTestAuthority,
 } from "../execution/index.js";
+import { makeCodeHostListing } from "../github/listing/index.js";
 import {
   authorizedAcpExecutable,
   makeAcpExecutorRegistration,
@@ -1576,6 +1577,10 @@ const acquireLocalResources = Effect.fn("DesktopNode.acquireResources")(
       ...base.runtime,
       ...base.storage,
       ...extensions,
+      codeHostListing: yield* makeCodeHostListing({
+        ...extensions,
+        database: base.storage.database,
+      }),
       execution: base.execution,
       headrooms: base.headrooms,
       portLeases: base.portLeases,
