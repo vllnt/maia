@@ -616,6 +616,26 @@ export {
   sessionPausePreviewResultSchema,
 } from "./goal/index.js";
 export {
+  type HarnessChangeBlockedReason,
+  type HarnessChangePreview,
+  type HarnessInstallConfirmParameters,
+  harnessInstallConfirmParametersSchema,
+  type HarnessInstallConfirmResult,
+  harnessInstallConfirmResultSchema,
+  type HarnessInstallPreviewParameters,
+  harnessInstallPreviewParametersSchema,
+  type HarnessInstallPreviewResult,
+  harnessInstallPreviewResultSchema,
+  type HarnessUpdateConfirmParameters,
+  harnessUpdateConfirmParametersSchema,
+  type HarnessUpdateConfirmResult,
+  harnessUpdateConfirmResultSchema,
+  type HarnessUpdatePreviewParameters,
+  harnessUpdatePreviewParametersSchema,
+  type HarnessUpdatePreviewResult,
+  harnessUpdatePreviewResultSchema,
+} from "./harness/install/index.js";
+export {
   INSTALLED_HARNESS_LIST_SCHEMA_VERSION,
   type InstalledHarnessDisplayName,
   type InstalledHarnessId,

@@ -64,6 +64,10 @@ import {
   goalResultEffectSchema,
 } from "../goal/effect-schema.js";
 import {
+  harnessInstallRequestEffectSchema,
+  harnessInstallResultEffectSchema,
+} from "../harness/install/effect-schema.js";
+import {
   installedHarnessListResultEffectSchema,
   installedHarnessRequestPayloadEffectSchema,
 } from "../harness/installed/effect-schema.js";
@@ -246,6 +250,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   approvalRequestEffectSchema,
   invocationContextRequestPayloadEffectSchema,
   installedHarnessRequestPayloadEffectSchema,
+  harnessInstallRequestEffectSchema,
   Schema.Struct({
     method: Schema.Literal("node.status"),
     parameters: emptyParametersEffectSchema,
@@ -621,6 +626,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof approvalResultEffectSchema,
   typeof invocationContextSuccessResultEffectSchema,
   typeof installedHarnessListResultEffectSchema,
+  typeof harnessInstallResultEffectSchema,
   typeof localNodeStatusResultEffectSchema,
   typeof localNodeShutdownResultEffectSchema,
   typeof monitorBootstrapCreateResultEffectSchema,
@@ -680,6 +686,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     approvalResultEffectSchema,
     invocationContextSuccessResultEffectSchema,
     installedHarnessListResultEffectSchema,
+    harnessInstallResultEffectSchema,
     localNodeStatusResultEffectSchema,
     localNodeShutdownResultEffectSchema,
     monitorBootstrapCreateResultEffectSchema,

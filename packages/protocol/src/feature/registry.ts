@@ -9,6 +9,7 @@ import { EVENT_FEATURE } from "../event/index.js";
 import { EXECUTION_FEATURE } from "../execution/index.js";
 import { GITHUB_FEATURE } from "../github/index.js";
 import { GOAL_FEATURE } from "../goal/index.js";
+import { HARNESS_INSTALL_FEATURE } from "../harness/install/index.js";
 import { HARNESS_INSTALLED_FEATURE } from "../harness/installed/index.js";
 import { HOLD_FEATURE } from "../hold/index.js";
 import { INBOX_FEATURE } from "../inbox/index.js";
@@ -102,6 +103,7 @@ type RegisteredFeatures = readonly [
   typeof PAIRING_FEATURE,
   typeof PRINCIPAL_FEATURE,
   typeof EXECUTION_FEATURE,
+  typeof HARNESS_INSTALL_FEATURE,
   typeof HARNESS_INSTALLED_FEATURE,
   typeof RUNTIME_FEATURE,
   typeof HOLD_FEATURE,
@@ -146,6 +148,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   PAIRING_FEATURE,
   PRINCIPAL_FEATURE,
   EXECUTION_FEATURE,
+  HARNESS_INSTALL_FEATURE,
   HARNESS_INSTALLED_FEATURE,
   RUNTIME_FEATURE,
   HOLD_FEATURE,
