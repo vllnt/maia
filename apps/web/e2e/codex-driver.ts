@@ -60,7 +60,8 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
  * CODEX_DRIVER_MODELS}). Launched with a model (`-c model="<id>"`), its
  * replies end with that model ("Heard: <words> [model: <id>]"), so a test
  * sees which model reached the CLI. A launch model named `unserved-…` fails
- * every turn the way Codex refuses a model its provider does not serve.
+ * every turn as Codex 0.170 refuses a model no provider of its configuration
+ * serves (`modelNotFound`, "unknown provider for model <id>").
  */
 export const CODEX_DRIVER_SOURCE = `
 const { existsSync, readFileSync, writeFileSync } = require("node:fs");
@@ -125,7 +126,7 @@ const run = (turnId, { threadId, ...params }) => {
   save(threadId, { ...state, items: [...state.items, { content: [{ text: words, type: "text" }, ...images.map(({ url }) => ({ type: "image", url }))], id: nextId("item"), type: "userMessage" }] });
   usage(threadId, turnId, words);
   if (launchModel?.startsWith("unserved-")) {
-    const refusal = { message: "The model '" + launchModel + "' does not exist or you do not have access to it." };
+    const refusal = { codexErrorInfo: "modelNotFound", message: "unknown provider for model " + launchModel };
     send({ method: "error", params: { error: refusal, threadId, turnId, willRetry: false } });
     send({ method: "turn/completed", params: { threadId, turn: { error: refusal, id: turnId, status: "failed" } } });
     return;
