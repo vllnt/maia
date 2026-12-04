@@ -2,6 +2,8 @@ import { useId } from "react";
 
 import { cn } from "@vllnt/ui";
 
+import { TONE_TEXT } from "../../settings";
+
 import { keepFieldKeys } from "./filter-field";
 import { DEFAULT_MODEL, type PickerChange, type PickerSection } from "./rules";
 import {
@@ -156,7 +158,7 @@ export const OtherModelField = ({
       />
       {other.problem === undefined ? null : (
         <p
-          className={cn(FIELD_NOTE, "pt-1 text-[oklch(var(--destructive))]")}
+          className={cn(FIELD_NOTE, "pt-1", TONE_TEXT.broken)}
           id={`${id}-note`}
           role="alert"
         >
