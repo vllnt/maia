@@ -10,9 +10,13 @@
  * a table that wake rows reference.
  *
  * The backfill gives a default subscription to every child of an opted-in
- * parent on this Node, and to every child a wake row names. Then
+ * parent on this Node, to every linked child on another Node whose parent
+ * here opted in, and to every child a wake row names. Then
  * `session_child_wakes` is rebuilt as `subscription_wakes`, adding the
- * subscription, its target and the topic. Every row keeps its `rowid`, its
+ * subscription, its target and the topic, and keeping what v125 added for a
+ * child on another Node: no foreign key to the child, its turn or its
+ * request, and its `child_node` and `child_detail`. Every row keeps its
+ * `rowid`, its
  * outcome and its `batch_key`, so a batch a send queued before the upgrade
  * retries with the same command and finds the turn it queued.
  */
@@ -70,6 +74,19 @@ ORDER BY sessions.rowid;
 INSERT INTO subscriptions(subscription_id, revision, subscriber_session_id,
   target_type, target_id, topics_json, delivery, origin, state, created_at,
   updated_at)
+SELECT 'subscription_default_' || r.child_session_id, 1, r.parent_session_id,
+  'session', r.child_session_id, '["turn.settled","question","approval"]',
+  'wake', 'default', 'active', r.linked_at, r.linked_at
+FROM session_remote_children r
+JOIN sessions AS parent ON parent.session_id = r.parent_session_id
+WHERE r.state = 'linked' AND parent.wake_on_child_settle = 1
+  AND r.parent_session_id <> r.child_session_id
+ORDER BY r.linked_at, r.child_session_id
+ON CONFLICT DO NOTHING;
+
+INSERT INTO subscriptions(subscription_id, revision, subscriber_session_id,
+  target_type, target_id, topics_json, delivery, origin, state, created_at,
+  updated_at)
 SELECT 'subscription_default_' || child_session_id, 1, parent_session_id,
   'session', child_session_id, '["turn.settled","question","approval"]',
   'wake', 'default', 'active', MIN(created_at), MIN(created_at)
@@ -85,11 +102,17 @@ CREATE TABLE subscription_wakes (
   target_id TEXT NOT NULL,
   topic TEXT NOT NULL CHECK (topic IN ('turn.settled', 'question', 'approval')),
   reason TEXT NOT NULL CHECK (reason IN ('turn', 'question', 'approval')),
-  child_turn_id TEXT REFERENCES session_turns(turn_id) ON DELETE RESTRICT,
-  approval_id TEXT
-    REFERENCES session_approvals(approval_id) ON DELETE RESTRICT,
-  child_session_id TEXT NOT NULL
-    REFERENCES sessions(session_id) ON DELETE RESTRICT,
+  child_turn_id TEXT,
+  approval_id TEXT,
+  child_session_id TEXT NOT NULL CHECK (length(child_session_id) > 0),
+  child_node TEXT CHECK (child_node IS NULL OR (
+    length(child_node) BETWEEN 1 AND 63
+    AND child_node NOT GLOB '*[^a-z0-9-]*'
+    AND child_node NOT GLOB '-*'
+  )),
+  child_detail TEXT CHECK (child_detail IS NULL OR (
+    child_node IS NOT NULL AND length(CAST(child_detail AS BLOB)) <= 2048
+  )),
   parent_session_id TEXT NOT NULL
     REFERENCES sessions(session_id) ON DELETE RESTRICT,
   turn_state TEXT CHECK (turn_state IS NULL OR turn_state IN (
@@ -119,13 +142,13 @@ CREATE TABLE subscription_wakes (
 
 INSERT INTO subscription_wakes(rowid, wake_key, subscription_id, target_type,
   target_id, topic, reason, child_turn_id, approval_id, child_session_id,
-  parent_session_id, turn_state, outcome, batch_key, wake_turn_id,
-  refusal_code, created_at, updated_at)
+  child_node, child_detail, parent_session_id, turn_state, outcome,
+  batch_key, wake_turn_id, refusal_code, created_at, updated_at)
 SELECT rowid, wake_key, 'subscription_default_' || child_session_id,
   'session', child_session_id,
   CASE reason WHEN 'turn' THEN 'turn.settled' ELSE reason END, reason,
-  child_turn_id, approval_id, child_session_id, parent_session_id, turn_state,
-  outcome, batch_key, wake_turn_id, refusal_code, created_at, updated_at
+  child_turn_id, approval_id, child_session_id, child_node, child_detail,
+  parent_session_id, turn_state, outcome, batch_key, wake_turn_id, refusal_code, created_at, updated_at
 FROM session_child_wakes ORDER BY rowid;
 
 DROP TABLE session_child_wakes;

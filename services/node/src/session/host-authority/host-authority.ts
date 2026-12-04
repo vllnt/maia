@@ -5,7 +5,10 @@ import {
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
-import { isNodeAutomationActor } from "../../node-automation/index.js";
+import {
+  isNodeAutomationActor,
+  nodeAutomationActorId,
+} from "../../node-automation/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -91,12 +94,15 @@ export const requireOperatorForHostSession = (
       );
 
 /**
- * Who may queue a turn on a host-authority Session: the operator, and the
+ * Who may queue a turn on a host-authority Session: the operator, the
  * Node's parent wake when a person created the Session with
  * `wakeOnChildSettle` (SELF-3). A person alone creates a host-authority
  * Session, so that opt-in is the person's consent; the wake's text is the
  * Node's own, naming children, their turns, states and request IDs and
- * nothing a child wrote.
+ * nothing a child wrote. The Node's wake of the Session itself, when its
+ * own background work ended, is the third: it acts for that Session alone,
+ * and its text is the Node's report of the Session's own command, or no
+ * text at all where the runtime already answers on its own.
  */
 export const requirePrompterForHostSession = (
   database: SessionReader,
@@ -110,6 +116,7 @@ export const requirePrompterForHostSession = (
         .pipe(
           Effect.flatMap(({ session }) =>
             session.containment !== "none" ||
+            actorId === nodeAutomationActorId("self-wake", sessionId) ||
             (session.wakeOnChildSettle === true &&
               isNodeAutomationActor("parent-wake", actorId))
               ? Effect.void

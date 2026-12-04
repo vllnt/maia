@@ -39,7 +39,7 @@ const isRecord = (value) =>
  * @param {RunContext} context
  * @param {Readonly<{ arguments: ReadonlyArray<string>; command: string; cwd?: string; environment?: Readonly<NodeJS.ProcessEnv>; timeout: number }>} run
  */
-const timed = (context, run) => {
+export const timed = (context, run) => {
   const started = performance.now();
   const result = spawnSync(run.command, run.arguments, {
     cwd: run.cwd ?? context.root,
@@ -57,7 +57,7 @@ const timed = (context, run) => {
 };
 
 /** The last line that explains a failure, for an unavailable reason. @param {string} output */
-const lastLine = (output) =>
+export const lastLine = (output) =>
   output
     .split("\n")
     .map((line) => line.trim())
@@ -423,7 +423,7 @@ export const holdSamples = (context) => {
  * @param {string} path @param {number} startedAt
  * @returns {Record<string, unknown>}
  */
-const freshArtifact = (path, startedAt) => {
+export const freshArtifact = (path, startedAt) => {
   if (!existsSync(path) || statSync(path).mtimeMs < startedAt) return {};
   /** @type {unknown} */
   const parsed = JSON.parse(readFileSync(path, "utf8"));

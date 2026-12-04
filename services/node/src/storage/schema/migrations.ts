@@ -153,6 +153,7 @@ import {
   migrationOneHundredTwelveSql,
 } from "../migrations/v110-v119/index.js";
 import {
+  migrationOneHundredTwentyFiveSql,
   migrationOneHundredTwentyFourSql,
   migrationOneHundredTwentyOneSql,
   migrationOneHundredTwentySixSql,
@@ -1558,6 +1559,12 @@ const migrations: readonly Migration[] = [
     name: "project-pages",
     sql: migrationOneHundredTwentyFourSql,
     version: 124,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyFiveSql),
+    name: "session-remote-child-wakes",
+    sql: migrationOneHundredTwentyFiveSql,
+    version: 125,
   },
   {
     checksum: migrationChecksum(migrationOneHundredTwentySixSql),

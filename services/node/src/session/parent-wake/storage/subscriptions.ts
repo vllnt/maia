@@ -46,14 +46,20 @@ const INSERT_DEFAULT_SQL = `INSERT INTO subscriptions(subscription_id,
  * one. Session create calls it in the transaction that links the child, so
  * the subscription exists from the child's first moment. Recording a child
  * event calls it too, so a child linked by any other path keeps G3's rule:
- * an opted-in parent wakes on every child. A second call changes nothing,
- * and never revives a subscription that ended.
+ * an opted-in parent wakes on every child. A child on another Node names
+ * its parent here, which opted in when it watched the child. A second call
+ * changes nothing, and never revives a subscription that ended.
  */
 export const ensureDefaultSubscription = (
   database: DatabaseSync,
-  input: { readonly childSessionId: string; readonly recordedAt: string },
+  input: {
+    readonly childSessionId: string;
+    readonly parentSessionId?: string;
+    readonly recordedAt: string;
+  },
 ): boolean => {
-  const parentSessionId = optedInParent(database, input.childSessionId);
+  const parentSessionId =
+    input.parentSessionId ?? optedInParent(database, input.childSessionId);
   if (parentSessionId === undefined) return false;
   database
     .prepare(INSERT_DEFAULT_SQL)

@@ -94,8 +94,8 @@ export const startStack = async (
     appPort,
   );
 
-/** A stack whose Node `seed` fills: the front starts once the seed ends. */
-const startSeeded = async <TSeeded>(
+/** A stack whose Node `seed` fills: the front starts once the seed ends (the list benchmark seeds its own). */
+export const startSeeded = async <TSeeded>(
   seed: (node: TestNode) => Promise<TSeeded>,
   options?: NodeOptions,
   appPort: number = webPorts().e2e.next,
