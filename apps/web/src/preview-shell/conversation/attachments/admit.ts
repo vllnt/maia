@@ -1,4 +1,4 @@
-import { MAX_TURN_ATTACHMENTS } from "@maiaos/sdk";
+import { MAX_TURN_ATTACHMENTS } from "@maiaos/protocol";
 
 import type {
   AttachmentPolicy,

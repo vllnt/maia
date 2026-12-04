@@ -1,5 +1,5 @@
 import { AIToolCallDisplay } from "@vllnt/ui";
-import { Paperclip } from "lucide-react";
+import { FileImage } from "lucide-react";
 
 import type { ConversationMessage } from "../..";
 import { PrincipalAvatar } from "../../people";
@@ -105,7 +105,7 @@ const ImagesLine = ({ images }: { readonly images?: number }) =>
     <p
       className={`${META} flex items-center gap-x-1 text-[oklch(var(--shell-text-secondary))]`}
     >
-      <Paperclip aria-hidden="true" className="h-3 w-3" strokeWidth={1.5} />
+      <FileImage aria-hidden="true" className="h-3 w-3" strokeWidth={1.5} />
       {images === 1 ? "1 image attached" : `${String(images)} images attached`}
     </p>
   );

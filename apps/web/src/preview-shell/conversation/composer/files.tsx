@@ -1,4 +1,4 @@
-import { Paperclip, Plus, X } from "lucide-react";
+import { FileImage, Plus, X } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { ComposerAttach } from "../attachments";
@@ -61,7 +61,7 @@ const FileChips = ({ attach }: { readonly attach?: ComposerAttach }) =>
           className="inline-flex max-w-full items-center gap-x-1.5 rounded-[var(--radius-control)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] py-0.5 pl-2 pr-0.5 text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-primary))]"
           key={id}
         >
-          <Paperclip
+          <FileImage
             aria-hidden="true"
             className="h-3 w-3 shrink-0 text-[oklch(var(--shell-text-secondary))]"
             strokeWidth={1.5}
