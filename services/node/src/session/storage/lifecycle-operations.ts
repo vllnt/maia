@@ -25,8 +25,12 @@ import {
   stopSession,
   stopSessionByNode,
 } from "./lifecycle-command.js";
-import { pinSession, type SessionPinInput } from "./pin.js";
-import { renameSession, type SessionRenameInput } from "./rename.js";
+import {
+  pinSession,
+  renameSession,
+  type SessionPinInput,
+  type SessionRenameInput,
+} from "./rename.js";
 
 export type SessionLifecycleDatabaseOperations = {
   /** The launch work in flight before a runtime registers a Session; a stop or archive cancels it. */

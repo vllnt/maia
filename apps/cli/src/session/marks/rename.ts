@@ -3,15 +3,21 @@ import * as Effect from "effect/Effect";
 
 import {
   cell,
+  type OutputContext,
+  writeNodeResult,
+} from "../../command-line/emit/index.js";
+import {
   CliArgumentError,
-  type CommandContext,
-  type CommandEffect,
   parseOptions,
   readExpectedRevision,
   requirePositionals,
-  writeNodeResult,
-} from "../../command-line/index.js";
-import { commandIdentifier } from "../../local-node/index.js";
+} from "../../command-line/input/index.js";
+import { type CliNodeCall, commandIdentifier } from "../../local-node/index.js";
+
+/** What this command needs of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
+type CommandContext = OutputContext & {
+  readonly dependencies: { readonly call?: CliNodeCall };
+};
 
 const readRename = (tokens: readonly string[]) => {
   const parsed = parseOptions(
@@ -62,7 +68,7 @@ const presenter = {
 export const runSessionRename = (
   tokens: readonly string[],
   context: CommandContext,
-): CommandEffect => {
+) => {
   const { commandId, ...rename } = readRename(tokens);
   const { call } = context.dependencies;
   if (call === undefined)
