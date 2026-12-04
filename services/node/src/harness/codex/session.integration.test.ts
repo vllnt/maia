@@ -15,14 +15,15 @@ import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import type {
   ConversationPromptRun,
+  ConversationWake,
   ExecutorSessionActivationInput,
   TurnSignalReport,
 } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { openCodexConversation } from "./session.js";
 import {
   activation,
-  mcpBinDirectory,
   received,
   receivedMethods,
   settledCode,
@@ -86,9 +87,7 @@ const open = async (
         workspaceId: "workspace_codex",
       },
       dependencies: {
-        environment: Object.fromEntries([
-          ["PATH", `${mcpBinDirectory}:/usr/bin:/bin`],
-        ]),
+        environment: Object.fromEntries([["PATH", "/usr/bin:/bin"]]),
         fileSystem: Effect.runSync(
           FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
         ),
@@ -119,6 +118,7 @@ const open = async (
             ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
             ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
           }),
+        workerCli: ownWorkerCli(process.execPath),
       },
     }),
   );
@@ -435,5 +435,62 @@ describe("Codex native commands", () => {
         params: { input: [{ text: "/tmp is full", type: "text" }] },
       },
     ]);
+  });
+});
+
+/** Runs one turn of a fake mode whose command ends after the turn, and returns every wake the conversation reported. */
+const backgroundWakes = (mode: string, interrupt: boolean) =>
+  setup(mode).then(({ dependencies, harness }) =>
+    Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const wakes: ConversationWake[] = [];
+          const conversation = yield* openCodexConversation({
+            activation: activation(harness.root),
+            dependencies,
+            wakes: (wake) => {
+              wakes.push(wake);
+            },
+          });
+          const prompted = yield* conversation.prompt({
+            message: "start it in the background",
+            requestId: "codex.turn.background",
+            turnId: "turn_background",
+          });
+          if (interrupt) yield* prompted.interrupt ?? Effect.void;
+          yield* Effect.result(prompted.settled);
+          const observe =
+            conversation.observe ??
+            Effect.die(new Error("Codex must be observable."));
+          yield* Effect.promise(() =>
+            expect
+              .poll(() =>
+                Effect.runPromise(
+                  observe.pipe(
+                    Effect.map(({ activity }) => activity.lastEventKind),
+                  ),
+                ),
+              )
+              .toBe("item/completed:commandExecution"),
+          );
+          return wakes;
+        }),
+      ),
+    ),
+  );
+
+describe("Codex background wake", () => {
+  it("wakes the Session when a command ends after its turn, and not after a person's interrupt", async () => {
+    const woken = await backgroundWakes("background", false);
+    expect(woken).toEqual([
+      {
+        adopted: false,
+        key: "codex:turn_native:exec_background",
+        text: expect.stringContaining("Exit code: 0"),
+      },
+    ]);
+    expect(woken[0]?.text).toContain("BACKGROUND-DONE");
+    expect(woken[0]?.text.startsWith("[Maia background wake]")).toBe(true);
+    expect(await backgroundWakes("background-interrupt", true)).toEqual([]);
   });
 });

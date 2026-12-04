@@ -65,7 +65,6 @@ import {
   type Conversation,
   directory,
   gatewayDriverPath,
-  mcpBinDirectory,
   run,
   sandboxDriverPath,
   type Script,
@@ -510,13 +509,9 @@ describe("Claude Code Session conversation", () => {
       [WORKER_MCP_SERVER]: {
         args: [
           "-c",
-          'cd / && PATH="$1" && export PATH && shift && exec "$@"',
+          'cd / && exec "$@"',
           "maia-worker-mcp",
-          [
-            mcpBinDirectory,
-            await realpath("/usr/bin"),
-            await realpath("/bin"),
-          ].join(":"),
+          await realpath(process.execPath),
           fileURLToPath(
             new URL(
               "../../../../../apps/cli/dist/bin/maia.mjs",

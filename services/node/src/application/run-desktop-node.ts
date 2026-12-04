@@ -117,6 +117,7 @@ import {
   ACP_ENTRIES,
   makeExecutorRegistry,
 } from "../harness/registry/index.js";
+import { ownWorkerCli } from "../harness/worker-mcp/index.js";
 import {
   type PiRpcIntegration,
   resolvePiRpcExecutable,
@@ -221,6 +222,7 @@ import {
   readPreviouslyAdmittedSessions,
   type SessionRuntimeAdmission,
 } from "../session/runtime/index.js";
+import { queueSelfWake } from "../session/self-wake/index.js";
 import {
   makeSessionStreamHub,
   type SessionStreamHub,
@@ -1233,6 +1235,7 @@ const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => {
     recordUsage: base.storage.database.recordConnectionUsage,
     secrets: base.secrets,
     sessionCredential: base.sessionCredentials.launchEnvironment,
+    workerCli: ownWorkerCli(process.execPath),
   };
 };
 
@@ -1491,6 +1494,7 @@ const acquireVendorCli = (input: RuntimeInput, base: LocalPrerequisites) =>
   makeVendorCliService({
     codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
     environment: executorBase(input, base).environment,
+    maiaVersion: input.options.version ?? "0.0.0",
   }).pipe(Effect.provide(remotePlatformLayer));
 
 /**
@@ -1671,6 +1675,7 @@ const sessionActivationServices = (
   hostAuthority: input.options.hostAuthority,
   inspector: resources.inspector,
   pi: resources.pi,
+  queueWake: (sessionId) => queueSelfWake(resources, sessionId),
   runtime: {
     maiaVersion: input.options.version ?? "0.0.0",
     runtimeDirectory: input.paths.runtimeDirectory,
