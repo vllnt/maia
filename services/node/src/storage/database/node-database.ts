@@ -319,6 +319,7 @@ import {
   type PromotedTurn,
   promoteQueuedTurn,
   readForkTurn,
+  readResendTurn,
   readTurnAttachmentContent,
   readTurnInterrupt,
   readTurnQueue,
@@ -808,6 +809,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly executor: string;
       readonly recordedAt: string;
     }) => Effect.Effect<ReturnType<typeof readPlacement>, NodeRuntimeError>;
+    /** The settled turn a fork resends, with its prompt; none when the Session has no such turn. */
+    readonly readResendTurn: (
+      input: Parameters<typeof readResendTurn>[1],
+    ) => Effect.Effect<ReturnType<typeof readResendTurn>, NodeRuntimeError>;
     /** What a create that names no selection takes: the Project of a directory and the person's last-used executor there. */
     readonly readSessionDefaults: (
       input: Parameters<typeof readSessionDefaults>[1],
@@ -1788,6 +1793,7 @@ type SessionLedgerOperations = Pick<
   | "listSessions"
   | "readForkTurn"
   | "readPlacement"
+  | "readResendTurn"
   | "readSessionDefaults"
   | "readSessionIdentity"
   | "requireSuccessorStart"
@@ -1815,6 +1821,8 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
   ) => wrapSessionRead(() => listSessions(database, input, attention)),
   readForkTurn: (input: Parameters<typeof readForkTurn>[1]) =>
     wrapSessionRead(() => readForkTurn(database, input)),
+  readResendTurn: (input: Parameters<typeof readResendTurn>[1]) =>
+    wrapSessionRead(() => readResendTurn(database, input)),
   readSessionDefaults: (input: Parameters<typeof readSessionDefaults>[1]) =>
     wrapSessionRead(() => readSessionDefaults(database, input)),
   readSessionIdentity: (sessionId: string) =>

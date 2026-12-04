@@ -333,7 +333,11 @@ type Forkable = Awaited<ReturnType<typeof forkable>>;
 
 const previewFork = (
   { services, sessionId }: Forkable,
-  input: { readonly commandId?: string; readonly turnId?: string } = {},
+  input: {
+    readonly commandId?: string;
+    readonly resend?: { readonly text?: string };
+    readonly turnId?: string;
+  } = {},
 ) =>
   Effect.runPromise(
     Effect.result(
@@ -342,6 +346,7 @@ const previewFork = (
         parameters: {
           commandId: input.commandId ?? "command_fork",
           sessionId,
+          ...(input.resend === undefined ? {} : { resend: input.resend }),
           ...(input.turnId === undefined ? {} : { turnId: input.turnId }),
         },
       }),
@@ -585,5 +590,24 @@ describe("forking a coding Session", () => {
       message: expect.stringContaining("forks at its newest turn"),
     });
     expect(await registeredWorktrees(fixture)).toEqual(trees);
+  });
+
+  it("refuses to resend any turn, which needs the tree from before it", async () => {
+    const fixture = await forkable();
+    const results = await Promise.all(
+      [{}, { text: "edited" }].map((resend) =>
+        previewFork(fixture, { resend, turnId: fixture.turns[1] }),
+      ),
+    );
+
+    const refusal = {
+      _tag: "Failure",
+      failure: {
+        code: "command_not_implemented",
+        message:
+          "A coding Session cannot resend a turn: its worktree keeps no state from before it. Fork it at its newest turn instead.",
+      },
+    };
+    expect(results).toMatchObject([refusal, refusal]);
   });
 });

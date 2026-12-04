@@ -210,13 +210,18 @@ type Fixture = Effect.Success<typeof fixture>;
 
 const preview = Effect.fn("preview")(function* (
   { services, session }: Fixture,
-  input: { readonly commandId?: string; readonly turnId?: string } = {},
+  input: {
+    readonly commandId?: string;
+    readonly resend?: { readonly text?: string };
+    readonly turnId?: string;
+  } = {},
 ) {
   const result = yield* executeSessionRequest(services, {
     method: "session.fork.preview",
     parameters: {
       commandId: input.commandId ?? "command_fork",
       sessionId: session.id,
+      ...(input.resend === undefined ? {} : { resend: input.resend }),
       ...(input.turnId === undefined ? {} : { turnId: input.turnId }),
     },
   });
@@ -232,6 +237,7 @@ const confirmation = (minted: Preview) => ({
   expectedRevision: minted.expectedRevision,
   inputDigest: minted.inputDigest,
   proof: minted.proof,
+  ...(minted.resend === undefined ? {} : { resend: minted.resend }),
   sessionId: minted.sessionId,
   turnId: minted.turnId,
   validUntil: minted.validUntil,
@@ -320,6 +326,145 @@ it.effect(
       expect(
         yield* context.services.database.showSession(context.session.id),
       ).toEqual(before);
+    }),
+);
+
+/** Runs a turn on a started Session until it fails, so a fork can resend it. */
+const failedTurn = Effect.fn("failedTurn")(function* (
+  database: NodeDatabaseResource,
+  sessionId: string,
+  text: string,
+) {
+  const { session } = yield* database.showSession(sessionId);
+  const parameters = {
+    commandId: `command_turn_${text.replaceAll(" ", "_")}`,
+    expectedRevision: session.revision,
+    input: { text, type: "text" as const },
+    sessionId,
+  };
+  const { turn } = yield* database.sendTurn({
+    actorId,
+    parameters,
+    requestDigest: turnSendRequestDigest(parameters),
+  });
+  yield* database.claimNextQueuedTurn(sessionId);
+  yield* database.markTurnRunning({
+    runtimeTurnId: `runtime_${turn.id}`,
+    turnId: turn.id,
+  });
+  yield* database.failTurn({
+    reason: "runtime_failed",
+    state: "failed",
+    turnId: turn.id,
+  });
+  return turn.id;
+});
+
+it.effect(
+  "retries a turn in a fork that stops before it and ends with its prompt",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+
+      const minted = yield* preview(context, {
+        resend: {},
+        turnId: context.turns[2],
+      });
+      const forked = yield* confirmed(context, confirmation(minted));
+
+      expect(minted.resend).toEqual({});
+      expect(forked.session.labels).toEqual({
+        ["fork-of"]: context.session.id,
+        ["fork-path"]: "context-handoff",
+        ["fork-resend"]: "retry",
+        ["fork-turn"]: context.turns[2],
+      });
+      expect(forked.handoff).toContain("Answer to ask two");
+      expect(forked.handoff).not.toContain("Answer to ask three");
+      expect(forked.handoff.endsWith("User:\nask three")).toBe(true);
+    }),
+);
+
+it.effect(
+  "edits a turn in a fork that ends with the edited prompt, and a first turn alone is the prompt",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+
+      const edited = yield* confirmed(
+        context,
+        confirmation(
+          yield* preview(context, {
+            resend: { text: "ask two, edited" },
+            turnId: context.turns[1],
+          }),
+        ),
+      );
+      const first = yield* confirmed(
+        context,
+        confirmation(
+          yield* preview(context, {
+            commandId: "command_fork_first",
+            resend: { text: "ask one, edited" },
+            turnId: context.turns[0],
+          }),
+        ),
+      );
+
+      expect(edited.handoff).toContain("Answer to ask one");
+      expect(edited.handoff).not.toContain("Answer to ask two");
+      expect(edited.handoff.endsWith("User:\nask two, edited")).toBe(true);
+      expect(edited.session.labels?.["fork-resend"]).toMatch(
+        /^edit:[a-f0-9]{16}$/u,
+      );
+      expect(first.handoff).toBe("ask one, edited");
+    }),
+);
+
+it.effect("retries a failed turn, which a plain fork cannot stop at", () =>
+  Effect.gen(function* () {
+    const context = yield* fixture;
+    const failed = yield* failedTurn(
+      context.services.database,
+      context.session.id,
+      "ask four",
+    );
+    const { session } = yield* context.services.database.showSession(
+      context.session.id,
+    );
+    const moved = { ...context, session };
+
+    const plain = yield* Effect.flip(preview(moved, { turnId: failed }));
+    const retried = yield* confirmed(
+      moved,
+      confirmation(
+        yield* preview(moved, {
+          commandId: "command_retry",
+          resend: {},
+          turnId: failed,
+        }),
+      ),
+    );
+
+    expect(plain.code).toBe("resource_not_found");
+    expect(retried.handoff).toContain("Answer to ask three");
+    expect(retried.handoff.endsWith("User:\nask four")).toBe(true);
+  }),
+);
+
+it.effect(
+  "refuses at the preview to reuse an edit's command ID for other text",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const edit = (text: string) =>
+        preview(context, { resend: { text }, turnId: context.turns[1] });
+      yield* confirmed(context, confirmation(yield* edit("first text")));
+
+      const refused = yield* Effect.flip(edit("second text"));
+
+      expect(refused.code).toBe("storage_conflict");
+      expect(yield* sessionCount(context)).toBe(2);
     }),
 );
 
