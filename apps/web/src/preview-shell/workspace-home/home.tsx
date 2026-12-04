@@ -64,6 +64,11 @@ const useFilters = () => {
   };
 };
 
+/** A Retry's resume needs no word of its own: the Session it opens shows where the resume left it. */
+const leaveOutcome = () => {
+  // The opened Session's state says it.
+};
+
 /** Each listed Session's address from Home, by id. */
 const hrefsOf = (
   data: PreviewData,
@@ -82,12 +87,14 @@ const hrefsOf = (
   );
 
 /**
- * What Home does: open a Session, open a failed one with a retry message
- * in its composer for the person to send, and start a New Session in the
- * one Project the filters keep, else ask which Project.
+ * What Home does: open a Session; on a failed one, start it again when its
+ * runtime failed (`session.resume`; a Session whose turn failed stays as
+ * the Node holds it) and open it with a retry message in its composer for
+ * the person to send; and start a New Session in the one Project the
+ * filters keep, else ask which Project.
  */
 const useHomeActions = (
-  { data, drafts, openLauncher }: PreviewStore,
+  { control, data, drafts, openLauncher }: PreviewStore,
   {
     filters,
     hrefs,
@@ -119,6 +126,10 @@ const useHomeActions = (
       // A draft the person already wrote stays theirs.
       if (key !== undefined && drafts.read(key).trim() === "")
         drafts.write(key, retryPlanOf(row).draft);
+      control?.resume(
+        { kind: "loose-session", sessionId: id, workspaceId },
+        leaveOutcome,
+      );
       handleOpen(id);
     },
     navigate,

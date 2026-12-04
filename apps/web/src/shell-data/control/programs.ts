@@ -127,13 +127,16 @@ const liftPause = (sessionId: string, goal: OpenGoal | undefined) =>
       ).pipe(Effect.asVoid)
     : Effect.void;
 
-/** Starts a stopped Session again on its own thread (`session.resume` at its revision). */
+/** The states `session.resume` starts again from: a Session the person stopped, or one whose runtime failed. */
+const RESUMABLE: ReadonlySet<string> = new Set(["failed", "stopped"]);
+
+/** Starts a stopped or failed Session again on its own thread (`session.resume` at its revision). */
 const startAgain = (session: {
   readonly id: string;
   readonly revision: string;
   readonly state: string;
 }) =>
-  session.state === "stopped"
+  RESUMABLE.has(session.state)
     ? writeNode((client, { commandId, options }) =>
         client.resumeSession(
           {
@@ -148,7 +151,8 @@ const startAgain = (session: {
 
 /**
  * Resumes a Session: lifts its pause, then starts it again when it
- * stopped. A Session neither paused nor stopped stays as the Node holds it.
+ * stopped or failed. A Session neither paused, stopped nor failed stays as
+ * the Node holds it.
  */
 export const resumeControl = (
   sessionId: string,

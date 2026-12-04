@@ -167,6 +167,18 @@ describe("resumeControl", () => {
     ]);
   });
 
+  it("starts a failed Session again at its revision, as a Retry asks", async () => {
+    const page = nodeWith(undefined, "failed");
+    await run(page, resumeControl(SESSION));
+    expect(writesOf(page)).toEqual([
+      expect.objectContaining({
+        expectedRevision: SESSION_REVISION,
+        method: "session.resume",
+        sessionId: SESSION,
+      }),
+    ]);
+  });
+
   it("leaves a Session neither paused nor stopped as it is", async () => {
     const page = nodeWith("active");
     expect(await run(page, resumeControl(SESSION))).toMatchObject({

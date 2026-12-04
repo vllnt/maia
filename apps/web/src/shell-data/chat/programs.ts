@@ -1,7 +1,21 @@
+import { nextCompactId } from "@maiaos/client-core/id-generator";
+import { MaiaClientError } from "@maiaos/sdk";
+import {
+  handOffToSuccessor,
+  type Successor,
+  successorClientOf,
+  SuccessorNotRunning,
+} from "@maiaos/sdk/browser/effect";
 import { Effect } from "effect";
-import { constUndefined } from "effect/Function";
+import { constUndefined, identity } from "effect/Function";
 
-import { readNode, writeNode } from "../../connection";
+import {
+  Connection,
+  readNode,
+  type WriteFailure,
+  writeFailureOf,
+  writeNode,
+} from "../../connection";
 import type { SwitchTarget } from "../../preview-shell";
 import type { PlacementRefusal } from "../../preview-shell/chat-tools";
 import { readPlacement } from "../machines";
@@ -76,10 +90,82 @@ export const previewFork = (sessionId: string) =>
     client.call("session.fork.preview", { commandId, sessionId }, options),
   );
 
+/** How long one request of a handoff waits for the Node, as `writeNode` waits. */
+const DEADLINE = "30 seconds";
+
+type Request<TParameters, TResult> = (
+  parameters: TParameters,
+  options: { readonly messageId: string; readonly signal: AbortSignal },
+) => Promise<TResult>;
+
+/** One request of the page's client as an Effect: interruption aborts it, and no answer in time fails it as unanswered. */
+const lifted =
+  <TParameters, TResult>(request: Request<TParameters, TResult>) =>
+  (parameters: TParameters, { messageId }: { readonly messageId: string }) =>
+    Effect.tryPromise({
+      catch: identity,
+      try: (signal) => request(parameters, { messageId, signal }),
+    }).pipe(
+      Effect.timeoutOrElse({
+        duration: DEADLINE,
+        orElse: () =>
+          Effect.fail(
+            new MaiaClientError(
+              "deadline_exceeded",
+              "The Node did not answer before the deadline.",
+            ),
+          ),
+      }),
+    );
+
+const handOffFailureOf = (error: unknown): WriteFailure =>
+  error instanceof SuccessorNotRunning
+    ? {
+        text: `The new Session is ${error.session.state}, so it did not take the conversation. Open it to see why.`,
+      }
+    : writeFailureOf(error);
+
+/**
+ * Starts the Session a confirmed fork or switch created and sends it the
+ * handoff as its first turn: the SDK's `handOffToSuccessor`, the flow the
+ * CLI runs. The confirmation's command id derives the IDs of both steps, so
+ * a retry starts and sends nothing twice.
+ */
+const handedOff =
+  (commandId: string) =>
+  <TConfirmed extends Successor>(confirmed: TConfirmed) =>
+    Effect.gen(function* () {
+      const { client, forgetReads } = yield* Connection;
+      const successor = successorClientOf(
+        {
+          getReceipt: lifted((parameters, options) =>
+            client.getReceipt(parameters, options),
+          ),
+          sendTurn: lifted((parameters, options) =>
+            client.sendTurn(parameters, options),
+          ),
+          showSession: lifted((parameters, options) =>
+            client.showSession(parameters, options),
+          ),
+          startSession: lifted((parameters, options) =>
+            client.startSession(parameters, options),
+          ),
+        },
+        (prefix) => nextCompactId(prefix === "request" ? "panel" : prefix),
+      );
+      const { turnId } = yield* handOffToSuccessor(
+        successor,
+        commandId,
+        confirmed,
+      ).pipe(Effect.mapError(handOffFailureOf), Effect.ensuring(forgetReads));
+      return { ...confirmed, turnId };
+    });
+
 /**
  * Confirms a previewed fork (`session.fork.confirm`): it repeats what the
  * preview bound, under the preview's own command id, so a retry reconciles
- * with the first attempt's receipt instead of forking twice.
+ * with the first attempt's receipt instead of forking twice. The new
+ * Session then starts and takes the handoff.
  */
 export const confirmFork = (preview: ForkPreview) =>
   writeNode(
@@ -101,7 +187,7 @@ export const confirmFork = (preview: ForkPreview) =>
         options,
       ),
     preview.commandId,
-  );
+  ).pipe(Effect.flatMap(handedOff(preview.commandId)));
 
 /** Asks the Node what moving a Session to another executor or model would do (`session.switch.preview`). Nothing changes yet. */
 export const previewSwitch = (sessionId: string, target: SwitchTarget) =>
@@ -116,7 +202,8 @@ export const previewSwitch = (sessionId: string, target: SwitchTarget) =>
 /**
  * Confirms a previewed switch (`session.switch.confirm`) under the preview's
  * own command id, as a fork does: a retry reconciles with the first
- * attempt's receipt instead of starting a second Session.
+ * attempt's receipt instead of starting a second Session. The new Session
+ * then starts and takes the handoff.
  */
 export const confirmSwitch = (preview: SwitchPreview) =>
   writeNode(
@@ -135,4 +222,4 @@ export const confirmSwitch = (preview: SwitchPreview) =>
         options,
       ),
     preview.commandId,
-  );
+  ).pipe(Effect.flatMap(handedOff(preview.commandId)));

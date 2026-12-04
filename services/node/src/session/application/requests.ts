@@ -7,7 +7,7 @@ import type {
   SessionWaitParameters,
 } from "@maiaos/protocol";
 import { EXECUTOR_IDS, MANAGER_EXISTS_ERROR_CODE } from "@maiaos/protocol";
-import { Effect, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 
 import { AgentDefinitionResolver } from "../../agent/index.js";
 import type {
@@ -48,6 +48,7 @@ import {
   sessionStartResultFromCommand,
 } from "../storage/index.js";
 import {
+  forkSessionTitle,
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
   sessionRenameRequestDigest,
@@ -611,6 +612,23 @@ export const forkBinding = Effect.fn("Session.forkBinding")(function* (
   };
 });
 
+/**
+ * Refuses a successor this Node would not create or start now, with the
+ * error that step would give: an account of another executor, one without a
+ * free slot, or no room under the Node's limit. A create alone would succeed
+ * and leave a Session that never takes its handoff, so a fork or switch
+ * checks at its preview and again before it creates.
+ */
+const requireSuccessorStart = Effect.fn("Session.requireSuccessorStart")(
+  function* (services: SessionRequestServices, binding: ForkBinding) {
+    const now = yield* Clock.currentTimeMillis;
+    yield* services.database.requireSuccessorStart({
+      executor: binding.executor,
+      recordedAt: new Date(now).toISOString(),
+    });
+  },
+);
+
 /** Where a fork stops: a completed turn and, for a coding Session, the commit its worktree branches from. */
 type ForkPoint = {
   readonly checkpoint?: string;
@@ -635,11 +653,18 @@ type ForkCreation = {
   readonly role: SessionRole;
 };
 
+/** A successor's title: a switch keeps the source's, a fork marks it "(fork)"; an untitled source gives none. */
+const successorTitle = (source: Session, fork: boolean) => {
+  if (source.title === undefined) return {};
+  return { title: fork ? forkSessionTitle(source.title) : source.title };
+};
+
 /**
  * The create request a fork or switch sends: the successor's account and
- * executor settings, labelled with its origin, with the source's role and
- * parent wakes. A fork names its turn and branches a coding Session's new
- * worktree from the checkpoint, in the repository Workspace.
+ * executor settings, labelled with its origin and titled after its source,
+ * with the source's role and parent wakes. A fork names its turn and
+ * branches a coding Session's new worktree from the checkpoint, in the
+ * repository Workspace.
  */
 const forkCreateRequest = (source: Session, input: ForkCreation) => {
   const { binding, commandId, fork, role } = input;
@@ -658,6 +683,7 @@ const forkCreateRequest = (source: Session, input: ForkCreation) => {
         ...(fork === undefined ? {} : { ["fork-turn"]: fork.turnId }),
       },
       ...successorRole(source, role),
+      ...successorTitle(source, fork !== undefined),
       workspaceId: fork?.workspaceId ?? source.workspaceId,
       ...(fork?.checkpoint === undefined
         ? {}
@@ -775,6 +801,7 @@ const switchPreviewRequest = Effect.fn("Session.switchPreview")(function* (
   const { commandId, sessionId, target } = request.parameters;
   const { session: source } = yield* services.database.showSession(sessionId);
   const binding = yield* forkBinding(services.executors, source, target);
+  yield* requireSuccessorStart(services, binding);
   const validUntil = yield* previewDeadline;
   const bound = {
     commandId,
@@ -795,19 +822,26 @@ const switchPreviewRequest = Effect.fn("Session.switchPreview")(function* (
   };
 });
 
+/** A new switch confirmation is one this Node minted, for a successor it has room to start. */
 const requireSwitchConfirmation = (
   services: SessionRequestServices,
   source: Session,
-  parameters: Extract<
-    SessionRequest,
-    { readonly method: "session.switch.confirm" }
-  >["parameters"],
+  {
+    binding,
+    parameters,
+  }: {
+    readonly binding: ForkBinding;
+    readonly parameters: Extract<
+      SessionRequest,
+      { readonly method: "session.switch.confirm" }
+    >["parameters"];
+  },
 ) =>
   requireConfirmation(services, source, {
     digest: switchDigest(LOCAL_USER_ACTOR_ID, parameters),
     operation: "switch",
     parameters,
-  });
+  }).pipe(Effect.andThen(requireSuccessorStart(services, binding)));
 
 /**
  * A switch moves a Session's work to a successor Session on the target, since a
@@ -838,7 +872,7 @@ const switchConfirmRequest = Effect.fn("Session.switchConfirm")(function* (
   });
   const prior = yield* priorCreation(services, create);
   if (prior === undefined)
-    yield* requireSwitchConfirmation(services, source, parameters);
+    yield* requireSwitchConfirmation(services, source, { binding, parameters });
   const created = prior ?? (yield* createSessionRequest(services, create));
   return {
     ...(yield* successorOf(services, source, { binding, created })),
@@ -854,6 +888,7 @@ const forkPreviewRequest = Effect.fn("Session.forkPreview")(function* (
   const { commandId, sessionId, turnId } = request.parameters;
   const { session: source } = yield* services.database.showSession(sessionId);
   const binding = yield* forkBinding(services.executors, source);
+  yield* requireSuccessorStart(services, binding);
   const point = yield* forkPoint(services, source, turnId);
   const validUntil = yield* previewDeadline;
   const bound = {
@@ -880,12 +915,15 @@ type ForkConfirmation = Extract<
   { readonly method: "session.fork.confirm" }
 >["parameters"];
 
-/** A new fork confirmation is one this Node minted, for the checkpoint the Session's worktree still holds. */
+/** A new fork confirmation is one this Node minted, for the checkpoint the Session's worktree still holds and a successor it has room to start. */
 const requireForkConfirmation = Effect.fn("Session.requireForkConfirmation")(
   function* (
     services: SessionRequestServices,
     source: Session,
-    parameters: ForkConfirmation,
+    {
+      binding,
+      parameters,
+    }: { readonly binding: ForkBinding; readonly parameters: ForkConfirmation },
   ) {
     yield* requireConfirmation(services, source, {
       digest: forkDigest(LOCAL_USER_ACTOR_ID, parameters),
@@ -898,6 +936,7 @@ const requireForkConfirmation = Effect.fn("Session.requireForkConfirmation")(
         "The Session's worktree changed since the fork preview.",
         true,
       );
+    yield* requireSuccessorStart(services, binding);
   },
 );
 
@@ -943,7 +982,7 @@ const forkConfirmRequest = Effect.fn("Session.forkConfirm")(function* (
   const create = yield* forkCreation(services, source, { binding, parameters });
   const prior = yield* priorCreation(services, create);
   if (prior === undefined)
-    yield* requireForkConfirmation(services, source, parameters);
+    yield* requireForkConfirmation(services, source, { binding, parameters });
   const created = prior ?? (yield* createSessionRequest(services, create));
   const successor = yield* successorOf(services, source, {
     binding,

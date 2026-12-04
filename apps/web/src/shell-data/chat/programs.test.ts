@@ -253,3 +253,120 @@ describe("readPlacementRefusals", () => {
     ]);
   });
 });
+
+const AT = "2026-11-23T08:00:00.000Z";
+
+/** A receipt the fake Node answers with, targeting `id`. */
+const receiptOf = (method: string, commandId: string, id: string) => ({
+  actorId: "actor_local_user",
+  aggregateRevision: "1",
+  commandId,
+  createdAt: AT,
+  eventCursor: "9",
+  method,
+  receiptId: `receipt_${commandId}`,
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id, type: method === "turn.send" ? "turn" : "session" },
+  updatedAt: AT,
+});
+
+const HANDOFF = "Earlier turns of session_one.";
+
+const parametersOf = (sent: Sent): Record<string, unknown> =>
+  Reflect.get(
+    Reflect.get(JSON.parse(sent.body), "payload"),
+    "parameters",
+  ) as Record<string, unknown>;
+
+/**
+ * A Node that confirms a fork or switch with `session_new`, idle, then
+ * starts it, shows it running at revision 3 and takes the handoff as
+ * `turn_new`.
+ */
+const successorNode = (sent: Sent): Response => {
+  const method = methodOf(sent);
+  const { commandId } = parametersOf(sent);
+  const command = String(commandId);
+  switch (method) {
+    case "session.fork.confirm":
+    case "session.switch.confirm":
+      return succeeded(sent, {
+        delivery: "new",
+        handoff: HANDOFF,
+        method,
+        path: "context-handoff",
+        receipt: receiptOf("session.create", command, "session_new"),
+        session: sessionRecord("session_new", { state: "idle" }),
+        sourceSessionId: "session_one",
+      });
+    case "session.start":
+      return succeeded(sent, {
+        delivery: "new",
+        method,
+        receipt: receiptOf(method, command, "session_new"),
+        session: sessionRecord("session_new", {
+          revision: "2",
+          state: "starting",
+        }),
+      });
+    case "session.show":
+      return succeeded(sent, {
+        method,
+        session: sessionRecord("session_new", { revision: "3" }),
+      });
+    case "turn.send":
+      return succeeded(sent, {
+        delivery: "new",
+        method,
+        receipt: receiptOf(method, command, "turn_new"),
+        turn: {
+          createdAt: AT,
+          id: "turn_new",
+          input: { text: HANDOFF, type: "text" },
+          revision: "1",
+          schemaVersion: 1,
+          sessionId: "session_new",
+          sessionRevision: "3",
+          state: "queued",
+          updatedAt: AT,
+        },
+      });
+    default:
+      return refused(sent);
+  }
+};
+
+/** The mutations a confirmation sent, with the parameters that name each step. */
+const stepsOf = (page: ReturnType<typeof fakePage>) =>
+  page.sent
+    .filter((sent) => ["session.start", "turn.send"].includes(methodOf(sent)))
+    .map((sent) => {
+      const parameters = parametersOf(sent);
+      const text: unknown = Reflect.get(new Object(parameters.input), "text");
+      return [
+        methodOf(sent),
+        parameters.commandId,
+        parameters.expectedRevision,
+        text,
+      ];
+    });
+
+describe("a confirmed fork or switch", () => {
+  it("starts the new Session and sends the handoff as its first turn, as the CLI does", async () => {
+    const page = fakePage(successorNode);
+    const [forked, switched] = await Effect.runPromise(
+      Effect.all([confirmFork(PREVIEW), confirmSwitch(SWITCH)]).pipe(
+        Effect.provide(layerOf(page)),
+      ),
+    );
+    expect(stepsOf(page)).toEqual([
+      ["session.start", "command_one.start", "1", undefined],
+      ["turn.send", "command_one.send", "3", HANDOFF],
+      ["session.start", "command_two.start", "1", undefined],
+      ["turn.send", "command_two.send", "3", HANDOFF],
+    ]);
+    expect(forked.session.id).toBe("session_new");
+    expect(switched.session.id).toBe("session_new");
+  });
+});

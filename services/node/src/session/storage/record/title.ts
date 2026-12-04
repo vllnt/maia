@@ -50,3 +50,16 @@ export const managerSessionTitle = (
     ? truncate(owner, MAX_SESSION_TITLE_LENGTH)
     : `${truncate(projectName, room).trimEnd()}…${TITLE_SEPARATOR}${owner}`;
 };
+
+const FORK_MARK = " (fork)";
+
+/**
+ * The title a fork takes from its source: the source's title and "(fork)",
+ * the source's title cut with an ellipsis when both exceed the bound.
+ */
+export const forkSessionTitle = (sourceTitle: string): string => {
+  const whole = `${sourceTitle}${FORK_MARK}`;
+  if (whole.length <= MAX_SESSION_TITLE_LENGTH) return whole;
+  const room = MAX_SESSION_TITLE_LENGTH - FORK_MARK.length - 1;
+  return `${truncate(sourceTitle, room).trimEnd()}…${FORK_MARK}`;
+};

@@ -486,16 +486,33 @@ it.effect("refuses a switch that leaves the Session where it runs", () =>
   }),
 );
 
-it.effect("refuses an account the Node does not have at the confirmation", () =>
+it.effect("refuses an account the Node does not have at the preview", () =>
   Effect.gen(function* () {
     const context = yield* fixture;
-    const parameters = confirmation(
-      yield* preview(context, { connectionId: "connection_missing" }),
-    );
 
-    const refused = yield* Effect.flip(confirm(context, parameters));
+    const refused = yield* Effect.flip(
+      preview(context, { connectionId: "connection_missing" }),
+    );
 
     expect(refused.code).toBe("resource_not_found");
     expect(yield* sessionCount(context)).toBe(1);
   }),
+);
+
+it.effect(
+  "refuses at the preview an account of another executor, with the reason a create gives",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+
+      const refused = yield* Effect.flip(
+        preview(context, { connectionId: context.other }),
+      );
+
+      expect(refused).toMatchObject({
+        code: "configuration_invalid",
+        message: "The connection is a claude-code account, not codex-cli.",
+      });
+      expect(yield* sessionCount(context)).toBe(1);
+    }),
 );

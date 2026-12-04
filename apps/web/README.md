@@ -752,9 +752,11 @@ the same `session.list` overlay as the other specs.
   slug nor a repository yet.
 - A Session record carries no live step, no pull request, no unread marker, no
   goal and no held tasks, and a history message carries no time. The panes
-  show none of them and make nothing up. The Node has no model list, and the
-  harness of a Session cannot change from this page: `session.switch.preview`
-  and `session.switch.confirm` exist and a later slice wires them. The
+  show none of them and make nothing up. The Node has no model list. The
+  harness of a Session changes through a switch, as a fork goes: the Node's
+  preview, the person's confirmation, then the SDK's `handOffToSuccessor`
+  starts the new Session and sends it the conversation as its first turn,
+  the flow the CLI runs. The
   harness ids of `harness.installed.list` can differ from the executor kind
   a record carries for the same harness, so the selector lists what the Node
   found and adds the harness of the record when it is missing.
