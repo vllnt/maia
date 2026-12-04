@@ -3,13 +3,15 @@ title: The tools a Session starts with
 description: Which Maia tools a Session sees at start, how it loads a group, how the list follows the Session's facts, and how to add a tool.
 ---
 
-Maia gives each Claude Code and Codex Session its tools through one MCP server, `maia mcp --worker`. Every tool in the list costs the Session context on every turn, so the Node shows each Session a small starting list and offers the rest in groups. The Node computes the list from facts it already owns. Nobody picks tools per Session. This is a source candidate: built and tested, but not release-qualified.
+Maia gives each Claude Code and Codex Session its tools through one MCP server, `maia mcp --worker`. A host-authority Session gets the same server beside the MCP servers its user configuration names, with its own Session credential; it never gets the operator's token. Every tool in the list costs the Session context on every turn, so the Node shows each Session a small starting list and offers the rest in groups. The Node computes the list from facts it already owns. Nobody picks tools per Session. This is a source candidate: built and tested, but not release-qualified.
 
 ## Showing is not granting
 
 The list decides what a Session sees, never what it may do. The Node checks every call against the Session's role, as before. A group that is shown grants nothing, and a group that is withheld takes nothing away.
 
 The MCP server serves the tools its list names. A call to a tool the list hides answers that the tool is not found; the Session loads the tool's group and calls it again.
+
+The Node starts that server from its own runtime and its own CLI bundle, by absolute path: the `maia.mjs` beside the Node's bundle, else the `@maiaos/cli` package installed beside `@maiaos/node`. It never looks up `maia` or `node` on `PATH`, so a stale `maia` there cannot break a Session's tools. When the Node finds no CLI of its own, or a file the Session or another user can write, the Session fails to start and names the file and the fix.
 
 ## Groups
 

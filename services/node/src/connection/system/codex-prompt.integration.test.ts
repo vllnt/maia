@@ -61,6 +61,7 @@ it.live.skipIf(executable === undefined)(
           ["HOME"]: home,
           ["PATH"]: searchDirectories.join(delimiter),
         },
+        maiaVersion: "0.1.0",
         timeout: "20 seconds",
       }).pipe(Effect.provide(platform));
       const codex = yield* cli.detect("codex-cli");

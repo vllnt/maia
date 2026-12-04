@@ -624,7 +624,11 @@ void test("writes every help usage once, without the global options", () => {
       )
       .map((entry) => entry.helpUsage)
       .toSorted(),
-    ["maia doctor", "maia help [<command>...]", "maia version"],
+    [
+      "maia doctor [--smoke --project <id> --harness <executor-id> [--timeout <duration>]]",
+      "maia help [<command>...]",
+      "maia version",
+    ],
   );
 });
 

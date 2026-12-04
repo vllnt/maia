@@ -37,7 +37,7 @@ import {
   type ConversationSettlement,
   type ConversationWakeSink,
   type ExecutorSessionActivationInput,
-  injectsWorkerTools,
+  injectsWorkerSkill,
   type SessionConversation,
   type TurnSignalSink,
   type WorkerApprovalOutcome,
@@ -45,7 +45,11 @@ import {
 } from "../conversation/index.js";
 import { resolveGatewayLaunch } from "../gateway/index.js";
 import type { ExecutorHost } from "../sandbox-host/index.js";
-import { prepareWorkerMcp, WORKER_MCP_SERVER } from "../worker-mcp/index.js";
+import {
+  prepareWorkerMcp,
+  WORKER_MCP_SERVER,
+  type WorkerCli,
+} from "../worker-mcp/index.js";
 
 import {
   CODEX_QUESTION_METHOD,
@@ -150,6 +154,8 @@ export type CodexExecutorDependencies = {
     NodeRuntimeError,
     Scope.Scope
   >;
+  /** This Node's own runtime and CLI bundle, which its worker MCP server runs. */
+  readonly workerCli?: WorkerCli;
 };
 
 type OpenInput = {
@@ -1108,7 +1114,7 @@ const workerInstructions = (
   input: OpenInput,
 ): Pick<CodexWorkerProfile, "instructions"> =>
   codexInstructions([
-    injectsWorkerTools(input.activation) &&
+    injectsWorkerSkill(input.activation) &&
     workerSkillInjected(input.preparation?.skills ?? [])
       ? MAIA_WORKER_SKILL.instructions
       : undefined,
@@ -1262,7 +1268,6 @@ const workerMcpFor = Effect.fn("CodexSession.workerMcp")(function* (
   credential: Readonly<Record<string, string>>,
   mcpServers: readonly string[],
 ) {
-  if (!injectsWorkerTools(input.activation)) return;
   if (mcpServers.includes(WORKER_MCP_SERVER))
     return yield* Effect.fail(
       makeNodeRuntimeError(
@@ -1272,31 +1277,55 @@ const workerMcpFor = Effect.fn("CodexSession.workerMcp")(function* (
     );
   return yield* prepareWorkerMcp({
     credential,
-    environment: input.dependencies.environment,
+    ...(input.dependencies.workerCli === undefined
+      ? {}
+      : { cli: input.dependencies.workerCli }),
     temporaryDirectory: codexSessionTemporaryDirectory(input.activation),
     worktree: input.activation.workingDirectory,
   });
 });
 
+/** A host Session's own credential and Maia's worker MCP server, when the Node issues credentials. */
+const hostWorkerTools = Effect.fn("CodexSession.hostWorkerTools")(function* (
+  input: OpenInput,
+) {
+  const issue = input.dependencies.sessionCredential;
+  if (issue === undefined) return { sessionCredential: {} };
+  const sessionCredential = yield* issue(input.activation.sessionId);
+  yield* privateDirectory(codexSessionTemporaryDirectory(input.activation));
+  return {
+    sessionCredential,
+    workerMcp: yield* workerMcpFor(input, sessionCredential, []),
+  };
+});
+
 /**
- * A host-authority launch, prepared before any Session credential, worker
- * MCP, gateway key or MCP discovery: it has none of them. The capacity gate
- * admits it first, when the Node supplies one.
+ * A host-authority launch: the Session's own credential and Maia's worker
+ * MCP server, but no gateway key or MCP discovery; the user's own
+ * configuration stays unchanged. The capacity gate admits it first, when the
+ * Node supplies one.
  */
 const launchHostProcess = Effect.fn("CodexSession.launchHost")(function* (
   input: OpenInput,
 ) {
   yield* requireCodexConnection(input);
+  const { sessionCredential, workerMcp } = yield* hostWorkerTools(input);
   const owned = yield* acquireCodexSessionProcess(
     input.dependencies.manager,
     codexHostLaunch({
       activation: input.activation,
       base: input.dependencies.environment,
       ...(yield* input.dependencies.resolveExecutable()),
+      sessionCredential,
+      ...(workerMcp === undefined ? {} : { workerMcp }),
     }),
   );
   return {
-    channel: new CodexSessionChannel(owned.transport, undefined, true),
+    channel: new CodexSessionChannel(
+      owned.transport,
+      workerMcp === undefined ? undefined : WORKER_MCP_SERVER,
+      true,
+    ),
     gateway: false,
     owned,
   };
