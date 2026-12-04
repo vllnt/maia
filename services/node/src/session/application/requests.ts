@@ -48,7 +48,6 @@ import {
   sessionStartResultFromCommand,
 } from "../storage/index.js";
 import {
-  forkSessionTitle,
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
   sessionRenameRequestDigest,
@@ -653,16 +652,10 @@ type ForkCreation = {
   readonly role: SessionRole;
 };
 
-/** A successor's title: a switch keeps the source's, a fork marks it "(fork)"; an untitled source gives none. */
-const successorTitle = (source: Session, fork: boolean) => {
-  if (source.title === undefined) return {};
-  return { title: fork ? forkSessionTitle(source.title) : source.title };
-};
-
 /**
  * The create request a fork or switch sends: the successor's account and
- * executor settings, labelled with its origin and titled after its source,
- * with the source's role and parent wakes. A fork names its turn and
+ * executor settings, labelled with its origin (its first turn titles it
+ * after its source), with the source's role and parent wakes. A fork names its turn and
  * branches a coding Session's new worktree from the checkpoint, in the
  * repository Workspace.
  */
@@ -683,7 +676,6 @@ const forkCreateRequest = (source: Session, input: ForkCreation) => {
         ...(fork === undefined ? {} : { ["fork-turn"]: fork.turnId }),
       },
       ...successorRole(source, role),
-      ...successorTitle(source, fork !== undefined),
       workspaceId: fork?.workspaceId ?? source.workspaceId,
       ...(fork?.checkpoint === undefined
         ? {}

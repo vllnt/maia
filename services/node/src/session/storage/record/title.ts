@@ -55,9 +55,11 @@ const FORK_MARK = " (fork)";
 
 /**
  * The title a fork takes from its source: the source's title and "(fork)",
- * the source's title cut with an ellipsis when both exceed the bound.
+ * the source's title cut with an ellipsis when both exceed the bound. A fork
+ * of a fork keeps its source's title.
  */
 export const forkSessionTitle = (sourceTitle: string): string => {
+  if (sourceTitle.endsWith(FORK_MARK)) return sourceTitle;
   const whole = `${sourceTitle}${FORK_MARK}`;
   if (whole.length <= MAX_SESSION_TITLE_LENGTH) return whole;
   const room = MAX_SESSION_TITLE_LENGTH - FORK_MARK.length - 1;

@@ -631,15 +631,31 @@ it.effect(
     }),
 );
 
+/** The title a successor takes once its first turn lands; the handoff's own first line would title it "Context handoff from Session …". */
+const titledByHandoff = Effect.fn("titledByHandoff")(function* (
+  database: NodeDatabaseResource,
+  successor: {
+    readonly session: { readonly id: string; readonly revision: string };
+  },
+  label: string,
+) {
+  yield* startedSession(database, successor.session, label);
+  yield* completedTurn(
+    database,
+    successor.session.id,
+    `Context handoff from Session ${label}`,
+  );
+  return (yield* database.showSession(successor.session.id)).session.title;
+});
+
 it.effect(
-  "titles a fork after its source, so its title never names the handoff",
+  "titles a fork after its source once its handoff lands, so its title never names the handoff, and a renamed source still replays",
   () =>
     Effect.gen(function* () {
       const context = yield* fixture;
-      const forked = yield* confirmed(
-        context,
-        confirmation(yield* preview(context)),
-      );
+      const { database } = context.services;
+      const forkParameters = confirmation(yield* preview(context));
+      const forked = yield* confirmed(context, forkParameters);
       const switched = yield* executeSessionRequest(context.services, {
         method: "session.switch.preview",
         parameters: {
@@ -665,13 +681,29 @@ it.effect(
             : Effect.die("A preview was expected."),
         ),
       );
+      if (switched.method !== "session.switch.confirm")
+        return yield* Effect.die("A switch was expected.");
+      const { session: source } = yield* database.showSession(
+        context.session.id,
+      );
+      yield* executeSessionRequest(context.services, {
+        method: "session.rename",
+        parameters: {
+          commandId: "command_rename",
+          expectedRevision: source.revision,
+          sessionId: source.id,
+          title: "ask renamed",
+        },
+      });
 
-      expect(context.session.title).toBe("ask one");
-      expect(forked.session.title).toBe("ask one (fork)");
-      expect(
-        switched.method === "session.switch.confirm"
-          ? switched.session.title
-          : undefined,
-      ).toBe("ask one");
+      const replayed = yield* confirmed(context, forkParameters);
+
+      expect(replayed.session.id).toBe(forked.session.id);
+      expect(yield* titledByHandoff(database, forked, "fork")).toBe(
+        "ask renamed (fork)",
+      );
+      expect(yield* titledByHandoff(database, switched, "switch")).toBe(
+        "ask renamed",
+      );
     }),
 );

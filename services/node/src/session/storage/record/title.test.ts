@@ -84,6 +84,12 @@ describe("a fork's title", () => {
     expect(forkSessionTitle("Fix the build")).toBe("Fix the build (fork)");
   });
 
+  it("stays its source's title for a fork of a fork", () => {
+    expect(forkSessionTitle("Fix the build (fork)")).toBe(
+      "Fix the build (fork)",
+    );
+  });
+
   it("cuts a long source title so the mark stays within the bound", () => {
     const title = forkSessionTitle("T".repeat(MAX_SESSION_TITLE_LENGTH));
     expect(title).toHaveLength(MAX_SESSION_TITLE_LENGTH);
