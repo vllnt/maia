@@ -4,6 +4,7 @@ import {
   SESSION_STATE_TONE,
   SESSION_STATUS_TONE,
   type StatusTone,
+  type StatusWords,
 } from "./tone.js";
 
 /** Why `session.list` flags a Session. */
@@ -17,7 +18,9 @@ export type SessionAttention = NonNullable<
  * the reason says what the person does next. A settled Session that
  * awaits a look holds work that ended well, so it stays green.
  */
-export const SESSION_ATTENTION = {
+export const SESSION_ATTENTION: Readonly<
+  Record<SessionAttention, StatusWords>
+> = {
   ["approval_pending"]: {
     label: "Waiting for your approval",
     tone: "needs-you",
@@ -30,12 +33,7 @@ export const SESSION_ATTENTION = {
     label: "Needs help after a failed turn",
     tone: "needs-you",
   },
-} as const satisfies Readonly<
-  Record<
-    SessionAttention,
-    { readonly label: string; readonly tone: StatusTone }
-  >
->;
+};
 
 /**
  * The tone of one Session in a list, and the reason when a person is

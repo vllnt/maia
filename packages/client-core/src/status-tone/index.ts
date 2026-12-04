@@ -2,7 +2,7 @@ export type { ExecutorFacts, ExecutorReadiness } from "./executor.js";
 export { EXECUTOR_READINESS, executorReadinessOf } from "./executor.js";
 export type { SessionAttention } from "./session.js";
 export { SESSION_ATTENTION, sessionToneOf } from "./session.js";
-export type { StatusTone } from "./tone.js";
+export type { StatusTone, StatusWords, ToneOf } from "./tone.js";
 export {
   APPROVAL_STATUS_TONE,
   CONNECTION_STATE_TONE,

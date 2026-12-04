@@ -40,10 +40,16 @@ export const STATUS_TONES = [
 
 export type StatusTone = (typeof STATUS_TONES)[number];
 
-type ToneOf<TStatus extends string> = Readonly<Record<TStatus, StatusTone>>;
+/** One tone for each status a protocol field can take. */
+export type ToneOf<TStatus extends string> = Readonly<
+  Record<TStatus, StatusTone>
+>;
+
+/** A status's short label and its tone. */
+export type StatusWords = { readonly label: string; readonly tone: StatusTone };
 
 /** `Session.state`: the Session's lifecycle. */
-export const SESSION_STATE_TONE = {
+export const SESSION_STATE_TONE: ToneOf<Session["state"]> = {
   failed: "broken",
   idle: "off",
   interrupted: "off",
@@ -53,10 +59,10 @@ export const SESSION_STATE_TONE = {
   stopped: "off",
   stopping: "busy",
   "waiting-approval": "needs-you",
-} as const satisfies ToneOf<Session["state"]>;
+};
 
 /** `Session.status`: what the Session is doing, from its activity. */
-export const SESSION_STATUS_TONE = {
+export const SESSION_STATUS_TONE: ToneOf<NonNullable<Session["status"]>> = {
   approval: "needs-you",
   compacting: "busy",
   done: "ok",
@@ -68,10 +74,10 @@ export const SESSION_STATUS_TONE = {
   starting: "busy",
   unknown: "off",
   working: "busy",
-} as const satisfies ToneOf<NonNullable<Session["status"]>>;
+};
 
 /** `Turn.state`. */
-export const TURN_STATE_TONE = {
+export const TURN_STATE_TONE: ToneOf<Turn["state"]> = {
   completed: "ok",
   dispatching: "busy",
   failed: "broken",
@@ -79,101 +85,103 @@ export const TURN_STATE_TONE = {
   "outcome-unknown": "needs-you",
   queued: "busy",
   running: "busy",
-} as const satisfies ToneOf<Turn["state"]>;
+};
 
 /** How a turn of a Session's stream ended. */
-export const SESSION_TURN_STATUS_TONE = {
+export const SESSION_TURN_STATUS_TONE: ToneOf<SessionTurnStatus> = {
   completed: "ok",
   failed: "broken",
   interrupted: "off",
-} as const satisfies ToneOf<SessionTurnStatus>;
+};
 
 /** `Approval.status`. */
-export const APPROVAL_STATUS_TONE = {
+export const APPROVAL_STATUS_TONE: ToneOf<Approval["status"]> = {
   answered: "ok",
   approved: "ok",
   cancelled: "off",
   denied: "off",
   expired: "broken",
   pending: "needs-you",
-} as const satisfies ToneOf<Approval["status"]>;
+};
 
 /** `Interaction.lifecycleStatus`: a question or a confirmation a Session asked. */
-export const INTERACTION_STATUS_TONE = {
+export const INTERACTION_STATUS_TONE: ToneOf<Interaction["lifecycleStatus"]> = {
   answered: "ok",
   cancelled: "off",
   expired: "broken",
   pending: "needs-you",
-} as const satisfies ToneOf<Interaction["lifecycleStatus"]>;
+};
 
 /** `InboxItem.state`. */
-export const INBOX_STATE_TONE = {
+export const INBOX_STATE_TONE: ToneOf<InboxItem["state"]> = {
   open: "needs-you",
   settled: "ok",
   snoozed: "off",
-} as const satisfies ToneOf<InboxItem["state"]>;
+};
 
 /** `Routine.state`. */
-export const ROUTINE_STATE_TONE = {
+export const ROUTINE_STATE_TONE: ToneOf<Routine["state"]> = {
   active: "ok",
   disabled: "off",
   paused: "needs-you",
-} as const satisfies ToneOf<Routine["state"]>;
+};
 
 /** A Connection (an account a Session runs on). */
-export const CONNECTION_STATE_TONE = {
+export const CONNECTION_STATE_TONE: ToneOf<
+  ConnectionListResult["items"][number]["state"]
+> = {
   disabled: "off",
   enabled: "ok",
-} as const satisfies ToneOf<ConnectionListResult["items"][number]["state"]>;
+};
 
 /** How an installed vendor CLI reaches a model (`connection.detect`). */
-export const EXECUTOR_AUTH_TONE = {
+export const EXECUTOR_AUTH_TONE: ToneOf<
+  ConnectionDetectResult["executors"][number]["auth"]
+> = {
   "custom-endpoint": "needs-you",
   none: "needs-you",
   unknown: "off",
   "vendor-login": "ok",
-} as const satisfies ToneOf<
-  ConnectionDetectResult["executors"][number]["auth"]
->;
+};
 
 /**
  * Another harness CLI the Node looked for. Maia runs no Session on these
  * yet, so every status stays gray: no colour suggests that one works.
  */
-export const INSTALLED_HARNESS_TONE = {
+export const INSTALLED_HARNESS_TONE: ToneOf<
+  InstalledHarnessListResult["items"][number]["status"]
+> = {
   detected: "off",
   indeterminate: "off",
   ["not_detected"]: "off",
   unsupported: "off",
-} as const satisfies ToneOf<
-  InstalledHarnessListResult["items"][number]["status"]
->;
+};
 
 /** The local Node process. */
-export const NODE_LIFECYCLE_TONE = {
+export const NODE_LIFECYCLE_TONE: ToneOf<LocalNodeStatusResult["lifecycle"]> = {
   draining: "busy",
   failed: "broken",
   ready: "ok",
   starting: "busy",
   stopped: "off",
-} as const satisfies ToneOf<LocalNodeStatusResult["lifecycle"]>;
+};
 
 /** A Node this Node installed on another machine. */
-export const REMOTE_NODE_STATE_TONE = {
+export const REMOTE_NODE_STATE_TONE: ToneOf<RemoteNodeRecord["state"]> = {
   ["install_failed"]: "broken",
   installing: "busy",
   ready: "ok",
   ["remove_failed"]: "broken",
   removed: "off",
   removing: "busy",
-} as const satisfies ToneOf<RemoteNodeRecord["state"]>;
+};
 
 /** How the Node's last update ended. */
-export const NODE_UPDATE_OUTCOME_TONE = {
+export const NODE_UPDATE_OUTCOME_TONE: ToneOf<
+  NonNullable<NodeUpdateStatusResult["last"]>["outcome"]
+> = {
   failed: "broken",
   "restarted-busy": "needs-you",
   "rolled-back": "needs-you",
   updated: "ok",
-} as const satisfies ToneOf<
-  NonNullable<NodeUpdateStatusResult["last"]>["outcome"]
->;
+};

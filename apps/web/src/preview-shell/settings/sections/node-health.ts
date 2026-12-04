@@ -1,4 +1,7 @@
-import type { StatusTone } from "@maiaos/client-core/status-tone";
+import {
+  NODE_LIFECYCLE_TONE,
+  type StatusTone,
+} from "@maiaos/client-core/status-tone";
 
 import type {
   NodeLifecycle,
@@ -13,11 +16,11 @@ import { relativeText } from "..";
 export const LIFECYCLE: Readonly<
   Record<NodeLifecycle, { readonly label: string; readonly tone: StatusTone }>
 > = {
-  draining: { label: "Draining", tone: "needs-you" },
-  failed: { label: "Failed", tone: "broken" },
-  ready: { label: "Connected", tone: "ok" },
-  starting: { label: "Starting", tone: "needs-you" },
-  stopped: { label: "Stopped", tone: "broken" },
+  draining: { label: "Draining", tone: NODE_LIFECYCLE_TONE.draining },
+  failed: { label: "Failed", tone: NODE_LIFECYCLE_TONE.failed },
+  ready: { label: "Connected", tone: NODE_LIFECYCLE_TONE.ready },
+  starting: { label: "Starting", tone: NODE_LIFECYCLE_TONE.starting },
+  stopped: { label: "Stopped", tone: NODE_LIFECYCLE_TONE.stopped },
 };
 
 /** The storage check as one line: the Node's integrity answer and its schema version. */
