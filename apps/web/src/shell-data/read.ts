@@ -22,6 +22,7 @@ import type {
 } from "./assemble";
 import type { GoalThread, ProjectBoard } from "./goals";
 import { gatewaysOf, type ModelLists } from "./models";
+import type { TurnWords } from "./project";
 import { resultLineOf, showsLatestAnswer, viewStatusOf } from "./rows";
 
 /** The largest page the Node serves for a list. */
@@ -191,7 +192,7 @@ const listBoards = (projectIds: readonly string[]) =>
   );
 
 /** The first line of each completed turn's answer, by turn id: a completed turn never changes, so the page reads it once. */
-export type ResultCache = Ref.Ref<ReadonlyMap<string, string>>;
+export type ResultCache = Ref.Ref<ReadonlyMap<string, TurnWords>>;
 
 /**
  * What the page reads once and keeps: the DONE answers, the models each
@@ -212,7 +213,7 @@ export const makeReadCache = (): ReadCache => ({
   histories: makeHeldHistories(),
   models: Ref.makeUnsafe<ModelLists>(new Map()),
   parts: Ref.makeUnsafe<HeldParts>({}),
-  results: Ref.makeUnsafe<ReadonlyMap<string, string>>(new Map()),
+  results: Ref.makeUnsafe<ReadonlyMap<string, TurnWords>>(new Map()),
   shown: Ref.makeUnsafe(Option.none<ReadTranscript>()),
 });
 
@@ -230,6 +231,7 @@ const readModels = (connectionId: string) =>
 /**
  * The models of each gateway account, read once per page: the Node asks the
  * gateway itself each time, so the page does not repeat it every snapshot.
+ * The picker reads the vendor accounts' lists itself.
  */
 const readModelLists = (
   cache: ReadCache["models"],
@@ -250,7 +252,7 @@ const readModelLists = (
  */
 const wantedTurns = (
   entries: readonly SessionEntry[],
-  known: ReadonlyMap<string, string>,
+  known: ReadonlyMap<string, TurnWords>,
 ) =>
   entries.flatMap((entry) => {
     const { latestTurnId, latestTurnState } = entry.session;
@@ -263,10 +265,13 @@ const wantedTurns = (
       : [];
   });
 
-/** What a settled turn says (`turn.show`): its answer's first line, or why it failed. */
-const wordsOf = (turn: TurnShowResult["turn"]): string => {
+/** What a settled turn says (`turn.show`): its answer's first line, or the code and words of its failure. */
+const wordsOf = (turn: TurnShowResult["turn"]): TurnWords => {
   if ("responseText" in turn) return resultLineOf(turn.responseText);
-  return "failure" in turn ? (turn.failure?.message ?? "") : "";
+  const failure = "failure" in turn ? turn.failure : undefined;
+  return failure === undefined
+    ? ""
+    : { code: failure.code, message: failure.message };
 };
 
 /** One turn's words (`wordsOf`); none when the Node refuses the read. */

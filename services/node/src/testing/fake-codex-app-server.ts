@@ -70,7 +70,12 @@ process.stdin.on("data", (chunk) => {
       const fail = (error, willRetry, id = turnId()) => send({ method: "error", params: { error, threadId: "thread_01", turnId: id, willRetry } });
       const refusedRetry = { codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } }, message: "Reconnecting... 1/5" };
       const lostRetry = { codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: null } }, message: "Reconnecting... waiting for network" };
-      if (mode === "unauthorized") {
+      if (mode === "unknown-model") {
+        // Codex 0.170's words for a model no provider in its configuration serves.
+        const unknown = { codexErrorInfo: "modelNotFound", message: "unknown provider for model gpt-5.5" };
+        fail(unknown, false);
+        send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: unknown, id: "turn_native", status: "failed" } } });
+      } else if (mode === "unauthorized") {
         const refused = { codexErrorInfo: "other", message: "unexpected status 401 Unauthorized: Incorrect API key provided: sk-test-1234" };
         fail(refused, false);
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: refused, id: "turn_native", status: "failed" } } });

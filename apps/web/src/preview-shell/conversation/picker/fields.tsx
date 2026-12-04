@@ -2,8 +2,10 @@ import { useId } from "react";
 
 import { cn } from "@vllnt/ui";
 
+import { TONE_TEXT } from "../../settings";
+
 import { keepFieldKeys } from "./filter-field";
-import type { PickerChange } from "./rules";
+import { DEFAULT_MODEL, type PickerChange, type PickerSection } from "./rules";
 import {
   BRANCH_PREFIX,
   branchNameOf,
@@ -22,12 +24,12 @@ const BOX =
 const INPUT =
   "h-full w-full min-w-0 bg-transparent font-mono text-[length:var(--shell-fs-row)] text-[oklch(var(--shell-text-primary))] outline-none placeholder:font-sans placeholder:text-[oklch(var(--shell-text-muted))]";
 
-const NOTE = "text-[length:var(--shell-fs-meta)]";
+const FIELD_NOTE = "text-[length:var(--shell-fs-meta)]";
 
 const PREFIX =
   "shrink-0 font-mono text-[length:var(--shell-fs-row)] text-[oklch(var(--shell-text-muted))]";
 
-/** One labelled text field of the worktree, with an optional fixed prefix. */
+/** One labelled text field of the picker, with an optional fixed prefix. */
 const TextField = ({
   describedBy,
   id,
@@ -114,7 +116,7 @@ export const WorktreeFields = ({
       />
       <p
         className={cn(
-          NOTE,
+          FIELD_NOTE,
           problem === undefined
             ? "text-[oklch(var(--shell-text-muted))]"
             : "text-[oklch(var(--shell-status-failed))]",
@@ -124,6 +126,45 @@ export const WorktreeFields = ({
       >
         {problem ?? "The Node lists no branches yet: type the base."}
       </p>
+    </div>
+  );
+};
+
+/**
+ * Other model, under a vendor CLI's Model list on a new Session: any model
+ * id the CLI may serve. Maia checks its shape, and the CLI refuses a model
+ * it does not serve when the first turn runs. Clearing it goes back to
+ * Default.
+ */
+export const OtherModelField = ({
+  onChange,
+  other,
+}: {
+  readonly onChange: (change: PickerChange) => void;
+  readonly other: NonNullable<PickerSection["other"]>;
+}) => {
+  const id = useId();
+  return (
+    <div className="px-2 pb-2 pt-1">
+      <TextField
+        describedBy={other.problem === undefined ? undefined : `${id}-note`}
+        id={`${id}-model`}
+        label="Other model…"
+        onText={(text) => {
+          onChange({ kind: "model", value: text.trim() || DEFAULT_MODEL });
+        }}
+        placeholder="Type a model id"
+        value={other.value}
+      />
+      {other.problem === undefined ? null : (
+        <p
+          className={cn(FIELD_NOTE, "pt-1", TONE_TEXT.broken)}
+          id={`${id}-note`}
+          role="alert"
+        >
+          {other.problem}
+        </p>
+      )}
     </div>
   );
 };
