@@ -8,6 +8,7 @@ export type {
   GithubList,
   GithubListRead,
   GithubQuery,
+  GithubWorkspaceRead,
   MoreState,
 } from "./model";
 export {

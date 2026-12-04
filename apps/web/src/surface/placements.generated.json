@@ -196,6 +196,7 @@
     "workspace.list": [
       "new-session/commands.ts",
       "shell-data/onboarding/commands.ts",
+      "shell-data/project-github/programs.ts",
       "shell-data/read.ts"
     ]
   },
