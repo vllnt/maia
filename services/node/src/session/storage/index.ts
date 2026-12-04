@@ -14,8 +14,10 @@ export {
 } from "./activation.js";
 export {
   readPlacement,
+  requireSuccessorStart,
   sessionStartResultFromCommand,
   startSession,
+  type SuccessorExecutor,
 } from "./activation-command.js";
 export {
   adoptSession,

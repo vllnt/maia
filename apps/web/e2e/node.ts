@@ -352,20 +352,21 @@ const runAdmitted = async (
   }
 };
 
-/**
- * Runs the built CLI against the test Node, as a person at the terminal
- * does: its exit code and what it printed, whether it passed or failed.
- */
-export const runCli = async (
+type CliRun = { readonly code: number; readonly stdout: string };
+
+/** Runs `[file, ...arguments]` in the test Node's environment with `input` on stdin: its exit code and what it printed. */
+const runProgram = async (
   node: Pick<TestNode, "environment" | "root">,
-  cliArguments: readonly string[],
-): Promise<{ readonly code: number; readonly stdout: string }> => {
+  [file = "", ...programArguments]: readonly string[],
+  input: string,
+): Promise<CliRun> => {
+  const running = run(file, programArguments, {
+    cwd: node.root,
+    env: { ...node.environment },
+  });
+  running.child.stdin?.end(input);
   try {
-    const { stdout } = await run(
-      process.execPath,
-      [CLI_BIN, "--profile", PROFILE, ...cliArguments],
-      { cwd: node.root, env: { ...node.environment } },
-    );
+    const { stdout } = await running;
     return { code: 0, stdout };
   } catch (error: unknown) {
     const code = fieldOf(error, "code");
@@ -374,6 +375,48 @@ export const runCli = async (
     return { code, stdout: typeof stdout === "string" ? stdout : "" };
   }
 };
+
+/**
+ * Runs the built CLI against the test Node, as a person at the terminal
+ * does: its exit code and what it printed, whether it passed or failed.
+ * `input` is its stdin, for a `--prompt-stdin` command.
+ */
+export const runCli = async (
+  node: Pick<TestNode, "environment" | "root">,
+  cliArguments: readonly string[],
+  input = "",
+): Promise<CliRun> =>
+  runProgram(
+    node,
+    [process.execPath, CLI_BIN, "--profile", PROFILE, ...cliArguments],
+    input,
+  );
+
+/** One shell word: `script` takes the command as a single line. */
+const shellWord = (word: string): string =>
+  `'${word.replaceAll("'", `'\\''`)}'`;
+
+/**
+ * Runs the built CLI at a pseudo-terminal, through util-linux `script`: a
+ * command that a person alone may run, such as `maia inbox answer`, refuses
+ * a pipe. The terminal merges stdout and stderr, so `stdout` holds both.
+ */
+export const runCliAtTerminal = async (
+  node: Pick<TestNode, "environment" | "root">,
+  cliArguments: readonly string[],
+): Promise<CliRun> =>
+  runProgram(
+    node,
+    [
+      "script",
+      "-qec",
+      [process.execPath, CLI_BIN, "--profile", PROFILE, ...cliArguments]
+        .map(shellWord)
+        .join(" "),
+      "/dev/null",
+    ],
+    "",
+  );
 
 /**
  * The sign-in link that `maia panel open --json` prints for the front, run

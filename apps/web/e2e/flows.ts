@@ -312,6 +312,7 @@ export const FLOWS: readonly Flow[] = [
   shell({
     id: "session-fork-switch",
     operations: [
+      "receipt.get",
       "session.fork.confirm",
       "session.fork.preview",
       "session.switch.confirm",

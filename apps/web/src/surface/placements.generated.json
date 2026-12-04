@@ -101,6 +101,7 @@
     ],
     "project.list": ["projects/projects.ts", "shell-data/onboarding/reads.ts"],
     "project.register": ["shell-data/new-project/commands.ts"],
+    "receipt.get": ["shell-data/chat/programs.ts"],
     "routine.create.confirm": ["shell-data/routines/create.ts"],
     "routine.create.preview": ["shell-data/routines/create.ts"],
     "routine.disable.confirm": ["shell-data/routines/commands.ts"],
@@ -138,6 +139,7 @@
     "session.resume": ["shell-data/control/programs.ts"],
     "session.show": [
       "new-session/commands.ts",
+      "shell-data/chat/programs.ts",
       "shell-data/commands.ts",
       "shell-data/control/programs.ts",
       "shell-data/opened/opened.ts",
@@ -168,7 +170,11 @@
       "shell-data/send/outbox.ts",
       "stream/read.ts"
     ],
-    "turn.send": ["composer/commands.ts", "new-session/commands.ts"],
+    "turn.send": [
+      "composer/commands.ts",
+      "new-session/commands.ts",
+      "shell-data/chat/programs.ts"
+    ],
     "turn.show": ["shell-data/read.ts"],
     "turn.steer.confirm": ["composer/commands.ts"],
     "turn.steer.preview": ["composer/commands.ts"],
