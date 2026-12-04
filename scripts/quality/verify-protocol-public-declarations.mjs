@@ -10,12 +10,14 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 const maximumDeclarationBytes = 256 * 1024;
 /**
  * Bytes of declarations one package export may reach: the package entry
- * measured 2,141,225 B with the harness install and Project page scopes, plus
- * 8 KiB. The Project page contract names its Page and block types instead of
- * expanding them in every result (73 KB down to 15 KB). Raise it with the
- * measured value and the reason, as the file ceilings below.
+ * measured 2,154,310 B with the harness install, Project page and code host
+ * list scopes, plus 8 KiB. The Project page contract names its Page and block
+ * types instead of expanding them in every result (73 KB down to 15 KB), and
+ * the code host results name their access, item and freshness types the same
+ * way; the three code host reads' registry descriptors account for the rest.
+ * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_141_225 + 8 * 1024;
+const maximumGraphBytes = 2_154_310 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

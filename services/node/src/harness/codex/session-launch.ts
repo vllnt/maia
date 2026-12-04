@@ -549,6 +549,7 @@ const codexHostArguments = (input: CodexHostLaunchInput): string[] => [
   ...input.prefixArguments,
   "app-server",
   "--stdio",
+  ...CODEX_WORKER_ENABLED_FEATURES.flatMap((feature) => ["--enable", feature]),
   ...codexModelArguments(input.activation.executor.model),
   ...instructionArguments(
     codexInstructions([
@@ -560,9 +561,10 @@ const codexHostArguments = (input: CodexHostLaunchInput): string[] => [
 ];
 
 /**
- * A host-authority app-server: no profile, feature, prompt or worker
- * override, so Codex runs with the user's own configuration plus the model
- * the Session names; as developer instructions, its Project's instructions
+ * A host-authority app-server: no profile, prompt or worker override, so
+ * Codex runs with the user's own configuration plus the model the Session
+ * names and the question tool outside Plan mode, whose questions reach a
+ * person; as developer instructions, its Project's instructions
  * ahead of its Agent's, as every Codex Session gets them; and, when the
  * launch has them, Maia's worker MCP server and the Session's own
  * credential, as a sandboxed Session gets them. The

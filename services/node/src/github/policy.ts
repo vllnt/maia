@@ -46,3 +46,16 @@ export const TOKEN_REFRESH_MARGIN_SECONDS = 60;
 
 /** The Node refuses an App key of fewer modulus bits than this. */
 export const MINIMUM_KEY_BITS = 2048;
+
+/** A code host list or access answer stays fresh this long; past it the Node answers from its cache and reads again in the background. */
+export const CODE_HOST_FRESH_SECONDS = 30;
+/** Past this age the Node never answers from its cache: it reads the code host first. */
+export const CODE_HOST_MAX_STALE_SECONDS = 300;
+/**
+ * Code host reads the Node starts each minute, for every repository
+ * together. At this pace they spend at most 1,800 of the 5,000 GraphQL
+ * points an hour `gh`'s sign-in has, and leave the rest to the person.
+ */
+export const CODE_HOST_READS_PER_MINUTE = 30;
+/** Cached answers the Node keeps, for every repository together; the oldest goes first. */
+export const CODE_HOST_CACHE_ENTRIES = 128;

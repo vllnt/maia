@@ -900,6 +900,18 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   voice: executeVoiceControlRequest,
   webhooks: (services, request, context) =>
     executeWebhooksRequest(services, request, context.invocationCredential),
+  workspaceCodeHost: ({ codeHostListing }, request) => {
+    if (codeHostListing === undefined)
+      return unavailable("Code host reads are unavailable on this Node.");
+    switch (request.method) {
+      case "workspace.code-host.access.show":
+        return codeHostListing.accessShow(request.parameters);
+      case "workspace.code-host.issues.list":
+        return codeHostListing.issues(request.parameters);
+      case "workspace.code-host.pull-requests.list":
+        return codeHostListing.pullRequests(request.parameters);
+    }
+  },
   workspaceGit: ({ sessionWorktrees }, request) => {
     if (sessionWorktrees === undefined)
       return unavailable("Workspace Git reads are unavailable on this Node.");
