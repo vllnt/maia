@@ -25,6 +25,7 @@ export {
   type SessionSkills,
   sessionSkillsFact,
   sessionSkillsRoute,
+  skillDescriptionOf,
   type SkippedSessionSkill,
   withheldSessionSkills,
 } from "./session-skills.js";

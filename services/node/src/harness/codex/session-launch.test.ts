@@ -5,6 +5,7 @@ import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import {
   codexHostLaunch,
   codexInstructions,
+  codexSyncedSkillsInstructions,
   codexWorkerArguments,
 } from "./session-launch.js";
 
@@ -18,6 +19,18 @@ const developerInstructions = (argv: readonly string[]) =>
   argv.filter((value) => value.startsWith("developer_instructions="));
 
 describe("Codex worker instructions", () => {
+  it("names each synced Skill, with its description when it has one, and nothing without synced Skills (D-234)", () => {
+    const text = codexSyncedSkillsInstructions([
+      { description: "Writes team notes.", name: "team-notes" },
+      { name: "review" },
+    ]);
+    expect(text?.startsWith("# Synced Skills\n\n")).toBe(true);
+    expect(
+      text?.endsWith("\n\n- team-notes: Writes team notes.\n- review"),
+    ).toBe(true);
+    expect(codexSyncedSkillsInstructions([])).toBeUndefined();
+  });
+
   it("joins the injected Skill's instructions, the Project's and the Agent's in that order, and omits absent ones", () => {
     expect(codexInstructions(["Skill.", "Project.", "Agent."])).toEqual({
       instructions: "Skill.\n\nProject.\n\nAgent.",
@@ -58,20 +71,6 @@ describe("Codex worker instructions", () => {
         codexWorkerArguments([], { access: "read", sandbox }),
       ),
     ).toEqual([]);
-  });
-
-  it("keeps Codex's Skills list for a coding worker whose worktree holds synced Skills, and cuts it otherwise (D-234)", () => {
-    const coding = { access: "write", asks: false, grants, sandbox } as const;
-    const listed = codexWorkerArguments([], { ...coding, skillsListed: true });
-    expect(listed).not.toContain("skills.include_instructions=false");
-    expect(listed).toContain("skills.bundled.enabled=false");
-    expect(listed).toContain("agents.enabled=false");
-    expect(codexWorkerArguments([], coding)).toContain(
-      "skills.include_instructions=false",
-    );
-    expect(codexWorkerArguments([], { access: "read", sandbox })).toContain(
-      "skills.include_instructions=false",
-    );
   });
 
   it("gives a host-authority app-server Maia's worker MCP server and its own Session credential, and none without them", () => {

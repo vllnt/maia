@@ -46,7 +46,9 @@ const committed: RepositoryFiles = [
   [".gitignore", "node_modules/\n"],
   ["README.md", "fixture\n"],
 ];
-const NOTES = skillFolder("# notes\n", ["refs/guide.md", "guide\n"]);
+const NOTES_TEXT =
+  "---\nname: team-notes\ndescription: Writes team notes.\n---\n# notes\n";
+const NOTES = skillFolder(NOTES_TEXT, ["refs/guide.md", "guide\n"]);
 const OTHER = skillFolder("# other notes\n");
 
 /** A coding fixture whose Node holds two synced sets naming the same Skill. */
@@ -210,16 +212,19 @@ describe("synced Skills reach a Codex Session (D-234)", () => {
     const opened = await start(fixture, session);
     const root = await worktreeRoot(fixture, session.workspaceId);
     const folder = join(root, ".agents", "skills", "team-notes");
-    expect(await readFile(join(folder, "SKILL.md"), "utf8")).toBe("# notes\n");
+    expect(await readFile(join(folder, "SKILL.md"), "utf8")).toBe(NOTES_TEXT);
     expect(await readFile(join(folder, "refs", "guide.md"), "utf8")).toBe(
       "guide\n",
     );
     expect(await runGit(root, ["status", "--porcelain", "--ignored=no"])).toBe(
       "",
     );
-    expect(opened.preparation?.syncedSkills?.map(({ name }) => name)).toEqual([
-      "team-notes",
-    ]);
+    expect(
+      opened.preparation?.syncedSkills?.map(({ description, name }) => [
+        name,
+        description,
+      ]),
+    ).toEqual([["team-notes", "Writes team notes."]]);
     expect(await syncedFact(fixture, session.id)).toEqual({
       delivered: [
         { digest: skillDigestOfFolder(NOTES), key: "team", name: "team-notes" },

@@ -21,6 +21,8 @@ const SET_KEY = /^[a-z0-9][a-z0-9-]{0,62}$/u;
 
 /** A synced Skill a Session gets: its set's key, its name and its files in the sync. */
 export type SessionSkill = SharedSkill & {
+  /** The `description` of its SKILL.md, once a copy read the file. */
+  readonly description?: string;
   readonly key: string;
   readonly name: string;
 };
@@ -226,3 +228,35 @@ export const sessionSkillsFact = (
         })),
         skipped: skills.skipped,
       };
+
+/** The longest description a Session's instructions carry for one Skill. */
+const DESCRIPTION_LIMIT = 1024;
+
+const BLOCK_SCALAR = /^[>|][+-]?$/u;
+
+const unquote = (value: string) =>
+  /^(["']).*\1$/u.test(value) ? value.slice(1, -1) : value;
+
+/** A `description:` value: plain, quoted, or a block of indented lines. */
+const descriptionValue = (lines: readonly string[], index: number) => {
+  const value = (lines[index] ?? "").slice("description:".length).trim();
+  if (!BLOCK_SCALAR.test(value)) return unquote(value);
+  const block = lines.slice(index + 1);
+  const end = block.findIndex((line) => !/^\s/u.test(line));
+  return (end === -1 ? block : block.slice(0, end)).join(" ");
+};
+
+/**
+ * The `description` in a SKILL.md's front matter, on one line and cut to
+ * 1024 characters; none without front matter or a description.
+ */
+export const skillDescriptionOf = (bytes: Uint8Array): string | undefined => {
+  const lines = new TextDecoder().decode(bytes).split(/\r?\n/u);
+  if (lines[0]?.trim() !== "---") return;
+  const end = lines.indexOf("---", 1);
+  const header = lines.slice(1, end === -1 ? 0 : end);
+  const index = header.findIndex((line) => line.startsWith("description:"));
+  if (index === -1) return;
+  const text = descriptionValue(header, index).replaceAll(/\s+/gu, " ").trim();
+  return text === "" ? undefined : text.slice(0, DESCRIPTION_LIMIT);
+};

@@ -9,7 +9,9 @@ import {
 import {
   readSessionSkillFiles,
   type SessionSkill,
+  type SessionSkillFile,
   type SessionSkills,
+  skillDescriptionOf,
   type SkippedSessionSkill,
 } from "../../skills-sync/index.js";
 import {
@@ -380,7 +382,7 @@ const removeFolder = (target: SyncedSkillTarget, folder: string) =>
     .remove(join(target.root, folder), { recursive: true })
     .pipe(Effect.mapError(() => notWritten("an old synced Skill stays.")));
 
-/** Writes the Skill's folder afresh: Maia's marker first, then each file. */
+/** Writes the Skill's folder afresh: Maia's marker first, then each file; answers the files. */
 const writeSyncedFolder = Effect.fn("SessionWorktree.writeSyncedSkill")(
   function* (target: SyncedSkillTarget, skill: SessionSkill, folder: string) {
     const files = yield* readSessionSkillFiles(target.input.fileSystem, skill);
@@ -400,8 +402,20 @@ const writeSyncedFolder = Effect.fn("SessionWorktree.writeSyncedSkill")(
         ),
       { discard: true },
     );
+    return files;
   },
 );
+
+/** The Skill with the description its SKILL.md gives, when it gives one. */
+const described = (
+  skill: SessionSkill,
+  files: readonly SessionSkillFile[],
+): SessionSkill => {
+  const manifest = files.find((file) => file.path === "SKILL.md");
+  const description =
+    manifest === undefined ? undefined : skillDescriptionOf(manifest.bytes);
+  return description === undefined ? skill : { ...skill, description };
+};
 
 /**
  * One synced Skill into the worktree. A folder of that name Maia did not
@@ -426,7 +440,7 @@ const deliverSyncedSkill = Effect.fn("SessionWorktree.deliverSyncedSkill")(
     if (written._tag === "Failure")
       return yield* skipped(skill, "unreadable", written.failure.message);
     if (yield* isIgnoredPath(target.git, target.root, `${folder}/SKILL.md`))
-      return skill;
+      return described(skill, written.success);
     yield* removeFolder(target, folder);
     return yield* skipped(
       skill,

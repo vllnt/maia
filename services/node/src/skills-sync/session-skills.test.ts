@@ -17,6 +17,7 @@ import {
   readSessionSkillFiles,
   readSessionSkills,
   type SessionSkills,
+  skillDescriptionOf,
 } from "./session-skills.js";
 
 const roots: string[] = [];
@@ -117,5 +118,31 @@ describe("the synced Skills a Session gets", () => {
       digest: fileDigestOf(new TextEncoder().encode("# notes\n")),
       path: "SKILL.md",
     });
+  });
+});
+
+const of = (text: string) => skillDescriptionOf(new TextEncoder().encode(text));
+
+describe("a synced Skill's description", () => {
+  it("reads the front matter's description, plain, quoted or as a block", () => {
+    expect(of("---\nname: a\ndescription: Writes notes.\n---\nBody")).toBe(
+      "Writes notes.",
+    );
+    expect(of('---\r\ndescription: "Quoted: yes"\r\n---\r\n')).toBe(
+      "Quoted: yes",
+    );
+    expect(of("---\ndescription: >-\n  Two\n  lines.\nname: a\n---\n")).toBe(
+      "Two lines.",
+    );
+    expect(of(`---\ndescription: ${"x".repeat(2000)}\n---\n`)).toHaveLength(
+      1024,
+    );
+  });
+
+  it("gives none without front matter or a description", () => {
+    expect(of("# notes\n")).toBeUndefined();
+    expect(of("---\nname: a\n---\n")).toBeUndefined();
+    expect(of("---\ndescription: unterminated\n")).toBeUndefined();
+    expect(of("---\ndescription:\n---\n")).toBeUndefined();
   });
 });

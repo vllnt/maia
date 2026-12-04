@@ -222,11 +222,6 @@ export type CodexWorkerProfile = {
       readonly access: "write";
       readonly asks: boolean;
       readonly grants: CodexWriteGrants;
-      /**
-       * The worktree holds synced Skills, so Codex lists the Skills of its
-       * `.agents/skills` in the prompt (D-234).
-       */
-      readonly skillsListed?: boolean;
     }
 );
 
@@ -257,9 +252,7 @@ export const CODEX_WORKER_DISABLED_FEATURES = [
  * instructions instead), the bundled system Skills, and the multi-agent
  * messages `--disable multi_agent` leaves in. Checked against Codex 0.160,
  * which ignores unknown `skills` keys: re-measure with
- * `codex debug prompt-input` when the qualified version changes. A coding
- * worker whose worktree holds synced Skills keeps the Skills list: the
- * first pair goes.
+ * `codex debug prompt-input` when the qualified version changes.
  */
 export const CODEX_WORKER_PROMPT_ARGUMENTS = [
   "-c",
@@ -277,6 +270,26 @@ export const codexInstructions = (
   const present = parts.filter((part) => part !== undefined);
   return present.length === 0 ? {} : { instructions: present.join("\n\n") };
 };
+
+/**
+ * Names a coding worker's synced Skills in its instructions, since Codex's
+ * own Skills list stays off: that list would also show the person's own
+ * Skills. None without synced Skills (D-234).
+ */
+export const codexSyncedSkillsInstructions = (
+  skills: readonly { readonly description?: string; readonly name: string }[],
+): string | undefined =>
+  skills.length === 0
+    ? undefined
+    : [
+        "# Synced Skills",
+        "",
+        "Your Maia Node synced these Skills into this worktree. Before a task one of them fits, read its `.agents/skills/<name>/SKILL.md` and follow it.",
+        "",
+        ...skills.map(({ description, name }) =>
+          description === undefined ? `- ${name}` : `- ${name}: ${description}`,
+        ),
+      ].join("\n");
 
 /** The profile's instructions as developer instructions, replacing the user's own. */
 const instructionArguments = (
@@ -313,9 +326,7 @@ export const codexWorkerArguments = (
     : CODEX_NEVER_APPROVAL_POLICY,
   "-c",
   'web_search="disabled"',
-  ...(profile.access === "write" && profile.skillsListed === true
-    ? CODEX_WORKER_PROMPT_ARGUMENTS.slice(2)
-    : CODEX_WORKER_PROMPT_ARGUMENTS),
+  ...CODEX_WORKER_PROMPT_ARGUMENTS,
   ...instructionArguments(profile),
   ...disabledMcpServers.flatMap((name) => [
     "-c",

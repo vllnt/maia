@@ -77,6 +77,7 @@ import {
   codexSessionHomeDirectory,
   codexSessionLaunch,
   codexSessionTemporaryDirectory,
+  codexSyncedSkillsInstructions,
   type CodexWorkerProfile,
   type CodexWriteGrants,
 } from "./session-launch.js";
@@ -1109,7 +1110,7 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
     }),
   );
 
-/** The injected worker Skill's instructions for a coding worker or an orchestrator, then its Project's, then its Agent's. */
+/** The injected worker Skill's instructions for a coding worker or an orchestrator, its synced Skills, then its Project's, then its Agent's. */
 const workerInstructions = (
   input: OpenInput,
 ): Pick<CodexWorkerProfile, "instructions"> =>
@@ -1118,6 +1119,7 @@ const workerInstructions = (
     workerSkillInjected(input.preparation?.skills ?? [])
       ? MAIA_WORKER_SKILL.instructions
       : undefined,
+    codexSyncedSkillsInstructions(input.preparation?.syncedSkills ?? []),
     input.activation.projectInstructions,
     input.activation.executor.instruction,
   ]);
@@ -1148,9 +1150,6 @@ const workerProfile = (
         },
         ...workerInstructions(input),
         sandbox,
-        ...((input.preparation?.syncedSkills ?? []).length === 0
-          ? {}
-          : { skillsListed: true }),
       }
     : { access: "read", ...workerInstructions(input), sandbox };
 };
