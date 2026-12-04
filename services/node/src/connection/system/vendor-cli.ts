@@ -78,6 +78,8 @@ export type VendorCliInput = {
   readonly codexWorkerPromptArguments: readonly string[];
   /** The Node's own environment; the CLI gets `HOME`, `LANG`, `LC_ALL`, `PATH` and `USER` from it. */
   readonly environment: Readonly<Record<string, string | undefined>>;
+  /** The Node's own version, which the maia a Session runs must print. */
+  readonly maiaVersion: string;
   /** Searched after the home ones; the default is where system package managers put the CLIs. */
   readonly systemDirectories?: readonly string[];
   /** Per command; the default keeps a whole detect under the Node API deadline. */
@@ -458,22 +460,38 @@ const detectWith = (context: Context) =>
     });
   });
 
+/** What `maia --version` at `path` says against the Node's own version. */
+const sessionCliState = (
+  path: string,
+  nodeVersion: string,
+  result: Option.Option<Run>,
+): SessionCli => {
+  if (Option.isNone(result) || result.value.exitCode !== 0)
+    return { path, state: "broken" };
+  const version = parseVersion(result.value.stdout);
+  if (version === nodeVersion) return { path, state: "ok" };
+  return {
+    nodeVersion,
+    path,
+    state: "mismatched",
+    ...(version === undefined ? {} : { version }),
+  };
+};
+
 /**
- * The first maia on the Node's PATH, the one a Session's shell and its worker
- * MCP server run, and whether `maia --version` succeeds with a Session's
- * variables.
+ * The first maia on the Node's PATH, the one a Session's shell runs, and
+ * whether `maia --version` with a Session's variables succeeds and prints
+ * the Node's own version.
  */
-const sessionCliWith = (context: Context) =>
+const sessionCliWith = (context: Context, nodeVersion: string) =>
   Effect.fn("VendorCli.sessionCli")(function* () {
     const found = yield* onNodePath(context, "maia");
     if (Option.isNone(found)) return { state: "missing" } satisfies SessionCli;
-    const version = yield* run(context, found.value, ["--version"]);
-    return {
-      path: found.value,
-      state: Option.exists(version, ({ exitCode }) => exitCode === 0)
-        ? "ok"
-        : "broken",
-    } satisfies SessionCli;
+    return sessionCliState(
+      found.value,
+      nodeVersion,
+      yield* run(context, found.value, ["--version"]),
+    );
   });
 
 const inheritedEnvironment = (
@@ -544,7 +562,7 @@ export const makeVendorCliService = (
     };
     const readers = yield* Semaphore.make(2);
     const detect = detectWith(context);
-    const sessionCli = sessionCliWith(context);
+    const sessionCli = sessionCliWith(context, input.maiaVersion);
     const cache = yield* Ref.make<ReadonlyMap<string, CachedDigest>>(new Map());
     return {
       detect: (executor, options) =>

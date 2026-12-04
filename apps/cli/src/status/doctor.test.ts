@@ -301,6 +301,26 @@ void test("doctor fails on a broken or missing maia a Session would run, in one 
     missing.stdout,
     /session-cli: failed \(Sessions find no maia on the Node's PATH\); next: install the Maia CLI on the Node's PATH, then restart the Node\n/u,
   );
+  const mismatched = await withSessionCli({
+    nodeVersion: "0.1.0",
+    path: "/opt/old/bin/maia",
+    state: "mismatched",
+    version: "0.0.9",
+  });
+  assert.equal(mismatched.code, 70);
+  assert.match(
+    mismatched.stdout,
+    /session-cli: failed \(the maia Sessions run, \/opt\/old\/bin\/maia, is 0\.0\.9 and this Node is 0\.1\.0\); next: put this Node's maia first on its PATH or remove \/opt\/old\/bin\/maia, then restart the Node\n/u,
+  );
+  const unnamed = await withSessionCli({
+    nodeVersion: "0.1.0",
+    path: "/opt/old/bin/maia",
+    state: "mismatched",
+  });
+  assert.match(
+    unnamed.stdout,
+    /session-cli: failed \(the maia Sessions run, \/opt\/old\/bin\/maia, names no version and this Node is 0\.1\.0\); next: put this Node's maia first/u,
+  );
   const ok = await withSessionCli({ path: "/opt/maia/bin/maia", state: "ok" });
   assert.equal(ok.code, 0);
   assert.match(ok.stdout, /session-cli: ok \(\/opt\/maia\/bin\/maia\)\n/u);

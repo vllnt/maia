@@ -173,13 +173,20 @@ export const connectionDetectParametersEffectSchema = Schema.Struct({
 /**
  * The maia a Session runs, which a request asks for the same way as the
  * upkeep facts: the first one on the Node's PATH, `broken` when
- * `maia --version` fails.
+ * `maia --version` fails and `mismatched` when the version it prints, if
+ * any, differs from the Node's own.
  */
 const sessionCliEffectSchema = Schema.Union([
   Schema.Struct({ state: Schema.Literal("missing") }),
   Schema.Struct({
     path: connectionAbsolutePathEffectSchema,
     state: Schema.Literals(["broken", "ok"]),
+  }),
+  Schema.Struct({
+    nodeVersion: versionEffectSchema,
+    path: connectionAbsolutePathEffectSchema,
+    state: Schema.Literal("mismatched"),
+    version: Schema.optional(versionEffectSchema),
   }),
 ]);
 export const connectionDetectResultEffectSchema = Schema.Struct({

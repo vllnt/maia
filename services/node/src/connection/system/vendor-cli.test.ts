@@ -53,6 +53,7 @@ const detector = (
   makeVendorCliService({
     codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
     environment: nodeEnvironment(fakes, options.path),
+    maiaVersion: "0.1.0",
     systemDirectories: [fakes.system],
     ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
   }).pipe(Effect.provide(platform));
@@ -94,6 +95,33 @@ describe("the maia a Session runs", () => {
         expect(yield* cli.sessionCli()).toEqual({
           path: maia,
           state: "broken",
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "is mismatched when its version is not the Node's, or names none",
+    () =>
+      Effect.gen(function* () {
+        const fakes = yield* vendorFakes;
+        const cli = yield* detector(fakes);
+        const maia = join(fakes.bin, "maia");
+        yield* Effect.promise(() =>
+          writeFile(maia, "#!/bin/sh\necho 0.0.9\n", { mode: 0o755 }),
+        );
+        expect(yield* cli.sessionCli()).toEqual({
+          nodeVersion: "0.1.0",
+          path: maia,
+          state: "mismatched",
+          version: "0.0.9",
+        });
+        yield* Effect.promise(() =>
+          writeFile(maia, "#!/bin/sh\necho hello\n", { mode: 0o755 }),
+        );
+        expect(yield* cli.sessionCli()).toEqual({
+          nodeVersion: "0.1.0",
+          path: maia,
+          state: "mismatched",
         });
       }).pipe(Effect.scoped),
   );
@@ -172,6 +200,7 @@ describe("installed vendor CLI detection", () => {
         const cli = yield* makeVendorCliService({
           codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
           environment: nodeEnvironment(fakes),
+          maiaVersion: "0.1.0",
           systemDirectories: [fakes.system],
         }).pipe(Effect.provide(Layer.mergeAll(platform, spy)));
         const claude = yield* cli.detect("claude-code", { versionOnly: true });

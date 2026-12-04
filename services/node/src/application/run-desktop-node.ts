@@ -1491,6 +1491,7 @@ const acquireVendorCli = (input: RuntimeInput, base: LocalPrerequisites) =>
   makeVendorCliService({
     codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
     environment: executorBase(input, base).environment,
+    maiaVersion: input.options.version ?? "0.0.0",
   }).pipe(Effect.provide(remotePlatformLayer));
 
 /**

@@ -224,6 +224,17 @@ describe("connection.detect", () => {
     expect(parse({ state: "missing" }).sessionCli).toEqual({
       state: "missing",
     });
+    const mismatched = {
+      nodeVersion: "0.1.0",
+      path: "/usr/local/bin/maia",
+      state: "mismatched",
+      version: "0.0.9",
+    };
+    expect(parse(mismatched).sessionCli).toEqual(mismatched);
+    const { version: _version, ...unnamed } = mismatched;
+    expect(parse(unnamed).sessionCli).toEqual(unnamed);
+    expect(() => parse({ ...mismatched, version: "hello world" })).toThrow();
+    expect(() => parse({ ...mismatched, nodeVersion: undefined })).toThrow();
     expect(() => parse({ state: "fine" })).toThrow();
     expect(() => parse({ path: "/x/maia", state: "missing" })).toThrow();
     expect(() => parse({ state: "ok" })).toThrow();
