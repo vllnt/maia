@@ -22,7 +22,7 @@ By default the Node reads through the GitHub CLI (`gh`) that is signed in on the
    host_authority = "enabled"
    ```
 
-The Node runs `gh` as a subprocess with a short list of environment variables (`PATH`, `HOME`, the locale and the variables `gh` finds its stored sign-in with), never a token variable, and never asks `gh` for its token. Each command is a read (`gh api --method GET`), bounded in bytes and time.
+The Node runs `gh` as a subprocess with a short list of environment variables (`PATH`, `HOME`, the locale and the variables `gh` finds its stored sign-in with), never a token variable, and never asks `gh` for its token. Each command is a read, bounded in bytes and time: a `gh api --method GET`, or a `gh api graphql` query, never a mutation, for the [Workspace's pull request and issue lists](./session-worktrees.mdx#read-the-repositorys-pull-requests-and-issues).
 
 ## Link and watch a pull request
 
