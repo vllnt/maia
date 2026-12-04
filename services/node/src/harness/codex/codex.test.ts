@@ -254,17 +254,19 @@ process.stdin.on("data", (chunk) => {
 });
 `;
 
-const hostNodeEnvironment = Object.fromEntries([
-  ["CODEX_HOME", "/home/user/other-codex"],
-  ["GH_TOKEN", "gh-token"],
-  ["HOME", "/home/user"],
-  ["MAIA_NODE_TOKEN", "operator-bearer"],
-  ["MAIA_PORTS", "41003"],
-  ["OPENAI_API_KEY", "openai-key"],
-  ["PATH", "/usr/bin:/bin"],
-  ["TMPDIR", "/tmp/user"],
-  ["USER", "user"],
-]);
+/** The Node's environment; its PATH leads to the stand-in `maia`, as an installed Node's does. */
+const hostNodeEnvironment = (): Record<string, string> =>
+  Object.fromEntries([
+    ["CODEX_HOME", "/home/user/other-codex"],
+    ["GH_TOKEN", "gh-token"],
+    ["HOME", "/home/user"],
+    ["MAIA_NODE_TOKEN", "operator-bearer"],
+    ["MAIA_PORTS", "41003"],
+    ["OPENAI_API_KEY", "openai-key"],
+    ["PATH", `${binDirectory}:/usr/bin:/bin`],
+    ["TMPDIR", "/tmp/user"],
+    ["USER", "user"],
+  ]);
 
 type HostRun = {
   readonly activation?: Partial<ExecutorSessionActivationInput>;
@@ -320,7 +322,7 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
             ...input.activation,
           },
           dependencies: {
-            environment: hostNodeEnvironment,
+            environment: hostNodeEnvironment(),
             fileSystem,
             maiaVersion: "0.0.0",
             manager: makeTestProcessResourceManager().manager,
@@ -346,7 +348,10 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
             sessionCredential: (sessionId) =>
               Effect.sync(() => {
                 hostCredentialCalls.push(sessionId);
-                return { ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43) };
+                return {
+                  ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
+                  ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+                };
               }),
             ...input.dependencies,
           },
@@ -598,9 +603,14 @@ const launchedOnLinux = async (request: ProcessResourceLaunchRequest) => {
 };
 
 describe("host-authority Codex launch", () => {
-  it("starts the plain app-server with the user's configuration, a thread at full access and no Maia overrides", async () => {
+  it("starts the app-server with the user's configuration plus Maia's worker MCP server, and a thread at full access", async () => {
     const { argv, requests } = await launchHost();
-    expect(argv).toEqual(["app-server", "--stdio"]);
+    expect(argv).toEqual([
+      "app-server",
+      "--stdio",
+      "-c",
+      expect.stringMatching(/^mcp_servers\.maia_worker=\{command="\/bin\/sh"/u),
+    ]);
     expect(requests.map((request) => request.method)).not.toContain(
       "mcpServerStatus/list",
     );
@@ -612,19 +622,21 @@ describe("host-authority Codex launch", () => {
       cwd: directory,
       sandbox: "danger-full-access",
     });
-    expect(hostCredentialCalls).toEqual([]);
+    expect(hostCredentialCalls).toContain("session_codex_host");
   });
 
-  it("gives the child the allow-list only, never a Maia variable, credential or ambient account folder", async () => {
+  it("gives the child the allow-list and its own Session credential, never the operator's bearer or an ambient account folder", async () => {
     const { env } = await launchHost();
-    expect(Object.keys(env).filter((key) => key.startsWith("MAIA_"))).toEqual(
-      [],
-    );
+    expect(
+      Object.keys(env)
+        .filter((key) => key.startsWith("MAIA_"))
+        .toSorted(),
+    ).toEqual(["MAIA_NODE_ORIGIN", "MAIA_SESSION_CREDENTIAL"]);
     expect(env).toMatchObject(
       Object.fromEntries([
         ["GH_TOKEN", "gh-token"],
         ["HOME", "/home/user"],
-        ["PATH", "/usr/bin:/bin"],
+        ["PATH", `${binDirectory}:/usr/bin:/bin`],
         ["TMPDIR", "/tmp/user"],
         ["USER", "user"],
       ]),
@@ -646,14 +658,14 @@ describe("host-authority Codex launch", () => {
     const launch = await launchHost({
       dependencies: {
         environment: Object.fromEntries([
-          ...Object.entries(hostNodeEnvironment),
+          ...Object.entries(hostNodeEnvironment()),
           ["HOME", home],
         ]),
       },
       endpoint: { credential: "cli-config", host: "proxy.example.test" },
     });
     expect(launch.config).toBe(config);
-    expect(launch.argv).toEqual(["app-server", "--stdio"]);
+    expect(launch.argv.slice(0, 2)).toEqual(["app-server", "--stdio"]);
     expect(launch.env.HOME).toBe(home);
     expect(
       Object.keys(launch.env).filter((key) =>

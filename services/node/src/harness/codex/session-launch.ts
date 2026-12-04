@@ -456,6 +456,17 @@ const launchEnvironment = (input: LaunchInput): NodeJS.ProcessEnv => ({
 const codexModelArguments = (model: string | undefined): readonly string[] =>
   model === undefined ? [] : ["-c", `model=${JSON.stringify(model)}`];
 
+/** Maia's worker MCP server, required, with the Session credential's variables passed to it by name. */
+const workerMcpArguments = (
+  workerMcp: undefined | WorkerMcpLaunch,
+): readonly string[] =>
+  workerMcp === undefined
+    ? []
+    : [
+        "-c",
+        `mcp_servers.${WORKER_MCP_SERVER}={command=${JSON.stringify(workerMcp.command)},args=${JSON.stringify(workerMcp.args)},env_vars=${JSON.stringify(WORKER_MCP_ENVIRONMENT)},enabled=true,required=true,enabled_tools=${JSON.stringify(WORKER_MCP_TOOLS)}}`,
+      ];
+
 const appServerArguments = (input: LaunchInput): readonly string[] => [
   ...input.prefixArguments,
   "app-server",
@@ -464,12 +475,7 @@ const appServerArguments = (input: LaunchInput): readonly string[] => [
   ...(input.gateway === undefined
     ? codexModelArguments(input.activation.executor.model)
     : codexGatewayArguments(input.gateway)),
-  ...(input.workerMcp === undefined
-    ? []
-    : [
-        "-c",
-        `mcp_servers.${WORKER_MCP_SERVER}={command=${JSON.stringify(input.workerMcp.command)},args=${JSON.stringify(input.workerMcp.args)},env_vars=${JSON.stringify(WORKER_MCP_ENVIRONMENT)},enabled=true,required=true,enabled_tools=${JSON.stringify(WORKER_MCP_TOOLS)}}`,
-      ]),
+  ...workerMcpArguments(input.workerMcp),
 ];
 
 export const codexSessionLaunch = (input: LaunchInput): CodexSessionLaunch => ({
@@ -508,24 +514,33 @@ export const codexHostApprovalPolicy = (
 };
 
 /**
- * A host-authority app-server: no profile, feature, MCP, prompt or worker
+ * A host-authority app-server: no profile, feature, prompt or worker
  * override, so Codex runs with the user's own configuration plus the model
- * the Session names. The thread's sandbox and approval policy ride
- * `thread/start` and `thread/resume`.
+ * the Session names and, when the launch has them, Maia's worker MCP server
+ * and the Session's own credential, as a sandboxed Session gets them. The
+ * thread's sandbox and approval policy ride `thread/start` and
+ * `thread/resume`.
  */
 export const codexHostLaunch = (input: {
   readonly activation: ExecutorSessionActivationInput;
   readonly base: Readonly<NodeJS.ProcessEnv>;
   readonly executable: string;
   readonly prefixArguments: readonly string[];
+  /** The Session's own credential and the Node origin; never the operator's bearer. */
+  readonly sessionCredential?: Readonly<Record<string, string>>;
+  readonly workerMcp?: WorkerMcpLaunch;
 }): CodexSessionLaunch => ({
   arguments_: [
     ...input.prefixArguments,
     "app-server",
     "--stdio",
     ...codexModelArguments(input.activation.executor.model),
+    ...workerMcpArguments(input.workerMcp),
   ],
-  environment: hostAuthorityEnvironment(input.base),
+  environment: {
+    ...hostAuthorityEnvironment(input.base),
+    ...input.sessionCredential,
+  },
   executable: input.executable,
   maximumMemoryBytes: executorSessionMemoryBytes(input.activation),
   owner: {
