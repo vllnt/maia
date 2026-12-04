@@ -1,5 +1,6 @@
+import type { StatusTone } from "@maiaos/client-core/status-tone";
+
 import type { WorkspaceRole } from "../../../people";
-import type { Tone } from "../..";
 import { countText, relativeText } from "../..";
 
 import { type Member, ROLE_LABEL, type Team } from "..";
@@ -68,14 +69,14 @@ export const roleLockText = (
 export const stateChip = ({
   state,
 }: Pick<Member, "state">):
-  undefined | { readonly label: string; readonly tone: Tone } => {
+  undefined | { readonly label: string; readonly tone: StatusTone } => {
   if (state === "active") return undefined;
   const label = {
     invited: "Invited",
     revoked: "Invite revoked",
     suspended: "Suspended",
   }[state];
-  return { label, tone: "muted" };
+  return { label, tone: "off" };
 };
 
 /** When the member was last around, or how long ago the invite went out. */

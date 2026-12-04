@@ -1,4 +1,8 @@
 import {
+  EXECUTOR_READINESS,
+  executorReadinessOf,
+} from "@maiaos/client-core/status-tone";
+import {
   type ConnectionDetectResult,
   connectionSystemConfirmParametersSchema,
   type ConnectionSystemConfirmResult,
@@ -27,6 +31,7 @@ import {
   reportError,
   requestedTwoPhaseMode,
   requirePositionals,
+  toneText,
   TWO_PHASE_FLAGS,
   writeSuccess,
 } from "../command-line/index.js";
@@ -145,15 +150,33 @@ const upkeepText = ({ upkeep }: DetectedExecutor): readonly string[] => {
   ];
 };
 
-const detectedText = (item: DetectedExecutor): string => {
-  if (!item.binary.found) return `${item.executor}: not installed\n`;
+/** Where the CLI stands with Maia, in the words and tone the web app shows. */
+const readinessText = (item: DetectedExecutor, color: boolean): string => {
+  const { label, tone } =
+    EXECUTOR_READINESS[
+      executorReadinessOf({
+        ...(item.connection === undefined
+          ? {}
+          : { account: { usable: item.connection.state === "enabled" } }),
+        approved: item.executableApproved,
+        customEndpoint: item.auth === "custom-endpoint",
+        installed: item.binary.found,
+        updateAvailable: item.upkeep?.proposal?.kind === "update-available",
+      })
+    ];
+  return toneText(label, tone, color);
+};
+
+const detectedText = (item: DetectedExecutor, color: boolean): string => {
+  if (!item.binary.found)
+    return `${item.executor}: ${readinessText(item, color)}\n`;
   const { onNodePath, path, version } = item.binary;
   const account =
     item.connection === undefined
       ? "no system-default account"
       : `account ${item.connection.name} (${item.connection.state})`;
   return [
-    `${item.executor} ${version ?? "(version unknown)"} ${path}${onNodePath ? "" : " (not on the Node's PATH)"}`,
+    `${item.executor} ${version ?? "(version unknown)"} ${path}${onNodePath ? "" : " (not on the Node's PATH)"}: ${readinessText(item, color)}`,
     `  ${signIn(item)}; ${account}; executable ${item.executableApproved ? "approved" : "not approved"}`,
     ...(item.endpoint?.credential === "helper" && item.connection === undefined
       ? [
@@ -208,7 +231,9 @@ export const runConnectionDetect = (
     write(
       context,
       { command: "connection.detect", result: markDetected(detected) },
-      detected.executors.map(detectedText).join(""),
+      detected.executors
+        .map((item) => detectedText(item, context.io.color === true))
+        .join(""),
     );
     return 0;
   }).pipe(Effect.catch(reportSetupFailure(context)));

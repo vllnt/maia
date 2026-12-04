@@ -18,8 +18,8 @@ import {
   SECONDARY,
   shortId,
   SWITCH,
-  TONE_TEXT,
 } from "../settings";
+import { TONE_TEXT } from "../settings";
 
 import { MISSING } from "./gaps";
 import { type InstructionStack, type Layer, type Level, LEVELS } from "./model";
@@ -92,7 +92,7 @@ export const StackBlock = ({ stack }: { readonly stack: InstructionStack }) => (
         FOOT,
         "tabular-nums",
         META_TEXT,
-        stack.over ? TONE_TEXT.failed : MUTED,
+        stack.over ? TONE_TEXT.broken : MUTED,
       )}
     >
       {kib(stack.totalBytes)}/{kib(stack.capBytes)} KiB from the levels the Node

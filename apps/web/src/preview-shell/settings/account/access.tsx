@@ -17,9 +17,9 @@ import {
 } from "./identity";
 import { SignOutDialog } from "./sign-out";
 
+import { StatusChip } from "..";
 import {
   Block,
-  Chip,
   formatInstant,
   hasParts,
   Item,
@@ -33,7 +33,6 @@ import {
   SECONDARY,
   type WithParts,
 } from "..";
-
 /** What the account pages read: who signed in, the paired devices and the Node. */
 type AccountData = WithParts<"context" | "node" | "pairings">;
 
@@ -66,7 +65,7 @@ const DeviceItem = ({
           {meta}
         </p>
       </div>
-      <Chip tone={state.tone}>{state.label}</Chip>
+      <StatusChip tone={state.tone}>{state.label}</StatusChip>
     </Item>
   );
 };

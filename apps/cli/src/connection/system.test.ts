@@ -5,6 +5,7 @@ import test from "node:test";
 import { Effect } from "effect";
 
 import { type CliIo, makeCli } from "../index.js";
+import { testEnvironment } from "../testing/cli.js";
 import {
   scriptedConnection,
   scriptedConnector,
@@ -143,13 +144,14 @@ const fixture = (
     readonly answer?: string;
     readonly interactive?: boolean;
     readonly stdin?: string;
+    readonly stdoutIsTerminal?: boolean;
   } = {},
 ) => {
   const out: string[] = [];
   const error: string[] = [];
   const asked: string[] = [];
   const requests: unknown[] = [];
-  const { answer, interactive = false, stdin } = terminal;
+  const { answer, interactive = false, stdin, stdoutIsTerminal } = terminal;
   const io: CliIo = {
     /** Outside a Git repository, so the plan has no Project step. */
     cwd: tmpdir(),
@@ -166,6 +168,7 @@ const fixture = (
     stdout: (text) => {
       out.push(text);
     },
+    ...(stdoutIsTerminal === undefined ? {} : { stdoutIsTerminal }),
   };
   const transport = scriptedTransport((payload) => {
     const method = (payload as { readonly method: string }).method;
@@ -189,6 +192,14 @@ const fixture = (
     out,
     requests,
     run: (argv: readonly string[]) => Effect.runPromise(cli(argv, "0.0.0", io)),
+    /** Runs with these variables and nothing ambient, such as `NO_COLOR`. */
+    runWith: (
+      argv: readonly string[],
+      variables: readonly (readonly [string, string])[],
+    ) =>
+      Effect.runPromise(
+        cli(argv, "0.0.0", io).pipe(Effect.provide(testEnvironment(variables))),
+      ),
   };
 };
 
@@ -201,11 +212,11 @@ void test("connection detect prints kinds, versions and hosts, never an account"
   assert.equal(
     text.out.join(""),
     [
-      "claude-code 2.1.287 /Users/example/.local/bin/claude",
+      "claude-code 2.1.287 /Users/example/.local/bin/claude: Found, not approved",
       "  custom endpoint proxy.example.test (credential helper); no system-default account; executable not approved",
       "  next: 'maia setup' uses it with the CLI's own config; Maia keeps no key",
       `  for worker Sessions: ${gatewayHint}`,
-      "codex-cli 0.160.0 /Users/example/.local/bin/codex",
+      "codex-cli 0.160.0 /Users/example/.local/bin/codex: Found, not approved",
       "  signed in (chatgpt); no system-default account; executable not approved",
       "",
     ].join("\n"),
@@ -225,6 +236,34 @@ void test("connection detect prints kinds, versions and hosts, never an account"
       },
     },
   });
+});
+
+void test("connection detect colours a status word on a terminal, never with NO_COLOR, a pipe or --json", async () => {
+  const yellow = "\u001B[33mFound, not approved\u001B[0m";
+  const runs = await Promise.all(
+    (
+      [
+        [true, [], ["connection", "detect"]],
+        [true, [["NO_COLOR", "1"]], ["connection", "detect"]],
+        [false, [], ["connection", "detect"]],
+        [true, [], ["--json", "connection", "detect"]],
+      ] as const
+    ).map(async ([stdoutIsTerminal, variables, argv]) => {
+      const run = fixture(
+        { ["connection.detect"]: detected },
+        { stdoutIsTerminal },
+      );
+      assert.equal(await run.runWith(argv, variables), 0);
+      return run.out.join("").includes("\u001B[");
+    }),
+  );
+  assert.deepEqual(runs, [true, false, false, false]);
+  const coloured = fixture(
+    { ["connection.detect"]: detected },
+    { stdoutIsTerminal: true },
+  );
+  await coloured.runWith(["connection", "detect"], []);
+  assert.ok(coloured.out.join("").includes(`claude: ${yellow}`));
 });
 
 void test("setup --yes previews, then confirms the exact preview", async () => {
@@ -1065,7 +1104,14 @@ const blockedUpdate = (reason: string, hint?: string) =>
   });
 
 void test("connection update says why nothing changed, and bad input sends nothing", async () => {
-  const update = ["connection", "update", "claude-code", "--yes"];
+  const update = [
+    "connection",
+    "update",
+    "claude-code",
+    "--command-id",
+    "command_update",
+    "--yes",
+  ];
   const current = blockedUpdate("no-eligible-version");
   assert.equal(await current.run(update), 0);
   assert.match(current.out.join(""), /at least 7 days old; nothing changed/u);

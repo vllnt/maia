@@ -24,3 +24,4 @@ export {
   withNextPage,
   withPrunedHistory,
 } from "./rows.js";
+export { colorOn, toneText } from "./tone.js";

@@ -485,8 +485,8 @@ describe("Waiting", () => {
       new RegExp(`class="([^"]*)" title="${line}">${line}<`, "u").exec(
         html,
       )?.[1];
-    expect(reason("Failed")).toContain("--status-failed-text");
-    expect(reason("Asked you a question")).toContain("--status-needs-you");
+    expect(reason("Failed")).toContain("--destructive");
+    expect(reason("Asked you a question")).toContain("--warning");
     expect(reason("Failed")).not.toMatch(/\bhidden\b/u);
   });
 });

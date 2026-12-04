@@ -3,6 +3,7 @@ import { MessageCircle } from "lucide-react";
 
 import { STATE_WORDS } from "../../../words";
 import { AsciiSpinner } from "../../ascii";
+import { TONE_TEXT } from "../../settings";
 import {
   FOCUS_RING,
   HOVER,
@@ -22,11 +23,11 @@ const STATE: Readonly<
   Record<AgentState, { readonly dot: string; readonly words: string }>
 > = {
   idle: {
-    dot: "border-[1.5px] border-[oklch(var(--status-ring))]",
+    dot: `border-[1.5px] border-current ${TONE_TEXT.off}`,
     words: STATE_WORDS.ready,
   },
   "needs-you": {
-    dot: "bg-[oklch(var(--status-needs-you))]",
+    dot: `bg-current ${TONE_TEXT["needs-you"]}`,
     words: STATE_WORDS.needsYou,
   },
   working: { dot: "", words: STATE_WORDS.working },
@@ -39,12 +40,12 @@ const TONE: Readonly<
   Record<Waiting["tone"], { readonly dot: string; readonly text: string }>
 > = {
   failed: {
-    dot: "bg-[oklch(var(--status-failed))]",
-    text: "text-[oklch(var(--status-failed-text))]",
+    dot: `bg-current ${TONE_TEXT.broken}`,
+    text: TONE_TEXT.broken,
   },
   "needs-you": {
     dot: STATE["needs-you"].dot,
-    text: "text-[oklch(var(--status-needs-you))]",
+    text: TONE_TEXT["needs-you"],
   },
 };
 

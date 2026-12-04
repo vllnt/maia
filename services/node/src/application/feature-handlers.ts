@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type {
   LocalNodeRequestPayload,
@@ -63,6 +65,7 @@ import {
   executeProjectWorkspaceContainerRequest,
   executeProjectWorkspaceRequest,
 } from "../project-workspace/application/index.js";
+import { discoverProjects } from "../project-workspace/discovery/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import { executeProviderRequest } from "../provider/index.js";
 import { executeReachRequest } from "../reach/index.js";
@@ -769,6 +772,14 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     executePresentationRequest(services, request, context.invocationCredential),
   principal: (services, request, context) =>
     executePrincipalRequest(services, request, context.invocationCredential),
+  projectDiscovery: (services, request) =>
+    discoverProjects(
+      {
+        home: homedir(),
+        registeredRootKeys: services.database.listRepositoryRootKeys(),
+      },
+      request.parameters,
+    ).pipe(Effect.provide(NodeFileSystem.layer)),
   projectGuard: (services, request) =>
     executeProjectGuardRequest(services.database, request),
   projectInstructions: (services, request, context) =>

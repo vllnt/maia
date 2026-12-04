@@ -185,6 +185,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "project.context.show",
   "project.create.confirm",
   "project.create.preview",
+  "project.discover",
   "project.guard.confirm",
   "project.guard.preview",
   "project.guard.show",

@@ -237,6 +237,20 @@ describe("pairing credential request executor", () => {
     expect(calls.delegate).toEqual(["node.status", "workspace.context.show"]);
   });
 
+  it("keeps a read about the host's folders from a reader, a bot's included, and lets an operator run it", async () => {
+    const discover = envelope({ method: "project.discover", parameters: {} });
+    const readerRun = fixture(reader);
+    const denied = await readerRun.refused(discover);
+    expect(denied.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+    expect(denied.message).toBe(
+      "The reader role of this pairing credential does not allow project.discover.",
+    );
+    expect(readerRun.calls.delegate).toEqual([]);
+    const operatorRun = fixture(operator);
+    await operatorRun.run(discover);
+    expect(operatorRun.calls.delegate).toEqual(["project.discover"]);
+  });
+
   it.each([
     ["reader", reader],
     ["operator", operator],

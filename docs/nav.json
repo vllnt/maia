@@ -3,11 +3,13 @@
     "id": "getting-started",
     "pages": [
       "getting-started/quick-start",
+      "getting-started/find-repositories",
       "getting-started/install",
       "getting-started/setup-from-a-file",
       "getting-started/install-a-coding-cli",
       "getting-started/routines",
       "getting-started/settings",
+      "getting-started/status-colours",
       "getting-started/node-settings",
       "getting-started/serve-the-panel",
       "getting-started/control-updates",
