@@ -176,9 +176,7 @@ test.describe(
           "title",
           `${busy}\n${words}`,
         );
-        await expect(waiting.getByText(busy)).toHaveClass(
-          /--status-failed-text/u,
-        );
+        await expect(waiting.getByText(busy)).toHaveClass(/--destructive/u);
         await showPanel(page);
         await expect(
           rowOf(page, titleOf("broken")).getByText(busy),
@@ -202,7 +200,7 @@ test.describe(
           exact: true,
         });
         await expect(reason).toBeVisible();
-        await expect(reason).toHaveClass(/--status-needs-you/u);
+        await expect(reason).toHaveClass(/--warning/u);
         await waiting.getByRole("link").or(waiting.getByRole("button")).click();
         await expect(page).toHaveURL(
           new RegExp(`/s/${idOf(await seededOf(), "question")}`, "u"),

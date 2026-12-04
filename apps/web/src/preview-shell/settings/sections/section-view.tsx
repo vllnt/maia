@@ -7,7 +7,9 @@ import type { ComponentProps, ReactNode } from "react";
 import { InstructionsLive, SkillsLive } from "../../../shell-data/skills";
 import { WebhooksLive } from "../../../shell-data/webhooks";
 import { NotificationsSection } from "../../attention";
+import { useFrameReload } from "../../frame";
 import { NotOffered } from "../../frame-pages";
+import { FoundRepositories } from "../../new-project";
 import { UsageOf } from "../../usage-slot";
 import { AccountSection, SignInSection } from "../account";
 import { LoadingState } from "../states";
@@ -214,7 +216,7 @@ const VIEWS: Readonly<Record<SectionId, View>> = {
   ),
   workspace: (data) => (
     <>
-      <WorkspaceSection data={data} />
+      <WorkspaceSection data={data} found={<FoundProjects />} />
       <NotYet
         ops={[]}
         proposed={[
@@ -247,6 +249,12 @@ const VIEWS: Readonly<Record<SectionId, View>> = {
       />
     </>
   ),
+};
+
+/** The repositories the Node found, under the Workspace's Projects; adding some reads the Node again. */
+const FoundProjects = () => {
+  const reload = useFrameReload();
+  return <FoundRepositories onAdded={() => reload?.()} />;
 };
 
 /** One section as its page: the heading, then the blocks of its view. */
