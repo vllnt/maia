@@ -216,13 +216,23 @@ const useArchiveOpen = (chat: CentreChat | undefined, route: Route) => {
 
 type NodeActions = Pick<
   ConversationProps,
-  "onCancelQueued" | "onReload" | "onSend" | "onStop"
+  "attachments" | "onCancelQueued" | "onReload" | "onSend" | "onStop"
 >;
 
 /** The conversation's Node actions on `route`: send, stop, remove a queued message, and read again after a failed read. */
 const useNodeActions = (route: Route): NodeActions => {
-  const { cancelQueued, reload, send, stop } = usePreviewStore();
+  const { attachments, cancelQueued, reload, send, stop } = usePreviewStore();
   return {
+    ...(attachments === undefined
+      ? {}
+      : {
+          attachments: {
+            policy: (onPolicy) => {
+              attachments.policy(route, onPolicy);
+            },
+            read: attachments.read,
+          },
+        }),
     ...(cancelQueued === undefined
       ? {}
       : {

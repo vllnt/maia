@@ -46,6 +46,54 @@ describe("native history mapping", () => {
     ).toBeUndefined();
   });
 
+  it("counts the images a person's message carried, for Claude and Codex", () => {
+    const image = {
+      source: {
+        data: "iVBORw0KGgo=",
+        ["media_type"]: "image/png",
+        type: "base64",
+      },
+      type: "image",
+    };
+    expect(
+      claudeHistoryMessage(0, {
+        message: {
+          content: [{ text: "Look", type: "text" }, image, image],
+          role: "user",
+        },
+        type: "user",
+      }),
+    ).toEqual({
+      images: 2,
+      index: 0,
+      role: "user",
+      text: "Look",
+      truncated: false,
+    });
+    expect(
+      codexHistoryMessage(1, {
+        content: [
+          { text: "Look", type: "text" },
+          { type: "image", url: "data:image/png;base64,iVBORw0KGgo=" },
+          { path: "shot.png", type: "localImage" },
+        ],
+        type: "userMessage",
+      }),
+    ).toEqual({
+      images: 2,
+      index: 1,
+      role: "user",
+      text: "Look",
+      truncated: false,
+    });
+    expect(
+      codexHistoryMessage(2, {
+        content: [{ text: "Plain", type: "text" }],
+        type: "userMessage",
+      }),
+    ).toEqual({ index: 2, role: "user", text: "Plain", truncated: false });
+  });
+
   it("bounds long text and marks it", () => {
     const long = claudeHistoryMessage(0, {
       message: { content: "x".repeat(5000) },

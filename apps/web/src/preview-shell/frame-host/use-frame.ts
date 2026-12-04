@@ -92,6 +92,9 @@ export const useLocalData = (route: Route | undefined) => {
         text: "This page is not connected to a Node that holds this conversation.",
       });
     },
+    ...(source?.attachments === undefined
+      ? {}
+      : { attachments: source.attachments }),
     ...(source?.cancelQueued === undefined
       ? {}
       : { cancelQueued: source.cancelQueued }),

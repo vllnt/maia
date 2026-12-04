@@ -2,7 +2,12 @@ import { nextCompactId } from "@maiaos/client-core/id-generator";
 import type { Session } from "@maiaos/sdk";
 import { Effect } from "effect";
 
-import { confirmSteer, previewSteer, queueMessage } from "../../composer";
+import {
+  confirmSteer,
+  type MessageFile,
+  previewSteer,
+  queueMessage,
+} from "../../composer";
 import {
   type Connection,
   readNode,
@@ -95,6 +100,7 @@ const activeTurnOf = (sessionId: string) =>
   );
 
 type Message = {
+  readonly attachments: readonly MessageFile[];
   readonly commandId: string;
   readonly revision: string;
   readonly sessionId: string;
@@ -108,6 +114,8 @@ type Message = {
  */
 const steer = (message: Message) =>
   Effect.gen(function* () {
+    // A steer carries text alone: files reach the running turn as a `now` send (D-437).
+    if (message.attachments.length > 0) return yield* sendNow(message);
     const active = yield* activeTurnOf(message.sessionId);
     if (active === undefined) return yield* queue(message);
     const preview = yield* previewSteer(
@@ -126,21 +134,46 @@ const queue = ({ commandId, ...message }: Message) =>
   );
 
 /**
+ * A message with files for the running turn: `turn.send` with `delivery:
+ * "now"`. The Node takes it into the turn where the executor can, and
+ * otherwise interrupts the turn and runs the message next.
+ */
+const sendNow = ({ commandId, ...message }: Message) =>
+  queueMessage({ ...message, delivery: "now" }, commandId).pipe(
+    Effect.map(({ turn }): Delivery =>
+      turn.state === "queued" ? "queued" : "steered",
+    ),
+  );
+
+/**
  * Sends a message to a Session under one command id: `turn.send`, which
  * starts a turn or queues behind the running one, or a steer of the running
  * turn. A retry keeps the id and reads the Session's revision again.
  */
 export const deliver = (
   session: Pick<Session, "id" | "revision">,
-  text: string,
-  mode: SendMode,
+  {
+    attachments = [],
+    mode,
+    text,
+  }: {
+    readonly attachments?: readonly MessageFile[];
+    readonly mode: SendMode;
+    readonly text: string;
+  },
 ) =>
   keepingCommand((commandId, retry) =>
     Effect.gen(function* () {
       const revision = retry
         ? yield* revisionNow(session.id)
         : session.revision;
-      const message = { commandId, revision, sessionId: session.id, text };
+      const message = {
+        attachments,
+        commandId,
+        revision,
+        sessionId: session.id,
+        text,
+      };
       return yield* mode === "steer" ? steer(message) : queue(message);
     }),
   );
@@ -255,20 +288,21 @@ export type Sent = Delivery | StartedSession;
 export const messageTo = (
   target: Target,
   text: string,
-  {
-    mode,
-    starts,
-  }: {
+  options: {
+    /** Files for a turn of a Session; a start carries none. */
+    readonly attachments?: readonly MessageFile[];
     readonly mode: SendMode;
     readonly starts: readonly SessionCreateFields[];
   },
 ): Effect.Effect<Sent, Retriable<Sent>, Connection> => {
+  const { starts } = options;
+  const turn = { ...options, text };
   const startOf =
     (projectId: string) =>
     (fields: SessionCreateFields): Start => ({ ...fields, projectId, text });
   switch (target.kind) {
     case "session":
-      return deliver(target.entry.session, text, mode);
+      return deliver(target.entry.session, turn);
     case "new": {
       const each = starts.map(startOf(target.projectId));
       return each.length === 1 && each[0] !== undefined
@@ -278,6 +312,6 @@ export const messageTo = (
     case "manager":
       return target.manager === undefined
         ? resuming(startOf(target.projectId)(starts[0] ?? {}), startManager)
-        : deliver(target.manager.session, text, mode);
+        : deliver(target.manager.session, turn);
   }
 };

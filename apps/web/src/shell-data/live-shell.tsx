@@ -1,6 +1,13 @@
 "use client";
 
-import { memo, type ReactNode, useEffect, useMemo, useState } from "react";
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
 import {
   BOARD_AGGREGATE_TYPE,
@@ -24,6 +31,7 @@ import {
   useBootScreen,
   useCommand,
   useFollowed,
+  useHost,
   useLiveSource,
   useReconnecting,
   useSignInState,
@@ -31,6 +39,7 @@ import {
   windowFocus,
 } from "../host";
 import {
+  type AttachmentPort,
   pathOf,
   type Route,
   routeOfSegments,
@@ -79,6 +88,7 @@ import {
   shellDataOf,
   workspacesOf,
 } from "./assemble";
+import { NO_SESSION_YET, readAttachmentPolicy, readFiles } from "./attachments";
 import { executorOf } from "./catalog";
 import { LiveChanges } from "./changes";
 import { startGoal, stopTurn } from "./commands";
@@ -439,8 +449,15 @@ const goalSourceOf = ({
   };
 };
 
+/** Runs a program that never fails in the page's runtime and hands its value on. */
+type Fork = <TValue>(
+  program: Effect.Effect<TValue, never, Connection>,
+  onDone: (value: TValue) => void,
+) => void;
+
 type SourceParts = {
   readonly command: Command<unknown>;
+  readonly fork: Fork;
   readonly live: LiveSnapshot;
   /** The picker's offer from the Node; absent keeps the snapshot's. */
   readonly offer?: PickerOffer;
@@ -491,7 +508,7 @@ const sendWith =
   (
     on: Route,
     text: string,
-    { mode = "queue", onOutcome, start }: SendOptions = {},
+    { attachments = [], mode = "queue", onOutcome, start }: SendOptions = {},
   ): boolean => {
     const reached = targetOf(on, live);
     if (reached === undefined || text.trim() === "") return false;
@@ -526,12 +543,55 @@ const sendWith =
     };
     run(
       messageTo(reached, text, {
+        attachments,
         mode,
         starts: start?.starts ?? [executor === undefined ? {} : { executor }],
       }),
     );
     return true;
   };
+
+/** What a route's Session takes, and a reader for the files a person picks. */
+const attachmentPortOf = (fork: Fork, live: LiveSnapshot): AttachmentPort => ({
+  policy: (on, onPolicy) => {
+    const id = transcriptIdOf(targetOf(on, live));
+    if (id === undefined) onPolicy({ status: "failed", text: NO_SESSION_YET });
+    else fork(readAttachmentPolicy(id), onPolicy);
+  },
+  read: (files, onRead) => {
+    fork(readFiles(files), onRead);
+  },
+});
+
+/**
+ * The page's command, and a fork that runs never-failing programs in the
+ * page's runtime, one fiber each, so no read drops another's answer.
+ */
+const useCommands = () => {
+  const command = useCommand<unknown>();
+  const { runtime } = useHost();
+  const fork = useCallback<Fork>(
+    (program, onDone) => {
+      runtime.runFork(
+        program.pipe(
+          Effect.flatMap((value) =>
+            Effect.sync(() => {
+              onDone(value);
+            }),
+          ),
+        ),
+      );
+    },
+    [runtime],
+  );
+  return { command, fork };
+};
+
+/** The shell's source over one snapshot, with the reader of files a message carries. */
+const sourceWithFiles = (parts: SourceParts): ShellSource => ({
+  ...sourceOf(parts),
+  attachments: attachmentPortOf(parts.fork, parts.live),
+});
 
 /** The shell's source over one snapshot: each Workspace's data from the Node, and the commands. */
 const sourceOf = ({
@@ -760,7 +820,7 @@ const LiveSource = memo(function LiveSource({
   const thread = useGoalThread(live, goalIdOf(useShellPath()));
   const reading = useSettingsReads(route?.kind === "settings");
   const offer = usePickerOffer(signIn === "signed-in");
-  const command = useCommand<unknown>();
+  const { command, fork } = useCommands();
   const started = useStarted();
   const ready = status === "ready" ? live : undefined;
   const workspaceId = ready === undefined ? "" : workspaceIn(route, ready);
@@ -797,8 +857,9 @@ const LiveSource = memo(function LiveSource({
                   workspaceId,
                 }),
               }),
-          source: sourceOf({
+          source: sourceWithFiles({
             command,
+            fork,
             live: ready,
             ...(offer === undefined ? {} : { offer }),
             refresh,
