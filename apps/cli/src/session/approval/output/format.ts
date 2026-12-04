@@ -34,13 +34,13 @@ const indent = (text: string): string =>
     .map((line) => `    ${line}`)
     .join("\n");
 
-/** Each question of a request that asks up to four, with the option IDs `--answers` takes. */
+/** Each question of a request that asks up to four, with the option IDs `--answers` takes and the recommended one marked. */
 const questionLines = (approval: Approval): readonly string[] =>
   (approval.questions ?? []).flatMap((question, index) => [
     `  question ${String(index + 1)}${question.multiSelect === true ? " (one or more)" : ""}: ${question.question}`,
     ...(question.options ?? []).map(
       (option) =>
-        `    ${option.optionId}\t${option.label}${option.description === undefined ? "" : `\t${option.description}`}`,
+        `    ${option.optionId}\t${option.label}${option.recommended === true ? " (recommended)" : ""}${option.description === undefined ? "" : `\t${option.description}`}`,
     ),
   ]);
 

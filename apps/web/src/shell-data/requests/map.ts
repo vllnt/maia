@@ -32,11 +32,14 @@ type Question = NonNullable<Approval["questions"]>[number];
 const askedOf = (question: Question): AskedQuestion => ({
   ...(question.header === undefined ? {} : { header: question.header }),
   multiSelect: question.multiSelect === true,
-  options: (question.options ?? []).map(({ description, label, optionId }) => ({
-    ...(description === undefined ? {} : { hint: description }),
-    id: optionId,
-    label,
-  })),
+  options: (question.options ?? []).map(
+    ({ description, label, optionId, recommended }) => ({
+      ...(description === undefined ? {} : { hint: description }),
+      id: optionId,
+      label,
+      ...(recommended === undefined ? {} : { recommended }),
+    }),
+  ),
   question: question.question,
 });
 
