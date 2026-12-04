@@ -66,10 +66,10 @@ describe("the dock's Automation", () => {
       />,
     );
     expect(html).toMatch(
-      /class="[^"]*--status-needs-you[^"]*" title="Asked you a question">Asked you a question</u,
+      /class="[^"]*--warning[^"]*" title="Asked you a question">Asked you a question</u,
     );
     expect(html).toMatch(
-      /class="[^"]*--status-failed-text[^"]*" title="Failed">Failed</u,
+      /class="[^"]*--destructive[^"]*" title="Failed">Failed</u,
     );
     expect(html).toContain('aria-label="Answer Asks" class=');
     expect(html).toContain('href="/preview/w/home/a/asks"');

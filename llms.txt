@@ -14,6 +14,7 @@
 - [Set a host up from a file](docs/getting-started/setup-from-a-file.mdx): Run maia setup with no person at the terminal. Declare the choices in a file, read the plan, apply it by its digest, and see what waits for a person.
 - [Schedule routines and import routine files](docs/getting-started/routines.mdx): Fire a Session once, on an interval, at a weekday time or when an event happens, read what each routine fired, and import routine files after a preview.
 - [Configure the proxy, certificates and log level](docs/getting-started/settings.mdx): Route the Maia Node's outbound calls through a proxy, trust extra certificate authorities, set the log level, and read what Maia sends off your machine.
+- [Read a status at a glance](docs/getting-started/status-colours.mdx): The four status colours Maia uses on every screen and in the CLI, what each one asks of you, and how to turn colour off in a terminal.
 - [Set the Node's limits and policy](docs/getting-started/node-settings.mdx): Set the Node's Session caps, headroom limits, port range, approvals and secret store in config.toml.
 - [Serve the panel to another machine](docs/getting-started/serve-the-panel.mdx): Use the Node's local web panel from a browser on another machine of your private network, through one HTTPS address that you run in front of the Node.
 - [Pause, resume and roll back updates](docs/getting-started/control-updates.mdx): Check for a release, set the update policy, install it on a Node now, pause and resume the updater, and roll a Node back, with maia or an agent's tools.

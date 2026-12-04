@@ -6,8 +6,8 @@ import type { Member } from "../access";
 import type { AuditEvent } from "./model";
 import { nameOfId, resultView, timeText } from "./view";
 
+import { StatusChip } from "..";
 import {
-  Chip,
   FOCUS,
   Item,
   ItemList,
@@ -18,7 +18,6 @@ import {
   ROW_TEXT,
   SECONDARY,
 } from "..";
-
 const Actor = ({
   id,
   members,
@@ -75,7 +74,7 @@ const Row = ({
         >
           {sentence}
         </button>
-        <Chip tone={result.tone}>{result.label}</Chip>
+        <StatusChip tone={result.tone}>{result.label}</StatusChip>
       </div>
       <p className={cn("break-words", META_TEXT, SECONDARY)}>{target}</p>
       <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">

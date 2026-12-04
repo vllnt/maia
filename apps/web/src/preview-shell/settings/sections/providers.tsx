@@ -9,9 +9,9 @@ import {
   unavailableText,
 } from "./usage";
 
+import { StatusChip, TONE_TEXT } from "..";
 import {
   Block,
-  Chip,
   cliNameOf,
   type ConnectionRecord,
   countText,
@@ -26,10 +26,8 @@ import {
   PRIMARY,
   ROW_TEXT,
   SECONDARY,
-  TONE_TEXT,
   type WithParts,
 } from "..";
-
 /** One quota window: its length, a text bar, the Node's figure and when it resets. */
 const Meter = ({
   owner,
@@ -125,7 +123,7 @@ const ConnectionItem = ({
             {detail.join(" · ")}
           </p>
         </div>
-        <Chip tone={status.tone}>{status.label}</Chip>
+        <StatusChip tone={status.tone}>{status.label}</StatusChip>
       </div>
       <UsageLines connection={connection} now={now} />
     </Item>

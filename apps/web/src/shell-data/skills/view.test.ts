@@ -167,7 +167,7 @@ describe("pinViewOf: the Node's sync state as the screen shows it", () => {
   it("puts tampering before drift, since the Node refuses to build on that pin", () => {
     expect(pinBadgeOf(pinViewOf(show({ tampered: true })))).toEqual({
       text: "tampered",
-      tone: "failed",
+      tone: "broken",
     });
     expect(pinBadgeOf(pinViewOf(show()))).toEqual({
       text: "drift",
@@ -175,9 +175,9 @@ describe("pinViewOf: the Node's sync state as the screen shows it", () => {
     });
     expect(pinBadgeOf(pinViewOf(show({ state: "in_sync" })))).toEqual({
       text: "in sync",
-      tone: "done",
+      tone: "ok",
     });
-    expect(pinBadgeOf({ kind: "unpinned", rows: [] }).tone).toBe("muted");
+    expect(pinBadgeOf({ kind: "unpinned", rows: [] }).tone).toBe("off");
   });
 });
 
