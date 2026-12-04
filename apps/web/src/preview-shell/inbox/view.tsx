@@ -100,7 +100,10 @@ const Row = ({
       </span>
       {actor === undefined ? null : <PrincipalAvatar principal={actor} />}
       <span className="flex min-w-0 flex-1 flex-col gap-y-0.5">
-        <span className="truncate text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]">
+        <span
+          className="truncate text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]"
+          title={`${actor?.name ?? item.actorId} ${item.summary}`}
+        >
           <span
             className={
               item.unread
