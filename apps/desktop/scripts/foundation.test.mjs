@@ -75,7 +75,7 @@ const MAIN_PERMISSIONS = [
   "allow-shell-update-status",
   "allow-page-busy-set",
   "allow-shell-update-apply",
-  "allow-desktop-ready",
+  "allow-shell-ready",
 ];
 
 /** @param {Record<string, unknown>} capability */
@@ -110,7 +110,7 @@ const DESKTOP_COMMANDS = [
   "shell_update_status",
   "page_busy_set",
   "shell_update_apply",
-  "desktop_ready",
+  "shell_ready",
 ];
 
 const desktopRustSources = () =>
@@ -634,7 +634,6 @@ void test("the web renderer touches the shell through one adapter", () => {
 void test("Desktop registers every shell command the SDK declares for the page", () => {
   const called = sdkShellCommands();
   assert.deepEqual(called, [
-    "desktop_ready",
     "folder_pick",
     "node_cancel",
     "node_lifecycle_start",
@@ -646,12 +645,16 @@ void test("Desktop registers every shell command the SDK declares for the page",
     "session_attach",
     "session_detach",
     "shell_capabilities",
+    "shell_pair",
+    "shell_ready",
     "shell_update_apply",
     "shell_update_status",
   ]);
+  // `shell_pair` belongs to a shell that reaches its Node by pairing (the
+  // phone); Desktop holds its Node's credential and reports no pairing.
   assert.deepEqual(
     called.filter((command) => !DESKTOP_COMMANDS.includes(command)),
-    [],
+    ["shell_pair"],
   );
 });
 

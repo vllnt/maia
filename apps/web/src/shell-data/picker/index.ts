@@ -5,4 +5,4 @@ export {
   type ThisMachineLoad,
   withThisMachineLoad,
 } from "./offer";
-export { PICKER_EVERY, pickerSource, readPickerSources } from "./sources";
+export { makePickerSource, PICKER_EVERY, readPickerSources } from "./sources";

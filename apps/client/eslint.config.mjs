@@ -13,8 +13,6 @@ export default [
       "eslint.config.mjs",
       "expo-env.d.ts",
       "node_modules/**",
-      "playwright-report/**",
-      "test-results/**",
     ],
   },
   ...react,
@@ -22,10 +20,4 @@ export default [
   effectBoundaries,
   testQuality,
   projectServiceOnly,
-  {
-    rules: {
-      // This syntax-only rule mistakes Effect.forEach's callback for Array's thisArg.
-      "unicorn/no-array-method-this-argument": "off",
-    },
-  },
 ];

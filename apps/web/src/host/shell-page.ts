@@ -29,6 +29,7 @@ import {
 
 import {
   type Boot,
+  bridgeKindOf,
   capabilitiesAtBoot,
   makeBoot,
   shellLifecycleOf,
@@ -271,9 +272,18 @@ export const makeShellPageStore = (
   };
 };
 
-/** The adapter over the shell's own API, loaded when a shell's window needs it and never in a browser. */
-const loadBridge = Effect.promise(() => import("./shell-bridge")).pipe(
-  Effect.map(({ shellBridge }) => shellBridge),
+/**
+ * The adapter over the shell's own API, the one the window's mark names,
+ * loaded when a shell's window needs it and never in a browser.
+ */
+const loadBridge = Effect.suspend(() =>
+  bridgeKindOf(window) === "message"
+    ? Effect.promise(() => import("./message-bridge")).pipe(
+        Effect.map(({ messageBridgeOf }) => messageBridgeOf(window)),
+      )
+    : Effect.promise(() => import("./shell-bridge")).pipe(
+        Effect.map(({ shellBridge }) => shellBridge),
+      ),
 );
 
 /** This window's shell page; nothing loads until a shell-marked window subscribes. */

@@ -340,7 +340,6 @@ const gates = [
   ),
   "Release tarballs hold no test switch",
   "Package tests (web)",
-  "Client renderer E2E",
   "Linux process host (hardened, sanitizers, lifecycle)",
   "Metrics",
 ];
