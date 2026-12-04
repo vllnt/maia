@@ -11,9 +11,10 @@ import type {
   ProviderCredentialLease,
   ProviderCredentialLeaseAuthority,
 } from "../../provider/index.js";
-import type {
-  PiRpcLaunchAuthorization,
-  ProcessResourceManagerService,
+import {
+  type PiRpcLaunchAuthorization,
+  type ProcessResourceManagerService,
+  processResourcePolicy,
 } from "../../runtime/process/resource/contract/index.js";
 import type { PiManagedSessionActivationInput } from "../pi-managed/index.js";
 
@@ -146,7 +147,7 @@ const sessionProcessLimits = {
   streamLimits: {
     maximumDataChunkBytes: 16 * 1024,
     maximumPendingInputBytes: 64 * 1024,
-    maximumPendingOutputBytes: 256 * 1024,
+    maximumPendingOutputBytes: processResourcePolicy.maximumPendingOutputBytes,
   },
 } as const;
 

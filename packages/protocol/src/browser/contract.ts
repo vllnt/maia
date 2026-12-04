@@ -117,3 +117,22 @@ export const browserImageSchema = makeEffectRuntimeSchema(
   browserImageEffectSchema,
 );
 export type BrowserImage = InferRuntimeSchema<typeof browserImageSchema>;
+
+/** Each browser operation's parameters, by operation ID. */
+export type BrowserParametersByMethod = {
+  readonly "browser.act": BrowserActParameters;
+  readonly "browser.close": BrowserCloseParameters;
+  readonly "browser.navigate": BrowserNavigateParameters;
+  readonly "browser.open": BrowserOpenParameters;
+  readonly "browser.screenshot": BrowserScreenshotParameters;
+  readonly "browser.snapshot": BrowserSnapshotParameters;
+};
+
+/** What any browser operation answers. */
+export type BrowserResult =
+  | BrowserActResult
+  | BrowserCloseResult
+  | BrowserNavigateResult
+  | BrowserOpenResult
+  | BrowserScreenshotResult
+  | BrowserSnapshotResult;

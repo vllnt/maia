@@ -181,14 +181,14 @@ const previewOf = ({
         view: { preview: switchViewOf(preview, target), status: "ready" },
       }));
 
-/** Confirms the held preview under its own command id; the answer names the new Session. */
+/** Confirms the held preview under its own command id; the confirmation starts the new Session and hands it the conversation. */
 const confirmOf = (
   preview: Preview,
 ): Effect.Effect<ForkState, WriteFailure, Connection> =>
   "fork" in preview
-    ? Effect.map(confirmFork(preview.fork), (result) => forkedOf(result))
-    : Effect.map(confirmSwitch(preview.switch), (result) =>
-        forkedOf(result, preview.target),
+    ? confirmFork(preview.fork).pipe(Effect.map((result) => forkedOf(result)))
+    : confirmSwitch(preview.switch).pipe(
+        Effect.map((result) => forkedOf(result, preview.target)),
       );
 
 /** Settles the Node's answer to one attempt while that attempt still stands. */

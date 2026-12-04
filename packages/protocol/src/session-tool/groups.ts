@@ -1,0 +1,59 @@
+import type { MaiaFeatureSessionToolGroup } from "../feature/descriptor/index.js";
+
+/**
+ * The groups a Session's tools load by. A Session starts with the groups the
+ * Node shows it and loads an offered one with `session_tools_show`; the
+ * summary is what that listing says of a group it has not loaded.
+ */
+export const SESSION_TOOL_GROUPS = {
+  board: {
+    summary: "Your Workspace's board: post, claim and finish tasks, threads.",
+  },
+  browser: {
+    summary:
+      "Your own headless browser: open, navigate, read by snapshot, act by ref, screenshot.",
+  },
+  children: {
+    summary:
+      "Your child Sessions: start, show, steer and stop them, read their turns, answer their questions.",
+  },
+  core: {
+    summary: "This Session's context and its tool groups.",
+  },
+  goals: {
+    summary: "Your child Sessions' goals: set, show, mark, move and clear.",
+  },
+  mailbox: {
+    summary: "Messages to and from the Sessions of your Workspace.",
+  },
+  project: {
+    summary: "Your Project: its Sessions, knowledge files and guards.",
+  },
+  runtime: {
+    summary: "Port leases for your Session and the Node's status.",
+  },
+  secrets: {
+    summary: "Ask your user for a secret by name.",
+  },
+  spawn: {
+    summary: "Create a child Session.",
+  },
+} as const satisfies Readonly<
+  Record<MaiaFeatureSessionToolGroup, { readonly summary: string }>
+>;
+
+export type SessionToolGroup = keyof typeof SESSION_TOOL_GROUPS;
+
+/** Every group, in the order a listing names them. */
+export const SESSION_TOOL_GROUP_IDS = [
+  "board",
+  "browser",
+  "children",
+  "core",
+  "goals",
+  "mailbox",
+  "project",
+  "runtime",
+  "secrets",
+  "spawn",
+] as const satisfies readonly SessionToolGroup[];

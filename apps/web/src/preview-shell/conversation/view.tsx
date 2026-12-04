@@ -15,6 +15,7 @@ import type { Principal } from "../people";
 import { HereNowStrip } from "../presence";
 
 import type { Answer } from "./answer";
+import type { ComposerAttach } from "./attachments";
 import type { CommandName, PanelTab, Reach } from "./commands";
 import { resolveCommand } from "./commands";
 import {
@@ -24,6 +25,7 @@ import {
   TargetChip,
   type TargetOption,
 } from "./composer";
+import { ControlBar, type ControlBarProps } from "./control";
 import { EmptyState } from "./empty-state";
 import { mayTakeFocus, openFocusOf } from "./focus";
 import { GoalBar, type SessionGoal } from "./goal-bar";
@@ -48,8 +50,12 @@ import { Transcript, TurnFooter } from "./transcript";
 import type { PickerOptions, SwitchTarget } from "..";
 
 export type ConversationViewProps = {
+  /** The files the next message carries and the "+" that adds them; absent leaves the "+" off. */
+  readonly attach?: ComposerAttach;
   /** What the picker has selected now; it starts from `subject.picker`. */
   readonly choice: PickerChoice;
+  /** Whether the Session runs, holds under a pause or stopped, with its Pause or Resume, over the composer; absent shows no bar. */
+  readonly control?: ControlBarProps;
   /** The unsent text. The caller owns it, so it can outlive the view. */
   readonly draft: string;
   /** The file paths the Node listed for this conversation (a Session's changed files): the transcript links them. */
@@ -216,8 +222,8 @@ const Foot = ({
   onLeave,
   ...props
 }: ConversationViewProps & { readonly onLeave: () => void }) => {
-  const { choice, draft, mentions, onChoose, onDraftChange } = props;
-  const { onOpenPanel, onSend, onStop, onSwitch } = props;
+  const { attach, choice, control, draft, mentions, onChoose } = props;
+  const { onDraftChange, onOpenPanel, onSend, onStop, onSwitch } = props;
   const { onRemoveQueued, onTargetChange, onToggleMode, pickerOptions } = props;
   const { queued, refusal, sending, sendMode, subject, targets } = props;
   const reach = reachOf(props);
@@ -235,7 +241,9 @@ const Foot = ({
   const inBackground = inBackgroundOf(props, reach, send);
   return (
     <footer className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-composer-inset-x)] pb-[max(var(--shell-chat-foot-pad-b),env(safe-area-inset-bottom))]">
+      {control === undefined ? null : <ControlBar {...control} />}
       <Composer
+        {...(attach === undefined ? {} : { attach })}
         draft={draft}
         focusOnMount={openFocusOf(subject.kind) === "composer"}
         mentions={mentions}

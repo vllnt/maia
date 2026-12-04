@@ -2,7 +2,6 @@ import {
   EXECUTOR_IDS,
   type FailureDetail,
   HOLD_ADMISSION_ERROR_CODE,
-  type SessionRole,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
@@ -11,6 +10,7 @@ import { goalDeliveryFor } from "../../goal/index.js";
 import type {
   ActivationPreparation,
   ExecutorRegistry,
+  QueueConversationWake,
 } from "../../harness/conversation/index.js";
 import type {
   PiManagedRuntimeService,
@@ -77,6 +77,8 @@ export type SessionActivationServices = {
   readonly hostAuthority?: HostAuthoritySetting;
   readonly inspector: RepositoryInspector["Service"];
   readonly pi?: PiManagedRuntimeService;
+  /** How a Session's own background work queues its wake turn; absent means it takes none. */
+  readonly queueWake?: (sessionId: string) => QueueConversationWake;
   readonly runtime: SessionActivationRuntime;
   readonly worktrees?: SessionWorktreePreparation;
 };
@@ -189,15 +191,17 @@ const makeActivationStartedCallback =
       })
       .pipe(Effect.asVoid);
 
-/** The tries ran out: the Session stays recovering, with the reason and the remedy on record. */
-const makeActivationExhaustedCallback = (
-  services: SessionActivationServices,
-  activation: SessionRuntimeActivation,
-) =>
-  services.database.setRecoveryExhausted(activation, {
-    code: "recovery_exhausted",
-    message: `Resuming stopped after ${String(RESUME_ATTEMPTS)} tries. Run: maia session resume ${activation.sessionId}`,
-  });
+/**
+ * The tries ran out: the Session stays recovering, with the reason, the last
+ * try's error code and the remedy on record.
+ */
+const makeActivationExhaustedCallback =
+  (services: SessionActivationServices, activation: SessionRuntimeActivation) =>
+  (cause: NodeRuntimeError) =>
+    services.database.setRecoveryExhausted(activation, {
+      code: "recovery_exhausted",
+      message: `Resuming stopped after ${String(RESUME_ATTEMPTS)} tries; the last failed with ${cause.code}. Run: maia session resume ${activation.sessionId}`,
+    });
 
 /** How a runtime reports the end of an activation back to its Session. */
 const activationCallbacks = (
@@ -382,19 +386,17 @@ const workerSkillOnly: ActivationPreparation = {
 /**
  * A coding Session prepares its own worktree inside the activation fiber; a
  * Node without the worktree service fails it closed rather than launching a
- * writer on an unprepared tree.
+ * writer on an unprepared tree. A reading Session of either role gets the
+ * worker Skill alone (D-480); a host-authority launch ignores it.
  */
 const worktreePreparation = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
-  role: SessionRole,
 ): {
   readonly prepare?: Effect.Effect<ActivationPreparation, NodeRuntimeError>;
 } => {
   if (activation.access === "read")
-    return role === "orchestrator"
-      ? { prepare: Effect.succeed(workerSkillOnly) }
-      : {};
+    return { prepare: Effect.succeed(workerSkillOnly) };
   return {
     prepare:
       services.worktrees?.prepare(activation.sessionId) ??
@@ -415,15 +417,63 @@ const launchPreparation = Effect.fn("Session.launchPreparation")(function* (
   const { role } = yield* services.database.readSessionLineage(
     activation.sessionId,
   );
-  return { role, ...worktreePreparation(services, activation, role) };
+  return { role, ...worktreePreparation(services, activation) };
 });
 
-/** The folder a Session asked to start in, checked inside its root; none for the root. */
+/**
+ * True when `path` is the exact root of a checkout of the Session's own
+ * repository: Git names the same common directory, by device and inode. A
+ * folder Git cannot read as a repository root is not one; a full inspection
+ * queue still fails, so the start can retry.
+ */
+const isRepositoryCheckout = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  path: string,
+) =>
+  services.inspector
+    .inspect({
+      owner: {
+        commandId: activation.commandId,
+        kind: "git-inspection",
+        workspaceId: activation.workspaceId,
+      },
+      rootPath: path,
+    })
+    .pipe(
+      Effect.map(
+        ({ gitCommonDirectoryIdentity }) =>
+          gitCommonDirectoryIdentity.device ===
+            activation.repositoryIdentity.gitCommonDevice &&
+          gitCommonDirectoryIdentity.inode ===
+            activation.repositoryIdentity.gitCommonInode,
+      ),
+      Effect.catchIf(
+        (error) => !error.retryable,
+        () => Effect.succeed(false),
+      ),
+    );
+
+/**
+ * The folder a Session asked to start in, checked inside its root; none for
+ * the root. A host-authority Session has no Maia sandbox, so it may also
+ * start in another checkout of its repository, such as a Git worktree kept
+ * outside the root (SELF-FU4).
+ */
 const launchStartDirectory = Effect.fn("Session.launchStartDirectory")(
-  function* (activation: SessionRuntimeActivation) {
+  function* (
+    services: SessionActivationServices,
+    activation: SessionRuntimeActivation,
+  ) {
     const requested = activation.startDirectory;
     if (requested === undefined) return;
-    return yield* resolveStartDirectory(activation.workingDirectory, requested);
+    return yield* resolveStartDirectory(
+      activation.workingDirectory,
+      requested,
+      activation.hostAuthority === undefined
+        ? undefined
+        : (path) => isRepositoryCheckout(services, activation, path),
+    );
   },
 );
 
@@ -546,6 +596,15 @@ const executorInstructionsInput = Effect.fn(
   };
 });
 
+/** The Session's own wake sender, when the Node gives one. */
+const queueWakeField = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+) =>
+  services.queueWake === undefined
+    ? {}
+    : { queueWake: services.queueWake(activation.sessionId) };
+
 const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
   function* (
     services: SessionActivationServices,
@@ -556,7 +615,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
     if (executor === undefined || services.executors === undefined)
       return yield* Effect.fail(executorUnavailable());
     const runtime = yield* services.executors.runtime(executor.kind);
-    const startDirectory = yield* launchStartDirectory(activation);
+    const startDirectory = yield* launchStartDirectory(services, activation);
     return yield* runtime.activateSession({
       access: activation.access,
       activationAttemptId: `${activation.status}:${activation.updatedAt}`,
@@ -567,6 +626,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
       ...activationCallbacks(services, activation),
       ...(yield* launchPreparation(services, activation)),
       ...(yield* executorInstructionsInput(services, activation, request)),
+      ...queueWakeField(services, activation),
       request,
       sessionId: activation.sessionId,
       ...(startDirectory === undefined ? {} : { startDirectory }),

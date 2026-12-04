@@ -6,9 +6,9 @@ import { EmptyState } from "../states";
 
 import { hostText, passkeyHost, passkeyRow } from "./passkey-view";
 
+import { StatusChip } from "..";
 import {
   Block,
-  Chip,
   Item,
   ItemList,
   MEDIUM,
@@ -19,7 +19,6 @@ import {
   SECONDARY,
   type WithParts,
 } from "..";
-
 /** The CLI line that signs a browser in while passkeys cannot. */
 export const SIGN_IN_LINE = "maia panel open";
 
@@ -53,7 +52,9 @@ export const PasskeysBlock = ({
                   </p>
                   <p className={cn(META_TEXT, SECONDARY)}>{row.detail}</p>
                 </div>
-                {row.thisDevice ? <Chip tone="muted">This device</Chip> : null}
+                {row.thisDevice ? (
+                  <StatusChip tone="off">This device</StatusChip>
+                ) : null}
               </Item>
             );
           })}

@@ -76,5 +76,7 @@ An executor Session gets its own 32-byte credential at launch, in
   `turn.show` for its own child Sessions.
 
 Any other operation fails with `role_denied`. `session.create` takes an
-optional `role` (default `worker`), and `context.show` reports the `role` of
-a Session credential.
+optional `role`. Without one the Node picks it (D-480): `orchestrator` for a
+sandboxed Session a person creates, its parent's role for a child while the depth
+limits admit a child of its own, and `worker` otherwise. `context.show`
+reports the `role` of a Session credential.

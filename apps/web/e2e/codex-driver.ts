@@ -1,4 +1,37 @@
 /**
+ * The Codex version the stand-in reports; every test Node that runs it
+ * expects this version.
+ */
+export const CODEX_DRIVER_VERSION = "0.153.4";
+
+/** The models the stand-in lists, in its order; it hides a third, as Codex hides some. */
+export const CODEX_DRIVER_MODELS = ["gpt-stand-in-large", "gpt-stand-in-small"];
+
+const CODEX_DRIVER_MODEL_ENTRIES = [
+  {
+    displayName: "Stand-in large",
+    hidden: false,
+    id: "large",
+    isDefault: true,
+    model: "gpt-stand-in-large",
+  },
+  {
+    displayName: "Stand-in small",
+    hidden: false,
+    id: "small",
+    isDefault: false,
+    model: "gpt-stand-in-small",
+  },
+  {
+    displayName: "Stand-in hidden",
+    hidden: true,
+    id: "hidden",
+    isDefault: false,
+    model: "gpt-stand-in-hidden",
+  },
+];
+
+/**
  * TEST INFRASTRUCTURE. The source of a stand-in for the Codex app-server: the
  * JSON lines the Node exchanges with it to start a Session, run a turn and
  * read the thread back. It keeps each thread's items and token total in a
@@ -12,9 +45,40 @@
  *
  * - `Ask: <question>` asks a person `<question>` with the options Yes and
  *   No, and replies with the answer once the person answers.
+ * - `Ask twice: <words>` asks two questions at once, each with two options
+ *   and their descriptions, and replies with each question's answers once
+ *   the person answers.
  * - `Fail: <words>` ends the turn as failed.
  * - `Wait: <words>` keeps its command running for 20 seconds before it
  *   ends, so a page can show a Session at work.
+ * - `Hold: <words>` keeps the turn running until a steer ends it, which
+ *   it answers "Steered: <steer's words>", or an interrupt.
+ * - `Call: <tool> <JSON arguments>` calls one of Maia's worker tools, as
+ *   a model would: through the `maia_worker` MCP server the Node names in
+ *   the stand-in's `-c` overrides, with the Session's own credential. It
+ *   replies "Called <tool>: <the tool's text>", the text starting with
+ *   "error: " when the tool refused.
+ * - `Fill: <n>` grows the thread to `<n>` items in all, counting the turn's
+ *   own message, command and reply: a long transcript of mixed items
+ *   (person and agent text, commands with output, diffs, images, web
+ *   searches and MCP calls), for the list benchmark (`e2e/bench`). It
+ *   writes the thread once and streams none of them: the benchmark reads
+ *   the transcript back, and 3,000 notifications at once ended with the
+ *   Node fencing the stand-in on macOS (cleanup unknown, 4 Dec). The
+ *   stand-in pages a filled thread as Codex pages a current one, through
+ *   `thread/turns/list`, two items a turn: one record of a whole long
+ *   thread (over 256 KiB) ends the Node's read process today.
+ *
+ * A turn whose input carries images keeps them on its user message, as
+ * Codex does, and its reply names their media types after the words
+ * ("Heard: <words> [images: image/png]"), so a test sees what reached it.
+ *
+ * It lists two models and a hidden one (`model/list`, {@link
+ * CODEX_DRIVER_MODELS}). Launched with a model (`-c model="<id>"`), its
+ * replies end with that model ("Heard: <words> [model: <id>]"), so a test
+ * sees which model reached the CLI. A launch model named `unserved-…` fails
+ * every turn as Codex 0.170 refuses a model no provider of its configuration
+ * serves (`modelNotFound`, "unknown provider for model <id>").
  */
 export const CODEX_DRIVER_SOURCE = `
 const { existsSync, readFileSync, writeFileSync } = require("node:fs");
@@ -32,19 +96,79 @@ const nextId = (prefix) => {
 const wordsOf = (params) => (params.input ?? []).map((part) => part.text ?? "").join(" ").trim();
 const open = (threadId) => ({ sandbox: { type: "readOnly" }, thread: { id: threadId } });
 const breakdown = (input, output) => ({ cachedInputTokens: Math.floor(input / 4), inputTokens: input, outputTokens: output, reasoningOutputTokens: Math.floor(output / 2), totalTokens: input + output });
+/** Items per turn of a filled thread as \`thread/turns/list\` pages it: one exchange each, so a page of 100 turns stays near 120 KB. */
+const TURN_ITEMS = 2;
 const answers = {
   "account/rateLimits/read": () => ({ rateLimits: { primary: null, secondary: null } }),
   "account/read": () => ({ account: { planType: "pro", type: "chatgpt" }, requiresOpenaiAuth: true }),
-  initialize: () => ({ codexHome: "/private/codex", platformFamily: "unix", platformOs: "linux", userAgent: "maia_node/0.153.4 (test)" }),
+  initialize: () => ({ codexHome: "/private/codex", platformFamily: "unix", platformOs: "linux", userAgent: "maia_node/${CODEX_DRIVER_VERSION} (test)" }),
   "mcpServerStatus/list": () => ({ data: [], nextCursor: null }),
+  "model/list": () => ({ data: ${JSON.stringify(CODEX_DRIVER_MODEL_ENTRIES)}, nextCursor: null }),
   "thread/list": () => ({ data: [], nextCursor: null }),
-  "thread/read": ({ includeTurns, threadId }) => ({ thread: { historyMode: "legacy", id: threadId, ...(includeTurns ? { turns: [{ id: "turn_web", items: stateOf(threadId).items }] } : {}) } }),
+  "thread/read": ({ includeTurns, threadId }) => ({ thread: { historyMode: stateOf(threadId).paged ? "paginated" : "legacy", id: threadId, ...(includeTurns ? { turns: [{ id: "turn_web", items: stateOf(threadId).items }] } : {}) } }),
+  "thread/turns/list": ({ cursor, limit, threadId }) => {
+    const items = stateOf(threadId).items;
+    const turns = Array.from({ length: Math.ceil(items.length / TURN_ITEMS) }, (_, index) => ({ id: "turn_page_" + String(index), items: items.slice(index * TURN_ITEMS, (index + 1) * TURN_ITEMS) }));
+    const from = Number(cursor ?? "0");
+    const next = from + limit;
+    return { data: turns.slice(from, next), nextCursor: next < turns.length ? String(next) : null };
+  },
   "thread/resume": ({ threadId }) => open(threadId),
   "thread/start": () => open(nextId("thread")),
   "turn/interrupt": () => ({}),
 };
+const TWO_QUESTIONS = [
+  { header: "Store", id: "store", options: [{ description: "A server the team runs.", label: "Postgres" }, { description: "One file beside the app.", label: "SQLite" }], question: "Which store should the release use?" },
+  { header: "Checks", id: "checks", options: [{ description: "Static rules only.", label: "Lint" }, { description: "Unit and end-to-end suites.", label: "Tests" }], question: "Which checks must pass first?" },
+];
 /** Questions waiting on a person, by the request id the stand-in sent. */
 const asked = new Map();
+/** Held turns, by turn id: the thread each runs on. */
+const held = new Map();
+/** The worker MCP server's override, as the Node passes it after a "-c". */
+const workerConfig = process.argv.find((argument) => argument.startsWith("mcp_servers.maia_worker="));
+/** Starts the worker server once and returns its tool call, or nothing when the Node named none. */
+const startWorker = () => {
+  if (workerConfig === undefined) return undefined;
+  const command = JSON.parse(/command=("(?:[^"\\\\]|\\\\.)*")/u.exec(workerConfig)[1]);
+  const args = JSON.parse(/,args=(\\[.*?\\]),env_vars=/u.exec(workerConfig)[1]);
+  const server = require("node:child_process").spawn(command, args, { stdio: ["pipe", "pipe", "ignore"] });
+  const pending = new Map();
+  let rest = "";
+  let last = 0;
+  server.stdout.setEncoding("utf8");
+  server.stdout.on("data", (chunk) => {
+    rest += chunk;
+    const lines = rest.split("\\n");
+    rest = lines.pop() ?? "";
+    for (const line of lines) {
+      if (line.trim() === "") continue;
+      const message = JSON.parse(line);
+      pending.get(message.id)?.(message);
+      pending.delete(message.id);
+    }
+  });
+  server.on("exit", () => {
+    for (const settle of pending.values()) settle({ error: { message: "The worker server exited." } });
+    pending.clear();
+  });
+  const request = (method, params) => new Promise((settle) => {
+    last += 1;
+    pending.set(last, settle);
+    server.stdin.write(JSON.stringify({ id: last, jsonrpc: "2.0", method, params }) + "\\n");
+  });
+  const ready = request("initialize", { capabilities: {}, clientInfo: { name: "codex-stand-in", version: "0.0.0" }, protocolVersion: "2025-06-18" })
+    .then(() => server.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\\n"));
+  return (name, input) => ready.then(() => request("tools/call", { arguments: input, name }));
+};
+let worker;
+const callTool = (name, input) => {
+  worker ??= startWorker();
+  return worker === undefined ? Promise.resolve({ error: { message: "The Node named no worker server." } }) : worker(name, input);
+};
+const outcomeOf = (message) => message.error !== undefined
+  ? "error: " + message.error.message
+  : (message.result?.isError ? "error: " : "") + (message.result?.content ?? []).map((part) => part.text ?? "").join("");
 const usage = (threadId, turnId, words) => {
   const state = stateOf(threadId);
   const input = 1200 + words.length * 10;
@@ -63,14 +187,71 @@ const reply = (threadId, turnId, text) => {
   item(threadId, turnId, { id: nextId("item"), text, type: "agentMessage" });
   send({ method: "turn/completed", params: { threadId, turn: { id: turnId, status: "completed" } } });
 };
+const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+const lines = (count, line) => Array.from({ length: count }, (_, index) => line(index)).join("\\n");
+const fillItem = (index) => {
+  const id = "item_fill_" + String(index).padStart(5, "0");
+  const label = "Item " + String(index);
+  switch (index % 10) {
+    case 0: return { content: [{ text: label + ": check the next part of the release notes and say what changed.", type: "text" }], id, type: "userMessage" };
+    case 1:
+    case 2: return { id, text: label + ": here is what I found.\\n\\n" + lines(4, (line) => "- Point " + String(line + 1) + " of the review, with enough words to wrap a line in a narrow chat column.") + "\\n\\n\`\`\`ts\\n" + lines(6, (line) => "const value" + String(line) + " = compute(" + String(line) + ");") + "\\n\`\`\`", type: "agentMessage" };
+    case 3:
+    case 4: return { aggregatedOutput: lines(40, (line) => "src/module-" + String(line) + ".ts: ok (" + String(line * 7) + " ms)"), command: "pnpm test --filter part-" + String(index), exitCode: 0, id, status: "completed", type: "commandExecution" };
+    case 5: return { changes: [{ diff: lines(40, (line) => (line % 2 === 0 ? "-" : "+") + "  return part" + String(line) + "(input);"), kind: { type: "update" }, path: "src/part-" + String(index) + ".ts" }], id, status: "completed", type: "fileChange" };
+    case 6: return { id, text: label + ": done.", type: "agentMessage" };
+    case 7: return { content: [{ text: label + ": does this screenshot look right?", type: "text" }, { type: "image", url: PIXEL }], id, type: "userMessage" };
+    case 8: return { action: { query: "release notes " + String(index), type: "search" }, id, query: "release notes " + String(index), type: "webSearch" };
+    default: return { arguments: { path: "docs/" + String(index) + ".md" }, id, result: { content: [{ text: "ok", type: "text" }] }, server: "docs", status: "completed", tool: "read", type: "mcpToolCall" };
+  }
+};
+const fill = (threadId, turnId, words) => {
+  const count = Math.max(0, Number.parseInt(words.slice(5).trim(), 10) - 3);
+  const items = Array.from({ length: count }, (_, index) => fillItem(index));
+  const state = stateOf(threadId);
+  save(threadId, { ...state, items: [...state.items, ...items], paged: true });
+};
+const imagesOf = (params) => (params.input ?? []).filter((part) => part.type === "image" && typeof part.url === "string");
+const launchModel = process.argv.slice(2).map((argument) => /^model="(.+)"$/u.exec(argument)?.[1]).find((model) => model !== undefined);
+const modelNote = launchModel === undefined ? "" : " [model: " + launchModel + "]";
+const heardOf = (words, images) => (images.length === 0 ? "Heard: " + words : "Heard: " + words + " [images: " + images.map((part) => part.url.slice(5, part.url.indexOf(";"))).join(", ") + "]") + modelNote;
 const run = (turnId, { threadId, ...params }) => {
   const words = wordsOf(params);
+  const images = imagesOf(params);
   const state = stateOf(threadId);
-  save(threadId, { ...state, items: [...state.items, { content: [{ text: words, type: "text" }], id: nextId("item"), type: "userMessage" }] });
+  save(threadId, { ...state, items: [...state.items, { content: [{ text: words, type: "text" }, ...images.map(({ url }) => ({ type: "image", url }))], id: nextId("item"), type: "userMessage" }] });
   usage(threadId, turnId, words);
+  if (launchModel?.startsWith("unserved-")) {
+    const refusal = { codexErrorInfo: "modelNotFound", message: "unknown provider for model " + launchModel };
+    send({ method: "error", params: { error: refusal, threadId, turnId, willRetry: false } });
+    send({ method: "turn/completed", params: { threadId, turn: { error: refusal, id: turnId, status: "failed" } } });
+    return;
+  }
   if (words.startsWith("Fail:")) {
     send({ method: "error", params: { error: { message: "The stand-in failed the turn." }, threadId, turnId, willRetry: false } });
     send({ method: "turn/completed", params: { threadId, turn: { error: { message: "The stand-in failed the turn." }, id: turnId, status: "failed" } } });
+    return;
+  }
+  if (words.startsWith("Call:")) {
+    const [, name = "", json = ""] = /^Call:\\s*(\\S*)\\s*(.*)$/su.exec(words) ?? [];
+    let input;
+    try {
+      input = json === "" ? {} : JSON.parse(json);
+    } catch {
+      reply(threadId, turnId, "Called " + name + ": error: the arguments are not JSON.");
+      return;
+    }
+    callTool(name, input).then((message) => reply(threadId, turnId, "Called " + name + ": " + outcomeOf(message)));
+    return;
+  }
+  if (words.startsWith("Hold:")) {
+    held.set(turnId, threadId);
+    return;
+  }
+  if (words.startsWith("Ask twice:")) {
+    const id = nextId("ask");
+    asked.set(id, { threadId, turnId });
+    send({ id, method: "item/tool/requestUserInput", params: { itemId: nextId("item"), questions: TWO_QUESTIONS, threadId, turnId } });
     return;
   }
   if (words.startsWith("Ask:")) {
@@ -83,15 +264,15 @@ const run = (turnId, { threadId, ...params }) => {
   send({ method: "item/started", params: { item: { ...command, aggregatedOutput: null, exitCode: null, status: "inProgress" }, threadId, turnId } });
   const finish = () => {
     item(threadId, turnId, command);
-    reply(threadId, turnId, "Heard: " + words);
+    reply(threadId, turnId, heardOf(words, images));
   };
+  if (words.startsWith("Fill:")) fill(threadId, turnId, words);
   if (words.startsWith("Wait:")) setTimeout(finish, 20000);
   else finish();
 };
 const answerOf = (result) => {
-  const answers = result?.answers ?? {};
-  const first = Object.values(answers)[0];
-  return (first?.answers ?? [])[0] ?? "no answer";
+  const answers = Object.values(result?.answers ?? {}).map((answer) => (answer?.answers ?? []).join(" + "));
+  return answers.length === 0 ? "no answer" : answers.join(" | ");
 };
 const take = (message) => {
   if (message.method === undefined && asked.has(message.id)) {
@@ -101,6 +282,25 @@ const take = (message) => {
     return;
   }
   if (message.id === undefined || message.method === undefined) return;
+  const heldTurn = message.params?.expectedTurnId ?? message.params?.turnId;
+  if ((message.method === "turn/steer" || message.method === "turn/interrupt") && held.has(heldTurn)) {
+    const threadId = held.get(heldTurn);
+    held.delete(heldTurn);
+    if (message.method === "turn/interrupt") {
+      send({ id: message.id, result: {} });
+      send({ method: "turn/completed", params: { threadId, turn: { id: heldTurn, status: "interrupted" } } });
+      return;
+    }
+    const words = wordsOf(message.params);
+    send({ id: message.id, result: { turnId: heldTurn } });
+    item(threadId, heldTurn, { content: [{ text: words, type: "text" }], id: nextId("item"), type: "userMessage" });
+    reply(threadId, heldTurn, "Steered: " + words);
+    return;
+  }
+  if (message.method === "turn/steer") {
+    send({ error: { code: -32600, message: "No running turn to steer." }, id: message.id });
+    return;
+  }
   if (message.method === "turn/start") {
     const turnId = nextId("turn");
     send({ id: message.id, result: { turn: { id: turnId, status: "inProgress" } } });

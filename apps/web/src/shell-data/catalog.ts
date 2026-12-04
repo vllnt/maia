@@ -8,13 +8,14 @@ import type {
 import type {
   AgentRow,
   AgentState,
+  AgentWaiting,
   RoutineRow,
   RoutineScheduleKind,
   UsageMeter,
 } from "../preview-shell";
 import { relativeAge, type SessionEntry, spanText } from "../session-state";
 
-import { glyphOf, viewStatusOf } from "./rows";
+import { glyphOf, statusLineOf, viewStatusOf } from "./rows";
 
 /** What an Agent is doing, read from its home Session; none reads as idle. */
 const agentStateOf = (home: SessionEntry | undefined): AgentState => {
@@ -22,6 +23,18 @@ const agentStateOf = (home: SessionEntry | undefined): AgentState => {
   const status = viewStatusOf(home);
   if (status === "needs-you" || status === "failed") return "needs-you";
   return status === "running" ? "working" : "idle";
+};
+
+/** Why an Agent's home Session waits on the person, as a spread; none when it does not. */
+const waitingOf = (home: SessionEntry | undefined) => {
+  if (home === undefined) return {};
+  const status = viewStatusOf(home);
+  if (status !== "needs-you" && status !== "failed") return {};
+  const waiting: AgentWaiting = {
+    line: statusLineOf(home),
+    tone: status === "failed" ? "failed" : "needs-you",
+  };
+  return { waiting };
 };
 
 /** The first non-empty line of an Agent's instruction: what the Agent does. */
@@ -50,6 +63,7 @@ export const agentRowOf = (
     name: record.spec.name,
     scope: { kind: "project", projectId: record.projectId },
     state: agentStateOf(home),
+    ...waitingOf(home),
   };
 };
 

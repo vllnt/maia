@@ -144,6 +144,79 @@ void test("session create stays sandboxed without the flag and sends neither fie
   ]);
 });
 
+void test("session create --wake-on-child-settle sends the parent-wake opt-in", async () => {
+  const created = await runCreate([
+    "--harness",
+    "claude-code",
+    "--role",
+    "orchestrator",
+    "--wake-on-child-settle",
+  ]);
+  assert.equal(created.code, 0);
+  assert.deepEqual(created.requests, [
+    {
+      method: "session.create",
+      parameters: {
+        commandId: receipt.commandId,
+        executor: "claude-code",
+        expectedRevision: "0",
+        role: "orchestrator",
+        wakeOnChildSettle: true,
+        workspaceId: session.workspaceId,
+      },
+    },
+  ]);
+  const refused = await runCreate([
+    "--harness",
+    "claude-code",
+    "--wake-on-child-settle=yes",
+  ]);
+  assert.equal(refused.code, 64);
+  assert.deepEqual(refused.requests, []);
+});
+
+void test("session create sends no role and no wake by default, so the Node picks them, and --no-wake-on-child-settle turns the wake off (D-480)", async () => {
+  const plain = await runCreate(["--harness", "claude-code"]);
+  assert.equal(plain.code, 0);
+  assert.deepEqual(plain.requests, [
+    {
+      method: "session.create",
+      parameters: {
+        commandId: receipt.commandId,
+        executor: "claude-code",
+        expectedRevision: "0",
+        workspaceId: session.workspaceId,
+      },
+    },
+  ]);
+  const quiet = await runCreate([
+    "--harness",
+    "claude-code",
+    "--no-wake-on-child-settle",
+  ]);
+  assert.equal(quiet.code, 0);
+  assert.deepEqual(quiet.requests, [
+    {
+      method: "session.create",
+      parameters: {
+        commandId: receipt.commandId,
+        executor: "claude-code",
+        expectedRevision: "0",
+        wakeOnChildSettle: false,
+        workspaceId: session.workspaceId,
+      },
+    },
+  ]);
+  const both = await runCreate([
+    "--harness",
+    "claude-code",
+    "--wake-on-child-settle",
+    "--no-wake-on-child-settle",
+  ]);
+  assert.equal(both.code, 64);
+  assert.deepEqual(both.requests, []);
+});
+
 void test("session create refuses unsafe host-authority combinations before the Node", async () => {
   const refusals = [
     ["--harness", "claude-code", "--permission", "plan"],

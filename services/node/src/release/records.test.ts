@@ -132,6 +132,7 @@ describe("the release's SHA256SUMS", () => {
       ).toEqual([
         "@maiaos/agent",
         "@maiaos/cli",
+        "@maiaos/client-core",
         "@maiaos/node",
         "@maiaos/protocol",
         "@maiaos/sdk",
@@ -163,6 +164,28 @@ describe("the release's SHA256SUMS", () => {
       (lines) => [...lines, `${digest}  ../maiaos-sdk-${NIGHTLY_1}.tgz`],
     ],
     ["a malformed line", (lines) => [...lines, "not a checksum line"]],
+    ...(
+      [
+        ["an uppercase package name", "Client-core"],
+        ["an empty segment in a package name", "client--core"],
+        ["a leading hyphen in a package name", "-client"],
+        ["a trailing hyphen in a package name", "client-"],
+        ["a dot in a package name", "client.core"],
+        ["a digit in a package name", "client2"],
+        ["a parent segment in a package name", ".."],
+        ["a path in a package name", "client/core"],
+        ["no package name", ""],
+      ] as const
+    ).map(
+      ([name, middle]) =>
+        [
+          name,
+          (lines: string[]) => [
+            ...lines,
+            `${digest}  maiaos-${middle}-${NIGHTLY_1}.tgz`,
+          ],
+        ] as const,
+    ),
   ];
   wrong.forEach(([name, edit]) => {
     it.effect(`refuses a list with ${name}`, () =>

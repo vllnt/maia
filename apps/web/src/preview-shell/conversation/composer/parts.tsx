@@ -1,4 +1,4 @@
-import { CornerDownLeft, Plus, Square, X } from "lucide-react";
+import { CornerDownLeft, Square, X } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { QueuedMessage, SendMode } from "../..";
@@ -81,25 +81,6 @@ export const RefusalLine = ({
     </div>
   );
 };
-
-/** The "+" on the left: off until the caller can open an attachment chooser. */
-export const AttachButton = ({
-  onAttach,
-}: {
-  readonly onAttach?: () => void;
-}) => (
-  <button
-    aria-label={
-      onAttach === undefined ? "Attach (not available yet)" : "Attach"
-    }
-    className={`${SIDE_BUTTON} text-[oklch(var(--shell-text-secondary))] enabled:hover:bg-[oklch(var(--shell-row-hover))]`}
-    disabled={onAttach === undefined}
-    onClick={onAttach}
-    type="button"
-  >
-    <Plus aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
-  </button>
-);
 
 /** The round button on the right: sends, or steers when the running turn takes the message live. */
 export const ActionButton = ({

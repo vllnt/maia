@@ -14,8 +14,10 @@ export {
 } from "./activation.js";
 export {
   readPlacement,
+  requireSuccessorStart,
   sessionStartResultFromCommand,
   startSession,
+  type SuccessorExecutor,
 } from "./activation-command.js";
 export {
   adoptSession,
@@ -24,9 +26,11 @@ export {
   type NativeSessionClaim,
 } from "./adopt.js";
 export {
+  claimsManagerSlot,
   createSession,
   type CreateSessionInput,
   type CreateSessionWorktree,
+  readSessionDefaults,
   sessionCreateResultFromCommand,
   type SessionDelegation,
 } from "./create.js";

@@ -27,8 +27,6 @@ targetRules = ["generic-api-key"]
 paths = [
   '''^apps/cli/src/github/commands\.test\.ts$''',
   '''^apps/cli/src/remote-node/connector\.test\.ts$''',
-  '''^apps/client/e2e/desktop-webkit\.spec\.ts$''',
-  '''^apps/client/src/platform/desktop/voice\.test\.ts$''',
   '''^packages/client-core/src/single-session/single-session\.test\.ts$''',
   '''^packages/protocol/src/connection/gateway-effect-schema\.test\.ts$''',
   '''^packages/sdk/src/connection/connection\.test\.ts$''',

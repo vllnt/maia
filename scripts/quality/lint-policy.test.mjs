@@ -908,7 +908,7 @@ void test("bounds working policy files before reading content", () => {
   try {
     const directory = join(root, ".github", "workflows");
     mkdirSync(directory, { recursive: true });
-    writeFileSync(join(directory, "ci.yml"), "x".repeat(64 * 1024 + 1));
+    writeFileSync(join(directory, "ci.yml"), "x".repeat(80 * 1024 + 1));
     assert.throws(() => checkLintPolicy({ root }), /Policy file is too large/u);
   } finally {
     rmSync(root, { force: true, recursive: true });

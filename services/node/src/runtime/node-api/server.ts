@@ -51,6 +51,7 @@ import {
   type RoutineTriggerCall,
   type RoutineTriggerCallOutcome,
   SESSION_COMMAND_REFUSED_ERROR_CODE,
+  SESSION_DEFAULT_STALE_ERROR_CODE,
   SESSION_DETACHED_ERROR_CODE,
   SESSION_GUARD_ERROR_CODES,
   SESSION_PAUSED_ERROR_CODE,
@@ -130,6 +131,7 @@ import {
   type ParsedRequest,
   protocolIncompatibleResponse,
   type SessionCredentialRequestExecutor,
+  withWorkerRole,
 } from "./request/index.js";
 import { makeNodeApiWorkers } from "./workers.js";
 
@@ -361,6 +363,7 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   [MANAGER_EXISTS_ERROR_CODE, 409],
   [PROTOCOL_INCOMPATIBLE_ERROR_CODE, 426],
   [SESSION_COMMAND_REFUSED_ERROR_CODE, 403],
+  [SESSION_DEFAULT_STALE_ERROR_CODE, 409],
   [SESSION_DETACHED_ERROR_CODE, 409],
   [SESSION_GUARD_ERROR_CODES.maxDepth, 429],
   [SESSION_GUARD_ERROR_CODES.maxLeasesPerSession, 429],
@@ -735,13 +738,15 @@ const executeCoordinatorTool = (
   )
     return Effect.fail(coordinatorDenied(payload.method));
   const driven = coordinatorDrivenTarget(payload);
-  if (driven === undefined) return context.input.executeRequest(request, token);
+  const run = () =>
+    context.input.executeRequest(withWorkerRole(request), token);
+  if (driven === undefined) return run();
   const { guardCoordinatedSession } = context.input;
   return (
     guardCoordinatedSession === undefined
       ? Effect.fail(coordinatorDenied(payload.method))
       : guardCoordinatedSession(driven)
-  ).pipe(Effect.flatMap(() => context.input.executeRequest(request, token)));
+  ).pipe(Effect.flatMap(run));
 };
 
 /** A coordinator's answer to an approval runs under its Project's grant, never as a person's. */

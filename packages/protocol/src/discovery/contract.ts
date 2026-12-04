@@ -13,6 +13,7 @@ import {
   MAX_DISCOVERY_PAGE_SIZE as maxdiscoverypagesizeValue,
   MAX_DISCOVERY_ROOTS as maxdiscoveryrootsValue,
   MAX_DISCOVERY_WINDOW_DAYS as maxdiscoverywindowdaysValue,
+  MAX_HISTORY_MESSAGE_IMAGES as maxhistorymessageimagesValue,
   MAX_HISTORY_PAGE_SIZE as maxhistorypagesizeValue,
   MAX_HISTORY_TEXT_CHARACTERS as maxhistorytextcharactersValue,
   SESSION_DETACHED_ERROR_CODE as sessiondetachederrorcodeValue,
@@ -154,6 +155,7 @@ export const MAX_DISCOVERY_GROUPS: number = maxdiscoverygroupsValue;
 export const MAX_DISCOVERY_PAGE_SIZE: number = maxdiscoverypagesizeValue;
 export const MAX_DISCOVERY_ROOTS: number = maxdiscoveryrootsValue;
 export const MAX_DISCOVERY_WINDOW_DAYS: number = maxdiscoverywindowdaysValue;
+export const MAX_HISTORY_MESSAGE_IMAGES: number = maxhistorymessageimagesValue;
 export const MAX_HISTORY_PAGE_SIZE: number = maxhistorypagesizeValue;
 export const MAX_HISTORY_TEXT_CHARACTERS: number =
   maxhistorytextcharactersValue;

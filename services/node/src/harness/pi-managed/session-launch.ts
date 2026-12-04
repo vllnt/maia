@@ -33,6 +33,7 @@ import {
   type ProcessResourceLaunchRequest,
   processResourceManagerAuthorizedSpawn,
   type ProcessResourceManagerService,
+  processResourcePolicy,
 } from "../../runtime/process/resource/contract/index.js";
 import type {
   ManagedPiWorkerReleaseIdentity,
@@ -54,7 +55,7 @@ const processPolicy = Object.freeze({
   streamLimits: {
     maximumDataChunkBytes: 16 * 1024,
     maximumPendingInputBytes: 64 * 1024,
-    maximumPendingOutputBytes: 1024 * 1024,
+    maximumPendingOutputBytes: processResourcePolicy.maximumPendingOutputBytes,
   },
 } as const);
 

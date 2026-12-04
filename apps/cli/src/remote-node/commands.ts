@@ -36,9 +36,11 @@ import {
   readTwoPhaseMode,
   reportError,
   requestedTwoPhaseMode,
+  requireNoArguments,
   requirePositionals,
   TWO_PHASE_FLAGS,
   type TwoPhaseMode,
+  writeSuccess,
 } from "../command-line/index.js";
 import {
   type CliNodeEffect,
@@ -46,6 +48,12 @@ import {
   commandIdentifier,
 } from "../local-node/index.js";
 
+import {
+  ensureRunning,
+  instanceOf,
+  LifecycleError,
+  type LocalLifecycle,
+} from "./lifecycle.js";
 import { withReachability } from "./reachability.js";
 import { ACTIVE_SESSIONS_QUERY, readingOf, unknownReading } from "./reading.js";
 import {
@@ -668,7 +676,8 @@ export const runNodeRemove = (
   );
 
 const failure = (error: unknown): ProtocolError => {
-  if (error instanceof NodeCommandError) return error.error;
+  if (error instanceof NodeCommandError || error instanceof LifecycleError)
+    return error.error;
   const usage = error instanceof CliArgumentError;
   return {
     code: usage ? "invalid_argument" : "internal_error",
@@ -686,4 +695,56 @@ const guarded = (
     Effect.catch((error: unknown) =>
       Effect.sync(() => reportError(failure(error), context)),
     ),
+  );
+
+/**
+ * This machine's Node as `node start` drives it. A CLI composed without its
+ * launcher is a wiring fault, never the caller's usage, so it reports an
+ * internal error.
+ */
+const lifecycleOf = (
+  context: CommandContext,
+): Effect.Effect<LocalLifecycle, NodeCommandError> => {
+  const { readStatus, startLocalNode } = context.dependencies;
+  return startLocalNode === undefined
+    ? Effect.fail(
+        new NodeCommandError({
+          error: {
+            code: "internal_error",
+            message: "This CLI was composed without its Node launcher.",
+            retryable: false,
+          },
+        }),
+      )
+    : Effect.succeed({
+        ...(context.profile === undefined ? {} : { profile: context.profile }),
+        readStatus,
+        startLocalNode,
+        version: context.version,
+      });
+};
+
+/**
+ * `maia node start`: a running Node stays unchanged and the command says so;
+ * otherwise it launches `maia-node` in the background and waits until the
+ * Node answers ready.
+ */
+export const runNodeStart = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  guarded(
+    Effect.gen(function* () {
+      requireNoArguments(tokens, "Start");
+      const lifecycle = yield* lifecycleOf(context);
+      const { launched, status } = yield* ensureRunning(lifecycle);
+      const result = { ...instanceOf(status), started: launched };
+      writeSuccess({ command: "node.start", result }, context, () =>
+        launched
+          ? `Started the Node of profile ${status.profile} (instance ${status.instanceId}).\n`
+          : `The Node of profile ${status.profile} is already running (instance ${status.instanceId}); nothing changed.\n`,
+      );
+      return 0;
+    }),
+    context,
   );

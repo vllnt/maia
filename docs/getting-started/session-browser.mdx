@@ -7,7 +7,7 @@ A Session can drive a real browser that the **Node** owns. The Node runs one hea
 
 ## What the agent does
 
-A Claude or Codex Session lists six tools through Maia's worker MCP server:
+A Claude or Codex Session reaches six tools through Maia's worker MCP server. They form the `browser` group, which a Session loads with `session_tools_show` (`{ "load": ["browser"] }`); an executor that lists tools once starts with it ([Session tools](./session-tools.mdx)):
 
 - `browser_open`: open this Session's browser. A second open returns the one already open.
 - `browser_navigate`: load an `http` or `https` URL.

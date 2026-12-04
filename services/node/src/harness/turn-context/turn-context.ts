@@ -39,6 +39,20 @@ export const openTurnContext = (
   );
 
 /**
+ * Returns a live conversation to what its launch carries, after the executor
+ * compacted its context: every other block is due again on the next turn.
+ */
+export const reopenTurnContext = (
+  delivered: Map<string, string>,
+  sources: readonly TurnContextSource[] = [],
+): void => {
+  delivered.clear();
+  openTurnContext(sources).forEach((revision, name) => {
+    delivered.set(name, revision);
+  });
+};
+
+/**
  * Sends one turn led by the block of each source that has one due, in the
  * sources' order and ahead of the turn's text. Each source reads once, before
  * the send, so a change made while the turn runs reaches the next turn. A

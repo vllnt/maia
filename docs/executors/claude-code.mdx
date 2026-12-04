@@ -12,14 +12,20 @@ Maia runs a Claude Code Session by launching the `claude` command a person appro
 | Command               | `claude`                                                                                                           |
 | Declared capabilities | `approvals`, `interrupt`, `policyEnforcement`, `queue`, `resume`, `steer`, `streaming`, `toolsAndMcp`, `turnStart` |
 | Permission modes      | `default`, `acceptEdits`, `plan`, `dontAsk`, `bypassPermissions`                                                   |
-| Model                 | Any id the CLI accepts, passed as `--model`                                                                        |
+| Model                 | Any id the CLI accepts, passed as `--model`; Maia offers `opus`, `sonnet` and `haiku`                              |
 | Effort levels         | `low`, `medium`, `high`, `xhigh`, `max`, passed as `--effort`                                                      |
 
-A Session picks its model and effort when it is created, with `maia session create --harness claude-code --model <id> --effort <level>` or the same options next to `--connection`. Maia checks only the model id's shape; when Claude's API does not serve the model, the turn fails with an error that names it. A gateway Connection names its model in the gateway's environment instead. The Session record shows the model and effort it runs with.
+A Session picks its model and effort when it is created, with `maia session create --harness claude-code --model <id> --effort <level>` or the same options next to `--connection`. Maia checks only the model id's shape; when Claude's API does not serve the model, the turn fails with an error that names it. A gateway Connection names its model in the gateway's environment instead. The Session record shows the model and effort it runs with. To see the models Maia offers for an account, run `maia connection models list --connection <connection>`: Claude Code lists none of its own, so Maia offers its documented aliases `opus`, `sonnet` and `haiku`, each of which follows the newest model of its family. In the app, the picker's Model section lists them after **Default** (no `--model`), and **Other model…** takes any other id. On a started Session, picking a model under **New Session with…** offers **Switch Session**: one confirmation starts a new Session on that model that carries the conversation on, and **Open the new Session** goes to it.
 
 The executor declares a native `steer`: the Node hands the new input to the running turn, which keeps its in-flight work and settles once. It declares no native `fork`, `contextHandoff` or `planMode` capability. The registry's declared fallback stands in for a fork: it starts from a handoff of the source Session's turns. Plan mode is a permission mode the vendor enforces, not a Session capability.
 
+Compaction: when Claude Code reports a compact boundary, automatic or after a confirmed `/compact`, the next turn carries the Session's goal and Project knowledge again. See [What the agent receives](../getting-started/session-goals.mdx#what-the-agent-receives).
+
+Questions: an `AskUserQuestion` call waits for a person as one question request with up to four questions. Each question keeps its header, its options with their descriptions, and whether it takes more than one option. The person answers each one, in the app or with `maia inbox answer --answers`. Claude reads each answer under its own question, and the answers to a multi-select question are joined with commas. A call that asks more than four questions is refused. See [Answer several questions at once](../getting-started/inbox.mdx#answer-several-questions-at-once).
+
 Native commands: `/compact` runs after a person confirms it; `/add-dir`, `/login`, `/logout`, `/mcp` and `/permissions` are refused, from Claude Code 2.1.302 on. See [Send a Session a native command](../getting-started/session-commands.mdx).
+
+Background tasks: when a background task the agent started ends between turns, Claude Code answers its own task notification. The Node records that answer as a turn, through `turn.send` as the Node acting for that Session, so it has its events, its receipt and its parent's wake. A prompt that arrives while that answer runs waits for it to end.
 
 ## Where it is registered
 

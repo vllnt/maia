@@ -38,15 +38,16 @@ import {
   type SkillsListService,
 } from "../agents/index.js";
 import { coordinatorAnswers } from "../approval/index.js";
+import { type BrowserService, nodeBrowserInput } from "../browser/index.js";
 import { defaultAdmissionCaps } from "../configuration/index.js";
 import {
   connectionAccountsDirectory,
   gatewayHttpClientLayer,
+  type HarnessInstallerService,
   makeConnectionUsageService,
   makeGatewayFileSecretStore,
   makeGatewayModelsService,
   makeUpdateAvailability,
-  makeVendorCliService,
   type UpdateAvailability,
   type VendorCliService,
 } from "../connection/index.js";
@@ -68,10 +69,7 @@ import {
   makeExecutionWorktreeGitAdapter,
   withExecutionCommandSourceCandidateTestAuthority,
 } from "../execution/index.js";
-import {
-  GithubHostClient,
-  githubHostClientLayer,
-} from "../github/host/index.js";
+import { makeCodeHostListing } from "../github/listing/index.js";
 import {
   authorizedAcpExecutable,
   makeAcpExecutorRegistration,
@@ -83,7 +81,6 @@ import {
 } from "../harness/claude/index.js";
 import {
   authorizedCodexExecutable,
-  CODEX_WORKER_PROMPT_ARGUMENTS,
   type CodexRuntimeProbeService,
   makeCodexExecutorRegistration,
   makeCodexRuntimeProbeServiceForManager,
@@ -115,6 +112,7 @@ import {
   ACP_ENTRIES,
   makeExecutorRegistry,
 } from "../harness/registry/index.js";
+import { ownWorkerCli } from "../harness/worker-mcp/index.js";
 import {
   type PiRpcIntegration,
   resolvePiRpcExecutable,
@@ -140,6 +138,7 @@ import {
 } from "../provider/index.js";
 import { makeReach, type ReachService } from "../reach/index.js";
 import {
+  executorEnvironmentOf,
   installedReleaseManifest,
   releaseHttpClientLayer,
 } from "../release/index.js";
@@ -150,7 +149,6 @@ import {
   makeRoutinePrecheck,
   type RoutinePrecheckService,
 } from "../routine/precheck/index.js";
-import { startRoutineScheduler } from "../routine/runner/index.js";
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
@@ -210,6 +208,7 @@ import {
 import {
   makeBubblewrapScriptRunner,
   makeSessionWorktreeService,
+  readFileInside,
   type SessionWorktreeService,
   type SessionWorktreeSetupRunner,
   setupRunnerOver,
@@ -219,6 +218,7 @@ import {
   readPreviouslyAdmittedSessions,
   type SessionRuntimeAdmission,
 } from "../session/runtime/index.js";
+import { queueSelfWake } from "../session/self-wake/index.js";
 import {
   makeSessionStreamHub,
   type SessionStreamHub,
@@ -246,7 +246,13 @@ import {
   type VoiceOrchestratorService,
 } from "../voice/index.js";
 
-import { startGithubWatcher } from "./github-watch.js";
+import { startSessionWakes } from "./github-watch.js";
+import {
+  acquireGithubHost,
+  acquireHarnessInstaller,
+  acquireVendorCli,
+  type HostToolsInput,
+} from "./host-tools/index.js";
 import {
   announceReady,
   type Headrooms,
@@ -254,15 +260,12 @@ import {
   untilStopped,
 } from "./lifecycle-events.js";
 import {
-  controlServices,
   createConnectionDescriptor,
   createReadyRecord,
   makeNodeRequestExecutorInput,
   makeSessionRequestExecutor,
-  type NodeApiResources,
 } from "./node-api.js";
 import { configuredStatus, nodeExecutorHost } from "./node-status.js";
-import { executeRoutinePrincipalRequest } from "./routine-request.js";
 import { acquireTeamWorkspaceBootstrap } from "./team-workspace.js";
 
 export type DesktopNodeIo = {
@@ -361,6 +364,8 @@ type RuntimeContext = {
 
 type RuntimeInput = {
   readonly context: RuntimeContext;
+  /** The Node's environment, its home's `bin/` first on PATH. */
+  readonly executorEnvironment: Readonly<NodeJS.ProcessEnv>;
   readonly lockReleaseGate: ProfileLockReleaseGate;
   readonly options: InternalRunDesktopNodeOptions;
   readonly paths: ResolvedProfilePaths;
@@ -377,11 +382,13 @@ type ProfileLockReleaseGate = {
 
 type LocalRuntimeResources = {
   readonly availability: UpdateAvailability;
+  readonly browser: BrowserService;
   readonly codex: CodexRuntimeProbeService;
   readonly database: NodeDatabaseResource;
   readonly discovery?: Omit<DiscoveryServices, "database">;
   readonly execution: ExecutionSelection["Service"];
   readonly executors: ExecutorRegistry;
+  readonly harnessInstaller: HarnessInstallerService;
   readonly headrooms: Headrooms;
   readonly inspector: RepositoryInspector["Service"];
   readonly installedHarnesses: InstalledHarnessScanner["Service"];
@@ -909,6 +916,22 @@ const acquirePortLeases = Effect.fn("DesktopNode.acquirePortLeases")(function* (
   });
 });
 
+/** What an ended Session gives back: its port leases, then its browser. */
+const acquireSessionReleases = Effect.fn("DesktopNode.acquireSessionReleases")(
+  function* (input: RuntimeInput, database: NodeDatabaseResource) {
+    const portLeases = yield* acquirePortLeases(input, database);
+    const browser = yield* database.makeBrowserService(
+      yield* nodeBrowserInput(input.paths.stateDirectory),
+    );
+    const release = (sessionId: string) =>
+      Effect.andThen(
+        portLeases.releaseEndedSession(sessionId),
+        browser.releaseEndedSession(sessionId),
+      );
+    return { browser, portLeases, release };
+  },
+);
+
 /**
  * What a Session runtime holds and gives back when its scope closes: port
  * leases end with an ended Session; its credential, minted in the launch
@@ -922,11 +945,11 @@ const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
       input.options[testHostCapacity] ?? "live",
       database,
     );
-    const portLeases = yield* acquirePortLeases(input, database);
+    const { release, ...held } = yield* acquireSessionReleases(input, database);
     const previouslyAdmittedSessions =
       yield* readPreviouslyAdmittedSessions(database);
     const sessionAdmission = yield* makeSessionRuntimeAdmission({
-      afterRelease: portLeases.releaseEndedSession,
+      afterRelease: release,
       maximumActiveSessions: (database.admissionCaps ?? defaultAdmissionCaps)
         .maximumActiveSessions,
       previouslyAdmittedSessions,
@@ -937,19 +960,23 @@ const acquireSessionEndings = Effect.fn("DesktopNode.acquireSessionEndings")(
       activeSessions: sessionAdmission.activeSessions,
     });
     yield* Effect.forkScoped(
-      portLeases.runReconciliation(sessionAdmission.activeSessions),
+      held.portLeases.runReconciliation(sessionAdmission.activeSessions),
     );
-    return { headrooms, portLeases, sessionAdmission, sessionCredentials };
+    return { ...held, headrooms, sessionAdmission, sessionCredentials };
   },
 );
 
-/** The Session item streams; this Node instance is their epoch. */
+/**
+ * The Session item streams; this Node instance is their epoch. They read the
+ * HTML pages a Session writes through the worktree's contained file read.
+ */
 const acquireSessionStreams = (
   input: RuntimeInput,
   storage: { readonly database: NodeDatabaseResource },
 ) =>
   makeSessionStreamHub({
     epoch: input.context.instanceId,
+    readFile: readFileInside,
     store: storage.database,
   });
 
@@ -1215,7 +1242,7 @@ const workerReadDenials = (
 ];
 
 const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => {
-  const environment = process.env;
+  const environment = input.executorEnvironment;
   return {
     approvals: base.storage.database.approvals,
     environment,
@@ -1229,6 +1256,7 @@ const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => {
     recordUsage: base.storage.database.recordConnectionUsage,
     secrets: base.secrets,
     sessionCredential: base.sessionCredentials.launchEnvironment,
+    workerCli: ownWorkerCli(process.execPath),
   };
 };
 
@@ -1242,6 +1270,7 @@ const claudeDependencies = Effect.fn("DesktopNode.claudeDependencies")(
     return {
       ...executorBase(input, base),
       executableVersion: yield* makeExecutableVersionReader(fileSystem),
+      nodePrivateRoot: input.paths.stateDirectory,
       query: (request: Parameters<typeof claudeQuery>[0]) =>
         claudeQuery(request),
       resolveExecutable: authorizedClaudeExecutable(() =>
@@ -1475,39 +1504,14 @@ const acquireDiscovery = Effect.fn("DesktopNode.acquireDiscovery")(function* (
     ...(hostRoot === undefined ? {} : { hostClaudeConfigRoot: hostRoot }),
   } satisfies Omit<DiscoveryServices, "database">;
 });
-/**
- * Reads the installed Claude Code and Codex CLIs for `connection.detect` and
- * `maia setup`: their own `--version` and status commands, and Codex's prompt
- * render with and without the worker's prompt keys, run with the
- * Node's PATH and a Session's inherited variables, outside the process
- * resource manager like ssh, each bounded by a short timeout.
- */
-const acquireVendorCli = (input: RuntimeInput, base: LocalPrerequisites) =>
-  makeVendorCliService({
-    codexWorkerPromptArguments: CODEX_WORKER_PROMPT_ARGUMENTS,
-    environment: executorBase(input, base).environment,
-  }).pipe(Effect.provide(remotePlatformLayer));
-
-/**
- * Reads pull requests through the host's own signed-in `gh` (D-461), with
- * the Node's PATH and home, outside the process resource manager like the
- * vendor CLI reads, each command bounded by a short deadline. It refuses to
- * read while the Node's owner keeps host authority off.
- */
-const acquireGithubHost = (input: RuntimeInput, base: LocalPrerequisites) =>
-  Effect.gen(function* () {
-    return yield* GithubHostClient;
-  }).pipe(
-    Effect.provide(
-      githubHostClientLayer({
-        environment: executorBase(input, base).environment,
-        ...(input.options.hostAuthority === undefined
-          ? {}
-          : { hostAuthority: input.options.hostAuthority }),
-      }),
-    ),
-    Effect.provide(remotePlatformLayer),
-  );
+/** What the host tools run with; see `HostToolsInput`. */
+const hostToolsOf = (input: RuntimeInput): HostToolsInput => ({
+  environment: input.executorEnvironment,
+  ...(input.options.hostAuthority === undefined
+    ? {}
+    : { hostAuthority: input.options.hostAuthority }),
+  maiaVersion: input.options.version ?? "0.0.0",
+});
 
 /** The bundled `skills` CLI's listing for `agents.detect`: a registered `skills-listing` launch from the real home, under the worker read denials. */
 const acquireSkillsList = (input: RuntimeInput, base: LocalPrerequisites) =>
@@ -1534,7 +1538,8 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
     gatewayModels: makeGatewayModelsService().pipe(
       Effect.provide(gatewayHttpClientLayer),
     ),
-    githubHost: acquireGithubHost(input, base),
+    githubHost: acquireGithubHost(hostToolsOf(input)),
+    harnessInstaller: acquireHarnessInstaller(hostToolsOf(input)),
     remoteNodes: acquireRemoteNodes(
       base.storage.database.remoteNodes,
       installedReleaseManifest({ version: input.options.version ?? "0.0.0" }),
@@ -1544,7 +1549,7 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
       base.storage.database,
       input.paths.stateDirectory,
     ).pipe(Effect.provide(remotePlatformLayer)),
-    vendorCli: acquireVendorCli(input, base),
+    vendorCli: acquireVendorCli(hostToolsOf(input)),
   });
 
 const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
@@ -1590,6 +1595,11 @@ const acquireLocalResources = Effect.fn("DesktopNode.acquireResources")(
       ...base.runtime,
       ...base.storage,
       ...extensions,
+      browser: base.browser,
+      codeHostListing: yield* makeCodeHostListing({
+        ...extensions,
+        database: base.storage.database,
+      }),
       execution: base.execution,
       headrooms: base.headrooms,
       portLeases: base.portLeases,
@@ -1651,6 +1661,7 @@ const sessionActivationServices = (
   hostAuthority: input.options.hostAuthority,
   inspector: resources.inspector,
   pi: resources.pi,
+  queueWake: (sessionId) => queueSelfWake(resources, sessionId),
   runtime: {
     maiaVersion: input.options.version ?? "0.0.0",
     runtimeDirectory: input.paths.runtimeDirectory,
@@ -1687,30 +1698,6 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
   },
 );
 
-/** Sessions wake without a person once the Node accepts requests: Routines fire as themselves and watched PRs send events. */
-const startSessionWakes = (
-  input: RuntimeInput,
-  resources: Omit<NodeApiResources, "input">,
-) =>
-  startRoutineScheduler({
-    attachSession: resources.database.attachRoutineFireSession,
-    execute: (principal, request) =>
-      executeRoutinePrincipalRequest(
-        controlServices({ ...resources, input }),
-        principal,
-        request,
-      ).pipe(Effect.provideService(RepositoryInspector, resources.inspector)),
-    judgeFire: resources.database.judgeRoutineFire,
-    ...(resources.routinePrecheck === undefined
-      ? {}
-      : { precheck: resources.routinePrecheck.run }),
-    store: resources.database,
-  }).pipe(
-    Effect.andThen(
-      startGithubWatcher(controlServices({ ...resources, input })),
-    ),
-  );
-
 const runObservedNode = Effect.fn("DesktopNode.runObserved")(function* (
   input: RuntimeInput,
 ): Effect.fn.Return<void, NodeRuntimeError, NodeRuntimeServices> {
@@ -1732,7 +1719,7 @@ const runObservedNode = Effect.fn("DesktopNode.runObserved")(function* (
   const nodeApiInput = { ...input, nodeApi: resources.nodeApi };
   yield* waitAtTestStartupBarrier(input.paths);
   if (yield* Deferred.isDone(input.context.stopped)) return;
-  yield* startSessionWakes(input, resources);
+  yield* startSessionWakes({ ...resources, input });
   yield* startSweeps(resources.database);
   yield* publishReadiness(nodeApiInput);
   yield* announceReady(input, resources.database);
@@ -1760,6 +1747,10 @@ const resolveRuntimeInput = Effect.fn("DesktopNode.resolveInput")(function* (
     }),
   );
   return {
+    executorEnvironment: yield* executorEnvironmentOf(
+      options.nodeExecutablePath,
+      process.env,
+    ).pipe(Effect.provide(NodeFileSystem.layer)),
     options,
     paths,
     runtimeStartedAtNanos,

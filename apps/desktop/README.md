@@ -7,7 +7,7 @@ workers) on the same Maia Node state that the CLI uses.
 
 > **Status:** source candidate, macOS first and Linux second. It is not
 > signed or release-qualified. An unsigned local `.app` can be built for
-> dogfooding, and a development build can start and supervise its own Maia Node.
+> dogfooding; it carries a Maia Node and installs and starts it on first open.
 
 Desktop is a projection: it renders Node state and submits operations through
 `@maiaos/sdk` and a narrow native bridge; it never owns Projects, Sessions,
@@ -55,20 +55,21 @@ text works and microphone startup fails closed.
   packages it reads first); no remote document is configured. A strict content
   security policy allows only local transports and the exact Vercel AI Gateway
   WebSocket.
-- **Narrow native bridge.** Sixteen Tauri commands (`node_request`,
+- **Narrow native bridge.** Twenty Tauri commands (`node_request`,
   `node_cancel`, `node_status`, `node_lifecycle_status`,
   `node_lifecycle_start`, [`shell_capabilities`](#node-lifecycle),
   `observation_subscribe`, `observation_cancel`,
   `session_attach`, `session_detach`, `voice_realtime_token`,
-  `microphone_permission`, the three [dictation](#dictation) commands, and
-  `desktop_ready`, which only writes a ready record when a self-update
-  follower launched the app) and no plugins. The web renderer calls ten of
-  them, all named in `packages/sdk/src/shell`: everything but `node_status`,
-  `voice_realtime_token`, `microphone_permission` and dictation, which it does
-  not use yet. The SDK also names `shell_update_status` and `page_busy_set`,
-  which Desktop does not offer yet; the SDK reads the host's refusal of a
-  command Desktop does not list as `invalid_request`.
-  `node_request` admits only the 145 operations whose protocol feature
+  `microphone_permission`, the three [dictation](#dictation) commands,
+  [`folder_pick`](#folder-chooser), the three [update](#updates) commands
+  `shell_update_status`, `page_busy_set` and `shell_update_apply`, and
+  `shell_ready`, which only writes a ready record when a self-update
+  follower launched the app) and no plugins. The web renderer calls fourteen
+  of them, all named in `packages/sdk/src/shell`: everything but
+  `node_status`, `voice_realtime_token`, `microphone_permission` and
+  dictation, which it does not use yet. The SDK also names `shell_pair`,
+  which only a shell that pairs with its Node (the phone) offers.
+  `node_request` admits only the 152 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
@@ -80,6 +81,7 @@ text works and microphone startup fails closed.
 - **Native confirmation.** A `consequential` or `destructive` request
   (`agents.change.confirm`, `approval.respond`, `connection.system.confirm`,
   `connection.upkeep.confirm`, `container.create.confirm`,
+  `harness.install.confirm`, `harness.update.confirm`,
   `interaction.respond`, `project.create.confirm`,
   `project.instructions.change.confirm`, `project.knowledge.remove.confirm`,
   `routine.create.confirm`, `routine.disable.confirm`, `routine.run.confirm`,
@@ -119,6 +121,18 @@ text works and microphone startup fails closed.
   controls are the content security policy (`script-src 'self'`, no remote
   scripts, no `unsafe-eval`) and agent output rendered as plain text or
   sanitized markdown with no raw HTML.
+- **Live HTML is not offered here.** The web UI runs HTML an agent wrote in
+  a sandboxed frame with an opaque origin
+  ([content policy](../web/README.md#html-an-agent-writes)). This shell's
+  policy keeps `frame-src 'none'`, so no frame loads and the UI shows the
+  source instead. Two things stand between the shell and that preview, and
+  neither is changed here. The frame's document needs a policy of its own
+  (inline scripts, no network), but the shell applies its one policy to every
+  asset it serves, under which the document would run nothing. And the bridge
+  commands check the window (`is_trusted_renderer_window` reads the window's
+  label and its top-level address), not the frame a call comes from, so
+  "a frame in the main window cannot reach the bridge" is not proven in this
+  code. Opening the preview here needs both, with a native test.
 - **Credentials stay native.** The Rust process reads the Node's private
   descriptor and credential and adds the bearer itself; the renderer never
   sees them. Voice uses a short-lived Gateway client token minted natively.
@@ -208,15 +222,85 @@ events)`, `dictation_finish` and `dictation_cancel` from the trusted main
   tccutil reset SpeechRecognition dev.maia.desktop.dictation-fixture
   ```
 
+## Folder chooser
+
+The sidebar's New Project sheet adds a Git repository by its folder. On
+the local Node's page, Desktop offers **Choose…** beside the path field:
+`folder_pick` shows the system folder chooser (`NSOpenPanel`) as a sheet on
+the trusted main window and answers `{ path }` with the chosen folder's
+absolute path, or `{ path: null }` when the person cancels.
+
+- **Folders only, no content.** The panel offers folders alone and Desktop
+  reads nothing in them; the path goes to the page, which sends it to the
+  Node in `project.register` after the person presses Add Project.
+- **Bounded.** One chooser is open at a time (a second call is refused as
+  `saturated`), it closes itself as a cancel after 5 minutes, and a path
+  that is not absolute, has a control character or runs past the Node's
+  4,096 characters is refused as `response_invalid`.
+- **The local Node alone.** The page offers the chooser only on the page of
+  the Node on this machine: a remote Node's page types the path on that
+  machine. Linux has no reviewed chooser yet, answers
+  `platform_unsupported`, and the page offers the path field alone.
+
+## Updates
+
+**Source candidate, with no update source yet.** The shell's own updates
+sit behind one Rust interface, `UpdateSource` in
+`src-tauri/src/shell_update.rs`, so the transport slots in later without a
+change to the commands or the page. Until D-DU chooses the transport (the
+Tauri updater plugin with signed artifacts, or a verified download of our
+own), the app runs with a source that never has an update ready, and the
+card never shows.
+
+- **A source** answers whether a newer native shell is downloaded, verified
+  and ready, and installs it for the next launch. It downloads and verifies
+  in the background, never inside a command. It installs only an updater
+  artifact whose signature verified against the public key in the app's
+  config, and refuses any other. A failed install leaves the running app
+  and its bundle as they were. An install runs on the blocking pool, never
+  on an async worker.
+- **`shell_update_status`** answers the record `readShellUpdateStatus`
+  decodes: the loaded bundle's version and the ready update. There is no
+  bundle store yet (ZU3a), so `pendingBundle` and `fallback` are `null`.
+- **`page_busy_set`** records whether the page is busy. The shell counts
+  the page as busy until it reports itself idle. The page counts as busy
+  while an update is ready and the Node's `node.update.status` (D-410)
+  reports a Session an update would interrupt (a running turn, an approval
+  it waits for, a start or a stop) or does not answer. It reads the Node
+  again right before each apply.
+- **`shell_update_apply`** takes `{ when: "now" | "idle" }` and answers
+  `{ outcome }`: `restarting` once the update is installed, `busy` for a
+  `now` on a busy page (nothing changes), `waiting_for_idle` for an `idle`
+  on a busy page, or `nothing_ready`. A shell waiting for idle installs
+  and restarts when the page next reports that it is not busy. A failed
+  install is refused as `transport_failed`, and the wait ends.
+- **Restart** goes through the app's exit path, so a child Node and the
+  remote tunnels shut down as on a quit.
+- **The card** (`apps/web/src/shell-data/update-card`) shows the version,
+  Restart to update (then Updating…) and Later. On a busy page it says a
+  Session is working and offers Update when idle instead. Later hides that
+  version until a newer one is ready; a shell waiting for idle keeps
+  waiting.
+
+Planned with the transport, not built: the source keeps the previous app
+beside the new one and restores it when the new one writes no ready record
+after a restart; and the app installs its bundled Node when the Node is
+idle, through the Node's own `release` commands, never downgrading.
+
 ## Node lifecycle
 
 The web renderer's boot screen (`apps/web/src/host/boot`) mounts its pages
-only after `node_lifecycle_status` reports a ready Node, and offers
-`node_lifecycle_start` when none runs.
+only after `node_lifecycle_status` reports a ready Node. While it waits it
+shows the app's shape; when the Node cannot start it shows one plain
+sentence, a **Try again** button (`node_lifecycle_start`) and **Copy
+details**. The details (Node state, reason, profile, service state and the
+terminal commands to check or start the Node) stay folded below; the screen
+never asks you to run a command.
 
 At launch, and on `node_lifecycle_start`, Desktop uses the profile's ready
 Node if its descriptor and an authenticated `node.status` agree (`owner:
-"external"`; Desktop never stops it). Otherwise, in a development build only
+"external"`; Desktop never stops it). Otherwise a release build sets up and
+starts its [bundled Node](#the-bundled-node-macos). In a development build only
 (`pnpm dev:desktop`), if `MAIA_DESKTOP_NODE_EXECUTABLE` names an absolute
 executable owned by you (or root) and writable by nobody else, Desktop runs it
 as
@@ -226,17 +310,53 @@ process and instance, and supervises it (`owner: "desktop"`). On quit it sends
 SIGTERM, then SIGKILL after 10 seconds. A failed start is reported as
 `failed` with a reason (`spawn_failed`, `exited_before_ready`,
 `readiness_invalid`, `readiness_timeout`, `identity_mismatch`,
-`exited_after_ready`) and is not retried within 5 seconds. Without a Node or
-an executable, which is always the case in a release build, the state is
-`unavailable` (`node_not_running`). Both `failed` and `unavailable` also name
+`exited_after_ready`, `install_failed`) and is not retried within 5 seconds.
+Without a Node, an executable or a bundled Node, the state is `unavailable`
+(`node_not_running`). Both `failed` and `unavailable` also name
 the shell's `profile` whenever it holds a valid one, which is every reason
-except `profile_invalid`; otherwise the key is absent. Desktop never
-installs a LaunchAgent or service; that is the CLI's job (RL3): on macOS,
-`maia-node service install` (MAC-SVC, D-385).
+except `profile_invalid`; otherwise the key is absent.
+
+### The bundled Node (macOS)
+
+A release build carries a Node in `Maia.app/Contents/Resources/node-bundle`:
+`manifest.json`, the installed `@maiaos/node` release tree as
+`release.tar.gz` (with the Node.js that runs it at `runtime/bin/node` inside
+the tree), a Node.js `runtime/node` and the `maia-node` program that installs
+it. When no ready Node answers, the shell sets the Node up itself, per user,
+with no prompt and no administrator rights (owner, 3 Dec; amends D-450). Each
+step is a run of the Node's own commands, in a process group the shell kills
+when it quits, with at most 5 minutes and 1 MiB of answer per step:
+
+1. `maia-node release status --json` with the bundled program. A Maia home
+   that serves another profile stops here (`install_failed`); one whose
+   selected Node is the same version or newer in the same channel is kept,
+   never downgraded.
+2. `maia-node release install <version> --from <archive> --json`: the same
+   install lock, staging, record and digest checks, durability flush and
+   layout as `release install`, without a download or `pnpm`.
+3. `maia-node release use <version> --profile <profile> --yes --json`, run
+   by the installed tree's own Node.js, so the selection never points into
+   the app.
+4. `maia-node service install --profile <profile> --yes --json`: the
+   per-user LaunchAgent that starts the Node now and at each login
+   (`maia-node service remove` undoes it). The shell waits up to 30 seconds
+   for that Node. If the service fails to install, or its Node is not ready
+   in time (the shell then removes the service again), the shell starts the
+   installed `maia-node` as its supervised child instead, so one Node serves
+   the profile either way.
+
+The service is installed before the first start, not after it: a child Node
+started first would hold the profile's lock against the service's Node. A
+failed step reports `install_failed`; the Node's own answer (it writes a
+failed `--json` answer to stderr, which the shell reads) goes to the setup
+log, `~/Library/Logs/Maia/desktop-<profile>.log`, one line per step with its
+time.
 
 `shell_capabilities` tells the page which of those steps the installed Node
 supports, so the page offers only those (D-395). It returns
-`{ schemaVersion: "maia.desktop-shell/capabilities/v1", nodeService, nodeServiceInstalled }`.
+`{ schemaVersion: "maia.shell/capabilities/v1", folderPicker, nodeService, nodeServiceInstalled }`;
+`folderPicker` is true on macOS, where the [folder chooser](#folder-chooser)
+exists, and an older shell that sends no such field reads false.
 On macOS it runs the Maia home's installed launcher (`$MAIA_HOME/bin/maia-node`,
 else `~/.maia/bin/maia-node`, held to the same ownership rule as
 `MAIA_DESKTOP_NODE_EXECUTABLE`) as
@@ -300,12 +420,19 @@ pnpm --filter @maiaos/desktop build:app
 The first command also builds the packages the Node depends on, so it works
 on a fresh clone.
 
+`build:app` first writes the [bundled Node](#the-bundled-node-macos): it
+installs the release `MAIA_DESKTOP_NODE_RELEASE` names (default `canary`)
+into `src-tauri/target/node-bundle-work` with this checkout's `maia-node`,
+so a rebuild of the same release downloads nothing, and packs it with the
+Node.js that runs the build (it must be the `.node-version` one) into
+`src-tauri/target/node-bundle`. Run it through `pnpm`, which it uses for the
+install.
+
 The app is written to
 `apps/desktop/src-tauri/target/release/bundle/macos/Maia.app`. It is unsigned
 (ad hoc), has no updater and is for your own Mac only; Gatekeeper may ask you
-to open it from Finder's context menu the first time. Apps opened from Finder
-do not inherit your shell environment, and a release build starts no Node, so
-start a Node first (`maia-node --desktop`) and then open it:
+to open it from Finder's context menu the first time. Open it; it installs and
+starts its Node when the profile has none:
 
 ```sh
 open apps/desktop/src-tauri/target/release/bundle/macos/Maia.app
@@ -357,7 +484,7 @@ Each pass:
    nothing. Only a build that exits with an error inside its deadline marks the
    tree bad.
 3. Starts the release directly with `MAIA_DESKTOP_READY_FILE=<state>/ready.json`.
-   The renderer calls `desktop_ready` once the boot gate has rendered, and
+   The renderer calls `shell_ready` once the boot gate has rendered, and
    Rust writes `{commit, tree, pid, readyAt}`. Only a record that matches the
    release's commit, tree and process counts.
 4. Rolls back when no record arrives within `--ready-timeout`, or the same
@@ -398,6 +525,14 @@ The real runs did not exercise a build timeout, a cancel, a retry, a sleep or
 macOS is still pending.
 
 ## Status and direction
+
+The bundled Node, measured on one Apple silicon Mac with an unsigned
+build of `0.1.0-canary.90` (3 Dec 2026): the app is 321 MB (release
+archive 194 MB, Node.js 117 MB) and an installed home 653 MB. A first open
+with no Node reached a ready Node in 27.6 to 35.6 s over four runs, with no
+click; installing from the archive took 26 to 33 s of it, about half
+unpacking some 25,000 files and half the install's per-file durability
+flush. A later open with the service running mounted the page in 1.3 s.
 
 Implemented as source candidates: the descriptor-derived `node_request`
 bridge, native confirmation, Node detection and supervision, the unsigned local

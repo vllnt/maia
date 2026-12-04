@@ -248,6 +248,7 @@ const makeNode = Effect.fn("makeNode")(function* (world: World = {}) {
           });
           return Effect.succeed(result);
         }),
+      editTurn: unexpected,
       fenceTurnInterruptUnknown: unexpected,
       findCommand: ({ commandId, method, requestDigest }) =>
         Effect.suspend(() => {
@@ -270,6 +271,7 @@ const makeNode = Effect.fn("makeNode")(function* (world: World = {}) {
           return Effect.fail(interruptReached);
         }),
       previewProofs: makePreviewProofs(),
+      promoteTurn: unexpected,
       readSessionIdentity: () =>
         Effect.succeed({ profile: "codex", runtime: "codex" } as const),
       readTurnInterrupt: unexpected,

@@ -135,6 +135,8 @@ export type ConversationMessage =
           }
         | { readonly status: "sending" };
       readonly id: string;
+      /** The images the message carried, such as files sent with it; absent when none. */
+      readonly images?: number;
       readonly kind: "person";
       readonly text: string;
       /** The Node cut the text short. */
@@ -198,6 +200,12 @@ export type Picker = {
 
 /** One executor the picker offers, named by its protocol id. */
 export type PickerExecutor = {
+  /**
+   * A vendor CLI that runs its own default model when a Session names none
+   * and takes any model id of the right shape: the Model section starts with
+   * Default and offers Other model.
+   */
+  readonly anyModel?: true;
   /** The effort levels the protocol defines for this executor; empty hides the Effort section. */
   readonly efforts: readonly string[];
   /** The neutral glyph that stands for this executor. */
@@ -293,6 +301,16 @@ export type AgentScope =
 /** What an Agent is doing, read from its home Session: it reads like a person you talk to. */
 export type AgentState = "idle" | "needs-you" | "working";
 
+/**
+ * Why an Agent's home Session waits on the person, from the Node's Session
+ * state: its short reason ("Asked you a question", "Approval
+ * needed", "Failed") and its tone, `failed` for a Session that broke.
+ */
+export type AgentWaiting = {
+  readonly line: string;
+  readonly tone: "failed" | "needs-you";
+};
+
 /** An Agent: a bot a person chats with in its home Session. */
 export type AgentRow = {
   /** One line on what the Agent does; the empty chat greets with it. */
@@ -320,6 +338,8 @@ export type AgentRow = {
   readonly state?: AgentState;
   /** Two to four first messages the empty chat offers as chips; absent shows none. */
   readonly suggestions?: readonly string[];
+  /** Why its home Session waits on the person; absent when it does not. */
+  readonly waiting?: AgentWaiting;
 };
 
 /** How a Routine fires, as the protocol names its schedules. */

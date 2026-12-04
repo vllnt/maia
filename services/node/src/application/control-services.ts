@@ -8,9 +8,11 @@ import type { AdminMonitorService } from "../admin-monitor/index.js";
 import type { AgentDefinitionResolver } from "../agent/index.js";
 import type { SkillsListService } from "../agents/index.js";
 import type { ApprovalService } from "../approval/index.js";
+import type { BrowserService } from "../browser/index.js";
 import type {
   ConnectionUsageService,
   GatewayModelsService,
+  HarnessInstallerService,
   UpdateAvailability,
   VendorCliService,
 } from "../connection/index.js";
@@ -22,6 +24,7 @@ import type {
   ExecutionWorktreeGitAdapter,
 } from "../execution/index.js";
 import type { GithubHostReader } from "../github/host/index.js";
+import type { CodeHostListing } from "../github/listing/index.js";
 import type { CodexRuntimeProbeService } from "../harness/codex/index.js";
 import type { ExecutorRegistry } from "../harness/conversation/index.js";
 import type { InstalledHarnessScannerService } from "../harness/installed/index.js";
@@ -30,7 +33,6 @@ import type {
   InvocationAttachmentContextResolver,
   InvocationAttachmentResolver,
 } from "../invocation-context/index.js";
-import type { BrowserService } from "../browser/index.js";
 import type { PortLeaseService } from "../port-lease/index.js";
 import type { ProviderPoolService } from "../provider/index.js";
 import type { ReachService } from "../reach/index.js";
@@ -71,6 +73,8 @@ export type ControlServices = {
   /** Newest public vendor versions; absent where the Node reaches no registry. */
   readonly availability?: UpdateAvailability;
   readonly browser?: BrowserService;
+  /** A Workspace's code host access, pull requests and issues through the host's `gh`, cached; absent in Nodes built without vendors. */
+  readonly codeHostListing?: CodeHostListing;
   readonly codex: CodexRuntimeProbeService;
   readonly connectionUsage?: ConnectionUsageService;
   readonly database: NodeDatabaseResource;
@@ -85,6 +89,8 @@ export type ControlServices = {
   readonly gatewayModels?: GatewayModelsService;
   /** Reads pull requests through the host's own signed-in `gh` (D-461); absent in Nodes built without vendors. */
   readonly githubHost?: GithubHostReader;
+  /** npm for installing and updating the vendor CLIs; absent in Nodes built without vendors. */
+  readonly harnessInstaller?: HarnessInstallerService;
   readonly headroom?: Effect.Effect<void, NodeRuntimeError>;
   /** The Node's kill switch for host-authority Sessions; absent means disabled. */
   readonly hostAuthority?: HostAuthoritySetting;

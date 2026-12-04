@@ -40,9 +40,11 @@ import { findNode, treeNodes } from "./tree.js";
  * 4,665 bytes, the queued #659 (+200) and COE-1b (+161) take it to 5,026;
  * #707, #660, #654 and #704 leave it unchanged. This review sets 5,056
  * (4.9375 KiB), and those pull requests carry no budget change.
+ * `session browser` (BROWSER-1) takes it to 5,147 bytes; this review sets
+ * 5,184 (5.0625 KiB).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 5056;
+const NODE_HELP_BUDGET_BYTES = 5184;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -159,10 +161,20 @@ const NODE_HELP_BUDGET_BYTES = 5056;
  * 30 Nov: +1 KiB for H5 slice 2's pi leaves (tree help 120,153 B).
  * 1 Dec: +1 KiB for H4 slice 2's antigravity leaves (tree help 121,315 B).
  * 1 Dec: +1 KiB for H4 slice 3's grok-cli leaves (tree help 122,445 B).
- * 4 Dec: +3 KiB for BROWSER-1's six session browser leaves (tree help
- * 125,030 B).
+ * 2 Dec: +1 KiB for UXF-8-r1's `session defaults` leaf (tree help 123,291 B).
+ * 2 Dec: UXF-11-r1's `node start` leaf fits the same 121 KiB (tree help 123,513 B).
+ * 2 Dec: +2 KiB for DLV-1's four `session turn queue` leaves, above the
+ * +1 KiB per slice of D-460: DLV-1 adds 1,462 B with its summaries and
+ * examples already cut, taking tree help from 123,513 B to 124,975 B, 47 B
+ * past 122 KiB; fitting it would take dropping a leaf.
+ * 4 Dec: +1 KiB for the `connection install` and `connection update` leaves
+ * (tree help 126,147 B).
+ * 4 Dec: +1 KiB for the three `workspace code-host` access, pull request and
+ * issue leaves (PROJECT-GH; tree help 127,847 B).
+ * 4 Dec: +3 KiB for BROWSER-1's six `session browser` leaves (tree help
+ * 130,064 B).
  */
-const TREE_HELP_BUDGET_BYTES = 123 * 1024;
+const TREE_HELP_BUDGET_BYTES = 128 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

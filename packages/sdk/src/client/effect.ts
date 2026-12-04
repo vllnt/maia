@@ -75,7 +75,9 @@ import {
   turnAttachmentPolicyResultSchema,
   turnCancelResultSchema,
   turnInterruptResultSchema,
+  turnQueueEditResultSchema,
   turnQueueListResultSchema,
+  turnQueuePromoteResultSchema,
   turnSendResultSchema,
   turnShowResultSchema,
   turnWaitResultSchema,
@@ -130,6 +132,7 @@ import { makePresentationOperations } from "../presentation/effect.js";
 import { makePrincipalOperations } from "../principal/effect.js";
 import { makeProjectGuardOperations } from "../project-guard/effect.js";
 import { makeProjectKnowledgeOperations } from "../project-knowledge/effect.js";
+import { makeProjectPageOperations } from "../project-page/effect.js";
 import { makeProjectWorkspaceOperations } from "../project-workspace/effect.js";
 import { makeProviderPoolOperations } from "../provider-pool/effect.js";
 import { makeReachOperations } from "../reach/effect.js";
@@ -941,9 +944,30 @@ const makeSessionWaitOperation = (
     ),
 });
 
+const makeQueuedTurnOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "editQueuedTurn" | "promoteQueuedTurn"> => ({
+  editQueuedTurn: (parameters, options) =>
+    request(
+      { method: "turn.queue.edit", parameters },
+      turnQueueEditResultSchema,
+      options,
+    ),
+  promoteQueuedTurn: (parameters, options) =>
+    request(
+      { method: "turn.queue.promote", parameters },
+      turnQueuePromoteResultSchema,
+      options,
+    ),
+});
+
 const makeTurnQueueOperations = (
   request: LocalNodeEffectRequester,
-): Pick<LocalNodeEffectClient, "cancelTurn" | "listTurnQueue"> => ({
+): Pick<
+  LocalNodeEffectClient,
+  "cancelTurn" | "editQueuedTurn" | "listTurnQueue" | "promoteQueuedTurn"
+> => ({
+  ...makeQueuedTurnOperations(request),
   cancelTurn: (parameters, options) =>
     request(
       { method: "turn.cancel", parameters },
@@ -1273,6 +1297,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeApprovalOperations(request),
   ...makeProjectGuardOperations(request),
   ...makeProjectKnowledgeOperations(request),
+  ...makeProjectPageOperations(request),
   ...makeHoldOperations(request),
   ...makeInboxOperations(request),
   ...makeDiscoveryOperations(request),

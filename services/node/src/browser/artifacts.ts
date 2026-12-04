@@ -1,8 +1,9 @@
-import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 
-import { Effect } from "effect";
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { Crypto, Effect, FileSystem, Layer, Option } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -20,24 +21,53 @@ export type BrowserArtifact = {
 const ARTIFACT_PATTERN = /^artifact_[0-9a-f-]{36}\.png$/u;
 
 /** Removes the Session's oldest screenshots beyond the per-Session limit. */
-const prune = async (directory: string): Promise<void> => {
-  const names = (await readdir(directory)).filter((name) =>
-    ARTIFACT_PATTERN.test(name),
-  );
+const prune = Effect.fn("Browser.pruneArtifacts")(function* (
+  directory: string,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const listed = yield* fileSystem.readDirectory(directory);
+  const names = listed.filter((name) => ARTIFACT_PATTERN.test(name));
   if (names.length <= MAXIMUM_BROWSER_ARTIFACTS_PER_SESSION) return;
-  const dated = await Promise.all(
-    names.map(async (name) => ({
+  const dated = yield* Effect.forEach(names, (name) =>
+    Effect.map(fileSystem.stat(join(directory, name)), (info) => ({
       name,
-      time: (await stat(join(directory, name))).mtimeMs,
+      time: Option.match(info.mtime, {
+        onNone: () => 0,
+        onSome: (date) => date.getTime(),
+      }),
     })),
   );
   const oldest = dated
     .toSorted((left, right) => left.time - right.time)
     .slice(0, names.length - MAXIMUM_BROWSER_ARTIFACTS_PER_SESSION);
-  await Promise.all(
-    oldest.map(({ name }) => rm(join(directory, name), { force: true })),
+  yield* Effect.forEach(
+    oldest,
+    ({ name }) => fileSystem.remove(join(directory, name), { force: true }),
+    { discard: true },
   );
-};
+});
+
+const write = Effect.fn("Browser.storeArtifact")(function* (
+  root: string,
+  sessionId: string,
+  png: Uint8Array,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const crypto = yield* Crypto.Crypto;
+  const directory = join(root, sessionId);
+  yield* fileSystem.makeDirectory(directory, { mode: 0o700, recursive: true });
+  const artifactId = `artifact_${yield* crypto.randomUUIDv4}`;
+  yield* fileSystem.writeFile(join(directory, `${artifactId}.png`), png, {
+    flag: "wx",
+    mode: 0o600,
+  });
+  yield* prune(directory);
+  return {
+    artifactId,
+    bytes: png.byteLength,
+    sha256: createHash("sha256").update(png).digest("hex"),
+  };
+});
 
 /**
  * Stores a screenshot as the Session's artifact under the Node's state
@@ -49,25 +79,12 @@ export const storeBrowserArtifact = (
   sessionId: string,
   png: Uint8Array,
 ): Effect.Effect<BrowserArtifact, NodeRuntimeError> =>
-  Effect.tryPromise({
-    catch: () =>
+  write(root, sessionId, png).pipe(
+    Effect.mapError(() =>
       makeNodeRuntimeError(
         "storage_failed",
         "The Node could not store the screenshot.",
       ),
-    try: async () => {
-      const directory = join(root, sessionId);
-      await mkdir(directory, { mode: 0o700, recursive: true });
-      const artifactId = `artifact_${randomUUID()}`;
-      await writeFile(join(directory, `${artifactId}.png`), png, {
-        flag: "wx",
-        mode: 0o600,
-      });
-      await prune(directory);
-      return {
-        artifactId,
-        bytes: png.byteLength,
-        sha256: createHash("sha256").update(png).digest("hex"),
-      };
-    },
-  });
+    ),
+    Effect.provide(Layer.merge(NodeFileSystem.layer, NodeCrypto.layer)),
+  );

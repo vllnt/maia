@@ -6,6 +6,7 @@ export {
 export {
   executorFromJson,
   insertSessionExecutorBinding,
+  readSessionDefaults,
   requireBindableConnection,
   type SessionEffort,
   type SessionExecutor,

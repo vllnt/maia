@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 
 import type {
   Options,
@@ -23,6 +23,10 @@ import {
 } from "effect";
 
 import {
+  readClaudeEndpointLaunch,
+  readCliConfigFile,
+} from "../../connection/system/index.js";
+import {
   makeNodeRuntimeError,
   makeProcessExitError,
   type NodeRuntimeError,
@@ -36,9 +40,9 @@ import {
   type ConversationAttachment,
   conversationProcessUsage,
   type ConversationPromptRun,
+  type ConversationWakeSink,
   type ExecutorEffort,
   type ExecutorSessionActivationInput,
-  injectsWorkerTools,
   type SessionConversation,
   type TurnSignalSink,
   type WorkerApprovalOutcome,
@@ -51,6 +55,7 @@ import {
   prepareWorkerMcp,
   WORKER_MCP_SERVER,
   WORKER_MCP_TOOLS,
+  type WorkerCli,
   type WorkerMcpLaunch,
 } from "../worker-mcp/index.js";
 
@@ -68,13 +73,17 @@ import {
 } from "./sandbox/index.js";
 import {
   claudeEffort,
+  claudeEndpointSettings,
   claudeHostOptions,
   claudeLaunchEnvironment,
   claudeSessionConfigDirectory,
   claudeSessionEnvironment,
   claudeSessionLaunchRequest,
   claudeSessionOptions,
+  claudeSessionSettingsFile,
   claudeSessionTemporaryDirectory,
+  type ClaudeSettingsFile,
+  type ClaudeWorkerEndpoint,
   type ClaudeWorkerPlugin,
   claudeWorkerPlugin,
   hostPermissionValid,
@@ -116,6 +125,11 @@ export type ClaudeExecutorDependencies = {
   ) => Effect.Effect<readonly number[]>;
   readonly maiaVersion: string;
   readonly manager: ProcessResourceManagerService;
+  /**
+   * The Node's private state, where `cli-config` workers' settings files
+   * lie; the executor sweeps the ones a crash left when it starts.
+   */
+  readonly nodePrivateRoot?: string;
   /** The Node's platform; `process.platform` when omitted. */
   readonly platform?: NodeJS.Platform;
   readonly query: ClaudeQueryFunction;
@@ -150,6 +164,8 @@ export type ClaudeExecutorDependencies = {
     NodeRuntimeError,
     Scope.Scope
   >;
+  /** This Node's own runtime and CLI bundle, which its worker MCP server runs. */
+  readonly workerCli?: WorkerCli;
 };
 
 type OpenInput = {
@@ -161,6 +177,8 @@ type OpenInput = {
   readonly preparation?: ActivationPreparation;
   /** Where the conversation reports what Claude says about the running turn. */
   readonly signals?: TurnSignalSink;
+  /** Where the conversation reports a loop Claude started on its own after its background work ended. */
+  readonly wakes?: ConversationWakeSink;
 };
 
 const INITIALIZE_TIMEOUT = "60 seconds";
@@ -307,7 +325,7 @@ const hostConnection = Effect.fn("ClaudeSession.hostConnection")(function* (
         "A host-authority Session runs on the user's own Claude configuration; use a system-default Connection.",
       ),
     );
-  return { connection, gateway: undefined };
+  return { connection };
 });
 
 /** The config folder Maia owns for the Session, if any. */
@@ -341,6 +359,116 @@ const prepareSessionFolders = (
   );
 };
 
+const endpointRefused = (connection: Connection, reason: string) =>
+  makeNodeRuntimeError(
+    "configuration_invalid",
+    `The Claude Code account '${connection.name}' reaches its endpoint through the CLI's own settings, and ${reason}. Run 'maia setup' again to record the CLI as it is configured now.`,
+  );
+
+/**
+ * The user's `$HOME/.claude/settings.json`, the file setup read, under the
+ * rule setup read it by: a regular file of at most 1 MiB (`readCliConfigFile`).
+ * A Maia-managed account has none.
+ */
+const userClaudeSettings = (input: OpenInput, connection: Connection) => {
+  const home = input.dependencies.environment.HOME;
+  if (connection.configRoot.kind !== "system-default" || home === undefined)
+    return Effect.fail(
+      endpointRefused(connection, "the Node has no user Claude folder"),
+    );
+  const path = join(home, ".claude", "settings.json");
+  return readCliConfigFile(path).pipe(
+    Effect.mapError(() =>
+      endpointRefused(connection, "Maia cannot read its settings file"),
+    ),
+    Effect.flatMap(
+      Option.match({
+        onNone: () =>
+          Effect.fail(
+            endpointRefused(
+              connection,
+              "its settings file is not a regular file of at most 1 MiB",
+            ),
+          ),
+        onSome: Effect.succeed,
+      }),
+    ),
+  );
+};
+
+/**
+ * The canonical base URL and helper the settings name, read by the rule
+ * setup read them by (`readClaudeEndpointLaunch`, which applies
+ * `isEndpointBaseUrl`), on the host setup recorded. A base URL the rule
+ * refuses (http to a host other than loopback, which covers https turned to
+ * http on the recorded host, credentials, a query, a fragment, over 2048 or
+ * non-printable characters), a missing helper or another host fails.
+ */
+const endpointIn = (
+  connection: Connection,
+  host: string,
+  settings: string,
+): Effect.Effect<ClaudeWorkerEndpoint, NodeRuntimeError> => {
+  const endpoint = readClaudeEndpointLaunch(settings);
+  if (endpoint === undefined)
+    return Effect.fail(
+      endpointRefused(
+        connection,
+        "its settings no longer name a key helper and a base URL that is https, or http to a loopback host, without credentials, query or fragment",
+      ),
+    );
+  return endpoint.host === host
+    ? Effect.succeed({
+        apiKeyHelper: endpoint.apiKeyHelper,
+        baseUrl: endpoint.baseUrl,
+      })
+    : Effect.fail(
+        endpointRefused(
+          connection,
+          "its settings now name another host than the one setup recorded",
+        ),
+      );
+};
+
+/**
+ * An account that reaches its endpoint through the CLI's own settings: the
+ * worker profile still loads no settings source, so this launch takes the
+ * base URL and key helper from the user's settings and nothing else. A file
+ * Maia cannot read or decode, a missing helper or another host than the one
+ * setup recorded fails closed. Maia never runs the helper and never stores,
+ * logs or reports either value.
+ */
+const workerEndpoint = (
+  input: OpenInput,
+  connection: Connection,
+): Effect.Effect<ClaudeWorkerEndpoint | undefined, NodeRuntimeError> => {
+  const recorded = connection.endpoint;
+  return recorded === undefined
+    ? Effect.undefined
+    : userClaudeSettings(input, connection).pipe(
+        Effect.flatMap((settings) =>
+          endpointIn(connection, recorded.host, settings),
+        ),
+      );
+};
+
+/** A Session's account: the Connection, with its CLI endpoint and gateway where it has them. */
+type ClaudeAccount = {
+  readonly connection: Connection;
+  readonly endpoint?: ClaudeWorkerEndpoint;
+  readonly gateway?: GatewayLaunch;
+};
+
+const workerAccount = (
+  connection: Connection,
+  endpoint: ClaudeWorkerEndpoint | undefined,
+  gateway: GatewayLaunch | undefined,
+): ClaudeAccount => ({
+  connection,
+  ...(endpoint === undefined ? {} : { endpoint }),
+  ...(gateway === undefined ? {} : { gateway }),
+});
+
 /**
  * The Session's Claude Code account, or its gateway with the key read for
  * this launch. A disabled Connection, of either kind, fails closed.
@@ -363,6 +491,7 @@ const requireClaudeConnection = Effect.fn("ClaudeSession.requireConnection")(
         ),
       );
     if (host) return yield* hostConnection(input, connection);
+    const endpoint = yield* workerEndpoint(input, connection);
     yield* requireLaunchable(input);
     const gateway = yield* resolveGatewayLaunch(
       input.dependencies.secrets,
@@ -370,7 +499,7 @@ const requireClaudeConnection = Effect.fn("ClaudeSession.requireConnection")(
       input.activation.executor.model,
     );
     yield* prepareSessionFolders(input, connection, gateway);
-    return { connection, gateway };
+    return workerAccount(connection, endpoint, gateway);
   },
 );
 
@@ -427,6 +556,8 @@ type QueryLaunch = {
   /** The read denials as named and where they lie. */
   readonly readDenials: readonly string[];
   readonly sessionUuid: string;
+  /** The settings file Maia wrote for a worker on a `cli-config` account. */
+  readonly settingsFile?: string;
   readonly turns: ClaudeTurns;
   readonly workerMcp?: WorkerMcpLaunch;
 };
@@ -492,6 +623,7 @@ const optionsFor = (
         executable: launch.executable,
         sessionUuid: launch.sessionUuid,
         spawn: (request) => launch.bridge.capture(request),
+        ...withMcp(launch.workerMcp),
       });
 
 /**
@@ -535,26 +667,58 @@ const turnsFor = (input: OpenInput) =>
       ? undefined
       : new ClaudeItemStream(input.items, input.activation.executor.model),
     input.signals,
+    input.wakes,
   );
 
 const withMcp = (workerMcp: undefined | WorkerMcpLaunch) =>
   workerMcp === undefined ? {} : { workerMcp };
 
+/** Maia's worker MCP server, launched with the Session's own credential. */
+const workerMcpOf = (input: OpenInput, credential: Record<string, string>) =>
+  prepareWorkerMcp({
+    credential,
+    ...(input.dependencies.workerCli === undefined
+      ? {}
+      : { cli: input.dependencies.workerCli }),
+    temporaryDirectory: claudeSessionTemporaryDirectory(input.activation),
+    worktree: input.activation.workingDirectory,
+  });
+
+/** A host Session's own credential and Maia's worker MCP server, when the Node issues credentials. */
+const hostWorkerTools = Effect.fn("ClaudeSession.hostWorkerTools")(function* (
+  input: OpenInput,
+) {
+  const issue = input.dependencies.sessionCredential;
+  if (issue === undefined) return { credential: {} };
+  const credential = yield* issue(input.activation.sessionId);
+  yield* sessionTemporaryFolder(
+    claudeSessionTemporaryDirectory(input.activation),
+  );
+  return { credential, workerMcp: yield* workerMcpOf(input, credential) };
+});
+
 /**
- * A host-authority launch, prepared before any Session credential, worker
- * MCP, gateway key or worker plugin: it has none of them. The request path
- * already passed the shared headroom gate before this launch.
+ * A host-authority launch: the Session's own credential and Maia's worker
+ * MCP server beside the user's own settings, but no gateway key or worker
+ * plugin. The request path already passed the shared headroom gate before
+ * this launch.
  */
 const prepareHostQuery = Effect.fn("ClaudeSession.prepareHostQuery")(function* (
   input: OpenInput,
 ): Effect.fn.Return<PreparedQuery, NodeRuntimeError, Scope.Scope> {
   const { connection } = yield* requireClaudeConnection(input);
   const approvals = yield* personApprovals(input);
+  const { credential, workerMcp } = yield* hostWorkerTools(input);
   return {
     ...(approvals === undefined ? {} : { approvals }),
     bridge: new ClaudeProcessBridge(),
     connection,
-    environment: hostAuthorityEnvironment(input.dependencies.environment),
+    environment: {
+      ...hostAuthorityEnvironment(input.dependencies.environment),
+      ...credential,
+    },
+    hostCredential: credential,
+    ...withMcp(workerMcp),
     executable: (yield* input.dependencies.resolveExecutable()).executable,
     files: yield* fileSystem,
     readDenials: [],
@@ -565,6 +729,10 @@ const prepareHostQuery = Effect.fn("ClaudeSession.prepareHostQuery")(function* (
 
 type PreparedQuery = QueryLaunch & {
   readonly connection: Connection;
+  /** A `cli-config` account's base URL and key helper, held for this launch. */
+  readonly endpoint?: ClaudeWorkerEndpoint;
+  /** A host Session's own credential, which the host allow-list never passes by itself. */
+  readonly hostCredential?: Readonly<Record<string, string>>;
 };
 
 /** The approved executable and file system, with the sandbox mitigation a coding launch carries. */
@@ -596,31 +764,23 @@ const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
   function* (
     input: OpenInput,
   ): Effect.fn.Return<PreparedQuery, NodeRuntimeError, Scope.Scope> {
-    const { connection, gateway } = yield* requireClaudeConnection(input);
+    const account: ClaudeAccount = yield* requireClaudeConnection(input);
     const approvals = yield* personApprovals(input);
     const launch = {
       ...(approvals === undefined ? {} : { approvals }),
       bridge: new ClaudeProcessBridge(),
-      environment: yield* plannedEnvironment(input, connection, gateway),
-      ...(yield* executableLaunch(input, gateway)),
+      environment: yield* plannedEnvironment(
+        input,
+        account.connection,
+        account.gateway,
+      ),
+      ...(yield* executableLaunch(input, account.gateway)),
       readDenials: deniedLocations(input.dependencies.readDenials ?? []),
       sessionUuid: sessionUuidFor(input.activation),
       turns: turnsFor(input),
     };
-    const workerMcp = injectsWorkerTools(input.activation)
-      ? yield* prepareWorkerMcp({
-          credential: launch.environment,
-          environment: input.dependencies.environment,
-          temporaryDirectory: claudeSessionTemporaryDirectory(input.activation),
-          worktree: input.activation.workingDirectory,
-        })
-      : undefined;
-    return {
-      ...launch,
-      connection,
-      ...withMcp(workerMcp),
-      ...(gateway === undefined ? {} : { gateway }),
-    };
+    const workerMcp = yield* workerMcpOf(input, launch.environment);
+    return { ...launch, ...account, ...withMcp(workerMcp) };
   },
 );
 
@@ -629,27 +789,182 @@ const prepareQuery = (input: OpenInput) =>
     ? prepareWorkerQuery(input)
     : prepareHostQuery(input);
 
+/**
+ * Removes a Session's settings file, then its folder when nothing else lies
+ * there (a gateway Session's `config` folder does). The Node alone writes in
+ * that 0700 folder, so nothing lands between the check and the removal.
+ */
+const removeSettingsFile = (files: FileSystem.FileSystem, path: string) =>
+  files.remove(path, { force: true }).pipe(
+    Effect.andThen(files.readDirectory(dirname(path))),
+    Effect.flatMap((left) =>
+      left.length === 0
+        ? files.remove(dirname(path), { recursive: true })
+        : Effect.void,
+    ),
+    Effect.ignore,
+  );
+
+/** Whether `path` is a folder itself, the check `privateFolder` makes: a link to one is not. */
+const realFolder = (files: FileSystem.FileSystem, path: string) =>
+  files.readLink(path).pipe(
+    Effect.as(false),
+    Effect.catch(() =>
+      files.stat(path).pipe(Effect.map((info) => info.type === "Directory")),
+    ),
+  );
+
+/** Writes a fresh 0600 file in place of whatever lay at `path`, a link included, and removes it with the scope. */
+const writeSettingsFile = (
+  files: FileSystem.FileSystem,
+  path: string,
+  content: string,
+) =>
+  Effect.acquireRelease(
+    privateFolder(files, dirname(path)).pipe(
+      Effect.andThen(files.remove(path, { force: true })),
+      Effect.andThen(
+        files.writeFileString(path, content, { flag: "wx", mode: 0o600 }),
+      ),
+      Effect.mapError(() =>
+        makeNodeRuntimeError(
+          "storage_failed",
+          "The Claude Session's settings file could not be written.",
+        ),
+      ),
+    ),
+    () => removeSettingsFile(files, path),
+  );
+
+/**
+ * A `cli-config` worker's settings file: written fresh for this launch, 0600
+ * in a 0700 folder of the Node's private state, and removed when the
+ * Session's scope closes. None for any other launch.
+ */
+const endpointSettingsFile = Effect.fn("ClaudeSession.endpointSettingsFile")(
+  function* (input: OpenInput, launch: PreparedQuery) {
+    const { endpoint, environment, files, procEnvironMitigation, readDenials } =
+      launch;
+    if (endpoint === undefined) return;
+    const path = claudeSessionSettingsFile(input.activation);
+    const content = claudeEndpointSettings({
+      activation: input.activation,
+      endpoint,
+      environment,
+      ...(procEnvironMitigation === undefined ? {} : { procEnvironMitigation }),
+      readDenials,
+    });
+    yield* writeSettingsFile(files, path, content);
+    const written: ClaudeSettingsFile = { path, planned: content };
+    return written;
+  },
+);
+
+/** One entry of the Claude state folder: a Session folder loses its settings file; a link or a file stays. */
+const sweepEntry = (
+  files: FileSystem.FileSystem,
+  nodePrivateRoot: string,
+  sessionId: string,
+) =>
+  realFolder(files, join(nodePrivateRoot, "harness", "claude", sessionId)).pipe(
+    Effect.flatMap((folder) =>
+      folder
+        ? removeSettingsFile(
+            files,
+            claudeSessionSettingsFile({ nodePrivateRoot, sessionId }),
+          )
+        : Effect.void,
+    ),
+    Effect.ignore,
+  );
+
+/**
+ * Removes the `cli-config` workers' settings files a crash (a killed or
+ * out-of-memory Node) left in the Node's private state. A Claude worker
+ * talks to its Node over that Node's own pipes and ends with it, so when the
+ * executor starts, before it admits any Session, no file there belongs to a
+ * live worker. It enters Session folders alone, never a link or a file in
+ * their place, and removes a folder the file leaves empty. A file it cannot
+ * remove stays until the next start.
+ */
+export const sweepClaudeSettingsFiles = (
+  nodePrivateRoot: string,
+): Effect.Effect<void> =>
+  fileSystem.pipe(
+    Effect.flatMap((files) =>
+      files
+        .readDirectory(join(nodePrivateRoot, "harness", "claude"))
+        .pipe(
+          Effect.flatMap((sessions) =>
+            Effect.forEach(
+              sessions,
+              (sessionId) => sweepEntry(files, nodePrivateRoot, sessionId),
+              { discard: true },
+            ),
+          ),
+        ),
+    ),
+    Effect.ignore,
+  );
+
 /** Creates the SDK query; the SDK asks the bridge for its process at once. */
 const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
   input: OpenInput,
 ) {
-  const launch = yield* prepareQuery(input);
+  const prepared = yield* prepareQuery(input);
   const workerPlugin =
     input.activation.hostAuthority === undefined
-      ? yield* workerPluginFor(input, launch.files)
+      ? yield* workerPluginFor(input, prepared.files)
       : undefined;
+  const settings = yield* endpointSettingsFile(input, prepared);
+  const launch =
+    settings === undefined
+      ? prepared
+      : { ...prepared, settingsFile: settings.path };
   const options = optionsFor(input, launch, workerPlugin);
   const query = input.dependencies.query({
     options,
     prompt: launch.turns.prompts,
   });
-  return { ...launch, options, query, ...withPlugin(workerPlugin) };
+  return {
+    ...launch,
+    options,
+    query,
+    ...withPlugin(workerPlugin),
+    ...(settings === undefined ? {} : { endpointSettings: settings }),
+  };
 });
 
 type StartedQuery = Effect.Success<ReturnType<typeof startQuery>>;
 
+/**
+ * Maia's settings file as the SDK finds it at spawn: what Maia planned, and
+ * what the file holds now, read by the bounded config-file rule; nothing
+ * read back (not a regular file, over 1 MiB or unreadable) fails the check.
+ */
+const writtenSettings = (
+  started: StartedQuery,
+): Effect.Effect<ClaudeSettingsFile | undefined> => {
+  const settings = started.endpointSettings;
+  return settings === undefined
+    ? Effect.undefined
+    : readCliConfigFile(settings.path).pipe(
+        Effect.orElseSucceed(() => Option.none<string>()),
+        Effect.map(
+          Option.match({
+            onNone: () => settings,
+            onSome: (written) => ({ ...settings, written }),
+          }),
+        ),
+      );
+};
+
 /** The approved executable, the worktree, the access with its read denials and sandbox, and Maia's own plugin, if any. */
-const expectedSpawn = (input: OpenInput, started: StartedQuery) => ({
+const expectedSpawn = (
+  input: OpenInput,
+  started: StartedQuery,
+  settingsFile: ClaudeSettingsFile | undefined,
+) => ({
   access: input.activation.access,
   executable: started.executable,
   readDenials: started.readDenials,
@@ -661,6 +976,7 @@ const expectedSpawn = (input: OpenInput, started: StartedQuery) => ({
   ...(started.options.sandbox === undefined
     ? {}
     : { sandbox: started.options.sandbox }),
+  ...(settingsFile === undefined ? {} : { settingsFile }),
   ...(started.workerMcp === undefined ? {} : { workerMcp: started.workerMcp }),
   ...(started.workerPlugin === undefined
     ? {}
@@ -677,12 +993,13 @@ const approvedSpawn = Effect.fn("ClaudeSession.approvedSpawn")(function* (
     input.activation.hostAuthority === undefined
       ? requireExpectedClaudeSpawn(
           started.bridge.spawnRequest,
-          expectedSpawn(input, started),
+          expectedSpawn(input, started, yield* writtenSettings(started)),
         )
       : requireExpectedClaudeHostSpawn(started.bridge.spawnRequest, {
           activation: input.activation,
           executable: started.executable,
           sessionUuid: started.sessionUuid,
+          ...withMcp(started.workerMcp),
         });
   if ("code" in spawn) return yield* Effect.fail(spawn);
   yield* confirmLaunchDirectory(input.activation);
@@ -700,7 +1017,12 @@ const launchEnvironment = (
         spawn.env,
         started.options.env as Record<string, string>,
       )
-    : hostAuthorityEnvironment(started.options.env as Record<string, string>);
+    : {
+        ...hostAuthorityEnvironment(
+          started.options.env as Record<string, string>,
+        ),
+        ...started.hostCredential,
+      };
 
 /** Launches the exact approved `claude` through the process manager. */
 const launchClaude = Effect.fn("ClaudeSession.launch")(function* (
@@ -806,9 +1128,14 @@ const pump = (query: Query, turns: ClaudeTurns) =>
 
 type PromptContext = { readonly input: OpenInput; readonly started: Started };
 
-/** A gateway Session has no plan, and a host Session may not run on the Connection's. */
+/**
+ * A gateway Session has no plan, nor has an account whose CLI settings name
+ * its own endpoint, and a host Session may not run on the Connection's.
+ */
 const runsOnPlan = (input: OpenInput, started: Started): boolean =>
-  started.gateway === undefined && input.activation.hostAuthority === undefined;
+  started.gateway === undefined &&
+  started.connection.endpoint === undefined &&
+  input.activation.hostAuthority === undefined;
 
 const USAGE_READ_DEADLINE = "20 seconds";
 
@@ -880,6 +1207,7 @@ const interruptTurn = (context: PromptContext, requestId: string) =>
   );
 
 type PromptRequest = {
+  readonly adopt?: string;
   readonly attachments?: readonly ConversationAttachment[];
   readonly message: string;
   readonly requestId: string;
@@ -888,9 +1216,10 @@ type PromptRequest = {
 
 const startClaudeTurn = (
   started: Started,
-  { attachments, message: text, requestId, turnId }: PromptRequest,
+  { adopt, attachments, message: text, requestId, turnId }: PromptRequest,
 ) =>
   started.turns.start({
+    ...(adopt === undefined ? {} : { adopt }),
     ...(attachments === undefined ? {} : { attachments }),
     requestId,
     text,
@@ -915,11 +1244,19 @@ const steerTurn = (
         ),
   );
 
+/**
+ * Runs one turn. A loop Claude started itself runs to its end before another
+ * prompt: its own wake turn adopts it, and Claude takes this prompt after
+ * it.
+ */
 const prompt = Effect.fn("ClaudeSession.prompt")(function* (
   context: PromptContext,
   request: PromptRequest,
 ): Effect.fn.Return<ConversationPromptRun, NodeRuntimeError> {
-  const { requestId } = request;
+  const { adopt, requestId } = request;
+  const unadopted = context.started.turns.unadoptedLoop();
+  if (adopt === undefined && unadopted !== undefined)
+    yield* Deferred.await(unadopted).pipe(Effect.ignore);
   const deferred = startClaudeTurn(context.started, request);
   if (deferred === undefined)
     return yield* Effect.fail(

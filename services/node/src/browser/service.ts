@@ -15,13 +15,14 @@ import {
   type LocalNodeSuccessResult,
   SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
-import { Effect, type Scope, type Semaphore } from "effect";
+import { Effect, Option, Schema, type Scope, type Semaphore } from "effect";
+import { constVoid } from "effect/Function";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
 import {
   readSessionState,
   TERMINAL_SESSION_STATES,
-} from "../port-lease/records.js";
+} from "../port-lease/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -92,24 +93,15 @@ export type BrowserServiceInput = {
   readonly semaphore: Semaphore.Semaphore;
 };
 
-const nothing: null = JSON.parse("null");
-
 const failure = (code: NodeRuntimeError["code"], message: string) =>
   Effect.fail(makeNodeRuntimeError(code, message));
 
-/** The input a command id binds, so a retry replays and a reuse conflicts. */
+/** The input a command id binds, so a retry replays and a reuse conflicts; JSON writes an absent field as null. */
 const canonicalInput = (request: MutationRequest): readonly unknown[] => {
   switch (request.method) {
     case "browser.act": {
       const { action, key, ref, submit, text, values } = request.parameters;
-      return [
-        action,
-        ref,
-        text ?? nothing,
-        submit ?? nothing,
-        key ?? nothing,
-        values ?? nothing,
-      ];
+      return [action, ref, text, submit, key, values];
     }
     case "browser.navigate":
       return [request.parameters.url];
@@ -121,11 +113,13 @@ const canonicalInput = (request: MutationRequest): readonly unknown[] => {
   }
 };
 
-const commandIdentity = (
-  actorId: string,
-  sessionId: string,
-  request: MutationRequest,
-) => ({
+/** A mutation on one Session's browser. */
+type Target = {
+  readonly request: MutationRequest;
+  readonly sessionId: string;
+};
+
+const commandIdentity = (actorId: string, { request, sessionId }: Target) => ({
   actorId,
   commandId: request.parameters.commandId,
   method: request.method,
@@ -156,30 +150,13 @@ const EVENT_TYPES = {
 /** What a receipt stores: the result without its envelope, and never image bytes. */
 type Stored = Record<string, unknown>;
 
-/** A result rebuilt from its receipt, checked against the operation's schema. */
-const resultFrom = (
-  request: MutationRequest,
-  sessionId: string,
-  persisted: PersistedCommandResult,
-  extra: Stored = {},
-): BrowserResult => {
-  if (persisted.method !== request.method)
-    throw makeNodeRuntimeError(
-      "storage_conflict",
-      "The command identifier was already used for another request.",
-    );
-  const stored: Stored = JSON.parse(persisted.resultJson);
-  const { commandId } = request.parameters;
-  const value = {
-    ...stored,
-    ...extra,
-    commandId,
-    delivery: persisted.duplicate ? "duplicate" : "new",
-    method: request.method,
-    receipt: commandReceiptFromPersisted(commandId, persisted),
-    sessionId,
-  };
-  switch (request.method) {
+const decodeStored = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+
+/** Checks a rebuilt result against its operation's schema. */
+const parseResult = (method: MutationRequest["method"], value: Stored) => {
+  switch (method) {
     case "browser.act":
       return browserActResultSchema.parse(value);
     case "browser.close":
@@ -193,6 +170,44 @@ const resultFrom = (
   }
 };
 
+const invalidResult = (error: unknown) =>
+  makeNodeRuntimeError(
+    "internal_error",
+    error instanceof Error ? error.message : "The browser result is invalid.",
+  );
+
+/** A result rebuilt from its receipt, with what the first answer alone carries. */
+const resultFrom = (
+  { request, sessionId }: Target,
+  persisted: PersistedCommandResult,
+  extra: Stored = {},
+): Effect.Effect<BrowserResult, NodeRuntimeError> => {
+  if (persisted.method !== request.method)
+    return failure(
+      "storage_conflict",
+      "The command identifier was already used for another request.",
+    );
+  const { commandId } = request.parameters;
+  return decodeStored(persisted.resultJson).pipe(
+    Effect.mapError(invalidResult),
+    Effect.flatMap((stored) =>
+      Effect.try({
+        catch: invalidResult,
+        try: () =>
+          parseResult(request.method, {
+            ...stored,
+            ...extra,
+            commandId,
+            delivery: persisted.duplicate ? "duplicate" : "new",
+            method: request.method,
+            receipt: commandReceiptFromPersisted(commandId, persisted),
+            sessionId,
+          }),
+      }),
+    ),
+  );
+};
+
 /** Event payloads name what happened, never page text or URLs a page chose. */
 const eventPayload = (request: MutationRequest, stored: Stored): Stored => {
   if (request.method === "browser.act")
@@ -203,251 +218,278 @@ const eventPayload = (request: MutationRequest, stored: Stored): Stored => {
   return {};
 };
 
+type Journal = {
+  readonly database: DatabaseSync;
+  readonly semaphore: Semaphore.Semaphore;
+};
+
+type ServiceContext = Journal & {
+  readonly artifactDirectory: string;
+  readonly host: BrowserHostService;
+};
+
+const write = <TValue>(journal: Journal, operation: (now: string) => TValue) =>
+  wrapStoreWrite(journal.semaphore, Effect.void, operation);
+
+/** The Node closed a context itself; the journal says why. */
+const recordClosure =
+  (journal: Journal) => (sessionId: string, reason: BrowserClosure) =>
+    write(journal, (now) => {
+      inImmediateTransaction(journal.database, () => {
+        appendDerivedEvent(journal.database, {
+          aggregateId: sessionId,
+          aggregateType: BROWSER_AGGREGATE_TYPE,
+          kind: "browser.closed",
+          payloadJson: JSON.stringify({ reason, sessionId }),
+          recordedAt: now,
+        });
+      });
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("maia.node.browser.closure_unrecorded", error.code),
+      ),
+    );
+
+const replay = (
+  context: ServiceContext,
+  identity: CommandIdentity,
+  target: Target,
+) =>
+  wrapStoreRead(() => findPersistedCommand(context.database, identity)).pipe(
+    Effect.flatMap((existing) =>
+      existing === undefined
+        ? Effect.succeedNone
+        : Effect.map(resultFrom(target, existing), Option.some),
+    ),
+  );
+
+type Commit = {
+  readonly identity: CommandIdentity;
+  readonly stored: Stored;
+  readonly target: Target;
+};
+
+const commit = (
+  context: ServiceContext,
+  { identity, stored, target }: Commit,
+) =>
+  write(context, (now) => {
+    const { request, sessionId } = target;
+    const aggregate = {
+      aggregateId: sessionId,
+      aggregateType: BROWSER_AGGREGATE_TYPE,
+    };
+    const revision = getAggregateRevision(context.database, aggregate);
+    return commitCommandWithMutation({
+      database: context.database,
+      input: {
+        ...identity,
+        ...aggregate,
+        eventPayloadJson: JSON.stringify({
+          sessionId,
+          ...eventPayload(request, stored),
+        }),
+        eventType: EVENT_TYPES[request.method],
+        expectedRevision: BigInt(revision ?? "0"),
+        resultJson: JSON.stringify(stored),
+        targetId: sessionId,
+        targetType: BROWSER_AGGREGATE_TYPE,
+      },
+      mutate: constVoid,
+      recordedAt: now,
+    });
+  });
+
+/** The Session must exist; `browser.close` alone reaches one that ended. */
+const requireSession = (
+  context: ServiceContext,
+  sessionId: string,
+  method: BrowserRequest["method"],
+) =>
+  wrapStoreRead(() => readSessionState(context.database, sessionId)).pipe(
+    Effect.flatMap((state) => {
+      if (state === undefined)
+        return failure("resource_not_found", "The Session was not found.");
+      if (method !== "browser.close" && TERMINAL_SESSION_STATES.has(state))
+        return failure(
+          "browser_not_open",
+          "The Session has ended, so it has no browser.",
+        );
+      return Effect.void;
+    }),
+  );
+
+type Performed = { readonly extra?: Stored; readonly stored: Stored };
+
+/** Takes the screenshot and keeps it as the Session's artifact; the first answer carries its bytes. */
+const takeScreenshot = (
+  context: ServiceContext,
+  sessionId: string,
+  fullPage: boolean,
+) =>
+  Effect.gen(function* () {
+    const taken = yield* context.host.screenshot(sessionId, fullPage);
+    const artifact = yield* storeBrowserArtifact(
+      context.artifactDirectory,
+      sessionId,
+      taken.png,
+    );
+    const image = { ...artifact, mediaType: "image/png" };
+    const data = Buffer.from(taken.png).toString("base64");
+    return {
+      extra: { image: { ...image, data } },
+      stored: { image, page: taken.page },
+    };
+  });
+
+const openFor = (context: ServiceContext, sessionId: string) =>
+  wrapStoreRead(
+    () => sessionProjectGuard(context.database, sessionId).browserNetwork,
+  ).pipe(
+    Effect.flatMap((network) => context.host.open(sessionId, network)),
+    Effect.map((opened) => ({
+      stored: { browser: { ...opened, sessionId } },
+    })),
+  );
+
+const actFor = (
+  context: ServiceContext,
+  sessionId: string,
+  parameters: Extract<
+    MutationRequest,
+    { readonly method: "browser.act" }
+  >["parameters"],
+) =>
+  Effect.map(context.host.act(sessionId, parameters), ({ page }) => ({
+    stored: { action: parameters.action, page, ref: parameters.ref },
+  }));
+
+/** Runs the action and returns what its receipt stores, plus what the first answer alone carries. */
+const perform = (
+  context: ServiceContext,
+  { request, sessionId }: Target,
+): Effect.Effect<Performed, NodeRuntimeError> => {
+  const { host } = context;
+  switch (request.method) {
+    case "browser.open":
+      return openFor(context, sessionId);
+    case "browser.navigate":
+      return Effect.map(
+        host.navigate(sessionId, request.parameters.url),
+        (stored) => ({ stored }),
+      );
+    case "browser.act":
+      return actFor(context, sessionId, request.parameters);
+    case "browser.screenshot":
+      return takeScreenshot(
+        context,
+        sessionId,
+        request.parameters.fullPage ?? false,
+      );
+    case "browser.close":
+      return Effect.map(host.close(sessionId), (closed) => ({
+        stored: { closed },
+      }));
+  }
+};
+
+const mutate = (context: ServiceContext, actorId: string, target: Target) =>
+  Effect.gen(function* () {
+    const identity = commandIdentity(actorId, target);
+    const replayed = yield* replay(context, identity, target);
+    if (Option.isSome(replayed)) return replayed.value;
+    yield* requireSession(context, target.sessionId, target.request.method);
+    const { extra, stored } = yield* perform(context, target);
+    const persisted = yield* commit(context, { identity, stored, target });
+    return yield* resultFrom(
+      target,
+      persisted,
+      persisted.duplicate ? {} : extra,
+    );
+  });
+
+const snapshot = (
+  context: ServiceContext,
+  sessionId: string,
+  request: Extract<BrowserRequest, { readonly method: "browser.snapshot" }>,
+) =>
+  requireSession(context, sessionId, request.method).pipe(
+    Effect.andThen(
+      context.host.snapshot(
+        sessionId,
+        request.parameters.maxBytes ?? DEFAULT_BROWSER_SNAPSHOT_BYTES,
+      ),
+    ),
+    Effect.map((read) =>
+      browserSnapshotResultSchema.parse({
+        ...read,
+        method: request.method,
+        sessionId,
+      }),
+    ),
+  );
+
+const execute =
+  (context: ServiceContext): BrowserService["execute"] =>
+  (actor, request) => {
+    const named = request.parameters.sessionId;
+    if (
+      actor.sessionId !== undefined &&
+      named !== undefined &&
+      named !== actor.sessionId
+    )
+      return failure(
+        SESSION_ROLE_DENIED_ERROR_CODE,
+        "A Session credential drives its own Session's browser only.",
+      );
+    const sessionId = actor.sessionId ?? named;
+    if (sessionId === undefined)
+      return failure(
+        "resource_not_found",
+        "Name the Session whose browser to drive with sessionId.",
+      );
+    return request.method === "browser.snapshot"
+      ? snapshot(context, sessionId, request)
+      : mutate(context, actor.actorId, { request, sessionId });
+  };
+
+const releaseEndedSession =
+  (context: ServiceContext): BrowserService["releaseEndedSession"] =>
+  (sessionId) =>
+    wrapStoreRead(() => readSessionState(context.database, sessionId)).pipe(
+      Effect.flatMap((state) =>
+        state === undefined || TERMINAL_SESSION_STATES.has(state)
+          ? context.host.close(sessionId, "session_ended")
+          : Effect.succeed(false),
+      ),
+      Effect.catch(() => Effect.void),
+      Effect.asVoid,
+    );
+
 /**
  * The browser service over a Node database: it owns the host for the life
  * of its scope and records a receipt for every browser mutation, on the
- * `browser` aggregate named by the Session.
+ * Session's `browser` record.
  */
 export const makeBrowserService = (
   input: BrowserServiceInput,
 ): Effect.Effect<BrowserService, never, Scope.Scope> =>
   Effect.gen(function* () {
-    const { database, semaphore } = input;
-    const write = <TValue>(operation: (now: string) => TValue) =>
-      wrapStoreWrite(semaphore, Effect.void, operation);
-
-    /** The Node closed a context itself; the journal says why. */
-    const recordClosure = (sessionId: string, reason: BrowserClosure) =>
-      write((now) =>
-        inImmediateTransaction(database, () => {
-          appendDerivedEvent(database, {
-            aggregateId: sessionId,
-            aggregateType: BROWSER_AGGREGATE_TYPE,
-            kind: "browser.closed",
-            payloadJson: JSON.stringify({ reason, sessionId }),
-            recordedAt: now,
-          });
-        }),
-      ).pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("maia.node.browser.closure_unrecorded", error.code),
-        ),
-      );
-
-    const host: BrowserHostService = yield* makeBrowserHost({
+    const { artifactDirectory, database, semaphore } = input;
+    const host = yield* makeBrowserHost({
       ...input.host,
-      onClosed: recordClosure,
+      onClosed: recordClosure({ database, semaphore }),
     });
-
-    const replay = (
-      identity: CommandIdentity,
-      request: MutationRequest,
-      sessionId: string,
-    ) =>
-      wrapStoreRead(() => {
-        const existing = findPersistedCommand(database, identity);
-        return existing === undefined
-          ? undefined
-          : resultFrom(request, sessionId, existing);
-      });
-
-    const commit = (
-      identity: CommandIdentity,
-      request: MutationRequest,
-      sessionId: string,
-      stored: Stored,
-    ) =>
-      write((now) => {
-        const revision = getAggregateRevision(database, {
-          aggregateId: sessionId,
-          aggregateType: BROWSER_AGGREGATE_TYPE,
-        });
-        return commitCommandWithMutation({
-          database,
-          input: {
-            ...identity,
-            aggregateId: sessionId,
-            aggregateType: BROWSER_AGGREGATE_TYPE,
-            eventPayloadJson: JSON.stringify({
-              sessionId,
-              ...eventPayload(request, stored),
-            }),
-            eventType: EVENT_TYPES[request.method],
-            expectedRevision: BigInt(revision ?? "0"),
-            resultJson: JSON.stringify(stored),
-            targetId: sessionId,
-            targetType: BROWSER_AGGREGATE_TYPE,
-          },
-          mutate: () => undefined,
-          recordedAt: now,
-        });
-      });
-
-    /** The Session must exist; only `browser.close` reaches one that ended. */
-    const requireSession = (
-      sessionId: string,
-      method: BrowserRequest["method"],
-    ) =>
-      wrapStoreRead(() => readSessionState(database, sessionId)).pipe(
-        Effect.flatMap((state) => {
-          if (state === undefined)
-            return failure("resource_not_found", "The Session was not found.");
-          if (method !== "browser.close" && TERMINAL_SESSION_STATES.has(state))
-            return failure(
-              "browser_not_open",
-              "The Session has ended, so it has no browser.",
-            );
-          return Effect.void;
-        }),
-      );
-
-    /** Runs the action and returns what its receipt stores, plus what only the first answer carries. */
-    const perform = (
-      sessionId: string,
-      request: MutationRequest,
-    ): Effect.Effect<
-      { readonly extra?: Stored; readonly stored: Stored },
-      NodeRuntimeError
-    > => {
-      switch (request.method) {
-        case "browser.open":
-          return wrapStoreRead(
-            () => sessionProjectGuard(database, sessionId).browserNetwork,
-          ).pipe(
-            Effect.flatMap((network) => host.open(sessionId, network)),
-            Effect.map((opened) => ({
-              stored: { browser: { ...opened, sessionId } },
-            })),
-          );
-        case "browser.navigate":
-          return Effect.map(
-            host.navigate(sessionId, request.parameters.url),
-            (stored) => ({ stored }),
-          );
-        case "browser.act": {
-          const { action, ref } = request.parameters;
-          return Effect.map(
-            host.act(sessionId, request.parameters),
-            ({ page }) => ({
-              stored: { action, page, ref },
-            }),
-          );
-        }
-        case "browser.screenshot":
-          return Effect.gen(function* () {
-            const taken = yield* host.screenshot(
-              sessionId,
-              request.parameters.fullPage ?? false,
-            );
-            const artifact = yield* storeBrowserArtifact(
-              input.artifactDirectory,
-              sessionId,
-              taken.png,
-            );
-            const image = { ...artifact, mediaType: "image/png" };
-            return {
-              extra: {
-                image: {
-                  ...image,
-                  data: Buffer.from(taken.png).toString("base64"),
-                },
-              },
-              stored: { image, page: taken.page },
-            };
-          });
-        case "browser.close":
-          return Effect.map(host.close(sessionId), (closed) => ({
-            stored: { closed },
-          }));
-      }
+    const context: ServiceContext = {
+      artifactDirectory,
+      database,
+      host,
+      semaphore,
     };
-
-    const mutate = (
-      actorId: string,
-      sessionId: string,
-      request: MutationRequest,
-    ): Effect.Effect<BrowserResult, NodeRuntimeError> =>
-      Effect.gen(function* () {
-        const identity = commandIdentity(actorId, sessionId, request);
-        const replayed = yield* replay(identity, request, sessionId);
-        if (replayed !== undefined) return replayed;
-        yield* requireSession(sessionId, request.method);
-        const { extra, stored } = yield* perform(sessionId, request);
-        const persisted = yield* commit(identity, request, sessionId, stored);
-        return yield* Effect.try({
-          catch: (error) =>
-            makeNodeRuntimeError(
-              "internal_error",
-              error instanceof Error
-                ? error.message
-                : "The browser result is invalid.",
-            ),
-          try: () =>
-            resultFrom(
-              request,
-              sessionId,
-              persisted,
-              persisted.duplicate ? {} : extra,
-            ),
-        });
-      });
-
-    const snapshot = (
-      sessionId: string,
-      request: Extract<BrowserRequest, { readonly method: "browser.snapshot" }>,
-    ) =>
-      requireSession(sessionId, request.method).pipe(
-        Effect.andThen(
-          host.snapshot(
-            sessionId,
-            request.parameters.maxBytes ?? DEFAULT_BROWSER_SNAPSHOT_BYTES,
-          ),
-        ),
-        Effect.map((read) =>
-          browserSnapshotResultSchema.parse({
-            ...read,
-            method: request.method,
-            sessionId,
-          }),
-        ),
-      );
-
-    const execute: BrowserService["execute"] = (actor, request) => {
-      const named = request.parameters.sessionId;
-      if (
-        actor.sessionId !== undefined &&
-        named !== undefined &&
-        named !== actor.sessionId
-      )
-        return failure(
-          SESSION_ROLE_DENIED_ERROR_CODE,
-          "A Session credential drives its own Session's browser only.",
-        );
-      const sessionId = actor.sessionId ?? named;
-      if (sessionId === undefined)
-        return failure(
-          "resource_not_found",
-          "Name the Session whose browser to drive with sessionId.",
-        );
-      return request.method === "browser.snapshot"
-        ? snapshot(sessionId, request)
-        : mutate(actor.actorId, sessionId, request);
+    return {
+      execute: execute(context),
+      releaseEndedSession: releaseEndedSession(context),
     };
-
-    const releaseEndedSession: BrowserService["releaseEndedSession"] = (
-      sessionId,
-    ) =>
-      wrapStoreRead(() => readSessionState(database, sessionId)).pipe(
-        Effect.flatMap((state) =>
-          state === undefined || TERMINAL_SESSION_STATES.has(state)
-            ? host.close(sessionId, "session_ended")
-            : Effect.succeed(false),
-        ),
-        Effect.catch(() => Effect.void),
-        Effect.asVoid,
-      );
-
-    return { execute, releaseEndedSession };
   });
 
 /** A Node's own browser input: the host's memory sampler, and screenshots kept under the Node's state directory. */

@@ -147,8 +147,12 @@ import type {
   TurnCancelResult,
   TurnInterruptParameters,
   TurnInterruptResult,
+  TurnQueueEditParameters,
+  TurnQueueEditResult,
   TurnQueueListParameters,
   TurnQueueListResult,
+  TurnQueuePromoteParameters,
+  TurnQueuePromoteResult,
   TurnSendParameters,
   TurnSendResult,
   TurnShowParameters,
@@ -208,6 +212,7 @@ import type { PresentationClient } from "../presentation/index.js";
 import type { PrincipalClient } from "../principal/index.js";
 import type { ProjectGuardClient } from "../project-guard/index.js";
 import type { ProjectKnowledgeClient } from "../project-knowledge/index.js";
+import type { ProjectPageClient } from "../project-page/index.js";
 import type { ProjectWorkspaceClient } from "../project-workspace/index.js";
 import type { ProviderPoolClient } from "../provider-pool/index.js";
 import type { ReachClient } from "../reach/index.js";
@@ -261,6 +266,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   RunLedgerClient &
   ProjectGuardClient &
   ProjectKnowledgeClient &
+  ProjectPageClient &
   SessionMailboxClient &
   TeamWorkspaceClient &
   VoicePiRelayClient &
@@ -360,6 +366,11 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: SessionDiffParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<SessionDiffResult>;
+    /** Replaces the text of one turn that still waits in the queue. */
+    readonly editQueuedTurn: (
+      parameters: TurnQueueEditParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<TurnQueueEditResult>;
     readonly getReceipt: (
       parameters: ReceiptGetParameters,
       options: LocalNodeRequestOptions,
@@ -453,6 +464,11 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: RuntimeProbeParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<RuntimeProbeResult>;
+    /** Delivers one queued turn now, as a send with `delivery: "now"` does. */
+    readonly promoteQueuedTurn: (
+      parameters: TurnQueuePromoteParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<TurnQueuePromoteResult>;
     readonly readExecutionCatalog: (
       parameters: ExecutionCatalogGetParameters,
       options: LocalNodeRequestOptions,

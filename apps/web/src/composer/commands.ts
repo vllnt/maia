@@ -5,8 +5,19 @@ import { writeNode } from "../connection";
 /** The Node's preview of a steer: the path it takes and what a confirmation repeats. */
 export type SteerPreview = LocalNodeCallResult<"turn.steer.preview">;
 
+/** A file as `turn.send` carries it: its name, media type and bytes in base64. */
+export type MessageFile = {
+  readonly data: string;
+  readonly mediaType: string;
+  readonly name: string;
+};
+
 /** What a person gives to send: the words, the Session and the revision the page read. */
 export type Message = {
+  /** Files for the turn; absent or empty sends none. */
+  readonly attachments?: readonly MessageFile[];
+  /** `now` reaches the running turn at once (D-437); absent queues behind it. */
+  readonly delivery?: "now";
   readonly revision: string;
   readonly sessionId: string;
   readonly text: string;
@@ -18,14 +29,24 @@ export type Message = {
  * the Node answers both as one command.
  */
 export const queueMessage = (
-  { revision, sessionId, text }: Message,
+  { attachments = [], delivery, revision, sessionId, text }: Message,
   reuse?: string,
 ) =>
   writeNode(
     (client, { commandId, options }) =>
       client.sendTurn(
         {
+          ...(attachments.length === 0
+            ? {}
+            : {
+                attachments: attachments.map(({ data, mediaType, name }) => ({
+                  data,
+                  mediaType,
+                  name,
+                })),
+              }),
           commandId,
+          ...(delivery === undefined ? {} : { delivery }),
           expectedRevision: revision,
           input: { text, type: "text" },
           sessionId,

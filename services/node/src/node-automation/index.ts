@@ -1,1 +1,5 @@
-export { nodeAutomationActorId, type NodeAutomationPurpose } from "./actor.js";
+export {
+  isNodeAutomationActor,
+  nodeAutomationActorId,
+  type NodeAutomationPurpose,
+} from "./actor.js";

@@ -2,6 +2,8 @@ import { fileURLToPath } from "node:url";
 
 import type { NextConfig } from "next";
 
+import { FRAME_HEADERS, FRAME_PATH } from "./src/html-preview/policy.ts";
+
 const development = process.env.NODE_ENV === "development";
 
 /**
@@ -37,10 +39,16 @@ const developmentDistribution = development
  * Scripts and styles keep `'unsafe-inline'`, the least a Next page needs:
  * the App Router streams its payload in inline scripts, and the theme script
  * sets the theme class before first paint. A nonce would drop it, but a nonce
- * needs a per-request proxy and dynamic rendering of every page. This app
- * renders no user-controlled HTML, and `connect-src 'self'` still keeps a
- * script from sending data to another origin. `'unsafe-eval'` belongs to
- * development alone (React's debugging tools); a production build never gets it.
+ * needs a per-request proxy and dynamic rendering of every page. The app's
+ * own pages render no user-controlled HTML, and `connect-src 'self'` still
+ * keeps a script from sending data to another origin. `'unsafe-eval'` belongs
+ * to development alone (React's debugging tools); a production build never
+ * gets it.
+ *
+ * HTML an agent wrote runs in one place: a sandboxed frame on the frame
+ * document (`src/html-preview`), which gets its own policy below instead of
+ * this one. `frame-src 'self'` lets the app frame that document and nothing
+ * from another origin.
  */
 const policy = [
   "default-src 'self'",
@@ -49,6 +57,7 @@ const policy = [
   "img-src 'self' data: blob:",
   "font-src 'self'",
   `connect-src 'self'${development ? " ws://127.0.0.1:* wss://127.0.0.1:*" : ""}${proxy === undefined ? "" : ` ${proxy.origin} wss://${proxy.host}`}`,
+  "frame-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -105,8 +114,13 @@ const ONE_PREVIEW_PAGE = {
 const output: Pick<NextConfig, "headers" | "output" | "rewrites"> = exported
   ? { output: "export" }
   : {
+      // The last entry that names a header wins, so the frame document keeps
+      // the other security headers and swaps the three of its own.
       headers: () =>
-        Promise.resolve([{ headers: securityHeaders, source: "/:path*" }]),
+        Promise.resolve([
+          { headers: securityHeaders, source: "/:path*" },
+          { headers: FRAME_HEADERS, source: FRAME_PATH },
+        ]),
       output: "standalone",
       rewrites: () => Promise.resolve(ONE_PREVIEW_PAGE),
     };

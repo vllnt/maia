@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 152] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -64,7 +64,11 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
     ("goal.set", DesktopRisk::Reversible),
     ("goal.show", DesktopRisk::Read),
     ("goal.update", DesktopRisk::Reversible),
+    ("harness.install.confirm", DesktopRisk::Consequential),
+    ("harness.install.preview", DesktopRisk::Reversible),
     ("harness.installed.list", DesktopRisk::Read),
+    ("harness.update.confirm", DesktopRisk::Consequential),
+    ("harness.update.preview", DesktopRisk::Reversible),
     ("interaction.cancel", DesktopRisk::Reversible),
     ("interaction.list", DesktopRisk::Read),
     ("interaction.respond", DesktopRisk::Consequential),
@@ -82,6 +86,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
     ("node.update.resume", DesktopRisk::Reversible),
     ("node.update.rollback.preview", DesktopRisk::Reversible),
     ("node.update.show", DesktopRisk::Read),
+    ("node.update.status", DesktopRisk::Read),
     ("pr.link", DesktopRisk::Reversible),
     ("pr.status", DesktopRisk::Read),
     ("pr.watch", DesktopRisk::Reversible),
@@ -91,6 +96,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
     ("presentation.workspace-directory.show", DesktopRisk::Read),
     ("project.create.confirm", DesktopRisk::Consequential),
     ("project.create.preview", DesktopRisk::Reversible),
+    ("project.discover", DesktopRisk::Read),
     ("project.guard.show", DesktopRisk::Read),
     (
         "project.instructions.change.confirm",
@@ -159,6 +165,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
     ("terminal.session.resize", DesktopRisk::Reversible),
     ("terminal.session.signal", DesktopRisk::Destructive),
     ("terminal.show", DesktopRisk::Read),
+    ("turn.attachment.policy", DesktopRisk::Read),
     ("turn.cancel", DesktopRisk::Reversible),
     ("turn.interrupt", DesktopRisk::Reversible),
     ("turn.queue.list", DesktopRisk::Read),
@@ -226,6 +233,8 @@ mod tests {
                 "connection.system.confirm",
                 "connection.upkeep.confirm",
                 "container.create.confirm",
+                "harness.install.confirm",
+                "harness.update.confirm",
                 "interaction.respond",
                 "project.create.confirm",
                 "project.instructions.change.confirm",
@@ -277,6 +286,8 @@ mod tests {
                 "connection.system.confirm",
                 "connection.upkeep.confirm",
                 "container.create.confirm",
+                "harness.install.confirm",
+                "harness.update.confirm",
                 "interaction.respond",
                 "project.create.confirm",
                 "project.instructions.change.confirm",
@@ -319,6 +330,7 @@ mod tests {
             "node.update.check",
             "node.update.policy.get",
             "node.update.show",
+            "node.update.status",
             "pr.status",
             "project.guard.show",
             "project.instructions.show",

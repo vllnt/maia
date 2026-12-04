@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-import type { LocalNodeRequestPayload } from "@maiaos/protocol";
 import { it } from "@effect/vitest";
+import type { LocalNodeRequestPayload } from "@maiaos/protocol";
 import { Effect, Semaphore } from "effect";
 import { afterEach, describe, expect } from "vitest";
 

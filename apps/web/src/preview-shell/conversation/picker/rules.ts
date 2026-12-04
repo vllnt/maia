@@ -1,4 +1,5 @@
 import {
+  connectionModelIdSchema,
   SESSION_EFFORT_LEVELS,
   SESSION_PERMISSION_MODES,
   type SessionCreateParameters,
@@ -103,6 +104,12 @@ export type PickerSection = {
   readonly label: string;
   /** The one-line reason the items cannot change. */
   readonly note?: string;
+  /**
+   * A new Session's Other model field, for a vendor CLI: the typed model the
+   * list lacks (empty while the person picks a listed one or Default), and why it
+   * cannot start with it.
+   */
+  readonly other?: { readonly problem?: string; readonly value: string };
   /** In a started Session: the executors or models a new Session can carry this conversation to. */
   readonly switches?: {
     readonly items: readonly PickerItem[];
@@ -384,7 +391,10 @@ export const startProblemOf = (
     executor,
     machineIn(options, choice.machine),
   );
-  return reason === undefined ? undefined : `${executor.label}: ${reason}`;
+  if (reason !== undefined) return `${executor.label}: ${reason}`;
+  const problem =
+    executor.anyModel === true ? modelProblem(choice.model) : undefined;
+  return problem === undefined ? undefined : `Model: ${problem}`;
 };
 
 /** An executor item; the picker disables one no new Session can start on and says why. */
@@ -475,7 +485,17 @@ const valueItems = ({
     value,
   }));
 
-/** A started Session's model: the one it runs, fixed, and the others a new Session can carry this conversation to. */
+/** The model value that names none: the vendor CLI runs its own default. */
+export const DEFAULT_MODEL = "";
+
+/** A model's label: "Default" for the CLI's own, else the id. */
+export const modelLabel = (value: string) =>
+  value === DEFAULT_MODEL ? "Default" : value;
+
+/**
+ * A started Session's model: the one it runs, fixed, and the others a new
+ * Session can carry this conversation to. Default is no model to switch to.
+ */
 const fixedModelSection = ({
   current,
   label,
@@ -487,7 +507,7 @@ const fixedModelSection = ({
 }): PickerSection => ({
   id: "model",
   items:
-    current === undefined || current === ""
+    current === undefined
       ? []
       : valueItems({ current, disabled: true, label, values: [current] }),
   label: "Model",
@@ -496,7 +516,9 @@ const fixedModelSection = ({
     items: valueItems({
       disabled: false,
       label,
-      values: values.filter((value) => value !== current),
+      values: values.filter(
+        (value) => value !== current && value !== DEFAULT_MODEL,
+      ),
     }),
     label: NEW_SESSION_WITH,
   },
@@ -672,6 +694,62 @@ const fanOutSection = (
   };
 };
 
+/** Why a typed model cannot start a Session: the protocol checks its shape alone. */
+export const MODEL_SHAPE =
+  "A model id is 1 to 256 letters, digits and . _ : / @ -, and starts with a letter or digit.";
+
+const modelProblem = (model: string | undefined) =>
+  model === undefined || connectionModelIdSchema.safeParse(model).success
+    ? undefined
+    : MODEL_SHAPE;
+
+/** A new Session's Other model field: the typed model, when the list lacks it. */
+const otherOf = (
+  executor: PickerExecutorOffer | undefined,
+  model: string | undefined,
+): PickerSection["other"] => {
+  const typed =
+    model === undefined || (executor?.models ?? []).includes(model)
+      ? ""
+      : model;
+  const problem = modelProblem(model);
+  return { ...(problem === undefined ? {} : { problem }), value: typed };
+};
+
+/** The Model section, with Other model on a new Session of a vendor CLI. */
+const modelSection = (
+  executor: PickerExecutorOffer | undefined,
+  input: {
+    readonly changeable: boolean;
+    readonly model?: string;
+    readonly phase: PickerPhase;
+  },
+): PickerSection | undefined => {
+  const section = valueSection("model", {
+    changeable: input.changeable,
+    phase: input.phase,
+    ...modelValues(executor, input.model),
+  });
+  return section === undefined ||
+    input.phase !== "new" ||
+    executor?.anyModel !== true
+    ? section
+    : { ...section, other: otherOf(executor, input.model) };
+};
+
+/** The Model section's values: a vendor CLI's start with Default, the model it runs when a Session names none. */
+const modelValues = (
+  executor: PickerExecutorOffer | undefined,
+  model: string | undefined,
+) => {
+  const anyModel = executor?.anyModel === true;
+  return {
+    current: model ?? (anyModel ? DEFAULT_MODEL : undefined),
+    label: anyModel ? modelLabel : identity,
+    values: [...(anyModel ? [DEFAULT_MODEL] : []), ...(executor?.models ?? [])],
+  };
+};
+
 /**
  * The sections the picker menu and drawer show, top to bottom: Machine (when
  * the data offers machines), Executor, Model, Effort, Permission, Checkout.
@@ -697,12 +775,10 @@ export const pickerSections = (input: {
   return [
     machineSection(options, choice, phase),
     executorSection(options, choice, phase),
-    valueSection("model", {
+    modelSection(executor, {
       changeable: changeable?.model === true,
-      current: choice.model,
-      label: identity,
+      ...(choice.model === undefined ? {} : { model: choice.model }),
       phase,
-      values: executor?.models ?? [],
     }),
     valueSection("effort", {
       changeable: changeable?.effort === true,
@@ -774,7 +850,7 @@ const withExecutor = (
 ): PickerChoice => {
   const next = executorIn(options, id);
   const effort = effortFor(next?.efforts ?? [], choice.effort);
-  const model = next?.models[0];
+  const model = next?.anyModel === true ? undefined : next?.models[0];
   const permission =
     choice.permission !== undefined &&
     (next?.permissions ?? []).includes(choice.permission)
@@ -854,6 +930,12 @@ const withTyped = (
   return value === "" ? rest : { ...rest, [kind]: value };
 };
 
+/** A model, or Default, which names none. */
+const withModel = (choice: PickerChoice, value: string): PickerChoice => {
+  const { model: _model, ...kept } = choice;
+  return value === DEFAULT_MODEL ? kept : { ...kept, model: value };
+};
+
 /** Applies one change; see `withExecutor` and `withMachine` for what a new executor or machine brings along. */
 export const choose = (
   choice: PickerChoice,
@@ -878,7 +960,7 @@ export const choose = (
     case "machine":
       return withMachine(choice, options, change.value);
     case "model":
-      return { ...choice, model: change.value };
+      return withModel(choice, change.value);
     case "permission":
       return withPermission(choice, change.value);
   }
@@ -929,7 +1011,7 @@ const placementOf = (
 
 /**
  * What a new Session's `session.create` carries from the picker, within the
- * protocol's rules: a model with the executor's Connection alone, an effort
+ * protocol's rules: a model with the executor's account alone, an effort
  * the executor defines, a permission mode with host authority alone, and a
  * worktree without host authority. Machine placement has no field yet (G12),
  * so the machine never reaches it.

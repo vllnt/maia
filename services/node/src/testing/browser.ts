@@ -6,8 +6,7 @@ import {
 
 import { Effect, Option, type Scope } from "effect";
 
-import type { BrowserMemory } from "../browser/memory.js";
-import type { BrowserNetwork } from "../browser/proxy.js";
+import type { BrowserMemory, BrowserNetwork } from "../browser/index.js";
 
 /** The public name the test network maps to loopback, so a `public` browser reaches the fixture. */
 export const PUBLIC_TEST_HOST = "site.test";
@@ -20,7 +19,7 @@ export const PUBLIC_TEST_HOST = "site.test";
 export const testBrowserNetwork: BrowserNetwork = {
   dial: (address) => (address === "203.0.113.10" ? "127.0.0.1" : address),
   lookup: (host) =>
-    Promise.resolve(
+    Effect.succeed(
       host === PUBLIC_TEST_HOST ? ["203.0.113.10"] : ["127.0.0.1"],
     ),
 };

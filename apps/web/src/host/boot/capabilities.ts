@@ -13,17 +13,31 @@ import { Effect } from "effect";
  */
 export type HostKind = "browser" | "shell";
 
-/** The shell marks the window it loads the export into; nothing else sets this. */
-const SHELL_MARK = "__TAURI_INTERNALS__";
+/** Which bridge adapter speaks to the shell of a window. */
+export type ShellBridgeKind = "message" | "tauri";
 
-/** The host of a window, from the one mark a shell sets. */
+/**
+ * The bridge adapter of a window's shell, from the mark the shell sets on
+ * the window it loads the export into, and none in a browser: a shell over a
+ * native message handler sets the neutral `__MAIA_SHELL__`, Desktop's webview
+ * framework sets its own. Nothing else sets them.
+ */
+export const bridgeKindOf = (window: object): ShellBridgeKind | undefined => {
+  if ("__MAIA_SHELL__" in window) return "message";
+  if ("__TAURI_INTERNALS__" in window) return "tauri";
+  return undefined;
+};
+
+/** The host of a window, from the marks a shell sets. */
 export const hostKindOf = (window: object): HostKind =>
-  SHELL_MARK in window ? "shell" : "browser";
+  bridgeKindOf(window) === undefined ? "browser" : "shell";
 
 /** Every capability absent: a browser, and a shell that refused the read. */
 export const NO_CAPABILITIES: ShellCapabilities = {
+  folderPicker: false,
   nodeService: false,
   nodeServiceInstalled: false,
+  pairing: false,
 };
 
 /**

@@ -121,6 +121,35 @@ export const FLOWS: readonly Flow[] = [
     title: "A machine's detail page, and updating that machine's Node",
     userFlow: "F1",
   }),
+  shell({
+    // A browser tab reaches the one Node that served it; the desktop shell reaches every Node its Node registered.
+    hosts: ["desktop"],
+    id: "node-switch",
+    operations: [
+      "node.remote.list",
+      "session.create",
+      "session.list",
+      "session.placement.show",
+      "session.start",
+      "turn.send",
+    ],
+    routeKinds: ["workspace", "new", "new-session", "session"],
+    title:
+      "Switch the shell to another Node, read its Sessions, start one on it, and see an unreachable Node",
+    userFlow: "F1",
+    // The rail and New Session hold the field at every width: desktop and the phone width run it (playwright.config.ts).
+    viewports: ["desktop", "mobile"],
+  }),
+  shell({
+    // The desktop shell alone holds a native update to apply.
+    hosts: ["desktop"],
+    id: "shell-update",
+    operations: ["node.update.status"],
+    routeKinds: ["project"],
+    title:
+      "The update card: a ready update, a restart a working Session would interrupt, Update when idle, a failed install and Later",
+    userFlow: "F1",
+  }),
   // F2 Find your way
   shell({
     id: "frame",
@@ -216,8 +245,21 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-html-preview",
+    operations: ["session.history.read"],
+    routeKinds: ["session"],
+    title:
+      "HTML an agent writes runs live in a sandboxed frame that reaches nothing of the app",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-send",
-    operations: ["turn.cancel", "turn.queue.list", "turn.send"],
+    operations: [
+      "turn.attachment.policy",
+      "turn.cancel",
+      "turn.queue.list",
+      "turn.send",
+    ],
     routeKinds: ["session"],
     title:
       "The composer sends a turn; a refused send keeps its words and retries",
@@ -254,8 +296,23 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-pause",
+    operations: [
+      "goal.show",
+      "goal.transition",
+      "session.pause.confirm",
+      "session.pause.preview",
+      "session.resume",
+    ],
+    routeKinds: ["session"],
+    title:
+      "A person pauses a Session through one confirm, sees its state and resumes it",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-fork-switch",
     operations: [
+      "receipt.get",
       "session.fork.confirm",
       "session.fork.preview",
       "session.switch.confirm",
@@ -315,6 +372,22 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   // F5 Run a Project's Sessions
+  shell({
+    id: "new-project",
+    operations: ["container.index.list", "project.list", "project.register"],
+    routeKinds: ["workspace", "project"],
+    title:
+      "New Project from the sidebar: a repository's folder, its preview, one press to add",
+    userFlow: "F5",
+  }),
+  shell({
+    id: "found-projects",
+    operations: ["project.discover", "project.register"],
+    routeKinds: ["workspace", "project", "settings"],
+    title:
+      "The repositories the Node found: search, tick, one press adds each as a Project",
+    userFlow: "F5",
+  }),
   shell({
     id: "project-home",
     operations: [
@@ -577,6 +650,15 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     ...NATIVE,
+    id: "host-node-failed",
+    operations: [],
+    routeKinds: [],
+    title:
+      "The shell could not set up or start its Node: one sentence, Try again and Copy details, no command",
+    userFlow: "F13",
+  }),
+  shell({
+    ...NATIVE,
     id: "host-sheet-declined",
     operations: [],
     routeKinds: [],
@@ -660,8 +742,6 @@ export const UNCOVERED: Readonly<Record<string, string>> = {
   ["host-sheet-declined"]: "host seam DW5 pending",
   ["machine-update"]:
     "settings.spec renders the Machines section; no spec opens a machine or updates its Node.",
-  ["onboarding"]:
-    "overflow.spec renders the onboarding page; no spec walks its steps.",
   ["project-settings-change"]:
     "No spec changes a Project's instructions or removes its knowledge.",
   ["review-changes"]:
@@ -672,9 +752,6 @@ export const UNCOVERED: Readonly<Record<string, string>> = {
     "No spec yet: it needs a seeded Session with a linked pull request.",
   ["routine-control"]:
     "No spec pauses, resumes, runs or disables a Routine yet.",
-  ["session-fork-switch"]:
-    "No spec forks a Session or switches its executor or model yet.",
-  ["session-picker"]: "No shell spec opens the New Session picker's chips yet.",
   ["skills-sync"]: "No spec syncs Skills yet.",
   ["terminal-input"]:
     "dock.spec moves the Terminal pane but takes no control and types nothing.",

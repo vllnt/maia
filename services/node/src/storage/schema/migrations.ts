@@ -153,8 +153,13 @@ import {
   migrationOneHundredTwelveSql,
 } from "../migrations/v110-v119/index.js";
 import {
+  migrationOneHundredTwentyFiveSql,
+  migrationOneHundredTwentyFourSql,
   migrationOneHundredTwentyOneSql,
+  migrationOneHundredTwentySixSql,
   migrationOneHundredTwentySql,
+  migrationOneHundredTwentyThreeSql,
+  migrationOneHundredTwentyTwoSql,
 } from "../migrations/v120-v129/index.js";
 
 import { sqlitePolicy } from "./policy.js";
@@ -1533,9 +1538,39 @@ const migrations: readonly Migration[] = [
   },
   {
     checksum: migrationChecksum(migrationOneHundredTwentyOneSql),
-    name: "project-guard-browser-network",
+    name: "connection-endpoint-host",
     sql: migrationOneHundredTwentyOneSql,
     version: 121,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyTwoSql),
+    name: "session-parent-wakes",
+    sql: migrationOneHundredTwentyTwoSql,
+    version: 122,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyThreeSql),
+    name: "session-child-question-approval-wakes",
+    sql: migrationOneHundredTwentyThreeSql,
+    version: 123,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyFourSql),
+    name: "project-pages",
+    sql: migrationOneHundredTwentyFourSql,
+    version: 124,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyFiveSql),
+    name: "session-remote-child-wakes",
+    sql: migrationOneHundredTwentyFiveSql,
+    version: 125,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentySixSql),
+    name: "project-guard-browser-network",
+    sql: migrationOneHundredTwentySixSql,
+    version: 126,
   },
 ];
 

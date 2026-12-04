@@ -102,7 +102,9 @@ describe.skipIf(!installed)("the Node's headless browser", () => {
         ).toBeLessThanOrEqual(1024);
 
         const shot = yield* browser.screenshot("session_a", false);
-        expect([...shot.png.slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+        expect(Buffer.from(shot.png.subarray(0, 4)).toString("hex")).toBe(
+          "89504e47",
+        );
 
         expect(yield* browser.close("session_a")).toBe(true);
         expect(yield* browser.close("session_a")).toBe(false);

@@ -18,8 +18,10 @@ export type ResumeRetryState = {
 
 /** The part of an activation that its retries read. */
 export type ResumeOwner = {
-  /** Records that the tries ran out; the Session stays recovering. */
-  readonly onExhausted?: Effect.Effect<void, NodeRuntimeError>;
+  /** Records that the tries ran out, with the last try's error; the Session stays recovering. */
+  readonly onExhausted?: (
+    cause: NodeRuntimeError,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   readonly onUnavailable?: (
     attempt: number,
   ) => Effect.Effect<void, NodeRuntimeError>;
@@ -34,17 +36,26 @@ const RESUME_BACKOFF = Duration.seconds(2);
 export const attemptOf = ({ request }: ResumeOwner): number =>
   request.kind === "resume" ? (request.attempt ?? 1) : 1;
 
+/** A try that left its Session recovering: its activation's token and its error. */
+type FailedTry = {
+  readonly cause: NodeRuntimeError;
+  readonly token: symbol;
+};
+
+/** Names why the try failed by its error's code and fixed message, never its content. */
 const logUnavailable = (
   state: ResumeRetryState,
   owner: ResumeOwner,
-  exhausted: boolean,
+  { cause, exhausted }: { cause: NodeRuntimeError; exhausted: boolean },
 ) =>
   Effect.logWarning(
     `maia.node.${state.runtimeName}_activation_unavailable`,
     new Map<string, unknown>([
       ["attempt", attemptOf(owner)],
       ["attempts", RESUME_ATTEMPTS],
+      ["code", cause.code],
       ["exhausted", exhausted],
+      ["message", cause.message],
       ...(exhausted
         ? [["remedy", `maia session resume ${owner.sessionId}`] as const]
         : []),
@@ -80,11 +91,15 @@ const recordExhaustion = (
  * resume.
  */
 export const retryAfterWait = Effect.fn("Conversation.retryAfterWait")(
-  function* (state: ResumeRetryState, owner: ResumeOwner, token: symbol) {
+  function* (
+    state: ResumeRetryState,
+    owner: ResumeOwner,
+    { cause, token }: FailedTry,
+  ) {
     const attempt = attemptOf(owner);
     const { onExhausted, onUnavailable, sessionId } = owner;
     const exhausted = onUnavailable === undefined || attempt >= RESUME_ATTEMPTS;
-    yield* logUnavailable(state, owner, exhausted);
+    yield* logUnavailable(state, owner, { cause, exhausted });
     if (onUnavailable === undefined) return;
     if (exhausted) {
       // A newer activation of the Session owns its state.
@@ -92,7 +107,7 @@ export const retryAfterWait = Effect.fn("Conversation.retryAfterWait")(
         onExhausted !== undefined &&
         state.generations.get(sessionId) === token
       )
-        yield* recordExhaustion(state, sessionId, onExhausted);
+        yield* recordExhaustion(state, sessionId, onExhausted(cause));
       return;
     }
     yield* Effect.sleep(Duration.times(RESUME_BACKOFF, attempt));
@@ -133,7 +148,7 @@ export const waitForCapacity =
       state.generations.set(sessionId, token);
       return FiberSet.run(
         state.fibers,
-        retryAfterWait(state, owner, token).pipe(
+        retryAfterWait(state, owner, { cause: error, token }).pipe(
           Effect.ensuring(releaseGeneration(state, sessionId, token)),
         ),
       );

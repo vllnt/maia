@@ -19,6 +19,7 @@ import {
   browserSnapshotParametersSchema as snapshot,
   browserSnapshotResultSchema as snapshotResult,
 } from "./contract.js";
+import { BROWSER_FEATURE_OPERATIONS } from "./feature.js";
 import { BROWSER_ERROR_CODES, isBrowserNavigableUrl } from "./policy.js";
 
 const receipt = (method: string) => ({
@@ -235,11 +236,9 @@ describe("browser exposure", () => {
       "browser_screenshot",
       "browser_snapshot",
     ]);
-    workerToolDefinitions("worker")
-      .filter(({ operation }) => operation.startsWith("browser."))
-      .forEach(({ description }) => {
-        expect(description).toContain("your own Session's browser only");
-      });
+    expect(
+      BROWSER_FEATURE_OPERATIONS.map(({ projections }) => projections.session),
+    ).toEqual(Array.from({ length: 6 }, () => ({ group: "browser" })));
   });
 
   it("names each refusal a client can branch on", () => {

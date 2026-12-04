@@ -37,6 +37,7 @@ import {
   type ToolAnswer,
   type ToolReach,
 } from "./routing.js";
+import { makeSessionToolList, type SessionToolList } from "./session-tools.js";
 
 /** How `maia mcp` reaches the other Nodes as the coordinator (D-175); the Node it serves is the local one. */
 export type ToolFleet = Omit<Fleet<ToolReach>, "local"> & {
@@ -133,7 +134,7 @@ const CREDENTIAL_FAILURES: ReadonlySet<string> = new Set([
  * The Session credential's own role, read from the Node. A context with no
  * clear `orchestrator` role is the worker role, so a read never widens the
  * tools. Any other failed read fails the start with the Node's error, never
- * serving fewer tools than the role holds in silence.
+ * serving another role's tools in silence.
  */
 const sessionRole = (
   node: CliNodeOperations,
@@ -161,11 +162,28 @@ const sessionRole = (
       );
 };
 
+type ToolHandler = (
+  payload: unknown,
+) => Effect.Effect<ToolAnswer, never, Crypto.Crypto>;
+
+/** A worker's tool list, read with the Session's own credential. */
+type ShownTools = SessionToolList<ToolAnswer, Crypto.Crypto>;
+
+/** The list the Node shows this worker, read once before the server starts. */
+const shownTools = (
+  node: CliNodeOperations,
+): Effect.Effect<ShownTools | undefined, never, Crypto.Crypto> => {
+  const show = WORKER_CALLS.get("session.tools.show");
+  return show === undefined
+    ? Effect.die(new Error("No SDK call for session.tools.show."))
+    : makeSessionToolList((payload) => show(node, payload));
+};
+
 /** The tool's call, across the fleet when the server has one and the tool routes. */
 const answerFor =
   (node: CliNodeOperations, call: CoordinatorCall, fleet?: ToolFleet) =>
-  (definition: WorkerToolDefinition) =>
-  (payload: unknown) => {
+  (definition: WorkerToolDefinition): ToolHandler =>
+  (payload) => {
     const { operation } = definition;
     if (fleet === undefined || !isRoutedTool(operation))
       return call(node, payload);
@@ -177,32 +195,79 @@ const answerFor =
     );
   };
 
+/**
+ * Lists a tool while the Session's list names it. The MCP server asks at
+ * `tools/list` and again at the call, so it serves no tool the list hides.
+ */
+const listedWhile = (
+  shown: ShownTools | undefined,
+  name: string,
+): Context.Context<never> =>
+  shown === undefined
+    ? Context.empty()
+    : Context.make(McpSchema.EnabledWhen, () => shown.names(name));
+
+/**
+ * A worker's tool list follows the Node's answer: after each call the server
+ * reads the list again and, when its names changed, tells the client before
+ * the tool's result. `session_tools_show` is that read, with the groups to load.
+ */
+const answerShown = (
+  server: McpServer.McpServer["Service"],
+  shown: ShownTools,
+): ((definition: WorkerToolDefinition, answer: ToolHandler) => ToolHandler) => {
+  const read = (payload: unknown, answered?: ToolAnswer) =>
+    Effect.flatMap(shown.show(payload), ({ answer, changed }) =>
+      Effect.as(
+        changed
+          ? Effect.ignore(
+              server.notifications["notifications/tools/list_changed"]({}),
+            )
+          : Effect.void,
+        answered ?? answer,
+      ),
+    );
+  return (definition, answer) => (payload) =>
+    definition.operation === "session.tools.show"
+      ? read(payload)
+      : Effect.flatMap(answer(payload), (answered) => read({}, answered));
+};
+
+type ToolDefinitions = {
+  readonly definitions: readonly WorkerToolDefinition[];
+};
+
+type ToolOptions = {
+  readonly fleet?: ToolFleet | undefined;
+  readonly shown?: ShownTools | undefined;
+};
+
 const registerTools = (
   node: CliNodeOperations,
   definitions: readonly WorkerToolDefinition[],
-  fleet?: ToolFleet,
+  { fleet, shown }: ToolOptions,
 ) =>
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer;
     const crypto = yield* Crypto.Crypto;
+    const following =
+      shown === undefined ? undefined : answerShown(server, shown);
     yield* Effect.forEach(
       definitions,
       (definition) =>
-        Effect.flatMap(callFor(definition), (call) =>
-          server.addTool({
-            annotations: Context.empty(),
+        Effect.flatMap(callFor(definition), (call) => {
+          const answer = answerFor(node, call, fleet)(definition);
+          const handler = following?.(definition, answer) ?? answer;
+          return server.addTool({
+            annotations: listedWhile(shown, definition.name),
             handle: (payload: unknown) =>
-              answerFor(
-                node,
-                call,
-                fleet,
-              )(definition)(payload).pipe(
+              handler(payload).pipe(
                 Effect.provideService(Crypto.Crypto, crypto),
                 Effect.map(toolResult),
               ),
             tool: toolFor(definition),
-          }),
-        ),
+          });
+        }),
       { discard: true },
     );
   });
@@ -211,9 +276,9 @@ type McpStartError = Cause.IllegalArgumentError | SessionRoleUnreadable;
 
 /**
  * The coordinator MCP server over any `Stdio`; `maia mcp` provides the process's own.
- * A worker asks the Node for its role before the server starts, so the first
- * `tools/list` never races that round trip. A worker's server has no fleet:
- * a Session's credential reaches its own Node alone.
+ * A worker asks the Node for its role and its tool list before the server
+ * starts, so the first `tools/list` never races those round trips. A worker's
+ * server has no fleet: a Session's credential reaches its own Node alone.
  */
 export const coordinatorMcpLayer = (
   node: CliNodeOperations,
@@ -224,14 +289,15 @@ export const coordinatorMcpLayer = (
   }: { readonly fleet?: ToolFleet; readonly worker?: boolean } = {},
 ): Layer.Layer<never, McpStartError, Crypto.Crypto | Stdio> =>
   Layer.unwrap(
-    (worker
-      ? Effect.map(sessionRole(node), workerToolDefinitions)
-      : Effect.succeed(coordinatorToolDefinitions())
-    ).pipe(
-      Effect.map((definitions) =>
-        Layer.effectDiscard(
-          registerTools(node, definitions, worker ? undefined : fleet),
-        ).pipe(
+    Effect.map(
+      worker
+        ? Effect.all({
+            definitions: Effect.map(sessionRole(node), workerToolDefinitions),
+            shown: shownTools(node),
+          })
+        : Effect.succeed({ definitions: coordinatorToolDefinitions(), fleet }),
+      ({ definitions, ...options }: ToolOptions & ToolDefinitions) =>
+        Layer.effectDiscard(registerTools(node, definitions, options)).pipe(
           Layer.provide(
             McpServer.layerStdio({
               name: "maia",
@@ -240,7 +306,6 @@ export const coordinatorMcpLayer = (
             }),
           ),
         ),
-      ),
     ),
   );
 

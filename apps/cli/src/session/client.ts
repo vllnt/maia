@@ -90,10 +90,12 @@ export type CreateSessionInput = {
   readonly model?: string;
   /** The vendor permission mode or approval policy of a host-authority Session. */
   readonly permission?: SessionCreateParameters["permission"];
-  /** What the Session's own credential reaches; the Node defaults to `worker`. */
+  /** What the Session's own credential reaches; without it the Node picks the role (D-480). */
   readonly role?: SessionCreateParameters["role"];
   /** Otherwise the Session takes the first line of its first turn. */
   readonly title?: string;
+  /** Each ended turn of a child queues one turn on this Session naming the child, the turn and its state (SELF-3). */
+  readonly wakeOnChildSettle?: SessionCreateParameters["wakeOnChildSettle"];
   readonly workspaceId: string;
 };
 

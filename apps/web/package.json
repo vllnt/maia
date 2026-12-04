@@ -39,6 +39,7 @@
     "test:e2e": "pnpm build && NEXT_TELEMETRY_DISABLED=1 playwright test --workers=1",
     "test:e2e:timing": "pnpm build && NEXT_TELEMETRY_DISABLED=1 E2E_TIMING=1 playwright test e2e/shell/latency.spec.ts --project=desktop --workers=1",
     "test:e2e:export": "pnpm build:export && NEXT_TELEMETRY_DISABLED=1 playwright test --config playwright.export.config.ts --workers=1",
+    "test:lists-benchmark": "pnpm build && NEXT_TELEMETRY_DISABLED=1 playwright test --config playwright.bench.config.ts",
     "typecheck": "tsc --project tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo"
   },
   "dependencies": {
@@ -46,7 +47,7 @@
     "@maiaos/protocol": "workspace:*",
     "@maiaos/sdk": "workspace:*",
     "@tauri-apps/api": "2.11.1",
-    "@vllnt/ui": "0.4.0-canary.sha84d8a21",
+    "@vllnt/ui": "0.4.0",
     "effect": "catalog:",
     "lucide-react": "0.468.0",
     "next": "16.4.5",

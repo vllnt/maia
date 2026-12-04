@@ -108,7 +108,8 @@ an agent asks follows the same protocol:
 - One product UI (D-381): `apps/web` is the UI of every client. Desktop and
   mobile are native shells that host it over `@maiaos/sdk/shell`; host chrome
   and native capabilities may differ, pages, layout and interaction do not
-  fork by platform, and `apps/client` is not developed as a second UI.
+  fork by platform, and `apps/client` is the iOS shell, with no UI file of
+  its own.
 - The CLI is the first complete client. UI work is never a prerequisite for
   Node or orchestration correctness.
 - Keep packages few and cohesive. Extract a package only when at least two real

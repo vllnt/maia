@@ -287,7 +287,7 @@ void test("marks named CLI compact projectors without compacting the SDK", () =>
   const { report } = currentReport();
   assert.equal(
     report.cases.filter((entry) => entry.presentation.cli === "compact").length,
-    15,
+    16,
   );
   assert.equal(
     report.cases.every(
@@ -624,7 +624,11 @@ void test("writes every help usage once, without the global options", () => {
       )
       .map((entry) => entry.helpUsage)
       .toSorted(),
-    ["maia doctor", "maia help [<command>...]", "maia version"],
+    [
+      "maia doctor [--smoke --project <id> --harness <executor-id> [--timeout <duration>]]",
+      "maia help [<command>...]",
+      "maia version",
+    ],
   );
 });
 
@@ -1484,6 +1488,25 @@ void test("skips the build output of a web app, its static export and the task r
     assert.deepEqual(
       findings.filter((finding) => finding.includes("apps/web/")),
       [],
+    );
+  });
+});
+
+void test("skips the iOS shell's generated native projects, not its module", () => {
+  withTemporary((root) => {
+    ["ios/Pods", "android", "modules/maia-shell/ios"].forEach((folder) => {
+      mkdirSync(join(root, "apps", "client", folder), { recursive: true });
+      writeFileSync(
+        join(root, "apps", "client", folder, "generated.yml"),
+        `${"x".repeat(MAXIMUM_SCAN_FILE_BYTES + 8)}\n`,
+      );
+    });
+    const { findings } = inspectRegistryParity({ root });
+    assert.deepEqual(
+      findings.filter((finding) => finding.includes("apps/client/")),
+      [
+        "apps/client/modules/maia-shell/ios/generated.yml: scanned file exceeds the per-file bound",
+      ],
     );
   });
 });

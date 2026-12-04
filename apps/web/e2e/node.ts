@@ -22,6 +22,7 @@ import type { LocalNodeClient } from "@maiaos/sdk";
 import { connectNodeApi } from "@maiaos/sdk/node";
 
 import { heldAtAdmission, printedRefusal } from "./admission.ts";
+import { CODEX_DRIVER_VERSION } from "./codex-driver.ts";
 import { appendRunLog, lineSplitter } from "./run-log.ts";
 import { stopUnlessEnded } from "./stop.ts";
 
@@ -59,6 +60,11 @@ export type NodeOptions = {
    * and take a turn. Without it the Node starts no process.
    */
   readonly codexDriver?: string;
+  /**
+   * Lines added to the Node's `[node]` table, after the run's own, so a
+   * spec sets a limit the way a person would: `["headroom_enabled = true"]`.
+   */
+  readonly nodeSettings?: readonly string[];
 };
 
 /** Where the stand-in for the Codex app-server lives: inside the root, as the Node requires of a test executable. */
@@ -105,7 +111,7 @@ const environmentOf = (
         ["MAIA_NODE_TEST_CODEX_EXECUTABLE_SHA256"]: createHash("sha256")
           .update(executableOf(options.codexDriver))
           .digest("hex"),
-        ["MAIA_NODE_TEST_CODEX_EXECUTABLE_VERSION"]: "0.153.4",
+        ["MAIA_NODE_TEST_CODEX_EXECUTABLE_VERSION"]: CODEX_DRIVER_VERSION,
         ["MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION"]: "1",
       }),
   // The test hook that lets a test-mode Linux Node run Git for a Project.
@@ -130,7 +136,7 @@ const environmentOf = (
 const prepare = async (
   root: string,
   panelOrigin: string,
-  { codexDriver }: NodeOptions,
+  { codexDriver, nodeSettings = ["headroom_enabled = false"] }: NodeOptions,
 ) => {
   await Promise.all(
     ["maia-home", "panel", "run", "state"].map((name) =>
@@ -139,7 +145,7 @@ const prepare = async (
   );
   await writeFile(
     join(root, "maia-home", "config.toml"),
-    `[node]\nheadroom_enabled = false\npanel_origin = "${panelOrigin}"\n`,
+    `[node]\n${nodeSettings.map((line) => `${line}\n`).join("")}panel_origin = "${panelOrigin}"\n`,
   );
   await writeFile(
     join(root, "panel", "index.html"),
@@ -345,6 +351,72 @@ const runAdmitted = async (
     return runAdmitted(cliArguments, options, attempt + 1);
   }
 };
+
+type CliRun = { readonly code: number; readonly stdout: string };
+
+/** Runs `[file, ...arguments]` in the test Node's environment with `input` on stdin: its exit code and what it printed. */
+const runProgram = async (
+  node: Pick<TestNode, "environment" | "root">,
+  [file = "", ...programArguments]: readonly string[],
+  input: string,
+): Promise<CliRun> => {
+  const running = run(file, programArguments, {
+    cwd: node.root,
+    env: { ...node.environment },
+  });
+  running.child.stdin?.end(input);
+  try {
+    const { stdout } = await running;
+    return { code: 0, stdout };
+  } catch (error: unknown) {
+    const code = fieldOf(error, "code");
+    const stdout = fieldOf(error, "stdout");
+    if (typeof code !== "number") throw error;
+    return { code, stdout: typeof stdout === "string" ? stdout : "" };
+  }
+};
+
+/**
+ * Runs the built CLI against the test Node, as a person at the terminal
+ * does: its exit code and what it printed, whether it passed or failed.
+ * `input` is its stdin, for a `--prompt-stdin` command.
+ */
+export const runCli = async (
+  node: Pick<TestNode, "environment" | "root">,
+  cliArguments: readonly string[],
+  input = "",
+): Promise<CliRun> =>
+  runProgram(
+    node,
+    [process.execPath, CLI_BIN, "--profile", PROFILE, ...cliArguments],
+    input,
+  );
+
+/** One shell word: `script` takes the command as a single line. */
+const shellWord = (word: string): string =>
+  `'${word.replaceAll("'", `'\\''`)}'`;
+
+/**
+ * Runs the built CLI at a pseudo-terminal, through util-linux `script`: a
+ * command that a person alone may run, such as `maia inbox answer`, refuses
+ * a pipe. The terminal merges stdout and stderr, so `stdout` holds both.
+ */
+export const runCliAtTerminal = async (
+  node: Pick<TestNode, "environment" | "root">,
+  cliArguments: readonly string[],
+): Promise<CliRun> =>
+  runProgram(
+    node,
+    [
+      "script",
+      "-qec",
+      [process.execPath, CLI_BIN, "--profile", PROFILE, ...cliArguments]
+        .map(shellWord)
+        .join(" "),
+      "/dev/null",
+    ],
+    "",
+  );
 
 /**
  * The sign-in link that `maia panel open --json` prints for the front, run

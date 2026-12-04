@@ -78,6 +78,41 @@ export type MaiaFeatureCoordinatorTool = {
 };
 
 /**
+ * The groups a Session's tools load by. The `session-tool` scope holds each
+ * group's reach and summary and must name every one of them.
+ */
+export type MaiaFeatureSessionToolGroup =
+  | "board"
+  | "browser"
+  | "children"
+  | "core"
+  | "goals"
+  | "mailbox"
+  | "project"
+  | "runtime"
+  | "secrets"
+  | "spawn";
+
+/**
+ * One MCP tool of a Session's own credential: the whole entry a tool needs
+ * beside its operation. The Node shows the tool with its `group`, by facts it
+ * owns about the Session, and the Session's role alone decides whether a call
+ * runs (`SESSION_ROLE_OPERATIONS`). The name comes from the operation ID and
+ * the input schema from the request schema.
+ */
+export type MaiaFeatureSessionTool = {
+  /** What a Session reads; without one, the coordinator tool's description. */
+  readonly description?: string;
+  /** The destructive hint; without one, the coordinator tool's, and `false` with neither. */
+  readonly destructive?: boolean;
+  readonly group: MaiaFeatureSessionToolGroup;
+  /** `children`: the Node keeps every call to the Session's own child Sessions, and the description says so. */
+  readonly reach?: "children";
+  /** The `readOnly` hint; without one, the coordinator tool's, and `false` with neither. */
+  readonly readOnly?: boolean;
+};
+
+/**
  * Whether an Agent definition may request the operation. `eligible` operations
  * are the reviewed requests; every other value says in one line why not,
  * either a person performs or confirms the operation or no Agent tool exists
@@ -108,6 +143,13 @@ export type MaiaFeatureExposurePolicy = {
   readonly loopbackOnly?: true;
   readonly mobile: "sdk-client" | false;
   /**
+   * Kept from the paired reader role although it reads: an operator
+   * credential alone reaches it. A read that tells a credential about the host
+   * beyond the Node's own records (the folders on its disk) sets it, since
+   * a reader credential may be a bot's (D-355).
+   */
+  readonly operatorOnly?: true;
+  /**
    * A paired client's credential may call it, as far as its role allows: the
    * reader role holds the read operations, the operator role every one.
    * `false` keeps it away from both roles, for access setup changes and for
@@ -115,6 +157,8 @@ export type MaiaFeatureExposurePolicy = {
    * reads pairings and reach: neither lists a code, credential or digest.
    */
   readonly paired: boolean;
+  /** Absent: a Session's tool list never names the operation. */
+  readonly session?: MaiaFeatureSessionTool;
   readonly voice:
     | false
     | {

@@ -30,6 +30,7 @@ export const SESSION_TREE: TreeFragment = {
     ["session git", "A coding Session's Git state."],
     ["session history", "Session transcripts."],
     ["session placement", "Where a Session can run."],
+    ["session defaults", "What a Session create takes when it names none."],
     ["session inbox", "This Session's inbox."],
     ["session message", "Messages between Sessions."],
     ["session agent-permission", "Agent permission grants."],
@@ -44,13 +45,13 @@ export const SESSION_TREE: TreeFragment = {
   ],
   leaves: [
     [
-      "session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--harness <executor-id>] | --harness <executor-id> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> [--branch <maia/name>] | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--label <key=value>...] [--text <text> | --prompt-stdin | --from-file <path>]",
+      "session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--harness <executor-id>] | --harness <executor-id> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> [--branch <maia/name>] | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--label <key=value>...] [--wake-on-child-settle | --no-wake-on-child-settle] [--text <text> | --prompt-stdin | --from-file <path>]",
       0,
       "session.create",
       "Create a Session, optionally starting it with a first message.",
       {
         example:
-          "maia --json session create --harness codex-cli --text 'Fix the build' --command-id create-1",
+          "maia --json session create --harness codex-cli --base HEAD --text 'Fix the build'",
         route: ["--project", "--workspace"],
         run: [session, "runSessionCreate"],
       },
@@ -144,6 +145,17 @@ export const SESSION_TREE: TreeFragment = {
       {
         example: "maia --json session placement show --harness codex-cli",
         run: [session, "runSessionPlacementShow"],
+      },
+    ],
+    [
+      "session defaults show (--workspace <workspace-id> | --project <project-id>)",
+      1,
+      "session.defaults.show",
+      "Show the harness and account a Session create here takes by default.",
+      {
+        example: "maia --json session defaults show",
+        route: ["--project", "--workspace"],
+        run: [session, "runSessionDefaultsShow"],
       },
     ],
     [
@@ -466,10 +478,10 @@ export const SESSION_TREE: TreeFragment = {
       { run: [session, "runSessionInboxAck"] },
     ],
     [
-      "session turn send --session <session-id> --prompt-stdin [--expected-revision <revision>] [--attach <path>...] [--wait] [--command-id <id>]",
+      "session turn send --session <session-id> --prompt-stdin [--now | --queue] [--expected-revision <revision>] [--attach <path>...] [--wait] [--command-id <id>]",
       1,
       "turn.send",
-      "Send a turn from stdin; it queues. --attach adds images. --wait waits.",
+      "Send a turn from stdin; it queues unless --now. --attach adds images.",
       {
         example:
           "printf %s 'Explain this chart' | maia --json session turn send --session session_1 --prompt-stdin --attach chart.png",
@@ -497,6 +509,52 @@ export const SESSION_TREE: TreeFragment = {
         example: "maia --json session turn queue session_1",
         route: "<session-id>",
         run: [turn, "runTurnQueue"],
+      },
+    ],
+    [
+      "session turn queue list --session <session-id>",
+      1,
+      "turn.queue.list",
+      "List a Session's running and queued turns.",
+      {
+        kind: "shortcut",
+        route: "--session",
+        run: [turn, "runTurnQueueList"],
+      },
+    ],
+    [
+      "session turn queue promote <turn-id> --expected-turn-revision <revision> [--command-id <id>]",
+      1,
+      "turn.queue.promote",
+      "Run a queued turn next; interrupts a running turn.",
+      {
+        example:
+          "maia --json session turn queue promote turn_2 --expected-turn-revision 1",
+        route: "<turn-id>",
+        run: [turn, "runTurnQueuePromote"],
+      },
+    ],
+    [
+      "session turn queue edit <turn-id> --expected-turn-revision <revision> --prompt-stdin [--command-id <id>]",
+      1,
+      "turn.queue.edit",
+      "Replace a queued turn's text from stdin.",
+      {
+        example:
+          "printf %s 'New text' | maia --json session turn queue edit turn_2 --expected-turn-revision 1 --prompt-stdin",
+        route: "<turn-id>",
+        run: [turn, "runTurnQueueEdit"],
+      },
+    ],
+    [
+      "session turn queue cancel <turn-id> --expected-turn-revision <revision> [--command-id <id>]",
+      1,
+      "turn.cancel",
+      "Cancel a queued turn, as session turn cancel does.",
+      {
+        kind: "shortcut",
+        route: "<turn-id>",
+        run: [turn, "runTurnCancel"],
       },
     ],
     [
@@ -602,7 +660,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session approval answer <approval-id> (--text <answer> | --option <option-id>) [--as-coordinator] [--command-id <id>]",
+      "session approval answer <approval-id> (--text <answer> | --option <option-id> | --answers <json>) [--as-coordinator] [--command-id <id>]",
       1,
       "approval.respond",
       "Answer a worker's question.",
@@ -650,7 +708,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "inbox answer <inbox-id> (--text <answer> | --option <option-id>) [--command-id <id>]",
+      "inbox answer <inbox-id> (--text <answer> | --option <option-id> | --answers <json>) [--command-id <id>]",
       1,
       "inbox.respond",
       "Answer the question an inbox item holds.",

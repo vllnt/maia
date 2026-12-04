@@ -10,6 +10,7 @@ import {
   ScrollText,
   Settings,
   SquareTerminal,
+  Workflow,
 } from "lucide-react";
 
 import type { CheckStatus, PanelTools } from "./data";
@@ -20,6 +21,7 @@ import { checkSummaryOf, diffTotalsOf, overallOf } from "./panes";
 export const PANE_INFO: Readonly<
   Record<PaneKind, { readonly icon: LucideIcon; readonly label: string }>
 > = {
+  automation: { icon: Workflow, label: "Automation" },
   browser: { icon: Globe, label: "Browser" },
   changes: { icon: FileDiff, label: "Changes" },
   checks: { icon: ListChecks, label: "Checks" },

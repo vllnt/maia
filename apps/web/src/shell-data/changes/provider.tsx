@@ -9,6 +9,7 @@ import {
   TerminalReaderProvider,
   terminalWrite,
 } from "../../preview-shell/dock";
+import { ProjectAddProvider } from "../../preview-shell/new-project";
 import {
   projectChange,
   ProjectReaderProvider,
@@ -23,6 +24,7 @@ import {
   AccountActionsProvider,
 } from "../../preview-shell/settings";
 import { useLiveAgentChange } from "../agents";
+import { useLiveProjectAdd, useLiveProjectFind } from "../new-project";
 import { useLiveProjectChange, useLiveProjectRead } from "../project-settings";
 import {
   useLiveRoutineChange,
@@ -86,7 +88,16 @@ export const ChangesOn = ({
                       <TerminalReaderProvider
                         {...(live ? { reader: useLiveTerminalRead } : {})}
                       >
-                        {children}
+                        <ProjectAddProvider
+                          {...(live
+                            ? {
+                                find: useLiveProjectFind,
+                                hook: useLiveProjectAdd,
+                              }
+                            : {})}
+                        >
+                          {children}
+                        </ProjectAddProvider>
                       </TerminalReaderProvider>
                     </terminalWrite.Provider>
                   </ProjectReaderProvider>

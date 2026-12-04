@@ -90,6 +90,7 @@ const REVIEWED_COORDINATOR_TOOLS = [
   ["turn.cancel", false, true],
   ["turn.interrupt", false, true],
   ["turn.queue.list", true, false],
+  ["turn.queue.promote", false, true],
   ["turn.send", false, false],
   ["turn.show", true, false],
   ["turn.wait", true, false],

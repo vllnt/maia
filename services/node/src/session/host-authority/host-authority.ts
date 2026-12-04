@@ -6,6 +6,10 @@ import {
 import { Effect } from "effect";
 
 import {
+  isNodeAutomationActor,
+  nodeAutomationActorId,
+} from "../../node-automation/index.js";
+import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
@@ -47,10 +51,13 @@ const hostSessionOperatorOnly = () =>
 
 /** The slice of the Node database these checks read; a structural type keeps this module out of the storage import cycle. */
 type SessionReader = {
-  readonly showSession: (
-    sessionId: string,
-  ) => Effect.Effect<
-    { readonly session: { readonly containment?: string } },
+  readonly showSession: (sessionId: string) => Effect.Effect<
+    {
+      readonly session: {
+        readonly containment?: string;
+        readonly wakeOnChildSettle?: true;
+      };
+    },
     NodeRuntimeError
   >;
 };
@@ -85,6 +92,37 @@ export const requireOperatorForHostSession = (
           host ? Effect.fail(hostSessionOperatorOnly()) : Effect.void,
         ),
       );
+
+/**
+ * Who may queue a turn on a host-authority Session: the operator, the
+ * Node's parent wake when a person created the Session with
+ * `wakeOnChildSettle` (SELF-3). A person alone creates a host-authority
+ * Session, so that opt-in is the person's consent; the wake's text is the
+ * Node's own, naming children, their turns, states and request IDs and
+ * nothing a child wrote. The Node's wake of the Session itself, when its
+ * own background work ended, is the third: it acts for that Session alone,
+ * and its text is the Node's report of the Session's own command, or no
+ * text at all where the runtime already answers on its own.
+ */
+export const requirePrompterForHostSession = (
+  database: SessionReader,
+  sessionId: string,
+  actorId: string,
+): Effect.Effect<void, NodeRuntimeError> =>
+  actorId === OPERATOR_ACTOR_ID
+    ? Effect.void
+    : database
+        .showSession(sessionId)
+        .pipe(
+          Effect.flatMap(({ session }) =>
+            session.containment !== "none" ||
+            actorId === nodeAutomationActorId("self-wake", sessionId) ||
+            (session.wakeOnChildSettle === true &&
+              isNodeAutomationActor("parent-wake", actorId))
+              ? Effect.void
+              : Effect.fail(hostSessionOperatorOnly()),
+          ),
+        );
 
 /**
  * Refuses a caller that is not a person even though its actor is the operator's:

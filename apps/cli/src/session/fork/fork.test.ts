@@ -301,7 +301,6 @@ void test("a piped preview creates the new Session, starts it and sends the hand
       },
     ],
     ["await", session.id],
-    ["receipt", "fork_1.send"],
     [
       "send",
       {
@@ -354,7 +353,6 @@ void test("a person at a terminal sees the preview and confirms with y; any othe
     "session.fork.confirm",
     "start",
     "await",
-    "receipt",
     "send",
   ]);
   const no = await run(FORK, { prompt: "n" });
@@ -382,6 +380,7 @@ void test("a retry confirms the same preview, gets the recorded Session and send
 
 void test("a receipt lookup that fails for another reason stops before any send", async () => {
   const lookup = await run(CONFIRM, {
+    delivery: "duplicate",
     input: await previewedFor(),
     receipt: "unavailable",
   });

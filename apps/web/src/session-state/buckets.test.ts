@@ -219,6 +219,32 @@ describe("reasonOf", () => {
     expect(failureDetailOf(entryOf({ status: "idle" }))).toBeUndefined();
   });
 
+  it("names the model a provider refused, from the Session's own record", () => {
+    const refused = entryOf({
+      executor: {
+        connectionId: "connection_codex",
+        kind: "codex-cli",
+        model: "unserved-model-1",
+      },
+      failure: {
+        code: "model_rejected",
+        message: "The model provider does not serve model 'unserved-model-1'.",
+      },
+      state: "failed",
+    });
+    expect(reasonOf(refused)).toBe(
+      "Failed: the provider does not serve model 'unserved-model-1'",
+    );
+    expect(
+      reasonOf(
+        entryOf({
+          failure: { code: "model_rejected", message: "Refused." },
+          state: "failed",
+        }),
+      ),
+    ).toBe("Failed: the provider does not serve this model");
+  });
+
   it("falls back to words of its own when no error text is carried", () => {
     expect(reasonOf(entryOf({ status: "error" }))).toBe("Failed");
     expect(reasonOf(entryOf({ status: "working" }, "stalled"))).toBe(

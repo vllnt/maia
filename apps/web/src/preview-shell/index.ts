@@ -8,7 +8,14 @@ export {
   workspaceOf,
 } from "./data";
 export type {
+  AttachmentPolicy,
+  AttachmentPort,
+  AttachmentUpload,
+  ControlPort,
+  PausePreview,
+  ReadFiles,
   Route,
+  SessionControl,
   ShellBoot,
   ShellFailure,
   ShellSource,
@@ -23,6 +30,7 @@ export type {
   AgentRow,
   AgentScope,
   AgentState,
+  AgentWaiting,
   AnswerOption,
   AvatarTone,
   ChildSessionRef,

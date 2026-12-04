@@ -953,6 +953,8 @@ describe("turn interrupt application", () => {
             }),
           commit: () =>
             Effect.fail(makeNodeRuntimeError("internal_error", "commit")),
+          editTurn: () =>
+            Effect.fail(makeNodeRuntimeError("internal_error", "edit")),
           fenceTurnInterruptUnknown: () =>
             Effect.fail(makeNodeRuntimeError("internal_error", "fence")),
           findCommand: () =>
@@ -968,6 +970,8 @@ describe("turn interrupt application", () => {
               turn,
             }),
           previewProofs: makePreviewProofs(),
+          promoteTurn: () =>
+            Effect.fail(makeNodeRuntimeError("internal_error", "promote")),
           readSessionIdentity: () =>
             Effect.succeed({ profile: "pi-rpc", runtime: "pi" } as const),
           readTurnInterrupt: () =>

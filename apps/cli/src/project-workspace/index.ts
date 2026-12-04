@@ -17,6 +17,11 @@ export {
   type SelectWorkspaceInput,
 } from "./client.js";
 export {
+  runWorkspaceCodeHostAccessShow,
+  runWorkspaceCodeHostIssuesList,
+  runWorkspaceCodeHostPullRequestsList,
+} from "./code-host-reads.js";
+export {
   runExecutionCatalogShow,
   runExecutionCheckpointCreate,
   runExecutionCheckpointShow,
@@ -46,6 +51,7 @@ export {
   runWorkspaceSelect,
   runWorkspaceShow,
 } from "./commands.js";
+export { runProjectDiscover } from "./discover.js";
 export {
   runWorkspaceBranchesList,
   runWorkspaceCodeHostShow,

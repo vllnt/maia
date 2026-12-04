@@ -13,6 +13,7 @@ export {
   connectLocalNode,
   discoveryError,
   discoveryOptionsFor,
+  discoveryReason,
   fillCommandIdentifier,
   holdsSessionCredential,
   invalidNodeInput,

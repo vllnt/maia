@@ -1,15 +1,18 @@
 mod desktop_ready;
 mod dictation_bridge;
+mod folder_picker;
 mod native_confirmation;
 mod node_bridge;
 mod node_lifecycle;
 mod node_methods;
 mod node_remote;
+mod node_setup;
 mod observation_bridge;
 mod os_microphone;
 mod profile_setting;
 mod renderer_origin;
 mod session_attach;
+mod shell_update;
 mod voice_bridge;
 
 use tauri::Manager;
@@ -26,8 +29,15 @@ pub fn run() {
         .manage(session_attach::AttachRegistry::default())
         .manage(native_confirmation::NativeConfirmationGate::default())
         .manage(dictation_bridge::DictationGate::default())
+        .manage(folder_picker::FolderPickerGate::default())
+        .manage(shell_update::ShellUpdates::default())
         .setup(|app| {
             let handle = app.handle().clone();
+            if let Ok(resources) = handle.path().resource_dir() {
+                handle
+                    .state::<node_lifecycle::NodeLifecycle>()
+                    .use_bundle(&resources.join("node-bundle"));
+            }
             tauri::async_runtime::spawn(async move {
                 handle
                     .state::<node_lifecycle::NodeLifecycle>()
@@ -62,7 +72,11 @@ pub fn run() {
             dictation_bridge::dictation_start,
             dictation_bridge::dictation_finish,
             dictation_bridge::dictation_cancel,
-            desktop_ready::desktop_ready
+            folder_picker::folder_pick,
+            shell_update::shell_update_status,
+            shell_update::page_busy_set,
+            shell_update::shell_update_apply,
+            desktop_ready::shell_ready
         ])
         .build(tauri::generate_context!())
         .expect("failed to build Maia Desktop")

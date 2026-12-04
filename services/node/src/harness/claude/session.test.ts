@@ -65,7 +65,6 @@ import {
   type Conversation,
   directory,
   gatewayDriverPath,
-  mcpBinDirectory,
   run,
   sandboxDriverPath,
   type Script,
@@ -127,7 +126,7 @@ const launchedTemporary = async (
 /** The error a Session start fails with when the stand-in exits at once. */
 const startFailure = (driver: string) =>
   run({
-    script: { args: [], driver, exitsAtStart: true },
+    script: { driver, exitsAtStart: true },
     use: () => Effect.void,
   }).then(
     (): NodeRuntimeError | undefined => undefined,
@@ -510,13 +509,9 @@ describe("Claude Code Session conversation", () => {
       [WORKER_MCP_SERVER]: {
         args: [
           "-c",
-          'cd / && PATH="$1" && export PATH && shift && exec "$@"',
+          'cd / && exec "$@"',
           "maia-worker-mcp",
-          [
-            mcpBinDirectory,
-            await realpath("/usr/bin"),
-            await realpath("/bin"),
-          ].join(":"),
+          await realpath(process.execPath),
           fileURLToPath(
             new URL(
               "../../../../../apps/cli/dist/bin/maia.mjs",
@@ -534,7 +529,10 @@ describe("Claude Code Session conversation", () => {
       allowUnsandboxedCommands: false,
       autoAllowBashIfSandboxed: true,
       credentials: {
-        envVars: [{ mode: "deny", name: "ANTHROPIC_AUTH_TOKEN" }],
+        envVars: [
+          { mode: "deny", name: "ANTHROPIC_AUTH_TOKEN" },
+          { mode: "deny", name: "ANTHROPIC_BASE_URL" },
+        ],
       },
       enabled: true,
       failIfUnavailable: true,
@@ -661,7 +659,7 @@ describe("Claude Code Session conversation", () => {
     ).rejects.toMatchObject({ code: "configuration_invalid" });
   });
 
-  it("gives a read-only orchestrator the worker MCP and Skill, and a read-only worker neither", async () => {
+  it("gives every read-only Session the worker MCP and Skill, whatever its role (D-480)", async () => {
     const context = await setup({ subscriptionType: "Claude Max" });
     const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
     const query = context.dependencies.query;
@@ -726,12 +724,16 @@ describe("Claude Code Session conversation", () => {
     );
     expect(await decide(orchestrator, "Write")).toContain('"deny"');
 
-    const worker = await open("worker", { skills: [] });
-    expect(worker?.tools).toEqual(["Glob", "Grep", "Read"]);
-    expect(worker?.allowedTools).toEqual(["Glob", "Grep", "Read"]);
-    expect(worker?.mcpServers).toEqual({});
-    expect(worker?.plugins).toBeUndefined();
-    expect(await decide(worker, mcpTool)).toContain('"deny"');
+    const worker = await open("worker", injected);
+    expect(worker?.tools).toEqual(["Glob", "Grep", "Read", "Skill"]);
+    expect(worker?.allowedTools).toEqual(orchestrator?.allowedTools);
+    expect(Object.keys(worker?.mcpServers ?? {})).toEqual([WORKER_MCP_SERVER]);
+    expect(worker?.skills).toEqual(["maia:maia-worker"]);
+    expect(worker?.sandbox).toBeUndefined();
+    expect(await decide(worker, mcpTool)).toBe(
+      JSON.stringify({ continue: true }),
+    );
+    expect(await decide(worker, "Write")).toContain('"deny"');
   });
 
   it("closes an idle Session whose message stream is still waiting", async () => {

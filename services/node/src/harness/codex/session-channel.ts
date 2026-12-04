@@ -57,6 +57,11 @@ export const codexTurnBudget: CodexRouteBudget = {
   maximumChunks: 262_144,
   maximumRecords: 262_144,
 };
+/**
+ * A `thread/resume` answer, which carries the thread's whole history; a long
+ * thread's history outgrows one exchange's bound, so it gets a turn's.
+ */
+export const codexThreadHistoryBudget: CodexRouteBudget = codexTurnBudget;
 /** Notifications between turns; renewed for every idle period. */
 const codexIdleBudget: CodexRouteBudget = {
   maximumBytes: 1024 * 1024,
@@ -147,6 +152,7 @@ export class CodexSessionChannel {
   readonly #activity = new ConversationActivityTracker();
   readonly #breach = Deferred.makeUnsafe<never, NodeRuntimeError>();
   #idle: CodexJsonRouteRegistration | undefined;
+  #idleObserver: ((record: CodexRpcRecord) => void) | undefined;
   #nextId = 10;
 
   constructor(
@@ -236,6 +242,11 @@ export class CodexSessionChannel {
     this.transport.write(JSON.stringify(input));
   }
 
+  /** Hands every record that arrives between turns to `observer` as well. */
+  observeIdle(observer: (record: CodexRpcRecord) => void): void {
+    this.#idleObserver = observer;
+  }
+
   startIdle(): void {
     if (this.#idle !== undefined) return;
     this.#idle = this.transport.register({
@@ -246,6 +257,7 @@ export class CodexSessionChannel {
       onRecord: (value) => {
         const record = this.observe(value);
         if (record.kind === "request") this.decline(record);
+        else this.#idleObserver?.(record);
         return "consume";
       },
       outputFailureReason: "output_limit_exceeded",

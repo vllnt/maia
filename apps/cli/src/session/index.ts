@@ -19,6 +19,7 @@ export {
 export { runSessionArchive, runSessionDiff } from "./coding-commands.js";
 export {
   runSessionCreate,
+  runSessionDefaultsShow,
   runSessionEventsList,
   runSessionInboxAck,
   runSessionInboxCheck,
