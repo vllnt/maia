@@ -1134,7 +1134,7 @@ const buildHelpOnlyCase = (help) => ({
 const isHelpOnlyUsage = (usage) =>
   usage === "maia version" ||
   usage.startsWith("maia help") ||
-  usage === "maia doctor" ||
+  usage.startsWith("maia doctor") ||
   usage.startsWith("maia completion") ||
   usage === "maia mcp [--worker]" ||
   usage.startsWith("maia login") ||
