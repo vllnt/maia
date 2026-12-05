@@ -15,9 +15,13 @@ const maximumDeclarationBytes = 256 * 1024;
  * types instead of expanding them in every result (73 KB down to 15 KB), and
  * the code host results name their access, item and freshness types the same
  * way; the three code host reads' registry descriptors account for the rest.
+ * Linking and unlinking a Session's pull requests (T3 row 13) measures
+ * 2,168,050 B, 6,197 B above main's 2,161,853 B: the `pr.unlink` descriptor,
+ * the `pulls` Session tool projections of `pr.link`, `pr.status` and
+ * `pr.unlink`, and the link address and status summary contract types.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_154_310 + 8 * 1024;
+const maximumGraphBytes = 2_168_050 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
