@@ -49,6 +49,8 @@ import type {
   SessionEventsListResult,
   SessionListParameters,
   SessionListResult,
+  SessionSearchParameters,
+  SessionSearchResult,
   SessionShowResult,
   SessionStartParameters,
   SessionStartResult,
@@ -265,6 +267,7 @@ import {
   readSessionActivation,
   readSessionDefaults,
   requireSuccessorStart,
+  searchSessions,
   type SessionActivationFailureReason,
   type SessionLifecycleDatabaseOperations,
   type SessionPiProviderSelection,
@@ -903,6 +906,9 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     /** The Run ledger over executor Sessions (S19). */
     readonly runLedger: RunLedgerStore;
     /** Secret requests and the record that a person set a value, never the value (SEC). */
+    readonly searchSessions: (
+      input: SessionSearchParameters,
+    ) => Effect.Effect<SessionSearchResult, NodeRuntimeError>;
     readonly secretRecords: SecretRecords;
     readonly sendTurn: (input: {
       readonly actorId: string;
@@ -1791,6 +1797,7 @@ type SessionLedgerOperations = Pick<
   | "readSessionDefaults"
   | "readSessionIdentity"
   | "requireSuccessorStart"
+  | "searchSessions"
   | "sendSessionMessage"
   | "sendTurn"
   | "showSession"
@@ -1821,6 +1828,8 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
     wrapSessionRead(() =>
       sessionRuntimeProfile(readSession(database, sessionId)),
     ),
+  searchSessions: (input: SessionSearchParameters) =>
+    wrapSessionRead(() => searchSessions(database, input)),
   showSession: (sessionId: string) =>
     wrapSessionRead(() => showSession(database, sessionId)),
   showTurn: (turnId: string) =>

@@ -101,6 +101,7 @@ type SessionRequest = Extract<
       | "session.placement.show"
       | "session.rename"
       | "session.resume"
+      | "session.search"
       | "session.setup.confirm"
       | "session.setup.preview"
       | "session.show"
@@ -1622,6 +1623,7 @@ type SessionReadRequest = Extract<
       | "session.list"
       | "session.observe"
       | "session.placement.show"
+      | "session.search"
       | "session.show";
   }
 >;
@@ -1636,6 +1638,7 @@ const isSessionReadRequest = (
   request.method === "session.list" ||
   request.method === "session.observe" ||
   request.method === "session.placement.show" ||
+  request.method === "session.search" ||
   request.method === "session.show";
 
 /** The services a Session read joins with the Node's attention ledger. */
@@ -1653,6 +1656,23 @@ const showDefaults = (
   >["parameters"],
 ) => database.readSessionDefaults({ actorId: LOCAL_USER_ACTOR_ID, parameters });
 
+/** What the Session's worktree holds: its diff, or its git status. */
+const readWorktree = (
+  services: SessionRequestServices,
+  request: Extract<
+    SessionReadRequest,
+    { readonly method: "session.diff" | "session.git.status" }
+  >,
+): Effect.Effect<SessionResult, NodeRuntimeError> =>
+  requireWorktrees(services).pipe(
+    Effect.flatMap(
+      (worktrees): Effect.Effect<SessionResult, NodeRuntimeError> =>
+        request.method === "session.diff"
+          ? worktrees.diff(request.parameters)
+          : worktrees.gitStatus(request.parameters),
+    ),
+  );
+
 const executeSessionRead = (
   services: SessionRequestServices,
   request: SessionReadRequest,
@@ -1661,15 +1681,10 @@ const executeSessionRead = (
     case "session.defaults.show":
       return showDefaults(services.database, request.parameters);
     case "session.diff":
-      return requireWorktrees(services).pipe(
-        Effect.flatMap((worktrees) => worktrees.diff(request.parameters)),
-      );
+    case "session.git.status":
+      return readWorktree(services, request);
     case "session.events.list":
       return services.database.listSessionEvents(request.parameters);
-    case "session.git.status":
-      return requireWorktrees(services).pipe(
-        Effect.flatMap((worktrees) => worktrees.gitStatus(request.parameters)),
-      );
     case "session.list":
       return listSessionsWithAttention(
         { ...services, ...sessionListReads(services.database) },
@@ -1679,6 +1694,8 @@ const executeSessionRead = (
       return observeSessions(withAttention(services), request.parameters);
     case "session.placement.show":
       return showPlacement(services, request.parameters);
+    case "session.search":
+      return services.database.searchSessions(request.parameters);
     case "session.show":
       return showSessionHolding(services.database, request.parameters);
   }

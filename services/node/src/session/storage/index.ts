@@ -73,6 +73,7 @@ export {
   showSession,
   statementWithBigInts,
 } from "./record/index.js";
+export { searchSessions } from "./search/index.js";
 export {
   type ArchiveSessionInput,
   type InjectedSkill,

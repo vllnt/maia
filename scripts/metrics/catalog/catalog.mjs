@@ -427,6 +427,24 @@ const runtimeMetrics = [
     owner: node,
     suite: "node",
   }),
+  timing("session.search.warm.p95.ms", {
+    description:
+      "THREAD-SEARCH `session.search` on a file database of 5,000 turns over 200 Sessions, seven queries, one open connection, p95 of 140",
+    owner: node,
+  }),
+  timing("session.search.cold.p95.ms", {
+    description:
+      "THREAD-SEARCH the first `session.search` on a connection that has just opened the file of 5,000 turns, p95 of 30",
+    owner: node,
+  }),
+  bytes("session.search.index.bytes", {
+    description:
+      "THREAD-SEARCH page bytes of the two full-text indexes (from `dbstat`) over 5,000 turns of about 2.7 MB of text",
+    fail: { absolute: 65_536, relative: 0.1 },
+    owner: node,
+    suite: "node",
+    warn: { absolute: 16_384, relative: 0.02 },
+  }),
   timing("events.read.p95.ms", {
     description:
       "D-188 `events.read` of a 100-event page from a fresh cursor on a file database of 4,000 events, p95 of 200",
