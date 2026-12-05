@@ -790,6 +790,10 @@ const resendTurn = Effect.fn("Session.resendTurn")(function* (
     return yield* forkRefused(
       "A coding Session cannot resend a turn: its worktree keeps no state from before it. Fork it at its newest turn instead.",
     );
+  if (turn.sentFiles)
+    return yield* forkRefused(
+      "This turn sent files, and a resend carries its text alone. Fork at the turn before it and send the files again.",
+    );
   return turn;
 });
 

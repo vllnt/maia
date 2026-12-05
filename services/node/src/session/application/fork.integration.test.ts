@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { it } from "@effect/vitest";
-import { EXECUTOR_IDS } from "@maiaos/protocol";
+import { EXECUTOR_IDS, type TurnAttachmentUpload } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
@@ -100,10 +100,18 @@ const openDatabase = (root: string) =>
 const completedTurn = Effect.fn("completedTurn")(function* (
   database: NodeDatabaseResource,
   sessionId: string,
-  text: string,
+  input:
+    | string
+    | {
+        readonly attachments: readonly TurnAttachmentUpload[];
+        readonly text: string;
+      },
 ) {
+  const { attachments, text } =
+    typeof input === "string" ? { attachments: undefined, text: input } : input;
   const { session } = yield* database.showSession(sessionId);
   const parameters = {
+    ...(attachments === undefined ? {} : { attachments }),
     commandId: `command_turn_${text.replaceAll(" ", "_")}`,
     expectedRevision: session.revision,
     input: { text, type: "text" as const },
@@ -450,6 +458,59 @@ it.effect("retries a failed turn, which a plain fork cannot stop at", () =>
     expect(retried.handoff).toContain("Answer to ask three");
     expect(retried.handoff.endsWith("User:\nask four")).toBe(true);
   }),
+);
+
+it.effect(
+  "refuses a confirmation whose resend differs from its preview, creating nothing",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const retry = confirmation(
+        yield* preview(context, { resend: {}, turnId: context.turns[1] }),
+      );
+
+      const refused = yield* Effect.flip(
+        confirm(context, { ...retry, resend: { text: "other text" } }),
+      );
+
+      expect(refused).toMatchObject({
+        code: "storage_conflict",
+        message:
+          "The fork confirmation no longer matches its preview or has expired.",
+      });
+      expect(yield* sessionCount(context)).toBe(1);
+    }),
+);
+
+it.effect(
+  "refuses to resend a turn that sent files, which its handoff cannot carry",
+  () =>
+    Effect.gen(function* () {
+      const context = yield* fixture;
+      const png = Buffer.from("89504e470d0a1a0a010203", "hex");
+      const withFile = yield* completedTurn(
+        context.services.database,
+        context.session.id,
+        {
+          attachments: [
+            {
+              data: png.toString("base64"),
+              mediaType: "image/png",
+              name: "a.png",
+            },
+          ],
+          text: "look at this",
+        },
+      );
+
+      const refused = yield* Effect.flip(
+        preview(context, { resend: {}, turnId: withFile }),
+      );
+
+      expect(refused.code).toBe("command_not_implemented");
+      expect(refused.message).toContain("files");
+      expect(yield* sessionCount(context)).toBe(1);
+    }),
 );
 
 it.effect(

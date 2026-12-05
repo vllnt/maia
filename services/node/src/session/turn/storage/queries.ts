@@ -121,26 +121,38 @@ export const readForkTurn = (
 const resendTurnRowSchema = Schema.Struct({
   id: Schema.String,
   inputText: Schema.String,
+  sentFiles: Schema.Number,
 });
 const decodeResendTurnRow = Schema.decodeUnknownSync(resendTurnRowSchema);
 
 /**
  * The turn a fork resends: a turn of the Session that settled, whether it
  * completed, failed, stopped at an interrupt or ended with an unknown outcome, with
- * its prompt; none when the Session has no such turn.
+ * its prompt and whether it sent files; none when the Session has no such turn.
  */
 export const readResendTurn = (
   database: DatabaseSync,
   input: { readonly sessionId: string; readonly turnId: string },
-): undefined | { readonly id: string; readonly inputText: string } => {
+):
+  | undefined
+  | {
+      readonly id: string;
+      readonly inputText: string;
+      readonly sentFiles: boolean;
+    } => {
   const row = database
     .prepare(
-      `SELECT turn_id AS id, input_text AS inputText FROM session_turns
+      `SELECT turn_id AS id, input_text AS inputText,
+        EXISTS (SELECT 1 FROM session_turn_attachments AS files
+          WHERE files.turn_id = session_turns.turn_id) AS sentFiles
+      FROM session_turns
       WHERE session_id = ? AND turn_id = ?
         AND state IN ('completed', 'failed', 'interrupted', 'outcome-unknown')`,
     )
     .get(input.sessionId, input.turnId);
-  return row === undefined ? undefined : decodeResendTurnRow(row);
+  if (row === undefined) return undefined;
+  const { sentFiles, ...turn } = decodeResendTurnRow(row);
+  return { ...turn, sentFiles: sentFiles === 1 };
 };
 
 export const listManagedPiHistory = (

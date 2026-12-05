@@ -254,7 +254,7 @@ describe("durable session turns", () => {
     expect(listed({ beforeTurnId: first ?? "" })).toEqual([]);
     expect(
       readResendTurn(database, { sessionId, turnId: second ?? "" }),
-    ).toEqual({ id: second, inputText: "Prompt for second" });
+    ).toEqual({ id: second, inputText: "Prompt for second", sentFiles: false });
     expect(readForkTurn(database, { sessionId })).toEqual({
       id: third,
       newest: true,
