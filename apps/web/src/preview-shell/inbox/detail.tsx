@@ -57,36 +57,62 @@ export const Crumbs = ({
 };
 
 /**
- * Archives the Session behind a failed item (`session.archive`, with Undo):
- * the Node's answer settles it, and a refusal puts the item back.
+ * Done or Snooze on an item, where the item names the Node's own (`node`),
+ * or Archive on the Session the item names.
  */
-const ArchiveFailed = ({ item }: { readonly item: InboxItem }) => {
+export type Change = (
+  item: InboxItem,
+  change: "archive" | "done" | "snooze",
+) => void;
+
+/** Whether the person can archive the Session behind an item from the Inbox. */
+export const useCanArchive = () => {
   const archive = useArchiveSession();
-  const sessionId = item.place.sessionId;
-  if (archive === undefined || sessionId === undefined) return null;
-  const handleArchive = () => {
-    archive({ id: sessionId, title: item.actorId });
-  };
-  return (
-    <button className={BUTTON} onClick={handleArchive} type="button">
-      Archive Session
-    </button>
-  );
+  return (item: InboxItem) =>
+    archive !== undefined && item.place.sessionId !== undefined;
 };
 
-/** Done or Snooze on an item, where the item names the Node's own (`node`). */
-export type Change = (item: InboxItem, change: "done" | "snooze") => void;
-
-/** Done and Snooze on the Node's item behind an Inbox item, with Undo; an item without one keeps its own answer. */
+/**
+ * Done and Snooze on the Node's item behind an Inbox item, and Archive on its
+ * Session (`session.archive`), each with Undo: the item leaves at once, and a
+ * refusal puts it back. An item without the Node's item or a Session keeps
+ * its own answer.
+ */
 export const useChange = (): Change => {
   const actions = useInboxActions();
+  const archive = useArchiveSession();
   const now = useShellNow();
   return (item, change) => {
+    if (change === "archive") {
+      const { sessionId } = item.place;
+      if (archive !== undefined && sessionId !== undefined)
+        archive({ id: sessionId, title: item.actorId });
+      return;
+    }
     if (actions === undefined || item.node === undefined) return;
     const held = { ...item.node, title: item.actorId };
     if (change === "done") actions.settle(held);
     else actions.snooze(held, snoozeUntilOf(now));
   };
+};
+
+/** Archive (E) on the Session behind an item, with Undo. */
+const ArchiveSession = ({ item }: { readonly item: InboxItem }) => {
+  const change = useChange();
+  if (!useCanArchive()(item)) return null;
+  return (
+    <button
+      aria-keyshortcuts="E"
+      className={BUTTON}
+      onClick={() => {
+        change(item, "archive");
+      }}
+      title="Archive the Session (E)"
+      type="button"
+    >
+      Archive Session
+    </button>
+  );
 };
 
 /** Done (D) and Snooze until tomorrow 9:00 (H) for an item the Node holds; none for a Session that waits on an answer. */
@@ -124,7 +150,7 @@ const DoneAndSnooze = ({ item }: { readonly item: InboxItem }) => {
 /**
  * What the person can do from the Inbox: answer the request the Session
  * waits on (`approval.respond`, through the request book), mark the Node's
- * item done or snooze it, archive a failed Session, or open it.
+ * item done or snooze it, archive the Session, or open it.
  */
 const Actions = ({ item }: { readonly item: InboxItem }) => (
   <div className="flex flex-col gap-y-3">
@@ -144,7 +170,7 @@ const Actions = ({ item }: { readonly item: InboxItem }) => (
           Open the Session
         </Link>
       )}
-      {item.kind === "failure" ? <ArchiveFailed item={item} /> : null}
+      <ArchiveSession item={item} />
     </div>
   </div>
 );

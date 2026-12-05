@@ -163,9 +163,18 @@ export const whenHydrated = async (page: Page) => {
 /** Console errors and page errors; the shell starts in an empty browser, so nothing leaks between tests. */
 export const watchErrors = (page: Page) => collectErrors(page);
 
-/** Zero serious or critical axe violations on the page as it stands. */
-export const expectNoSeriousViolations = async (page: Page) => {
-  const { violations } = await new AxeBuilder({ page }).analyze();
+/**
+ * Zero serious or critical axe violations on the page as it stands, or
+ * within the part of it that `within` selects.
+ */
+export const expectNoSeriousViolations = async (
+  page: Page,
+  within?: string,
+) => {
+  const builder = new AxeBuilder({ page });
+  const { violations } = await (
+    within === undefined ? builder : builder.include(within)
+  ).analyze();
   expect(
     violations
       .filter(({ impact }) => impact === "serious" || impact === "critical")

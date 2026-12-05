@@ -76,6 +76,7 @@ const goalRecord = (revision: string, text?: string): GoalRecord => ({
           setAt: "2026-11-22T10:00:00.000Z",
           state: "active",
           text,
+          version: 1,
         },
   revision,
   sessionId: "session_codex",
@@ -211,9 +212,9 @@ describe("goal delivery to a Codex activation", () => {
       goalRecord("3"),
     ]);
     expect(texts).toEqual([
-      '<maia-goal revision="1">\nShip the slice.\n</maia-goal>\n\nreview the diff',
+      '<maia-goal revision="1" version="1">\nShip the slice.\n</maia-goal>\n\nreview the diff',
       "review the diff",
-      '<maia-goal revision="2">\nShip the slice and its docs.\n</maia-goal>\n\nreview the diff',
+      '<maia-goal revision="2" version="1">\nShip the slice and its docs.\n</maia-goal>\n\nreview the diff',
       '<maia-goal revision="3" cleared="true"></maia-goal>\n\nreview the diff',
       "review the diff",
     ]);
@@ -240,7 +241,7 @@ describe("Project instructions delivery to a Codex activation", () => {
       },
     );
     expect(texts).toEqual([
-      '<maia-project-instructions project="project_01" revision="1">\nRun the tests.\n</maia-project-instructions>\n\n<maia-goal revision="1">\nShip the slice.\n</maia-goal>\n\nreview the diff',
+      '<maia-project-instructions project="project_01" revision="1">\nRun the tests.\n</maia-project-instructions>\n\n<maia-goal revision="1" version="1">\nShip the slice.\n</maia-goal>\n\nreview the diff',
       "review the diff",
     ]);
   });

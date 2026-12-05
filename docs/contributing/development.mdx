@@ -407,6 +407,26 @@ stays the list of the npm tarballs, so the jobs that download only those still
 check it with `--strict`. The release job attaches the web files under the
 same rule as the others: a published asset is never replaced.
 
+The Desktop app is a source candidate file of the release: no canary carries
+it yet. Once the release exists, the `desktop` job builds Maia Nightly on
+GitHub's hosted Apple silicon runner with
+`pnpm --filter @maiaos/desktop build:nightly`. The app carries this release's
+Node, and it is signed ad hoc (`APPLE_SIGNING_IDENTITY=-`), not notarized:
+Apple silicon refuses to open a downloaded app that has no signature at all.
+The job checks the signature and runs
+`scripts/release/desktop-smoke.mjs --dmg <file>` on that clean runner. The
+smoke test quarantines a copy of the disk image as a browser would, expects
+Gatekeeper to refuse the app, clears the mark, checks the Maia Nightly
+identity, opens the app, waits for its Node and its window, and quits it. The `desktop-release` job then attaches
+`maia-nightly-macos-arm64.dmg` and `maia-desktop.SHA256SUMS`, its own digest
+list, since `maia release install` refuses any other line in `SHA256SUMS`.
+The file name is a public contract: a download page takes the newest canary
+release that holds it. No npm job waits for the app, so a failed build or
+smoke test attaches nothing and the release keeps its npm files. Two builds
+of one commit give different disk images, so a rerun keeps the one already
+attached. A dry run or a dispatch from a branch builds and smoke-tests the
+app with the newest canary's Node and attaches nothing.
+
 ## Git hooks
 
 `pnpm install` (its `prepare` script), `pnpm dev:setup` and
@@ -446,7 +466,8 @@ directory that predates the hand-over (for example a bare clone's leftover
   history from before, with other roots and content that was never
   published. After the signatures, pre-push stops a ref whose whole history
   reaches any other root (`git rev-list --max-parents=0`) and prints the
-  fix: rebuild the branch on `origin/main`. It reads the whole history, not
+  pre-public steps of "Replacing a commit" below to rebuild the branch on
+  `origin/main`. It reads the whole history, not
   what the tracking branches lack, because an old clone's tracking branches
   hold the old history too. The Genericity workflow runs the same check,
   `node scripts/quality/history-root.mjs HEAD`, on every pull request, push
@@ -514,6 +535,24 @@ directory that predates the hand-over (for example a bare clone's leftover
   since `origin/main`. A machine without terms prints an `unverified` note
   and the push goes on, since CI fails closed; with terms, a match stops the
   push. It takes under a second, and the gate stamp does not skip it.
+- **Replacing a commit:** an unsigned commit or a term in a commit message
+  is fixed without rewriting history: the fix text says to commit the
+  branch's own change again on a new branch from `origin/main`, with
+  `git commit -S -m "<message>"`, since a squash would pre-fill the old
+  messages and the term with them. A branch that shares history with
+  `origin/main` takes `git merge --squash <this-branch>`; so does any branch
+  when the clone cannot check its root. A branch that carries pre-public
+  history, by the same root check as the History root step, shares no
+  commit with it, so Git refuses that merge,
+  and allowing it brings in every old file; it takes
+  `git cherry-pick --no-commit --no-merges --first-parent <old-base>..<this-branch>`
+  instead; `--first-parent` keeps out the old commits a merge of the old
+  main brought in. `<old-base>` is the old main commit the branch started
+  from, which the hook cannot name: `git merge-base <this-branch> <old-main>`
+  while the clone has the old main, else the commit listed just below the
+  branch's first own commit in `git log --first-parent <this-branch>`. A
+  branch merged into this one is skipped too, so cherry-pick its commits on
+  their own.
 - **Output** is one line on success, with the time of any step over a second,
   and each problem with its fix on failure.
 
@@ -875,7 +914,13 @@ leaves off. Three things follow:
    when a commit carries one of these trailers that the last paragraph of the
    description lacks (the key ignores case, and the value is compared after
    collapsing whitespace). The job names each missing line; add it to the
-   description and rerun the job. It reads the description from the GitHub API,
+   description and rerun the job. Before that,
+   `node scripts/quality/description-trailers.mjs --print --base origin/main`
+   prints the whole paragraph the check expects through the same parser:
+   every `Growth-Accepted` line first, then every `Metrics-Accepted` line,
+   each value once and in commit order, and nothing for a change without
+   one; the pre-push hook prints it as a note when the branch carries such a
+   trailer, and never fails on it. It reads the description from the GitHub API,
    so a rerun after an edit sees the new text, and it fails when it cannot read
    the description. A pull request whose commits carry neither trailer makes no
    API call. The queue wraps each line of the description at 72 characters with

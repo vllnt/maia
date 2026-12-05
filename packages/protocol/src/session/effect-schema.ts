@@ -23,6 +23,7 @@ import {
   sessionStatusEffectSchema,
 } from "../event/effect-schema.js";
 import { EXECUTOR_IDS } from "../executor/index.js";
+import { goalSpecEffectSchema } from "../goal/effect-schema.js";
 import { holdIdentifierEffectSchema } from "../hold/effect-schema.js";
 import { remoteNodeNameEffectSchema } from "../remote-node/effect-schema.js";
 import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
@@ -33,18 +34,23 @@ import {
 } from "../turn/effect-schema.js";
 
 import {
+  sessionInboxAckParametersEffectSchema,
+  sessionInboxAckResultEffectSchema,
+  sessionInboxCheckParametersEffectSchema,
+  sessionInboxCheckResultEffectSchema,
+  sessionMessageSendParametersEffectSchema,
+  sessionMessageSendResultEffectSchema,
+} from "./mailbox/effect-schema.js";
+import {
   sessionExecutorKindEffectSchema,
   sessionObserveParametersEffectSchema,
   sessionObserveResultEffectSchema,
 } from "./observation-effect-schema.js";
 import {
   DEFAULT_SESSION_SPAWN_CAPS,
-  MAX_SESSION_INBOX_CHECK_LIMIT,
   MAX_SESSION_LABEL_KEY_LENGTH,
   MAX_SESSION_LABEL_VALUE_LENGTH,
   MAX_SESSION_LABELS,
-  MAX_SESSION_MESSAGE_BODY_BYTES,
-  MAX_SESSION_MESSAGE_SUBJECT_BYTES,
   MAX_SESSION_SETTLED_IDLE_SECONDS,
   MAX_SESSION_SPAWN_CHILD_COUNT,
   MAX_SESSION_SPAWN_DEPTH,
@@ -61,11 +67,11 @@ import {
   sessionEffortLevels,
   sessionPermissionModes,
 } from "./policy.js";
-import { sessionTurnEventEffectSchema } from "./turn-event-effect-schema.js";
 import {
-  SESSION_EVENT_SCHEMA_VERSION,
-  SESSION_SCHEMA_VERSION,
-} from "./version.js";
+  sessionEventWithPayloadEffectSchema,
+  sessionTurnEventEffectSchema,
+} from "./turn-event-effect-schema.js";
+import { SESSION_SCHEMA_VERSION } from "./version.js";
 import {
   gitRevisionEffectSchema,
   sessionArchiveEffectSchema,
@@ -85,26 +91,6 @@ import {
 
 const MAX_PAGE_SIZE = 100;
 const MAX_EVENT_PAGE_SIZE = 32;
-const utf8 = new TextEncoder();
-const mailboxTextEffectSchema = (maximum: number, expected: string) =>
-  Schema.String.check(
-    Schema.makeFilter(
-      (value) =>
-        !value.includes("\0") &&
-        utf8.encode(value).byteLength >= 1 &&
-        utf8.encode(value).byteLength <= maximum,
-      { expected },
-    ),
-  );
-const mailboxSubjectEffectSchema = mailboxTextEffectSchema(
-  MAX_SESSION_MESSAGE_SUBJECT_BYTES,
-  "a non-NUL subject encoded as 1 to 128 UTF-8 bytes",
-);
-const mailboxBodyEffectSchema = mailboxTextEffectSchema(
-  MAX_SESSION_MESSAGE_BODY_BYTES,
-  "a non-NUL body encoded as 1 to 4096 UTF-8 bytes",
-);
-
 const revisionEffectSchema = aggregateRevisionEffectSchema;
 
 /**
@@ -364,24 +350,6 @@ const runtimeReadyPayloadEffectSchema = Schema.Struct({
   executableVersion: Schema.String.check(Schema.isBetweenLength(1, 64)),
 });
 
-const sessionEventWithPayloadEffectSchema = <
-  const TEventType extends string,
-  TPayload extends Schema.Top,
->(
-  eventType: TEventType,
-  payload: TPayload,
-) =>
-  Schema.Struct({
-    commandId: protocolIdentifierEffectSchema,
-    eventType: Schema.Literal(eventType),
-    globalCursor: revisionEffectSchema,
-    payload,
-    recordedAt: recordedAtEffectSchema,
-    schemaVersion: Schema.Literal(SESSION_EVENT_SCHEMA_VERSION),
-    sessionCursor: revisionEffectSchema,
-    sessionId: protocolIdentifierEffectSchema,
-  });
-
 const sessionCreatedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   "session.created",
   createdPayloadEffectSchema,
@@ -468,6 +436,15 @@ const sessionPinnedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   Schema.Struct({ pinned: Schema.Boolean }),
 );
 
+/**
+ * A person restored an archived Session; `worktree` says its coding worktree
+ * became active again.
+ */
+const sessionUnarchivedEventEffectSchema = sessionEventWithPayloadEffectSchema(
+  "session.unarchived",
+  Schema.Struct({ worktree: Schema.optional(Schema.Literal("active")) }),
+);
+
 /** The Node pruned an archived coding Session's worktree with a cleanup proof. */
 const sessionWorktreeRemovedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
@@ -488,6 +465,7 @@ export const sessionEventEffectSchema = Schema.Union([
   sessionArchivedEventEffectSchema,
   sessionRenamedEventEffectSchema,
   sessionPinnedEventEffectSchema,
+  sessionUnarchivedEventEffectSchema,
   sessionWorktreeRemovedEventEffectSchema,
   sessionTurnEventEffectSchema,
 ]);
@@ -561,6 +539,12 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
   definitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
   effort: Schema.optional(sessionEffortEffectSchema),
   executor: Schema.optional(sessionExecutorKindEffectSchema),
+  /**
+   * The Session's first goal, set with the Session in one step, as `goal.set`
+   * would by its creator: a parent for its child, else the person. The Node
+   * refuses it for a runtime that takes no goal.
+   */
+  goal: Schema.optional(goalSpecEffectSchema),
   hostAuthority: Schema.optional(Schema.Literal(true)),
   labels: Schema.optional(sessionLabelsEffectSchema),
   model: Schema.optional(connectionModelIdEffectSchema),
@@ -1074,171 +1058,6 @@ export const sessionResumeParametersEffectSchema = Schema.Struct({
   parent: Schema.optional(sessionResumeParentEffectSchema),
 });
 
-export const sessionMessageSendParametersEffectSchema = Schema.Struct({
-  body: mailboxBodyEffectSchema,
-  commandId: protocolIdentifierEffectSchema,
-  recipientSessionId: protocolIdentifierEffectSchema,
-  subject: mailboxSubjectEffectSchema,
-});
-
-export const sessionInboxCheckParametersEffectSchema = Schema.Struct({
-  limit: Schema.optional(
-    Schema.Int.check(
-      Schema.isGreaterThanOrEqualTo(1),
-      Schema.isLessThanOrEqualTo(MAX_SESSION_INBOX_CHECK_LIMIT),
-    ),
-  ),
-});
-
-export const sessionInboxAckParametersEffectSchema = Schema.Struct({
-  commandId: protocolIdentifierEffectSchema,
-  deliveryId: protocolIdentifierEffectSchema,
-  expectedMailboxRevision: revisionEffectSchema,
-});
-
-export const sessionMailboxEffectSchema = Schema.Struct({
-  contentBytes: revisionEffectSchema,
-  createdAt: recordedAtEffectSchema,
-  deliveryCount: revisionEffectSchema,
-  id: protocolIdentifierEffectSchema,
-  revision: revisionEffectSchema,
-  schemaVersion: Schema.Literal(1),
-  sessionId: protocolIdentifierEffectSchema,
-  updatedAt: recordedAtEffectSchema,
-  workspaceId: protocolIdentifierEffectSchema,
-}).check(
-  Schema.makeFilter(
-    (mailbox) =>
-      BigInt(mailbox.contentBytes) <= 1_048_576n &&
-      BigInt(mailbox.deliveryCount) <= 256n,
-    { expected: "a Session mailbox within durable record and byte quotas" },
-  ),
-);
-
-const sessionMessageStructEffectSchema = Schema.Struct({
-  body: mailboxBodyEffectSchema,
-  createdAt: recordedAtEffectSchema,
-  digest: Schema.String.check(
-    Schema.isBetweenLength(64, 64),
-    Schema.isPattern(/^[a-f0-9]{64}$/u),
-  ),
-  id: protocolIdentifierEffectSchema,
-  recipientSessionId: protocolIdentifierEffectSchema,
-  schemaVersion: Schema.Literal(1),
-  senderSessionId: protocolIdentifierEffectSchema,
-  subject: mailboxSubjectEffectSchema,
-  workspaceId: protocolIdentifierEffectSchema,
-});
-export const sessionMessageEffectSchema =
-  sessionMessageStructEffectSchema.check(
-    Schema.makeFilter(
-      (message) => message.senderSessionId !== message.recipientSessionId,
-      { expected: "a direct Message between distinct Sessions" },
-    ),
-  );
-
-const sessionDeliveryBaseFields = {
-  attemptCount: Schema.Int.check(
-    Schema.isGreaterThanOrEqualTo(0),
-    Schema.isLessThanOrEqualTo(65_535),
-  ),
-  createdAt: recordedAtEffectSchema,
-  firstCheckedAt: Schema.optional(recordedAtEffectSchema),
-  id: protocolIdentifierEffectSchema,
-  lastCheckedAt: Schema.optional(recordedAtEffectSchema),
-  mailboxId: protocolIdentifierEffectSchema,
-  message: sessionMessageEffectSchema,
-  sequence: revisionEffectSchema,
-} as const;
-const pendingSessionDeliveryEffectSchema = Schema.Struct({
-  ...sessionDeliveryBaseFields,
-  state: Schema.Literal("pending"),
-});
-const acknowledgedSessionDeliveryEffectSchema = Schema.Struct({
-  ...sessionDeliveryBaseFields,
-  acknowledgedAt: recordedAtEffectSchema,
-  acknowledgingSessionId: protocolIdentifierEffectSchema,
-  state: Schema.Literal("acknowledged"),
-});
-export const sessionDeliveryEffectSchema = Schema.Union([
-  pendingSessionDeliveryEffectSchema,
-  acknowledgedSessionDeliveryEffectSchema,
-]);
-
-const hasStrictFifoSequences = (
-  deliveries: readonly { readonly id: string; readonly sequence: string }[],
-): boolean =>
-  deliveries.every(
-    (delivery, index) =>
-      deliveries.findIndex((other) => other.id === delivery.id) === index &&
-      (index === 0 ||
-        BigInt(deliveries[index - 1]?.sequence ?? "0") <
-          BigInt(delivery.sequence)),
-  );
-
-const deliveryMatchesMailbox = (
-  delivery: typeof sessionDeliveryEffectSchema.Type,
-  mailbox: typeof sessionMailboxEffectSchema.Type,
-): boolean =>
-  delivery.mailboxId === mailbox.id &&
-  delivery.message.recipientSessionId === mailbox.sessionId &&
-  delivery.message.workspaceId === mailbox.workspaceId;
-
-export const sessionInboxCheckResultEffectSchema = Schema.Struct({
-  content: Schema.Literal("untrusted_peer"),
-  deliveries: Schema.Array(pendingSessionDeliveryEffectSchema).check(
-    Schema.isMaxLength(MAX_SESSION_INBOX_CHECK_LIMIT),
-  ),
-  mailbox: sessionMailboxEffectSchema,
-  method: Schema.Literal("session.inbox.check"),
-}).check(
-  Schema.makeFilter(
-    (result) =>
-      hasStrictFifoSequences(result.deliveries) &&
-      result.deliveries.every((delivery) =>
-        deliveryMatchesMailbox(delivery, result.mailbox),
-      ),
-    { expected: "pending Session deliveries matching their mailbox" },
-  ),
-);
-
-export const sessionMessageSendResultEffectSchema = Schema.Struct({
-  delivery: Schema.Literals(["new", "duplicate"]),
-  deliveryId: protocolIdentifierEffectSchema,
-  mailboxId: protocolIdentifierEffectSchema,
-  message: sessionMessageEffectSchema,
-  method: Schema.Literal("session.message.send"),
-  receipt: commandReceiptEffectSchema,
-  sequence: revisionEffectSchema,
-}).check(
-  Schema.makeFilter(
-    (result) =>
-      result.receipt.method === result.method &&
-      result.receipt.target.type === "session-mailbox" &&
-      result.receipt.target.id === result.mailboxId,
-    { expected: "a Session send receipt matching its mailbox" },
-  ),
-);
-
-export const sessionInboxAckResultEffectSchema = Schema.Struct({
-  delivery: Schema.Literals(["new", "duplicate"]),
-  deliveryRecord: acknowledgedSessionDeliveryEffectSchema,
-  mailboxId: protocolIdentifierEffectSchema,
-  mailboxRevision: revisionEffectSchema,
-  method: Schema.Literal("session.inbox.ack"),
-  receipt: commandReceiptEffectSchema,
-}).check(
-  Schema.makeFilter(
-    (result) =>
-      result.deliveryRecord.mailboxId === result.mailboxId &&
-      result.receipt.aggregateRevision === result.mailboxRevision &&
-      result.receipt.method === result.method &&
-      result.receipt.target.type === "session-mailbox" &&
-      result.receipt.target.id === result.mailboxId,
-    { expected: "an acknowledged Session delivery matching its receipt" },
-  ),
-);
-
 export const sessionCreateResultEffectSchema = Schema.Struct({
   delivery: Schema.Literals(["new", "duplicate"]),
   method: Schema.Literal("session.create"),
@@ -1247,16 +1066,34 @@ export const sessionCreateResultEffectSchema = Schema.Struct({
 });
 
 /** What a fork will do: the Session revision and turn it starts from, the commit a coding Session's worktree starts at, and the path that carries the context over. */
+/**
+ * A Session's preview is a proposal: the inbox item a person confirms it
+ * from, the digest that person repeats, and its expiry. Nothing ran.
+ */
+const sessionChangeProposal = Schema.optional(
+  Schema.Struct({
+    by: Schema.Literal("person"),
+    expiresAt: recordedAtEffectSchema,
+    itemId: protocolIdentifierEffectSchema,
+    requestDigest: Schema.String,
+  }),
+);
+
 export const sessionForkPreviewResultEffectSchema = Schema.Struct({
   ...sessionForkConfirmation,
   method: Schema.Literal("session.fork.preview"),
   path: Schema.Literal("context-handoff"),
+  proposal: sessionChangeProposal,
 });
 
-/** The new Session under its create receipt, and `handoff`, the text of its first turn. */
+/**
+ * The new Session under its create receipt. A fork that reruns a turn names
+ * `handoff`, the text of its first turn; any other fork or switch starts idle
+ * and takes the source's turns with its first message.
+ */
 const sessionSuccessorEffectFields = {
   delivery: Schema.Literals(["new", "duplicate"]),
-  handoff: Schema.String,
+  handoff: Schema.optional(Schema.String),
   path: Schema.Literal("context-handoff"),
   receipt: commandReceiptEffectSchema,
   session: sessionEffectSchema,
@@ -1274,6 +1111,7 @@ export const sessionSwitchPreviewResultEffectSchema = Schema.Struct({
   ...sessionSwitchConfirmation,
   method: Schema.Literal("session.switch.preview"),
   path: Schema.Literal("context-handoff"),
+  proposal: sessionChangeProposal,
 });
 
 /** The successor Session, shaped as a fork's result: the source keeps its binding and its history. */
@@ -1697,6 +1535,17 @@ export {
   agentPermissionRequestEffectSchema,
   agentPermissionResultEffectSchema,
 } from "./agent-permission-effect-schema.js";
+export {
+  sessionDeliveryEffectSchema,
+  sessionInboxAckParametersEffectSchema,
+  sessionInboxAckResultEffectSchema,
+  sessionInboxCheckParametersEffectSchema,
+  sessionInboxCheckResultEffectSchema,
+  sessionMailboxEffectSchema,
+  sessionMessageEffectSchema,
+  sessionMessageSendParametersEffectSchema,
+  sessionMessageSendResultEffectSchema,
+} from "./mailbox/effect-schema.js";
 export {
   sessionExecutorKindEffectSchema,
   sessionObservationEffectSchema,

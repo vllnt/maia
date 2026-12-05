@@ -360,7 +360,7 @@ void test("pr status shows what the Node saw and how many events woke the Sessio
   ]);
   assert.match(
     output.stdout.join(""),
-    /open +failed=1,passed=2,pending=0 +mergeable +1 +2 +ok +-\n$/u,
+    /open +failed=1,passed=2,pending=0 +mergeable +1 +2 +ok +- +- +- +-\n$/u,
   );
 });
 
@@ -392,12 +392,12 @@ void test("pr status prints the address the Node read, in text and in JSON, and 
   const text = answering(answer);
   assert.equal(await text.run(["pr", "status", sessionId]), 0);
   const [header, first, second] = text.stdout.join("").split("\n");
-  assert.match(header ?? "", / +POLL +ADDRESS$/u);
+  assert.match(header ?? "", / +POLL +ADDRESS +REVIEW +READ +TITLE$/u);
   assert.match(
     first ?? "",
-    / +ok +https:\/\/code\.example\.test\/a\/b\/-\/changes\/7$/u,
+    / +ok +https:\/\/code\.example\.test\/a\/b\/-\/changes\/7 +- +- +-$/u,
   );
-  assert.match(second ?? "", /#8 .* +ok +-$/u);
+  assert.match(second ?? "", /#8 .* +ok +- +- +- +-$/u);
   const json = answering(answer);
   assert.equal(await json.run(["--json", "pr", "status", sessionId]), 0);
   assert.match(
@@ -405,6 +405,112 @@ void test("pr status prints the address the Node read, in text and in JSON, and 
     /"webUrl": ?"https:\/\/code\.example\.test\/a\/b\/-\/changes\/7"/u,
   );
   assert.equal(json.stdout.join("").split('"webUrl"').length, 2);
+});
+
+const PULL_URL = "https://github.com/example-org/example-repo/pull/7";
+
+void test("pr link takes a pull request's address, and refuses one with --repository or --number", async () => {
+  const { connectionId: _named, ...hostLink } = linked.link;
+  const output = answering({ ...linked, link: hostLink });
+  assert.equal(
+    await output.run([
+      "pr",
+      "link",
+      sessionId,
+      PULL_URL,
+      "--command-id",
+      "command_gh1",
+    ]),
+    0,
+  );
+  assert.deepEqual(output.requests, [
+    {
+      method: "pr.link",
+      parameters: { commandId: "command_gh1", sessionId, url: PULL_URL },
+    },
+  ]);
+  const both = answering(linked);
+  assert.notEqual(
+    await both.run(["pr", "link", sessionId, PULL_URL, "--number", "7"]),
+    0,
+  );
+  assert.match(both.everything(), /not both/u);
+  assert.notEqual(
+    await both.run(["pr", "link", sessionId, PULL_URL, `${PULL_URL}0`]),
+    0,
+  );
+  assert.deepEqual(both.requests, []);
+});
+
+void test("pr unlink ends a link at its revision, and refuses one without a revision", async () => {
+  const output = answering({
+    commandId: "command_gh1",
+    delivery: "new",
+    expectedRevision: "1",
+    link: { ...link, revision: "2", unlinkedAt: at, watching: false },
+    method: "pr.unlink",
+    receipt: receiptOf("pr.unlink", { id: linkId, type: "pr-link" }, "2"),
+  });
+  const flags = ["pr", "unlink", linkId, "--expected-revision", "1"];
+  assert.equal(await output.run([...flags, "--command-id", "command_gh1"]), 0);
+  assert.deepEqual(output.requests, [
+    {
+      method: "pr.unlink",
+      parameters: { commandId: "command_gh1", expectedRevision: "1", linkId },
+    },
+  ]);
+  assert.match(
+    output.stdout.join(""),
+    new RegExp(`${linkId}\\t.*\\tnot-watching\\t2\\t.*receipt_gh1\\tnew`, "u"),
+  );
+  const unguarded = answering({});
+  assert.notEqual(await unguarded.run(["pr", "unlink", linkId]), 0);
+  assert.deepEqual(unguarded.requests, []);
+});
+
+void test("pr status shows a host link's state, checks, review and title without watching, and why a read failed", async () => {
+  const { connectionId: _named, ...hostLink } = link;
+  const output = answering({
+    method: "pr.status",
+    sessionId,
+    statuses: [
+      {
+        link: { ...hostLink, watching: false },
+        summary: {
+          checks: "failing",
+          draft: false,
+          mergeable: "conflicting",
+          observedAt: at,
+          review: "changes_requested",
+          state: "open",
+          title: "Fix the build",
+          updatedAt: at,
+          url: PULL_URL,
+        },
+        wakes: { delivered: 0, skipped: 0 },
+      },
+      {
+        link: {
+          ...hostLink,
+          linkId: `prlink_${"d".repeat(32)}`,
+          number: 8,
+          watching: false,
+        },
+        summaryError: "gh_signed_out",
+        wakes: { delivered: 0, skipped: 0 },
+      },
+    ],
+  });
+  assert.equal(await output.run(["pr", "status", sessionId]), 0);
+  const [, first, second] = output.stdout.join("").split("\n");
+  assert.match(
+    first ?? "",
+    /#7 .* +open +failing +conflicting +0 +0 +ok +https:\/\/github\.com\/example-org\/example-repo\/pull\/7 +changes_requested +ok +Fix the build$/u,
+  );
+  assert.match(
+    second ?? "",
+    /#8 .* +- +- +- +0 +0 +ok +- +- +gh_signed_out +-$/u,
+  );
 });
 
 const watched = (watching: boolean, allowedAuthors: readonly string[]) => ({

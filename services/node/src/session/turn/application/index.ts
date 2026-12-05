@@ -3,6 +3,8 @@ export {
   type CheckedSendRequest,
   executeQueueRequest,
   executeTurnRequest,
+  findPersistedTurnSend,
+  queueCommandTurn,
   queueTurnRequest,
   selectSessionTurnRuntime,
   sendTurnRequest,

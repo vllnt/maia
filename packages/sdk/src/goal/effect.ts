@@ -30,13 +30,23 @@ const requireMatch = (matches: boolean): void => {
     );
 };
 
+const dodMatches = (
+  lines: readonly { readonly run?: string; readonly text: string }[],
+  input: GoalSetParameters["dod"],
+) =>
+  lines.length === (input?.length ?? 0) &&
+  lines.every(
+    (line, index) =>
+      line.text === input?.[index]?.text && line.run === input[index]?.run,
+  );
+
 const parseSet = (value: unknown, input: GoalSetParameters) => {
   const result = goalSetResultSchema.parse(value);
   requireMatch(
     result.commandId === input.commandId &&
       result.goal.sessionId === input.sessionId &&
       result.goal.text === input.text &&
-      result.goal.dod.length === (input.dod?.length ?? 0),
+      dodMatches(result.goal.dod, input.dod),
   );
   return result;
 };
@@ -75,7 +85,8 @@ const parseUpdate = (value: unknown, input: GoalUpdateParameters) => {
     result.commandId === input.commandId &&
       result.expectedRevision === input.expectedRevision &&
       result.goal.sessionId === input.sessionId &&
-      result.goal.text === input.text,
+      (input.text === undefined || result.goal.text === input.text) &&
+      (input.dod === undefined || dodMatches(result.goal.dod, input.dod)),
   );
   return result;
 };

@@ -30,6 +30,7 @@ import {
   type UnreadableFailure,
 } from "../../storage/record/index.js";
 
+import { listCompletedTurns, type TurnListEnd } from "./completed.js";
 import {
   claimNextQueuedTurn,
   completeTurn,
@@ -41,12 +42,10 @@ import {
   reconcileInFlightTurns,
 } from "./lifecycle.js";
 import {
-  listCompletedTurns,
   listManagedPiHistory,
   readForkTurn,
   readRerunTurn,
   showTurn,
-  type TurnListEnd,
 } from "./queries.js";
 import { cancelQueuedTurn, readTurnQueue } from "./queue.js";
 import { readTurn } from "./record.js";

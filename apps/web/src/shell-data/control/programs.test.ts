@@ -41,6 +41,7 @@ const goalIn = (state: string) => ({
   setAt: AT,
   state,
   text: "Keep the tree tidy",
+  version: 1,
 });
 
 const REFUSAL = "The Node refused this on purpose.";
@@ -50,7 +51,7 @@ const REFUSAL = "The Node refused this on purpose.";
  * the reads; every write it refuses with `REFUSAL`, so a test reads what
  * the page sent and what the page says.
  */
-const nodeWith = (goal?: string, state = "idle") =>
+const nodeWith = (goal?: string, state = "idle", fields: object = {}) =>
   fakePage((sent) => {
     const method = methodOf(sent);
     switch (method) {
@@ -67,6 +68,7 @@ const nodeWith = (goal?: string, state = "idle") =>
           session: sessionRecord(SESSION, {
             revision: SESSION_REVISION,
             state,
+            ...fields,
           }),
         });
       default:
@@ -191,5 +193,23 @@ describe("resumeControl", () => {
       value: undefined,
     });
     expect(writesOf(page)).toEqual([]);
+  });
+});
+
+describe("retryControl", () => {
+  it("starts a recovering Session again once the Node stopped retrying it, and leaves one that still retries alone", async () => {
+    const stopped = nodeWith(undefined, "recovering", {
+      recovery: { code: "recovery_exhausted", message: "Retries ran out." },
+    });
+    const retrying = nodeWith(undefined, "recovering");
+    await run(stopped, retryControl(SESSION));
+    await run(retrying, retryControl(SESSION));
+    expect(writesOf(stopped)).toEqual([
+      expect.objectContaining({
+        expectedRevision: SESSION_REVISION,
+        method: "session.resume",
+      }),
+    ]);
+    expect(writesOf(retrying)).toEqual([]);
   });
 });

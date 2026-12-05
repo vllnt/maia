@@ -1,5 +1,7 @@
 "use client";
 
+import { useCallback, useMemo, useState } from "react";
+
 import type { Duration, Effect, Stream } from "effect";
 
 import type { Connection, Fault } from "../connection";
@@ -49,3 +51,34 @@ export const useLiveSource = <TValue>(
   source: LiveSource<TValue, Fault>,
 ): Followed<TValue, Fault> =>
   useFollowed(source.read, source.onDefect, settingsOf(source));
+
+/** The watch counts after a surface starts (`1`) or stops (`-1`) showing `ids`; an id no surface shows goes. */
+export const countedOf = (
+  counts: ReadonlyMap<string, number>,
+  ids: readonly string[],
+  step: -1 | 1,
+): ReadonlyMap<string, number> => {
+  const next = new Map(counts);
+  ids.forEach((id) => {
+    const count = (next.get(id) ?? 0) + step;
+    if (count > 0) next.set(id, count);
+    else next.delete(id);
+  });
+  return next;
+};
+
+/** The ids some surface shows, in a stable order, so the same set reads nothing again. */
+export const useWatched = () => {
+  const [counts, setCounts] = useState<ReadonlyMap<string, number>>(
+    () => new Map(),
+  );
+  const watch = useCallback((ids: readonly string[]) => {
+    setCounts((current) => countedOf(current, ids, 1));
+    return () => {
+      setCounts((current) => countedOf(current, ids, -1));
+    };
+  }, []);
+  const key = [...counts.keys()].toSorted().join("\n");
+  const ids = useMemo(() => (key === "" ? [] : key.split("\n")), [key]);
+  return { ids, watch };
+};

@@ -3,6 +3,7 @@ import type {
   Session,
   Turn,
   TurnAttachmentPolicyResult,
+  TurnAttachmentReadResult,
   TurnInterruptResult,
   TurnQueueEditResult,
   TurnQueuePromoteResult,
@@ -69,6 +70,7 @@ type TurnRequest = Extract<
   {
     readonly method:
       | "turn.attachment.policy"
+      | "turn.attachment.read"
       | "turn.cancel"
       | "turn.interrupt"
       | "turn.queue.edit"
@@ -102,6 +104,7 @@ type TurnRequestDatabase = Pick<
       NodeDatabaseResource,
       | "checkTurnSend"
       | "launches"
+      | "readSessionAttachment"
       | "readSessionIdentity"
       | "spendGoalBudget"
       | "stopSessionByNode"
@@ -233,25 +236,38 @@ const decodePersistedTurnSend = Effect.fn("Turn.decodePersistedSend")(
     }),
 );
 
-const findPersistedTurnSend = Effect.fn("Turn.findPersistedSend")(function* (
-  database: TurnRequestDatabase,
-  request: Extract<TurnRequest, { readonly method: "turn.send" }>,
-  actorId: string,
-) {
-  const existing = yield* database.findCommand({
-    actorId,
-    commandId: request.parameters.commandId,
-    method: request.method,
-    requestDigest: turnSendRequestDigest(request.parameters),
-  });
-  if (existing === undefined) return;
-  return yield* decodePersistedTurnSend(request.parameters.commandId, existing);
-});
+/** The turn a `turn.send` already queued under its command ID for this input, as a retry reconciles with it; none before. */
+export const findPersistedTurnSend = Effect.fn("Turn.findPersistedSend")(
+  function* (
+    database: TurnRequestDatabase,
+    request: Extract<TurnRequest, { readonly method: "turn.send" }>,
+    actorId: string,
+  ) {
+    const existing = yield* database.findCommand({
+      actorId,
+      commandId: request.parameters.commandId,
+      method: request.method,
+      requestDigest: turnSendRequestDigest(request.parameters),
+    });
+    if (existing === undefined) return;
+    return yield* decodePersistedTurnSend(
+      request.parameters.commandId,
+      existing,
+    );
+  },
+);
+
+type Sender = {
+  readonly actorId: string;
+  readonly interruptRunning: boolean;
+  /** The text is a declared command line, which runs alone. */
+  readonly runsCommand?: boolean;
+};
 
 const persistOrReplayTurn = Effect.fn("Turn.persistOrReplay")(function* (
   database: TurnRequestDatabase,
   request: Extract<TurnRequest, { readonly method: "turn.send" }>,
-  sender: { readonly actorId: string; readonly interruptRunning: boolean },
+  sender: Sender,
 ) {
   const existing = yield* findPersistedTurnSend(
     database,
@@ -408,7 +424,7 @@ export const admitGoalBudget = Effect.fn("Turn.admitGoalBudget")(function* (
 const queueCheckedTurn = Effect.fn("Turn.queueChecked")(function* (
   services: TurnRequestServices,
   request: CheckedSendRequest,
-  sender: { readonly actorId: string; readonly interruptRunning: boolean },
+  sender: Sender,
 ) {
   const { attachments, sessionId } = request.parameters;
   const { actorId } = sender;
@@ -432,7 +448,7 @@ const queueCheckedTurn = Effect.fn("Turn.queueChecked")(function* (
 
 /**
  * Queues a turn behind the running one and the turns already waiting;
- * `session.command.*` queues a confirmed command line through it.
+ * `session.command.*` queues a repository command's prompt through it.
  */
 export const queueTurnRequest = (
   services: TurnRequestServices,
@@ -440,6 +456,18 @@ export const queueTurnRequest = (
   actorId: string,
 ): ReturnType<typeof queueCheckedTurn> =>
   queueCheckedTurn(services, request, { actorId, interruptRunning: false });
+
+/** Queues a confirmed command line as `queueTurnRequest` does; it runs alone, so a Session that holds its source's turns keeps them for the next message. */
+export const queueCommandTurn = (
+  services: TurnRequestServices,
+  request: CheckedSendRequest,
+  actorId: string,
+): ReturnType<typeof queueCheckedTurn> =>
+  queueCheckedTurn(services, request, {
+    actorId,
+    interruptRunning: false,
+    runsCommand: true,
+  });
 
 const publicTurnInterruptResult = (
   delivery: "duplicate" | "new",
@@ -1458,6 +1486,30 @@ const attachmentPolicyRequest = Effect.fn("Turn.attachmentPolicy")(function* (
   };
 });
 
+/** One file a turn of the Session carried, by the digest of its bytes, so a client can show it. */
+const attachmentReadRequest = Effect.fn("Turn.attachmentRead")(function* (
+  services: TurnRequestServices,
+  request: Extract<TurnRequest, { readonly method: "turn.attachment.read" }>,
+): Effect.fn.Return<TurnAttachmentReadResult, NodeRuntimeError> {
+  const { sessionId, sha256 } = request.parameters;
+  yield* services.database.showSession(sessionId);
+  const read = services.database.readSessionAttachment;
+  if (read === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "resource_not_found",
+        "This Node reads no turn attachments.",
+      ),
+    );
+  const { content, record } = yield* read(sessionId, sha256);
+  return {
+    attachment: record,
+    data: Buffer.from(content).toString("base64"),
+    method: "turn.attachment.read",
+    sessionId,
+  };
+});
+
 /** The requests that read or change what waits in a Session's queue, as `actorId`: the operator, or a parent Session (D-151). */
 type QueueRequest = Extract<
   TurnRequest,
@@ -1502,6 +1554,8 @@ export const executeTurnRequest = Effect.fn("Turn.executeRequest")(function* (
   switch (request.method) {
     case "turn.attachment.policy":
       return yield* attachmentPolicyRequest(services, request);
+    case "turn.attachment.read":
+      return yield* attachmentReadRequest(services, request);
     case "turn.cancel":
     case "turn.queue.edit":
     case "turn.queue.list":

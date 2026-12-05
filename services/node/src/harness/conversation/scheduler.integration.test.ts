@@ -70,13 +70,14 @@ const goalRecord = (
           setAt: "2026-11-22T10:00:00.000Z",
           state: "active",
           text,
+          version: 1,
         },
   revision,
   sessionId: "session_executor",
 });
 
 const block = (revision: string, text: string) =>
-  `<maia-goal revision="${revision}">\n${text}\n</maia-goal>`;
+  `<maia-goal revision="${revision}" version="1">\n${text}\n</maia-goal>`;
 const cleared = (revision: string) =>
   `<maia-goal revision="${revision}" cleared="true"></maia-goal>`;
 
@@ -320,7 +321,7 @@ describe("the goal block of a turn", () => {
           instructionsRecord("1", "Use English."),
         );
         const withDod =
-          '<maia-goal revision="1">\nShip the slice.\n<maia-dod>\n1. [ ] Tests pass.\n</maia-dod>\n</maia-goal>';
+          '<maia-goal revision="1" version="1">\nShip the slice.\n<maia-dod>\n1. [ ] Tests pass.\n</maia-dod>\n</maia-goal>';
         const run = yield* runTurns({
           compactBefore: [3],
           executor,
@@ -1234,6 +1235,182 @@ describe("HTML pages of a turn", () => {
       ),
     ).toEqual(["turn.started", pageChange, "turn.completed"]);
   });
+});
+
+/**
+ * A runtime whose first turn is live, leads with `sources` and records each
+ * prompt and each steer. `opening` runs while the runtime opens the prompt.
+ */
+const liveTurnWithContext = (
+  sources: readonly TurnContextSource[],
+  {
+    opening = Effect.void,
+    steerable = true,
+    steering = Effect.void,
+  }: {
+    readonly opening?: Effect.Effect<void>;
+    readonly steerable?: boolean;
+    /** Runs inside each steer, after it records the message. */
+    readonly steering?: Effect.Effect<void>;
+  } = {},
+) =>
+  Effect.gen(function* () {
+    const state = yield* harness;
+    const prompts: string[] = [];
+    const steers: string[] = [];
+    const runtime = yield* service(() =>
+      Effect.succeed(
+        conversation((input) =>
+          Effect.as(
+            Effect.andThen(
+              Effect.sync(() => prompts.push(input.message)),
+              opening,
+            ),
+            {
+              requestId: input.requestId,
+              settled: Effect.never,
+              ...(steerable
+                ? {
+                    steer: (message: string) =>
+                      Effect.andThen(recordSteer(steers)(message), steering),
+                  }
+                : {}),
+            },
+          ),
+        ),
+      ),
+    );
+    yield* runtime.activateSession({
+      ...activation(state, "turn.started"),
+      turnContext: sources,
+    });
+    yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
+    return { prompts, runtime, steers };
+  });
+
+const contextSteer = (commandId: string) => ({
+  commandId,
+  sessionId: "session_executor",
+});
+
+describe("a steer of the turn context", () => {
+  effectIt.effect(
+    "hands the running turn a goal changed while it runs, once, after its block",
+    () =>
+      Effect.gen(function* () {
+        const goal = yield* Ref.make<GoalRecord | undefined>(
+          goalRecord("1", "Ship the slice."),
+        );
+        const { prompts, runtime, steers } = yield* liveTurnWithContext([
+          goalSource(goal),
+        ]);
+        const steer = runtime.steerTurnContext;
+        if (steer === undefined) throw new Error("The scheduler steers.");
+        expect(prompts).toEqual([
+          `${block("1", "Ship the slice.")}\n\nreview the diff`,
+        ]);
+        expect(yield* steer(contextSteer("goal:command_1"))).toEqual({
+          delivery: "none",
+        });
+        yield* Ref.set(goal, goalRecord("2", "Ship the slice and its docs."));
+        expect(yield* steer(contextSteer("goal:command_2"))).toEqual({
+          delivery: "new",
+        });
+        expect(yield* steer(contextSteer("goal:command_3"))).toEqual({
+          delivery: "none",
+        });
+        yield* Ref.set(goal, goalRecord("3"));
+        yield* steer(contextSteer("goal:command_4"));
+        expect(steers).toEqual([
+          `${block("2", "Ship the slice and its docs.")}\n\nThis changed while the turn runs and replaces what the turn started with.`,
+          `${cleared("3")}\n\nThis changed while the turn runs and replaces what the turn started with.`,
+        ]);
+      }).pipe(Effect.scoped),
+  );
+
+  effectIt.effect(
+    "steers a goal changed while the runtime opens the turn, which found no turn to steer",
+    () =>
+      Effect.gen(function* () {
+        const goal = yield* Ref.make<GoalRecord | undefined>(
+          goalRecord("1", "Ship the slice."),
+        );
+        const { prompts, steers } = yield* liveTurnWithContext(
+          [goalSource(goal)],
+          { opening: Ref.set(goal, goalRecord("2", "Ship the docs.")) },
+        );
+        expect(prompts).toEqual([
+          `${block("1", "Ship the slice.")}\n\nreview the diff`,
+        ]);
+        expect(steers).toEqual([
+          `${block("2", "Ship the docs.")}\n\nThis changed while the turn runs and replaces what the turn started with.`,
+        ]);
+      }).pipe(Effect.scoped),
+  );
+
+  effectIt.effect(
+    "hands a change the turn once when two steers ask for it while the first still runs",
+    () =>
+      Effect.gen(function* () {
+        const goal = yield* Ref.make<GoalRecord | undefined>(
+          goalRecord("1", "Ship the slice."),
+        );
+        const gate = yield* Deferred.make<true>();
+        const { runtime, steers } = yield* liveTurnWithContext(
+          [goalSource(goal)],
+          { steering: Effect.asVoid(Deferred.await(gate)) },
+        );
+        const steer = runtime.steerTurnContext;
+        if (steer === undefined) throw new Error("The scheduler steers.");
+        yield* Ref.set(goal, goalRecord("2", "Ship the docs."));
+        const first = yield* Effect.forkChild(
+          steer(contextSteer("goal:command_1")),
+        );
+        yield* Effect.yieldNow;
+        const second = yield* Effect.forkChild(
+          steer(contextSteer("turn-context:turn_1")),
+        );
+        yield* Effect.yieldNow;
+        yield* Deferred.succeed(gate, true);
+        expect([yield* Fiber.join(first), yield* Fiber.join(second)]).toEqual([
+          { delivery: "new" },
+          { delivery: "none" },
+        ]);
+        expect(steers).toHaveLength(1);
+      }).pipe(Effect.scoped),
+  );
+
+  effectIt.effect(
+    "delivers nothing to a runtime with no native steer, leaving the goal due",
+    () =>
+      Effect.gen(function* () {
+        const goal = yield* Ref.make<GoalRecord | undefined>(
+          goalRecord("1", "Ship the slice."),
+        );
+        const { runtime, steers } = yield* liveTurnWithContext(
+          [goalSource(goal)],
+          { steerable: false },
+        );
+        yield* Ref.set(goal, goalRecord("2", "Ship the docs."));
+        expect(
+          yield* runtime.steerTurnContext?.(contextSteer("goal:command_1")) ??
+            Effect.die("The scheduler steers."),
+        ).toEqual({ delivery: "none" });
+        expect(steers).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
+  effectIt.effect("delivers nothing to a Session with no running turn", () =>
+    Effect.gen(function* () {
+      const runtime = yield* service(() =>
+        Effect.succeed(conversation(() => Effect.never)),
+      );
+      expect(
+        yield* runtime.steerTurnContext?.(contextSteer("goal:command_1")) ??
+          Effect.die("The scheduler steers."),
+      ).toEqual({ delivery: "none" });
+    }).pipe(Effect.scoped),
+  );
 });
 
 describe("the executor's own turn ID", () => {

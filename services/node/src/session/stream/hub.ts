@@ -420,16 +420,21 @@ const supervised = (
     ),
   );
 
+/**
+ * Publishes as soon as a wake comes, then rests for the coalesce period: the
+ * first records of a burst reach viewers at once, and what arrives while it
+ * rests goes out together in the next publish.
+ */
 const liveLane = (context: HubContext) =>
   supervised(
     "live",
     Queue.take(context.liveWake).pipe(
+      Effect.andThen(publishPending(context)),
       Effect.andThen(
         Effect.sleep(
           Duration.millis(SESSION_STREAM_LIVE_COALESCE_MILLISECONDS),
         ),
       ),
-      Effect.andThen(publishPending(context)),
     ),
   );
 

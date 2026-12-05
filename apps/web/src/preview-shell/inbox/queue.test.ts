@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { inboxMockOf } from "../testing/inbox";
 import { PERSONAL_DATA, PREVIEW_DATA } from "../testing/workspace";
 
-import { inboxItemsOf, inboxPath } from "./queue";
+import { inboxItemsOf, inboxPath, runningOf } from "./queue";
 import { inboxBadgeOf } from "./triage";
 
 import { waitingOf, withWaitingCounts } from "..";
@@ -54,7 +54,7 @@ describe("the Node's Inbox", () => {
 
 const row = (
   id: string,
-  status: "done" | "failed" | "needs-you",
+  status: "done" | "failed" | "needs-you" | "running",
   marks: { readonly archived?: true } = {},
 ) => ({
   age: "1h",
@@ -131,6 +131,34 @@ describe("the Node's own Inbox items", () => {
 
   it("counts the same items on the rail's Inbox badge", () => {
     expect(withWaitingCounts({ ...data, inboxUnread: 0 }).inboxUnread).toBe(4);
+  });
+});
+
+describe("the Inbox's Working section", () => {
+  it("lists the running Sessions apart from the items, and counts none of them", () => {
+    const running = {
+      ...data,
+      looseSessions: [row("s6", "running")],
+      projects: data.projects.map((project) => ({
+        ...project,
+        sessions: [
+          ...project.sessions,
+          row("s4", "running"),
+          row("s5", "running", { archived: true }),
+        ],
+      })),
+    };
+    expect(
+      runningOf(running).map(({ projectId, session }) => [
+        session.id,
+        projectId,
+      ]),
+    ).toEqual([
+      ["s4", "web"],
+      ["s6", undefined],
+    ]);
+    expect(inboxItemsOf(running, "node")).toEqual(inboxItemsOf(data, "node"));
+    expect(runningOf(data)).toEqual([]);
   });
 });
 

@@ -15,7 +15,6 @@ import {
   decodeTurnRow,
   readTurn,
   statementWithBigInts,
-  type TurnRow,
   turnSelect,
 } from "./record.js";
 
@@ -44,45 +43,6 @@ const representableHistoryTurn = (
   utf8Bytes(responseText) <= MANAGED_PI_WORKER_MAX_RESPONSE_BYTES
     ? { inputText, responseText }
     : undefined;
-
-/** Where a turn list ends: through a turn, or before it. */
-export type TurnListEnd =
-  { readonly beforeTurnId: string } | { readonly throughTurnId: string };
-
-const turnOf = (end: TurnListEnd): string =>
-  "beforeTurnId" in end ? end.beforeTurnId : end.throughTurnId;
-
-const endClause = (end: TurnListEnd | undefined): string =>
-  end === undefined
-    ? ""
-    : `AND sequence ${"beforeTurnId" in end ? "<" : "<="} (SELECT sequence
-        FROM session_turns WHERE turn_id = ? AND session_id = ?)`;
-
-/**
- * A Session's newest completed turns, oldest first, as of `asOf` and, when
- * `end` names a turn of the Session, no later than it (or before it), so a
- * retried fork reads the turns it first read.
- */
-export const listCompletedTurns = (
-  database: DatabaseSync,
-  input: {
-    readonly asOf: string;
-    readonly end?: TurnListEnd;
-    readonly limit: number;
-    readonly sessionId: string;
-  },
-): readonly TurnRow[] => {
-  const { asOf, end, limit, sessionId } = input;
-  const endTurnId = end === undefined ? [] : [turnOf(end), sessionId];
-  return statementWithBigInts(
-    database,
-    `${turnSelect} WHERE session_id = ? AND state = 'completed' AND updated_at <= ?
-      ${endClause(end)} ORDER BY sequence DESC LIMIT ?`,
-  )
-    .all(sessionId, asOf, ...endTurnId, limit)
-    .map(decodeTurnRow)
-    .toReversed();
-};
 
 const forkTurnRowSchema = Schema.Struct({
   id: Schema.String,

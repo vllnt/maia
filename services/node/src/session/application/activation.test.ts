@@ -1379,7 +1379,7 @@ const HANDOFF_BUDGET = "100 millis";
 
 describe("session activation turn handoff across a restart", () => {
   it(
-    "hands 7 queued turns to the resumed runtime once each, in send order, with no clock wait past 100 ms",
+    "hands the resume note, then 7 queued turns, to the resumed runtime once each, in send order, with no clock wait past 100 ms",
     { timeout: HANDOFF_HANG_GUARD_MS },
     async () => {
       if (database === undefined || paths === undefined)
@@ -1476,9 +1476,17 @@ describe("session activation turn handoff across a restart", () => {
           reopened.showTurn(turnId).pipe(Effect.map(({ turn }) => turn.state)),
         ),
       );
+      // The start's resume note for the cut turn goes ahead of the queue.
+      const note = events[0]?.replace("dispatched:", "") ?? "";
+      const { turn: noteTurn } = await Effect.runPromise(
+        reopened.showTurn(note),
+      );
       expect(Option.isSome(handedOff)).toBe(true);
+      expect(noteTurn.input).toMatchObject({
+        text: expect.stringMatching(/^Maia automatic resume 1 of/u),
+      });
       expect(events).toEqual(
-        queued.flatMap((turnId) => [
+        [note, ...queued].flatMap((turnId) => [
           `dispatched:${turnId}`,
           `completed:${turnId}`,
         ]),

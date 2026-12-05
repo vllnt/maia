@@ -1,7 +1,18 @@
+import { createHash } from "node:crypto";
+
 import { MAX_HISTORY_MESSAGE_IMAGES } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
+import { attachmentText } from "../../attachment-text/index.js";
+
 import { claudeHistoryMessage, codexHistoryMessage } from "./history.js";
+
+const digest = (bytes: Uint8Array) =>
+  createHash("sha256").update(bytes).digest("hex");
+
+/** A Claude user entry holding `content`. */
+const user = (content: string) =>
+  claudeHistoryMessage(0, { message: { content, role: "user" }, type: "user" });
 
 describe("native history mapping", () => {
   it("keeps Claude text, summarizes tool calls and leaves tool results out", () => {
@@ -95,6 +106,66 @@ describe("native history mapping", () => {
     ).toEqual({ index: 2, role: "user", text: "Plain", truncated: false });
   });
 
+  it("lifts the pages and drawings Maia sent out of the text into files, for Claude and Codex", () => {
+    const page = new TextEncoder().encode("<p>chart</p>");
+    const drawing = new TextEncoder().encode("<svg></svg>");
+    const blocks = [
+      { text: "See these", type: "text" },
+      {
+        text: attachmentText({
+          content: page,
+          mediaType: "text/html",
+          name: 'q"1.html',
+        }),
+        type: "text",
+      },
+      {
+        text: attachmentText({
+          content: drawing,
+          mediaType: "image/svg+xml",
+          name: "c.svg",
+        }),
+        type: "text",
+      },
+    ];
+    const expected = {
+      files: [
+        { mediaType: "text/html", name: 'q"1.html', sha256: digest(page) },
+        { mediaType: "image/svg+xml", name: "c.svg", sha256: digest(drawing) },
+      ],
+      index: 0,
+      role: "user",
+      text: "See these",
+      truncated: false,
+    };
+    expect(
+      claudeHistoryMessage(0, {
+        message: { content: blocks, role: "user" },
+        type: "user",
+      }),
+    ).toEqual(expected);
+    expect(
+      codexHistoryMessage(0, { content: blocks, type: "userMessage" }),
+    ).toEqual(expected);
+  });
+
+  it("keeps a header with a name that is not plain, or another type, as text", () => {
+    const sha = "b".repeat(64);
+    const text = [
+      `Attached file "../x" (text/html, sha256 ${sha}):\n<p>`,
+      `Attached file "a\\q" (text/html, sha256 ${sha}):\n<p>`,
+      `Attached file "a.pdf" (application/pdf, sha256 ${sha}):\n%PDF`,
+    ];
+    text.forEach((value) => {
+      expect(
+        codexHistoryMessage(0, {
+          content: [{ text: value, type: "text" }],
+          type: "userMessage",
+        }),
+      ).toEqual({ index: 0, role: "user", text: value, truncated: false });
+    });
+  });
+
   it("counts images up to the bound the history schema sets", () => {
     const image = { type: "image", url: "data:image/png;base64,iVBORw0KGgo=" };
     const images = Array.from(
@@ -148,5 +219,93 @@ describe("native history mapping", () => {
       codexHistoryMessage(4, { content: ["think"], type: "reasoning" }),
     ).toBeUndefined();
     expect(codexHistoryMessage(5, "not an item")).toBeUndefined();
+  });
+
+  it("marks where Claude Code and Codex compacted, with Claude's summary", () => {
+    expect(
+      claudeHistoryMessage(0, {
+        isCompactSummary: true,
+        message: { content: "This session is being continued.", role: "user" },
+        type: "user",
+      }),
+    ).toStrictEqual({
+      index: 0,
+      role: "compaction",
+      text: "This session is being continued.",
+      truncated: false,
+    });
+    expect(
+      codexHistoryMessage(1, {
+        completedAtMs: 2,
+        id: "item_1",
+        startedAtMs: 1,
+        type: "contextCompaction",
+      }),
+    ).toStrictEqual({
+      index: 1,
+      role: "compaction",
+      text: "",
+      truncated: false,
+    });
+  });
+
+  it("shows a Claude command record as its command line and what it printed", () => {
+    expect(
+      user(
+        "<command-name>/compact</command-name>\n            <command-message>compact</command-message>\n            <command-args></command-args>",
+      ),
+    ).toMatchObject({ role: "user", text: "/compact" });
+    expect(
+      user(
+        "<command-name>/goal</command-name>\n<command-message>goal</command-message>\n<command-args>Reply with GOAL, then stop.</command-args>",
+      ),
+    ).toMatchObject({
+      role: "user",
+      text: "/goal Reply with GOAL, then stop.",
+    });
+    expect(
+      user(
+        "<command-message>release-notes</command-message>\n<command-name>/release-notes</command-name>",
+      ),
+    ).toMatchObject({ role: "user", text: "/release-notes" });
+    expect(
+      user("<local-command-stdout>Compacted </local-command-stdout>"),
+    ).toStrictEqual({
+      index: 0,
+      role: "tool",
+      text: "Compacted",
+      toolName: "command",
+      truncated: false,
+    });
+    expect(
+      user("<local-command-stderr>Failed</local-command-stderr>"),
+    ).toMatchObject({ role: "tool", text: "Failed", toolName: "command" });
+    expect(
+      user("<local-command-stdout></local-command-stdout>"),
+    ).toBeUndefined();
+    const quoted =
+      "Why does <command-name>/compact</command-name> show up here?";
+    expect(user(quoted)).toMatchObject({ role: "user", text: quoted });
+  });
+
+  it.each([
+    "<command-name>/a</command-name><command-name>/b</command-name>",
+    "<command-name>/x <command-args>y</command-args></command-name>",
+    "<command-message>compact</command-message>",
+    "<command-name></command-name>",
+    "<local-command-stdout>a</local-command-stdout>\n<local-command-stdout>b</local-command-stdout>",
+    "Before <local-command-stdout>a</local-command-stdout>",
+  ])("keeps %j as written: it is not one plain command record", (text) => {
+    expect(user(text)).toMatchObject({ role: "user", text });
+  });
+
+  it("keeps a long compaction summary in blocks, cut and marked", () => {
+    expect(
+      claudeHistoryMessage(0, {
+        isCompactSummary: true,
+        message: { content: [{ text: "s".repeat(5000), type: "text" }] },
+        type: "user",
+      }),
+    ).toMatchObject({ role: "compaction", truncated: true });
   });
 });

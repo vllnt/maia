@@ -53,7 +53,7 @@ export const GOAL_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Set a child Session's goal: sessionId, text (a prompt the child works toward), optional dod (numbered definition-of-done lines, at most 32), optional budget {unit: turns, limit} and a unique commandId. Refused while the child has a goal; clear it first.",
+          "Set a child Session's goal: sessionId, text (a prompt the child works toward), optional dod (definition-of-done lines; the child runs a line's run to prove it), optional budget {unit: turns, limit} and a unique commandId. Refused while the child has a goal; update it instead. A running turn gets it as a steer.",
         group: "goals",
         reach: "children",
       },
@@ -88,7 +88,7 @@ export const GOAL_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Show a child Session's goal: its text, state, budget and numbered definition-of-done lines with the evidence that marked each one done.",
+          "Show a child Session's goal: its text, version, state, budget and numbered definition-of-done lines with the evidence that marked each one done. history adds its newest versions, current first.",
         group: "goals",
         reach: "children",
         readOnly: true,
@@ -120,7 +120,7 @@ export const GOAL_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Replace a child Session's goal text in place at expectedRevision (from goal_show) with a unique commandId; its lines, state and budget stay.",
+          "Make a new version of a child Session's goal at expectedRevision (from goal_show) with a unique commandId: a new text, dod or both. A line whose text and run stay keeps its mark; state and budget stay. A running turn gets it as a steer.",
         group: "goals",
         reach: "children",
       },

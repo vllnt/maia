@@ -61,10 +61,12 @@ import {
 } from "./effect-schema.js";
 import type { SessionObserveResult } from "./observation-contract.js";
 import type { SessionPlacementShowResult } from "./placement/index.js";
+import type { SessionSearchResult } from "./search/index.js";
 import type {
   SessionResumeResult,
   SessionStopResult,
 } from "./stop-resume-contract.js";
+import type { SessionUnarchiveResult } from "./unarchive/index.js";
 import {
   sessionArchiveParametersEffectSchema,
   sessionBaseRefEffectSchema,
@@ -253,6 +255,7 @@ export type SessionResult =
   | SessionPlacementShowResult
   | SessionRenameResult
   | SessionResumeResult
+  | SessionSearchResult
   | SessionSetupConfirmResult
   | SessionSetupPreviewResult
   | SessionShowResult
@@ -262,6 +265,7 @@ export type SessionResult =
   | SessionStopResult
   | SessionSwitchConfirmResult
   | SessionSwitchPreviewResult
+  | SessionUnarchiveResult
   | SessionWaitResult;
 
 export const sessionBaseRefSchema = makeEffectRuntimeSchema(

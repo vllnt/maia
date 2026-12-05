@@ -28,7 +28,7 @@ import {
 
 const START = Date.parse("2026-11-26T10:00:00.000Z");
 const PARENT = "actor_session_parent";
-const DOD = ["Tests pass.", "Docs updated."];
+const DOD = [{ text: "Tests pass." }, { text: "Docs updated." }];
 
 const withDod = (
   input: Parameters<typeof setGoal>[0] & {
@@ -519,7 +519,7 @@ describe("what the agent receives", () => {
         const record = yield* operations.readSessionGoal("session_01");
         expect(goalDeliveryFor(record, "1")).toEqual({
           block:
-            '<maia-goal revision="3" state="paused">\nShip the slice.\n<maia-dod>\n1. [x] Tests pass.\n2. [ ] Docs updated.\n</maia-dod>\n</maia-goal>',
+            '<maia-goal revision="3" version="1" state="paused">\nShip the slice.\n<maia-dod>\n1. [x] Tests pass.\n2. [ ] Docs updated.\n</maia-dod>\n</maia-goal>',
           revision: "3",
         });
       }),

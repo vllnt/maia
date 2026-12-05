@@ -19,7 +19,12 @@ import {
 import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
-import { PERSON_ACTOR_ID, requirePersonWhilePaused } from "../../goal/index.js";
+import {
+  createGoalCommandId,
+  PERSON_ACTOR_ID,
+  requirePersonWhilePaused,
+  setGoalInCreate,
+} from "../../goal/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
@@ -71,6 +76,7 @@ import {
   type StoredSession,
 } from "./projection/index.js";
 import {
+  forkSessionTitle,
   managerSessionTitle,
   requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
@@ -855,6 +861,45 @@ export const withManagerTitle = (
     : { ...parameters, title: managerSessionTitle(name, owner) };
 };
 
+const decodeSourceTitle = Schema.decodeUnknownSync(
+  Schema.UndefinedOr(Schema.Struct({ title: Schema.NullOr(Schema.String) })),
+);
+
+/**
+ * A fork or switch successor without a title takes its source's at its
+ * creation: a switch keeps it, a fork marks it "(fork)". The create digest
+ * leaves the title out, so a rename of the source before a retry changes no
+ * create.
+ */
+const withSuccessorTitle = (
+  database: DatabaseSync,
+  parameters: SessionCreateParameters,
+): SessionCreateParameters => {
+  const source = parameters.labels?.["fork-of"];
+  if (parameters.title !== undefined || source === undefined) return parameters;
+  const title = decodeSourceTitle(
+    database
+      .prepare("SELECT title FROM sessions WHERE session_id = ?")
+      .get(source),
+  )?.title;
+  if (title === undefined || title === null) return parameters;
+  return {
+    ...parameters,
+    title:
+      parameters.labels?.["fork-turn"] === undefined
+        ? title
+        : forkSessionTitle(title),
+  };
+};
+
+/** The title rules a create applies: a manager's, then a successor's. */
+const titled = (
+  database: DatabaseSync,
+  input: Pick<CreateSessionInput, "parameters" | "parentSessionId">,
+  projectId: string,
+): SessionCreateParameters =>
+  withSuccessorTitle(database, withManagerTitle(database, input, projectId));
+
 type PrepareInput = Pick<
   CreateSessionInput,
   "delegation" | "parameters" | "parentSessionId"
@@ -872,7 +917,7 @@ const prepareSession = (
   const parentSessionId = input.parentSessionId ?? delegation?.parentSessionId;
   const workspace = workspaceFor(database, input);
   const { projectId } = workspace;
-  const parameters = withManagerTitle(database, input, projectId);
+  const parameters = titled(database, input, projectId);
   const { agent } = agentFor(database, { ...input, projectId });
   const chosen = chosenExecutor(database, {
     ...(agent === undefined ? {} : { agent }),
@@ -893,6 +938,37 @@ const prepareSession = (
       ...(parentSessionId === undefined ? {} : { parentSessionId }),
     },
   };
+};
+
+/**
+ * The goal a create names, set with the Session in its transaction by the
+ * creator: a parent for its child, else the person. The goal keeps its own
+ * receipt, so `goal.show` and `goal.update` treat it as any set.
+ */
+const setFirstGoal = (
+  database: DatabaseSync,
+  { input, parameters, recordedAt }: Creation,
+  sessionId: string,
+): void => {
+  if (parameters.goal === undefined) return;
+  setGoalInCreate(
+    {
+      ...(input.parentSessionId === undefined
+        ? {}
+        : { actingSessionId: input.parentSessionId }),
+      actorId: input.actorId,
+      database,
+      now: recordedAt,
+    },
+    {
+      commandId: createGoalCommandId(parameters.commandId),
+      ...(parameters.goal.dod === undefined
+        ? {}
+        : { dod: parameters.goal.dod }),
+      sessionId,
+      text: parameters.goal.text,
+    },
+  );
 };
 
 const commitSessionCreation = (
@@ -917,6 +993,7 @@ const commitSessionCreation = (
       persistSessionAndMailbox(database, { ...creating, session });
       persistSessionDefinition(database, session.id, snapshot);
       if (agent !== undefined) insertSessionAgent(database, session.id, agent);
+      setFirstGoal(database, creation, session.id);
     },
     recordedAt,
   });

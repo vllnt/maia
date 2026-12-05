@@ -25,6 +25,6 @@ void test("offers no command that opens, pushes, merges or comments on a pull re
       .flatMap(({ operations }) => operations)
       .filter((operation) => operation.startsWith("pr."))
       .toSorted(),
-    ["pr.link", "pr.status", "pr.watch"],
+    ["pr.link", "pr.status", "pr.unlink", "pr.watch"],
   );
 });

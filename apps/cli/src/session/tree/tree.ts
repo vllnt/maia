@@ -18,6 +18,7 @@ const attach = () =>
     ),
   }));
 const command = () => import("../command/index.js");
+const search = () => import("../search/index.js");
 const goal = () => import("../../goal/index.js");
 
 /** Sessions with their turns, approvals and questions, the inbox over them, and session import. */
@@ -43,7 +44,7 @@ export const SESSION_TREE: TreeFragment = {
   ],
   leaves: [
     [
-      "session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--harness <executor-id>] | --harness <executor-id> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> [--branch <maia/name>] | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--label <key=value>...] [--wake-on-child-settle | --no-wake-on-child-settle] [--text <text> | --prompt-stdin | --from-file <path>]",
+      "session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--harness <executor-id>] | --harness <executor-id> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> [--branch <maia/name>] | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--label <key=value>...] [--wake-on-child-settle | --no-wake-on-child-settle] [--goal <text>] [--dod <line>...] [--check <command>...] [--text <text> | --prompt-stdin | --from-file <path>]",
       0,
       "session.create",
       "Create a Session, optionally starting it with a first message.",
@@ -63,6 +64,17 @@ export const SESSION_TREE: TreeFragment = {
         example: "maia --json session list --all-nodes --attention",
         route: "--project",
         run: [session, "runSessionList"],
+      },
+    ],
+    [
+      "session search <query> [--project <project-id>] [--limit <1..50>] [--after <cursor>]",
+      1,
+      "session.search",
+      "Search Sessions by title and message text.",
+      {
+        example: "maia --json session search deploy node",
+        route: "--project",
+        run: [search, "runSessionSearch"],
       },
     ],
     [
@@ -251,12 +263,12 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session start <session-id> [--expected-revision <revision>] [--command-id <id>] [--wait [--timeout <duration>]]",
+      "session start <session-id> [--expected-revision <revision>] [--command-id <id>] [--timeout <duration> | --no-wait] [--wait]",
       1,
       "session.start",
-      "Start a Session; --wait returns once it runs.",
+      "Start a Session and wait for it.",
       {
-        example: "maia --json session start session_1 --wait",
+        example: "maia --json session start session_1",
         route: "<session-id>",
         run: [session, "runSessionStart"],
       },
@@ -274,11 +286,15 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session resume <session-id> --expected-revision <revision> [--command-id <id>]",
+      "session resume <session-id> --expected-revision <revision> [--command-id <id>] [--timeout <duration> | --no-wait]",
       1,
       "session.resume",
-      "Resume a stopped Session.",
-      { route: "<session-id>", run: [session, "runSessionResume"] },
+      "Resume a stopped Session and wait for it.",
+      {
+        example: "maia --json session resume session_1 --expected-revision 4",
+        route: "<session-id>",
+        run: [session, "runSessionResume"],
+      },
     ],
     [
       "session archive <session-id> --expected-revision <revision> [--summary <text>] [--transcript <path>] [--command-id <id>]",
@@ -290,6 +306,18 @@ export const SESSION_TREE: TreeFragment = {
           "maia --json session archive session_1 --expected-revision 3 --command-id archive-1",
         route: "<session-id>",
         run: [session, "runSessionArchive"],
+      },
+    ],
+    [
+      "session unarchive <session-id> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "session.unarchive",
+      "Restore an archived Session; it comes back stopped.",
+      {
+        example:
+          "maia --json session unarchive session_1 --expected-revision 4",
+        route: "<session-id>",
+        run: [session, "runSessionUnarchive"],
       },
     ],
     [
@@ -450,6 +478,17 @@ export const SESSION_TREE: TreeFragment = {
         example: "maia --json session turn check session_1",
         route: "<session-id>",
         run: [turn, "runTurnAttachments"],
+      },
+    ],
+    [
+      "session turn read <session-id> --attachment <sha256>",
+      1,
+      "turn.attachment.read",
+      "Read a file a turn carried, by its digest; --json has its bytes.",
+      {
+        example: `maia --json session turn read session_1 --attachment ${"0".repeat(64)}`,
+        route: "<session-id>",
+        run: [turn, "runTurnAttachmentRead"],
       },
     ],
     [

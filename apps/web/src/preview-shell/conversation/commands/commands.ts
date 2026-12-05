@@ -1,3 +1,7 @@
+import { parseSessionCommandLine } from "@maiaos/protocol";
+
+import type { HarnessCommands, HarnessEntry } from "../../chat-tools";
+
 /** The right-panel tabs a command opens. Home lists the Sessions, Agents and Routines. */
 export type PanelTab = "automation" | "home" | "settings";
 
@@ -20,16 +24,34 @@ export type CommandSpec = {
 /** What the conversation can do for a command: act on it, open a tab, or both. */
 export type Reach = { readonly command: boolean; readonly panel: boolean };
 
-/** What a line of the composer means once the person sends it. */
+/**
+ * What a line of the composer means once the person sends it. A declared
+ * executor command never goes as plain text, since the Node refuses that
+ * send: a runnable one goes to its preview (`harness`), a refused one
+ * (`refused`) or one that runs alone with text after it (`alone`) holds
+ * Send.
+ */
 export type Outcome =
   | {
       readonly args: string;
       readonly kind: "command";
       readonly name: CommandName;
     }
+  | {
+      readonly args?: string;
+      readonly entry: HarnessEntry;
+      readonly kind: "harness";
+    }
+  | { readonly entry: HarnessEntry; readonly kind: "alone" }
+  | { readonly entry: HarnessEntry; readonly kind: "refused" }
   | { readonly kind: "needs-args"; readonly spec: CommandSpec }
   | { readonly kind: "panel"; readonly tab: PanelTab }
   | { readonly kind: "text" };
+
+/** One row of the menu: Maia's own command, or one the Session's executor declares. */
+export type MenuItem =
+  | { readonly entry: HarnessEntry; readonly kind: "harness" }
+  | { readonly kind: "app"; readonly spec: CommandSpec };
 
 /** What choosing a menu row does: type the rest of the line, or run the command. */
 export type MenuPick =
@@ -95,10 +117,10 @@ export const COMMANDS: readonly CommandSpec[] = [
   },
 ];
 
-const NO_COMMANDS: readonly CommandSpec[] = [];
+const NO_ITEMS: readonly MenuItem[] = [];
 const TEXT: Outcome = { kind: "text" };
-const NAMING = /^\/([a-z]*)$/iu;
-const LINE = /^\/([a-z]+)(?:\s+([\s\S]*))?$/iu;
+const NAMING = /^\/((?:[a-z][a-z0-9-]*)?)$/iu;
+const LINE = /^\/([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/iu;
 
 const isAvailable = (spec: CommandSpec, reach: Reach): boolean =>
   (spec.acts && reach.command) || (spec.opens !== undefined && reach.panel);
@@ -115,19 +137,62 @@ export const parseCommand = (
     : { args: (match?.[2] ?? "").trim(), spec };
 };
 
-/** The commands the menu lists while the line is `/` and the start of a name. */
-export const menuOf = (line: string, reach: Reach): readonly CommandSpec[] => {
+/**
+ * The rows the menu lists while the line is `/` and the start of a name:
+ * Maia's own commands, then the executor's. An executor command named like
+ * one of Maia's in reach stays out, as Send would run Maia's, so `/goal` is
+ * Maia's alone where Maia can add a goal, and the executor's elsewhere.
+ */
+export const menuOf = (
+  line: string,
+  reach: Reach,
+  harness?: HarnessCommands,
+): readonly MenuItem[] => {
   const typed = NAMING.exec(line)?.[1]?.toLowerCase();
-  if (typed === undefined) return NO_COMMANDS;
-  return COMMANDS.filter(
+  if (typed === undefined) return NO_ITEMS;
+  const specs = COMMANDS.filter(
     (spec) => spec.name.startsWith(typed) && isAvailable(spec, reach),
   );
+  const mine: ReadonlySet<string> = new Set(specs.map(({ name }) => name));
+  const executor = (harness?.entries ?? [])
+    .filter(({ name }) => name.startsWith(typed) && !mine.has(name))
+    .map((entry): MenuItem => ({ entry, kind: "harness" }));
+  return [
+    ...specs.map((spec): MenuItem => ({ kind: "app", spec })),
+    ...executor,
+  ];
 };
 
-/** What sending the line does. Plain text, an unknown name and a command the conversation cannot reach all go to the manager as text. */
-export const resolveCommand = (line: string, reach: Reach): Outcome => {
+/** What a line naming an executor command does: preview it, or hold Send. */
+const harnessOutcomeOf = (line: string, harness?: HarnessCommands): Outcome => {
+  const parsed = parseSessionCommandLine(line);
+  const entry =
+    parsed === undefined
+      ? undefined
+      : harness?.entries.find(({ name }) => name === parsed.name);
+  if (parsed === undefined || entry === undefined) return TEXT;
+  if (entry.class === "refused") return { entry, kind: "refused" };
+  const { arguments: arguments_ } = parsed;
+  if (arguments_ === undefined) return { entry, kind: "harness" };
+  return entry.takesArguments
+    ? { args: arguments_, entry, kind: "harness" }
+    : { entry, kind: "alone" };
+};
+
+/**
+ * What sending the line does. Maia's own command first; then a command the
+ * Session's executor declares, which never goes as text (the Node refuses
+ * it). Plain text, an unknown name and a command the conversation cannot
+ * reach go as text.
+ */
+export const resolveCommand = (
+  line: string,
+  reach: Reach,
+  harness?: HarnessCommands,
+): Outcome => {
   const parsed = parseCommand(line);
-  if (parsed === undefined || !isAvailable(parsed.spec, reach)) return TEXT;
+  if (parsed === undefined || !isAvailable(parsed.spec, reach))
+    return harnessOutcomeOf(line, harness);
   const { args, spec } = parsed;
   const opensTab =
     spec.opens !== undefined &&
@@ -140,23 +205,59 @@ export const resolveCommand = (line: string, reach: Reach): Outcome => {
   return { args, kind: "command", name: spec.name };
 };
 
-/** A command with no text to add runs at once; the others wait for the rest of the line. */
-export const pickOf = (spec: CommandSpec): MenuPick =>
-  spec.args === "none"
+/**
+ * A command with no text to add runs at once; the others wait for the rest
+ * of the line. A refused executor command takes no pick.
+ */
+export const pickOf = (item: MenuItem): MenuPick | undefined => {
+  if (item.kind === "harness") {
+    const { entry } = item;
+    if (entry.class === "refused") return undefined;
+    return entry.takesArguments
+      ? { draft: `/${entry.name} `, kind: "complete" }
+      : { kind: "run", text: `/${entry.name}` };
+  }
+  const { spec } = item;
+  return spec.args === "none"
     ? { kind: "run", text: `/${spec.name}` }
     : { draft: `/${spec.name} `, kind: "complete" };
+};
 
-/** The line as the menu writes it: `/goal <goal>`, `/new [task]`, `/settings`. */
-export const usageOf = (spec: CommandSpec): string => {
+/** The line as the menu writes it: `/goal <goal>`, `/new [task]`, `/settings`, `/compact [text]`. */
+export const usageOf = (item: MenuItem): string => {
+  if (item.kind === "harness") {
+    const { entry } = item;
+    return entry.takesArguments && entry.class !== "refused"
+      ? `/${entry.name} [text]`
+      : `/${entry.name}`;
+  }
+  const { spec } = item;
   if (spec.args === "none") return `/${spec.name}`;
   const hint =
     spec.args === "required" ? `<${spec.argsHint}>` : `[${spec.argsHint}]`;
   return `/${spec.name} ${hint}`;
 };
 
+/** The row's own key: an executor command never shares Maia's. */
+export const itemKeyOf = (item: MenuItem): string =>
+  item.kind === "app" ? item.spec.name : `harness-${item.entry.name}`;
+
+/** What a row says after its usage. */
+export const summaryOf = (item: MenuItem): string =>
+  item.kind === "app" ? item.spec.summary : item.entry.summary;
+
 /** What to tell a person who sent a command that needs text and has none. */
 export const hintOf = (spec: CommandSpec): string =>
   `Add the ${spec.argsHint} after /${spec.name}`;
+
+/** Why Send holds on the line, in plain words; none while it may go. */
+export const heldHintOf = (outcome: Outcome): string | undefined => {
+  if (outcome.kind === "needs-args") return hintOf(outcome.spec);
+  if (outcome.kind === "refused") return outcome.entry.summary;
+  if (outcome.kind === "alone")
+    return `Send /${outcome.entry.name} alone, with no text after it.`;
+  return undefined;
+};
 
 /** What a key does while the menu is open; `undefined` leaves the key to the field. */
 export const menuIntentOf = (press: MenuPress): MenuIntent | undefined => {
@@ -171,9 +272,9 @@ export const menuIntentOf = (press: MenuPress): MenuIntent | undefined => {
 
 /** What a key does to the open menu: close it, run a row or move the highlight. */
 export type MenuStep =
+  | { readonly item: MenuItem; readonly kind: "pick" }
   | { readonly kind: "dismiss" }
-  | { readonly kind: "move"; readonly row: number }
-  | { readonly kind: "pick"; readonly spec: CommandSpec };
+  | { readonly kind: "move"; readonly row: number };
 
 /** The highlighted row, kept inside a list that may have shrunk. */
 export const rowOf = (active: number, count: number): number =>
@@ -182,14 +283,14 @@ export const rowOf = (active: number, count: number): number =>
 /** The step a key takes over `items` with `row` highlighted; none leaves the key to the field. */
 export const menuStepOf = (
   press: MenuPress,
-  items: readonly CommandSpec[],
+  items: readonly MenuItem[],
   row: number,
 ): MenuStep | undefined => {
   const intent = items.length === 0 ? undefined : menuIntentOf(press);
   const chosen = items[row];
   if (intent === "dismiss") return { kind: "dismiss" };
   if (intent === "pick")
-    return chosen === undefined ? undefined : { kind: "pick", spec: chosen };
+    return chosen === undefined ? undefined : { item: chosen, kind: "pick" };
   if (intent === "next" || intent === "previous")
     return { kind: "move", row: stepOf(row, intent, items.length) };
   return undefined;

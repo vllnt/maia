@@ -68,8 +68,10 @@ import {
   executeChildSessionCreate,
   executeChildSessionDrive,
   executeLocalControlRequest,
+  goalSteer,
   type LocalControlCommandContext,
 } from "./control-request.js";
+import { githubRequestServicesOf } from "./feature-handlers.js";
 import type { Headrooms } from "./lifecycle-events.js";
 import { configuredStatus, type StatusInput } from "./node-status.js";
 import {
@@ -197,15 +199,41 @@ const executeControlRequest = (
     Effect.provideService(RepositoryInspector, resources.inspector),
   );
 
+/** The GitHub services a person's requests reach, for the Session's own pull requests. */
+const optionalGithub = (resources: NodeApiResources) => {
+  const github = githubRequestServicesOf(controlServices(resources));
+  return github === undefined ? {} : { github };
+};
+
 const sessionListServices = (resources: NodeApiResources) => ({
   ...sessionListReads(resources.database),
   executors: resources.executors,
   pi: resources.pi,
 });
 
+/** A Session's fork and switch proposals: previewed as the person, stored for them. */
+const successorProposals = (
+  resources: NodeApiResources,
+): Pick<SessionPrincipalServices, "previewSuccessor" | "propose"> => ({
+  previewSuccessor: (request) =>
+    executeControlRequest(resources, request, {
+      commandId: request.parameters.commandId,
+    }),
+  propose: resources.database.inbox.propose,
+});
+
+/** A Session's secret request cards, and the store that decides whether a Session may post a request at all. */
+const secretRequests = (
+  resources: NodeApiResources,
+): Pick<SessionPrincipalServices, "secretRecords" | "secretStore"> => ({
+  secretRecords: resources.database.secretRecords,
+  secretStore: resources.secrets,
+});
+
 const sessionPrincipalServices = (
   resources: NodeApiResources,
 ): SessionPrincipalServices => ({
+  ...optionalGithub(resources),
   approvals: resources.database.approvals,
   board: resources.database.board,
   capsAdmitChild: resources.database.capsAdmitChildOf,
@@ -220,14 +248,17 @@ const sessionPrincipalServices = (
   goals: resources.database,
   mailbox: resources.database,
   portLeases: resources.portLeases,
+  ...successorProposals(resources),
   readLineage: resources.database.readSessionLineage,
+  readRoutines: resources.database.executeRoutineRequest,
   readSubtree: resources.database.readSessionSubtree,
   searchProjectKnowledge: resources.database.searchProjectKnowledge,
-  secretRecords: resources.database.secretRecords,
+  ...secretRequests(resources),
   sessions: sessionListServices(resources),
   showProjectGuard: resources.database.showProjectGuard,
   showSession: resources.database.showSession,
   showTurn: resources.database.showTurn,
+  steerGoal: goalSteer(controlServices(resources)),
 });
 
 /**

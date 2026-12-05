@@ -4,6 +4,7 @@ export {
   readShellNodeLifecycle,
   reportShellReady,
   type ShellCapabilities,
+  type ShellChannel,
   type ShellLifecycleInvoke,
   type ShellNodeLifecycle,
   type ShellNodeLifecycleReason,

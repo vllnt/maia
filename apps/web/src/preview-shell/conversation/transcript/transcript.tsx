@@ -5,7 +5,12 @@ import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown } from "lucide-react";
 
 import { WindowedList } from "../../../windowed-list";
-import type { ConversationMessage, ForkPoint, TurnState } from "../..";
+import type {
+  ConversationMessage,
+  ForkPoint,
+  ReadAttachedFile,
+  TurnState,
+} from "../..";
 import { RequestPeekCard } from "../../requests";
 import { type Answer, AnswerCard } from "../answer";
 import {
@@ -36,6 +41,8 @@ export type TranscriptProps = Pick<
   Pick<LinkContext, "files" | "onOpenFile"> & {
     /** Shows each child Session as a card, as in a Project chat; absent shows the inline row. */
     readonly cards?: boolean;
+    /** The commands the Session runs: a person's message that starts with one shows it as a chip. */
+    readonly commandNames?: ReadonlySet<string> | undefined;
     /** What mentions can name and who is who: chips in the text, the authors' faces. Absent shows plain text. */
     readonly mentions?: MentionSource;
     readonly messages: readonly ConversationMessage[];
@@ -47,6 +54,8 @@ export type TranscriptProps = Pick<
     readonly onOpenSession?: (sessionId: string) => void;
     /** Sends a message the Node refused again, by its id; absent shows no Retry. */
     readonly onRetry?: (messageId: string) => void;
+    /** Reads a page or drawing a person's message carried; absent shows its name alone. */
+    readonly readFile?: ReadAttachedFile;
     /** Ids of the child Sessions that run now; their rows show the spinner. */
     readonly running?: readonly string[];
     readonly turn: TurnState;
@@ -110,6 +119,7 @@ type EntryProps = Pick<
   "hrefOf" | "onArchive" | "onOpen" | "onStop"
 > & {
   readonly cards: boolean;
+  readonly commandNames?: ReadonlySet<string> | undefined;
   /** The place of the message in the conversation, for its actions. */
   readonly index: number;
   readonly item: FlowItem;
@@ -118,11 +128,13 @@ type EntryProps = Pick<
   readonly messages: readonly ConversationMessage[];
   readonly onFork?: (point: ForkPoint) => void;
   readonly onRetry?: (messageId: string) => void;
+  readonly readFile?: ReadAttachedFile;
   readonly running: readonly string[];
 };
 
 const Entry = ({
   cards,
+  commandNames,
   index,
   item,
   links,
@@ -130,6 +142,7 @@ const Entry = ({
   messages,
   onFork,
   onRetry,
+  readFile,
   running,
   ...row
 }: EntryProps) => {
@@ -158,8 +171,10 @@ const Entry = ({
     <MessageFrame {...frame} side="end">
       <PersonMessage
         {...links}
+        commandNames={commandNames}
         mentions={mentions}
         message={message}
+        {...(readFile === undefined ? {} : { readFile })}
         {...(onRetry === undefined || message.delivery?.status !== "failed"
           ? {}
           : {

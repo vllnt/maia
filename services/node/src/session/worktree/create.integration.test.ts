@@ -498,7 +498,7 @@ describe("forking a coding Session", () => {
     expect(await runGit(forkIdentity.rootPath, ["status", "--porcelain"])).toBe(
       "",
     );
-    expect(forked.handoff).toContain("Answer to ask two");
+    expect(forked.handoff).toBeUndefined();
     expect(labels).toMatchObject({
       ["fork-of"]: fixture.sessionId,
       ["fork-turn"]: fixture.turns[1],

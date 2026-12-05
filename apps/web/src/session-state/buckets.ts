@@ -1,6 +1,6 @@
 import type { Session, SessionListResult } from "@maiaos/sdk";
 
-import { STATE_WORDS } from "../words";
+import { RECOVERY_STOPPED, STATE_WORDS } from "../words";
 
 /** What the Node says a Session is doing: the `status` of a Session record. */
 export type SessionStatus = NonNullable<Session["status"]>;
@@ -76,6 +76,19 @@ const STATUS_BY_STATE: Readonly<Record<Session["state"], SessionStatus>> = {
 export const statusOf = ({ state, status }: Session): SessionStatus =>
   status ?? STATUS_BY_STATE[state];
 
+/**
+ * A Session the Node relaunches after a restart, a crash or an update. The
+ * Node reports its status as `starting`, so the state alone tells it apart.
+ * One that stopped retrying carries a `recovery` reason and needs a person.
+ */
+export const recoveryOf = ({
+  recovery,
+  state,
+}: Session): "recovering" | "stopped" | undefined => {
+  if (state !== "recovering") return undefined;
+  return recovery === undefined ? "recovering" : "stopped";
+};
+
 /** A Session has settled when it stopped, its worktree left the active state, or the Node flags it settled and unreviewed. */
 const isSettled = ({ attention, session }: SessionEntry): boolean =>
   session.state === "stopped" ||
@@ -98,6 +111,7 @@ export const markOf = (entry: SessionEntry): SessionMark | undefined => {
   const { attention, session } = entry;
   const fromStatus = BY_STATUS[statusOf(session)].mark;
   if (fromStatus !== undefined) return fromStatus;
+  if (recoveryOf(session) === "stopped") return "blocked";
   if (isPlanWaiting(entry)) return "input";
   const fromAttention =
     attention === undefined ? undefined : BY_ATTENTION[attention];
@@ -141,6 +155,7 @@ const failureLineOf = (
   { attention, session }: SessionEntry,
   code = session.failure?.code,
 ): string => {
+  if (recoveryOf(session) === "stopped") return RECOVERY_STOPPED;
   if (code === "saturated") return `${STATE_WORDS.failed}: the Node was busy`;
   if (code === "model_rejected")
     return `${STATE_WORDS.failed}: the provider does not serve ${
@@ -155,7 +170,9 @@ const failureLineOf = (
 
 /** The Node's own words for why a Session stopped, when it gave them; a details view or tooltip shows them, never a title. */
 export const failureDetailOf = (entry: SessionEntry): string | undefined =>
-  markOf(entry) === "blocked" ? entry.session.failure?.message : undefined;
+  markOf(entry) === "blocked"
+    ? (entry.session.failure ?? entry.session.recovery)?.message
+    : undefined;
 
 /**
  * Why a Session needs you, in the person's words; `undefined` for a Session

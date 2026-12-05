@@ -407,6 +407,13 @@ const world = ({
   };
 
   const node = (name: NodeName): Partial<CliDependencies> => ({
+    /** The wait after a resume: the Session this Node holds runs. */
+    awaitSessionRunning: ({ sessionId }) => {
+      const found = held.get(sessionId);
+      if (found?.node !== name) return fail(notFound());
+      found.session.state = "running";
+      return reply(found.session);
+    },
     call: scriptedCall((payload) => answer(name, payload)),
     listRemoteNodes: () =>
       reply({ method: "node.remote.list", nodes: [record("worker")] }),

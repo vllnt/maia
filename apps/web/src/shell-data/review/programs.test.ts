@@ -9,7 +9,9 @@ import {
   succeeded,
 } from "../../testing/fake-page";
 
-import { makeReadingSessions, readSessionReview } from "./programs";
+import { badgeOf, makeReadingSessions, readSessionReview } from "./programs";
+
+const AT = "2026-12-01T10:00:00.000Z";
 
 const WORKTREE = {
   baseRef: "main",
@@ -80,6 +82,45 @@ describe("readSessionReview", () => {
     expect(methods[0]).toBe("session.show");
     expect(methods.slice(1).toSorted()).toEqual(["pr.status", "session.diff"]);
     expect(known).toBe(true);
+  });
+
+  it("shows a link's code host read, its address, and why a read failed", () => {
+    const link = {
+      allowedAuthors: [],
+      createdAt: AT,
+      linkId: "prlink_one",
+      number: 12,
+      repository: "acme/shop",
+      revision: "1",
+      sessionId: "session_one",
+      updatedAt: AT,
+      watching: false,
+    };
+    const wakes = { delivered: 0, skipped: 0 };
+    const summary = {
+      checks: "failing",
+      draft: false,
+      observedAt: AT,
+      review: "review_required",
+      state: "open",
+      title: "Fix the build",
+      updatedAt: AT,
+      url: "https://github.com/acme/shop/pull/12",
+    } as const;
+    expect(badgeOf({ link, summary, wakes })).toMatchObject({
+      summary: {
+        checks: "failing",
+        draft: false,
+        review: "review_required",
+        state: "open",
+        title: "Fix the build",
+      },
+      url: summary.url,
+    });
+    const failed = badgeOf({ link, summaryError: "gh_signed_out", wakes });
+    expect(failed.summary).toBeUndefined();
+    expect(failed.summaryError).toMatch(/gh auth login/u);
+    expect(failed.url).toBe("https://github.com/acme/shop/pull/12");
   });
 
   it("reads a known coding Session's record, diff and pull requests side by side", async () => {

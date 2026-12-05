@@ -168,9 +168,10 @@ const takeUp = (minute: number): void => {
 /** The Node's sender: the resume goes through turn storage as the Node. */
 const sendAsNode =
   (recordedAt: string): ResumeSender =>
-  ({ commandId, expectedRevision, sessionId: target, text }) => {
+  ({ commandId, expectedRevision, first, sessionId: target, text }) => {
     const parameters = {
       commandId,
+      ...(first ? { delivery: "now" as const } : {}),
       expectedRevision,
       input: { text, type: "text" },
       sessionId: target,
@@ -217,6 +218,13 @@ const turnRow = (turnId: string) =>
     )
     .get(turnId);
 
+/** The Session's turns in the order the runtime takes them up. */
+const queueOrder = (): readonly unknown[] =>
+  database
+    .prepare("SELECT turn_id AS id FROM session_turns ORDER BY sequence")
+    .all()
+    .map((row) => row.id);
+
 const turnCount = (): number =>
   Number(
     database.prepare("SELECT count(*) AS value FROM session_turns").get()
@@ -247,8 +255,12 @@ const resumed = (turnId: string, resumeTurnId: string): AutoResumeOutcome => ({
   turnId,
 });
 
-const queuedBehind = (turnId: string): AutoResumeOutcome => ({
+const queuedBehind = (
+  turnId: string,
+  reason: Extract<AutoResumeOutcome, { outcome: "queued_behind" }>["reason"],
+): AutoResumeOutcome => ({
   outcome: "queued_behind",
+  reason,
   sessionId,
   turnId,
 });
@@ -379,7 +391,7 @@ describe("automatic resume after a hard stop", () => {
 
     const again = queueAt(5);
 
-    expect(again).toEqual([queuedBehind(cutId)]);
+    expect(again).toEqual([queuedBehind(cutId, "written_since")]);
     expect(turnCount()).toBe(turns);
   });
 
@@ -466,26 +478,53 @@ describe("automatic resume after a hard stop", () => {
     expect(queueAt(5)).toEqual([]);
   });
 
-  it("sends no note when a person already queued a later turn, and reports that the Session goes on", () => {
+  it("puts the note ahead of a message a person queued behind the cut turn, which then runs unchanged", () => {
+    const cutId = startWork(1);
+    const followUpId = queueFollowUp(2);
+
+    const outcomes = restart(5);
+    const [outcome] = outcomes;
+    if (outcome?.outcome !== "resumed") throw new Error("Expected a resume.");
+
+    expect(outcomes).toEqual([resumed(cutId, outcome.resumeTurnId)]);
+    expect(queueOrder()).toEqual([cutId, outcome.resumeTurnId, followUpId]);
+    expect(noteOf(outcomes)).toEqual(
+      expect.stringContaining("Maia automatic resume 1 of"),
+    );
+    expect(turnRow(followUpId)).toMatchObject({
+      state: "queued",
+      text: "Also update the docs.",
+    });
+    takeUp(5);
+    expect(turnRow(outcome.resumeTurnId)).toMatchObject({
+      state: "dispatching",
+    });
+  });
+
+  it("lets a message queued behind the cut turn run as written when no note may go, and reports that the Session goes on", () => {
     const cutId = startWork(1);
     queueFollowUp(2);
 
-    const outcomes = restart(5);
-
-    expect(outcomes).toEqual([queuedBehind(cutId)]);
+    expect(restart(5, 0)).toEqual([queuedBehind(cutId, "limit_reached")]);
     expect(turnCount()).toBe(2);
   });
 
-  it("reports a queued turn behind a cut turn that waits for a person, and leaves the request pending", () => {
+  it("puts the note, with the request still pending, ahead of a message queued behind a cut turn that waits for a person", () => {
     const cutId = startWork(1);
     openApproval(database, opening(cutId, "approval_pending_02"), {
       expiresAt: at(120),
       now: at(2),
     });
-    queueFollowUp(3);
+    const followUpId = queueFollowUp(3);
 
-    expect(restart(5)).toEqual([queuedBehind(cutId)]);
-    expect(turnCount()).toBe(2);
+    const outcomes = restart(5);
+    const [outcome] = outcomes;
+    if (outcome?.outcome !== "resumed") throw new Error("Expected a resume.");
+
+    expect(queueOrder()).toEqual([cutId, outcome.resumeTurnId, followUpId]);
+    expect(noteOf(outcomes)).toEqual(
+      expect.stringContaining("git push origin feature"),
+    );
     expect(approvalStatus("approval_pending_02")).toBe("pending");
   });
 

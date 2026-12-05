@@ -63,10 +63,28 @@ const SELECTED =
 const META =
   "text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]";
 
+/** An archived row's one action: Restore (`session.unarchive`). */
+const restoreOf = (
+  session: SessionRowData,
+  edits: ReturnType<typeof useSessionEdits>,
+): readonly RowAction[] =>
+  edits === undefined
+    ? []
+    : [
+        {
+          id: "restore",
+          key: "U",
+          label: "Restore",
+          run: () => {
+            edits.restore(session);
+          },
+        },
+      ];
+
 /**
  * What a person can do to the row, in menu order: Rename, Pin or Unpin,
  * Done and Snooze where the Node holds an Inbox item for the Session, and
- * Archive (with Undo). An archived Session keeps Open alone.
+ * Archive (with Undo). An archived Session offers Restore.
  */
 const useRowActions = (
   session: SessionRowData,
@@ -77,7 +95,7 @@ const useRowActions = (
   const inbox = useInboxActions();
   const now = useShellNow();
   const data = useFrameData();
-  if (session.archived === true) return [];
+  if (session.archived === true) return restoreOf(session, edits);
   const item =
     data === undefined
       ? undefined

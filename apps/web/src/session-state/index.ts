@@ -7,6 +7,7 @@ export {
   isPlanWaiting,
   markOf,
   reasonOf,
+  recoveryOf,
   type SessionAttention,
   type SessionEntry,
   type SessionMark,

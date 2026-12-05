@@ -22,6 +22,7 @@ const rowSchema = Schema.Struct({
   setAt: Schema.NullOr(Schema.String),
   state: Schema.Literals(GOAL_STATES),
   text: Schema.NullOr(Schema.String),
+  version: Schema.Number,
 });
 const decodeRow = Schema.decodeUnknownSync(rowSchema, {
   onExcessProperty: "error",
@@ -38,6 +39,7 @@ const decodeDod = Schema.decodeUnknownSync(
           }),
         ),
         line: Schema.Number,
+        run: Schema.optional(Schema.String),
         text: Schema.String,
       }),
     ),
@@ -46,7 +48,7 @@ const decodeDod = Schema.decodeUnknownSync(
 
 const COLUMNS = `session_id AS sessionId, revision, text, digest, set_at AS setAt,
   state, dod_json AS dodJson, budget_unit AS budgetUnit,
-  budget_limit AS budgetLimit, budget_used AS budgetUsed, paused_by AS pausedBy`;
+  budget_limit AS budgetLimit, budget_used AS budgetUsed, paused_by AS pausedBy, version`;
 
 /** A Session's goal record: its revision, and the goal while it has one. A cleared goal keeps its revision. */
 export type GoalRecord = {
@@ -96,8 +98,77 @@ export const readGoalRecord = (
       setAt: row.setAt,
       state: row.state,
       text: row.text,
+      version: row.version,
     },
   };
+};
+
+const versionRowSchema = Schema.Struct({
+  digest: Schema.String,
+  dod: Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({
+        run: Schema.optional(Schema.String),
+        text: Schema.String,
+      }),
+    ),
+  ),
+  setAt: Schema.String,
+  setBy: Schema.NullOr(Schema.String),
+  text: Schema.String,
+  version: Schema.Number,
+});
+const decodeVersionRow = Schema.decodeUnknownSync(versionRowSchema, {
+  onExcessProperty: "error",
+});
+
+/** One version of a goal as `goal.show` lists it. */
+export type GoalVersion = {
+  readonly digest: string;
+  readonly dod: readonly { readonly run?: string; readonly text: string }[];
+  readonly setAt: string;
+  readonly setBy?: string;
+  readonly text: string;
+  readonly version: number;
+};
+
+/** The newest `count` versions of a Session's goal, the newest first. */
+export const readGoalHistory = (
+  database: DatabaseSync,
+  sessionId: string,
+  count: number,
+): readonly GoalVersion[] =>
+  database
+    .prepare(
+      `SELECT version, text, digest, dod_json AS dod, set_at AS setAt, set_by AS setBy
+       FROM session_goal_versions WHERE session_id = ?
+       ORDER BY version DESC LIMIT ?`,
+    )
+    .all(sessionId, count)
+    .map((stored) => {
+      const { setBy, ...row } = decodeVersionRow(stored);
+      return setBy === null ? row : { ...row, setBy };
+    });
+
+/** Keeps one version of a Session's goal: what a set or an update wrote, and who wrote it. */
+export const insertGoalVersion = (
+  database: DatabaseSync,
+  values: GoalVersion & { readonly sessionId: string },
+): void => {
+  database
+    .prepare(
+      `INSERT INTO session_goal_versions(session_id, version, text, digest, dod_json, set_at, set_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      values.sessionId,
+      values.version,
+      values.text,
+      values.digest,
+      JSON.stringify(values.dod),
+      values.setAt,
+      Option.getOrNull(Option.fromUndefinedOr(values.setBy)),
+    );
 };
 
 export const requireSession = (

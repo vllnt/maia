@@ -41,10 +41,13 @@ import { findNode, treeNodes } from "./tree.js";
  * #707, #660, #654 and #704 leave it unchanged. This review sets 5,056
  * (4.9375 KiB), and those pull requests carry no budget change. On
  * 2026-12-04 the `session pin` leaf takes the `session` page to 5,130
- * bytes; the budget becomes 5,184 (5.0625 KiB).
+ * bytes; the budget becomes 5,184 (5.0625 KiB). `session search`
+ * (THREAD-SEARCH) on top of it takes the page to 5,268 bytes; this review
+ * sets 5,312 (5.1875 KiB). `session unarchive` (UNARCHIVE-1) takes it to
+ * 5,418 bytes; the budget becomes 5,440 (5.3125 KiB).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 5184;
+const NODE_HELP_BUDGET_BYTES = 5440;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -172,8 +175,12 @@ const NODE_HELP_BUDGET_BYTES = 5184;
  * 4 Dec: +1 KiB for the three `workspace code-host` access, pull request and
  * issue leaves (PROJECT-GH; tree help 127,847 B).
  * 5 Dec: +1 KiB for the `session pin` leaf (tree help 128,167 B).
+ * 5 Dec: the `pr unlink` leaf and the address `pr link` takes fit within it
+ * (T3-13; tree help 128,493 B).
+ * 5 Dec: +1 KiB for the `session unarchive` leaf on top of `pr unlink`
+ * (tree help 129,196 B).
  */
-const TREE_HELP_BUDGET_BYTES = 126 * 1024;
+const TREE_HELP_BUDGET_BYTES = 127 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

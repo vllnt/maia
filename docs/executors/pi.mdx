@@ -18,7 +18,7 @@ The executor runs reading Sessions only. Pi starts with `--tools find,grep,ls,qu
 
 The model comes from the Session's gateway Connection, so the Session is created with `--connection <gateway-id> --model <id>`. The Node points `PI_CODING_AGENT_DIR` at a Maia-owned home folder of the Session under the Node's private state, never `~/.pi`, and writes Pi's `models.json` there. The file names the key's variable alone; the key reaches the process in its environment.
 
-The executor declares a native `steer`. It declares no native `fork`: the registry's declared fallback starts the fork from a handoff of the source Session's turns.
+The executor declares a native `steer`. It declares no native `fork`: the registry's declared fallback starts the fork idle, and its first message carries a handoff of the source Session's turns.
 
 A child Session that `session.spawn` starts with this harness runs on this executor, as one `maia session create --harness pi` starts does.
 

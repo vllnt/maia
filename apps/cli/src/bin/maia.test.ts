@@ -57,7 +57,7 @@ const SKILL_COPIES = [
   },
   {
     bundle: "maia-sessions",
-    digest: "50f3f62a540c121ec974628d8e0795320ea6225e5730d63a905edbc58c17a55c",
+    digest: "31c1f8b4ddf8a20b2fd906dd9387906e677b261963b82e58511f6b00e94154aa",
   },
 ] as const;
 // The HPS0 contract fixtures cover these bundles; the others pin a digest here.
