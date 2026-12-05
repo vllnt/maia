@@ -1,18 +1,15 @@
 /**
- * Unarchive (`session.unarchive`): an archived coding Session's worktree may
- * become active again, before the Node prunes it. The state trigger now
- * admits archived to active beside its forward moves; a removed worktree
- * still never comes back, and an active row still holds no snapshot, branch
- * revision or prune time.
+ * Unlinking a pull request (T3 row 13). `unlinked_at` marks a link `pr.unlink`
+ * ended; the row stays, with its events and receipts, and is never watched.
+ * The Session may link the same pull request again, so the one-link-per-target
+ * index now covers live links alone.
  */
 export const migrationOneHundredThirtyOneSql = `
-DROP TRIGGER session_worktrees_state_forward;
-CREATE TRIGGER session_worktrees_state_forward
-BEFORE UPDATE OF state ON session_worktrees
-WHEN NOT (
-  NEW.state = OLD.state
-  OR (OLD.state = 'active' AND NEW.state = 'archived')
-  OR (OLD.state = 'archived' AND NEW.state IN ('active', 'removed'))
-)
-BEGIN SELECT RAISE(ABORT, 'Session worktree state moves forward, or back to active from archived'); END;
+ALTER TABLE pr_links ADD COLUMN unlinked_at TEXT CHECK (
+  unlinked_at IS NULL OR watching = 0
+);
+DROP INDEX pr_links_by_target;
+CREATE UNIQUE INDEX pr_links_by_target
+  ON pr_links(session_id, repository COLLATE NOCASE, number)
+  WHERE unlinked_at IS NULL;
 `;

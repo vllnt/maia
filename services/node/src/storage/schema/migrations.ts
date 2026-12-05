@@ -167,6 +167,7 @@ import {
 import {
   migrationOneHundredThirtyOneSql,
   migrationOneHundredThirtySql,
+  migrationOneHundredThirtyTwoSql,
 } from "../migrations/v130-v139/index.js";
 
 import { sqlitePolicy } from "./policy.js";
@@ -1605,9 +1606,15 @@ const migrations: readonly Migration[] = [
   },
   {
     checksum: migrationChecksum(migrationOneHundredThirtyOneSql),
-    name: "session-worktree-restore",
+    name: "pr-unlink",
     sql: migrationOneHundredThirtyOneSql,
     version: 131,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyTwoSql),
+    name: "session-worktree-restore",
+    sql: migrationOneHundredThirtyTwoSql,
+    version: 132,
   },
 ];
 

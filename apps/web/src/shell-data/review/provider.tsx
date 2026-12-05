@@ -11,7 +11,7 @@ import {
 
 import { Effect, Option } from "effect";
 
-import type { Fault } from "../../connection";
+import type { Connection, Fault, WriteFailure } from "../../connection";
 import {
   HostProvider,
   type LiveSource,
@@ -35,6 +35,7 @@ import {
   readRowPullRequests,
   readSessionReview,
   sendMessage,
+  unlinkPullRequest,
   watchPullRequest,
 } from "./programs";
 
@@ -248,31 +249,14 @@ const useWatch = (put: Put, refresh: () => void) => {
   return { overrides, setWatching };
 };
 
-/** The writes: a message, a watch and a link. */
-const useWrites = (refresh: () => void) => {
+/** Link and unlink: each shows as sending under its key, keeps the Node's words on a refusal, and reads again once done. */
+const useLinks = (put: Put, refresh: () => void) => {
   const { runtime } = useHost();
-  const { put, writes } = useWriteStates();
-  const { overrides, setWatching } = useWatch(put, refresh);
-  const send = useCallback<ReviewBook["send"]>(
-    (sessionId, text, onFailure) => {
-      runtime.runFork(
-        Effect.matchEffect(sendMessage(sessionId, text), {
-          onFailure: (failure) =>
-            Effect.sync(() => {
-              onFailure(failure.text);
-            }),
-          onSuccess: () => Effect.sync(refresh),
-        }),
-      );
-    },
-    [refresh, runtime],
-  );
-  const link = useCallback<ReviewBook["link"]>(
-    (sessionId, connectionId, ref) => {
-      const key = `link:${sessionId}`;
+  const run = useCallback(
+    (key: string, write: Effect.Effect<unknown, WriteFailure, Connection>) => {
       put(key, { status: "sending" });
       runtime.runFork(
-        Effect.matchEffect(linkPullRequest(sessionId, connectionId, ref), {
+        Effect.matchEffect(write, {
           onFailure: ({ text }) =>
             Effect.sync(() => {
               put(key, { status: "failed", text });
@@ -287,7 +271,42 @@ const useWrites = (refresh: () => void) => {
     },
     [put, refresh, runtime],
   );
-  return { link, overrides, send, setWatching, writes };
+  const link = useCallback<ReviewBook["link"]>(
+    (sessionId, connectionId, ref) => {
+      run(`link:${sessionId}`, linkPullRequest(sessionId, connectionId, ref));
+    },
+    [run],
+  );
+  const unlink = useCallback<ReviewBook["unlink"]>(
+    (pr) => {
+      run(`unlink:${pr.linkId}`, unlinkPullRequest(pr));
+    },
+    [run],
+  );
+  return { link, unlink };
+};
+
+/** The writes: a message, a watch, a link and an unlink. */
+const useWrites = (refresh: () => void) => {
+  const { runtime } = useHost();
+  const { put, writes } = useWriteStates();
+  const { overrides, setWatching } = useWatch(put, refresh);
+  const { link, unlink } = useLinks(put, refresh);
+  const send = useCallback<ReviewBook["send"]>(
+    (sessionId, text, onFailure) => {
+      runtime.runFork(
+        Effect.matchEffect(sendMessage(sessionId, text), {
+          onFailure: (failure) =>
+            Effect.sync(() => {
+              onFailure(failure.text);
+            }),
+          onSuccess: () => Effect.sync(refresh),
+        }),
+      );
+    },
+    [refresh, runtime],
+  );
+  return { link, overrides, send, setWatching, unlink, writes };
 };
 
 /** The connections the Node lists to this browser, or nothing when it does not list them. */
@@ -312,7 +331,8 @@ const useBook = (): ReviewBook => {
     [followIds],
   );
   const refresh = useRefresh(reads.reviews.refresh, reads.rows.refresh);
-  const { link, overrides, send, setWatching, writes } = useWrites(refresh);
+  const { link, overrides, send, setWatching, unlink, writes } =
+    useWrites(refresh);
   const connections = reads.connections.value;
   const reviews = reads.reviews.value;
   const rows = reads.rows.value;
@@ -327,6 +347,7 @@ const useBook = (): ReviewBook => {
       reviews: reviewsOf(reviews, pullRequests),
       send,
       setWatching,
+      unlink,
       watchRows,
       writes,
     };
@@ -340,6 +361,7 @@ const useBook = (): ReviewBook => {
     rows,
     send,
     setWatching,
+    unlink,
     watchRows,
     writes,
   ]);
@@ -361,7 +383,7 @@ const BookSource = memo(function BookSource({
 /**
  * The shell's review book on the signed-in Node: the changes (`session.diff`)
  * and pull requests (`pr.status`) of the Sessions in view, and the writes on
- * them (`turn.send`, `pr.watch`, `pr.link`). Like the request book, it sits
+ * them (`turn.send`, `pr.watch`, `pr.link`, `pr.unlink`). Like the request book, it sits
  * beside the page's connection, so connecting never mounts the shell again.
  */
 export const LiveReviewBook = ({

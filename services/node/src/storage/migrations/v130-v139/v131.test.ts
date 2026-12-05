@@ -6,83 +6,82 @@ import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
 const VERSION = 131;
-const now = "2026-12-05T10:00:00.000Z";
+const now = "2026-12-04T10:00:00.000Z";
+const nil = JSON.parse("null") as null;
 
-/** A store at `version`, foreign keys off so a worktree row needs no Session. */
 const openAt = (version: number): DatabaseSync => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
   applyMigrations(database, version, now);
-  database.exec("PRAGMA foreign_keys = OFF");
   return database;
 };
 
-const insertWorktree = (
+const insertLink = (
   database: DatabaseSync,
-  sessionId: string,
-  state: "archived" | "removed",
+  row: {
+    readonly id: string;
+    readonly unlinkedAt?: string;
+    readonly watching?: boolean;
+  },
 ) =>
   database
     .prepare(
-      `INSERT INTO session_worktrees(session_id, source_workspace_id, base_ref,
-        base_revision, branch, copied_paths_json, setup_state, state, snapshot,
-        branch_revision, prune_after, cleanup_operation_id, created_at,
-        updated_at)
-      VALUES (?, 'workspace_x', 'main', ?, ?, '[]', 'none', ?, 'committed', ?,
-        ?, NULLIF(?, ''), ?, ?)`,
+      `INSERT INTO pr_links(link_id, session_id, repository, number,
+        allowed_authors_json, watching, revision, created_at, updated_at${row.unlinkedAt === undefined ? "" : ", unlinked_at"})
+       VALUES (?, 'session_01', 'example-org/example-repo', 12, '[]', ?, 1, ?, ?${row.unlinkedAt === undefined ? "" : ", ?"})`,
     )
     .run(
-      sessionId,
-      "a".repeat(40),
-      `maia/${sessionId}`,
-      state,
-      "b".repeat(40),
-      now,
-      state === "removed" ? "operation_x" : "",
+      row.id,
+      row.watching === true ? 1 : 0,
       now,
       now,
+      ...(row.unlinkedAt === undefined ? [] : [row.unlinkedAt]),
     );
 
-/** Restores the worktree as `session.unarchive` does: active, with no archive fields. */
-const restore = (database: DatabaseSync, sessionId: string): string => {
-  try {
-    database
-      .prepare(
-        `UPDATE session_worktrees SET state = 'active', snapshot = NULL,
-          branch_revision = NULL, prune_after = NULL WHERE session_id = ?`,
-      )
-      .run(sessionId);
-    return "restored";
-  } catch {
-    return "refused";
-  }
-};
-
-describe(`migration ${String(VERSION)} worktree restore`, () => {
-  it("refused archived to active before it", () => {
+describe(`migration ${String(VERSION)} (pull request unlink)`, () => {
+  it("keeps every earlier link, live", () => {
     const database = openAt(VERSION - 1);
-    insertWorktree(database, "session_a", "archived");
-    expect(restore(database, "session_a")).toBe("refused");
-    database.close();
-  });
-
-  it("restores an archived worktree, never a removed one", () => {
-    const database = openAt(VERSION - 1);
-    insertWorktree(database, "session_a", "archived");
-    insertWorktree(database, "session_r", "removed");
+    insertLink(database, { id: "prlink_01", watching: true });
     applyMigrations(database, VERSION, now);
-    expect([
-      restore(database, "session_a"),
-      restore(database, "session_r"),
-    ]).toEqual(["restored", "refused"]);
     expect(
       database
-        .prepare("SELECT state FROM session_worktrees WHERE session_id = ?")
-        .get("session_a")?.state,
-    ).toBe("active");
+        .prepare(
+          "SELECT link_id AS id, watching, unlinked_at AS unlinkedAt FROM pr_links",
+        )
+        .all(),
+    ).toEqual([{ id: "prlink_01", unlinkedAt: nil, watching: 1 }]);
     expect(database.prepare("PRAGMA user_version").get()?.user_version).toBe(
       VERSION,
     );
-    database.close();
+  });
+
+  it("refuses a second live link to one pull request, and takes one beside an unlinked one", () => {
+    const database = openAt(VERSION);
+    insertLink(database, { id: "prlink_01", unlinkedAt: now });
+    insertLink(database, { id: "prlink_02" });
+    expect(() => {
+      insertLink(database, { id: "prlink_03" });
+    }).toThrow(/UNIQUE/u);
+  });
+
+  it("refuses an unlinked link that is still watched", () => {
+    const database = openAt(VERSION);
+    expect(() => {
+      insertLink(database, {
+        id: "prlink_01",
+        unlinkedAt: now,
+        watching: true,
+      });
+    }).toThrow(/CHECK/u);
+  });
+
+  it("refuses to migrate back one version and leaves the store as it was", () => {
+    const database = openAt(VERSION);
+    expect(() => {
+      applyMigrations(database, VERSION - 1, now);
+    }).toThrow();
+    expect(database.prepare("PRAGMA user_version").get()?.user_version).toBe(
+      VERSION,
+    );
   });
 });

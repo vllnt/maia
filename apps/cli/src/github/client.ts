@@ -9,6 +9,8 @@ import {
   prLinkParametersSchema,
   type PrStatusParameters,
   prStatusParametersSchema,
+  type PrUnlinkParameters,
+  prUnlinkParametersSchema,
   type PrWatchParameters,
   prWatchParametersSchema,
 } from "@maiaos/sdk";
@@ -57,6 +59,18 @@ const pullRequestClient = (node: CliNodeOperations) => ({
       (client, parameters, options) =>
         client.showPullRequestStatus(parameters, options),
     ),
+});
+
+/** A linked pull request's changes: unlink it, watch it. */
+const linkChangeClient = (node: CliNodeOperations) => ({
+  unlinkPullRequest: (input: PrUnlinkParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      prUnlinkParametersSchema,
+      (client, parameters, options) =>
+        client.unlinkPullRequest(parameters, options),
+      { commandId: input.commandId },
+    ),
   watchPullRequest: (input: PrWatchParameters) =>
     node.runValidatedNodeOperation(
       input,
@@ -69,12 +83,13 @@ const pullRequestClient = (node: CliNodeOperations) => ({
 
 /**
  * GitHub through the public SDK: a Connection the operator creates, shows and
- * revokes, and a Session's pull request linked, read and watched. A change
+ * revokes, and a Session's pull request linked, read, watched and unlinked. A change
  * carries its command ID, so an unknown outcome names what to reconcile.
  */
 export const makeGithubCliClient = (node: CliNodeOperations) => ({
   ...connectionClient(node),
   ...pullRequestClient(node),
+  ...linkChangeClient(node),
 });
 
 export type GithubCliDependencies = ReturnType<typeof makeGithubCliClient>;

@@ -10,17 +10,20 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 const maximumDeclarationBytes = 256 * 1024;
 /**
  * Bytes of declarations one package export may reach: the package entry
- * measured 2,186,825 B with the harness install, Project page and code host
- * list scopes, the synced Skills of `session.show`, `session.pin`,
- * `session.search` and `session.unarchive`, plus 8 KiB. The Project page
- * contract names its Page and block types instead of expanding them in
- * every result (73 KB down to 15 KB), and the code host
+ * measured 2,170,544 B with the harness install, Project page and code host
+ * list scopes, the synced Skills of `session.show` and `session.pin`, plus
+ * 8 KiB. The Project page contract names its Page and block types instead of
+ * expanding them in every result (73 KB down to 15 KB), and the code host
  * results name their access, item and freshness types the same way;
- * `session.pin`'s and `session.unarchive`'s results expand the Session as
- * every Session result does.
+ * `session.pin`'s result expands the Session as every Session result does.
+ * With `session.search`, linking and unlinking a Session's pull requests
+ * (T3 row 13) measures 2,184,011 B: the `pr.unlink` descriptor, the `pulls`
+ * Session tool projections and the address and summary contract types.
+ * `session.unarchive` on top of it measures 2,193,071 B: its result expands
+ * the Session as every Session result does.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_186_825 + 8 * 1024;
+const maximumGraphBytes = 2_193_071 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
