@@ -1,4 +1,8 @@
 import {
+  detectedReadinessOf,
+  EXECUTOR_READINESS,
+} from "@maiaos/client-core/status-tone";
+import {
   sessionAcceptsModel,
   sessionEffortLevels,
   sessionPermissionModes,
@@ -84,6 +88,43 @@ const connectionFor = (
   return system ?? own.find(({ state }) => state === "enabled") ?? own[0];
 };
 
+/** Where the CLI stands with Maia, in the words and tone the CLI and Settings show. */
+const statusOf = (
+  found: Detected,
+  connection: ConnectionRecord | undefined,
+  blocked: string | undefined,
+) =>
+  EXECUTOR_READINESS[
+    detectedReadinessOf(
+      found,
+      connection === undefined
+        ? undefined
+        : {
+            signedOut: connection.usage?.unavailable?.reason === "signed_out",
+            usable: blocked === undefined,
+          },
+    )
+  ];
+
+/** Where the executor's CLI stands, and why no new Session can start on it now. */
+const standingOf = (
+  found: Detected | undefined,
+  connection: ConnectionRecord | undefined,
+  now: number,
+): Pick<PickerExecutorOffer, "status" | "unavailable"> => {
+  const blocked =
+    connection === undefined ? undefined : connectionBlock(connection, now);
+  const unavailable =
+    detectedBlock(found) ??
+    (connection === undefined ? "No account set up" : blocked);
+  return {
+    ...(found === undefined
+      ? {}
+      : { status: statusOf(found, connection, blocked) }),
+    ...(unavailable === undefined ? {} : { unavailable }),
+  };
+};
+
 const vendorOffer = (
   id: string,
   sources: PickerSources,
@@ -92,11 +133,6 @@ const vendorOffer = (
     ({ executor }) => executor === id,
   );
   const connection = connectionFor(id, sources, found);
-  const unavailable =
-    detectedBlock(found) ??
-    (connection === undefined
-      ? "No account set up"
-      : connectionBlock(connection, sources.now));
   return {
     ...(sessionAcceptsModel(id) ? { anyModel: true as const } : {}),
     efforts: sessionEffortLevels(id),
@@ -111,7 +147,7 @@ const vendorOffer = (
     ...(connection === undefined
       ? {}
       : { connectionId: connection.connectionId }),
-    ...(unavailable === undefined ? {} : { unavailable }),
+    ...standingOf(found, connection, sources.now),
   };
 };
 

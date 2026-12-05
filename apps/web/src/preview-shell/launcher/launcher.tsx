@@ -18,7 +18,12 @@ import {
 import { keyLabelOf } from "../frame";
 
 import { FILTER_HINTS } from "./filters";
-import { messageGroupOf, searchTextOf, segmentsOf } from "./messages";
+import {
+  messageGroupOf,
+  nodeGroupOf,
+  searchTextOf,
+  segmentsOf,
+} from "./messages";
 import {
   defaultPickOf,
   type LauncherGroup,
@@ -246,7 +251,10 @@ const useSelection = ({
   const groups = [
     ...ranked,
     ...(found.status === "ready"
-      ? messageGroupOf(items, ranked, found.hits)
+      ? [
+          ...messageGroupOf(items, ranked, found.hits),
+          ...nodeGroupOf(found.hits, found.silent),
+        ]
       : []),
   ];
   const rows = groups.flatMap((group) => group.items);

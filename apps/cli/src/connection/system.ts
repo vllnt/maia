@@ -1,6 +1,6 @@
 import {
+  detectedReadinessOf,
   EXECUTOR_READINESS,
-  executorReadinessOf,
 } from "@maiaos/client-core/status-tone";
 import {
   type ConnectionDetectResult,
@@ -161,15 +161,12 @@ const upkeepText = ({ upkeep }: DetectedExecutor): readonly string[] => {
 const readinessText = (item: DetectedExecutor, color: boolean): string => {
   const { label, tone } =
     EXECUTOR_READINESS[
-      executorReadinessOf({
-        ...(item.connection === undefined
-          ? {}
-          : { account: { usable: item.connection.state === "enabled" } }),
-        approved: item.executableApproved,
-        customEndpoint: item.auth === "custom-endpoint",
-        installed: item.binary.found,
-        updateAvailable: item.upkeep?.proposal?.kind === "update-available",
-      })
+      detectedReadinessOf(
+        item,
+        item.connection === undefined
+          ? undefined
+          : { usable: item.connection.state === "enabled" },
+      )
     ];
   return toneText(label, tone, color);
 };

@@ -1,3 +1,4 @@
+import { EXECUTOR_READINESS } from "@maiaos/client-core/status-tone";
 import { cn } from "@vllnt/ui";
 
 import { asciiBar } from "../../ascii";
@@ -15,6 +16,7 @@ import {
   cliNameOf,
   type ConnectionRecord,
   countText,
+  type DetectedCli,
   ExecutorMark,
   formatInstant,
   GapItem,
@@ -165,37 +167,82 @@ export const executorsOf = (connections: readonly ConnectionRecord[]) =>
     };
   });
 
+/** One CLI's line: its mark and name, a fact beside the name, and its status when the Node detected it. */
+const CliItem = ({
+  kind,
+  meta,
+  name,
+  readiness,
+}: {
+  readonly kind: ConnectionRecord["executor"];
+  readonly meta: string;
+  readonly name: string;
+  readonly readiness?: DetectedCli["readiness"];
+}) => (
+  <Item className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <ExecutorMark kind={kind} />
+    <p className={cn("min-w-0 flex-1 truncate", ROW_TEXT, MEDIUM, PRIMARY)}>
+      {name}
+    </p>
+    <span className={cn(META_TEXT, SECONDARY)}>{meta}</span>
+    {readiness === undefined ? null : (
+      <StatusChip tone={EXECUTOR_READINESS[readiness].tone}>
+        {EXECUTOR_READINESS[readiness].label}
+      </StatusChip>
+    )}
+  </Item>
+);
+
 /**
- * The CLIs Sessions can run on, read from the accounts: a CLI with no
- * account is not in that read, so the page names the CLI line that lists
- * every CLI the Node detected.
+ * The CLIs Sessions can run on: each one the Node detected with its status
+ * (green ready, yellow an update or something to settle, red missing or
+ * signed out), then the other CLIs and gateways that have an account.
  */
 export const ExecutorsSection = ({
   data,
 }: {
   readonly data: WithParts<"connections">;
 }) => {
-  const executors = executorsOf(data.connections);
+  const clis = data.clis ?? [];
+  const detected = new Set(clis.map(({ executorId }) => executorId));
+  const others = executorsOf(
+    data.connections.filter(
+      ({ executorId }) => executorId === undefined || !detected.has(executorId),
+    ),
+  );
+  const accountsOf = (id: string) =>
+    executorsOf(
+      data.connections.filter(({ executorId }) => executorId === id),
+    )[0];
   return (
-    <Block count={executors.length} title="CLIs with an account">
+    <Block count={clis.length + others.length} title="Coding CLIs">
       <ItemList>
-        {executors.map(({ accounts, enabled, executor, name }) => (
-          <Item className="flex items-center gap-x-3" key={executor}>
-            <ExecutorMark kind={executor} />
-            <p
-              className={cn(
-                "min-w-0 flex-1 truncate",
-                ROW_TEXT,
-                MEDIUM,
-                PRIMARY,
-              )}
-            >
-              {name}
-            </p>
-            <span className={cn(META_TEXT, SECONDARY)}>
-              {countText(accounts, "account", "accounts")}, {String(enabled)} on
-            </span>
-          </Item>
+        {clis.map(({ executorId, kind, name, readiness, version }) => {
+          const own = accountsOf(executorId);
+          return (
+            <CliItem
+              key={executorId}
+              kind={kind}
+              meta={[
+                version,
+                own === undefined
+                  ? "no account"
+                  : `${countText(own.accounts, "account", "accounts")}, ${String(own.enabled)} on`,
+              ]
+                .filter((part) => part !== undefined)
+                .join(" · ")}
+              name={name}
+              readiness={readiness}
+            />
+          );
+        })}
+        {others.map(({ accounts, enabled, executor, name }) => (
+          <CliItem
+            key={executor}
+            kind={executor}
+            meta={`${countText(accounts, "account", "accounts")}, ${String(enabled)} on`}
+            name={name}
+          />
         ))}
       </ItemList>
     </Block>

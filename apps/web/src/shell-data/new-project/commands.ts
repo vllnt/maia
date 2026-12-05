@@ -7,6 +7,8 @@ import type {
   ProjectDraft,
 } from "../../preview-shell/new-project";
 
+import { listContainers } from "..";
+
 /** Registers a Git repository as a Project (`project.register`); the Node answers with its receipt and primary Workspace. */
 export const registerRepository = (input: {
   readonly name: string;
@@ -24,19 +26,12 @@ export const registerRepository = (input: {
     ),
   );
 
-/** The rows of `container.index.list` the shell reads, as its snapshot does. */
-const INDEX_PAGE_ROWS = 500;
-
-/** The container that groups `projectId`, from the Node's index; none when the read fails or lists it in none. */
+/** The container that groups `projectId`, from every page of the Node's index, as the snapshot reads it; none when the read fails or lists it in none. */
 const homeOf = (projectId: string) =>
-  readNode((client, options) =>
-    client.listContainerIndex({ limit: INDEX_PAGE_ROWS }, options),
-  ).pipe(
-    Effect.map(({ items }) =>
+  listContainers.pipe(
+    Effect.map((containers) =>
       Option.fromNullishOr(
-        items.find(({ projects }) =>
-          projects.some(({ id }) => id === projectId),
-        )?.container.id,
+        containers.find(({ projectIds }) => projectIds.includes(projectId))?.id,
       ),
     ),
     Effect.orElseSucceed(Option.none<string>),

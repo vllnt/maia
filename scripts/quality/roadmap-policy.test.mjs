@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import test from "node:test";
 
 import { repositoryRoot } from "../dev/environment.mjs";
+import { renderRoadmap } from "../lib/roadmap.mjs";
 
 import { checkRoadmap, sliceColumns } from "./roadmap-policy.mjs";
 
@@ -16,10 +15,8 @@ const dependent =
   "| A2 | Slice | `cmd` exits 0 | 1 receipt | a stale revision is refused | A1, D-228, Q4 | consequential | agents | Blocked (owner action) |";
 
 void test("the repository roadmap gives every slice a full definition of done", () => {
-  assert.deepEqual(
-    checkRoadmap(readFileSync(join(repositoryRoot, "ROADMAP.md"), "utf8")),
-    [],
-  );
+  const { locate, text } = renderRoadmap(repositoryRoot);
+  assert.deepEqual(checkRoadmap(text, locate), []);
 });
 
 void test("complete rows pass", () => {
@@ -71,12 +68,12 @@ void test("a repeated ID and a table with old columns fail", () => {
   );
   assert.deepEqual(findings, [
     "ROADMAP.md:8: a slice table needs the columns | ID | Slice | Check | KPI target | Failure path | Depends | Mutation | Lane | State |",
-    "ROADMAP.md:6: A1 repeats the slice on line 5",
+    "ROADMAP.md:6: A1 repeats the slice of ROADMAP.md:5",
   ]);
 });
 
 void test("a roadmap with no slice table fails closed", () => {
   assert.deepEqual(checkRoadmap("# Roadmap\n"), [
-    "ROADMAP.md: no slice table found",
+    "roadmap: no slice table found",
   ]);
 });

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { renderRoadmap } from "../lib/roadmap.mjs";
 import { entryField } from "../lib/test-quarantine.mjs";
 
 import { runGit } from "./change-scope.mjs";
@@ -15,7 +16,7 @@ import { defaultBase } from "./check-changed.mjs";
  * tests print a listed test that fails on its listed host and do not block on
  * it. The check: every entry names its test as `<file> > <name>` with the
  * file tracked, a host (a `process.platform` value), a reason and the
- * ROADMAP.md row that fixes it; and the list never grows, so an entry the
+ * roadmap row that fixes it; and the list never grows, so an entry the
  * base's list lacks fails. A base without the file accepts every entry.
  */
 
@@ -75,7 +76,7 @@ const rulesFor = (entry, { exists, rows }, before) => [
   [entry.reason === "", "reason is missing"],
   [
     !rows.has(entry.row),
-    `row "${entry.row}" is not a row of ROADMAP.md; name the row that fixes the test`,
+    `row "${entry.row}" is not a row of the roadmap; name the row that fixes the test`,
   ],
   [
     before !== undefined && !before.has(keyOf(entry)),
@@ -103,7 +104,7 @@ export const checkKnownFailures = (input) => {
   );
 };
 
-/** The IDs of the ROADMAP.md table rows. @param {string} text */
+/** The IDs of the roadmap's table rows. @param {string} text the whole roadmap */
 export const roadmapRows = (text) =>
   new Set(
     [...text.matchAll(/^\| ([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*) \|/gmu)]
@@ -154,7 +155,7 @@ const checkAgainst = (base, readable) => {
     ...(baseEntries === undefined ? {} : { baseEntries }),
     entries,
     exists: (path) => existsSync(join(repositoryRoot, path)),
-    rows: roadmapRows(readFileSync(join(repositoryRoot, "ROADMAP.md"), "utf8")),
+    rows: roadmapRows(renderRoadmap(repositoryRoot).text),
   });
   findings.forEach((finding) => {
     console.error(finding);

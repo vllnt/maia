@@ -4,6 +4,7 @@ import { join } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { renderRoadmap } from "../lib/roadmap.mjs";
 
 /**
  * Add-a-harness check (H7): each registered executor holds every point that
@@ -38,7 +39,7 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
  * the executor, the point, the roadmap row that closes it and why. An entry
  * that excuses nothing fails, so a point that lands forces its entry out: an
  * entry fails when its point exists, when its executor has no registration,
- * when its row has no place in ROADMAP.md, or when it repeats another. A new
+ * when its row has no place in the roadmap, or when it repeats another. A new
  * entry shows in the diff of the data file. Each open gap prints on every run,
  * so a pass never hides one. A `fixtures` entry may name the `scenarios` it
  * excuses: every other scenario then needs its fixture, and a named scenario
@@ -198,7 +199,10 @@ const readFacts = (root) => {
 const roadmapRows = (root) =>
   new Set(
     [
-      ...(readText(root, ROADMAP) ?? "").matchAll(/^\| ([A-Z][\w-]*) \|/gmu),
+      ...(existsSync(join(root, ROADMAP))
+        ? renderRoadmap(root).text
+        : ""
+      ).matchAll(/^\| ([A-Z][\w-]*) \|/gmu),
     ].map((match) => match[1] ?? ""),
   );
 
@@ -385,7 +389,10 @@ const gapProblem = (gap, repeated, { executors, missing, rows, scenarios }) => {
       `the check holds no ${gap.point} point for it`,
     ],
     [repeated, "it repeats an earlier entry"],
-    [!rows.has(gap.closedBy), `row ${gap.closedBy} has no place in ROADMAP.md`],
+    [
+      !rows.has(gap.closedBy),
+      `row ${gap.closedBy} has no place in the roadmap`,
+    ],
     [
       lacking === undefined,
       "the point exists, so remove this entry; the list only shrinks",

@@ -4,7 +4,9 @@ import {
   expectNoHorizontalOverflow,
   expectNoSeriousViolations,
   expectQuiet,
+  isMobile,
   openIn,
+  projectUrl,
   shotOf,
   THEMES,
   urlOf,
@@ -48,7 +50,7 @@ const PAGES = [
       // The test Node has no Claude Code on its PATH and an approved stand-in Codex with an account.
       const rows = page.getByRole("region", { name: /Connect executors/u });
       await expect(
-        rows.locator('[data-tone="off"]', { hasText: "Not installed" }),
+        rows.locator('[data-tone="broken"]', { hasText: "Not installed" }),
       ).toBeVisible();
       await expect(
         rows.locator('[data-tone="ok"]', { hasText: "Ready" }),
@@ -69,6 +71,14 @@ const PAGES = [
           level: 1,
           name: "CLIs and accounts",
         }),
+      ).toBeVisible();
+      // `connection.detect` with upkeep: Claude Code is missing, the stand-in Codex is ready.
+      const clis = page.getByRole("region", { name: /Coding CLIs/u });
+      await expect(
+        clis.locator('[data-tone="broken"]', { hasText: "Not installed" }),
+      ).toBeVisible({ timeout: 20_000 });
+      await expect(
+        clis.locator('[data-tone="ok"]', { hasText: "Ready" }),
       ).toBeVisible();
     },
     path: "/settings/clis",
@@ -119,5 +129,33 @@ test.describe(
         });
       }),
     );
+  },
+);
+
+test.describe(
+  "the start picker shows each executor's status",
+  { tag: "@flow:session-picker" },
+  () => {
+    test("the stand-in Codex, the one executor the test Node registers, is green and ready", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await openIn(page, await projectUrl("web", "/s/new"));
+      await page
+        .getByRole("button", {
+          name: /Change machine, executor, model or effort/u,
+        })
+        .first()
+        .click();
+      const choices = isMobile(page)
+        ? page.getByRole("dialog", { name: "What this Session runs on" })
+        : page.getByRole("menu", { name: /^Runs on/u });
+      await expect(
+        choices.locator('[data-tone="ok"]', { hasText: "Ready" }),
+      ).toBeVisible({ timeout: 20_000 });
+      await expectNoHorizontalOverflow(page);
+      await shotOf(page, "start-picker-executors", "light");
+      expectQuiet(watched);
+    });
   },
 );

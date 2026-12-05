@@ -253,3 +253,42 @@ void test("a Promise client, which has no typed call here, refuses a batch that 
       error instanceof MaiaClientError && error.code === "invalid_request",
   );
 });
+
+void test("a Project's Workspace past the first page of its list is found by its ID", async () => {
+  const asked: (string | undefined)[] = [];
+  const first = Array.from({ length: 100 }, (_, index) =>
+    workspace(`workspace_${String(index).padStart(3, "0")}`),
+  );
+  const node = makeNode();
+  const client: SessionCreationEffectClient = {
+    ...node.client,
+    listWorkspaces: (parameters) => {
+      asked.push(parameters.afterCursor);
+      return Effect.succeed(
+        workspaceListResultSchema.parse(
+          parameters.afterCursor === "100"
+            ? {
+                items: [workspace("workspace_late")],
+                method: "workspace.list",
+              }
+            : { items: first, method: "workspace.list", nextCursor: "100" },
+        ),
+      );
+    },
+  };
+  const planned = await Effect.runPromise(
+    planSessionCreationWith(
+      client,
+      {
+        projectId: "project_app",
+        session: {},
+        split: "whole",
+        text: "Fix the build.",
+        workspaceId: "workspace_late",
+      },
+      ids(),
+    ),
+  );
+  assert.equal(planned.workspaceId, "workspace_late");
+  assert.deepEqual(asked, ["0", "100"]);
+});

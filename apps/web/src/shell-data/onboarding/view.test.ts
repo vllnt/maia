@@ -221,6 +221,29 @@ describe("the Executors step", () => {
     ]);
   });
 
+  it("reads a CLI signed out, in red, when its own status or its account's last read says so", () => {
+    const enabled = records(connectionRecord("conn_claude", "claude"));
+    const refused = records(
+      connectionRecord("conn_claude", "claude", {
+        usage: {
+          checkedAt: AT,
+          unavailable: { reason: "signed_out" },
+          windows: [],
+        },
+      }),
+    );
+    const readiness = (
+      result: ConnectionDetectResult,
+      accounts: typeof enabled,
+    ) => executorRowsOf(result, accounts, NOW).map((row) => row.readiness);
+    expect(readiness(detection({ auth: "none" }), enabled)).toEqual([
+      "signed-out",
+      "not-installed",
+    ]);
+    expect(readiness(detection({}), refused)[0]).toBe("signed-out");
+    expect(readiness(detection({}), enabled)[0]).toBe("ready");
+  });
+
   it("names the CLI line that plans approving each installed CLI not approved yet, and none for one approved or missing", () => {
     const unapproved = detection({ executableApproved: false });
     const [claude] = unapproved.executors;

@@ -1,12 +1,8 @@
+import { MAX_LIST_PAGES } from "@maiaos/sdk/browser/effect";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
-import {
-  concerns,
-  Connection,
-  makeConnection,
-  MAX_LIST_PAGES,
-} from "../connection";
+import { concerns, Connection, makeConnection } from "../connection";
 import {
   fakePage,
   listed,

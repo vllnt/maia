@@ -5,20 +5,20 @@ description: The four status colours Maia uses on every screen and in the CLI, w
 
 Status: Source candidate. The web app, which the Desktop and mobile apps
 host, draws every status from these four colours. Settings, onboarding,
-Routines and the Session list take them from one shared mapping, and the
-other screens move to it as they change. In the CLI, `maia connection
+the Session start picker, Routines and the Session list take them from
+one shared mapping, and the other screens move to it as they change. In the CLI, `maia connection
 detect` colours its status words; other commands print them without
 colour.
 
 Every status in Maia shows as a word with a mark in front of it. The word
 says what is true; the colour repeats it so a list reads at a glance.
 
-| Colour | Means             | Examples                                                                                                          |
-| ------ | ----------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Green  | Working with Maia | A coding CLI that is ready, an account that is on, a Node that is ready, a finished turn, an active Routine       |
-| Yellow | Waiting on you    | A CLI found but not approved, no account, signed out, an update available, a paused Routine, a question to answer |
-| Red    | Broken            | A failed install, an unreachable or failed Node, an expired approval or sign-in                                   |
-| Gray   | Absent or off     | Not installed, stopped, disabled, cancelled, not known, a CLI Maia does not run Sessions on yet                   |
+| Colour | Means             | Examples                                                                                                    |
+| ------ | ----------------- | ----------------------------------------------------------------------------------------------------------- |
+| Green  | Working with Maia | A coding CLI that is ready, an account that is on, a Node that is ready, a finished turn, an active Routine |
+| Yellow | Waiting on you    | A CLI found but not approved, no account, an update available, a paused Routine, a question to answer       |
+| Red    | Broken            | A coding CLI missing or signed out, a failed install, an unreachable or failed Node, an expired approval    |
+| Gray   | Absent or off     | Stopped, disabled, cancelled, not known, a CLI Maia does not run Sessions on yet                            |
 
 Work in motion, such as a Session that is starting or running or a Node
 that is updating, shows the text spinner and no colour.
@@ -30,19 +30,27 @@ help after a failure".
 ## Coding CLIs
 
 Each supported coding CLI (Claude Code and Codex) shows the one fact you act
-on next, most blocking first:
+on next, most blocking first: green when it is ready, yellow when an
+update is out or you have something else to settle, red when it is
+missing, signed out or cannot start.
 
 | Status                    | Colour |
 | ------------------------- | ------ |
-| Not installed             | Gray   |
+| Not installed             | Red    |
 | Found, not approved       | Yellow |
 | Cannot start              | Red    |
+| Signed out                | Red    |
 | Needs an endpoint account | Yellow |
 | No account                | Yellow |
-| Signed out                | Yellow |
 | Account off               | Yellow |
 | Update available          | Yellow |
 | Ready                     | Green  |
+
+A CLI is signed out when its own status reports no sign-in, or when the
+vendor refused its account's last usage read for lack of one. Settings ›
+CLIs and accounts, onboarding, the Session start picker and `maia
+connection detect` show the same status; the machine page colours each
+executor's sign-in the same way.
 
 Other coding CLIs that Maia finds on the machine stay gray, with "Found" or
 "Not found": Maia does not run Sessions on them yet.

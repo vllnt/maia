@@ -72,8 +72,9 @@ imported by the [Maia site](https://maia-os.vllnt.com/en/docs) per release tag;
 `CHANGELOG.md` sits at the root (D-242). When your change needs new or changed
 user-facing text, update the page in `docs/` in the same pull request. Put a
 decision that outlives the task under `### Decision` in the pull request body.
-The roadmap is [`ROADMAP.md`](./ROADMAP.md): a pull request that changes a
-slice's status updates it in the same pull request.
+The roadmap is [`ROADMAP.md`](./ROADMAP.md), one file per row under
+[`roadmap/`](./roadmap): a pull request that changes a slice's status updates
+its row file in the same pull request.
 Developer rules are pages under `docs/contributing/`: [development](./docs/contributing/development.mdx),
 [testing](./docs/contributing/testing.mdx), [Effect](./docs/contributing/effect.mdx),
 [source organization](./docs/contributing/source-organization.mdx) and

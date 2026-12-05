@@ -4,6 +4,7 @@ import {
   MESSAGE_ROW_LIMIT,
   messageGroupOf,
   type MessageHit,
+  nodeGroupOf,
   searchTextOf,
   segmentsOf,
 } from "./messages";
@@ -92,6 +93,74 @@ describe("what the launcher finds by what was said in a Session", () => {
       many.map(({ id }) => hit(id.replace("session:", ""), "a rollout")),
     );
     expect(group[0]?.items).toHaveLength(MESSAGE_ROW_LIMIT);
+  });
+});
+
+const STUDIO = { key: "remote:studio", label: "studio" };
+
+describe("what the launcher lists of the host's other Nodes", () => {
+  it("lists another Node's Session with the snippet, then the Node and the Session's title, and opens it on that Node", () => {
+    const [group] = nodeGroupOf(
+      [{ ...hit("sb", "lemur only on b"), node: STUDIO, title: "Lemur" }],
+      [],
+    );
+    expect(group?.id).toBe("nodes");
+    expect(group?.label).toBe("On other Nodes");
+    expect(group?.items).toEqual([
+      {
+        id: "node:remote:studio:session:sb",
+        keywords: [],
+        kind: "session",
+        matches: [{ end: 4, start: 0 }],
+        shortcut: [],
+        subtitle: "studio · Lemur",
+        target: {
+          kind: "open-on-node",
+          nodeKey: "remote:studio",
+          sessionId: "sb",
+        },
+        title: "lemur only on b",
+      },
+    ]);
+  });
+
+  it("names a Node that did not answer in a row of its own, after the hits, which the group's cap never hides", () => {
+    const many = Array.from({ length: MESSAGE_ROW_LIMIT + 2 }, (_, index) => ({
+      ...hit(`m${String(index)}`, "a lemur"),
+      node: STUDIO,
+    }));
+    const [group] = nodeGroupOf(many, [
+      { key: "remote:quiet", label: "quiet", reason: "No answer." },
+    ]);
+    expect(group?.items[0]?.id).toBe("node:remote:studio:session:m0");
+    expect(group?.items.at(-1)).toEqual({
+      id: "node:remote:quiet:silent",
+      keywords: [],
+      kind: "action",
+      shortcut: [],
+      subtitle: "No answer.",
+      target: { kind: "open-on-node", nodeKey: "remote:quiet" },
+      title: "quiet did not answer",
+    });
+    expect(group?.items).toHaveLength(MESSAGE_ROW_LIMIT + 1);
+  });
+
+  it("lists nothing for the page's own hits, and the page's group never lists another Node's", () => {
+    const own = hit("s2", "the rollout");
+    const elsewhere = { ...hit("s2", "the rollout"), node: STUDIO };
+    expect(nodeGroupOf([own], [])).toEqual([]);
+    expect(messageGroupOf(ITEMS, [], [elsewhere])).toEqual([]);
+  });
+
+  it("lists another Node's Session once, at its first hit", () => {
+    const [group] = nodeGroupOf(
+      [
+        { ...hit("sb", "first lemur"), node: STUDIO },
+        { ...hit("sb", "second lemur"), node: STUDIO },
+      ],
+      [],
+    );
+    expect(group?.items.map(({ title }) => title)).toEqual(["first lemur"]);
   });
 });
 

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import {
   chmod,
   mkdir,
@@ -16,6 +17,13 @@ import { it } from "@effect/vitest";
 import { EXECUTOR_HOST_ERROR_CODES } from "@maiaos/protocol";
 import { Effect, FileSystem } from "effect";
 import { expect } from "vitest";
+
+import type { UserNamespaceSources } from "../../harness/sandbox-host/index.js";
+import {
+  BUBBLEWRAP_PATH,
+  normalizeProcessLaunch,
+  type ProcessResourceLaunchRequest,
+} from "../../runtime/process/resource/contract/index.js";
 
 import { sessionWorktreePolicy } from "./policy.js";
 import {
@@ -36,6 +44,22 @@ const launch = {
   temporaryDirectory: "/node/tmp",
   worktreeRoot: "/work/tree",
 };
+
+/** No sysctl and no AppArmor profiles: user namespaces read as open, whatever the test host's are. */
+const OPEN_NAMESPACES: UserNamespaceSources = {
+  profiles: "/nonexistent/maia-apparmor-profiles",
+  restrictSysctl: "/nonexistent/maia-restrict-sysctl",
+};
+
+/** A stand-in bubblewrap the test user owns, on a host with open user namespaces unless the test names others. */
+const standIn = (
+  bwrapPath: string,
+  userNamespaces: UserNamespaceSources = OPEN_NAMESPACES,
+) => ({
+  bwrapOwner: process.getuid?.() ?? -1,
+  bwrapPath,
+  userNamespaces,
+});
 
 /** A folder with a stand-in `bwrap` when asked, and folders to hide beside it. */
 const pathFolder = (withBwrap: boolean) =>
@@ -62,7 +86,7 @@ it.effect(
 
       const { arguments_, executable, filesystem } =
         yield* bubblewrapContainment({
-          bwrapPath: join(folder, "bwrap"),
+          ...standIn(join(folder, "bwrap")),
           fileSystem,
           hidden: [join(folder, "home"), join(folder, "state")],
         })(launch);
@@ -121,7 +145,7 @@ it.effect(
       const folder = yield* pathFolder(true);
 
       const { arguments_ } = yield* bubblewrapContainment({
-        bwrapPath: join(folder, "bwrap"),
+        ...standIn(join(folder, "bwrap")),
         fileSystem,
         hidden: [],
       })({ ...launch, gitCommonReadable: false, readOnlyWorktree: true });
@@ -149,7 +173,7 @@ it.effect(
       const folder = yield* pathFolder(true);
 
       const { arguments_ } = yield* bubblewrapContainment({
-        bwrapPath: join(folder, "bwrap"),
+        ...standIn(join(folder, "bwrap")),
         fileSystem,
         hidden: [
           join(folder, "home", "nested"),
@@ -179,7 +203,7 @@ it.effect(
       const folder = yield* pathFolder(true);
 
       const { arguments_ } = yield* bubblewrapContainment({
-        bwrapPath: join(folder, "bwrap"),
+        ...standIn(join(folder, "bwrap")),
         fileSystem,
         hidden: [],
       })({ ...launch, gitCommonReadable: false });
@@ -236,7 +260,7 @@ it.effect(
       const refused = yield* Effect.forEach(["bwrap", "linked-bwrap"], (name) =>
         Effect.flip(
           bubblewrapContainment({
-            bwrapPath: join(folder, name),
+            ...standIn(join(folder, name)),
             fileSystem,
             hidden: [],
           })(launch),
@@ -469,7 +493,10 @@ it.effect(
     }),
 );
 
-it.effect(
+/** Linux's /proc, whose links lead out of the worktree; macOS has none, so a link there names nothing. */
+const procLinks = existsSync("/proc/self/cwd");
+
+it.effect.skipIf(!procLinks)(
   "refuses a link into /proc, a folder link into /proc, and a path through .. that reaches it",
   () =>
     Effect.gen(function* () {
@@ -547,4 +574,141 @@ it.effect("refuses a file over the size the confirmation hashes whole", () =>
 
     expect(refused.code).toBe("path_invalid");
   }),
+);
+
+it.effect(
+  "refuses a bubblewrap root does not own, or that another user can write, naming the fix",
+  () =>
+    Effect.gen(function* () {
+      const folder = yield* pathFolder(true);
+      const bwrapPath = join(folder, "bwrap");
+
+      const notRoot = yield* Effect.flip(
+        bubblewrapContainment({
+          ...standIn(bwrapPath),
+          bwrapOwner: 0,
+          fileSystem,
+          hidden: [],
+        })(launch),
+      );
+      yield* Effect.promise(() => chmod(bwrapPath, 0o777));
+      const writable = yield* Effect.flip(
+        bubblewrapContainment({
+          ...standIn(bwrapPath),
+          fileSystem,
+          hidden: [],
+        })(launch),
+      );
+
+      [notRoot, writable].forEach((refused) => {
+        expect(refused.code).toBe(EXECUTOR_HOST_ERROR_CODES.bubblewrap);
+        expect(refused.message).toContain(`${bwrapPath} is not owned by root`);
+      });
+    }),
+);
+
+/** A sysctl file and a profiles folder, as the kernel shows them. */
+const kernelWith = (restrict: string, profiles: readonly string[]) =>
+  Effect.acquireRelease(
+    Effect.promise(async () => {
+      const folder = await mkdtemp(join(tmpdir(), "maia-userns-"));
+      await writeFile(join(folder, "restrict"), restrict);
+      await Promise.all(
+        profiles.map((name) =>
+          mkdir(join(folder, "profiles", name), { recursive: true }),
+        ),
+      );
+      await mkdir(join(folder, "profiles"), { recursive: true });
+      return {
+        folder,
+        sources: {
+          profiles: join(folder, "profiles"),
+          restrictSysctl: join(folder, "restrict"),
+        },
+      };
+    }),
+    ({ folder }) =>
+      Effect.promise(() => rm(folder, { force: true, recursive: true })),
+  );
+
+it.effect(
+  "refuses where the kernel withholds user namespaces from bubblewrap, naming the sysctl, and runs where a profile grants them",
+  () =>
+    Effect.gen(function* () {
+      const folder = yield* pathFolder(true);
+      const restricted = yield* kernelWith("1\n", []);
+      const granted = yield* kernelWith("1\n", ["bwrap.1"]);
+      const contain = (sources: UserNamespaceSources) =>
+        bubblewrapContainment({
+          ...standIn(join(folder, "bwrap"), sources),
+          fileSystem,
+          hidden: [],
+        })(launch);
+
+      const refused = yield* Effect.flip(contain(restricted.sources));
+      const admitted = yield* contain(granted.sources);
+
+      expect(refused.code).toBe(EXECUTOR_HOST_ERROR_CODES.userNamespaces);
+      expect(refused.message).toContain(
+        "kernel.apparmor_restrict_unprivileged_userns",
+      );
+      expect(admitted.executable).toBe(join(folder, "bwrap"));
+    }),
+);
+
+it.effect(
+  "builds the one argument vector the process policy runs in bubblewrap's own sandbox",
+  () =>
+    Effect.gen(function* () {
+      const folder = yield* pathFolder(true);
+      const contain = bubblewrapContainment({
+        ...standIn(join(folder, "bwrap")),
+        fileSystem,
+        hidden: [join(folder, "home"), join(folder, "state")],
+      });
+      const launches = yield* Effect.forEach(
+        [
+          launch,
+          { ...launch, gitCommonReadable: false },
+          { ...launch, gitCommonReadable: false, readOnlyWorktree: true },
+        ],
+        contain,
+      );
+
+      launches.forEach(({ arguments_ }) => {
+        const request: ProcessResourceLaunchRequest = {
+          arguments_,
+          environment: {},
+          executable: BUBBLEWRAP_PATH,
+          filesystem: "vendor-sandbox",
+          limits: {
+            maximumCpuTimeMilliseconds: 60_000,
+            maximumMemoryBytes: 512 * 1024 * 1024,
+            maximumProcessCount: 8,
+            maximumWallTimeMilliseconds: 60_000,
+          },
+          owner: {
+            commandId: "command_setup",
+            kind: "execution-command",
+            workspaceId: "workspace_01",
+          },
+          repositoryAuthority: {
+            gitCommonDevice: "1",
+            gitCommonDirectory: launch.gitCommonDirectory,
+            gitCommonInode: "3",
+            rootDevice: "1",
+            rootInode: "2",
+            rootPath: launch.worktreeRoot,
+          },
+          standardInput: "ignore",
+          streamLimits: {
+            maximumDataChunkBytes: 16 * 1024,
+            maximumPendingInputBytes: 1024,
+            maximumPendingOutputBytes: 256 * 1024,
+          },
+          workingDirectory: launch.worktreeRoot,
+        };
+        expect(normalizeProcessLaunch(request).state).toBe("valid");
+      });
+    }),
 );

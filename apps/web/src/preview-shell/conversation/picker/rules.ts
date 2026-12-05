@@ -1,3 +1,4 @@
+import type { StatusTone, StatusWords } from "@maiaos/client-core/status-tone";
 import {
   connectionModelIdSchema,
   SESSION_EFFORT_LEVELS,
@@ -48,6 +49,8 @@ export type PickerExecutorOffer = PickerExecutor & {
   readonly connectionOnly?: boolean;
   /** The vendor permission modes the protocol defines for it; empty or absent hides the Permission section. */
   readonly permissions?: readonly string[];
+  /** Where its CLI stands with Maia (`connection.detect`): absent when the Node did not say. */
+  readonly status?: StatusWords;
   /** Why no new Session can start on it now (signed out, not installed, usage limit), in one short line. */
   readonly unavailable?: string;
 };
@@ -84,8 +87,10 @@ export type PickerItem = {
   readonly leavesSandbox?: true;
   /** What a machine item shows: online state, load and executors. */
   readonly machine?: PickerMachineOffer;
-  /** Why the person cannot pick the item, in one short line. */
+  /** Why the person cannot pick the item, or its executor's status, in one short line. */
   readonly reason?: string;
+  /** The colour of an executor's line: its status tone, red when the machine lacks it. */
+  readonly tone?: StatusTone;
   readonly value: string;
 };
 
@@ -406,12 +411,16 @@ const itemOf = (
   on?: Machine,
 ): PickerItem => {
   const reason = unavailableReason(executor, on);
+  const lacks = on !== undefined && !on.executors.includes(executor.id);
+  const line = reason ?? executor.status?.label;
+  const tone = lacks ? "broken" : executor.status?.tone;
   return {
     checked,
     disabled: reason !== undefined,
     executorId: executor.id,
     label: executor.label,
-    ...(reason === undefined ? {} : { reason }),
+    ...(line === undefined ? {} : { reason: line }),
+    ...(tone === undefined ? {} : { tone }),
     value: executor.id,
   };
 };
