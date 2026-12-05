@@ -241,6 +241,13 @@ export const sessionHistoryMessageEffectSchema = Schema.Struct({
    * it carried none.
    */
   files: Schema.optional(turnAttachmentFileReferencesEffectSchema),
+  /**
+   * The Session whose turns a user message carried as a context handoff: the
+   * first turn of a fork or switch. `text` then holds the message the
+   * handoff ends with, without the source's turns, which that Session's own
+   * history holds. Absent on any other message.
+   */
+  handoffFrom: Schema.optional(id),
   /** The images a user message carried, such as a turn's attachments; absent when it carried none. */
   images: Schema.optional(
     Schema.Int.check(

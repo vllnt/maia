@@ -275,6 +275,27 @@ describe("discovery contracts", () => {
     ).toThrow();
   });
 
+  it("names the source Session of a user message that carried a context handoff, by its ID alone", () => {
+    expect(
+      sessionHistoryReadResultSchema.parse(
+        pageOf({
+          handoffFrom: "session_source",
+          role: "user",
+          text: "what next",
+        }),
+      ).messages[0]?.handoffFrom,
+    ).toBe("session_source");
+    ["", "session source", { sessionId: "session_source" }].forEach(
+      (handoffFrom) => {
+        expect(() =>
+          sessionHistoryReadResultSchema.parse(
+            pageOf({ handoffFrom, role: "user", text: "what next" }),
+          ),
+        ).toThrow();
+      },
+    );
+  });
+
   it("takes host authority and a permission mode for an adoption only together and per executor", () => {
     const base = {
       commandId: "command_01",

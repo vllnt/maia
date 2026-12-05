@@ -251,9 +251,13 @@ describe("durable session turns", () => {
       "Prompt for first",
     ]);
     expect(listed({ beforeTurnId: first ?? "" })).toEqual([]);
-    expect(
-      readRerunTurn(database, { sessionId, turnId: second ?? "" }),
-    ).toEqual({ id: second, inputText: "Prompt for second", sentFiles: false });
+    const rerun = readRerunTurn(database, { sessionId, turnId: second ?? "" });
+    expect(rerun).toMatchObject({
+      id: second,
+      inputText: "Prompt for second",
+      sentFiles: false,
+    });
+    expect(rerun?.handoffFrom).toBeNull();
     expect(readForkTurn(database, { sessionId })).toEqual({
       id: third,
       newest: true,
