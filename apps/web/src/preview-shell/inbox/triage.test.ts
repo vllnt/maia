@@ -65,9 +65,9 @@ const press = (key: string, typing = false) =>
   inboxKeyOf({ altKey: false, ctrlKey: false, key, metaKey: false, typing });
 
 describe("keys", () => {
-  it("maps j, k, u, Enter, d (done) and h (snooze), leaves the rest, and ignores typing", () => {
+  it("maps j, k, u, Enter, d (done), h (snooze) and e (archive), leaves the rest, and ignores typing", () => {
     expect(
-      ["j", "k", "U", "Enter", "d", "H", "e", "s"].map((key) => press(key)),
+      ["j", "k", "U", "Enter", "d", "H", "E", "s"].map((key) => press(key)),
     ).toEqual([
       "next",
       "previous",
@@ -75,7 +75,7 @@ describe("keys", () => {
       "open",
       "done",
       "snooze",
-      undefined,
+      "archive",
       undefined,
     ]);
     expect(press("u", true)).toBeUndefined();

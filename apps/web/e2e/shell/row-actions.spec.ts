@@ -40,9 +40,9 @@ type Bare = StackOf<Readonly<Record<"docs" | "web", BareProject>>>;
 const TITLE = "Fix the login form";
 const RENAMED = "Fix the login form on Safari";
 
-/** The Sessions the describe makes: one record, and two that ran a turn and wait in the Inbox. */
+/** The Sessions the describe makes: one record, and three that ran a turn and wait in the Inbox. */
 type Made = {
-  readonly finished: readonly [string, string];
+  readonly finished: readonly [string, string, string];
   readonly plain: string;
 };
 
@@ -117,6 +117,11 @@ const seedRows = async (stack: Bare): Promise<Made> => {
       await finished(stack, {
         key: "snooze",
         title: "Bump the lockfile",
+        workspaceId,
+      }),
+      await finished(stack, {
+        key: "archive",
+        title: "Tidy the README",
         workspaceId,
       }),
     ],
@@ -434,6 +439,38 @@ test.describe("Session row actions on a fresh Node", () => {
         )
         .toBe(true);
       record("Snooze an Inbox item", snooze.effort(), 3);
+      expectQuiet(watched);
+    },
+  );
+
+  test(
+    "an Inbox row archives its Session in one click",
+    { tag: "@flow:inbox" },
+    async ({ page }) => {
+      const { made, stack } = stackOf();
+      const watched = watchPage(page);
+      await openSignedIn(page, stack, "/inbox");
+      const title = "Tidy the README";
+      const row = page.getByRole("button", {
+        name: new RegExp(`${title}.*finished`, "u"),
+      });
+      await expect(row).toBeVisible();
+      const archive = stepsOf(page);
+      // A screen with hover shows the button on the row; a phone always shows it.
+      if (!isMobile(page)) await archive.hover(row);
+      await archive.click(
+        page.getByRole("button", { name: `Archive ${title}` }),
+      );
+      await expect(row).toHaveCount(0);
+      await expect(
+        page.getByRole("status").filter({ hasText: "Archived" }),
+      ).toContainText(title);
+      await expect
+        .poll(async () => marksOf(stack, made.finished[2]), {
+          timeout: 20_000,
+        })
+        .toMatchObject({ archived: true });
+      record("Archive a Session from the Inbox", archive.effort(), 1);
       expectQuiet(watched);
     },
   );
