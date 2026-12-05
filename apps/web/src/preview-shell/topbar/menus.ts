@@ -317,7 +317,7 @@ export const menusFor = (
   helpMenu(),
 ];
 
-/** The items of the `◉ Maia` menu, the same on every screen. */
+/** The items of the Maia menu, the same on every screen. */
 export const maiaMenu = (): readonly MenuItem[] => [
   command("about"),
   { href: settingsHref(), keys: [], kind: "link", label: "Settings" },
