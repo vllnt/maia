@@ -139,6 +139,49 @@ describe("host-authority rules", () => {
     ).toEqual([SESSION_ROLE_DENIED_ERROR_CODE, SESSION_ROLE_DENIED_ERROR_CODE]);
   });
 
+  it("lets the Node hand a host Session the answer it holds for that Session's cut-off question, and refuses every other Node prompt", async () => {
+    const answered = {
+      approvalId: "approval_1",
+      kind: "question",
+      sessionId: "s",
+      status: "answered",
+    };
+    const holding = (...held: readonly (typeof answered)[]) => ({
+      ...reader("none"),
+      approvals: { heldAnswers: Effect.succeed(held) },
+    });
+    const keptAnswer = "actor_node-automation_kept-answer_approval_1";
+    await Effect.runPromise(
+      requirePrompterForHostSession(holding(answered), "s", keptAnswer),
+    );
+    expect(
+      await Promise.all([
+        ...[
+          holding({ ...answered, sessionId: "other" }),
+          holding({ ...answered, status: "pending" }),
+          holding({ ...answered, kind: "command" }),
+          holding({ ...answered, approvalId: "approval_2" }),
+          holding(),
+          reader("none"),
+        ].map((database) =>
+          code(requirePrompterForHostSession(database, "s", keptAnswer)),
+        ),
+        ...[
+          "actor_node-automation_harness-updater_s",
+          "actor_node-automation_kept-answer_approval_1x",
+          "actor_node-automation_parent-wake_approval_1",
+          "actor_node-automation_pr-watcher_approval_1",
+          "actor_node-automation_routine-scheduler_approval_1",
+          "actor_node-automation_self-wake_approval_1",
+          "node",
+        ].map((actorId) =>
+          code(requirePrompterForHostSession(holding(answered), "s", actorId)),
+        ),
+        code(requireOperatorForHostSession(holding(answered), "s", keptAnswer)),
+      ]),
+    ).toEqual(Array.from({ length: 14 }, () => SESSION_ROLE_DENIED_ERROR_CODE));
+  });
+
   it("denies a coordinator on a host Session or its turn only", async () => {
     expect(await code(denyHostSession(reader("none"), "s"))).toBe(
       SESSION_ROLE_DENIED_ERROR_CODE,
