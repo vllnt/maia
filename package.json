@@ -44,6 +44,7 @@
     "dev:desktop:follow": "node scripts/dev/desktop-follow/desktop-follow.mjs",
     "dev:lab": "node scripts/dev/lab/lab.mjs",
     "dev:node": "node scripts/dev/node.mjs",
+    "dev:ports": "node scripts/dev/ports.mjs",
     "dev:remote": "node scripts/dev/remote-deploy.mjs",
     "dev:setup": "node scripts/dev/setup.mjs",
     "dev:web": "node scripts/dev/web.mjs",

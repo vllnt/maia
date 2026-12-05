@@ -198,10 +198,18 @@ const pressRow = (
   });
 
 describe("rowActionOf", () => {
-  it("maps R and F2 to rename, P pin, E archive, D done and H snooze", () => {
-    expect(["r", "F2", "P", "e", "d", "h"].map((key) => pressRow(key))).toEqual(
-      ["rename", "rename", "pin", "archive", "done", "snooze"],
-    );
+  it("maps R and F2 to rename, P pin, E archive, D done, H snooze and U restore", () => {
+    expect(
+      ["r", "F2", "P", "e", "d", "h", "u"].map((key) => pressRow(key)),
+    ).toEqual([
+      "rename",
+      "rename",
+      "pin",
+      "archive",
+      "done",
+      "snooze",
+      "restore",
+    ]);
   });
 
   it("leaves every other key and any modifier to the page", () => {

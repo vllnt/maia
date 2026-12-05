@@ -1,13 +1,17 @@
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
+  EXECUTOR_IDS,
   type LocalNodeRequestPayload,
   type LocalNodeSuccessResult,
+  MAX_SESSION_COMMANDS,
+  MAX_TURN_INPUT_BYTES,
   SESSION_COMMAND_REFUSED_ERROR_CODE,
   type SessionCommandConfirmResult,
   type SessionCommandListResult,
   type SessionCommandPreviewResult,
   type SessionCommandSendResult,
 } from "@maiaos/protocol";
-import { Clock, Effect } from "effect";
+import { Clock, Effect, FileSystem, Option } from "effect";
 
 import { canonicalJson, hash } from "../../canonical-json/index.js";
 import {
@@ -15,6 +19,11 @@ import {
   declaredCommands,
   refusedCommandMessage,
 } from "../../harness/registry/index.js";
+import {
+  listRepositoryCommands,
+  readRepositoryCommand,
+  repositoryCommandText,
+} from "../../repository-files/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -24,7 +33,7 @@ import {
   queueTurnRequest,
   type TurnRequestServices,
 } from "../turn/application/index.js";
-import { confirmedCommandText } from "../turn/storage/index.js";
+import { checkTurnText, confirmedCommandText } from "../turn/storage/index.js";
 
 type CommandRequest = Extract<
   LocalNodeRequestPayload,
@@ -44,7 +53,10 @@ type Bound = CommandParameters<"session.command.send">;
 
 export type SessionCommandServices = Omit<TurnRequestServices, "database"> & {
   readonly database: TurnRequestServices["database"] &
-    Pick<NodeDatabaseResource, "readSessionHarnessVersion">;
+    Pick<
+      NodeDatabaseResource,
+      "readSessionHarnessVersion" | "readSessionWorkingDirectory"
+    >;
 };
 
 /** The person at this Node: the CLI's and the confirmation's actor. */
@@ -61,11 +73,42 @@ const refused = (message: string) =>
 const conflict = (message: string) =>
   Effect.fail(makeNodeRuntimeError("storage_conflict", message));
 
+const nodeFiles = FileSystem.FileSystem.pipe(
+  Effect.provide(NodeFileSystem.layer),
+);
+
 /**
- * What the Session's executor declares now: its id, its transport, the
- * harness version the Session reported and the commands that version holds.
+ * A Claude Code Session's repository commands: each `.claude/commands` file
+ * of its working directory whose name no command of its executor takes.
+ * Claude loads no project settings under Maia, so it never finds them
+ * itself. Each is a prompt the Node sends as the Session's next message;
+ * none changes the harness itself, so none waits for a person to confirm it.
  */
-const declaredFor = Effect.fn("SessionCommand.declared")(function* (
+const repositoryCommandsOf = Effect.fn("SessionCommand.repositoryCommands")(
+  function* (
+    services: SessionCommandServices,
+    sessionId: string,
+    executor: string,
+  ) {
+    if (executor !== EXECUTOR_IDS.claudeCode) return [];
+    const root =
+      yield* services.database.readSessionWorkingDirectory(sessionId);
+    if (root === undefined) return [];
+    const native = new Set(
+      (services.executors === undefined
+        ? undefined
+        : declaredCommands(services.executors, executor)
+      )?.commands.map(({ name }) => name),
+    );
+    const names = yield* Effect.flatMap(nodeFiles, (files) =>
+      listRepositoryCommands(files, root),
+    );
+    return names.filter((name) => !native.has(name));
+  },
+);
+
+/** The Session's executor; a Session without one runs no command. */
+const executorOf = Effect.fn("SessionCommand.executor")(function* (
   services: SessionCommandServices,
   sessionId: string,
 ) {
@@ -78,32 +121,60 @@ const declaredFor = Effect.fn("SessionCommand.declared")(function* (
         "This node runs commands on a Session that has an executor.",
       ),
     );
+  return executor;
+});
+
+/**
+ * What the Session's executor declares now: its id, its transport, the
+ * harness version the Session reported and the commands that version holds,
+ * then a Claude Code Session's repository commands, named apart.
+ */
+const declaredFor = Effect.fn("SessionCommand.declared")(function* (
+  services: SessionCommandServices,
+  sessionId: string,
+) {
+  const executor = yield* executorOf(services, sessionId);
   const declared =
     services.executors === undefined
       ? undefined
       : declaredCommands(services.executors, executor.kind);
   const harnessVersion =
     yield* services.database.readSessionHarnessVersion(sessionId);
+  const repository = yield* repositoryCommandsOf(
+    services,
+    sessionId,
+    executor.kind,
+  );
   return {
-    commands: commandsAt(declared, harnessVersion),
-    executor: executor.kind,
-    ...(harnessVersion === undefined ? {} : { harnessVersion }),
-    ...(declared === undefined ? {} : { transport: declared.transport }),
+    listed: {
+      commands: [
+        ...commandsAt(declared, harnessVersion),
+        ...repository.map((name) => ({ class: "read-only" as const, name })),
+      ].slice(0, MAX_SESSION_COMMANDS),
+      executor: executor.kind,
+      ...(harnessVersion === undefined ? {} : { harnessVersion }),
+      ...(declared === undefined ? {} : { transport: declared.transport }),
+    },
+    repository: new Set(repository),
   };
 });
+
+type Runnable = {
+  readonly class: "mutating" | "read-only";
+  readonly executor: string;
+  /** A repository command, which sends its prompt rather than its command line. */
+  readonly repository: boolean;
+};
 
 /** The runnable command a request names; one the executor does not declare, or refuses, fails naming it. */
 const runnable = Effect.fn("SessionCommand.runnable")(function* (
   services: SessionCommandServices,
-  { command, sessionId }: Bound,
-): Effect.fn.Return<
-  {
-    readonly class: "mutating" | "read-only";
-    readonly executor: string;
-  },
-  NodeRuntimeError
-> {
-  const declared = yield* declaredFor(services, sessionId);
+  { arguments: arguments_, command, sessionId }: Bound,
+): Effect.fn.Return<Runnable, NodeRuntimeError> {
+  const { listed: declared, repository } = yield* declaredFor(
+    services,
+    sessionId,
+  );
   const found = declared.commands.find(({ name }) => name === command);
   if (found === undefined)
     return yield* refused(
@@ -111,7 +182,19 @@ const runnable = Effect.fn("SessionCommand.runnable")(function* (
     );
   if (found.class === "refused")
     return yield* refused(refusedCommandMessage(found));
-  return { class: found.class, executor: declared.executor };
+  if (
+    "takesArguments" in found &&
+    found.takesArguments === false &&
+    arguments_ !== undefined
+  )
+    return yield* refused(
+      `/${command} takes no instructions on the ${declared.executor} executor: send /${command} alone.`,
+    );
+  return {
+    class: found.class,
+    executor: declared.executor,
+    repository: repository.has(command),
+  };
 });
 
 /** The request alone, without what a preview added to it. */
@@ -145,6 +228,7 @@ const commandDigest = (
       class: resolved.class,
       executor: resolved.executor,
       method: "session.command.confirm",
+      ...(resolved.repository ? { repository: true } : {}),
     }),
   );
 
@@ -161,7 +245,7 @@ const sealPreview = Effect.fn("SessionCommand.seal")(function* (
     (yield* Clock.currentTimeMillis) + PREVIEW_TTL_MS,
   ).toISOString();
   const inputDigest = commandDigest(bound, resolved);
-  return {
+  const preview = {
     ...boundOf(bound),
     class: resolved.class,
     inputDigest,
@@ -170,33 +254,71 @@ const sealPreview = Effect.fn("SessionCommand.seal")(function* (
     ),
     validUntil,
   };
+  return { preview, resolved };
 });
 
-/** The command line as the Session's next turn, under the command's own command ID. */
-const queueCommand = (services: SessionCommandServices, bound: Bound) =>
-  queueTurnRequest(
+const utf8 = new TextEncoder();
+
+/**
+ * A repository command's message: its prompt as the repository holds it
+ * now, with the arguments in it. One the repository no longer holds, one
+ * over a message's size, or one that is a native command line, fails.
+ */
+const repositoryText = Effect.fn("SessionCommand.repositoryText")(function* (
+  services: SessionCommandServices,
+  { arguments: arguments_, command, sessionId }: Bound,
+  executor: string,
+) {
+  const root = yield* services.database.readSessionWorkingDirectory(sessionId);
+  const prompt =
+    root === undefined
+      ? Option.none<string>()
+      : yield* Effect.flatMap(nodeFiles, (files) =>
+          readRepositoryCommand(files, root, command),
+        );
+  if (Option.isNone(prompt))
+    return yield* refused(
+      `The repository no longer holds the /${command} command.`,
+    );
+  const text = repositoryCommandText(prompt.value, arguments_);
+  if (utf8.encode(text).byteLength > MAX_TURN_INPUT_BYTES)
+    return yield* refused(
+      `The /${command} command's prompt is over the ${String(MAX_TURN_INPUT_BYTES)} bytes a message holds.`,
+    );
+  const checked = checkTurnText(services.executors, executor, text);
+  return typeof checked === "string" ? checked : yield* Effect.fail(checked);
+});
+
+/** The command line, or a repository command's prompt, as the Session's next turn, under the command's own command ID. */
+const queueCommand = Effect.fn("SessionCommand.queue")(function* (
+  services: SessionCommandServices,
+  bound: Bound,
+  resolved: Runnable,
+) {
+  const text = resolved.repository
+    ? yield* repositoryText(services, bound, resolved.executor)
+    : confirmedCommandText(bound.command, bound.arguments);
+  return yield* queueTurnRequest(
     services,
     {
       method: "turn.send",
       parameters: {
         commandId: bound.commandId,
         expectedRevision: bound.expectedRevision,
-        input: {
-          text: confirmedCommandText(bound.command, bound.arguments),
-          type: "text",
-        },
+        input: { text, type: "text" },
         sessionId: bound.sessionId,
       },
     },
     LOCAL_USER_ACTOR_ID,
   );
+});
 
 const listCommands = (
   services: SessionCommandServices,
   { sessionId }: CommandParameters<"session.command.list">,
 ): Effect.Effect<SessionCommandListResult, NodeRuntimeError> =>
-  Effect.map(declaredFor(services, sessionId), (declared) => ({
-    ...declared,
+  Effect.map(declaredFor(services, sessionId), ({ listed }) => ({
+    ...listed,
     method: "session.command.list",
     sessionId,
   }));
@@ -205,7 +327,7 @@ const previewCommand = (
   services: SessionCommandServices,
   parameters: CommandParameters<"session.command.preview">,
 ): Effect.Effect<SessionCommandPreviewResult, NodeRuntimeError> =>
-  Effect.map(sealPreview(services, parameters), (preview) => ({
+  Effect.map(sealPreview(services, parameters), ({ preview }) => ({
     ...preview,
     method: "session.command.preview",
   }));
@@ -219,7 +341,7 @@ const sendCommand = Effect.fn("SessionCommand.send")(function* (
   services: SessionCommandServices,
   parameters: CommandParameters<"session.command.send">,
 ): Effect.fn.Return<SessionCommandSendResult, NodeRuntimeError> {
-  const preview = yield* sealPreview(services, parameters);
+  const { preview, resolved } = yield* sealPreview(services, parameters);
   if (preview.class === "mutating")
     return {
       ...preview,
@@ -227,7 +349,11 @@ const sendCommand = Effect.fn("SessionCommand.send")(function* (
       method: "session.command.send",
       outcome: "preview",
     };
-  const { delivery, receipt, turn } = yield* queueCommand(services, parameters);
+  const { delivery, receipt, turn } = yield* queueCommand(
+    services,
+    parameters,
+    resolved,
+  );
   return {
     class: "read-only",
     delivery,
@@ -238,6 +364,34 @@ const sendCommand = Effect.fn("SessionCommand.send")(function* (
   };
 });
 
+/** The confirmation matches the preview this Node sealed for `digest`, and has not expired. */
+const checkConfirmation = Effect.fn("SessionCommand.checkConfirmation")(
+  function* (
+    services: SessionCommandServices,
+    {
+      inputDigest,
+      proof,
+      validUntil,
+    }: CommandParameters<"session.command.confirm">,
+    digest: string,
+  ) {
+    if (
+      inputDigest !== digest ||
+      !services.database.previewProofs.matches(
+        proofBinding(inputDigest, validUntil),
+        proof,
+      )
+    )
+      return yield* conflict(
+        "The command confirmation no longer matches its preview.",
+      );
+    if ((yield* Clock.currentTimeMillis) >= Date.parse(validUntil))
+      return yield* conflict(
+        "The command confirmation has expired; preview the command again.",
+      );
+  },
+);
+
 /** A person confirms the preview this Node sealed, unexpired, for a command the executor still declares runnable. */
 const confirmCommand = Effect.fn("SessionCommand.confirm")(function* (
   services: SessionCommandServices,
@@ -245,22 +399,16 @@ const confirmCommand = Effect.fn("SessionCommand.confirm")(function* (
 ): Effect.fn.Return<SessionCommandConfirmResult, NodeRuntimeError> {
   const bound = boundOf(parameters);
   const resolved = yield* runnable(services, bound);
-  const { inputDigest, proof, validUntil } = parameters;
-  if (
-    inputDigest !== commandDigest(bound, resolved) ||
-    !services.database.previewProofs.matches(
-      proofBinding(inputDigest, validUntil),
-      proof,
-    )
-  )
-    return yield* conflict(
-      "The command confirmation no longer matches its preview.",
-    );
-  if ((yield* Clock.currentTimeMillis) >= Date.parse(validUntil))
-    return yield* conflict(
-      "The command confirmation has expired; preview the command again.",
-    );
-  const { delivery, receipt, turn } = yield* queueCommand(services, bound);
+  yield* checkConfirmation(
+    services,
+    parameters,
+    commandDigest(bound, resolved),
+  );
+  const { delivery, receipt, turn } = yield* queueCommand(
+    services,
+    bound,
+    resolved,
+  );
   return {
     class: resolved.class,
     delivery,

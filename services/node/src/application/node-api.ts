@@ -71,6 +71,7 @@ import {
   goalSteer,
   type LocalControlCommandContext,
 } from "./control-request.js";
+import { githubRequestServicesOf } from "./feature-handlers.js";
 import type { Headrooms } from "./lifecycle-events.js";
 import { configuredStatus, type StatusInput } from "./node-status.js";
 import {
@@ -198,6 +199,12 @@ const executeControlRequest = (
     Effect.provideService(RepositoryInspector, resources.inspector),
   );
 
+/** The GitHub services a person's requests reach, for the Session's own pull requests. */
+const optionalGithub = (resources: NodeApiResources) => {
+  const github = githubRequestServicesOf(controlServices(resources));
+  return github === undefined ? {} : { github };
+};
+
 const sessionListServices = (resources: NodeApiResources) => ({
   ...sessionListReads(resources.database),
   executors: resources.executors,
@@ -207,6 +214,7 @@ const sessionListServices = (resources: NodeApiResources) => ({
 const sessionPrincipalServices = (
   resources: NodeApiResources,
 ): SessionPrincipalServices => ({
+  ...optionalGithub(resources),
   approvals: resources.database.approvals,
   board: resources.database.board,
   capsAdmitChild: resources.database.capsAdmitChildOf,

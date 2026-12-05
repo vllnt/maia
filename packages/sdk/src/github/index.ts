@@ -17,7 +17,11 @@ export {
   type PrStatusParameters,
   prStatusParametersSchema,
   type PrStatusResult,
+  type PrUnlinkParameters,
+  prUnlinkParametersSchema,
+  type PrUnlinkResult,
   type PrWatchParameters,
   prWatchParametersSchema,
   type PrWatchResult,
+  pullRequestOfUrl,
 } from "@maiaos/protocol";

@@ -305,6 +305,18 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
+      "session unarchive <session-id> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "session.unarchive",
+      "Restore an archived Session; it comes back stopped.",
+      {
+        example:
+          "maia --json session unarchive session_1 --expected-revision 4",
+        route: "<session-id>",
+        run: [session, "runSessionUnarchive"],
+      },
+    ],
+    [
       "session move <session-id> --to-node <name> [--project <id> | --workspace <id>] [--expected-revision <revision>] [--summary <text> | --summary-stdin] [--no-start] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       "session.archive",

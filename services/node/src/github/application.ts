@@ -1,6 +1,7 @@
 import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { type PrStatusResult, prStatusResultSchema } from "@maiaos/protocol";
 import { Effect, FileSystem, Redacted } from "effect";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
@@ -17,9 +18,25 @@ import type { GithubRequest, GithubResult } from "./contract.js";
 import type { GithubDatabaseOperations } from "./database-operations.js";
 import { encodeAppKey } from "./key.js";
 
+type PrStatus = PrStatusResult["statuses"][number];
+
 export type GithubRequestServices = {
   /** Node-private parent of every Connection's root; a GitHub key sits in its own root there. */
   readonly accountsDirectory: string;
+  /**
+   * The Workspace code host read (`CodeHostListing.pullRequest`), which
+   * `pr.status` reads a host link's summary through, behind its cache.
+   * Absent where the Node composes none.
+   */
+  readonly codeHost?: {
+    readonly pullRequest: (target: {
+      readonly number: number;
+      readonly repository: string;
+    }) => Effect.Effect<
+      | Required<Pick<PrStatus, "summary">>
+      | Required<Pick<PrStatus, "summaryError">>
+    >;
+  };
   readonly database: Pick<
     GithubDatabaseOperations,
     "executeGithubRequest" | "replayGithubRequest"
@@ -150,8 +167,69 @@ const createConnection = Effect.fn("Github.createConnection")(function* (
   return { ...result, keyCustody };
 });
 
+/**
+ * Each link the host's `gh` reads, with its summary or why there is none,
+ * through the code host read's cache; a link through an App Connection keeps
+ * what its poll read alone.
+ */
+const withSummaries = (
+  services: GithubRequestServices,
+  result: PrStatusResult,
+): Effect.Effect<PrStatusResult, NodeRuntimeError> => {
+  const { codeHost } = services;
+  if (codeHost === undefined) return Effect.succeed(result);
+  return Effect.forEach(
+    result.statuses,
+    (status) =>
+      status.link.connectionId === undefined
+        ? Effect.map(codeHost.pullRequest(status.link), (read) => ({
+            ...status,
+            ...read,
+          }))
+        : Effect.succeed(status),
+    { concurrency: "unbounded" },
+  ).pipe(
+    Effect.flatMap((statuses) =>
+      Effect.try({
+        catch: () =>
+          makeNodeRuntimeError(
+            "internal_error",
+            "The pull request status is invalid.",
+          ),
+        try: () => prStatusResultSchema.parse({ ...result, statuses }),
+      }),
+    ),
+  );
+};
+
+/**
+ * One request as an actor the caller authenticated: the operator, or a
+ * Session whose own scope the caller checked first.
+ */
+export const executeGithubRequestAs = Effect.fn("Github.executeRequestAs")(
+  function* (
+    services: GithubRequestServices,
+    actorId: string,
+    request: GithubRequest,
+  ): Effect.fn.Return<GithubResult, NodeRuntimeError> {
+    if (readsThroughHost(request))
+      return yield* linkThroughHost(services, actorId, request);
+    if (request.method === "connection.github.create")
+      return yield* createConnection(services, actorId, request);
+    const result = yield* services.database.executeGithubRequest(
+      actorId,
+      request,
+    );
+    return result.method === "pr.status"
+      ? yield* withSummaries(services, result)
+      : result;
+  },
+);
+
 // Precondition: the Node transport authenticated the profile's operator.
-// Attached Maia-launched principals never manage GitHub Connections.
+// Attached Maia-launched principals never manage GitHub Connections; a
+// Session's own credential reaches its pull requests through the Session
+// request path, which scopes them to the Session.
 export const executeGithubRequest = Effect.fn("Github.executeRequest")(
   function* (
     services: GithubRequestServices,
@@ -163,10 +241,6 @@ export const executeGithubRequest = Effect.fn("Github.executeRequest")(
     const client = yield* showAuthenticatedClientContext(services.profile);
     if (client.attachmentUsed || client.principal.kind !== "client")
       return yield* Effect.fail(operatorRequired());
-    if (readsThroughHost(request))
-      return yield* linkThroughHost(services, client.actorId, request);
-    return request.method === "connection.github.create"
-      ? yield* createConnection(services, client.actorId, request)
-      : yield* services.database.executeGithubRequest(client.actorId, request);
+    return yield* executeGithubRequestAs(services, client.actorId, request);
   },
 );

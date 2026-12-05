@@ -125,7 +125,8 @@ export const isPlainClick = (click: ClickKeys): boolean =>
   !click.shiftKey;
 
 /** What a person does to one Session row: each has a button, a menu item and a key. */
-export type RowActionId = "archive" | "done" | "pin" | "rename" | "snooze";
+export type RowActionId =
+  "archive" | "done" | "pin" | "rename" | "restore" | "snooze";
 
 const ROW_KEYS: Readonly<Record<string, RowActionId>> = {
   d: "done",
@@ -134,6 +135,7 @@ const ROW_KEYS: Readonly<Record<string, RowActionId>> = {
   h: "snooze",
   p: "pin",
   r: "rename",
+  u: "restore",
 };
 
 /** The row action a key press on a focused row asks for; none for any other key or with a modifier held. */

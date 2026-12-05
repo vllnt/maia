@@ -29,6 +29,18 @@ describe("conversationOf", () => {
     ]);
   });
 
+  it("shows where the executor compacted the context as a line, not the summary", () => {
+    expect(
+      conversationOf([
+        message(0, "compaction", "This session is being continued."),
+        message(1, "user", "/compact"),
+      ]),
+    ).toEqual([
+      { id: "msg-0", kind: "receipt", text: "Context compacted" },
+      { id: "msg-1", kind: "person", text: "/compact" },
+    ]);
+  });
+
   it("says when the Node cut a message short", () => {
     expect(
       conversationOf([{ ...message(0, "assistant", "Long"), truncated: true }]),

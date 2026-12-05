@@ -241,7 +241,13 @@ export const sessionHistoryMessageEffectSchema = Schema.Struct({
     ),
   ),
   index: count,
-  role: Schema.Literals(["user", "assistant", "tool"]),
+  /**
+   * Who the message is from: the person, the agent, or a tool the agent
+   * ran. `compaction` marks where the executor compacted the conversation:
+   * what came before reaches the model as a summary, which `text` holds
+   * when the executor keeps one, and is empty otherwise.
+   */
+  role: Schema.Literals(["user", "assistant", "tool", "compaction"]),
   text: text(MAX_HISTORY_TEXT_CHARACTERS),
   toolName: Schema.optional(
     Schema.String.check(Schema.isBetweenLength(1, 128)),

@@ -123,6 +123,12 @@ const historyPage = (turnId: unknown) => ({
   offset: 0,
 });
 
+/** A history page whose one message is `message`. */
+const pageOf = (message: Readonly<Record<string, unknown>>) => ({
+  ...historyPage("turn_01"),
+  messages: [{ index: 0, truncated: false, ...message }],
+});
+
 describe("discovery contracts", () => {
   it("lists sessions by explicit, unique sources with bounded pages", () => {
     expect(
@@ -248,6 +254,24 @@ describe("discovery contracts", () => {
     ).toBe("turn_01");
     expect(() =>
       sessionHistoryReadResultSchema.parse(historyPage("")),
+    ).toThrow();
+  });
+
+  it("marks a compaction in the history, with or without the summary the executor kept", () => {
+    expect(
+      sessionHistoryReadResultSchema.parse(
+        pageOf({ role: "compaction", text: "" }),
+      ).messages[0]?.role,
+    ).toBe("compaction");
+    expect(
+      sessionHistoryReadResultSchema.parse(
+        pageOf({ role: "compaction", text: "The summary." }),
+      ).messages[0]?.text,
+    ).toBe("The summary.");
+    expect(() =>
+      sessionHistoryReadResultSchema.parse(
+        pageOf({ role: "system", text: "" }),
+      ),
     ).toThrow();
   });
 

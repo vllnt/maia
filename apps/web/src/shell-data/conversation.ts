@@ -11,7 +11,11 @@ import {
 
 import { glyphOf, viewStatusOf, waitOf } from "./rows";
 
-/** One history message as the conversation shows it: the person's, a reply, or a tool the agent ran with its output. */
+/**
+ * One history message as the conversation shows it: the person's, a reply,
+ * a tool the agent ran with its output, or the line where the executor
+ * compacted the context.
+ */
 const messageOf = ({
   images,
   index,
@@ -38,6 +42,8 @@ const messageOf = ({
         output: text,
         ...cut,
       };
+    case "compaction":
+      return { id, kind: "receipt", text: "Context compacted" };
   }
 };
 

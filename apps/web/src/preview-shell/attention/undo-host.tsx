@@ -47,7 +47,11 @@ type Undo = {
   readonly failed: (hides: string | undefined, failure: UndoFailure) => void;
   /** The Sessions held or archived on this page: the frame leaves them out. */
   readonly hidden: ReadonlySet<string>;
+  /** Whether no action waits behind the toast now. */
+  readonly idle: () => boolean;
   readonly offer: (offer: UndoOffer) => void;
+  /** Shows a Session this page hid again: a person restored it. */
+  readonly reveal: (id: string) => void;
 };
 
 const UndoContext = createContext<undefined | Undo>(undefined);
@@ -130,7 +134,21 @@ const useHolds = () => {
   const dismiss = useCallback(() => {
     setFailure(undefined);
   }, []);
-  return { dismiss, failed, failure, held, hidden, offer, undo };
+  const idle = useCallback(() => current.current === undefined, []);
+  const reveal = useCallback((id: string) => {
+    setHidden((set) => without(set, id));
+  }, []);
+  return {
+    dismiss,
+    failed,
+    failure,
+    held,
+    hidden,
+    idle,
+    offer,
+    reveal,
+    undo,
+  };
 };
 
 /** Gives the frame its Undo toast: the held action and the Sessions it hides. */
@@ -139,10 +157,11 @@ export const UndoProvider = ({
 }: {
   readonly children: ReactNode;
 }) => {
-  const { dismiss, failed, failure, held, hidden, offer, undo } = useHolds();
+  const { dismiss, failed, failure, held, hidden, idle, offer, reveal, undo } =
+    useHolds();
   const value = useMemo(
-    () => ({ failed, hidden, offer }),
-    [failed, hidden, offer],
+    () => ({ failed, hidden, idle, offer, reveal }),
+    [failed, hidden, idle, offer, reveal],
   );
   const toast = useMemo(
     () => ({
@@ -254,34 +273,74 @@ const useLatestSource = () => {
   return { latest, source };
 };
 
+type Titled = { readonly id: string; readonly title: string };
+
+/** The archive toast's words, while the archive waits and once the Node made it. */
+const archivedLabel = (session: Titled) => `Archived “${session.title}”`;
+
+/**
+ * Restores an archived Session (`session.unarchive`) through the source of
+ * that moment and shows its row again. A refusal shows the Node's words with
+ * Try again.
+ */
+const restoreWith = (
+  latest: { readonly current: ReturnType<typeof useShellSource> },
+  undo: undefined | Undo,
+  session: Titled,
+) => {
+  undo?.reveal(session.id);
+  latest.current?.sessions?.unarchive(session.id, (text) => {
+    undo?.failed(undefined, {
+      label: `“${session.title}” was not restored`,
+      retry: () => {
+        restoreWith(latest, undo, session);
+      },
+      text,
+    });
+  });
+};
+
 /**
  * Archive with Undo for a Session the Node lists: the row leaves at once,
  * and `session.archive` goes out when the toast ends, through the source of
- * that moment. A refusal puts the row back and shows the Node's words with
+ * that moment. Once the Node archived it, the toast offers Undo for 5 s
+ * more, which restores it (`session.unarchive`), unless another action took
+ * the toast. A refusal puts the row back and shows the Node's words with
  * Try again. None where the source cannot archive.
  */
 export const useArchiveSession = () => {
   const { latest, source } = useLatestSource();
   const undo = useUndo();
   if (source?.archive === undefined || undo === undefined) return;
-  const archive = (session: {
-    readonly id: string;
-    readonly title: string;
-  }) => {
+  const archived = (session: Titled) => () => {
+    if (!undo.idle() || latest.current?.sessions === undefined) return;
+    undo.offer({
+      commit: Effect.void,
+      label: archivedLabel(session),
+      onUndo: () => {
+        restoreWith(latest, undo, session);
+      },
+    });
+  };
+  const archive = (session: Titled) => {
     undo.offer({
       commit: Effect.sync(() => {
-        latest.current?.archive?.(session.id, (text) => {
-          undo.failed(session.id, {
-            label: `“${session.title}” was not archived`,
-            retry: () => {
-              archive(session);
-            },
-            text,
-          });
-        });
+        latest.current?.archive?.(
+          session.id,
+          (text) => {
+            undo.failed(session.id, {
+              label: `“${session.title}” was not archived`,
+              retry: () => {
+                archive(session);
+              },
+              text,
+            });
+          },
+          archived(session),
+        );
       }),
       hides: session.id,
-      label: `Archived “${session.title}”`,
+      label: archivedLabel(session),
     });
   };
   return archive;
@@ -357,13 +416,14 @@ export const useInboxActions = () => {
 };
 
 /**
- * Rename and Pin for a listed Session, sent at once (both undo with the
- * same action again). A refusal tells `onFailed`, so the caller can put its
- * row back, and shows the Node's words with Try again. None where the
+ * Rename, Pin and Restore for a listed Session, sent at once (each undoes
+ * with another action). A refusal tells `onFailed`, so the caller can put
+ * its row back, and shows the Node's words with Try again. None where the
  * source cannot.
  */
 export const useSessionEdits = () => {
-  const sessions = useShellSource()?.sessions;
+  const { latest, source } = useLatestSource();
+  const sessions = source?.sessions;
   const undo = useUndo();
   if (sessions === undefined) return;
   const refused =
@@ -404,6 +464,9 @@ export const useSessionEdits = () => {
           onFailed,
         ),
       );
+    },
+    restore: (session: Titled) => {
+      restoreWith(latest, undo, session);
     },
   };
   return edits;

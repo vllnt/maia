@@ -6,6 +6,7 @@ import type {
   SessionPinParameters,
   SessionRenameParameters,
   SessionStartParameters,
+  SessionUnarchiveParameters,
 } from "@maiaos/protocol";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 
@@ -201,6 +202,20 @@ export const sessionRenameRequestDigest = (
         parameters.expectedRevision,
         parameters.sessionId,
         parameters.title,
+      ]),
+    )
+    .digest("hex");
+
+export const sessionUnarchiveRequestDigest = (
+  parameters: SessionUnarchiveParameters,
+): string =>
+  createHash("sha256")
+    .update(
+      JSON.stringify([
+        "session.unarchive",
+        parameters.commandId,
+        parameters.expectedRevision,
+        parameters.sessionId,
       ]),
     )
     .digest("hex");

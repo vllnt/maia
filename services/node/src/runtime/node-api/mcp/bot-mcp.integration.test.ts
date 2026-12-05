@@ -72,7 +72,7 @@ const commandRefusal = (payload: {
   return command === "login"
     ? makeNodeRuntimeError(
         "session_command_refused",
-        "/login is refused: it changes login, which Maia owns; use connection.login.start.",
+        "/login is refused: it changes login, which Maia owns.",
       )
     : undefined;
 };
@@ -539,7 +539,7 @@ describe.skipIf(process.platform !== "linux")(
                 expect.objectContaining({
                   code: "session_command_refused",
                   message:
-                    "/login is refused: it changes login, which Maia owns; use connection.login.start.",
+                    "/login is refused: it changes login, which Maia owns.",
                 }),
               ],
             ]);

@@ -184,6 +184,8 @@ import type {
   PrLinkResult,
   PrStatusParameters,
   PrStatusResult,
+  PrUnlinkParameters,
+  PrUnlinkResult,
   PrWatchParameters,
   PrWatchResult,
 } from "../github/index.js";
@@ -554,6 +556,7 @@ import type {
   SessionStopParameters,
   SessionSwitchConfirmParameters,
   SessionSwitchPreviewParameters,
+  SessionUnarchiveParameters,
   SessionWaitParameters,
 } from "../session/index.js";
 import type {
@@ -1073,6 +1076,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"port.lease.renew", PortLeaseRenewParameters>
   | LocalNodeRequest<"pr.link", PrLinkParameters>
   | LocalNodeRequest<"pr.status", PrStatusParameters>
+  | LocalNodeRequest<"pr.unlink", PrUnlinkParameters>
   | LocalNodeRequest<"pr.watch", PrWatchParameters>
   | LocalNodeRequest<"presentation.catalog.show", PresentationCatalogParameters>
   | LocalNodeRequest<
@@ -1266,6 +1270,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.switch.confirm", SessionSwitchConfirmParameters>
   | LocalNodeRequest<"session.switch.preview", SessionSwitchPreviewParameters>
   | LocalNodeRequest<"session.tools.show", SessionToolsShowParameters>
+  | LocalNodeRequest<"session.unarchive", SessionUnarchiveParameters>
   | LocalNodeRequest<"session.wait", SessionWaitParameters>
   | LocalNodeRequest<"skills.sync.confirm", SkillsSyncConfirmParameters>
   | LocalNodeRequest<"skills.sync.preview", SkillsSyncPreviewParameters>
@@ -1626,6 +1631,7 @@ export type LocalNodeSuccessResult =
   | ProjectWorkspaceResult
   | ProviderPoolListResult
   | PrStatusResult
+  | PrUnlinkResult
   | PrWatchResult
   | ReachConfirmResult
   | ReachPreviewResult
