@@ -37,8 +37,8 @@ const REMOTE_LEAVES = treeNodes().filter(
 );
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, a file to read, or a cross-field rule. */
 const GATED_LEAVES = {
-  confirmation: 20,
-  file: 1,
+  confirmation: 21,
+  file: 2,
   input: 15,
   person: 6,
   stdin: 12,

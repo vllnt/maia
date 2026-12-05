@@ -2,6 +2,7 @@
 export type NodeAutomationPurpose =
   | "harness-updater"
   | "kept-answer"
+  | "message-wake"
   | "parent-wake"
   | "pr-watcher"
   | "routine-scheduler"

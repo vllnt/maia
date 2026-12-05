@@ -307,7 +307,7 @@ const openThread = (
   confirmLaunchDirectory(activation).pipe(
     Effect.andThen(() =>
       channel.request(
-        activation.request.kind === "start"
+        activation.request.kind === "start" || activation.request.empty === true
           ? {
               method: "thread/start",
               params: {

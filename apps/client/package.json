@@ -25,8 +25,10 @@
   },
   "scripts": {
     "ios": "expo run:ios",
+    "ios:sim": "sh scripts/ios-sim.sh",
     "lint": "eslint . --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
     "test": "node --import ../../scripts/lib/test-environment.mjs --test --test-concurrency=2 \"scripts/*.test.mjs\"",
+    "test:maestro": "sh scripts/maestro.sh",
     "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo"
   },
   "dependencies": {

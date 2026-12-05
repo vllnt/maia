@@ -59,6 +59,7 @@ import type { SecretStoreService } from "../secret-store/index.js";
 import { sessionListReads } from "../session/application/index.js";
 import type { HostAuthoritySetting } from "../session/host-authority/index.js";
 import type { SessionWorktreeService } from "../session/index.js";
+import { queueMessageNotice } from "../session/self-wake/index.js";
 import type { SessionCredentials } from "../session-credential/index.js";
 import type { SkillsSyncService } from "../skills-sync/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
@@ -264,6 +265,19 @@ const projectSearches = (
   searchSessions: resources.database.searchSessions,
 });
 
+/** A Session's mailbox; a new message wakes its recipient (B4). */
+const sessionMailbox = (
+  resources: NodeApiResources,
+): Pick<SessionPrincipalServices, "mailbox" | "notifyMessageRecipient"> => ({
+  mailbox: resources.database,
+  notifyMessageRecipient: (recipientSessionId, messageId) =>
+    queueMessageNotice(
+      controlServices(resources),
+      recipientSessionId,
+      messageId,
+    ),
+});
+
 const sessionPrincipalServices = (
   resources: NodeApiResources,
 ): SessionPrincipalServices => ({
@@ -280,7 +294,7 @@ const sessionPrincipalServices = (
       Effect.provideService(RepositoryInspector, resources.inspector),
     ),
   goals: resources.database,
-  mailbox: resources.database,
+  ...sessionMailbox(resources),
   portLeases: resources.portLeases,
   ...successorProposals(resources),
   readLineage: resources.database.readSessionLineage,

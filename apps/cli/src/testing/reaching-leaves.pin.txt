@@ -127,6 +127,9 @@ project knowledge add
 project knowledge list
 project knowledge rm
 project list
+project page history read
+project page list
+project page show
 project register
 project show
 provider pool list

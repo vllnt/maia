@@ -11,7 +11,9 @@ import {
  * HTTPS origin and header. The Session then sends a request with a one-use
  * reference, and the Node puts the value in that header at that origin
  * alone (SECRET-REQUEST). No value crosses an agent, an inbox answer, an
- * event, a hook, a receipt or a transcript.
+ * event, a hook, a receipt or a transcript. The person sets it with the CLI
+ * or in the Desktop app on the Node's own machine (D-356): the Desktop's
+ * native sheet hides the value, and no browser or paired client may.
  */
 export const SECRET_FEATURE_OPERATIONS = [
   {
@@ -137,7 +139,7 @@ export const SECRET_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       loopbackOnly: true,
       mobile: false,
       paired: false,
@@ -166,7 +168,7 @@ export const SECRET_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       loopbackOnly: true,
       mobile: false,
       paired: false,

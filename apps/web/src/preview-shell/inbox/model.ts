@@ -65,6 +65,8 @@ export type InboxItem = {
   readonly place: InboxPlace;
   /** Why an Agent proposes it: one line. */
   readonly reason?: string;
+  /** For a secret: the name the Session asked for, which the person sets (`secret.set.*`). */
+  readonly secretName?: string;
   /** ISO time a snoozed item comes back. */
   readonly snoozedUntil?: string;
   readonly state: InboxState;

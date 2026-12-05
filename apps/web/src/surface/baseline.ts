@@ -173,8 +173,6 @@ export const SURFACE_BASELINE: Partial<
   ["run.show"]: "SP-W29",
   ["run.task.list"]: "SP-W29",
   ["run.task.show"]: "SP-W29",
-  ["secret.set.confirm"]: "SP-R27",
-  ["secret.set.preview"]: "SP-R27",
   ["session.agent-permission.confirm"]: "SP-R38",
   ["session.agent-permission.preview"]: "SP-R38",
   ["session.defaults.show"]: "SP-W42",

@@ -170,6 +170,7 @@ const LEAF_VERBS = new Set([
   "unarchive",
   "unlink",
   "update",
+  "verify",
   "wait",
   "watch",
   "write",
