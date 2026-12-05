@@ -7,7 +7,7 @@ import {
 } from "@maiaos/sdk";
 import type { PairedNodeApiEffectConnection } from "@maiaos/sdk/node/effect";
 import * as Config from "effect/Config";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -277,7 +277,7 @@ export const addPairedNode = (
 ): Effect.Effect<
   PairedNode,
   MaiaClientError,
-  Crypto.Crypto | FileSystem.FileSystem
+  FileSystem.FileSystem | SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     const paths = yield* reserveName(input);
@@ -395,7 +395,7 @@ export const connectPairedNode = (input: {
 }): Effect.Effect<
   Option.Option<PairedNodeApiEffectConnection>,
   MaiaClientError,
-  Crypto.Crypto | FileSystem.FileSystem
+  FileSystem.FileSystem | SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     const node = yield* readPairedNode(input.profile, input.name);

@@ -90,7 +90,7 @@ import type {
   WorkspaceSelectResult,
   WorkspaceShowResult,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import type * as Effect from "effect/Effect";
 
 import type { AgentsCliDependencies } from "../agents/index.js";
@@ -379,7 +379,7 @@ export type CliDependencies = Partial<
   readonly readStatus: () => Effect.Effect<
     LocalNodeStatusResult,
     unknown,
-    Crypto.Crypto
+    SecureRandom.SecureRandom
   >;
   readonly readTerminal: (input: {
     readonly afterChunkCursor: string;
@@ -507,7 +507,7 @@ export type CliDependencies = Partial<
 };
 
 /** The services every command may use: identifiers come from Crypto. */
-export type CliServices = Crypto.Crypto;
+export type CliServices = SecureRandom.SecureRandom;
 
 /**
  * A command as an Effect: its exit code, or a usage error. Pure parsers throw

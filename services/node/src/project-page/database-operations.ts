@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
-import { Crypto, Effect, type Semaphore } from "effect";
+import { Effect, type Semaphore } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { wrapStoreWrite } from "../storage/journal/index.js";
@@ -29,8 +30,8 @@ export type ProjectPageDatabaseInput = {
 };
 
 const newIdSuffix = Effect.gen(function* () {
-  const crypto = yield* Crypto.Crypto;
-  return (yield* Effect.orDie(crypto.randomUUIDv4)).replaceAll("-", "");
+  const crypto = yield* SecureRandom.SecureRandom;
+  return (yield* Effect.orDie(crypto.uuidV4())).replaceAll("-", "");
 }).pipe(Effect.provide(NodeCrypto.layer));
 
 /** Project Pages over the Node's one connection. */

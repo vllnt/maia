@@ -1,11 +1,12 @@
 export { RightPane } from "./right-pane";
-export type { SessionTarget } from "./session-commands";
+export type { SessionSettings, SessionTarget } from "./session-commands";
 export {
   archiveCurrent,
   archiveSession,
   pinCurrent,
   renameCurrent,
   renameSession,
+  settingsCurrent,
   stopSession,
   unarchiveCurrent,
 } from "./session-commands";

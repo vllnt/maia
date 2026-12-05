@@ -38,6 +38,7 @@ import {
   type FakeGateway,
   startFakeGateway,
 } from "../../testing/fake-gateway.js";
+import { passedVariables } from "../../testing/launcher-environment.js";
 import { makeLeakScan } from "../../testing/leak-scan.js";
 import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
@@ -450,6 +451,80 @@ describe("Claude Code Session conversation", () => {
       message: expect.stringContaining("effort"),
     });
     expect(seen).toHaveLength(before);
+  });
+
+  it("takes the Session's new model and effort before a turn, and only what changed", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const calls: string[] = [];
+    const query = context.dependencies.query;
+    const turn = (
+      conversation: Conversation,
+      index: number,
+      settings: { effort?: "high" | "low" | "ultra"; model?: string },
+    ) =>
+      conversation
+        .prompt({
+          message: `turn ${String(index)}`,
+          requestId: `claude.turn.${String(index)}`,
+          settings,
+          turnId: `turn_${String(index)}`,
+        })
+        .pipe(Effect.flatMap((prompted) => prompted.settled));
+    await Effect.runPromise(
+      Effect.scoped(
+        openClaudeConversation({
+          activation: {
+            ...activation(context.root),
+            executor: {
+              connectionId: "connection_claude",
+              effort: "high",
+              kind: "claude-code",
+              model: "model-a",
+            },
+          },
+          dependencies: {
+            ...context.dependencies,
+            query: (request) =>
+              Object.assign(query(request), {
+                applyFlagSettings: (settings: { effortLevel?: unknown }) => {
+                  calls.push(`effort ${String(settings.effortLevel)}`);
+                  return Promise.resolve();
+                },
+                setModel: (model?: string) => {
+                  calls.push(`model ${String(model)}`);
+                  return Promise.resolve();
+                },
+              }),
+          },
+        }).pipe(
+          Effect.flatMap((conversation) =>
+            Effect.gen(function* () {
+              yield* turn(conversation, 1, {
+                effort: "high",
+                model: "model-a",
+              });
+              yield* turn(conversation, 2, { effort: "low", model: "model-b" });
+              yield* turn(conversation, 3, { effort: "low", model: "model-b" });
+              // A level Claude Code does not define is never mapped to another.
+              yield* turn(conversation, 4, {
+                effort: "ultra",
+                model: "model-b",
+              });
+              yield* turn(conversation, 5, {
+                effort: "high",
+                model: "model-a",
+              });
+            }),
+          ),
+        ),
+      ),
+    );
+    expect(calls).toEqual([
+      "model model-b",
+      "effort low",
+      "model model-a",
+      "effort high",
+    ]);
   });
 
   it("gives a worker the repository's AGENTS.md and CLAUDE.md as instructions, and loads none of its settings", async () => {
@@ -1286,7 +1361,7 @@ describe("Claude Code Session on a gateway Connection", () => {
         readonly argv: readonly string[];
         readonly env: Record<string, string>;
       };
-      expect(Object.keys(launch.env).toSorted()).toEqual(
+      expect(passedVariables(Object.keys(launch.env))).toEqual(
         [
           "ANTHROPIC_AUTH_TOKEN",
           "ANTHROPIC_BASE_URL",

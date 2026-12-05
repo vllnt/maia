@@ -40,9 +40,16 @@ const decodeExecutor = Schema.decodeUnknownSync(executorSchema, {
   onExcessProperty: "error",
 });
 
-/** SQL expression returning the binding as JSON, or NULL for Pi Sessions. */
+/**
+ * SQL expression returning the binding as JSON, or NULL for Pi Sessions. The
+ * model and effort are the ones the next turn takes: a value set on the
+ * running Session (`session.settings.set`) over the binding's.
+ */
 export const sessionExecutorJsonColumn = `(SELECT json_patch('{}', json_object(
-      'connectionId', connection_id, 'effort', effort, 'kind', executor, 'model', model))
+      'connectionId', connection_id,
+      'effort', COALESCE(sessions.executor_effort, effort),
+      'kind', executor,
+      'model', COALESCE(sessions.executor_model, model)))
     FROM session_executor_bindings WHERE session_id = sessions.session_id) AS executorJson`;
 
 export const executorFromJson = (
@@ -165,9 +172,9 @@ const lastExecutor = (
     .prepare(
       `SELECT json_patch('{}', json_object(
            'connectionId', session_executor_bindings.connection_id,
-           'effort', session_executor_bindings.effort,
+           'effort', COALESCE(sessions.executor_effort, session_executor_bindings.effort),
            'kind', session_executor_bindings.executor,
-           'model', session_executor_bindings.model)) AS executorJson
+           'model', COALESCE(sessions.executor_model, session_executor_bindings.model))) AS executorJson
        FROM session_executor_bindings
        JOIN sessions ON sessions.session_id = session_executor_bindings.session_id
        JOIN workspaces ON workspaces.workspace_id = sessions.workspace_id

@@ -1,4 +1,5 @@
-import { type Crypto, Effect } from "effect";
+import { Effect } from "effect";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
@@ -21,7 +22,7 @@ const SECURITY_TOOL = "/usr/bin/security";
  */
 export const makeKeychainRunner = (
   manager: ProcessResourceManagerService,
-): Effect.Effect<KeychainRun, never, Crypto.Crypto> =>
+): Effect.Effect<KeychainRun, never, SecureRandom.SecureRandom> =>
   makeToolRunner(manager, SECURITY_TOOL).pipe(
     Effect.map(
       (run): KeychainRun =>
@@ -48,7 +49,11 @@ export const keychainStoreFor =
   (manager: ProcessResourceManagerService) =>
   (
     marker: KeychainMarker,
-  ): Effect.Effect<SecretStoreService, NodeRuntimeError, Crypto.Crypto> =>
+  ): Effect.Effect<
+    SecretStoreService,
+    NodeRuntimeError,
+    SecureRandom.SecureRandom
+  > =>
     makeKeychainRunner(manager).pipe(
       Effect.flatMap((run) =>
         makeKeychainSecretStore({

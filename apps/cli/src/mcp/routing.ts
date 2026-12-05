@@ -11,7 +11,8 @@ import {
   resumeSupervised,
   type SupervisedResume,
 } from "@maiaos/sdk/node/effect";
-import { type Crypto, Effect, Predicate, Result } from "effect";
+import { Effect, Predicate, Result } from "effect";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
   askEach,
@@ -154,6 +155,7 @@ export const TOOL_ROUTES: ReadonlyMap<CoordinatorToolOperation, ToolRoute> =
     ["session.rename", held("session", "sessionId")],
     ["session.resume", held("session", "sessionId")],
     ["session.search", held("project", "projectId", true)],
+    ["session.settings.set", held("session", "sessionId")],
     ["session.show", held("session", "sessionId")],
     ["session.start", held("session", "sessionId")],
     ["session.stop", held("session", "sessionId")],
@@ -308,7 +310,7 @@ const mergedList = (
   nodes: readonly ToolNode[],
   operation: CoordinatorToolOperation,
   input: unknown,
-): Effect.Effect<ToolAnswer, never, Crypto.Crypto> =>
+): Effect.Effect<ToolAnswer, never, SecureRandom.SecureRandom> =>
   continues(input)
     ? Effect.succeed(
         refused(
@@ -370,7 +372,7 @@ const routeAmong =
     operation: CoordinatorToolOperation,
     input: unknown,
     send: Send,
-  ): Effect.Effect<ToolAnswer, never, Crypto.Crypto> => {
+  ): Effect.Effect<ToolAnswer, never, SecureRandom.SecureRandom> => {
     const ids = held === undefined ? [] : heldIds(held, input);
     if (held !== undefined && ids.length > 0)
       return Effect.flatMap(holderOfAll(nodes, held.kind, ids), (holder) =>
@@ -402,7 +404,7 @@ export const routeToolCall = (
   fleet: Fleet<ToolReach>,
   operation: CoordinatorToolOperation,
   input: unknown,
-): Effect.Effect<ToolAnswer, never, Crypto.Crypto> => {
+): Effect.Effect<ToolAnswer, never, SecureRandom.SecureRandom> => {
   const route = TOOL_ROUTES.get(operation) ?? LOCAL;
   const { local } = fleet;
   if (route.held === undefined && route.merged === undefined)

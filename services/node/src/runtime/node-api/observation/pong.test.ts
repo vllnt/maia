@@ -1,4 +1,4 @@
-import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import { NODE_API_OBSERVATION_QUEUE_BYTES } from "@maiaos/protocol";
 import { Deferred, Effect, Fiber, Metric, Queue, type Scope } from "effect";
 import { TestClock } from "effect/testing";

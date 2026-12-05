@@ -152,6 +152,8 @@ export const MACHINE_FIXED_NOTE =
 export const AUTO = "auto";
 export const FIXED_NOTE = "Fixed for this Session";
 export const NEW_ONLY_NOTE = "Applies to new Sessions";
+/** A started Session that takes a new model or effort in place: the change reaches its next turn. */
+export const NEXT_TURN_NOTE = "Applies from the next turn";
 
 const EFFORT_NAMES: Readonly<Record<string, string>> = { xhigh: "Extra high" };
 const DEFAULT_EFFORT = "medium";
@@ -535,13 +537,22 @@ const valueSection = (
   },
 ): PickerSection | undefined => {
   if (input.values.length === 0) return undefined;
-  const locked = input.phase === "started" && !input.changeable;
+  const started = input.phase === "started";
+  const locked = started && !input.changeable;
   if (locked && id === "model") return fixedModelSection(input);
+  // A running Session takes a model by name: Default, the vendor's own, is no change to send.
+  const values =
+    started && id === "model"
+      ? input.values.filter(
+          (value) => value !== DEFAULT_MODEL || value === input.current,
+        )
+      : input.values;
+  const note = started ? (locked ? NEW_ONLY_NOTE : NEXT_TURN_NOTE) : undefined;
   return {
     id,
-    items: valueItems({ ...input, disabled: locked }),
+    items: valueItems({ ...input, disabled: locked, values }),
     label: id === "model" ? "Model" : "Effort",
-    ...(locked ? { note: NEW_ONLY_NOTE } : {}),
+    ...(note === undefined ? {} : { note }),
   };
 };
 
@@ -759,9 +770,10 @@ const modelValues = (
  * - A started Session keeps one executor and one model: each section lists
  *   it as fixed and offers "New Session with…" for the others, which the
  *   Node runs as a switch. Effort stays fixed with the reason "Applies
- *   to new Sessions", as a switch cannot change it. Model and effort stay
- *   switchable in place where `changeable` says so. Permission and Checkout
- *   do not appear.
+ *   to new Sessions", as a switch cannot change it. Where `changeable` says
+ *   so (a Claude Code or Codex Session, `session.settings.set`), model and
+ *   effort change in place with the note "Applies from the next turn", and
+ *   Default is no model to pick. Permission and Checkout do not appear.
  * - A Model, Effort or Permission section with no values does not appear.
  */
 export const pickerSections = (input: {

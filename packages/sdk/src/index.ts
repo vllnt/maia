@@ -1627,6 +1627,7 @@ export {
   sessionResumeParametersSchema,
   sessionResumeResultSchema,
   sessionSchema,
+  sessionSettingsChangeInPlace,
   sessionSetupConfirmParametersSchema,
   sessionShowParametersSchema,
   sessionShowResultSchema,

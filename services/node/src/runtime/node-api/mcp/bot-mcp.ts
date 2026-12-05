@@ -10,10 +10,11 @@ import {
   nodeApiHttpRequestSchema,
   receiptGetResultSchema,
 } from "@maiaos/protocol";
-import { Context, Crypto, Effect, Layer, Predicate, Schema } from "effect";
+import { Context, Effect, Layer, Predicate, Schema } from "effect";
 import * as McpProtocol from "effect/ai/McpProtocol";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import type * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -94,8 +95,8 @@ const decodeMessage = Schema.decodeUnknownEffect(
 );
 
 const newMessageId = Effect.gen(function* () {
-  const crypto = yield* Crypto.Crypto;
-  const id = yield* Effect.orDie(crypto.randomUUIDv4);
+  const crypto = yield* SecureRandom.SecureRandom;
+  const id = yield* Effect.orDie(crypto.uuidV4());
   return `request_${id.replaceAll("-", "")}`;
 }).pipe(Effect.provide(NodeCrypto.layer));
 

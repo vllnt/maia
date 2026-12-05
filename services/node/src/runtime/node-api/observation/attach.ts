@@ -1,4 +1,4 @@
-import type { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import type * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   MAIA_PROTOCOL_VERSION,
   MAX_NODE_API_OBSERVATION_FRAME_BYTES,

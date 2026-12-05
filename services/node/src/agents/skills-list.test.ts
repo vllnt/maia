@@ -16,18 +16,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
-import {
-  type Crypto,
-  Duration,
-  Effect,
-  Fiber,
-  FileSystem,
-  Layer,
-  Schedule,
-} from "effect";
+import { Duration, Effect, Fiber, FileSystem, Layer, Schedule } from "effect";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import { afterEach, describe, expect, it as plain } from "vitest";
 
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
+import { passedVariables } from "../testing/launcher-environment.js";
 
 import { makeSkillsListService } from "./skills-list.js";
 import { PINNED_SKILLS_LIST_OUTPUT } from "./testing/pinned-skills-output.js";
@@ -166,7 +160,9 @@ const reader = (
   options: {
     readonly home?: string;
     /** Replaces the file system the reader resolves folders with. */
-    readonly layer?: Layer.Layer<Crypto.Crypto | FileSystem.FileSystem>;
+    readonly layer?: Layer.Layer<
+      FileSystem.FileSystem | SecureRandom.SecureRandom
+    >;
     readonly manager?: ProcessResourceManagerService;
     readonly platform?: NodeJS.Platform;
     readonly timeout?: Duration.Input;
@@ -313,9 +309,8 @@ describe("pinned skills CLI listing", () => {
         expect(yield* record(fakes, "cwd")).toBe(fakes.home);
         const keys = (yield* record(fakes, "env"))
           .split("\n")
-          .map((line) => line.slice(0, line.indexOf("=")))
-          .filter((key) => !["_", "OLDPWD", "PWD", "SHLVL"].includes(key));
-        expect(keys.toSorted()).toEqual([
+          .map((line) => line.slice(0, line.indexOf("=")));
+        expect(passedVariables(keys)).toEqual([
           "DISABLE_TELEMETRY",
           "DO_NOT_TRACK",
           "HOME",
