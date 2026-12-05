@@ -16,6 +16,8 @@ import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
+import { readChannels } from "../../apps/desktop/scripts/channel-build.mjs";
+
 /**
  * The first-open check of a downloaded Maia Desktop disk image, as a
  * visitor's Mac sees it: copy the image with the quarantine mark a browser
@@ -36,14 +38,10 @@ import { fileURLToPath } from "node:url";
  * Usage: node scripts/release/desktop-smoke.mjs --dmg <path> [--profile <name>] [--timeout <seconds>]
  *
  * @typedef {Readonly<{ diskImage: string; profile?: string; timeoutSeconds: number }>} Options
- * @typedef {Readonly<{ channel: string; productName: string; identifier: string; profile: string; home: string }>} Channel
+ * @typedef {import("../../apps/desktop/scripts/channel-build.mjs").Channel} Channel
  * @typedef {{ app?: string; mount?: string; pid?: number; profile?: string; maiaHome?: string; environment?: NodeJS.ProcessEnv; launch?: Array<string>; launched?: boolean; dataFolder?: string; socket?: string; created: Array<string> }} Run
  */
 
-const repositoryRoot = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
 const QUARANTINE = "com.apple.quarantine";
 /** What the first app logs when a later launch wakes it (src-tauri/src/lib.rs). */
 const WOKEN = "a later launch asked this window forward";
@@ -110,17 +108,7 @@ export const wakeSocketName = (dataDirectory, profile) =>
 
 /** @param {string} identifier @returns {Channel} */
 export const channelOf = (identifier) => {
-  const table = /** @type {{ channels: ReadonlyArray<Channel> }} */ (
-    /** @type {unknown} */ (
-      JSON.parse(
-        readFileSync(
-          join(repositoryRoot, "apps/desktop/src-tauri/channels.json"),
-          "utf8",
-        ),
-      )
-    )
-  );
-  const channel = table.channels.find(
+  const channel = readChannels().find(
     (entry) => entry.identifier === identifier,
   );
   if (channel === undefined) {
