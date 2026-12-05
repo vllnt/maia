@@ -186,6 +186,13 @@ const boundaryAdapters = [
       "The platform fetch behind every Effect HttpClient of the Node reads its proxy from one process-wide setting, and node:http holds the only API that sets it at run time (setGlobalProxyFromEnv); nothing here serves or sends HTTP.",
   },
   {
+    adapter: "Session browser network gate",
+    allows: ["restricted-imports/http"],
+    files: ["services/node/src/browser/proxy.ts"],
+    reason:
+      "The browser's loopback forward proxy answers HTTP CONNECT and splices the raw socket to the address the gate checked, which Effect's HttpServer cannot serve; the gate's policy stays in gate.ts (BROWSER-1).",
+  },
+  {
     adapter: "Native process host",
     allows: ["restricted-imports/childProcess"],
     files: [

@@ -165,6 +165,7 @@ import {
   migrationOneHundredTwentyTwoSql,
 } from "../migrations/v120-v129/index.js";
 import {
+  migrationOneHundredThirtyFourSql,
   migrationOneHundredThirtyOneSql,
   migrationOneHundredThirtySql,
   migrationOneHundredThirtyThreeSql,
@@ -1622,6 +1623,12 @@ const migrations: readonly Migration[] = [
     name: "session-goal-versions",
     sql: migrationOneHundredThirtyThreeSql,
     version: 133,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyFourSql),
+    name: "project-guard-browser-network",
+    sql: migrationOneHundredThirtyFourSql,
+    version: 134,
   },
 ];
 

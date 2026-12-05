@@ -250,6 +250,14 @@ const putSecret = (store: CredsStore) =>
     );
   });
 
+/** The service over an opened credential directory: a platform store, so it holds secrets set by name. */
+const serviceOf = (store: CredsStore): SecretStoreService => ({
+  get: getSecret(store),
+  holdsNamedSecrets: true,
+  maximumBytes: MAXIMUM_VALUE_BYTES,
+  put: putSecret(store),
+});
+
 const getSecret = (store: CredsStore) =>
   Effect.fn("SystemdCredsSecretStore.get")(function* (ref: SecretRef) {
     const account = yield* checkedAccount(store, ref);
@@ -359,9 +367,5 @@ export const makeSystemdCredsSecretStore = (
     ).pipe(Effect.mapError(({ problem }) => credsError(problem)));
     const store = { files, run: input.run, storeId: input.storeId };
     if (input.intent === "activate") yield* activate(store);
-    return {
-      get: getSecret(store),
-      maximumBytes: MAXIMUM_VALUE_BYTES,
-      put: putSecret(store),
-    };
+    return serviceOf(store);
   });

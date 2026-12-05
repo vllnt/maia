@@ -1,7 +1,10 @@
 import { randomBytes } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
 import {
   botConfirmationRequiredSchema,
@@ -15,9 +18,10 @@ import {
 } from "@maiaos/protocol";
 import type { MaiaClientError } from "@maiaos/sdk";
 import { createNodeApiClient } from "@maiaos/sdk/node";
-import { Deferred, Effect, Fiber, Redacted, Schema } from "effect";
+import { Deferred, Effect, Fiber, Layer, Redacted, Schema } from "effect";
 import { describe, expect } from "vitest";
 
+import { makeGatewayFileSecretStore } from "../connection/index.js";
 import { makeBotMcp, NodeApiServer } from "../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
 import { namedSecretRef } from "../secret-store/index.js";
@@ -34,7 +38,10 @@ import {
 
 import { errorOf, launchedWorker } from "./testing/board-session.js";
 import { driver, sessionOf, setGuards } from "./testing/orchestrator.js";
-import { sessionPrincipalFixture } from "./testing/session-principal.js";
+import {
+  sessionPrincipalFixture,
+  sessionPrincipalFixtureWithHeadroom,
+} from "./testing/session-principal.js";
 
 const actorId = "actor_local_user";
 const operatorToken = randomBytes(32).toString("base64url");
@@ -721,6 +728,43 @@ it.effect(
   HANG_GUARD_MS,
 );
 
+/** The owner-private file store a profile keeps by default: Connection keys, and no secret set by name. */
+const ownerFileStore = makeGatewayFileSecretStore(
+  join(mkdtempSync(join(tmpdir(), "maia-file-store-")), "accounts"),
+).pipe(Effect.provide(Layer.merge(NodeFileSystem.layer, NodeCrypto.layer)));
+
+it.effect(
+  "refuses a Session's request up front when the Node's store cannot hold a secret set by name, and posts no card",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixtureWithHeadroom(Effect.void, {
+        secrets: yield* ownerFileStore,
+      });
+      const agent = yield* launchedWorker(fixture, "command_agent");
+
+      const refused = yield* Effect.flip(
+        requestAs(fixture, agent, "command_ask"),
+      );
+
+      expect(refused.code).toBe("configuration_invalid");
+      expect(refused.message).toContain("node.secret_store");
+      expect(
+        yield* fixture.operator({
+          method: "inbox.list",
+          parameters: { limit: 10 },
+        }),
+      ).toMatchObject({ items: [] });
+      expect(
+        fixture.raw
+          .prepare(
+            "SELECT count(*) AS total FROM command_receipts WHERE method = 'secret.request'",
+          )
+          .get(),
+      ).toEqual({ total: 0 });
+    }).pipe(Effect.scoped),
+  HANG_GUARD_MS,
+);
+
 it.effect(
   "refuses an inbox answer to a secret request without reading it, and keeps the card open",
   () =>
@@ -1235,6 +1279,7 @@ describe("the tools the Node shows a Session", () => {
         expect(start.tools).toEqual(CORE);
         expect(groups(start)).toEqual([
           "board",
+          "browser",
           "fork",
           "mailbox",
           "project",

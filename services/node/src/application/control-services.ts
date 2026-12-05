@@ -8,6 +8,7 @@ import type { AdminMonitorService } from "../admin-monitor/index.js";
 import type { AgentDefinitionResolver } from "../agent/index.js";
 import type { SkillsListService } from "../agents/index.js";
 import type { ApprovalService } from "../approval/index.js";
+import type { BrowserService } from "../browser/index.js";
 import type {
   ConnectionUsageService,
   GatewayModelsService,
@@ -71,6 +72,7 @@ export type ControlServices = {
   readonly approvals?: ApprovalService;
   /** Newest public vendor versions; absent where the Node reaches no registry. */
   readonly availability?: UpdateAvailability;
+  readonly browser?: BrowserService;
   /** A Workspace's code host access, pull requests and issues through the host's `gh`, cached; absent in Nodes built without vendors. */
   readonly codeHostListing?: CodeHostListing;
   readonly codex: CodexRuntimeProbeService;

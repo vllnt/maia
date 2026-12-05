@@ -9,6 +9,7 @@ import {
 
 import {
   approvalGrantsEffectSchema,
+  browserNetworkEffectSchema,
   projectGuardConfirmationEffectFields,
   projectGuardEffectSchema,
   sessionGuardLimitsEffectSchema,
@@ -27,6 +28,8 @@ export const projectGuardPreviewResultEffectSchema = Schema.Struct({
   actorId: id,
   /** The grants the confirmed change would leave: the named ones moved, the rest as now. */
   approvalGrants: approvalGrantsEffectSchema,
+  /** The browser network the confirmed change would leave. */
+  browserNetwork: browserNetworkEffectSchema,
   commandId: id,
   current: projectGuardEffectSchema,
   expectedRevision: aggregateRevisionEffectSchema,

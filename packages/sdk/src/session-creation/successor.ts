@@ -9,7 +9,7 @@ import type {
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 
-/** How long a successor may take to run before its handoff waits for a retry. */
+/** How long a successor may take to run before a retry has to start it again. */
 export const SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS = 120_000;
 
 export type Receipt = ReceiptGetResult["receipt"];
@@ -17,11 +17,12 @@ export type Receipt = ReceiptGetResult["receipt"];
 /**
  * What `session.fork.confirm` and `session.switch.confirm` return that a
  * handoff needs: whether this confirmation created the new Session or
- * replayed an earlier one, the Session, and the text of its first turn.
+ * replayed an earlier one, the Session, and, for a fork that reruns a turn,
+ * the text of its first turn.
  */
 export type Successor = {
   readonly delivery: "duplicate" | "new";
-  readonly handoff: string;
+  readonly handoff?: string;
   readonly session: Session;
 };
 
@@ -41,7 +42,7 @@ export type SuccessorClient<TError> = {
   ) => Effect.Effect<SessionStartResult, TError>;
 };
 
-/** The successor started but does not run, so its handoff stays unsent; a retry under the same command ID sends it. */
+/** The successor started but does not run; a retry under the same command ID starts it again and sends any handoff. */
 export class SuccessorNotRunning extends Data.TaggedError(
   "SuccessorNotRunning",
 )<{
@@ -57,19 +58,21 @@ const notRunning = (commandId: string, session: Session) =>
     session,
   });
 
-/** A successor that runs with its handoff sent, and the turn that carries it. */
+/** A successor that runs and, for a rerun, the turn that carries its handoff. */
 export type HandedOff = {
   readonly session: Session;
-  readonly turnId: string;
+  readonly turnId?: string;
 };
 
 /**
- * Starts the Session a confirmed fork or switch created, waits until it
- * runs and sends the handoff as its first turn. The confirmation's command
- * ID derives both steps' IDs (`<id>.start`, `<id>.send`), so a retry
- * replays the start and, when the confirmation replayed an earlier one,
- * finds a sent handoff by its receipt instead of sending it twice. The CLI
- * and every app run this one flow after the confirmation.
+ * Starts the Session a confirmed fork or switch created and waits until it
+ * runs. A fork that reruns a turn then sends the handoff as its first turn;
+ * any other successor stays idle until its first message, which the Node
+ * puts after the source's turns. The confirmation's command ID derives both
+ * steps' IDs (`<id>.start`, `<id>.send`), so a retry replays the start and,
+ * when the confirmation replayed an earlier one, finds a sent handoff by its
+ * receipt instead of sending it twice. The CLI and every app run this one
+ * flow after the confirmation.
  */
 export const handOffToSuccessor = <TError>(
   client: SuccessorClient<TError>,
@@ -85,6 +88,7 @@ export const handOffToSuccessor = <TError>(
     const running = yield* client.awaitRunning(session.id);
     if (running.state !== "running")
       return yield* Effect.fail(notRunning(commandId, running));
+    if (handoff === undefined) return { session: running };
     const send = `${commandId}.send`;
     const sent =
       delivery === "new" ? undefined : yield* client.findReceipt(send);

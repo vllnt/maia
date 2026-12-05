@@ -83,6 +83,7 @@ export type MaiaFeatureCoordinatorTool = {
  */
 export type MaiaFeatureSessionToolGroup =
   | "board"
+  | "browser"
   | "children"
   | "core"
   | "fork"

@@ -9,6 +9,10 @@ export const SESSION_TOOL_GROUPS = {
   board: {
     summary: "Your Workspace's board: post, claim and finish tasks, threads.",
   },
+  browser: {
+    summary:
+      "Your own headless browser: open, navigate, read by snapshot, act by ref, screenshot.",
+  },
   children: {
     summary:
       "Your child Sessions: start, show, steer and stop them, read their turns, answer their questions.",
@@ -59,6 +63,7 @@ export type SessionToolGroup = keyof typeof SESSION_TOOL_GROUPS;
 /** Every group, in the order a listing names them. */
 export const SESSION_TOOL_GROUP_IDS = [
   "board",
+  "browser",
   "children",
   "core",
   "fork",

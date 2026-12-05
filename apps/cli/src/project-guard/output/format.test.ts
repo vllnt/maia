@@ -13,6 +13,7 @@ void test("a confirmed Project guard is one line with its limits, receipt and de
     expectedRevision: "1",
     guard: {
       approvalGrants: { coordinator: "answer" },
+      browserNetwork: "private",
       limits: {
         maxDepth: 3,
         maxLeasesPerSession: 16,
@@ -46,6 +47,6 @@ void test("a confirmed Project guard is one line with its limits, receipt and de
   assert.equal(isProjectGuardResult({ command: "project.show" }), false);
   assert.equal(
     formatProjectGuardResult(output),
-    "project_01\tsource=project\trevision=2\tmaxDepth=3\tmaxLiveChildren=2\tmaxMessagesPerMinute=30\tmaxLeasesPerSession=16\tapprovalCoordinator=answer\treceipt_02\tduplicate\n",
+    "project_01\tsource=project\trevision=2\tmaxDepth=3\tmaxLiveChildren=2\tmaxMessagesPerMinute=30\tmaxLeasesPerSession=16\tapprovalCoordinator=answer\tbrowserNetwork=private\treceipt_02\tduplicate\n",
   );
 });

@@ -803,8 +803,8 @@ the same `session.list` overlay as the other specs.
   show none of them and make nothing up. The Node has no model list. The
   harness of a Session changes through a switch, as a fork goes: the Node's
   preview, the person's confirmation, then the SDK's `handOffToSuccessor`
-  starts the new Session and sends it the conversation as its first turn,
-  the flow the CLI runs. The
+  starts the new Session, which waits idle until its first message carries
+  the conversation, the flow the CLI runs. The
   harness ids of `harness.installed.list` can differ from the executor kind
   a record carries for the same harness, so the selector lists what the Node
   found and adds the harness of the record when it is missing.

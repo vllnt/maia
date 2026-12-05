@@ -376,11 +376,11 @@ type ForkView = {
   readonly receiptId: string;
   readonly sessionId: string;
   readonly sourceSessionId: string;
-  readonly turnId: string;
+  readonly turnId?: string;
 };
 
 it.live.skipIf(linuxOrArm())(
-  "the built CLI forks a Session by context handoff, reports the path, and a retry returns the same Session and turn",
+  "the built CLI forks a Session idle by context handoff, its first message carries the history, and a retry returns the same Session",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -416,20 +416,7 @@ it.live.skipIf(linuxOrArm())(
         sourceSessionId: sourceId,
       });
       expect(forked.sessionId).not.toBe(sourceId);
-      yield* cli(root, [
-        "session",
-        "turn",
-        "wait",
-        forked.turnId,
-        "--timeout",
-        "5s",
-      ]);
-      const first = yield* showTurn(root, forked.turnId, "--include-content");
-      expect(first.turn.responseText).toContain(
-        `Context handoff from Session ${sourceId}`,
-      );
-      expect(first.turn.responseText).toContain("ask one");
-      expect(first.turn.responseText).toContain("echo: ask one");
+      expect(forked.turnId).toBeUndefined();
       const shown = (yield* cli(root, [
         "session",
         "show",
@@ -449,8 +436,40 @@ it.live.skipIf(linuxOrArm())(
         path: "context-handoff",
         receiptId: forked.receiptId,
         sessionId: forked.sessionId,
-        turnId: forked.turnId,
       });
+      expect(retried.turnId).toBeUndefined();
+      const first = interactionCliResult(
+        yield* runInteractionTestCli(
+          root,
+          [
+            "session",
+            "turn",
+            "send",
+            "--session",
+            forked.sessionId,
+            "--prompt-stdin",
+            "--expected-revision",
+            yield* sessionRevision(root, forked.sessionId),
+            "--command-id",
+            "fork-first",
+          ],
+          "what next",
+        ),
+      ) as { readonly turnId: string };
+      yield* cli(root, [
+        "session",
+        "turn",
+        "wait",
+        first.turnId,
+        "--timeout",
+        "5s",
+      ]);
+      const answer = yield* showTurn(root, first.turnId, "--include-content");
+      expect(answer.turn.responseText).toContain(
+        `Context handoff from Session ${sourceId}`,
+      );
+      expect(answer.turn.responseText).toContain("echo: ask one");
+      expect(answer.turn.responseText).toMatch(/User:\nwhat next$/);
       const listed = (yield* cli(root, ["session", "list", "--all"])) as {
         readonly items: readonly unknown[];
       };

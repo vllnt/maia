@@ -5,6 +5,11 @@ export {
   settledUnreviewedSql,
 } from "./attention-sql.js";
 export {
+  FORK_HANDOFF_TURN_LIMIT,
+  forkHandoff,
+  type HandoffTurn,
+} from "./handoff.js";
+export {
   findSessionGrantRefusal,
   findSessionHold,
   HOLD_FENCED_SESSION_STATES,
