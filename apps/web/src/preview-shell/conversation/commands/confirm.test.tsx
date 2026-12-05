@@ -20,8 +20,12 @@ const markup = (run: CommandRun) =>
     />,
   );
 
+/** The text between the tags of rendered markup, each part joined by `separator`. */
+const textOf = (html: string, separator: string) =>
+  html.split(/<[^>]*>/u).join(separator);
+
 /** The words a person reads, without the markup around the command's line. */
-const words = (run: CommandRun) => markup(run).replaceAll(/<[^>]*>/gu, "");
+const words = (run: CommandRun) => textOf(markup(run), "");
 
 const AT = { line: "/compact", sessionId: "session_one" } as const;
 
@@ -84,10 +88,7 @@ describe("CommandConfirm", () => {
       { ...AT, status: "expired" },
       { ...AT, status: "unanswered" },
     ];
-    const words = steps
-      .map((step) => markup(step))
-      .join(" ")
-      .replaceAll(/<[^>]*>/gu, " ");
+    const words = textOf(steps.map((step) => markup(step)).join(" "), " ");
     expect(words).not.toMatch(OPERATION_ID);
   });
 
