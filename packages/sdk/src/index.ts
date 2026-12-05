@@ -894,12 +894,17 @@ export {
   type RunLedgerTaskSummary,
 } from "./run-ledger/index.js";
 export {
+  DEFAULT_SECRET_HEADER,
   MAX_SECRET_VALUE_LENGTH,
   SECRET_ERROR_CODES,
   type SecretClient,
   type SecretErrorCode,
+  type SecretHttpParameters,
+  type SecretHttpResult,
   type SecretName,
   secretNameSchema,
+  type SecretReferenceParameters,
+  type SecretReferenceResult,
   type SecretRequestParameters,
   secretRequestParametersSchema,
   type SecretRequestResult,

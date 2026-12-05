@@ -107,9 +107,18 @@ const invalidPreview = () =>
     "The piped preview is invalid; pipe the output of 'maia --json secret set <name> --dry-run' with the value added as 'secretValue'.",
   );
 
+/** The origin, header, Workspace and Project a preview bound, as the confirmation repeats them. */
+const bindingOf = (preview: object) =>
+  Object.fromEntries(
+    ["header", "origin", "projectId", "workspaceId"].flatMap((key) => {
+      const value: unknown = Reflect.get(preview, key);
+      return value === undefined ? [] : [[key, value]];
+    }),
+  );
+
 /**
- * What a confirmation takes: the preview's name, revision, expiry and digest,
- * the command, and the value. The checked parameters name no field the value
+ * What a confirmation takes: the preview's name, revision, expiry, digest and
+ * binding, the command, and the value. The checked parameters name no field the value
  * could appear in beyond `secretValue`, and a failure names none of its input.
  */
 const confirmation = (
@@ -118,6 +127,7 @@ const confirmation = (
   secretValue: unknown,
 ): Effect.Effect<SecretSetConfirmParameters, CliArgumentError> => {
   const parsed = secretSetConfirmParametersSchema.safeParse({
+    ...bindingOf(preview),
     commandId,
     expectedRevision: Reflect.get(preview, "expectedRevision"),
     expiresAt: Reflect.get(preview, "expiresAt"),
@@ -207,7 +217,7 @@ export const runSecretSet = (
       confirm: confirmTyped(context, input, confirm),
       context,
       mode,
-      preview: () => preview({ name: input.name }),
+      preview: () => preview({ ...input.binding, name: input.name }),
       prompt: PROMPT,
       writeConfirm: writeResult,
       writePreview: writeResult,

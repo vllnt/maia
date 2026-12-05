@@ -7,6 +7,39 @@ const at = "2026-11-24T10:00:00.000Z";
 const DIGEST = `sha256:${"b".repeat(64)}`;
 const NAME = "deploy_key";
 
+const preview = {
+  actorId: "actor_local_user",
+  expectedRevision: "0",
+  expiresAt: "2026-11-24T10:05:00.000Z",
+  inputDigest: DIGEST,
+  issuedAt: at,
+  method: "secret.set.preview",
+  name: NAME,
+} as const;
+
+void test("a preview line names where a bound secret goes and which Sessions may use it", () => {
+  const bound = {
+    ...preview,
+    header: "authorization",
+    origin: "https://api.example.com",
+  } as const;
+  assert.equal(
+    formatSecretResult({
+      command: "secret.set.preview",
+      result: {
+        ...bound,
+        projectId: "project_one",
+        workspaceId: "workspace_one",
+      },
+    }),
+    `${NAME}\tsent to https://api.example.com in authorization, used by Sessions of workspace_one in project_one\texpected revision 0\tvalid until 2026-11-24T10:05:00.000Z\n`,
+  );
+  assert.equal(
+    formatSecretResult({ command: "secret.set.preview", result: bound }),
+    `${NAME}\tsent to https://api.example.com in authorization, reaches no Session\texpected revision 0\tvalid until 2026-11-24T10:05:00.000Z\n`,
+  );
+});
+
 void test("a preview line names the secret, its revision and its expiry", () => {
   assert.equal(
     formatSecretResult({
@@ -21,7 +54,7 @@ void test("a preview line names the secret, its revision and its expiry", () => 
         name: NAME,
       },
     }),
-    `${NAME}\texpected revision 0\tvalid until 2026-11-24T10:05:00.000Z\n`,
+    `${NAME}\tsent nowhere, reaches no Session\texpected revision 0\tvalid until 2026-11-24T10:05:00.000Z\n`,
   );
 });
 
