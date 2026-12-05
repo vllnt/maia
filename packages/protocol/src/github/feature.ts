@@ -143,7 +143,7 @@ export const GITHUB_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Link a pull request to your own Session (sessionId) by its github.com address (url), or by repository (owner/name) and number; five at most. Reuse a commandId to retry.",
+          "Link a pull request to your own Session (sessionId) by its address (url), or by repository (owner/name) and number; five at most. Reuse a commandId to retry.",
         destructive: false,
         group: "pulls",
         readOnly: false,

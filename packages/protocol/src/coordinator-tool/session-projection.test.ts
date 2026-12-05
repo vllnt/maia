@@ -86,7 +86,7 @@ describe("the tools the Node shows each kind of Session", () => {
     ]);
   });
 
-  it("shows the tools that drive a child while one lives and offers its goals", () => {
+  it("shows the tools that drive a child while one lives and offers its goals and its queue", () => {
     const facts = { ...manager, children: 1, liveChildren: 1 };
     expect(shown(facts)).toEqual(
       sorted([
@@ -97,8 +97,20 @@ describe("the tools the Node shows each kind of Session", () => {
         ...CHILDREN,
       ]),
     );
-    expect(offered(facts)).toContain("goals");
+    expect(offered(facts)).toEqual(expect.arrayContaining(["goals", "queue"]));
     expect(offered(facts)).not.toContain("children");
+    expect(
+      showSessionTools(facts, ["queue"]).tools.filter((name) =>
+        name.startsWith("turn_"),
+      ),
+    ).toEqual(
+      expect.arrayContaining([
+        "turn_cancel",
+        "turn_queue_edit",
+        "turn_queue_list",
+        "turn_queue_promote",
+      ]),
+    );
   });
 
   it("drops the child tools once every child ended and keeps them offered", () => {
@@ -110,6 +122,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "goals",
       "mailbox",
       "pulls",
+      "queue",
       "runtime",
       "secrets",
     ]);

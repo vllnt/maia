@@ -131,7 +131,7 @@ export type TurnQueuePromoteResult = {
   readonly delivery: TurnDelivery;
   readonly method: "turn.queue.promote";
   readonly outcome: "already_dispatched" | "promoted";
-  readonly path?: Extract<TurnSteerPath, "interrupt-restart">;
+  readonly path?: TurnSteerPath;
   readonly receipt: CommandReceipt;
   readonly sourceTurnId?: string;
   readonly turn: Turn;

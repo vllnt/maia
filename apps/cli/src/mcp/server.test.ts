@@ -306,6 +306,10 @@ const CHILD_TOOLS = [
   "session_show",
   "session_start",
   "session_stop",
+  "turn_cancel",
+  "turn_queue_edit",
+  "turn_queue_list",
+  "turn_queue_promote",
   "turn_send",
   "turn_show",
 ];
@@ -503,7 +507,8 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * longer description of one, fails here; move the tool to a group a Session
  * loads on demand before raising a budget. An executor that lists tools once
  * gets every group, so its budget grows with each tool: +1 KiB each for the
- * `pulls` group (T3-13).
+ * `pulls` group (T3-13), and +1 KiB more for the orchestrator, whose list
+ * holds both `pulls` and `queue` (43,156 B).
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -542,7 +547,7 @@ const STARTING_TOOLS: readonly (readonly [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    39_936,
+    44_032,
   ],
 ];
 
