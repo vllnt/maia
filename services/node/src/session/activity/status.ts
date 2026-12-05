@@ -13,14 +13,19 @@ export const RAN_TURN_FILTER = `state NOT IN ('queued', 'dispatching')
     AND NOT (state = 'failed' AND runtime_turn_id IS NULL)`;
 
 /**
+ * A turn withdrawn from the queue or ended by a stop before it ran: it never
+ * failed anything. A runtime's refused start stays an attempt.
+ */
+export const WITHDRAWN_TURN = `(state = 'failed' AND runtime_turn_id IS NULL
+      AND failure_reason IS NOT 'runtime_failed')`;
+
+/**
  * The newest attempt the status follows: a turn that ran, or one a runtime
  * refused to start. A refused start failed the work, so it reads as an error
- * until accepted work supersedes it. A turn withdrawn from the queue or ended
- * by a stop never failed anything, so it does not count.
+ * until accepted work supersedes it. A withdrawn turn does not count.
  */
 export const ATTEMPT_FILTER = `state NOT IN ('queued', 'dispatching')
-    AND NOT (state = 'failed' AND runtime_turn_id IS NULL
-      AND failure_reason IS NOT 'runtime_failed')`;
+    AND NOT ${WITHDRAWN_TURN}`;
 
 /** The earliest pending prompt that is still live. */
 export type StatusPrompt = {

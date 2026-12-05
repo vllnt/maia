@@ -39,6 +39,7 @@ export const NO_CAPABILITIES: ShellCapabilities = {
   nodeService: false,
   nodeServiceInstalled: false,
   pairing: false,
+  secretEntry: false,
 };
 
 /**

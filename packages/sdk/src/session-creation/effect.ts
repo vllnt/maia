@@ -158,17 +158,19 @@ const defaultsTarget = (
     : { workspaceId: input.workspaceId };
 };
 
-/** The session on the person's last-used executor; a named model or effort wins. */
+/** The session on the person's last-used executor; a named model or effort wins, and a worktree needs one. */
 const withDefault = (
   session: SessionCreationTemplate,
   executor: SessionDefaultsShowResult["executor"],
 ): Effect.Effect<SessionCreationTemplate, MaiaClientError> => {
   if (executor === undefined)
-    return session.effort === undefined && session.model === undefined
+    return session.effort === undefined &&
+      session.model === undefined &&
+      session.worktree === undefined
       ? Effect.succeed(session)
       : Effect.fail(
           invalid(
-            "The Project has no last-used harness for this person: name a harness or an account with the model or effort.",
+            "The Project has no last-used harness for this person: name a harness or an account with the model, effort or base.",
           ),
         );
   const model = session.model ?? executor.model;
