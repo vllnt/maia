@@ -779,6 +779,64 @@ describe("coding Session worktree storage", () => {
     ).rejects.toMatchObject({
       code: "storage_conflict",
       message: "The Session is not archived.",
+      retryable: false,
+    });
+  });
+
+  it("refuses to restore a coding Session whose checkout the Node records as gone", async () => {
+    const current = await fixture();
+    const { session } = await run(
+      createCoding(current, { commandId: "command_s5_gone" }),
+    );
+    const archived = await run(
+      archive(current, {
+        commandId: "command_s5_archive_gone",
+        currentRevision: session.revision,
+        pruneAfter: LATER,
+        sessionId: session.id,
+      }),
+    );
+    const raw = new DatabaseSync(current.paths.databasePath);
+    try {
+      // The restore reads the identity's state; its references play no part.
+      raw.exec("PRAGMA foreign_keys = OFF");
+      const hex = "a".repeat(40);
+      raw
+        .prepare(
+          `INSERT INTO execution_worktree_identities(checkout_id, workspace_id,
+           repository_id, instance_id, root_path, root_path_key, root_device,
+           root_inode, git_directory, git_directory_key, git_directory_device,
+           git_directory_inode, git_common_directory, git_common_device,
+           git_common_inode, branch, base_revision, head_revision, dirty,
+           ownership_kind, lifecycle_state, revision, observed_at, created_at,
+           updated_at)
+           VALUES ('checkout_gone', ?, 'repository_gone', 'instance_gone',
+           '/w/gone', '/w/gone', '1', '2', '/w/gone/.git', '/w/gone/.git',
+           '3', '4', '/r/.git', '5', '6', 'maia/gone', ?, ?, 0,
+           'maia-created', 'removed', 2, ?, ?, ?)`,
+        )
+        .run(
+          session.workspaceId,
+          hex,
+          hex,
+          session.createdAt,
+          session.createdAt,
+          session.createdAt,
+        );
+    } finally {
+      raw.close();
+    }
+    await expect(
+      run(
+        unarchive(current, {
+          commandId: "command_s5_unarchive_gone",
+          expectedRevision: archived.session.revision,
+          sessionId: session.id,
+        }),
+      ),
+    ).rejects.toMatchObject({
+      code: "storage_conflict",
+      message: expect.stringMatching(/checkout is gone/u),
     });
   });
 

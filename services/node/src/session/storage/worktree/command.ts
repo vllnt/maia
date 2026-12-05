@@ -400,7 +400,12 @@ const requireUnarchivable = (
 ): StoredSession => {
   const current = readSession(database, parameters.sessionId);
   if (current.archivedAt === undefined)
-    throw conflict("The Session is not archived.");
+    // A retry cannot change this answer.
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The Session is not archived.",
+      false,
+    );
   if (current.revision !== parameters.expectedRevision)
     throw conflict(
       `The session revision changed before the unarchive: it is now ${current.revision}; retry at that revision with the same command id.`,
@@ -418,13 +423,25 @@ const requireUnarchivable = (
  * Makes an archived worktree active again while its prune time is ahead;
  * the archive's snapshot stays in its `session.archived` event.
  * The pruning sweep takes an archived worktree once past that time, so a
- * worktree this restores is never removed under it.
+ * worktree this restores is never removed under it. A checkout the Node
+ * records as missing, moved, removing or removed refuses the restore.
  */
 const markWorktreeActive = (
   database: DatabaseSync,
   sessionId: string,
   recordedAt: string,
 ): void => {
+  const gone = database
+    .prepare(
+      `SELECT 1 FROM execution_worktree_identities AS identity
+       JOIN sessions ON sessions.workspace_id = identity.workspace_id
+       WHERE sessions.session_id = ? AND identity.lifecycle_state <> 'ready'`,
+    )
+    .get(sessionId);
+  if (gone !== undefined)
+    throw conflict(
+      "This coding Session's checkout is gone or being removed; create a new Session from its branch.",
+    );
   const { changes } = database
     .prepare(
       `UPDATE session_worktrees SET state = 'active', snapshot = NULL,
