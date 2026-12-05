@@ -20,8 +20,16 @@ const MAX_SEARCH_BYTES = 256;
 /** The rows of the group: the cap of every group. */
 export const MESSAGE_ROW_LIMIT = GROUP_LIMIT;
 
-/** One hit of the Node's search: the Session and the snippet where its words matched. */
+/** A Node the launcher names beside the page's own: its key, to open it, and its name, to read. */
+export type OtherNode = { readonly key: string; readonly label: string };
+
+/**
+ * One hit of a Node's search: the Session and the snippet where its words
+ * matched. A hit of another Node than the page's names that Node and the
+ * Session's title, since the sidebar lists none of its Sessions.
+ */
 export type MessageHit = {
+  readonly node?: OtherNode;
   readonly sessionId: string;
   readonly snippet: {
     readonly ranges: readonly {
@@ -30,7 +38,11 @@ export type MessageHit = {
     }[];
     readonly text: string;
   };
+  readonly title?: string;
 };
+
+/** Another Node the search could not read, and why, so its Sessions never go missing. */
+export type SilentNode = OtherNode & { readonly reason: string };
 
 const encoder = new TextEncoder();
 
@@ -89,14 +101,17 @@ export const messageGroupOf = (
   const held = new Set(
     shown.flatMap(({ items: rows }) => rows.map(({ id }) => id)),
   );
-  const rows = hits.reduce<LauncherItem[]>((found, { sessionId, snippet }) => {
-    const own = known.get(sessionId);
-    return own === undefined ||
-      held.has(own.id) ||
-      found.some(({ id }) => id === own.id)
-      ? found
-      : [...found, messageRowOf(own, snippet)];
-  }, []);
+  const rows = hits.reduce<LauncherItem[]>(
+    (found, { node, sessionId, snippet }) => {
+      const own = node === undefined ? known.get(sessionId) : undefined;
+      return own === undefined ||
+        held.has(own.id) ||
+        found.some(({ id }) => id === own.id)
+        ? found
+        : [...found, messageRowOf(own, snippet)];
+    },
+    [],
+  );
   return rows.length === 0
     ? []
     : [
@@ -106,6 +121,56 @@ export const messageGroupOf = (
           label: GROUP_LABELS.messages,
         },
       ];
+};
+
+/** A row for another Node's Session: the snippet, then the Node and the Session's title beneath; a pick opens it on that Node. */
+const nodeRowOf = (
+  node: OtherNode,
+  { sessionId, snippet, title }: MessageHit,
+): LauncherItem => ({
+  id: `node:${node.key}:session:${sessionId}`,
+  keywords: [],
+  kind: "session",
+  matches: snippet.ranges,
+  shortcut: [],
+  subtitle: `${node.label} · ${title ?? "Untitled Session"}`,
+  target: { kind: "open-on-node", nodeKey: node.key, sessionId },
+  title: snippet.text,
+});
+
+/** A row for a Node the search could not read: never a silent drop. A pick opens that Node, which shows where it stands. */
+const silentRowOf = ({ key, label, reason }: SilentNode): LauncherItem => ({
+  id: `node:${key}:silent`,
+  keywords: [],
+  kind: "action",
+  shortcut: [],
+  subtitle: reason,
+  target: { kind: "open-on-node", nodeKey: key },
+  title: `${label} did not answer`,
+});
+
+/**
+ * What the search found on the host's other Nodes: one row per Session at
+ * its first hit, each naming its Node, then a row for each Node it could
+ * not read. The cap holds the hits alone, so it never hides a Node that did
+ * not answer, and a hit, not a Node that failed, leads the group.
+ */
+export const nodeGroupOf = (
+  hits: readonly MessageHit[],
+  silent: readonly SilentNode[],
+): readonly LauncherGroup[] => {
+  const rows = hits.reduce<LauncherItem[]>((found, hit) => {
+    if (hit.node === undefined) return found;
+    const row = nodeRowOf(hit.node, hit);
+    return found.some(({ id }) => id === row.id) ? found : [...found, row];
+  }, []);
+  const items = [
+    ...rows.slice(0, MESSAGE_ROW_LIMIT),
+    ...silent.map(silentRowOf),
+  ];
+  return items.length === 0
+    ? []
+    : [{ id: "nodes", items, label: GROUP_LABELS.nodes }];
 };
 
 type Range = { readonly end: number; readonly start: number };

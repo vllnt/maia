@@ -1,7 +1,10 @@
 import type { RouteKind } from "@maiaos/client-core/cockpit";
 import {
+  askEveryNode,
   type CoordinatorToolOperation,
   localNodeRequestPayloadSchema,
+  mergeNodePages,
+  type NodeAnswer,
   type ProtocolError,
   type SessionResumeParameters,
   type SessionShowResult,
@@ -15,14 +18,11 @@ import { Effect, Predicate, Result } from "effect";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 
 import {
-  askEach,
   failureOf,
   type Fleet,
   type FleetNode,
   fleetNodes,
   holderIn,
-  mergeLists,
-  type NodeAnswer,
   refused,
   routes,
 } from "../fleet/index.js";
@@ -284,7 +284,7 @@ const observationOf = (result: CliNodeResult<unknown>): object => {
 const mergedAnswer =
   (operation: CoordinatorToolOperation) =>
   (answers: readonly NodeAnswer<unknown>[]): ToolAnswer => {
-    const lists = mergeLists(
+    const lists = mergeNodePages(
       answers.map(({ node, result }) => ({
         node,
         result: pageOf(node, result),
@@ -319,7 +319,7 @@ const mergedList = (
         ),
       )
     : Effect.map(
-        askEach(nodes, (reach) => reach(operation, input)),
+        askEveryNode(nodes, (reach) => reach(operation, input)),
         mergedAnswer(operation),
       );
 
@@ -353,7 +353,7 @@ const resumeOn =
         claim: () => Effect.succeed({ ok: true, value: parameters.parent }),
         parentShows: (sessionId) =>
           Effect.map(
-            askEach(nodes, (asked) => shownOn(asked, sessionId)),
+            askEveryNode(nodes, (asked) => shownOn(asked, sessionId)),
             (answers) => ({
               ok: true as const,
               value: answers.map(({ result }) => result),
