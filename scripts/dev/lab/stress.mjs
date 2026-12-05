@@ -65,7 +65,8 @@ import {
 /** @typedef {Readonly<{ cli: import("./cli.mjs").Cli; cliAsync: import("./cli.mjs").CliAsync; clock?: Clock; gatewayPort: number; nodes: ReadonlyArray<RunningNode>; now?: () => Date; options: StressOptions; receiptWindowMilliseconds?: number; root: string; sampleMilliseconds?: number; settleMilliseconds?: number; signal?: AbortSignal; system?: System }>} StressInput */
 
 const caps = { concurrency: 4, turns: 40 };
-const connectionName = "lab-stress";
+/** The offline gateway Connection every lab scenario logs its Nodes in to. */
+export const connectionName = "lab-stress";
 const offlineKey = "maia-lab-offline-key";
 const deadline = "60s";
 const deadlineMilliseconds = 60_000;
@@ -307,10 +308,10 @@ const walk = (rows, frontier, seen) => {
 export const descendantPids = (rows, roots) => walk(rows, roots, new Set());
 
 /** A process named by its start time as well as its number, since a number can return to another process. @param {ProcessRow} row */
-const identityOf = ({ pid, started }) => `${String(pid)} ${started}`;
+export const identityOf = ({ pid, started }) => `${String(pid)} ${started}`;
 
 /** @param {unknown} error */
-const messageOf = (error) =>
+export const messageOf = (error) =>
   error instanceof Error ? error.message : String(error);
 
 /** Runs a read of the host. A failure goes on the watch and fails the run; nothing hides it. @template T @param {Watch} watch @param {() => T} read @returns {T | undefined} */
@@ -612,7 +613,7 @@ const waitTurn = async ({ cli, node, signal }, turnId) => {
 };
 
 /** Stops a Session and confirms that the Node reports `stopped`, re-reading the revision when a stop fails. Never throws; `false` means the Session may still run. @param {Pick<Lane, "cli" | "node">} lane @param {string} sessionId @param {number} [attempts] @returns {Promise<boolean>} */
-const stopSession = async (
+export const stopSession = async (
   { cli, node },
   sessionId,
   attempts = stopAttempts,
@@ -813,7 +814,7 @@ const connectOffline = (cli, node, gatewayUrl) => {
 };
 
 /** Connects the Node to the offline gateway, approves Codex and registers the fixture; returns the Project ID. @param {Readonly<{ cli: import("./cli.mjs").Cli; gatewayUrl: string; node: LabNode; root: string }>} setup */
-const prepareNode = ({ cli, gatewayUrl, node, root }) => {
+export const prepareNode = ({ cli, gatewayUrl, node, root }) => {
   connectOffline(cli, node, gatewayUrl);
   const approved = approveIntegration(cli, node, "codex");
   if (approved.startsWith("blocked")) {
@@ -827,7 +828,7 @@ const prepareNode = ({ cli, gatewayUrl, node, root }) => {
 };
 
 /** Runs the work with the gateway up; returns its value and the gateway's request counts after it closed. The gateway closes when the work ends, by return or by throw. @template T @param {number} port @param {(url: string) => Promise<T>} work */
-const withGateway = async (port, work) => {
+export const withGateway = async (port, work) => {
   const gateway = await startGateway({ port });
   try {
     const value = await work(gateway.url);
@@ -838,9 +839,13 @@ const withGateway = async (port, work) => {
   }
 };
 
+/** A run ID: the start time and a random suffix, so two runs never share a folder or a command ID. @param {string} startedAt An ISO time. */
+export const runIdOf = (startedAt) =>
+  `${startedAt.replaceAll(/[:.]/gu, "-")}-${randomBytes(4).toString("hex")}`;
+
 /** Creates the run's folder and writes its plan before anything starts. The run ID is the start time and a random suffix, so two runs never share a folder or a command ID. @param {StressInput} input @param {Readonly<{ startedAt: string; workload: Workload }>} plan @returns {Started} */
 const startRun = ({ nodes, root }, { startedAt, workload }) => {
-  const run = `${startedAt.replaceAll(/[:.]/gu, "-")}-${randomBytes(4).toString("hex")}`;
+  const run = runIdOf(startedAt);
   const directory = join(root, ".artifacts", "lab", "stress", run);
   makeDirectory(root, directory);
   const manifest = {

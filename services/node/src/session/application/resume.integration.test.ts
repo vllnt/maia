@@ -422,28 +422,35 @@ describe("a Session cut by a hard stop", () => {
     ),
   );
 
-  it.effect("does not resume when a person wrote to the Session since", () =>
-    Effect.scoped(
-      Effect.gen(function* () {
-        const { paths, sessionId } = yield* scene;
-        yield* inNode(paths, (database) =>
-          Effect.andThen(
-            workOn(database, sessionId),
-            queueFollowUp(database, sessionId),
-          ),
-        );
+  it.effect(
+    "runs the note before a message a person queued behind the cut turn, and the message after it, unchanged",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { paths, sessionId } = yield* scene;
+          const cutId = yield* inNode(paths, (database) =>
+            Effect.tap(workOn(database, sessionId), () =>
+              queueFollowUp(database, sessionId),
+            ),
+          );
 
-        yield* minutes(10);
-        yield* startNode(paths);
+          yield* minutes(10);
+          yield* startNode(paths);
 
-        const rows = yield* readTurns(paths);
-        expect(notes(rows)).toEqual([]);
-        expect(rows.map(({ commandId }) => commandId)).toEqual([
-          "command_work_1",
-          "command_follow_up",
-        ]);
-      }),
-    ),
+          const rows = yield* readTurns(paths);
+          expect(
+            rows.map(({ commandId, state }) => ({ commandId, state })),
+          ).toEqual([
+            { commandId: "command_work_1", state: "outcome-unknown" },
+            { commandId: `auto-resume.${cutId}`, state: "dispatching" },
+            { commandId: "command_follow_up", state: "queued" },
+          ]);
+          expect(notes(rows)).toEqual([
+            "Maia automatic resume 1 of 3 allowed in the last hour.",
+          ]);
+          expect(rows[2]?.text).toBe("Also update the docs.");
+        }),
+      ),
   );
 
   describe("with a request waiting for a person", () => {
@@ -523,7 +530,7 @@ describe("a Session cut by a hard stop", () => {
     );
 
     it.effect(
-      "keeps the request, and queues no note, when a message is queued behind its turn",
+      "keeps the request, and puts the note ahead of a message queued behind its turn",
       () =>
         Effect.scoped(
           Effect.gen(function* () {
@@ -542,9 +549,13 @@ describe("a Session cut by a hard stop", () => {
               rows.map(({ commandId, state }) => ({ commandId, state })),
             ).toEqual([
               { commandId: "command_work_1", state: "outcome-unknown" },
-              { commandId: "command_follow_up", state: "dispatching" },
+              { commandId: `auto-resume.${cutId}`, state: "dispatching" },
+              { commandId: "command_follow_up", state: "queued" },
             ]);
-            expect(rows[1]?.text).toBe("Also update the docs.");
+            expect(rows[1]?.text).toContain(
+              "- command: git push origin feature",
+            );
+            expect(rows[2]?.text).toBe("Also update the docs.");
             expect(yield* readApprovals(paths)).toEqual([before]);
             expect(before).toMatchObject({ status: "pending", turnId: cutId });
           }),
@@ -557,7 +568,7 @@ describe("a Session cut by a hard stop", () => {
         Effect.scoped(
           Effect.gen(function* () {
             const { paths, sessionId } = yield* scene;
-            yield* askThenEnd(paths, sessionId, stoppingNode);
+            const cutId = yield* askThenEnd(paths, sessionId, stoppingNode);
             yield* inNode(paths, (database) =>
               queueFollowUp(database, sessionId),
             );
@@ -567,7 +578,11 @@ describe("a Session cut by a hard stop", () => {
 
             expect(
               (yield* readTurns(paths)).map(({ commandId }) => commandId),
-            ).toEqual(["command_work_1", "command_follow_up"]);
+            ).toEqual([
+              "command_work_1",
+              `auto-resume.${cutId}`,
+              "command_follow_up",
+            ]);
             expect(yield* readApprovals(paths)).toMatchObject([
               { reason: "No person answered in time.", status: "expired" },
             ]);

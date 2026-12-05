@@ -7,7 +7,9 @@ import { setTimeout } from "node:timers";
  * that answers the Responses API stream the Node's Codex reads, with no model
  * behind it. A prompt that carries `maia-stress-fail=<mode>` meets that failure
  * on every request, so a Codex retry meets it again and the load plan, not
- * chance, decides which turns fail (D-133).
+ * chance, decides which turns fail (D-133). The soak's prompts carry
+ * `maia-soak-delay=<ms>`, which holds the reply that long, so a turn stays
+ * running while the soak queues, steers or interrupts it.
  */
 
 /** @type {ReadonlyArray<"http5xx" | "malformed" | "timeout">} */
@@ -17,7 +19,9 @@ export const failureModes = ["http5xx", "malformed", "timeout"];
 export const replyUsage = { inputTokens: 12, outputTokens: 8 };
 
 const marker = /maia-stress-fail=(http5xx|malformed|timeout)/u;
+const delayMarker = /maia-soak-delay=(\d{1,6})/gu;
 const latencyMilliseconds = 50;
+const maximumDelayMilliseconds = 60_000;
 const pieces = [
   "Stress reply: ",
   "the offline gateway ",
@@ -26,6 +30,13 @@ const pieces = [
 
 /** The failure a request body asks for. @param {string} body */
 export const requestedFailure = (body) => marker.exec(body)?.[1];
+
+/** The hold the latest delay marker of a request body asks for, at most a minute. A Codex request repeats the earlier turns of its Session, so the last marker is this turn's. @param {string} body */
+export const requestedDelay = (body) =>
+  Math.min(
+    maximumDelayMilliseconds,
+    Number([...body.matchAll(delayMarker)].at(-1)?.[1] ?? 0),
+  );
 
 /** One server-sent event. @param {string} type @param {string} fields The JSON fields after the type. */
 const frame = (type, fields) =>
@@ -60,9 +71,9 @@ export const replyFrames = [
 /**
  * Answers one request: a stream after the latency, or the injected failure.
  * `timeout` sends the first frame and holds the stream until the gateway stops.
- * @param {import("node:http").ServerResponse} response @param {string | undefined} failure
+ * @param {import("node:http").ServerResponse} response @param {string | undefined} failure @param {number} delay
  */
-const respond = (response, failure) => {
+const respond = (response, failure, delay) => {
   if (failure === "http5xx") {
     response.writeHead(500, { ["content-type"]: "application/json" });
     response.end('{"error":"injected failure"}');
@@ -77,8 +88,8 @@ const respond = (response, failure) => {
   response.write(created);
   if (failure === "timeout") return;
   setTimeout(() => {
-    response.end(rest.join(""));
-  }, latencyMilliseconds);
+    if (!response.destroyed) response.end(rest.join(""));
+  }, latencyMilliseconds + delay).unref();
 };
 
 /** @param {import("node:http").Server} server @param {number} port @returns {Promise<number>} */
@@ -106,7 +117,7 @@ const handler = (counts) => (request, response) => {
       }
       const failure = requestedFailure(body);
       counts[failure ?? "ok"] = (counts[failure ?? "ok"] ?? 0) + 1;
-      respond(response, failure);
+      respond(response, failure, requestedDelay(body));
     })
     .catch(() => {
       counts.aborted = (counts.aborted ?? 0) + 1;

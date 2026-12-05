@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import {
   type ApprovalGrants,
   DEFAULT_APPROVAL_GRANTS,
+  DEFAULT_BROWSER_NETWORK,
   DEFAULT_SESSION_GUARD_LIMITS,
   DEFAULT_SESSION_SPAWN_CAPS,
   type SessionGuardLimits,
@@ -140,6 +141,7 @@ describe("Project guards", () => {
   it("reads the defaults at revision 0 until a person sets the guards", () => {
     expect(readProjectGuard(database, "project_01")).toEqual({
       approvalGrants: DEFAULT_APPROVAL_GRANTS,
+      browserNetwork: DEFAULT_BROWSER_NETWORK,
       limits: DEFAULT_SESSION_GUARD_LIMITS,
       projectId: "project_01",
       revision: "0",
@@ -303,6 +305,40 @@ describe("Project guards", () => {
       at,
     );
     expect(confirmed.guard.approvalGrants).toEqual(preview.approvalGrants);
+  });
+
+  it("confirms a preview that names no browser network with the network it shows, and refuses another", () => {
+    const parameters = {
+      commandId: "command_guard_network",
+      expectedRevision: "0",
+      limits: limits({ maxDepth: 2 }),
+      projectId: "project_01",
+    } as const;
+    const preview = previewProjectGuard(
+      database,
+      { actorId: operator, parameters },
+      at,
+    );
+    expect(preview.browserNetwork).toBe(DEFAULT_BROWSER_NETWORK);
+    const confirmation = (browserNetwork: "private" | "public") => ({
+      actorId: operator,
+      parameters: {
+        ...parameters,
+        approvalGrants: preview.approvalGrants,
+        browserNetwork,
+        inputDigest: preview.inputDigest,
+        proof: preview.proof,
+      },
+    });
+    expect(() =>
+      confirmProjectGuard(database, confirmation("private"), at),
+    ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+    const confirmed = confirmProjectGuard(
+      database,
+      confirmation(preview.browserNetwork),
+      at,
+    );
+    expect(confirmed.guard.browserNetwork).toBe(DEFAULT_BROWSER_NETWORK);
   });
 
   it("reads the guard of a Session's Project, the default grants when none were set", () => {

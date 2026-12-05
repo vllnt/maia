@@ -142,6 +142,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/session-command/feature.ts",
   "packages/protocol/src/project-page/feature.ts",
   "packages/protocol/src/session-tool/feature.ts",
+  "packages/protocol/src/browser/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [
@@ -1865,6 +1866,7 @@ const isMisclassifiedTurnCase = (entry) =>
 
 const EXACT_TURN_METHODS = [
   "turn.attachment.policy",
+  "turn.attachment.read",
   "turn.cancel",
   "turn.interrupt",
   "turn.queue.edit",
@@ -1891,7 +1893,7 @@ const inspectTurnInvariants = (cases) => {
       .join("\n") === EXACT_TURN_METHODS.join("\n")
       ? []
       : [
-          "public Turn inventory must contain attachment.policy, cancel, interrupt, queue.edit, queue.list, queue.promote, send, show, steer.confirm, steer.preview, and wait",
+          "public Turn inventory must contain attachment.policy, attachment.read, cancel, interrupt, queue.edit, queue.list, queue.promote, send, show, steer.confirm, steer.preview, and wait",
         ]),
     ...(wrong.length === 0
       ? []

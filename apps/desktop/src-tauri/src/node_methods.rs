@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 159] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 160] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -173,6 +173,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 159] = [
     ("terminal.session.signal", DesktopRisk::Destructive),
     ("terminal.show", DesktopRisk::Read),
     ("turn.attachment.policy", DesktopRisk::Read),
+    ("turn.attachment.read", DesktopRisk::Read),
     ("turn.cancel", DesktopRisk::Reversible),
     ("turn.interrupt", DesktopRisk::Reversible),
     ("turn.queue.list", DesktopRisk::Read),

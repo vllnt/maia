@@ -23,6 +23,7 @@ const limits = {
 } as const;
 const current = {
   approvalGrants: { coordinator: "none" },
+  browserNetwork: "public",
   limits: {
     maxDepth: 1,
     maxLeasesPerSession: 8,
@@ -48,6 +49,7 @@ const previewed = {
   ...confirmation,
   actorId: "actor_local_user",
   approvalGrants: { coordinator: "none" },
+  browserNetwork: "public",
   current,
   expiresAt: "2026-10-02T12:00:30.000Z",
   issuedAt: at,
@@ -59,6 +61,7 @@ const confirmed = {
   expectedRevision: "0",
   guard: {
     approvalGrants: { coordinator: "none" },
+    browserNetwork: "public",
     limits,
     projectId: "project_01",
     revision: "1",
@@ -164,7 +167,7 @@ void test("project guard show text names the source, revision and four limits", 
   assert.equal(await output.run(["project", "guard", "show", "project_01"]), 0);
   assert.equal(
     output.stdout.join(""),
-    "project_01\tsource=default\trevision=0\tmaxDepth=1\tmaxLiveChildren=8\tmaxMessagesPerMinute=60\tmaxLeasesPerSession=8\tapprovalCoordinator=none\n",
+    "project_01\tsource=default\trevision=0\tmaxDepth=1\tmaxLiveChildren=8\tmaxMessagesPerMinute=60\tmaxLeasesPerSession=8\tapprovalCoordinator=none\tbrowserNetwork=public\n",
   );
 });
 
@@ -237,6 +240,45 @@ void test("project guard preview names only the approval grants the person gave"
   assert.deepEqual(refused.requests, []);
 });
 
+void test("project guard preview passes a browser network the person names and refuses any other", async () => {
+  const output = answering({
+    ok: true,
+    result: { ...previewed, browserNetwork: "private" },
+  });
+  assert.equal(
+    await output.run([
+      "--json",
+      "project",
+      "guard",
+      ...previewArguments,
+      "--command-id",
+      "command_guard",
+      "--browser-network",
+      "private",
+    ]),
+    0,
+  );
+  assert.deepEqual(output.requests, [
+    {
+      method: "project.guard.preview",
+      parameters: { ...change, browserNetwork: "private" },
+    },
+  ]);
+  const refused = answering({ ok: true, result: previewed });
+  assert.equal(
+    await refused.run([
+      "--json",
+      "project",
+      "guard",
+      ...previewArguments,
+      "--browser-network",
+      "loopback",
+    ]),
+    64,
+  );
+  assert.deepEqual(refused.requests, []);
+});
+
 void test("project guard preview text shows current and proposed limits without the proof", async () => {
   const output = fixture((requests) =>
     scriptedTransport((payload) => {
@@ -257,8 +299,8 @@ void test("project guard preview text shows current and proposed limits without 
   const text = output.stdout.join("");
   assert.equal(
     text,
-    "project_01\tsource=default\trevision=0\tmaxDepth=1\tmaxLiveChildren=8\tmaxMessagesPerMinute=60\tmaxLeasesPerSession=8\tapprovalCoordinator=none\tcurrent\n" +
-      `project_01\tproposed\tmaxDepth=2\tmaxLiveChildren=4\tmaxMessagesPerMinute=120\tmaxLeasesPerSession=8\tapprovalCoordinator=none\tcommand=${request.parameters.commandId}\texpires=2026-10-02T12:00:30.000Z\n`,
+    "project_01\tsource=default\trevision=0\tmaxDepth=1\tmaxLiveChildren=8\tmaxMessagesPerMinute=60\tmaxLeasesPerSession=8\tapprovalCoordinator=none\tbrowserNetwork=public\tcurrent\n" +
+      `project_01\tproposed\tmaxDepth=2\tmaxLiveChildren=4\tmaxMessagesPerMinute=120\tmaxLeasesPerSession=8\tapprovalCoordinator=none\tbrowserNetwork=public\tcommand=${request.parameters.commandId}\texpires=2026-10-02T12:00:30.000Z\n`,
   );
   assert.equal(text.includes(proof), false);
 });
@@ -283,7 +325,7 @@ void test("project guard confirm sends the exact stdin confirmation and prints t
   );
   assert.equal(
     text.stdout.join(""),
-    "project_01\tsource=project\trevision=1\tmaxDepth=2\tmaxLiveChildren=4\tmaxMessagesPerMinute=120\tmaxLeasesPerSession=8\tapprovalCoordinator=none\treceipt_01\tnew\n",
+    "project_01\tsource=project\trevision=1\tmaxDepth=2\tmaxLiveChildren=4\tmaxMessagesPerMinute=120\tmaxLeasesPerSession=8\tapprovalCoordinator=none\tbrowserNetwork=public\treceipt_01\tnew\n",
   );
 });
 

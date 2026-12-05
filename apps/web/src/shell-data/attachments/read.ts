@@ -1,10 +1,14 @@
 import { MAX_TURN_ATTACHMENT_BYTES } from "@maiaos/protocol";
-import { detectTurnAttachmentMediaType } from "@maiaos/sdk";
-import { Effect } from "effect";
+import {
+  detectTurnAttachmentMediaType,
+  isTextTurnAttachment,
+} from "@maiaos/sdk";
+import { Effect, Result } from "effect";
 import { Base64 } from "effect/encoding";
 
 import { type Connection, readNode } from "../../connection";
 import type {
+  AttachedFile,
   AttachmentPolicy,
   AttachmentUpload,
   ReadFiles,
@@ -39,6 +43,34 @@ export const readAttachmentPolicy = (
         status: "failed",
         text: POLICY_UNREAD,
       }),
+    ),
+  );
+
+/** What the transcript says when the Node did not return a file. */
+export const FILE_UNREAD = "The Node did not return this file.";
+
+/**
+ * A page or drawing a turn of the Session carried (`turn.attachment.read`),
+ * as its text. It never fails: a read the Node did not answer, or a file of
+ * another type, is a file that says so.
+ */
+export const readAttachedFile = (
+  sessionId: string,
+  sha256: string,
+): Effect.Effect<AttachedFile, never, Connection> =>
+  readNode((client, options) =>
+    client.readTurnAttachment({ sessionId, sha256 }, options),
+  ).pipe(
+    Effect.map(({ attachment: { mediaType }, data }): AttachedFile => {
+      if (!isTextTurnAttachment(mediaType))
+        return { status: "failed", text: FILE_UNREAD };
+      const text = Base64.decodeString(data);
+      return Result.isSuccess(text)
+        ? { mediaType, status: "ready", text: text.success }
+        : { status: "failed", text: FILE_UNREAD };
+    }),
+    Effect.catch(() =>
+      Effect.succeed<AttachedFile>({ status: "failed", text: FILE_UNREAD }),
     ),
   );
 

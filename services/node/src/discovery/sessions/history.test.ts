@@ -1,7 +1,14 @@
+import { createHash } from "node:crypto";
+
 import { MAX_HISTORY_MESSAGE_IMAGES } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
+import { attachmentText } from "../../attachment-text/index.js";
+
 import { claudeHistoryMessage, codexHistoryMessage } from "./history.js";
+
+const digest = (bytes: Uint8Array) =>
+  createHash("sha256").update(bytes).digest("hex");
 
 /** A Claude user entry holding `content`. */
 const user = (content: string) =>
@@ -97,6 +104,66 @@ describe("native history mapping", () => {
         type: "userMessage",
       }),
     ).toEqual({ index: 2, role: "user", text: "Plain", truncated: false });
+  });
+
+  it("lifts the pages and drawings Maia sent out of the text into files, for Claude and Codex", () => {
+    const page = new TextEncoder().encode("<p>chart</p>");
+    const drawing = new TextEncoder().encode("<svg></svg>");
+    const blocks = [
+      { text: "See these", type: "text" },
+      {
+        text: attachmentText({
+          content: page,
+          mediaType: "text/html",
+          name: 'q"1.html',
+        }),
+        type: "text",
+      },
+      {
+        text: attachmentText({
+          content: drawing,
+          mediaType: "image/svg+xml",
+          name: "c.svg",
+        }),
+        type: "text",
+      },
+    ];
+    const expected = {
+      files: [
+        { mediaType: "text/html", name: 'q"1.html', sha256: digest(page) },
+        { mediaType: "image/svg+xml", name: "c.svg", sha256: digest(drawing) },
+      ],
+      index: 0,
+      role: "user",
+      text: "See these",
+      truncated: false,
+    };
+    expect(
+      claudeHistoryMessage(0, {
+        message: { content: blocks, role: "user" },
+        type: "user",
+      }),
+    ).toEqual(expected);
+    expect(
+      codexHistoryMessage(0, { content: blocks, type: "userMessage" }),
+    ).toEqual(expected);
+  });
+
+  it("keeps a header with a name that is not plain, or another type, as text", () => {
+    const sha = "b".repeat(64);
+    const text = [
+      `Attached file "../x" (text/html, sha256 ${sha}):\n<p>`,
+      `Attached file "a\\q" (text/html, sha256 ${sha}):\n<p>`,
+      `Attached file "a.pdf" (application/pdf, sha256 ${sha}):\n%PDF`,
+    ];
+    text.forEach((value) => {
+      expect(
+        codexHistoryMessage(0, {
+          content: [{ text: value, type: "text" }],
+          type: "userMessage",
+        }),
+      ).toEqual({ index: 0, role: "user", text: value, truncated: false });
+    });
   });
 
   it("counts images up to the bound the history schema sets", () => {

@@ -1,10 +1,25 @@
 import { createHash, type UUID } from "node:crypto";
 
 import type { SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import { isTextTurnAttachment } from "@maiaos/protocol";
 
+import { attachmentText } from "../../attachment-text/index.js";
 import type { ConversationAttachment } from "../conversation/index.js";
 
 import { sdkNull } from "./sdk-values.js";
+
+/** A file as a content block: an image as base64, a page or drawing as its text under a header. */
+const attachmentBlock = (attachment: ConversationAttachment) =>
+  isTextTurnAttachment(attachment.mediaType)
+    ? { text: attachmentText(attachment), type: "text" as const }
+    : {
+        source: {
+          data: Buffer.from(attachment.content).toString("base64"),
+          ["media_type"]: attachment.mediaType,
+          type: "base64" as const,
+        },
+        type: "image" as const,
+      };
 
 /**
  * The UUID a Maia turn's user message carries into the Claude transcript, so a
@@ -21,7 +36,7 @@ export const claudeTurnMessageId = (turnId: string): UUID => {
 
 /**
  * One top-level user turn in the SDK's streaming-input format. The text comes
- * first, then each file as a base64 image block, so Claude reads them with it.
+ * first, then each file as its own block, so Claude reads them with it.
  * A turn's message carries `uuid`, which the transcript keeps; a steer's none.
  */
 const userMessage = (
@@ -33,17 +48,7 @@ const userMessage = (
     content:
       attachments.length === 0
         ? text
-        : [
-            { text, type: "text" },
-            ...attachments.map(({ content, mediaType }) => ({
-              source: {
-                data: Buffer.from(content).toString("base64"),
-                ["media_type"]: mediaType,
-                type: "base64" as const,
-              },
-              type: "image" as const,
-            })),
-          ],
+        : [{ text, type: "text" }, ...attachments.map(attachmentBlock)],
     role: "user",
   },
   ["parent_tool_use_id"]: sdkNull,

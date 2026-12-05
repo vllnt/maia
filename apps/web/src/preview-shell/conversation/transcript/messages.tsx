@@ -1,11 +1,13 @@
 import { AIToolCallDisplay } from "@vllnt/ui";
 import { ImageIcon } from "lucide-react";
 
-import type { ConversationMessage } from "../..";
+import type { ConversationMessage, ReadAttachedFile } from "../..";
 import { PrincipalAvatar } from "../../people";
 import { CommandChip, commandLineOf } from "../commands";
 import { HtmlPreviews, type LinkContext, MessageBody } from "../message";
 import type { MentionSource } from "../multiplayer";
+
+import { AttachedFiles } from "./attached-files";
 
 const BUBBLE =
   "max-w-[var(--shell-bubble-max-w)] rounded-[var(--shell-bubble-radius)] bg-[oklch(var(--shell-bubble-bg))] px-[var(--shell-bubble-pad-x)] py-[var(--shell-bubble-pad-y)]";
@@ -162,12 +164,15 @@ export const PersonMessage = ({
   mentions,
   message,
   onRetry,
+  readFile,
   ...links
 }: MessageProps<"person"> & {
   /** The commands the Session runs: a message that starts with one shows it as a chip. */
   readonly commandNames?: ReadonlySet<string> | undefined;
   /** Sends a refused message again; absent shows no Retry. */
   readonly onRetry?: () => void;
+  /** Reads a page or drawing the message carried; absent shows its name alone. */
+  readonly readFile?: ReadAttachedFile;
 }) => {
   const author = principalIn(mentions, message.authorId);
   const context: LinkContext = { mentions, ...links };
@@ -181,6 +186,10 @@ export const PersonMessage = ({
       <CutShort truncated={message.truncated} />
       <ImagesLine
         {...(message.images === undefined ? {} : { images: message.images })}
+      />
+      <AttachedFiles
+        {...(message.files === undefined ? {} : { files: message.files })}
+        {...(readFile === undefined ? {} : { read: readFile })}
       />
       {message.delivery === undefined ? null : (
         <DeliveryLine delivery={message.delivery} onRetry={onRetry} />

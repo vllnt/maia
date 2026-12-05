@@ -31,6 +31,7 @@ import {
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import {
   findPersistedTurnSend,
+  queueCommandTurn,
   queueTurnRequest,
   type TurnRequestServices,
 } from "../turn/application/index.js";
@@ -299,7 +300,8 @@ const queueCommand = Effect.fn("SessionCommand.queue")(function* (
   const text = resolved.repository
     ? yield* repositoryText(services, bound, resolved.executor)
     : confirmedCommandText(bound.command, bound.arguments);
-  return yield* queueTurnRequest(
+  const queue = resolved.repository ? queueTurnRequest : queueCommandTurn;
+  return yield* queue(
     services,
     {
       method: "turn.send",

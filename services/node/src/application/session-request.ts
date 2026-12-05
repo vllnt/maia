@@ -25,6 +25,11 @@ import {
   isBoardRequest,
 } from "../board/index.js";
 import {
+  type BrowserRequest,
+  type BrowserService,
+  isBrowserRequest,
+} from "../browser/index.js";
+import {
   executeGithubRequestAs,
   type GithubRequestServices,
 } from "../github/index.js";
@@ -48,7 +53,8 @@ import {
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import type { SessionControlRequest } from "../runtime/node-api/request/index.js";
-import type { SecretRecords } from "../secret/index.js";
+import { requireNamedCustody, type SecretRecords } from "../secret/index.js";
+import type { SecretStoreService } from "../secret-store/index.js";
 import {
   executeSessionMailboxRequest,
   isSessionMailboxRequest,
@@ -116,6 +122,7 @@ const isChildDriveRequest = (
 export type SessionPrincipalServices = {
   readonly approvals: ApprovalService;
   readonly board: BoardStore;
+  readonly browser?: BrowserService;
   /** The spawn depth cap admits a child of this Session (D-338). */
   readonly capsAdmitChild: (
     sessionId: string,
@@ -159,6 +166,8 @@ export type SessionPrincipalServices = {
   ) => Effect.Effect<ProjectKnowledgeSearchResult, NodeRuntimeError>;
   /** Cards a Session posts to ask a person for a secret by name. */
   readonly secretRecords: SecretRecords;
+  /** The Node's secret store; a request fails closed unless it can hold a secret set by name. */
+  readonly secretStore?: SecretStoreService;
   readonly sessions: SessionListServices;
   readonly showProjectGuard: (
     projectId: string,
@@ -236,6 +245,24 @@ const showContext = (
         schemaVersion: INVOCATION_CONTEXT_SCHEMA_VERSION,
       }),
   });
+
+/** A Session drives its own browser; receipts name the Session. */
+const executeOwnBrowser = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: BrowserRequest,
+) =>
+  services.browser === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "browser_not_installed",
+          "This Node runs no browser.",
+        ),
+      )
+    : services.browser.execute(
+        { actorId: sessionActorId(principal), sessionId: principal.sessionId },
+        request,
+      );
 
 const executePortLease = (
   services: SessionPrincipalServices,
@@ -530,9 +557,13 @@ const requestOwnSecret = (
   principal: SessionPrincipal,
   parameters: SecretRequestParameters,
 ) =>
-  services.secretRecords.request(
-    { actorId: sessionActorId(principal), sessionId: principal.sessionId },
-    parameters,
+  requireNamedCustody(services.secretStore).pipe(
+    Effect.andThen(() =>
+      services.secretRecords.request(
+        { actorId: sessionActorId(principal), sessionId: principal.sessionId },
+        parameters,
+      ),
+    ),
   );
 
 /**
@@ -841,6 +872,25 @@ const executeOwnBoard = (
     request,
   );
 
+/** The Session's own mailbox, leases, browser, board and pull requests; none for any other operation. */
+const executeOwnResource = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: SessionControlRequest,
+): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> | undefined => {
+  if (isSessionMailboxRequest(request))
+    return executeOwnMailbox(services, principal, request);
+  if (isPortLeaseRequest(request))
+    return executePortLease(services, principal, request);
+  if (isBrowserRequest(request))
+    return executeOwnBrowser(services, principal, request);
+  if (isBoardRequest(request))
+    return executeOwnBoard(services, principal, request);
+  if (isOwnPullRequestRequest(request))
+    return executeOwnPullRequests(services, principal, request);
+  return undefined;
+};
+
 /**
  * Runs one operation the role gate admitted, as the Session: its own
  * context, its own leases, its own Project's Sessions, guards and routines, and
@@ -856,14 +906,8 @@ export const executeSessionPrincipalRequest = (
   if (request.method === "context.show") return showContext(principal);
   if (request.method === "session.tools.show")
     return showOwnTools(services, principal, request.parameters);
-  if (isSessionMailboxRequest(request))
-    return executeOwnMailbox(services, principal, request);
-  if (isPortLeaseRequest(request))
-    return executePortLease(services, principal, request);
-  if (isBoardRequest(request))
-    return executeOwnBoard(services, principal, request);
-  if (isOwnPullRequestRequest(request))
-    return executeOwnPullRequests(services, principal, request);
+  const own = executeOwnResource(services, principal, request);
+  if (own !== undefined) return own;
   if (request.method === "secret.request")
     return requestOwnSecret(services, principal, request.parameters);
   const ownProject = readOwnProject(services, principal, request);

@@ -73,7 +73,15 @@ import type {
   TurnShowResult,
   TurnTokenUsage,
 } from "@maiaos/protocol";
-import { Context, DateTime, Effect, Layer, Option, Semaphore } from "effect";
+import {
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  type Scope,
+  Semaphore,
+} from "effect";
 
 import {
   type AgentPermissionDatabaseOperations,
@@ -88,6 +96,11 @@ import {
   makeApprovalService,
 } from "../../approval/index.js";
 import { type BoardStore, makeBoardStore } from "../../board/index.js";
+import {
+  type BrowserService,
+  type BrowserServiceInput,
+  makeBrowserService,
+} from "../../browser/index.js";
 import {
   listPersistedReceipts,
   receiptNotFound,
@@ -320,11 +333,13 @@ import {
   listCompletedTurns,
   listManagedPiHistory,
   markTurnRunning,
+  type PreparedTurnAttachment,
   prepareTurnInterrupt,
   type PromotedTurn,
   promoteQueuedTurn,
   readForkTurn,
   readRerunTurn,
+  readSessionAttachment,
   readTurnAttachmentContent,
   readTurnInterrupt,
   readTurnQueue,
@@ -742,6 +757,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly listTerminals: (
       input: TerminalListParameters,
     ) => Effect.Effect<TerminalListResult, NodeRuntimeError>;
+    /** The Node's browsers for the life of the caller's scope, receipted in this database. */
+    readonly makeBrowserService: (
+      input: Omit<BrowserServiceInput, "database" | "semaphore">,
+    ) => Effect.Effect<BrowserService, never, Scope.Scope>;
     readonly makePortLeaseStore: (nodeEpoch: string) => PortLeaseStore;
     readonly makeProviderCredentialLeaseAuthority: (
       store: ProviderPoolStore,
@@ -819,6 +838,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly readRerunTurn: (
       input: Parameters<typeof readRerunTurn>[1],
     ) => Effect.Effect<ReturnType<typeof readRerunTurn>, NodeRuntimeError>;
+    readonly readSessionAttachment: (
+      sessionId: string,
+      sha256: string,
+    ) => Effect.Effect<PreparedTurnAttachment, NodeRuntimeError>;
     /** What a create that names no selection takes: the Project of a directory and the person's last-used executor there. */
     readonly readSessionDefaults: (
       input: Parameters<typeof readSessionDefaults>[1],
@@ -933,6 +956,8 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       readonly interruptRunning?: boolean;
       readonly parameters: TurnSendParameters;
       readonly requestDigest: string;
+      /** A declared command line: a successor keeps its source's turns for the next message. */
+      readonly runsCommand?: boolean;
     }) => Effect.Effect<TurnSendResult, NodeRuntimeError>;
     /** Coding Session worktrees: source, setup, archive and pruning. */
     readonly sessionWorktrees: SessionWorktreeStore;
@@ -1566,9 +1591,11 @@ const makeTurnDispatchOperations = (
 /** An automatic resume is a turn the Node sends as itself. */
 const sendResumeAsNode =
   (database: DatabaseSync, recordedAt: string): ResumeSender =>
-  ({ commandId, expectedRevision, sessionId, text }) => {
+  ({ commandId, expectedRevision, first, sessionId, text }) => {
     const parameters = {
       commandId,
+      // `now` puts the note first in the queue; with no turn running it interrupts nothing.
+      ...(first ? { delivery: "now" as const } : {}),
       expectedRevision,
       input: { text, type: "text" as const },
       sessionId,
@@ -1838,6 +1865,7 @@ type SessionLedgerOperations = Pick<
   | "readForkTurn"
   | "readPlacement"
   | "readRerunTurn"
+  | "readSessionAttachment"
   | "readSessionDefaults"
   | "readSessionIdentity"
   | "requireSuccessorStart"
@@ -1878,6 +1906,12 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
     wrapSessionRead(() => showSession(database, sessionId)),
   showTurn: (turnId: string) =>
     wrapSessionRead(() => showTurn(database, turnId)),
+});
+
+/** A file a turn of the Session carried, by the digest of its bytes (HTML-ATTACH). */
+const makeSessionAttachmentOperations = (database: DatabaseSync) => ({
+  readSessionAttachment: (sessionId: string, sha256: string) =>
+    wrapSessionRead(() => readSessionAttachment(database, sessionId, sha256)),
 });
 
 /** The full-text search over Session titles and turn text (THREAD-SEARCH). */
@@ -1966,6 +2000,7 @@ const makeSessionLedgerOperations: (
 ) => ({
   ...makeSessionMailboxDatabaseOperations(database, semaphore),
   ...makeSessionLedgerReadOperations(database),
+  ...makeSessionAttachmentOperations(database),
   ...makeSessionSearchOperations(database),
   checkTurnSend: makeTurnSendCheck(database, semaphore),
   createSession: (input) =>
@@ -2577,6 +2612,16 @@ const boardStore = (input: ResourceCoreInput): BoardStore =>
     readLedgerRun: (runId) => readRunTaskStates(input.database, runId),
   });
 
+/** The Node's browsers, receipted in this database on the Node semaphore. */
+const browserServiceOf =
+  (input: ResourceCoreInput) =>
+  (browser: Omit<BrowserServiceInput, "database" | "semaphore">) =>
+    makeBrowserService({
+      ...browser,
+      database: input.database,
+      semaphore: input.semaphore,
+    });
+
 /** Stores that own a domain's tables and serialize writes on the Node semaphore. */
 const resourceStores = (input: ResourceCoreInput) => ({
   approvals: makeApprovalService({
@@ -2585,6 +2630,7 @@ const resourceStores = (input: ResourceCoreInput) => ({
     ...(input.stopping === undefined ? {} : { stopping: input.stopping }),
   }),
   board: boardStore(input),
+  makeBrowserService: browserServiceOf(input),
   makePortLeaseStore: (nodeEpoch: string) =>
     makePortLeaseStore({
       database: input.database,

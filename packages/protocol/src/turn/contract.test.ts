@@ -11,6 +11,8 @@ import {
   TURN_ERROR_CODES,
   turnAttachmentPolicyParametersSchema,
   turnAttachmentPolicyResultSchema,
+  turnAttachmentReadParametersSchema,
+  turnAttachmentReadResultSchema,
   turnCancelParametersSchema,
   type TurnCancelResult,
   turnCancelResultSchema,
@@ -1196,6 +1198,43 @@ describe("turn attachments", () => {
       }).success,
     ).toBe(true);
     expect(localNodeSuccessResultSchema.safeParse(result).success).toBe(true);
+  });
+
+  it("reads one file of a Session by the digest of its bytes", () => {
+    const sha256 = "a".repeat(64);
+    const result = {
+      attachment: {
+        byteLength: 3,
+        mediaType: "text/html",
+        name: "chart.html",
+        sha256,
+      },
+      data: "PHA+",
+      method: "turn.attachment.read",
+      sessionId: "session_01",
+    };
+    expect(turnAttachmentReadResultSchema.parse(result)).toEqual(result);
+    expect(localNodeSuccessResultSchema.safeParse(result).success).toBe(true);
+    [
+      { ...result, data: "PHA" },
+      { ...result, attachment: { ...result.attachment, mediaType: "text/x" } },
+    ].forEach((invalid) => {
+      expect(turnAttachmentReadResultSchema.safeParse(invalid).success).toBe(
+        false,
+      );
+    });
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "turn.attachment.read",
+        parameters: { sessionId: "session_01", sha256 },
+      }).success,
+    ).toBe(true);
+    expect(
+      turnAttachmentReadParametersSchema.safeParse({
+        sessionId: "session_01",
+        sha256: "A".repeat(64),
+      }).success,
+    ).toBe(false);
   });
 });
 

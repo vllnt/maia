@@ -20,6 +20,7 @@ import { Effect } from "effect";
 import type { AdminMonitorService } from "../admin-monitor/index.js";
 import type { AgentDefinitionResolver } from "../agent/index.js";
 import type { SkillsListService } from "../agents/index.js";
+import type { BrowserService } from "../browser/index.js";
 import type {
   ConnectionUsageService,
   GatewayModelsService,
@@ -81,6 +82,7 @@ import {
 
 export type NodeApiResources = {
   readonly availability: UpdateAvailability;
+  readonly browser?: BrowserService;
   readonly codeHostListing?: CodeHostListing;
   readonly codex: CodexRuntimeProbeService;
   readonly connectionUsage?: ConnectionUsageService;
@@ -130,7 +132,12 @@ const githubTools = ({ codeHostListing, githubHost }: NodeApiResources) => ({
   ...(codeHostListing === undefined ? {} : { codeHostListing }),
 });
 
+/** The Node's browser, when it runs one (BROWSER-1). */
+const optionalBrowser = ({ browser }: NodeApiResources) =>
+  browser === undefined ? {} : { browser };
+
 const optionalControlServices = (resources: NodeApiResources) => ({
+  ...optionalBrowser(resources),
   approvals: resources.database.approvals,
   availability: resources.availability,
   ...resources.headrooms,
@@ -199,10 +206,13 @@ const executeControlRequest = (
     Effect.provideService(RepositoryInspector, resources.inspector),
   );
 
-/** The GitHub services a person's requests reach, for the Session's own pull requests. */
-const optionalGithub = (resources: NodeApiResources) => {
+/** The GitHub services a person's requests reach, for the Session's own pull requests, and the Node's browser. */
+const optionalSessionServices = (resources: NodeApiResources) => {
   const github = githubRequestServicesOf(controlServices(resources));
-  return github === undefined ? {} : { github };
+  return {
+    ...optionalBrowser(resources),
+    ...(github === undefined ? {} : { github }),
+  };
 };
 
 const sessionListServices = (resources: NodeApiResources) => ({
@@ -222,10 +232,18 @@ const successorProposals = (
   propose: resources.database.inbox.propose,
 });
 
+/** A Session's secret request cards, and the store that decides whether a Session may post a request at all. */
+const secretRequests = (
+  resources: NodeApiResources,
+): Pick<SessionPrincipalServices, "secretRecords" | "secretStore"> => ({
+  secretRecords: resources.database.secretRecords,
+  secretStore: resources.secrets,
+});
+
 const sessionPrincipalServices = (
   resources: NodeApiResources,
 ): SessionPrincipalServices => ({
-  ...optionalGithub(resources),
+  ...optionalSessionServices(resources),
   approvals: resources.database.approvals,
   board: resources.database.board,
   capsAdmitChild: resources.database.capsAdmitChildOf,
@@ -245,7 +263,7 @@ const sessionPrincipalServices = (
   readRoutines: resources.database.executeRoutineRequest,
   readSubtree: resources.database.readSessionSubtree,
   searchProjectKnowledge: resources.database.searchProjectKnowledge,
-  secretRecords: resources.database.secretRecords,
+  ...secretRequests(resources),
   sessions: sessionListServices(resources),
   showProjectGuard: resources.database.showProjectGuard,
   showSession: resources.database.showSession,

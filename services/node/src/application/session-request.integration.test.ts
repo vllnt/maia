@@ -1188,6 +1188,16 @@ const WORKER_MCP_HANG_GUARD_MS = 20_000;
           const projected = workerToolDefinitions(role).map(({ name }) => name);
           expect(names.toSorted()).toEqual(projected.toSorted());
           expect(
+            names.filter((name) => name.startsWith("browser_")).toSorted(),
+          ).toEqual([
+            "browser_act",
+            "browser_close",
+            "browser_navigate",
+            "browser_open",
+            "browser_screenshot",
+            "browser_snapshot",
+          ]);
+          expect(
             ["goal_set", "session_create"].every((name) =>
               names.includes(name),
             ),
@@ -1224,6 +1234,11 @@ it.effect(
             role: "worker",
           },
         });
+        const browser = yield* mcp.call("browser_snapshot", {});
+        expect(browser.isError).toBe(true);
+        expect(JSON.stringify(browser.value)).toMatch(
+          /browser_not_(?:installed|open)/u,
+        );
         const denied = yield* mcp.call("session_create", {
           commandId: "command_mcp_denied",
           expectedRevision: "0",

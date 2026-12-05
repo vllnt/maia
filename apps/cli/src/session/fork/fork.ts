@@ -83,10 +83,10 @@ export const wireSuccessor = (
   return { ...dependencies, awaitSessionRunning, call };
 };
 
-/** What `session fork` and `session switch` report: the new Session, its path, the receipt of its creation, its branch when it has a worktree, and the turn that carries the handoff. */
+/** What `session fork` and `session switch` report: the new Session, its path, the receipt of its creation, its branch when it has a worktree, and, for a rerun, the turn that carries the handoff. */
 const withTurn = (
   { delivery, path, receipt, session, sourceSessionId }: Fork,
-  turnId: string,
+  turnId: string | undefined,
 ) =>
   ({
     ok: true,
@@ -96,7 +96,7 @@ const withTurn = (
       receiptId: receipt.receiptId,
       sessionId: session.id,
       sourceSessionId,
-      turnId,
+      ...(turnId === undefined ? {} : { turnId }),
       ...(session.worktree === undefined
         ? {}
         : { branch: session.worktree.branch }),
@@ -185,7 +185,7 @@ const notRunning = ({ message, session }: SuccessorNotRunning): Refused => ({
   ok: false,
 });
 
-/** Starts the new Session and sends the handoff as its first turn: the SDK's `handOffToSuccessor`, the flow every app runs after a confirmation. */
+/** Starts the new Session and, for a rerun, sends the handoff as its first turn: the SDK's `handOffToSuccessor`, the flow every app runs after a confirmation. */
 export const startAndHandOff = (
   dependencies: Wired,
   commandId: string,
@@ -316,10 +316,10 @@ const confirmed: NodeResultPresenter<
 /**
  * `maia session fork <session-id> [--turn <turn-id> [--rerun [--text <text>]]]
  * [--command-id <id>]`: a preview, then a confirmation that creates a new
- * Session whose first turn carries the source's turns up to the turn, in its
- * own worktree when the source is a coding Session. With `--rerun` the fork
- * stops before the turn and its first turn ends with the turn's prompt again,
- * or with `--text` in its place. The source Session keeps its tree and history.
+ * Session that starts idle, in its own worktree when the source is a coding
+ * Session; its first message carries the source's turns up to the turn.
+ * With `--rerun` the fork stops before the turn and its first turn runs at
+ * once, ending with the turn's prompt again, or with `--text` in its place. The source Session keeps its tree and history.
  */
 export const runSessionFork = (
   tokens: readonly string[],

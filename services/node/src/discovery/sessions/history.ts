@@ -1,8 +1,11 @@
 import {
   MAX_HISTORY_MESSAGE_IMAGES,
   MAX_HISTORY_TEXT_CHARACTERS,
+  MAX_TURN_ATTACHMENTS,
   type SessionHistoryMessage,
 } from "@maiaos/protocol";
+
+import { attachmentTextReference } from "../../attachment-text/index.js";
 
 /**
  * Maps native transcript entries to the history the caller sees: user and
@@ -36,6 +39,7 @@ const finish = (
   if (entry === undefined) return undefined;
   const truncated = entry.text.length > MAX_HISTORY_TEXT_CHARACTERS;
   return {
+    ...(entry.files === undefined ? {} : { files: entry.files }),
     ...(entry.images === undefined || entry.images === 0
       ? {}
       : { images: Math.min(entry.images, MAX_HISTORY_MESSAGE_IMAGES) }),
@@ -156,10 +160,9 @@ const commandOutput = (printed: string): Entry | undefined => {
  * command line, or what the command printed.
  */
 const claudeUser = (blocks: readonly unknown[]): Entry | undefined => {
-  const text = blockText(blocks);
-  const printed = COMMAND_OUTPUT.exec(text)?.[2];
+  const printed = COMMAND_OUTPUT.exec(blockText(blocks))?.[2];
   return printed === undefined || NESTED_TAG.test(printed)
-    ? userEntry(commandLine(text) ?? text, imagesOf(blocks))
+    ? userEntry(blocks, (text) => commandLine(text) ?? text)
     : commandOutput(printed);
 };
 
@@ -197,20 +200,36 @@ const imagesOf = (parts: unknown): number =>
         .length
     : 0;
 
-/** A person's message: its text, and the count of images it carried. */
-const userEntry = (text: string, images: number): Entry | undefined => {
-  const entry = textEntry("user", text);
-  return entry === undefined || images === 0 ? entry : { ...entry, images };
+/**
+ * A person's message: its text, as `line` reads it, the pages and drawings
+ * it carried as attachments, each by the header Maia sent it under, and the
+ * count of images. An attachment's text stays out of the message's own text.
+ */
+const userEntry = (
+  parts: unknown,
+  line: (text: string) => string = (text) => text,
+): Entry | undefined => {
+  const all = Array.isArray(parts) ? parts : [];
+  const texts = all
+    .filter((part) => stringField(part, "type") === "text")
+    .map((part) => stringField(part, "text") ?? "");
+  const files = texts
+    .map(attachmentTextReference)
+    .filter((file) => file !== undefined)
+    .slice(0, MAX_TURN_ATTACHMENTS);
+  const text = texts
+    .filter((part) => attachmentTextReference(part) === undefined)
+    .join("\n")
+    .trim();
+  const images = imagesOf(all);
+  const entry = textEntry("user", line(text));
+  if (entry === undefined) return undefined;
+  return {
+    ...entry,
+    ...(files.length === 0 ? {} : { files }),
+    ...(images === 0 ? {} : { images }),
+  };
 };
-
-const userText = (content: unknown): string =>
-  Array.isArray(content)
-    ? content
-        .filter((part) => stringField(part, "type") === "text")
-        .map((part) => stringField(part, "text") ?? "")
-        .join("\n")
-        .trim()
-    : "";
 
 const toolCall = (item: Readonly<Record<string, unknown>>): Entry => {
   const server = stringField(item, "server") ?? stringField(item, "namespace");
@@ -243,8 +262,7 @@ const CODEX_ITEMS: Readonly<
     toolName: "file_change",
   }),
   mcpToolCall: toolCall,
-  userMessage: (item) =>
-    userEntry(userText(item.content), imagesOf(item.content)),
+  userMessage: (item) => userEntry(item.content),
   webSearch: (item) => ({
     role: "tool",
     text: summary(stringField(item, "query")),

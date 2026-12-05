@@ -7,6 +7,7 @@ export {
   type WaitTurnsInput,
 } from "./client.js";
 export {
+  runTurnAttachmentRead,
   runTurnAttachments,
   runTurnCancel,
   runTurnInterrupt,

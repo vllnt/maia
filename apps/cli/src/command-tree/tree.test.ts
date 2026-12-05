@@ -32,7 +32,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:98d10c71ce6003970835fafbf46d800143e3766ae43d313e8aa4342319221282";
+  "sha256:7157e11a4e658b4e286ab52eea86ffd1dd04e3d3058f9ab470f5c4886d891e7a";
 /** Operations that create, revise and disable, or apply and roll back, share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -71,6 +71,7 @@ const ABSENT_FRAGMENTS = [
 /** A leaf ends in one of these verbs, or names an enumerated vendor; `board tasks needs` replaces a task's needs, and `principal add bot` names the kind of principal it adds. */
 const LEAF_VERBS = new Set([
   "ack",
+  "act",
   "add",
   "acquire",
   "adopt",
@@ -115,6 +116,7 @@ const LEAF_VERBS = new Set([
   "mark",
   "monitor",
   "move",
+  "navigate",
   "needs",
   "observe",
   "open",
@@ -153,12 +155,14 @@ const LEAF_VERBS = new Set([
   "scan",
   "search",
   "select",
+  "screenshot",
   "send",
   "set",
   "settle",
   "settle-terminal",
   "show",
   "signal",
+  "snapshot",
   "snooze",
   "spawn",
   "start",

@@ -17,6 +17,7 @@ import {
   supportsPermission,
 } from "../session/effect-schema.js";
 import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
+import { turnAttachmentFileReferencesEffectSchema } from "../turn/effect-schema.js";
 
 /** Stores Maia reads to find existing sessions. */
 export const DISCOVERY_SOURCES = ["claude", "codex"] as const;
@@ -234,6 +235,12 @@ export const sessionHistoryReadParametersEffectSchema = Schema.Struct({
 export const MAX_HISTORY_MESSAGE_IMAGES = 999;
 
 export const sessionHistoryMessageEffectSchema = Schema.Struct({
+  /**
+   * The pages and drawings a user message carried as a turn's attachments,
+   * each by its digest; `turn.attachment.read` returns its bytes. Absent when
+   * it carried none.
+   */
+  files: Schema.optional(turnAttachmentFileReferencesEffectSchema),
   /** The images a user message carried, such as a turn's attachments; absent when it carried none. */
   images: Schema.optional(
     Schema.Int.check(

@@ -50,6 +50,7 @@ describe("the tools the Node shows each kind of Session", () => {
     expect(shown(worker)).toEqual(CORE);
     expect(offered(worker)).toEqual([
       "board",
+      "browser",
       "fork",
       "mailbox",
       "project",
@@ -65,6 +66,7 @@ describe("the tools the Node shows each kind of Session", () => {
     expect(shown(facts)).toEqual(CORE);
     expect(offered(facts)).toEqual([
       "board",
+      "browser",
       "fork",
       "mailbox",
       "pulls",
@@ -82,6 +84,7 @@ describe("the tools the Node shows each kind of Session", () => {
     );
     expect(offered(manager)).toEqual([
       "board",
+      "browser",
       "fork",
       "mailbox",
       "pulls",
@@ -123,6 +126,7 @@ describe("the tools the Node shows each kind of Session", () => {
     expect(shown(facts)).toEqual(shown(manager));
     expect(offered(facts)).toEqual([
       "board",
+      "browser",
       "children",
       "fork",
       "goals",
@@ -140,6 +144,7 @@ describe("the tools the Node shows each kind of Session", () => {
     expect(shown(facts)).toEqual(CORE);
     expect(offered(facts)).toEqual([
       "board",
+      "browser",
       "fork",
       "mailbox",
       "project",
@@ -165,6 +170,7 @@ describe("loading a group", () => {
     const loaded = showSessionTools(worker, ["board", "secrets"]);
     expect(loaded.loaded).toEqual(["board", "secrets"]);
     expect(loaded.offered.map(({ group }) => group)).toEqual([
+      "browser",
       "fork",
       "mailbox",
       "project",

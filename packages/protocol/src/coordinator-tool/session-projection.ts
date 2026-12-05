@@ -66,6 +66,7 @@ const standings = (
   facts: SessionToolFacts,
 ): Readonly<Record<SessionToolGroup, Standing>> => ({
   board: "offered",
+  browser: "offered",
   children: childrenStanding(facts),
   core: "shown",
   fork: "offered",

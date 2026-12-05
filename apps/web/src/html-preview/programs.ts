@@ -40,7 +40,7 @@ const report = (on: Report, event: FrameEvent) =>
 const answer =
   (
     frame: FrameElement,
-    html: string,
+    render: { readonly html: string; readonly scripts?: false },
     { on, sent }: { readonly on: Report; readonly sent: Ref.Ref<boolean> },
   ) =>
   (message: FrameMessage) => {
@@ -54,7 +54,7 @@ const answer =
           Effect.flatMap((already) =>
             already
               ? Effect.void
-              : tell(frame, { html, type: MESSAGE.render }).pipe(
+              : tell(frame, { ...render, type: MESSAGE.render }).pipe(
                   Effect.andThen(report(on, { kind: "ready" })),
                 ),
           ),
@@ -65,12 +65,16 @@ const answer =
 /**
  * Runs one frame until stopped. It first asks a frame that loaded before
  * this started to announce itself again. When the frame's script announces
- * itself, the HTML goes to it, once, and the message carries the HTML and
- * nothing else. Every later message of the frame is a height, or word that
- * its page tried to leave. A frame that says nothing by the deadline counts
- * once as expired.
+ * itself, the HTML goes to it, once, and the message carries the HTML and,
+ * for a page that runs no script, `scripts: false`, and nothing else. Every
+ * later message of the frame is a height, or word that its page tried to
+ * leave. A frame that says nothing by the deadline counts once as expired.
  */
-export const followFrame = (frame: FrameElement, html: string, on: Report) =>
+export const followFrame = (
+  frame: FrameElement,
+  render: { readonly html: string; readonly scripts?: false },
+  on: Report,
+) =>
   Effect.gen(function* () {
     const page = yield* PreviewPage;
     const sent = yield* Ref.make(false);
@@ -88,7 +92,7 @@ export const followFrame = (frame: FrameElement, html: string, on: Report) =>
       Stream.flatMap((event) =>
         some(frameMessageOf(event, frame.contentWindow)),
       ),
-      Stream.runForEach(answer(frame, html, { on, sent })),
+      Stream.runForEach(answer(frame, render, { on, sent })),
     );
   });
 

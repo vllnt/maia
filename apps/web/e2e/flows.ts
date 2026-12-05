@@ -259,7 +259,12 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     id: "session-send",
-    operations: ["turn.attachment.policy", "turn.queue.list", "turn.send"],
+    operations: [
+      "turn.attachment.policy",
+      "turn.attachment.read",
+      "turn.queue.list",
+      "turn.send",
+    ],
     routeKinds: ["session"],
     title:
       "The composer sends a turn; a refused send keeps its words and retries",
