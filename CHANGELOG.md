@@ -4,4 +4,999 @@ All notable changes to Maia are listed here in the [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
-[Unreleased]: https://github.com/vllnt/maia/commits/main
+## [0.1.0-canary.143] - 2026-12-05
+
+### Changed
+
+- migrate the Session grant fixture's schema once per file (#117)
+
+## [0.1.0-canary.142] - 2026-12-05
+
+### Added
+
+- mark compactions and command lines in Session history (#114)
+- give Stable, Nightly and Dev their own app identity (#112)
+- list a Project's own commands and open Session commands to the app (#113)
+
+## [0.1.0-canary.140] - 2026-12-05
+
+### Added
+
+- link a Session's pull requests by address and unlink them (#102)
+
+### Fixed
+
+- give Claude worker Sessions the repository's instructions and commands (#111)
+- remove test temporary folders on a signal or kill (#115)
+
+## [0.1.0-canary.139] - 2026-12-05
+
+### Fixed
+
+- give every checkout its own port block on first use (#110)
+
+## [0.1.0-canary.138] - 2026-12-05
+
+### Changed
+
+- build the publish packages and the web app through one turbo run, cache off (NPM-OPT-2) (#24)
+
+## [0.1.0-canary.137] - 2026-12-05
+
+### Added
+
+- print the description's trailer paragraph (DX-7) (#11)
+
+## [0.1.0-canary.136] - 2026-12-05
+
+### Added
+
+- search Sessions by title and message text (#101)
+
+## [0.1.0-canary.135] - 2026-12-05
+
+### Added
+
+- retry, edit and fork from any message (#106)
+
+## [0.1.0-canary.134] - 2026-12-05
+
+### Added
+
+- send now, edit and remove a queued message in the composer (#105)
+
+## [0.1.0-canary.133] - 2026-12-05
+
+### Added
+
+- let agents work a child's queue, and promote as a steer (#103)
+
+## [0.1.0-canary.132] - 2026-12-05
+
+### Added
+
+- act on a Session from its row and settle the Inbox in the app (#100)
+
+## [0.1.0-canary.131] - 2026-12-05
+
+### Fixed
+
+- name why a Session create is refused (#98)
+- read the GitHub tab through the Project's own Workspace (#99)
+
+## [0.1.0-canary.130] - 2026-12-04
+
+### Changed
+
+- answer several questions on Claude and Codex Sessions (#97)
+
+## [0.1.0-canary.129] - 2026-12-04
+
+### Fixed
+
+- give every Session the synced Skills of its Node (#95)
+
+## [0.1.0-canary.128] - 2026-12-04
+
+### Added
+
+- mark the option a worker recommends (#94)
+
+## [0.1.0-canary.127] - 2026-12-04
+
+### Changed
+
+- render long lists through one windowed list (#96)
+
+## [0.1.0-canary.126] - 2026-12-04
+
+### Added
+
+- record parent wakes under event subscriptions (SUB-1) (#65)
+
+## [0.1.0-canary.125] - 2026-12-04
+
+### Added
+
+- add a GitHub tab to the Project view (#93)
+
+## [0.1.0-canary.124] - 2026-12-04
+
+### Fixed
+
+- start a fork or switch and hand it the conversation (#89)
+- let a Codex parent stop its own child (#92)
+
+## [0.1.0-canary.123] - 2026-12-04
+
+### Added
+
+- read a Workspace's GitHub pull requests and issues (#90)
+
+### Changed
+
+- drive the agent collaboration primitives end to end (#82)
+
+## [0.1.0-canary.122] - 2026-12-04
+
+### Fixed
+
+- hold a host-authority Codex Session's questions and approvals for a person (#91)
+
+## [0.1.0-canary.121] - 2026-12-04
+
+### Added
+
+- wake a parent when its child on another Node settles or asks (#87)
+
+### Changed
+
+- measure how long lists load in every client (#88)
+
+### Fixed
+
+- resolve the Node's own maia first for every Session (#85)
+
+## [0.1.0-canary.120] - 2026-12-04
+
+### Added
+
+- wake a Session when its own background work ends (#86)
+
+## [0.1.0-canary.119] - 2026-12-04
+
+### Fixed
+
+- say when the maia a Session runs is broken or another version (#83)
+
+## [0.1.0-canary.118] - 2026-12-04
+
+### Fixed
+
+- run the worker MCP server from the Node's own CLI (#80)
+
+## [0.1.0-canary.117] - 2026-12-04
+
+### Changed
+
+- keep the bundle copy's status run off the developer's Node (#84)
+
+## [0.1.0-canary.116] - 2026-12-04
+
+### Added
+
+- Project Pages contract, SDK and store (P1 to P3) (#79)
+
+### Changed
+
+- gate starting a Session with an E2E journey and a doctor smoke (#75)
+
+### Fixed
+
+- give host-authority Sessions Maia's worker MCP server (#78)
+
+## [0.1.0-canary.115] - 2026-12-04
+
+### Added
+
+- pick and switch a vendor executor's model (MODEL-2) (#76)
+- compact a Codex Session on demand with Codex's own compaction (#74)
+- host the web export in an iOS shell (IOS-0..IOS-4) (#68)
+
+## [0.1.0-canary.114] - 2026-12-04
+
+### Fixed
+
+- give host-authority Codex its Project instructions (#77)
+
+## [0.1.0-canary.113] - 2026-12-04
+
+### Added
+
+- update card and shell update commands behind an update source (#66)
+
+## [0.1.0-canary.112] - 2026-12-04
+
+### Added
+
+- list and add the repositories the Node found (PRJ-DISC-w1) (#55)
+
+## [0.1.0-canary.111] - 2026-12-04
+
+### Fixed
+
+- install a kept Node's missing service and never start a child beside one (#73)
+
+## [0.1.0-canary.110] - 2026-12-04
+
+### Added
+
+- install and update Claude Code or Codex with npm (#70)
+
+## [0.1.0-canary.109] - 2026-12-04
+
+### Added
+
+- show each Session only the tools its facts need (TS-1) (#67)
+
+## [0.1.0-canary.108] - 2026-12-04
+
+### Added
+
+- install and start the bundled Node on first open (#46)
+
+### Fixed
+
+- close composer attachment edges from #64 review (#71)
+
+## [0.1.0-canary.106] - 2026-12-04
+
+### Fixed
+
+- give the run's user manager the scratch home's config folder (#69)
+
+## [0.1.0-canary.105] - 2026-12-04
+
+### Added
+
+- a person's Session orchestrates, children create children (D-480) (#58)
+
+## [0.1.0-canary.104] - 2026-12-04
+
+### Added
+
+- attach images in the chat composer (#64)
+
+## [0.1.0-canary.103] - 2026-12-04
+
+### Fixed
+
+- download release files from the public address (#62)
+
+## [0.1.0-canary.102] - 2026-12-04
+
+### Added
+
+- answer up to four worker questions at once (TP-11) (#61)
+
+## [0.1.0-canary.101] - 2026-12-04
+
+### Added
+
+- one status tone mapping for every status (#48)
+
+### Changed
+
+- run every check when the scope job does not succeed (#63)
+
+## [0.1.0-canary.100] - 2026-12-04
+
+### Added
+
+- find the Git repositories on a Node's machine (PRJ-DISC-r1) (#53)
+
+## [0.1.0-canary.99] - 2026-12-04
+
+### Added
+
+- fold and open the Sessions groups on a Project's Home (#60)
+- move a Project's Agents and Routines to an Automation tab (#59)
+- pause, resume and show a Session's state in the chat (#56)
+
+### Fixed
+
+- follow the change stream in the Sessions tree and Settings (#50)
+
+## [0.1.0-canary.98] - 2026-12-04
+
+### Added
+
+- say why a Project's Sessions and Agents wait on you (#57)
+
+### Fixed
+
+- make New Project in the sidebar add a repository (#47)
+
+## [0.1.0-canary.97] - 2026-12-04
+
+### Changed
+
+- require GitHub noreply addresses on every commit a change adds (#45)
+- close outside contributions and use issue forms (#52)
+
+## [0.1.0-canary.96] - 2026-12-03
+
+### Fixed
+
+- read window focus only when a read runs (#54)
+
+## [0.1.0-canary.95] - 2026-12-03
+
+### Changed
+
+- install the browsers' system packages from a cache (#38)
+
+## [0.1.0-canary.94] - 2026-12-03
+
+### Added
+
+- wake the parent on a child's question or approval (#44)
+
+## [0.1.0-canary.93] - 2026-12-03
+
+### Fixed
+
+- re-send the goal after an executor compaction (#43)
+
+## [0.1.0-canary.92] - 2026-12-03
+
+### Fixed
+
+- keep launch output budgets within the host limit (P1-1) (#41)
+
+## [0.1.0-canary.91] - 2026-12-03
+
+### Fixed
+
+- show a Session without --base as read-only (#39)
+- start only the maia-node of this CLI's version (#42)
+
+## [0.1.0-canary.90] - 2026-12-03
+
+### Fixed
+
+- tell workers the Git directory is read-only (#40)
+
+## [0.1.0-canary.89] - 2026-12-03
+
+### Fixed
+
+- run Claude workers on the CLI's own endpoint, sandbox kept (#34)
+
+## [0.1.0-canary.88] - 2026-12-03
+
+### Changed
+
+- take the newest @vllnt releases (#36)
+
+### Fixed
+
+- accept hyphenated package tarballs in SHA256SUMS (#37)
+- accept a symlinked PATH directory in the executor probe (#35)
+
+## [0.1.0-canary.86] - 2026-12-03
+
+### Changed
+
+- scan the release tarballs on pull requests, split the quality job and run the Node tests in six shards (#31)
+- give the macOS process host tests a 30 s limit (#33)
+
+## [0.1.0-canary.84] - 2026-12-03
+
+### Added
+
+- switch the shell between Nodes, per-Node Sessions (#32)
+
+## [0.1.0-canary.83] - 2026-12-03
+
+### Added
+
+- render html an agent writes live in a sandboxed frame (HTML-2) (#21)
+
+## [0.1.0-canary.82] - 2026-12-03
+
+### Added
+
+- start this machine's Node from maia node start (UXF-11-r1) (#16)
+- send a Session message now or queue it, and promote or edit a queued one (DLV-1) (#23)
+- carry the HTML pages an agent writes as html items in the Session stream (HTML-1) (#22)
+- wake an opted-in parent when a child turn ends (#25)
+
+### Changed
+
+- measure the onboarding budget of the quick start (ONB-K) (#19)
+
+### Fixed
+
+- make a refused observation final and an unsent shell request offline, and close the SDK coverage gaps (D-449, COV-SDK) (#14)
+- start a host-authority Session in a worktree of its repository (SELF-FU4) (#26)
+- fold the Node's test runtime root out of a release build (#30)
+
+## [0.1.0-canary.81] - 2026-12-02
+
+### Added
+
+- default a Session create to the Project's last-used harness and account (UXF-8-r1) (#17)
+
+## [0.1.0-canary.80] - 2026-12-02
+
+### Fixed
+
+- resume a Codex thread whose history exceeds one exchange, and log why a resume try failed (#27)
+
+## [0.1.0-canary.79] - 2026-12-02
+
+### Changed
+
+- keep only rows built and proven in this repository (#29)
+
+## [0.1.0-canary.78] - 2026-12-02
+
+### Added
+
+- adopt a CLI's own endpoint config in maia setup (SELF-0) (#20)
+
+## [0.1.0-canary.77] - 2026-12-02
+
+### Added
+
+- register the repository as a Project and grant it each account in maia setup (ONB-1) (#18)
+
+### Changed
+
+- add public repository data rules (#5)
+- refuse history not rooted at the public root commit (#12)
+- run every job on GitHub-hosted runners only (#13)
+
+### Fixed
+
+- clear the five hosted-runner failures on main (#15)
+
+## [0.1.0-canary.76] - 2026-12-02
+
+### Fixed
+
+- stop reading a package patch path as an address in the public check (PUB-ADDR) (#761)
+- give a host-authority Session's tree the host memory cap (SELF-FU12) (#763)
+
+## [0.1.0-canary.75] - 2026-12-02
+
+### Changed
+
+- wait for npm and install the release in one job (#762)
+
+## [0.1.0-canary.74] - 2026-12-02
+
+### Fixed
+
+- print only the Node's own answers as its refusal message (SELF-FU1b) (#759)
+
+## [0.1.0-canary.73] - 2026-12-01
+
+### Fixed
+
+- refuse a disabled executor account as a configuration to fix, not a conflict (SELF-FU10) (#758)
+
+## [0.1.0-canary.72] - 2026-12-01
+
+### Added
+
+- add the grok-cli executor on the generic ACP adapter (H4 slice 3) (#757)
+
+## [0.1.0-canary.71] - 2026-12-01
+
+### Added
+
+- add the antigravity executor on the generic ACP adapter (H4 slice 2) (#756)
+
+## [0.1.0-canary.70] - 2026-12-01
+
+### Fixed
+
+- show the Node's refusal message on session create and start (SELF-FU1) (#755)
+
+## [0.1.0-canary.69] - 2026-12-01
+
+### Added
+
+- run ACP agents through one generic adapter (H4 slice 1) (#753)
+
+## [0.1.0-canary.68] - 2026-12-01
+
+### Added
+
+- name the Skill digest command for what it serves (SEC-2c) (#749)
+
+### Fixed
+
+- remove the Node setting aliases that ended at canary 65 (CFG-1b) (#754)
+
+## [0.1.0-canary.66] - 2026-12-01
+
+### Added
+
+- pick the model and effort per Session on a vendor executor (MODEL-1) (#752)
+
+## [0.1.0-canary.65] - 2026-11-30
+
+### Added
+
+- take color and spacing tokens from @vllnt/ui-core (T1) (#307)
+- rebuild, swap and roll back the app from a followed branch (D1) (#304)
+- run a Project Agent from a Routine and continue its home Session (A1, A2) (#312)
+- move a Session to another Node from its last summary (S1) (#313)
+- show Workspaces, Projects and Sessions in a Desktop sidebar (D2) (#314)
+- require a usage or a written exemption for every request method (C1) (#317)
+- track and gate the five ship-velocity metrics (DX-BASE, DX-GATE) (#321)
+- refuse the fast gate below 8 GB available and base dev worktrees on origin/main (G2) (#323)
+- fail closed on deployment-specific identifiers (GEN) (#325)
+- fail a harness-name literal outside the adapters and the registry (H1a) (#326)
+- register executors by id with declared capabilities (H1a) (#328)
+- show every Node's reachability, load and Sessions in one fleet view (N1) (#330)
+- steer by interrupt and restart and fork by context handoff (H1b) (#331)
+- reach a Node over a private network with Maia authentication (N2, parts A and B) (#332)
+- connect a client through a Node's reach listener and prove the CLI suite over it (N2, part C) (#335)
+- validate config.toml with one schema and delete the unwired config document (CFG-1a) (#346)
+- write the changelog at each canary tag and check it in CI (DOCS-1c) (#347)
+- list executors with their connections and switch a Session (H6-CLI, slice 1) (#349)
+- roll back to the last good release after a crash loop and report what was written (ZU1c) (#350)
+- add the 28 experience stories, their verifiers and bench:lint (AX-1a) (#351)
+- add the agent work board model and migrate the Run ledger tasks onto it (BRD-1a) (#352)
+- resolve one profile setting and derive the agent directory (CFG-1c) (#353)
+- lint the command grammar and give each concept one spelling (CLI-1a) (#354)
+- report whether a queued-message cancel won the race with dispatch (QCAN) (#355)
+- add the executor replay kit and the test executor (H3, slice 1) (#356)
+- warn, then refuse new work before host memory runs out (MEM) (#357)
+- refuse an unsupported protocol version with an update prompt (ZU1e) (#358)
+- give every two-phase command --dry-run, --confirm-stdin and --yes (CLI-1b) (#359)
+- add the adapter interface and the Maia adapter (AX-1b) (#360)
+- compile test hooks out of release builds and scan the tarballs for them (CFG-1d) (#362)
+- pair clients with one-time codes and scoped credentials (N3) (#361)
+- resume a Session cut by a hard stop with a note, at most three times an hour (ZU1d) (#373)
+- honor the configured proxy and CA, add log and telemetry settings (CFG-1f) (#363)
+- make turn steer a two-phase operation (S6) (#372)
+- collect each benchmark run in schema maia.bench/v1 (AX-1c) (#376)
+- attach the docs bundle, changelog and index to each canary (DOCS-1d) (#368)
+- link, read and watch pull requests through a GitHub App Connection (PR1) (#384)
+- move the Node policy into [node] of config.toml with deprecated aliases (CFG-1b) (#367)
+- merge every connected Node's events into one live stream (N5) (#380)
+- pause, resume and roll back Node updates from the CLI and MCP (U1-CLI) (#375)
+- add the shared web UI and the local panel build over client-core (APP-2.2a) (#393)
+- keep a Terminal's tree through a lost control connection and attach again with a lease token (ZU1a-1) (#374)
+- stage session move so a failed archive never runs the Session twice (S1-SAFE) (#379)
+- fail a pull request that misses a harness registration point (H7) (#383)
+- set, show, update and clear a Session goal and deliver it to the executor (GOAL-1a, GOAL-1b minimal) (#398)
+- add the screen registry, typed client and command helpers for the panel screens (APP-2.2c) (#396)
+- native turn steer for the Claude Code and Codex executors (S6n) (#401)
+- add the local panel Routines, runs, create and import screens (APP-R) (#406)
+- run quick checks before a push and leave builds and tests to CI (#411)
+- serve the local panel on loopback with a two-factor browser session (APP-2.3r) (#394)
+- make the CI result job the one required merge gate (#416)
+- quarantine a flaky test with an owner, an issue and an expiry (#417)
+- report usage readings per connection and test executors on two Nodes (H6-CLI, slice 2) (#377)
+- read a gateway key from a Node environment variable (PVL-1m) (#422)
+- judge PR CI time against its target (DX-IMPROVE-1) (#431)
+- install a helper unit beside the Node unit (ZU1a-2) (#428)
+- wait for idle Sessions before the updater restarts a Node (ZU1b-1) (#434)
+- add the local panel Sessions, steer, goal and Agents screens (APP-S) (#419)
+- Agent and target in New routine, and the APP-R review follow-ups (#437)
+- adopt a Terminal from a helper that kept its lease (ZU1a-3a) (#444)
+- fork a Session at a turn into its own worktree after a preview (S7) (#378)
+- show each Node's version and update state in node list (U1-LIST) (#442)
+- launch a Terminal under a lease and adopt it in the process manager (ZU1a-3b-1) (#448)
+- ship the local panel inside the Node package (APP-2.3p) (#435)
+- attach files to a turn with a size cap and a type allow-list (S8) (#370)
+- record kept Terminals and keep them at shutdown (ZU1a-3b-2a) (#450)
+- carry the local panel in a remote install (APP-2.3q) (#445)
+- sync a digest-pinned skills set per Workspace (X1, slice 1) (#385)
+- adopt kept Terminals when a Node starts (ZU1a-3b-2b) (#455)
+- start a Routine from a signed inbound trigger call (B5) (#423)
+- routine event schedules, runs list and portable import (DF-E) (#447)
+- name the branch of a coding Session's worktree (DF row D) (#439)
+- serve on the same loopback port after a restart (ZU1a-4a) (#461)
+- admit one configured https origin on the loopback panel (#468)
+- add the Maia web app on the shared design system (apps/web scaffold) (#471)
+- keep a Terminal's helper in the helper unit (ZU1a-3c) (#457)
+- preview where a Session can run before the person picks the Node (N4) (#381)
+- describe every request method with one exposure field (B2) (#369)
+- require acceptance trailers in the pull request description (D-289) (#460)
+- expose a Session's parent and filter the list by it (#472)
+- three-pane layout: projects tree, major Session, Threads and Details (#474)
+- give a person one inbox per Node and a merged view over every connected Node (IN1) (#424)
+- give each Project one versioned instructions document that every Session receives (PRJ-1a) (#426)
+- keep an open approval across a Node restart (ZU1a-4b) (#478)
+- claim board tasks on a lease with compare-and-set settles (BRD-1b) (#438)
+- restart a Node that stays busy once a cap has passed (ZU1b-2) (#480)
+- post, reply, read and show board threads (BRD-1m) (#482)
+- list the board tasks each Session holds and teach the worker Skill the board (BRD-1h, BRD-1o) (#485)
+- board task dependencies, plans, assign, promote and needs replace (BRD-1c, BRD-1n) (#486)
+- keep a Terminal's output whole across adoption (ZU1a-3d) (#490)
+- answer a client in the protocol version it spoke (ZU1e) (#495)
+- Project knowledge files (PRJ-1b) (#488)
+- serve the web app through a front proxy and two colours with maia-web-swap (WU1) (#501)
+- add the Updates page (WU2 slice 1) (#512)
+- ship the web app as a digest-checked release file (WU3-3) (#513)
+- sync skills across named Nodes from the CLI (X1) (#514)
+- bind every MCP tool call from its feature descriptor (B1) (#494)
+- once and interval routine schedules with named clock changes (A6) (#505)
+- update check and update policy (WU3-1) (#516)
+- show the Node's usage meters in the sidebar (#521)
+- add the local panel Inbox for approvals (APP-2.4d) (#454)
+- spawn a child Session on any executor and Node (A7) (#504)
+- add the local panel Skills screen (APP-2.4b) (#458)
+- install a release on one Node on request (WU3-2) (#525)
+- put the web app of a release live from the updater (WU3-4) (#527)
+- notify of a new Inbox request with its id only (APP-2.4e) (#456)
+- name-only secret requests and a confirmed secret set (SEC) (#518)
+- hand an update's install to the release it installs (ZU1a-2b) (#528)
+- refuse a phase exit that records no local loop time (DX-GATE-1) (#530)
+- confirm and contain Project setup scripts (D8-RT) (#493)
+- show the update check and set the update policy on Updates (WU2) (#532)
+- create a Session from the sidebar's New Session dialog (#533)
+- start a Session with its first message from New Session (#535)
+- serve a remote MCP endpoint and add bot principals (B3) (#523)
+- pass declared native commands through to a Session's executor (X2a) (#537)
+- cap the depth, fan-out and concurrency of spawned child Sessions across Nodes (CAP) (#541)
+- browser-callable reads for a paired panel session and the signed-in person in context.show (WEB-R1) (#542)
+- route a bot's change to its person's inbox for confirmation (B4) (#543)
+- run a contained precheck before a schedule fire (A6b) (#548)
+- Maia goals with a numbered DoD and parent-only done (X2b) (#551)
+- browser stream relay and NodeChangeSource for live updates (G01) (#553)
+- goal-drift detection rules, a per-minute sweep and drift events (DRIFT) (#556)
+- read a Session's Git status, a Workspace's branches and its code host (WT-a) (#558)
+- send goal drift as signed hook kinds and on the fleet stream (DRIFT) (#561)
+- retry a child's cancel, mark a silent child orphaned and reconcile it (D-SPAWN) (#562)
+- refuse a canary report that leaves ship metrics unmeasured (DX-SHIP-1) (#564)
+- open one goal_drift inbox item per Session while a stall or drift holds (DRIFT) (#566)
+- refuse a child role or goal budget wider than its parent's (D-SPAWN, D-363) (#568)
+- pause a Session and its agents behind a person's confirmation (DRIFT) (#569)
+- fail an operation that misses a surface without a named reason (PAR-1) (#570)
+- list a machine's harness CLIs with maia executors detect (SP-R1) (#574)
+- take a recorded local canary to 2 test Nodes by the updater's install step and make its report with one command (DX-SHIP, DX-SHIP-1) (#578)
+- expose the web UI's Node reads to the Desktop bridge (DW2 reads) (#580)
+- serve the native shell transport and stream relay from the SDK (DW1) (#581)
+- read and start the shell's Node and report ready through the SDK (DW1b) (#584)
+- expose the web UI's reversible Node changes to the Desktop bridge (#582)
+- run the web app per worktree with pnpm dev:web (#589)
+- expose the web UI's confirmed Node changes to the Desktop bridge behind the native sheet (#586)
+- map which operations the web app places and keep one UI for every client (#592)
+- install the Node as a per-user background service (MAC-SVC) (#595)
+- detect goal drift on a recorded replay set under rules version 2 (DRIFT) (#588)
+- name host headroom and its resource on a saturated refusal (HOST-KIND) (#587)
+- create a Workspace from the Desktop web UI behind the native sheet, which names it (DW2) (#599)
+- connect and sign in through the read gate, recheck and the remembered sign-in (#593)
+- name the shell's profile on failed and unavailable lifecycle states (#603)
+- report which Node service steps the installed Node supports with shell_capabilities (D-395) (#602)
+- export the agent instruction byte limit (#609)
+- signal a change for every list a client shows (OBS-1) (#612)
+- keep the profile on shell lifecycle records and read the shell's capabilities (#613)
+- add the web app's screen components, not yet routed (#598)
+- name the limit a placement read refuses on (PLACEMENT-LIMIT) (#618)
+- route the screens and wire them to the Node's data (#605)
+- carry a pull request's address from the code host (PR-WEBURL) (#627)
+- let the Desktop renderer read and change a Session's goal (#632)
+- update and move a routine in place (ROUTINE-EDIT) (#635)
+- scan staged changes and pull requests for secrets with a pinned scanner (#641)
+- read the shell's update status and report a busy page (ZU3-s1) (#648)
+- read the Session revision when none is named (UXF-1a) (#644)
+- start the Node on bare maia-node (UXF-5) (#651)
+- serve the web app as a static export a desktop shell loads, through the host seam (DW5) (#629)
+- report what an update of a Node waits for (UPDATE-STATUS, D-410) (#655)
+- host the web app's static export as the renderer (D-412) (#693)
+- stamp a quick pass so the push that follows skips repeating it (DX-LOCAL-3) (#678)
+- set a host up from a file with maia setup --config (HLS-2) (#658)
+- adopt a worktree another tool made (DX-LOCAL-1) (#677)
+- default --release to the installed release of the version the Node runs (UXF-4) (#656)
+- strip the dependencies of a landed worktree another tool made (DX-LOCAL-2) (#675)
+- judge PR CI time on job work, not runner wait (DX-4.1, D-446) (#710)
+- read the revision when none is named on eleven more changes (UXF-1b) (#660)
+- describe a set-up in one maia.migration/v1 file and preview its import (MIG-1a, MIG-1b) (#654)
+- attach a native session in place and detach it (COE-1a) (#659)
+- gate the public flip on real checks with pnpm public:check (PUB-1) (#725)
+- run maia-agent as a registered executor over official Pi RPC (H5 slice 1) (#722)
+- run pi as a registered executor over official Pi RPC (H5 slice 2) (#738)
+- say why an executor cannot run, one Pi path (H5) (#747)
+- defer public-only settings with --pre-flip before the flip (PUB-1) (#751)
+- read and watch pull requests through the host's gh, no GitHub App (D-461) (#750)
+
+### Changed
+
+- run the scope and growth jobs on the self-hosted pool (#299)
+- isolate remote install job tests from update pause flags (#302)
+- keep tests off the live host load and memory (#303)
+- skip the macOS job while hosted runners are blocked, and bound two slow test children (#305)
+- name the build command that also builds the client's dependencies (#308)
+- run the Linux build, test and release jobs on the Linux pool (#306)
+- bring the roadmap back into the repository, refreshed and ready to develop (D-227) (#311)
+- give every slice row a testable definition of done (Goal v2) (#316)
+- add the Goal v2 definition-of-done ledger (#318)
+- scope the gate to the tooling for scripts no package reaches (DX-IMPROVE) (#320)
+- fail when a stated count or roadmap link drifts from the code (DOC) (#319)
+- check the lean-dev defaults in check:static (DX-LEAN) (#322)
+- tick Phase 0 and record the Phase 0 exit DX report (#324)
+- tick DX-1, record the Phase 0 DX-4 result and mark H1a on main (#329)
+- tick N1 and H1b (#333)
+- define executor ids once and refuse permission modes an adapter does not enforce (H2, slice 1) (#334)
+- tick N2 and GEN (#336)
+- add the CFG-1 settings and CLI-1 command surface milestones (#337)
+- plan DOCS-1 public docs, AX-1 benchmarks and BRD-1 work board (#338)
+- name the executor ids from one leaf scope (H2, slice 2) (#339)
+- plan IMG-1 Node image, REC-1 restore and SLEEP-1 idle wake (#340)
+- add the first public pages and the docs contract check (DOCS-1a) (#341)
+- plan PRV-1 additional agent CLI executors (#342)
+- plan GOAL-1 in-place goal update (#344)
+- name every executor by the protocol ids (H2, slices 3 to 5) (#343)
+- move the contributor pages into the docs layout and check repository links (DOCS-1b) (#345)
+- tick H2, DOCS-1a, DOCS-1b and CFG-1a (#348)
+- name the exact check and surfaces for every slice row (#364)
+- run every CI and Publish job on self-hosted runners (#365)
+- add provider accounts and agent CLI lifecycle (PVL-1, D-264) (#371)
+- compare the rewritten snapshot with the file it replaced (#382)
+- add the gateway account, native steer and the compressed dogfood plan (D-280 to D-283) (#392)
+- record D-278 and the APP-2 track, local web panel first (APP-2.0, APP-2.1) (#388)
+- tick AP-0 and AP-1 and mark AP-2 and AP-4 in progress (#397)
+- widen the board rows into a full maia board CLI family and add BRD-1n (#405)
+- tick N3, N5 and ZU1d with the verifier rerun on 7a921fc8 (#399)
+- add A2b, BRD-1h and BRD-1o, PRJ-1, MEM-A and decision D-287 (#407)
+- tick S1-SAFE with the verifier rerun on 4cf409a9 (#408)
+- tick S6n row B6 with the merge of PR #401 (#409)
+- make MEM-A4 three injection paths for both engines and amend D-287 (#410)
+- tick row C (GOAL-1a, GOAL-1b minimal) on df12ffca (#412)
+- tick the updater every 15 minutes and record the fleet ring rollout (D-288) (#413)
+- show a memory refusal naming its setting (MEM) (#418)
+- write to npm through trusted publishing on a hosted runner (D-276) (#391)
+- map every guardrail to the CI job that runs it (D-289) (#425)
+- skip the test jobs on main for a tree a pull request run already passed (#421)
+- run the Metrics comparison on pull requests and merge groups (D-289) (#427)
+- prove the panel served by the Node, with paste sign-in and sign-out (APP-2.3x, APP-2.3y) (#400)
+- tick APR-1 to APR-5 with the merge of #406 (bfd3170f9) (#436)
+- give the drain and live update fixtures the helper unit fields (#441)
+- prove the memory guard's thresholds, wiring and fleet kind (MEM) (#446)
+- run the tooling and package tests on the small runner lane (#433)
+- tick P1-6 H6-CLI and P1-8 MEM with the verifier rerun (#452)
+- refuse a fork at another Session's turn and bind the revision and checkpoint in the confirmation (S7) (#453)
+- publish to npm from the self-hosted pool with a scoped token (#464)
+- serve the local panel to another machine of a private network (#469)
+- prove a routine fires and shows within 60 s on a real Node (APP-2.3) (#470)
+- pin the registry scan file bound at 8000 (#459)
+- replace the waiting run of main and run documentation-only checks on the small lane (#462)
+- skip the test jobs on main when earlier runs vouch for every commit since the green base (D-289) (#463)
+- run the Node package tests in three shards (#476)
+- read each file's module specifiers once across the dependency graph, package ownership and reachable files (#483)
+- tick DE-1 to DE-6 with the merge of #447 (4b56e8fb0) (#467)
+- run the four jobs before a publish on the small runner lane (#484)
+- describe the merge queue as the way a pull request reaches main (#489)
+- tick five Phase 1 rows and mark 14 merged slices On main (#492)
+- pin the Phase 1 guards found by the verifier reruns (#481)
+- qualify the CLI leaves the bot recipe, quick start and cutover use (B7) (#491)
+- the merge queue builds the first groups in line at once (#500)
+- report the member's hangup from its main loop in the signal-members scenario (#503)
+- open each test database as a copy of one migrated per file (#507)
+- give the protocol package's root index its own 96 KiB limit (D-316) (#509)
+- pin the trigger peer and rate window, a move create error, two ZU1e guards (#510)
+- open a copy of the migrated database in 24 more test files (#515)
+- prove what a Node stop and start keeps, on the real process host (ZU1a-5) (#517)
+- split the test shards by measured time (#519)
+- open a copy of the migrated database on a file path (#520)
+- fail the Linux process host suites that cannot run, and run them for Session, approval and storage changes (#522)
+- mark 15 merged fleet and update rows On main (#526)
+- walk the update track end to end on a fixture release (WU3-5) (#529)
+- a bot drives a Session end to end over the bot endpoint (B6) (#546)
+- generate the authorization matrix from the registry and bind bot receipts and cursors to their principal (AUTH) (#559)
+- refuse the resume of a failed child at the concurrency cap (CAP) (#560)
+- mirror 26 Phase 1 rows from the tracking issue into the DoD ledger (#563)
+- update 2 Nodes through the updater run with a live Session each and fill ship metrics 1 and 5 from the result (DX-SHIP) (#572)
+- check the built help tree against the Skill commands the CLI has (#575)
+- replay claude-code's harness scenarios from recorded wire, 8 of 9 (H3) (#596)
+- replay all nine scenarios on both vendor executors (H3) (#604)
+- rename the bridge test's bearer fixture so no quoted value is named secret (#610)
+- retry the pnpm setup and the merge-group lookup, and give the web suite its own job (#608)
+- prove a page release stops every relay and attachment and is wired to both triggers (#611)
+- pin the refusal messages and the non-retryable preflight case (#617)
+- wait for a check's launcher to be ready before stopping it (#619)
+- name two fixtures so a quoted value does not follow the word secret (#622)
+- set each row's state to what main holds (#621)
+- add the replacement readiness checklist as goal rows (#631)
+- set five stale rows to what main holds (#634)
+- plan updates without a restart in three tiers (ZU3) (#638)
+- name the benchmark reference and the design file generically (#636)
+- add .mailmap, a code of conduct, issue and pull request templates and package metadata (#637)
+- add the UXF and HLS sections (least effort, headless) (#642)
+- land the web app's end-to-end suite and apply the busy-Node retry rule (slice 6 of 6) (#628)
+- use neutral sample names in web-lane tests and the client README (#639)
+- license the repository under MIT (#646)
+- plan coexistence with another session manager (COE-1) (#650)
+- measure the headless setup surface and state every help node's status (HLS-0, HLS-1) (#645)
+- add a quick start page that ends in a running Session (UXF-2) (#643)
+- add llms.txt and make the repository easy for people and AI tools to find their way (#653)
+- put the secret scan in the CI result gate and harden the fork paths (SEC-4) (#676)
+- move @vllnt/eslint-config to 2.2.0 and @vllnt/typescript to 3.0.1 (#682)
+- run the tooling alone for a repository file no package task reads (DX-CI-1) (#674)
+- raise the size ceilings and help budgets once for the queued PRs (D-441) (#709)
+- cover workspace repository attach, every exit-code set and four leaves, and fix two weak tests (COV-CLI) (#711)
+- isolate the e2e viewports on the shared Node and count reads instead of timing them (#715)
+- close the coverage gaps of the Node audit and drop wall-time assertions (COV-NODE) (#720)
+- run the gate's tooling tests at concurrency 4 under the host lock at low load (ITER-2) (#721)
+- keep the benchmark harnesses generic (BENCH-6) (#724)
+- make the Metrics job the one CLI size gate (DX-6) (#723)
+- give an edit's run a group of its own so it never cancels a required check on the same commit (CICD-3) (#729)
+- drop e2e runs that cannot fail or repeat another width (#733)
+- cover answering a Session's question, a steer whose turn ended, and the 30 s write deadline (#731)
+- settle the #715 review follow-ups in the e2e suite (#734)
+- run the Node package tests in four shards on the 2-vCPU lane (CICD-2) (#726)
+- add the support, architecture and dependency-update files a public repository needs (#739)
+- pick every job's runner by visibility and clean the tree for the public check (PUB-1) (#740)
+- prove the test Node reads its settings, and give it its own Maia home (CICD-2b) (#745)
+
+### Fixed
+
+- keep metric snapshots and spans off stderr (#309)
+- drop vulnerable zod, node-forge and glob by moving to Expo 57.0.32, and patch Desktop crates (#310)
+- match a genericity term as a whole word (GEN) (#327)
+- run the jobs after the build when the macOS host job is skipped (#366)
+- kill the hang fixtures of the harness probe test and fail on a survivor (#420)
+- bundle the config reader so Node-backed commands run from a managed install (D-290) (#432)
+- publish the newest green commit that main holds, not only the tip (#429)
+- show a Node without routine.runs as not offering it, not as offline (APP-R) (#443)
+- disable Send while Retry is offered, and the APP-S review follow-ups (#449)
+- name the Node, show Not found, and keep the Node's code (APP-2 core follow-ups) (#451)
+- remove every token copy after the publish job and accept only a registry token line (#466)
+- end only the Terminal whose helper is lost (#473)
+- number an adopted Terminal's output above earlier cursors (#477)
+- format and lint a push's own files, not the files a merge of main brought in (#475)
+- read the job results from a here-string, so a failed job always fails the CI result (#479)
+- refuse at preview a routine whose bare executor the Node cannot launch (#487)
+- read an acceptance trailer the merge queue wrapped onto several lines (#496)
+- refuse a manual rollback the previous release could not open (ZU1c-2) (#499)
+- hold an adopted Terminal's program back instead of ending it (ZU1a-3e) (#506)
+- read the shard weights from a coloured log, and refresh them (#524)
+- close the security review findings on the updater's web step (WU3-4) (#531)
+- route native steer and bot commands through the declared-command guard (X2a) (#544)
+- count a parent's children on other Nodes plus the destination's own at spawn (CAP) (#545)
+- read the cross-Node spawn claim fresh at confirm (CAP) (#547)
+- a bot reads its own receipts alone, with an authorization matrix across CLI and MCP (AUTH) (#549)
+- count a resumed child against the concurrency cap at the one place it becomes live (CAP) (#550)
+- derive coordinator, turn-text and secret-transport refusals from the registry (SEC-FIX1) (#552)
+- keep a fire running through its resumed turn and mask the precheck's Git directory after the bind (A6) (#554)
+- put every child-creation path through the spawn caps (CAP) (#555)
+- fit every Session role's operations in its own context and stop a worker MCP that cannot read it (ORCH-CTX) (#557)
+- restart a busy Node at minute 30 on the shipped timer and say an update cut it (ZU1b-3) (#565)
+- count a CI rerun as flaky only when a job failed before it (#567)
+- run a bot's approved Session command once, under its receipt (X2a) (#573)
+- close the D-SPAWN proof gaps on two started Nodes (D-SPAWN) (#571)
+- hold a person's pause under a turn budget and close the goal-drift payloads (D-376) (#577)
+- stop every child that has not ended and gate every resume in one SDK path (D-SPAWN) (#579)
+- read the Node descriptor-path override only in tests and development builds (#583)
+- make two bridge refusals definite and keep refused cancels from fencing the bridge (#585)
+- bound the shell relay and keep a refused subscription from cancelling another (DW1c) (#590)
+- give a read's probe its own permit bound and let requests wait their turn (READS-429) (#576)
+- measure the growth budget per landed commit on a push to main (#591)
+- keep a Session's output while its Node is updated (DX-SHIP) (#597)
+- fail the canary command and the report check on a dropped Session (DX-SHIP) (#594)
+- free a page's observations and attachments when the next page loads (#601)
+- read the Node's connection-limit refusal as saturated (#606)
+- quote the sheet's Name line and name every request the sheet gates (#607)
+- stop the whole subtree and make the D-SPAWN check stable (D-SPAWN) (#600)
+- read a remote Node's connection-limit refusal as saturated (#615)
+- stop a service check whose launcher left its group (R1) (#614)
+- require the Node's exact refusal marks before reading it as definite (#616)
+- commit the canary record and run the packed canary update daily (DX-SHIP) (#620)
+- keep asking a Node's Sessions after one refuses a stop, and reconcile from the Nodes (D-SPAWN) (#624)
+- refuse a parent claim on session.resume from the page (#626)
+- sign a webhook only with a variable meant for it (WEBHOOK-SECRETENV) (#625)
+- keep a Node's Sessions through a rolled-back update (DX-SHIP) (#623)
+- accept a node saturation kind on a saturated refusal (D-409) (#630)
+- name the blockers of a refused host and let the canary job turn lingering on (CANARY-RUN) (#633)
+- hold free disk to the lower of a percentage and a size (DISK-FLOOR) (#640)
+- free the Node's slots when a browser leaves the front, retry a sign-in held at admission, and make the Session list a list of links (#649)
+- fail the headless surface check when the tree loses a measured leaf (HLS-0) (#657)
+- say why a local discovery failed and the one command to type (UXF-3) (#647)
+- load only the extensions a person names (SEC-2) (#661)
+- read the updater state from a file its owner alone can write (SEC-18) (#680)
+- bound remote request writes and observation opens by deadline (#695)
+- free the Node's slots in the browser suite, fix the tablet layout and two flaky tests (#698)
+- make the development front's key in Node, so every openssl signs a P-256 certificate (#699)
+- limit host consent to one Session and read containment from the Node (SEC-5) (#702)
+- trust only the app's origins, and tighten the bridge deadline tests (#703)
+- give the Node changes' instance read a deadline, so a restored page subscribes again (#700)
+- end a discovery read of a silent harness at a deadline (DISC-DEADLINE) (#673)
+- remove the credential file only when this run created it (SEC-12) (#679)
+- report an unconfirmed sign-out and sign out the other tabs (SEC-17) (#705)
+- cancel the session check's request and keep a sign-out going when its after-clear step dies (#708)
+- name the restart for a Node that refuses the status check, and read a failed discovery through one SDK accessor (UXF-3) (#697)
+- publish the canary through npm trusted publishing again (CANARY-OIDC) (#696)
+- read prompt files and AGENTS.md without following links (SEC-7) (#707)
+- say the Node is offline when it stops answering, and keep the page's data (#727)
+- interrupt a running turn at the Session's revision, the one turn.interrupt takes (#730)
+- drop a held read the Node refuses, and pass retried through every followed read (#732)
+- keep one telemetry batch in flight per signal so a slow trace file drops no startup span (OBS-SHUT-1) (#736)
+- keep a cut Session line whole in its tooltip (#737)
+- make the counts of what waits readable in the light theme (#735)
+- pin patched decode-uri-component, minimatch and glob (#746)
+- close the SEC-18 follow-ups in the updater state file (SEC-18b) (#748)
+
+[Unreleased]: https://github.com/vllnt/maia/compare/v0.1.0-canary.143...HEAD
+[0.1.0-canary.143]: https://github.com/vllnt/maia/compare/v0.1.0-canary.142...v0.1.0-canary.143
+[0.1.0-canary.142]: https://github.com/vllnt/maia/compare/v0.1.0-canary.140...v0.1.0-canary.142
+[0.1.0-canary.140]: https://github.com/vllnt/maia/compare/v0.1.0-canary.139...v0.1.0-canary.140
+[0.1.0-canary.139]: https://github.com/vllnt/maia/compare/v0.1.0-canary.138...v0.1.0-canary.139
+[0.1.0-canary.138]: https://github.com/vllnt/maia/compare/v0.1.0-canary.137...v0.1.0-canary.138
+[0.1.0-canary.137]: https://github.com/vllnt/maia/compare/v0.1.0-canary.136...v0.1.0-canary.137
+[0.1.0-canary.136]: https://github.com/vllnt/maia/compare/v0.1.0-canary.135...v0.1.0-canary.136
+[0.1.0-canary.135]: https://github.com/vllnt/maia/compare/v0.1.0-canary.134...v0.1.0-canary.135
+[0.1.0-canary.134]: https://github.com/vllnt/maia/compare/v0.1.0-canary.133...v0.1.0-canary.134
+[0.1.0-canary.133]: https://github.com/vllnt/maia/compare/v0.1.0-canary.132...v0.1.0-canary.133
+[0.1.0-canary.132]: https://github.com/vllnt/maia/compare/v0.1.0-canary.131...v0.1.0-canary.132
+[0.1.0-canary.131]: https://github.com/vllnt/maia/compare/v0.1.0-canary.130...v0.1.0-canary.131
+[0.1.0-canary.130]: https://github.com/vllnt/maia/compare/v0.1.0-canary.129...v0.1.0-canary.130
+[0.1.0-canary.129]: https://github.com/vllnt/maia/compare/v0.1.0-canary.128...v0.1.0-canary.129
+[0.1.0-canary.128]: https://github.com/vllnt/maia/compare/v0.1.0-canary.127...v0.1.0-canary.128
+[0.1.0-canary.127]: https://github.com/vllnt/maia/compare/v0.1.0-canary.126...v0.1.0-canary.127
+[0.1.0-canary.126]: https://github.com/vllnt/maia/compare/v0.1.0-canary.125...v0.1.0-canary.126
+[0.1.0-canary.125]: https://github.com/vllnt/maia/compare/v0.1.0-canary.124...v0.1.0-canary.125
+[0.1.0-canary.124]: https://github.com/vllnt/maia/compare/v0.1.0-canary.123...v0.1.0-canary.124
+[0.1.0-canary.123]: https://github.com/vllnt/maia/compare/v0.1.0-canary.122...v0.1.0-canary.123
+[0.1.0-canary.122]: https://github.com/vllnt/maia/compare/v0.1.0-canary.121...v0.1.0-canary.122
+[0.1.0-canary.121]: https://github.com/vllnt/maia/compare/v0.1.0-canary.120...v0.1.0-canary.121
+[0.1.0-canary.120]: https://github.com/vllnt/maia/compare/v0.1.0-canary.119...v0.1.0-canary.120
+[0.1.0-canary.119]: https://github.com/vllnt/maia/compare/v0.1.0-canary.118...v0.1.0-canary.119
+[0.1.0-canary.118]: https://github.com/vllnt/maia/compare/v0.1.0-canary.117...v0.1.0-canary.118
+[0.1.0-canary.117]: https://github.com/vllnt/maia/compare/v0.1.0-canary.116...v0.1.0-canary.117
+[0.1.0-canary.116]: https://github.com/vllnt/maia/compare/v0.1.0-canary.115...v0.1.0-canary.116
+[0.1.0-canary.115]: https://github.com/vllnt/maia/compare/v0.1.0-canary.114...v0.1.0-canary.115
+[0.1.0-canary.114]: https://github.com/vllnt/maia/compare/v0.1.0-canary.113...v0.1.0-canary.114
+[0.1.0-canary.113]: https://github.com/vllnt/maia/compare/v0.1.0-canary.112...v0.1.0-canary.113
+[0.1.0-canary.112]: https://github.com/vllnt/maia/compare/v0.1.0-canary.111...v0.1.0-canary.112
+[0.1.0-canary.111]: https://github.com/vllnt/maia/compare/v0.1.0-canary.110...v0.1.0-canary.111
+[0.1.0-canary.110]: https://github.com/vllnt/maia/compare/v0.1.0-canary.109...v0.1.0-canary.110
+[0.1.0-canary.109]: https://github.com/vllnt/maia/compare/v0.1.0-canary.108...v0.1.0-canary.109
+[0.1.0-canary.108]: https://github.com/vllnt/maia/compare/v0.1.0-canary.106...v0.1.0-canary.108
+[0.1.0-canary.106]: https://github.com/vllnt/maia/compare/v0.1.0-canary.105...v0.1.0-canary.106
+[0.1.0-canary.105]: https://github.com/vllnt/maia/compare/v0.1.0-canary.104...v0.1.0-canary.105
+[0.1.0-canary.104]: https://github.com/vllnt/maia/compare/v0.1.0-canary.103...v0.1.0-canary.104
+[0.1.0-canary.103]: https://github.com/vllnt/maia/compare/v0.1.0-canary.102...v0.1.0-canary.103
+[0.1.0-canary.102]: https://github.com/vllnt/maia/compare/v0.1.0-canary.101...v0.1.0-canary.102
+[0.1.0-canary.101]: https://github.com/vllnt/maia/compare/v0.1.0-canary.100...v0.1.0-canary.101
+[0.1.0-canary.100]: https://github.com/vllnt/maia/compare/v0.1.0-canary.99...v0.1.0-canary.100
+[0.1.0-canary.99]: https://github.com/vllnt/maia/compare/v0.1.0-canary.98...v0.1.0-canary.99
+[0.1.0-canary.98]: https://github.com/vllnt/maia/compare/v0.1.0-canary.97...v0.1.0-canary.98
+[0.1.0-canary.97]: https://github.com/vllnt/maia/compare/v0.1.0-canary.96...v0.1.0-canary.97
+[0.1.0-canary.96]: https://github.com/vllnt/maia/compare/v0.1.0-canary.95...v0.1.0-canary.96
+[0.1.0-canary.95]: https://github.com/vllnt/maia/compare/v0.1.0-canary.94...v0.1.0-canary.95
+[0.1.0-canary.94]: https://github.com/vllnt/maia/compare/v0.1.0-canary.93...v0.1.0-canary.94
+[0.1.0-canary.93]: https://github.com/vllnt/maia/compare/v0.1.0-canary.92...v0.1.0-canary.93
+[0.1.0-canary.92]: https://github.com/vllnt/maia/compare/v0.1.0-canary.91...v0.1.0-canary.92
+[0.1.0-canary.91]: https://github.com/vllnt/maia/compare/v0.1.0-canary.90...v0.1.0-canary.91
+[0.1.0-canary.90]: https://github.com/vllnt/maia/compare/v0.1.0-canary.89...v0.1.0-canary.90
+[0.1.0-canary.89]: https://github.com/vllnt/maia/compare/v0.1.0-canary.88...v0.1.0-canary.89
+[0.1.0-canary.88]: https://github.com/vllnt/maia/compare/v0.1.0-canary.86...v0.1.0-canary.88
+[0.1.0-canary.86]: https://github.com/vllnt/maia/compare/v0.1.0-canary.84...v0.1.0-canary.86
+[0.1.0-canary.84]: https://github.com/vllnt/maia/compare/v0.1.0-canary.83...v0.1.0-canary.84
+[0.1.0-canary.83]: https://github.com/vllnt/maia/compare/v0.1.0-canary.82...v0.1.0-canary.83
+[0.1.0-canary.82]: https://github.com/vllnt/maia/compare/v0.1.0-canary.81...v0.1.0-canary.82
+[0.1.0-canary.81]: https://github.com/vllnt/maia/compare/v0.1.0-canary.80...v0.1.0-canary.81
+[0.1.0-canary.80]: https://github.com/vllnt/maia/compare/v0.1.0-canary.79...v0.1.0-canary.80
+[0.1.0-canary.79]: https://github.com/vllnt/maia/compare/v0.1.0-canary.78...v0.1.0-canary.79
+[0.1.0-canary.78]: https://github.com/vllnt/maia/compare/v0.1.0-canary.77...v0.1.0-canary.78
+[0.1.0-canary.77]: https://github.com/vllnt/maia/compare/v0.1.0-canary.76...v0.1.0-canary.77
+[0.1.0-canary.76]: https://github.com/vllnt/maia/compare/v0.1.0-canary.75...v0.1.0-canary.76
+[0.1.0-canary.75]: https://github.com/vllnt/maia/compare/v0.1.0-canary.74...v0.1.0-canary.75
+[0.1.0-canary.74]: https://github.com/vllnt/maia/compare/v0.1.0-canary.73...v0.1.0-canary.74
+[0.1.0-canary.73]: https://github.com/vllnt/maia/compare/v0.1.0-canary.72...v0.1.0-canary.73
+[0.1.0-canary.72]: https://github.com/vllnt/maia/compare/v0.1.0-canary.71...v0.1.0-canary.72
+[0.1.0-canary.71]: https://github.com/vllnt/maia/compare/v0.1.0-canary.70...v0.1.0-canary.71
+[0.1.0-canary.70]: https://github.com/vllnt/maia/compare/v0.1.0-canary.69...v0.1.0-canary.70
+[0.1.0-canary.69]: https://github.com/vllnt/maia/compare/v0.1.0-canary.68...v0.1.0-canary.69
+[0.1.0-canary.68]: https://github.com/vllnt/maia/compare/v0.1.0-canary.66...v0.1.0-canary.68
+[0.1.0-canary.66]: https://github.com/vllnt/maia/compare/v0.1.0-canary.65...v0.1.0-canary.66
+[0.1.0-canary.65]: https://github.com/vllnt/maia/compare/v0.1.0-canary.64...v0.1.0-canary.65
