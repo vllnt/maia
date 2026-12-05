@@ -26,7 +26,11 @@ import {
   NodeRuntimeError,
 } from "../../../runtime/errors/index.js";
 
-import { type RemoteChildReader, STREAMS_UNSUPPORTED_CODE } from "./remote.js";
+import {
+  type RemoteChildReader,
+  STREAMS_SATURATED_CODE,
+  STREAMS_UNSUPPORTED_CODE,
+} from "./remote.js";
 
 /** A bridge no read used for this long closes; the next read opens one again. */
 const BRIDGE_IDLE = Duration.minutes(1);
@@ -108,16 +112,25 @@ const over =
     );
 
 /**
- * A stream the Node's bridge can never serve, such as a bridge built before
- * streams, keeps the SDK's code; another refusal concerns this stream alone.
+ * Why a stream failed, in the loop's terms: a bridge that streams no Session
+ * and a full bridge keep their codes; any other failure keeps the Node's or
+ * the SDK's code in its message.
  */
-const streamFailure = (node: string, error: MaiaClientError) =>
-  error.remoteError?.code === STREAMS_UNSUPPORTED_CODE
-    ? makeNodeRuntimeError(
-        STREAMS_UNSUPPORTED_CODE,
-        `Node ${node} streams no Session over its bridge: ${error.message}`,
-      )
-    : unavailable(node, error.message);
+const streamFailure = (node: string, error: MaiaClientError) => {
+  const code = error.remoteError?.code ?? error.code;
+  if (code === STREAMS_UNSUPPORTED_CODE)
+    return makeNodeRuntimeError(
+      STREAMS_UNSUPPORTED_CODE,
+      `Node ${node} streams no Session over its bridge: ${error.message}`,
+    );
+  if (code === STREAMS_SATURATED_CODE)
+    return makeNodeRuntimeError(
+      STREAMS_SATURATED_CODE,
+      `Node ${node} holds its most streams on this bridge: ${error.message}`,
+      true,
+    );
+  return unavailable(node, `${code}: ${error.message}`);
+};
 
 /**
  * One child's frames over its Node's bridge, which the stream holds open. A

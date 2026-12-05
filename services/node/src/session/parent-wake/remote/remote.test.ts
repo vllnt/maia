@@ -542,4 +542,41 @@ describe("following children on other Nodes", () => {
         yield* Fiber.interrupt(loop);
       }),
   );
+
+  it.effect(
+    "follows a child again after the interval when its stream ends with no error",
+    () =>
+      Effect.gen(function* () {
+        const { database } = remoteFamily();
+        const state = { ended: false, reads: 0 };
+        let subscriptions = 0;
+        const loop = yield* Effect.forkChild(
+          startRemoteChildWakes(
+            servicesOver(
+              database,
+              countedReader(
+                () =>
+                  Stream.unwrap(
+                    Effect.sync(() => {
+                      subscriptions += 1;
+                      return subscriptions === 1
+                        ? Stream.make(attached)
+                        : Stream.never;
+                    }),
+                  ),
+                state,
+              ),
+            ),
+            Effect.void,
+            quiet,
+          ),
+        );
+        yield* until(() => subscriptions === 1 && state.reads >= 2);
+        yield* Effect.repeat(Effect.yieldNow, { times: 20 });
+        expect(subscriptions).toBe(1);
+        yield* TestClock.adjust("5 seconds");
+        yield* until(() => subscriptions === 2);
+        yield* Fiber.interrupt(loop);
+      }),
+  );
 });

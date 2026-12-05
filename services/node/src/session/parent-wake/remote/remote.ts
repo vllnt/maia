@@ -13,6 +13,7 @@ import {
   FiberMap,
   Option,
   Queue,
+  Semaphore,
   Stream,
 } from "effect";
 
@@ -243,13 +244,19 @@ export const callsForRead = (frame: SessionAttachFrame): boolean =>
           record.item.kind === "approval_request"),
     ));
 
-/** The code of a follow the child's Node can never serve: its bridge streams no Session. */
+/** The code of a stream the child's Node can never serve: its bridge streams no Session. */
 export const STREAMS_UNSUPPORTED_CODE = "command_not_implemented";
 
 /**
+ * The code of a stream the bridge refused for want of a free stream: a slot
+ * frees once the other Node ends a stream the loop stopped.
+ */
+export const STREAMS_SATURATED_CODE = "saturated";
+
+/**
  * The watches the parent's Node follows live: the last linked of each Node
- * that streams, up to the streams one bridge carries, since an
- * older child has often ended. The interval read covers the others.
+ * that streams, up to the streams one bridge carries, since an older child
+ * has often ended. The interval read covers the others.
  */
 export const followedWatches = (
   watches: readonly RemoteChildWatch[],
@@ -268,37 +275,50 @@ const followKey = ({ childSessionId, node }: RemoteChildWatch) =>
 
 /**
  * The live followers, the reader they stream through, the ring that wakes the
- * read loop, and the Nodes whose bridge streams no Session.
+ * read loop, the Nodes whose bridge streams no Session, and the permit that
+ * keeps one read of the watches and its sync together.
  */
 type Following = {
   readonly followers: FiberMap.FiberMap<string>;
+  readonly permit: Semaphore.Semaphore;
   readonly reader: RemoteChildReader;
   readonly ring: Effect.Effect<void>;
   readonly unstreamed: Set<string>;
 };
 
-/** Why a stream ended, as its error, if it failed with one. */
-const failureOf = (ended: Exit.Exit<void, NodeRuntimeError>) =>
-  Exit.isFailure(ended)
-    ? Option.getOrUndefined(Cause.findErrorOption(ended.cause))
-    : undefined;
+/** A stream that ended with a failure but no error of the reader's: a defect. */
+const brokenEnd = (node: string, cause: Cause.Cause<NodeRuntimeError>) =>
+  Effect.as(
+    Effect.logWarning(
+      "maia.node.remote_child_follow_failed",
+      new Map<string, unknown>([
+        ["cause", Cause.pretty(cause)],
+        ["node", node],
+      ]),
+    ),
+    true,
+  );
 
 /**
- * Logs why a stream ended and whether to follow its child again: a Node whose
- * bridge streams no Session joins the unstreamed ones, which the interval
- * read covers.
+ * A stream the reader failed: a Node whose bridge streams no Session joins
+ * the unstreamed ones, which the interval read covers; a full bridge frees a
+ * stream soon, so it logs at debug level.
  */
-const followsAgain = (
+const failedEnd = (
   { unstreamed }: Following,
-  { node }: RemoteChildWatch,
-  ended: Exit.Exit<void, NodeRuntimeError>,
+  node: string,
+  failure: NodeRuntimeError,
 ): Effect.Effect<boolean> => {
-  const failure = failureOf(ended);
-  if (failure === undefined) return Effect.succeed(true);
   const fields = new Map<string, unknown>([
     ["code", failure.code],
+    ["message", failure.message],
     ["node", node],
   ]);
+  if (failure.code === STREAMS_SATURATED_CODE)
+    return Effect.as(
+      Effect.logDebug("maia.node.remote_child_follow_failed", fields),
+      true,
+    );
   if (failure.code !== STREAMS_UNSUPPORTED_CODE)
     return Effect.as(
       Effect.logWarning("maia.node.remote_child_follow_failed", fields),
@@ -311,28 +331,46 @@ const followsAgain = (
   );
 };
 
-/**
- * Follows one child until the loop stops its follower: each frame that calls
- * for a read rings the loop. A stream that ends rings once more and, whatever
- * ended it, subscribes again after the read interval, unless its Node streams
- * no Session.
- */
-const followChild = (
+/** Logs why a stream ended and whether to follow its child again. */
+const followsAgain = (
   following: Following,
-  watch: RemoteChildWatch,
-): Effect.Effect<void> =>
+  { node }: RemoteChildWatch,
+  ended: Exit.Exit<void, NodeRuntimeError>,
+): Effect.Effect<boolean> => {
+  if (Exit.isSuccess(ended) || Cause.hasInterruptsOnly(ended.cause))
+    return Effect.succeed(true);
+  const failure = Option.getOrUndefined(Cause.findErrorOption(ended.cause));
+  return failure === undefined
+    ? brokenEnd(node, ended.cause)
+    : failedEnd(following, node, failure);
+};
+
+/**
+ * One stream of one child: each frame that calls for a read rings the loop,
+ * and its end rings once more. Returns whether to subscribe again, after the
+ * read interval.
+ */
+const followOnce = (following: Following, watch: RemoteChildWatch) =>
   Effect.gen(function* () {
-    const { reader, ring } = following;
+    const { reader, ring, unstreamed } = following;
+    if (unstreamed.has(watch.node)) return false;
     const ended = yield* reader.follow(watch.node, watch.childSessionId).pipe(
       Stream.filter(callsForRead),
       Stream.runForEach(() => ring),
       Effect.exit,
     );
     yield* ring;
-    if (!(yield* followsAgain(following, watch, ended))) return;
+    if (!(yield* followsAgain(following, watch, ended))) return false;
     yield* Effect.sleep(REMOTE_CHILD_READ_INTERVAL);
-    return yield* followChild(following, watch);
+    return true;
   });
+
+/**
+ * Follows one child until the loop stops its follower or its Node streams no
+ * Session: whatever ended a stream, a new one starts after the read interval.
+ */
+const followChild = (following: Following, watch: RemoteChildWatch) =>
+  followOnce(following, watch).pipe(Effect.repeat({ while: (again) => again }));
 
 /** Starts a follower for each followed watch that has none, and stops the followers of the others. */
 const syncFollowers = (
@@ -363,14 +401,24 @@ const syncFollowers = (
     );
   });
 
+/**
+ * Reads the watches and moves the followers to them under one permit, so a
+ * sync from an older list never undoes a newer one.
+ */
+const followWatched = (services: RemoteWakeServices, following: Following) =>
+  following.permit.withPermits(1)(
+    services.database
+      .listRemoteChildWatches()
+      .pipe(Effect.tap((watches) => syncFollowers(following, watches))),
+  );
+
 /** One pass of the loop: follow the watched children, read them, and nudge the sender after a read that found a wake. */
 const readPass = (
   services: RemoteWakeServices,
   following: Following,
   nudge: Effect.Effect<void>,
 ) =>
-  services.database.listRemoteChildWatches().pipe(
-    Effect.tap((watches) => syncFollowers(following, watches)),
+  followWatched(services, following).pipe(
     Effect.flatMap((watches) => readWatches(services, watches)),
     Effect.flatMap((found) => (found > 0 ? nudge : Effect.void)),
     Effect.catch((error: NodeRuntimeError) =>
@@ -394,11 +442,10 @@ const followOnCommit = (
   Effect.forever(
     Effect.gen(function* () {
       const generation = yield* commits.generation;
-      yield* services.database.listRemoteChildWatches().pipe(
-        Effect.flatMap((watches) => syncFollowers(following, watches)),
+      yield* followWatched(services, following).pipe(
         Effect.catch((error: NodeRuntimeError) =>
           Effect.logWarning(
-            "maia.node.remote_child_read_failed",
+            "maia.node.remote_child_watches_failed",
             new Map<string, unknown>([["code", error.code]]),
           ),
         ),
@@ -424,6 +471,7 @@ export const startRemoteChildWakes = (
       const rings = yield* Queue.dropping<true>(1);
       const following: Following = {
         followers: yield* FiberMap.make<string>(),
+        permit: yield* Semaphore.make(1),
         reader: services.reader,
         ring: Queue.offer(rings, true).pipe(Effect.asVoid),
         unstreamed: new Set(),
