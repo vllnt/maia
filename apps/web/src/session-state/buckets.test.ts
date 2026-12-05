@@ -12,6 +12,8 @@ import {
   inputKindOf,
   markOf,
   reasonOf,
+  RECOVERY_STOPPED,
+  recoveryOf,
   type SessionAttention,
   type SessionStatus,
   statusOf,
@@ -254,6 +256,34 @@ describe("reasonOf", () => {
 
   it("gives no reason to a Session that needs no one", () => {
     expect(reasonOf(entryOf({ status: "idle" }))).toBeUndefined();
+  });
+});
+
+describe("a Session the Node recovers", () => {
+  const exhausted = {
+    code: "recovery_exhausted",
+    message: "The runtime kept ending before it was ready.",
+  };
+
+  it("works while the Node retries, though its status reads starting", () => {
+    const retrying = entryOf({ state: "recovering", status: "starting" });
+    expect(recoveryOf(retrying.session)).toBe("recovering");
+    expect(bucketOf(retrying)).toBe("working");
+    expect(reasonOf(retrying)).toBeUndefined();
+    expect(recoveryOf(entryOf({ status: "starting" }).session)).toBeUndefined();
+  });
+
+  it("needs you once the Node stopped retrying, and keeps the Node's words for the details", () => {
+    const stopped = entryOf({
+      recovery: exhausted,
+      state: "recovering",
+      status: "starting",
+    });
+    expect(recoveryOf(stopped.session)).toBe("stopped");
+    expect(markOf(stopped)).toBe("blocked");
+    expect(bucketOf(stopped)).toBe("needsYou");
+    expect(reasonOf(stopped)).toBe(RECOVERY_STOPPED);
+    expect(failureDetailOf(stopped)).toBe(exhausted.message);
   });
 });
 

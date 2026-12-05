@@ -130,13 +130,18 @@ const liftPause = (sessionId: string, goal: OpenGoal | undefined) =>
 /** The states `session.resume` starts again from: a Session the person stopped, or one whose runtime failed. */
 const RESUMABLE: ReadonlySet<string> = new Set(["failed", "stopped"]);
 
-/** Starts a stopped or failed Session again on its own thread (`session.resume` at its revision). */
+/**
+ * Starts a stopped or failed Session again on its own thread (`session.resume`
+ * at its revision), and a recovering one whose relaunch the Node stopped retrying.
+ */
 const startAgain = (session: {
   readonly id: string;
+  readonly recovery?: unknown;
   readonly revision: string;
   readonly state: string;
 }) =>
-  RESUMABLE.has(session.state)
+  RESUMABLE.has(session.state) ||
+  (session.state === "recovering" && session.recovery !== undefined)
     ? writeNode((client, { commandId, options }) =>
         client.resumeSession(
           {

@@ -20,7 +20,12 @@ import {
 
 import { GoalSection } from "../goal";
 import { useCommand } from "../host";
-import { type SessionEntry, statusOf, titleOf } from "../session-state";
+import {
+  recoveryOf,
+  type SessionEntry,
+  statusOf,
+  titleOf,
+} from "../session-state";
 
 import { archiveSession, renameSession, stopSession } from "./session-commands";
 
@@ -46,7 +51,11 @@ export const SessionRecord = ({ entry }: { readonly entry: SessionEntry }) => {
   const { executor, worktree } = session;
   return (
     <dl className="space-y-1" data-testid="session-record">
-      <Field label="Status">{statusOf(session).replaceAll("_", " ")}</Field>
+      <Field label="Status">
+        {recoveryOf(session) === undefined
+          ? statusOf(session).replaceAll("_", " ")
+          : "recovering"}
+      </Field>
       {worktree === undefined ? null : (
         <>
           <Field label="Branch">
