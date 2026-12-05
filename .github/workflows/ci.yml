@@ -225,7 +225,7 @@ jobs:
       # The builds the lints read come from the newest entry the typecheck
       # and build job saved on main.
       - name: Restore Turborepo cache
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}
           path: .cache/turbo
@@ -267,7 +267,7 @@ jobs:
       # last step), so a pull request never writes the Turborepo cache. The
       # test jobs restore nothing: a cold build is shorter than the restore.
       - name: Restore Turborepo cache
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}
           path: .cache/turbo
@@ -908,7 +908,7 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
           node-version-file: .node-version
       - name: Restore Turborepo cache
-        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           key: turbo-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml', 'turbo.json') }}-${{ github.sha }}
           path: .cache/turbo
