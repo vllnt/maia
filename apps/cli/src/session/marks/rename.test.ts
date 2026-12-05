@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { CliDependencies } from "../index.js";
-import { makeTestCli } from "../testing/cli.js";
+import type { CliDependencies } from "../../index.js";
+import { makeTestCli } from "../../testing/cli.js";
 import {
   exactReference,
   type ScriptedAnswer,
   scriptedCall,
-} from "../testing/scripted-node.js";
+} from "../../testing/scripted-node.js";
 
 const at = "2026-10-03T12:00:00.000Z";
 const renamed = {

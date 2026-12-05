@@ -8,6 +8,7 @@ import { applyMigrations, configureDatabase } from "../../schema/index.js";
 const VERSION = 128;
 const now = "2026-12-04T10:00:00.000Z";
 
+/** A store at `version`, foreign keys off so a Session row needs no Workspace. */
 const openAt = (version: number): DatabaseSync => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
@@ -16,50 +17,43 @@ const openAt = (version: number): DatabaseSync => {
   return database;
 };
 
-const insertTurn = (database: DatabaseSync, id: string, sequence: number) =>
+const columns = (database: DatabaseSync): readonly string[] =>
+  database
+    .prepare("SELECT name FROM pragma_table_info('sessions')")
+    .all()
+    .map((row) => String(row.name));
+
+const insertSession = (database: DatabaseSync) =>
   database
     .prepare(
-      `INSERT INTO session_turns(turn_id, session_id, sequence, command_id,
-        state, input_text, revision, session_revision, created_at, updated_at)
-        VALUES (?, 'session_1', ?, ?, 'queued', 'ask', 1, 1, ?, ?)`,
+      `INSERT INTO sessions(session_id, workspace_id, workspace_revision,
+        runtime, profile, state, revision, created_at, updated_at)
+      VALUES ('session_x', 'workspace_x', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?)`,
     )
-    .run(id, sequence, `command_${id}`, now, now);
+    .run(now, now);
 
-const setNative = (database: DatabaseSync, id: string, nativeId: string) =>
-  database
-    .prepare("UPDATE session_turns SET native_turn_id = ? WHERE turn_id = ?")
-    .run(nativeId, id);
-
-describe(`migration v${String(VERSION)}`, () => {
-  it("keeps every turn without a native turn ID and takes one later", () => {
+describe(`migration ${String(VERSION)} Session pins`, () => {
+  it("had no pin column before it", () => {
     const database = openAt(VERSION - 1);
-    insertTurn(database, "turn_1", 1);
-    applyMigrations(database, VERSION, now);
-    insertTurn(database, "turn_2", 2);
-    setNative(database, "turn_2", "native-turn-2");
+    expect(columns(database)).not.toContain("pinned_at");
+    database.close();
+  });
 
-    expect(
-      database
-        .prepare(
-          "SELECT turn_id AS id, native_turn_id AS native FROM session_turns ORDER BY sequence",
-        )
-        .all(),
-    ).toEqual([
-      { id: "turn_1", native: JSON.parse("null") },
-      { id: "turn_2", native: "native-turn-2" },
-    ]);
+  it("leaves every earlier Session unpinned and keeps a pin time once set", () => {
+    const database = openAt(VERSION - 1);
+    insertSession(database);
+    applyMigrations(database, VERSION, now);
+    const read = () =>
+      database.prepare("SELECT pinned_at AS pinnedAt FROM sessions").get()
+        ?.pinnedAt;
+    expect(read()).toBeNull();
+    database
+      .prepare("UPDATE sessions SET pinned_at = ? WHERE session_id = ?")
+      .run(now, "session_x");
+    expect(read()).toBe(now);
     expect(database.prepare("PRAGMA user_version").get()?.user_version).toBe(
       VERSION,
     );
-  });
-
-  it("refuses an empty or oversized native turn ID", () => {
-    const database = openAt(VERSION);
-    insertTurn(database, "turn_1", 1);
-
-    expect(() => setNative(database, "turn_1", "")).toThrow(/CHECK/u);
-    expect(() => setNative(database, "turn_1", "x".repeat(257))).toThrow(
-      /CHECK/u,
-    );
+    database.close();
   });
 });

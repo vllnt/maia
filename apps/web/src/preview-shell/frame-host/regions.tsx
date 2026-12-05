@@ -249,8 +249,8 @@ export const FrameDock = ({
         : {
             github: (
               <ProjectGithub
+                projectId={projectId}
                 sessionHref={(sessionId) => sessionHrefOf(store, sessionId)}
-                workspaceId={workspaceId}
               />
             ),
             goals: (

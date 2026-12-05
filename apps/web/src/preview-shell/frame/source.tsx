@@ -190,6 +190,9 @@ export type StartedSession = {
   readonly title: string;
 };
 
+/** An item of the Node's Inbox at the revision the page read. */
+export type InboxTarget = { readonly id: string; readonly revision: string };
+
 export type ShellSource = {
   /**
    * Archives a Session the Node lists (`session.archive` at the revision the
@@ -217,6 +220,23 @@ export type ShellSource = {
    * the Node's first Workspace.
    */
   readonly dataOf: (workspaceId?: string) => PreviewData;
+  /**
+   * The Node's Inbox item commands, each at the revision the page read:
+   * Done (`inbox.settle`) and Snooze until a time (`inbox.snooze`). They
+   * send at once; the caller holds them behind its Undo window. Absent
+   * where nothing can change an item.
+   */
+  readonly inbox?: {
+    readonly settle: (
+      item: InboxTarget,
+      onFailed: (text: string) => void,
+    ) => void;
+    readonly snooze: (
+      item: InboxTarget,
+      until: string,
+      onFailed: (text: string) => void,
+    ) => void;
+  };
   /** What the last command left to say: a refusal or a step that failed. */
   readonly notice?: string;
   /** The clock of the Node's last read (ISO): ages count from it. */
@@ -232,6 +252,23 @@ export type ShellSource = {
    * each Session the message starts and whether the page stays on its draft.
    */
   readonly send: (route: Route, text: string, options?: SendOptions) => boolean;
+  /**
+   * Renames (`session.rename`) and pins or unpins (`session.pin`) a Session
+   * at the revision the Node holds now; absent where nothing can. `onFailed`
+   * hears the Node's words, so the caller can put its row back.
+   */
+  readonly sessions?: {
+    readonly pin: (
+      sessionId: string,
+      pinned: boolean,
+      onFailed: (text: string) => void,
+    ) => void;
+    readonly rename: (
+      sessionId: string,
+      title: string,
+      onFailed: (text: string) => void,
+    ) => void;
+  };
   /** The last Session a background start opened; none before one. */
   readonly started?: StartedSession;
   /** Stops the running turn of the conversation a route shows; `onOutcome` hears whether the Node stopped it. */

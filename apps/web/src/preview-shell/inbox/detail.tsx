@@ -2,14 +2,14 @@
 
 import { cn } from "@vllnt/ui";
 
-import { useArchiveSession } from "../attention";
-import { usePreviewStore } from "../frame";
+import { useArchiveSession, useInboxActions } from "../attention";
+import { usePreviewStore, useShellNow } from "../frame";
 import { ShellLink as Link } from "../navigation";
-import { CliOnly } from "../node-flow";
 import { type Principal, PrincipalAvatar } from "../people";
 import { RequestPeekCard } from "../requests";
 
 import type { InboxItem } from "./model";
+import { snoozeUntilOf } from "./triage";
 import { crumbsOf, targetOf } from "./where";
 
 const META =
@@ -56,10 +56,6 @@ export const Crumbs = ({
   );
 };
 
-/** Settling an item in the Node's Inbox: the CLI's, until the browser may call it. */
-const SETTLE_CLI =
-  "maia inbox settle <inbox-id> --expected-revision <revision>";
-
 /**
  * Archives the Session behind a failed item (`session.archive`, with Undo):
  * the Node's answer settles it, and a refusal puts the item back.
@@ -78,28 +74,78 @@ const ArchiveFailed = ({ item }: { readonly item: InboxItem }) => {
   );
 };
 
+/** Done or Snooze on an item, where the item names the Node's own (`node`). */
+export type Change = (item: InboxItem, change: "done" | "snooze") => void;
+
+/** Done and Snooze on the Node's item behind an Inbox item, with Undo; an item without one keeps its own answer. */
+export const useChange = (): Change => {
+  const actions = useInboxActions();
+  const now = useShellNow();
+  return (item, change) => {
+    if (actions === undefined || item.node === undefined) return;
+    const held = { ...item.node, title: item.actorId };
+    if (change === "done") actions.settle(held);
+    else actions.snooze(held, snoozeUntilOf(now));
+  };
+};
+
+/** Done (D) and Snooze until tomorrow 9:00 (H) for an item the Node holds; none for a Session that waits on an answer. */
+const DoneAndSnooze = ({ item }: { readonly item: InboxItem }) => {
+  const change = useChange();
+  if (item.node === undefined) return null;
+  return (
+    <>
+      <button
+        aria-keyshortcuts="D"
+        className={PRIMARY}
+        onClick={() => {
+          change(item, "done");
+        }}
+        title="Mark done (D)"
+        type="button"
+      >
+        Done
+      </button>
+      <button
+        aria-keyshortcuts="H"
+        className={BUTTON}
+        onClick={() => {
+          change(item, "snooze");
+        }}
+        title="Snooze until tomorrow 9:00 (H)"
+        type="button"
+      >
+        Snooze
+      </button>
+    </>
+  );
+};
+
 /**
  * What the person can do from the Inbox: answer the request the Session
- * waits on (`approval.respond`, through the request book), archive a failed
- * Session, or open it. Settling or snoozing the item itself needs
- * `inbox.settle` and `inbox.snooze`, which the browser cannot call yet.
+ * waits on (`approval.respond`, through the request book), mark the Node's
+ * item done or snooze it, archive a failed Session, or open it.
  */
 const Actions = ({ item }: { readonly item: InboxItem }) => (
   <div className="flex flex-col gap-y-3">
     {item.wait === undefined ? null : <RequestPeekCard wait={item.wait} />}
     <div className="flex flex-wrap gap-2">
-      <Link
-        className={cn(item.wait === undefined ? PRIMARY : BUTTON, "w-fit")}
-        href={targetOf(item.place)}
-      >
-        Open the Session
-      </Link>
+      <DoneAndSnooze item={item} />
+      {item.place.sessionId === undefined ? null : (
+        <Link
+          className={cn(
+            item.wait === undefined && item.node === undefined
+              ? PRIMARY
+              : BUTTON,
+            "w-fit",
+          )}
+          href={targetOf(item.place)}
+        >
+          Open the Session
+        </Link>
+      )}
       {item.kind === "failure" ? <ArchiveFailed item={item} /> : null}
     </div>
-    <CliOnly
-      command={SETTLE_CLI}
-      missing="Marking an item done or snoozing it is not in the browser yet."
-    />
   </div>
 );
 

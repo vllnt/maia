@@ -38,6 +38,7 @@ export type {
   ExecutorKind,
   ForkPoint,
   Machine,
+  NodeInboxEntry,
   Picker,
   PickerExecutor,
   PickerOptions,
@@ -60,6 +61,7 @@ export type {
   Workspace,
 } from "./model";
 export {
+  nodeOnlyOf,
   type Waiting,
   waitingOf,
   waitsOnYou,

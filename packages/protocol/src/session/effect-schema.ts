@@ -242,6 +242,8 @@ export const sessionEffectSchema = Schema.Struct({
   /** What the Session is doing; present on `session.list` and `session.show`. */
   activity: Schema.optional(sessionActivityEffectSchema),
   agentDefinitionRef: Schema.optional(agentDefinitionReferenceEffectSchema),
+  /** When `session.archive` finished; absent while the Session is not archived. */
+  archivedAt: Schema.optional(recordedAtEffectSchema),
   /**
    * `none` for a host-authority Session: the vendor harness runs as the
    * Node's user with no Maia sandbox ([D-198](https://maia-os.vllnt.com/en/docs/decisions#d-198)).
@@ -274,6 +276,8 @@ export const sessionEffectSchema = Schema.Struct({
   parentSessionId: Schema.optional(protocolIdentifierEffectSchema),
   /** The permission mode a host-authority Session passes to its vendor CLI, fixed at creation; none is the vendor default. */
   permission: Schema.optional(sessionPermissionEffectSchema),
+  /** When `session.pin` pinned the Session; absent for an unpinned one. Every reader of the Session sees the same pin. */
+  pinnedAt: Schema.optional(recordedAtEffectSchema),
   /**
    * The prompt a `question` or `approval` Session waits on, with its text and
    * options. `session.list` and `session.show` return it while `status` is
@@ -458,6 +462,12 @@ const sessionRenamedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   Schema.Struct({ title: sessionTitleEffectSchema }),
 );
 
+/** A person pinned or unpinned the Session. */
+const sessionPinnedEventEffectSchema = sessionEventWithPayloadEffectSchema(
+  "session.pinned",
+  Schema.Struct({ pinned: Schema.Boolean }),
+);
+
 /** The Node pruned an archived coding Session's worktree with a cleanup proof. */
 const sessionWorktreeRemovedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
@@ -477,6 +487,7 @@ export const sessionEventEffectSchema = Schema.Union([
   sessionResumeRequestedEventEffectSchema,
   sessionArchivedEventEffectSchema,
   sessionRenamedEventEffectSchema,
+  sessionPinnedEventEffectSchema,
   sessionWorktreeRemovedEventEffectSchema,
   sessionTurnEventEffectSchema,
 ]);
@@ -502,10 +513,11 @@ type HostAuthorityFields = {
 /**
  * A permission mode needs host authority. Host authority needs an executor or
  * an account, and takes no Agent, definition or worktree: those are the
- * sandboxed worker's options. The one role it takes is `orchestrator` with an
- * `owner` label: it records the manager slot
- * ([D-201](https://maia-os.vllnt.com/en/docs/decisions#d-201)) and grants no credential. A
- * mode must be one the executor kind defines.
+ * sandboxed worker's options. It runs as a `worker`, the role the Node gives
+ * it when the request names none (D-480), or as an `orchestrator` with an
+ * `owner` label, which records the manager slot
+ * ([D-201](https://maia-os.vllnt.com/en/docs/decisions#d-201)). A mode must be one the
+ * executor kind defines.
  */
 const hostAuthorityAllowed = (value: HostAuthorityFields): boolean =>
   value.hostAuthority === undefined
@@ -515,6 +527,7 @@ const hostAuthorityAllowed = (value: HostAuthorityFields): boolean =>
       value.definitionRef === undefined &&
       value.worktree === undefined &&
       (value.role === undefined ||
+        value.role === "worker" ||
         (value.role === "orchestrator" && value.labels?.owner !== undefined)) &&
       (value.permission === undefined ||
         value.executor === undefined ||
@@ -588,13 +601,16 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
         value.executor !== undefined) &&
       (value.cwd === undefined ||
         ((value.connectionId !== undefined || value.executor !== undefined) &&
-          (value.worktree === undefined || !value.cwd.startsWith("/")))) &&
-      hostAuthorityAllowed(value),
+          (value.worktree === undefined || !value.cwd.startsWith("/")))),
     {
       expected:
-        "an Agent alone, an Agent definition alone, or an executor connection or kind; a model only with a connection or an executor kind that takes one; an effort only for an executor Session, at a level its kind supports; a worktree only for an executor Session or an Agent; a start directory only for an executor Session, relative to the worktree when there is one; host authority only for an executor Session without a worktree or Agent (its one role is orchestrator, with an owner label), and a permission mode only with it, at a value its kind supports",
+        "an Agent alone, an Agent definition alone, or an executor connection or kind; a model only with a connection or an executor kind that takes one; an effort only for an executor Session, at a level its kind supports; a worktree only for an executor Session or an Agent; a start directory only for an executor Session, relative to the worktree when there is one",
     },
   ),
+  Schema.makeFilter(hostAuthorityAllowed, {
+    expected:
+      "host authority only for an executor Session without a worktree, Agent or Agent definition, in the worker role or as an orchestrator with an owner label; a permission mode only with host authority, at a value its kind supports",
+  }),
 );
 
 /**
@@ -1026,6 +1042,14 @@ export const sessionRenameParametersEffectSchema = Schema.Struct({
   expectedRevision: revisionEffectSchema,
   sessionId: protocolIdentifierEffectSchema,
   title: sessionTitleEffectSchema,
+});
+
+/** Pins (`pinned: true`) or unpins the Session at its current revision. */
+export const sessionPinParametersEffectSchema = Schema.Struct({
+  commandId: protocolIdentifierEffectSchema,
+  expectedRevision: revisionEffectSchema,
+  pinned: Schema.Boolean,
+  sessionId: protocolIdentifierEffectSchema,
 });
 
 /** Stop takes the same compare-and-set input as start. */
@@ -1492,6 +1516,21 @@ export const sessionRenameResultEffectSchema = Schema.Struct({
   ),
 );
 
+export const sessionPinResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.pin"),
+  receipt: commandReceiptEffectSchema,
+  session: sessionEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (result) =>
+      result.receipt.method === result.method &&
+      result.receipt.target.type === "session" &&
+      result.receipt.target.id === result.session.id,
+    { expected: "a Session matching its pin receipt" },
+  ),
+);
+
 /**
  * A coding Session's archive keeps its work on the branch (`archive`). A
  * Session without a worktree has nothing to keep: archiving retires it,
@@ -1589,6 +1628,10 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     parameters: sessionRenameParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("session.pin"),
+    parameters: sessionPinParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("session.fork.preview"),
     parameters: sessionForkPreviewParametersEffectSchema,
   }),
@@ -1639,6 +1682,7 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionGitStatusResultEffectSchema,
   sessionArchiveResultEffectSchema,
   sessionRenameResultEffectSchema,
+  sessionPinResultEffectSchema,
   sessionForkPreviewResultEffectSchema,
   sessionForkConfirmResultEffectSchema,
   sessionSwitchPreviewResultEffectSchema,

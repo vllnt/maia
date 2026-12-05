@@ -2,7 +2,7 @@
 
 import { ArrowLeft, PanelRight, X } from "lucide-react";
 
-import { AwayRecap, useArchiveSession } from "../attention";
+import { AwayRecap, useArchiveSession, useSessionEdits } from "../attention";
 import { ForkDialog, useChatTools, useSessionFiles } from "../chat-tools";
 import {
   Conversation,
@@ -187,20 +187,17 @@ const projectSwitchOf = (
       };
 
 /**
- * Archive in a Session's header (`session.archive`, with Undo): the page
- * goes back where the Session came from, and a refusal puts the row back
- * with the Node's words. Nothing for any other conversation.
+ * Archive and Rename in a Session's header: Archive (`session.archive`,
+ * with Undo) goes back where the Session came from; Rename
+ * (`session.rename`) keeps the page. A refusal shows the Node's words.
+ * Nothing for any other conversation.
  */
-const useArchiveOpen = (chat: CentreChat | undefined, route: Route) => {
+const useSessionHeader = (chat: CentreChat | undefined, route: Route) => {
   const navigate = useNavigate();
   const archive = useArchiveSession();
+  const edits = useSessionEdits();
   const { data } = usePreviewStore();
-  if (
-    archive === undefined ||
-    chat?.show.kind !== "session" ||
-    route.kind === "settings"
-  )
-    return {};
+  if (chat?.show.kind !== "session" || route.kind === "settings") return {};
   const { sessionId } = chat.show;
   const title = subjectOf(conversationDataOf(data), chat.show)?.title ?? "";
   const back = chat.back?.route ?? {
@@ -208,10 +205,21 @@ const useArchiveOpen = (chat: CentreChat | undefined, route: Route) => {
     workspaceId: route.workspaceId,
   };
   return {
-    onArchive: () => {
-      archive({ id: sessionId, title });
-      navigate(pathOf(back));
-    },
+    ...(archive === undefined
+      ? {}
+      : {
+          onArchive: () => {
+            archive({ id: sessionId, title });
+            navigate(pathOf(back));
+          },
+        }),
+    ...(edits === undefined
+      ? {}
+      : {
+          onRename: (next: string, onFailed: () => void) => {
+            edits.rename({ id: sessionId, title }, next, onFailed);
+          },
+        }),
   };
 };
 
@@ -299,7 +307,7 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
   const sessionTools = useSessionTools(
     chat?.show.kind === "session" ? chat.show.sessionId : undefined,
   );
-  const archiveOpen = useArchiveOpen(chat, route);
+  const sessionHeader = useSessionHeader(chat, route);
   const commands = useChatCommands(route, (href) => {
     navigate(href);
   });
@@ -322,7 +330,7 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
       <ForkHost data={data} route={route} />
       <Conversation
         {...sessionTools}
-        {...archiveOpen}
+        {...sessionHeader}
         {...commands}
         data={conversationDataOf(data)}
         drafts={drafts}

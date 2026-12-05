@@ -1,3 +1,4 @@
+import { orderExecutionWorkspaces } from "@maiaos/sdk";
 import { Effect, Ref } from "effect";
 
 import { readNode } from "../../connection";
@@ -23,6 +24,19 @@ const answerOf = ({
   ...(refreshError === undefined ? {} : { refreshError }),
   refreshing,
 });
+
+/** One page of a Project's Workspaces: its own checkout comes first, as the Node adds it when it registers the Project. */
+const WORKSPACE_PAGE = 100;
+
+/**
+ * The Workspace whose repository a Project's GitHub tab reads: its main
+ * checkout, else its first ready Workspace, the one a new Session starts in
+ * (`workspace.list`). None when the Project has no ready Workspace.
+ */
+export const readProjectWorkspace = (projectId: string) =>
+  readNode((client, options) =>
+    client.listWorkspaces({ limit: WORKSPACE_PAGE, projectId }, options),
+  ).pipe(Effect.map(({ items }) => orderExecutionWorkspaces(items)[0]?.id));
 
 /** `refresh: true` on request; without it the Node answers from its cache. */
 const refreshOf = (refresh: boolean | undefined) =>

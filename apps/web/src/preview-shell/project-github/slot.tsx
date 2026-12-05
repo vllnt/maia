@@ -2,7 +2,12 @@
 
 import { createContext, type ReactNode, use } from "react";
 
-import type { GithubAccessRead, GithubListRead, GithubQuery } from "./model";
+import type {
+  GithubAccessRead,
+  GithubListRead,
+  GithubQuery,
+  GithubWorkspaceRead,
+} from "./model";
 
 /** What the GitHub tab reads of the Node; the live shell passes the hooks that ask it. */
 export type GithubReader = {
@@ -12,6 +17,8 @@ export type GithubReader = {
   readonly useList: (workspaceId: string, query: GithubQuery) => GithubListRead;
   /** The clock in milliseconds, ticking every second, for "Updated 12 s ago"; none before its first reading. */
   readonly useNow: () => number | undefined;
+  /** The Project's Workspace whose repository the tab reads: its main checkout. */
+  readonly useWorkspace: (projectId: string) => GithubWorkspaceRead;
 };
 
 const ReaderContext = createContext<GithubReader | undefined>(undefined);
@@ -26,6 +33,7 @@ const NO_READER: GithubReader = {
   useList: () => NO_NODE,
   // No Node, no list to date.
   useNow: () => 0,
+  useWorkspace: () => NO_NODE,
 };
 
 /** Gives the GitHub tab its reads of the Node. */

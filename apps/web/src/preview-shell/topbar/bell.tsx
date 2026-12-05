@@ -8,10 +8,13 @@ import {
   AtSign,
   Bell,
   CircleAlert,
+  CircleCheck,
   CircleHelp,
   Eye,
+  KeyRound,
   Lightbulb,
   ShieldCheck,
+  Target,
   UserCheck,
 } from "lucide-react";
 
@@ -50,11 +53,14 @@ const KIND_ICON: Readonly<
 > = {
   approval: { Icon: ShieldCheck, tone: WAITING },
   assignment: { Icon: UserCheck, tone: TEXT_SECONDARY },
+  drift: { Icon: Target, tone: WAITING },
   failure: { Icon: CircleAlert, tone: "text-[oklch(var(--status-failed))]" },
+  finished: { Icon: CircleCheck, tone: TEXT_SECONDARY },
   mention: { Icon: AtSign, tone: TEXT_SECONDARY },
   proposal: { Icon: Lightbulb, tone: WAITING },
   question: { Icon: CircleHelp, tone: WAITING },
   review: { Icon: Eye, tone: WAITING },
+  secret: { Icon: KeyRound, tone: WAITING },
 };
 
 const ROW =

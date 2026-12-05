@@ -50,6 +50,7 @@ import {
 import {
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
+  sessionPinRequestDigest,
   sessionRenameRequestDigest,
   sessionStartRequestDigest,
 } from "../storage/record/index.js";
@@ -104,6 +105,7 @@ type SessionRequest = Extract<
       | "session.git.status"
       | "session.list"
       | "session.observe"
+      | "session.pin"
       | "session.placement.show"
       | "session.rename"
       | "session.resume"
@@ -1760,6 +1762,16 @@ const waitSessionHolding = (
     withSessionHeldTasks(database.board.heldTasks, result),
   );
 
+const pinSessionRequest = (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.pin" }>,
+) =>
+  services.database.pinSession({
+    actorId: LOCAL_USER_ACTOR_ID,
+    parameters: request.parameters,
+    requestDigest: sessionPinRequestDigest(request.parameters),
+  });
+
 const renameSessionRequest = (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.rename" }>,
@@ -1786,6 +1798,8 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
         return yield* archiveSessionRequest(services, request);
       case "session.create":
         return yield* createSessionRequest(services, request);
+      case "session.pin":
+        return yield* pinSessionRequest(services, request);
       case "session.rename":
         return yield* renameSessionRequest(services, request);
       case "session.resume":

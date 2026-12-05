@@ -16,6 +16,7 @@ export {
   inboxFilterOf,
   inboxKeyOf,
   inboxViewOf,
+  snoozeUntilOf,
   triageItem,
 } from "./triage";
 export { InboxView } from "./view";

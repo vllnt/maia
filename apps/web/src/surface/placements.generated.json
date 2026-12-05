@@ -51,6 +51,9 @@
       "shell-data/onboarding/reads.ts",
       "shell-data/skills/reads.ts"
     ],
+    "inbox.list": ["shell-data/read.ts"],
+    "inbox.settle": ["shell-data/commands.ts"],
+    "inbox.snooze": ["shell-data/commands.ts"],
     "node.pairing.show": ["shell-data/settings.ts"],
     "node.reach.show": ["shell-data/settings.ts"],
     "node.remote.list": [
@@ -134,6 +137,7 @@
     "session.list": ["sessions/sessions.ts"],
     "session.pause.confirm": ["shell-data/control/programs.ts"],
     "session.pause.preview": ["shell-data/control/programs.ts"],
+    "session.pin": ["threads/session-commands.ts"],
     "session.placement.show": ["shell-data/machines/reads.ts"],
     "session.rename": ["threads/session-commands.ts"],
     "session.resume": ["shell-data/control/programs.ts"],
@@ -196,6 +200,7 @@
     "workspace.list": [
       "new-session/commands.ts",
       "shell-data/onboarding/commands.ts",
+      "shell-data/project-github/programs.ts",
       "shell-data/read.ts"
     ]
   },

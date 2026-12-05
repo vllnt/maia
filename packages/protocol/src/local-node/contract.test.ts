@@ -610,6 +610,37 @@ describe("local-node installed harness union", () => {
     ).toBe(false);
   });
 
+  it("names only the requested operation's issue, never every operation the request is not", () => {
+    const parameters = {
+      commandId: "command_host",
+      executor: "claude-code",
+      expectedRevision: "0",
+      hostAuthority: true,
+      role: "orchestrator",
+      workspaceId: "workspace_01",
+    };
+    expect(() =>
+      localNodeRequestPayloadSchema.parse({
+        method: "session.create",
+        parameters,
+      }),
+    ).toThrow(
+      /^Expected host authority only for an executor Session without a worktree, Agent or Agent definition, in the worker role or as an orchestrator with an owner label; a permission mode only with host authority, at a value its kind supports\n {2}at \["parameters"\]$/u,
+    );
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "session.create",
+        parameters,
+      }).success,
+    ).toBe(false);
+    expect(() =>
+      localNodeRequestPayloadSchema.parse({
+        method: "session.nothing",
+        parameters: {},
+      }),
+    ).toThrow('{ readonly "method": "session.create", ... }');
+  });
+
   it("rejects inventory mutation-shaped input and extra parameters", () => {
     expect(
       localNodeRequestPayloadSchema.safeParse({
