@@ -10,6 +10,8 @@ import {
   SESSION_ROLE_OPERATIONS,
   type SessionCreateResult,
   type SessionListResult,
+  type SessionSearchParameters,
+  type SessionSearchResult,
   type SessionToolsShowParameters,
   type SessionToolsShowResult,
   showSessionTools,
@@ -167,6 +169,9 @@ export type SessionPrincipalServices = {
     projectId: string,
     parameters: { readonly limit?: number; readonly query: string },
   ) => Effect.Effect<ProjectKnowledgeSearchResult, NodeRuntimeError>;
+  readonly searchSessions: (
+    input: SessionSearchParameters,
+  ) => Effect.Effect<SessionSearchResult, NodeRuntimeError>;
   /** Cards a Session posts to ask a person for a secret by name. */
   readonly secretRecords: SecretRecords;
   /** The Node's secret store; a request fails closed unless it can hold a secret set by name. */
@@ -488,6 +493,28 @@ const searchOwnProjectKnowledge = (
   request.parameters.projectId === principal.projectId
     ? services.searchProjectKnowledge(principal.projectId, request.parameters)
     : roleDenied(principal, "searches its own Project's knowledge only.");
+
+/**
+ * A Session searches the titles and messages of its own Project's Sessions
+ * and no other's (SEARCH-ALL-NODES). The Project comes from the credential; a
+ * `projectId` parameter has to agree with it, and any other is `role_denied`.
+ */
+const searchOwnProjectSessions = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Extract<
+    SessionControlRequest,
+    { readonly method: "session.search" }
+  >,
+) => {
+  const projectId = principal.projectId;
+  if (typeof projectId !== "string" || projectId.length === 0)
+    return roleDenied(principal, "has no resolved Project scope.");
+  return request.parameters.projectId === undefined ||
+    request.parameters.projectId === projectId
+    ? services.searchSessions({ ...request.parameters, projectId })
+    : roleDenied(principal, "searches its own Project's Sessions only.");
+};
 
 /**
  * The goal of one of the principal's own children, read or changed as its
@@ -843,6 +870,8 @@ const readOwnProject = (
     return showOwnProjectGuard(services, principal, request);
   if (request.method === "project.knowledge.search")
     return searchOwnProjectKnowledge(services, principal, request);
+  if (request.method === "session.search")
+    return searchOwnProjectSessions(services, principal, request);
   return isRoutineReadRequest(request)
     ? readOwnRoutines(services, principal, request)
     : undefined;

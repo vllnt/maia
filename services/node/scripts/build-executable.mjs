@@ -5,7 +5,10 @@ import { basename, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath, URL } from "node:url";
 
-import { releaseBuildFromEnvironment } from "../../../scripts/lib/release-build.mjs";
+import {
+  releaseBuildFromEnvironment,
+  sourceCommitFromEnvironment,
+} from "../../../scripts/lib/release-build.mjs";
 import {
   buildStandaloneExecutable,
   npmPackageVersionOverrideFromEnvironment,
@@ -154,6 +157,7 @@ await buildStandaloneExecutable({
   commonJsRequireCompatibility: true,
   displayName: "Maia Node",
   embeddedDefineValues: Object.fromEntries([
+    ["MAIA_NODE_COMMIT", sourceCommitFromEnvironment(process.env)],
     [
       "MAIA_NODE_PROCESS_HOSTS",
       serializeNativeProcessHosts(nativeHosts.map(({ identity }) => identity)),

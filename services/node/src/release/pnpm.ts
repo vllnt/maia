@@ -15,7 +15,6 @@ export const NPM_REGISTRY = "https://registry.npmjs.org/";
 export const PNPM_HOME_DIRECTORY = ".maia-pnpm";
 
 const INSTALL_DEADLINE = "10 minutes";
-const VERSION_DEADLINE = "30 seconds";
 
 /** The settings of the staging project: npm's registry and no scripts, nothing the user chose. */
 const PROJECT_SETTINGS = `registry=${NPM_REGISTRY}\nignore-scripts=true\naudit=false\nfund=false\n`;
@@ -137,13 +136,20 @@ export const requireNoLivePnpm = (staging: string) =>
     }),
   );
 
+/**
+ * Proves the pnpm that runs in `staging` is the release's. A newer pnpm
+ * downloads the one the project's `packageManager` names first, so this
+ * check has the install's deadline, and a failed run names pnpm's error.
+ */
 const requireVersion = (staging: string, expected: string) =>
-  runPnpm(staging, ["--version"], VERSION_DEADLINE).pipe(
+  runPnpm(staging, ["--version"]).pipe(
     Effect.filterOrFail(
       ({ exitCode, stdout }) => exitCode === 0 && stdout.trim() === expected,
-      ({ stdout }) =>
+      ({ exitCode, stderr, stdout }) =>
         refuse(
-          `This release was tested with pnpm ${expected}; the pnpm on PATH reports ${quoted(stdout.trim())}. Install pnpm ${expected} and try again.`,
+          exitCode === 0
+            ? `This release was tested with pnpm ${expected}; the pnpm on PATH reports ${quoted(stdout.trim())}. Install pnpm ${expected} and try again.`
+            : `This release was tested with pnpm ${expected}; the pnpm on PATH could not run it (exit ${String(exitCode)}): ${stderr.trim().slice(-300)}. Install pnpm ${expected} and try again.`,
         ),
     ),
   );

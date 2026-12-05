@@ -35,6 +35,7 @@ import {
   makeGatewayFileSecretStore,
   makeGatewayModelsService,
 } from "./gateway/index.js";
+import { seedEndedTurn } from "./testing/ended-turn.js";
 import type { ConnectionUsageService } from "./usage/index.js";
 
 const KEY = "gw_application_key_0123456789";
@@ -310,6 +311,53 @@ describe("connection.models.list", () => {
       models: [{ id: "gpt-5.5" }],
     });
     expect(asked).toEqual(["connection_2"]);
+  });
+
+  it("leaves out a model a Session on the account last saw refused", async () => {
+    const base = await makeServices();
+    const services: NodeServices = {
+      ...base,
+      connectionUsage: {
+        listModels: (connection) =>
+          Effect.succeed({
+            connectionId: connection.connectionId,
+            format: "executor",
+            method: "connection.models.list",
+            models: [
+              { id: "gpt-5.5" },
+              { id: "claude-opus-4-6" },
+              { id: "grok-4.5" },
+            ],
+            omitted: 1,
+            truncated: false,
+          } as const),
+        refresh: () => Effect.die("A model list reads no usage."),
+        startLogin: () => Effect.die("A model list starts no login."),
+      },
+    };
+    await run(services, {
+      method: "connection.create",
+      parameters: {
+        commandId: "command_codex",
+        configRootKind: "maia-managed",
+        executor: EXECUTOR_IDS.codex,
+        name: "codex-1",
+      },
+    });
+    seedEndedTurn(base.sqlite, {
+      connectionId: "connection_1",
+      failureCode: "model_rejected",
+      model: "gpt-5.5",
+    });
+    await expect(
+      run(services, {
+        method: "connection.models.list",
+        parameters: { connectionId: "connection_1" },
+      }),
+    ).resolves.toMatchObject({
+      models: [{ id: "claude-opus-4-6" }, { id: "grok-4.5" }],
+      omitted: 1,
+    });
   });
 
   it("refuses a disabled account, a Codex account on a Node that cannot ask Codex, and a Node without a gateway client", async () => {
