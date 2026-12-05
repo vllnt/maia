@@ -88,12 +88,6 @@ Inside the repository, `--project` is optional: the CLI finds the Project from t
 maia session create --base HEAD --text 'Add a test for the parser.'
 ```
 
-When an account hits its limit or a task needs more or less thought, change the model or effort of a running Claude Code or Codex Session; its next turn takes them:
-
-```sh
-maia session set <session-id> --effort high --expected-revision <revision>
-```
-
 An option you name still wins over the remembered one. If the remembered account was disabled since, the command is refused and names it; name `--harness` or `--connection` to pick another.
 
 If `maia session create --help` lists `--executor` and `--message`, the installed build is older than this page. Those are the earlier names of `--harness` and `--text`, and the same line works with them.
