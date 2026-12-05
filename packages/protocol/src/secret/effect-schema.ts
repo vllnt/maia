@@ -86,8 +86,14 @@ export const secretRequestParametersEffectSchema = Schema.Struct({
   commandId: id,
   name: secretNameEffectSchema,
 });
+/**
+ * `commandId` names the confirmation that follows: when that command already
+ * set the name for this actor, the preview names the stored binding and its
+ * confirmation replays the first receipt.
+ */
 export const secretSetPreviewParametersEffectSchema = Schema.Struct({
   ...binding,
+  commandId: Schema.optional(id),
   name: secretNameEffectSchema,
 });
 /**

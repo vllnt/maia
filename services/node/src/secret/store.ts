@@ -217,16 +217,62 @@ export const secretSetInputDigest = (
       : [input.workspaceId, input.projectId ?? ""]),
   ])}`;
 
-/** A confirmation as the journal knows it: its digest binds the preview and never the value. */
+/**
+ * A confirmation as the journal knows it: its digest binds the name and the
+ * binding, never the value or the preview's expiry, so a retry through a
+ * fresh preview of the same set replays the first receipt.
+ */
 const confirmCommand = (
   actorId: string,
-  { commandId, inputDigest, name }: SecretSetConfirmParameters,
+  parameters: SecretSetConfirmParameters,
 ) => ({
   actorId,
-  commandId,
+  commandId: parameters.commandId,
   method: "secret.set.confirm",
-  requestDigest: hash(["secret.set.confirm", name, inputDigest]),
+  requestDigest: hash([
+    "secret.set.confirm",
+    parameters.name,
+    storedBinding(parameters),
+  ]),
 });
+
+const commandTaken = () =>
+  makeNodeRuntimeError(
+    "storage_conflict",
+    "The command identifier was already used for different input.",
+  );
+
+/**
+ * The binding a set this actor confirmed under `commandId` stored for `name`,
+ * or nothing when no receipt holds the command. A receipt of another actor,
+ * operation or name is a conflict.
+ */
+export const readSetOfCommand = (
+  database: DatabaseSync,
+  { actorId, commandId, name }: SecretSetCommand,
+): SecretBinding | undefined => {
+  const row = database
+    .prepare(
+      `SELECT actor_id AS actorId, method, target_id AS targetId
+         FROM command_receipts WHERE command_id = ?`,
+    )
+    .get(commandId);
+  if (row === undefined) return undefined;
+  if (
+    row.actorId !== actorId ||
+    row.method !== "secret.set.confirm" ||
+    row.targetId !== name
+  )
+    throw commandTaken();
+  return readSecretBinding(database, name) ?? {};
+};
+
+/** Who sets which name under which command. */
+export type SecretSetCommand = {
+  readonly actorId: string;
+  readonly commandId: string;
+  readonly name: string;
+};
 
 /** The receipt of an earlier confirmation with this command ID, or nothing. */
 export const findSecretSet = (

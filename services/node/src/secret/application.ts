@@ -161,6 +161,37 @@ const resolveScope = (
   );
 };
 
+/** A name that holds no value yet, and the scope its set binds. */
+const unsetBinding = (
+  services: SecretRequestServices,
+  parameters: SecretSetPreviewParameters,
+): Effect.Effect<SecretBinding, NodeRuntimeError> =>
+  requireUnset(services, parameters.name).pipe(
+    Effect.andThen(resolveScope(services, parameters)),
+    Effect.map((scope) => ({ ...parameters, ...scope })),
+  );
+
+const BINDING_KEYS = ["header", "origin", "projectId", "workspaceId"] as const;
+
+/**
+ * A retry of a set its command already confirmed previews the binding that
+ * set stored; an origin, header or scope it names otherwise is a conflict.
+ */
+const sameBinding = (
+  parameters: SecretSetPreviewParameters,
+  prior: SecretBinding,
+): Effect.Effect<SecretBinding, NodeRuntimeError> =>
+  BINDING_KEYS.every(
+    (key) => parameters[key] === undefined || parameters[key] === prior[key],
+  )
+    ? Effect.succeed(prior)
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "storage_conflict",
+          `The command identifier set ${parameters.name} with another origin, header or scope.`,
+        ),
+      );
+
 /** The preview a person reads: the name, the binding and the digest a confirmation repeats. */
 const previewResult = ({
   actorId,
@@ -195,11 +226,17 @@ const preview = Effect.fn("Secret.preview")(function* (
   actorId: string,
   parameters: SecretSetPreviewParameters,
 ): Effect.fn.Return<SecretSetPreviewResult, NodeRuntimeError> {
-  const { name } = parameters;
+  const { commandId, name } = parameters;
   yield* requireOriginForHeader(parameters);
   yield* requireNamedCustody(yield* requireStore(services));
-  yield* requireUnset(services, name);
-  const scope = yield* resolveScope(services, parameters);
+  const prior =
+    commandId === undefined
+      ? undefined
+      : yield* services.records.setOfCommand({ actorId, commandId, name });
+  const bound =
+    prior === undefined
+      ? yield* unsetBinding(services, parameters)
+      : yield* sameBinding(parameters, prior);
   const issued = yield* Clock.currentTimeMillis;
   const expiresAt = new Date(
     issued + SECRET_PREVIEW_TTL_MILLISECONDS,
@@ -208,7 +245,7 @@ const preview = Effect.fn("Secret.preview")(function* (
     actorId,
     expiresAt,
     issued,
-    parameters: { ...parameters, ...scope },
+    parameters: { ...bound, name },
   });
 });
 
