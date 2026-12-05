@@ -86,7 +86,8 @@ if ((abi >= 6)); then
     memory cpu wall processes malformed helper-death replaced exec-failed
     breakout read-denial
     read-denial-invalid read-denial-unnormalized read-denial-shared neighbors
-    input-closed threads no-delegation bubblewrap-refused vendor-sandbox
+    input-closed input-burst threads no-delegation bubblewrap-refused
+    vendor-sandbox
     vendor-scoped vendor-limits vendor-invalid vendor-denials
     group-writable-binary group-writable-script group-writable-world
     burst-held burst-held-stderr burst-flood terminate-blocked
