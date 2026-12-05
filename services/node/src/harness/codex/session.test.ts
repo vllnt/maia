@@ -352,7 +352,7 @@ describe("Codex app-server Session conversation", () => {
       "-c",
       "agents.enabled=false",
     ];
-    const instructions = `developer_instructions=${JSON.stringify(MAIA_WORKER_SKILL.instructions)}`;
+    const instructions = `developer_instructions=${JSON.stringify(`# Skill: maia-worker\n\n${MAIA_WORKER_SKILL.instructions}`)}`;
     expect(
       [reading, coding, optedOut, stale].map((argv) => {
         const start = argv.indexOf("skills.include_instructions=false") - 1;

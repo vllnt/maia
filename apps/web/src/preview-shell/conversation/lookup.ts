@@ -56,6 +56,8 @@ export type ConversationSubject = {
   readonly running: readonly string[];
   /** An Agent's scope: `Workspace` or `Project: <name>`. */
   readonly scope?: string;
+  /** For a Session: the secrets it asked for that no one set yet, by name (open `secret_request` items of `inbox.list`). */
+  readonly secretNames?: readonly string[];
   /** First messages an empty chat offers as chips. */
   readonly suggestions: readonly string[];
   /** Who a message goes to when the centre shows a child Session, or the Session a new chat's first message starts. */
@@ -243,6 +245,18 @@ const projectIdOf = (data: PreviewData, sessionId: string) => {
 const lastKnownOf = ({ result }: SessionRow) =>
   result.trim() === "" ? {} : { lastKnown: `Latest answer: ${result}` };
 
+/** The secrets a Session asked for that wait on the person, as a spread; none when it asked for none. */
+const secretsAskedIn = (data: PreviewData, sessionId: string) => {
+  const names = (data.inbox ?? []).flatMap((entry) =>
+    entry.kind === "secret_request" &&
+    entry.sessionId === sessionId &&
+    entry.secretName !== undefined
+      ? [entry.secretName]
+      : [],
+  );
+  return names.length === 0 ? {} : { secretNames: names };
+};
+
 const sessionSubject = (
   data: PreviewData,
   session: SessionRow,
@@ -264,6 +278,7 @@ const sessionSubject = (
   picker: pickerOf(data, session.id),
   ...projectIdOf(data, session.id),
   running: NO_IDS,
+  ...secretsAskedIn(data, session.id),
   suggestions: NO_SUGGESTIONS,
   target: session.title,
   title: session.title,

@@ -139,6 +139,18 @@ describe("host-authority rules", () => {
     ).toEqual([SESSION_ROLE_DENIED_ERROR_CODE, SESSION_ROLE_DENIED_ERROR_CODE]);
   });
 
+  it("refuses a message's notice to a host Session: another Session's message never prompts it", async () => {
+    expect(
+      await code(
+        requirePrompterForHostSession(
+          reader("none"),
+          "s",
+          "actor_node-automation_message-wake_s",
+        ),
+      ),
+    ).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+  });
+
   it("lets the Node hand a host Session the answer it holds for that Session's cut-off question, and refuses every other Node prompt", async () => {
     const answered = {
       approvalId: "approval_1",
