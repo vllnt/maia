@@ -5,12 +5,12 @@ import { join } from "node:path";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
 import { Effect, FileSystem } from "effect";
-import { describe, expect } from "vitest";
+import { describe, expect, vi } from "vitest";
 
 import { grantConnectionToProject } from "../../testing/connection-access.js";
 import { sessionGrantFixture } from "../../testing/session-grants.js";
 import { executeDiscoveryRequest, sdkClaudeSessionStore } from "../index.js";
-import { codexThread } from "../testing/fixtures.js";
+import { codexThread, writeClaudeSession } from "../testing/fixtures.js";
 import { scriptedCodexStore } from "../testing/harness.js";
 
 /** A Codex thread file holding `threadId` with one reply. */
@@ -42,11 +42,11 @@ const accountNode = Effect.gen(function* () {
     fileSystem,
     profile: "test",
   };
-  const onAccount = (connectionId: string) =>
+  const onAccount = (connectionId: string, nativeId?: string) =>
     Effect.gen(function* () {
       const created = yield* fixture.create({ connectionId });
       yield* fixture.start(created.session.id);
-      yield* fixture.ready(created.session.id);
+      yield* fixture.ready(created.session.id, nativeId);
       const identity = yield* fixture.database.readSessionNativeIdentity(
         created.session.id,
       );
@@ -111,6 +111,61 @@ describe("a Session's history on its own account (HISTORY-ACCOUNT)", () => {
         expect(yield* historyOf(node.services, sessionId)).toEqual([
           "From the work account.",
         ]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "reads a Claude Code Session on a Maia-managed account from that account's folder, not the user's or another account's",
+    () =>
+      Effect.gen(function* () {
+        const node = yield* accountNode;
+        const thread = "4d5c1d1e-8f0a-4b8e-9a6e-1c2d3e4f5a6b";
+        const work = yield* node.fixture.connect("claude-work", {
+          executor: "claude-code",
+        });
+        const other = yield* node.fixture.connect("claude-other", {
+          executor: "claude-code",
+        });
+        const { identity, sessionId } = yield* node.onAccount(work, thread);
+        const { identity: otherIdentity } = yield* node.onAccount(other);
+        if (
+          identity?.account.kind !== "maia-managed" ||
+          otherIdentity?.account.kind !== "maia-managed"
+        )
+          return yield* Effect.die(
+            "Both Sessions run on Maia-managed accounts.",
+          );
+        const session = (prompt: string) => ({
+          cwd: "/work/app",
+          modifiedAt: new Date("2026-10-01T12:00:00.000Z"),
+          prompt,
+          sessionId: thread,
+        });
+        const own = join(node.root, "claude");
+        const workFolder = identity.account.path;
+        const otherFolder = otherIdentity.account.path;
+        yield* Effect.promise(async () => {
+          await writeClaudeSession(
+            workFolder,
+            session("From the work account."),
+          );
+          await writeClaudeSession(
+            otherFolder,
+            session("From another account."),
+          );
+          await writeClaudeSession(
+            own,
+            session("From the user's own account."),
+          );
+        });
+        vi.stubEnv("CLAUDE_CONFIG_DIR", own);
+        const read = yield* historyOf(node.services, sessionId).pipe(
+          Effect.ensuring(Effect.sync(() => vi.unstubAllEnvs())),
+        );
+
+        expect(read[0]).toBe("From the work account.");
+        expect(read).not.toContain("From the user's own account.");
+        expect(read).not.toContain("From another account.");
       }).pipe(Effect.scoped),
   );
 
