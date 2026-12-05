@@ -1,15 +1,19 @@
 import {
-  combinePages,
   holderAmong,
   type NodeHolding,
   type NodeRouteError,
-  type PagedNode,
   type RouteKind,
 } from "@maiaos/client-core/cockpit";
-import { type ProtocolError, receiptGetParametersSchema } from "@maiaos/sdk";
+import {
+  askEveryNode,
+  FLEET_ASK_DEADLINE_MS,
+  type ListedNode,
+  type NodeAnswer,
+  type ProtocolError,
+  receiptGetParametersSchema,
+} from "@maiaos/sdk";
 import * as Config from "effect/Config";
 import type * as Crypto from "effect/Crypto";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -18,29 +22,10 @@ import { cell, LOCAL_NODE } from "../command-line/index.js";
 import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
 import { isExactId } from "../reference/index.js";
 
-/** D-141's bounds for asking every host: four at a time, 12 seconds each. */
-const ASK_DEADLINE = Duration.seconds(12);
-const ASK_CONCURRENCY = 4;
-
 /** One Node a request addresses: its name and how this client reaches it. */
 export type FleetNode<TReach> = {
   readonly node: string;
   readonly reach: TReach;
-};
-
-/** One Node's answer, labeled with its Node. */
-export type NodeAnswer<TValue> = {
-  readonly node: string;
-  readonly result: CliNodeResult<TValue>;
-};
-
-/**
- * Where a Node's next page starts, or why it gave none. A Node that did not
- * answer is `unknown`, never assumed healthy; one that answered with a
- * refusal is `reachable`.
- */
-export type ListedNode = PagedNode<ProtocolError> & {
-  readonly reachability: "reachable" | "unknown";
 };
 
 /**
@@ -52,9 +37,7 @@ export const freshnessOf = (
   observedAt: string,
   now: number,
 ): "live" | "stale" =>
-  now - Date.parse(observedAt) <= Duration.toMillis(ASK_DEADLINE)
-    ? "live"
-    : "stale";
+  now - Date.parse(observedAt) <= FLEET_ASK_DEADLINE_MS ? "live" : "stale";
 
 /** The ID a request targets and its kind. */
 export type HeldId = { readonly id: string; readonly kind: RouteKind };
@@ -171,33 +154,6 @@ export const fleetNodes = <TReach>({
     return withRemotes(local, { paired: paired.value, registered }, bind);
   });
 
-/** Asks each Node, four at a time and, with more than one, each within 12 s; one Node's failure never hides another's answer. */
-export const askEach = <TReach, TValue>(
-  nodes: readonly FleetNode<TReach>[],
-  ask: (reach: TReach) => CliNodeEffect<TValue>,
-) =>
-  Effect.forEach(
-    nodes,
-    ({ node, reach }) =>
-      ask(reach).pipe(
-        nodes.length === 1
-          ? (asked) => asked
-          : Effect.timeoutOrElse({
-              duration: ASK_DEADLINE,
-              orElse: () =>
-                Effect.succeed<CliNodeResult<TValue>>(
-                  refused(
-                    "node_unavailable",
-                    `Node ${node} did not answer within ${Duration.format(ASK_DEADLINE)}.`,
-                    true,
-                  ),
-                ),
-            }),
-        Effect.map((result): NodeAnswer<TValue> => ({ node, result })),
-      ),
-    { concurrency: ASK_CONCURRENCY },
-  );
-
 /** Whether an ID routes: an exact ID of its kind, or any command ID `receipt.get` accepts (the caller's own key, never a name or prefix). */
 export const routes = ({ id, kind }: HeldId): boolean =>
   kind === "command"
@@ -262,7 +218,7 @@ export const holderIn = <TReach>(
   never,
   Crypto.Crypto
 > =>
-  Effect.map(askEach(nodes, probe), (answers) => {
+  Effect.map(askEveryNode(nodes, probe), (answers) => {
     const holdings = answers.map(holdingOf);
     const holder = holderAmong(kind, id, holdings);
     const found = Result.isSuccess(holder)
@@ -274,31 +230,6 @@ export const holderIn = <TReach>(
       : refused("resource_not_found", `No Node holds ${id}.`).error;
     return Result.fail({ error, holdings });
   });
-
-/** Every Node's items, each labeled with its Node, and each Node's next page or failure (client-core's merge). */
-export const mergeLists = <TItem extends object>(
-  answers: readonly NodeAnswer<{
-    readonly items: readonly TItem[];
-    readonly nextCursor?: string;
-  }>[],
-) => {
-  const { items, nodes } = combinePages(
-    answers.map(({ node, result }) => ({
-      node,
-      page: result.ok
-        ? Result.succeed(result.value)
-        : Result.fail(result.error),
-    })),
-  );
-  return {
-    items,
-    nodes: nodes.map((paged): ListedNode => ({
-      ...paged,
-      reachability:
-        paged.error?.code === "node_unavailable" ? "unknown" : "reachable",
-    })),
-  };
-};
 
 /** A merged list's first failed Node's error, which fails the whole read. */
 export const failureOf = (nodes: readonly ListedNode[]) =>

@@ -154,6 +154,7 @@
       "shell-data/chat/programs.ts",
       "shell-data/commands.ts",
       "shell-data/control/programs.ts",
+      "shell-data/nodes/programs.ts",
       "shell-data/opened/opened.ts",
       "shell-data/review/programs.ts",
       "shell-data/send/outbox.ts",

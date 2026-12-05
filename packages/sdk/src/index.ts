@@ -324,6 +324,13 @@ export {
   watchFleetEvents,
 } from "./fleet-events/index.js";
 export {
+  askEveryNode,
+  FLEET_ASK_CONCURRENCY,
+  type ListedNode,
+  mergeNodePages,
+  type NodeAnswer,
+} from "./fleet-read/index.js";
+export {
   type ConnectionGithubCreateParameters,
   connectionGithubCreateParametersSchema,
   type ConnectionGithubCreateResult,

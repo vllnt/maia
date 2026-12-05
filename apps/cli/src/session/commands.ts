@@ -1,14 +1,16 @@
-import type {
-  LocalNodeCallResult,
-  Session,
-  SessionCreateResult,
-  SessionInboxAckResult,
-  SessionInboxCheckResult,
-  SessionListResult,
-  SessionMessageSendResult,
-  SessionResumeResult,
-  SessionStartResult,
-  SessionStopResult,
+import {
+  type LocalNodeCallResult,
+  mergeNodePages,
+  type NodeAnswer,
+  type Session,
+  type SessionCreateResult,
+  type SessionInboxAckResult,
+  type SessionInboxCheckResult,
+  type SessionListResult,
+  type SessionMessageSendResult,
+  type SessionResumeResult,
+  type SessionStartResult,
+  type SessionStopResult,
 } from "@maiaos/sdk";
 import {
   connectionModelIdSchema,
@@ -64,7 +66,7 @@ import {
   writeNodeResult,
   writeSuccess,
 } from "../command-line/index.js";
-import { freshnessOf, mergeLists, type NodeAnswer } from "../fleet/index.js";
+import { freshnessOf } from "../fleet/index.js";
 import { takeDodLines } from "../goal/index.js";
 import {
   changeAtRevision,
@@ -760,7 +762,7 @@ const writeMergedSessions = (
   context: CommandContext,
   answers: readonly NodeAnswer<SessionListResult>[],
 ): number => {
-  const { items, nodes } = mergeLists(answers);
+  const { items, nodes } = mergeNodePages(answers);
   const attention = answers.flatMap(({ node, result }) =>
     result.ok
       ? (result.value.attention ?? []).map((item) => ({ ...item, node }))
@@ -814,7 +816,7 @@ const writeMergedSearch = (
     context,
     {
       command: "session.search" as const,
-      result: { ...mergeLists(answers), method: "session.search" as const },
+      result: { ...mergeNodePages(answers), method: "session.search" as const },
     },
     ({ result }) =>
       `${formatMerged(result, hitCells, {
@@ -918,7 +920,7 @@ const writeMergedPlacements = (
   context: CommandContext,
   answers: readonly NodeAnswer<Placed>[],
 ): number => {
-  const { items, nodes } = mergeLists(
+  const { items, nodes } = mergeNodePages(
     answers.map(({ node, result }) => ({
       node,
       result: result.ok

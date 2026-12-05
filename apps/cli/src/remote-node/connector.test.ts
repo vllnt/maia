@@ -6,7 +6,11 @@ import process from "node:process";
 import test from "node:test";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
-import type { RemoteNodeRecord, SessionStreamRecord } from "@maiaos/sdk";
+import {
+  askEveryNode,
+  type RemoteNodeRecord,
+  type SessionStreamRecord,
+} from "@maiaos/sdk";
 import type * as Crypto from "effect/Crypto";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -17,7 +21,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 
-import { askEach, type FleetNode } from "../fleet/index.js";
+import type { FleetNode } from "../fleet/index.js";
 import type { CliIo } from "../index.js";
 import {
   type CliNodeOperations,
@@ -663,7 +667,7 @@ void test("a Node that greets after the fleet's 12 s deadline keeps no ssh: each
         const fleetCall = Effect.map(
           once(
             waiting,
-            askEach(nodes, (reach) => reach("node.status", {})),
+            askEveryNode(nodes, (reach) => reach("node.status", {})),
             "12 seconds",
           ),
           (answers) => [

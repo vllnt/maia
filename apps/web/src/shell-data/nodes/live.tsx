@@ -15,18 +15,12 @@ import {
   whenShown,
 } from "../../host";
 import { routeOfSegments } from "../../preview-shell";
-import { PREVIEW_PATH } from "../../preview-shell/frame";
 import { useReplace, useShellSegments } from "../../preview-shell/navigation";
 import type { NodeSwitchView } from "../../preview-shell/node-switch";
 import { PLACED_EXECUTORS, readPlacement } from "../machines";
 
-import { entryOfKey, optionOf, placementLinesOf } from "./view";
-
-/** The search parameter that opens New Session on the Node's first Workspace once it answers. */
-export const OPEN_PARAMETER = "open";
-
-/** Where a pick of a Node from New Session lands: the new Node's first Workspace, at New Session. */
-export const NEW_SESSION_LANDING = `${PREVIEW_PATH}?${OPEN_PARAMETER}=new-session`;
+import { landingOn } from "./programs";
+import { optionOf, placementLinesOf } from "./view";
 
 /** The host's Node list: every 30 seconds while on screen, at once when the page shows again. */
 const listSourceOf = (
@@ -94,6 +88,7 @@ const ChoiceLive = ({
   readonly onNodes: (view?: NodeSwitchView) => void;
 }) => {
   const replace = useReplace();
+  const { runtime } = useHost();
   const route = routeOfSegments(useShellSegments());
   const listSource = useMemo(() => listSourceOf(choice.list), [choice.list]);
   const { state: list } = useLiveSource(listSource);
@@ -103,10 +98,15 @@ const ChoiceLive = ({
     current: { ...optionOf(choice.current), live: choice.current.live },
     ...listPartsOf(list),
     onSelect: (key, landing) => {
-      const entry = entryOfKey(key, choice.current, listed);
-      if (entry === undefined) return;
-      choice.select(entry);
-      replace(landing === "new-session" ? NEW_SESSION_LANDING : PREVIEW_PATH);
+      runtime.runFork(
+        Effect.andThen(landingOn(choice, { key, landing }, listed), (found) =>
+          Effect.sync(() => {
+            if (found === undefined) return;
+            choice.select(found.entry);
+            replace(found.path);
+          }),
+        ),
+      );
     },
     ...placementPartsOf(placement),
   };

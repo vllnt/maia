@@ -7,6 +7,8 @@ import {
   type InboxListParameters,
   type InboxListResult,
   type InboxShowResult,
+  mergeNodePages,
+  type NodeAnswer,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -24,7 +26,6 @@ import {
   requirePositionals,
   writeNodeResult,
 } from "../../command-line/index.js";
-import { mergeLists, type NodeAnswer } from "../../fleet/index.js";
 import {
   changeAtRevision,
   type CliNodeEffect,
@@ -75,7 +76,7 @@ const writeMergedApprovals = (
   context: CommandContext,
   answers: readonly NodeAnswer<ApprovalListResult>[],
 ): number => {
-  const { items, nodes } = mergeLists(answers);
+  const { items, nodes } = mergeNodePages(answers);
   const pending = items.filter((item) => item.status === "pending");
   const result = {
     items: [...pending, ...items.filter((item) => item.status !== "pending")],
@@ -542,7 +543,7 @@ const writeMergedInbox = (
   context: CommandContext,
   answers: readonly NodeAnswer<InboxListResult>[],
 ): number => {
-  const { items, nodes } = mergeLists(answers);
+  const { items, nodes } = mergeNodePages(answers);
   return writeMerged(
     context,
     {
