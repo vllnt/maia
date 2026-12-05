@@ -1946,6 +1946,10 @@ void test("builds the Nightly macOS app on a hosted macOS runner once the releas
   assert.ok(
     stepsOf("desktop").every((step) => step["continue-on-error"] === undefined),
   );
+  // No package cache that a later run on main could restore.
+  const node = requireRecord(stepUsing("desktop", "setup-node").with);
+  assert.equal(node["package-manager-cache"], false);
+  assert.equal(node.cache, undefined);
 });
 
 /** The step of the macOS job named `name`. @param {string} name */
