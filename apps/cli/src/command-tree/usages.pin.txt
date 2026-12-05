@@ -124,7 +124,9 @@ login <claude|codex> [--name <name>] [--device-code] [--max-sessions <1..64>]
 login <model-provider> [--api-key-stdin]
 login gateway --name <name> --base-url <url> (--api-key-stdin | --api-key-env <name>) [--max-sessions <1..64>] [--command-id <id>]
 mcp [--worker [--credential-file <path> --origin <url>]]
+migrate apply --from <file> [--digest <digest>] [--accountable <actor-id>] [--dry-run | --confirm-stdin | --yes]
 migrate plan --from <file>
+migrate verify --from <file>
 node bootstrap --owner-name <display-name> --workspace-name <name> [--command-id <id>]
 node install <host> [--release <maia-node.release.json>] [--node-runtime <node>] [--name <name>] [--root <dir>] [--remote-profile <name>] [--keep <2..8>] [--codex-bin <path>] [--claude-bin <path>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 node list [--all]

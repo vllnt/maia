@@ -58,7 +58,10 @@ const projectDecision =
       : CREATE;
   };
 
-/** Projects: the receipt of an earlier apply is the one match, while the Node lists its Project. */
+/**
+ * Projects: the receipt of an earlier apply is the one match, while the Node
+ * lists its Project; that Project holds the item while it keeps the name.
+ */
 export const planProjects = (
   context: PlanScope,
   projects: Items<"projects">,
@@ -71,7 +74,17 @@ export const planProjects = (
         ),
     (live) =>
       Effect.map(
-        planned(context, ["projects", projects], projectDecision(live)),
+        planned(
+          context,
+          [
+            "projects",
+            projects,
+            undefined,
+            ({ name }, id) =>
+              live.some((item) => item.id === id && item.name === name),
+          ],
+          projectDecision(live),
+        ),
         (items) => items.map(listedIn(live.map(({ id }) => id))),
       ),
   );
@@ -232,10 +245,10 @@ const homeOf = (
 };
 
 /** The routine as the Node's create input, the shape `routine import` maps a file onto. */
-const inputOf = (
+export const inputOf = (
   { enabled, executor, name, prompt, schedule }: Item<"routines">,
   commandId: string,
-  { agentId, projectId }: Home,
+  { agentId, projectId }: Omit<Home, "live">,
 ) =>
   routineCreatePreviewParametersSchema.safeParse({
     commandId,

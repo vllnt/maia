@@ -1,0 +1,512 @@
+import {
+  type AgentsChangeConfirmParameters,
+  type AgentsChangeConfirmResult,
+  type AgentsChangePreviewParameters,
+  type AgentsChangePreviewResult,
+  agentSpecSchema,
+  type ProjectRegisterResult,
+  type ProtocolError,
+  type RemoteNodeRegisterConfirmParameters,
+  type RemoteNodeRegisterConfirmResult,
+  type RemoteNodeRegisterPreviewParameters,
+  remoteNodeRegisterPreviewParametersSchema,
+  type RemoteNodeRegisterPreviewResult,
+  type RoutineCreateConfirmParameters,
+  type RoutineCreateConfirmResult,
+  type RoutineCreatePreviewParameters,
+  type RoutineCreatePreviewResult,
+  type SessionAdoptConfirmParameters,
+  type SessionAdoptConfirmResult,
+  type SessionAdoptPreviewOutcome,
+  type SessionAdoptPreviewParameters,
+  sessionAdoptPreviewParametersSchema,
+  type WorkspaceListResult,
+} from "@maiaos/sdk";
+import * as Effect from "effect/Effect";
+
+import type { CliNodeEffect } from "../local-node/index.js";
+
+import { inputOf } from "./classes.js";
+import type { MigrationFile } from "./format.js";
+import {
+  ask,
+  pages,
+  type PlanContext,
+  type PlanItem,
+  type Read,
+} from "./item.js";
+import { type MigrationPlan, PLAN_CLASSES } from "./plan.js";
+
+type Operation<TInput, TResult> = (input: TInput) => CliNodeEffect<TResult>;
+
+type Items<
+  TName extends "agents" | "hosts" | "projects" | "routines" | "sessions",
+> = NonNullable<MigrationFile[TName]>[number];
+
+/**
+ * What an apply needs of the CLI's context beyond a plan: each class's own
+ * preview and confirmation, `project.register`, and the Workspace read an
+ * adoption names its Workspace from. The type stays structural, as the
+ * plan's does.
+ */
+export type ApplyContext = PlanContext & {
+  readonly dependencies: PlanContext["dependencies"] & {
+    readonly confirmAgentChange?: Operation<
+      AgentsChangeConfirmParameters,
+      AgentsChangeConfirmResult
+    >;
+    readonly confirmRemoteNodeRegister?: Operation<
+      RemoteNodeRegisterConfirmParameters,
+      RemoteNodeRegisterConfirmResult
+    >;
+    readonly confirmRoutineCreate?: Operation<
+      RoutineCreateConfirmParameters,
+      RoutineCreateConfirmResult
+    >;
+    readonly confirmSessionAdopt?: Operation<
+      SessionAdoptConfirmParameters,
+      SessionAdoptConfirmResult
+    >;
+    readonly listWorkspaces?: Operation<
+      {
+        readonly afterCursor: string;
+        readonly limit: number;
+        readonly projectId: string;
+      },
+      WorkspaceListResult
+    >;
+    readonly previewAgentChange?: Operation<
+      AgentsChangePreviewParameters,
+      AgentsChangePreviewResult
+    >;
+    readonly previewRemoteNodeRegister?: Operation<
+      RemoteNodeRegisterPreviewParameters,
+      RemoteNodeRegisterPreviewResult
+    >;
+    readonly previewRoutineCreate?: Operation<
+      RoutineCreatePreviewParameters,
+      RoutineCreatePreviewResult
+    >;
+    readonly previewSessionAdopt?: Operation<
+      SessionAdoptPreviewParameters,
+      SessionAdoptPreviewOutcome
+    >;
+    readonly registerProject?: Operation<
+      {
+        readonly commandId?: string;
+        readonly name?: string;
+        readonly path: string;
+      },
+      ProjectRegisterResult
+    >;
+  };
+};
+
+type ClassName = (typeof PLAN_CLASSES)[number];
+
+/**
+ * What an apply did with one item. `applied`: the Node confirmed it, with
+ * its receipt. `exists`: the Node held it already. `skipped`: the plan left
+ * it out, with the reason. `refused`: the Node refused it. `unknown`: the
+ * Node may have made it; an apply again settles it with the same command ID.
+ * `not-attempted`: an earlier item stopped the apply. `pending`: a
+ * `--dry-run` would ask the Node to create it.
+ */
+export type AppliedItem = {
+  readonly class: ClassName;
+  readonly commandId?: string;
+  readonly delivery?: "duplicate" | "new";
+  readonly id?: string;
+  readonly matchedBy?: "name" | "native-id" | "source-id";
+  readonly outcome:
+    | "applied"
+    | "exists"
+    | "not-attempted"
+    | "pending"
+    | "refused"
+    | "skipped"
+    | "unknown";
+  readonly reason?: string;
+  readonly receiptId?: string;
+  readonly sourceId: string;
+};
+
+/** What `maia migrate apply` reports: the plan's digest and Node, and every item in the plan's order. */
+export type MigrationApply = {
+  readonly applied: number;
+  readonly digest: string;
+  readonly items: readonly AppliedItem[];
+  readonly node: MigrationPlan["node"];
+};
+
+type Outcome = Omit<AppliedItem, "class" | "sourceId">;
+
+/** The Node's answers that leave an outcome unknown: it may have committed. */
+const AMBIGUOUS_CODES: ReadonlySet<string> = new Set([
+  "deadline_exceeded",
+  "outcome_unknown",
+  "transport_failed",
+]);
+
+const failed = ({ code, message }: ProtocolError): Outcome =>
+  AMBIGUOUS_CODES.has(code)
+    ? {
+        outcome: "unknown",
+        reason: `${code}: ${message} Apply again: the same command ID settles it.`,
+      }
+    : { outcome: "refused", reason: `${code}: ${message}` };
+
+const refused = (reason: string): Read<never> =>
+  Effect.fail({ code: "invalid_argument", message: reason, retryable: false });
+
+/** A confirmed item, with the receipt the Node gave it. */
+const done = (
+  id: string,
+  {
+    delivery,
+    receipt,
+  }: {
+    readonly delivery: "duplicate" | "new";
+    readonly receipt: { readonly receiptId: string };
+  },
+): Outcome => ({
+  delivery,
+  id,
+  outcome: "applied",
+  receiptId: receipt.receiptId,
+});
+
+/** What an apply holds while it creates one item. */
+type Run = {
+  readonly accountable?: string;
+  readonly commandId: string;
+  readonly context: ApplyContext;
+  readonly file: MigrationFile;
+  /** The Node's id for an item of the file: one the plan found, or one this apply made. */
+  readonly ids: ReadonlyMap<string, string>;
+};
+
+const keyOf = (kind: ClassName, sourceId: string | undefined) =>
+  `${kind}/${sourceId ?? ""}`;
+
+/** The id of the item a reference names, or the reason the apply cannot go on. */
+const idFor = (
+  { ids }: Run,
+  kind: ClassName,
+  sourceId: string | undefined,
+): Read<string> => {
+  const id = ids.get(keyOf(kind, sourceId));
+  return id === undefined
+    ? refused(`The ${kind} item this item refers to has no record on the Node.`)
+    : Effect.succeed(id);
+};
+
+const project = (
+  { commandId, context }: Run,
+  { name, path }: Items<"projects">,
+): Read<Outcome> =>
+  path === undefined
+    ? refused("A Project registers from a folder: give 'path'.")
+    : Effect.map(
+        ask(context.dependencies.registerProject?.({ commandId, name, path })),
+        (value) => done(value.project.id, value),
+      );
+
+const INVALID_AGENT =
+  "The Node takes no Agent of this definition: check its executor, name and instructions, and '--accountable'.";
+
+const agent = (run: Run, item: Items<"agents">): Read<Outcome> =>
+  Effect.gen(function* () {
+    const spec = agentSpecSchema.safeParse({
+      accountableActorId: run.accountable,
+      harness: item.executor,
+      instruction: item.instructions,
+      name: item.name,
+      placement: "local",
+    });
+    if (!spec.success) return yield* refused(INVALID_AGENT);
+    const projectId = yield* idFor(run, "projects", item.project);
+    const { commandId, context } = run;
+    const change = { kind: "create", projectId, spec: spec.data } as const;
+    const { inputDigest, proof } = yield* ask(
+      context.dependencies.previewAgentChange?.({ change, commandId }),
+    );
+    const value = yield* ask(
+      context.dependencies.confirmAgentChange?.({
+        change,
+        commandId,
+        inputDigest,
+        proof,
+      }),
+    );
+    return done(value.agent.id, value);
+  });
+
+/** The Node's create input of a routine, once its Project and Agent have records. */
+const routineInput = (run: Run, item: Items<"routines">) =>
+  Effect.gen(function* () {
+    const projectId = yield* idFor(run, "projects", item.project);
+    const agentId =
+      item.agent === undefined
+        ? undefined
+        : yield* idFor(run, "agents", item.agent);
+    const input = inputOf(item, run.commandId, {
+      projectId,
+      ...(agentId === undefined ? {} : { agentId }),
+    });
+    return input.success
+      ? input.data
+      : yield* refused(
+          "The routine does not fit a Node routine: check its name, executor and prompt.",
+        );
+  });
+
+const routine = (run: Run, item: Items<"routines">): Read<Outcome> =>
+  Effect.gen(function* () {
+    const input = yield* routineInput(run, item);
+    const { dependencies } = run.context;
+    const { inputDigest, proof } = yield* ask(
+      dependencies.previewRoutineCreate?.(input),
+    );
+    const value = yield* ask(
+      dependencies.confirmRoutineCreate?.({ ...input, inputDigest, proof }),
+    );
+    return done(value.routine.id, value);
+  });
+
+/** The ready main Workspace of a Project: an adoption runs in its checkout. */
+const mainWorkspace = (run: Run, projectId: string): Read<string> =>
+  Effect.flatMap(
+    pages((afterCursor = "0") =>
+      ask(
+        run.context.dependencies.listWorkspaces?.({
+          afterCursor,
+          limit: 100,
+          projectId,
+        }),
+      ),
+    ),
+    (workspaces) => {
+      const main = workspaces.find(
+        ({ kind, state }) => kind === "local-main" && state === "ready",
+      );
+      return main === undefined
+        ? refused("The Project has no ready main Workspace to adopt into.")
+        : Effect.succeed(main.id);
+    },
+  );
+
+/** The adoption's preview input: the native session, in its Project's main Workspace. */
+const adoptionInput = (run: Run, item: Items<"sessions">) =>
+  Effect.gen(function* () {
+    const { transcript } = item;
+    if (!("executor" in transcript))
+      return yield* refused("No importer reads a transcript file yet.");
+    const projectId = yield* idFor(run, "projects", item.project);
+    const input = sessionAdoptPreviewParametersSchema.safeParse({
+      commandId: run.commandId,
+      executor: transcript.executor,
+      nativeId: transcript.nativeId,
+      workspaceId: yield* mainWorkspace(run, projectId),
+    });
+    return input.success
+      ? input.data
+      : yield* refused("The Node adopts no native session of this executor.");
+  });
+
+const session = (run: Run, item: Items<"sessions">): Read<Outcome> =>
+  Effect.gen(function* () {
+    const input = yield* adoptionInput(run, item);
+    const { dependencies } = run.context;
+    const preview = yield* ask(dependencies.previewSessionAdopt?.(input));
+    if ("alreadyAdopted" in preview)
+      return {
+        id: preview.alreadyAdopted.sessionId,
+        matchedBy: "native-id",
+        outcome: "exists",
+      } satisfies Outcome;
+    const { inputDigest, previewId } = preview;
+    const value = yield* ask(
+      dependencies.confirmSessionAdopt?.({ inputDigest, previewId }),
+    );
+    return done(value.session.id, value);
+  });
+
+const host = (run: Run, { name, reach }: Items<"hosts">): Read<Outcome> =>
+  Effect.gen(function* () {
+    const input = remoteNodeRegisterPreviewParametersSchema.safeParse({
+      commandId: run.commandId,
+      host: reach.address,
+      name,
+    });
+    if (!input.success)
+      return yield* refused(
+        "The host does not fit a remote Node: check its name and address.",
+      );
+    const { dependencies } = run.context;
+    const { inputDigest, planDigest, proof } = yield* ask(
+      dependencies.previewRemoteNodeRegister?.(input.data),
+    );
+    const value = yield* ask(
+      dependencies.confirmRemoteNodeRegister?.({
+        ...input.data,
+        inputDigest,
+        planDigest,
+        proof,
+      }),
+    );
+    return done(value.node.name, value);
+  });
+
+/** The file's item a plan item names. */
+const itemOf = <TItem extends { readonly sourceId: string }>(
+  items: readonly TItem[] | undefined,
+  sourceId: string,
+): Read<TItem> => {
+  const item = items?.find((candidate) => candidate.sourceId === sourceId);
+  return item === undefined
+    ? refused("The file holds no item of this source id.")
+    : Effect.succeed(item);
+};
+
+type Applier = (run: Run, sourceId: string) => Read<Outcome>;
+
+/** Each importable class and how an apply creates one of its items; memory and skills have no operation yet. */
+const APPLIERS: Partial<Record<ClassName, Applier>> = {
+  agents: (run, sourceId) =>
+    Effect.flatMap(itemOf(run.file.agents, sourceId), (item) =>
+      agent(run, item),
+    ),
+  hosts: (run, sourceId) =>
+    Effect.flatMap(itemOf(run.file.hosts, sourceId), (item) => host(run, item)),
+  projects: (run, sourceId) =>
+    Effect.flatMap(itemOf(run.file.projects, sourceId), (item) =>
+      project(run, item),
+    ),
+  routines: (run, sourceId) =>
+    Effect.flatMap(itemOf(run.file.routines, sourceId), (item) =>
+      routine(run, item),
+    ),
+  sessions: (run, sourceId) =>
+    Effect.flatMap(itemOf(run.file.sessions, sourceId), (item) =>
+      session(run, item),
+    ),
+};
+
+/** What the plan already settles for an item: one it found, or one it skips. */
+const carried = (item: PlanItem): Outcome => {
+  const commandId =
+    item.commandId === undefined ? {} : { commandId: item.commandId };
+  if (item.action === "exists")
+    return {
+      ...commandId,
+      id: item.id,
+      matchedBy: item.matchedBy,
+      outcome: "exists",
+    };
+  return item.action === "skip"
+    ? { ...commandId, outcome: "skipped", reason: item.reason }
+    : { ...commandId, outcome: "pending" };
+};
+
+type Planned = readonly [ClassName, PlanItem];
+
+const plannedOf = (plan: MigrationPlan): readonly Planned[] =>
+  PLAN_CLASSES.flatMap((kind) =>
+    plan.classes[kind].items.map((item): Planned => [kind, item]),
+  );
+
+/** The result of an apply, or of a `--dry-run`, over its items. */
+const resultOf = (
+  plan: MigrationPlan,
+  items: readonly AppliedItem[],
+): MigrationApply => ({
+  applied: items.filter(({ outcome }) => outcome === "applied").length,
+  digest: plan.digest,
+  items,
+  node: plan.node,
+});
+
+/** What a `--dry-run` reports: the plan, with each item to create `pending`. */
+export const pendingOf = (plan: MigrationPlan): MigrationApply =>
+  resultOf(
+    plan,
+    plannedOf(plan).map(([kind, item]) => ({
+      class: kind,
+      sourceId: item.sourceId,
+      ...carried(item),
+    })),
+  );
+
+type Progress = {
+  readonly ids: ReadonlyMap<string, string>;
+  readonly items: readonly AppliedItem[];
+  readonly stopped: boolean;
+};
+
+/** Progress after one more item: its outcome, and the record it names for later items. */
+const advance = (
+  progress: Progress,
+  [kind, { sourceId }]: Planned,
+  outcome: Outcome,
+): Progress => ({
+  ids:
+    outcome.id === undefined
+      ? progress.ids
+      : new Map([...progress.ids, [keyOf(kind, sourceId), outcome.id]]),
+  items: [...progress.items, { class: kind, sourceId, ...outcome }],
+  stopped:
+    progress.stopped ||
+    outcome.outcome === "refused" ||
+    outcome.outcome === "unknown",
+});
+
+/** One item of the plan: carried as the plan settles it, or created through its class's operations. */
+const stepOf =
+  (base: Omit<Run, "commandId" | "ids">) =>
+  (progress: Progress, planned: Planned): Read<Progress> => {
+    const [kind, item] = planned;
+    const apply = APPLIERS[kind];
+    if (item.action !== "create" || item.commandId === undefined)
+      return Effect.succeed(advance(progress, planned, carried(item)));
+    const { commandId, sourceId } = item;
+    if (progress.stopped || apply === undefined)
+      return Effect.succeed(
+        advance(progress, planned, { commandId, outcome: "not-attempted" }),
+      );
+    return apply({ ...base, commandId, ids: progress.ids }, sourceId).pipe(
+      Effect.catch((error: ProtocolError) => Effect.succeed(failed(error))),
+      Effect.map((outcome) =>
+        advance(progress, planned, { commandId, ...outcome }),
+      ),
+    );
+  };
+
+/**
+ * Applies a plan: each item to create, in the plan's class order, through
+ * its class's own preview and confirmation, with the item's command ID, so
+ * the Node keeps one receipt per item and a second apply finds that receipt.
+ * The first item that fails stops the apply; every later item to create is
+ * `not-attempted`, and an apply again resumes from it.
+ */
+export const applyPlan = (
+  plan: MigrationPlan,
+  base: Omit<Run, "commandId" | "ids">,
+): Read<MigrationApply> => {
+  const steps = plannedOf(plan);
+  const ids = new Map(
+    steps.flatMap(([kind, item]) =>
+      item.action === "exists"
+        ? [[keyOf(kind, item.sourceId), item.id] as const]
+        : [],
+    ),
+  );
+  return Effect.map(
+    Effect.reduce(
+      steps,
+      (): Progress => ({ ids, items: [], stopped: false }),
+      stepOf(base),
+    ),
+    ({ items }) => resultOf(plan, items),
+  );
+};
