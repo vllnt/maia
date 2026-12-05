@@ -13,6 +13,7 @@ export type {
   AttachmentPort,
   AttachmentUpload,
   ControlPort,
+  MustReadText,
   PausePreview,
   QueuedChange,
   QueuePort,

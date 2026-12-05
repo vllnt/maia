@@ -141,6 +141,47 @@ describe("the Node's own Inbox items", () => {
   });
 });
 
+/** A must-read item a Session posted. */
+const mustRead = (id: string, sessionId: string) => ({
+  at: "2026-12-05T10:00:00.000Z",
+  id,
+  kind: "must_read" as const,
+  revision: "1",
+  sessionId,
+  title: "Draft: release notes",
+});
+
+describe("a must-read item (MUSTREAD-1)", () => {
+  it("lists a text a Session posted as one to read, quoting its title and linking its Session", () => {
+    const items = inboxItemsOf(
+      {
+        // s1 waits on the person and s3 sits in the archive: the person still reads their texts.
+        inbox: [
+          mustRead("inbox_m", "s2"),
+          mustRead("inbox_w", "s1"),
+          mustRead("inbox_x", "s3"),
+        ],
+        projects: data.projects,
+      },
+      "node",
+    );
+    expect(
+      items.filter(({ kind }) => kind === "read").map(({ id }) => id),
+    ).toEqual(["inbox:inbox_m", "inbox:inbox_w", "inbox:inbox_x"]);
+    expect(items.find(({ id }) => id === "inbox:inbox_m")).toMatchObject({
+      actorId: "Title s2",
+      id: "inbox:inbox_m",
+      kind: "read",
+      node: { id: "inbox_m", revision: "1" },
+      place: { projectId: "web", sessionId: "s2" },
+      summary: "wants you to read: Draft: release notes",
+    });
+    expect(items.find(({ id }) => id === "inbox:inbox_m")?.detail).toBe(
+      undefined,
+    );
+  });
+});
+
 describe("the Inbox's Working section", () => {
   it("lists the running Sessions apart from the items, and counts none of them", () => {
     const running = {

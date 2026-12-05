@@ -62,6 +62,7 @@ const KIND_LABEL: Readonly<Record<InboxKind, string>> = {
   mention: "Mention",
   proposal: "Proposal",
   question: "Question",
+  read: "To read",
   review: "Review",
   secret: "Secret",
 };

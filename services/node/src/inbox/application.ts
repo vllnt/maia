@@ -25,6 +25,12 @@ export const isInboxRequest = (
   request: LocalNodeRequestPayload,
 ): request is InboxRequest => request.method.startsWith("inbox.");
 
+const sessionOnly = () =>
+  makeNodeRuntimeError(
+    "role_denied",
+    "A Session posts a must-read text with its own credential; a person reads it.",
+  );
+
 const operatorRequired = () =>
   makeNodeRuntimeError(
     "authentication_failed",
@@ -70,6 +76,8 @@ export const executeInboxRequest = Effect.fn("Inbox.executeRequest")(function* (
   switch (request.method) {
     case "inbox.list":
       return yield* inbox.list(actorId, request.parameters);
+    case "inbox.post":
+      return yield* Effect.fail(sessionOnly());
     case "inbox.respond":
       return yield* inbox.respond(actorId, request.parameters, run);
     case "inbox.settle":
