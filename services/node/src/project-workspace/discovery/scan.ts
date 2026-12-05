@@ -94,7 +94,7 @@ const enterable = (path: string, { device, user }: Walk) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const info = yield* fs.stat(path);
-    if (info.type !== "Directory" || info.dev !== device) return false;
+    if (info.type !== "Directory" || Number(info.dev) !== device) return false;
     if (user !== undefined && Option.getOrUndefined(info.uid) !== user)
       return false;
     return (yield* fs.realPath(path)) === path;
@@ -173,7 +173,7 @@ export const scanRoot = (
     const info = yield* fs.stat(root).pipe(Effect.option);
     if (Option.isNone(info)) return false;
     return yield* walkLevels([{ depth: 0, path: root }], {
-      device: info.value.dev,
+      device: Number(info.value.dev),
       limits,
       state,
       ...(process.getuid === undefined ? {} : { user: process.getuid() }),

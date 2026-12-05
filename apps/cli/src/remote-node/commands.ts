@@ -14,7 +14,7 @@ import {
   remoteNodeRemoveConfirmParametersSchema,
 } from "@maiaos/sdk";
 import * as Clock from "effect/Clock";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -82,7 +82,7 @@ class NodeCommandError extends Data.TaggedError("NodeCommandError")<{
 /** The Node's result, or its error as a typed failure. */
 const required = <TValue>(
   effect: CliNodeEffect<TValue>,
-): Effect.Effect<TValue, NodeCommandError, Crypto.Crypto> =>
+): Effect.Effect<TValue, NodeCommandError, SecureRandom.SecureRandom> =>
   Effect.flatMap(effect, (result: CliNodeResult<TValue>) =>
     result.ok
       ? Effect.succeed(result.value)
@@ -253,7 +253,7 @@ const notSettled = () =>
 
 /** Repeats a long-polled request until its answer settles or the deadline passes. */
 const repeatUntil = <TValue>(
-  effect: Effect.Effect<TValue, NodeCommandError, Crypto.Crypto>,
+  effect: Effect.Effect<TValue, NodeCommandError, SecureRandom.SecureRandom>,
   settled: (value: TValue) => boolean,
   deadline: Duration.Input,
 ) =>
@@ -688,7 +688,7 @@ const failure = (error: unknown): ProtocolError => {
 
 /** A node leaf: it reports its failures and never throws them. */
 const guarded = (
-  program: Effect.Effect<number, unknown, Crypto.Crypto>,
+  program: Effect.Effect<number, unknown, SecureRandom.SecureRandom>,
   context: CommandContext,
 ): CommandEffect =>
   Effect.suspend(() => program).pipe(

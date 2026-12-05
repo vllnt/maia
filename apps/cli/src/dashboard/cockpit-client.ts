@@ -5,7 +5,7 @@ import {
 import { classifyClientError, type LocalNodeRequestOptions } from "@maiaos/sdk";
 import type { LocalNodeEffectClient } from "@maiaos/sdk/node/effect";
 import type * as Context from "effect/Context";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
@@ -70,7 +70,7 @@ const operationOf = (client: LocalNodeEffectClient, name: string): Operation =>
  */
 export const makeCockpitClient = (
   held: HeldConnection,
-  context: Context.Context<Crypto.Crypto>,
+  context: Context.Context<SecureRandom.SecureRandom>,
 ): CockpitClient =>
   Object.fromEntries(
     COCKPIT_CLIENT_METHODS.map((name) => [

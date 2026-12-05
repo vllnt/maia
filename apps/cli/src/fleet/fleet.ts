@@ -8,7 +8,7 @@ import {
 } from "@maiaos/client-core/cockpit";
 import { type ProtocolError, receiptGetParametersSchema } from "@maiaos/sdk";
 import * as Config from "effect/Config";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -237,7 +237,7 @@ export const holderIn = <TReach>(
 ): Effect.Effect<
   Result.Result<FleetNode<TReach>, NoHolder>,
   never,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 > =>
   Effect.map(askEach(nodes, probe), (answers) => {
     const holdings = answers.map(holdingOf);

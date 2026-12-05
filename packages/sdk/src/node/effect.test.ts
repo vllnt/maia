@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -19,15 +19,12 @@ import {
   withDeadline,
 } from "./testing/discovery-fixture.js";
 
-/** A deterministic Crypto service: every random byte is 171. */
-const fixedCrypto = Crypto.make({
-  digest: (_algorithm, data) => Effect.succeed(data),
-  randomBytes: (size) => new Uint8Array(size).fill(171),
-});
+/** A deterministic SecureRandom service: every random byte is 171. */
+const fixedCrypto = SecureRandom.make((size) => new Uint8Array(size).fill(171));
 
 const provideCrypto = <TValue, TError>(
-  effect: Effect.Effect<TValue, TError, Crypto.Crypto>,
-) => Effect.provideService(effect, Crypto.Crypto, fixedCrypto);
+  effect: Effect.Effect<TValue, TError, SecureRandom.SecureRandom>,
+) => Effect.provideService(effect, SecureRandom.SecureRandom, fixedCrypto);
 
 void test("connects through the Effect entry and reads status with its Effect client", async () => {
   const fixture = await createDiscoveryFixture("respond");

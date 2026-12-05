@@ -16,15 +16,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
-import {
-  type Crypto,
-  Duration,
-  Effect,
-  Fiber,
-  FileSystem,
-  Layer,
-  Schedule,
-} from "effect";
+import { Duration, Effect, Fiber, FileSystem, Layer, Schedule } from "effect";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import { afterEach, describe, expect, it as plain } from "vitest";
 
 import type { ProcessResourceManagerService } from "../runtime/process/resource/contract/index.js";
@@ -166,7 +159,9 @@ const reader = (
   options: {
     readonly home?: string;
     /** Replaces the file system the reader resolves folders with. */
-    readonly layer?: Layer.Layer<Crypto.Crypto | FileSystem.FileSystem>;
+    readonly layer?: Layer.Layer<
+      FileSystem.FileSystem | SecureRandom.SecureRandom
+    >;
     readonly manager?: ProcessResourceManagerService;
     readonly platform?: NodeJS.Platform;
     readonly timeout?: Duration.Input;

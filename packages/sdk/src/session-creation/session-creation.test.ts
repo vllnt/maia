@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { Cause, Crypto, type Duration, Effect, Exit, Fiber, Ref } from "effect";
+import { Cause, type Duration, Effect, Exit, Fiber, Ref } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import { TestClock } from "effect/testing";
 
 import { createLocalNodeEffectClient } from "../client/effect.js";
@@ -786,11 +787,8 @@ void test("until created stops once the Session exists; a later run of the plan 
   );
 });
 
-/** A deterministic Crypto service: every random byte is 171. */
-const fixedCrypto = Crypto.make({
-  digest: (_algorithm, data) => Effect.succeed(data),
-  randomBytes: (size) => new Uint8Array(size).fill(171),
-});
+/** A deterministic SecureRandom service: every random byte is 171. */
+const fixedCrypto = SecureRandom.make((size) => new Uint8Array(size).fill(171));
 
 void test("the public Effect entry passes until created on: the Node sees a create and no start and no turn", async () => {
   const methods: string[] = [];
@@ -857,7 +855,7 @@ void test("the public Effect entry passes until created on: the Node sees a crea
         workspaceId: "workspace_main",
       },
       { until: "created" },
-    ).pipe(Effect.provideService(Crypto.Crypto, fixedCrypto)),
+    ).pipe(Effect.provideService(SecureRandom.SecureRandom, fixedCrypto)),
   );
   assert.equal(outcome?.stage, "created");
   assert.equal(outcome?.sessionId, created.id);
@@ -894,7 +892,7 @@ void test("a create the protocol refuses sends nothing and names the rule it bro
         role: "orchestrator",
       },
       workspaceId: "workspace_main",
-    }).pipe(Effect.provideService(Crypto.Crypto, fixedCrypto)),
+    }).pipe(Effect.provideService(SecureRandom.SecureRandom, fixedCrypto)),
   );
   assert.deepEqual(methods, []);
   assert.equal(outcome?.stage, "refused");

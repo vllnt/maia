@@ -3,7 +3,7 @@ import {
   secretSetConfirmParametersSchema,
   type SecretSetPreviewResult,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -39,7 +39,11 @@ type CommandContext = OutputContext & {
   readonly dependencies: SecretCliDependencies;
 };
 
-type CommandEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
+type CommandEffect = Effect.Effect<
+  number,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+>;
 
 /** A value in bytes a stdin read allows: the schema's own limit is lower, and it names the field. */
 const VALUE_READ = {

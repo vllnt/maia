@@ -11,7 +11,7 @@ import type {
   TurnShowResult,
   WorkspaceShowResult,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import type * as Effect from "effect/Effect";
 
 import type { OutputContext } from "../../command-line/emit/index.js";
@@ -64,6 +64,6 @@ export type MoveContext = OutputContext & {
   readonly node?: string;
 };
 
-export type MoveServices = Crypto.Crypto;
+export type MoveServices = SecureRandom.SecureRandom;
 
 export type MoveEffect = Effect.Effect<number, CliArgumentError, MoveServices>;

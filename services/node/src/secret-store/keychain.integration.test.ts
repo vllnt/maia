@@ -6,7 +6,6 @@ import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
   Context,
-  type Crypto,
   Deferred,
   Effect,
   Fiber,
@@ -14,6 +13,7 @@ import {
   Redacted,
   type Scope,
 } from "effect";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import { describe, expect, it } from "vitest";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
@@ -155,7 +155,7 @@ const scoped = <TValue>(
   use: (
     manager: ProcessResourceManagerService,
     keychain: TemporaryKeychain,
-  ) => Effect.Effect<TValue, unknown, Crypto.Crypto | Scope.Scope>,
+  ) => Effect.Effect<TValue, unknown, Scope.Scope | SecureRandom.SecureRandom>,
 ): Promise<TValue> =>
   Effect.runPromise(
     Effect.scoped(

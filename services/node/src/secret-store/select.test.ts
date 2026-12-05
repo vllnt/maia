@@ -12,7 +12,8 @@ import { join } from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import { type Crypto, Effect, type FileSystem, Layer, Redacted } from "effect";
+import { Effect, type FileSystem, Layer, Redacted } from "effect";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { makeGatewayFileSecretStore } from "../connection/gateway/index.js";
@@ -60,7 +61,7 @@ const withMode = (mode?: "local" | "managed") =>
 const accountsDirectory = (): string => join(stateDirectory, "accounts");
 const markerPath = (): string => join(stateDirectory, SECRET_STORE_MARKER_FILE);
 
-type Platform = Crypto.Crypto | FileSystem.FileSystem;
+type Platform = FileSystem.FileSystem | SecureRandom.SecureRandom;
 
 type Select = (options?: {
   readonly mode?: "local" | "managed";

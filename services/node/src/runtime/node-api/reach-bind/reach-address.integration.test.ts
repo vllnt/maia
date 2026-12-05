@@ -1,6 +1,6 @@
 import { request as httpRequest } from "node:http";
 
-import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   NODE_API_COORDINATOR_PRINCIPAL,
   NODE_API_INVOCATION_CREDENTIAL_HEADER,

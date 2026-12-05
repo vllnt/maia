@@ -8,7 +8,7 @@ import {
   nodeApiLoopbackEndpointSchema,
   type PairingRedeemResult,
 } from "@maiaos/protocol";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -64,7 +64,7 @@ export const connectSessionNodeApiEffect = (
 ): Effect.Effect<
   SessionNodeApiEffectConnection,
   MaiaClientError,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     const endpoint = yield* sessionEndpoint(options.origin);
@@ -172,7 +172,7 @@ export const connectPairedNodeApiEffect = (
 ): Effect.Effect<
   PairedNodeApiEffectConnection,
   MaiaClientError,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     const endpoint = yield* pairedEndpoint(options.origin);
@@ -320,7 +320,7 @@ export const redeemPairingToFileEffect = (
 ): Effect.Effect<
   PairingRedeemSaved,
   MaiaClientError,
-  Crypto.Crypto | FileSystem.FileSystem
+  FileSystem.FileSystem | SecureRandom.SecureRandom
 > =>
   Effect.gen(function* () {
     const { code, credentialPath } = options;

@@ -15,7 +15,6 @@ import { join } from "node:path";
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import {
-  Crypto,
   Deferred,
   Effect,
   Fiber,
@@ -24,6 +23,7 @@ import {
   Option,
   PlatformError,
 } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -66,7 +66,7 @@ const markerPath = (): string => join(directory, SECRET_STORE_MARKER_FILE);
 
 const platform = Layer.mergeAll(NodeFileSystem.layer, NodeCrypto.layer);
 
-type Platform = Crypto.Crypto | FileSystem.FileSystem;
+type Platform = FileSystem.FileSystem | SecureRandom.SecureRandom;
 
 const run = <TValue, TError>(
   effect: Effect.Effect<TValue, TError, Platform>,
@@ -555,14 +555,11 @@ describe("secret store marker", () => {
   describe("a temporary file the publication does not own", () => {
     it("survives a publication that finds its name taken", async () => {
       const fixedCrypto = Layer.succeed(
-        Crypto.Crypto,
-        Crypto.make({
-          digest: () => Effect.die("This test hashes nothing."),
-          randomBytes: (size) => new Uint8Array(size).fill(171),
-        }),
+        SecureRandom.SecureRandom,
+        SecureRandom.make((size) => new Uint8Array(size).fill(171)),
       );
       const suffix = await Effect.runPromise(
-        Crypto.Crypto.use((crypto) => crypto.randomUUIDv4).pipe(
+        SecureRandom.SecureRandom.use((crypto) => crypto.uuidV4()).pipe(
           Effect.provide(fixedCrypto),
         ),
       );

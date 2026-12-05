@@ -22,7 +22,7 @@ import {
   type SshFailure,
   type SshStderrReader,
 } from "@maiaos/sdk/node/effect";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -276,7 +276,9 @@ export const makeRemoteNodeConnector = (input: {
       const node = yield* readRemoteNode(local, operator, input.name);
       return yield* openIntoCache(node, input, cache);
     }).pipe(Semaphore.withPermit(opening));
-  return (options): Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto> =>
+  return (
+    options,
+  ): Effect.Effect<CliNodeConnection, unknown, SecureRandom.SecureRandom> =>
     open(options).pipe(
       Effect.map((bridge) => connectionOf(bridge, options.principal)),
     );

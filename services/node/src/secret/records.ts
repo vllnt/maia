@@ -9,7 +9,8 @@ import {
   type SecretSetConfirmResult,
   secretSetConfirmResultSchema,
 } from "@maiaos/protocol";
-import { Crypto, Effect, type Semaphore } from "effect";
+import { Effect, type Semaphore } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
 import {
@@ -200,8 +201,8 @@ const secretWrites = ({
 
 /** A command ID no Session can guess, for a use whose own ID another operation took. */
 const fallbackCommandId = Effect.gen(function* () {
-  const crypto = yield* Crypto.Crypto;
-  return `secret.used:${yield* Effect.orDie(crypto.randomUUIDv4)}`;
+  const crypto = yield* SecureRandom.SecureRandom;
+  return `secret.used:${yield* Effect.orDie(crypto.uuidV4())}`;
 }).pipe(Effect.provide(NodeCrypto.layer));
 
 const recordUseOf =
