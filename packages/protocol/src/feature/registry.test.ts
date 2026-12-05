@@ -330,7 +330,7 @@ test("versions every Desktop feature by its identifier", () => {
 });
 
 test("projects only CLI-first local-node operations to the reviewed Desktop renderer", () => {
-  assert.equal(desktopOperations.length, 146);
+  assert.equal(desktopOperations.length, 149);
   assert.equal(
     desktopOperations.every(
       ({ policy, projections, sdk }) =>
@@ -385,6 +385,7 @@ test("gates exactly the consequential and destructive catalog operations nativel
       ["webhooks.change.confirm", "consequential"],
       ["harness.install.confirm", "consequential"],
       ["harness.update.confirm", "consequential"],
+      ["session.command.confirm", "consequential"],
     ],
   );
   assert.equal(
@@ -903,6 +904,9 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.adopt.confirm",
       "session.adopt.preview",
       "session.archive",
+      "session.command.confirm",
+      "session.command.list",
+      "session.command.preview",
       "session.create",
       "session.defaults.show",
       "session.diff",

@@ -8,6 +8,7 @@ import {
 
 import {
   MAX_SESSION_COMMAND_ARGUMENT_BYTES,
+  MAX_SESSION_COMMAND_DESCRIPTION_LENGTH,
   MAX_SESSION_COMMANDS,
   parseSessionCommandLine,
   sessionCommandConfirmParametersSchema,
@@ -88,6 +89,45 @@ describe("session command contract", () => {
           reason: "login",
         },
         { class: "allowed", name: "review" },
+      ].map((command) => sessionCommandSchema.safeParse(command).success),
+    ).toEqual([false, false, false, false, false, false, false]);
+  });
+
+  it("declares a command that runs alone, and a Project's own command with a bounded description", () => {
+    expect(
+      [
+        { class: "mutating", name: "compact", takesArguments: false },
+        { class: "custom", name: "p9-marker" },
+        {
+          class: "custom",
+          description: "Reply with the marker",
+          name: "p9-marker",
+        },
+        {
+          class: "custom",
+          description: "x".repeat(MAX_SESSION_COMMAND_DESCRIPTION_LENGTH),
+          name: "a",
+        },
+      ].map((command) => sessionCommandSchema.safeParse(command).success),
+    ).toEqual([true, true, true, true]);
+    expect(
+      [
+        { class: "mutating", name: "compact", takesArguments: true },
+        {
+          class: "refused",
+          name: "cd",
+          reason: "working-directory",
+          takesArguments: false,
+        },
+        { class: "custom", description: "", name: "p9-marker" },
+        { class: "custom", description: "two\nlines", name: "p9-marker" },
+        {
+          class: "custom",
+          description: "x".repeat(MAX_SESSION_COMMAND_DESCRIPTION_LENGTH + 1),
+          name: "a",
+        },
+        { class: "custom", name: "frontend:button" },
+        { class: "custom", name: "p9-marker", operation: "turn.send" },
       ].map((command) => sessionCommandSchema.safeParse(command).success),
     ).toEqual([false, false, false, false, false, false, false]);
   });
@@ -284,7 +324,7 @@ describe("session command contract", () => {
     expect(parseSessionCommandLine("\u0600/compact")).toBeUndefined();
   });
 
-  it("lets a coordinator list and send commands but never preview or confirm one", () => {
+  it("lets a coordinator list and send commands but never preview or confirm one, and the app list, preview and confirm them", () => {
     expect(
       MAIA_FEATURE_OPERATIONS.filter(({ method }) =>
         method.startsWith("session.command."),
@@ -292,12 +332,32 @@ describe("session command contract", () => {
         method,
         projections.coordinator !== false,
         projections.cli,
+        projections.desktop,
+        projections.paired,
       ]),
     ).toEqual([
-      ["session.command.list", true, true],
-      ["session.command.send", true, false],
-      ["session.command.preview", false, true],
-      ["session.command.confirm", false, true],
+      [
+        "session.command.list",
+        true,
+        true,
+        "reviewed-renderer-local-node",
+        true,
+      ],
+      ["session.command.send", true, false, false, false],
+      [
+        "session.command.preview",
+        false,
+        true,
+        "reviewed-renderer-local-node",
+        true,
+      ],
+      [
+        "session.command.confirm",
+        false,
+        true,
+        "reviewed-renderer-local-node",
+        true,
+      ],
     ]);
   });
 });

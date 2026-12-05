@@ -13,7 +13,10 @@ const NOT_FOR_AGENTS = {
  * A Session's native slash commands (X2a, D-235). Each executor declares the
  * commands its transport takes at a harness version, by class; the Node runs
  * no other. A command reaches the executor as the text of one turn, under
- * that turn's `turn.send` receipt.
+ * that turn's `turn.send` receipt. The list also names the Project's custom
+ * commands, read from files inside the Session's working directory, the
+ * way `session.diff` shows its files. A paired client and Desktop may list,
+ * preview and confirm a command; `send` stays the coordinator's.
  */
 export const SESSION_COMMAND_FEATURE_OPERATIONS = [
   {
@@ -35,13 +38,13 @@ export const SESSION_COMMAND_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "List the native slash commands a Session's executor declares, with each one's class: read-only commands run with session_command_send, mutating ones need a person's confirmation, refused ones never run and may name the Maia operation to use instead.",
+          "List the native slash commands a Session's executor declares, with each one's class: read-only commands run with session_command_send, mutating ones need a person's confirmation, refused ones never run and may name the Maia operation to use instead, custom ones are the Project's own and run when sent as a message.",
         destructive: false,
         readOnly: true,
       },
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
-      paired: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },
@@ -99,9 +102,9 @@ export const SESSION_COMMAND_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
-      paired: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },
@@ -129,9 +132,9 @@ export const SESSION_COMMAND_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
-      paired: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },
