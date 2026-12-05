@@ -1,3 +1,5 @@
+import { TONE_TEXT } from "../../settings";
+
 import { RowButtons } from "./buttons";
 import { QueuedEditor, useEditing } from "./editor";
 import type { QueueActions, QueuedRow } from "./row";
@@ -40,7 +42,7 @@ const QueuedItem = ({
       </span>
       {problem === undefined ? null : (
         <span
-          className="order-last basis-full text-[oklch(var(--status-failed))]"
+          className={`order-last basis-full ${TONE_TEXT.broken}`}
           role="alert"
         >
           {problem}
