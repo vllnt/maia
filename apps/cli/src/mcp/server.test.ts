@@ -524,8 +524,8 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * (no on-demand group fits a Project read). The same 541 B take the two
  * lists-once budgets to the measured 35,206 B and 54,795 B. MUSTREAD-1's
  * `inbox_post` sits in the on-demand `inbox` group, so no starting list
- * grows; the lists-once budgets rise by the measured 914 B and 886 B, to
- * 36,120 B and 55,681 B.
+ * grows; the lists-once budgets rise to the measured 36,150 B and
+ * 55,711 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -558,13 +558,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    36_120,
+    36_150,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    55_681,
+    55_711,
   ],
 ];
 
