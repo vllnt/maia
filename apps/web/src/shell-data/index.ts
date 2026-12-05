@@ -5,7 +5,7 @@ export { type Start, type Started, startIn, startManager } from "./commands";
 export { conversationOf } from "./conversation";
 export { routineBoardOf, scheduleOf } from "./entries";
 export { LiveShellProvider } from "./live-shell";
-export { GATEWAY_EXECUTOR, listsModels } from "./models";
+export { GATEWAY_EXECUTOR, listsModels, type ModelLists } from "./models";
 export { LiveRequestBook } from "./requests";
 export { LiveReviewBook } from "./review";
 export { glyphOf } from "./rows";

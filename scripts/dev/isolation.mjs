@@ -1,38 +1,46 @@
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
-import {
-  basename,
-  dirname,
-  isAbsolute,
-  join,
-  relative,
-  resolve,
-  sep,
-} from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import process from "node:process";
 
 import { writeNodePortRange } from "./node-config.mjs";
-import { hashedPortSlot, isPortSlot, portBlock } from "./ports.mjs";
+import {
+  checkoutPortSlot,
+  gitDirectories,
+  hashedPortSlot,
+  isolationRecord,
+  isPortSlot,
+  portBlock,
+  withLock,
+} from "./ports.mjs";
 
 /**
- * A development worktree's Maia isolation: its own Node profile and its own
+ * A linked worktree's Maia isolation: its own Node profile and its own
  * MAIA_HOME inside the worktree, so its dev Node, CLI and tests never use the
  * user's ~/.maia or default-profile Node, and its own port block (ports.mjs).
- * `pnpm dev:worktree create` writes it; `pnpm maia` and `pnpm dev:node` apply
- * it. Checkouts without a record, including every main checkout, keep the
- * normal behavior.
+ * `pnpm dev:worktree create` writes it. In a worktree another tool made, the
+ * first `pnpm maia`, `pnpm dev:node`, `pnpm dev:desktop` or
+ * `pnpm dev:worktree adopt` writes it (`ensureIsolation`), marked `adopted`:
+ * that tool owns the checkout, so this tooling never removes it. An adopted
+ * record carries schema version 2, which tooling older than adoption rejects
+ * instead of taking the checkout for its own. A main checkout has no record
+ * and keeps the normal behavior.
  */
 
-/** @typedef {Readonly<{ maiaHome: string; name: string; portSlot: number; profile: string; schemaVersion: 1 }>} Isolation */
+/** @typedef {Readonly<{ adopted?: true; maiaHome: string; name: string; portSlot: number; profile: string; schemaVersion: 1 | 2 }>} Isolation */
 /**
  * `anchors` are the folders the user or system configured, which hold the
  * profile's folders below them: the state home (XDG_STATE_HOME, or HOME on
@@ -45,38 +53,43 @@ export const developmentProfilePattern =
   /^dev-[a-z0-9][a-z0-9-]*-[0-9a-f]{6}$/u;
 
 /**
- * The Git administrative directory of a linked worktree, named by the
- * worktree's `.git` file; undefined for a main checkout or a non-Git
- * directory.
- * @param {string} root
- */
-const worktreeAdministrativeDirectory = (root) => {
-  const marker = join(root, ".git");
-  if (!existsSync(marker) || !lstatSync(marker).isFile()) return;
-  const line = readFileSync(marker, "utf8")
-    .split("\n")
-    .find((entry) => entry.startsWith("gitdir: "));
-  return line === undefined
-    ? undefined
-    : resolve(root, line.slice("gitdir: ".length).trim());
-};
-
-/**
- * The record lives beside Git's own per-worktree metadata: `git clean -fdx`
- * or removing `.cache/` keeps it, and `git worktree remove` deletes it with
- * the worktree.
+ * The record lives beside Git's own per-worktree metadata, in the Git folder
+ * a linked worktree's `.git` file names: `git clean -fdx` or removing
+ * `.cache/` keeps it, and `git worktree remove` deletes it with the worktree.
+ * A main checkout or a directory outside Git has none.
  * @param {string} root
  */
 export const isolationPath = (root) => {
-  const directory = worktreeAdministrativeDirectory(root);
-  return directory === undefined
-    ? undefined
-    : join(directory, "maia-dev-isolation.json");
+  const directories = gitDirectories(root);
+  return directories?.linked === true
+    ? join(directories.own, isolationRecord)
+    : undefined;
 };
 
+const maiaHomeBelow = join(".cache", "dev", "maia-home");
+
 /** @param {string} root */
-export const isolatedMaiaHome = (root) =>
-  join(root, ".cache", "dev", "maia-home");
+export const isolatedMaiaHome = (root) => join(root, maiaHomeBelow);
+
+/**
+ * Whether a record's MAIA_HOME is this checkout's, also when `create` wrote it
+ * through a link to the checkout (macOS `/tmp`).
+ * @param {unknown} maiaHome @param {string} root
+ */
+const isOwnMaiaHome = (maiaHome, root) => {
+  if (maiaHome === isolatedMaiaHome(root)) return true;
+  if (typeof maiaHome !== "string" || !maiaHome.endsWith(sep + maiaHomeBelow)) {
+    return false;
+  }
+  try {
+    return (
+      realpathSync(maiaHome.slice(0, -maiaHomeBelow.length)) ===
+      realpathSync(root)
+    );
+  } catch {
+    return false;
+  }
+};
 
 /** @param {string} name */
 export const assertWorktreeName = (name) => {
@@ -108,22 +121,30 @@ const validateIsolation = (value, root) => {
     typeof value === "object" && value !== null
       ? /** @type {Record<string, unknown>} */ (value)
       : {};
-  const { maiaHome, name, profile, schemaVersion } = record;
+  const { adopted, maiaHome, name, profile, schemaVersion } = record;
   const portSlot = record.portSlot ?? hashedPortSlot(root);
   if (
-    schemaVersion !== 1 ||
+    (schemaVersion !== 1 && schemaVersion !== 2) ||
+    (schemaVersion === 2) !== (adopted === true) ||
     !isPortSlot(portSlot) ||
     typeof name !== "string" ||
     !worktreeNamePattern.test(name) ||
     typeof profile !== "string" ||
     !developmentProfilePattern.test(profile) ||
-    maiaHome !== isolatedMaiaHome(root)
+    !isOwnMaiaHome(maiaHome, root)
   ) {
     throw new Error(
-      `The dev isolation of ${root} is invalid; recreate the worktree with pnpm dev:worktree.`,
+      `The dev isolation of ${root} is invalid; recreate the worktree with pnpm dev:worktree, or, in a worktree another tool made, delete ${String(isolationPath(root))} and run the command again.`,
     );
   }
-  return { maiaHome, name, portSlot, profile, schemaVersion };
+  return {
+    ...(adopted === true ? { adopted } : {}),
+    maiaHome: isolatedMaiaHome(root),
+    name,
+    portSlot,
+    profile,
+    schemaVersion,
+  };
 };
 
 /**
@@ -155,34 +176,114 @@ export const readIsolation = (root) => {
 
 /**
  * The port block of any checkout: a dev worktree's recorded slot, otherwise
- * the slot hashed from its path.
+ * the slot its first dev command records (`checkoutPortSlot`).
  * @param {string} root
  */
-export const checkoutPorts = (root) =>
-  portBlock(readIsolation(root)?.portSlot ?? hashedPortSlot(root));
+export const checkoutPorts = (root) => portBlock(checkoutPortSlot(root));
 
-/** @param {string} root @param {Readonly<{ name: string; portSlot?: number; profile: string }>} identity */
-export const writeIsolation = (root, { name, portSlot, profile }) => {
-  const path = isolationPath(root);
-  if (path === undefined) {
+const profileRegistry = "maia-dev-profiles";
+
+/**
+ * Writes the record, and registers the profile in the clone's shared Git
+ * folder with the place of the worktree's own one (`orphanProfiles`).
+ * @param {string} root @param {Readonly<{ adopted?: true; name: string; portSlot?: number; profile: string }>} identity
+ */
+export const writeIsolation = (root, identity) => {
+  const directories = gitDirectories(root);
+  if (directories?.linked !== true) {
     throw new Error(`${root} is not a linked Git worktree.`);
   }
+  const { own, shared } = directories;
+  const schemaVersion = identity.adopted === true ? 2 : 1;
   const isolation = ensureMaiaHome(
     validateIsolation(
-      {
-        maiaHome: isolatedMaiaHome(root),
-        name,
-        portSlot,
-        profile,
-        schemaVersion: 1,
-      },
+      { ...identity, maiaHome: isolatedMaiaHome(root), schemaVersion },
       root,
     ),
   );
-  writeFileSync(path, `${JSON.stringify(isolation, undefined, 2)}\n`, {
-    mode: 0o600,
-  });
+  const path = join(own, isolationRecord);
+  const draft = `${path}.${String(process.pid)}`;
+  const record = `${JSON.stringify(isolation, undefined, 2)}\n`;
+  writeFileSync(draft, record, { mode: 0o600 });
+  renameSync(draft, path);
+  mkdirSync(join(shared, profileRegistry), { recursive: true });
+  writeFileSync(
+    join(shared, profileRegistry, isolation.profile),
+    `${relative(shared, own)}\n`,
+  );
   return isolation;
+};
+
+/** A worktree name from the directory another tool gave it. @param {string} root */
+const adoptedName = (root) =>
+  basename(realpathSync(root))
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9-]+/gu, "-")
+    .replace(/^-+/u, "")
+    .slice(0, 40) || "worktree";
+
+/**
+ * The isolation of a linked worktree, with its MAIA_HOME in place. In a
+ * worktree another tool made (`git worktree add`, an editor, an agent
+ * harness) the first command that needs it writes it, under a lock so two
+ * first commands agree on one profile. No Maia command in a linked worktree
+ * then reaches the user's default Node or ~/.maia. A main checkout or a
+ * directory outside Git has none.
+ * @param {string} root @returns {Isolation | undefined}
+ */
+export const ensureIsolation = (root) => {
+  const directories = gitDirectories(root);
+  if (directories?.linked !== true) return;
+  const existing = readIsolation(root);
+  if (existing !== undefined) return ensureMaiaHome(existing);
+  const name = adoptedName(root);
+  const portSlot = checkoutPortSlot(root);
+  return withLock(
+    join(directories.own, "maia-dev-isolation.lock"),
+    () =>
+      readIsolation(root) ??
+      writeIsolation(root, {
+        adopted: true,
+        name,
+        portSlot,
+        profile: createProfileName(name),
+      }),
+  );
+};
+
+/** @param {string} root @param {string} profile */
+export const forgetProfile = (root, profile) => {
+  const shared = gitDirectories(root)?.shared;
+  if (shared === undefined) return;
+  rmSync(join(shared, profileRegistry, profile), { force: true });
+};
+
+/**
+ * The dev profiles this clone registered that no worktree names any more: Git
+ * deleted the worktree's own folder with it, or the folder's record names
+ * another profile. Their Node data lies outside the worktree, so nothing else
+ * removes it. An entry that names no place inside the shared folder, or that
+ * this cannot read, stays.
+ * @param {string} root @returns {ReadonlyArray<string>}
+ */
+export const orphanProfiles = (root) => {
+  const shared = gitDirectories(root)?.shared;
+  const registry = join(shared ?? "", profileRegistry);
+  if (shared === undefined || !existsSync(registry)) return [];
+  return readdirSync(registry).filter((profile) => {
+    if (!developmentProfilePattern.test(profile)) return false;
+    try {
+      const place = readFileSync(join(registry, profile), "utf8").trim();
+      if (isAbsolute(place) || place.startsWith("..")) return false;
+      const record = join(shared, place, isolationRecord);
+      return !(
+        existsSync(record) &&
+        readFileSync(record, "utf8").includes(`"${profile}"`)
+      );
+    } catch {
+      return false;
+    }
+  });
 };
 
 /**
@@ -195,7 +296,10 @@ export const writeIsolation = (root, { name, portSlot, profile }) => {
 export const isolatedEnvironment = (isolation, environment) =>
   isolation === undefined
     ? { ...environment }
-    : { ...environment, ["MAIA_HOME"]: isolation.maiaHome };
+    : {
+        ...developmentRuntime(environment),
+        ["MAIA_HOME"]: isolation.maiaHome,
+      };
 
 /**
  * The CLI's environment in a dev worktree: its MAIA_HOME, and the dev Node
@@ -218,6 +322,51 @@ const effectiveUserIdentity = () =>
   typeof process.getuid === "function"
     ? String(process.getuid())
     : userInfo().username;
+
+/**
+ * The folder the OS gives this user for runtime files, whatever the shell
+ * names: the one systemd-logind makes on Linux, the per-user temporary folder
+ * on macOS; undefined where the OS has none. Tests stand in their own.
+ */
+export const userRuntime = {
+  /** @returns {string | undefined} */
+  anchor: () => {
+    if (osAnchor.length === 0) osAnchor.push(readOsAnchor());
+    return osAnchor[0];
+  },
+};
+
+/** The OS's answer, asked once. @type {Array<string | undefined>} */
+const osAnchor = [];
+
+const readOsAnchor = () => {
+  if (process.platform === "linux") {
+    const folder = `/run/user/${effectiveUserIdentity()}`;
+    return isOwnRealDirectory(folder) ? folder : undefined;
+  }
+  const answer = spawnSync("/usr/bin/getconf", ["DARWIN_USER_TEMP_DIR"], {
+    encoding: "utf8",
+  });
+  const folder = answer.status === 0 ? answer.stdout.trim() : "";
+  return isAbsolute(folder) ? folder : undefined;
+};
+
+/**
+ * A Node keeps its instance lock under the runtime folder its environment
+ * names (XDG_RUNTIME_DIR on Linux, else TMPDIR), so two shells that differ in
+ * it would run two Nodes of one profile on one database, and a command in one
+ * would take the other's Node for stopped. Dev tooling starts and looks up a
+ * dev profile's Node under the user's own folder instead.
+ * @param {Readonly<NodeJS.ProcessEnv>} [environment]
+ * @returns {NodeJS.ProcessEnv}
+ */
+export const developmentRuntime = (environment = process.env) => {
+  const anchor = userRuntime.anchor();
+  const variable = process.platform === "linux" ? "XDG_RUNTIME_DIR" : "TMPDIR";
+  return anchor === undefined
+    ? { ...environment }
+    : { ...environment, [variable]: anchor };
+};
 
 /**
  * The folder that holds the Node's runtime root: XDG_RUNTIME_DIR on Linux,
@@ -361,6 +510,32 @@ export const nodeState = (runtimeDirectory) => {
   return existsSync(join(runtimeDirectory, "instance.lock"))
     ? { state: "unknown" }
     : { state: "stopped" };
+};
+
+/**
+ * The folders of a dev profile, its runtime under the user's own folder
+ * (`developmentRuntime`).
+ * @param {string} profile @param {Readonly<NodeJS.ProcessEnv>} [environment]
+ */
+export const developmentDirectories = (profile, environment = process.env) =>
+  profileDirectories(profile, developmentRuntime(environment));
+
+/**
+ * Whether a dev profile's Node runs: in `runtime`, the folder dev tooling
+ * looked up, else in the one this shell names, where a Node started by hand,
+ * or before dev tooling named the folder, still holds its lock.
+ * @param {string} profile @param {string} runtime
+ * @param {Readonly<NodeJS.ProcessEnv>} [environment]
+ */
+export const developmentNodeState = (
+  profile,
+  runtime,
+  environment = process.env,
+) => {
+  const state = nodeState(runtime);
+  return state.state === "stopped"
+    ? nodeState(profileDirectories(profile, environment).runtime)
+    : state;
 };
 
 /** @param {string} path */

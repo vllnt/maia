@@ -41,6 +41,7 @@ const guardLine = (guard: ProjectGuard): string =>
     `revision=${guard.revision}`,
     ...limitCells(guard.limits),
     ...grantCells(guard.approvalGrants),
+    `browserNetwork=${guard.browserNetwork}`,
   ].join("\t");
 
 /**
@@ -55,6 +56,7 @@ const previewLines = (result: ProjectGuardPreviewResult): string =>
       "proposed",
       ...limitCells(result.limits),
       ...grantCells(result.approvalGrants),
+      `browserNetwork=${result.browserNetwork}`,
       `command=${result.commandId}`,
       `expires=${result.expiresAt}`,
     ].join("\t"),

@@ -130,10 +130,13 @@ const portRange = Schema.String.check(
  */
 const TURN_ATTACHMENT_MAXIMUM_BYTES = 524_288;
 const DEFAULT_TURN_ATTACHMENT_TYPES =
-  "image/gif,image/jpeg,image/png,image/webp";
+  "image/gif,image/jpeg,image/png,image/svg+xml,image/webp,text/html";
+const TURN_ATTACHMENT_TYPE = String.raw`(?:image\/(?:gif|jpeg|png|svg\+xml|webp)|text\/html)`;
 /** A comma list, as the TOML reader has no list: at least one listed type, each one a known type. */
-const TURN_ATTACHMENT_TYPES_PATTERN =
-  /^ *image\/(?:gif|jpeg|png|webp)(?: *, *image\/(?:gif|jpeg|png|webp))* *$/u;
+const TURN_ATTACHMENT_TYPES_PATTERN = new RegExp(
+  `^ *${TURN_ATTACHMENT_TYPE}(?: *, *${TURN_ATTACHMENT_TYPE})* *$`,
+  "u",
+);
 
 const turnAttachmentTypes = Schema.String.check(
   Schema.isBetweenLength(1, 256),
@@ -142,7 +145,7 @@ const turnAttachmentTypes = Schema.String.check(
   Schema.annotate({
     default: DEFAULT_TURN_ATTACHMENT_TYPES,
     description:
-      "The media types a turn may carry as attachments, as a comma list of `image/gif`, `image/jpeg`, `image/png` and `image/webp`.",
+      "The media types a turn may carry as attachments, as a comma list of `image/gif`, `image/jpeg`, `image/png`, `image/svg+xml`, `image/webp` and `text/html`.",
   }),
   Schema.withDecodingDefaultTypeKey(
     Effect.succeed(DEFAULT_TURN_ATTACHMENT_TYPES),

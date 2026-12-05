@@ -51,6 +51,7 @@ import {
   type RoutineTriggerCall,
   type RoutineTriggerCallOutcome,
   SESSION_COMMAND_REFUSED_ERROR_CODE,
+  SESSION_DEFAULT_STALE_ERROR_CODE,
   SESSION_DETACHED_ERROR_CODE,
   SESSION_GUARD_ERROR_CODES,
   SESSION_PAUSED_ERROR_CODE,
@@ -130,6 +131,7 @@ import {
   type ParsedRequest,
   protocolIncompatibleResponse,
   type SessionCredentialRequestExecutor,
+  withWorkerRole,
 } from "./request/index.js";
 import { makeNodeApiWorkers } from "./workers.js";
 
@@ -328,6 +330,13 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   ["approval_pending_limit", 429],
   ["approval_request_changed", 409],
   ["authentication_failed", 401],
+  ["browser_action_failed", 422],
+  ["browser_limit_reached", 429],
+  ["browser_navigation_blocked", 403],
+  ["browser_not_installed", 503],
+  ["browser_not_open", 409],
+  ["browser_ref_not_found", 409],
+  ["browser_unavailable", 503],
   ["command_not_implemented", 404],
   // A request the Node understood and refuses for the state of its target,
   // such as a diff of a Session that has no worktree: never a server fault.
@@ -341,9 +350,14 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   ["saturated", 429],
   ["secret_already_set", 409],
   ["secret_answer_refused", 422],
+  ["secret_not_set", 404],
+  ["secret_origin_refused", 422],
   ["secret_preview_changed", 409],
   ["secret_preview_expired", 409],
+  ["secret_reference_invalid", 409],
   ["secret_request_limit", 429],
+  ["secret_session_refused", 403],
+  ["secret_unbound", 409],
   ["storage_conflict", 409],
   ["turn_attachment_refused", 422],
   ["turn_not_queued", 409],
@@ -354,6 +368,7 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   [MANAGER_EXISTS_ERROR_CODE, 409],
   [PROTOCOL_INCOMPATIBLE_ERROR_CODE, 426],
   [SESSION_COMMAND_REFUSED_ERROR_CODE, 403],
+  [SESSION_DEFAULT_STALE_ERROR_CODE, 409],
   [SESSION_DETACHED_ERROR_CODE, 409],
   [SESSION_GUARD_ERROR_CODES.maxDepth, 429],
   [SESSION_GUARD_ERROR_CODES.maxLeasesPerSession, 429],
@@ -728,13 +743,15 @@ const executeCoordinatorTool = (
   )
     return Effect.fail(coordinatorDenied(payload.method));
   const driven = coordinatorDrivenTarget(payload);
-  if (driven === undefined) return context.input.executeRequest(request, token);
+  const run = () =>
+    context.input.executeRequest(withWorkerRole(request), token);
+  if (driven === undefined) return run();
   const { guardCoordinatedSession } = context.input;
   return (
     guardCoordinatedSession === undefined
       ? Effect.fail(coordinatorDenied(payload.method))
       : guardCoordinatedSession(driven)
-  ).pipe(Effect.flatMap(() => context.input.executeRequest(request, token)));
+  ).pipe(Effect.flatMap(run));
 };
 
 /** A coordinator's answer to an approval runs under its Project's grant, never as a person's. */

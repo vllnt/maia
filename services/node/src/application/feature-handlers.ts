@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type {
   LocalNodeRequestPayload,
@@ -8,15 +10,17 @@ import {
   type MaiaFeatureNodeHandler,
   type MaiaFeatureNodeHandlerMethod,
 } from "@maiaos/protocol/feature-registry";
-import { Effect } from "effect";
+import { Effect, Queue } from "effect";
 
 import { executeAgentsRequest } from "../agents/index.js";
 import { executeApprovalRequest } from "../approval/index.js";
 import { executeBoardRequest } from "../board/index.js";
+import { executeBrowserRequest } from "../browser/index.js";
 import {
   connectionAccountsDirectory,
   type ConnectionRequest,
   executeConnectionRequest,
+  startHarnessAutoUpdate,
 } from "../connection/index.js";
 import {
   adoptionGuardOf,
@@ -32,8 +36,11 @@ import {
   attemptPlacementRequestDigest,
   sessionPlacementRequestDigest,
 } from "../execution/storage/index.js";
-import { executeGithubRequest } from "../github/index.js";
-import { executeGoalRequest } from "../goal/index.js";
+import {
+  executeGithubRequest,
+  type GithubRequestServices,
+} from "../github/index.js";
+import { executeGoalRequest, type GoalSteer } from "../goal/index.js";
 import {
   executeHarnessRequest,
   type HarnessRequestServices,
@@ -57,15 +64,19 @@ import { executePresentationRequest } from "../presentation/index.js";
 import { executePrincipalRequest } from "../principal/index.js";
 import { executeProjectInstructionsRequest } from "../project-instructions/index.js";
 import { executeProjectKnowledgeRequest } from "../project-knowledge/index.js";
+import { executeProjectPageRequest } from "../project-page/index.js";
 import {
   executeProjectMetadataRequest,
   executeProjectWorkspaceContainerRequest,
   executeProjectWorkspaceRequest,
 } from "../project-workspace/application/index.js";
+import { discoverProjects } from "../project-workspace/discovery/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import { executeProviderRequest } from "../provider/index.js";
 import { executeReachRequest } from "../reach/index.js";
 import { executeReferenceRequest } from "../reference/index.js";
+import { sshRemoteCommand } from "../remote/command/index.js";
+import { remotePlatformLayer } from "../remote/index.js";
 import {
   executeRemoteNodeRequest,
   type RemoteNodeRequest,
@@ -89,6 +100,13 @@ import {
   confirmationOfSentCommand,
   executeSessionCommandRequest,
 } from "../session/command/index.js";
+import { startKeptAnswers } from "../session/kept-answer/index.js";
+import { startParentWakes } from "../session/parent-wake/application/index.js";
+import {
+  makeBridgeChildReader,
+  startRemoteChildWakes,
+} from "../session/parent-wake/remote/index.js";
+import { queueSelfWake } from "../session/self-wake/index.js";
 import { executeSpawnCapsRequest } from "../session/spawn-caps/index.js";
 import { executeSupervisionRequest } from "../session/supervision/index.js";
 import {
@@ -152,6 +170,16 @@ const sessionRuntime = (services: ControlServices) => ({
     : { stateDirectory: services.stateDirectory }),
 });
 
+/** What a Session's launch writes: its worktree and the synced Skills it gets. */
+const sessionFilesOf = (services: ControlServices) => ({
+  ...(services.sessionWorktrees === undefined
+    ? {}
+    : { worktrees: services.sessionWorktrees }),
+  ...(services.skillsSync === undefined
+    ? {}
+    : { syncedSkills: services.skillsSync.sessionSkills }),
+});
+
 export const sessionRequestServices = (
   services: ControlServices,
   inspector: RepositoryInspector["Service"],
@@ -177,9 +205,8 @@ export const sessionRequestServices = (
   ...(services.providerPools === undefined
     ? {}
     : { providerPools: services.providerPools }),
-  ...(services.sessionWorktrees === undefined
-    ? {}
-    : { worktrees: services.sessionWorktrees }),
+  queueWake: (sessionId) => queueSelfWake(services, sessionId),
+  ...sessionFilesOf(services),
 });
 
 type SessionControlRequest = Parameters<typeof executeSessionRequest>[1];
@@ -220,6 +247,45 @@ export const turnRequestServices = (
   ...(services.pi === undefined ? {} : { pi: services.pi }),
 });
 
+/**
+ * Wakes an opted-in parent Session each time a turn of one of its children
+ * ends (SELF-3), for the life of the caller's scope: through the same turn
+ * path as every client, after each journal commit. The Node reads a child
+ * on another Node over the bridge its registered Node opens (row 15), and a
+ * read that finds a wake nudges the sender.
+ */
+export const startParentWake = (services: ControlServices) =>
+  Effect.gen(function* () {
+    const nudges = yield* Queue.dropping<true>(1);
+    const reader = yield* makeBridgeChildReader({
+      hostLayer: sshRemoteCommand,
+      platform: remotePlatformLayer,
+      store: services.database.remoteNodes,
+    });
+    yield* Effect.forkScoped(
+      startParentWakes(
+        { ...turnRequestServices(services), database: services.database },
+        services.database.observationCommits,
+        Queue.take(nudges),
+      ),
+    );
+    yield* Effect.forkScoped(
+      startRemoteChildWakes(
+        { database: services.database, reader },
+        Queue.offer(nudges, true).pipe(Effect.asVoid),
+      ),
+    );
+  });
+
+/** Hands a person's answer to a kept question its worker did not ask again to the Session, for the life of the Node's scope. */
+export const startKeptAnswerDelivery = (services: ControlServices) =>
+  Effect.forkScoped(
+    startKeptAnswers(
+      { ...turnRequestServices(services), database: services.database },
+      services.database.observationCommits,
+    ),
+  ).pipe(Effect.asVoid);
+
 /** Session commands read the Session's reported harness version beside what a turn needs. */
 const executeSessionCommandControlRequest = (
   services: ControlServices,
@@ -251,6 +317,22 @@ const pauseInterrupt =
         }),
       ),
     );
+
+/**
+ * Hands a Session's running turn the goal a person or its parent changed,
+ * through its executor's native steer, once per command ID. A Session with
+ * no executor, no running turn or nothing due gets nothing; its next turn
+ * leads with the goal.
+ */
+export const goalSteer =
+  ({ database, executors }: ControlServices): GoalSteer =>
+  (input) =>
+    Effect.gen(function* () {
+      const { session } = yield* database.showSession(input.sessionId);
+      if (session.executor === undefined || executors === undefined) return;
+      const runtime = yield* executors.runtime(session.executor.kind);
+      yield* runtime.steerTurnContext?.(input) ?? Effect.void;
+    });
 
 const executeTurnControlRequest = (
   services: ControlServices,
@@ -396,6 +478,10 @@ const connectionServices = (services: ControlServices) => {
     },
   };
 };
+
+/** Keeps each CLI whose policy is `auto` current, for the life of the caller's scope. */
+export const startConnectionUpkeep = (services: ControlServices) =>
+  startHarnessAutoUpdate(connectionServices(services));
 
 export const executeConnectionControlRequest = (
   services: ControlServices,
@@ -626,31 +712,41 @@ const rejectUnavailableTerminalControlRequest = (
     `The live Terminal method ${request.method} is not release-enabled by this node.`,
   );
 
-/** GitHub Connections keep each App key in its own root beside the accounts' roots. */
+/**
+ * What a GitHub request reaches: GitHub Connections keep each App key in its
+ * own root beside the accounts' roots, and a host link's summary comes from
+ * the Workspace code host read. None without a state directory.
+ */
+export const githubRequestServicesOf = (
+  services: ControlServices,
+): GithubRequestServices | undefined =>
+  services.stateDirectory === undefined
+    ? undefined
+    : {
+        accountsDirectory: connectionAccountsDirectory(services.stateDirectory),
+        ...(services.codeHostListing === undefined
+          ? {}
+          : { codeHost: services.codeHostListing }),
+        database: services.database,
+        ...(services.githubHost === undefined
+          ? {}
+          : { host: services.githubHost }),
+        profile: services.profile,
+        ...(services.secrets === undefined
+          ? {}
+          : { secrets: services.secrets }),
+      };
+
 const executeGithubControlRequest = (
   services: ControlServices,
   request: FeatureControlRequest<"github">,
   context: LocalControlCommandContext,
-) =>
-  services.stateDirectory === undefined
+) => {
+  const github = githubRequestServicesOf(services);
+  return github === undefined
     ? unavailable("This Node has no state directory for GitHub App keys.")
-    : executeGithubRequest(
-        {
-          accountsDirectory: connectionAccountsDirectory(
-            services.stateDirectory,
-          ),
-          database: services.database,
-          ...(services.githubHost === undefined
-            ? {}
-            : { host: services.githubHost }),
-          profile: services.profile,
-          ...(services.secrets === undefined
-            ? {}
-            : { secrets: services.secrets }),
-        },
-        request,
-        context.invocationCredential,
-      );
+    : executeGithubRequest(github, request, context.invocationCredential);
+};
 
 /** The Node API answers `node.status` and `node.shutdown` before control dispatch, which never reaches this row. */
 const executeNodeStatusControlRequest = () =>
@@ -677,11 +773,28 @@ const runConfirmedProposal = (
         }).pipe(Effect.provideService(RepositoryInspector, inspector));
   return (request: LocalNodeRequestPayload) =>
     Effect.flatMap(run(request), (result) => {
-      const confirmation = confirmationOfSentCommand(result);
+      const confirmation =
+        confirmationOfSentCommand(result) ?? confirmationOfSuccessor(result);
       return confirmation === undefined
         ? Effect.succeed(result)
         : run(confirmation);
     });
+};
+
+/**
+ * The confirmation of a fork or switch preview a person approved: a Session
+ * proposed it, and the person's preview is what they confirm.
+ */
+const confirmationOfSuccessor = (
+  result: LocalNodeSuccessResult,
+): LocalNodeRequestPayload | undefined => {
+  if (result.method === "session.fork.preview") {
+    const { method, path, proposal, ...parameters } = result;
+    return { method: "session.fork.confirm", parameters };
+  }
+  if (result.method !== "session.switch.preview") return undefined;
+  const { method, path, proposal, ...parameters } = result;
+  return { method: "session.switch.confirm", parameters };
 };
 
 /**
@@ -701,6 +814,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
       context.invocationCredential,
     ),
+  browser: (services, request, context) =>
+    executeBrowserRequest(services, request, context.invocationCredential),
   connection: executeConnectionControlRequest,
   container: (services, request) =>
     executeProjectWorkspaceContainerRequest(services.database, request),
@@ -715,6 +830,7 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
         database: services.database,
         interruptTurn: pauseInterrupt(services),
         profile: services.profile,
+        steerGoal: goalSteer(services),
       },
       request,
       context.invocationCredential,
@@ -750,6 +866,14 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     executePresentationRequest(services, request, context.invocationCredential),
   principal: (services, request, context) =>
     executePrincipalRequest(services, request, context.invocationCredential),
+  projectDiscovery: (services, request) =>
+    discoverProjects(
+      {
+        home: homedir(),
+        registeredRootKeys: services.database.listRepositoryRootKeys(),
+      },
+      request.parameters,
+    ).pipe(Effect.provide(NodeFileSystem.layer)),
   projectGuard: (services, request) =>
     executeProjectGuardRequest(services.database, request),
   projectInstructions: (services, request, context) =>
@@ -769,6 +893,15 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     ),
   projectMetadata: (services, request) =>
     executeProjectMetadataRequest(services.database, request),
+  projectPage: (services, request, context) =>
+    executeProjectPageRequest(
+      {
+        client: showAuthenticatedClientContext(services.profile),
+        database: services.database,
+      },
+      request,
+      context.invocationCredential,
+    ),
   projectWorkspace: (services, request) =>
     executeProjectWorkspaceRequest(services.database, request),
   provider: executeProviderControlRequest,
@@ -808,6 +941,13 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
       context.invocationCredential,
     ),
+  sessionTools: () =>
+    Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "A Session reads its tools with its own Session credential; this Node has no operator view of them.",
+      ),
+    ),
   skillsSync: (services, request, context) =>
     executeSkillsSyncRequest(services, request, context.invocationCredential),
   teamWorkspace: (services, request) =>
@@ -820,6 +960,18 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   voice: executeVoiceControlRequest,
   webhooks: (services, request, context) =>
     executeWebhooksRequest(services, request, context.invocationCredential),
+  workspaceCodeHost: ({ codeHostListing }, request) => {
+    if (codeHostListing === undefined)
+      return unavailable("Code host reads are unavailable on this Node.");
+    switch (request.method) {
+      case "workspace.code-host.access.show":
+        return codeHostListing.accessShow(request.parameters);
+      case "workspace.code-host.issues.list":
+        return codeHostListing.issues(request.parameters);
+      case "workspace.code-host.pull-requests.list":
+        return codeHostListing.pullRequests(request.parameters);
+    }
+  },
   workspaceGit: ({ sessionWorktrees }, request) => {
     if (sessionWorktrees === undefined)
       return unavailable("Workspace Git reads are unavailable on this Node.");

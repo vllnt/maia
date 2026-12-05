@@ -13,6 +13,13 @@
     "macOS": {
       "entitlements": "Entitlements.plist",
       "signingIdentity": null
+    },
+    "resources": {
+      "target/node-bundle/manifest.json": "node-bundle/manifest.json",
+      "target/node-bundle/release.tar.gz": "node-bundle/release.tar.gz",
+      "target/node-bundle/runtime/node": "node-bundle/runtime/node",
+      "target/node-bundle/installer/maia-node.mjs": "node-bundle/installer/maia-node.mjs",
+      "target/node-bundle/installer/maia-node-main.mjs": "node-bundle/installer/maia-node-main.mjs"
     }
   }
 }

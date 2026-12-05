@@ -84,6 +84,56 @@ describe("the TLS proxy of the dev server", () => {
   });
 });
 
+/** The headers a path gets: every entry that names it, the last one winning per header, as Next applies them. */
+const headersOf = async (config: NextConfig, path: string) => {
+  const routes = (await config.headers?.()) ?? [];
+  return new Map(
+    routes
+      .filter(({ source }) => source === "/:path*" || source === path)
+      .flatMap(({ headers }) => headers)
+      .map(({ key, value }) => [key, value] as const),
+  );
+};
+
+describe("the headers of the preview frame's document", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("lets the app frame its own origin and nothing else", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const config = await loadConfig();
+    expect(await policyOf(config)).toContain("; frame-src 'self';");
+    expect(await policyOf(config)).toContain("frame-ancestors 'none'");
+  });
+
+  it("gives the frame document its own policy, after the one every route gets", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const config = await loadConfig();
+    const routes = (await config.headers?.()) ?? [];
+    expect(routes.map(({ source }) => source)).toEqual([
+      "/:path*",
+      "/html-preview/frame.html",
+    ]);
+    const frame = await headersOf(config, "/html-preview/frame.html");
+    expect(frame.get("Content-Security-Policy")).toBe(
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts",
+    );
+    expect(frame.get("X-Frame-Options")).toBe("SAMEORIGIN");
+    expect(frame.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(frame.get("Referrer-Policy")).toBe("no-referrer");
+  });
+
+  it("leaves every other path, the preview tab's too, with the app's policy", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const config = await loadConfig();
+    const page = await headersOf(config, "/html-preview");
+    expect(page.get("Content-Security-Policy")).toBe(await policyOf(config));
+    expect(page.get("X-Frame-Options")).toBe("DENY");
+    expect(page.get("Cross-Origin-Opener-Policy")).toBe("same-origin");
+  });
+});
+
 describe("the dist directory of the dev server", () => {
   afterEach(() => {
     vi.unstubAllEnvs();

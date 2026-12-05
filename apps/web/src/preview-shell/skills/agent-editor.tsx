@@ -14,8 +14,8 @@ import {
   PRIMARY,
   ROW_TEXT,
   shortId,
-  TONE_TEXT,
 } from "../settings";
+import { TONE_TEXT } from "../settings";
 
 import { type HeldText, kib, type Read } from "./levels";
 import type { FlowControls } from "./model";
@@ -79,7 +79,7 @@ const InstructionField = ({
           className={cn(
             META_TEXT,
             "tabular-nums",
-            over ? TONE_TEXT.failed : MUTED,
+            over ? TONE_TEXT.broken : MUTED,
           )}
         >
           {kib(editor.draftBytes)}/{kib(editor.limitBytes)} KiB

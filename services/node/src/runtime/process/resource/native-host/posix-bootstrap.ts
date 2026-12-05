@@ -334,13 +334,28 @@ const listenHelper = (
     });
   });
 
+/**
+ * The helper's cgroup membership: the subgroup it joined (`joinHelperCgroup`
+ * checked that), or else the Node's own, which it inherits. The Node reads its
+ * own membership, because a host that mounts `/proc` with `hidepid` hides the
+ * non-dumpable helper's entry from it.
+ */
+const helperMembership = (placement: string | undefined) =>
+  placement === undefined
+    ? FileSystem.FileSystem.use((fileSystem) =>
+        fileSystem.readFileString("/proc/self/cgroup"),
+      )
+    : Effect.succeed(`0::${placement}\n`);
+
 /** The Linux helper creates its trees beside its own cgroup. */
-const linuxContainment = (
-  processId: number,
-): Effect.Effect<ProcessTreeContainment | undefined> =>
-  FileSystem.FileSystem.use((fileSystem) =>
-    fileSystem.readFileString(`/proc/${String(processId)}/cgroup`),
-  ).pipe(
+export const linuxHelperContainment = (
+  placement?: string,
+): Effect.Effect<
+  ProcessTreeContainment | undefined,
+  never,
+  FileSystem.FileSystem
+> =>
+  helperMembership(placement).pipe(
     Effect.map((membership) => {
       const path = linuxCgroupParentFromMembership(membership);
       return path === undefined
@@ -359,7 +374,6 @@ const linuxContainment = (
         "maia.node.process_host.containment_unrecorded: the cgroup membership is unreadable",
       ).pipe(Effect.as(void 0)),
     ),
-    Effect.provide(NodeFileSystem.layer),
   );
 
 /**
@@ -373,7 +387,9 @@ const helperContainment = (
   const processId = child.pid;
   if (processId === undefined) return Effect.succeed(void 0);
   if (input.artifact.targetTriple.startsWith("linux-"))
-    return linuxContainment(processId);
+    return linuxHelperContainment(input.placement).pipe(
+      Effect.provide(NodeFileSystem.layer),
+    );
   return Effect.succeed(
     input.artifact.targetTriple === "darwin-arm64" &&
       input.request.owner.kind !== "interactive-terminal"

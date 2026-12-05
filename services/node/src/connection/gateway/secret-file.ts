@@ -366,6 +366,7 @@ export const makeGatewayFileSecretStore = (
         locate(accountsDirectory, ref).pipe(
           Effect.flatMap(({ name, root }) => readKeyFile(root, name)),
         ),
+      holdsNamedSecrets: false,
       maximumBytes: MAXIMUM_KEY_BYTES,
       put: (ref, value) =>
         putKey(accountsDirectory, ref, value).pipe(

@@ -86,7 +86,14 @@ const readEntry = (
     };
   });
 
-/** One skill's digest, from its files by relative path and digest. */
+/** One skill as the sync holds it: its folder, its files by relative path and digest, and its digest. */
+export type SharedSkill = {
+  readonly digest: string;
+  readonly directory: string;
+  readonly files: readonly FileDigest[];
+};
+
+/** One skill's folder, files and digest. */
 const readSkill = (folders: SkillsFolders, shared: string, name: string) =>
   Effect.gen(function* () {
     const { fileSystem } = folders;
@@ -104,17 +111,21 @@ const readSkill = (folders: SkillsFolders, shared: string, name: string) =>
       return yield* Effect.fail(
         unreadable(name, "its file count is outside the limits"),
       );
-    return skillDigestOf(files);
+    return {
+      digest: skillDigestOf(files),
+      directory,
+      files,
+    } satisfies SharedSkill;
   }).pipe(
     Effect.catchTag("PlatformError", (error) =>
       Effect.fail(storage("read")(error)),
     ),
   );
 
-/** The digest of every skill under `skills/`, by name. A missing folder holds none; a name that is not a skill name is not a skill. */
-export const readLocalSkills = (
+/** Every skill under `skills/`, by name. A missing folder holds none; a name that is not a skill name is not a skill. */
+export const readSharedSkills = (
   folders: SkillsFolders,
-): Effect.Effect<Digests, NodeRuntimeError> =>
+): Effect.Effect<ReadonlyMap<string, SharedSkill>, NodeRuntimeError> =>
   Effect.gen(function* () {
     const { fileSystem } = folders;
     if (!(yield* fileSystem.exists(sharedFolder(folders)))) return new Map();
@@ -129,17 +140,27 @@ export const readLocalSkills = (
           "The skills folder holds more skills than a set may carry.",
         ),
       );
-    const digests = yield* Effect.forEach(names.toSorted(), (name) =>
+    const skills = yield* Effect.forEach(names.toSorted(), (name) =>
       Effect.map(
         readSkill(folders, shared, name),
-        (digest) => [name, digest] as const,
+        (skill) => [name, skill] as const,
       ),
     );
-    return new Map(digests);
+    return new Map(skills);
   }).pipe(
     Effect.catchTag("PlatformError", (error) =>
       Effect.fail(storage("read")(error)),
     ),
+  );
+
+/** The digest of every skill under `skills/`, by name. */
+export const readLocalSkills = (
+  folders: SkillsFolders,
+): Effect.Effect<Digests, NodeRuntimeError> =>
+  Effect.map(
+    readSharedSkills(folders),
+    (skills) =>
+      new Map([...skills].map(([name, skill]) => [name, skill.digest])),
   );
 
 const blobPath = (root: string, digest: string) =>

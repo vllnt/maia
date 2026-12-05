@@ -115,7 +115,8 @@ describe("the Policy part", () => {
       { busy: true },
     );
     expect(markup).toContain('aria-busy="true"');
-    expect(markup.match(/ disabled=""/gu)?.length).toBe(3);
+    // Each choice also holds a hidden form radio, disabled with it.
+    expect(markup.match(/<button[^>]* disabled=""/gu)?.length).toBe(3);
   });
 
   it("notes an unreadable policy and a pause that wins, under the control", () => {

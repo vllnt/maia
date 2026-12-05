@@ -169,3 +169,32 @@ void test("session creation with until created stops at the Session: the Node se
     ["session.create"],
   );
 });
+
+void test("a create the protocol refuses reaches no Node and carries the rule it broke", async () => {
+  const requests: unknown[] = [];
+  const node = makeCliNodeOperations({
+    connector: scriptedConnector(
+      scriptedConnection(scriptedTransport(createsOnly, requests)),
+    ),
+    discoveryOptions: {},
+  });
+  const result = await runWithCliServices(
+    makeSessionClient(node).runSessions({
+      ...plan,
+      session: {
+        cwd: "/work/repo",
+        executor: "claude-code",
+        hostAuthority: true,
+        role: "orchestrator",
+      },
+    }),
+  );
+  assert.deepEqual(requests, []);
+  const [outcome] = result.ok ? result.value : [];
+  assert.equal(outcome?.stage, "refused");
+  assert.equal(outcome?.error?.code, "invalid_request");
+  assert.match(
+    outcome?.error?.message ?? "",
+    /^The Maia request failed runtime validation: Expected host authority .* in the worker role or as an orchestrator with an owner label; .* at \["parameters"\]\.$/u,
+  );
+});

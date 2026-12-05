@@ -13,15 +13,12 @@ import {
   Logger,
   Queue,
   Redacted,
-  Schedule,
   Scope,
-  Semaphore,
 } from "effect";
 import { constVoid } from "effect/Function";
 import { TestClock } from "effect/testing";
 import { afterAll, describe, expect, it } from "vitest";
 
-import { makeApprovalService } from "../../approval/index.js";
 import {
   failureDetailOf,
   makeNodeRuntimeError,
@@ -34,10 +31,6 @@ import {
 } from "../../testing/fake-gateway.js";
 import { makeLeakScan } from "../../testing/leak-scan.js";
 import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
-import {
-  insertSession,
-  openPortLeaseDatabase,
-} from "../../testing/port-lease-database.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type {
   ActivationPreparation,
@@ -62,10 +55,12 @@ import {
   codexSessionLaunch,
   codexWriteProfileArguments,
 } from "./session-launch.js";
+import { askingConversation, pendingIn } from "./testing/approval-fixture.js";
 import { GATEWAY_DRIVER_SOURCE } from "./testing/gateway-driver-source.js";
 import {
   activation,
   connection,
+  CREDENTIAL_FILE,
   directory,
   driverPath,
   type Harness,
@@ -329,7 +324,7 @@ describe("Codex app-server Session conversation", () => {
     expect(coding[coding.indexOf(instructions) - 1]).toBe("-c");
     expect(MAIA_WORKER_SKILL.instructions).toMatch(/^# Maia worker\n/u);
     expect(
-      [reading, optedOut, stale].flatMap((argv) =>
+      [optedOut, stale].flatMap((argv) =>
         argv.filter((value) => value.startsWith("developer_instructions=")),
       ),
     ).toEqual([]);
@@ -413,6 +408,16 @@ describe("Codex app-server Session conversation", () => {
     expect(launches.at(-1)?.argv).toContain(
       `shell_environment_policy.set.GIT_CONFIG_GLOBAL=${JSON.stringify(gitConfigFile)}`,
     );
+    expect(launches.at(-1)?.argv).toContain(
+      `shell_environment_policy.set.TMPDIR=${JSON.stringify(cache)}`,
+    );
+    expect(
+      launches
+        .at(-1)
+        ?.argv.find((argument) =>
+          argument.startsWith("permissions.maia-write.filesystem="),
+        ),
+    ).toContain('":minimal"="read",":slash_tmp"="deny",');
     expect(
       launches.flatMap((launch) =>
         launch.env.filter((name) => /^(?:GIT_|xcrun_db)/u.test(name)),
@@ -567,7 +572,7 @@ describe("Codex app-server Session conversation", () => {
     expect(launch.env).not.toHaveProperty("PORT");
   });
 
-  it("hands the real launch, never the discovery app-server or argv, the Session's own credential", async () => {
+  it("hands the real launch its credential file through the worker MCP entry, and no launch a MAIA_ variable (G1)", async () => {
     const { dependencies, harness } = await setup("happy");
     const minted: string[] = [];
     await Effect.runPromise(
@@ -579,10 +584,10 @@ describe("Codex app-server Session conversation", () => {
             sessionCredential: (sessionId) =>
               Effect.sync(() => {
                 minted.push(sessionId);
-                return Object.fromEntries([
-                  ["MAIA_NODE_ORIGIN", "http://127.0.0.1:41999"],
-                  ["MAIA_SESSION_CREDENTIAL", "c".repeat(43)],
-                ]);
+                return {
+                  credentialFile: CREDENTIAL_FILE,
+                  origin: "http://127.0.0.1:41999",
+                };
               }),
           },
         }),
@@ -597,25 +602,19 @@ describe("Codex app-server Session conversation", () => {
         (line) =>
           JSON.parse(line) as {
             readonly argv: readonly string[];
-            readonly credential?: string;
             readonly env: readonly string[];
-            readonly origin?: string;
           },
       );
     expect(launches).toHaveLength(2);
-    expect(launches[0]?.credential ?? undefined).toBeUndefined();
-    expect(launches[0]?.origin ?? undefined).toBeUndefined();
-    expect(launches[1]).toMatchObject({
-      credential: "c".repeat(43),
-      origin: "http://127.0.0.1:41999",
-    });
-    expect(launches.flatMap((launch) => launch.argv).join(" ")).not.toContain(
-      "c".repeat(43),
+    expect(launches[0]?.argv.join(" ")).not.toContain(CREDENTIAL_FILE);
+    expect(launches[1]?.argv.join(" ")).toContain(
+      `"--credential-file","${CREDENTIAL_FILE}","--origin","http://127.0.0.1:41999"`,
     );
-    expect(launches[1]?.env.filter((key) => key.startsWith("MAIA_"))).toEqual([
-      "MAIA_NODE_ORIGIN",
-      "MAIA_SESSION_CREDENTIAL",
-    ]);
+    expect(
+      launches.flatMap((launch) =>
+        launch.env.filter((key) => key.startsWith("MAIA_")),
+      ),
+    ).toEqual([]);
   });
 
   it("does not launch when its credential cannot be minted", async () => {
@@ -661,7 +660,7 @@ describe("Codex app-server Session conversation", () => {
     });
     expect(launch).not.toHaveProperty("readDenials");
     expect(launch.arguments_).toContain(
-      'permissions.maia-read.filesystem={":root"="deny",":minimal"="read","/usr/bin/codex"="read","/run/user/1000/maia/abc"="deny","/home/u/.maia/auth.json"="deny",":workspace_roots"={"."="read"}}',
+      'permissions.maia-read.filesystem={":root"="deny",":minimal"="read",":slash_tmp"="deny","/usr/bin/codex"="read","/run/user/1000/maia/abc"="deny","/home/u/.maia/auth.json"="deny",":workspace_roots"={"."="read"}}',
     );
   });
 
@@ -681,6 +680,7 @@ describe("Codex app-server Session conversation", () => {
       base: dependencies.environment,
       executable: "/usr/bin/codex",
       prefixArguments: [],
+      workerMcp: { args: ["mcp", "--worker"], command: "/bin/sh" },
     }).maximumMemoryBytes;
     expect(sandboxed).toBe(4 * 1024 * 1024 * 1024);
     expect(host).toBe(64 * 1024 * 1024 * 1024);
@@ -712,6 +712,7 @@ describe("Codex app-server Session conversation", () => {
       base: dependencies.environment,
       executable: "/usr/bin/codex",
       prefixArguments: [],
+      workerMcp: { args: ["mcp", "--worker"], command: "/bin/sh" },
     }).arguments_;
     expect(modelOverrides(worker(chosen))).toEqual(['model="model-large-1"']);
     expect(modelOverrides(host)).toEqual(['model="model-large-1"']);
@@ -798,6 +799,21 @@ describe("Codex app-server Session conversation", () => {
       method: "thread/resume",
       params: { threadId: "thread_saved" },
     });
+  });
+
+  it("resumes a thread whose history outgrows one exchange's bound", async () => {
+    const { value } = await withConversation(
+      "long-history",
+      (conversation) => Effect.succeed(conversation.binding),
+      {
+        request: {
+          kind: "resume",
+          runtimeSessionId: "thread_long",
+          runtimeThreadId: "thread_long",
+        },
+      },
+    );
+    expect(value.runtimeThreadId).toBe("thread_long");
   });
 });
 
@@ -1409,13 +1425,7 @@ describe("Codex Session on a gateway Connection", () => {
         Object.keys(launch.env).filter(
           (name) => !["HOME", "LANG", "LC_ALL", "PATH", "USER"].includes(name),
         ),
-      ).toEqual([
-        "TMPDIR",
-        "CODEX_HOME",
-        "MAIA_GATEWAY_API_KEY",
-        "MAIA_NODE_ORIGIN",
-        "MAIA_SESSION_CREDENTIAL",
-      ]);
+      ).toEqual(["TMPDIR", "CODEX_HOME", "MAIA_GATEWAY_API_KEY"]);
       expect(launch.argv).toEqual(
         expect.arrayContaining([
           `model_providers.maia-gateway.base_url="${fake.baseUrl}/v1"`,
@@ -1474,262 +1484,6 @@ describe("Codex Session on a gateway Connection", () => {
   });
 });
 
-/** A coding Session whose requests wait in the Node's real approval store. */
-const askingConversation = async (mode: string) => {
-  const { dependencies, harness } = await setup(mode);
-  const database = openPortLeaseDatabase();
-  insertSession(database, "session_codex");
-  const approvals = makeApprovalService({
-    database,
-    semaphore: Effect.runSync(Semaphore.make(1)),
-  });
-  return {
-    activation: { ...activation(harness.root), access: "write" as const },
-    approvals,
-    dependencies: { ...dependencies, approvals },
-    harness,
-  };
-};
-
-type Asking = Awaited<ReturnType<typeof askingConversation>>;
-
-const pendingIn = (asking: Asking) =>
-  Effect.gen(function* () {
-    const listed = yield* asking.approvals.list({ limit: 10 });
-    const [first] = listed.items;
-    if (first === undefined) return yield* Effect.fail("none pending");
-    return first;
-  }).pipe(
-    Effect.retry({ schedule: Schedule.spaced("10 millis"), times: 500 }),
-    Effect.orDie,
-  );
-
-/** Prompts once; `decide` answers the request the turn raised, or an interrupt ends the turn. */
-const askedTurn = (
-  asking: Asking,
-  decide: (
-    approval: Effect.Success<ReturnType<typeof pendingIn>>,
-  ) => Effect.Effect<unknown, unknown>,
-  options: { readonly interrupt?: boolean } = {},
-) =>
-  Effect.runPromise(
-    Effect.scoped(
-      Effect.gen(function* () {
-        const conversation = yield* openCodexConversation({
-          activation: asking.activation,
-          dependencies: asking.dependencies,
-        });
-        const run = yield* conversation.prompt({
-          message: "do it",
-          requestId: "codex.turn.ask",
-          turnId: "turn_ask",
-        });
-        const approval = yield* pendingIn(asking);
-        yield* Effect.orDie(decide(approval));
-        if (options.interrupt === true)
-          yield* Effect.orDie(run.interrupt ?? Effect.void);
-        const settled = yield* Effect.result(run.settled);
-        return { approval, settled: settled._tag };
-      }),
-    ),
-  );
-
-const replyTo = async (asking: Asking) => {
-  const messages = await received(asking.harness.log);
-  return messages.find(
-    (message) => (message as { id?: unknown }).id === "server_1",
-  );
-};
-
-/** A request Maia never holds: what the worker got back and what a person saw. */
-const declinedRequest = async (mode: string) => {
-  const asking = await askingConversation(mode);
-  const settled = await Effect.runPromise(
-    Effect.scoped(
-      openCodexConversation({
-        activation: asking.activation,
-        dependencies: asking.dependencies,
-      }).pipe(
-        Effect.flatMap((conversation) =>
-          conversation.prompt({
-            message: "do it",
-            requestId: `codex.turn.${mode}`,
-            turnId: `turn_${mode}`,
-          }),
-        ),
-        Effect.flatMap((run) => run.settled),
-      ),
-    ),
-  );
-  const listed = await Effect.runPromise(
-    asking.approvals.list({ limit: 10, pendingOnly: false }),
-  );
-  return {
-    held: listed.items.length,
-    reply: await replyTo(asking),
-    text: settled.responseText,
-  };
-};
-
-describe("Codex worker approvals", () => {
-  it("lets a coding worker ask questions alone, so Codex refuses escalations itself", async () => {
-    const asking = await askingConversation("happy");
-    await Effect.runPromise(
-      Effect.scoped(
-        openCodexConversation({
-          activation: asking.activation,
-          dependencies: asking.dependencies,
-        }),
-      ),
-    );
-    const sent = await received(asking.harness.log);
-    expect(
-      sent.find((message) => message.method === "thread/start")?.params,
-    ).toEqual({ cwd: directory });
-    const launch = JSON.parse(
-      await readFile(`${asking.harness.log}.launch`, "utf8"),
-    ) as { argv: string[] };
-    expect(launch.argv).toContain(
-      "approval_policy={granular={mcp_elicitations=false,request_permissions=false,rules=false,sandbox_approval=false,skill_approval=false}}",
-    );
-    expect(launch.argv).not.toContain('approval_policy="never"');
-    expect(
-      launch.argv[launch.argv.indexOf("default_mode_request_user_input") - 1],
-    ).toBe("--enable");
-  });
-
-  it("declines every request of a reading worker without asking anyone", async () => {
-    const asking = await askingConversation("ask-question");
-    const settled = await Effect.runPromise(
-      Effect.scoped(
-        openCodexConversation({
-          activation: { ...asking.activation, access: "read" },
-          dependencies: asking.dependencies,
-        }).pipe(
-          Effect.flatMap((conversation) =>
-            conversation.prompt({
-              message: "do it",
-              requestId: "codex.turn.read",
-              turnId: "turn_read",
-            }),
-          ),
-          Effect.flatMap((run) => run.settled),
-        ),
-      ),
-    );
-    expect(settled.responseText).toBe("final answer");
-    expect(await replyTo(asking)).toMatchObject({
-      error: { code: -32_000 },
-      id: "server_1",
-    });
-    const listed = await Effect.runPromise(
-      asking.approvals.list({ limit: 10, pendingOnly: false }),
-    );
-    expect(listed.items).toEqual([]);
-  });
-
-  it("declines a command or patch request without asking anyone", async () => {
-    const outcomes = await Promise.all(
-      ["ask-command", "ask-patch"].map(declinedRequest),
-    );
-    const declined = {
-      held: 0,
-      reply: expect.objectContaining({
-        error: expect.objectContaining({ code: -32_000 }),
-        id: "server_1",
-      }),
-      text: "final answer",
-    };
-    expect(outcomes).toEqual([declined, declined]);
-  });
-
-  it("brings a coding worker's question outside Plan mode to a person and the answer back", async () => {
-    const asking = await askingConversation("ask-question-default");
-    const { approval } = await askedTurn(asking, (pending) =>
-      asking.approvals.respond("actor_local_user", {
-        answer: "Postgres",
-        approvalId: pending.approvalId,
-        commandId: "command_answer_default",
-        decision: "answer",
-        requestDigest: pending.requestDigest,
-      }),
-    );
-    expect(approval).toMatchObject({
-      kind: "question",
-      summary: "Database\nWhich one?",
-    });
-    expect(await replyTo(asking)).toEqual({
-      id: "server_1",
-      result: { answers: { db: { answers: ["Postgres"] } } },
-    });
-  });
-
-  it("answers a worker's question with a person's reply", async () => {
-    const asking = await askingConversation("ask-question");
-    const { approval } = await askedTurn(asking, (pending) =>
-      asking.approvals.respond("actor_local_user", {
-        answer: "SQLite",
-        approvalId: pending.approvalId,
-        commandId: "command_answer",
-        decision: "answer",
-        requestDigest: pending.requestDigest,
-      }),
-    );
-    expect(approval).toMatchObject({
-      kind: "question",
-      options: [
-        { label: "Postgres", optionId: "option_1" },
-        { label: "SQLite", optionId: "option_2" },
-      ],
-      summary: "Database\nWhich one?",
-    });
-    expect(await replyTo(asking)).toEqual({
-      id: "server_1",
-      result: { answers: { db: { answers: ["SQLite"] } } },
-    });
-  });
-
-  it("denies a pending request when its turn is interrupted", async () => {
-    const asking = await askingConversation("ask-question");
-    const { approval, settled } = await askedTurn(asking, () => Effect.void, {
-      interrupt: true,
-    });
-    expect(settled).toBe("Failure");
-    const shown = await Effect.runPromise(
-      asking.approvals.show(approval.approvalId),
-    );
-    expect(shown.approval).toMatchObject({
-      resolution: { actorId: "node" },
-      status: "cancelled",
-    });
-  });
-
-  it("denies a pending request when its Session stops", async () => {
-    const stopped = await askingConversation("ask-question");
-    const approvalId = await Effect.runPromise(
-      Effect.scoped(
-        Effect.gen(function* () {
-          const conversation = yield* openCodexConversation({
-            activation: stopped.activation,
-            dependencies: stopped.dependencies,
-          });
-          yield* conversation.prompt({
-            message: "do it",
-            requestId: "codex.turn.stop",
-            turnId: "turn_stop",
-          });
-          return (yield* pendingIn(stopped)).approvalId;
-        }),
-      ),
-    );
-    const shown = await Effect.runPromise(stopped.approvals.show(approvalId));
-    expect(shown.approval).toMatchObject({
-      resolution: { actorId: "node" },
-      status: "cancelled",
-    });
-  });
-});
-
 describe("Codex worker MCP launch", () => {
   it("admits only Maia's server, with environment names and no secret in argv", async () => {
     const { dependencies, harness } = await setup("mcp-worker");
@@ -1771,14 +1525,13 @@ describe("Codex worker MCP launch", () => {
     const config = real?.argv.find((argument) =>
       argument.startsWith(`mcp_servers.${WORKER_MCP_SERVER}=`),
     );
-    expect(config).toContain(',"mcp","--worker"]');
     expect(config).toContain(
-      'env_vars=["MAIA_SESSION_CREDENTIAL","MAIA_NODE_ORIGIN"]',
+      `,"mcp","--worker","--credential-file","${CREDENTIAL_FILE}","--origin","http://127.0.0.1:41999"]`,
     );
+    expect(config).not.toContain("env_vars");
     expect(config).toContain(
       `enabled_tools=${JSON.stringify(WORKER_MCP_TOOLS)}`,
     );
-    expect(real?.argv.join(" ")).not.toContain("c".repeat(43));
   });
   it("refuses a reserved-name collision before starting a credentialed worker", async () => {
     const { dependencies, harness } = await setup("mcp-collision");

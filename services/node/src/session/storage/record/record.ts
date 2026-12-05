@@ -113,6 +113,7 @@ const failureProjection = (
 
 const sessionRowSchema = Schema.Struct({
   activity: Schema.NullOr(Schema.String),
+  archivedAt: Schema.NullOr(Schema.String),
   containment: Schema.NullOr(Schema.Literal("none")),
   createdAt: Schema.String,
   definitionRefJson: Schema.NullOr(Schema.String),
@@ -124,6 +125,7 @@ const sessionRowSchema = Schema.Struct({
   latestTurnState: Schema.NullOr(Schema.String),
   parentSessionId: Schema.NullOr(Schema.String),
   permission: Schema.NullOr(Schema.String),
+  pinnedAt: Schema.NullOr(Schema.String),
   profile: Schema.String,
   projectId: Schema.String,
   promptJson: Schema.NullOr(Schema.String),
@@ -134,6 +136,7 @@ const sessionRowSchema = Schema.Struct({
   status: Schema.NullOr(Schema.String),
   title: Schema.NullOr(Schema.String),
   updatedAt: Schema.String,
+  wakeOnChildSettle: Schema.BigInt,
   workspaceId: Schema.String,
   workspaceRevision: Schema.BigInt,
   worktreeJson: Schema.NullOr(Schema.String),
@@ -181,6 +184,8 @@ export const sessionSelect = `SELECT sessions.sequence,
     WHERE approval_id = sessions.status_approval_id) AS promptJson,
   sessions.state, sessions.revision, sessions.title,
   sessions.labels_json AS labelsJson,
+  sessions.wake_on_child_settle AS wakeOnChildSettle,
+  sessions.archived_at AS archivedAt, sessions.pinned_at AS pinnedAt,
   sessions.created_at AS createdAt,
   sessions.updated_at AS updatedAt, workspaces.project_id AS projectId
   FROM sessions
@@ -269,6 +274,23 @@ const hostProjection = (row: SessionRow) => ({
     : { permission: storedPermission(row.permission) }),
 });
 
+/** What the Session's creator chose: its title, labels and the parent-wake opt-in. */
+const creatorChoices = (
+  row: SessionRow,
+): Pick<StoredSession, "labels" | "title" | "wakeOnChildSettle"> => ({
+  ...(row.title === null ? {} : { title: row.title }),
+  ...labelsProjection(row.labelsJson),
+  ...(row.wakeOnChildSettle === 1n ? { wakeOnChildSettle: true } : {}),
+});
+
+/** When a person archived and pinned the Session; each absent until then. */
+const marks = (
+  row: SessionRow,
+): Pick<StoredSession, "archivedAt" | "pinnedAt"> => ({
+  ...(row.archivedAt === null ? {} : { archivedAt: row.archivedAt }),
+  ...(row.pinnedAt === null ? {} : { pinnedAt: row.pinnedAt }),
+});
+
 export const sessionFromRow = (
   row: SessionRow,
   onUnreadable?: UnreadableFailureSink,
@@ -294,8 +316,8 @@ export const sessionFromRow = (
     ...failureProjection(row, onUnreadable),
     ...(row.latestTurnId === null ? {} : { latestTurnId: row.latestTurnId }),
     ...parentProjection(row.parentSessionId),
-    ...(row.title === null ? {} : { title: row.title }),
-    ...labelsProjection(row.labelsJson),
+    ...creatorChoices(row),
+    ...marks(row),
     ...worktreeProjection(row.worktreeJson),
   };
 };

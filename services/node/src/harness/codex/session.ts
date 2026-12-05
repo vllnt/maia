@@ -35,28 +35,41 @@ import {
   conversationProcessUsage,
   type ConversationPromptRun,
   type ConversationSettlement,
+  type ConversationWakeSink,
   type ExecutorSessionActivationInput,
-  injectsWorkerTools,
+  injectsWorkerSkill,
   type SessionConversation,
   type TurnSignalSink,
+  type WorkerApprovalAsk,
   type WorkerApprovalOutcome,
   type WorkerApprovals,
 } from "../conversation/index.js";
 import { resolveGatewayLaunch } from "../gateway/index.js";
 import type { ExecutorHost } from "../sandbox-host/index.js";
-import { prepareWorkerMcp, WORKER_MCP_SERVER } from "../worker-mcp/index.js";
+import {
+  prepareWorkerMcp,
+  WORKER_MCP_SERVER,
+  type WorkerCli,
+  type WorkerMcpCredential,
+} from "../worker-mcp/index.js";
 
 import {
   CODEX_QUESTION_METHOD,
+  CodexFileChanges,
+  codexHostApprovalAsk,
+  codexHostApprovalResult,
   codexQuestionAsk,
   codexQuestionResult,
+  isCodexHostApprovalMethod,
 } from "./approvals/index.js";
+import { codexBackgroundWake } from "./background-wake/index.js";
 import { CodexItemStream, CodexTurnUsage } from "./items.js";
 import { codexRejection } from "./rejection/index.js";
 import {
   type CodexRpcRecord,
   type CodexServerRequest,
   CodexSessionChannel,
+  codexThreadHistoryBudget,
   codexTurnBudget,
 } from "./session-channel.js";
 import {
@@ -70,6 +83,7 @@ import {
   codexSessionHomeDirectory,
   codexSessionLaunch,
   codexSessionTemporaryDirectory,
+  codexSyncedSkillsInstructions,
   type CodexWorkerProfile,
   type CodexWriteGrants,
 } from "./session-launch.js";
@@ -137,16 +151,15 @@ export type CodexExecutorDependencies = {
   /** Where a launch finds a gateway Connection's key; a gateway Session fails closed without it. */
   readonly secrets?: SecretStoreService;
   /**
-   * The Session-bound credential a launch mints, as launch variables; a
-   * failure fails the launch, so no worker starts without its own.
+   * The Session-bound credential a launch mints, as the file its worker MCP
+   * server reads and the Node's origin; a failure fails the launch, so no
+   * Session starts without its own.
    */
   readonly sessionCredential?: (
     sessionId: string,
-  ) => Effect.Effect<
-    Readonly<Record<string, string>>,
-    NodeRuntimeError,
-    Scope.Scope
-  >;
+  ) => Effect.Effect<WorkerMcpCredential, NodeRuntimeError, Scope.Scope>;
+  /** This Node's own runtime and CLI bundle, which its worker MCP server runs. */
+  readonly workerCli?: WorkerCli;
 };
 
 type OpenInput = {
@@ -157,6 +170,8 @@ type OpenInput = {
   readonly preparation?: ActivationPreparation;
   /** Where the conversation reports what Codex says about the running turn. */
   readonly signals?: TurnSignalSink;
+  /** Where the conversation reports a background command that ended after its turn. */
+  readonly wakes?: ConversationWakeSink;
 };
 
 const privateDirectory = (path: string) =>
@@ -299,6 +314,7 @@ const openThread = (
               },
             }
           : {
+              budget: codexThreadHistoryBudget,
               method: "thread/resume",
               params: {
                 cwd: launchDirectory(activation),
@@ -548,8 +564,30 @@ const acceptStart = (
   Deferred.doneUnsafe(deferreds.accepted, Effect.succeed(accepted.id));
 };
 
+/**
+ * Codex answers `thread/compact/start` with an empty result and names the
+ * compaction's turn in the `turn/started` that follows it.
+ */
+const acceptCompaction = (
+  state: TurnState,
+  deferreds: TurnDeferreds,
+  record: CodexRpcRecord,
+): boolean => {
+  if (record.kind !== "notification" || record.method !== "turn/started")
+    return false;
+  const started = startedCodexTurn(record.params);
+  if (state.turnId !== undefined || started === undefined) return false;
+  state.turnId = started.id;
+  Deferred.doneUnsafe(deferreds.accepted, Effect.succeed(started.id));
+  return true;
+};
+
 const turnRouteHandler =
-  (state: TurnState, deferreds: TurnDeferreds, startId: number) =>
+  (
+    state: TurnState,
+    deferreds: TurnDeferreds,
+    start: { readonly compaction: boolean; readonly id: number },
+  ) =>
   (record: CodexRpcRecord): void => {
     const steer =
       record.kind === "response" ? deferreds.steers.get(record.id) : undefined;
@@ -557,10 +595,16 @@ const turnRouteHandler =
       Deferred.doneUnsafe(steer, steerAnswer(state, record));
       return;
     }
-    if (record.kind === "response" && record.id === startId) {
-      acceptStart(state, deferreds, record);
+    if (record.kind === "response" && record.id === start.id) {
+      if (
+        !start.compaction ||
+        record.error !== undefined ||
+        startedCodexTurn(record.result) !== undefined
+      )
+        acceptStart(state, deferreds, record);
       return;
     }
+    if (start.compaction && acceptCompaction(state, deferreds, record)) return;
     const settlement = observeTurnRecord(state, record);
     if (settlement !== undefined)
       Deferred.doneUnsafe(deferreds.settled, settlement);
@@ -572,6 +616,8 @@ type PromptContext = {
   readonly dependencies: CodexExecutorDependencies;
   /** The Codex turns this conversation already ended, newest last. */
   readonly endedTurns: Set<string>;
+  /** The running turn's patches, so a host Session's patch approval shows its patch. */
+  readonly files: CodexFileChanges;
   /** A gateway keeps its own quotas, so its Connection records no limit. */
   readonly gateway: boolean;
   readonly items?: CodexItemStream;
@@ -584,8 +630,24 @@ type PromptContext = {
   readonly signals?: TurnSignalSink;
   /** Where the Session's stream shows approval requests, when it streams. */
   readonly sink?: OpenInput["items"];
+  /** The ended turns Maia asked Codex to stop; their commands' late ends wake nothing. */
+  readonly stoppedTurns: Set<string>;
   readonly threadId: string;
   readonly usage: CodexTurnUsage;
+  readonly wakes?: ConversationWakeSink;
+};
+
+/** Reports the wake a background command's end owes the Session, if any. */
+const reportBackgroundEnd = (
+  context: PromptContext,
+  record: CodexRpcRecord,
+): void => {
+  if (record.kind !== "notification") return;
+  const wake = codexBackgroundWake(record, {
+    ended: context.endedTurns,
+    stopped: context.stoppedTurns,
+  });
+  if (wake !== undefined) context.wakes?.(wake);
 };
 
 const recordAccountLimit = (context: PromptContext) =>
@@ -652,9 +714,14 @@ const observedBy =
     handler: (record: CodexRpcRecord) => void,
   ) =>
   (record: CodexRpcRecord): void => {
-    if (isStaleRecord(context, state, record)) return;
+    if (isStaleRecord(context, state, record)) {
+      reportBackgroundEnd(context, record);
+      return;
+    }
     context.usage.observe(record);
     context.items?.observe(record);
+    if (record.kind === "notification")
+      context.files.observe(record.method, record.params);
     handler(record);
   };
 
@@ -677,6 +744,49 @@ export const whileHeld = (state: TurnState, wait: Effect.Effect<void>) =>
       }),
   );
 
+type HeldRequest = {
+  /** What a person reads; none declines the request without asking. */
+  readonly ask?: WorkerApprovalAsk;
+  readonly result: (outcome?: WorkerApprovalOutcome) => unknown;
+};
+
+const held = (
+  ask: undefined | WorkerApprovalAsk,
+  result: HeldRequest["result"],
+): HeldRequest => (ask === undefined ? { result } : { ask, result });
+
+/**
+ * What Maia holds of one app-server request: a question, or on a
+ * host-authority Session a command or patch approval; nothing for any other
+ * request, which the channel declines.
+ */
+const heldRequest = (
+  context: PromptContext,
+  turnId: string,
+  { method, params }: CodexServerRequest,
+): HeldRequest | undefined => {
+  const { activation, files } = context;
+  const base = {
+    executor: "codex-cli" as const,
+    sessionId: activation.sessionId,
+    turnId,
+    workspaceId: activation.workspaceId,
+  };
+  if (method === CODEX_QUESTION_METHOD)
+    return held(codexQuestionAsk(params, base), (outcome) =>
+      codexQuestionResult(params, outcome),
+    );
+  if (
+    activation.hostAuthority === undefined ||
+    !isCodexHostApprovalMethod(method)
+  )
+    return undefined;
+  return held(
+    codexHostApprovalAsk(method, params, { base, files }),
+    codexHostApprovalResult,
+  );
+};
+
 /**
  * Holds one approval request or question of the running turn for a person
  * and answers the app-server with the decision. A request no person can
@@ -684,31 +794,26 @@ export const whileHeld = (state: TurnState, wait: Effect.Effect<void>) =>
  */
 const holdRequest =
   (context: PromptContext, state: TurnState, turnId: string) =>
-  ({ id, method, params }: CodexServerRequest): boolean => {
+  (request: CodexServerRequest): boolean => {
     const { activation, channel, dependencies, requests, sink } = context;
     // A reading worker never asks: whatever it requests, the channel declines.
+    // A host-authority Session runs with full access, whatever its access.
     const approvals =
-      activation.access === "write" ? dependencies.approvals : undefined;
-    if (approvals === undefined || method !== CODEX_QUESTION_METHOD)
-      return false;
-    const { sessionId, workspaceId } = activation;
-    const base = {
-      executor: "codex-cli" as const,
-      sessionId,
-      turnId,
-      workspaceId,
-    };
-    const ask = codexQuestionAsk(params, base);
+      activation.access === "write" || activation.hostAuthority !== undefined
+        ? dependencies.approvals
+        : undefined;
+    const held = heldRequest(context, turnId, request);
+    if (approvals === undefined || held === undefined) return false;
     const answer = (outcome?: WorkerApprovalOutcome) =>
       Effect.sync(() => {
-        channel.respond(id, codexQuestionResult(params, outcome));
+        channel.respond(request.id, held.result(outcome));
       });
     requests.run(
       whileHeld(
         state,
-        ask === undefined
+        held.ask === undefined
           ? answer()
-          : approvals.ask(ask, sink).pipe(Effect.flatMap(answer)),
+          : approvals.ask(held.ask, sink).pipe(Effect.flatMap(answer)),
       ),
     );
     return true;
@@ -751,9 +856,15 @@ const turnParameters = (context: PromptContext, input: PromptInput) => ({
  * text: a turn that carries the declared `/review` command line starts a
  * review on the thread, of the uncommitted changes or of the instructions
  * after it, and Codex answers with the turn as it does `turn/start`.
+ * `/compact` compacts the thread's history with `thread/compact/start`.
  */
 const startRequest = (context: PromptContext, input: PromptInput) => {
   const command = parseSessionCommandLine(input.message);
+  if (command?.name === "compact")
+    return {
+      method: "thread/compact/start",
+      params: { threadId: context.threadId },
+    };
   if (command?.name !== "review")
     return { method: "turn/start", params: turnParameters(context, input) };
   return {
@@ -769,22 +880,27 @@ const startRequest = (context: PromptContext, input: PromptInput) => {
   };
 };
 
+const freshDeferreds = (): TurnDeferreds => ({
+  accepted: Deferred.makeUnsafe(),
+  settled: Deferred.makeUnsafe(),
+  steers: new Map(),
+});
+
 const startTurn = (context: PromptContext, input: PromptInput) => {
   context.usage.begin();
   const state = freshTurnState(
     context.usage,
     context.activation.executor.model,
   );
-  const deferreds: TurnDeferreds = {
-    accepted: Deferred.makeUnsafe(),
-    settled: Deferred.makeUnsafe(),
-    steers: new Map(),
-  };
+  const deferreds = freshDeferreds();
   const startId = context.channel.nextId();
   const handler = reportingSignals(
     context,
     input.turnId,
-    turnRouteHandler(state, deferreds, startId),
+    turnRouteHandler(state, deferreds, {
+      compaction: isCompaction(input.message),
+      id: startId,
+    }),
   );
   const route = context.channel.route({
     budget: codexTurnBudget,
@@ -806,8 +922,10 @@ const rememberEnded = (context: PromptContext, turnId: string | undefined) => {
   if (turnId === undefined) return;
   context.endedTurns.add(turnId);
   const [oldest] = context.endedTurns;
-  if (context.endedTurns.size > ENDED_TURNS_KEPT && oldest !== undefined)
+  if (context.endedTurns.size > ENDED_TURNS_KEPT && oldest !== undefined) {
     context.endedTurns.delete(oldest);
+    context.stoppedTurns.delete(oldest);
+  }
 };
 
 /** A turn's end denies the requests it left open. */
@@ -818,7 +936,14 @@ const endTurn = (
   Effect.sync(() => {
     turn.route.release();
     rememberEnded(context, turn.state.turnId);
-  }).pipe(Effect.andThen(context.requests.clear));
+  }).pipe(
+    Effect.andThen(context.requests.clear),
+    Effect.andThen(
+      Effect.sync(() => {
+        context.files.clear();
+      }),
+    ),
+  );
 
 /**
  * The rest of the one stop window: a person's interrupt while Maia already
@@ -979,23 +1104,44 @@ const steerTurn = (
     );
   });
 
-const prompt = Effect.fn("CodexSession.prompt")(function* (
-  context: PromptContext,
-  input: PromptInput,
-): Effect.fn.Return<ConversationPromptRun, NodeRuntimeError> {
-  const turn = startTurn(context, input);
-  const turnId = yield* Deferred.await(turn.deferreds.accepted).pipe(
-    Effect.onError(() => endTurn(context, turn)),
-  );
-  const interrupt = Effect.sync(() => {
+const isCompaction = (message: string) =>
+  parseSessionCommandLine(message)?.name === "compact";
+
+/** Codex compacts the whole thread; it takes no instructions as Claude Code's `/compact` does. */
+const instructedCompaction = (message: string) =>
+  isCompaction(message) &&
+  parseSessionCommandLine(message)?.arguments !== undefined;
+
+/** Asks Codex to stop its turn `turnId`, whose settlement then reads as stopped. */
+const interruptTurn = (context: PromptContext, turnId: string) =>
+  Effect.sync(() => {
+    context.stoppedTurns.add(turnId);
     context.channel.send({
       id: context.channel.nextId(),
       method: "turn/interrupt",
       params: { threadId: context.threadId, turnId },
     });
   });
+
+const prompt = Effect.fn("CodexSession.prompt")(function* (
+  context: PromptContext,
+  input: PromptInput,
+): Effect.fn.Return<ConversationPromptRun, NodeRuntimeError> {
+  if (instructedCompaction(input.message))
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "Codex compacts the whole thread and takes no instructions after /compact; send /compact alone.",
+      ),
+    );
+  const turn = startTurn(context, input);
+  const turnId = yield* Deferred.await(turn.deferreds.accepted).pipe(
+    Effect.onError(() => endTurn(context, turn)),
+  );
+  const interrupt = interruptTurn(context, turnId);
   return {
     interrupt,
+    nativeTurnId: turnId,
     requestId: input.requestId,
     settled: turnSettled(context, turn, interrupt),
     steer: steerTurn(context, turn, turnId),
@@ -1021,15 +1167,16 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
     }),
   );
 
-/** The injected worker Skill's instructions for a coding worker or an orchestrator, then its Project's, then its Agent's. */
+/** The injected worker Skill's instructions for a coding worker or an orchestrator, its synced Skills, then its Project's, then its Agent's. */
 const workerInstructions = (
   input: OpenInput,
 ): Pick<CodexWorkerProfile, "instructions"> =>
   codexInstructions([
-    injectsWorkerTools(input.activation) &&
+    injectsWorkerSkill(input.activation) &&
     workerSkillInjected(input.preparation?.skills ?? [])
       ? MAIA_WORKER_SKILL.instructions
       : undefined,
+    codexSyncedSkillsInstructions(input.preparation?.syncedSkills ?? []),
     input.activation.projectInstructions,
     input.activation.executor.instruction,
   ]);
@@ -1177,10 +1324,9 @@ const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
 
 const workerMcpFor = Effect.fn("CodexSession.workerMcp")(function* (
   input: OpenInput,
-  credential: Readonly<Record<string, string>>,
+  credential: undefined | WorkerMcpCredential,
   mcpServers: readonly string[],
 ) {
-  if (!injectsWorkerTools(input.activation)) return;
   if (mcpServers.includes(WORKER_MCP_SERVER))
     return yield* Effect.fail(
       makeNodeRuntimeError(
@@ -1190,31 +1336,55 @@ const workerMcpFor = Effect.fn("CodexSession.workerMcp")(function* (
     );
   return yield* prepareWorkerMcp({
     credential,
-    environment: input.dependencies.environment,
+    ...(input.dependencies.workerCli === undefined
+      ? {}
+      : { cli: input.dependencies.workerCli }),
     temporaryDirectory: codexSessionTemporaryDirectory(input.activation),
     worktree: input.activation.workingDirectory,
   });
 });
 
+/** The launch's credential file and origin; none when the Node composes no credentials. */
+const launchCredential = (input: OpenInput) =>
+  input.dependencies.sessionCredential?.(input.activation.sessionId) ??
+  Effect.undefined;
+
+/** Maia's worker MCP server for a host Session, when the Node issues credentials. */
+const hostWorkerMcp = Effect.fn("CodexSession.hostWorkerMcp")(function* (
+  input: OpenInput,
+) {
+  if (input.dependencies.sessionCredential === undefined) return;
+  const credential = yield* launchCredential(input);
+  yield* privateDirectory(codexSessionTemporaryDirectory(input.activation));
+  return yield* workerMcpFor(input, credential, []);
+});
+
 /**
- * A host-authority launch, prepared before any Session credential, worker
- * MCP, gateway key or MCP discovery: it has none of them. The capacity gate
- * admits it first, when the Node supplies one.
+ * A host-authority launch: Maia's worker MCP server reading the Session's
+ * own credential file (G1), but no gateway key or MCP discovery; the user's
+ * own configuration stays unchanged. The capacity gate admits it first, when
+ * the Node supplies one.
  */
 const launchHostProcess = Effect.fn("CodexSession.launchHost")(function* (
   input: OpenInput,
 ) {
   yield* requireCodexConnection(input);
+  const workerMcp = yield* hostWorkerMcp(input);
   const owned = yield* acquireCodexSessionProcess(
     input.dependencies.manager,
     codexHostLaunch({
       activation: input.activation,
       base: input.dependencies.environment,
       ...(yield* input.dependencies.resolveExecutable()),
+      ...(workerMcp === undefined ? {} : { workerMcp }),
     }),
   );
   return {
-    channel: new CodexSessionChannel(owned.transport, undefined, true),
+    channel: new CodexSessionChannel(
+      owned.transport,
+      workerMcp === undefined ? undefined : WORKER_MCP_SERVER,
+      true,
+    ),
     gateway: false,
     owned,
   };
@@ -1229,16 +1399,16 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
   yield* acquireSessionFiles(input.dependencies.fileSystem, launch.profile);
   const mcpServers = yield* discoverMcpServers(input, launch);
   // Discovery starts no thread and gets no credential.
-  const credential = yield* input.dependencies.sessionCredential?.(
-    input.activation.sessionId,
-  ) ?? Effect.succeed({});
-  const workerMcp = yield* workerMcpFor(input, credential, mcpServers);
+  const workerMcp = yield* workerMcpFor(
+    input,
+    yield* launchCredential(input),
+    mcpServers,
+  );
   const owned = yield* acquireCodexSessionProcess(
     input.dependencies.manager,
     codexSessionLaunch({
       ...launch,
       disabledMcpServers: mcpServers,
-      sessionCredential: credential,
       ...(workerMcp === undefined ? {} : { workerMcp }),
     }),
   );
@@ -1270,11 +1440,13 @@ const promptContext = ({
     ...input,
     channel,
     endedTurns: new Set(),
+    files: new CodexFileChanges(),
     gateway,
     ...(items === undefined
       ? {}
       : { items: new CodexItemStream(items, usage), sink: items }),
     requests,
+    stoppedTurns: new Set(),
     threadId,
     usage,
   };
@@ -1318,6 +1490,9 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
     input,
     requests: yield* requestWaits(),
     threadId,
+  });
+  channel.observeIdle((record) => {
+    reportBackgroundEnd(context, record);
   });
   return {
     binding: { runtimeSessionId: threadId, runtimeThreadId: threadId },

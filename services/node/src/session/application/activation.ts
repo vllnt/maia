@@ -2,7 +2,6 @@ import {
   EXECUTOR_IDS,
   type FailureDetail,
   HOLD_ADMISSION_ERROR_CODE,
-  type SessionRole,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
@@ -11,6 +10,7 @@ import { goalDeliveryFor } from "../../goal/index.js";
 import type {
   ActivationPreparation,
   ExecutorRegistry,
+  QueueConversationWake,
 } from "../../harness/conversation/index.js";
 import type {
   PiManagedRuntimeService,
@@ -35,6 +35,14 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import { resolveStartDirectory } from "../../runtime/start-directory/index.js";
+import {
+  NO_SESSION_SKILLS,
+  type SessionSkill,
+  type SessionSkills,
+  sessionSkillsFact,
+  sessionSkillsRoute,
+  withheldSessionSkills,
+} from "../../skills-sync/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import {
@@ -54,13 +62,20 @@ export type SessionActivationRuntime = {
 };
 
 /**
- * Prepares a coding Session's worktree before its runtime opens and answers
- * the worker Skills it injected.
+ * Prepares a coding Session's worktree before its runtime opens, with the
+ * synced Skills it gives a Codex worktree, and answers the Skills it
+ * injected: `synced` lists the synced Skills it wrote and those it skipped.
  */
 export type SessionWorktreePreparation = {
   readonly prepare: (
     sessionId: string,
-  ) => Effect.Effect<ActivationPreparation, NodeRuntimeError>;
+    syncedSkills?: readonly SessionSkill[],
+  ) => Effect.Effect<
+    Omit<ActivationPreparation, "syncedSkills"> & {
+      readonly synced?: SessionSkills;
+    },
+    NodeRuntimeError
+  >;
 };
 
 export type SessionActivationServices = {
@@ -77,7 +92,11 @@ export type SessionActivationServices = {
   readonly hostAuthority?: HostAuthoritySetting;
   readonly inspector: RepositoryInspector["Service"];
   readonly pi?: PiManagedRuntimeService;
+  /** How a Session's own background work queues its wake turn; absent means it takes none. */
+  readonly queueWake?: (sessionId: string) => QueueConversationWake;
   readonly runtime: SessionActivationRuntime;
+  /** The synced Skills a Session launching now gets; absent without a skills sync. */
+  readonly syncedSkills?: Effect.Effect<SessionSkills, NodeRuntimeError>;
   readonly worktrees?: SessionWorktreePreparation;
 };
 
@@ -189,15 +208,17 @@ const makeActivationStartedCallback =
       })
       .pipe(Effect.asVoid);
 
-/** The tries ran out: the Session stays recovering, with the reason and the remedy on record. */
-const makeActivationExhaustedCallback = (
-  services: SessionActivationServices,
-  activation: SessionRuntimeActivation,
-) =>
-  services.database.setRecoveryExhausted(activation, {
-    code: "recovery_exhausted",
-    message: `Resuming stopped after ${String(RESUME_ATTEMPTS)} tries. Run: maia session resume ${activation.sessionId}`,
-  });
+/**
+ * The tries ran out: the Session stays recovering, with the reason, the last
+ * try's error code and the remedy on record.
+ */
+const makeActivationExhaustedCallback =
+  (services: SessionActivationServices, activation: SessionRuntimeActivation) =>
+  (cause: NodeRuntimeError) =>
+    services.database.setRecoveryExhausted(activation, {
+      code: "recovery_exhausted",
+      message: `Resuming stopped after ${String(RESUME_ATTEMPTS)} tries; the last failed with ${cause.code}. Run: maia session resume ${activation.sessionId}`,
+    });
 
 /** How a runtime reports the end of an activation back to its Session. */
 const activationCallbacks = (
@@ -380,32 +401,92 @@ const workerSkillOnly: ActivationPreparation = {
 };
 
 /**
- * A coding Session prepares its own worktree inside the activation fiber; a
- * Node without the worktree service fails it closed rather than launching a
- * writer on an unprepared tree.
+ * A coding Session prepares its own worktree inside the activation fiber,
+ * with the synced Skills of a Codex worktree; a Node without the worktree
+ * service fails it closed rather than launching a writer on an unprepared
+ * tree. A reading Session of either role gets the worker Skill alone
+ * (D-480); a host-authority launch ignores it.
  */
-const worktreePreparation = (
+const basePreparation = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
-  role: SessionRole,
-): {
-  readonly prepare?: Effect.Effect<ActivationPreparation, NodeRuntimeError>;
-} => {
-  if (activation.access === "read")
-    return role === "orchestrator"
-      ? { prepare: Effect.succeed(workerSkillOnly) }
-      : {};
-  return {
-    prepare:
-      services.worktrees?.prepare(activation.sessionId) ??
-      Effect.fail(
-        makeNodeRuntimeError(
-          "command_not_implemented",
-          "Coding Sessions are not enabled by this node.",
-        ),
+  syncedSkills: readonly SessionSkill[],
+): ReturnType<SessionWorktreePreparation["prepare"]> => {
+  if (activation.access === "read") return Effect.succeed(workerSkillOnly);
+  return (
+    services.worktrees?.prepare(activation.sessionId, syncedSkills) ??
+    Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "Coding Sessions are not enabled by this node.",
       ),
-  };
+    )
+  );
 };
+
+/** The synced sets as they stand; an unreadable sync gives none and logs why. */
+const readSyncedSkills = (services: SessionActivationServices) =>
+  (services.syncedSkills ?? Effect.succeed(NO_SESSION_SKILLS)).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning(
+        `A Session launches without synced Skills: ${error.message}`,
+      ).pipe(Effect.as(NO_SESSION_SKILLS)),
+    ),
+  );
+
+const skillsRouteOf = (activation: SessionRuntimeActivation) =>
+  sessionSkillsRoute({
+    access: activation.access,
+    ...(activation.executor === undefined
+      ? {}
+      : { executorKind: activation.executor.kind }),
+    hostAuthority: activation.hostAuthority !== undefined,
+  });
+
+/** What the worktree wrote, after the skips the choice of sets made. */
+const writtenSkills = (
+  chosen: SessionSkills,
+  written: SessionSkills | undefined,
+): SessionSkills => ({
+  delivered: written?.delivered ?? [],
+  skipped: [...chosen.skipped, ...(written?.skipped ?? [])],
+});
+
+/** The synced Skills a launch gets, by where its runtime reads them. */
+const launchSkills = (
+  route: ReturnType<typeof skillsRouteOf>,
+  chosen: SessionSkills,
+  written: SessionSkills | undefined,
+): SessionSkills => {
+  if (route === "worktree") return writtenSkills(chosen, written);
+  return route === "withheld" ? withheldSessionSkills(chosen) : chosen;
+};
+
+/**
+ * Each launch reads every synced set, gives the Session its Skills where its
+ * runtime reads them and records what it got and skipped (D-234).
+ */
+const prepareLaunch = Effect.fn("Session.prepareLaunch")(function* (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+) {
+  const route = skillsRouteOf(activation);
+  const chosen =
+    route === undefined ? NO_SESSION_SKILLS : yield* readSyncedSkills(services);
+  const { synced, ...base } = yield* basePreparation(
+    services,
+    activation,
+    route === "worktree" ? chosen.delivered : [],
+  );
+  const skills = launchSkills(route, chosen, synced);
+  yield* services.database.recordSyncedSkills(
+    activation.sessionId,
+    sessionSkillsFact(skills),
+  );
+  return skills.delivered.length === 0
+    ? base
+    : { ...base, syncedSkills: skills.delivered };
+});
 
 /** The Session's role, and what its launch prepares before the runtime opens. */
 const launchPreparation = Effect.fn("Session.launchPreparation")(function* (
@@ -415,15 +496,63 @@ const launchPreparation = Effect.fn("Session.launchPreparation")(function* (
   const { role } = yield* services.database.readSessionLineage(
     activation.sessionId,
   );
-  return { role, ...worktreePreparation(services, activation, role) };
+  return { prepare: prepareLaunch(services, activation), role };
 });
 
-/** The folder a Session asked to start in, checked inside its root; none for the root. */
+/**
+ * True when `path` is the exact root of a checkout of the Session's own
+ * repository: Git names the same common directory, by device and inode. A
+ * folder Git cannot read as a repository root is not one; a full inspection
+ * queue still fails, so the start can retry.
+ */
+const isRepositoryCheckout = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  path: string,
+) =>
+  services.inspector
+    .inspect({
+      owner: {
+        commandId: activation.commandId,
+        kind: "git-inspection",
+        workspaceId: activation.workspaceId,
+      },
+      rootPath: path,
+    })
+    .pipe(
+      Effect.map(
+        ({ gitCommonDirectoryIdentity }) =>
+          gitCommonDirectoryIdentity.device ===
+            activation.repositoryIdentity.gitCommonDevice &&
+          gitCommonDirectoryIdentity.inode ===
+            activation.repositoryIdentity.gitCommonInode,
+      ),
+      Effect.catchIf(
+        (error) => !error.retryable,
+        () => Effect.succeed(false),
+      ),
+    );
+
+/**
+ * The folder a Session asked to start in, checked inside its root; none for
+ * the root. A host-authority Session has no Maia sandbox, so it may also
+ * start in another checkout of its repository, such as a Git worktree kept
+ * outside the root (SELF-FU4).
+ */
 const launchStartDirectory = Effect.fn("Session.launchStartDirectory")(
-  function* (activation: SessionRuntimeActivation) {
+  function* (
+    services: SessionActivationServices,
+    activation: SessionRuntimeActivation,
+  ) {
     const requested = activation.startDirectory;
     if (requested === undefined) return;
-    return yield* resolveStartDirectory(activation.workingDirectory, requested);
+    return yield* resolveStartDirectory(
+      activation.workingDirectory,
+      requested,
+      activation.hostAuthority === undefined
+        ? undefined
+        : (path) => isRepositoryCheckout(services, activation, path),
+    );
   },
 );
 
@@ -546,6 +675,15 @@ const executorInstructionsInput = Effect.fn(
   };
 });
 
+/** The Session's own wake sender, when the Node gives one. */
+const queueWakeField = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+) =>
+  services.queueWake === undefined
+    ? {}
+    : { queueWake: services.queueWake(activation.sessionId) };
+
 const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
   function* (
     services: SessionActivationServices,
@@ -556,7 +694,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
     if (executor === undefined || services.executors === undefined)
       return yield* Effect.fail(executorUnavailable());
     const runtime = yield* services.executors.runtime(executor.kind);
-    const startDirectory = yield* launchStartDirectory(activation);
+    const startDirectory = yield* launchStartDirectory(services, activation);
     return yield* runtime.activateSession({
       access: activation.access,
       activationAttemptId: `${activation.status}:${activation.updatedAt}`,
@@ -567,6 +705,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
       ...activationCallbacks(services, activation),
       ...(yield* launchPreparation(services, activation)),
       ...(yield* executorInstructionsInput(services, activation, request)),
+      ...queueWakeField(services, activation),
       request,
       sessionId: activation.sessionId,
       ...(startDirectory === undefined ? {} : { startDirectory }),

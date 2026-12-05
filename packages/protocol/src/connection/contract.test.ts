@@ -67,6 +67,11 @@ describe("connection records", () => {
   it("accepts managed and system-default roots", () => {
     expect(connectionSchema.parse(managed)).toEqual(managed);
     expect(connectionSchema.parse(systemDefault)).toEqual(systemDefault);
+    const throughConfig = {
+      ...systemDefault,
+      endpoint: { credential: "cli-config", host: "proxy.example.test:8317" },
+    } as const;
+    expect(connectionSchema.parse(throughConfig)).toEqual(throughConfig);
     expect(
       connectionSchema.safeParse({
         ...managed,
@@ -88,6 +93,26 @@ describe("connection records", () => {
       { ...managed, revision: "0" },
       { ...managed, token: "secret" },
       { ...managed, updatedAt: "2026-09-28T20:00:00.000Z" },
+      {
+        ...managed,
+        endpoint: { credential: "cli-config", host: "proxy.example.test" },
+      },
+      {
+        ...systemDefault,
+        endpoint: { credential: "helper", host: "proxy.example.test" },
+      },
+      {
+        ...systemDefault,
+        endpoint: { credential: "cli-config", host: "https://proxy" },
+      },
+      {
+        ...systemDefault,
+        endpoint: {
+          credential: "cli-config",
+          helper: "/bin/print-key",
+          host: "proxy.example.test",
+        },
+      },
     ];
     invalid.forEach((value) => {
       expect(connectionSchema.safeParse(value).success).toBe(false);
@@ -169,6 +194,12 @@ describe("connection requests", () => {
     expect(
       create.parse({ ...creation, maxConcurrentSessions: 2 }),
     ).toMatchObject({ maxConcurrentSessions: 2 });
+    const throughConfig = {
+      ...creation,
+      configRootKind: "system-default",
+      endpointHost: "proxy.example.test",
+    } as const;
+    expect(create.parse(throughConfig)).toEqual(throughConfig);
     expect(list.parse({ limit: 8 })).toEqual({ limit: 8 });
     expect(show.parse({ connectionId: "connection_01" })).toEqual({
       connectionId: "connection_01",
@@ -252,6 +283,20 @@ describe("connection requests", () => {
       create.safeParse({
         commandId: "command_01",
         configRootKind: "custom",
+        executor: "codex-cli",
+        name: "codex-acme",
+      }),
+      create.safeParse({
+        commandId: "command_01",
+        configRootKind: "maia-managed",
+        endpointHost: "proxy.example.test",
+        executor: "codex-cli",
+        name: "codex-acme",
+      }),
+      create.safeParse({
+        commandId: "command_01",
+        configRootKind: "system-default",
+        endpointHost: "https://proxy.example.test/v1",
         executor: "codex-cli",
         name: "codex-acme",
       }),

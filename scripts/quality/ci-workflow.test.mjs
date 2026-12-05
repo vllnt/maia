@@ -26,6 +26,7 @@ import {
 import { titleVariable } from "./change-guard.mjs";
 import {
   baseVariable,
+  changedPathsFor,
   mergeGroupBaseVariable,
   planForPaths,
 } from "./change-scope.mjs";
@@ -51,22 +52,37 @@ const hosted = "ubuntu-latest";
 const sameRepository =
   "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository";
 const cancelOlderPullRequestRun = "${{ github.event_name == 'pull_request' }}";
-const pushBase = "${{ needs.scope.outputs.base }}";
+/**
+ * The base a job that runs change-scope reads: the scope job's, or without
+ * it a merge group's base commit from the event (the one the scope job
+ * would have chosen); a push and a pull request then get none.
+ */
+const pushBase =
+  "${{ needs.scope.outputs.base || github.event.merge_group.base_sha }}";
+/** The base of the static job's push guard: without the scope job's, the commit before the push. */
+const pushGuardBase = "${{ needs.scope.outputs.base || github.event.before }}";
+/** Every result a scope job that did not succeed can leave. */
+const unknownScopeResults = ["failure", "cancelled", ""];
 
 /** Every CI job, in workflow order. */
 const workflowJobs = [
   "scope",
+  "static",
+  "lint",
   "quality",
   "growth",
   "secret-scan",
   "test",
   "test-node",
   "test-web",
-  "client-e2e",
+  "web-e2e",
   "native-host-linux",
   "native-host-macos",
+  "release-tarballs",
   "metrics",
 ];
+/** The jobs that together run `pnpm check:quality`, on every change. */
+const qualityJobs = new Set(["static", "lint", "quality"]);
 /** The jobs that read the change on their own: no scope output starts or skips them. */
 const unscopedJobs = new Set(["growth", "secret-scan"]);
 /** Jobs a reviewer treats as gates: a failed scope job must fail, not skip them. */
@@ -80,6 +96,7 @@ const watcherJobs = watchedGates.map((name) => `cancel-after-${name}`);
 /** Jobs that run change-scope and so need the history back to the base. */
 const scopedJobs = new Set([
   "scope",
+  "lint",
   "quality",
   "test",
   "test-node",
@@ -92,12 +109,13 @@ const testJobs = ["test", "test-node", "test-web"];
  * @type {Readonly<Record<string, string>>}
  */
 const gatedJobs = {
-  ["client-e2e"]: "client",
   ["native-host-linux"]: "native",
   ["native-host-macos"]: "node",
+  ["release-tarballs"]: "node",
   ["test"]: "packages",
   ["test-node"]: "node",
   ["test-web"]: "web",
+  ["web-e2e"]: "journey",
 };
 
 /**
@@ -146,6 +164,12 @@ const cacheSteps = () =>
     workflowSteps(workflowJob(name))
       .filter(({ uses }) => String(uses).startsWith("actions/cache"))
       .map((step) => ({ name, step })),
+  );
+
+/** The steps that use the Turborepo cache, with their job's name. */
+const turboCacheSteps = () =>
+  cacheSteps().filter(
+    ({ step }) => requireRecord(step.with).path === ".cache/turbo",
   );
 
 /** @param {string} name @returns {ReadonlyArray<Record<string, unknown>>} */
@@ -205,8 +229,10 @@ const compare = (context, comparison) => {
 };
 
 /**
- * Evaluates a job `if` made of `!cancelled()`, `==` and `!=` comparisons of
- * context values with string literals, `&&`, `||` and parentheses.
+ * Evaluates a job `if` made of `!cancelled()`, `failure()`, `==` and `!=`
+ * comparisons of context values with string literals, `&&`, `||` and
+ * parentheses. The context's `failure()` key says whether any earlier job
+ * failed (false when absent).
  * @param {unknown} condition
  * @param {Readonly<Record<string, string>>} context
  * @param {boolean} cancelled
@@ -216,7 +242,8 @@ const evaluateCondition = (condition, context, cancelled) =>
     String(condition)
       .replace(/^\$\{\{ (.*) \}\}$/u, "$1")
       .replaceAll("!cancelled()", String(!cancelled))
-      .replaceAll(/[\w.]+ (?:==|!=) (?:'[^']*'|[\w.]+)/gu, (comparison) =>
+      .replaceAll("failure()", context["failure()"] ?? "false")
+      .replaceAll(/[\w.-]+ (?:==|!=) (?:'[^']*'|[\w.]+)/gu, (comparison) =>
         compare(context, comparison),
       ),
   );
@@ -274,19 +301,20 @@ void test("keeps exact CI triggers, statuses, and obsolete-run cancellation", ()
 void test("keeps the job order, display names and runners", () => {
   assert.deepEqual(jobNames.slice(0, workflowJobs.length), workflowJobs);
   assert.deepEqual(
-    workflowJobs.slice(0, 8).map((name) => {
+    workflowJobs.slice(0, 9).map((name) => {
       const job = workflowJob(name);
       return [name, job.name, job["runs-on"]];
     }),
     [
       ["scope", "Decide which jobs run", hosted],
-      ["quality", "Format, lint, typecheck, build", hosted],
+      ["static", "Format and static checks", hosted],
+      ["lint", "Lint (${{ matrix.shard }})", hosted],
+      ["quality", "Typecheck and build", hosted],
       ["growth", "Growth, secrets, file size and subject", hosted],
       ["secret-scan", "Secrets in the commits of the change", hosted],
       ["test", "Package tests (${{ matrix.shard }})", hosted],
       ["test-node", "Package tests (${{ matrix.shard }})", hosted],
       ["test-web", "Package tests (${{ matrix.shard }})", hosted],
-      ["client-e2e", "Client renderer E2E", hosted],
     ],
   );
 });
@@ -380,19 +408,15 @@ void test("a run started by an edit of a pull request shares no group with anoth
 });
 
 void test("a push to main checks every commit since the last passing run for secrets and size", () => {
-  const steps = workflowSteps(workflowJob("quality"));
+  const steps = workflowSteps(workflowJob("static"));
   const index = steps.findIndex(({ run }) =>
     String(run).includes("change-guard.mjs"),
   );
   const step = steps[index];
   assert.ok(
-    index < steps.findIndex(({ name }) => name === "Run quality check"),
+    index < steps.findIndex(({ name }) => name === "Run the static checks"),
   );
-  assert.equal(
-    step?.if,
-    "${{ github.event_name == 'push' && needs.scope.outputs.base != '' }}",
-  );
-  assert.deepEqual(requireRecord(step?.env), { [baseVariable]: pushBase });
+  assert.deepEqual(requireRecord(step?.env), { [baseVariable]: pushGuardBase });
   // A base outside the fetched history must not fail: main could then never
   // pass again. The growth job still reads the pushed commit.
   assert.equal(
@@ -401,11 +425,37 @@ void test("a push to main checks every commit since the last passing run for sec
       `if git cat-file -e "$${baseVariable}^{commit}" 2>/dev/null; then`,
       `  node scripts/quality/change-guard.mjs content --base "$${baseVariable}"`,
       "else",
-      `  echo "::notice::The last passing commit $${baseVariable} is older than the fetched history; the growth job read the pushed commit."`,
+      `  echo "::notice::The base commit $${baseVariable} is not in the fetched history; the growth job read the pushed commit."`,
       "fi",
       "",
     ].join("\n"),
   );
+});
+
+void test("a successful scope job with no base skips the push guard, and an unknown scope never does", () => {
+  const step = workflowStep(
+    workflowJob("static"),
+    "Check every commit since the last passing run for secrets and size",
+  );
+  assert.equal(
+    step.if,
+    "${{ github.event_name == 'push' && (needs.scope.result != 'success' || needs.scope.outputs.base != '') }}",
+  );
+  const runs = (/** @type {string} */ result) =>
+    evaluateCondition(
+      step.if,
+      {
+        ["github.event_name"]: "push",
+        ["needs.scope.outputs.base"]: "",
+        ["needs.scope.result"]: result,
+      },
+      false,
+    );
+  // The growth job reads the pushed commit.
+  assert.equal(runs("success"), false);
+  unknownScopeResults.forEach((result) => {
+    assert.equal(runs(result), true, result);
+  });
 });
 
 void test("only the scope and metrics jobs may read workflow runs and artifacts, and only the scope and growth jobs may read pull requests", () => {
@@ -446,13 +496,16 @@ void test("a watcher alone may write to Actions, to cancel its run", () => {
 
 void test("a pull request run cancels at its first failed gate and a push never does", () => {
   assert.deepEqual(watcherJobs, [
+    "cancel-after-static",
+    "cancel-after-lint",
     "cancel-after-quality",
     "cancel-after-test",
     "cancel-after-test-node",
     "cancel-after-test-web",
-    "cancel-after-client-e2e",
+    "cancel-after-web-e2e",
     "cancel-after-native-host-linux",
     "cancel-after-native-host-macos",
+    "cancel-after-release-tarballs",
   ]);
   watchedGates.forEach((gate, index) => {
     const name = watcherJobs[index] ?? "";
@@ -460,10 +513,12 @@ void test("a pull request run cancels at its first failed gate and a push never 
     // It waits for its own gate alone, so it starts when that gate ends.
     assert.equal(job.needs, gate, name);
     // It runs on a failed gate of a pull request of this repository, never
-    // on another event: a fork's token cannot cancel the run.
+    // on another event: a fork's token cannot cancel the run. failure() is
+    // true when any earlier job failed, the scope job too, so it also reads
+    // its own gate's result.
     assert.equal(
       job.if,
-      `\${{ failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}`,
+      `\${{ failure() && needs.${gate}.result == 'failure' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}`,
       name,
     );
     assert.equal(job["runs-on"], hosted, name);
@@ -535,13 +590,16 @@ void test("no job but scope, growth and the secret scan waits for another, and n
 
 void test("every gate runs unless cancelled, so a failed scope job cannot skip it", () => {
   assert.deepEqual(gateJobs, [
+    "static",
+    "lint",
     "quality",
     "test",
     "test-node",
     "test-web",
-    "client-e2e",
+    "web-e2e",
     "native-host-linux",
     "native-host-macos",
+    "release-tarballs",
     "metrics",
   ]);
   gateJobs.forEach((name) => {
@@ -549,7 +607,9 @@ void test("every gate runs unless cancelled, so a failed scope job cannot skip i
     assert.match(condition, /^\$\{\{ !cancelled\(\)( && .+)? \}\}$/u, name);
     assert.doesNotMatch(condition, /== 'true'/u, name);
   });
-  assert.equal(workflowJob("quality").if, "${{ !cancelled() }}");
+  qualityJobs.forEach((name) => {
+    assert.equal(workflowJob(name).if, "${{ !cancelled() }}", name);
+  });
   assert.equal(workflowJob("scope").if, undefined);
   assert.equal(workflowJob("growth").if, undefined);
 });
@@ -563,7 +623,7 @@ void test("a failed scope job runs every gate, even when it left a false output 
     assert.equal(gateRuns(name, { result: "success", value: "true" }), true);
     assert.equal(
       gateRuns(name, { result: "success", value: "false" }),
-      name === "quality",
+      qualityJobs.has(name),
       `${name}: a successful scope can still skip`,
     );
     assert.equal(
@@ -574,20 +634,233 @@ void test("a failed scope job runs every gate, even when it left a false output 
   });
 });
 
-void test("every gate begins by failing unless the scope job succeeded", () => {
-  gateJobs.forEach((name) => {
-    const [first] = workflowSteps(workflowJob(name));
-    assert.equal(first?.name, "Require the scope job", name);
-    assert.equal(first?.if, undefined, `${name}: the guard always runs`);
-    assert.equal(first?.["continue-on-error"], undefined, name);
-    assert.deepEqual(first?.env, {
-      ["SCOPE_RESULT"]: "${{ needs.scope.result }}",
-    });
-    assert.match(
-      String(first?.run),
-      /^if \[ "\$SCOPE_RESULT" != success \]; then\n.*\n {2}exit 1\nfi\n?$/u,
-      name,
+/** Every job that waits for the scope job, read from the workflow. */
+const scopeDependents = () =>
+  jobNames.filter((name) => {
+    const { needs } = workflowJob(name);
+    return name !== "result" && [needs].flat().includes("scope");
+  });
+
+const unknownScopeAction = "./.github/actions/unknown-scope";
+/** The one step of the local unknown-scope action. */
+const unknownScopeActionStep = () => {
+  const manifest = requireRecord(
+    parse(
+      readFileSync(
+        `${repositoryRoot}/.github/actions/unknown-scope/action.yml`,
+        "utf8",
+      ),
+    ),
+  );
+  const runs = requireRecord(manifest.runs);
+  assert.equal(runs.using, "composite");
+  assert.ok(Array.isArray(runs.steps));
+  assert.equal(runs.steps.length, 1);
+  return requireRecord(runs.steps[0]);
+};
+
+/**
+ * Runs the unknown-scope action's step on a scope result, in the shell
+ * Actions gives a run step, and returns its output and step summary.
+ * @param {string} result
+ */
+const runUnknownScopeStep = (result) => {
+  const step = unknownScopeActionStep();
+  const directory = mkdtempSync(`${tmpdir()}/unknown-scope-`);
+  const summary = `${directory}/summary.md`;
+  writeFileSync(summary, "");
+  try {
+    const run = spawnSync(
+      "bash",
+      ["--noprofile", "--norc", "-eo", "pipefail", "-c", String(step.run)],
+      {
+        encoding: "utf8",
+        env: {
+          ["GITHUB_STEP_SUMMARY"]: summary,
+          ["PATH"]: env.PATH ?? "",
+          ["SCOPE_RESULT"]: result,
+        },
+      },
     );
+    return { ...run, summary: readFileSync(summary, "utf8") };
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+};
+
+void test("every job that needs the scope runs the one unknown-scope action after its checkout, and none exits on an unknown scope", () => {
+  assert.deepEqual(scopeDependents(), gateJobs);
+  scopeDependents().forEach((name) => {
+    const steps = workflowSteps(workflowJob(name));
+    assert.equal(steps[0]?.name, "Check out source", name);
+    assert.deepEqual(
+      steps[1],
+      {
+        name: "Say whether the scope is known",
+        uses: unknownScopeAction,
+        with: { result: "${{ needs.scope.result }}" },
+      },
+      `${name}: it always runs, right after the checkout`,
+    );
+    steps.forEach((step) => {
+      assert.doesNotMatch(
+        String(step.run ?? ""),
+        /SCOPE_RESULT[\s\S]*exit 1/u,
+        `${name}: ${String(step.name)} exits on an unknown scope`,
+      );
+    });
+  });
+});
+
+void test("the unknown-scope action warns and writes the summary on an unknown scope, and is silent on a known one", () => {
+  const step = unknownScopeActionStep();
+  assert.equal(step.shell, "bash");
+  assert.equal(step["continue-on-error"], undefined);
+  assert.deepEqual(step.env, { ["SCOPE_RESULT"]: "${{ inputs.result }}" });
+  unknownScopeResults.forEach((result) => {
+    const run = runUnknownScopeStep(result);
+    assert.equal(run.status, 0, `${result}: ${run.stderr}`);
+    assert.match(run.stdout, /^::warning title=Scope unknown::.*every check/mu);
+    assert.match(run.summary, /^\*\*Scope unknown:\*\* .*every check/mu);
+  });
+  const known = runUnknownScopeStep("success");
+  assert.equal(known.status, 0, known.stderr);
+  assert.equal(known.stdout, "");
+  assert.equal(known.summary, "");
+});
+
+/** Every output of the scope job but the base. */
+const scopeOutputs = [
+  "client",
+  "journey",
+  "native",
+  "node",
+  "packages",
+  "tested",
+  "web",
+];
+
+void test("an unknown scope treats every scope output as true: every job that reads one starts", () => {
+  const outputs = scopeOutputs;
+  scopeDependents().forEach((name) => {
+    unknownScopeResults.forEach((result) => {
+      // Whatever the scope job left behind, even every output saying skip.
+      ["", "false", "true"].forEach((left) => {
+        const context = {
+          ...Object.fromEntries(
+            outputs.map((output) => [
+              `needs.scope.outputs.${output}`,
+              output === "tested" ? (left === "false" ? "true" : left) : left,
+            ]),
+          ),
+          ["github.event_name"]: "push",
+          ["needs.scope.result"]: result,
+        };
+        assert.equal(
+          evaluateCondition(workflowJob(name).if, context, false),
+          true,
+          `${name}: scope ${result}, outputs ${left}`,
+        );
+      });
+    });
+  });
+});
+
+void test("no step decides from a scope output: only job conditions read them", () => {
+  jobNames.forEach((name) => {
+    workflowSteps(workflowJob(name)).forEach((step) => {
+      assert.doesNotMatch(
+        String(step.if ?? ""),
+        /needs\.scope\.outputs\.(?!base\b)/u,
+        `${name}: ${String(step.name)}`,
+      );
+    });
+  });
+});
+
+/**
+ * Evaluates `${{ a || b }}`: the first operand that is not empty.
+ * @param {string} expression @param {Readonly<Record<string, string>>} context
+ */
+const evaluateEither = (expression, context) =>
+  expression
+    .replace(/^\$\{\{ (.*) \}\}$/u, "$1")
+    .split(" || ")
+    .map((key) => context[key] ?? "")
+    .find((value) => value !== "") ?? "";
+
+const mergeGroupBase = "a".repeat(40);
+const before = "b".repeat(40);
+/** The base inputs of an event, with the scope job's base. @param {string} event @param {string} base */
+const baseContext = (event, base) => ({
+  ["github.event.before"]: event === "push" ? before : "",
+  ["github.event.merge_group.base_sha"]:
+    event === "merge_group" ? mergeGroupBase : "",
+  ["github.event_name"]: event,
+  ["needs.scope.outputs.base"]: base,
+});
+
+void test("an unknown scope picks a base per event that never narrows what runs", () => {
+  const context = baseContext;
+  // A known base always wins.
+  ["push", "merge_group"].forEach((event) => {
+    assert.equal(
+      evaluateEither(pushBase, context(event, "c".repeat(40))),
+      "c".repeat(40),
+    );
+  });
+  // A merge group: its base commit, the one the scope job would have chosen.
+  assert.equal(
+    evaluateEither(pushBase, context("merge_group", "")),
+    mergeGroupBase,
+  );
+  // A push: none, so change-scope runs every package; the commit before the
+  // push could miss the changes of an earlier failed run.
+  assert.equal(evaluateEither(pushBase, context("push", "")), "");
+  const push = changedPathsFor({
+    environment: { [baseVariable]: "", ["GITHUB_EVENT_NAME"]: "push" },
+    root: repositoryRoot,
+  });
+  assert.ok("error" in push, "no base on a push runs everything");
+  // A pull request diffs its merge commit and reads no base.
+  assert.equal(evaluateEither(pushBase, context("pull_request", "")), "");
+  // The static job's push guard reads from the commit before the push
+  // rather than skip.
+  assert.equal(evaluateEither(pushGuardBase, context("push", "")), before);
+});
+
+void test("every job that needs the scope reads one of the two fallback bases", () => {
+  scopeDependents().forEach((name) => {
+    const job = workflowJob(name);
+    const bases = [job.env, ...workflowSteps(job).map((step) => step.env)]
+      .flatMap((variables) =>
+        variables === undefined ? [] : [requireRecord(variables)[baseVariable]],
+      )
+      .filter((value) => value !== undefined);
+    bases.forEach((value) => {
+      assert.ok(
+        [pushBase, pushGuardBase].includes(String(value)),
+        `${name}: ${String(value)}`,
+      );
+    });
+  });
+});
+
+void test("a failed scope job alone never cancels the run: each watcher reads its own gate", () => {
+  watchedGates.forEach((gate) => {
+    const watcher = workflowJob(`cancel-after-${gate}`);
+    const watch = (/** @type {string} */ result) =>
+      evaluateCondition(
+        watcher.if,
+        {
+          ...pullRequestFrom(false),
+          [`needs.${gate}.result`]: result,
+          ["failure()"]: "true",
+        },
+        false,
+      );
+    assert.equal(watch("success"), false, `${gate}: only the scope job failed`);
+    assert.equal(watch("failure"), true, gate);
   });
 });
 
@@ -673,7 +946,7 @@ void test("the quality job records and uploads the tested tree before it saves t
   assert.deepEqual(
     steps.slice(-4).map(({ name }) => name),
     [
-      "Run quality check",
+      "Typecheck and build",
       "Record the tested tree",
       "Upload the tested tree",
       "Save Turborepo cache",
@@ -709,8 +982,8 @@ void test("the recorded tree is the tested commit's own, written where the uploa
   );
 });
 
-void test("the quality and metrics jobs restore the newest Turbo cache; the test jobs restore none", () => {
-  ["quality", "metrics"].forEach((name) => {
+void test("the lint, quality and metrics jobs restore the newest Turbo cache; the test jobs restore none", () => {
+  ["lint", "quality", "metrics"].forEach((name) => {
     const cache = cacheConfiguration(
       workflowJob(name),
       "Restore Turborepo cache",
@@ -726,14 +999,10 @@ void test("the quality and metrics jobs restore the newest Turbo cache; the test
   });
   // A cold build of the test jobs' packages is shorter than the restore.
   assert.deepEqual(
-    cacheSteps().map(({ name }) => name),
-    ["quality", "quality", "metrics"],
+    turboCacheSteps().map(({ name }) => name),
+    ["lint", "quality", "quality", "metrics"],
   );
 
-  assert.equal(
-    workflowStep(workflowJob("quality"), "Run quality check").run,
-    "pnpm check:quality",
-  );
   testJobs.forEach((name) => {
     assert.equal(
       workflowStep(workflowJob(name), "Run package tests").run,
@@ -743,7 +1012,7 @@ void test("the quality and metrics jobs restore the newest Turbo cache; the test
 });
 
 void test("only a push to main saves the Turbo cache, last, from the quality job", () => {
-  const saves = cacheSteps().filter(
+  const saves = turboCacheSteps().filter(
     ({ step }) => !String(step.uses).startsWith("actions/cache/restore@"),
   );
   assert.deepEqual(
@@ -789,10 +1058,10 @@ void test("scopes a push against the last passing commit and a merge group again
 
 void test("the jobs that run change-scope read the base the scope job found", () => {
   assert.deepEqual(
-    workflowStep(workflowJob("quality"), "Run quality check").env,
+    workflowStep(workflowJob("quality"), "Typecheck and build").env,
     { [baseVariable]: pushBase },
   );
-  testJobs.forEach((name) => {
+  ["lint", ...testJobs].forEach((name) => {
     assert.deepEqual(workflowJob(name).env, { [baseVariable]: pushBase });
   });
 });
@@ -810,10 +1079,8 @@ void test("the scope job installs the root project only: no workspace dependency
 
 void test("every job that runs change-scope fetches history back to the base", () => {
   workflowJobs.forEach((name) => {
-    const runsScope = jobCommands(name).some(
-      (command) =>
-        command.includes("change-scope.mjs") ||
-        command === "pnpm check:quality",
+    const runsScope = jobCommands(name).some((command) =>
+      command.includes("change-scope.mjs"),
     );
     assert.equal(runsScope, scopedJobs.has(name), name);
     const checkout = requireRecord(
@@ -830,6 +1097,37 @@ void test("every job that runs change-scope fetches history back to the base", (
   assert.match(
     rootManifest.scripts["check:quality"] ?? "",
     /^pnpm check:static && node scripts\/quality\/change-scope\.mjs turbo run lint typecheck build$/u,
+  );
+});
+
+void test("the static, lint and quality jobs together run exactly pnpm check:quality", () => {
+  assert.equal(
+    rootManifest.scripts["check:quality"],
+    `pnpm check:static && ${scopeScript} turbo run lint typecheck build`,
+  );
+  assert.equal(
+    workflowStep(workflowJob("static"), "Run the static checks").run,
+    "pnpm check:static",
+  );
+  // The Node lints alone, every other package in the second shard: together
+  // every package once.
+  assert.deepEqual(
+    matrixEntries("lint").map(({ command, shard }) => [shard, command]),
+    [
+      ["node", `${scopeScript} --include @maiaos/node turbo run lint`],
+      [
+        "other packages",
+        `${scopeScript} --exclude @maiaos/node turbo run lint`,
+      ],
+    ],
+  );
+  assert.equal(
+    workflowStep(workflowJob("lint"), "Run lint").run,
+    "${{ matrix.command }}",
+  );
+  assert.equal(
+    workflowStep(workflowJob("quality"), "Typecheck and build").run,
+    `${scopeScript} turbo run typecheck build`,
   );
 });
 
@@ -902,6 +1200,7 @@ void test("scans the commits for secrets on every event, in a job only the CI re
 const contentStepName =
   "Check the added lines for secrets and the files for size";
 const subjectStepName = "Check the subject that lands on main";
+const identityStepName = "Check the addresses of the commits the change adds";
 const trailersStepName =
   "Check the acceptance trailers in the pull request description";
 
@@ -915,6 +1214,7 @@ void test("the growth job also guards secrets and file sizes, from the base of e
       "Check the growth budget",
       trailersStepName,
       contentStepName,
+      identityStepName,
       subjectStepName,
     ],
   );
@@ -929,6 +1229,48 @@ void test("the growth job also guards secrets and file sizes, from the base of e
     content.run,
     'node scripts/quality/change-guard.mjs content --base "$GUARD_BASE"',
   );
+});
+
+void test("the growth job checks the addresses of the commits each event adds, a pull request from its head", () => {
+  const step = workflowStep(workflowJob("growth"), identityStepName);
+  assert.equal(step.if, "${{ !cancelled() }}");
+  assert.deepEqual(step.env, {
+    ["IDENTITY_BASE"]:
+      "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.before }}",
+    ["IDENTITY_HEAD"]:
+      "${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.event_name == 'merge_group' && github.event.merge_group.head_sha || github.event.after }}",
+  });
+  assert.match(
+    String(step.run),
+    /node scripts\/quality\/change-guard\.mjs identity --base "\$IDENTITY_BASE" --head "\$IDENTITY_HEAD"/u,
+  );
+});
+
+void test("a push's zero before-SHA (a new branch) reads the head commit alone", (context) => {
+  const step = workflowStep(workflowJob("growth"), identityStepName);
+  const bin = mkdtempSync(`${tmpdir()}/identity-step-`);
+  context.after(() => {
+    rmSync(bin, { force: true, recursive: true });
+  });
+  writeFileSync(`${bin}/node`, '#!/bin/sh\necho "$@"\n');
+  chmodSync(`${bin}/node`, 0o755);
+  const head = "b".repeat(40);
+  const argumentsFor = (/** @type {string} */ base) =>
+    spawnSync("bash", ["-e", "-c", String(step.run)], {
+      encoding: "utf8",
+      env: {
+        ["IDENTITY_BASE"]: base,
+        ["IDENTITY_HEAD"]: head,
+        ["PATH"]: `${bin}:${env.PATH ?? ""}`,
+      },
+    }).stdout.trim();
+  const command = "scripts/quality/change-guard.mjs identity";
+  assert.equal(
+    argumentsFor("0".repeat(40)),
+    `${command} --base ${head}^ --head ${head}`,
+  );
+  const base = "a0".repeat(20);
+  assert.equal(argumentsFor(base), `${command} --base ${base} --head ${head}`);
 });
 
 void test("a pull request's description repeats the acceptance trailers of its commits, read from the API with the job's token", () => {
@@ -1041,7 +1383,7 @@ void test("the CI result job passes when every job succeeded or was skipped, and
     ["native-host-macos"]: { outputs: {}, result: "skipped" },
     quality: { outputs: {}, result: "success" },
     scope: {
-      outputs: { client: "false", packages: "true" },
+      outputs: { packages: "true", web: "false" },
       result: "success",
     },
   });
@@ -1064,6 +1406,60 @@ void test("the CI result job fails on a failed or cancelled job, and says which"
     assert.match(failed.stdout, /^quality: success$/mu);
     assert.match(failed.stdout, /^::error::/mu);
   });
+});
+
+/**
+ * Every job the CI result job waits for, each with one result: the scope
+ * job's as given, the rest passed, unless `results` names another.
+ * @param {string} scope @param {Readonly<Record<string, string>>} [results]
+ */
+const allJobs = (scope, results = {}) => {
+  /** @type {Record<string, string>} */
+  const defaults = { scope };
+  return Object.fromEntries(
+    workflowJobs.map((name) => [
+      name,
+      { outputs: {}, result: results[name] ?? defaults[name] ?? "success" },
+    ]),
+  );
+};
+
+void test("the CI result job passes on an unknown scope when every other job passed, and says the scope was unknown", () => {
+  unknownScopeResults.filter(Boolean).forEach((scope) => {
+    const passed = runResult(allJobs(scope));
+    assert.equal(passed.status, 0, `${scope}: ${passed.stdout}`);
+    assert.match(passed.stdout, new RegExp(`^scope: ${scope}$`, "mu"));
+    assert.match(passed.stdout, /^::warning title=Scope unknown::/mu);
+  });
+  const known = runResult(allJobs("success"));
+  assert.equal(known.status, 0, known.stdout);
+  assert.doesNotMatch(known.stdout, /::warning/u);
+});
+
+void test("the CI result job fails on an unknown scope only for a real failure or a job the scope would have started", () => {
+  ["failure", "cancelled"].forEach((scope) => {
+    // A real failure still fails.
+    const failed = runResult(allJobs(scope, { test: "failure" }));
+    assert.equal(failed.status, 1, scope);
+    assert.match(failed.stdout, /^::error::/mu);
+    // A skipped job that waits for the scope job (someone cancelled the
+    // run while the scope job ran) checked nothing: it fails.
+    scopeDependents().forEach((name) => {
+      const skipped = runResult(allJobs(scope, { [name]: "skipped" }));
+      assert.equal(skipped.status, 1, `${scope}: ${name} skipped`);
+    });
+    // Every job with a condition of its own waits for the scope job.
+    const own = workflowJobs.filter(
+      (name) =>
+        name !== "scope" &&
+        !scopeDependents().includes(name) &&
+        workflowJob(name).if !== undefined,
+    );
+    assert.deepEqual(own, []);
+  });
+  // A known scope still lets a job skip.
+  const skipped = runResult(allJobs("success", { test: "skipped" }));
+  assert.equal(skipped.status, 0, skipped.stdout);
 });
 
 void test("the CI result job finds a failed job in more lines than a pipe holds", () => {
@@ -1136,8 +1532,8 @@ void test("each gated job starts on exactly the scope output it needs", () => {
   assert.deepEqual(scopeStepLines(), [
     `${scopeScript} --github-output packages plan`,
     `${scopeScript} --include @maiaos/node --github-output node plan`,
-    `${scopeScript} --include @maiaos/client --github-output client plan`,
     `${scopeScript} --include @maiaos/web --github-output web plan`,
+    `${scopeScript} --include @maiaos/web --include @maiaos/node --include @maiaos/cli --github-output journey plan`,
     `${scopeScript} --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan`,
   ]);
 });
@@ -1163,12 +1559,13 @@ void test("the scope job says whether a pushed tree was already tested", () => {
 void test("exactly the test jobs carry the tested-tree condition", () => {
   const skipped = Object.keys(gatedJobs).toSorted();
   assert.deepEqual(skipped, [
-    "client-e2e",
     "native-host-linux",
     "native-host-macos",
+    "release-tarballs",
     "test",
     "test-node",
     "test-web",
+    "web-e2e",
   ]);
   // The quality, growth, metrics and result jobs still run on a tested tree.
   [...workflowJobs, "result"].forEach((name) => {
@@ -1188,21 +1585,21 @@ void test("a tested tree skips a test job only when the scope job succeeded", ()
     assert.equal(
       gateRuns(name, { result: "failure", tested: "true", value: "" }),
       true,
-      `${name}: a failed scope job fails the job instead of skipping it`,
+      `${name}: a failed scope job runs the job instead of skipping it`,
     );
   });
-  ["quality", "metrics"].forEach((name) => {
+  [...qualityJobs, "metrics"].forEach((name) => {
     const state = { ...scoped, tested: "true" };
     assert.equal(gateRuns(name, state), true, name);
   });
 });
 
-void test("the Node tests run in four shards, so the slowest job leaves room under fifteen minutes", () => {
-  // Two shards ran 7.0 and 8.3 minutes on 24 November; three shards ran 5.9
-  // to 6.8 minutes on 29 November. The suite uses two workers, and a fourth
-  // shard keeps each job near 7 minutes. Hosted runners took 8 to 10 minutes
-  // per shard on 2 December.
-  assert.equal(matrixEntries("test-node").length, 4);
+void test("the Node tests run in six shards, so the slowest job stays near 7 minutes", () => {
+  // Hosted runners took 8 to 12 minutes per shard of four on 3 December: the
+  // suite held about 30 minutes of Vitest time with two workers, and the
+  // weights no longer matched the files. With refreshed weights, six shards
+  // hold about 5 minutes each (docs/contributing/testing.mdx#test-shards).
+  assert.equal(matrixEntries("test-node").length, 6);
   assert.equal(workflowJob("test-node")["runs-on"], hosted);
   assert.equal(workflowJob("test-node")["timeout-minutes"], 15);
 });
@@ -1245,35 +1642,6 @@ void test("the web suite runs alone, with two workers that the job's command nam
     [
       `VITEST_MAX_WORKERS=2 ${scopeScript} --include @maiaos/web turbo run test`,
     ],
-  );
-});
-
-void test("installs the Playwright browsers while the client builds, and waits for them before E2E", () => {
-  const clientE2e = workflowJob("client-e2e");
-  const names = workflowSteps(clientE2e).map(({ name }) => name);
-  assert.deepEqual(names.slice(names.indexOf("Install dependencies")), [
-    "Install dependencies",
-    "Build the client, install the browsers and run E2E",
-  ]);
-  const lines = String(
-    workflowStep(
-      clientE2e,
-      "Build the client, install the browsers and run E2E",
-    ).run,
-  )
-    .trim()
-    .split("\n");
-  assert.deepEqual(lines, [
-    "pnpm --filter @maiaos/client exec playwright install --with-deps chromium webkit &",
-    "BROWSERS=$!",
-    "pnpm exec turbo run build --filter=@maiaos/client",
-    'wait "$BROWSERS"',
-    "pnpm --filter @maiaos/client exec playwright test",
-  ]);
-  assert.doesNotMatch(
-    readFileSync(`${repositoryRoot}/.github/workflows/ci.yml`, "utf8"),
-    /ms-playwright|playwright-\$\{\{/u,
-    "a browser cache hit still downloaded the browsers again",
   );
 });
 
@@ -1464,7 +1832,7 @@ void test("checks both native process hosts on their own operating systems", () 
         "Run process-resource and Keychain secret-store tests",
       ).run
     ),
-    /vitest run --maxWorkers=2 src\/runtime\/process\/resource src\/secret-store$/u,
+    /vitest run --maxWorkers=2 --testTimeout=30000 src\/runtime\/process\/resource src\/secret-store$/u,
   );
 });
 
@@ -1478,6 +1846,54 @@ void test("the macOS host installs exactly the cone it builds", () => {
     workflowStep(macos, "Build the Node with its macOS process host").run,
     "pnpm exec turbo run build --filter=@maiaos/node...",
   );
+});
+
+/** The steps the release tarball job shares with the publish workflow's build job, in order. */
+const RELEASE_BUILD_STEP = "Build the public packages and the web app";
+const releaseTarballSteps = [
+  RELEASE_BUILD_STEP,
+  "Set the release version in every manifest",
+  "Pack and verify the tarballs",
+  "Check that no test switch reaches the tarballs",
+];
+
+/** The publish workflow's build job, which packs and scans the release tarballs. */
+const publishBuildJob = () =>
+  requireRecord(
+    requireRecord(
+      parse(
+        readFileSync(`${repositoryRoot}/.github/workflows/publish.yml`, "utf8"),
+      ),
+    ).jobs,
+  ).build;
+
+void test("a pull request builds, packs and scans the release tarballs with the publish workflow's own commands", () => {
+  const build = requireRecord(publishBuildJob());
+  const job = workflowJob("release-tarballs");
+  const names = workflowSteps(job).map(({ name }) => String(name));
+  assert.deepEqual(
+    names.slice(names.indexOf("Install dependencies") + 1),
+    releaseTarballSteps,
+  );
+  releaseTarballSteps.forEach((name) => {
+    assert.equal(
+      workflowStep(job, name).run,
+      workflowStep(build, name).run,
+      `"${name}" runs the command of publish.yml's build job`,
+    );
+    assert.equal(workflowStep(job, name).if, undefined, name);
+  });
+  // Every test hook compiled out, as in the release; the version is a canary
+  // that `prepare` and `verify` accept and that never publishes.
+  assert.deepEqual(workflowStep(job, RELEASE_BUILD_STEP).env, {
+    ["MAIA_RELEASE_BUILD"]: "1",
+    ["MAIA_RELEASE_VERSION"]: "${{ env.VERSION }}",
+  });
+  assert.deepEqual(requireRecord(job.env), {
+    ["ARTIFACTS"]: requireRecord(build.env).ARTIFACTS,
+    ["VERSION"]: "0.0.0-canary.1",
+  });
+  assert.equal(job.permissions, undefined, "it reads no run and no secret");
 });
 
 const uploadAction =
@@ -1522,8 +1938,8 @@ void test("the metrics job runs with the full history, in a fixed step order", (
   assert.deepEqual(
     workflowSteps(metrics).map(({ name }) => name),
     [
-      "Require the scope job",
       "Check out source",
+      "Say whether the scope is known",
       "Install pnpm",
       "Install Node.js",
       "Restore Turborepo cache",

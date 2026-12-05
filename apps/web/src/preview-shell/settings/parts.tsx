@@ -1,5 +1,6 @@
 import { type ReactNode, useId } from "react";
 
+import type { StatusTone } from "@maiaos/client-core/status-tone";
 import { cn } from "@vllnt/ui";
 import {
   Circle,
@@ -10,10 +11,11 @@ import {
   Triangle,
 } from "lucide-react";
 
+import { AsciiSpinner } from "../ascii";
 import { executorNameOf } from "../executor-icon";
 import { ShellLink as Link } from "../navigation";
 
-import type { ConnectionRecord, Tone } from "./model";
+import type { ConnectionRecord } from "./model";
 
 import type { ExecutorKind } from "..";
 
@@ -171,47 +173,61 @@ export const ActionRow = ({
   </div>
 );
 
-const TONES: Readonly<Record<Tone, string>> = {
-  done: "border-[oklch(var(--status-done)/0.5)] text-[oklch(var(--status-done))]",
-  failed:
-    "border-[oklch(var(--status-failed)/0.5)] text-[oklch(var(--status-failed))]",
-  muted:
-    "border-[oklch(var(--shell-divider))] text-[oklch(var(--shell-text-secondary))]",
-  "needs-you":
-    "border-[oklch(var(--status-needs-you)/0.5)] text-[oklch(var(--status-needs-you))]",
+/**
+ * The colour of each status tone, from the @vllnt/ui semantic tokens. The
+ * UI picks a status colour here and nowhere else (`parts.test.ts`); gray and
+ * in-motion statuses keep the neutral secondary text.
+ */
+export const TONE_TEXT: Readonly<Record<StatusTone, string>> = {
+  broken: "text-[oklch(var(--destructive))]",
+  busy: "text-[oklch(var(--shell-text-secondary))]",
+  "needs-you": "text-[oklch(var(--warning))]",
+  off: "text-[oklch(var(--shell-text-secondary))]",
+  ok: "text-[oklch(var(--success))]",
 };
 
-/** The text colour of a status: a text meter takes it, with its figure beside it. */
-export const TONE_TEXT: Readonly<Record<Tone, string>> = {
-  done: "text-[oklch(var(--status-done))]",
-  failed: "text-[oklch(var(--status-failed))]",
-  muted: "text-[oklch(var(--shell-text-secondary))]",
-  "needs-you": "text-[oklch(var(--status-needs-you))]",
+const TONE_BORDER: Readonly<Record<StatusTone, string>> = {
+  broken: "border-[oklch(var(--destructive)/0.5)]",
+  busy: "border-[oklch(var(--shell-divider))]",
+  "needs-you": "border-[oklch(var(--warning)/0.5)]",
+  off: "border-[oklch(var(--shell-divider))]",
+  ok: "border-[oklch(var(--success)/0.5)]",
 };
 
 /**
- * A status in words, with a dot in the same colour: colour never stands
- * alone. It keeps to one line unless its row is narrower than its words.
+ * A status in words with a mark before them: a dot in the tone's colour,
+ * or the ASCII spinner for a status in motion. The words carry the
+ * meaning and the colour repeats it. `plain` drops the pill for dense rows.
  */
-export const Chip = ({
+export const StatusChip = ({
   children,
+  plain = false,
   tone,
 }: {
   readonly children: ReactNode;
-  readonly tone: Tone;
+  readonly plain?: boolean;
+  readonly tone: StatusTone;
 }) => (
   <span
     className={cn(
-      "inline-flex min-h-5 max-w-full shrink-0 items-center gap-x-1.5 rounded-full border px-2",
+      "inline-flex min-h-5 max-w-full shrink-0 items-center gap-x-1.5",
+      plain ? undefined : cn("rounded-full border px-2", TONE_BORDER[tone]),
       META_TEXT,
       MEDIUM,
-      TONES[tone],
+      TONE_TEXT[tone],
     )}
+    data-tone={tone}
   >
-    <span
-      aria-hidden="true"
-      className="size-1.5 shrink-0 rounded-full bg-current"
-    />
+    {tone === "busy" ? (
+      <span aria-hidden="true" className="shrink-0">
+        <AsciiSpinner label="" />
+      </span>
+    ) : (
+      <span
+        aria-hidden="true"
+        className="size-1.5 shrink-0 rounded-full bg-current"
+      />
+    )}
     {children}
   </span>
 );

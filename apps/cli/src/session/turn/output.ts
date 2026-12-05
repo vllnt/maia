@@ -2,9 +2,12 @@ import type {
   FailureDetail,
   LocalNodeCallResult,
   TurnAttachmentPolicyResult,
+  TurnAttachmentReadResult,
   TurnCancelResult,
   TurnInterruptResult,
+  TurnQueueEditResult,
   TurnQueueListResult,
+  TurnQueuePromoteResult,
   TurnSendResult,
   TurnShowResult,
   TurnTokenUsage,
@@ -24,14 +27,24 @@ type SteerPreview = LocalNodeCallResult<"turn.steer.preview">;
 type SteerConfirmed = LocalNodeCallResult<"turn.steer.confirm">;
 
 export type CliTurnMutation = {
-  readonly command: "turn.cancel" | "turn.interrupt" | "turn.send";
+  readonly command:
+    | "turn.cancel"
+    | "turn.interrupt"
+    | "turn.queue.edit"
+    | "turn.queue.promote"
+    | "turn.send";
   readonly result: {
     readonly delivery: TurnInterruptResult["delivery"];
-    /** Present on a cancel: `already_dispatched` means the turn left the queue first and keeps going. */
-    readonly outcome?: TurnCancelResult["outcome"];
+    /** Present on a cancel or a promote: `already_dispatched` means the turn left the queue first and keeps going. */
+    readonly outcome?:
+      TurnCancelResult["outcome"] | TurnQueuePromoteResult["outcome"];
+    /** Present when a send-now or a promote reached a running turn: `native` (never on a promote) added the text to it, `interrupt-restart` ended it. */
+    readonly path?: TurnSendResult["path"];
     readonly receipt: TurnInterruptResult["receipt"];
     readonly revision: string;
     readonly sessionId: string;
+    /** The running turn that `path` reached. */
+    readonly sourceTurnId?: string;
     readonly state: TurnInterruptResult["turn"]["state"];
     readonly turnId: string;
     /** Present when `turn send --wait` waited for the turn. */
@@ -41,7 +54,12 @@ export type CliTurnMutation = {
 
 export const summarizeTurnMutation = (
   result:
-    SteerConfirmed | TurnCancelResult | TurnInterruptResult | TurnSendResult,
+    | SteerConfirmed
+    | TurnCancelResult
+    | TurnInterruptResult
+    | TurnQueueEditResult
+    | TurnQueuePromoteResult
+    | TurnSendResult,
 ): CliTurnMutation["result"] => ({
   delivery: result.delivery,
   receipt: result.receipt,
@@ -49,6 +67,11 @@ export const summarizeTurnMutation = (
   sessionId: result.turn.sessionId,
   state: result.turn.state,
   turnId: result.turn.id,
+  ...("sourceTurnId" in result &&
+  result.path !== undefined &&
+  result.sourceTurnId !== undefined
+    ? { path: result.path, sourceTurnId: result.sourceTurnId }
+    : {}),
 });
 
 /** A steer preview shows the path the executor takes and what that path discards; its proof stays in `--json`. */
@@ -105,6 +128,11 @@ export type CliTurnAttachments = {
   readonly result: TurnAttachmentPolicyResult;
 };
 
+export type CliTurnAttachmentRead = {
+  readonly command: "turn.attachment.read";
+  readonly result: TurnAttachmentReadResult;
+};
+
 export type CliTurnQueue = {
   readonly command: "turn.queue.list";
   readonly result: TurnQueueListResult;
@@ -118,12 +146,26 @@ export const formatTurnAttachments = ({ result }: CliTurnAttachments): string =>
     ["types", result.mediaTypes.join(",")],
   ]);
 
+/** The file's record; `--json` carries its bytes as base64 in `data`. */
+export const formatTurnAttachmentRead = ({
+  result,
+}: CliTurnAttachmentRead): string =>
+  fields([
+    ["session", result.sessionId],
+    ["name", result.attachment.name],
+    ["type", result.attachment.mediaType],
+    ["bytes", String(result.attachment.byteLength)],
+    ["sha256", result.attachment.sha256],
+  ]);
+
 export const formatTurnMutation = ({ result }: CliTurnMutation): string =>
   fields([
     ["turn", result.turnId],
     ["outcome", result.outcome],
     ["state", result.state],
     ["revision", result.revision],
+    ["path", result.path],
+    ["source", result.sourceTurnId],
   ]);
 
 export const formatTurnSteer = ({ result }: CliTurnSteer): string =>

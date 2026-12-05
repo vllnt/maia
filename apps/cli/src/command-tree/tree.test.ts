@@ -32,7 +32,7 @@ import {
  * change to a command's path or arguments; re-measure it once per slice.
  */
 const STABLE_TREE_DIGEST =
-  "sha256:4a51730bca885c7838949fc75c233628bfd66fa6c88890c3274cd931a44cb707";
+  "sha256:3830b8c37b2ebb1047ceff1505a161644b9b24624abf23bb558db66f39371d0a";
 /** Operations that create, revise and disable, or apply and roll back, share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
@@ -48,8 +48,16 @@ const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "webhooks.change.confirm",
   "webhooks.change.preview",
 ]);
-/** Leaves that also hold subcommands: `agent skill`, `login gateway` and `node pair list`, `revoke` and `redeem`. */
-const LEAVES_WITH_SUBCOMMANDS = ["agent", "login", "node pair"] as const;
+/**
+ * Leaves that also hold subcommands: `agent skill`, `login gateway`, `node
+ * pair list`, `revoke` and `redeem`, and `session turn queue`.
+ */
+const LEAVES_WITH_SUBCOMMANDS = [
+  "agent",
+  "login",
+  "node pair",
+  "session turn queue",
+] as const;
 /** Leaves with more than one usage; every other leaf has one. `board tasks create` takes text or a thread id. */
 const LEAVES_WITH_FORMS = ["login", "board tasks create", "agent"] as const;
 /** Surfaces the CLI does not offer and its help must not mention. */
@@ -63,6 +71,7 @@ const ABSENT_FRAGMENTS = [
 /** A leaf ends in one of these verbs, or names an enumerated vendor; `board tasks needs` replaces a task's needs, and `principal add bot` names the kind of principal it adds. */
 const LEAF_VERBS = new Set([
   "ack",
+  "act",
   "add",
   "acquire",
   "adopt",
@@ -91,7 +100,9 @@ const LEAF_VERBS = new Set([
   "diff",
   "digest",
   "disable",
+  "discover",
   "dispatch",
+  "edit",
   "enable",
   "fail",
   "fork",
@@ -105,15 +116,18 @@ const LEAF_VERBS = new Set([
   "mark",
   "monitor",
   "move",
+  "navigate",
   "needs",
   "observe",
   "open",
   "pair",
   "pause",
   "pi",
+  "pin",
   "place",
   "plan",
   "post",
+  "promote",
   "queue",
   "read",
   "reconcile",
@@ -139,13 +153,16 @@ const LEAF_VERBS = new Set([
   "run",
   "runs",
   "scan",
+  "search",
   "select",
+  "screenshot",
   "send",
   "set",
   "settle",
   "settle-terminal",
   "show",
   "signal",
+  "snapshot",
   "snooze",
   "spawn",
   "start",
@@ -155,6 +172,8 @@ const LEAF_VERBS = new Set([
   "switch",
   "test",
   "transition",
+  "unarchive",
+  "unlink",
   "update",
   "wait",
   "watch",
@@ -194,11 +213,13 @@ const LIST_FILTERS = new Set([
   "--actor",
   "--after",
   "--attention",
+  "--draft",
   "--idle-for",
   "--kind",
   "--label",
   "--limit",
   "--method",
+  "--mine",
   "--parent",
   "--path",
   "--query",

@@ -173,6 +173,23 @@ const formatSessionInbox = (
       `${delivery.deliveryId}\t${delivery.sequence}\t${cell(delivery.message.senderSessionId)}\t${cell(delivery.message.subject)}\t${cell(delivery.message.body)}`,
   );
 
+/**
+ * What a sandboxed executor Session may change: a Session created without
+ * `--base` has no worktree and reads without writing, so its turns complete
+ * without an edit. A host-authority or agent Session shows none.
+ */
+const accessLabel = (session: {
+  readonly containment?: "none";
+  readonly executor?: unknown;
+  readonly worktree?: unknown;
+}): string | undefined => {
+  if (session.executor === undefined || session.containment !== undefined)
+    return undefined;
+  return session.worktree === undefined
+    ? "read-only (no worktree: create with --base to write)"
+    : "write (own worktree)";
+};
+
 /** The new Session, its account, and the worktree branch of a coding Session. */
 const formatSessionCreation = (
   result: Extract<
@@ -184,13 +201,14 @@ const formatSessionCreation = (
     ["session", result.sessionId],
     ["account", result.executor?.connectionId],
     ["containment", result.containment],
+    ["access", accessLabel(result)],
     ["permission", result.permission],
     [
       "workspace",
       result.worktree === undefined ? undefined : result.workspaceId,
     ],
     ["branch", result.worktree?.branch],
-  ])}next: maia session start ${result.sessionId} --expected-revision ${result.revision} --wait\n`;
+  ])}next: maia session start ${result.sessionId} --expected-revision ${result.revision}\n`;
 
 const formatArchive = ({
   archive,
@@ -294,6 +312,7 @@ export const formatSessionShow = ({
     ["revision", session.revision],
     ["workspace", session.workspaceId],
     ["containment", session.containment],
+    ["access", accessLabel(session)],
     ["permission", session.permission],
     [
       "labels",
@@ -334,7 +353,7 @@ const formatLifecycle = ({
     ["session", sessionId],
     ["state", state],
     ["revision", revision],
-  ])}${children.map(formatChildStop).join("")}${state === "starting" ? `next: maia session start ${sessionId} --expected-revision ${revision} --wait returns once it runs; maia session show ${sessionId} shows it now\n` : ""}`;
+  ])}${children.map(formatChildStop).join("")}${state === "starting" ? `next: maia session wait ${sessionId} --until running returns once it runs\n` : ""}`;
 
 type SessionResultOf<TCommand extends CliSessionResult["command"]> = Extract<
   CliSessionResult,

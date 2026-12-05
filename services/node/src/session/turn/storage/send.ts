@@ -35,6 +35,8 @@ import { sessionRuntimePolicy } from "../../runtime/index.js";
 import type { StoredSession } from "../../storage/projection/index.js";
 import {
   defaultSessionTitle,
+  FORK_HANDOFF_TURN_LIMIT,
+  forkHandoff,
   readSession,
   requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
@@ -47,14 +49,29 @@ import {
   prepareTurnAttachments,
 } from "./attachments.js";
 import type { CheckedTurnSendParameters } from "./checked-text.js";
+import { listCompletedTurns } from "./completed.js";
+import { moveTurnToQueueFront, readRunningTurnId } from "./queue-order.js";
+import { nowDeliveryResultJson } from "./steer.js";
 
 type SendTurnInput = {
   readonly actorId: string;
   /** What the Node takes as attachments; a path that passes none takes no file. */
   readonly attachmentLimits?: TurnAttachmentLimits;
+  /** With `delivery: "now"`: interrupt the turn found running, where its executor cannot take the text. */
+  readonly interruptRunning?: boolean;
   readonly parameters: TurnSendParameters;
   readonly requestDigest: string;
+  /** A declared command line, which runs alone: a Session that holds its source's turns keeps them for the next message. */
+  readonly runsCommand?: boolean;
 };
+
+/** How a stored send reads back: the bare turn, or the turn beside the path it took. */
+const storedNowDelivery = Schema.Struct({
+  path: Schema.optional(Schema.Literals(["interrupt-restart", "native"])),
+  sourceTurnId: Schema.optional(Schema.String),
+  turn: Schema.optional(Schema.Unknown),
+});
+const decodeStoredNowDelivery = Schema.decodeUnknownSync(storedNowDelivery);
 
 const noAttachments: TurnAttachmentLimits = { maxBytes: 0, mediaTypes: [] };
 
@@ -195,6 +212,7 @@ const inputDigest = (turn: Turn): string =>
 
 const makeSendCommand = (input: {
   readonly command: SendTurnInput;
+  readonly interrupts?: string;
   readonly session: StoredSession;
   readonly turn: Turn;
 }): PersistedCommand => ({
@@ -211,10 +229,83 @@ const makeSendCommand = (input: {
   expectedRevision: BigInt(input.command.parameters.expectedRevision),
   method: "turn.send",
   requestDigest: input.command.requestDigest,
-  resultJson: JSON.stringify(input.turn),
+  resultJson: nowDeliveryResultJson(
+    input.turn,
+    input.interrupts === undefined
+      ? undefined
+      : { path: "interrupt-restart", sourceTurnId: input.interrupts },
+  ),
   targetId: input.turn.id,
   targetType: "turn",
 });
+
+const decodeHeld = Schema.decodeUnknownSync(
+  Schema.UndefinedOr(
+    Schema.Struct({
+      createdAt: Schema.String,
+      forkOf: Schema.String,
+      forkTurn: Schema.NullOr(Schema.String),
+    }),
+  ),
+);
+
+/**
+ * A fork or switch that does not rerun a turn starts idle: its first message
+ * carries the source's completed turns up to the fork turn, or up to the
+ * successor's creation for a switch, then the message itself. A command line
+ * before it, whose text starts with `/` and which runs alone, leaves the
+ * turns held. Any later message, and a Session that is no successor, goes as
+ * sent.
+ */
+const withHeldHandoff = (
+  database: DatabaseSync,
+  parameters: TurnSendParameters,
+): TurnSendParameters => {
+  const held = readHeld(database, parameters.sessionId);
+  if (held === undefined) return parameters;
+  const turns = listCompletedTurns(database, {
+    asOf: held.createdAt,
+    limit: FORK_HANDOFF_TURN_LIMIT + 1,
+    sessionId: held.forkOf,
+    ...(held.forkTurn === null
+      ? {}
+      : { end: { throughTurnId: held.forkTurn } }),
+  });
+  const text = forkHandoff(held.forkOf, turns, parameters.input.text);
+  return { ...parameters, input: { ...parameters.input, text } };
+};
+
+/** A successor that still holds its source's turns: a fork or switch that reruns none, with no turn yet besides command lines. */
+const readHeld = (database: DatabaseSync, sessionId: string) =>
+  decodeHeld(
+    database
+      .prepare(
+        `SELECT created_at AS createdAt,
+           json_extract(labels_json, '$."fork-of"') AS forkOf,
+           json_extract(labels_json, '$."fork-turn"') AS forkTurn
+         FROM sessions
+         WHERE session_id = ?1
+           AND json_extract(labels_json, '$."fork-of"') IS NOT NULL
+           AND json_extract(labels_json, '$."fork-rerun"') IS NULL
+           AND NOT EXISTS (SELECT 1 FROM session_turns
+             WHERE session_id = ?1 AND substr(input_text, 1, 1) <> '/')`,
+      )
+      .get(sessionId),
+  );
+
+/** The turn a send queues: its text, after the source's turns when the Session still holds them and the send is no command line. */
+const queuedTurn = (
+  database: DatabaseSync,
+  input: Pick<SendTurnInput, "parameters" | "runsCommand">,
+  queued: Omit<Parameters<typeof makeQueuedTurn>[0], "parameters">,
+): Turn =>
+  makeQueuedTurn({
+    ...queued,
+    parameters:
+      input.runsCommand === true
+        ? input.parameters
+        : withHeldHandoff(database, input.parameters),
+  });
 
 /** An untitled Session takes its title from its first turn; this runs before the turn row exists. */
 const titleFromFirstTurn = (database: DatabaseSync, turn: Turn): void => {
@@ -288,11 +379,15 @@ const decodePersistedTurnSend = (
   result: PersistedCommandResult,
 ): TurnSendResult => {
   try {
+    const stored: unknown = JSON.parse(result.resultJson);
+    const { path, sourceTurnId, turn } = decodeStoredNowDelivery(stored);
     return turnSendResultSchema.parse({
       delivery: result.duplicate ? "duplicate" : "new",
       method: "turn.send",
+      ...(path === undefined ? {} : { path }),
       receipt: commandReceiptFromPersisted(commandId, result),
-      turn: turnSchema.parse(JSON.parse(result.resultJson)),
+      ...(sourceTurnId === undefined ? {} : { sourceTurnId }),
+      turn: turnSchema.parse(turn ?? stored),
     });
   } catch (error) {
     if (error instanceof NodeRuntimeError) throw error;
@@ -328,7 +423,10 @@ type CommitTurnSendContext = {
   readonly turn: Turn;
 };
 
-/** Rechecks every precondition inside the transaction that inserts the turn. */
+/**
+ * Rechecks every precondition inside the transaction that inserts the turn.
+ * A turn sent with `delivery: "now"` then goes first in the queue.
+ */
 const insertQueuedTurn = (context: CommitTurnSendContext): void => {
   requireReadySession(
     context.database,
@@ -342,13 +440,29 @@ const insertQueuedTurn = (context: CommitTurnSendContext): void => {
   });
   insertTurnAttachments(context.database, context.turn, context.files);
   advanceSessionRevision(context.database, context.session, context.turn);
+  if (context.input.parameters.delivery === "now")
+    moveTurnToQueueFront(context.database, context.turn.id);
 };
+
+/**
+ * The running turn a `delivery: "now"` send interrupts, read under the write
+ * permit that also commits the send, so no turn starts or ends between the two.
+ */
+const interruptedTurnId = (
+  database: DatabaseSync,
+  input: SendTurnInput,
+): string | undefined =>
+  input.parameters.delivery === "now" && input.interruptRunning === true
+    ? readRunningTurnId(database, input.parameters.sessionId)
+    : undefined;
 
 const commitTurnSend = (
   context: CommitTurnSendContext,
 ): PersistedCommandResult => {
+  const interrupts = interruptedTurnId(context.database, context.input);
   const command = makeSendCommand({
     command: context.input,
+    ...(interrupts === undefined ? {} : { interrupts }),
     session: context.session,
     turn: context.turn,
   });
@@ -405,7 +519,7 @@ const sendTurnStored = (
   const files = prepareSentFiles(input);
   const session = requireReadySession(database, parameters, recordedAt);
   requirePendingCapacity(database, session.id);
-  const turn = makeQueuedTurn({ files, parameters, recordedAt, session });
+  const turn = queuedTurn(database, input, { files, recordedAt, session });
   const result = commitTurnSend({
     authorize: consume,
     database,
@@ -417,6 +531,21 @@ const sendTurnStored = (
   });
   if (result.duplicate) recover?.();
   return decodePersistedTurnSend(parameters.commandId, result);
+};
+
+/**
+ * Raises the refusal `sendTurn` would give before it writes (not running,
+ * stale revision, hold, runtime not ready, limited account, full queue),
+ * and writes nothing. A turn checked here first spends no goal budget when
+ * the queue would refuse it.
+ */
+export const checkTurnSend = (
+  database: DatabaseSync,
+  parameters: TurnSendParameters,
+  recordedAt: string,
+): void => {
+  const session = requireReadySession(database, parameters, recordedAt);
+  requirePendingCapacity(database, session.id);
 };
 
 export const sendTurn = (
@@ -442,7 +571,7 @@ export const queueTurnInCurrentTransaction = (
   const input = { ...rawInput, parameters };
   const session = requireReadySession(database, parameters, recordedAt);
   requirePendingCapacity(database, session.id);
-  const turn = makeQueuedTurn({ parameters, recordedAt, session });
+  const turn = queuedTurn(database, input, { recordedAt, session });
   const result = commitCommandInCurrentTransaction(
     database,
     makeSendCommand({ command: input, session, turn }),

@@ -63,7 +63,6 @@
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
-    "@maiaos/cli": "workspace:*",
     "@maiaos/panel": "workspace:*",
     "@maiaos/sdk": "workspace:*",
     "@types/node": "catalog:",
@@ -81,8 +80,10 @@
     "@anthropic-ai/claude-agent-sdk": "0.3.285",
     "@effect/platform-node-shared": "catalog:",
     "@maiaos/agent": "workspace:*",
+    "@maiaos/cli": "workspace:*",
     "@maiaos/protocol": "workspace:*",
     "effect": "catalog:",
+    "playwright-core": "1.62.1",
     "skills": "1.7.0",
     "xstate": "catalog:"
   }

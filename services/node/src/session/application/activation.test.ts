@@ -58,6 +58,10 @@ import {
 } from "../../storage/migrations/v070-v079/index.js";
 import { migrationEightySql } from "../../storage/migrations/v080-v089/index.js";
 import { migrationOneHundredOneSql } from "../../storage/migrations/v100-v109/index.js";
+import {
+  migrationOneHundredTwentyEightSql,
+  sessionWakeOnChildSettleColumnSql,
+} from "../../storage/migrations/v120-v129/index.js";
 import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
 import {
   addSessionActivityColumnsSql,
@@ -68,9 +72,11 @@ import {
   dropRuntimeFailureColumnsSql,
   dropSessionArchivedAtSql,
   dropSessionLabelsSql,
+  dropSessionPinnedAtSql,
   dropSessionStartDirectoryColumnSql,
   dropSessionStatusSql,
   dropSessionTitleColumnSql,
+  dropSessionWakeOptInSql,
 } from "../../testing/legacy-session.js";
 import {
   sessionCreateRequestDigest,
@@ -524,7 +530,9 @@ describe("session activation application recovery", () => {
               migrationSeventyNineSql +
               migrationEightySql +
               addSessionStatusColumnsSql +
-              migrationOneHundredOneSql,
+              migrationOneHundredOneSql +
+              sessionWakeOnChildSettleColumnSql +
+              migrationOneHundredTwentyEightSql,
           );
         } finally {
           fixtureSchema.close();
@@ -580,6 +588,8 @@ describe("session activation application recovery", () => {
       ${dropSessionLabelsSql}
       ${dropSessionStatusSql}
       ${dropSessionArchivedAtSql}
+      ${dropSessionWakeOptInSql}
+      ${dropSessionPinnedAtSql}
       PRAGMA foreign_keys = OFF;
       UPDATE sessions SET runtime = 'codex', profile = 'codex'
       WHERE session_id = '${created.session.id}';
@@ -798,7 +808,12 @@ describe("session activation application recovery", () => {
     const pi: PiManagedRuntimeService = {
       activateSession: (input) =>
         exhaust && input.onExhausted !== undefined
-          ? input.onExhausted
+          ? input.onExhausted(
+              makeNodeRuntimeError(
+                "frame_too_large",
+                "The Codex output exceeded its bound.",
+              ),
+            )
           : Effect.fail(
               makeNodeRuntimeError("transport_failed", "Still unavailable."),
             ),
@@ -825,8 +840,11 @@ describe("session activation application recovery", () => {
     expect(await show()).toMatchObject({
       recovery: {
         code: "recovery_exhausted",
-        message: expect.stringContaining(
-          `maia session resume ${stuck.sessionId}`,
+        message: expect.stringMatching(
+          new RegExp(
+            `the last failed with frame_too_large\\. Run: maia session resume ${stuck.sessionId}$`,
+            "u",
+          ),
         ),
       },
       state: "recovering",
@@ -1361,7 +1379,7 @@ const HANDOFF_BUDGET = "100 millis";
 
 describe("session activation turn handoff across a restart", () => {
   it(
-    "hands 7 queued turns to the resumed runtime once each, in send order, with no clock wait past 100 ms",
+    "hands the resume note, then 7 queued turns, to the resumed runtime once each, in send order, with no clock wait past 100 ms",
     { timeout: HANDOFF_HANG_GUARD_MS },
     async () => {
       if (database === undefined || paths === undefined)
@@ -1458,9 +1476,17 @@ describe("session activation turn handoff across a restart", () => {
           reopened.showTurn(turnId).pipe(Effect.map(({ turn }) => turn.state)),
         ),
       );
+      // The start's resume note for the cut turn goes ahead of the queue.
+      const note = events[0]?.replace("dispatched:", "") ?? "";
+      const { turn: noteTurn } = await Effect.runPromise(
+        reopened.showTurn(note),
+      );
       expect(Option.isSome(handedOff)).toBe(true);
+      expect(noteTurn.input).toMatchObject({
+        text: expect.stringMatching(/^Maia automatic resume 1 of/u),
+      });
       expect(events).toEqual(
-        queued.flatMap((turnId) => [
+        [note, ...queued].flatMap((turnId) => [
           `dispatched:${turnId}`,
           `completed:${turnId}`,
         ]),

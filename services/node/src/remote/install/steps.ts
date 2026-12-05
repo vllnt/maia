@@ -2,6 +2,7 @@ import {
   type BridgeHello,
   describeSshFailure,
   openNodeBridge,
+  shellQuote,
   SSH_FAILURE_EXIT_CODE,
 } from "@maiaos/sdk/node/effect";
 import {
@@ -303,19 +304,36 @@ export type ServiceState = {
   readonly unitFileState: string;
 };
 
-export const readServiceState = (unitName: string) =>
+/**
+ * The service state and systemd's `LoadState`, which tells a unit it does
+ * not know (`not-found`) from one whose file it cannot read; both print an
+ * empty `UnitFileState`.
+ */
+export const readUnitState = (unitName: string) =>
   runStep("Service state", renderServiceStateScript(unitName)).pipe(
-    Effect.map((result): ServiceState => {
+    Effect.map((result) => {
       const values = keyValues(result.stdout);
-      return {
+      const state: ServiceState = {
         activeState: values.get("ActiveState") ?? "unknown",
         linger: values.get("linger") ?? "unknown",
         mainPid: Number(values.get("MainPID") ?? "0") || 0,
         restarts: Number(values.get("NRestarts") ?? "0") || 0,
         unitFileState: values.get("UnitFileState") ?? "unknown",
       };
+      return { loadState: values.get("LoadState") ?? "unknown", state };
     }),
   );
+
+export const readServiceState = (unitName: string) =>
+  readUnitState(unitName).pipe(Effect.map(({ state }) => state));
+
+/** The command that starts a unit, which a failed start prints for a person to run. */
+export const unitStartCommand = (unitName: string): string =>
+  `systemctl --user start ${shellQuote(unitName)}`;
+
+/** Asks systemd to start the unit; a failure carries systemd's words. */
+export const startUnit = (unitName: string) =>
+  runStep("Service start", unitStartCommand(unitName));
 
 /**
  * Whether systemd runs the unit now; a stopped unit has no Sessions to

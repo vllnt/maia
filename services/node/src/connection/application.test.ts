@@ -252,7 +252,67 @@ describe("connection.models.list", () => {
     ]);
   });
 
-  it("refuses a vendor account, a disabled gateway and a Node without a gateway client", async () => {
+  it("offers Claude Code's declared models and asks a Codex account's CLI for its own", async () => {
+    const asked: string[] = [];
+    const services: NodeServices = {
+      ...(await makeServices()),
+      connectionUsage: {
+        listModels: (connection) =>
+          Effect.sync(() => {
+            asked.push(connection.connectionId);
+            return {
+              connectionId: connection.connectionId,
+              format: "executor",
+              method: "connection.models.list",
+              models: [{ displayName: "GPT-5.5", id: "gpt-5.5" }],
+              omitted: 0,
+              truncated: false,
+            } as const;
+          }),
+        refresh: () => Effect.die("A model list reads no usage."),
+        startLogin: () => Effect.die("A model list starts no login."),
+      },
+    };
+    const vendor = (
+      executor: typeof EXECUTOR_IDS.claudeCode | typeof EXECUTOR_IDS.codex,
+      name: string,
+    ) =>
+      run(services, {
+        method: "connection.create",
+        parameters: {
+          commandId: `command_${name}`,
+          configRootKind: "maia-managed",
+          executor,
+          name,
+        },
+      });
+    await vendor(EXECUTOR_IDS.claudeCode, "claude-1");
+    await vendor(EXECUTOR_IDS.codex, "codex-1");
+    const list = (connectionId: string) =>
+      run(services, {
+        method: "connection.models.list",
+        parameters: { connectionId },
+      });
+    await expect(list("connection_1")).resolves.toEqual({
+      connectionId: "connection_1",
+      format: "declared",
+      method: "connection.models.list",
+      models: [
+        { displayName: "Opus", id: "opus" },
+        { displayName: "Sonnet", id: "sonnet" },
+        { displayName: "Haiku", id: "haiku" },
+      ],
+      omitted: 0,
+      truncated: false,
+    });
+    await expect(list("connection_2")).resolves.toMatchObject({
+      format: "executor",
+      models: [{ id: "gpt-5.5" }],
+    });
+    expect(asked).toEqual(["connection_2"]);
+  });
+
+  it("refuses a disabled account, a Codex account on a Node that cannot ask Codex, and a Node without a gateway client", async () => {
     const services = await makeServices();
     await run(services, {
       method: "connection.create",
@@ -270,7 +330,7 @@ describe("connection.models.list", () => {
         parameters: { connectionId },
       });
     await expect(list(services, "connection_1")).rejects.toMatchObject({
-      code: "configuration_invalid",
+      code: "command_not_implemented",
     });
     const { gatewayModels: _models, ...withoutClient } = services;
     await expect(
@@ -510,6 +570,7 @@ describe("connection.executors.list", () => {
 
 /** A vendor adapter double: every account answers with one new reading, and the double notes each read. */
 const vendorDouble = (read: string[]): ConnectionUsageService => ({
+  listModels: () => Effect.die("An executors read never lists models."),
   refresh: (connection) =>
     Effect.sync(() => {
       read.push(connection.connectionId);

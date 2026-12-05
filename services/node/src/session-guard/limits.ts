@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   type ApprovalGrants,
   DEFAULT_APPROVAL_GRANTS,
+  DEFAULT_BROWSER_NETWORK,
   DEFAULT_SESSION_GUARD_LIMITS,
   PROJECT_GUARD_AGGREGATE_TYPE,
   type ProjectGuard,
@@ -16,6 +17,7 @@ import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 const guardRowSchema = Schema.Struct({
   approvalCoordinator: Schema.String,
+  browserNetwork: Schema.String,
   maxDepth: Schema.Number,
   maxLeasesPerSession: Schema.Number,
   maxLiveChildren: Schema.Number,
@@ -47,6 +49,7 @@ const readGuardRow = (database: DatabaseSync, projectId: string) =>
   database
     .prepare(
       `SELECT guards.approval_coordinator AS approvalCoordinator,
+         guards.browser_network AS browserNetwork,
          guards.max_depth AS maxDepth,
          guards.max_leases_per_session AS maxLeasesPerSession,
          guards.max_live_children AS maxLiveChildren,
@@ -69,6 +72,7 @@ export const readProjectGuard = (
   if (row === undefined)
     return projectGuardSchema.parse({
       approvalGrants: DEFAULT_APPROVAL_GRANTS,
+      browserNetwork: DEFAULT_BROWSER_NETWORK,
       limits: DEFAULT_SESSION_GUARD_LIMITS,
       projectId,
       revision: "0",
@@ -90,6 +94,7 @@ const projectedGuard = (
     );
   return projectGuardSchema.parse({
     approvalGrants: { coordinator: value.approvalCoordinator },
+    browserNetwork: value.browserNetwork,
     limits: {
       maxDepth: value.maxDepth,
       maxLeasesPerSession: value.maxLeasesPerSession,

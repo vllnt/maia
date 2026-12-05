@@ -1,9 +1,12 @@
 import type {
   TurnAttachmentPolicyResult,
+  TurnAttachmentReadResult,
   TurnAttachmentUpload,
   TurnCancelResult,
   TurnInterruptResult,
+  TurnQueueEditResult,
   TurnQueueListResult,
+  TurnQueuePromoteResult,
   TurnSendResult,
   TurnShowResult,
   TurnWaitParameters,
@@ -12,9 +15,12 @@ import type {
 import {
   MAX_TURN_WAIT_MILLISECONDS,
   turnAttachmentPolicyParametersSchema,
+  turnAttachmentReadParametersSchema,
   turnCancelParametersSchema,
   turnInterruptParametersSchema,
+  turnQueueEditParametersSchema,
   turnQueueListParametersSchema,
+  turnQueuePromoteParametersSchema,
   turnSendParametersSchema,
   turnShowParametersSchema,
   turnWaitParametersSchema,
@@ -34,13 +40,18 @@ export type InterruptTurnInput = {
   readonly turnId: string;
 };
 
-/** A cancel compares the queued turn's own revision, not its Session's. */
+/** A cancel or a promote compares the queued turn's own revision, not its Session's. */
 export type CancelTurnInput = InterruptTurnInput;
+
+/** An edit names the queued turn at its own revision and the text that replaces its input. */
+export type EditTurnInput = CancelTurnInput & { readonly prompt: string };
 
 export type SendTurnInput = {
   /** Files already checked against the Node's limits; see `readTurnAttachments`. */
   readonly attachments?: readonly TurnAttachmentUpload[];
   readonly commandId?: string;
+  /** `now` reaches the running turn; without it the message queues. */
+  readonly delivery?: "now";
   readonly expectedRevision: string;
   readonly prompt: string;
   readonly sessionId: string;
@@ -88,6 +99,41 @@ export const makeTurnClient = (node: CliNodeOperations) => {
       ),
     );
 
+  const promoteQueuedTurn = (
+    input: CancelTurnInput,
+  ): CliNodeEffect<TurnQueuePromoteResult> =>
+    Effect.flatMap(commandIdentifier(input.commandId), (commandId) =>
+      node.runValidatedNodeOperation(
+        {
+          commandId,
+          expectedRevision: input.expectedRevision,
+          turnId: input.turnId,
+        },
+        turnQueuePromoteParametersSchema,
+        (client, parameters, options) =>
+          client.promoteQueuedTurn(parameters, options),
+        { commandId },
+      ),
+    );
+
+  const editQueuedTurn = (
+    input: EditTurnInput,
+  ): CliNodeEffect<TurnQueueEditResult> =>
+    Effect.flatMap(commandIdentifier(input.commandId), (commandId) =>
+      node.runValidatedNodeOperation(
+        {
+          commandId,
+          expectedRevision: input.expectedRevision,
+          input: { text: input.prompt, type: "text" },
+          turnId: input.turnId,
+        },
+        turnQueueEditParametersSchema,
+        (client, parameters, options) =>
+          client.editQueuedTurn(parameters, options),
+        { commandId },
+      ),
+    );
+
   const listTurnQueue = (
     sessionId: string,
   ): CliNodeEffect<TurnQueueListResult> =>
@@ -109,6 +155,7 @@ export const makeTurnClient = (node: CliNodeOperations) => {
           ...(input.attachments === undefined
             ? {}
             : { attachments: input.attachments }),
+          ...(input.delivery === undefined ? {} : { delivery: input.delivery }),
         },
         turnSendParametersSchema,
         (client, parameters, options) => client.sendTurn(parameters, options),
@@ -125,6 +172,17 @@ export const makeTurnClient = (node: CliNodeOperations) => {
       turnAttachmentPolicyParametersSchema,
       (client, parameters, options) =>
         client.showTurnAttachmentPolicy(parameters, options),
+    );
+
+  const readTurnAttachment = (
+    sessionId: string,
+    sha256: string,
+  ): CliNodeEffect<TurnAttachmentReadResult> =>
+    node.runValidatedNodeOperation(
+      { sessionId, sha256 },
+      turnAttachmentReadParametersSchema,
+      (client, parameters, options) =>
+        client.readTurnAttachment(parameters, options),
     );
 
   const showTurn = (turnId: string): CliNodeEffect<TurnShowResult> =>
@@ -159,8 +217,11 @@ export const makeTurnClient = (node: CliNodeOperations) => {
 
   return {
     cancelTurn,
+    editQueuedTurn,
     interruptTurn,
     listTurnQueue,
+    promoteQueuedTurn,
+    readTurnAttachment,
     sendTurn,
     showTurn,
     showTurnAttachmentPolicy,

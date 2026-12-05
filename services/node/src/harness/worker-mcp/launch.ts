@@ -1,18 +1,9 @@
-import {
-  delimiter,
-  dirname,
-  isAbsolute,
-  join,
-  normalize,
-  relative,
-} from "node:path";
+import { createRequire } from "node:module";
+import { dirname, isAbsolute, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import {
-  SESSION_CREDENTIAL_VARIABLE,
-  SESSION_NODE_ORIGIN_VARIABLE,
-  workerToolDefinitions,
-} from "@maiaos/protocol";
+import { workerToolDefinitions } from "@maiaos/protocol";
 import { Effect, FileSystem, Option, type PlatformError } from "effect";
 
 import {
@@ -28,10 +19,15 @@ export const WORKER_MCP_SERVER = "maia_worker";
 export const WORKER_MCP_TOOLS = workerToolDefinitions("orchestrator").map(
   ({ name }) => name,
 );
-export const WORKER_MCP_ENVIRONMENT = [
-  SESSION_CREDENTIAL_VARIABLE,
-  SESSION_NODE_ORIGIN_VARIABLE,
-] as const;
+
+/**
+ * Where the worker server reads its Session's credential, per request, and
+ * the Node's loopback origin: a path and an address, never the secret.
+ */
+export type WorkerMcpCredential = {
+  readonly credentialFile: string;
+  readonly origin: string;
+};
 
 export type WorkerMcpLaunch = {
   readonly args: readonly string[];
@@ -45,8 +41,6 @@ const refused = (problem: string, path: string, fix: string) =>
     "configuration_invalid",
     `Worker MCP refuses ${problem}: ${path}. ${fix} ${RESTART}.`,
   );
-
-const FROM_PATH = "Remove it from the Node's PATH";
 
 /** Names the path Maia could not inspect; refusals pass through unchanged. */
 const inspectionFailure =
@@ -69,48 +63,78 @@ const outside = (root: string, path: string): boolean => {
   return part === ".." || part.startsWith("../") || isAbsolute(part);
 };
 
+/**
+ * This Node's own runtime and the places its CLI bundle can be, in order:
+ * the worker MCP server runs the first that exists.
+ */
+export type WorkerCli = {
+  readonly entries: readonly string[];
+  readonly node: string;
+};
+
 type LaunchInput = {
-  readonly credential: Readonly<Record<string, string>>;
-  readonly environment: Readonly<NodeJS.ProcessEnv>;
+  /** Absent when the Node could not find its own CLI. */
+  readonly cli?: WorkerCli;
+  /** None when the Node minted no credential: the launch fails. */
+  readonly credential?: undefined | WorkerMcpCredential;
   readonly temporaryDirectory: string;
   readonly worktree: string;
 };
 
-const credentialPresent = (credential: LaunchInput["credential"]) =>
-  /^[A-Za-z0-9_-]{43}$/u.test(credential[SESSION_CREDENTIAL_VARIABLE] ?? "") &&
-  /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(
-    credential[SESSION_NODE_ORIGIN_VARIABLE] ?? "",
-  );
+const credentialPresent = (
+  credential: LaunchInput["credential"],
+): credential is WorkerMcpCredential =>
+  credential !== undefined &&
+  isAbsolute(credential.credentialFile) &&
+  /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(credential.origin);
 
-const launchDirectories = (input: LaunchInput) =>
-  Effect.gen(function* () {
-    if (!credentialPresent(input.credential))
-      return yield* Effect.fail(
-        makeNodeRuntimeError(
-          "configuration_invalid",
-          "Worker MCP needs its Session credential and loopback origin.",
-        ),
-      );
-    const directories = (input.environment.PATH ?? "").split(delimiter);
-    if (directories.length > 128)
-      return yield* Effect.fail(
-        makeNodeRuntimeError(
-          "configuration_invalid",
-          `Worker MCP needs a Node PATH of at most 128 entries; shorten it ${RESTART}.`,
-        ),
-      );
-    // A relative entry follows each process's cwd, the vendor's included.
-    const relativeEntry = directories.find((path) => !isAbsolute(path));
-    if (relativeEntry !== undefined)
-      return yield* Effect.fail(
-        refused(
-          "a relative PATH entry",
-          JSON.stringify(relativeEntry),
-          FROM_PATH,
-        ),
-      );
-    return directories;
-  });
+/**
+ * The bundle of the `@maiaos/cli` package `@maiaos/node` depends on,
+ * resolved from the Node's own module, so every install layout that keeps a
+ * package's dependencies reachable from it finds the CLI of the Node's own
+ * release version.
+ */
+const packagedCli = (from: string): readonly string[] => {
+  try {
+    const main = createRequire(from).resolve("@maiaos/cli");
+    return [join(dirname(main), "bin", "maia.mjs")];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Where this Node's own CLI bundle is: `maia.mjs` beside the Node's bundle,
+ * as a remote install stages it, then the `@maiaos/cli` package the Node
+ * depends on, as a release, a package install (per-package global trees
+ * included) and a source checkout carry it. Never a PATH lookup.
+ *
+ * @param node - The Node's own runtime, `process.execPath`.
+ * @param from - The Node's own module URL; tests point it at an install fixture.
+ * @returns The runtime and the CLI bundle locations, in order.
+ */
+export const ownWorkerCli = (
+  node: string,
+  from: string = import.meta.url,
+): WorkerCli => ({
+  entries: [
+    join(dirname(fileURLToPath(from)), "maia.mjs"),
+    ...packagedCli(from),
+  ],
+  node,
+});
+
+const NO_CLI =
+  "Worker MCP cannot find this Node's own Maia CLI (maia.mjs beside its bundle, or the @maiaos/cli package it depends on); reinstall Maia and restart the Node.";
+
+/** The first of the Node's CLI locations that holds a file. */
+const firstEntry = (entries: readonly string[]) =>
+  Effect.findFirst(entries, (path) =>
+    locate(path).pipe(
+      Effect.map((location) => location.state === "found"),
+      Effect.orElseSucceed(() => false),
+    ),
+  );
 
 /** The canonical worktree and temporary directory: what the worker can write. */
 type Trust = { readonly roots: readonly string[]; readonly user: number };
@@ -175,161 +199,7 @@ const redirectable = (trust: Trust, location: Location) =>
     );
   });
 
-/**
- * The published CLI's env-node shebang must not select a `node` the worker
- * or another user controls, now or by creating a dangling link's target.
- */
-const trustedInterpreter = (directory: string, trust: Trust) =>
-  Effect.gen(function* () {
-    const file = join(directory, "node");
-    const location = yield* locate(file);
-    if (
-      location.state === "found"
-        ? yield* replaceableFile(trust, location)
-        : yield* redirectable(trust, location)
-    )
-      return yield* Effect.fail(
-        refused(
-          "a node interpreter the coding Session or another user can write",
-          file,
-          "Remove the link or its directory from the Node's PATH",
-        ),
-      );
-  }).pipe(Effect.mapError(inspectionFailure(join(directory, "node"))));
-
-/**
- * A PATH entry Maia keeps, or skips because it cannot supply a binary:
- * absent, blocked (unsearchable or looping) or redirectable by another user.
- */
-type Entry = {
-  readonly kept: Option.Option<string>;
-  readonly skipped: "absent" | "blocked" | "none" | "redirectable";
-};
-
-const skipped = (reason: Entry["skipped"]): Entry => ({
-  kept: Option.none(),
-  skipped: reason,
-});
-
-/** An existing PATH entry: refused when anyone but the owner can write it. */
-const existingEntry = (directory: string, path: string, trust: Trust) =>
-  Effect.gen(function* () {
-    if (workerWritable(trust, directory) || workerWritable(trust, path))
-      return yield* Effect.fail(
-        refused(
-          "a PATH entry the coding Session can write",
-          directory,
-          FROM_PATH,
-        ),
-      );
-    const files = yield* FileSystem.FileSystem;
-    const info = yield* files.stat(path);
-    if (info.type !== "Directory") return skipped("absent");
-    if ((info.mode & 0o002) !== 0)
-      return yield* Effect.fail(
-        refused(
-          "a world-writable PATH entry",
-          directory,
-          `${FROM_PATH} or run chmod o-w on it`,
-        ),
-      );
-    yield* trustedInterpreter(path, trust);
-    return { kept: Option.some(path), skipped: "none" } as const;
-  });
-
-/**
- * One PATH entry: its canonical directory, or none when it cannot supply a
- * trusted binary. Maia skips a missing, unsearchable or looping entry unless
- * someone else could create it, and an entry another user could redirect:
- * stock macOS reaches /System/Cryptexes through a world-writable directory
- * whose entries the system alone protects.
- */
-const trustedEntry = (directory: string, trust: Trust) =>
-  Effect.gen(function* () {
-    const location = yield* locate(directory);
-    const replacing = yield* hopReplacer(trust, location);
-    if (replacing === "worker")
-      return yield* Effect.fail(
-        refused(
-          "a PATH entry the coding Session can redirect",
-          directory,
-          FROM_PATH,
-        ),
-      );
-    if (replacing === "other") return skipped("redirectable");
-    if (location.state === "found")
-      return yield* existingEntry(directory, location.path, trust);
-    if (yield* creatable(trust, location.parent))
-      return yield* Effect.fail(
-        refused(
-          location.state === "absent"
-            ? "a missing PATH entry the coding Session or another user could create"
-            : "an unsearchable PATH entry the coding Session or another user could replace",
-          directory,
-          FROM_PATH,
-        ),
-      );
-    return skipped(location.state);
-  }).pipe(Effect.mapError(inspectionFailure(directory)));
-
-/** Maia checks every entry, even one that does not yet contain maia or node. */
-const trustedDirectories = Effect.fn("WorkerMcp.trustedDirectories")(function* (
-  input: LaunchInput,
-) {
-  const files = yield* FileSystem.FileSystem;
-  const directories = yield* launchDirectories(input);
-  const roots = yield* Effect.forEach(
-    [input.worktree, input.temporaryDirectory],
-    (path) => files.realPath(path),
-  ).pipe(
-    Effect.mapError(() =>
-      makeNodeRuntimeError(
-        "configuration_invalid",
-        "Worker MCP cannot resolve the Session's worktree or temporary directory.",
-      ),
-    ),
-  );
-  // An unknown user ID matches no owner, so sticky directories fail closed.
-  const trust: Trust = { roots, user: process.geteuid?.() ?? -1 };
-  const entries = yield* Effect.forEach(directories, (directory) =>
-    Effect.map(trustedEntry(directory, trust), (entry) => ({
-      ...entry,
-      directory,
-    })),
-  );
-  return { entries, trust };
-});
-
 type Found = Extract<Location, { readonly state: "found" }>;
-type Search = {
-  /** `maia` files Maia could not search: behind a loop or no permission. */
-  readonly blocked: readonly string[];
-  readonly found: Option.Option<{ readonly directory: string } & Found>;
-};
-
-/** The first `maia` file on the checked PATH. */
-const firstMaia = (
-  directories: readonly string[],
-  blocked: readonly string[],
-): Effect.Effect<Search, NodeRuntimeError, FileSystem.FileSystem> => {
-  const [directory, ...rest] = directories;
-  if (directory === undefined)
-    return Effect.succeed({ blocked, found: Option.none() });
-  const file = join(directory, "maia");
-  return Effect.gen(function* () {
-    const location = yield* locate(file);
-    if (location.state !== "found")
-      return yield* firstMaia(
-        rest,
-        location.state === "blocked" ? [...blocked, file] : blocked,
-      );
-    const files = yield* FileSystem.FileSystem;
-    const info = yield* files.stat(location.path);
-    return info.type === "File"
-      ? { blocked, found: Option.some({ ...location, directory }) }
-      : yield* firstMaia(rest, blocked);
-  }).pipe(Effect.mapError(inspectionFailure(file)));
-};
 
 /** Someone other than the Node's owner could redirect or rewrite a found file. */
 const replaceableFile = (trust: Trust, found: Found) =>
@@ -338,106 +208,118 @@ const replaceableFile = (trust: Trust, found: Found) =>
     return yield* worldWritable(found.path);
   }).pipe(Effect.mapError(inspectionFailure(found.path)));
 
-type Checked = { readonly directory: string } & Entry;
-
-/** Entries Maia could not use ahead of `directory`, so an operator sees what PATH lost. */
-const bypassed = (entries: readonly Checked[], directory: string) =>
-  entries
-    .slice(
-      0,
-      entries.findIndex(({ kept }) => Option.contains(kept, directory)),
-    )
-    .filter(
-      ({ skipped: reason }) =>
-        reason === "blocked" || reason === "redirectable",
-    );
-
-/** Leads with the install hint and names the first entry Maia could not search. */
-const noMaia = (entries: readonly Checked[], search: Search) => {
-  const blocked = [
-    ...entries
-      .filter(({ skipped: reason }) => reason === "blocked")
-      .map(({ directory }) => directory),
-    ...search.blocked,
-  ][0];
-  return makeNodeRuntimeError(
-    "configuration_invalid",
-    `Worker MCP found no maia on the Node's PATH; install the Maia CLI into a PATH directory ${RESTART}.${blocked === undefined ? "" : ` It cannot search ${blocked}.`}`,
-  );
-};
+/** The coding Session could write a found file, or a directory on the way to it. */
+const sessionWritable = (trust: Trust, found: Found): boolean =>
+  workerWritable(trust, found.path) ||
+  found.via.some((hop) => workerWritable(trust, dirname(hop.path)));
 
 /**
- * macOS system locations such as /System/Cryptexes/App/usr/bin lead the stock
- * PATH and sit behind system-owned links, so every launch skips them as
- * redirectable. The operating system alone changes them; skipping one is
- * routine, not news. A blocked entry there still warns, and so does a path
- * that begins with /System/ before a `..` leaves it.
+ * Nobody but the Node's owner may change a Maia file. The Node.js runtime
+ * belongs to another install: the Node itself runs on it wherever it sits, a
+ * shared tool cache included, so the rule for it keeps it out of the
+ * Session's reach and no more.
  */
-const routine = ({ directory, skipped: reason }: Checked): boolean =>
-  reason === "redirectable" && normalize(directory).startsWith("/System/");
+const FILE_RULES = {
+  maia: {
+    fix: "Reinstall Maia in a directory only its owner can write",
+    refuses: replaceableFile,
+    what: "a Maia file the coding Session or another user can write",
+  },
+  runtime: {
+    fix: "Run the Node from a Node.js outside the Session's worktree and temporary directory",
+    refuses: (trust: Trust, found: Found) =>
+      Effect.succeed(sessionWritable(trust, found)),
+    what: "a Node.js runtime the coding Session can write",
+  },
+} as const;
 
-/** Logs PATH entries a later one replaced: their paths, never the environment. */
-const logBypassed = (
-  entries: readonly Checked[],
-  search: Search,
-  found: { readonly directory: string; readonly path: string },
-) => {
-  const skippedEntries = [
-    ...bypassed(entries, found.directory)
-      .filter((entry) => !routine(entry))
-      .map(({ directory }) => directory),
-    ...search.blocked,
-  ];
-  return skippedEntries.length === 0
-    ? Effect.void
-    : Effect.logWarning(
-        "maia.node.worker_mcp_path_entries_skipped",
-        new Map<string, unknown>([
-          ["command", found.path],
-          ["skipped", skippedEntries],
-        ]),
+/** The canonical path of one of the Node's own files, refused when its rule says someone else could change it. */
+const trustedFile = (
+  trust: Trust,
+  path: string,
+  rule: (typeof FILE_RULES)[keyof typeof FILE_RULES],
+) =>
+  Effect.gen(function* () {
+    const location = yield* locate(path);
+    if (location.state !== "found")
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          `Worker MCP cannot find this Node's own ${path}; reinstall Maia ${RESTART}.`,
+        ),
       );
-};
+    if (yield* rule.refuses(trust, location))
+      return yield* Effect.fail(refused(rule.what, path, rule.fix));
+    return location.path;
+  }).pipe(Effect.mapError(inspectionFailure(path)));
 
-const resolveCommand = Effect.fn("WorkerMcp.resolveCommand")(function* (
+/** What the worker can write, and the Node's own user. */
+const trustOf = (input: LaunchInput) =>
+  FileSystem.FileSystem.use((files) =>
+    Effect.forEach([input.worktree, input.temporaryDirectory], (path) =>
+      files.realPath(path),
+    ),
+  ).pipe(
+    Effect.mapError(() =>
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "Worker MCP cannot resolve the Session's worktree or temporary directory.",
+      ),
+    ),
+    // An unknown user ID matches no owner, so sticky directories fail closed.
+    Effect.map((roots): Trust => ({ roots, user: process.geteuid?.() ?? -1 })),
+  );
+
+const checkedCli = Effect.fn("WorkerMcp.checkedCli")(function* (
   input: LaunchInput,
 ) {
-  const { entries, trust } = yield* trustedDirectories(input);
-  const directories = entries.flatMap(({ kept }) => Option.toArray(kept));
-  const search = yield* firstMaia(directories, []);
-  if (Option.isNone(search.found))
-    return yield* Effect.fail(noMaia(entries, search));
-  const found = search.found.value;
-  if (yield* replaceableFile(trust, found))
+  const credential = input.credential;
+  if (!credentialPresent(credential))
     return yield* Effect.fail(
-      refused(
-        "a maia the coding Session or another user can write",
-        found.path,
-        "Install the Maia CLI in a directory only its owner can write",
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "Worker MCP needs its Session credential file and loopback origin.",
       ),
     );
-  yield* logBypassed(entries, search, found);
-  return { command: found.path, directories };
+  const entry = Option.getOrUndefined(
+    yield* firstEntry(input.cli?.entries ?? []),
+  );
+  if (input.cli === undefined || entry === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError("configuration_invalid", NO_CLI),
+    );
+  const trust = yield* trustOf(input);
+  return {
+    credential,
+    entry: yield* trustedFile(trust, entry, FILE_RULES.maia),
+    node: yield* trustedFile(trust, input.cli.node, FILE_RULES.runtime),
+  };
 });
 
 /**
- * Resolve the installed CLI before entering the worker cwd. The fixed shell
- * changes to /, sets PATH to the directories Maia checked and execs the CLI.
- * Whatever PATH the vendor passes on, the CLI's env-node shebang searches the
- * checked directories, and a development launcher cannot select code from
- * the worker's checkout. The shell never interprets input as source.
+ * Runs this Node's own CLI on its own runtime, by canonical path: no PATH
+ * lookup, so a stale `maia` or `node` earlier on any PATH never serves a
+ * Session's tools, and nothing in the worker's checkout or temporary
+ * directory can. The fixed shell changes to / and execs; it never interprets
+ * input as source.
  */
-export const prepareWorkerMcp = (input: LaunchInput) =>
-  resolveCommand(input).pipe(
-    Effect.map(({ command, directories }): WorkerMcpLaunch => ({
+export const prepareWorkerMcp = (
+  input: LaunchInput,
+): Effect.Effect<WorkerMcpLaunch, NodeRuntimeError> =>
+  checkedCli(input).pipe(
+    Effect.map(({ credential, entry, node }): WorkerMcpLaunch => ({
       args: [
         "-c",
-        'cd / && PATH="$1" && export PATH && shift && exec "$@"',
+        'cd / && exec "$@"',
         "maia-worker-mcp",
-        directories.join(delimiter),
-        command,
+        node,
+        entry,
         "mcp",
         "--worker",
+        "--credential-file",
+        credential.credentialFile,
+        "--origin",
+        credential.origin,
       ],
       command: "/bin/sh",
     })),
@@ -446,7 +328,7 @@ export const prepareWorkerMcp = (input: LaunchInput) =>
         ? error
         : makeNodeRuntimeError(
             "configuration_invalid",
-            "Worker MCP cannot inspect the Node's PATH.",
+            "Worker MCP cannot inspect this Node's own files.",
           ),
     ),
     Effect.provide(NodeFileSystem.layer),

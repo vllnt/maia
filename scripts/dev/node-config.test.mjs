@@ -4,7 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { withNodePortRange, writeNodePortRange } from "./node-config.mjs";
+import {
+  withNodePortRange,
+  withNodeSetting,
+  writeNodePortRange,
+  writeNodeSetting,
+} from "./node-config.mjs";
 
 const RANGE = "20310-20399";
 const LINE = `port_range = "${RANGE}"`;
@@ -55,6 +60,26 @@ void test("the file is created private to the user, and a second write changes n
     assert.equal(statSync(home).mode & 0o777, 0o700);
     writeNodePortRange(home, RANGE);
     assert.equal(readFileSync(path, "utf8"), first);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("sets any [node] key and reports whether the file changed", () => {
+  assert.equal(
+    withNodeSetting("[node]\nmax_load_per_cpu = 1\n", "max_load_per_cpu", "4"),
+    "[node]\nmax_load_per_cpu = 4\n",
+  );
+  const root = mkdtempSync(join(tmpdir(), "maia-node-config-"));
+  try {
+    const home = join(root, "maia-home");
+    assert.equal(writeNodeSetting(home, "max_load_per_cpu", "4"), true);
+    assert.equal(writeNodeSetting(home, "max_load_per_cpu", "4"), false);
+    writeNodePortRange(home, RANGE);
+    assert.equal(
+      readFileSync(join(home, "config.toml"), "utf8"),
+      `[node]\n${LINE}\nmax_load_per_cpu = 4\n`,
+    );
   } finally {
     rmSync(root, { force: true, recursive: true });
   }

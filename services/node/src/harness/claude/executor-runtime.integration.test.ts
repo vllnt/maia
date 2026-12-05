@@ -15,6 +15,7 @@ import { goalDeliveryFor, type GoalRecord } from "../../goal/index.js";
 import { projectInstructionsDeliveryFor } from "../../project-instructions/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { makeClaudeExecutorRuntime } from "./executor-runtime.js";
 import type {
@@ -22,6 +23,7 @@ import type {
   ClaudeQueryFunction,
 } from "./session.js";
 import { DRIVER_SOURCE } from "./testing/driver-sources.js";
+import { sdkArguments } from "./testing/session-fixture.js";
 
 let directory = "";
 let driverPath = "";
@@ -102,22 +104,7 @@ const recordingQuery =
     const spawn = options.spawnClaudeCodeProcess;
     if (spawn === undefined) throw new Error("Maia must supply the spawner.");
     const spawned = spawn({
-      args: [
-        "--strict-mcp-config",
-        `--setting-sources=${(options.settingSources ?? []).join(",")}`,
-        ...(options.permissionMode === undefined
-          ? []
-          : ["--permission-mode", options.permissionMode]),
-        ...(options.canUseTool === undefined
-          ? []
-          : ["--permission-prompt-tool", "stdio"]),
-        ...(options.sessionId === undefined
-          ? []
-          : [`--session-id=${options.sessionId}`]),
-        ...(options.disallowedTools === undefined
-          ? []
-          : ["--disallowedTools", options.disallowedTools.join(",")]),
-      ],
+      args: ["--strict-mcp-config", ...sdkArguments(options)],
       command: options.pathToClaudeCodeExecutable ?? "",
       cwd: options.cwd,
       env: Object.fromEntries([
@@ -174,6 +161,7 @@ const goalRecord = (revision: string, text?: string): GoalRecord => ({
           setAt: "2026-11-22T10:00:00.000Z",
           state: "active",
           text,
+          version: 1,
         },
   revision,
   sessionId: "session_claude",
@@ -217,11 +205,12 @@ const setup = async (received: string[]) => {
     readConnection: () => Effect.succeed(connection(root)),
     recordLimit: () => Effect.void,
     resolveExecutable: () => Effect.succeed({ executable: claude }),
-    sessionCredential: () =>
+    sessionCredential: (sessionId) =>
       Effect.succeed({
-        ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-        ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+        credentialFile: join(root, "state", sessionId, "credential"),
+        origin: "http://127.0.0.1:41999",
       }),
+    workerCli: ownWorkerCli(process.execPath),
   };
   return { dependencies, root };
 };
@@ -296,9 +285,9 @@ describe("goal delivery to a Claude Code activation", () => {
       goalRecord("3"),
     ]);
     expect(prompts).toEqual([
-      '<maia-goal revision="1">\nShip the slice.\n</maia-goal>\n\nreview the diff',
+      '<maia-goal revision="1" version="1">\nShip the slice.\n</maia-goal>\n\nreview the diff',
       "review the diff",
-      '<maia-goal revision="2">\nShip the slice and its docs.\n</maia-goal>\n\nreview the diff',
+      '<maia-goal revision="2" version="1">\nShip the slice and its docs.\n</maia-goal>\n\nreview the diff',
       '<maia-goal revision="3" cleared="true"></maia-goal>\n\nreview the diff',
       "review the diff",
     ]);
@@ -325,7 +314,7 @@ describe("Project instructions delivery to a Claude Code activation", () => {
       },
     );
     expect(prompts).toEqual([
-      '<maia-project-instructions project="project_01" revision="1">\nRun the tests.\n</maia-project-instructions>\n\n<maia-goal revision="1">\nShip the slice.\n</maia-goal>\n\nreview the diff',
+      '<maia-project-instructions project="project_01" revision="1">\nRun the tests.\n</maia-project-instructions>\n\n<maia-goal revision="1" version="1">\nShip the slice.\n</maia-goal>\n\nreview the diff',
       "review the diff",
     ]);
   });

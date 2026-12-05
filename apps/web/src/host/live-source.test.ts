@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { type Fault, faultOf, followChanges } from "../connection";
 
-import { settingsOf } from "./live-source";
+import { countedOf, settingsOf } from "./live-source";
 import { readsOf, stepOf } from "./resource";
 
 const RETRY = "1 second";
@@ -83,4 +83,15 @@ describe("a live source that follows the Node's changes", () => {
       expect(await readsIn10Seconds(fault)).toBeGreaterThan(5);
     },
   );
+});
+
+describe("countedOf", () => {
+  it("keeps an id while any surface shows it, and drops it when the last one stops", () => {
+    const twice = countedOf(countedOf(new Map(), ["a"], 1), ["a", "b"], 1);
+    expect([...twice]).toEqual([
+      ["a", 2],
+      ["b", 1],
+    ]);
+    expect([...countedOf(twice, ["a", "b"], -1)]).toEqual([["a", 1]]);
+  });
 });

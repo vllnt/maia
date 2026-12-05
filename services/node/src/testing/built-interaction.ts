@@ -230,7 +230,9 @@ const repositoryCommands = [
     "Create disposable fixture",
   ],
 ] as const;
-const gitCommand = (root: string, arguments_: readonly string[]) =>
+
+/** Runs `/usr/bin/git` in the fixture repository, with no hooks or upkeep. */
+export const gitCommand = (root: string, arguments_: readonly string[]) =>
   Effect.gen(function* () {
     const handle = yield* ChildProcess.make(
       "/usr/bin/git",

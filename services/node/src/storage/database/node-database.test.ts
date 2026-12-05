@@ -1643,6 +1643,68 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     await release(resource);
   });
 
+  // SELF-FU4: a second repository registers as its own Project; a worktree of
+  // a registered one (same Git common directory) gets a refusal naming why.
+  it("registers a second repository as a Project and refuses a worktree of the first as a new one", async () => {
+    const paths = await makePaths();
+    const resource = await acquire(paths);
+    const register = (
+      commandId: string,
+      [rootPath, rootInode]: readonly [string, bigint],
+      common: { readonly directory: string; readonly inode: bigint },
+    ) => {
+      const parameters = {
+        commandId,
+        expectedRevision: "0" as const,
+        name: commandId,
+        rootPath,
+      };
+      return Effect.runPromise(
+        resource.registerProject({
+          actorId: "actor_local_user",
+          inspected: {
+            branch: "main",
+            dirty: false,
+            gitCommonDirectory: common.directory,
+            gitCommonDirectoryIdentity: { device: 1n, inode: common.inode },
+            headRevision: "d".repeat(40),
+            rootIdentity: { device: 1n, inode: rootInode },
+            rootPath,
+          },
+          parameters,
+          requestDigest: projectWorkspaceRequestDigest({
+            method: "project.register",
+            parameters,
+          }),
+          verifyRepositoryIdentity: Effect.void,
+        }),
+      );
+    };
+    const first = { directory: "/repositories/first/.git", inode: 11n };
+    const second = { directory: "/repositories/second/.git", inode: 13n };
+    const one = await register(
+      "command_first",
+      ["/repositories/first", 10n],
+      first,
+    );
+    const two = await register(
+      "command_second",
+      ["/repositories/second", 12n],
+      second,
+    );
+    expect(two.project.id).not.toBe(one.project.id);
+    await expect(
+      register("command_worktree", ["/worktrees/first-feature", 14n], first),
+    ).rejects.toMatchObject({
+      code: "storage_conflict",
+      message: expect.stringContaining(
+        "a worktree of it is a checkout of that Project",
+      ),
+      retryable: false,
+    });
+    await release(resource);
+  });
+
   it("advances Workspace attachment revisions to the signed SQLite maximum and rolls back saturation", async () => {
     const paths = await makePaths();
     const resource = await acquire(paths);

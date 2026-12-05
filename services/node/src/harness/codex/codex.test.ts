@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import {
+  mkdir,
   mkdtemp,
   readFile,
   realpath,
   rm,
-  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -46,36 +46,35 @@ import {
   type NativeProcessHostProcess,
   PROCESS_HOST_FILESYSTEM_VARIABLE,
 } from "../../runtime/process/resource/native-host/index.js";
+import type { SessionSkill } from "../../skills-sync/index.js";
 import { makeMigratedTestDatabaseFile } from "../../testing/database.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
-import type { ExecutorSessionActivationInput } from "../conversation/index.js";
-import { WORKER_MCP_SERVER } from "../worker-mcp/index.js";
+import type {
+  ConversationPromptRun,
+  ExecutorSessionActivationInput,
+} from "../conversation/index.js";
+import { ownWorkerCli, WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
 import {
   type CodexExecutorDependencies,
   openCodexConversation,
 } from "./session.js";
 import { codexHostLaunch } from "./session-launch.js";
+import {
+  activation,
+  setup,
+  useSessionFixture,
+} from "./testing/session-fixture.js";
 import { acquireCodexSessionProcess } from "./transport/index.js";
 
 const fileSystem = Effect.runSync(
   FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
 );
 const noQueuedTurns: Turn[] = [];
-let binDirectory = "";
 let directory = "";
 
 beforeAll(async () => {
-  binDirectory = await realpath(
-    await mkdtemp(join(tmpdir(), "maia-orchestrator-bin-")),
-  );
-  await symlink(
-    fileURLToPath(
-      new URL("../../../../../apps/cli/dist/bin/maia.mjs", import.meta.url),
-    ),
-    join(binDirectory, "maia"),
-  );
   directory = await realpath(
     await mkdtemp(join(tmpdir(), "maia-codex-orchestrator-")),
   );
@@ -86,7 +85,6 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await rm(binDirectory, { force: true, recursive: true });
   await rm(directory, { force: true, recursive: true });
 });
 
@@ -104,11 +102,23 @@ const connection = (): Connection => ({
   updatedAt: "2026-09-29T20:00:00.000Z",
 });
 
+/** A launch's credential file and the Node origin, as the Node's credential service names them (G1). */
+const launchCredential = (sessionId: string) =>
+  Effect.succeed({
+    credentialFile: `/state/session-credentials/${sessionId}/credential`,
+    origin: "http://127.0.0.1:41999",
+  });
+
+type Launch = {
+  readonly role?: ExecutorSessionActivationInput["role"];
+  readonly syncedSkills?: readonly SessionSkill[];
+};
+
 /** Opens a read-access Session on the fake app-server in `mode`, with the worker Skill. */
 const open = (
   name: string,
   mode: string,
-  role?: ExecutorSessionActivationInput["role"],
+  { role, syncedSkills }: Launch = {},
 ) =>
   Effect.runPromise(
     Effect.scoped(
@@ -138,7 +148,7 @@ const open = (
         },
         dependencies: {
           environment: {
-            ["PATH"]: `${binDirectory}:/usr/bin:/bin`,
+            ["PATH"]: "/usr/bin:/bin",
           },
           fileSystem,
           maiaVersion: "0.0.0",
@@ -154,14 +164,12 @@ const open = (
                 mode,
               ],
             }),
-          sessionCredential: () =>
-            Effect.succeed({
-              ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-              ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
-            }),
+          sessionCredential: (sessionId) => launchCredential(sessionId),
+          workerCli: ownWorkerCli(process.execPath),
         },
         preparation: {
           skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
+          ...(syncedSkills === undefined ? {} : { syncedSkills }),
         },
       }),
     ),
@@ -170,21 +178,21 @@ const open = (
 /** The app-server arguments of a read-access launch that got the worker Skill. */
 const launchArguments = async (
   name: string,
-  role?: ExecutorSessionActivationInput["role"],
+  launch: Launch = {},
 ): Promise<string[]> => {
-  await open(name, "mcp-worker", role);
+  await open(name, "mcp-worker", launch);
   const log = join(directory, `${name}.log.launch`);
   return (JSON.parse(await readFile(log, "utf8")) as { argv: string[] }).argv;
 };
 
-it("gives a read-only orchestrator the worker MCP and Skill, and a read-only worker neither", async () => {
+it("gives every read-only Session the worker MCP and Skill, whatever its role (D-480)", async () => {
   const [orchestrator, worker] = await Promise.all([
-    launchArguments("orchestrator", "orchestrator"),
+    launchArguments("orchestrator", { role: "orchestrator" }),
     launchArguments("worker"),
   ]);
   const server = `mcp_servers.${WORKER_MCP_SERVER}=`;
   expect(orchestrator.find((value) => value.startsWith(server))).toContain(
-    ',"mcp","--worker"]',
+    ',"mcp","--worker","--credential-file",',
   );
   expect(orchestrator).toContain('default_permissions="maia-read"');
   expect(orchestrator).toContain(
@@ -208,8 +216,40 @@ it("gives a read-only orchestrator the worker MCP and Skill, and a read-only wor
   expect(
     JSON.parse(launched?.slice("developer_instructions=".length) ?? "null"),
   ).toBe(reviewed.toString("utf8").split("\n---\n")[1]?.trim());
-  expect(worker.join(" ")).not.toContain(server);
-  expect(worker.join(" ")).not.toContain("developer_instructions=");
+  expect(launched).toContain("Git directory is read-only");
+  expect(worker.find((value) => value.startsWith(server))).toContain(
+    ',"mcp","--worker","--credential-file",',
+  );
+  expect(worker).toContain('default_permissions="maia-read"');
+  expect(worker).toContain(launched);
+});
+
+it("names the synced Skills in the instructions and keeps Codex's Skills list off (D-234)", async () => {
+  const skill = {
+    digest: `sha256:${"a".repeat(64)}`,
+    directory: join(directory, "synced"),
+    files: [],
+    key: "team",
+  };
+  const argv = await launchArguments("synced", {
+    syncedSkills: [
+      { ...skill, description: "Writes team notes.", name: "team-notes" },
+      { ...skill, name: "review" },
+    ],
+  });
+  const launched = argv.find((value) =>
+    value.startsWith("developer_instructions="),
+  );
+  const instructions = JSON.parse(
+    launched?.slice("developer_instructions=".length) ?? "null",
+  ) as string;
+  expect(instructions).toContain(
+    `${MAIA_WORKER_SKILL.instructions}\n\n# Synced Skills\n`,
+  );
+  expect(instructions).toContain(
+    "read its `.agents/skills/<name>/SKILL.md` and follow it.\n\n- team-notes: Writes team notes.\n- review",
+  );
+  expect(argv).toContain("skills.include_instructions=false");
 });
 
 it("says how the app-server ended when it exits before it answers", async () => {
@@ -220,9 +260,12 @@ it("says how the app-server ended when it exits before it answers", async () => 
 });
 
 const HOST_DRIVER_SOURCE = `
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 const [log, mode] = process.argv.slice(2);
-writeFileSync(log + ".launch", JSON.stringify({ argv: process.argv.slice(4), env: process.env }));
+let config;
+try { config = readFileSync(join(process.env.CODEX_HOME ?? join(process.env.HOME ?? "", ".codex"), "config.toml"), "utf8"); } catch {}
+writeFileSync(log + ".launch", JSON.stringify({ argv: process.argv.slice(4), config, env: process.env }));
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 const posture = (params) => mode === "ignore-posture"
   ? { approvalPolicy: "never", sandbox: { type: "readOnly" } }
@@ -246,28 +289,34 @@ process.stdin.on("data", (chunk) => {
 });
 `;
 
-const hostNodeEnvironment = Object.fromEntries([
-  ["CODEX_HOME", "/home/user/other-codex"],
-  ["GH_TOKEN", "gh-token"],
-  ["HOME", "/home/user"],
-  ["MAIA_NODE_TOKEN", "operator-bearer"],
-  ["MAIA_PORTS", "41003"],
-  ["OPENAI_API_KEY", "openai-key"],
-  ["PATH", "/usr/bin:/bin"],
-  ["TMPDIR", "/tmp/user"],
-  ["USER", "user"],
-]);
+/** The Node's environment; its PATH leads to the stand-in `maia`, as an installed Node's does. */
+const hostNodeEnvironment = (): Record<string, string> =>
+  Object.fromEntries([
+    ["CODEX_HOME", "/home/user/other-codex"],
+    ["GH_TOKEN", "gh-token"],
+    ["HOME", "/home/user"],
+    ["MAIA_NODE_TOKEN", "operator-bearer"],
+    ["MAIA_PORTS", "41003"],
+    ["OPENAI_API_KEY", "openai-key"],
+    ["PATH", "/usr/bin:/bin"],
+    ["TMPDIR", "/tmp/user"],
+    ["USER", "user"],
+  ]);
 
 type HostRun = {
   readonly activation?: Partial<ExecutorSessionActivationInput>;
   readonly configRoot?: Connection["configRoot"];
   readonly dependencies?: Partial<CodexExecutorDependencies>;
+  /** The custom endpoint `maia setup` recorded from the CLI's own config. */
+  readonly endpoint?: NonNullable<Connection["endpoint"]>;
   readonly executor?: Connection["executor"];
   readonly mode?: string;
 };
 
 type HostLaunch = {
   readonly argv: string[];
+  /** The `config.toml` the child found where Codex resolves it. */
+  readonly config?: string;
   readonly env: Record<string, string>;
   readonly requests: { method: string; params: Record<string, unknown> }[];
 };
@@ -308,7 +357,7 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
             ...input.activation,
           },
           dependencies: {
-            environment: hostNodeEnvironment,
+            environment: hostNodeEnvironment(),
             fileSystem,
             maiaVersion: "0.0.0",
             manager: makeTestProcessResourceManager().manager,
@@ -316,6 +365,9 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
               Effect.succeed({
                 ...connection(),
                 configRoot: input.configRoot ?? { kind: "system-default" },
+                ...(input.endpoint === undefined
+                  ? {}
+                  : { endpoint: input.endpoint }),
                 executor: input.executor ?? "codex-cli",
               }),
             recordLimit: () => Effect.void,
@@ -329,10 +381,11 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
                 ],
               }),
             sessionCredential: (sessionId) =>
-              Effect.sync(() => {
-                hostCredentialCalls.push(sessionId);
-                return { ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43) };
-              }),
+              Effect.andThen(
+                Effect.sync(() => hostCredentialCalls.push(sessionId)),
+                launchCredential(sessionId),
+              ),
+            workerCli: ownWorkerCli(process.execPath),
             ...input.dependencies,
           },
         }),
@@ -345,7 +398,7 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
   );
   const launch = JSON.parse(await readFile(`${log}.launch`, "utf8")) as Pick<
     HostLaunch,
-    "argv" | "env"
+    "argv" | "config" | "env"
   >;
   const requestLog = await readFile(log, "utf8");
   const requests = requestLog
@@ -583,9 +636,21 @@ const launchedOnLinux = async (request: ProcessResourceLaunchRequest) => {
 };
 
 describe("host-authority Codex launch", () => {
-  it("starts the plain app-server with the user's configuration, a thread at full access and no Maia overrides", async () => {
+  it("starts the app-server with the user's configuration plus Maia's worker MCP server, and a thread at full access", async () => {
     const { argv, requests } = await launchHost();
-    expect(argv).toEqual(["app-server", "--stdio"]);
+    expect(argv).toEqual([
+      "app-server",
+      "--stdio",
+      "--enable",
+      "default_mode_request_user_input",
+      "-c",
+      expect.stringMatching(/^mcp_servers\.maia_worker=\{command="\/bin\/sh"/u),
+    ]);
+    const server = argv.at(-1) ?? "";
+    expect(server).toContain(
+      '"mcp","--worker","--credential-file","/state/session-credentials/session_codex_host/credential","--origin","http://127.0.0.1:41999"]',
+    );
+    expect(server).not.toContain("env_vars");
     expect(requests.map((request) => request.method)).not.toContain(
       "mcpServerStatus/list",
     );
@@ -597,10 +662,10 @@ describe("host-authority Codex launch", () => {
       cwd: directory,
       sandbox: "danger-full-access",
     });
-    expect(hostCredentialCalls).toEqual([]);
+    expect(hostCredentialCalls).toContain("session_codex_host");
   });
 
-  it("gives the child the allow-list only, never a Maia variable, credential or ambient account folder", async () => {
+  it("gives the child the allow-list and no Maia variable, never a Session credential, the operator's bearer or an ambient account folder (G1)", async () => {
     const { env } = await launchHost();
     expect(Object.keys(env).filter((key) => key.startsWith("MAIA_"))).toEqual(
       [],
@@ -616,6 +681,41 @@ describe("host-authority Codex launch", () => {
     );
     expect(env).not.toHaveProperty("OPENAI_API_KEY");
     expect(env).not.toHaveProperty("CODEX_HOME");
+  });
+
+  it("runs an account adopted from the CLI's config with its provider and helper in effect, never running the helper or setting a key", async () => {
+    const home = await mkdtemp(join(directory, "codex-home-"));
+    await mkdir(join(home, ".codex"), { recursive: true });
+    const ran = join(home, "helper-ran");
+    const helper = join(home, "print-key");
+    await writeFile(helper, `#!/bin/sh\ntouch '${ran}'\necho key\n`, {
+      mode: 0o700,
+    });
+    const config = `model_provider = "proxy"\n[model_providers.proxy]\nbase_url = "https://proxy.example.test/v1"\n[model_providers.proxy.auth]\ncommand = "${helper}"\n`;
+    await writeFile(join(home, ".codex", "config.toml"), config);
+    const launch = await launchHost({
+      dependencies: {
+        environment: Object.fromEntries([
+          ...Object.entries(hostNodeEnvironment()),
+          ["HOME", home],
+        ]),
+      },
+      endpoint: { credential: "cli-config", host: "proxy.example.test" },
+    });
+    expect(launch.config).toBe(config);
+    expect(launch.argv.slice(0, 2)).toEqual(["app-server", "--stdio"]);
+    expect(launch.env.HOME).toBe(home);
+    expect(
+      Object.keys(launch.env).filter((key) =>
+        /^(CODEX_HOME|OPENAI|MAIA_GATEWAY)/u.test(key),
+      ),
+    ).toEqual([]);
+    expect(
+      await readFile(ran, "utf8").then(
+        () => "ran",
+        () => "never ran",
+      ),
+    ).toBe("never ran");
   });
 
   it("starts and resumes with the Session's persisted approval policy, and defaults to on-request", async () => {
@@ -752,9 +852,11 @@ describe("host-authority Codex launch", () => {
     expect(launches).toHaveLength(1);
     expect(launch?.request).not.toHaveProperty("readDenials");
     expect(launch?.request).not.toHaveProperty("filesystem");
-    expect(launch?.request.arguments_.slice(-2)).toEqual([
+    expect(launch?.request.arguments_.slice(-4)).toEqual([
       "app-server",
       "--stdio",
+      "--enable",
+      "default_mode_request_user_input",
     ]);
     expect(launch?.request.owner).toMatchObject({ kind: "codex-session" });
     expect(
@@ -770,5 +872,47 @@ describe("host-authority Codex launch", () => {
         [PROCESS_HOST_FILESYSTEM_VARIABLE, "vendor-sandbox"],
       ]),
     );
+  });
+});
+
+useSessionFixture();
+
+/** The failure a turn ends with; a turn that settles fails the test. */
+const failureOf = (run: ConversationPromptRun) =>
+  Effect.flip(
+    run.settled.pipe(
+      Effect.flatMap(() => Effect.die(new Error("The turn settled."))),
+    ),
+  );
+
+describe("a Codex Session that names its model", () => {
+  it("names the model when Codex finds no provider for it", async () => {
+    const { dependencies, harness } = await setup("unknown-model");
+    const base = activation(harness.root);
+    const failure = await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: {
+            ...base,
+            executor: { ...base.executor, model: "gpt-5.5" },
+          },
+          dependencies,
+        }).pipe(
+          Effect.flatMap((conversation) =>
+            conversation.prompt({
+              message: "Reply OK.",
+              requestId: "codex.turn.model",
+              turnId: "turn_01",
+            }),
+          ),
+          Effect.flatMap(failureOf),
+        ),
+      ),
+    );
+    expect(failure.failure).toEqual({
+      code: "model_rejected",
+      message:
+        "The model provider does not serve model 'gpt-5.5'. Pick a model the account serves.",
+    });
   });
 });

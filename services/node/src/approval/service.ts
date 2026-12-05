@@ -10,6 +10,8 @@ import {
   approvalRespondResultSchema,
   type ApprovalShowResult,
   type CommandReceipt,
+  MAX_APPROVAL_OPTION_LABEL_BYTES,
+  MAX_APPROVAL_QUESTION_BYTES,
   MAX_APPROVAL_SUMMARY_BYTES,
 } from "@maiaos/protocol";
 import {
@@ -66,9 +68,19 @@ export type ApprovalService = WorkerApprovals & {
    * at start. Fork it in the Node's scope after `reconcileAtStart`.
    */
   readonly expireKept: Effect.Effect<void>;
+  /**
+   * Answers a person gave to questions kept at start that no worker asked
+   * again: each waits until the Node hands it to its Session another way.
+   */
+  readonly heldAnswers: Effect.Effect<readonly Approval[]>;
   readonly list: (
     parameters: ApprovalListParameters,
   ) => Effect.Effect<ApprovalListResult, NodeRuntimeError>;
+  /**
+   * An effect that completes once the service holds a new answer after this
+   * call. Read it before `heldAnswers`, so the reader misses no answer.
+   */
+  readonly nextHeld: Effect.Effect<Effect.Effect<void>>;
   /**
    * Settles what a previous Node run left open, once the start has chosen the
    * Sessions that go on. A request on a cut turn in `continuingTurnIds`, whose
@@ -79,6 +91,8 @@ export type ApprovalService = WorkerApprovals & {
   readonly reconcileAtStart: (
     continuingTurnIds: ReadonlySet<string>,
   ) => Effect.Effect<void, NodeRuntimeError>;
+  /** Forgets a held answer the Node handed over: no ask claims it after this. */
+  readonly releaseHeld: (approvalId: string) => Effect.Effect<void>;
   /**
    * `respond` for a decision whose receipt carries another operation's method,
    * as an inbox item's answer does: the same checks, commit and hand-off to the
@@ -123,6 +137,10 @@ type Kept = {
 };
 
 type Context = {
+  /** Answers to kept questions no worker claimed, by request id. */
+  readonly held: Map<string, Approval>;
+  /** Completes when the service holds the next answer; a new one then takes its place. */
+  readonly heldSignal: { current: Deferred.Deferred<true> };
   readonly input: ApprovalServiceInput;
   /**
    * Requests kept at start that no worker has claimed. An entry leaves when a
@@ -173,7 +191,13 @@ const outcomeOf = (approval: Approval): WorkerApprovalOutcome => {
   if (status === "approved")
     return { decision: "approve", forSession: resolution?.forSession === true };
   if (status === "answered" && resolution?.answer !== undefined)
-    return { answer: resolution.answer, decision: "answer" };
+    return {
+      answer: resolution.answer,
+      ...(resolution.answers === undefined
+        ? {}
+        : { answers: resolution.answers }),
+      decision: "answer",
+    };
   if (resolution?.reason !== undefined) return deny(resolution.reason);
   return deny(
     status === "denied"
@@ -267,7 +291,10 @@ const claimKept = (
         turnId: approval.turnId,
       }) === approval.requestDigest,
   );
-  if (claimed !== undefined) context.kept.delete(claimed.approval.approvalId);
+  if (claimed !== undefined) {
+    context.kept.delete(claimed.approval.approvalId);
+    context.held.delete(claimed.approval.approvalId);
+  }
   return claimed;
 };
 
@@ -348,13 +375,34 @@ const hold = Effect.fn("Approval.hold")(function* (
 
 const HOLD_FAILED = "Maia could not hold the request for a person.";
 
+const longerThan = (text: string | undefined, limit: number): boolean =>
+  text !== undefined && utf8.encode(text).byteLength > limit;
+
+/** Why a person could not read the request in full, so the worker can shorten it. */
+const tooLong = ({ questions, summary }: WorkerApprovalAsk) => {
+  if (longerThan(summary, MAX_APPROVAL_SUMMARY_BYTES))
+    return "The request is too long to show a person.";
+  const options = (questions ?? []).flatMap(({ options }) => options ?? []);
+  if (
+    options.some(({ label }) =>
+      longerThan(label, MAX_APPROVAL_OPTION_LABEL_BYTES),
+    )
+  )
+    return `An option label is too long to show a person; keep each to ${String(MAX_APPROVAL_OPTION_LABEL_BYTES)} bytes.`;
+  return options.some(({ description }) =>
+    longerThan(description, MAX_APPROVAL_QUESTION_BYTES),
+  )
+    ? `An option description is too long to show a person; keep each to ${String(MAX_APPROVAL_QUESTION_BYTES)} bytes.`
+    : undefined;
+};
+
 /** A request nobody can read in full, or any failure, denies. */
 const ask =
   (context: Context): WorkerApprovals["ask"] =>
-  (request, items) =>
-    utf8.encode(request.summary).byteLength > MAX_APPROVAL_SUMMARY_BYTES
-      ? Effect.succeed(deny("The request is too long to show a person."))
-      : Effect.scoped(hold(context, request, items)).pipe(
+  (request, items) => {
+    const unshown = tooLong(request);
+    return unshown === undefined
+      ? Effect.scoped(hold(context, request, items)).pipe(
           Effect.catch((error) =>
             Effect.logWarning(
               "maia.node.approval_hold_failed",
@@ -373,7 +421,9 @@ const ask =
             ),
           ),
           Effect.catchDefect(() => Effect.succeed(deny(HOLD_FAILED))),
-        );
+        )
+      : Effect.succeed(deny(unshown));
+  };
 
 const answerOf = (
   parameters: ApprovalRespondParameters,
@@ -414,8 +464,18 @@ type Resolving = {
   readonly parameters: ApprovalRespondParameters;
 };
 
-/** Hands the decision to the worker that waits on the request, if one runs. */
+/**
+ * Hands the decision to the worker that waits on the request, if one runs. An
+ * answer to a kept question no worker claimed yet is also held, so it reaches
+ * the Session even when no worker asks again.
+ */
 const wake = (context: Context, { approval }: ApprovalResolution) => {
+  if (context.kept.has(approval.approvalId) && approval.status === "answered") {
+    context.held.set(approval.approvalId, approval);
+    const signal = context.heldSignal.current;
+    context.heldSignal.current = Deferred.makeUnsafe<true>();
+    Deferred.doneUnsafe(signal, Effect.succeed(true));
+  }
   const waiter = context.waiters.get(approval.approvalId);
   return waiter === undefined
     ? Effect.void
@@ -502,7 +562,10 @@ const reconcileAtStart =
       Effect.asVoid,
     );
 
-/** Closes a kept request nobody claimed by its expiry, and forgets it and any decision it holds. */
+/**
+ * Closes a kept request nobody claimed by its expiry, and forgets it and any
+ * decision it holds. A held answer stays until the Node hands it over.
+ */
 const expireUnclaimed = Effect.fn("Approval.expireKept")(function* (
   context: Context,
   approval: Approval,
@@ -511,9 +574,25 @@ const expireUnclaimed = Effect.fn("Approval.expireKept")(function* (
   yield* Effect.sleep(
     Duration.millis(Math.max(0, Date.parse(approval.expiresAt) - now)),
   );
+  if (context.held.has(approval.approvalId)) return;
   if (!context.kept.delete(approval.approvalId)) return;
   context.waiters.delete(approval.approvalId);
   yield* Effect.ignore(close(context, approval.approvalId, EXPIRED));
+});
+
+/** The answers to kept questions no worker claimed, and their hand-over. */
+const heldOperations = (
+  context: Context,
+): Pick<ApprovalService, "heldAnswers" | "nextHeld" | "releaseHeld"> => ({
+  heldAnswers: Effect.sync(() => [...context.held.values()]),
+  nextHeld: Effect.sync(() =>
+    Effect.asVoid(Deferred.await(context.heldSignal.current)),
+  ),
+  releaseHeld: (approvalId) =>
+    Effect.sync(() => {
+      context.held.delete(approvalId);
+      if (context.kept.delete(approvalId)) context.waiters.delete(approvalId);
+    }),
 });
 
 const expireKept = (context: Context): Effect.Effect<void> =>
@@ -525,6 +604,15 @@ const expireKept = (context: Context): Effect.Effect<void> =>
     ),
   );
 
+const makeContext = (input: ApprovalServiceInput): Context => ({
+  held: new Map(),
+  heldSignal: { current: Deferred.makeUnsafe<true>() },
+  input,
+  kept: new Map(),
+  ttl: input.ttlMilliseconds ?? APPROVAL_TTL_MILLISECONDS,
+  waiters: new Map(),
+});
+
 /**
  * Durable approvals over the Node database plus the in-memory waits of
  * running workers. The database decides: a wait ends with whatever its row
@@ -534,15 +622,11 @@ const expireKept = (context: Context): Effect.Effect<void> =>
 export const makeApprovalService = (
   input: ApprovalServiceInput,
 ): ApprovalService => {
-  const context: Context = {
-    input,
-    kept: new Map(),
-    ttl: input.ttlMilliseconds ?? APPROVAL_TTL_MILLISECONDS,
-    waiters: new Map(),
-  };
+  const context = makeContext(input);
   return {
     ask: ask(context),
     expireKept: expireKept(context),
+    ...heldOperations(context),
     list: (parameters) =>
       wrapStoreRead(() => ({
         items: listApprovals(input.database, parameters),

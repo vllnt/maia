@@ -1,5 +1,6 @@
 import { cn } from "@vllnt/ui";
 
+import { TONE_TEXT } from "..";
 import {
   ActionButton,
   ConfirmDialog,
@@ -8,9 +9,7 @@ import {
   PRIMARY,
   ROW_TEXT,
   SECONDARY,
-  TONE_TEXT,
 } from "..";
-
 /** What the person confirms: the Node's preview in words. */
 export type Review = {
   readonly confirm: string;
@@ -54,7 +53,7 @@ const Outcome = ({ state }: { readonly state: FlowState }) => {
     );
   if (state.step === "failed")
     return (
-      <p className={cn("mt-2", META_TEXT, TONE_TEXT.failed)} role="alert">
+      <p className={cn("mt-2", META_TEXT, TONE_TEXT.broken)} role="alert">
         {state.text}
       </p>
     );

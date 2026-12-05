@@ -22,6 +22,7 @@ const connectionRowSchema = Schema.Struct({
   configRootPath: Schema.NullOr(Schema.String),
   connectionId: Schema.String,
   createdAt: Schema.String,
+  endpointHost: Schema.NullOr(Schema.String),
   executor: Schema.Literals(VENDOR_EXECUTOR_IDS),
   gatewayBaseUrl: Schema.NullOr(Schema.String),
   gatewayKeyEnv: Schema.NullOr(Schema.String),
@@ -45,6 +46,7 @@ export const connectionColumns = [
   "connections.executor",
   "connections.config_root_kind AS configRootKind",
   "connections.config_root_path AS configRootPath",
+  "connections.endpoint_host AS endpointHost",
   "connections.state",
   "connections.max_concurrent_sessions AS maxConcurrentSessions",
   "connections.limited_until AS limitedUntil",
@@ -88,6 +90,9 @@ const projectRow = (row: typeof connectionRowSchema.Type): Connection =>
         : { kind: "system-default" },
     connectionId: row.connectionId,
     createdAt: row.createdAt,
+    ...(row.endpointHost === null
+      ? {}
+      : { endpoint: { credential: "cli-config", host: row.endpointHost } }),
     ...kindFields(row),
     limitedUntil: row.limitedUntil ?? nullValue,
     maxConcurrentSessions: row.maxConcurrentSessions,

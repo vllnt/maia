@@ -1,5 +1,6 @@
 import type {
   LocalNodeCallResult,
+  Session,
   SessionCreateResult,
   SessionInboxAckResult,
   SessionInboxCheckResult,
@@ -64,6 +65,7 @@ import {
   writeSuccess,
 } from "../command-line/index.js";
 import { freshnessOf, mergeLists, type NodeAnswer } from "../fleet/index.js";
+import { takeDodLines } from "../goal/index.js";
 import {
   changeAtRevision,
   type CliNodeEffect,
@@ -76,16 +78,26 @@ import type {
   StartSessionInput,
 } from "./client.js";
 import {
+  defaultsHint,
   runSessionTasks,
   type SessionTaskSource,
   type SessionTasksRequest,
 } from "./create-tasks.js";
+import { readFirstGoal } from "./creation/index.js";
 import {
   formatMergedSessions,
   formatSessionResult,
   formatSessionShow,
   writeSessionResult,
 } from "./output/index.js";
+import {
+  hitCells,
+  NO_MATCH,
+  readSessionSearch,
+  searchOn,
+  type SessionSearchPage,
+  writeSearch,
+} from "./search/index.js";
 import {
   cancelChildren,
   type ChildStop,
@@ -106,6 +118,7 @@ const SESSION_CREATE_OPTIONS = new Set([
   "--connection",
   "--cwd",
   "--effort",
+  "--goal",
   "--harness",
   "--label",
   "--model",
@@ -186,8 +199,16 @@ const readSessionCreateOptions = (
   return { ...input, ...definition };
 };
 
-/** A gateway connection takes `--harness`; otherwise one selection. */
-const requireOneSelection = (input: CreateSessionInput): void => {
+/**
+ * A gateway connection takes `--harness`; otherwise one selection. With
+ * `defaulted`, the Node's default may supply the account a lone `--model` or
+ * `--effort` applies to (UXF-8-r1) when the create names no harness,
+ * account, Agent or definition; with one named, the SDK applies no default.
+ */
+const requireOneSelection = (
+  input: CreateSessionInput,
+  defaulted = false,
+): void => {
   if (
     input.definitionRef !== undefined &&
     (input.connectionId !== undefined || input.executor !== undefined)
@@ -195,22 +216,28 @@ const requireOneSelection = (input: CreateSessionInput): void => {
     throw new CliArgumentError(
       "Use one of '--connection', '--harness' or '--agent-definition'.",
     );
-  requireModelSelection(input);
-  requireSupportedEffort(input);
+  const fromDefault =
+    defaulted &&
+    input.agentId === undefined &&
+    input.connectionId === undefined &&
+    input.definitionRef === undefined &&
+    input.executor === undefined;
+  requireModelSelection(input, fromDefault);
+  requireSupportedEffort(input, fromDefault);
 };
 
 /** The Node checks an account's kind; this checks a named executor kind. The executor decides which models it serves. */
-const requireModelSelection = ({
-  connectionId,
-  executor,
-  model,
-}: CreateSessionInput): void => {
+const requireModelSelection = (
+  { connectionId, executor, model }: CreateSessionInput,
+  defaulted: boolean,
+): void => {
   if (model === undefined) return;
   if (!connectionModelIdSchema.safeParse(model).success)
     throw new CliArgumentError(
       "Option '--model' must be a model id of up to 256 letters, digits and '._:/@-', starting with a letter or digit.",
     );
   if (connectionId !== undefined) return;
+  if (executor === undefined && defaulted) return;
   if (executor === undefined)
     throw new CliArgumentError(
       "Option '--model' needs '--connection' or '--harness'.",
@@ -220,13 +247,12 @@ const requireModelSelection = ({
 };
 
 /** The Node checks an account's kind; this checks a named executor kind. */
-const requireSupportedEffort = ({
-  connectionId,
-  effort,
-  executor,
-}: CreateSessionInput): void => {
+const requireSupportedEffort = (
+  { connectionId, effort, executor }: CreateSessionInput,
+  defaulted: boolean,
+): void => {
   if (effort === undefined) return;
-  if (connectionId === undefined && executor === undefined)
+  if (connectionId === undefined && executor === undefined && !defaulted)
     throw new CliArgumentError(
       "Option '--effort' needs '--connection' or '--harness'.",
     );
@@ -277,6 +303,24 @@ const readAgentId = (
   return { agentId };
 };
 
+/**
+ * `--wake-on-child-settle` / `--no-wake-on-child-settle`: whether each ended
+ * turn of a child queues one turn on this Session (SELF-3). Without either,
+ * the Node turns it on for an orchestrator (D-480).
+ */
+const readWakeOnChildSettle = (
+  flags: ParsedOptions["flags"],
+): Pick<CreateSessionInput, "wakeOnChildSettle"> => {
+  const on = flags.has("--wake-on-child-settle");
+  const off = flags.has("--no-wake-on-child-settle");
+  if (on && off)
+    throw new CliArgumentError(
+      "Pass '--wake-on-child-settle' or '--no-wake-on-child-settle', not both.",
+    );
+  if (on) return { wakeOnChildSettle: true };
+  return off ? { wakeOnChildSettle: false } : {};
+};
+
 /** The command, account or executor kind, model, role, base ref and branch a create names. */
 const readSessionSelection = (
   { flags, options }: ParsedOptions,
@@ -302,6 +346,7 @@ const readSessionSelection = (
     ...readSessionRole(options.get("--role")),
     ...(title === undefined ? {} : { title }),
     ...readHostAuthority({ flags, options }),
+    ...readWakeOnChildSettle(flags),
     workspaceId,
   };
   return { ...selection, ...readWorktreeOptions(options, selection) };
@@ -502,8 +547,10 @@ const taskSource = (parsed: ParsedOptions): SessionTaskSource | undefined => {
 };
 
 /**
- * The Workspace a task batch names, if any, or a Project. A command ID names
- * one Session, so it needs one task: `--text` or `--prompt-stdin`.
+ * The Workspace a task batch names, if any, or a Project. Without either,
+ * the CLI's reference resolution has filled in the working directory's
+ * Workspace or Project before this reads. A command ID names one Session, so
+ * it needs one task: `--text` or `--prompt-stdin`.
  */
 const readTaskWorkspace = (
   parsed: ParsedOptions,
@@ -528,7 +575,10 @@ const readTaskWorkspace = (
 
 /**
  * `--text`, `--prompt-stdin` and `--from-file` create, start and send a
- * first turn to each Session, in the named Workspace or the Project's default.
+ * first turn to each Session, in the named Workspace or the Project's
+ * default. A create that names no harness, account, Agent or definition
+ * takes the person's last-used one in the Project, which the Node keeps
+ * (UXF-8-r1); a lone `--model` or `--effort` changes that field of it.
  */
 const readSessionTasks = (
   parsed: ParsedOptions,
@@ -541,9 +591,10 @@ const readSessionTasks = (
     parsed,
     workspaceId ?? "workspace_default",
   );
-  requireOneSelection({ ...selection, workspaceId: _placeholder });
+  requireOneSelection({ ...selection, workspaceId: _placeholder }, true);
   return {
     ...(commandId === undefined ? {} : { commandId }),
+    defaults: true,
     ...(projectId === undefined ? {} : { projectId }),
     selection,
     source,
@@ -551,28 +602,48 @@ const readSessionTasks = (
   };
 };
 
+const SESSION_CREATE_PARSE = {
+  allowed: TASK_OPTIONS,
+  allowedFlags: new Set([
+    "--host-authority",
+    "--no-wake-on-child-settle",
+    "--prompt-stdin",
+    "--wake-on-child-settle",
+  ]),
+  repeatable: LABEL_OPTION,
+};
+
+/** Creates one Session from the options read and prints it. */
+const createOneSession = (input: CreateSessionInput, context: CommandContext) =>
+  Effect.map(context.dependencies.createSession(input), (result) =>
+    writeSessionResult(result, context, (value) => ({
+      command: "session.create",
+      result: summarizeSessionCreation(value),
+    })),
+  );
+
 /** `maia session create`. */
 export const runSessionCreate = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect => {
-  requireOneLabelPerOption(tokens);
-  const parsed = parseOptionsWith(tokens, {
-    allowed: TASK_OPTIONS,
-    allowedFlags: new Set(["--host-authority", "--prompt-stdin"]),
-    repeatable: LABEL_OPTION,
-  });
+  const { lines, rest } = takeDodLines(tokens);
+  requireOneLabelPerOption(rest);
+  const parsed = parseOptionsWith(rest, SESSION_CREATE_PARSE);
   const source = taskSource(parsed);
-  if (source !== undefined)
-    return runSessionTasks(readSessionTasks(parsed, source), context);
-  return Effect.map(
-    context.dependencies.createSession(readSessionCreateOptions(parsed)),
-    (result) =>
-      writeSessionResult(result, context, (value) => ({
-        command: "session.create",
-        result: summarizeSessionCreation(value),
-      })),
-  );
+  const plan:
+    | { readonly create: CreateSessionInput }
+    | { readonly tasks: SessionTasksRequest } =
+    source === undefined
+      ? { create: readSessionCreateOptions(parsed) }
+      : { tasks: readSessionTasks(parsed, source) };
+  const goal = readFirstGoal(parsed, lines);
+  return "tasks" in plan
+    ? runSessionTasks(
+        { ...plan.tasks, selection: { ...plan.tasks.selection, ...goal } },
+        context,
+      )
+    : createOneSession({ ...plan.create, ...goal }, context);
 };
 
 /** `--settled [--idle-for <duration>]`; an idle time alone has nothing to apply to. */
@@ -707,6 +778,50 @@ const writeMergedSessions = (
     formatMergedSessions,
   );
 };
+
+/**
+ * `maia session search`: one Node's page as before, or, without `--node`,
+ * `--project` or `--after` and with remote Nodes, every Node's hits, each
+ * labeled with its Node and in that Node's order, then every Node searched
+ * and each one that did not answer. A Project's hits are on the Node its
+ * route chose; a cursor pages one Node.
+ */
+export const runSessionSearch = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect => {
+  const input = readSessionSearch(tokens);
+  if (context.dependencies.call === undefined)
+    throw new CliArgumentError("Session search is unavailable.");
+  const read = searchOn(input);
+  const sole = writeSearch(context, input);
+  if (input.projectId !== undefined)
+    return Effect.map(read(context.dependencies), sole);
+  return listEach<SessionSearchPage>(context, {
+    merged: (answers) => writeMergedSearch(context, answers),
+    paged: input.afterCursor !== undefined,
+    read,
+    sole,
+  });
+};
+
+/** Every Node's hits under a NODE column, each Node's next page or failure, then the Nodes searched. */
+const writeMergedSearch = (
+  context: CommandContext,
+  answers: readonly NodeAnswer<SessionSearchPage>[],
+): number =>
+  writeMerged(
+    context,
+    {
+      command: "session.search" as const,
+      result: { ...mergeLists(answers), method: "session.search" as const },
+    },
+    ({ result }) =>
+      `${formatMerged(result, hitCells, {
+        empty: NO_MATCH,
+        headers: ["SESSION", "MATCH", "SNIPPET"],
+      })}searched: ${result.nodes.map(({ node }) => node).join(", ")}\n`,
+  );
 
 /** One Node's placement and whether its host reading is still live (N1's reading states; a Node that gave none is `unknown`, never listed here). */
 type Placed = LocalNodeCallResult<"session.placement.show"> & {
@@ -853,6 +968,66 @@ export const runSessionPlacementShow = (
   });
 };
 
+/** The one scope the read names; the resolver fills it from the folder when the person names none. */
+const defaultsScope = (
+  projectId: string | undefined,
+  workspaceId: string | undefined,
+):
+  | undefined
+  | { readonly projectId: string }
+  | { readonly workspaceId: string } => {
+  if (projectId !== undefined)
+    return workspaceId === undefined ? { projectId } : undefined;
+  return workspaceId === undefined ? undefined : { workspaceId };
+};
+
+const describeDefaults = ({
+  executor,
+  projectId,
+}: LocalNodeCallResult<"session.defaults.show">): string =>
+  executor === undefined
+    ? `${projectId}: no last-used harness yet; name one with '--harness' or '--connection'.`
+    : [
+        `${projectId}: ${executor.kind} on ${executor.connectionId}`,
+        ...(executor.model === undefined ? [] : [`model ${executor.model}`]),
+        ...(executor.effort === undefined ? [] : [`effort ${executor.effort}`]),
+      ].join(", ");
+
+/**
+ * `maia session defaults show`: the harness, account, model and effort that
+ * `session create --text` takes in this Project when it names none
+ * (UXF-8-r1). The Node keeps them from the person's last Session; it writes
+ * nothing.
+ */
+export const runSessionDefaultsShow = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const parsed = parseOptions(tokens, new Set(["--project", "--workspace"]));
+    requirePositionals(parsed.positionals, 0);
+    const { call } = context.dependencies;
+    if (call === undefined)
+      return yield* new CliArgumentError("Session defaults are unavailable.");
+    const target = defaultsScope(
+      parsed.options.get("--project"),
+      parsed.options.get("--workspace"),
+    );
+    if (target === undefined)
+      return yield* new CliArgumentError(
+        "Name one Workspace with '--workspace', or a Project with '--project'.",
+      );
+    const result = yield* call("session.defaults.show", target);
+    return writeNodeResult(result, context, {
+      refusalHint: defaultsHint,
+      toResult: (value) => ({
+        command: "session.defaults.show" as const,
+        result: value,
+      }),
+      toText: ({ result: value }) => describeDefaults(value),
+    });
+  });
+
 export const runSessionShow = (
   tokens: readonly string[],
   context: CommandContext,
@@ -939,7 +1114,6 @@ const readLifecycleInput = (parsed: ParsedOptions): StartSessionInput => ({
 });
 
 const parseSessionLifecycle = (
-  verb: "resume" | "start" | "stop",
   tokens: readonly string[],
   flags: ReadonlySet<string> = new Set(),
 ): {
@@ -957,30 +1131,58 @@ const parseSessionLifecycle = (
 
 const RUNNING_DEADLINE_MILLISECONDS = 120_000;
 
-/** What `session start` names: the Session, the revision when given, and how long `--wait` waits. */
+/** The flags of a wait: `--no-wait` turns it off; `--wait`, its old opt-in on `session start`, changes nothing. */
+const WAIT_FLAGS = new Set(["--no-wait", "--wait"]);
+
+/**
+ * Whether a start or resume waits for the Session to run, and how long: it
+ * waits unless `--no-wait`, for `--timeout` seconds, else two minutes.
+ */
+const readWait = (parsed: ParsedOptions) => {
+  const wait = !parsed.flags.has("--no-wait");
+  const timeout = parsed.options.get("--timeout");
+  const clash = timeout === undefined ? "--wait" : "--timeout";
+  if (!wait && (timeout !== undefined || parsed.flags.has("--wait")))
+    throw new CliArgumentError(`Option '${clash}' conflicts with '--no-wait'.`);
+  return {
+    deadlineMilliseconds:
+      timeout === undefined
+        ? RUNNING_DEADLINE_MILLISECONDS
+        : readDuration(timeout, "--timeout", { max: 3600, min: 1 }) * 1000,
+    wait,
+  };
+};
+
+/** What `session start` names: the Session, the revision when given, and its wait. */
 const readStartInput = (tokens: readonly string[]) => {
   const parsed = parseOptions(
     tokens,
     new Set(["--command-id", "--expected-revision", "--timeout"]),
-    new Set(["--wait"]),
+    WAIT_FLAGS,
   );
   requirePositionals(parsed.positionals, 1);
-  const target = readLifecycleTarget(parsed);
-  const named = readOptionalRevision(parsed.options);
-  const wait = parsed.flags.has("--wait");
-  const timeout = parsed.options.get("--timeout");
-  if (timeout !== undefined && !wait)
-    throw new CliArgumentError("Option '--timeout' needs '--wait'.");
-  const deadlineMilliseconds =
-    timeout === undefined
-      ? RUNNING_DEADLINE_MILLISECONDS
-      : readDuration(timeout, "--timeout", { max: 3600, min: 1 }) * 1000;
-  return { deadlineMilliseconds, named, target, wait };
+  return {
+    ...readWait(parsed),
+    named: readOptionalRevision(parsed.options),
+    target: readLifecycleTarget(parsed),
+  };
+};
+
+/** What `session resume` names: the Session at its revision, and its wait. */
+const readResumeInput = (tokens: readonly string[]) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--command-id", "--expected-revision", "--timeout"]),
+    new Set(["--no-wait"]),
+  );
+  requirePositionals(parsed.positionals, 1);
+  return { ...readWait(parsed), input: readLifecycleInput(parsed) };
 };
 
 /**
  * `maia session start <session-id>`: without `--expected-revision` it reads
- * the Session's revision, then starts at it.
+ * the Session's revision, then starts at it, and returns once the Session runs
+ * or stops, as `session resume` does; `--no-wait` returns while it starts.
  */
 export const runSessionStart = (
   tokens: readonly string[],
@@ -990,6 +1192,7 @@ export const runSessionStart = (
     const { deadlineMilliseconds, named, target, wait } =
       readStartInput(tokens);
     const { showSession, startSession } = context.dependencies;
+    const waiter = waiterOf(context, wait, "start");
     const result = yield* changeAtRevision(named, {
       change: (expectedRevision) =>
         startSession({ ...target, expectedRevision }),
@@ -997,47 +1200,80 @@ export const runSessionStart = (
       retry: `session start ${target.sessionId}`,
       revisionOf: ({ session }) => ({ ok: true, value: session.revision }),
     });
-    if (!wait || !result.ok)
+    if (waiter === undefined || !result.ok)
       return writeSessionResult(result, context, (value) => ({
         command: "session.start",
         result: summarizeSessionLifecycle(value),
       }));
-    return yield* waitUntilRunning(result.value, context, deadlineMilliseconds);
+    return yield* waitUntilRunning(result.value, context, {
+      deadlineMilliseconds,
+      waiter,
+    });
   });
+
+type Waiter = NonNullable<
+  CommandContext["dependencies"]["awaitSessionRunning"]
+>;
+
+/**
+ * The wait a start or resume makes, none under `--no-wait`; the CLI refuses
+ * a wait it cannot make before any request.
+ */
+const waiterOf = (
+  context: CommandContext,
+  wait: boolean,
+  verb: "resume" | "start",
+): undefined | Waiter => {
+  if (!wait) return undefined;
+  const { awaitSessionRunning } = context.dependencies;
+  if (awaitSessionRunning === undefined)
+    throw new CliArgumentError(`Session ${verb} is unavailable.`);
+  return awaitSessionRunning;
+};
 
 const EXIT_NOT_RUNNING = 70;
 const EXIT_STILL_STARTING = 74;
 
-/** `--wait`: reports the Session once it runs or stops, or its state at the deadline. */
+/**
+ * The exit of a wait that ended short of a running Session: it stopped,
+ * failed or the Node stopped retrying its recovery, else the deadline came.
+ */
+const exitShortOfRunning = ({ recovery, state }: Session): number =>
+  state === "failed" || state.startsWith("stop") || recovery !== undefined
+    ? EXIT_NOT_RUNNING
+    : EXIT_STILL_STARTING;
+
+/**
+ * `session start` and `session resume`: reports the Session once it runs or
+ * stops, or its state at the deadline, under the command that sent it.
+ */
 const waitUntilRunning = (
-  started: SessionStartResult,
+  started: SessionResumeResult | SessionStartResult,
   context: CommandContext,
-  deadlineMilliseconds: number,
+  {
+    deadlineMilliseconds,
+    waiter,
+  }: { readonly deadlineMilliseconds: number; readonly waiter: Waiter },
 ): CommandEffect =>
   Effect.gen(function* () {
-    const { awaitSessionRunning } = context.dependencies;
-    if (awaitSessionRunning === undefined)
-      return yield* new CliArgumentError(
-        "Waiting for a Session is unavailable.",
-      );
-    const awaited = yield* awaitSessionRunning({
+    const awaited = yield* waiter({
       deadlineMilliseconds,
       sessionId: started.session.id,
     });
     const code = writeSessionResult(awaited, context, (session) => ({
-      command: "session.start",
+      command: started.method,
       result: {
         ...summarizeSessionLifecycle(started),
+        ...(session.recovery === undefined
+          ? {}
+          : { recovery: session.recovery }),
         revision: session.revision,
         state: session.state,
       },
     }));
-    if (code !== 0 || !awaited.ok || awaited.value.state === "running")
-      return code;
-    return awaited.value.state === "failed" ||
-      awaited.value.state.startsWith("stop")
-      ? EXIT_NOT_RUNNING
-      : EXIT_STILL_STARTING;
+    return code !== 0 || !awaited.ok || awaited.value.state === "running"
+      ? code
+      : exitShortOfRunning(awaited.value);
   });
 
 const summarizeSessionStop = (
@@ -1132,7 +1368,7 @@ export const runSessionStop = (
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const stop = parseSessionLifecycle("stop", tokens, new Set(["--children"]));
+    const stop = parseSessionLifecycle(tokens, new Set(["--children"]));
     const { flags, input } = stop;
     const { stopSession } = context.dependencies;
     if (stopSession === undefined)
@@ -1154,39 +1390,47 @@ export const runSessionStop = (
     );
   });
 
+/** The calls a resume makes, refused before any request when one is missing. */
+const resumeCalls = (context: CommandContext, wait: boolean) => {
+  const { resumeSession, showSession } = context.dependencies;
+  if (resumeSession === undefined)
+    throw new CliArgumentError("Session resume is unavailable.");
+  return {
+    calls: {
+      claim: (child: Parameters<typeof readResumeParent>[2]) =>
+        readResumeParent(everyNode(context), context.node ?? LOCAL_NODE, child),
+      resumeSession,
+      showSession,
+    },
+    waiter: waiterOf(context, wait, "resume"),
+  };
+};
+
 /**
  * Relaunches a stopped or failed Session, on its recorded thread when it has
  * one. A child carries its parent's children on the other Nodes, read fresh:
  * it counts against the parent's concurrency cap again (D-336). A child its
  * parent's Node marks orphaned waits for `session reconcile` (D-SPAWN).
+ * It returns once the Session runs or stops, as `session start` does;
+ * `--no-wait` returns while it still recovers.
  */
 export const runSessionResume = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const { input } = parseSessionLifecycle("resume", tokens);
-    const { resumeSession, showSession } = context.dependencies;
-    if (resumeSession === undefined)
-      throw new CliArgumentError("Session resume is unavailable.");
-    const result = yield* resumeSupervised(
-      everyNode(context),
-      {
-        claim: (child) =>
-          readResumeParent(
-            everyNode(context),
-            context.node ?? LOCAL_NODE,
-            child,
-          ),
-        resumeSession,
-        showSession,
-      },
-      input,
-    );
-    return writeSessionResult(result, context, (value) => ({
-      command: "session.resume",
-      result: summarizeSessionLifecycle(value),
-    }));
+    const { deadlineMilliseconds, input, wait } = readResumeInput(tokens);
+    const { calls, waiter } = resumeCalls(context, wait);
+    const result = yield* resumeSupervised(everyNode(context), calls, input);
+    if (waiter === undefined || !result.ok)
+      return writeSessionResult(result, context, (value) => ({
+        command: "session.resume",
+        result: summarizeSessionLifecycle(value),
+      }));
+    return yield* waitUntilRunning(result.value, context, {
+      deadlineMilliseconds,
+      waiter,
+    });
   });
 
 /**

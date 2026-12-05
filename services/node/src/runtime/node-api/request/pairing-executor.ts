@@ -4,7 +4,10 @@ import {
   type PairingRedeemResult,
   SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
-import { MAIA_FEATURE_OPERATIONS } from "@maiaos/protocol/feature-registry";
+import {
+  MAIA_FEATURE_OPERATIONS,
+  type MaiaFeatureOperationDescriptor,
+} from "@maiaos/protocol/feature-registry";
 import { Effect } from "effect";
 
 import {
@@ -55,13 +58,14 @@ export type PairingCredentialRequestExecutor = (
  * both roles until its descriptor marks it `paired`. Access setup never is: it
  * works through a person on the Node, whatever role a credential holds. A
  * reader holds the paired operations that read; an operator holds every
- * paired operation. Both read `node.status`.
+ * paired operation. A read marked `operatorOnly` stays with the operator.
+ * Both read `node.status`.
  */
 const ROLE_OPERATIONS: Readonly<Record<PairingRole, ReadonlySet<string>>> =
   (() => {
-    const admitted = MAIA_FEATURE_OPERATIONS.filter(
-      ({ projections }) => projections.paired,
-    );
+    const operations: readonly MaiaFeatureOperationDescriptor[] =
+      MAIA_FEATURE_OPERATIONS;
+    const admitted = operations.filter(({ projections }) => projections.paired);
     return {
       operator: new Set([
         "node.status",
@@ -70,7 +74,10 @@ const ROLE_OPERATIONS: Readonly<Record<PairingRole, ReadonlySet<string>>> =
       reader: new Set([
         "node.status",
         ...admitted
-          .filter(({ policy }) => policy.risk === "read")
+          .filter(
+            ({ policy, projections }) =>
+              policy.risk === "read" && projections.operatorOnly !== true,
+          )
           .map(({ method }) => method),
       ]),
     };

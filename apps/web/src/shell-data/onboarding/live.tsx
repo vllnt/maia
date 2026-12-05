@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 
 import type { ConnectionSystemPreviewResult } from "@maiaos/sdk";
-import { Effect, Stream } from "effect";
+import { Effect } from "effect";
 
 import { runInBrowser, useStoredText } from "../../browser-store";
 import type { Fault } from "../../connection";
@@ -13,6 +13,7 @@ import {
   makeConfirmLatch,
   useCommand,
   useLiveSource,
+  windowFocus,
 } from "../../host";
 import {
   decodeSkipped,
@@ -35,6 +36,7 @@ import {
   writeSkipped,
 } from "../../preview-shell/onboarding";
 import { ROUTE_BASE } from "../../preview-shell/topbar";
+import { registerRepository } from "../new-project";
 
 import {
   confirmAccounts,
@@ -42,7 +44,6 @@ import {
   type PreparedImport,
   prepareImport,
   previewAccounts,
-  registerRepository,
 } from "./commands";
 import { confirmOnce, previewAgain } from "./confirm-once";
 import {
@@ -266,20 +267,19 @@ const useSkipped = () => {
 };
 
 /** The onboarding's reads, each part a busy Node turned away kept from the reading the page showed. */
-const useOnboardingReads = (fast: boolean, wake: Stream.Stream<unknown>) => {
+const useOnboardingReads = (fast: boolean) => {
   const held = useMemo(() => makeHeldReading(), []);
   const source = useMemo(
-    () => onboardingSource({ fast, held, wake }),
-    [fast, held, wake],
+    () => onboardingSource({ fast, held, wake: windowFocus }),
+    [fast, held],
   );
   return useLiveSource(source);
 };
 
 const Onboarding = () => {
-  const wake = useMemo(() => Stream.fromEventListener(window, "focus"), []);
   const [baseline, setBaseline] = useState<Baseline>();
   const fast = baseline !== undefined;
-  const { refresh, state } = useOnboardingReads(fast, wake);
+  const { refresh, state } = useOnboardingReads(fast);
   const reading = readingOf(state);
   const { skip: skipStep, skipped } = useSkipped();
   const [current, setCurrent] = useState<StepId | undefined>();
@@ -324,7 +324,9 @@ const Onboarding = () => {
         <ExecutorsStep {...accounts} view={executorsOf(reading)} />
       ) : null}
       {step === "import" ? <ImportStep {...imports} /> : null}
-      {step === "projects" ? <ProjectsStep {...projects} /> : null}
+      {step === "projects" ? (
+        <ProjectsStep {...projects} onFound={refresh} />
+      ) : null}
       {step === "machines" ? (
         <MachinesStep {...machines} view={machinesOf(reading)} />
       ) : null}

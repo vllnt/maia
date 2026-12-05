@@ -3,6 +3,7 @@ import { basename, dirname, join } from "node:path";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { layer } from "@effect/vitest";
 import { Effect, Exit, FileSystem, Layer, Schema } from "effect";
+import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { expect } from "vitest";
 
@@ -16,8 +17,10 @@ import {
 import { flushLedger } from "../testing/flush-ledger-file-system.js";
 import {
   CANARY_2,
+  FAKE_TAGS,
   type FakeAssets,
   fakeAssets,
+  fakeReleases,
   fakeSource,
   NIGHTLY_1,
   NIGHTLY_2,
@@ -32,7 +35,8 @@ import {
   stopProcess,
 } from "../testing/release-fixture.js";
 
-import { installRelease } from "./install.js";
+import { runProcess } from "./child-process.js";
+import { installRelease, installReleaseFromArchive } from "./install.js";
 import { layoutOf } from "./layout.js";
 import { decodeInstallRecord, decodeProject, sha256Hex } from "./records.js";
 import { readInstalled } from "./store.js";
@@ -561,6 +565,29 @@ layer(platformLayer)("maia-node release install", (it) => {
       }),
     );
   });
+
+  it.effect(
+    "refuses a listed package the install project does not install",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* releaseWorld();
+        const releases = catalog((version, assets) => {
+          const name = `maiaos-unknown-package-${version}.tgz`;
+          const bytes = Buffer.from("unknown");
+          const sums = assets.get("SHA256SUMS")?.toString() ?? "";
+          assets.set(name, bytes);
+          assets.set(
+            "SHA256SUMS",
+            Buffer.from(`${sums}${sha256Hex(bytes)}  ${name}\n`),
+          );
+        });
+
+        const error = yield* refusalOf(install(world, NIGHTLY_1, { releases }));
+
+        expect(error.message).toContain("a package or program is missing");
+        expect(yield* names(world.layout.versionsDirectory)).toEqual([]);
+      }),
+  );
 
   const unsafe = [
     ["the home", (world: ReleaseWorld) => world.layout.root],
@@ -1099,4 +1126,113 @@ layer(platformLayer)("maia-node release install", (it) => {
       { timeout: 60_000 },
     );
   });
+});
+
+const installed = (world: ReleaseWorld, version: string) =>
+  installRelease({
+    layout: world.layout,
+    platform: "darwin-arm64",
+    request: version,
+  }).pipe(
+    Effect.provide(fakeSource(fakeReleases, FAKE_TAGS)),
+    Effect.provide(world.configuration),
+  );
+
+/** A tree `release install` built, packed the way the Desktop build packs it. */
+const archiveOf = (world: ReleaseWorld, version: string, edit?: string) =>
+  Effect.gen(function* () {
+    yield* installed(world, version);
+    const tree = join(world.layout.versionsDirectory, version);
+    if (edit !== undefined) {
+      yield* FileSystem.FileSystem.use((fileSystem) =>
+        fileSystem.writeFileString(join(tree, edit), "changed\n"),
+      );
+    }
+    const archive = join(world.ambientHome, `${version}.tar.gz`);
+    const packed = yield* runProcess(
+      "tar",
+      ChildProcess.make(
+        "/usr/bin/tar",
+        ["-c", "-z", "-f", archive, "-C", tree, "."],
+        {
+          env: {},
+          extendEnv: false,
+          stderr: "pipe",
+          stdin: "ignore",
+          stdout: "pipe",
+        },
+      ),
+      "1 minute",
+    );
+    expect(packed.exitCode).toBe(0);
+    return archive;
+  });
+
+const fromArchive = (world: ReleaseWorld, archive: string, version: string) =>
+  installReleaseFromArchive({
+    archive,
+    layout: world.layout,
+    platform: "darwin-arm64",
+    version,
+  }).pipe(Effect.provide(world.configuration));
+
+layer(platformLayer)("maia-node release install --from", (it) => {
+  it.effect(
+    "installs the archived tree with its record, runs no pnpm and reports a second run as installed",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const archive = yield* archiveOf(yield* releaseWorld(), NIGHTLY_1);
+        const world = yield* releaseWorld();
+
+        const first = yield* fromArchive(world, archive, NIGHTLY_1);
+        const second = yield* fromArchive(world, archive, NIGHTLY_1);
+
+        expect(first.alreadyInstalled).toBe(false);
+        expect(first.record.version).toBe(NIGHTLY_1);
+        expect(second).toEqual({
+          alreadyInstalled: true,
+          record: first.record,
+        });
+        expect(yield* readInstalled(world.layout, NIGHTLY_1)).toEqual(
+          first.record,
+        );
+        expect(
+          yield* fileSystem.readDirectory(world.layout.versionsDirectory),
+        ).toEqual([NIGHTLY_1]);
+        expect(yield* fileSystem.readFileString(world.log)).toBe("");
+      }),
+  );
+
+  it.effect(
+    "refuses an archive of another version, a changed tarball or a relative path, and leaves no version",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const other = yield* archiveOf(yield* releaseWorld(), NIGHTLY_2);
+        const tampered = yield* archiveOf(
+          yield* releaseWorld(),
+          NIGHTLY_1,
+          `tarballs/maiaos-node-${NIGHTLY_1}.tgz`,
+        );
+        const world = yield* releaseWorld();
+
+        const wrongVersion = yield* Effect.flip(
+          fromArchive(world, other, NIGHTLY_1),
+        );
+        const changed = yield* Effect.flip(
+          fromArchive(world, tampered, NIGHTLY_1),
+        );
+        const relative = yield* Effect.flip(
+          fromArchive(world, "release.tar.gz", NIGHTLY_1),
+        );
+
+        expect(wrongVersion.message).toContain(`holds release ${NIGHTLY_2}`);
+        expect(changed.message).toContain("does not match its digest");
+        expect(relative.message).toContain("absolute path");
+        expect(
+          yield* fileSystem.readDirectory(world.layout.versionsDirectory),
+        ).toEqual([]);
+      }),
+  );
 });

@@ -10,6 +10,7 @@ import {
   type CliDependencies,
   type CliIo,
   type CliServices,
+  colorOn,
   type CommandContext,
   type CommandEffect,
   LOCAL_NODE,
@@ -466,6 +467,29 @@ const runResolved = (
   );
 };
 
+/**
+ * Status words take colour on a terminal. A local command reads no
+ * environment, so it cannot honour `NO_COLOR` and stays plain.
+ */
+const withColor = (
+  input: CliInvocation,
+  {
+    environment,
+    leaf,
+    parsed,
+  }: {
+    readonly environment: EnvironmentOptions;
+    readonly leaf: TreeNode;
+    readonly parsed: ParsedArguments;
+  },
+): CliInvocation => ({
+  ...input,
+  io: {
+    ...input.io,
+    color: isNodeBacked(leaf) && colorOn(parsed.json, environment, input.io),
+  },
+});
+
 const runParsed = (
   input: CliInvocation,
   parsed: ParsedArguments,
@@ -473,16 +497,18 @@ const runParsed = (
   if (isHelpInvocation(parsed)) return runHelp(input, parsed);
   return Effect.gen(function* () {
     const { node: leaf, rest } = resolveCommand(parsed);
-    const resolved = resolveOptions(parsed, leaf, yield* readEnvironment(leaf));
+    const environment = yield* readEnvironment(leaf);
+    const resolved = resolveOptions(parsed, leaf, environment);
     if (
       parsed.node === undefined &&
       resolved.node !== undefined &&
       !parsed.json
     )
       input.io.stderr(`node: ${resolved.node} (MAIA_NODE)\n`);
+    const invocation = withColor(input, { environment, leaf, parsed });
     const run = (scope: Scope.Scope) =>
       Effect.suspend(() =>
-        runResolved(leaf, rest, commandContext(input, resolved, scope)),
+        runResolved(leaf, rest, commandContext(invocation, resolved, scope)),
       );
     return yield* atConfiguredLogLevel(
       isNodeBacked(leaf) ? input.logLevel : undefined,
@@ -563,6 +589,7 @@ const loadSkillsSync = () => import("../skills-sync/index.js");
 const loadPanel = () => import("../panel/index.js");
 const loadReach = () => import("../reach/index.js");
 const loadLocalNode = () => import("../local-node/index.js");
+const loadLaunch = () => import("../local-node/launch/index.js");
 const loadBootstrap = () => import("../team-workspace/index.js");
 
 const lazyDependencies = <
@@ -680,6 +707,10 @@ const makeDefaultCliDependencies = (
         "refreshConnectionUpkeep",
         "previewConnectionUpkeep",
         "confirmConnectionUpkeep",
+        "previewHarnessInstall",
+        "confirmHarnessInstall",
+        "previewHarnessUpdate",
+        "confirmHarnessUpdate",
       ],
     },
   ),
@@ -900,8 +931,11 @@ const makeDefaultCliDependencies = (
     ...binding,
     names: [
       "cancelTurn",
+      "editQueuedTurn",
       "interruptTurn",
       "listTurnQueue",
+      "promoteQueuedTurn",
+      "readTurnAttachment",
       "sendTurn",
       "showTurn",
       "showTurnAttachmentPolicy",
@@ -1069,6 +1103,7 @@ const makeDefaultCliDependencies = (
         "revokeGithubConnection",
         "showGithubConnections",
         "showPullRequestStatus",
+        "unlinkPullRequest",
         "watchPullRequest",
       ],
     },
@@ -1193,6 +1228,10 @@ const makeDefaultCliDependencies = (
     (module, node) => module.makeStatusClient(node),
     { ...binding, names: ["createMonitorBootstrap", "readStatus"] },
   ),
+  startLocalNode: (profile, version) =>
+    Effect.flatMap(Effect.promise(loadLaunch), (module) =>
+      module.startLocalNode(profile, version),
+    ),
 });
 
 /**

@@ -57,7 +57,7 @@ const SKILL_COPIES = [
   },
   {
     bundle: "maia-sessions",
-    digest: "62ed06fc563e98b8b11e11a25675598b1f0be2f0a4bb7424d4bd77bb1a1d5345",
+    digest: "31c1f8b4ddf8a20b2fd906dd9387906e677b261963b82e58511f6b00e94154aa",
   },
 ] as const;
 // The HPS0 contract fixtures cover these bundles; the others pin a digest here.
@@ -70,7 +70,8 @@ const DEFERRED_EFFECT_MODULES =
   /\/effect\/dist\/(?:Schema|Stream|Stdio)\.js$|\/platform-node-shared\/dist\/NodeStdio\.js$/u;
 const PROCESS_MAX_BUFFER_BYTES = 2 * 1024 * 1024;
 const PROCESS_TIMEOUT_MS = 60_000;
-const HELP_PROCESS_MAX_BUFFER_BYTES = 131_072;
+/** Above the tree help budget of `command-tree/help.test.ts` (129 KiB). */
+const HELP_PROCESS_MAX_BUFFER_BYTES = 160 * 1024;
 const HELP_PROCESS_TIMEOUT_MS = 5000;
 const FORBIDDEN_PACK_FRAGMENTS = [
   "registry-lock.json",

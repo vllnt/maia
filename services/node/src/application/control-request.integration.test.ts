@@ -4,6 +4,7 @@ import {
   BOARD_AGGREGATE_TYPE,
   BOARD_TASK_AGGREGATE_TYPE,
   BOARD_THREAD_AGGREGATE_TYPE,
+  type LocalNodeRequestPayload,
   PAIRING_AGGREGATE_TYPE,
   PROJECT_INSTRUCTIONS_AGGREGATE_TYPE,
   ROUTINE_AGGREGATE_TYPE,
@@ -12,6 +13,13 @@ import {
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
+import {
+  errorOf,
+  launched,
+  sessionOf,
+  setGuards,
+  startedChild,
+} from "./testing/orchestrator.js";
 import { sessionPrincipalFixture } from "./testing/session-principal.js";
 
 type Node = Effect.Success<typeof sessionPrincipalFixture>;
@@ -616,7 +624,7 @@ describe("change records (OBS-1)", () => {
               method: "goal.set",
               parameters: {
                 commandId: "command_goal_1",
-                dod: ["Tests pass.", "Docs updated."],
+                dod: [{ text: "Tests pass." }, { text: "Docs updated." }],
                 sessionId,
                 text: "Ship the slice.",
               },
@@ -758,5 +766,167 @@ describe("change records (OBS-1)", () => {
           yield* quiet(node, revoke);
         }),
       ),
+  );
+});
+
+describe("an orchestrator Session's child queue", () => {
+  it.effect(
+    "lists, edits, promotes and cancels its child's queued turns, edits only the turns it queued, and reaches no other Session's queue",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
+        const connectionId = yield* fixture.connection(3);
+        const lead = yield* launched(fixture, "command_lead", "orchestrator");
+        const actorId = `actor_${lead.sessionId}`;
+        const sibling = yield* launched(
+          fixture,
+          "command_other",
+          "orchestrator",
+        );
+        const own = yield* startedChild(fixture, lead, {
+          connectionId,
+          name: "own",
+        });
+        const foreign = yield* startedChild(fixture, sibling, {
+          connectionId,
+          name: "foreign",
+        });
+        const as = (payload: LocalNodeRequestPayload) =>
+          fixture
+            .asSession(lead.credential, payload)
+            .pipe(
+              Effect.map(
+                (answer) =>
+                  (answer as { readonly result: Record<string, unknown> })
+                    .result,
+              ),
+            );
+        const shown = (yield* as({
+          method: "turn.show",
+          parameters: { turnId: own },
+        })) as { readonly turn: { readonly sessionId: string } };
+        const childId = shown.turn.sessionId;
+        const child = sessionOf(
+          yield* fixture.asSession(lead.credential, {
+            method: "session.show",
+            parameters: { sessionId: childId },
+          }),
+        );
+        const person = (yield* fixture.operator({
+          method: "turn.send",
+          parameters: {
+            commandId: "command_person_turn",
+            expectedRevision: child.revision,
+            input: { text: "From the person.", type: "text" },
+            sessionId: childId,
+          },
+        })) as { readonly turn: { readonly id: string } };
+        const listed = (yield* as({
+          method: "turn.queue.list",
+          parameters: { sessionId: childId },
+        })) as {
+          readonly queue: readonly {
+            readonly id: string;
+            readonly revision: string;
+          }[];
+        };
+        expect(listed.queue.map(({ id }) => id)).toEqual([own, person.turn.id]);
+        const [ownRow, personRow] = listed.queue;
+        const edit = (turnId: string, revision: string) => ({
+          method: "turn.queue.edit" as const,
+          parameters: {
+            commandId: `command_edit_${turnId}`,
+            expectedRevision: revision,
+            input: { text: "Begin, then test.", type: "text" as const },
+            turnId,
+          },
+        });
+        expect(yield* as(edit(own, ownRow?.revision ?? ""))).toMatchObject({
+          method: "turn.queue.edit",
+          receipt: { actorId },
+          turn: { id: own, input: { text: "Begin, then test." } },
+        });
+        expect(
+          yield* errorOf(
+            fixture.asSession(
+              lead.credential,
+              edit(person.turn.id, personRow?.revision ?? ""),
+            ),
+          ),
+        ).toBe("role_denied");
+        expect(
+          yield* as({
+            method: "turn.queue.promote",
+            parameters: {
+              commandId: "command_promote_person",
+              expectedRevision: personRow?.revision ?? "",
+              turnId: person.turn.id,
+            },
+          }),
+        ).toMatchObject({
+          outcome: "promoted",
+          receipt: { actorId },
+          turn: { id: person.turn.id, state: "queued" },
+        });
+        const promoted = (yield* as({
+          method: "turn.queue.list",
+          parameters: { sessionId: childId },
+        })) as typeof listed;
+        expect(promoted.queue.map(({ id }) => id)).toEqual([
+          person.turn.id,
+          own,
+        ]);
+        expect(
+          yield* as({
+            method: "turn.cancel",
+            parameters: {
+              commandId: "command_cancel_own",
+              expectedRevision: promoted.queue[1]?.revision ?? "",
+              turnId: own,
+            },
+          }),
+        ).toMatchObject({
+          outcome: "cancelled",
+          receipt: { actorId },
+          turn: { id: own },
+        });
+        const foreignSession = (
+          (yield* fixture.asSession(sibling.credential, {
+            method: "turn.show",
+            parameters: { turnId: foreign },
+          })) as {
+            readonly result: { readonly turn: { readonly sessionId: string } };
+          }
+        ).result.turn.sessionId;
+        expect(
+          yield* Effect.forEach(
+            [
+              {
+                method: "turn.queue.list",
+                parameters: { sessionId: foreignSession },
+              },
+              edit(foreign, "1"),
+              {
+                method: "turn.queue.promote",
+                parameters: {
+                  commandId: "command_promote_foreign",
+                  expectedRevision: "1",
+                  turnId: foreign,
+                },
+              },
+              {
+                method: "turn.cancel",
+                parameters: {
+                  commandId: "command_cancel_foreign",
+                  expectedRevision: "1",
+                  turnId: foreign,
+                },
+              },
+            ] as const,
+            (payload) => errorOf(fixture.asSession(lead.credential, payload)),
+          ),
+        ).toEqual(Array.from({ length: 4 }).fill("role_denied"));
+      }).pipe(Effect.scoped),
   );
 });

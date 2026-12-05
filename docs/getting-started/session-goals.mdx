@@ -1,6 +1,6 @@
 ---
 title: Give a Session a goal
-description: Set, show, mark, move and clear a Session's goal, its definition of done and its budget, from the maia command or the SDK.
+description: Set, update and read a Session's goal, its definition of done and its budget, from the maia command, an agent's tools, the web app or the SDK.
 ---
 
 A goal tells a Session's agent what it is working toward. A person, or the Session's parent, sets it on a Claude Code or Codex Session (a Pi Session refuses it), and the Node keeps it with the Session, so it survives a Node restart. A goal can carry a numbered definition of done and a budget. These commands are a source candidate: built and tested, but not release-qualified.
@@ -15,17 +15,29 @@ maia goal show <session-id>
 
 The text comes from `--file <path>`, from `--file -` or from piped standard input. `maia` never prompts for it: on a terminal with no `--file`, it exits 64 and names the two ways to give it. A goal holds up to 128 KiB of UTF-8 text.
 
-`show` prints the text with its revision, state, budget and digest, then the definition of done. A Session that has no goal says so. Add `--json` to any goal command for the full result.
+`show` prints the text with its version, revision, state, budget and digest, then the definition of done. A Session that has no goal says so. Add `--json` to any goal command for the full result.
+
+A goal is a versioned prompt. The first set is version 1, and each set or update of its text or definition of done is the next version; a mark or a move changes the revision, not the version. `maia goal show <session-id> --history <n>` adds the newest `n` versions (up to 16), each with when it was set and by whom, and names the current one. A clear keeps the history, and the next set continues the count.
+
+## Set the goal with the Session
+
+```sh
+maia session create --workspace <workspace-id> --harness codex-cli \
+  --goal "Ship the release notes." \
+  --dod "Notes drafted." --check "test -s notes.md" --dod "Notes reviewed."
+```
+
+`--goal <text>` sets version 1 in the same step as the Session, with the same `--dod` and `--check` lines as `goal set`. A parent does the same with its own credential, or through its `session_create` tool with a `goal` field; the child's first turn starts with the goal. A Pi Session refuses a goal, and then the Node makes no Session either.
 
 ## Definition of done and budget
 
 ```sh
 maia goal set <session-id> --file GOAL.md \
-  --dod "Tests pass." --dod "Docs updated." --budget-turns 40
+  --dod "Tests pass." --check "pnpm test" --dod "Docs updated." --budget-turns 40
 maia goal mark <session-id> 1 --evidence "commit 1a2b3c4"
 ```
 
-Each `--dod` adds one numbered line, in order, up to 32. A line is done once someone marks it with `goal mark` and an evidence reference: a commit, a pull request or a test run. The Node records who marked it and when. Only a person or the Session's parent marks a line or moves the goal; a Session never changes its own goal, so a child cannot report itself done.
+Each `--dod` adds one numbered line, in order, up to 32. A `--check <command>` after a line names the command that proves it. The Session's agent runs the check; the Node never does. A line is done once someone marks it with `goal mark` and an evidence reference: a commit, a pull request or a test run. The Node records who marked it and when. Only a person or the Session's parent marks a line or moves the goal; a Session never changes its own goal, so a child cannot report itself done.
 
 `--budget-turns <n>` caps the turns the Session may run toward the goal, from 1 to 10,000. Every turn the Node admits counts: a turn sent with `turn.send`, a native command and a run dispatch. The turn after the last one the budget allows is refused with `goal_budget_exhausted`, the goal moves to `budget` and the Node stops the Session. To continue, clear the goal and set a new one.
 
@@ -43,17 +55,22 @@ A goal starts `active`. `goal transition <session-id> <state>` moves it:
 
 ## A parent and its children
 
-A parent Session reaches the goals of its own child Sessions through its own credential: an orchestrator may set, show, update, mark, move and clear them, and nothing else's. A child spawned on another Node gets its goal from a person on that Node with `maia goal set`, since the parent's credential reaches its own Node alone.
+A parent Session reaches the goals of its own child Sessions through its own credential: an orchestrator may set, show, update, mark, move and clear them, and nothing else's. A child that is itself an orchestrator sets the goals of its own children the same way, so a goal passes down the tree one level at a time, within the depth limits ([D-480](https://maia-os.vllnt.com/en/docs/decisions#d-480)); [Spawn a child Session](./spawn-a-child.mdx#children-a-session-creates) says which Sessions are orchestrators. A child spawned on another Node gets its goal from a person on that Node with `maia goal set`, since the parent's credential reaches its own Node alone.
 
 ## Update in place
 
 ```sh
 maia goal update <session-id> --file GOAL.md
+maia goal update <session-id> --dod "Tests pass." --check "pnpm test" --dod "Docs updated."
 ```
 
-An update replaces the goal in one step. The Session keeps running: its id, its turns and its history stay as they were, and the agent receives the new goal on its next turn. If anything fails, the previous goal stays.
+An update replaces the text, the definition of done or both in one step, as the next version. Lines given with `--dod` replace all the lines; a line whose text and check match an earlier line keeps that line's mark. The Session keeps running: its id, its turns and its history stay as they were. A turn that runs when the goal changes takes the new version at once as a steer, on Claude Code and Codex alike; an idle Session gets it at the start of its next turn. If anything fails, the previous goal stays, and a steer that fails leaves the change in place for the next turn.
 
 Each change moves the goal's revision on by one. `update`, `mark`, `transition` and `clear` read the current revision and change the goal only at that revision, so if someone else changed it in between, the Node refuses with a conflict (exit 75). Run `maia goal show` and try again. To replace an exact revision, pass `--expected-revision <revision>`.
+
+## In the web app
+
+A Session's Details tab shows its goal: the version, the text, each line with its mark and check, and the history with the current version named. Set goal and Edit goal open the text and the lines with their checks; Save sends `goal.set`, or `goal.update` at the revision the tab read. The New Session dialog takes a first goal under Goal and definition of done.
 
 ## Clear
 
@@ -69,19 +86,19 @@ Each change prints a receipt. Repeat a command with the same `--command-id` and 
 
 ## What the agent receives
 
-Claude Code and Codex Sessions receive the goal ahead of the next turn's text, once after each change and again after the Node restarts:
+Claude Code and Codex Sessions receive the goal ahead of the next turn's text, once after each change, again after the Node restarts and again on the first turn after the executor compacts its context. A change made while a turn runs reaches that turn as a steer, followed by a line saying it replaces what the turn started with:
 
 ```text
-<maia-goal revision="3">
+<maia-goal revision="3" version="2">
 …the goal text…
 <maia-dod>
-1. [x] Tests pass.
+1. [x] Tests pass. Check: `pnpm test`
 2. [ ] Docs updated.
 </maia-dod>
 </maia-goal>
 ```
 
-The `<maia-dod>` block appears when the goal has a definition of done, and a `state` attribute when the goal is not `active`. The stored turn stays as you wrote it. Each change also emits a `goal.changed` event with the revision and digest, never the text. A client reads the text with `maia goal show` or the SDK's `showGoal`.
+The `<maia-dod>` block appears when the goal has a definition of done, and a `state` attribute when the goal is not `active`. A compaction replaces the conversation's earlier turns with a summary, so the Node treats the goal as not yet delivered once the executor reports a compaction ended (Claude Code's compact boundary, also after a confirmed `/compact`; the end of a Codex context compaction). The same holds for the Project knowledge block and for Project instructions sent with a turn; instructions the launch carries stay in the conversation. A compaction in the middle of a turn lets that turn finish without the block, and the next turn carries it. The stored turn stays as you wrote it. Each change also emits a `goal.changed` event with the revision and digest, never the text. A client reads the text with `maia goal show` or the SDK's `showGoal`.
 
 ## Drift, stalls and waits
 
@@ -123,6 +140,8 @@ maia session pause <session-id> --yes
 A pause stops a Session and every Session under it. Without `--expected-revision` the command reads the goal's revision before the preview; to pause the goal exactly as you read it, pass the revision from `maia goal show` as `--expected-revision`. The preview names the goal and each open turn (queued, dispatching or running) of the Session and its children, up to 64; with more, the Node refuses the pause. `--yes` confirms the preview it just read, and `--confirm-stdin` confirms one piped from `--dry-run --json`. Only a person confirms, and only that exact preview: if the goal or the open turns changed since, or the preview expired after 30 seconds, the Node refuses, and a changed goal exits 75. Run the preview again.
 
 The confirmation moves the goal to `paused`, stops each open turn once and prints one receipt. A retry with the same `--command-id` returns that receipt and stops nothing twice.
+
+In the app, a Session's chat says over its composer whether it is Running, Paused or Stopped. A Session with an open goal has a Pause button: the app asks the Node for the preview and shows it in place, with the number of open turns it stops, and Pause Session confirms that exact preview. That one confirm is the only one; no dialog opens over it. Resume lifts the pause (`goal.transition` to `active`) and, for a Session the Node stopped, starts it again (`session.resume` on its own thread), so the next message runs at once. A Session with no goal has no Pause; Stop ends its running turn. The Desktop app shows the same state and Resume for a stopped Session; it does not yet pause a Session, since its renderer may not call `goal.show` or `session.pause.*`.
 
 While the pause holds, an agent's new turn, steer or child on the Session or under it is refused with `session_paused`. Your own turns still run, and every read stays open. Only a person lifts it: `maia goal transition <session-id> active` resumes the Session and its agents, and nothing an agent does changes the goal meanwhile: a parent's attempt to update, mark, resume or clear it is refused with `session_paused`. A refused turn spends none of the goal's budget, and no turn counts while the pause holds, so the goal never moves to `budget` under a pause. A goal moved to `paused` with `goal transition` is a plain state and refuses no one.
 

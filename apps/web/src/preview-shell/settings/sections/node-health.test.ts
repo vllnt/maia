@@ -70,7 +70,7 @@ describe("updateView", () => {
   it("is up to date when nothing newer was found", () => {
     expect(updateView(UPDATE, NOW)).toEqual({
       checked: "2h ago",
-      headline: { label: "Up to date", tone: "done" },
+      headline: { label: "Up to date", tone: "ok" },
     });
   });
 
@@ -92,7 +92,7 @@ describe("updateView", () => {
   it("says paused before anything else", () => {
     expect(
       updateView({ ...UPDATE, available: "1.1.0", paused: true }, NOW).headline,
-    ).toEqual({ label: "Updates paused", tone: "muted" });
+    ).toEqual({ label: "Updates paused", tone: "off" });
   });
 
   it("says when no check has run", () => {

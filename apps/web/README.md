@@ -104,6 +104,54 @@ The pure functions of `src/new-session/form.ts` decide all of it:
 new run or a retry), `runningStep` (the step of an outcome) and `failureOf`
 (the failed step, the Node's words and the Session that exists).
 
+## Session commands
+
+In a Session's chat, a line that starts with `/` opens the command menu:
+Maia's own commands, then the commands the Session's executor declares
+(`session.command.list`) under its name, "Claude Code" or "Codex CLI". An
+executor command named like one of Maia's in reach stays out of the menu,
+so `/goal` is Maia's where Maia can add a goal and the executor's elsewhere,
+as Send runs it. `src/shell-data/session-commands` reads each shown Session's list
+every 30 seconds while the page shows, when it shows again and after a
+confirmed command, and keeps the last good list when a read fails or the
+set of Sessions changes. A Session the Node has no command for
+(`command_not_implemented`, `unsupported_method`), or whose list the
+person may not read, lists none, so Send never waits on a list that does
+not come. Any other failed read lists nothing yet and reads again after 3
+seconds; meanwhile a `/word` line waits with "Couldn't check this
+Session's commands. Trying again…". A repository's own command is listed
+as read-only.
+
+- **Runnable.** A typed or picked command goes to `session.command.preview`
+  at the Session's revision, never as a message, since the Node refuses a
+  `turn.send` whose first word is a declared command. A mutating one asks
+  over the composer, in the page: what it does, Run (focused) and Cancel
+  (or Esc). One that reads runs at once with a status line. The class the
+  preview names wins over the list's. Run sends `session.command.confirm`
+  under the preview's command ID, once (the fork flow's latch), and an
+  offer past its end, or a conflict on confirm, sends nothing and offers Ask
+  again. A confirm the Node never answered says the command may have run and
+  offers Try again, under the same command ID. The Node reconciles it: a
+  turn that command ID already queued answers with its receipt as a
+  duplicate, even past the offer's end, so the command runs at most once
+  (a repository's own command reconciles only while the offer holds). A
+  conflict on Try again keeps "may have run", never "expired". The draft empties when the
+  Node took the command, if it still holds the line it held at Send. Run, Cancel and Esc hand the focus back to the field. Desktop
+  shows its native confirmation for `session.command.confirm` too.
+- **Held.** A refused command's row is `aria-disabled` and says what to do in
+  the app instead; Send waits. So does text after a command that runs alone,
+  a command on its way (the Compact context button waits too), a command
+  line and the executor's rows while another Session's command is on its
+  way or while this Session's last command may have run, and a `/word` line
+  before the Session's first answer ("Checking this Session's commands…").
+  Mod+Enter's background start waits the same way.
+
+The header's Compact context button shows while the executor runs
+`/compact`, and asks the same way. In the transcript, a person's message that
+starts with a declared command the Session runs shows the command as a mono
+chip, then the rest of its text. The words a person reads never name an
+operation ID (`src/shell-data/session-commands/map.ts`).
+
 ## Updates
 
 `/updates` opens from the sidebar's Node row. For each Node the updater
@@ -217,15 +265,15 @@ A shell (the desktop app now, the mobile app later) hosts the same UI as local
 content: a static export of this app (D-378, D-381). The contract the shells
 build against:
 
-| What        | Contract                                                                                                                                                                         |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Command     | `pnpm turbo run build:export --filter=@maiaos/web`, which builds the packages it imports first. It sets `MAIA_WEB_OUTPUT=export`; `build` stays the standalone server, unchanged |
-| Output      | `apps/web/out/`. No base path; assets are absolute under `/_next/static/`. No trailing slash: a page is `<path>.html`                                                            |
-| Shell entry | `out/index.html` and `out/preview.html`, the same client route tree. `/` opens `/preview` on the client                                                                          |
-| Other pages | `out/preview/sign-in.html`, `out/sessions.html`, `out/updates.html` and the later pages, each `<path>.html`                                                                      |
-| Host rule   | A path that names a file serves it; then `<path>.html`; then `<path>/index.html`; then `out/index.html`                                                                          |
-| Node        | The page reaches the Node only through the host seam (`src/host`): over HTTP to the page's origin in a browser, through the shell's bridge in a shell                            |
-| Headers     | The export sends none. A shell owns its policy; a browser host sends the ones [Content policy](#content-policy) lists                                                            |
+| What        | Contract                                                                                                                                                                                                                                                                                                                                       |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Command     | `pnpm turbo run build:export --filter=@maiaos/web`, which builds the packages it imports first. It sets `MAIA_WEB_OUTPUT=export`; `build` stays the standalone server, unchanged                                                                                                                                                               |
+| Output      | `apps/web/out/`. No base path; assets are absolute under `/_next/static/`. No trailing slash: a page is `<path>.html`                                                                                                                                                                                                                          |
+| Shell entry | `out/index.html` and `out/preview.html`, the same client route tree. `/` opens `/preview` on the client                                                                                                                                                                                                                                        |
+| Other pages | `out/preview/sign-in.html`, `out/sessions.html`, `out/updates.html` and the later pages, each `<path>.html`                                                                                                                                                                                                                                    |
+| Host rule   | A path that names a file serves it; then `<path>.html`; then `<path>/index.html`; then `out/index.html`                                                                                                                                                                                                                                        |
+| Node        | The page reaches the Node only through the host seam (`src/host`): over HTTP to the page's origin in a browser, through the shell's bridge in a shell                                                                                                                                                                                          |
+| Headers     | The export sends none. A shell owns its policy; a browser host sends the ones [Content policy](#content-policy) lists, and `FRAME_HEADERS` (`src/html-preview/policy.ts`) on `/html-preview/frame.html`. A host that sends only the app-wide rule gives that file `frame-ancestors 'none'`, so the preview shows as unavailable: it fails safe |
 
 **One client route tree.** Every `/preview` screen renders from one page:
 `app/preview/[[...path]]/page.tsx` renders the frame and `src/screens`, which
@@ -261,6 +309,38 @@ stay in the path.
 - The end-to-end smoke `e2e/export/export.spec.ts` serves `out/` with a small
   static server that applies the host rule and runs the shell against a test
   Node.
+
+## Nodes
+
+A browser tab reaches one Node: the one behind the origin that served it.
+A shell can reach more than one, and the page holds a current Node in the
+connection layer (`src/connection/nodes`):
+
+- **A Node entry** (`NodeEntry`) has a key, a label, `live` (the Node sends
+  the page its changes) and `reachable`, and a `route`: how the host reaches
+  it. The route has one kind today, `{ kind: "shell", target }`, where
+  `target` is `local` or `remote:<name>` and the shell resolves the name
+  (`node.remote.list` on its own Node). A later slice adds an HTTPS origin
+  with its own pairing as a second kind.
+- **The seam** is the host's `open(entry)` and its Node list. In a shell,
+  `src/host/shell-page.ts` lists `local` plus every registered remote Node
+  but a removed one (`shellNodesOf`), and opens each with
+  `makeShellConnection(bridge, target)` in its own runtime; it reads the
+  route, and nothing else does. `NodeSwitch` makes a Node's page once and
+  reuses it at the next pick.
+- **The page** (`HostPage.nodes`) carries the current entry, the list and
+  `select`. `HostProvider` and `PageHost` key their tree by the current
+  Node, so a pick mounts every read again against that Node. The frame gets
+  `NodeSwitchView` (`src/preview-shell/node-switch`), which holds no route:
+  the rail's Node field and New Session's Node field render it, and
+  `src/shell-data/nodes` fills it with the list and, while New Session is
+  open, `session.placement.show` on the current Node.
+- **Remote Nodes poll.** The shell relays the local Node's changes alone, so
+  a remote Node's change stream fails at once and each read ticks at its old
+  interval (`changes.ts`); the field says so. A remote Node the shell cannot
+  reach fails its reads as `offline`, and the frame shows that state.
+- **Not yet.** The pick does not survive a reload, the browser host offers
+  no switch, and nothing lists Sessions of every Node at once.
 
 ## Serve and update without downtime
 
@@ -422,9 +502,11 @@ panel; this app adds no `fetch` or `WebSocket` of its own.
 
 `next.config.ts` sets a strict policy on every response: `default-src 'self'`;
 `connect-src 'self'` (the Node API is on the page's own origin);
-`object-src 'none'`; `base-uri 'self'`; `form-action 'self'`;
-`frame-ancestors 'none'`; plus `Referrer-Policy: no-referrer`, HSTS, COOP,
-`X-Content-Type-Options`, `X-Frame-Options` and `Permissions-Policy`.
+`frame-src 'self'`; `object-src 'none'`; `base-uri 'self'`;
+`form-action 'self'`; `frame-ancestors 'none'`; plus
+`Referrer-Policy: no-referrer`, HSTS, COOP, `X-Content-Type-Options`,
+`X-Frame-Options` and `Permissions-Policy`. One path gets a policy of its own:
+the preview frame's document, below.
 
 `script-src` and `style-src` carry `'unsafe-inline'`, and no `'unsafe-eval'`
 in production (development adds it for hot reload). A Next page needs inline
@@ -432,6 +514,114 @@ scripts for its streamed payload and for the theme script. The alternative, a
 nonce, needs a per-request proxy and dynamic rendering of every page, which
 gives up the prerendered pages this app serves. Moving to nonces is a
 decision for a slice that already renders per request.
+
+### HTML an agent writes
+
+A fenced `html` block in a message, or one that only looks like HTML (`htm`,
+`xhtml`, or no language over a whole document), shows as a preview
+(`src/html-preview`) with a toggle between its source and the page it makes,
+Copy, a tab of its own and full screen. Every preview starts on its source,
+in a tool's output and in the agent's own text alike, and runs only once a
+person opens the page (D-442): the frame's policy does not hold WebRTC (see
+below), and a tool can return a page a third party wrote. Agent output
+outside a fence is still text: the app's own pages never take agent HTML
+into their document.
+
+The page runs in one place, a frame the app controls:
+
+- **Opaque origin.** The frame is `<iframe sandbox="allow-scripts">`, without
+  `allow-same-origin`. Its document cannot read the app's cookies, storage,
+  tokens or DOM, and it gets no `allow-top-navigation`, `allow-popups`,
+  `allow-forms` or `allow-modals`.
+- **A static document, not `srcdoc`, in the app's page.** The frame loads
+  `/html-preview/frame.html`, the same bytes for every preview, and the page
+  sends it the HTML by `postMessage`. A `srcdoc` or `blob:` frame made by the
+  app's page would inherit that page's policy: under this app's policy its
+  scripts could send requests to the Node's origin, and under a policy of
+  `script-src 'self'` they would not run at all. The document is a file,
+  `public/html-preview/frame.html`, so the standalone server and the static
+  export serve it alike (an export holds no route handler). It is written
+  from `FRAME_DOCUMENT` (`src/html-preview/document.ts`), and
+  `document.test.ts` fails when the two differ; `pnpm test -u` rewrites it.
+- **Its own policy.** `next.config.ts` sends that one path
+  `default-src 'none'`, `connect-src 'none'`, inline scripts and styles only,
+  images, media and fonts as `data:` or `blob:` only, `frame-src 'none'`,
+  `form-action 'none'`, `frame-ancestors 'self'` and `sandbox allow-scripts`,
+  with `X-Frame-Options: SAMEORIGIN` and the app's other headers (Next's
+  `headers()` covers `public` files). The document repeats the content rules
+  in a `<meta>`, and its script starts only with an opaque origin, so a host
+  that serves it without the headers shows nothing instead of running it
+  unsandboxed. The two rules a `<meta>` cannot carry, `frame-ancestors` and
+  `sandbox`, are the export host's to send, as are its other headers: the
+  frame element's own `sandbox` attribute still gives the document an opaque
+  origin in the app's pages.
+- **The page in a frame of its own.** The frame document does not write the
+  HTML over itself. It puts the HTML in a second sandboxed frame
+  (`srcdoc`, `sandbox="allow-scripts"`), which inherits the frame document's
+  policy, not the app's. So no `fetch`, socket, beacon, remote script or
+  remote image leaves the page (WebRTC aside, see below), and the frame
+  document's `frame-src 'none'`
+  governs where the page's frame may go: nowhere. A page that sends its frame
+  to an address (`location.href = "https://…/?d=…"`, a refresh, a link) makes
+  no request to that address, on this app's origin or any other, whether or
+  not the host sends this app's headers.
+- **A page that leaves gives way to its source.** The frame document tells
+  the page when the policy stops a move of the page's frame, and when that
+  frame loads a second document. The page also counts the loads of its own
+  frame element: the frame document loads once, so a second load means
+  another document took the frame. In each case the frame goes out of the
+  page and the source shows with a note. A page that reloads itself, or
+  writes itself anew with `document.open()` after it loaded, counts as
+  leaving too.
+- **Messages.** The page accepts three message shapes, and only from the
+  frame document's own window: that the frame is ready, that its page left,
+  and the page's height, which is kept between 64 and 480 pixels (every page
+  starts with a doctype, so a fragment lays out in standards mode and is as
+  tall as its content, not as tall as the frame). The frame document is sent
+  a request to say it is ready and then the HTML, once, and nothing else. Its
+  origin is opaque, so those messages name no target origin. The previewed
+  page cannot speak to the app as the frame document: its window is another
+  one.
+- **A tab of its own** is the app's page `/html-preview` holding the same
+  sandboxed frame. It asks the page that opened it for the HTML, and both
+  sides check the window and the app's origin. No `blob:` or `data:` address
+  is ever opened: such an address would run on the app's origin.
+
+What an opened page can still do:
+
+- **Send data over WebRTC.** No content policy rule governs WebRTC, and a
+  sandboxed frame keeps it. A page that opens an `RTCPeerConnection` to a
+  STUN or TURN address it names sends UDP packets there, and can carry data
+  out in them. The escape suite shows it: a page aimed at a STUN listener
+  on loopback reaches it once opened. That is why every preview waits for a
+  person's click. Stripping the API from the page would not hold: the page
+  runs first in its own frame and can get it back. Whether a
+  `<link rel="dns-prefetch">` makes a DNS lookup was not observed: this
+  Chromium's network log shows no prefetch even for a page under no policy.
+- **Spend the tab's processor.** A page that loops forever stops the tab in
+  a browser that runs the frame in the page's own process. A mobile shell's
+  web view runs the frame in the app's process, so the same limit applies
+  there when a shell offers the preview.
+
+What was measured, and where: `e2e/shell/html-preview.spec.ts` is the escape
+suite, in Chromium at four widths against the standalone server, and
+`e2e/export/export.spec.ts` repeats the navigation cases on the static export,
+whose host sends no header. Each claim above is a check there: pages that
+send their frame to the Node and to another origin (at once, after a moment
+and by a refresh) reach neither. No other browser engine ran these checks.
+If one let a sandboxed page move the frame around it, this app's own
+`frame-src 'self'` would still hold that frame to the app's origin, where the
+request is a cross-site `GET` without the session cookie
+(`SameSite=Strict`), and the count of loads would take the frame out of the
+page. CI does not run either suite yet (it runs the `@maiaos/client` browser
+suite; row HTML-2a in `ROADMAP.md`); run them with
+`pnpm --filter @maiaos/web test:e2e` and `test:e2e:export`.
+
+A written `.html` file is not previewed yet: the transcript carries the
+file's path and not its content, and the client reads no file on its own.
+A host whose policy lets no frame load (the desktop shell today,
+`frame-src 'none'`) shows the source and says the live preview is not
+offered there.
 
 ## Layout
 
@@ -448,6 +638,7 @@ decision for a slice that already renders per request.
 | `src/top-bar`       | The 40 px bar, the breadcrumb and the right-pane toggle                                                                     |
 | `src/workbench`     | The centre: the Sessions page that joins the panes, and the right pane's open state                                         |
 | `src/stream`        | One Session's transcript and running turn, and the transcript view                                                          |
+| `src/html-preview`  | HTML an agent wrote, live: the sandboxed frame, its static document and policy, and the preview's tab                       |
 | `src/composer`      | The composer: its field, the harness line, Send, and the queue, steer and send commands                                     |
 | `src/threads`       | The right pane: Threads, Details and the Rename, Stop and Archive commands                                                  |
 | `src/new-session`   | The New Session dialog: its form, its state and the command that starts a Session with its first turn                       |
@@ -609,9 +800,11 @@ the same `session.list` overlay as the other specs.
   slug nor a repository yet.
 - A Session record carries no live step, no pull request, no unread marker, no
   goal and no held tasks, and a history message carries no time. The panes
-  show none of them and make nothing up. The Node has no model list, and the
-  harness of a Session cannot change from this page: `session.switch.preview`
-  and `session.switch.confirm` exist and a later slice wires them. The
+  show none of them and make nothing up. The Node has no model list. The
+  harness of a Session changes through a switch, as a fork goes: the Node's
+  preview, the person's confirmation, then the SDK's `handOffToSuccessor`
+  starts the new Session, which waits idle until its first message carries
+  the conversation, the flow the CLI runs. The
   harness ids of `harness.installed.list` can differ from the executor kind
   a record carries for the same harness, so the selector lists what the Node
   found and adds the harness of the record when it is missing.

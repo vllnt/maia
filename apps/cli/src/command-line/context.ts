@@ -72,9 +72,12 @@ import type {
   TerminalReadResult,
   TerminalShowResult,
   TurnAttachmentPolicyResult,
+  TurnAttachmentReadResult,
   TurnCancelResult,
   TurnInterruptResult,
+  TurnQueueEditResult,
   TurnQueueListResult,
+  TurnQueuePromoteResult,
   TurnSendResult,
   TurnShowResult,
   TurnWaitResult,
@@ -109,6 +112,7 @@ import type { DiscoveryCliDependencies } from "../import/index.js";
 import type { InboxCliDependencies } from "../inbox/index.js";
 import type { IntegrationCliDependencies } from "../integration/index.js";
 import type { CliNodeCall, CliNodeEffect } from "../local-node/index.js";
+import type { StartLocalNode } from "../local-node/launch/index.js";
 import type { AgentProviderAccess } from "../login/index.js";
 import type { McpCliDependencies } from "../mcp/index.js";
 import type { NodeUpdateCliDependencies } from "../node-update/index.js";
@@ -161,6 +165,7 @@ import type {
 import type { InteractionCliDependencies } from "../session/interaction/index.js";
 import type {
   CancelTurnInput,
+  EditTurnInput,
   InterruptTurnInput,
   SendTurnInput,
   WaitTurnsInput,
@@ -286,6 +291,9 @@ export type CliDependencies = Partial<
   readonly diffSession?: (
     input: DiffSessionInput,
   ) => CliNodeEffect<SessionDiffResult>;
+  readonly editQueuedTurn?: (
+    input: EditTurnInput,
+  ) => CliNodeEffect<TurnQueueEditResult>;
   readonly getReceipt: (commandId: string) => CliNodeEffect<ReceiptGetResult>;
   readonly importExecutionWorktree?: (
     input: ImportExecutionWorktreeInput,
@@ -359,6 +367,9 @@ export type CliDependencies = Partial<
   readonly previewAgentPermission?: (
     input: AgentPermissionPreviewParameters,
   ) => CliNodeEffect<AgentPermissionPreviewResult>;
+  readonly promoteQueuedTurn?: (
+    input: CancelTurnInput,
+  ) => CliNodeEffect<TurnQueuePromoteResult>;
   readonly readExecutionCatalog?: () => CliNodeEffect<ExecutionCatalogGetResult>;
   readonly readExecutionFile?: (
     input: ReadExecutionFileInput,
@@ -373,6 +384,10 @@ export type CliDependencies = Partial<
     readonly limit: number;
     readonly terminalId: string;
   }) => CliNodeEffect<TerminalReadResult>;
+  readonly readTurnAttachment?: (
+    sessionId: string,
+    sha256: string,
+  ) => CliNodeEffect<TurnAttachmentReadResult>;
   readonly reconcileExecutionRelocation?: (
     input: ReconcileExecutionRelocationInput,
   ) => CliNodeEffect<ExecutionRelocationReconcileResult>;
@@ -474,6 +489,8 @@ export type CliDependencies = Partial<
   ) => CliNodeEffect<LiveTerminalSignalResult>;
   /** What starts `ssh` for `node list`; defaults to the real process spawner. */
   readonly sshLayer?: SshLayer;
+  /** Starts this machine's Node in the background for `node start`: through its service when the profile has one. */
+  readonly startLocalNode?: StartLocalNode;
   readonly startSession: (
     input: StartSessionInput,
   ) => CliNodeEffect<SessionStartResult>;

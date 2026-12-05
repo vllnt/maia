@@ -63,6 +63,7 @@ export const comparisonSchemaVersion = "maia.metrics-comparison/v1";
 
 /** Suites whose collectors read built output. @type {ReadonlySet<Suite>} */
 export const builtSuites = new Set([
+  "lists",
   "node",
   "observation",
   "size",

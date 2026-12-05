@@ -13,6 +13,7 @@ export {
   connectLocalNode,
   discoveryError,
   discoveryOptionsFor,
+  discoveryReason,
   fillCommandIdentifier,
   holdsSessionCredential,
   invalidNodeInput,
@@ -25,5 +26,6 @@ export {
   retryBriefSaturation,
   revisionOrCurrent,
   runLazyNodeDependency,
+  type SessionCredentialFile,
 } from "./client.js";
 export { repeatBoundedWait } from "./wait.js";

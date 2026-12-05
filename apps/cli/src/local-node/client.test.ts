@@ -30,6 +30,7 @@ import {
 
 import {
   type CliNodeConnector,
+  discoveryReason,
   discoveryUnavailable,
   invalidNodeInput,
   makeCliNodeOperations,
@@ -277,6 +278,24 @@ void test("a real discovery in an empty runtime folder says that no Node runs an
   }
 });
 
+void test("a failed local discovery keeps the SDK's reason, so node start knows that nothing is there", async () => {
+  const root = await mkdtemp(join(tmpdir(), "maia-cli-discovery-"));
+  try {
+    const error = await runWithCliServices(
+      Effect.flip(
+        makeCliNodeOperations({
+          discoveryOptions: { runtimeRootOverride: root },
+        }).readStatus,
+      ),
+    );
+
+    assert.equal(discoveryReason(error), "transport_failed");
+    assert.equal(discoveryReason(new Error("other")), undefined);
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 const GENERAL_UNAVAILABLE = {
   error: {
     code: "node_unavailable",
@@ -340,14 +359,20 @@ void test("preserves remote protocol errors and normalizes invalid requests", ()
         ),
       );
       const invalid = yield* node.runNodeClientOperation(() =>
-        Effect.fail(new MaiaClientError("invalid_request", "invalid input")),
+        Effect.fail(
+          new MaiaClientError(
+            "invalid_request",
+            "The Maia request failed runtime validation: Expected a role.",
+          ),
+        ),
       );
 
       assert.deepEqual(remote, { error: remoteError, ok: false });
       assert.deepEqual(invalid, {
         error: {
           code: "invalid_argument",
-          message: "Command input is invalid.",
+          message:
+            "The Maia request failed runtime validation: Expected a role.",
           retryable: false,
         },
         ok: false,

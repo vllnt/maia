@@ -8,12 +8,23 @@ import { TextDecoder } from "node:util";
 import {
   failureModes,
   replyFrames,
+  requestedDelay,
   requestedFailure,
   startGateway,
 } from "./gateway.mjs";
 import { pick } from "./json.mjs";
 
 const hangGuardMilliseconds = 20_000;
+
+void test("holds a reply for the last delay marker, at most a minute", () => {
+  assert.equal(requestedDelay("no marker"), 0);
+  assert.equal(requestedDelay("maia-soak-delay=1500"), 1500);
+  assert.equal(
+    requestedDelay("earlier maia-soak-delay=9000 later maia-soak-delay=20"),
+    20,
+  );
+  assert.equal(requestedDelay("maia-soak-delay=999999"), 60_000);
+});
 
 const hangGuard = () => globalThis.AbortSignal.timeout(hangGuardMilliseconds);
 

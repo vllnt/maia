@@ -29,6 +29,18 @@ describe("conversationOf", () => {
     ]);
   });
 
+  it("shows where the executor compacted the context as a line, not the summary", () => {
+    expect(
+      conversationOf([
+        message(0, "compaction", "This session is being continued."),
+        message(1, "user", "/compact"),
+      ]),
+    ).toEqual([
+      { id: "msg-0", kind: "receipt", text: "Context compacted" },
+      { id: "msg-1", kind: "person", text: "/compact" },
+    ]);
+  });
+
   it("says when the Node cut a message short", () => {
     expect(
       conversationOf([{ ...message(0, "assistant", "Long"), truncated: true }]),
@@ -102,6 +114,42 @@ describe("turnOf", () => {
       detail: "Crashed.",
       kind: "failed",
       reason: "Failed",
+    });
+  });
+
+  it("gives the Node's reason for a recovery it stopped retrying, over an older turn's words", () => {
+    const message = "Resuming stopped after 4 tries.";
+    expect(
+      turnOf(
+        entryOf({
+          recovery: { code: "recovery_exhausted", message },
+          state: "recovering",
+          status: "starting",
+        }),
+        { turnFailure: "An older turn's reason." },
+      ),
+    ).toEqual({ detail: message, kind: "failed", reason: "Recovery stopped" });
+  });
+
+  it("names a model the provider refused from the failed turn's code, which the record leaves out", () => {
+    const refused = entryOf({
+      executor: {
+        connectionId: "connection_one",
+        kind: "codex-cli",
+        model: "gpt-unserved",
+      },
+      latestTurnState: "failed",
+      status: "error",
+    });
+    expect(
+      turnOf(refused, {
+        turnFailure: "The model provider does not serve model 'gpt-unserved'.",
+        turnFailureCode: "model_rejected",
+      }),
+    ).toEqual({
+      detail: "The model provider does not serve model 'gpt-unserved'.",
+      kind: "failed",
+      reason: "Failed: the provider does not serve model 'gpt-unserved'",
     });
   });
 

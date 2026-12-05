@@ -5,6 +5,11 @@ export {
   settledUnreviewedSql,
 } from "./attention-sql.js";
 export {
+  FORK_HANDOFF_TURN_LIMIT,
+  forkHandoff,
+  type HandoffTurn,
+} from "./handoff.js";
+export {
   findSessionGrantRefusal,
   findSessionHold,
   HOLD_FENCED_SESSION_STATES,
@@ -26,11 +31,17 @@ export {
   sessionArchiveRequestDigest,
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
+  sessionPinRequestDigest,
   sessionRenameRequestDigest,
   sessionStartRequestDigest,
+  sessionUnarchiveRequestDigest,
 } from "./request-digest.js";
 export { sessionRuntimeProfile } from "./runtime-profile.js";
-export { defaultSessionTitle, managerSessionTitle } from "./title.js";
+export {
+  defaultSessionTitle,
+  forkSessionTitle,
+  managerSessionTitle,
+} from "./title.js";
 export {
   inTransaction,
   markSessionStopped,

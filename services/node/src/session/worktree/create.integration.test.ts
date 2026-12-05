@@ -333,7 +333,11 @@ type Forkable = Awaited<ReturnType<typeof forkable>>;
 
 const previewFork = (
   { services, sessionId }: Forkable,
-  input: { readonly commandId?: string; readonly turnId?: string } = {},
+  input: {
+    readonly commandId?: string;
+    readonly rerun?: { readonly text?: string };
+    readonly turnId?: string;
+  } = {},
 ) =>
   Effect.runPromise(
     Effect.result(
@@ -342,6 +346,7 @@ const previewFork = (
         parameters: {
           commandId: input.commandId ?? "command_fork",
           sessionId,
+          ...(input.rerun === undefined ? {} : { rerun: input.rerun }),
           ...(input.turnId === undefined ? {} : { turnId: input.turnId }),
         },
       }),
@@ -493,7 +498,7 @@ describe("forking a coding Session", () => {
     expect(await runGit(forkIdentity.rootPath, ["status", "--porcelain"])).toBe(
       "",
     );
-    expect(forked.handoff).toContain("Answer to ask two");
+    expect(forked.handoff).toBeUndefined();
     expect(labels).toMatchObject({
       ["fork-of"]: fixture.sessionId,
       ["fork-turn"]: fixture.turns[1],
@@ -585,5 +590,24 @@ describe("forking a coding Session", () => {
       message: expect.stringContaining("forks at its newest turn"),
     });
     expect(await registeredWorktrees(fixture)).toEqual(trees);
+  });
+
+  it("refuses to rerun any turn, which needs the tree from before it", async () => {
+    const fixture = await forkable();
+    const results = await Promise.all(
+      [{}, { text: "edited" }].map((rerun) =>
+        previewFork(fixture, { rerun, turnId: fixture.turns[1] }),
+      ),
+    );
+
+    const refusal = {
+      _tag: "Failure",
+      failure: {
+        code: "command_not_implemented",
+        message:
+          "A coding Session cannot rerun a turn: its worktree keeps no state from before it. Fork it at its newest turn instead.",
+      },
+    };
+    expect(results).toMatchObject([refusal, refusal]);
   });
 });

@@ -14,10 +14,11 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
-import type {
-  PiRpcLaunchAuthorization,
-  ProcessResourceLaunchRequest,
-  ProcessResourceManagerService,
+import {
+  type PiRpcLaunchAuthorization,
+  type ProcessResourceLaunchRequest,
+  type ProcessResourceManagerService,
+  processResourcePolicy,
 } from "../../runtime/process/resource/contract/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import type { InstalledHarnessScannerService } from "../installed/index.js";
@@ -46,7 +47,7 @@ export const piRpcPublicProbeProcessPolicy = Object.freeze({
   streamLimits: {
     maximumDataChunkBytes: 16 * 1024,
     maximumPendingInputBytes: 64 * 1024,
-    maximumPendingOutputBytes: 256 * 1024,
+    maximumPendingOutputBytes: processResourcePolicy.maximumPendingOutputBytes,
   },
 } as const);
 

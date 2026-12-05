@@ -13,9 +13,10 @@ import {
 import { entryOf } from "../../testing/session-fixtures";
 
 import {
-  cancelQueued,
+  changeQueued,
   deliver,
   messageTo,
+  queuedText,
   type Retriable,
   tellingFailure,
 } from "./outbox";
@@ -123,6 +124,21 @@ const makeNode = (options: { readonly running?: boolean } = {}) => {
         turn: turn(String(turnId), "session_one", "running"),
       });
     },
+    ["turn.queue.edit"]: (sent) => {
+      const { commandId, input, turnId } = parametersOf(sent);
+      return turnId === "turn_gone"
+        ? failedWith(sent, {
+            code: "turn_not_queued",
+            message:
+              "The turn is running, not queued: its text can no longer change.",
+          })
+        : succeeded(sent, {
+            delivery: "new",
+            method: "turn.queue.edit",
+            receipt: receipt(commandId, "turn.queue.edit", String(turnId)),
+            turn: { ...turn(String(turnId), "session_one", "queued"), input },
+          });
+    },
     ["turn.queue.list"]: (sent) =>
       succeeded(sent, {
         ...(running
@@ -132,6 +148,21 @@ const makeNode = (options: { readonly running?: boolean } = {}) => {
         queue: [],
         sessionId: parametersOf(sent).sessionId,
       }),
+    ["turn.queue.promote"]: (sent) => {
+      const { commandId, turnId } = parametersOf(sent);
+      if (turnId === "turn_cancelled")
+        return failedWith(sent, {
+          code: "turn_not_queued",
+          message: "The turn ended failed: it is no longer queued.",
+        });
+      return succeeded(sent, {
+        delivery: "new",
+        method: "turn.queue.promote",
+        outcome: turnId === "turn_gone" ? "already_dispatched" : "promoted",
+        receipt: receipt(commandId, "turn.queue.promote", String(turnId)),
+        turn: turn(String(turnId), "session_one", "queued"),
+      });
+    },
     ["turn.send"]: (sent) => {
       const { commandId, sessionId } = parametersOf(sent);
       return succeeded(sent, {
@@ -141,6 +172,14 @@ const makeNode = (options: { readonly running?: boolean } = {}) => {
         turn: turn("turn_one", sessionId, running ? "queued" : "running"),
       });
     },
+    ["turn.show"]: (sent) =>
+      succeeded(sent, {
+        method: "turn.show",
+        turn: {
+          ...turn(String(parametersOf(sent).turnId), "session_one", "queued"),
+          input: { text: "A long message, whole.", type: "text" },
+        },
+      }),
     ["turn.steer.confirm"]: (sent) => {
       if (!running) return failedWith(sent, TURN_ENDED);
       const { commandId, turnId } = parametersOf(sent);
@@ -237,7 +276,10 @@ const SESSION = { id: "session_one", revision: "4" };
 describe("deliver", () => {
   it("sends a message as turn.send and says the turn started", async () => {
     const node = makeNode();
-    const result = await runOn(node, deliver(SESSION, "Fix it", "queue"));
+    const result = await runOn(
+      node,
+      deliver(SESSION, { mode: "queue", text: "Fix it" }),
+    );
     expect(result).toMatchObject({ _tag: "Success", success: "started" });
     expect(node.sent("turn.send")[0]).toMatchObject({
       expectedRevision: "4",
@@ -248,7 +290,10 @@ describe("deliver", () => {
   it("retries a refused send under the same command id, at the revision the Node holds now", async () => {
     const node = makeNode();
     node.refuse("turn.send");
-    const failure = await failureOf(node, deliver(SESSION, "Fix it", "queue"));
+    const failure = await failureOf(
+      node,
+      deliver(SESSION, { mode: "queue", text: "Fix it" }),
+    );
     expect(failure.text).toBe("The Node is busy.");
     const result = await runOn(node, failure.again);
     expect(result._tag).toBe("Success");
@@ -260,16 +305,19 @@ describe("deliver", () => {
 
   it("says a message to a running turn queued behind it", async () => {
     const node = makeNode({ running: true });
-    expect(await runOn(node, deliver(SESSION, "Later", "queue"))).toMatchObject(
-      {
-        success: "queued",
-      },
-    );
+    expect(
+      await runOn(node, deliver(SESSION, { mode: "queue", text: "Later" })),
+    ).toMatchObject({
+      success: "queued",
+    });
   });
 
   it("steers the running turn with no confirm step for the person: preview, then confirm at once", async () => {
     const node = makeNode({ running: true });
-    const result = await runOn(node, deliver(SESSION, "Use pnpm", "steer"));
+    const result = await runOn(
+      node,
+      deliver(SESSION, { mode: "steer", text: "Use pnpm" }),
+    );
     expect(result).toMatchObject({ success: "steered" });
     expect(node.methods()).toEqual([
       "turn.queue.list",
@@ -290,7 +338,7 @@ describe("deliver", () => {
       node.refuse(method, 1, TURN_ENDED);
       const failure = await failureOf(
         node,
-        deliver(SESSION, "Use pnpm", "steer"),
+        deliver(SESSION, { mode: "steer", text: "Use pnpm" }),
       );
       expect(failure.text).toBe(TURN_ENDED.message);
       node.endTurn();
@@ -310,28 +358,112 @@ describe("deliver", () => {
 
   it("sends a steer as a new turn when nothing runs", async () => {
     const node = makeNode();
-    expect(await runOn(node, deliver(SESSION, "Go", "steer"))).toMatchObject({
+    expect(
+      await runOn(node, deliver(SESSION, { mode: "steer", text: "Go" })),
+    ).toMatchObject({
       success: "started",
     });
     expect(node.methods()).toEqual(["turn.queue.list", "turn.send"]);
   });
+
+  it("says a steer with files started a turn when nothing runs, and sends it now when one does", async () => {
+    const attachments = [
+      { data: "iVBORw0KGgo=", mediaType: "image/png", name: "a.png" },
+    ];
+    const idle = makeNode();
+    expect(
+      await runOn(
+        idle,
+        deliver(SESSION, { attachments, mode: "steer", text: "Look" }),
+      ),
+    ).toMatchObject({ success: "started" });
+    expect(idle.sent("turn.send")[0]?.delivery).toBeUndefined();
+    const busy = makeNode({ running: true });
+    await runOn(
+      busy,
+      deliver(SESSION, { attachments, mode: "steer", text: "Look" }),
+    );
+    expect(busy.methods()).toEqual(["turn.queue.list", "turn.send"]);
+    expect(busy.sent("turn.send")[0]).toMatchObject({ delivery: "now" });
+  });
 });
 
-describe("cancelQueued", () => {
-  it("says so when the message already left the queue", async () => {
+describe("changeQueued", () => {
+  it("removes, sends now and edits a queued message at its own revision", async () => {
     const node = makeNode();
-    const result = await runOn(
+    const queued = { revision: "1", turnId: "turn_two" };
+    const promoted = await runOn(
       node,
-      cancelQueued({ revision: "1", turnId: "turn_two" }),
+      changeQueued(queued, { kind: "promote" }),
     );
-    expect(result).toMatchObject({
-      _tag: "Failure",
-      failure: { text: "That message already started, so it was not removed." },
-    });
-    expect(node.sent("turn.cancel")[0]).toMatchObject({
+    const edited = await runOn(
+      node,
+      changeQueued(queued, { kind: "edit", text: "Then test it." }),
+    );
+    expect([promoted._tag, edited._tag]).toEqual(["Success", "Success"]);
+    expect(node.sent("turn.queue.promote")[0]).toMatchObject({
       expectedRevision: "1",
       turnId: "turn_two",
     });
+    expect(node.sent("turn.queue.edit")[0]).toMatchObject({
+      expectedRevision: "1",
+      input: { text: "Then test it.", type: "text" },
+      turnId: "turn_two",
+    });
+  });
+
+  it("says so when the message already left the queue, for each change", async () => {
+    const node = makeNode();
+    const gone = { revision: "1", turnId: "turn_gone" };
+    const failures = await Promise.all(
+      (
+        [
+          { kind: "cancel" },
+          { kind: "promote" },
+          { kind: "edit", text: "Too late." },
+        ] as const
+      ).map((change) => runOn(node, changeQueued(gone, change))),
+    );
+    expect(failures).toMatchObject([
+      {
+        _tag: "Failure",
+        failure: {
+          text: "That message already started, so it was not removed.",
+        },
+      },
+      { _tag: "Failure", failure: { text: "That message already started." } },
+      {
+        _tag: "Failure",
+        failure: { text: "That message left the queue, so nothing changed." },
+      },
+    ]);
+  });
+
+  it("says the message left the queue when the Node no longer holds it queued", async () => {
+    const node = makeNode();
+    expect(
+      await runOn(
+        node,
+        changeQueued(
+          { revision: "1", turnId: "turn_cancelled" },
+          { kind: "promote" },
+        ),
+      ),
+    ).toMatchObject({
+      _tag: "Failure",
+      failure: { text: "That message left the queue, so nothing changed." },
+    });
+  });
+});
+
+describe("queuedText", () => {
+  it("reads a queued message's whole text, not the queue's start of it, with the revision it holds", async () => {
+    const node = makeNode();
+    expect(await runOn(node, queuedText("turn_two"))).toMatchObject({
+      _tag: "Success",
+      success: { revision: expect.any(String), text: "A long message, whole." },
+    });
+    expect(node.sent("turn.show")[0]).toMatchObject({ turnId: "turn_two" });
   });
 });
 

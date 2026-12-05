@@ -89,6 +89,6 @@ describe("the shortcut sheet", () => {
         }),
       ]).not.toEqual([row.id, undefined]);
     });
-    expect(inbox?.rows).toHaveLength(4);
+    expect(inbox?.rows).toHaveLength(6);
   });
 });

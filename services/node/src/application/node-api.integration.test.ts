@@ -17,6 +17,12 @@ import { expect } from "vitest";
 import { NodeApiServer } from "../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
 
+import {
+  bearer,
+  callOverHttp,
+  seedListedSessions,
+  serve as serveSessions,
+} from "./testing/session-http.js";
 import { sessionPrincipalFixture } from "./testing/session-principal.js";
 
 const operatorToken = randomBytes(32).toString("base64url");
@@ -367,5 +373,55 @@ it.effect(
       expect(classified.message).toContain(MAIA_PROTOCOL_VERSION);
       expect(classified.message).toMatch(/update/iu);
       expect(rows(served)).toEqual(before);
+    }).pipe(Effect.scoped),
+);
+
+/** Titles on two Projects' Sessions, and a turn whose text no title holds. */
+const seedSearchableText = ({
+  raw,
+}: Effect.Success<typeof sessionPrincipalFixture>) => {
+  raw.exec(`
+UPDATE sessions SET title = 'Deploy alpha' WHERE session_id = 'session_alpha';
+UPDATE sessions SET title = 'Deploy beta' WHERE session_id = 'session_beta';
+INSERT INTO command_receipts(command_id, receipt_id, method, request_digest, result_json, event_cursor, created_at, actor_id, target_type, target_id)
+VALUES ('command_search', 'receipt_search', 'test.command', 'digest', '{}', 0, '2026-10-03T00:00:00.000Z', 'actor_local_user', 'session', 'session_alpha_second');
+INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text, runtime_turn_id, response_text, revision, session_revision, created_at, updated_at)
+VALUES ('turn_search_1', 'session_alpha_second', 'command_search', 'completed', 'run the staging rollout', 'runtime_search_1', 'The rollout finished.', 1, 1, '2026-10-03T00:00:00.000Z', '2026-10-03T00:00:00.000Z');`);
+};
+
+const searchOverHttp = (
+  origin: string,
+  parameters: { readonly projectId?: string; readonly query: string },
+) =>
+  callOverHttp(origin, [bearer], { method: "session.search", parameters }).pipe(
+    Effect.map((payload) => {
+      if (!payload.ok || payload.result.method !== "session.search")
+        throw new Error("Expected a Session search page.");
+      return payload.result.items.map((hit) =>
+        hit.field === "title"
+          ? hit.sessionId
+          : `${hit.sessionId}/${hit.turnId}`,
+      );
+    }),
+  );
+
+it.effect(
+  "a human searches the title and the turn text of every Project's Sessions, and a Project narrows the search",
+  () =>
+    Effect.gen(function* () {
+      const { fixture, origin } = yield* serveSessions;
+      seedListedSessions(fixture);
+      seedSearchableText(fixture);
+      const search = (query: string, projectId?: string) =>
+        searchOverHttp(origin, { ...(projectId ? { projectId } : {}), query });
+      expect(yield* search("deploy")).toEqual([
+        "session_alpha",
+        "session_beta",
+      ]);
+      expect(yield* search("staging")).toEqual([
+        "session_alpha_second/turn_search_1",
+      ]);
+      expect(yield* search("deploy", "project_beta")).toEqual(["session_beta"]);
+      expect(yield* search("staging", "project_beta")).toEqual([]);
     }).pipe(Effect.scoped),
 );

@@ -1,10 +1,6 @@
-import type {
-  InvocationContext,
-  Pairing,
-  PairingRole,
-  PairingState,
-  Tone,
-} from "..";
+import type { StatusTone } from "@maiaos/client-core/status-tone";
+
+import type { InvocationContext, Pairing, PairingRole, PairingState } from "..";
 import { formatInstant, relativeText } from "..";
 
 /** The actor the Node gives a person signed in at the machine itself. */
@@ -49,12 +45,12 @@ export const ROLE_LABEL: Readonly<Record<PairingRole, string>> = {
 };
 
 export const PAIRING_STATE: Readonly<
-  Record<PairingState, { readonly label: string; readonly tone: Tone }>
+  Record<PairingState, { readonly label: string; readonly tone: StatusTone }>
 > = {
-  active: { label: "Active", tone: "done" },
-  expired: { label: "Expired", tone: "muted" },
+  active: { label: "Active", tone: "ok" },
+  expired: { label: "Expired", tone: "off" },
   pending: { label: "Waiting for a device", tone: "needs-you" },
-  revoked: { label: "Revoked", tone: "failed" },
+  revoked: { label: "Revoked", tone: "broken" },
 };
 
 /** When a pairing's code or credential runs out, in the words of its state. */

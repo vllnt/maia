@@ -124,6 +124,7 @@ describe("menusFor", () => {
       ["Focus terminal"]: "Open a Project to use this.",
       ["Focus the panel"]: "Open a Project to use this.",
       ["Hide right panel"]: "Open a Project to use this.",
+      ["Show Automation tab"]: "Open a Project to use this.",
       ["Show Home tab"]: "Open a Project to use this.",
       ["Show Settings tab"]: "Open a Project to use this.",
     });
@@ -131,7 +132,7 @@ describe("menusFor", () => {
     expect(settings["New Session"]).toBe(
       "Open a Project or a Workspace page to create here.",
     );
-    expect(offOf(SETTINGS)).toHaveLength(11);
+    expect(offOf(SETTINGS)).toHaveLength(12);
     expect(offOf(OTHER)).toEqual(offOf(SETTINGS));
   });
 

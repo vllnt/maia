@@ -31,7 +31,11 @@ Create a routine with `maia routine create --input-stdin`, which reads one JSON 
 }
 ```
 
-A once or interval routine takes the same document with its own `schedule`:
+A cron, once or interval routine takes the same document with its own `schedule`. A cron schedule names its `expression` and its `timezone`, here 07:30 Paris time from Monday to Friday:
+
+```json
+{ "expression": "30 7 * * 1-5", "timezone": "Europe/Paris" }
+```
 
 ```json
 { "at": "2026-12-05T09:00:00.000Z" }
@@ -39,6 +43,12 @@ A once or interval routine takes the same document with its own `schedule`:
 
 ```json
 { "everyMinutes": 90, "startsAt": "2026-12-01T06:00:00.000Z" }
+```
+
+The CLI refuses a document that does not match before any Node sees it, with exit code 64. The message names up to three wrong fields and what is wrong with each, never a value. It checks a wrong schedule against the kind its keys point at (`event`, `at`, `everyMinutes` or `startsAt`, else cron), and the message then lists the four schedule shapes:
+
+```text
+maia: The routine input is invalid: schedule cron UnexpectedKey; schedule timeZone UnexpectedKey; schedule expression MissingKey; a schedule is one of {"expression": "30 7 * * 1-5", "timezone": "Europe/Paris"} (cron), …
 ```
 
 `routine list` and `routine show` print a schedule as `*/15 * * * * UTC`, `once at 2026-12-05T09:00:00.000Z`, `every 90 min from 2026-12-01T06:00:00.000Z` or `on event session.stopped`. The preview lists the next fires of a cron or interval schedule, up to three, and the one fire of a once schedule. An event routine has no next fire time, so its `NEXT FIRE` cell is `-`, and so is that of a once routine that has fired.
@@ -164,6 +174,14 @@ Text output is one line per fire, in padded columns:
 | `CAUSE`     | The failure the runtime reported, or `-`.                                                                                              |
 
 `--json` prints the fires as the Node returned them. A routine ID the Node does not hold exits with code 66 and names `resource_not_found`.
+
+### From a Session
+
+A Session of a Project reads that Project's routines with its own Maia tools, in the `routines` group: `routine_list`, `routine_show` and `routine_runs`. It loads the group with `session_tools_show` (see [Session tools](./session-tools.mdx)). The Node scopes each call to the Session's Project: a routine of another Project, or another Project's list, is refused as `role_denied`. Creating, changing, running, disabling and moving a routine stay with a person, who confirms each one.
+
+## In the app
+
+A Project's page keeps its Routines and its Agents on the **Automation** tab of the right panel, beside Home (its Sessions and goals), GitHub (its repository's pull requests and issues) and Settings. The address names the tab, `?panel=automation`, so a reload or a shared link opens it again, and `p/<project-id>/routines` opens it at the Routines. **New Routine** there opens the form with the Project picked; the form previews the routine and creates it after you confirm, as `maia routine create` does. When the panel is too narrow for every label, the tabs you are not on show their icon alone and keep their names for screen readers.
 
 ## Import routine files
 

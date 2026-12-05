@@ -1,6 +1,6 @@
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath, URL } from "node:url";
+import { fileURLToPath, pathToFileURL, URL } from "node:url";
 
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import {
@@ -33,6 +33,7 @@ import {
   makeMaiaAgentExecutorRegistration,
   makePiExecutorRegistration,
 } from "../../pi-executor/index.js";
+import type { WorkerCli } from "../../worker-mcp/index.js";
 
 import {
   makeRegistry,
@@ -99,6 +100,8 @@ type Stage = {
   readonly fileSystem: FileSystem.FileSystem;
   readonly folders: World["folders"];
   readonly root: string;
+  /** The Node's own runtime and CLI bundle, as worker MCP runs them: the stand-in's. */
+  readonly workerCli: WorkerCli;
 };
 
 /** The parts of a world that differ between a recording and a replay. */
@@ -121,13 +124,13 @@ const SCRIPTED_KEY = "maia-replay-scripted-key";
 const REPLAY_MODEL = "http://127.0.0.1:9";
 
 /**
- * What every run hands a Session as its own credential and the Node's origin.
- * Nothing listens at the origin, which is no model address, so a launch line
- * tells the two apart.
+ * What every run hands a Session's worker MCP entry: a fixed credential file,
+ * which no run writes, and the Node's origin. Nothing listens at the origin,
+ * which is no model address, so a launch line tells the two apart.
  */
 const SESSION_CREDENTIAL = {
-  ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:1",
-  ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+  credentialFile: "/maia-replay/session-credentials/session/credential",
+  origin: "http://127.0.0.1:1",
 };
 
 /** The variables a replay's adapter starts from, beside its stage's; it launches nothing with them. */
@@ -273,7 +276,11 @@ const stagedCli = Effect.fn("HarnessReplay.stageCli")(function* (
   return standIn;
 });
 
-/** The Node's own variables: a home of the run's own, and a `PATH` that holds the stand-in `maia` alone. */
+/**
+ * The Node's own variables, a home of the run's own and a `PATH` that holds
+ * the stand-in `maia` alone, and the Node's own CLI bundle, which runs the
+ * stand-in too.
+ */
 const stagedNode = Effect.fn("HarnessReplay.stageNode")(function* (
   fileSystem: FileSystem.FileSystem,
   root: string,
@@ -288,9 +295,19 @@ const stagedNode = Effect.fn("HarnessReplay.stageNode")(function* (
     `#!/bin/sh\nexec "${process.execPath}" "${WORKER_STAND_IN}" --serve\n`,
     OWNER_WRITES,
   );
+  const entry = join(commands, "maia.mjs");
+  yield* fileSystem.writeFileString(
+    entry,
+    `process.argv.push("--serve");\nawait import(${JSON.stringify(pathToFileURL(WORKER_STAND_IN).href)});\n`,
+    OWNER_WRITES,
+  );
   return {
     commands,
     environment: { ...environment, ["HOME"]: home, ["PATH"]: commands },
+    workerCli: {
+      entries: [entry],
+      node: yield* fileSystem.realPath(process.execPath),
+    },
   };
 });
 
@@ -336,6 +353,7 @@ const placesOf = (
   { live: stage.account, placeholder: "<account>" },
   { live: stage.executable, placeholder: "<cli>" },
   { live: stage.root, placeholder: "<root>" },
+  { live: stage.workerCli.node, placeholder: "<node>" },
   { live: dirname(stage.root), placeholder: "<stage>" },
   { live: REPOSITORY, placeholder: "<repository>" },
   { live: stage.baseUrl, placeholder: "<model>" },
@@ -381,15 +399,16 @@ const dependenciesOf = ({ manager, rig, stage }: Adapter) =>
       recordLimit: () => Effect.void,
       secrets,
       sessionCredential: () => Effect.succeed(SESSION_CREDENTIAL),
+      workerCli: stage.workerCli,
     };
   });
 
 /**
- * What a launch line reads from a run's Node: the two credentials, which keep
- * their names alone, and the variables the adapter starts from.
+ * What a launch line reads from a run's Node: the model key, which keeps its
+ * name alone, and the variables the adapter starts from.
  */
 const launcherOf = (stage: Stage): Launcher => ({
-  credentials: [SCRIPTED_KEY, SESSION_CREDENTIAL.MAIA_SESSION_CREDENTIAL],
+  credentials: [SCRIPTED_KEY],
   inherited: stage.environment,
 });
 

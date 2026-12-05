@@ -33,6 +33,11 @@ export type LauncherItem = {
   /** Extra words that find the item: a status line, a schedule. */
   readonly keywords: readonly string[];
   readonly kind: LauncherKind;
+  /** Where the words matched in `title`, as UTF-16 offsets the row marks; set on a row the Node's message search found. */
+  readonly matches?: readonly {
+    readonly end: number;
+    readonly start: number;
+  }[];
   /** The keys printed on the row, `Mod` included. */
   readonly shortcut: readonly string[];
   /** A quiet second line: the Project of a Session, a Routine's schedule. */
@@ -41,7 +46,8 @@ export type LauncherItem = {
   readonly title: string;
 };
 
-export type LauncherGroupId = "best" | "recent" | "start" | LauncherKind;
+export type LauncherGroupId =
+  "best" | "messages" | "recent" | "start" | LauncherKind;
 
 export type LauncherGroup = {
   readonly id: LauncherGroupId;
@@ -62,6 +68,7 @@ export const GROUP_LABELS: Readonly<Record<LauncherGroupId, string>> = {
   action: "Actions",
   agent: "Agents",
   best: "Best match",
+  messages: "In messages",
   page: "Pages",
   project: "Projects",
   recent: "Recent",

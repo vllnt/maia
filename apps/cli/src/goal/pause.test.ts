@@ -28,6 +28,7 @@ const goal = {
   setAt: at,
   state: "active",
   text: "Ship the slice.",
+  version: 1,
 } as const;
 const turns = [{ sessionId: "session_2", turnId: "turn_running" }] as const;
 const change = {

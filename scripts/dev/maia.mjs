@@ -15,11 +15,7 @@ import {
   repositoryRoot,
   supportsNodeVersion,
 } from "./environment.mjs";
-import {
-  ensureMaiaHome,
-  isolatedCliEnvironment,
-  readIsolation,
-} from "./isolation.mjs";
+import { ensureIsolation, isolatedCliEnvironment } from "./isolation.mjs";
 
 /** @param {ReadonlyArray<string>} arguments_ @param {NodeJS.ProcessEnv} environment */
 const run = (arguments_, environment) => {
@@ -34,7 +30,10 @@ const run = (arguments_, environment) => {
 
 /**
  * Another checkout builds and runs its own CLI through its own launcher, which
- * knows that checkout's layout; the variable pins it so it runs itself.
+ * knows that checkout's layout; the variable pins it so it runs itself. That
+ * launcher also owns the checkout's isolation: one older than first-use
+ * isolation cannot read a record this would write, and keeps its own behavior
+ * until a rebase brings it this one.
  * @param {string} root
  */
 const delegate = (root) =>
@@ -44,8 +43,9 @@ const delegate = (root) =>
   });
 
 /**
- * A dev worktree's isolation (see isolation.mjs) gives the CLI that
- * worktree's MAIA_HOME and dev Node profile.
+ * A linked worktree's isolation (see isolation.mjs), which this writes when
+ * the worktree has none, gives the CLI that worktree's MAIA_HOME and dev Node
+ * profile; the main checkout keeps the user's.
  */
 const runOwnCli = () => {
   if (cliNeedsRebuild(repositoryRoot)) rebuildCli(repositoryRoot);
@@ -53,13 +53,9 @@ const runOwnCli = () => {
   if (!existsSync(artifact)) {
     throw new Error("The Maia CLI artifact is missing after rebuild.");
   }
-  const recorded = readIsolation(repositoryRoot);
-  const isolation =
-    recorded === undefined ? undefined : ensureMaiaHome(recorded);
-  const arguments_ = process.argv.slice(2);
   return run(
-    [artifact, ...arguments_],
-    isolatedCliEnvironment(isolation, process.env),
+    [artifact, ...process.argv.slice(2)],
+    isolatedCliEnvironment(ensureIsolation(repositoryRoot), process.env),
   );
 };
 

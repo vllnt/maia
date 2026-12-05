@@ -7,22 +7,30 @@ An executor's own slash commands, such as `/compact` on Claude Code or `/review`
 
 ## Classes
 
-| Class       | What the Node does                                                                        |
-| ----------- | ----------------------------------------------------------------------------------------- |
-| `read-only` | Sends it as the Session's next turn.                                                      |
-| `mutating`  | Returns a preview. Only a person's confirmation sends it.                                 |
-| `refused`   | Never runs it. It names what it changes and, where one exists, the Maia operation to use. |
+| Class       | What the Node does                                                                              |
+| ----------- | ----------------------------------------------------------------------------------------------- |
+| `read-only` | Sends it as the Session's next turn.                                                            |
+| `mutating`  | Returns a preview. Only a person's confirmation sends it.                                       |
+| `refused`   | Never runs it. The list names what it changes and, where one exists, the Maia operation to use. |
 
-A command that changes permissions, login, the working directory or the MCP servers is refused: Maia owns those. For example, `/login` names `connection.login.start`.
+A command that changes permissions, login, the working directory or the MCP servers is refused: Maia owns those. For example, `/login` lists `connection.login.start` as the operation to use. The refusal message names no operation, since people read it.
+
+A runnable command can run alone: the list marks it `takesArguments: false`, and the Node refuses a preview or confirmation that adds text after it.
 
 ## What each executor declares
 
-| Executor      | From version | Runs                 | Refused                                            |
-| ------------- | ------------ | -------------------- | -------------------------------------------------- |
-| `claude-code` | 2.1.302      | `compact` (mutating) | `add-dir`, `login`, `logout`, `mcp`, `permissions` |
-| `codex-cli`   | 0.153.0      | `review` (read-only) | `cd`, `logout`, `mcp`, `permissions`               |
+| Executor      | From version | Runs                                                                      | Refused                                            |
+| ------------- | ------------ | ------------------------------------------------------------------------- | -------------------------------------------------- |
+| `claude-code` | 2.1.302      | `compact`, `goal` (mutating)                                              | `add-dir`, `login`, `logout`, `mcp`, `permissions` |
+| `codex-cli`   | 0.153.0      | `compact` (mutating, runs alone), `goal` (mutating), `review` (read-only) | `cd`, `logout`, `mcp`, `permissions`               |
 
-A Session lists its executor's commands once it reports a harness version, which it does when its executor starts. Before that, or below the version, it lists none and runs none. Other executors declare none.
+Codex's `/compact` takes no arguments: Codex compacts the whole thread, and the Node refuses `/compact` with text after it at the preview. Claude Code's `/compact` takes instructions for its summary. After either executor compacts, the next turn carries the Session's goal again ([what the agent receives](./session-goals.mdx#what-the-agent-receives)).
+
+A Session lists its executor's commands once it reports a harness version, which it does when its executor starts. Before that, or below the version, it lists none of them and runs none. Other executors declare none.
+
+## A repository's own commands
+
+A Claude Code Session also lists the repository's own commands: each `.claude/commands/<name>.md` at the root of its working directory, as `read-only`. A name an executor command takes stays that command. `send` previews and confirms one like any command, then sends the file's prompt as the Session's next turn, so the history shows the prompt rather than `/<name>`. A link counts when it leads to another command file of the same folder. The Node reads the file when it sends the command, so a confirmation covers the command's name, not a prompt the preview showed. It strips the file's frontmatter, so its `allowed-tools` grants nothing, puts `--arguments` in place of `$ARGUMENTS` or after the prompt when it names none, and runs none of its `!` shell lines. A prompt that starts with an executor command is refused like a turn, and so is a command whose file has gone since the list.
 
 ## List and send
 
@@ -39,6 +47,20 @@ Without `--expected-revision`, `send` reads the Session's revision before the pr
 
 `maia session start <session-id>` and `maia session turn send --session <session-id> --prompt-stdin` need no revision either: without `--expected-revision` each reads the Session's current revision and sends it, and the Node still refuses with the same conflict if the Session moved on in between. The command then reads the revision once more: if it moved, the message gives both revisions and the command to run again; any other conflict, such as a start of a Session that is not idle, keeps the Node's own message. Name the revision in a script that must act on the state it read. A script that retries passes both `--command-id` and `--expected-revision`: a retry without them sends at the new revision, which for `turn send` is a second message. `maia session command send`, `maia session pause`, `maia inbox settle`, `maia inbox snooze` and `maia node update policy set` read the revision the same way.
 
+## From the app
+
+A paired client and Desktop's renderer may call `session.command.list`, `session.command.preview` and `session.command.confirm`; Desktop asks for its native confirmation before a confirm, as for every consequential request.
+
+In a Session's chat, type `/` in the message box. The menu lists Maia's own commands first, then the executor's under its name, "Claude Code" or "Codex CLI". An executor command named like one of Maia's stays out while Maia's is in reach, so `/goal` is Maia's where Maia can add a goal; where it cannot, the menu lists the executor's `/goal`, which is what Send runs. A repository's own command, such as one in `.claude/commands`, is listed as read-only. The app reads the list when the chat opens, about every 30 seconds while it shows, when the page shows again and after a command runs; a read that fails keeps the last list. Until the first answer arrives, Send waits on a line that starts with `/` and a word, and says "Checking this Session's commands…". A read that fails for a moment, such as a Node that is busy or out of reach, lists nothing yet: Send keeps waiting on such a line, says "Couldn't check this Session's commands. Trying again…", and the app reads again within a few seconds. A Session with no executor, a Node that does not list commands, or a list you may not read, lists none, so a line such as `/etc/hosts is wrong` goes as text.
+
+- A mutating command, such as `/compact`, asks over the message box: what it does, and that it runs as the next turn, after any turn that runs. Run sends it; Cancel or Esc drops it, and the focus goes back to the message box. An offer left past its 30 seconds, or one the Session moved past, sends nothing and offers Ask again. If the Node does not answer the Run, the command may have run: the app says so and offers Try again, which confirms the same offer under the same command ID. The Node first looks for the turn that command ID already queued and, if it finds one, answers with that turn's receipt as a duplicate, even past the offer's 30 seconds, so it runs the command at most once. This holds while the same Node keeps running: an offer from before a Node restart is refused with a conflict. A Try again the Node refuses with a conflict still says the command may have run, never that the offer ended. A repository's own command is the exception: the Node finds its turn only while the offer holds and the command's file is unchanged.
+- A read-only command, such as Codex's `/review` or a repository's own command, runs at once, with a status line. The app follows the class the preview names, not the list's.
+- In Desktop, every confirmation also shows Desktop's own confirmation sheet, so a mutating command asks there too after Run, and a read-only one asks there once.
+- A refused command shows greyed out with what to do instead, such as "Sign in from Settings › CLIs and accounts.", and Send waits.
+- A command that runs alone, with text after it, holds Send and says to send it alone.
+
+A command line typed by hand takes the same path as one chosen from the menu, since the Node refuses a message whose first word is a declared command. One command goes at a time: while one is on its way, Send and the Compact context button wait, so a second press sends nothing. In another Session's chat, Send waits on a command line, the menu shows the executor's commands greyed out, and both say another Session's command is on its way; plain text still goes. While the last command may have run, the same Session's chat holds its command lines and rows the same way until you Try again or dismiss it. The message box keeps the text until the Node takes the command, and then empties unless you changed it meanwhile. While the executor runs `/compact`, the Session's header shows a Compact context button that asks the same way. In the conversation, a message that starts with a command the Session runs shows the command as a small chip.
+
 ## From a coordinator
 
 A coordinator's MCP server has two tools: `session_command_list` and `session_command_send`. A read-only command runs and returns its turn's receipt. A mutating one returns its preview, never a receipt, and waits for a person to confirm it with `maia session command send --confirm-stdin`. No tool confirms.
@@ -53,7 +75,7 @@ A command the executor does not declare, or declares `refused`, fails with `sess
 
 ```text
 The claude-code executor declares no /review command at harness version 2.1.302.
-/login is refused: it changes login, which Maia owns; use connection.login.start.
+/login is refused: it changes login, which Maia owns.
 ```
 
 A turn or a steer whose text starts with a command the executor declares, in any class, fails the same way. This covers `maia session turn send` and `maia session turn steer` with `/compact` or `/login`, and a Run ledger dispatch whose Task brief starts with one, which fails before it records anything. So a command never skips its class. The Node reads the first word as a harness does: in any case, after leading and trailing whitespace and every code point Unicode marks as shown by nothing (`Default_Ignorable_Code_Point`: the zero-width space and joiners, the word joiner, the soft hyphen, the byte order mark and the bidirectional controls among them). So `/Compact now` is refused, and so is `/compact` behind a zero-width joiner or a right-to-left override. The same code point inside the text changes nothing: `see /compact` stays text.

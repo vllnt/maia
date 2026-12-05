@@ -7,6 +7,37 @@ A gateway account is a Connection whose executor is `gateway`. It holds one base
 
 Status: **Source candidate**. The behavior is built and tested, but not release-qualified.
 
+## First: does your CLI already reach the endpoint?
+
+If Claude Code or Codex already reaches a custom endpoint through its own config, you need no gateway account and Maia needs no key. Run `maia setup`: it adopts that config as the CLI's system-default account.
+
+- Claude Code: `env.ANTHROPIC_BASE_URL` with an `apiKeyHelper` in `~/.claude/settings.json`.
+- Codex: a top-level `model_provider` in `~/.codex/config.toml` whose `[model_providers.<name>]` table has a `base_url` and an `auth` command.
+
+```sh
+maia connection detect   # custom endpoint proxy.example.test (credential helper)
+maia setup --dry-run     # create account claude ...; through proxy.example.test
+maia setup --yes
+```
+
+`maia setup` and every worker launch read the base URL by one rule: `https://`, or `http://` to a loopback host (`localhost`, `127.0.0.0/8`, `[::1]`); no user name, password, query or fragment; at most 2048 printable characters. Unlike a gateway's base URL, it may end in `/v1`. Maia reads it as any HTTP client does, with a lower-case host, no default port and no trailing slash: `https://Proxy.example.test:443/v1/` reads as `https://proxy.example.test/v1`, and that form is what a worker receives. A base URL outside the rule leaves the sign-in unreadable, so setup reports that it could not read the sign-in and records no account.
+
+The account records the endpoint's host and `endpoint.credential: "cli-config"`. It never records or runs the helper, and it never stores a key: the CLI runs its own helper, as when you run the CLI yourself. A host-authority Session on the account starts the CLI with your own config.
+
+A Claude Code worker Session on the account still loads none of your settings sources, so your hooks, plugins, permissions and MCP servers stay out of it. At each launch Maia reads two values from `~/.claude/settings.json`, the base URL and the `apiKeyHelper` command, and writes them into a settings file only the Node can read (mode 0600, in the Node's private state, removed when the Session ends, and swept at the next Node start after a crash). Claude Code runs the helper itself. The command never appears on the worker's command line, and Maia never logs, stores or runs it. The worker's Bash sandbox does not see the base URL either.
+
+The launch fails with `configuration_invalid`, before Claude starts, when:
+
+- the settings file is missing or unreadable, or is not a regular file of at most 1 MiB (a link to such a file counts as one, as it does for `maia setup`; a FIFO or a device does not);
+- the file has no helper any more, or its base URL now falls outside the rule above;
+- the URL names another host than the one `maia setup` recorded. Switching the recorded host from `https://` to `http://` fails the rule above.
+
+Maia reads its own settings file back just before Claude starts and refuses the launch if it changed. When the Session ends, Maia removes the file and its Session folder when nothing else is in it.
+
+Run `maia setup` again after you change the endpoint. The error names neither the URL nor the helper. Other `env` entries in your settings, such as model mappings, do not reach the worker: name the model on the Session.
+
+A Codex `env_key` endpoint is still skipped: it names a variable that Sessions do not inherit.
+
 ## Add the account
 
 Only a person creates a gateway account; an agent cannot. The key reaches Maia in one of two ways. Give exactly one.

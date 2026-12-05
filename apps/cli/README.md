@@ -33,9 +33,8 @@ explains each one.
 
 ```sh
 maia status                # the Node reports ready
-maia setup                 # uses your installed coding-agent CLI as a worker account
-maia project register .    # in your repository; prints the project ID
-maia connection grant set <account> --project <project-id>
+maia setup                 # in your repository: uses your installed coding-agent CLI as a worker account,
+                           # registers the repository as a Project, grants it the account; prints the project ID
 maia session create --project <project-id> --base HEAD --harness claude-code --text 'Describe this repository in five lines.'
 ```
 

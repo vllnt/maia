@@ -25,6 +25,7 @@ import {
   railRouteOf,
   railTargetOf,
   readStored,
+  type Route,
   sessionRouteOf,
   useDockSync,
   usePaneGroup,
@@ -33,6 +34,7 @@ import {
 } from "../frame";
 import { previewGoalLinksOf, ProjectGoalsLine } from "../goals";
 import { useNavigate } from "../navigation";
+import { ProjectGithub } from "../project-github";
 import { ProjectSettings } from "../project-settings";
 import { Rail, RailActionsProvider } from "../rail";
 import { LiveChangesPane, LivePullRequestPane, useReviewBook } from "../review";
@@ -46,6 +48,7 @@ import { formatShortcut, newSessionKeysOf } from "../topbar";
 import { UsageOf } from "../usage-slot";
 
 import { useRailAgents } from "./rail-agents";
+import { useRailNewProject } from "./rail-new-project";
 import { usageLevelOf } from "./usage-level";
 import { useIsDesktopApp, useIsMac, workspaceIdOf } from "./use-frame";
 
@@ -67,6 +70,7 @@ export const RailRegion = ({ store }: { readonly store: PreviewStore }) => {
   // A first read that failed leaves no Projects to count: the rail says "—", never "0".
   const failed = useShellStatus() === "failed";
   const agents = useRailAgents(store);
+  const newProject = useRailNewProject(store);
   const custom = useRailCustom((path) => {
     navigate(path);
   });
@@ -101,6 +105,7 @@ export const RailRegion = ({ store }: { readonly store: PreviewStore }) => {
             onNavigate={(target) => {
               navigate(hrefOf(target));
             }}
+            onNewProject={newProject.handleOpen}
             onSearch={() => {
               store.openLauncher();
             }}
@@ -113,18 +118,22 @@ export const RailRegion = ({ store }: { readonly store: PreviewStore }) => {
         </RailActionsProvider>
       </div>
       {agents.dialogs}
+      {newProject.sheet}
     </div>
   );
+};
+
+/** Where a Session opens inside the open page's Workspace; none for a Session the page does not hold. */
+const sessionHrefOf = (store: PreviewStore, sessionId: string) => {
+  const next = sessionRouteOf(store.data, store.route, sessionId);
+  return next === undefined ? undefined : pathOf(next);
 };
 
 /** The Sessions at the top of the right dock's Home: the open Project's, or the open Agent's. */
 const DockSessions = ({ store }: { readonly store: PreviewStore }) => {
   const navigate = useNavigate();
   const panel = panelOf(store.data, store.route);
-  const hrefOf = (sessionId: string) => {
-    const next = sessionRouteOf(store.data, store.route, sessionId);
-    return next === undefined ? undefined : pathOf(next);
-  };
+  const hrefOf = (sessionId: string) => sessionHrefOf(store, sessionId);
   return (
     <SessionsGroups
       executors={(store.data.pickerOptions?.executors ?? []).map(
@@ -183,12 +192,20 @@ const homeRoutinesOf = (
         ? more?.routines === true
         : (more?.routinesIn ?? []).includes(projectId),
     ...(route !== undefined && "projectId" in route
-      ? { newHref: newRoutinePathOf(pathOf(route)) }
+      ? { newHref: newRoutinePathOf(pathOf(onAutomation(route))) }
       : {}),
   };
 };
 
-/** One dock with the frame's content for the Project panes (Home and Settings) and Usage. */
+/**
+ * A Project's page with its Automation tab open, where its Routines live:
+ * the store's route keeps the tab the page opened on, since switching tabs
+ * replaces the address in place.
+ */
+const onAutomation = (route: Route): Route =>
+  route.kind === "project" ? { ...route, view: "automation" } : route;
+
+/** One dock with the frame's content for the Project panes (Home, GitHub and Settings) and Usage. */
 export const FrameDock = ({
   className,
   dock,
@@ -230,6 +247,12 @@ export const FrameDock = ({
       {...(projectId === undefined
         ? {}
         : {
+            github: (
+              <ProjectGithub
+                projectId={projectId}
+                sessionHref={(sessionId) => sessionHrefOf(store, sessionId)}
+              />
+            ),
             goals: (
               <ProjectGoalsLine
                 projectId={projectId}
@@ -321,61 +344,42 @@ export const CentreColumn = ({
   );
 };
 
-const CARD =
-  "h-full overflow-hidden border-y border-[oklch(var(--shell-frame-border))] bg-[oklch(var(--shell-canvas))]";
+const CARD = "h-full overflow-hidden bg-[oklch(var(--shell-canvas))]";
 
 /**
- * The rounded card around the centre: its right side closes when no panel
- * follows it. `flat` (a phone) fills the window edge to edge with no inset
- * or border, in the same elements, so the page inside never mounts again
- * when the window crosses the phone breakpoint.
+ * The centre block. It reaches the window's right and bottom edges and sits
+ * under the top bar's hairline, so it draws one line of its own: a hairline
+ * against the sidebar while the sidebar shows. A phone (`flat`) and a shut
+ * sidebar draw none. The element stays the same in every mode, so the page
+ * inside never mounts again when the window crosses the phone breakpoint.
  */
 export const CentreCard = ({
   children,
   closedLeft,
-  closedRight,
   flat = false,
 }: {
   readonly children: ReactNode;
   readonly closedLeft: boolean;
-  readonly closedRight: boolean;
   readonly flat?: boolean;
 }) => (
   <div
     className={cn(
-      "h-full",
-      !flat && "pb-[var(--shell-card-inset)]",
-      !flat && closedLeft && "pl-[var(--shell-card-inset)]",
-      !flat && closedRight && "pr-[var(--shell-card-inset)]",
+      CARD,
+      !flat &&
+        !closedLeft &&
+        "border-l border-[oklch(var(--shell-frame-border))]",
     )}
   >
-    <div
-      className={cn(
-        flat
-          ? "h-full overflow-hidden bg-[oklch(var(--shell-canvas))]"
-          : cn(
-              CARD,
-              "rounded-l-[var(--shell-card-radius)] border-l",
-              closedRight && "rounded-r-[var(--shell-card-radius)] border-r",
-            ),
-      )}
-    >
-      {children}
-    </div>
+    {children}
   </div>
 );
 
-/** The right end of the card: the right dock behind a hairline divider. */
+/** The right dock behind a hairline divider, up to the window's edges. */
 export const PanelCard = ({ children }: { readonly children: ReactNode }) => (
-  <div className="h-full pb-[var(--shell-card-inset)] pr-[var(--shell-card-inset)]">
-    <div
-      className={cn(
-        CARD,
-        "rounded-r-[var(--shell-card-radius)] border-l border-r border-l-[oklch(var(--shell-divider))]",
-      )}
-      id={PANEL_ID}
-    >
-      {children}
-    </div>
+  <div
+    className={cn(CARD, "border-l border-[oklch(var(--shell-divider))]")}
+    id={PANEL_ID}
+  >
+    {children}
   </div>
 );

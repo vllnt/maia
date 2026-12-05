@@ -198,11 +198,14 @@ const FoldedMenus = ({
  * sheet (see `WorkspaceSheet`).
  */
 export const MenuStrip = ({
+  badge,
   isMac,
   menus,
   run,
   workspace,
 }: {
+  /** The channel badge beside `Maia` (`Nightly`, `Dev`); none on Stable. */
+  readonly badge?: string;
   readonly isMac: boolean;
   readonly menus: readonly Menu[];
   readonly run: Run;
@@ -220,6 +223,14 @@ export const MenuStrip = ({
       >
         <CircleDot aria-hidden="true" className={cn(ICON, "md:mr-1.5")} />
         <span className="max-md:sr-only">Maia</span>
+        {badge === undefined ? null : (
+          <span
+            className="ml-1.5 rounded-sm border border-[oklch(var(--shell-divider))] px-1 text-[length:var(--shell-fs-meta)] font-normal uppercase tracking-wide max-md:sr-only"
+            data-testid="channel-badge"
+          >
+            {badge}
+          </span>
+        )}
       </MenubarTrigger>
       <MenubarContent className={cn(FONT, "w-56")} collisionPadding={8}>
         <Entries isMac={isMac} items={maiaMenu()} run={run} />

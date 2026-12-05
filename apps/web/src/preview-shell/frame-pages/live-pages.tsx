@@ -15,6 +15,7 @@ import {
   useReplace,
   useSearchParameter,
 } from "../navigation";
+import { NewSessionNode } from "../node-switch";
 import {
   type CreatedRoutine,
   NEW_ROUTINE_PARAMETER,
@@ -168,7 +169,7 @@ export const ProjectRoutineForm = ({
   ) : null;
 };
 
-/** `p/<id>/routines`: the Project's Home, scrolled to its Routines. */
+/** `p/<id>/routines`: the Project's Automation, scrolled to its Routines. */
 export const ProjectRoutinesRedirect = ({
   projectId,
   workspaceId,
@@ -177,7 +178,7 @@ export const ProjectRoutinesRedirect = ({
   readonly workspaceId: string;
 }) => (
   <ShellRedirect
-    href={`${pathOf({ kind: "project", projectId, view: "home", workspaceId })}#${ROUTINES_ANCHOR}`}
+    href={`${pathOf({ kind: "project", projectId, view: "automation", workspaceId })}#${ROUTINES_ANCHOR}`}
   />
 );
 
@@ -244,7 +245,7 @@ export const LiveGoals = ({
   />
 );
 
-/** New Session, step 1: which of the Node's Projects. */
+/** New Session, step 1: which Node, where the host reaches more than one, then which of its Projects. */
 export const LiveNewSession = ({
   workspaceId,
 }: {
@@ -253,6 +254,7 @@ export const LiveNewSession = ({
   const projects = useProjects();
   return (
     <ViewPlaceholder
+      before={<NewSessionNode />}
       line={
         projects.length === 0
           ? "This Workspace has no Project yet: a Session starts in a Project."

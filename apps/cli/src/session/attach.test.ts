@@ -470,6 +470,48 @@ void test("session attach prints a command, a tool call and a file path as one l
   );
 });
 
+void test("session attach names an HTML page on one line and never prints its markup, and --json carries the part whole", async () => {
+  const page = {
+    file: {
+      byteLength: 13,
+      digest: `sha256:${"a".repeat(64)}`,
+      path: "reports/index.html",
+    },
+    html: "<p>a page</p>",
+    kind: "html",
+  } as const;
+  const inline = { html: "<script>alert(1)</script>", kind: "html" } as const;
+  const frames = [
+    attached("snapshot"),
+    forgedTurn(completed(2, "item_2", page), completed(3, "item_3", inline)),
+    synchronized(3),
+  ];
+  const text = await runAttach(
+    ["session", "attach", "session_cli", "--no-follow"],
+    [frames],
+  );
+  assert.equal(
+    text.stdout,
+    [
+      "## turn turn_01",
+      "html reports/index.html (13 bytes)",
+      "html page",
+      "",
+    ].join("\n"),
+  );
+  const json = await runAttach(
+    ["--json", "session", "attach", "session_cli", "--no-follow"],
+    [frames],
+  );
+  assert.deepEqual(
+    json.stdout
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as unknown),
+    frames,
+  );
+});
+
 void test("session attach prints initial text, deltas and completed text without a control, and prints each once", async () => {
   const message = { kind: "message", role: "assistant" } as const;
   const run = await runForged([

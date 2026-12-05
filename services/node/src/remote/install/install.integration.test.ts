@@ -120,18 +120,6 @@ const NEVER_PAUSED = () => join(home.home, "never-paused");
 const SYMBOLIC_LINK =
   "A path Maia manages is a symbolic link; Maia never follows one.";
 
-/**
- * A PATH as worker MCP pins it: every entry resolved through its links.
- * macOS reaches /tmp through one, and a merged-usr Linux (Ubuntu) makes /bin a
- * link to /usr/bin.
- */
-const canonicalPathList = async (list: string): Promise<string> => {
-  const entries = await Promise.all(
-    list.split(":").map((entry) => realpath(entry)),
-  );
-  return entries.join(":");
-};
-
 const artifactsWith = (helper: string, cli = CLI) =>
   Effect.all({
     agent: readAgentPackage(BUNDLE),
@@ -499,46 +487,47 @@ describe("remote install steps on a local host", () => {
     expect(await readdir(rootPath())).not.toContain(".install-lock");
   });
 
-  it("lets worker MCP launch the release's CLI from the unit's PATH alone", async () => {
-    const launch = await readFile(
-      join(first.release.directory, "launch"),
-      "utf8",
-    );
-    const unitPath = /^export PATH='(.+)'$/mu.exec(launch)?.[1] ?? "";
-    expect(unitPath.split(":")[0]).toBe(join(first.release.directory, "bin"));
-    // An executor's interpreter ahead of the runtime, as nvm's or
-    // ~/.local/bin's node is on a host: the CLI must not run on it.
+  it("lets worker MCP launch the release's own CLI on its runtime, whatever node or maia leads PATH", async () => {
+    // An executor's interpreter and a stale maia ahead of everything, as
+    // nvm's or ~/.local/bin's are on a host: the launch must use neither.
     const executors = join(home.home, "executor-bin");
     await mkdir(executors, { mode: 0o700 });
-    await writeFile(join(executors, "node"), "#!/bin/sh\nexit 70\n", {
-      mode: 0o700,
-    });
-    const [releaseBin, ...rest] = unitPath.split(":");
-    const path = [releaseBin, executors, ...rest].join(":");
+    await Promise.all(
+      ["node", "maia"].map((name) =>
+        writeFile(join(executors, name), "#!/bin/sh\nexit 70\n", {
+          mode: 0o700,
+        }),
+      ),
+    );
     const worktree = join(home.home, "worktree");
     await mkdir(join(worktree, "tmp"), { recursive: true });
+    const runtime = join(first.runtime.directory, "bin", "node");
     const workerLaunch = await Effect.runPromise(
       prepareWorkerMcp({
-        credential: {
-          ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-          ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
+        cli: {
+          entries: [join(first.release.directory, "maia.mjs")],
+          node: runtime,
         },
-        environment: { ["PATH"]: path },
+        credential: { credentialFile: "/c", origin: "http://127.0.0.1:1" },
         temporaryDirectory: join(worktree, "tmp"),
         worktree,
       }),
     );
     expect(workerLaunch.args.slice(3)).toEqual([
-      await canonicalPathList(path),
-      await realpath(first.release.cli.path),
+      await realpath(runtime),
+      await realpath(join(first.release.directory, "maia.mjs")),
       "mcp",
       "--worker",
+      "--credential-file",
+      "/c",
+      "--origin",
+      "http://127.0.0.1:1",
     ]);
     // The exact launch, asking the CLI its version instead of serving MCP.
     const version = await execute(
       workerLaunch.command,
       [...workerLaunch.args.slice(0, 5), "--json", "version"],
-      { env: {} },
+      { env: { ["PATH"]: `${executors}:/usr/bin:/bin` } },
     );
     expect(JSON.parse(version.stdout)).toMatchObject({
       result: { name: "maia", version: maiaVersion },

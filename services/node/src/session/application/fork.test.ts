@@ -1,9 +1,5 @@
 import { it as effectIt } from "@effect/vitest";
-import {
-  MAX_TURN_INPUT_BYTES,
-  type Session,
-  sessionSchema,
-} from "@maiaos/protocol";
+import { type Session, sessionSchema } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -15,78 +11,26 @@ import {
   testRegistration,
 } from "../../testing/executor-registry.js";
 
-import { FORK_HANDOFF_TURN_LIMIT, forkHandoff } from "./fork.js";
+import { forkDigest } from "./fork.js";
 import { forkBinding } from "./requests.js";
 
-const bytes = (text: string) => Buffer.byteLength(text, "utf8");
-const turn = (label: string, size = 20) => ({
-  inputText: `ask ${label}`,
-  responseText: `${label} `.repeat(size).trim(),
-});
+describe("fork digest", () => {
+  const bound = {
+    commandId: "command_fork",
+    expectedRevision: "3",
+    sessionId: "session_source",
+    turnId: "turn_two",
+  };
 
-describe("fork handoff", () => {
-  it("names the source and lists its turns oldest first", () => {
-    const text = forkHandoff("session_source", [turn("one"), turn("two")]);
+  it("binds whether the fork reruns its turn and the edited text", () => {
+    const digests = [
+      forkDigest("actor_a", bound),
+      forkDigest("actor_a", { ...bound, rerun: {} }),
+      forkDigest("actor_a", { ...bound, rerun: { text: "edited" } }),
+      forkDigest("actor_a", { ...bound, rerun: { text: "edited again" } }),
+    ];
 
-    expect(
-      text.startsWith("Context handoff from Session session_source."),
-    ).toBe(true);
-    expect(text).not.toContain("Truncated");
-    expect(text.indexOf("ask one")).toBeLessThan(text.indexOf("ask two"));
-    expect(text).toContain("User:\nask one\n\nAssistant:\none one");
-  });
-
-  it("keeps the newest text within one turn input and says it left older text out", () => {
-    const turns = Array.from({ length: 30 }, (_, index) =>
-      turn(`t${String(index)}`, 200),
-    );
-    const text = forkHandoff("session_source", turns);
-
-    expect(bytes(text)).toBeLessThanOrEqual(MAX_TURN_INPUT_BYTES);
-    expect(text).toContain(
-      "[Truncated to fit 16 KiB: older text is left out.]",
-    );
-    expect(text).toContain("ask t29");
-    expect(text).not.toContain("ask t0\n");
-    const kept = turns.filter(({ inputText }) =>
-      text.includes(`User:\n${inputText}\n\n`),
-    );
-    expect(kept.at(-1)).toBe(turns.at(-1));
-    expect(kept.length).toBeGreaterThan(1);
-    expect(kept).toEqual(turns.slice(-kept.length));
-  });
-
-  it("cuts a newest turn that alone exceeds the bound at a character boundary, keeping its end", () => {
-    const text = forkHandoff("session_source", [
-      { inputText: "short", responseText: `${"é".repeat(20_000)}the end` },
-    ]);
-
-    expect(bytes(text)).toBeLessThanOrEqual(MAX_TURN_INPUT_BYTES);
-    expect(text).toContain("Truncated");
-    expect(text.endsWith("the end")).toBe(true);
-    expect(text).not.toContain("�");
-  });
-
-  it("marks a source with more turns than a handoff reads", () => {
-    const turns = Array.from(
-      { length: FORK_HANDOFF_TURN_LIMIT + 1 },
-      (_, index) => turn(`n${String(index)}`, 1),
-    );
-    const text = forkHandoff("session_source", turns);
-
-    expect(text).toContain("Truncated");
-    expect(text).not.toContain("ask n0\n");
-    expect(text).toContain(`ask n${String(FORK_HANDOFF_TURN_LIMIT)}`);
-  });
-
-  it("holds the source ID and turn texts and nothing from the Node", () => {
-    const text = forkHandoff("session_source", [turn("one")]);
-
-    expect(text.split("\n\n")).toEqual([
-      "Context handoff from Session session_source. Its completed turns follow, oldest first. Continue from them.",
-      "User:\nask one",
-      "Assistant:\n" + turn("one").responseText,
-    ]);
+    expect(new Set(digests).size).toBe(4);
   });
 });
 

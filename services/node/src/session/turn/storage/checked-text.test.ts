@@ -49,12 +49,11 @@ describe("the declared-command guard (D-327, D-340)", () => {
     ).toEqual({
       code: SESSION_COMMAND_REFUSED_ERROR_CODE,
       message:
-        "/compact is a native command of the codex-cli executor: send it with session.command.send, not as a turn.",
+        "/compact is a command of the codex-cli executor: run it as a Session command, not as a message.",
     });
     expect(refusal(checkTurnText(TABLES, "codex-cli", "/login"))).toEqual({
       code: SESSION_COMMAND_REFUSED_ERROR_CODE,
-      message:
-        "/login is refused: it changes login, which Maia owns; use connection.login.start.",
+      message: "/login is refused: it changes login, which Maia owns.",
     });
   });
 

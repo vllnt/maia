@@ -119,11 +119,15 @@ export const writeClaudePidRecord = async (
 /**
  * A scripted `codex app-server`: answers `initialize`, `thread/list`,
  * `thread/read` and `thread/turns/list` (one item per turn page) from a JSON
- * file of threads and items, and logs each request.
+ * file of threads and items, and logs each request. Under a `CODEX_HOME`, as
+ * Codex does, it reads that account's own `threads.json` instead.
  */
 export const CODEX_DRIVER_SOURCE = `
 import { appendFileSync, readFileSync } from "node:fs";
-const [log, data] = process.argv.slice(2);
+import { join } from "node:path";
+const [log, defaultData] = process.argv.slice(2);
+const home = process.env.CODEX_HOME;
+const data = home === undefined ? defaultData : join(home, "threads.json");
 const { threads, items } = JSON.parse(readFileSync(data, "utf8"));
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 let buffer = "";

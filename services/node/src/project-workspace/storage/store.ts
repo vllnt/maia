@@ -38,6 +38,7 @@ import {
 import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { insertHomePage } from "../../project-page/index.js";
 import {
   makeNodeRuntimeError,
   NodeRuntimeError,
@@ -277,7 +278,7 @@ const requireRepositoryIdentityAvailable = (
   if (existing !== undefined) {
     throw makeNodeRuntimeError(
       "storage_conflict",
-      "The Git repository is already registered.",
+      "The Git repository is already registered as a Project; a worktree of it is a checkout of that Project, not a new one.",
     );
   }
 };
@@ -361,6 +362,7 @@ const insertRegisteredProject = (
   insertProjectRow(database, project, containerId);
 };
 
+/** A Project row and its Home Page, in the caller's transaction. */
 export const insertProjectRow = (
   database: DatabaseSync,
   raw: Project,
@@ -380,6 +382,7 @@ export const insertProjectRow = (
       project.updatedAt,
       containerId,
     );
+  insertHomePage(database, project.id, project.createdAt);
 };
 
 const repositoryLocationValues = (inspected: InspectedRepository) =>
@@ -675,6 +678,17 @@ const checkoutSelect = `SELECT checkout_id AS id, workspace_id AS workspaceId,
   dirty, ownership_kind AS ownershipKind, cleanup_policy AS cleanupPolicy,
   creation_receipt_id AS creationReceiptId, state, revision,
   created_at AS createdAt, updated_at AS updatedAt FROM workspace_checkouts`;
+
+/** The path key of every registered repository's root, as `repositoryPathKey` makes it. */
+export const listRepositoryRootKeys = (
+  database: DatabaseSync,
+): ReadonlySet<string> =>
+  new Set(
+    database
+      .prepare("SELECT root_path_key AS rootPathKey FROM repositories")
+      .all()
+      .map(({ rootPathKey }) => String(rootPathKey)),
+  );
 
 export const listProjects = (
   database: DatabaseSync,
@@ -1049,6 +1063,7 @@ export const attachWorkspaceRepository = (
 export const projectWorkspaceStoreInternals = {
   attachWorkspaceRepository,
   listProjects,
+  listRepositoryRootKeys,
   listWorkspaces,
   registerProject,
   showProject,

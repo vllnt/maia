@@ -5,6 +5,7 @@ import type { Session } from "@maiaos/sdk";
 import { describe, expect, it } from "vitest";
 
 import { entryOf } from "../testing/session-fixtures";
+import { RECOVERY_STOPPED } from "../words";
 
 import {
   bucketOf,
@@ -12,6 +13,7 @@ import {
   inputKindOf,
   markOf,
   reasonOf,
+  recoveryOf,
   type SessionAttention,
   type SessionStatus,
   statusOf,
@@ -219,6 +221,32 @@ describe("reasonOf", () => {
     expect(failureDetailOf(entryOf({ status: "idle" }))).toBeUndefined();
   });
 
+  it("names the model a provider refused, from the Session's own record", () => {
+    const refused = entryOf({
+      executor: {
+        connectionId: "connection_codex",
+        kind: "codex-cli",
+        model: "unserved-model-1",
+      },
+      failure: {
+        code: "model_rejected",
+        message: "The model provider does not serve model 'unserved-model-1'.",
+      },
+      state: "failed",
+    });
+    expect(reasonOf(refused)).toBe(
+      "Failed: the provider does not serve model 'unserved-model-1'",
+    );
+    expect(
+      reasonOf(
+        entryOf({
+          failure: { code: "model_rejected", message: "Refused." },
+          state: "failed",
+        }),
+      ),
+    ).toBe("Failed: the provider does not serve this model");
+  });
+
   it("falls back to words of its own when no error text is carried", () => {
     expect(reasonOf(entryOf({ status: "error" }))).toBe("Failed");
     expect(reasonOf(entryOf({ status: "working" }, "stalled"))).toBe(
@@ -228,6 +256,34 @@ describe("reasonOf", () => {
 
   it("gives no reason to a Session that needs no one", () => {
     expect(reasonOf(entryOf({ status: "idle" }))).toBeUndefined();
+  });
+});
+
+describe("a Session the Node recovers", () => {
+  const exhausted = {
+    code: "recovery_exhausted",
+    message: "The runtime kept ending before it was ready.",
+  };
+
+  it("works while the Node retries, though its status reads starting", () => {
+    const retrying = entryOf({ state: "recovering", status: "starting" });
+    expect(recoveryOf(retrying.session)).toBe("recovering");
+    expect(bucketOf(retrying)).toBe("working");
+    expect(reasonOf(retrying)).toBeUndefined();
+    expect(recoveryOf(entryOf({ status: "starting" }).session)).toBeUndefined();
+  });
+
+  it("needs you once the Node stopped retrying, and keeps the Node's words for the details", () => {
+    const stopped = entryOf({
+      recovery: exhausted,
+      state: "recovering",
+      status: "starting",
+    });
+    expect(recoveryOf(stopped.session)).toBe("stopped");
+    expect(markOf(stopped)).toBe("blocked");
+    expect(bucketOf(stopped)).toBe("needsYou");
+    expect(reasonOf(stopped)).toBe(RECOVERY_STOPPED);
+    expect(failureDetailOf(stopped)).toBe(exhausted.message);
   });
 });
 
