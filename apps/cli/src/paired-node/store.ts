@@ -79,32 +79,53 @@ const pathsOf = (directory: string, name: string) => ({
   record: join(directory, `${name}.json`),
 });
 
-const unreadable = (path: string) =>
+const unreadable = (name: string) =>
   invalid(
-    `${path} is not a paired Node file this user alone can read: remove the Node with 'maia node pair remove' and pair it again.`,
+    `The files of paired Node ${name} are not files this user alone can read: remove it with 'maia node pair remove ${name}' and pair it again.`,
   );
 
-/** A file this user owns, closed to other users, and small: anything else fails closed. */
-const readPrivateFile = (path: string) =>
+const FOLDER_REFUSED = invalid(
+  "This profile's folder of paired Nodes must be a folder of yours, not a link, closed to other users.",
+);
+
+/**
+ * `path` as `type`, never a link, owned by this user and closed to other
+ * users, or a failure: another user cannot swap in a file of their choice.
+ */
+const privateEntry = (path: string, type: "Directory" | "File") =>
   Effect.gen(function* () {
     const files = yield* FileSystem.FileSystem;
+    yield* Effect.flip(files.readLink(path));
     const info = yield* files.stat(path);
     const owner = Option.getOrUndefined(info.uid);
     if (
-      info.type !== "File" ||
+      info.type !== type ||
       (info.mode & GROUP_OR_OTHER_ACCESS) !== 0 ||
-      Number(info.size) > MAX_FILE_BYTES ||
+      (type === "File" && Number(info.size) > MAX_FILE_BYTES) ||
       (typeof process.getuid === "function" && owner !== process.getuid())
     )
       return yield* Effect.fail("unsafe");
-    return yield* files.readFileString(path);
-  }).pipe(Effect.mapError(() => unreadable(path)));
+  });
 
-const readRecord = (path: string) =>
-  readPrivateFile(path).pipe(
+/** A file of the paired Node `name`, read once `privateEntry` admits it. */
+const readPrivateFile = (path: string, name: string) =>
+  Effect.gen(function* () {
+    const files = yield* FileSystem.FileSystem;
+    yield* privateEntry(path, "File");
+    return yield* files.readFileString(path);
+  }).pipe(Effect.mapError(() => unreadable(name)));
+
+const readRecord = (path: string, name: string) =>
+  readPrivateFile(path, name).pipe(
     Effect.flatMap(decodeRecord),
     Effect.map(({ version: _version, ...node }): PairedNode => node),
-    Effect.mapError(() => unreadable(path)),
+    Effect.mapError(() => unreadable(name)),
+  );
+
+/** The profile's folder, once `privateEntry` admits it. */
+const checkedFolder = (directory: string) =>
+  privateEntry(directory, "Directory").pipe(
+    Effect.mapError(() => FOLDER_REFUSED),
   );
 
 const exists = (path: string) =>
@@ -123,10 +144,12 @@ export const readPairedNode = (
   FileSystem.FileSystem
 > =>
   Effect.gen(function* () {
-    const { record } = pathsOf(yield* directoryOf(profile), name);
+    const directory = yield* directoryOf(profile);
+    const { record } = pathsOf(directory, name);
     if (!REMOTE_NODE_NAME_PATTERN.test(name) || !(yield* exists(record)))
       return Option.none();
-    return Option.some(yield* readRecord(record));
+    yield* checkedFolder(directory);
+    return Option.some(yield* readRecord(record, name));
   });
 
 /** Every Node `profile` paired with, by name. */
@@ -141,16 +164,17 @@ export const listPairedNodes = (
     const files = yield* FileSystem.FileSystem;
     const directory = yield* directoryOf(profile);
     if (!(yield* exists(directory))) return [];
+    yield* checkedFolder(directory);
     const entries = yield* files
       .readDirectory(directory)
-      .pipe(Effect.mapError(() => unreadable(directory)));
+      .pipe(Effect.mapError(() => FOLDER_REFUSED));
     const names = entries
       .filter((entry) => entry.endsWith(".json"))
       .map((entry) => entry.slice(0, -".json".length))
       .filter((name) => REMOTE_NODE_NAME_PATTERN.test(name))
       .toSorted();
     return yield* Effect.forEach(names, (name) =>
-      readRecord(pathsOf(directory, name).record),
+      readRecord(pathsOf(directory, name).record, name),
     );
   });
 
@@ -162,16 +186,8 @@ const privateDirectory = (directory: string) =>
       mode: PRIVATE_DIRECTORY_MODE,
       recursive: true,
     });
-    const info = yield* files.stat(directory);
-    if ((info.mode & GROUP_OR_OTHER_ACCESS) !== 0)
-      return yield* Effect.fail("open to other users");
-  }).pipe(
-    Effect.mapError(() =>
-      invalid(
-        `${directory} must be a folder that belongs to you and is closed to other users.`,
-      ),
-    ),
-  );
+    yield* privateEntry(directory, "Directory");
+  }).pipe(Effect.mapError(() => FOLDER_REFUSED));
 
 export type PairedNodeAddition = {
   readonly clientId: string;
@@ -265,23 +281,39 @@ export const addPairedNode = (
     return node;
   });
 
+/** A file or a link, even a link to nothing, at `path`. */
+const present = (path: string) =>
+  Effect.gen(function* () {
+    const files = yield* FileSystem.FileSystem;
+    const link = yield* Effect.isSuccess(files.readLink(path));
+    return link || (yield* exists(path));
+  });
+
+/** What forgetting reports: the record, or the name alone when no readable record remained. */
+export type ForgottenNode = PairedNode | { readonly name: string };
+
 /**
  * Forgets the paired Node `name`: its record and credential leave this
- * machine. The pairing itself stays valid on that Node until a person there
- * revokes it or it expires.
+ * machine, even a record this user alone cannot read or a credential left
+ * without its record; a link goes, never its target. The pairing itself stays
+ * valid on that Node until a person there revokes it or it expires.
  */
 export const forgetPairedNode = (
   profile: string | undefined,
   name: string,
-): Effect.Effect<PairedNode, MaiaClientError, FileSystem.FileSystem> =>
+): Effect.Effect<ForgottenNode, MaiaClientError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const files = yield* FileSystem.FileSystem;
-    const paths = pathsOf(yield* directoryOf(profile), name);
-    const node = yield* readPairedNode(profile, name);
-    if (Option.isNone(node))
+    const directory = yield* directoryOf(profile);
+    const paths = pathsOf(directory, name);
+    const found = REMOTE_NODE_NAME_PATTERN.test(name)
+      ? yield* Effect.forEach([paths.credential, paths.record], present)
+      : [];
+    if (!found.includes(true))
       return yield* Effect.fail(
         invalid(`No Node is paired as ${name}; see maia node list.`),
       );
+    const node = yield* Effect.option(readPairedNode(profile, name));
     yield* Effect.forEach([paths.credential, paths.record], (path) =>
       files.remove(path, { force: true }),
     ).pipe(
@@ -289,7 +321,17 @@ export const forgetPairedNode = (
         invalid(`${name} could not be forgotten: its files stay in place.`),
       ),
     );
-    return node.value;
+    return Option.getOrUndefined(Option.flatten(node)) ?? { name };
+  });
+
+/** A paired Node that gave no answer: the CLI reports it as that Node's, never as this machine's. */
+const unanswered = (name: string, origin: string) =>
+  new MaiaClientError("transport_failure", "the paired Node did not answer", {
+    remoteError: {
+      code: "node_unavailable",
+      message: `Paired Node ${name} did not answer at ${origin}.`,
+      retryable: true,
+    },
   });
 
 /** A connection is a coordinator's when it carries the mark; a paired credential acts for the person who paired it. */
@@ -304,6 +346,17 @@ const coordinatorDenied = (name: string) =>
         retryable: false,
       },
     },
+  );
+
+/** The connection to `node` with `credential`; an error the Node did not send is the Node's silence. */
+const connectAs = ({ name, origin }: PairedNode, credential: string) =>
+  Effect.promise(() => import("@maiaos/sdk/node/effect")).pipe(
+    Effect.flatMap((sdk) =>
+      sdk.connectPairedNodeApiEffect({ credential, origin }),
+    ),
+    Effect.mapError((error) =>
+      error.remoteError === undefined ? unanswered(name, origin) : error,
+    ),
   );
 
 /**
@@ -329,12 +382,6 @@ export const connectPairedNode = (input: {
       yield* directoryOf(input.profile),
       input.name,
     );
-    const secret = (yield* readPrivateFile(credential)).trim();
-    const sdk = yield* Effect.promise(() => import("@maiaos/sdk/node/effect"));
-    return Option.some(
-      yield* sdk.connectPairedNodeApiEffect({
-        credential: secret,
-        origin: node.value.origin,
-      }),
-    );
+    const secret = (yield* readPrivateFile(credential, input.name)).trim();
+    return Option.some(yield* connectAs(node.value, secret));
   });

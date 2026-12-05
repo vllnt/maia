@@ -27,9 +27,10 @@ import {
   runTwoPhase,
   TWO_PHASE_FLAGS,
 } from "../command-line/two-phase/index.js";
-import type { CliNodeResult } from "../local-node/index.js";
+import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
 import { commandIdentifier } from "../local-node/index.js";
 import type {
+  ForgottenNode,
   PairedNode,
   PairedNodeCliDependencies,
 } from "../paired-node/index.js";
@@ -44,7 +45,14 @@ import {
 /** What the pairing leaves need of the CLI's context, kept structural so this file stays out of the command-tree cycle. */
 type CommandContext = OutputContext & {
   readonly dependencies: Partial<PairedNodeCliDependencies> &
-    PairingCliDependencies;
+    PairingCliDependencies & {
+      /** The Nodes registered over SSH, whose names a paired Node may not take. */
+      readonly listRemoteNodes?: (
+        input: Record<string, never>,
+      ) => CliNodeEffect<{
+        readonly nodes: readonly { readonly name: string }[];
+      }>;
+    };
 };
 
 type CommandEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
@@ -262,6 +270,15 @@ const pairedText = (node: PairedNode): string =>
     ],
   ]);
 
+/** Whether a Node registered over SSH holds `name`; a registry this machine cannot read leaves the clash to the reads of every Node, which refuse it. */
+const registeredAs = (context: CommandContext, name: string) =>
+  Effect.gen(function* () {
+    const { listRemoteNodes } = context.dependencies;
+    if (listRemoteNodes === undefined) return false;
+    const listed = yield* listRemoteNodes({});
+    return listed.ok && listed.value.nodes.some((node) => node.name === name);
+  });
+
 /** Redeems into this profile's paired Nodes, where `--node <name>` finds the Node. */
 const redeemAsNode = (
   context: CommandContext,
@@ -271,6 +288,10 @@ const redeemAsNode = (
   Effect.gen(function* () {
     const { addPairedNode } = context.dependencies;
     if (addPairedNode === undefined) return yield* missingStore();
+    if (yield* registeredAs(context, name))
+      return yield* new CliArgumentError(
+        `A Node registered over SSH is named ${name}: pair this one under another name, or remove that one first with 'maia node remove ${name}'.`,
+      );
     const result = yield* addPairedNode({
       clientId,
       code,
@@ -319,8 +340,10 @@ export const runPairRedeem = (
     );
   });
 
-const removedText = (node: PairedNode): string =>
-  `Removed ${node.name} from this machine. Pairing ${node.pairingId} stays valid on that Node until ${node.expiresAt}: a person there revokes it with 'maia node pair revoke ${node.pairingId}'.\n`;
+const removedText = (node: ForgottenNode): string =>
+  "pairingId" in node
+    ? `Removed ${node.name} from this machine. Pairing ${node.pairingId} stays valid on that Node until ${node.expiresAt}: a person there revokes it with 'maia node pair revoke ${node.pairingId}'.\n`
+    : `Removed ${node.name} from this machine. Its record could not be read: a person on that Node finds the pairing with 'maia node pair list' and revokes it.\n`;
 
 /** `maia node pair remove <name>`: this machine drops a paired Node's record and credential. */
 export const runPairRemove = (

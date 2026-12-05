@@ -17,6 +17,7 @@ import {
   addPairedNode,
   connectPairedNode,
   forgetPairedNode,
+  type ForgottenNode,
   listPairedNodes,
   type PairedNode,
   type PairedNodeAddition,
@@ -67,7 +68,7 @@ export const makePairedNodeClient = (profile: string | undefined) => ({
         ...(profile === undefined ? {} : { profile }),
       }),
     ),
-  forgetPairedNode: (name: string): CliNodeEffect<PairedNode> =>
+  forgetPairedNode: (name: string): CliNodeEffect<ForgottenNode> =>
     asResult(forgetPairedNode(profile, name)),
   listPairedNodes: (): CliNodeEffect<readonly PairedNode[]> =>
     asResult(listPairedNodes(profile)),

@@ -4,4 +4,4 @@ export {
   pairedOr,
   pairingErrorOf,
 } from "./client.js";
-export type { PairedNode } from "./store.js";
+export type { ForgottenNode, PairedNode } from "./store.js";

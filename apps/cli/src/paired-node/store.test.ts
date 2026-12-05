@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { chmod, mkdir, readdir, stat, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  readdir,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 
@@ -115,6 +123,7 @@ void test("a record other users can read fails closed, and so does a coordinator
   const open = await failure(readPairedNode("open", "studio"));
   assert.ok(open instanceof MaiaClientError);
   assert.equal(open.code, "invalid_request");
+  assert.equal(open.message.includes(home), false);
   await seed("marked");
   const marked = await failure(
     connectPairedNode({ coordinator: true, name: "studio", profile: "marked" }),
@@ -130,4 +139,65 @@ void test("forget removes the record and the credential, and refuses a name neve
   const unknown = await failure(forgetPairedNode("gone", "studio"));
   assert.ok(unknown instanceof MaiaClientError);
   assert.equal(unknown.code, "invalid_request");
+});
+
+/** A file of this user's own, closed to others, outside the paired folder. */
+const ownFile = async (name: string, text: string) => {
+  const path = join(home, name);
+  await writeFile(path, text, { mode: 0o600 });
+  return path;
+};
+
+void test("a linked credential or record, or a folder other users can reach, fails closed on every read", async () => {
+  const linked = await seed("linked");
+  await rm(join(linked, "studio.credential"));
+  await symlink(
+    await ownFile("key", `${"k".repeat(43)}\n`),
+    join(linked, "studio.credential"),
+  );
+  const credential = await failure(
+    connectPairedNode({
+      coordinator: false,
+      name: "studio",
+      profile: "linked",
+    }),
+  );
+  assert.ok(credential instanceof MaiaClientError);
+  assert.equal(credential.code, "invalid_request");
+  const record = await seed("linked-record");
+  await rm(join(record, "studio.json"));
+  await symlink(
+    await ownFile("record.json", JSON.stringify({ ...RECORD, version: 1 })),
+    join(record, "studio.json"),
+  );
+  const read = await failure(readPairedNode("linked-record", "studio"));
+  assert.ok(read instanceof MaiaClientError);
+  await chmod(await seed("open-folder"), 0o755);
+  const listed = await failure(listPairedNodes("open-folder"));
+  assert.ok(listed instanceof MaiaClientError);
+  assert.equal(listed.message.includes(home), false);
+});
+
+void test("a paired Node that does not answer fails as that Node, never as this machine's", async () => {
+  await seed("down");
+  const down = await failure(
+    connectPairedNode({ coordinator: false, name: "studio", profile: "down" }),
+  );
+  assert.ok(down instanceof MaiaClientError);
+  assert.equal(down.remoteError?.code, "node_unavailable");
+  assert.match(down.remoteError?.message ?? "", /studio/u);
+});
+
+void test("forget removes a record other users can read, and a credential left without its record", async () => {
+  const open = await seed("open-forget", 0o644);
+  assert.deepEqual(await run(forgetPairedNode("open-forget", "studio")), {
+    name: "studio",
+  });
+  assert.deepEqual(await readdir(open), []);
+  const lone = await seed("lone");
+  await rm(join(lone, "studio.json"));
+  assert.deepEqual(await run(forgetPairedNode("lone", "studio")), {
+    name: "studio",
+  });
+  assert.deepEqual(await readdir(lone), []);
 });
