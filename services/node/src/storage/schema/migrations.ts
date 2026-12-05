@@ -156,6 +156,7 @@ import {
   migrationOneHundredTwentyEightSql,
   migrationOneHundredTwentyFiveSql,
   migrationOneHundredTwentyFourSql,
+  migrationOneHundredTwentyNineSql,
   migrationOneHundredTwentyOneSql,
   migrationOneHundredTwentySevenSql,
   migrationOneHundredTwentySixSql,
@@ -163,6 +164,7 @@ import {
   migrationOneHundredTwentyThreeSql,
   migrationOneHundredTwentyTwoSql,
 } from "../migrations/v120-v129/index.js";
+import { migrationOneHundredThirtySql } from "../migrations/v130-v139/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1585,6 +1587,18 @@ const migrations: readonly Migration[] = [
     name: "session-pins",
     sql: migrationOneHundredTwentyEightSql,
     version: 128,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredTwentyNineSql),
+    name: "session-turn-native-ids",
+    sql: migrationOneHundredTwentyNineSql,
+    version: 129,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtySql),
+    name: "session-search-index",
+    sql: migrationOneHundredThirtySql,
+    version: 130,
   },
 ];
 

@@ -194,6 +194,36 @@ export const eventAppendSamples = (context) => {
   });
 };
 
+/** THREAD-SEARCH: 5,000 turns over 200 Sessions on a file database, searched cold and warm. @param {RunContext} context @returns {ReadonlyArray<Sample>} */
+export const sessionSearchSamples = (context) => {
+  const run = nodeVitest(context, {
+    environment: { ["MAIA_NODE_RUN_SESSION_SEARCH_BENCHMARK"]: "1" },
+    name: "Session search speed",
+    scope: "src/session/storage/search",
+  });
+  const line =
+    run.status === 0
+      ? jsonLines(run.output).find((entry) => typeof entry.turns === "number")
+      : undefined;
+  /** @type {ReadonlyArray<readonly [string, string]>} */
+  const measures = [
+    ["session.search.warm.p95.ms", "warmP95Ms"],
+    ["session.search.cold.p95.ms", "coldP95Ms"],
+    ["session.search.index.bytes", "indexBytes"],
+  ];
+  return measures.map(([metric, field]) => {
+    const value = line?.[field];
+    return typeof value === "number"
+      ? { metric, value }
+      : unavailable(
+          metric,
+          run.status === 0
+            ? `the benchmark printed no ${field}: ${lastLine(run.output)}`
+            : `the benchmark exited ${String(run.status)}: ${lastLine(run.output)}`,
+        );
+  });
+};
+
 /** The largest of the numbers a benchmark line holds at these paths. @param {Record<string, unknown>} line @param {ReadonlyArray<ReadonlyArray<string>>} paths */
 const largest = (line, paths) => {
   /** @type {ReadonlyArray<unknown>} */

@@ -1,7 +1,7 @@
-import { CornerDownLeft, Square, X } from "lucide-react";
+import { CornerDownLeft, Square } from "lucide-react";
 import type { ReactNode } from "react";
 
-import type { QueuedMessage, SendMode } from "../..";
+import type { SendMode } from "../..";
 
 import { type ComposerAction, textToSend } from "./send-intent";
 
@@ -179,59 +179,3 @@ export const SendControls = ({
     />
   </>
 );
-
-/** One queued message's row: its text and Remove, or why the Node did not remove it. */
-export type QueuedRow = QueuedMessage & {
-  /** The Node's words when it did not remove the message. */
-  readonly problem?: string;
-  /** A removal is on its way. */
-  readonly removing?: boolean;
-};
-
-/** The messages waiting behind the running turn, over the composer, each with Remove. */
-export const QueuedList = ({
-  onRemove,
-  rows,
-}: {
-  readonly onRemove?: (id: string) => void;
-  readonly rows: readonly QueuedRow[];
-}) =>
-  rows.length === 0 ? null : (
-    <ol
-      aria-label={`${String(rows.length)} queued`}
-      className="m-0 flex list-none flex-col gap-y-1 p-0"
-    >
-      {rows.map((row) => (
-        <li
-          className="flex min-w-0 items-center gap-x-2 rounded-[var(--radius-control)] border border-[oklch(var(--shell-composer-border))] px-2.5 py-1 text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]"
-          key={row.id}
-        >
-          <span className="shrink-0 font-[var(--shell-fw-medium)]">Queued</span>
-          <span className="min-w-0 flex-1 truncate text-[oklch(var(--shell-text-primary))]">
-            {row.text}
-          </span>
-          {row.problem === undefined ? null : (
-            <span
-              className="shrink-0 text-[oklch(var(--status-failed))]"
-              role="alert"
-            >
-              {row.problem}
-            </span>
-          )}
-          {onRemove === undefined ? null : (
-            <button
-              aria-label={`Remove queued message: ${row.text}`}
-              className="grid size-6 shrink-0 place-items-center rounded-[var(--radius-control)] outline-none enabled:hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] disabled:opacity-50"
-              disabled={row.removing === true}
-              onClick={() => {
-                onRemove(row.id);
-              }}
-              type="button"
-            >
-              <X aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.5} />
-            </button>
-          )}
-        </li>
-      ))}
-    </ol>
-  );

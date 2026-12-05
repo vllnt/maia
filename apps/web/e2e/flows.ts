@@ -173,7 +173,12 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     id: "launcher",
-    operations: ["agents.list", "project.list", "session.list"],
+    operations: [
+      "agents.list",
+      "project.list",
+      "session.list",
+      "session.search",
+    ],
     routeKinds: ["workspace", "project", "session", "agent"],
     title:
       "The Cmd+K launcher searches and jumps to a Project, Session or Agent",
@@ -254,15 +259,24 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     id: "session-send",
-    operations: [
-      "turn.attachment.policy",
-      "turn.cancel",
-      "turn.queue.list",
-      "turn.send",
-    ],
+    operations: ["turn.attachment.policy", "turn.queue.list", "turn.send"],
     routeKinds: ["session"],
     title:
       "The composer sends a turn; a refused send keeps its words and retries",
+    userFlow: "F4",
+  }),
+  shell({
+    id: "session-queue",
+    operations: [
+      "turn.cancel",
+      "turn.queue.edit",
+      "turn.queue.list",
+      "turn.queue.promote",
+      "turn.show",
+    ],
+    routeKinds: ["session"],
+    title:
+      "A message queued behind the running turn is edited, sent now or removed",
     userFlow: "F4",
   }),
   shell({

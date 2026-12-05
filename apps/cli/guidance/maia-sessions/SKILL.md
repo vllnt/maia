@@ -53,6 +53,7 @@ filters to Sessions that need attention.
 These work from a source build only. Use them when the caller accepts that.
 
 ```sh
+maia --json session search <query> --project <project-id> --limit 10
 maia --json session placement show --harness <executor-id>
 maia --json session defaults show --project <project-id>
 maia --json session spawn <session-id> --harness <executor-id> --workspace <workspace-id> --to-node <name> --yes
