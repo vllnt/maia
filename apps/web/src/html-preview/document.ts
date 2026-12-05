@@ -77,8 +77,10 @@ export const pageFrame = (
  * asks (`hello`), so a page that started listening late still hears it. It
  * takes one `render` message from that page and from no other window, and
  * puts that HTML in a sandboxed frame of its own (`pageFrame`), which fills
- * this document. It tells the app when the page `left`, and from the page it
- * passes on a height and nothing else.
+ * this document. A `render` that says `scripts: false` gets a frame with an
+ * empty sandbox, which runs no script, and the page starts with the doctype
+ * alone. It tells the app when the page `left`, and from the page it passes
+ * on a height and nothing else.
  */
 export const startFrame = (
   { names, pageStart, sandbox }: Setup,
@@ -102,7 +104,9 @@ export const startFrame = (
     if (data.type === names.hello) say({ type: names.ready });
     if (data.type !== names.render || inner.isConnected) return;
     if (!("html" in data) || typeof data.html !== "string") return;
-    inner.srcdoc = `${pageStart}${data.html}`;
+    const scripts = !("scripts" in data) || data.scripts !== false;
+    if (!scripts) inner.setAttribute("sandbox", "");
+    inner.srcdoc = `${scripts ? pageStart : "<!doctype html>"}${data.html}`;
     globalThis.document.body.append(inner);
   };
   globalThis.addEventListener("message", hear);

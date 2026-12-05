@@ -16,6 +16,8 @@ type FrameProps = {
   readonly html: string;
   /** What takes the frame's place once its page left the preview. */
   readonly left: ReactNode;
+  /** `false` puts the page in a frame that runs no script; it then reports no height and keeps the first one. */
+  readonly scripts?: false;
   /** What a host that runs no frame shows in its place. */
   readonly unavailable: ReactNode;
 };
@@ -35,21 +37,29 @@ const FRAME = "block w-full border-0 bg-white";
  * One load of the frame: its state lasts as long as its HTML does. A frame
  * whose page left goes out of the page, and with it whatever took its place.
  */
-const LoadedFrame = ({ fill = false, html, left, unavailable }: FrameProps) => {
+const LoadedFrame = ({
+  fill = false,
+  html,
+  left,
+  scripts,
+  unavailable,
+}: FrameProps) => {
   const frame = useRef<HTMLIFrameElement>(null);
   const [state, dispatch] = useReducer(frameReducer, LOADING);
   useEffect(() => {
     const element = frame.current;
     if (element === null) return;
     const fiber = Effect.runFork(
-      followFrame(element, html, dispatch).pipe(
-        Effect.provide(browserPreviewPage),
-      ),
+      followFrame(
+        element,
+        scripts === false ? { html, scripts } : { html },
+        dispatch,
+      ).pipe(Effect.provide(browserPreviewPage)),
     );
     return () => {
       Effect.runFork(Fiber.interrupt(fiber));
     };
-  }, [html]);
+  }, [html, scripts]);
   if (state.kind === "left") return left;
   const off = state.kind === "unavailable";
   const height =

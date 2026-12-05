@@ -8,6 +8,7 @@ export {
   workspaceOf,
 } from "./data";
 export type {
+  AttachedFile,
   AttachmentPolicy,
   AttachmentPort,
   AttachmentUpload,
@@ -15,6 +16,7 @@ export type {
   PausePreview,
   QueuedChange,
   QueuePort,
+  ReadAttachedFile,
   ReadFiles,
   ReleaseChannel,
   Route,
@@ -35,6 +37,7 @@ export type {
   AgentState,
   AgentWaiting,
   AnswerOption,
+  AttachedFileRef,
   AvatarTone,
   ChildSessionRef,
   ConversationMessage,

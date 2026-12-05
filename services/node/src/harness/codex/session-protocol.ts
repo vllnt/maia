@@ -1,6 +1,10 @@
-import type { FailureDetail } from "@maiaos/protocol";
+import { type FailureDetail, isTextTurnAttachment } from "@maiaos/protocol";
 import { Effect, Schema } from "effect";
 
+import {
+  type AttachedFile,
+  attachmentText,
+} from "../../attachment-text/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -173,22 +177,25 @@ export const codexHostThreadId = (
       );
 };
 
+/** One attached file as Codex input: an image as a data URL, a page or drawing as its text under a header. */
+const codexAttachmentInput = (attachment: AttachedFile) =>
+  isTextTurnAttachment(attachment.mediaType)
+    ? { text: attachmentText(attachment), type: "text" }
+    : {
+        type: "image",
+        url: `data:${attachment.mediaType};base64,${Buffer.from(attachment.content).toString("base64")}`,
+      };
+
 /**
- * The `turn/start` input of one turn: the text, then each attached file as an
- * image data URL in the order the turn lists them.
+ * The `turn/start` input of one turn: the text, then each attached file in
+ * the order the turn lists them.
  */
 export const codexTurnInput = (
   message: string,
-  attachments: readonly {
-    readonly content: Uint8Array;
-    readonly mediaType: string;
-  }[] = [],
+  attachments: readonly AttachedFile[] = [],
 ) => [
   { text: message, type: "text" },
-  ...attachments.map(({ content, mediaType }) => ({
-    type: "image",
-    url: `data:${mediaType};base64,${Buffer.from(content).toString("base64")}`,
-  })),
+  ...attachments.map(codexAttachmentInput),
 ];
 
 export const startedCodexTurn = (result: unknown) =>

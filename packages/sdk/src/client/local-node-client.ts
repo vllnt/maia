@@ -143,6 +143,8 @@ import type {
   TerminalShowResult,
   TurnAttachmentPolicyParameters,
   TurnAttachmentPolicyResult,
+  TurnAttachmentReadParameters,
+  TurnAttachmentReadResult,
   TurnCancelParameters,
   TurnCancelResult,
   TurnInterruptParameters,
@@ -481,6 +483,11 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: TerminalReadParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<TerminalReadResult>;
+    /** One file a turn of the Session carried, by the digest of its bytes: its record and its bytes as base64. */
+    readonly readTurnAttachment: (
+      parameters: TurnAttachmentReadParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<TurnAttachmentReadResult>;
     readonly reconcileExecutionWorktree: (
       parameters: ExecutionWorktreeReconcileParameters,
       options: LocalNodeRequestOptions,

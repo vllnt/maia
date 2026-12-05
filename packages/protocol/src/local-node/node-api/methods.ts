@@ -332,6 +332,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "terminal.session.signal",
   "terminal.show",
   "turn.attachment.policy",
+  "turn.attachment.read",
   "turn.cancel",
   "turn.interrupt",
   "turn.queue.edit",

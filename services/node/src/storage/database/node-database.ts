@@ -320,11 +320,13 @@ import {
   listCompletedTurns,
   listManagedPiHistory,
   markTurnRunning,
+  type PreparedTurnAttachment,
   prepareTurnInterrupt,
   type PromotedTurn,
   promoteQueuedTurn,
   readForkTurn,
   readRerunTurn,
+  readSessionAttachment,
   readTurnAttachmentContent,
   readTurnInterrupt,
   readTurnQueue,
@@ -819,6 +821,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
     readonly readRerunTurn: (
       input: Parameters<typeof readRerunTurn>[1],
     ) => Effect.Effect<ReturnType<typeof readRerunTurn>, NodeRuntimeError>;
+    readonly readSessionAttachment: (
+      sessionId: string,
+      sha256: string,
+    ) => Effect.Effect<PreparedTurnAttachment, NodeRuntimeError>;
     /** What a create that names no selection takes: the Project of a directory and the person's last-used executor there. */
     readonly readSessionDefaults: (
       input: Parameters<typeof readSessionDefaults>[1],
@@ -1838,6 +1844,7 @@ type SessionLedgerOperations = Pick<
   | "readForkTurn"
   | "readPlacement"
   | "readRerunTurn"
+  | "readSessionAttachment"
   | "readSessionDefaults"
   | "readSessionIdentity"
   | "requireSuccessorStart"
@@ -1878,6 +1885,12 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
     wrapSessionRead(() => showSession(database, sessionId)),
   showTurn: (turnId: string) =>
     wrapSessionRead(() => showTurn(database, turnId)),
+});
+
+/** A file a turn of the Session carried, by the digest of its bytes (HTML-ATTACH). */
+const makeSessionAttachmentOperations = (database: DatabaseSync) => ({
+  readSessionAttachment: (sessionId: string, sha256: string) =>
+    wrapSessionRead(() => readSessionAttachment(database, sessionId, sha256)),
 });
 
 /** The full-text search over Session titles and turn text (THREAD-SEARCH). */
@@ -1966,6 +1979,7 @@ const makeSessionLedgerOperations: (
 ) => ({
   ...makeSessionMailboxDatabaseOperations(database, semaphore),
   ...makeSessionLedgerReadOperations(database),
+  ...makeSessionAttachmentOperations(database),
   ...makeSessionSearchOperations(database),
   checkTurnSend: makeTurnSendCheck(database, semaphore),
   createSession: (input) =>

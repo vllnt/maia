@@ -621,6 +621,7 @@ import type {
 } from "../terminal/index.js";
 import type {
   TurnAttachmentPolicyParameters,
+  TurnAttachmentReadParameters,
   TurnCancelParameters,
   TurnInterruptParameters,
   TurnQueueEditParameters,
@@ -676,12 +677,6 @@ import {
   nodeApiConnectionDescriptorEffectSchema,
   nodeApiEndpointEffectSchema,
   nodeApiLoopbackEndpointEffectSchema,
-  nodeApiObservationCheckpointEffectSchema,
-  nodeApiObservationFrameEffectSchema,
-  nodeApiObservationRecordEffectSchema,
-  nodeApiObservationScopeEffectSchema,
-  nodeApiObservationSubscribeEffectSchema,
-  nodeApiObservedAggregateEffectSchema,
   nodeApiReadyRecordEffectSchema,
   receiptListParametersEffectSchema,
 } from "./effect-schema.js";
@@ -1335,6 +1330,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"terminal.session.signal", LiveTerminalSignalParameters>
   | LocalNodeRequest<"terminal.show", TerminalShowParameters>
   | LocalNodeRequest<"turn.attachment.policy", TurnAttachmentPolicyParameters>
+  | LocalNodeRequest<"turn.attachment.read", TurnAttachmentReadParameters>
   | LocalNodeRequest<"turn.cancel", TurnCancelParameters>
   | LocalNodeRequest<"turn.interrupt", TurnInterruptParameters>
   | LocalNodeRequest<"turn.queue.edit", TurnQueueEditParameters>
@@ -1801,48 +1797,6 @@ export const nodeApiHttpResponseSchema: RuntimeSchema<NodeApiHttpResponse> =
 export type NodeApiInvocationAuthentication = LocalNodeInvocationAuthentication;
 export const nodeApiInvocationAuthenticationSchema: RuntimeSchema<NodeApiInvocationAuthentication> =
   localNodeInvocationAuthenticationSchema;
-
-export const nodeApiObservationScopeSchema = makeEffectRuntimeSchema(
-  nodeApiObservationScopeEffectSchema,
-);
-export type NodeApiObservationScope = InferRuntimeSchema<
-  typeof nodeApiObservationScopeSchema
->;
-
-export const nodeApiObservationSubscribeSchema = makeEffectRuntimeSchema(
-  nodeApiObservationSubscribeEffectSchema,
-);
-export type NodeApiObservationSubscribe = InferRuntimeSchema<
-  typeof nodeApiObservationSubscribeSchema
->;
-
-export const nodeApiObservedAggregateSchema = makeEffectRuntimeSchema(
-  nodeApiObservedAggregateEffectSchema,
-);
-export type NodeApiObservedAggregate = InferRuntimeSchema<
-  typeof nodeApiObservedAggregateSchema
->;
-
-export const nodeApiObservationRecordSchema = makeEffectRuntimeSchema(
-  nodeApiObservationRecordEffectSchema,
-);
-export type NodeApiObservationRecord = InferRuntimeSchema<
-  typeof nodeApiObservationRecordSchema
->;
-
-export const nodeApiObservationCheckpointSchema = makeEffectRuntimeSchema(
-  nodeApiObservationCheckpointEffectSchema,
-);
-export type NodeApiObservationCheckpoint = InferRuntimeSchema<
-  typeof nodeApiObservationCheckpointSchema
->;
-
-export const nodeApiObservationFrameSchema = makeEffectRuntimeSchema(
-  nodeApiObservationFrameEffectSchema,
-);
-export type NodeApiObservationFrame = InferRuntimeSchema<
-  typeof nodeApiObservationFrameSchema
->;
 
 export {
   MAX_NODE_API_OBSERVATION_BATCH_RECORDS,

@@ -133,14 +133,16 @@ const maximumGraphBytes = 2_194_474 + 8 * 1024;
  * scope (entry and contract) adds two more to both, measured (241 and 208).
  * The Session mailbox scope (entry and policy) adds two more to both,
  * measured (243 and 210): its schemas left the Session schema file at its
- * size limit.
+ * size limit. The Node API observation schemas leave the local Node contract
+ * at its size limit for the turn attachment read, one more file on the
+ * package entry, measured (244 and 210).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 243,
+      ["."]: 244,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,

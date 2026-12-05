@@ -163,6 +163,21 @@ describe("the frame document", () => {
     expect(inner.element.title).toBe("Page");
   });
 
+  it("puts a page sent with scripts off in a frame with an empty sandbox, under the doctype alone", () => {
+    const { appended, inner, send } = frameOf();
+    send({ html: "<p>file</p>", scripts: false, type: MESSAGE.render });
+    expect(appended).toEqual([inner.element]);
+    expect(inner.element.srcdoc).toBe("<!doctype html><p>file</p>");
+    expect(inner.element.attributes).toEqual({ sandbox: "" });
+  });
+
+  it("keeps scripts on for any value of scripts but false", () => {
+    const { inner, send } = frameOf();
+    send({ html: "<p>page</p>", scripts: "false", type: MESSAGE.render });
+    expect(inner.element.attributes).toEqual({ sandbox: "allow-scripts" });
+    expect(inner.element.srcdoc).toBe(`${PAGE_START}<p>page</p>`);
+  });
+
   it("passes on the height its page reports, and nothing else its page says", () => {
     const { page, posts, send } = frameOf();
     send(300.5, page);
