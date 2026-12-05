@@ -36,4 +36,8 @@ export {
   runSessionWait,
 } from "./commands.js";
 export { runSessionGitStatus } from "./git-status.js";
-export { runSessionPin, runSessionRename } from "./marks/index.js";
+export {
+  runSessionPin,
+  runSessionRename,
+  runSessionUnarchive,
+} from "./marks/index.js";

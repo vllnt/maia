@@ -890,6 +890,7 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.setup.confirm",
     "session.rename",
     "session.pin",
+    "session.unarchive",
     "session.git.status",
     "turn.steer.preview",
     "turn.steer.confirm",

@@ -1,0 +1,29 @@
+{
+  "schema": "maia.desktop-channels/v1",
+  "channels": [
+    {
+      "channel": "stable",
+      "productName": "Maia",
+      "identifier": "dev.maia.desktop",
+      "profile": "default",
+      "home": ".maia",
+      "icons": "icons"
+    },
+    {
+      "channel": "nightly",
+      "productName": "Maia Nightly",
+      "identifier": "dev.maia.desktop.nightly",
+      "profile": "nightly",
+      "home": ".maia-nightly",
+      "icons": "icons/nightly"
+    },
+    {
+      "channel": "dev",
+      "productName": "Maia Dev",
+      "identifier": "dev.maia.desktop.dev",
+      "profile": "dev",
+      "home": ".maia-dev",
+      "icons": "icons/dev"
+    }
+  ]
+}

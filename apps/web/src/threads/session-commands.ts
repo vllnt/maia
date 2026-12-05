@@ -74,6 +74,21 @@ export const archiveCurrent = (sessionId: string) =>
 export const renameCurrent = (sessionId: string, title: string) =>
   atCurrent(sessionId, "renamed", (target) => renameSession(target, title));
 
+/**
+ * Restores an archived Session (`session.unarchive`) at the revision the Node
+ * holds now: it comes back stopped, with its worktree while the Node keeps it.
+ */
+export const unarchiveCurrent = (sessionId: string) =>
+  atCurrent(sessionId, "restored", ({ revision }) =>
+    writeNode((client, { commandId, options }) =>
+      client.call(
+        "session.unarchive",
+        { commandId, expectedRevision: revision, sessionId },
+        options,
+      ),
+    ),
+  );
+
 /** Pins or unpins a Session (`session.pin`) at the revision the Node holds now. */
 export const pinCurrent = (sessionId: string, pinned: boolean) =>
   atCurrent(sessionId, pinned ? "pinned" : "unpinned", ({ revision }) =>

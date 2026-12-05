@@ -556,6 +556,7 @@ import type {
   SessionStopParameters,
   SessionSwitchConfirmParameters,
   SessionSwitchPreviewParameters,
+  SessionUnarchiveParameters,
   SessionWaitParameters,
 } from "../session/index.js";
 import type {
@@ -1269,6 +1270,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.switch.confirm", SessionSwitchConfirmParameters>
   | LocalNodeRequest<"session.switch.preview", SessionSwitchPreviewParameters>
   | LocalNodeRequest<"session.tools.show", SessionToolsShowParameters>
+  | LocalNodeRequest<"session.unarchive", SessionUnarchiveParameters>
   | LocalNodeRequest<"session.wait", SessionWaitParameters>
   | LocalNodeRequest<"skills.sync.confirm", SkillsSyncConfirmParameters>
   | LocalNodeRequest<"skills.sync.preview", SkillsSyncPreviewParameters>

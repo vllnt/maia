@@ -1,3 +1,4 @@
+export { channelOf, useChannel } from "./channel";
 export type { SessionActions } from "./context";
 export {
   HostProvider,

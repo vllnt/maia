@@ -61,11 +61,11 @@ import {
   sessionEffortLevels,
   sessionPermissionModes,
 } from "./policy.js";
-import { sessionTurnEventEffectSchema } from "./turn-event-effect-schema.js";
 import {
-  SESSION_EVENT_SCHEMA_VERSION,
-  SESSION_SCHEMA_VERSION,
-} from "./version.js";
+  sessionEventWithPayloadEffectSchema,
+  sessionTurnEventEffectSchema,
+} from "./turn-event-effect-schema.js";
+import { SESSION_SCHEMA_VERSION } from "./version.js";
 import {
   gitRevisionEffectSchema,
   sessionArchiveEffectSchema,
@@ -364,24 +364,6 @@ const runtimeReadyPayloadEffectSchema = Schema.Struct({
   executableVersion: Schema.String.check(Schema.isBetweenLength(1, 64)),
 });
 
-const sessionEventWithPayloadEffectSchema = <
-  const TEventType extends string,
-  TPayload extends Schema.Top,
->(
-  eventType: TEventType,
-  payload: TPayload,
-) =>
-  Schema.Struct({
-    commandId: protocolIdentifierEffectSchema,
-    eventType: Schema.Literal(eventType),
-    globalCursor: revisionEffectSchema,
-    payload,
-    recordedAt: recordedAtEffectSchema,
-    schemaVersion: Schema.Literal(SESSION_EVENT_SCHEMA_VERSION),
-    sessionCursor: revisionEffectSchema,
-    sessionId: protocolIdentifierEffectSchema,
-  });
-
 const sessionCreatedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   "session.created",
   createdPayloadEffectSchema,
@@ -468,6 +450,15 @@ const sessionPinnedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   Schema.Struct({ pinned: Schema.Boolean }),
 );
 
+/**
+ * A person restored an archived Session; `worktree` says its coding worktree
+ * became active again.
+ */
+const sessionUnarchivedEventEffectSchema = sessionEventWithPayloadEffectSchema(
+  "session.unarchived",
+  Schema.Struct({ worktree: Schema.optional(Schema.Literal("active")) }),
+);
+
 /** The Node pruned an archived coding Session's worktree with a cleanup proof. */
 const sessionWorktreeRemovedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
@@ -488,6 +479,7 @@ export const sessionEventEffectSchema = Schema.Union([
   sessionArchivedEventEffectSchema,
   sessionRenamedEventEffectSchema,
   sessionPinnedEventEffectSchema,
+  sessionUnarchivedEventEffectSchema,
   sessionWorktreeRemovedEventEffectSchema,
   sessionTurnEventEffectSchema,
 ]);

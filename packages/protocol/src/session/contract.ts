@@ -66,6 +66,7 @@ import type {
   SessionResumeResult,
   SessionStopResult,
 } from "./stop-resume-contract.js";
+import type { SessionUnarchiveResult } from "./unarchive/index.js";
 import {
   sessionArchiveParametersEffectSchema,
   sessionBaseRefEffectSchema,
@@ -264,6 +265,7 @@ export type SessionResult =
   | SessionStopResult
   | SessionSwitchConfirmResult
   | SessionSwitchPreviewResult
+  | SessionUnarchiveResult
   | SessionWaitResult;
 
 export const sessionBaseRefSchema = makeEffectRuntimeSchema(
