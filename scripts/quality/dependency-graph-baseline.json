@@ -788,8 +788,7 @@
           "static apps/cli/src/session/attach.ts",
           "static apps/cli/src/session/client.ts",
           "static apps/cli/src/session/coding-commands.ts",
-          "static apps/cli/src/session/commands.ts",
-          "static apps/cli/src/session/rename.ts"
+          "static apps/cli/src/session/commands.ts"
         ],
         "apps/cli/src/session/interaction/commands.ts": [
           "static apps/cli/src/command-line/index.ts",
@@ -831,9 +830,6 @@
           "static apps/cli/src/command-line/index.ts",
           "static apps/cli/src/session/output/failure.ts",
           "type apps/cli/src/fleet/index.ts"
-        ],
-        "apps/cli/src/session/rename.ts": [
-          "static apps/cli/src/command-line/index.ts"
         ],
         "apps/cli/src/session/task-file.ts": [
           "static apps/cli/src/command-line/index.ts"
@@ -1341,7 +1337,7 @@
           "type services/node/src/storage/database/index.ts"
         ],
         "services/node/src/harness/codex/approvals/approvals.ts": [
-          "type services/node/src/harness/conversation/index.ts"
+          "static services/node/src/harness/conversation/index.ts"
         ],
         "services/node/src/harness/codex/approvals/index.ts": [
           "static services/node/src/harness/codex/approvals/approvals.ts"

@@ -10,16 +10,15 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 const maximumDeclarationBytes = 256 * 1024;
 /**
  * Bytes of declarations one package export may reach: the package entry
- * measured 2,154,310 B with the harness install, Project page and code host
- * list scopes, plus 8 KiB. The Project page contract names its Page and block
- * types instead of expanding them in every result (73 KB down to 15 KB), and
- * the code host results name their access, item and freshness types the same
- * way; the three code host reads' registry descriptors account for the rest.
- * Re-measured at 2,164,097 B after the `queue` Session tool group, the
- * child queue tools' descriptions and promote's `native` path (DLV-1a).
+ * measured 2,170,544 B with the harness install, Project page and code host
+ * list scopes, the synced Skills of `session.show` and `session.pin`, plus
+ * 8 KiB. The Project page contract names its Page and block types instead of
+ * expanding them in every result (73 KB down to 15 KB), and the code host
+ * results name their access, item and freshness types the same way;
+ * `session.pin`'s result expands the Session as every Session result does.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_164_097 + 8 * 1024;
+const maximumGraphBytes = 2_170_544 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

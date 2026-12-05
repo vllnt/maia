@@ -23,6 +23,7 @@ import {
   FAULT_MESSAGES,
   followChanges,
   followSession,
+  type WriteFailure,
 } from "../connection";
 import {
   type Command,
@@ -78,7 +79,7 @@ import {
   SettingsSourceProvider,
 } from "../preview-shell/settings";
 import { hasHistory } from "../stream";
-import { archiveCurrent } from "../threads";
+import { archiveCurrent, pinCurrent, renameCurrent } from "../threads";
 
 import {
   agentEntriesOf,
@@ -91,7 +92,7 @@ import {
 import { NO_SESSION_YET, readAttachmentPolicy, readFiles } from "./attachments";
 import { executorOf } from "./catalog";
 import { LiveChanges } from "./changes";
-import { startGoal, stopTurn } from "./commands";
+import { settleInbox, snoozeInbox, startGoal, stopTurn } from "./commands";
 import { controlPortOf, type Fork } from "./control";
 import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
 import { hostSource, pickerLoadOf } from "./machines";
@@ -591,6 +592,25 @@ const stopOf =
     );
   };
 
+/** Runs one command; a refusal tells `onFailed` the Node's words, and the page reads the Node again either way. */
+const runTelling =
+  ({ command, refresh }: Pick<SourceParts, "command" | "refresh">) =>
+  (
+    program: Effect.Effect<unknown, WriteFailure, Connection>,
+    onFailed: (text: string) => void,
+  ) => {
+    command.run(
+      program.pipe(
+        Effect.tapError(({ text }) =>
+          Effect.sync(() => {
+            onFailed(text);
+          }),
+        ),
+      ),
+      refresh,
+    );
+  };
+
 const sourceOf = ({
   command,
   fork,
@@ -603,18 +623,10 @@ const sourceOf = ({
   unreachable,
 }: SourceParts): ShellSource => {
   const executor = executorOf(live.usage);
+  const run = runTelling({ command, refresh });
   return {
     archive: (sessionId, onFailed) => {
-      command.run(
-        archiveCurrent(sessionId).pipe(
-          Effect.tapError(({ text }) =>
-            Effect.sync(() => {
-              onFailed(text);
-            }),
-          ),
-        ),
-        refresh,
-      );
+      run(archiveCurrent(sessionId), onFailed);
     },
     cancelQueued: (_on, queued, onOutcome) => {
       removeQueued({ command, refresh }, queued, onOutcome);
@@ -632,6 +644,14 @@ const sourceOf = ({
       ),
       ...(offer === undefined ? {} : { pickerOptions: offer }),
     }),
+    inbox: {
+      settle: (item, onFailed) => {
+        run(settleInbox(item), onFailed);
+      },
+      snooze: (item, until, onFailed) => {
+        run(snoozeInbox(item, until), onFailed);
+      },
+    },
     now: new Date(live.readAt).toISOString(),
     refresh,
     ...(unreachable ? { unreachable } : {}),
@@ -646,6 +666,14 @@ const sourceOf = ({
       replace,
       started,
     }),
+    sessions: {
+      pin: (sessionId, pinned, onFailed) => {
+        run(pinCurrent(sessionId, pinned), onFailed);
+      },
+      rename: (sessionId, title, onFailed) => {
+        run(renameCurrent(sessionId, title), onFailed);
+      },
+    },
     ...(started.value === undefined
       ? {}
       : { started: { ...started.value, dismiss: started.clear } }),

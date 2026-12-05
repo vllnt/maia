@@ -15,6 +15,7 @@ export {
   subjectOf,
   type WaitingSession,
 } from "./lookup";
+export { NameField } from "./name-field";
 export type {
   SendMode,
   SendOptions,

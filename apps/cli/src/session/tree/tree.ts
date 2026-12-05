@@ -228,6 +228,17 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
+      "session pin <session-id> --expected-revision <revision> [--off] [--command-id <id>]",
+      1,
+      "session.pin",
+      "Pin a Session; --off unpins it.",
+      {
+        example: "maia --json session pin session_1 --expected-revision 2",
+        route: "<session-id>",
+        run: [session, "runSessionPin"],
+      },
+    ],
+    [
       "session rename <session-id> --title <text> --expected-revision <revision> [--command-id <id>]",
       1,
       "session.rename",

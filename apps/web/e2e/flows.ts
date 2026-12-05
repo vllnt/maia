@@ -453,9 +453,29 @@ export const FLOWS: readonly Flow[] = [
   // F6 Triage
   shell({
     id: "inbox",
-    operations: ["approval.show", "session.list"],
+    operations: [
+      "approval.show",
+      "inbox.list",
+      "inbox.settle",
+      "inbox.snooze",
+      "session.list",
+    ],
     routeKinds: ["inbox"],
-    title: "The Inbox lists what waits for a person, and the bell counts it",
+    title:
+      "The Inbox lists what waits for a person, the bell counts it, and Done and Snooze change an item",
+    userFlow: "F6",
+  }),
+  shell({
+    id: "session-row-actions",
+    operations: [
+      "session.archive",
+      "session.pin",
+      "session.rename",
+      "session.show",
+    ],
+    routeKinds: ["project", "session"],
+    title:
+      "Rename, pin and archive a Session from its row, and rename it from its header",
     userFlow: "F6",
   }),
   // F7 Goals
