@@ -23,6 +23,7 @@
     "connection.detect": [
       "shell-data/onboarding/reads.ts",
       "shell-data/picker/sources.ts",
+      "shell-data/settings.ts",
       "shell-data/skills/reads.ts"
     ],
     "connection.github.show": ["shell-data/review/programs.ts"],

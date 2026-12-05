@@ -840,6 +840,37 @@ describe("the Node's offer", () => {
     ).toMatchObject({ disabled: true, reason: "Signed out" });
   });
 
+  it("shows a startable executor's status under it, in its tone, and the reason in the status tone when it cannot start", () => {
+    const statuses = {
+      ["exec-one"]: { label: "Update available", tone: "needs-you" },
+      ["exec-two"]: { label: "Signed out", tone: "broken" },
+    } as const;
+    const executor = pickerSections({
+      choice: NEW_CHOICE,
+      options: {
+        ...OFFER,
+        executors: OFFER.executors.map((offer) =>
+          offer.id in statuses
+            ? { ...offer, status: statuses[offer.id as keyof typeof statuses] }
+            : offer,
+        ),
+      },
+      phase: "new",
+    }).find(({ id }) => id === "executor");
+    expect(
+      executor?.items.map(({ disabled, reason, tone, value }) => [
+        value,
+        disabled,
+        reason,
+        tone,
+      ]),
+    ).toEqual([
+      ["exec-one", false, "Update available", "needs-you"],
+      ["exec-two", true, "Signed out", "broken"],
+      ["gateway", false, undefined, undefined],
+    ]);
+  });
+
   it("disables an online machine the Node cannot place a Session on, with why", () => {
     const machine = sectionsOf(NEW_CHOICE).find(({ id }) => id === "machine");
     expect(

@@ -136,7 +136,7 @@ export const EXECUTOR_AUTH_TONE: ToneOf<
   ConnectionDetectResult["executors"][number]["auth"]
 > = {
   "custom-endpoint": "needs-you",
-  none: "needs-you",
+  none: "broken",
   unknown: "off",
   "vendor-login": "ok",
 };

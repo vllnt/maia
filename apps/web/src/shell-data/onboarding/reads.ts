@@ -80,7 +80,9 @@ export const readOnboarding = Effect.all(
   {
     connections: answer(listConnections),
     detected: answer(
-      readNode((client, options) => client.detectConnections({}, options)),
+      readNode((client, options) =>
+        client.detectConnections({ upkeep: true }, options),
+      ),
     ),
     discovery: answer(readDiscovery),
     harnesses: answer(

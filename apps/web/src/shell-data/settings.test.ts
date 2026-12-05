@@ -1,4 +1,5 @@
 import type {
+  ConnectionDetectResult,
   NodeUpdateCheckResult,
   NodeUpdatePolicyGetResult,
   WebhooksListResult,
@@ -28,6 +29,7 @@ const NOTHING: SettingsReading = {
   check: Option.none(),
   connections: Option.none(),
   context: Option.none(),
+  detected: Option.none(),
   node: Option.none(),
   pairings: Option.none(),
   policy: Option.none(),
@@ -124,6 +126,56 @@ describe("settingsDataOf", () => {
       }),
     ]);
     expect(data.connections?.[1]).not.toHaveProperty("usage");
+  });
+
+  it("gives each detected CLI its status against its account, once the Node gave both", () => {
+    const work = usageResult("work", snapshotOf([]));
+    const found: ConnectionDetectResult = {
+      executors: [
+        {
+          auth: "none",
+          binary: {
+            found: true,
+            onNodePath: true,
+            path: "/usr/bin/claude",
+            version: "2.1.0",
+          },
+          executableApproved: true,
+          executor: "claude-code",
+        },
+        {
+          auth: "none",
+          binary: { found: false },
+          executableApproved: false,
+          executor: "codex-cli",
+        },
+      ],
+      method: "connection.detect",
+    };
+    const detected = Option.some(found);
+    expect(settingsDataOf({ ...NOTHING, detected }, BASE)).not.toHaveProperty(
+      "clis",
+    );
+    expect(
+      settingsDataOf(
+        { ...NOTHING, connections: Option.some([work.connection]), detected },
+        BASE,
+      ).clis,
+    ).toEqual([
+      {
+        executorId: "claude-code",
+        kind: "alpha",
+        name: "Claude Code",
+        readiness: "signed-out",
+        version: "2.1.0",
+      },
+      {
+        executorId: "codex-cli",
+        kind: "beta",
+        name: "Codex CLI",
+        readiness: "not-installed",
+      },
+    ]);
   });
 
   it("shows the updater once the Node gave both its finding and its policy", () => {
