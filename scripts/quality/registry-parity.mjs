@@ -227,6 +227,8 @@ const SKIP_DIRECTORY_NAMES = new Set([
   ".expo",
   ".git",
   ".next",
+  // The web dev server's build folder (`pnpm --filter @maiaos/web dev`).
+  ".next-dev",
   ".test-dist",
   ".turbo",
   "coverage",
