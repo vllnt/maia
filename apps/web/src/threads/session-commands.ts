@@ -1,3 +1,4 @@
+import { EXECUTOR_IDS, SESSION_EFFORT_LEVELS } from "@maiaos/sdk";
 import { Effect } from "effect";
 
 import {
@@ -88,6 +89,42 @@ export const unarchiveCurrent = (sessionId: string) =>
       ),
     ),
   );
+
+/** The model, the effort or both a running Session's next turn takes, as the picker names them. */
+export type SessionSettings = {
+  readonly effort?: string;
+  readonly model?: string;
+};
+
+/** An effort level the protocol names; another reaches the Node as no effort. */
+const effortOf = (value: string | undefined) =>
+  SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex].find((level) => level === value);
+
+/**
+ * Sets the model or effort a running Claude Code or Codex Session's next
+ * turn takes (`session.settings.set`) at the revision the Node holds now.
+ */
+export const settingsCurrent = (
+  sessionId: string,
+  { effort, model }: SessionSettings,
+) => {
+  const level = effortOf(effort);
+  return atCurrent(sessionId, "changed", ({ revision }) =>
+    writeNode((client, { commandId, options }) =>
+      client.call(
+        "session.settings.set",
+        {
+          commandId,
+          expectedRevision: revision,
+          sessionId,
+          ...(level === undefined ? {} : { effort: level }),
+          ...(model === undefined ? {} : { model }),
+        },
+        options,
+      ),
+    ),
+  );
+};
 
 /** Pins or unpins a Session (`session.pin`) at the revision the Node holds now. */
 export const pinCurrent = (sessionId: string, pinned: boolean) =>
