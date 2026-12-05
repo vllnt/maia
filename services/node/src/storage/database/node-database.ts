@@ -109,6 +109,7 @@ import {
 import {
   type AdmissionCaps,
   readAdmissionCaps,
+  readAutoResumeLimit,
   readTurnAttachmentLimits,
 } from "../../configuration/index.js";
 import {
@@ -257,7 +258,9 @@ import {
 import {
   AUTO_RESUME_ACTOR_ID,
   type AutoResumeOperation,
+  logAutoResumeOutcome,
   queueResumesAfterStop,
+  resumeAfterAnswer,
   type ResumeSender,
 } from "../../session/resume/index.js";
 import {
@@ -1923,11 +1926,13 @@ const makeSessionSearchOperations = (database: DatabaseSync) => ({
 /** What the Node reads once at acquisition and the Session operations apply. */
 type SessionSettings = {
   readonly attachmentLimits: TurnAttachmentLimits;
+  readonly autoResumeLimit: number;
   readonly caps: AdmissionCaps;
 };
 
 const readSessionSettings = Effect.all({
   attachmentLimits: readTurnAttachmentLimits,
+  autoResumeLimit: readAutoResumeLimit,
   caps: readAdmissionCaps,
 });
 
@@ -2622,13 +2627,37 @@ const browserServiceOf =
       semaphore: input.semaphore,
     });
 
-/** Stores that own a domain's tables and serialize writes on the Node semaphore. */
-const resourceStores = (input: ResourceCoreInput) => ({
-  approvals: makeApprovalService({
+/** A person's answer resumes the cut turn that waited for it, as a start would. */
+const resumeAnsweredTurn =
+  (input: ResourceCoreInput, limit: number) =>
+  ({ turnId }: { readonly turnId: string }) =>
+    withSessionWrite(
+      input.semaphore,
+      "The automatic resume could not be persisted.",
+      (recordedAt) =>
+        resumeAfterAnswer(
+          input.database,
+          { limit, recordedAt, turnId },
+          sendResumeAsNode(input.database, recordedAt),
+        ),
+    ).pipe(
+      Effect.flatMap((outcome) =>
+        outcome === undefined ? Effect.void : logAutoResumeOutcome(outcome),
+      ),
+    );
+
+/** Worker requests a person answers; an answer to a request a cut turn waited on resumes it. */
+const approvalStore = (input: ResourceCoreInput, autoResumeLimit: number) =>
+  makeApprovalService({
+    afterKeptDecision: resumeAnsweredTurn(input, autoResumeLimit),
     database: input.database,
     semaphore: input.semaphore,
     ...(input.stopping === undefined ? {} : { stopping: input.stopping }),
-  }),
+  });
+
+/** Stores that own a domain's tables and serialize writes on the Node semaphore. */
+const resourceStores = (input: ResourceCoreInput, autoResumeLimit: number) => ({
+  approvals: approvalStore(input, autoResumeLimit),
   board: boardStore(input),
   makeBrowserService: browserServiceOf(input),
   makePortLeaseStore: (nodeEpoch: string) =>
@@ -2657,8 +2686,9 @@ const resourceStores = (input: ResourceCoreInput) => ({
 const resourceCore = (
   input: ResourceCoreInput,
   observation: ObservationCommitResource,
+  autoResumeLimit: number,
 ) => {
-  const stores = resourceStores(input);
+  const stores = resourceStores(input, autoResumeLimit);
   return {
     ...stores,
     commit: makeCommit(input.database, input.semaphore),
@@ -2827,6 +2857,12 @@ const makeEngineStore = (
     sourceKinds: new Set(SOURCE_KINDS),
   });
 
+/** Loaded on the first events read, so an unsafe key fails event reads and nothing else. */
+const loadCursorKey = (paths: ResolvedProfilePaths) =>
+  makeCursorKeyLoader(join(paths.stateDirectory, "event-cursor.key")).pipe(
+    Effect.map(Effect.provide(NodeFileSystem.layer)),
+  );
+
 const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   database: DatabaseSync,
   paths: ResolvedProfilePaths,
@@ -2837,16 +2873,14 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   yield* registerUnreadableFailureReporter(database);
   yield* recoverNodeRuntimeStorage(database, schemaVersion, paths);
   guardJournal(database);
-  // Loaded on the first events read, so an unsafe key fails event reads and nothing else.
-  const cursorKey = yield* makeCursorKeyLoader(
-    join(paths.stateDirectory, "event-cursor.key"),
-  ).pipe(Effect.map(Effect.provide(NodeFileSystem.layer)));
+  const cursorKey = yield* loadCursorKey(paths);
   const observation = yield* acquireObservationCommits(database);
   const eventStatus = makeEventJournalStatus(database);
   return {
     ...resourceCore(
       { ...options, database, eventStatus, paths, schemaVersion, semaphore },
       observation,
+      settings.autoResumeLimit,
     ),
     admissionCaps: settings.caps,
     journalReader: makeJournalReader({ database, key: cursorKey }),

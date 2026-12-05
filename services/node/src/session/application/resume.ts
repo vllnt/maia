@@ -2,10 +2,11 @@ import { DateTime, Effect } from "effect";
 
 import { readAutoResumeLimit } from "../../configuration/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
-import type {
-  AutoResumeOperation,
-  AutoResumeOutcome,
-  AutoResumeRequest,
+import {
+  type AutoResumeOperation,
+  type AutoResumeOutcome,
+  type AutoResumeRequest,
+  logAutoResumeOutcome,
 } from "../resume/index.js";
 
 /**
@@ -22,35 +23,18 @@ export const planAutoResume = Effect.fn("Session.planAutoResume")(
   },
 );
 
-const LOG_NAMES = {
-  ["queued_behind"]: "maia.node.session_resumed_without_note",
-  resumed: "maia.node.session_auto_resumed",
-  skipped: "maia.node.session_left_cut",
-} as const;
-
-/** One line per cut turn: its resume, why it sent no note, or why it waits for a person. */
-const logOutcome = (outcome: AutoResumeOutcome) =>
-  Effect.logInfo(
-    LOG_NAMES[outcome.outcome],
-    new Map<string, unknown>([
-      ...(outcome.outcome === "resumed"
-        ? [["resumeTurnId", outcome.resumeTurnId] as const]
-        : [
-            ["code", outcome.code] as const,
-            ["reason", outcome.reason] as const,
-          ]),
-      ["sessionId", outcome.sessionId],
-      ["turnId", outcome.turnId],
-    ]),
-  );
+/** The Session goes on, now or once a person answers the turn's open request. */
+const continues = (outcome: AutoResumeOutcome): boolean =>
+  outcome.outcome !== "skipped" || outcome.reason === "waiting_on_person";
 
 /**
  * Queues a resume note behind each Session this start cut, within the plan's
  * cap. It reads durable state alone, so it works after the process that held
  * the turn has ended. A Session it leaves cut waits for `maia session resume`
- * or a new turn. It answers the cut turns whose Session goes on: resumed, with
- * the note ahead of any message queued behind the cut turn, or, when no note
- * goes, with that message, which runs as written.
+ * or a new turn. It answers the cut turns whose requests stay open: resumed,
+ * with the note ahead of any message queued behind the cut turn; with no note,
+ * behind that message, which runs as written; or waiting for a person, whose
+ * answer resumes the Session.
  */
 export const resumeSessionsCut = Effect.fn("Session.resumeSessionsCut")(
   function* (
@@ -58,10 +42,10 @@ export const resumeSessionsCut = Effect.fn("Session.resumeSessionsCut")(
     plan: AutoResumeRequest,
   ): Effect.fn.Return<ReadonlySet<string>, NodeRuntimeError> {
     const outcomes = yield* database.resumeCutSessions(plan);
-    yield* Effect.forEach(outcomes, logOutcome, { discard: true });
+    yield* Effect.forEach(outcomes, logAutoResumeOutcome, { discard: true });
     return new Set(
       outcomes.flatMap((outcome) =>
-        outcome.outcome === "skipped" ? [] : [outcome.turnId],
+        continues(outcome) ? [outcome.turnId] : [],
       ),
     );
   },

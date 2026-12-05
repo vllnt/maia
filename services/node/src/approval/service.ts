@@ -111,6 +111,13 @@ export type ApprovalService = WorkerApprovals & {
 };
 
 export type ApprovalServiceInput = {
+  /**
+   * Runs after a person decides a request kept at start that no worker has
+   * claimed: a stop cut its turn while it waited, so the decision resumes it.
+   */
+  readonly afterKeptDecision?: (
+    approval: Approval,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   readonly database: DatabaseSync;
   readonly semaphore: Semaphore.Semaphore;
   /** Reads the Node's stop request; a wait that ends during a stop leaves its request pending. */
@@ -453,6 +460,34 @@ const wake = (context: Context, { approval }: ApprovalResolution) => {
     : Deferred.succeed(waiter, approval);
 };
 
+/**
+ * A new decision on a kept request no worker claimed resumes its cut turn. The
+ * decision stays in the kept entry for the resumed worker's unchanged ask. A
+ * failed resume leaves the Session cut for a person and never fails the answer.
+ */
+const resumeKept = (
+  context: Context,
+  { approval, persisted }: ApprovalResolution,
+): Effect.Effect<void> => {
+  const after = context.input.afterKeptDecision;
+  return after === undefined ||
+    persisted.duplicate ||
+    !context.kept.has(approval.approvalId)
+    ? Effect.void
+    : after(approval).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning(
+            "maia.node.approval_resume_failed",
+            new Map<string, unknown>([
+              ["code", error.code],
+              ["sessionId", approval.sessionId],
+              ["turnId", approval.turnId],
+            ]),
+          ),
+        ),
+      );
+};
+
 const resolve = (
   context: Context,
   { authorize, parameters, ...answering }: Resolving,
@@ -477,6 +512,7 @@ const resolve = (
       ),
     ),
     Effect.tap((resolution) => wake(context, resolution)),
+    Effect.tap((resolution) => resumeKept(context, resolution)),
     Effect.flatMap((resolution) => answerOf(parameters, resolution)),
   );
 };
