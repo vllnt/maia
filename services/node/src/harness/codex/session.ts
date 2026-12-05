@@ -35,6 +35,7 @@ import {
   conversationProcessUsage,
   type ConversationPromptRun,
   type ConversationSettlement,
+  type ConversationTurnSettings,
   type ConversationWakeSink,
   type ExecutorSessionActivationInput,
   injectsWorkerSkill,
@@ -823,6 +824,7 @@ type PromptInput = {
   readonly attachments?: readonly ConversationAttachment[];
   readonly message: string;
   readonly requestId: string;
+  readonly settings?: ConversationTurnSettings;
   readonly turnId: string;
 };
 
@@ -842,14 +844,26 @@ export const freshTurnState = (
   usage,
 });
 
-/** The Session's effort rides every turn, so a resumed thread keeps it. */
-const turnParameters = (context: PromptContext, input: PromptInput) => ({
-  ...(context.activation.executor.effort === undefined
-    ? {}
-    : { effort: context.activation.executor.effort }),
-  input: codexTurnInput(input.message, input.attachments),
-  threadId: context.threadId,
-});
+/** The model the turn runs: what the Session holds now, else its launch model. */
+const turnModel = (context: PromptContext, input: PromptInput) =>
+  input.settings?.model ?? context.activation.executor.model;
+
+/**
+ * The Session's effort rides every turn, so a resumed thread keeps it. A
+ * model the Session holds rides too: Codex keeps a turn's model and effort
+ * for the turns after it, so a change a person made since the last turn
+ * (`session.settings.set`) takes effect here, and a change back as well.
+ */
+const turnParameters = (context: PromptContext, input: PromptInput) => {
+  const effort = input.settings?.effort ?? context.activation.executor.effort;
+  const model = input.settings?.model;
+  return {
+    ...(effort === undefined ? {} : { effort }),
+    input: codexTurnInput(input.message, input.attachments),
+    ...(model === undefined ? {} : { model }),
+    threadId: context.threadId,
+  };
+};
 
 /**
  * What starts the turn. Codex takes its native commands as requests, not as
@@ -888,10 +902,7 @@ const freshDeferreds = (): TurnDeferreds => ({
 
 const startTurn = (context: PromptContext, input: PromptInput) => {
   context.usage.begin();
-  const state = freshTurnState(
-    context.usage,
-    context.activation.executor.model,
-  );
+  const state = freshTurnState(context.usage, turnModel(context, input));
   const deferreds = freshDeferreds();
   const startId = context.channel.nextId();
   const handler = reportingSignals(

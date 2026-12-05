@@ -33,6 +33,7 @@ export {
   type ConversationRuntimeApplication,
   type ConversationRuntimeService,
   type ConversationSettlement,
+  type ConversationTurnSettings,
   makeConversationRuntimeService,
   type SessionConversation,
 } from "./scheduler.js";

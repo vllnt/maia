@@ -46,6 +46,7 @@ import {
   type ConversationAttachment,
   conversationProcessUsage,
   type ConversationPromptRun,
+  type ConversationTurnSettings,
   type ConversationWakeSink,
   type ExecutorEffort,
   type ExecutorSessionActivationInput,
@@ -1158,7 +1159,60 @@ const pump = (query: Query, turns: ClaudeTurns) =>
     }),
   );
 
-type PromptContext = { readonly input: OpenInput; readonly started: Started };
+/**
+ * The model and effort the running Claude holds, as the launch set them and
+ * each turn since changed them.
+ */
+type AppliedSettings = { effort?: string; model?: string };
+
+type PromptContext = {
+  readonly applied: AppliedSettings;
+  readonly input: OpenInput;
+  readonly started: Started;
+};
+
+const launchSettings = ({ executor }: OpenInput["activation"]) => {
+  const effort = claudeEffort(executor.effort);
+  return {
+    ...(effort === undefined ? {} : { effort }),
+    ...(executor.model === undefined ? {} : { model: executor.model }),
+  };
+};
+
+const settingRefused = (setting: string, value: string) => (error: unknown) =>
+  makeNodeRuntimeError(
+    "configuration_invalid",
+    `Claude Code did not take ${setting} ${value}: ${error instanceof Error ? error.message : String(error)}`,
+  );
+
+/**
+ * Brings the running Claude to the model and effort the Session holds now
+ * (`session.settings.set`) before a turn's prompt. Claude Code takes both
+ * mid-Session in streaming input mode and keeps them for the turns after, so
+ * Maia sends a value when it differs from the last one Claude took. A level Claude Code does not
+ * define is never mapped to another one.
+ */
+const applySettings = Effect.fn("ClaudeSession.applySettings")(function* (
+  { applied, started }: PromptContext,
+  settings: ConversationTurnSettings | undefined,
+) {
+  const model = settings?.model;
+  if (model !== undefined && model !== applied.model) {
+    yield* Effect.tryPromise({
+      catch: settingRefused("model", model),
+      try: () => started.query.setModel(model),
+    });
+    applied.model = model;
+  }
+  const effort = claudeEffort(settings?.effort);
+  if (effort !== undefined && effort !== applied.effort) {
+    yield* Effect.tryPromise({
+      catch: settingRefused("effort", effort),
+      try: () => started.query.applyFlagSettings({ effortLevel: effort }),
+    });
+    applied.effort = effort;
+  }
+});
 
 /**
  * A gateway Session has no plan, nor has an account whose CLI settings name
@@ -1243,6 +1297,7 @@ type PromptRequest = {
   readonly attachments?: readonly ConversationAttachment[];
   readonly message: string;
   readonly requestId: string;
+  readonly settings?: ConversationTurnSettings;
   readonly turnId: string;
 };
 
@@ -1289,10 +1344,11 @@ const prompt = Effect.fn("ClaudeSession.prompt")(function* (
   context: PromptContext,
   request: PromptRequest,
 ): Effect.fn.Return<ConversationPromptRun, NodeRuntimeError> {
-  const { adopt, requestId } = request;
+  const { adopt, requestId, settings } = request;
   const unadopted = context.started.turns.unadoptedLoop();
   if (adopt === undefined && unadopted !== undefined)
     yield* Deferred.await(unadopted).pipe(Effect.ignore);
+  if (adopt === undefined) yield* applySettings(context, settings);
   const deferred = startClaudeTurn(context.started, request);
   if (deferred === undefined)
     return yield* Effect.fail(
@@ -1366,6 +1422,7 @@ export const openClaudeConversation = Effect.fn("ClaudeSession.open")(
     input: OpenInput,
   ): Effect.fn.Return<SessionConversation, NodeRuntimeError, Scope.Scope> {
     const { process_, started } = yield* runClaude(input);
+    const applied: AppliedSettings = launchSettings(input.activation);
     return {
       binding: {
         runtimeSessionId: started.sessionUuid,
@@ -1379,7 +1436,7 @@ export const openClaudeConversation = Effect.fn("ClaudeSession.open")(
           process: conversationProcessUsage(snapshot),
         })),
       ),
-      prompt: (request) => prompt({ input, started }, request),
+      prompt: (request) => prompt({ applied, input, started }, request),
     };
   },
 );
