@@ -24,6 +24,7 @@ import {
   goalUpdateResultEffectSchema,
   MAX_GOAL_BUDGET_TURNS as maximumBudgetTurns,
   MAX_GOAL_DOD_LINES as maximumDodLines,
+  MAX_GOAL_HISTORY as maximumGoalHistory,
   MAX_GOAL_LINE_BYTES as maximumLineBytes,
   MAX_GOAL_TEXT_BYTES as maximumGoalTextBytes,
   MAX_PAUSE_TURNS as maximumPauseTurns,
@@ -38,6 +39,7 @@ import {
 
 export const MAX_GOAL_TEXT_BYTES: number = maximumGoalTextBytes;
 export const MAX_GOAL_DOD_LINES: number = maximumDodLines;
+export const MAX_GOAL_HISTORY: number = maximumGoalHistory;
 export const MAX_GOAL_LINE_BYTES: number = maximumLineBytes;
 export const MAX_GOAL_BUDGET_TURNS: number = maximumBudgetTurns;
 

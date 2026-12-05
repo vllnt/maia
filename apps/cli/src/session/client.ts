@@ -82,6 +82,8 @@ export type CreateSessionInput = {
    * kind; with a gateway connection, the executor the gateway serves.
    */
   readonly executor?: SessionCreateParameters["executor"];
+  /** The Session's first goal and its definition of done, set with the Session. */
+  readonly goal?: SessionCreateParameters["goal"];
   /** Opts the Session out of the Maia sandbox (D-198): it runs as the Node's user in an existing `cwd`. */
   readonly hostAuthority?: SessionCreateParameters["hostAuthority"];
   /** Up to 8 owner/lane/goal labels, shown in every Session list. */

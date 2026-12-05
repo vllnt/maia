@@ -1,4 +1,9 @@
-export { executeGoalRequest, type GoalRequestServices } from "./application.js";
+export {
+  executeGoalRequest,
+  type GoalRequestServices,
+  type GoalSteer,
+  steerChangedGoal,
+} from "./application.js";
 export type { GoalBudgetSpend } from "./budget.js";
 export {
   type GoalMutationRequest,
@@ -12,6 +17,7 @@ export {
   makeGoalDatabaseOperations,
 } from "./database-operations.js";
 export { type GoalDelivery, goalDeliveryFor } from "./delivery.js";
+export { createGoalCommandId, setGoalInCreate } from "./mutations.js";
 export {
   isPerson,
   PERSON_ACTOR_ID,

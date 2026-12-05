@@ -41,6 +41,7 @@ const goalIn = (state: string) => ({
   setAt: AT,
   state,
   text: "Keep the tree tidy",
+  version: 1,
 });
 
 const REFUSAL = "The Node refused this on purpose.";

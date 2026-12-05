@@ -17,7 +17,7 @@ const CHANGE: OptionSpec = {
   allowed: new Set(["--command-id", "--expected-revision"]),
 };
 
-/** The options each command takes; `goal set` also takes `--dod`, which repeats. */
+/** The options each command takes; `goal set` and `goal update` also take `--dod` and `--check`, which repeat. */
 export const GOAL_OPTIONS = {
   clear: CHANGE,
   mark: {
@@ -28,7 +28,7 @@ export const GOAL_OPTIONS = {
     ...NONE,
     allowed: new Set(["--budget-turns", "--command-id", "--file"]),
   },
-  show: NONE,
+  show: { ...NONE, allowed: new Set(["--history"]) },
   transition: CHANGE,
   update: {
     ...NONE,
@@ -36,33 +36,64 @@ export const GOAL_OPTIONS = {
   },
 } satisfies Record<string, OptionSpec>;
 
-const DOD_VALUE_MISSING = "Option '--dod' requires a value.";
+/** One definition-of-done line: its text and the command that checks it, when one does. */
+export type DodLine = { readonly run?: string; readonly text: string };
+
+type DodOption = "--check" | "--dod";
 
 type DodScan = {
-  readonly lines: readonly string[];
-  readonly pending: boolean;
+  readonly lines: readonly DodLine[];
+  readonly pending?: DodOption;
   readonly rest: readonly string[];
 };
 
+const valueMissing = (option: DodOption) =>
+  new CliArgumentError(`Option '${option}' requires a value.`);
+
+/** Adds a `--dod` line, or gives the line before it its `--check`. */
+const takeValue = (
+  scan: DodScan,
+  option: DodOption,
+  value: string,
+): DodScan => {
+  if (option === "--dod")
+    return { ...scan, lines: [...scan.lines, { text: value }] };
+  const last = scan.lines.at(-1);
+  if (last === undefined || last.run !== undefined)
+    throw new CliArgumentError(
+      "Option '--check' names the command that checks the '--dod' line before it, once.",
+    );
+  return {
+    ...scan,
+    lines: [...scan.lines.slice(0, -1), { ...last, run: value }],
+  };
+};
+
+const DOD_OPTIONS: readonly DodOption[] = ["--dod", "--check"];
+
 const scanDod = (scan: DodScan, token: string): DodScan => {
-  if (scan.pending) {
-    if (token.startsWith("--")) throw new CliArgumentError(DOD_VALUE_MISSING);
-    return { ...scan, lines: [...scan.lines, token], pending: false };
+  const { pending, rest } = scan;
+  if (pending !== undefined) {
+    if (token.startsWith("--")) throw valueMissing(pending);
+    return takeValue({ ...scan, pending: undefined }, pending, token);
   }
-  if (token === "--dod") return { ...scan, pending: true };
-  return token.startsWith("--dod=")
-    ? { ...scan, lines: [...scan.lines, token.slice("--dod=".length)] }
-    : { ...scan, rest: [...scan.rest, token] };
+  const option = DOD_OPTIONS.find(
+    (name) => token === name || token.startsWith(`${name}=`),
+  );
+  if (option === undefined) return { ...scan, rest: [...rest, token] };
+  return token === option
+    ? { ...scan, pending: option }
+    : takeValue(scan, option, token.slice(option.length + 1));
 };
 
 /**
- * The `--dod` lines in order, and the other tokens. A line may hold a comma,
- * so this reads them before the shared parser, which joins a repeated option
- * with one.
+ * The `--dod` lines in order, each with the `--check` after it, and the other
+ * tokens. A line or a command may hold a comma, so this reads them before the
+ * shared parser, which joins a repeated option with one.
  */
-const takeDodLines = (tokens: readonly string[]) => {
-  const scan = tokens.reduce(scanDod, { lines: [], pending: false, rest: [] });
-  if (scan.pending) throw new CliArgumentError(DOD_VALUE_MISSING);
+export const takeDodLines = (tokens: readonly string[]) => {
+  const scan = tokens.reduce(scanDod, { lines: [], rest: [] });
+  if (scan.pending !== undefined) throw valueMissing(scan.pending);
   return scan;
 };
 
@@ -75,7 +106,7 @@ const readBudgetTurns = (value: string | undefined) => {
   return { limit: Number(value), unit: "turns" as const };
 };
 
-/** `goal set <session-id> [--file <path>] [--dod <line>...] [--budget-turns <n>] [--command-id <id>]`. */
+/** `goal set <session-id> [--file <path>] [--dod <line>...] [--check <command>...] [--budget-turns <n>] [--command-id <id>]`. */
 export const readGoalSet = (tokens: readonly string[]) => {
   const { lines, rest } = takeDodLines(tokens);
   const { options, positionals } = parseOptionsWith(rest, GOAL_OPTIONS.set);
@@ -90,22 +121,34 @@ export const readGoalSet = (tokens: readonly string[]) => {
   };
 };
 
-/** `goal show <session-id>`. */
-export const readGoalShow = (tokens: readonly string[]) => {
-  const { positionals } = parseOptionsWith(tokens, GOAL_OPTIONS.show);
-  requirePositionals(positionals, 1);
-  return { sessionId: positionals[0] ?? "" };
+const readHistory = (value: string | undefined) => {
+  if (value === undefined) return;
+  if (!/^(?:[1-9]|1[0-6])$/u.test(value))
+    throw new CliArgumentError(
+      "Option '--history' must be a count of versions from 1 to 16.",
+    );
+  return Number(value);
 };
 
-/** `goal update <session-id> [--file <path>] [--expected-revision <revision>] [--command-id <id>]`. */
+/** `goal show <session-id> [--history <n>]`. */
+export const readGoalShow = (tokens: readonly string[]) => {
+  const { options, positionals } = parseOptionsWith(tokens, GOAL_OPTIONS.show);
+  requirePositionals(positionals, 1);
+  const history = readHistory(options.get("--history"));
+  return {
+    ...(history === undefined ? {} : { history }),
+    sessionId: positionals[0] ?? "",
+  };
+};
+
+/** `goal update <session-id> [--file <path>] [--dod <line>...] [--check <command>...] [--expected-revision <revision>] [--command-id <id>]`. */
 export const readGoalUpdate = (tokens: readonly string[]) => {
-  const { options, positionals } = parseOptionsWith(
-    tokens,
-    GOAL_OPTIONS.update,
-  );
+  const { lines, rest } = takeDodLines(tokens);
+  const { options, positionals } = parseOptionsWith(rest, GOAL_OPTIONS.update);
   requirePositionals(positionals, 1);
   return {
     commandId: options.get("--command-id"),
+    ...(lines.length === 0 ? {} : { dod: lines }),
     file: options.get("--file"),
     revision: readOptionalRevision(options),
     sessionId: positionals[0] ?? "",
