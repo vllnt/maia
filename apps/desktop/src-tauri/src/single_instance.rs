@@ -170,6 +170,14 @@ mod tests {
         directory
     }
 
+    /// Removes a scratch folder and the sockets its profiles bound.
+    fn release(directory: &Path, profiles: &[&str]) {
+        for profile in profiles {
+            let _ = fs::remove_file(socket_path(directory, profile));
+        }
+        let _ = fs::remove_dir_all(directory);
+    }
+
     #[test]
     fn a_second_launch_of_one_channel_and_profile_wakes_the_first() {
         let directory = scratch("same");
@@ -194,7 +202,7 @@ mod tests {
             claim(&directory, "nightly").unwrap(),
             Claim::Running
         ));
-        let _ = fs::remove_dir_all(directory);
+        release(&directory, &["nightly"]);
     }
 
     #[test]
@@ -216,8 +224,8 @@ mod tests {
         .collect();
         assert_eq!(held.len(), 3);
         drop(held);
-        let _ = fs::remove_dir_all(stable);
-        let _ = fs::remove_dir_all(nightly);
+        release(&stable, &["default"]);
+        release(&nightly, &["nightly", "work"]);
     }
 
     #[test]
@@ -231,7 +239,7 @@ mod tests {
             claim(&directory, "nightly").unwrap(),
             Claim::First(_)
         ));
-        let _ = fs::remove_dir_all(directory);
+        release(&directory, &["nightly"]);
     }
 
     #[test]
@@ -265,5 +273,16 @@ mod tests {
         assert_ne!(socket, socket_path(&deep, "nightly"));
         assert_ne!(socket, socket_path(Path::new("/other"), &long));
         assert_ne!(lock_path(&deep, "default"), lock_path(&deep, "nightly"));
+    }
+
+    #[test]
+    fn the_socket_name_matches_the_one_the_smoke_check_removes() {
+        // scripts/release/desktop-smoke.test.mjs pins the same name.
+        let folder = Path::new("/h/Library/Application Support/dev.maia.desktop.nightly");
+        let name = socket_path(folder, "nightly")
+            .file_name()
+            .unwrap()
+            .to_owned();
+        assert_eq!(name, "maia-desktop-ca0d0ff779692b28.sock");
     }
 }

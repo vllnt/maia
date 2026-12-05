@@ -7,6 +7,7 @@ import {
   parseArguments,
   profileDirectoryName,
   quarantineValue,
+  wakeSocketName,
 } from "./desktop-smoke.mjs";
 
 void test("the smoke check takes a disk image, an optional scratch profile and a timeout", () => {
@@ -60,4 +61,15 @@ void test("the app's identifier names its channel, profile and Maia home", () =>
     { channel: "nightly", home: ".maia-nightly", profile: "nightly" },
   );
   assert.throws(() => channelOf("com.example.other"), /names no channel/u);
+});
+
+void test("the wake socket's name is the one the app binds", () => {
+  // apps/desktop/src-tauri/src/single_instance.rs pins the same name.
+  assert.equal(
+    wakeSocketName(
+      "/h/Library/Application Support/dev.maia.desktop.nightly",
+      "nightly",
+    ),
+    "maia-desktop-ca0d0ff779692b28.sock",
+  );
 });

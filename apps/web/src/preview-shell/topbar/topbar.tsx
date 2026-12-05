@@ -109,7 +109,7 @@ const BarDialog = ({
   const named = id === "about" && channel !== undefined;
   const title = named ? `About Maia ${channel}` : copy.title;
   const description = named
-    ? `${copy.description} This is the ${channel} build of Maia, with its own Node and data, apart from any other Maia app on this computer.`
+    ? `${copy.description} Channel: ${channel}.`
     : copy.description;
   return (
     <AlertDialog

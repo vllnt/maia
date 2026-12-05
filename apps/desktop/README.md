@@ -440,15 +440,15 @@ identifier it was built with.
   and icon (Nightly indigo, Dev amber). No channel registers a URL scheme.
 - One running app per channel and profile: a second launch brings the first
   window forward and exits. The first process holds a lock in the channel's
-  data folder for its life; a later launch wakes it over a socket beside the
-  lock. Another channel, or another profile in the same channel, runs beside
-  it.
+  data folder for its life; a later launch wakes it over a socket in the
+  temporary folder (`$TMPDIR/maia-desktop-<digest>.sock`). Another
+  channel, or another profile in the same channel, runs beside it.
 - The page shows the channel: a `Nightly` or `Dev` badge beside `Maia` in the
   menu bar, and the name in About. Stable shows none. The shell reports its
   channel in its capability record (`channel`); a browser tab follows the
   profile of the Node that served it (`nightly` shows Nightly, `dev` Dev).
-- Nightly is the Desktop app of the canary release (D-288 keeps canary the
-  only release channel); Stable has no release yet.
+- Nightly is the Desktop app of the canary line, built locally for now
+  (D-288 keeps canary the only release channel); Stable has no release yet.
 - `pnpm dev:desktop` runs with the Stable identity, so it shares the profile,
   lock and Node of an installed `Maia.app`: a second copy wakes that app and
   exits. Set `MAIA_PROFILE` (and `MAIA_HOME`) to run beside it, or build Dev

@@ -37,7 +37,7 @@ import { fileURLToPath } from "node:url";
  *
  * @typedef {Readonly<{ diskImage: string; profile?: string; timeoutSeconds: number }>} Options
  * @typedef {Readonly<{ channel: string; identifier: string; profile: string; home: string }>} Channel
- * @typedef {{ app?: string; mount?: string; pid?: number; profile?: string; maiaHome?: string; environment?: NodeJS.ProcessEnv; launch?: Array<string>; created: Array<string> }} Run
+ * @typedef {{ app?: string; mount?: string; pid?: number; profile?: string; maiaHome?: string; environment?: NodeJS.ProcessEnv; launch?: Array<string>; launched?: boolean; socket?: string; created: Array<string> }} Run
  */
 
 const repositoryRoot = resolve(
@@ -94,6 +94,19 @@ export const profileDirectoryName = (uid, profile) =>
     .update(`${String(uid)}:${profile}`)
     .digest("hex")
     .slice(0, 16);
+
+/**
+ * The socket a running app listens on for a later launch, in its temporary
+ * folder: a digest of its data folder and profile, as
+ * `apps/desktop/src-tauri/src/single_instance.rs` names it.
+ * @param {string} dataDirectory
+ * @param {string} profile
+ */
+export const wakeSocketName = (dataDirectory, profile) =>
+  `maia-desktop-${createHash("sha256")
+    .update(`${dataDirectory}\0${profile}\0`)
+    .digest("hex")
+    .slice(0, 16)}.sock`;
 
 /** @param {string} identifier @returns {Channel} */
 export const channelOf = (identifier) => {
@@ -216,28 +229,37 @@ const identifierOf = (app) =>
     join(app, "Contents/Info.plist"),
   ]).output;
 
-/** The folders outside the scratch home a run of this channel and profile writes: the Node's, keyed by profile, and the app's web storage, keyed by identifier. @param {Channel} channel @param {string} profile */
+/** The folders outside the scratch home a run writes: the Node's, keyed by profile, and the app's web storage, keyed by identifier. @param {Channel} channel @param {string} profile */
 const realHomeFolders = (channel, profile) => {
   const uid = process.getuid?.() ?? 0;
   const support = join(homedir(), "Library/Application Support/Maia");
   const name = profileDirectoryName(uid, profile);
   const temporary = run("getconf", ["DARWIN_USER_TEMP_DIR"]).output;
-  return [
-    join(support, "state", name),
-    join(support, "observability", name),
-    join(temporary, `maia-${String(uid)}`, name),
-    join(homedir(), "Library/WebKit", channel.identifier),
-    join(homedir(), "Library/Caches", channel.identifier),
-    join(homedir(), "Library/HTTPStorages", channel.identifier),
-  ];
+  return {
+    node: [
+      join(support, "state", name),
+      join(support, "observability", name),
+      join(temporary, `maia-${String(uid)}`, name),
+    ],
+    temporary,
+    web: ["WebKit", "Caches", "HTTPStorages"].map((library) =>
+      join(homedir(), "Library", library, channel.identifier),
+    ),
+  };
 };
 
-/** Refuses to share any folder an app or Node of this Mac already uses. @param {ReadonlyArray<string>} folders */
+/** Refuses to share a folder an app or Node of this Mac already uses. @param {{ node: ReadonlyArray<string>; web: ReadonlyArray<string> }} folders */
 const refuseUsedFolders = (folders) => {
-  const used = folders.filter((path) => existsSync(path));
-  if (used.length > 0) {
+  const node = folders.node.filter((path) => existsSync(path));
+  if (node.length > 0) {
     throw new Error(
-      `Another Maia app or Node of this channel or profile uses ${used.join(", ")}; pass --profile <scratch name>, or run on a Mac without it.`,
+      `A Node of this profile keeps ${node.join(", ")}; pass --profile <scratch name>.`,
+    );
+  }
+  const web = folders.web.filter((path) => existsSync(path));
+  if (web.length > 0) {
+    throw new Error(
+      `An app of this channel keeps its web storage in ${web.join(", ")}; run the check on a Mac where this channel never ran.`,
     );
   }
 };
@@ -263,6 +285,7 @@ const openApp = async (options, state, work) => {
       : [`MAIA_PROFILE=${options.profile}`]),
   ].flatMap((pair) => ["--env", pair]);
   state.launch = ["-n", "-g", ...environment, state.app ?? ""];
+  state.launched = true;
   run("open", state.launch);
   const record = await waitFor(
     () =>
@@ -325,6 +348,9 @@ const checkSingleInstance = async (state) => {
     "single-instance",
     `a second launch exited; only pid ${String(state.pid)} runs`,
   );
+  if (!existsSync(state.socket ?? "")) {
+    throw new Error(`The first app listens on no ${state.socket ?? ""}.`);
+  }
   const woken = await waitFor(
     () =>
       setupLog(state).some((line) => line.includes(WOKEN)) ? true : undefined,
@@ -376,13 +402,14 @@ const quitApp = async (state) => {
 };
 
 /**
- * Removes the service the app installed. The run refused a loaded service
- * of its profile at the start, so one loaded now is the run's own.
+ * Removes the service the app installed. The run opens the app after it
+ * refuses a loaded service of its profile, so once it opened the app a
+ * service loaded now is the run's own; before that, it touches none.
  * @param {Run} state
- * @returns {boolean} whether no service of the profile stays loaded
+ * @returns {boolean} whether no service of the run stays loaded
  */
 const removeService = (state) => {
-  if (state.profile === undefined) return true;
+  if (state.launched !== true || state.profile === undefined) return true;
   const label = `gui/${String(process.getuid?.() ?? 0)}/dev.maia.node.${state.profile}`;
   const launcher = join(state.maiaHome ?? "", "bin/maia-node");
   if (existsSync(launcher)) {
@@ -399,13 +426,29 @@ const removeService = (state) => {
   return !run("launchctl", ["print", label], { allowFailure: true }).ok;
 };
 
+/** Deletes what the run created, the real home's folders first; one failure stops no other. @param {Run} state */
+const deleteCreated = (state) => {
+  [...state.created].reverse().forEach((path) => {
+    try {
+      rmSync(path, { force: true, recursive: true });
+    } catch (error) {
+      report("cleanup", `could not delete ${path}: ${String(error)}`);
+    }
+  });
+};
+
 /** Quits the app and removes everything the run created. @param {Run} state @returns {Promise<boolean>} whether nothing of the run stays */
 const cleanUp = async (state) => {
   printSetupLog(state);
   await quitApp(state);
   const serviceGone = removeService(state);
-  if (state.mount !== undefined)
-    run("hdiutil", ["detach", "-force", state.mount], { allowFailure: true });
+  if (
+    state.mount !== undefined &&
+    !run("hdiutil", ["detach", "-force", state.mount], { allowFailure: true })
+      .ok
+  ) {
+    report("image", `could not detach ${state.mount}`);
+  }
   if (state.app !== undefined) {
     run(
       "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
@@ -413,11 +456,7 @@ const cleanUp = async (state) => {
       { allowFailure: true },
     );
   }
-  state.created
-    .filter((path) => existsSync(path))
-    .forEach((path) => {
-      rmSync(path, { force: true, recursive: true });
-    });
+  deleteCreated(state);
   const left = [
     ...(serviceGone ? [] : [`service dev.maia.node.${state.profile ?? ""}`]),
     ...state.created.filter((path) => existsSync(path)),
@@ -429,6 +468,9 @@ const cleanUp = async (state) => {
 /** Points the run at the channel's scratch home and profile. @param {Options} options @param {Run} state @param {{ channel: Channel; work: string }} where */
 const prepareHome = (options, state, { channel, work }) => {
   const profile = options.profile ?? channel.profile;
+  refuseLoadedService(profile);
+  const folders = realHomeFolders(channel, profile);
+  refuseUsedFolders(folders);
   state.profile = profile;
   state.maiaHome = join(work, "home", channel.home);
   state.environment = {
@@ -436,10 +478,14 @@ const prepareHome = (options, state, { channel, work }) => {
     ["HOME"]: join(work, "home"),
     ["MAIA_HOME"]: state.maiaHome,
   };
-  refuseLoadedService(profile);
-  const folders = realHomeFolders(channel, profile);
-  refuseUsedFolders(folders);
-  state.created.push(...folders);
+  state.socket = join(
+    folders.temporary,
+    wakeSocketName(
+      join(work, "home/Library/Application Support", channel.identifier),
+      profile,
+    ),
+  );
+  state.created.push(...folders.web, ...folders.node, state.socket);
   report(
     "channel",
     `${channel.channel} (${channel.identifier}), profile ${profile}`,
