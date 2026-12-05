@@ -8,11 +8,72 @@ import { repositoryRoot } from "../dev/environment.mjs";
 
 import {
   checkRoadmapLayout,
+  contentsList,
+  linesOf,
   renderRoadmap,
-  splitRoadmap,
+  ROADMAP_FILE,
+  ROADMAP_FOLDER,
+  rowId,
+  separators,
+  slug,
   writtenIndex,
 } from "./roadmap.mjs";
 import { makeTemporaryDirectory } from "./temporary-directory.mjs";
+
+/* The inverse of renderRoadmap, which split the repository's ROADMAP.md once. */
+
+/** A section folder's name: its place, then the heading's name before a colon or a bracket. @param {number} position @param {string} heading */
+const sectionName = (position, heading) =>
+  `${String((position + 1) * 10).padStart(3, "0")}-${slug(heading.replace(/^## /u, "").split(/[:(]/u)[0] ?? "").slice(0, 48)}`;
+
+/**
+ * Moves each table row of a section into a file of its own, numbered in steps
+ * of ten, and keeps the rest as the section's README.
+ * @param {ReadonlyArray<string>} own @param {string} folder @param {Map<string, string>} parts
+ */
+const splitSection = (own, folder, parts) => {
+  const tables = separators(own);
+  /** @type {Array<string>} */
+  const kept = [];
+  let table = 0;
+  let row = 0;
+  own.forEach((line, index) => {
+    if (tables.includes(index)) [table, row] = [table + 1, 1];
+    else if (row > 0 && line.startsWith("|")) {
+      const name = `${String(row * 10).padStart(4, "0")}-${slug(rowId(line))}.md`;
+      parts.set(`${folder}/table-${String(table)}/${name}`, `${line}\n`);
+      row += 1;
+      return;
+    } else row = 0;
+    kept.push(line);
+  });
+  parts.set(`${folder}/README.md`, `${kept.join("\n")}\n`);
+};
+
+/**
+ * The parts of a whole roadmap document: the inverse of `renderRoadmap`.
+ * @param {string} text @returns {ReadonlyMap<string, string>}
+ */
+const splitRoadmap = (text) => {
+  const lines = linesOf(text);
+  const starts = lines.flatMap((line, index) =>
+    line.startsWith("## ") ? [index] : [],
+  );
+  /** @type {Map<string, string>} */
+  const parts = new Map();
+  const sections = starts.map((start, position) => {
+    const own = lines.slice(start, starts[position + 1] ?? lines.length);
+    const name = sectionName(position, own[0] ?? "");
+    splitSection(own, `${ROADMAP_FOLDER}/${name}`, parts);
+    return /** @type {const} */ ([name, own[0] ?? ""]);
+  });
+  const intro = lines.slice(0, starts[0] ?? lines.length);
+  parts.set(
+    ROADMAP_FILE,
+    `${intro.map((line) => `${line}\n`).join("")}${contentsList(sections)}`,
+  );
+  return parts;
+};
 
 const document = [
   "# Roadmap",
