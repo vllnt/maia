@@ -197,8 +197,6 @@ export const SURFACE_BASELINE: Partial<
   ["terminal.session.close"]: "SP-W9",
   ["terminal.session.resize"]: "SP-W9",
   ["terminal.session.signal"]: "SP-W9",
-  ["turn.queue.edit"]: "SP-W41",
-  ["turn.queue.promote"]: "SP-W41",
   ["webhooks.deliveries"]: "SP-W25",
   ["workspace.branches.list"]: "SP-W36",
   ["workspace.code-host.show"]: "SP-W36",

@@ -62,18 +62,44 @@ type ChildCreateRequest = Extract<
   { readonly method: "session.create" }
 >;
 
-/** What an orchestrator does to a Session it already has, aimed at its own children. */
-export type ChildDriveRequest = Extract<
+/** What an orchestrator does to the queue of a child: by the child's Session, or by one of its turns. */
+export type ChildQueueRequest = Extract<
   SessionControlRequest,
   {
     readonly method:
-      "session.show" | "session.start" | "session.stop" | "turn.send";
+      | "turn.cancel"
+      | "turn.queue.edit"
+      | "turn.queue.list"
+      | "turn.queue.promote";
   }
 >;
+
+/** What an orchestrator does to a Session it already has, aimed at its own children. */
+export type ChildDriveRequest =
+  | ChildQueueRequest
+  | Extract<
+      SessionControlRequest,
+      {
+        readonly method:
+          "session.show" | "session.start" | "session.stop" | "turn.send";
+      }
+    >;
+
+const CHILD_QUEUE_METHODS: ReadonlySet<string> = new Set([
+  "turn.cancel",
+  "turn.queue.edit",
+  "turn.queue.list",
+  "turn.queue.promote",
+]);
+
+export const isChildQueueRequest = (
+  request: SessionControlRequest,
+): request is ChildQueueRequest => CHILD_QUEUE_METHODS.has(request.method);
 
 const isChildDriveRequest = (
   request: SessionControlRequest,
 ): request is ChildDriveRequest =>
+  isChildQueueRequest(request) ||
   request.method === "session.show" ||
   request.method === "session.start" ||
   request.method === "session.stop" ||
@@ -233,16 +259,6 @@ const requireOwnChild = (
       ),
     );
 
-/** An orchestrator shows, starts, steers and stops its own children and no other Session. */
-const driveChild = (
-  services: SessionPrincipalServices,
-  principal: SessionPrincipal,
-  request: ChildDriveRequest,
-) =>
-  requireOwnChild(services, principal, request.parameters.sessionId).pipe(
-    Effect.andThen(services.driveChild(request, sessionActorId(principal))),
-  );
-
 /**
  * A turn belongs to its Session, so reading it takes that Session to be the
  * principal's child. An unknown turn is `role_denied` too, like an unknown child.
@@ -260,6 +276,19 @@ const showChildTurn = (
     Effect.tap((shown) =>
       requireOwnChild(services, principal, shown.turn.sessionId),
     ),
+  );
+
+/** An orchestrator shows, starts, steers and stops its own children, and changes their queues, and no other Session. */
+const driveChild = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: ChildDriveRequest,
+) =>
+  ("turnId" in request.parameters
+    ? showChildTurn(services, principal, request.parameters.turnId)
+    : requireOwnChild(services, principal, request.parameters.sessionId)
+  ).pipe(
+    Effect.andThen(services.driveChild(request, sessionActorId(principal))),
   );
 
 type ApprovalRequest = Extract<

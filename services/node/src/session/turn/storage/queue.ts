@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import {
   MAX_TURN_QUEUE_PREVIEW_BYTES,
+  SESSION_ROLE_DENIED_ERROR_CODE,
   type TurnCancelParameters,
   type TurnCancelResult,
   turnCancelResultSchema,
@@ -32,7 +33,10 @@ import {
 } from "../../storage/record/index.js";
 
 import type { CheckedTurnSendParameters } from "./checked-text.js";
-import { failTurnInOpenTransaction } from "./interrupt.js";
+import {
+  completeSteeredTurnInOpenTransaction,
+  failTurnInOpenTransaction,
+} from "./interrupt.js";
 import { moveTurnToQueueFront, readRunningTurnId } from "./queue-order.js";
 import {
   decodeTurnRow,
@@ -316,6 +320,8 @@ type PromoteTurnInput = {
   readonly interruptRunning?: boolean;
   readonly parameters: TurnQueuePromoteParameters;
   readonly requestDigest: string;
+  /** The running turn that takes the promoted turn's text, which then leaves the queue. */
+  readonly steerInto?: string;
 };
 
 /**
@@ -332,7 +338,7 @@ const storedPromote = Schema.fromJsonString(
   Schema.Struct({
     interruptAt: Schema.optional(Schema.String),
     outcome: Schema.Literals(["promoted", "already_dispatched"]),
-    path: Schema.optional(Schema.Literal("interrupt-restart")),
+    path: Schema.optional(Schema.Literals(["interrupt-restart", "native"])),
     sourceTurnId: Schema.optional(Schema.String),
   }),
 );
@@ -358,9 +364,10 @@ const promotedTurn = (
 };
 
 /**
- * Moves a promoted turn first in the queue inside the open transaction. The
- * result names the running turn for the interrupt when the caller asked for
- * one; a promote never steers, so the turn's text runs once, as this turn.
+ * Places a promoted turn inside the open transaction. Handed to the running
+ * turn, it leaves the queue there and then, so its text goes once, as the
+ * running turn's. Otherwise it goes first in the queue, and the result names
+ * the running turn for the interrupt when the caller asked for one.
  */
 const placePromotedTurn = (
   database: DatabaseSync,
@@ -368,13 +375,19 @@ const placePromotedTurn = (
   write: { readonly recordedAt: string; readonly row: TurnRow },
 ): Readonly<Record<string, unknown>> => {
   const { recordedAt, row } = write;
+  const { interruptRunning, steerInto } = input;
+  const running = readRunningTurnId(database, row.sessionId);
+  if (steerInto !== undefined && running === steerInto) {
+    completeSteeredTurnInOpenTransaction(database, {
+      recordedAt,
+      row,
+      steerInto,
+    });
+    return { path: "native", sourceTurnId: steerInto };
+  }
   moveTurnToQueueFront(database, row.id);
   reviseQueuedTurn(database, { recordedAt, row });
-  const running =
-    input.interruptRunning === true
-      ? readRunningTurnId(database, row.sessionId)
-      : undefined;
-  return running === undefined
+  return running === undefined || interruptRunning !== true
     ? {}
     : {
         interruptAt: readSession(database, row.sessionId).revision,
@@ -436,11 +449,35 @@ export const promoteQueuedTurn = (
 
 type EditTurnInput = {
   readonly actorId: string;
+  /** The actor may change the turns it queued and no other: a Session's, never a person's. */
+  readonly ownTurnsOnly?: boolean;
   /** The new text passed the declared-command guard, as a sent turn's did. */
   readonly parameters: Omit<TurnQueueEditParameters, "input"> & {
     readonly input: CheckedTurnSendParameters["input"];
   };
   readonly requestDigest: string;
+};
+
+/** Who sent a turn: the actor its `turn.send` receipt names. */
+const queuedBy = (database: DatabaseSync, turnId: string): unknown =>
+  database
+    .prepare(
+      `SELECT actor_id AS actorId FROM command_receipts
+       WHERE method = 'turn.send' AND target_type = 'turn' AND target_id = ?`,
+    )
+    .get(turnId)?.actorId;
+
+/** Refuses an actor held to its own turns an edit of a turn someone else queued. */
+const requireOwnTurn = (database: DatabaseSync, input: EditTurnInput): void => {
+  const { actorId, ownTurnsOnly, parameters } = input;
+  if (
+    ownTurnsOnly === true &&
+    queuedBy(database, parameters.turnId) !== actorId
+  )
+    throw makeNodeRuntimeError(
+      SESSION_ROLE_DENIED_ERROR_CODE,
+      "A Session edits the turns it queued, and no other.",
+    );
 };
 
 const settleEdit = (
@@ -451,6 +488,7 @@ const settleEdit = (
   const existing = findQueueChange(database, input, "turn.queue.edit");
   if (existing !== undefined) return existing;
   const { parameters } = input;
+  requireOwnTurn(database, input);
   const { queued, row } = readQueueStanding(database, parameters, "edit");
   if (!queued)
     throw makeNodeRuntimeError(

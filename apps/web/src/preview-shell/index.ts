@@ -13,6 +13,8 @@ export type {
   AttachmentUpload,
   ControlPort,
   PausePreview,
+  QueuedChange,
+  QueuePort,
   ReadFiles,
   Route,
   SessionControl,

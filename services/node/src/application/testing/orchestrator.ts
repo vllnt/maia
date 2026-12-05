@@ -169,3 +169,34 @@ export const driver = (
       },
     }),
 });
+
+/** A child the orchestrator created and started, with its first turn sent; returns that turn's ID. */
+export const startedChild = (
+  fixture: Fixture,
+  lead: { readonly credential: Uint8Array },
+  named: { readonly connectionId: string; readonly name: string },
+) =>
+  Effect.gen(function* () {
+    const { connectionId, name } = named;
+    const drive = driver(fixture, lead);
+    const child = yield* drive.create(`command_${name}`, { connectionId });
+    yield* drive.start(child, `command_${name}_start`);
+    const shown = sessionOf(
+      yield* fixture.asSession(lead.credential, {
+        method: "session.show",
+        parameters: { sessionId: child.id },
+      }),
+    );
+    const sent = yield* fixture.asSession(lead.credential, {
+      method: "turn.send",
+      parameters: {
+        commandId: `command_${name}_turn`,
+        expectedRevision: shown.revision,
+        input: { text: "Begin.", type: "text" },
+        sessionId: child.id,
+      },
+    });
+    return (
+      sent as { readonly result: { readonly turn: { readonly id: string } } }
+    ).result.turn.id;
+  });

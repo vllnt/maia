@@ -306,6 +306,10 @@ const CHILD_TOOLS = [
   "session_show",
   "session_start",
   "session_stop",
+  "turn_cancel",
+  "turn_queue_edit",
+  "turn_queue_list",
+  "turn_queue_promote",
   "turn_send",
   "turn_show",
 ];
@@ -540,7 +544,7 @@ const STARTING_TOOLS: readonly (readonly [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    38_912,
+    41_984,
   ],
 ];
 

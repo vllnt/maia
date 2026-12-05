@@ -21,7 +21,6 @@ import { resolveCommand } from "./commands";
 import {
   Composer,
   type ComposerRefusal,
-  type QueuedRow,
   TargetChip,
   type TargetOption,
 } from "./composer";
@@ -44,6 +43,7 @@ import {
   SessionPicker,
   summaryOf,
 } from "./picker";
+import type { QueueActions, QueuedRow } from "./queue";
 import { ReadNotice } from "./read-notice";
 import { Transcript, TurnFooter } from "./transcript";
 
@@ -90,8 +90,6 @@ export type ConversationViewProps = {
   readonly onOpenSession?: (sessionId: string) => void;
   /** Reads the transcript again after a read that failed; absent shows no Retry. */
   readonly onReload?: () => void;
-  /** Removes a queued message by its turn id; absent shows the queue without Remove. */
-  readonly onRemoveQueued?: (id: string) => void;
   /** Renames the Session the view shows (the header's name); absent keeps the name plain. */
   readonly onRename?: (title: string, onFailed: () => void) => void;
   /** Sends a message the Node refused again, by its id; absent shows no Retry. */
@@ -112,7 +110,9 @@ export type ConversationViewProps = {
   readonly pickerOptions?: PickerOptions;
   /** The people and Agents here now, for the strip in a Project chat or Session header; absent shows no strip. */
   readonly presence?: readonly Principal[];
-  /** The queue over the composer, with what a removal left; absent shows `subject.queue` unchanged. */
+  /** Send now, Edit and Remove on each queued message; absent shows the queue without them. */
+  readonly queueActions?: QueueActions;
+  /** The queue over the composer, with what a change left; absent shows `subject.queue` unchanged. */
   readonly queued?: readonly QueuedRow[];
   /** The Node would refuse the Session a new chat's first message starts (no room): the composer says why and Send waits. */
   readonly refusal?: ComposerRefusal;
@@ -228,7 +228,7 @@ const Foot = ({
 }: ConversationViewProps & { readonly onLeave: () => void }) => {
   const { attach, choice, control, draft, mentions, onChoose } = props;
   const { onDraftChange, onOpenPanel, onSend, onStop, onSwitch } = props;
-  const { onRemoveQueued, onTargetChange, onToggleMode, pickerOptions } = props;
+  const { onTargetChange, onToggleMode, pickerOptions, queueActions } = props;
   const { queued, refusal, sending, sendMode, subject, targets } = props;
   const reach = reachOf(props);
   const send = (text: string, mode?: SendMode) => {
@@ -259,7 +259,7 @@ const Foot = ({
           ? {}
           : { onSendInBackground: inBackground })}
         onStop={onStop}
-        {...(onRemoveQueued === undefined ? {} : { onRemoveQueued })}
+        {...(queueActions === undefined ? {} : { queueActions })}
         {...(onToggleMode === undefined ? {} : { onToggleMode })}
         queued={queued ?? subject.queue}
         reach={reach}
