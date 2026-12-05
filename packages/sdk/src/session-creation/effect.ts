@@ -17,6 +17,7 @@ import * as Schedule from "effect/Schedule";
 
 import type { LocalNodeEffectCallClient } from "../call/index.js";
 import type { LocalNodeClient } from "../client/index.js";
+import { readEveryPage } from "../list-pages/effect.js";
 import type { EffectClient } from "../request/effect.js";
 import { classifyClientError, MaiaClientError } from "../request/index.js";
 
@@ -122,15 +123,16 @@ const chooseWorkspace = <TError>(
     return workspaceId === undefined
       ? Effect.fail(invalid("Name a Project or a Workspace."))
       : Effect.succeed(workspaceId);
-  return nextId("request").pipe(
-    Effect.flatMap((messageId) =>
-      client.listWorkspaces(
-        { afterCursor: "0", limit: WORKSPACE_PAGE, projectId },
-        { messageId },
+  return readEveryPage((afterCursor = "0") =>
+    nextId("request").pipe(
+      Effect.flatMap((messageId) =>
+        client.listWorkspaces(
+          { afterCursor, limit: WORKSPACE_PAGE, projectId },
+          { messageId },
+        ),
       ),
     ),
-    Effect.flatMap((page) => pickWorkspace(page.items, workspaceId)),
-  );
+  ).pipe(Effect.flatMap(({ items }) => pickWorkspace(items, workspaceId)));
 };
 
 const NAMED_SELECTION = [

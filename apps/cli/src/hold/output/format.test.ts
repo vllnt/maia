@@ -33,3 +33,15 @@ void test("hold text names exact targets and blanks control bytes in the reason"
     `HOLD${" ".repeat(35)}STATE   RUNNING  TARGETS             REASON\n${holdId}  active  stop     project:project_01  Credential�leak\n`,
   );
 });
+
+void test("a hold list the Node continues ends with the next page", () => {
+  const result: HoldListResult = {
+    items: [],
+    method: "hold.list",
+    nextCursor: "20",
+  };
+  assert.match(
+    formatHoldResult({ command: result.method, result }),
+    /\nnext: --after 20\n$/u,
+  );
+});
