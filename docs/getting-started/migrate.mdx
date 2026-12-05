@@ -277,15 +277,15 @@ With `--json` the result holds `digest`, `fileHash`, `node`, `gaps` (the count o
 
 ## Not importable yet
 
-Two classes, and one kind of session pointer, have no operation that imports them today. The plan still lists their items with their hashes and the reason, marks the class `notImportable` with the reason, and ends with exit code 0; an apply reports them `skipped`, and verify counts them as no gap. The roadmap row that adds each one is below; the plan itself names no row.
+Two classes, and one kind of session pointer, have no operation that imports them today. The plan still lists their items with their hashes and the reason, marks the class `notImportable` with the reason, and ends with exit code 0; an apply reports them `skipped`, and verify counts them as no gap.
 
-| What                                       | Why                                                                                          | Roadmap row |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------- | ----------- |
-| `memory` (the entries of each agent)       | Maia has no Agent memory store yet.                                                          | MEM-A3      |
-| `skills`                                   | A Node takes its skills as one set pinned by digest; no operation adds one referenced skill. | SKL-1a      |
-| a session whose transcript is a `location` | No importer reads a transcript file yet. The item is skipped, the class is not.              | IMP-1b      |
+| What                                       | Why                                                                                          |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `memory` (the entries of each agent)       | Maia has no Agent memory store yet.                                                          |
+| `skills`                                   | A Node takes its skills as one set pinned by digest; no operation adds one referenced skill. |
+| a session whose transcript is a `location` | No importer reads a transcript file yet. The item is skipped, the class is not.              |
 
-A project with a `remote` and no `path` is skipped too: Maia registers a Project from a folder and has no operation that clones a repository. A project whose name a Project of the Node already has is skipped until a Node read lists every Project's folder (roadmap row MIG-1f).
+A project with a `remote` and no `path` is skipped too: Maia registers a Project from a folder and has no operation that clones a repository. A project whose name a Project of the Node already has is skipped until a Node read lists every Project's folder.
 
 ## Exit codes
 
