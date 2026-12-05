@@ -44,7 +44,11 @@ const manager = (command, arguments_) => {
     result.status === 0
       ? undefined
       : (result.error?.message ?? result.stderr.trim().split("\n")[0] ?? "");
-  return { failure, output: result.stdout.trim() };
+  // A command that could not start (none on this host) has no output.
+  return {
+    failure,
+    output: result.error === undefined ? result.stdout.trim() : "",
+  };
 };
 
 /** systemd-run's arguments for a lab process: its unit properties; output appended to the lab's log; and `env -i`, so the process gets the lab's environment and none of the manager's. @param {UnitLaunch} launch */
