@@ -238,10 +238,9 @@ const setupEnvironment = Object.fromEntries([["PATH", "/usr/bin:/bin"]]);
 const uncontained: SetupContainment = ({ arguments_, executable }) =>
   Effect.succeed({ arguments_, executable });
 
-/** The containment a real Node composes, over the fixture's PATH, hiding `hidden`. */
+/** The containment a real Node composes, with `/usr/bin/bwrap`, hiding `hidden`. */
 export const bubblewrapHiding = (hidden: readonly string[]): SetupContainment =>
   bubblewrapContainment({
-    environment: setupEnvironment,
     fileSystem: fileSystemService,
     hidden,
   });
@@ -298,9 +297,18 @@ type CodingFixtureInput = {
   /** The containment of each setup command; none runs the command as given. */
   readonly contain?: SetupContainment;
   readonly ignored?: RepositoryFiles;
+  /** The process manager every launch goes through; the default admits each one. */
+  readonly manager?: ProcessResourceManagerService;
   readonly root: string;
   readonly setup?: boolean;
 };
+
+const testManager = (input: CodingFixtureInput) =>
+  makeTestProcessResourceManager(
+    input.admitRequest === undefined
+      ? undefined
+      : { admitRequest: input.admitRequest },
+  ).manager;
 
 /**
  * A Node in miniature for coding Sessions: real SQLite, real Git, real
@@ -309,17 +317,13 @@ type CodingFixtureInput = {
  */
 export const makeCodingFixture = async (input: CodingFixtureInput) => {
   const { head, repository } = await makeRepository(input);
-  const { manager } = makeTestProcessResourceManager(
-    input.admitRequest === undefined
-      ? undefined
-      : { admitRequest: input.admitRequest },
-  );
+  const manager = input.manager ?? testManager(input);
   const [inspector, database] = await Promise.all([
     makeInspector(manager),
     acquireDatabase(input.root),
   ]);
   const registered = await registerRepository(database, inspector, repository);
-  const service = makeService({ database, inspector, manager, ...input });
+  const service = makeService({ ...input, database, inspector, manager });
   return {
     connectionId: await createConnection(database, registered.project.id),
     database,

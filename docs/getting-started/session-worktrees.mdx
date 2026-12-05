@@ -94,11 +94,13 @@ On Linux, the script runs in a bubblewrap sandbox:
 - `/tmp` and the scratch folder (`HOME` and `TMPDIR`) are in memory and vanish with the script.
 - The home folder of the operating-system user and the Node's state, runtime and observability roots (wherever `TMPDIR` or `XDG_*` put them) are empty. A root holds the folders of every profile and the temp folders and sockets of other Sessions, so the script sees none of them. It reads none of your keys, credentials or tool state, or the Node's own files, including its credential and socket. Tools installed in your home (version managers, a user-local `node` or `pnpm`) are hidden too, so the script needs tools installed system-wide or in the worktree.
 - The Git directory of the Project is read-only, so the script cannot commit. It is empty for the script, and Git commands in the worktree fail, when the configuration Git applies to the worktree holds a credential (a remote URL with a token or password, an `http.extraHeader`, a credential helper script) or Git cannot read it. A scan of the whole Git directory also empties it on any doubt: an `include.path` or `includeIf.*.path` setting in a configuration file (`config`, `config.worktree`, or a linked worktree's `config.worktree`), a `modules` folder (the repository has submodules), a configuration file that is not a plain file, or a credential in one of those files.
-- The script runs in its own user, process, IPC and host-name namespaces and stops with the Node.
+- The script runs in its own user, process, IPC, host-name and cgroup namespaces and stops with the Node.
 
 A script that runs past 15 minutes is stopped with the processes it started, and the Session's setup fails with `deadline_exceeded`.
 
-A Node that finds no `bwrap` on its `PATH` refuses to run the script and fails the setup with `host_bubblewrap_missing`. It never runs the script unconfined. Every Node has this contained runner, macOS included, where the missing `bwrap` fails the setup this way.
+The Node runs the bubblewrap at `/usr/bin/bwrap` and never looks one up on `PATH`. Its process manager admits that file for Project commands alone, and only when root owns it, no group or other user can write it, and it is not a link. The process host then keeps its cgroup limits, its seccomp filter and Landlock's signal and socket scoping, and drops Landlock's write rules for that tree: they refuse the mounts bubblewrap makes, and bubblewrap's write-protected view stands in for them. A coding Claude Code Session's own sandbox runs the same way.
+
+A Node without that `bwrap` still starts. It refuses to run the script and fails the setup: with `host_bubblewrap_missing` when no file is there, or with the process manager's refusal when root does not own it. It never runs the script unconfined. Every Node has this contained runner, macOS included, where no `/usr/bin/bwrap` exists and every setup fails with `host_bubblewrap_missing`.
 
 ### What the sandbox does not cover
 
