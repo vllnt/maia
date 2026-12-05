@@ -41,7 +41,7 @@ A Session never forks or switches a Session itself. `session_fork_preview` and `
 What a proposal binds, and what it does not:
 
 - The inputs and the fork's turn are fixed when the Session proposes. The Session's revision, its latest checkpoint and the switch's account are read again when you approve, so you confirm the Session as it stands then.
-- A coding Session forks at its newest turn alone, so it cannot propose its own fork while a turn runs, and an approval after a later turn is refused; its parent can propose the fork between turns. `session switch` refuses coding Sessions, so a switch proposal for one is refused too.
+- A coding Session forks at its newest turn alone, so it cannot propose its own fork while a turn runs, and an approval after a later turn is refused; its parent can propose the fork between turns. `session switch` refuses coding Sessions, so a switch proposal for one is refused too; `maia session set` changes a coding Session's model or effort in place, from its next turn.
 - A proposal stays in your inbox after the proposing Session stops, until it expires (24 hours) or you decline it.
 
 ## From facts to the list
