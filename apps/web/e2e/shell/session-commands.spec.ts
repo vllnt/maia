@@ -24,30 +24,27 @@ import {
 /**
  * A Session's executor commands in the chat's composer, over a faked Node:
  * the test Node's stand-in executor reports no harness version, so it
- * declares no command. The fake lays Claude Code's list, previews and
- * confirmations over `session.command.*`; every other request reaches the
- * Node.
+ * declares no command. Every seeded Session runs Codex, so the fake lays
+ * the list Codex CLI declares (its `/compact` runs alone), with previews
+ * and confirmations, over `session.command.*`; every other request reaches
+ * the Node.
  */
 
 const AT = "2026-12-05T08:00:00.000Z";
 
 const LIST = {
   commands: [
-    { class: "mutating", name: "compact" },
+    { class: "mutating", name: "compact", takesArguments: false },
     { class: "mutating", name: "goal" },
     { class: "read-only", name: "review" },
-    {
-      class: "refused",
-      name: "login",
-      operation: "connection.login.start",
-      reason: "login",
-    },
+    { class: "refused", name: "cd", reason: "working-directory" },
+    { class: "refused", name: "logout", reason: "login" },
+    { class: "refused", name: "mcp", reason: "mcp-servers" },
     { class: "refused", name: "permissions", reason: "permissions" },
-    { class: "read-only", name: "deploy-docs" },
   ],
-  executor: "claude-code",
-  harnessVersion: "2.1.302",
-  transport: "agent-sdk",
+  executor: "codex-cli",
+  harnessVersion: "0.153.0",
+  transport: "app-server",
 };
 
 type Json = Record<string, unknown>;
@@ -67,8 +64,8 @@ const lineOf = (parameters: Json) =>
     ? `/${String(parameters.command)}`
     : `/${String(parameters.command)} ${String(parameters.arguments)}`;
 
-/** The commands that read: a repository's own command is one of them. */
-const READS = new Set(["deploy-docs", "review"]);
+/** The commands that read: Codex's `/review`. */
+const READS = new Set(["review"]);
 
 const classOf = (parameters: Json) =>
   READS.has(String(parameters.command)) ? "read-only" : "mutating";
@@ -181,13 +178,14 @@ test.describe(
       await composer(page).fill("/");
       const menu = page.getByRole("listbox", { name: "Commands" });
       await expect(menu).toBeVisible();
-      const executor = menu.getByRole("group", { name: "Claude Code" });
+      const executor = menu.getByRole("group", { name: "Codex CLI" });
       await expect(executor.getByRole("option")).toHaveText([
         /^\/compact/u,
         /^\/review/u,
-        /^\/login/u,
+        /^\/cd/u,
+        /^\/logout/u,
+        /^\/mcp/u,
         /^\/permissions/u,
-        /^\/deploy-docs/u,
       ]);
       await expect(
         menu.getByRole("option").filter({ hasText: /^\/goal/u }),
@@ -195,16 +193,18 @@ test.describe(
       await expect(
         executor.getByRole("option").filter({ hasText: "/goal" }),
       ).toHaveCount(0);
-      const login = executor.getByRole("option").filter({ hasText: "/login" });
-      await expect(login).toHaveAttribute("aria-disabled", "true");
-      await expect(login).toContainText(
+      const logout = executor
+        .getByRole("option")
+        .filter({ hasText: "/logout" });
+      await expect(logout).toHaveAttribute("aria-disabled", "true");
+      await expect(logout).toContainText(
         "Sign in from Settings › CLIs and accounts.",
       );
       await expect(menu).not.toContainText(OPERATION_ID);
       // The check covers the conversation, where the menu and the confirmation live.
       await expectNoSeriousViolations(page, "main");
       await expectLayoutHolds(page);
-      await login.scrollIntoViewIfNeeded();
+      await logout.scrollIntoViewIfNeeded();
       await shotOf(page, "session-commands-menu", "light");
       expectQuiet(watched);
     });
@@ -215,7 +215,14 @@ test.describe(
       const watched = watchPage(page);
       const turns = sentTurns(page);
       const fake = await openSession(page, "main", { offerFor: 30_000 });
-      const line = "/compact keep the tests";
+      await composer(page).fill("/compact keep the tests");
+      await expect(
+        page.getByRole("status").filter({ hasText: "Send /compact alone" }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Send message" }),
+      ).toBeDisabled();
+      const line = "/compact";
       await composer(page).fill(line);
       await composer(page).press("Enter");
       const bar = commandBar(page, line);
@@ -251,9 +258,9 @@ test.describe(
         previews.at(-1)?.parameters.commandId,
       );
       expect(previews.at(-1)?.parameters).toMatchObject({
-        arguments: "keep the tests",
         command: "compact",
       });
+      expect(previews.at(-1)?.parameters.arguments).toBeUndefined();
       expect(turns).toEqual([]);
       expectQuiet(watched);
     });
@@ -276,26 +283,6 @@ test.describe(
         "session.command.preview",
         "session.command.confirm",
       ]);
-      expectQuiet(watched);
-    });
-
-    test("a repository's own command runs like one that reads, never as a message", async ({
-      page,
-    }) => {
-      const watched = watchPage(page);
-      const turns = sentTurns(page);
-      const fake = await openSession(page, "main", { offerFor: 30_000 });
-      await composer(page).fill("/deploy-docs now");
-      await composer(page).press("Enter");
-      await expect(
-        page.getByRole("status").filter({ hasText: "/deploy-docs now sent." }),
-      ).toBeVisible();
-      await expect(composer(page)).toHaveValue("");
-      expect(methodsOf(fake.calls())).toEqual([
-        "session.command.preview",
-        "session.command.confirm",
-      ]);
-      expect(turns).toEqual([]);
       expectQuiet(watched);
     });
 
@@ -336,7 +323,7 @@ test.describe(
     }) => {
       const watched = watchPage(page);
       const fake = await openSession(page, "main", { offerFor: 30_000 });
-      await composer(page).fill("/login");
+      await composer(page).fill("/logout");
       await expect(
         page.getByRole("status").filter({ hasText: "Sign in from Settings" }),
       ).toBeVisible();
@@ -347,7 +334,7 @@ test.describe(
       await composer(page).press("Escape");
       await composer(page).press("Enter");
       expect(methodsOf(fake.calls())).toEqual([]);
-      await expect(composer(page)).toHaveValue("/login");
+      await expect(composer(page)).toHaveValue("/logout");
       expectQuiet(watched);
     });
 
