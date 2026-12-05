@@ -172,8 +172,13 @@ const fixture = (
   };
   const transport = scriptedTransport((payload) => {
     const method = (payload as { readonly method: string }).method;
-    return method in answers
-      ? { ok: true, result: answers[method] }
+    const answered: Answers = {
+      // Every account `connection detect` reads its status against.
+      ["connection.list"]: { items: [], method: "connection.list" },
+      ...answers,
+    };
+    return method in answered
+      ? { ok: true, result: answered[method] }
       : {
           error: {
             code: "storage_conflict",
@@ -208,6 +213,7 @@ void test("connection detect prints kinds, versions and hosts, never an account"
   assert.equal(await text.run(["connection", "detect"]), 0);
   assert.deepEqual(text.requests, [
     { method: "connection.detect", parameters: { upkeep: true } },
+    { method: "connection.list", parameters: { limit: 100 } },
   ]);
   assert.equal(
     text.out.join(""),
@@ -266,33 +272,82 @@ void test("connection detect colours a status word on a terminal, never with NO_
   assert.ok(coloured.out.join("").includes(`claude: ${yellow}`));
 });
 
-void test("connection detect reads an approved CLI with no sign-in as signed out, in red, though its account is on", async () => {
+/** A Codex account as `connection.list` gives it: the system default, or one `maia login` set up. */
+const codexAccount = (
+  configRoot:
+    | { readonly kind: "maia-managed"; readonly path: string }
+    | { readonly kind: "system-default" },
+) => ({
+  configRoot,
+  connectionId: "connection_codex",
+  createdAt: at,
+  executor: "codex-cli",
+  limitedUntil: JSON.parse("null") as null,
+  maxConcurrentSessions: 2,
+  name: "codex",
+  revision: "1",
+  schemaVersion: "maia.connection/v1",
+  state: "enabled",
+  updatedAt: at,
+});
+
+/** The Codex CLI approved with no sign-in of its own, beside the test's Claude Code. */
+const codexSignedOut = (system: boolean) => {
   const [claude, codex] = detected.executors;
-  const signedOut = {
+  return {
     ...detected,
     executors: [
       claude,
       {
         ...codex,
         auth: "none",
-        connection: {
-          connectionId: "connection_codex",
-          name: "codex",
-          state: "enabled",
-        },
+        ...(system
+          ? {
+              connection: {
+                connectionId: "connection_codex",
+                name: "codex",
+                state: "enabled",
+              },
+            }
+          : {}),
         executableApproved: true,
       },
     ],
   };
-  const run = fixture(
-    { ["connection.detect"]: signedOut },
-    { stdoutIsTerminal: true },
-  );
+};
+
+/** `connection detect` on a terminal over these answers: what it printed. */
+const detectOn = async (answers: Answers) => {
+  const run = fixture(answers, { stdoutIsTerminal: true });
   assert.equal(await run.runWith(["connection", "detect"], []), 0);
-  assert.ok(
-    run.out.join("").includes("codex: \u001B[31mSigned out\u001B[0m"),
-    run.out.join(""),
-  );
+  return run.out.join("");
+};
+
+void test("connection detect reads an approved CLI with no sign-in as signed out, in red, though its system account is on", async () => {
+  const out = await detectOn({
+    ["connection.detect"]: codexSignedOut(true),
+    ["connection.list"]: {
+      items: [codexAccount({ kind: "system-default" })],
+      method: "connection.list",
+    },
+  });
+  assert.ok(out.includes("codex: \u001B[31mSigned out\u001B[0m"), out);
+});
+
+void test("connection detect reads a CLI ready on an account `maia login` set up, which keeps its own sign-in", async () => {
+  const out = await detectOn({
+    ["connection.detect"]: codexSignedOut(false),
+    ["connection.list"]: {
+      items: [
+        codexAccount({
+          kind: "maia-managed",
+          path: "/Users/example/.maia/state/accounts/connection_codex",
+        }),
+      ],
+      method: "connection.list",
+    },
+  });
+  assert.ok(out.includes("codex: \u001B[32mReady\u001B[0m"), out);
 });
 
 void test("setup --yes previews, then confirms the exact preview", async () => {
@@ -790,6 +845,7 @@ void test("connection detect --refresh asks the registry first and shows the nex
   assert.deepEqual(run.requests, [
     { method: "connection.upkeep.refresh", parameters: {} },
     { method: "connection.detect", parameters: { upkeep: true } },
+    { method: "connection.list", parameters: { limit: 100 } },
   ]);
   const shown = run.out.join("");
   assert.match(
@@ -809,6 +865,7 @@ void test("connection detect --refresh asks the registry first and shows the nex
   assert.equal(await plain.run(["connection", "detect"]), 0);
   assert.deepEqual(plain.requests, [
     { method: "connection.detect", parameters: { upkeep: true } },
+    { method: "connection.list", parameters: { limit: 100 } },
   ]);
 });
 

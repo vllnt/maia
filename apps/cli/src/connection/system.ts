@@ -1,6 +1,8 @@
 import {
   detectedReadinessOf,
   EXECUTOR_READINESS,
+  type ExecutorAccount,
+  executorAccountOf,
 } from "@maiaos/client-core/status-tone";
 import {
   type ConnectionDetectResult,
@@ -20,6 +22,7 @@ import {
   type HarnessUpdateConfirmResult,
   type HarnessUpdatePreviewResult,
 } from "@maiaos/sdk";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 
 import {
@@ -157,30 +160,35 @@ const upkeepText = ({ upkeep }: DetectedExecutor): readonly string[] => {
   ];
 };
 
-/** Where the CLI stands with Maia, in the words and tone the web app shows. */
-const readinessText = (item: DetectedExecutor, color: boolean): string => {
+/** What a CLI's status reads: the Node's accounts, the clock and whether to colour it. */
+type Standing = {
+  readonly accounts: readonly ExecutorAccount[];
+  readonly color: boolean;
+  readonly now: number;
+};
+
+/** Where the CLI stands with Maia, from the same account and in the words and tone the web app shows. */
+const readinessText = (
+  item: DetectedExecutor,
+  { accounts, color, now }: Standing,
+): string => {
   const { label, tone } =
     EXECUTOR_READINESS[
-      detectedReadinessOf(
-        item,
-        item.connection === undefined
-          ? undefined
-          : { usable: item.connection.state === "enabled" },
-      )
+      detectedReadinessOf(item, executorAccountOf(item, accounts), now)
     ];
   return toneText(label, tone, color);
 };
 
-const detectedText = (item: DetectedExecutor, color: boolean): string => {
+const detectedText = (item: DetectedExecutor, standing: Standing): string => {
   if (!item.binary.found)
-    return `${item.executor}: ${readinessText(item, color)}\n`;
+    return `${item.executor}: ${readinessText(item, standing)}\n`;
   const { onNodePath, path, version } = item.binary;
   const account =
     item.connection === undefined
       ? "no system-default account"
       : `account ${item.connection.name} (${item.connection.state})`;
   return [
-    `${item.executor} ${version ?? "(version unknown)"} ${path}${onNodePath ? "" : " (not on the Node's PATH)"}: ${readinessText(item, color)}`,
+    `${item.executor} ${version ?? "(version unknown)"} ${path}${onNodePath ? "" : " (not on the Node's PATH)"}: ${readinessText(item, standing)}`,
     `  ${signIn(item)}; ${account}; executable ${item.executableApproved ? "approved" : "not approved"}`,
     ...(item.endpoint?.credential === "helper" && item.connection === undefined
       ? [
@@ -232,12 +240,19 @@ export const runConnectionDetect = (
     const detected: ConnectionDetectResult = yield* required(
       context.dependencies.detectConnections?.({ upkeep: true }),
     );
+    // The status reads the account a Session would run on, as web does.
+    const { items: accounts } = yield* required(
+      context.dependencies.listConnections?.({ limit: 100 }),
+    );
+    const standing: Standing = {
+      accounts,
+      color: context.io.color === true,
+      now: yield* Clock.currentTimeMillis,
+    };
     write(
       context,
       { command: "connection.detect", result: markDetected(detected) },
-      detected.executors
-        .map((item) => detectedText(item, context.io.color === true))
-        .join(""),
+      detected.executors.map((item) => detectedText(item, standing)).join(""),
     );
     return 0;
   }).pipe(Effect.catch(reportSetupFailure(context)));
