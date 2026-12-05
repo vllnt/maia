@@ -57,7 +57,6 @@
 
 ## Operations
 
-- [Replacement readiness checklist](docs/operations/replacement-readiness.mdx): Goal rows that say what Maia does today for running all your agent work on it, what is missing, and which gaps block the daily switch.
 - [Run Maia beside another session manager](docs/operations/coexistence.mdx): The planned design for driving the same harness sessions from Maia and from another session manager, one writer at a time, with its limits and commands.
 
 ## Contributing
@@ -74,7 +73,6 @@
 - [README](README.md): status by area, a quick start and the repository map
 - [Repository rules](AGENTS.md): the rules of every change, with the documentation and component maps
 - [Architecture](ARCHITECTURE.md): a one-page map of the pieces, state ownership and folders
-- [Roadmap](ROADMAP.md): what is planned, in which order
 - [Contributing](CONTRIBUTING.md): set up, checks and pull requests
 - [Code of conduct](CODE_OF_CONDUCT.md): expected behaviour and how to report
 - [Support](SUPPORT.md): where to ask a question or report a bug

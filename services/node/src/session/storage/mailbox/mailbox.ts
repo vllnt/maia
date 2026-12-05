@@ -7,6 +7,7 @@ import {
   MAX_SESSION_INBOX_CHECK_RESULT_BYTES,
   MAX_SESSION_MAILBOX_CONTENT_BYTES,
   MAX_SESSION_MAILBOX_DELIVERIES,
+  SESSION_MESSAGE_CROSS_PROJECT_ERROR_CODE,
   type SessionDelivery,
   sessionDeliverySchema,
   type SessionInboxAckParameters,
@@ -170,26 +171,16 @@ const receivableStates = new Set([
 
 const requireSession = (input: {
   readonly database: DatabaseSync;
-  readonly receivable?: boolean;
   readonly sessionId: string;
   readonly workspaceId: string;
 }): void => {
   const row = input.database
-    .prepare(
-      `SELECT state FROM sessions WHERE session_id = ? AND workspace_id = ?`,
-    )
-    .get(input.sessionId, input.workspaceId) as
-    undefined | { readonly state?: string };
+    .prepare(`SELECT 1 FROM sessions WHERE session_id = ? AND workspace_id = ?`)
+    .get(input.sessionId, input.workspaceId);
   if (row === undefined)
     throw makeNodeRuntimeError(
       "resource_not_found",
       "The exact Session and Workspace were not found.",
-    );
-  if (input.receivable === true && !receivableStates.has(row.state ?? ""))
-    throw makeNodeRuntimeError(
-      "storage_conflict",
-      "The recipient Session cannot receive a message in its current state.",
-      true,
     );
 };
 
@@ -351,13 +342,14 @@ const insertMessageRecord = (input: InsertMessageInput): void => {
   input.database
     .prepare(
       `INSERT INTO session_messages(
-         message_id, workspace_id, sender_session_id, recipient_session_id,
-         recipient_mailbox_id, subject, body, content_bytes, content_digest,
-         created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         message_id, workspace_id, sender_workspace_id, sender_session_id,
+         recipient_session_id, recipient_mailbox_id, subject, body,
+         content_bytes, content_digest, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       input.messageId,
+      input.mailbox.workspaceId,
       input.workspaceId,
       input.senderSessionId,
       input.parameters.recipientSessionId,
@@ -472,6 +464,58 @@ const validateSend = (
   );
 };
 
+type RecipientRow = {
+  readonly sameProject?: number;
+  readonly state?: string;
+  readonly workspaceId?: string;
+};
+
+/** The recipient's state and Workspace, and whether its Project is the sender's. */
+const readRecipient = (
+  database: DatabaseSync,
+  senderWorkspaceId: string,
+  recipientSessionId: string,
+) =>
+  database
+    .prepare(
+      `SELECT recipient.state, recipient.workspace_id AS workspaceId,
+         theirs.project_id = ours.project_id AS sameProject
+       FROM sessions recipient
+       JOIN workspaces theirs ON theirs.workspace_id = recipient.workspace_id
+       JOIN workspaces ours ON ours.workspace_id = ?
+       WHERE recipient.session_id = ?`,
+    )
+    .get(senderWorkspaceId, recipientSessionId) as RecipientRow | undefined;
+
+/**
+ * The Workspace of a recipient the sender may reach: any Session of the
+ * sender's Project, named by its exact ID, that can receive now.
+ */
+const recipientWorkspaceId = (
+  database: DatabaseSync,
+  senderWorkspaceId: string,
+  recipientSessionId: string,
+): string => {
+  const row = readRecipient(database, senderWorkspaceId, recipientSessionId);
+  if (row?.workspaceId === undefined)
+    throw makeNodeRuntimeError(
+      "resource_not_found",
+      "The recipient Session was not found.",
+    );
+  if (row.sameProject !== 1)
+    throw makeNodeRuntimeError(
+      SESSION_MESSAGE_CROSS_PROJECT_ERROR_CODE,
+      "The recipient Session belongs to another Project; a Session messages the Sessions of its own Project.",
+    );
+  if (!receivableStates.has(row.state ?? ""))
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The recipient Session cannot receive a message in its current state.",
+      true,
+    );
+  return row.workspaceId;
+};
+
 const sendMailbox = (
   database: DatabaseSync,
   input: SendSessionMessageInput,
@@ -482,16 +526,11 @@ const sendMailbox = (
     sessionId: input.senderSessionId,
     workspaceId: input.workspaceId,
   });
-  requireSession({
-    database,
-    receivable: true,
-    sessionId: parameters.recipientSessionId,
-    workspaceId: input.workspaceId,
-  });
+  const { recipientSessionId } = parameters;
   return readMailbox(
     database,
-    parameters.recipientSessionId,
-    input.workspaceId,
+    recipientSessionId,
+    recipientWorkspaceId(database, input.workspaceId, recipientSessionId),
   );
 };
 

@@ -14,7 +14,7 @@ import {
 
 const SELF = "scripts/quality/test-quarantine.json";
 const HINT =
-  "package, file, test, reason and owner are text, fix is the ID of the roadmap row that fixes the test, quarantined and expires are real days as YYYY-MM-DD";
+  "package, file, test, reason and owner are text, fix is the ID of the work item that fixes the test, quarantined and expires are real days as YYYY-MM-DD";
 
 const UNRUN =
   "no runner with the quarantine runs the file (a Vitest package, or a shell runner named in SHELL_RUNNERS); fix the test instead";
@@ -49,10 +49,6 @@ const check = (entries, today = "2026-11-24") =>
     entries,
     exists: (path) => files.has(path),
     read: (path) => files.get(path) ?? "",
-    roadmapRows: new Map([
-      ["FLAKE-DONE", "On main"],
-      ["FLAKE-SOCKET", "Planned"],
-    ]),
     today,
   });
 
@@ -66,7 +62,7 @@ void test("an empty file and a well formed entry pass", () => {
 void test("an entry passes through its expiry day and fails the day after, naming the test, its owner and the fix row", () => {
   assert.deepEqual(check([entry], entry.expires), []);
   assert.deepEqual(check([entry], "2026-12-08"), [
-    `${SELF}: [expired] ${label}: the quarantine of "socket > waits on the host socket" ended on 2026-12-07 (owner lane-runtime); fix it under ROADMAP row FLAKE-SOCKET and remove the entry, or delete the test`,
+    `${SELF}: [expired] ${label}: the quarantine of "socket > waits on the host socket" ended on 2026-12-07 (owner lane-runtime); fix it under FLAKE-SOCKET and remove the entry, or delete the test`,
   ]);
 });
 
@@ -113,16 +109,6 @@ const badEntries = [
     "a missing fix row",
     { ...entry, fix: undefined },
     `[field] ${label}: fix missing or malformed; ${HINT}`,
-  ],
-  [
-    "a fix row the roadmap lacks",
-    { ...entry, fix: "FLAKE-GONE" },
-    `[fix] ${label}: the roadmap has no row FLAKE-GONE; add the row that fixes the test under roadmap/, or name it`,
-  ],
-  [
-    "a fix row that is on main already",
-    { ...entry, fix: "FLAKE-DONE" },
-    `[fix] ${label}: roadmap row FLAKE-DONE is on main already; name the open row that fixes the test`,
   ],
   [
     "a day that does not exist",
@@ -178,10 +164,6 @@ void test("an absolute path ends the search for a configuration", () => {
       entries: [{ ...entry, file: "/etc/a.test.ts" }],
       exists: (path) => path === "/etc/a.test.ts",
       read: () => "",
-      roadmapRows: new Map([
-        ["FLAKE-DONE", "On main"],
-        ["FLAKE-SOCKET", "Planned"],
-      ]),
       today: "2026-11-24",
     }),
     [`${SELF}: [file] entry 1 (/etc/a.test.ts): ${UNRUN}`],

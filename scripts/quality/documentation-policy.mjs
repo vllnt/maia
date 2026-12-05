@@ -14,16 +14,12 @@ import process from "node:process";
 import { TextDecoder } from "node:util";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
-import { renderRoadmap } from "../lib/roadmap.mjs";
 
 import { checkDocumentationDrift } from "./documentation-drift.mjs";
-import { checkRoadmap } from "./roadmap-policy.mjs";
+import { checkPlanningMaterial } from "./planning-material.mjs";
 
 const componentContainers = ["apps", "packages", "services"];
 const importantFolders = [
-  ".agents",
-  ".agents/rules",
-  ".maia",
   ".github",
   ".githooks",
   "apps",
@@ -709,11 +705,10 @@ const run = () => {
     process.exitCode = 1;
     return;
   }
-  const roadmap = renderRoadmap(repositoryRoot);
   const findings = [
     ...checkDocumentationPolicy(),
     ...checkDocumentationDrift(),
-    ...checkRoadmap(roadmap.text, roadmap.locate),
+    ...checkPlanningMaterial(),
   ];
   findings.forEach((message) => {
     console.error(message);

@@ -196,7 +196,7 @@ it("gives every read-only Session the worker MCP and Skill, whatever its role (D
   );
   expect(orchestrator).toContain('default_permissions="maia-read"');
   expect(orchestrator).toContain(
-    `developer_instructions=${JSON.stringify(MAIA_WORKER_SKILL.instructions)}`,
+    `developer_instructions=${JSON.stringify(`# Skill: maia-worker\n\n${MAIA_WORKER_SKILL.instructions}`)}`,
   );
   // The preparation names the reviewed copy's digest; Codex gets that copy's body.
   const reviewed = await readFile(
@@ -215,7 +215,9 @@ it("gives every read-only Session the worker MCP and Skill, whatever its role (D
   );
   expect(
     JSON.parse(launched?.slice("developer_instructions=".length) ?? "null"),
-  ).toBe(reviewed.toString("utf8").split("\n---\n")[1]?.trim());
+  ).toBe(
+    `# Skill: maia-worker\n\n${reviewed.toString("utf8").split("\n---\n")[1]?.trim() ?? ""}`,
+  );
   expect(launched).toContain("Git directory is read-only");
   expect(worker.find((value) => value.startsWith(server))).toContain(
     ',"mcp","--worker","--credential-file",',
@@ -244,7 +246,7 @@ it("names the synced Skills in the instructions and keeps Codex's Skills list of
     launched?.slice("developer_instructions=".length) ?? "null",
   ) as string;
   expect(instructions).toContain(
-    `${MAIA_WORKER_SKILL.instructions}\n\n# Synced Skills\n`,
+    `# Skill: maia-worker\n\n${MAIA_WORKER_SKILL.instructions}\n\n# Synced Skills\n`,
   );
   expect(instructions).toContain(
     "read its `.agents/skills/<name>/SKILL.md` and follow it.\n\n- team-notes: Writes team notes.\n- review",

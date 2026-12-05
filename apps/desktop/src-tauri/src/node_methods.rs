@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 166] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 168] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -115,6 +115,8 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 166] = [
     ("project.knowledge.remove.confirm", DesktopRisk::Destructive),
     ("project.knowledge.remove.preview", DesktopRisk::Reversible),
     ("project.list", DesktopRisk::Read),
+    ("project.page.history", DesktopRisk::Read),
+    ("project.page.show", DesktopRisk::Read),
     ("project.register", DesktopRisk::Reversible),
     ("project.show", DesktopRisk::Read),
     ("receipt.get", DesktopRisk::Read),
@@ -382,6 +384,8 @@ mod tests {
             "project.guard.show",
             "project.instructions.show",
             "project.knowledge.list",
+            "project.page.history",
+            "project.page.show",
             "routine.list",
             "routine.runs",
             "routine.show",
