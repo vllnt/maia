@@ -1,0 +1,42 @@
+---
+title: Search Sessions
+description: Find a Session by a word of its title or of any message it holds, from the maia command or the web sidebar, how hits rank and page, and what the search never returns.
+---
+
+The Node keeps an index of every Session title and every message text it holds, so a search finds a Session by a word you remember from either. This search is a source candidate: built and tested, but not release-qualified.
+
+## From the command line
+
+```sh
+maia session search deploy node
+maia session search "release plan" --project <project-id> --limit 10
+maia --json session search rollout --after <cursor>
+```
+
+The words of the query join with a space. A Session matches when its title, or one message, holds every word. The last word also matches the start of a longer word, so `deplo` finds `deploy` as you type it. Case and accents never matter: `Café` finds `cafe`.
+
+Each hit is one line: the Session, where it matched (`title`, `user` or `assistant`) and a snippet of at most 240 characters. With `--json`, each hit also names the Project, the time and, for a message, the turn, and its snippet lists the character ranges that matched. The ranges are offsets into the snippet text, never markup.
+
+| Option      | What it does                                                                        |
+| ----------- | ----------------------------------------------------------------------------------- |
+| `--project` | Searches one Project. Without it, the search covers every Project of the Node.      |
+| `--limit`   | Hits per page, 1 to 50. The default is 20.                                          |
+| `--after`   | The `nextCursor` of the page before it. The human output prints the command to run. |
+
+A query is 1 to 256 bytes after trimming. Quotes, `*`, `OR`, `NEAR`, `:` and `^` are text, never search syntax: `NEAR` finds the word "near", and no query can break the search.
+
+## From the web sidebar
+
+The sidebar's Search finds Sessions by title and by message text. Type two or more characters and, after a short pause, the Sessions whose messages hold the words show under "In messages", each with the snippet that matched, its words marked, and the Session's title beneath. The search covers the Projects the sidebar lists, one read per Project, so Sessions of other Workspaces never crowd out the page. A typed filter such as `s:` searches titles alone. Arrow keys move through the hits and Enter opens the Session. When the Node cannot search, the launcher says why. The hit opens the Session, not a place inside its history: the history the Node reads from the vendor is not stored in the Node, so the search cannot point into it.
+
+## How hits rank and page
+
+Title hits come first, then message hits. Within each, the closer match comes first, then the newer, then the Session or turn identifier. A shorter title or message that holds the words ranks above a longer one. A page ends at the position of its last hit, and the cursor holds that position. A cursor the Node did not issue fails with `frame_invalid`. The match score depends on all the text the Node holds, so writes between two pages can reorder the hits that remain.
+
+## What the search never returns
+
+The search runs under the same access as `session.list`. An operator and a paired reader search every Project of the Node. A Session credential cannot search: it fails with `role_denied`, because the Session that holds it must not read the others' words. A deleted Session or turn leaves the index in the same transaction, so a search never returns a hit for text the Node no longer holds. The search writes nothing and leaves no receipt.
+
+## How fast it is
+
+`pnpm metrics --suite node` measures the search on a file database of 5,000 turns over 200 Sessions, with seven queries from one word to three, a prefix and a query that matches nothing. The metrics `session.search.warm.p95.ms`, `session.search.cold.p95.ms` and `session.search.index.bytes` are in [benchmarks](../contributing/benchmarks.mdx). The index adds about half the size of the text it covers.
