@@ -565,15 +565,14 @@ const setUnder = (
   parameters: PreviewParameters & { readonly commandId: string },
 ) =>
   Effect.gen(function* () {
-    const { header, origin, ...preview } = yield* previewWith(
-      fixture,
-      parameters,
-    );
+    const preview = yield* previewWith(fixture, parameters);
+    const { header, origin, projectId, workspaceId } = preview;
     return yield* fixture.run(
       confirmationOf(preview, {
         commandId: parameters.commandId,
         secretValue: FAKE_VALUE,
         ...(origin === undefined ? {} : { header, origin }),
+        ...(workspaceId === undefined ? {} : { projectId, workspaceId }),
       }),
     );
   });
@@ -627,6 +626,51 @@ describe("a retried set through a fresh preview (SECRET-SET-IDEMPOTENT)", () => 
   );
 
   it.effect(
+    "keeps the scope a Session's card gave, though the set settled the card",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        yield* request(fixture, "command_ask");
+        const parameters = {
+          commandId: "command_card_set",
+          name: NAME,
+          origin: ORIGIN,
+        };
+        const first = yield* setUnder(fixture, parameters);
+        const retried = yield* setUnder(fixture, parameters);
+        expect(first).toMatchObject({
+          delivery: "new",
+          projectId: "project_ports",
+          workspaceId: "workspace_ports",
+        });
+        expect(retried).toEqual({ ...first, delivery: "duplicate" });
+      }),
+  );
+
+  it.effect(
+    "answers a replay with the digest of the first preview, not one the retry made up",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup();
+        const preview = yield* previewOf(fixture);
+        const first = yield* fixture.run(
+          confirmationOf(preview, {
+            commandId: "command_digest",
+            secretValue: FAKE_VALUE,
+          }),
+        );
+        const replayed = yield* fixture.run(
+          confirmationOf(preview, {
+            commandId: "command_digest",
+            inputDigest: `sha256:${"0".repeat(64)}`,
+            secretValue: FAKE_VALUE,
+          }),
+        );
+        expect(replayed).toEqual({ ...first, delivery: "duplicate" });
+      }),
+  );
+
+  it.effect(
     "refuses a command ID that set another name, holds another operation or names another origin",
     () =>
       Effect.gen(function* () {
@@ -646,14 +690,33 @@ describe("a retried set through a fresh preview (SECRET-SET-IDEMPOTENT)", () => 
               name: NAME,
               origin: "https://other.example.com",
             },
+            {
+              commandId: "command_first",
+              header: "x-other",
+              name: NAME,
+              origin: ORIGIN,
+            },
+            {
+              commandId: "command_first",
+              name: NAME,
+              projectId: "project_ports",
+              workspaceId: "workspace_ports",
+            },
           ],
           (parameters) => failure(previewWith(fixture, parameters)),
         );
-        expect(refused.map(({ code }) => code)).toEqual([
-          "storage_conflict",
-          "storage_conflict",
-          "storage_conflict",
-        ]);
+        expect(refused.map(({ code }) => code)).toEqual(
+          Array.from({ length: 5 }, () => "storage_conflict"),
+        );
+        expect(
+          yield* failure(
+            fixture.records.setOfCommand({
+              actorId: "actor_other",
+              commandId: "command_first",
+              name: NAME,
+            }),
+          ),
+        ).toMatchObject({ code: "storage_conflict" });
         expect(
           yield* failure(previewWith(fixture, { name: NAME })),
         ).toMatchObject({ code: "secret_already_set" });

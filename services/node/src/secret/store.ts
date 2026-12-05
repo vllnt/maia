@@ -253,19 +253,28 @@ export const readSetOfCommand = (
 ): SecretBinding | undefined => {
   const row = database
     .prepare(
-      `SELECT actor_id AS actorId, method, target_id AS targetId
-         FROM command_receipts WHERE command_id = ?`,
+      `SELECT actor_id AS actorId, method, result_json AS resultJson,
+         target_id AS targetId FROM command_receipts WHERE command_id = ?`,
     )
     .get(commandId);
   if (row === undefined) return undefined;
   if (
     row.actorId !== actorId ||
     row.method !== "secret.set.confirm" ||
-    row.targetId !== name
+    row.targetId !== name ||
+    typeof row.resultJson !== "string"
   )
     throw commandTaken();
-  return readSecretBinding(database, name) ?? {};
+  return bindingOf(row.resultJson);
 };
+
+const digestSchema = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ inputDigest: Schema.String })),
+);
+
+/** The digest of the preview the first confirmation carried, which a replay returns. */
+export const storedInputDigest = (resultJson: string): string =>
+  digestSchema(resultJson).inputDigest;
 
 /** Who sets which name under which command. */
 export type SecretSetCommand = {
@@ -312,7 +321,7 @@ export const commitSecretSet = (
   database: DatabaseSync,
   { actorId, now, parameters }: SecretSetWrite,
 ): PersistedCommandResult => {
-  const { name } = parameters;
+  const { inputDigest, name } = parameters;
   if (readSecretRevision(database, name) !== "0") throw secretAlreadySet(name);
   return commitCommandWithMutation({
     database,
@@ -323,7 +332,11 @@ export const commitSecretSet = (
       eventPayloadJson: JSON.stringify({ actorId, name }),
       eventType: "secret.set",
       expectedRevision: 0n,
-      resultJson: JSON.stringify({ name, ...storedBinding(parameters) }),
+      resultJson: JSON.stringify({
+        inputDigest,
+        name,
+        ...storedBinding(parameters),
+      }),
       targetId: name,
       targetType: SECRET_AGGREGATE_TYPE,
     },
@@ -360,10 +373,14 @@ export const readSecretBinding = (
         WHERE method = 'secret.set.confirm' AND target_type = ? AND target_id = ?`,
     )
     .get(SECRET_AGGREGATE_TYPE, name);
-  if (row === undefined || typeof row.resultJson !== "string") return undefined;
-  const { header, origin, projectId, workspaceId } = bindingSchema(
-    row.resultJson,
-  );
+  return row === undefined || typeof row.resultJson !== "string"
+    ? undefined
+    : bindingOf(row.resultJson);
+};
+
+/** The binding a set's receipt recorded. */
+const bindingOf = (resultJson: string): SecretBinding => {
+  const { header, origin, projectId, workspaceId } = bindingSchema(resultJson);
   return {
     ...(header === undefined ? {} : { header }),
     ...(origin === undefined ? {} : { origin }),
