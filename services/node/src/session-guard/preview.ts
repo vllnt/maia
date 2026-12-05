@@ -35,11 +35,11 @@ export const browserNetworkDigestPart = (
 ): readonly string[] =>
   browserNetwork === undefined ? [] : [`browserNetwork:${browserNetwork}`];
 
-/** The exact change a preview shows and its confirmation must repeat. */
+/** The exact change a preview shows and its confirmation must repeat: the grants and browser network it would leave, so its full result confirms itself. */
 export const projectGuardInputDigest = (
   actorId: string,
   parameters: ProjectGuardPreviewParameters,
-  current: ApprovalGrants,
+  current: Pick<ProjectGuard, "approvalGrants" | "browserNetwork">,
 ): string =>
   sha256(
     JSON.stringify([
@@ -53,9 +53,11 @@ export const projectGuardInputDigest = (
       parameters.limits.maxMessagesPerMinute,
       parameters.limits.maxLeasesPerSession,
       ...approvalGrantsDigestPart(
-        movedApprovalGrants(current, parameters.approvalGrants),
+        movedApprovalGrants(current.approvalGrants, parameters.approvalGrants),
       ),
-      ...browserNetworkDigestPart(parameters.browserNetwork),
+      ...browserNetworkDigestPart(
+        parameters.browserNetwork ?? current.browserNetwork,
+      ),
     ]),
   );
 
@@ -142,11 +144,7 @@ const issuedProof = ({
   actorId,
   commandId: parameters.commandId,
   expiresAt: expiryOf(recordedAt),
-  inputDigest: projectGuardInputDigest(
-    actorId,
-    parameters,
-    current.approvalGrants,
-  ),
+  inputDigest: projectGuardInputDigest(actorId, parameters, current),
   projectId: parameters.projectId,
   proof: randomBytes(32).toString("base64url"),
 });
@@ -228,7 +226,7 @@ export const consumeProjectGuardPreview = (
   const expected = projectGuardInputDigest(
     actorId,
     parameters,
-    readProjectGuard(database, parameters.projectId).approvalGrants,
+    readProjectGuard(database, parameters.projectId),
   );
   if (
     preview.expiresAt <= recordedAt ||
