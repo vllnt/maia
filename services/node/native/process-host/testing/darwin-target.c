@@ -733,6 +733,19 @@ static int gated_lines(const char *prefix, int count) {
   return 0;
 }
 
+/* Reads no input until `gate` exists, then echoes it: input piles up first. */
+static int gated_echo(const char *gate) {
+  struct stat metadata;
+  while (stat(gate, &metadata) != 0) {
+    if (stopping) {
+      return 0;
+    }
+    const struct timespec pause = {.tv_sec = 0, .tv_nsec = 20000000L};
+    (void)nanosleep(&pause, NULL);
+  }
+  return echo_input();
+}
+
 /*
  * Writes numbered 16 byte lines ("000000000000042\n", counting from 0) in
  * `blocks` writes of `block_lines` lines each, so a test can tell whether the
@@ -808,6 +821,9 @@ int main(int argument_count, char **arguments) {
   }
   if (strcmp(arguments[1], "echo") == 0) {
     return echo_input();
+  }
+  if (strcmp(arguments[1], "gated-echo") == 0 && argument_count == 3) {
+    return gated_echo(arguments[2]);
   }
   if (strcmp(arguments[1], "close-input") == 0) {
     return close_input();
