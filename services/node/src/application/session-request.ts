@@ -30,7 +30,9 @@ import {
 import {
   type GoalDatabaseOperations,
   type GoalRequest,
+  type GoalSteer,
   isGoalRequest,
+  steerChangedGoal,
 } from "../goal/index.js";
 import {
   isPortLeaseRequest,
@@ -160,6 +162,8 @@ export type SessionPrincipalServices = {
   readonly showTurn: (
     turnId: string,
   ) => Effect.Effect<TurnShowResult, NodeRuntimeError>;
+  /** Hands a child's running turn the goal its parent changed. */
+  readonly steerGoal: GoalSteer;
 };
 
 /** Receipts name the Session that acted, never the operator. */
@@ -441,11 +445,17 @@ const executeChildGoal = (
     ),
     Effect.flatMap(({ session }) =>
       session.parentSessionId === principal.sessionId
-        ? services.goals.executeGoalRequest(
-            sessionActorId(principal),
-            request,
-            principal.sessionId,
-          )
+        ? services.goals
+            .executeGoalRequest(
+              sessionActorId(principal),
+              request,
+              principal.sessionId,
+            )
+            .pipe(
+              Effect.flatMap((result) =>
+                steerChangedGoal(services.steerGoal, request, result),
+              ),
+            )
         : roleDenied(
             principal,
             "reaches the goals of its own child Sessions only.",

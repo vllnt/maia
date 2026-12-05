@@ -1,4 +1,7 @@
 export {
+  dueTurnContext,
+  type DueTurnContextBlock,
+  markTurnContextDelivered,
   openTurnContext,
   reopenTurnContext,
   sendWithTurnContext,

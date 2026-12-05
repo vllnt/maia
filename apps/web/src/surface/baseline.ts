@@ -66,8 +66,6 @@ export const SURFACE_BASELINE: Partial<
   ["execution.worktree.status"]: "SP-W31",
   ["goal.clear"]: "SP-W27",
   ["goal.mark"]: "SP-W27",
-  ["goal.set"]: "SP-W27",
-  ["goal.update"]: "SP-W27",
   ["harness.install.confirm"]: "SP-W22",
   ["harness.install.preview"]: "SP-W22",
   ["harness.update.confirm"]: "SP-W22",

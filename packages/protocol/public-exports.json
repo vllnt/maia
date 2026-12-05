@@ -920,6 +920,7 @@
     "MAX_GATEWAY_BASE_URL_LENGTH": "value",
     "MAX_GOAL_BUDGET_TURNS": "value",
     "MAX_GOAL_DOD_LINES": "value",
+    "MAX_GOAL_HISTORY": "value",
     "MAX_GOAL_LINE_BYTES": "value",
     "MAX_GOAL_TEXT_BYTES": "value",
     "MAX_HISTORY_MESSAGE_IMAGES": "value",

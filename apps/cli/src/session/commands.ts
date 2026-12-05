@@ -64,6 +64,7 @@ import {
   writeSuccess,
 } from "../command-line/index.js";
 import { freshnessOf, mergeLists, type NodeAnswer } from "../fleet/index.js";
+import { takeDodLines } from "../goal/index.js";
 import {
   changeAtRevision,
   type CliNodeEffect,
@@ -81,6 +82,7 @@ import {
   type SessionTaskSource,
   type SessionTasksRequest,
 } from "./create-tasks.js";
+import { readFirstGoal } from "./creation/index.js";
 import {
   formatMergedSessions,
   formatSessionResult,
@@ -107,6 +109,7 @@ const SESSION_CREATE_OPTIONS = new Set([
   "--connection",
   "--cwd",
   "--effort",
+  "--goal",
   "--harness",
   "--label",
   "--model",
@@ -590,33 +593,48 @@ const readSessionTasks = (
   };
 };
 
+const SESSION_CREATE_PARSE = {
+  allowed: TASK_OPTIONS,
+  allowedFlags: new Set([
+    "--host-authority",
+    "--no-wake-on-child-settle",
+    "--prompt-stdin",
+    "--wake-on-child-settle",
+  ]),
+  repeatable: LABEL_OPTION,
+};
+
+/** Creates one Session from the options read and prints it. */
+const createOneSession = (input: CreateSessionInput, context: CommandContext) =>
+  Effect.map(context.dependencies.createSession(input), (result) =>
+    writeSessionResult(result, context, (value) => ({
+      command: "session.create",
+      result: summarizeSessionCreation(value),
+    })),
+  );
+
 /** `maia session create`. */
 export const runSessionCreate = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect => {
-  requireOneLabelPerOption(tokens);
-  const parsed = parseOptionsWith(tokens, {
-    allowed: TASK_OPTIONS,
-    allowedFlags: new Set([
-      "--host-authority",
-      "--no-wake-on-child-settle",
-      "--prompt-stdin",
-      "--wake-on-child-settle",
-    ]),
-    repeatable: LABEL_OPTION,
-  });
+  const { lines, rest } = takeDodLines(tokens);
+  requireOneLabelPerOption(rest);
+  const parsed = parseOptionsWith(rest, SESSION_CREATE_PARSE);
   const source = taskSource(parsed);
-  if (source !== undefined)
-    return runSessionTasks(readSessionTasks(parsed, source), context);
-  return Effect.map(
-    context.dependencies.createSession(readSessionCreateOptions(parsed)),
-    (result) =>
-      writeSessionResult(result, context, (value) => ({
-        command: "session.create",
-        result: summarizeSessionCreation(value),
-      })),
-  );
+  const plan:
+    | { readonly create: CreateSessionInput }
+    | { readonly tasks: SessionTasksRequest } =
+    source === undefined
+      ? { create: readSessionCreateOptions(parsed) }
+      : { tasks: readSessionTasks(parsed, source) };
+  const goal = readFirstGoal(parsed, lines);
+  return "tasks" in plan
+    ? runSessionTasks(
+        { ...plan.tasks, selection: { ...plan.tasks.selection, ...goal } },
+        context,
+      )
+    : createOneSession({ ...plan.create, ...goal }, context);
 };
 
 /** `--settled [--idle-for <duration>]`; an idle time alone has nothing to apply to. */

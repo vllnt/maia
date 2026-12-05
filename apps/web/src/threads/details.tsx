@@ -18,6 +18,7 @@ import {
   Input,
 } from "@vllnt/ui";
 
+import { GoalSection } from "../goal";
 import { useCommand } from "../host";
 import { type SessionEntry, statusOf, titleOf } from "../session-state";
 
@@ -236,6 +237,7 @@ export const Details = ({
   return (
     <div className="space-y-4">
       <SessionRecord entry={entry} />
+      <GoalSection sessionId={session.id} />
       {renaming ? (
         <RenameForm
           busy={busy}

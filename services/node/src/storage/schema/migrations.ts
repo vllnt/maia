@@ -167,6 +167,7 @@ import {
 import {
   migrationOneHundredThirtyOneSql,
   migrationOneHundredThirtySql,
+  migrationOneHundredThirtyThreeSql,
   migrationOneHundredThirtyTwoSql,
 } from "../migrations/v130-v139/index.js";
 
@@ -1615,6 +1616,12 @@ const migrations: readonly Migration[] = [
     name: "session-worktree-restore",
     sql: migrationOneHundredThirtyTwoSql,
     version: 132,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredThirtyThreeSql),
+    name: "session-goal-versions",
+    sql: migrationOneHundredThirtyThreeSql,
+    version: 133,
   },
 ];
 
