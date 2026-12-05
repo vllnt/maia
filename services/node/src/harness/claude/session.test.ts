@@ -41,6 +41,7 @@ import {
 import { makeLeakScan } from "../../testing/leak-scan.js";
 import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
+import { skillFolder, syncedSkillAt } from "../../testing/skills-sync.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type {
   ActivationPreparation,
@@ -673,6 +674,51 @@ describe("Claude Code Session conversation", () => {
         subscriptionType: "Claude Max",
       }),
     ).rejects.toMatchObject({ code: "configuration_invalid" });
+  });
+
+  it("names each synced Skill for the Skill tool, from the Session's own plugin (D-234)", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
+    const notes = await syncedSkillAt(
+      join(context.root, "skills-sync"),
+      ["team", "team-notes"],
+      skillFolder("# notes\n"),
+    );
+    await Effect.runPromise(
+      Effect.scoped(
+        openClaudeConversation({
+          activation: activation(context.root),
+          dependencies: {
+            ...context.dependencies,
+            query: (request) => {
+              seen.push(request.options);
+              return context.dependencies.query(request);
+            },
+          },
+          preparation: {
+            skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
+            syncedSkills: [notes],
+          },
+        }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+      ),
+    );
+    const options = seen.at(-1);
+    expect(options?.skills).toEqual(["maia:maia-worker", "maia:team-notes"]);
+    expect(options?.tools).toContain("Skill");
+    expect(options?.plugins).toEqual([
+      {
+        path: join(
+          context.root,
+          "state",
+          "harness",
+          "claude",
+          "session-skills",
+          activation(context.root).sessionId,
+        ),
+        skipMcpDiscovery: true,
+        type: "local",
+      },
+    ]);
   });
 
   it("gives every read-only Session the worker MCP and Skill, whatever its role (D-480)", async () => {

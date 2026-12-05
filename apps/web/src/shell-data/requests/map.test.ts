@@ -105,6 +105,41 @@ describe("heldOf", () => {
     expect(held).not.toHaveProperty("request.questions");
   });
 
+  it("keeps the option the worker recommends marked, in one question and in several", () => {
+    const recommending = {
+      options: [
+        { label: "Pin it", optionId: "option_1", recommended: true as const },
+        { label: "Leave it", optionId: "option_2" },
+      ],
+      question: "Pin the version?",
+    };
+    const marked = {
+      id: "option_1",
+      label: "Pin it",
+      recommended: true,
+    };
+    expect(
+      heldOf(
+        approvalOf({
+          kind: "question",
+          questions: [recommending],
+          summary: "Pin the version?",
+        }),
+      ),
+    ).toMatchObject({ request: { options: [marked, { id: "option_2" }] } });
+    expect(
+      heldOf(
+        approvalOf({
+          kind: "question",
+          questions: [recommending, { question: "Why?" }],
+          summary: "Pin the version?\n\nWhy?",
+        }),
+      ),
+    ).toMatchObject({
+      request: { questions: [{ options: [marked, { id: "option_2" }] }, {}] },
+    });
+  });
+
   it("reads several questions, or one that takes several options, as questions answered each on its own (TP-11)", () => {
     const questions = [
       { header: "Store", question: "Which store?" },

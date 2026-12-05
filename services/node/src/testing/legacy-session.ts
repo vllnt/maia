@@ -36,6 +36,7 @@ import { migrationEightySql } from "../storage/migrations/v080-v089/index.js";
 import { migrationOneHundredOneSql } from "../storage/migrations/v100-v109/index.js";
 import {
   migrationOneHundredTwentyFourSql,
+  migrationOneHundredTwentySevenSql,
   sessionWakeOnChildSettleColumnSql,
 } from "../storage/migrations/v120-v129/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
@@ -198,7 +199,8 @@ const writerRelationsSql =
   addSessionStatusColumnsSql +
   migrationOneHundredOneSql +
   sessionWakeOnChildSettleColumnSql +
-  migrationOneHundredTwentyFourSql;
+  migrationOneHundredTwentyFourSql +
+  migrationOneHundredTwentySevenSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -214,7 +216,7 @@ const restoreSessionTables = (path: string) =>
   executeFixtureSql(
     path,
     `
-    ${dropProjectPagesSql} DROP TABLE session_agent_definitions;
+    DROP TABLE session_synced_skills; ${dropProjectPagesSql} DROP TABLE session_agent_definitions;
     DROP TABLE session_executor_bindings;
     DROP TRIGGER projects_container_insert;
     DROP TRIGGER projects_container_update;

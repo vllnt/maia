@@ -6,11 +6,17 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useState,
 } from "react";
 
 import { Layer, ManagedRuntime } from "effect";
 
-import { browserPageAnchor, followAnchors, type PageAnchor } from "./anchor";
+import {
+  browserPageAnchor,
+  followAnchoredMessage,
+  followAnchors,
+  type PageAnchor,
+} from "./anchor";
 import { browserClipboard, type Clipboard } from "./clipboard";
 
 /** What the message actions run on: the clipboard and the page's address. */
@@ -53,3 +59,14 @@ export const MessageRuntimeProvider = ({
 
 /** The runtime the message actions run in; absent outside a transcript. */
 export const useMessageRuntime = () => useContext(RuntimeContext);
+
+/** The id of the message the page's hash names, inside a transcript; absent when it names none. */
+export const useAnchoredMessage = (): string | undefined => {
+  const runtime = useMessageRuntime();
+  const [anchored, setAnchored] = useState<string>();
+  useEffect(
+    () => runtime?.runCallback(followAnchoredMessage(setAnchored)),
+    [runtime],
+  );
+  return anchored;
+};

@@ -38,6 +38,7 @@ import type {
   SessionStreamHub,
   SessionStreamIngest,
 } from "../../session/stream/index.js";
+import type { SessionSkill } from "../../skills-sync/index.js";
 import type {
   PiManagedRuntimeService,
   PiManagedSessionActivationInput,
@@ -79,6 +80,12 @@ export type ActivationPreparation = {
     readonly digest: string;
     readonly name: string;
   }[];
+  /**
+   * The synced Skills this launch gets: Claude Code copies them into its
+   * launch plugin; for Codex they already sit in the coding worktree.
+   * Absent when it gets none.
+   */
+  readonly syncedSkills?: readonly SessionSkill[];
 };
 
 const noPreparation: ActivationPreparation = { skills: [] };

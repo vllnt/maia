@@ -622,6 +622,7 @@ const optionsFor = (
         canUseTool: launch.turns.permissionPrompt(launch.approvals),
         environment: launch.environment,
         executable: launch.executable,
+        ...(workerPlugin === undefined ? {} : { plugin: workerPlugin }),
         sessionUuid: launch.sessionUuid,
         spawn: (request) => launch.bridge.capture(request),
         ...withMcp(launch.workerMcp),
@@ -656,11 +657,11 @@ const personApprovals = Effect.fn("ClaudeSession.personApprovals")(function* (
 });
 
 const workerPluginFor = (input: OpenInput, files: FileSystem.FileSystem) =>
-  claudeWorkerPlugin(
-    files,
-    input.activation.nodePrivateRoot,
-    input.preparation,
-  );
+  claudeWorkerPlugin(files, input.preparation, {
+    host: input.activation.hostAuthority !== undefined,
+    nodePrivateRoot: input.activation.nodePrivateRoot,
+    sessionId: input.activation.sessionId,
+  });
 
 const turnsFor = (input: OpenInput) =>
   new ClaudeTurns(
@@ -913,10 +914,7 @@ const startQuery = Effect.fn("ClaudeSession.startQuery")(function* (
   input: OpenInput,
 ) {
   const prepared = yield* prepareQuery(input);
-  const workerPlugin =
-    input.activation.hostAuthority === undefined
-      ? yield* workerPluginFor(input, prepared.files)
-      : undefined;
+  const workerPlugin = yield* workerPluginFor(input, prepared.files);
   const settings = yield* endpointSettingsFile(input, prepared);
   const launch =
     settings === undefined
@@ -999,6 +997,9 @@ const approvedSpawn = Effect.fn("ClaudeSession.approvedSpawn")(function* (
       : requireExpectedClaudeHostSpawn(started.bridge.spawnRequest, {
           activation: input.activation,
           executable: started.executable,
+          ...(started.workerPlugin === undefined
+            ? {}
+            : { plugin: started.workerPlugin }),
           sessionUuid: started.sessionUuid,
           ...withMcp(started.workerMcp),
         });

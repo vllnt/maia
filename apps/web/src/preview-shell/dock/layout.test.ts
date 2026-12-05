@@ -35,11 +35,12 @@ const SESSIONS_ONLY: DockLayout = {
 };
 
 describe("the default layout", () => {
-  it("shows Home, Automation and Settings on the right and folds Terminal and Logs at the bottom", () => {
+  it("shows Home, Automation, GitHub and Settings on the right and folds Terminal and Logs at the bottom", () => {
     expect(isOpen(DEFAULT_LAYOUT, "right")).toBe(true);
     expect(DEFAULT_LAYOUT.right.panes).toEqual([
       "home",
       "automation",
+      "github",
       "settings",
     ]);
     expect(isOpen(DEFAULT_LAYOUT, "bottom")).toBe(false);
@@ -76,6 +77,7 @@ describe("openPane", () => {
     expect(openPane(DEFAULT_LAYOUT, "pullRequest").right.panes).toEqual([
       "home",
       "automation",
+      "github",
       "settings",
       "pullRequest",
     ]);
@@ -97,6 +99,7 @@ describe("openPane", () => {
     expect(moved.right.panes).toEqual([
       "home",
       "automation",
+      "github",
       "settings",
       "logs",
     ]);
@@ -149,7 +152,7 @@ describe("closePane", () => {
     expect(closePane(DEFAULT_LAYOUT, "browser")).toBe(DEFAULT_LAYOUT);
   });
 
-  it("never closes a pinned pane: Home and Settings", () => {
+  it("never closes a pinned pane: Home, GitHub and Settings", () => {
     expect(PINNED_PANES.every(isPinned)).toBe(true);
     expect(isPinned("terminal")).toBe(false);
     expect(closePane(DEFAULT_LAYOUT, "home")).toBe(DEFAULT_LAYOUT);

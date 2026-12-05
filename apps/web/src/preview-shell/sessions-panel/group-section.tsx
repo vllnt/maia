@@ -3,6 +3,8 @@ import { useId } from "react";
 import { cn } from "@vllnt/ui";
 import { ChevronRight } from "lucide-react";
 
+import { WindowedList } from "../../windowed-list";
+
 import { SessionRowItem, type SessionRowItemProps } from "./session-row-item";
 import type { PanelGroup, SessionHrefOf } from "./view";
 
@@ -82,7 +84,14 @@ const GroupHeading = ({
   </h3>
 );
 
-/** One section: its heading with the count, then its rows unless folded. */
+/** A row's height before it renders: `--shell-thread-row-h`, 54 px; the list measures each one. */
+const ROW_ESTIMATE = 54;
+
+/**
+ * One section: its heading with the count, then its rows unless folded. The
+ * rows near the viewport render (`WindowedList`), and the row Tab reaches
+ * stays rendered wherever the panel scrolls.
+ */
 export const GroupSection = ({
   collapsed,
   compact,
@@ -108,25 +117,30 @@ export const GroupSection = ({
         onToggle={onToggle}
       />
       {collapsed ? null : (
-        <ul className={GROUP_PAD} id={listId}>
-          {group.sessions.map((session) => {
+        <WindowedList
+          as="ul"
+          className={GROUP_PAD}
+          estimate={ROW_ESTIMATE}
+          id={listId}
+          items={group.sessions}
+          {...(tabStopId === undefined ? {} : { keep: tabStopId })}
+          keyOf={({ id }) => id}
+          renderItem={(session) => {
             const href = hrefOf?.(session.id);
             return (
-              <li key={session.id}>
-                <SessionRowItem
-                  compact={compact}
-                  {...(href === undefined ? {} : { href })}
-                  onAnswer={onAnswer}
-                  onFocus={onFocus}
-                  onSelect={onSelect}
-                  selected={session.id === selectedId}
-                  session={session}
-                  tabStop={session.id === tabStopId}
-                />
-              </li>
+              <SessionRowItem
+                compact={compact}
+                {...(href === undefined ? {} : { href })}
+                onAnswer={onAnswer}
+                onFocus={onFocus}
+                onSelect={onSelect}
+                selected={session.id === selectedId}
+                session={session}
+                tabStop={session.id === tabStopId}
+              />
             );
-          })}
-        </ul>
+          }}
+        />
       )}
     </section>
   );
