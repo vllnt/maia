@@ -9,11 +9,11 @@ import type {
   InboxSettleResult,
   InboxShowResult,
   InboxSnoozeResult,
+  ListedNode,
 } from "@maiaos/sdk";
 
 import { formatMerged, nodeLines } from "../../../address-space/index.js";
 import { formatRows } from "../../../command-line/emit/index.js";
-import type { ListedNode } from "../../../fleet/index.js";
 
 export type ApprovalCliResult =
   ApprovalListResult | ApprovalRespondResult | ApprovalShowResult;

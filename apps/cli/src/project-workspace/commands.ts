@@ -1,5 +1,6 @@
 import {
   MAX_PROJECT_CONTEXT_NOTE_BODY_BYTES,
+  mergeNodePages,
   type ProjectContextRecordResult,
   type ProjectListResult,
   type ProjectRegisterResult,
@@ -23,7 +24,6 @@ import {
   readRevisionOption,
   requirePositionals,
 } from "../command-line/index.js";
-import { mergeLists } from "../fleet/index.js";
 
 import type {
   AttachRepositoryInput,
@@ -105,7 +105,7 @@ export const runProjectList = (
           context,
           {
             command: "project.list",
-            result: { ...mergeLists(answers), method: "project.list" },
+            result: { ...mergeNodePages(answers), method: "project.list" },
           },
           formatProjectLists,
         ),

@@ -48,6 +48,12 @@ export type RoutinePrecheckService = {
 
 export type RoutinePrecheckInput = {
   readonly fileSystem: FileSystem.FileSystem;
+  /**
+   * Whether this host can run the contained script runner; when it cannot,
+   * the preview and the confirmation refuse a create with a precheck, so a
+   * routine never waits to fail at each fire.
+   */
+  readonly ready: Effect.Effect<unknown, NodeRuntimeError>;
   /** The Node's one contained script runner, the one Project setup runs in. */
   readonly run: ContainedScriptRunner;
   /** A folder of the Node's own where each precheck gets an empty scratch folder. */
@@ -195,10 +201,9 @@ export const makeRoutinePrecheck = (
   input: RoutinePrecheckInput,
 ): RoutinePrecheckService => ({
   digest: ({ command, projectId }) =>
-    input
-      .workspace(projectId)
-      .pipe(
-        Effect.flatMap((worktree) => scriptDigest(input, command, worktree)),
-      ),
+    input.ready.pipe(
+      Effect.andThen(input.workspace(projectId)),
+      Effect.flatMap((worktree) => scriptDigest(input, command, worktree)),
+    ),
   run: (fire) => runPrecheck(input, fire),
 });

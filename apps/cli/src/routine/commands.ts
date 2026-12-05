@@ -1,4 +1,5 @@
 import {
+  mergeNodePages,
   routineCreateConfirmParametersSchema,
   routineCreatePreviewParametersSchema,
   routineDisableConfirmParametersSchema,
@@ -39,7 +40,6 @@ import {
   TWO_PHASE_FLAGS,
   writeNodeResult,
 } from "../command-line/index.js";
-import { mergeLists } from "../fleet/index.js";
 import {
   changeAtRevision,
   type CliNodeEffect,
@@ -115,7 +115,7 @@ export const runRoutineList = (
           context,
           {
             command: "routine.list",
-            result: { ...mergeLists(answers), method: "routine.list" },
+            result: { ...mergeNodePages(answers), method: "routine.list" },
           },
           formatRoutineList,
         ),

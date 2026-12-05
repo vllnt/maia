@@ -1,5 +1,4 @@
 export {
-  askEach,
   failureOf,
   type Fleet,
   type FleetNode,
@@ -7,9 +6,6 @@ export {
   freshnessOf,
   type HeldId,
   holderIn,
-  type ListedNode,
-  mergeLists,
-  type NodeAnswer,
   type NoHolder,
   refused,
   routes,

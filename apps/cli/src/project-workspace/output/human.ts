@@ -12,6 +12,7 @@ import type {
   ExecutionWorktreeRemoveApplyResult,
   ExecutionWorktreeRemovePlanResult,
   ExecutionWorktreeStatusResult,
+  ListedNode,
   ProjectContextListResult,
   ProjectContextRecordResult,
   ProjectContextShowResult,
@@ -36,7 +37,6 @@ import {
   formatRows,
   writeNodeResult,
 } from "../../command-line/index.js";
-import type { ListedNode } from "../../fleet/index.js";
 import type { CliNodeResult } from "../../local-node/index.js";
 
 /** The execution results the Project scope's leaves print. */
