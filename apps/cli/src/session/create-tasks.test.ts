@@ -435,7 +435,7 @@ void test("a refused line sends nothing and is a usage error", async () => {
   assert.match(result.err, /Task line 1 exceeds 16384 bytes/u);
 });
 
-void test("an unknown item exits 76 with the command to reconcile; a refused one exits 70", async () => {
+void test("an unknown item exits 76 with the command to reconcile; one refused for a full host exits 75", async () => {
   const lost: SessionCreationOutcome = {
     error: {
       _tag: "MaiaError",
@@ -537,7 +537,7 @@ void test("an unknown item exits 76 with the command to reconcile; a refused one
       ],
     },
   );
-  assert.equal(refused.code, 70);
+  assert.equal(refused.code, 75);
   assert.equal(
     refused.out,
     "stage: refused\nerror: session.create:saturated\n",
@@ -574,7 +574,7 @@ void test("a refusal prints the reason the Node gave, and --json carries it", as
     "go",
   ];
   const plain = await runTasks(argv, run);
-  assert.equal(plain.code, 70);
+  assert.equal(plain.code, 75);
   assert.equal(
     plain.out,
     `stage: refused\nerror: session.create:saturated (${reason})\n`,
